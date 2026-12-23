@@ -2561,7 +2561,11 @@ describe("co-host add at the Worker entry", () => {
   const PORTAL = "https://host.example.com";
   const OSN_API = "https://osn.example.test";
   const OWNER = "usr_add_owner";
-  const PROFILES: Record<string, string> = { blocker: "usr_add_blocker", friend: "usr_add_friend" };
+  const PROFILES: Record<string, string> = {
+    blocker: "usr_add_blocker",
+    friend: "usr_add_friend",
+    friend_work: "usr_add_friend_work",
+  };
 
   const freshBinding = (): D1Database =>
     new Proxy(DB_REALTIME, {
@@ -2571,7 +2575,7 @@ describe("co-host add at the Worker entry", () => {
       },
     });
 
-  it("builds the block check from env: a handle osn-api reports blocked is refused, another is seated", async () => {
+  it("builds the block check from env: a handle osn-api reports blocked is refused, and one of someone's other profile as if nobody held it; another is seated", async () => {
     const db = createD1Db(DB_REALTIME);
     const now = new Date();
     await db
@@ -2591,7 +2595,9 @@ describe("co-host add at the Worker entry", () => {
         const handle = url.searchParams.get("handle")!.replace(/^@/, "");
         const profileId = PROFILES[handle];
         return Promise.resolve(
-          profileId ? Response.json({ profileId, handle }) : Response.json({}, { status: 404 }),
+          profileId
+            ? Response.json({ profileId, handle, isMain: handle !== "friend_work" })
+            : Response.json({}, { status: 404 }),
         );
       }
       if (url.pathname === "/graph/internal/either-blocked") {
@@ -2630,6 +2636,12 @@ describe("co-host add at the Worker entry", () => {
       const refused = await add("blocker");
       expect(refused.status).toBe(404);
       expect(await jsonBody(refused)).toEqual({ error: "No OSN account with that handle" });
+
+      const unknown = await add("nobody");
+      const other = await add("friend_work");
+      expect(other.status).toBe(404);
+      expect(other.status).toBe(unknown.status);
+      expect(await other.text()).toBe(await unknown.text());
 
       const seated = await add("friend");
       expect(seated.status).toBe(201);

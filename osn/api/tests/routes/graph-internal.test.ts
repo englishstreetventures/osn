@@ -786,6 +786,54 @@ describe("internal graph routes (ARC-protected)", () => {
       expect(body.handle).toBe("alice");
     });
 
+    it("says whether the profile is its account's main one", async () => {
+      const { token } = await setupArcService();
+      const main = await registerProfile("alice@example.com", "alice");
+      const accountId = await accountIdOf(main);
+      const other = "usr_other000001";
+      await runWithLayer(
+        Effect.gen(function* () {
+          const { db } = yield* Db;
+          const at = toEpochSeconds(clockNow());
+          yield* Effect.tryPromise({
+            try: () =>
+              db.insert(users).values({
+                id: other,
+                accountId,
+                handle: "alice_work",
+                isDefault: false,
+                createdAt: at,
+                updatedAt: at,
+              }),
+            catch: (e) => e,
+          });
+        }),
+      );
+
+      const answerFor = async (handle: string): Promise<unknown> => {
+        const res = await app.handle(
+          new Request(`http://localhost/graph/internal/profile-by-handle?handle=${handle}`, {
+            headers: { Authorization: `ARC ${token}` },
+          }),
+        );
+        expect(res.status).toBe(200);
+        return res.json();
+      };
+
+      expect(await answerFor("alice")).toEqual({
+        profileId: main,
+        handle: "alice",
+        displayName: null,
+        isMain: true,
+      });
+      expect(await answerFor("alice_work")).toEqual({
+        profileId: other,
+        handle: "alice_work",
+        displayName: null,
+        isMain: false,
+      });
+    });
+
     it("strips a leading @ and folds case before resolving", async () => {
       const { token } = await setupArcService();
       const alice = await registerProfile("alice@example.com", "alice");

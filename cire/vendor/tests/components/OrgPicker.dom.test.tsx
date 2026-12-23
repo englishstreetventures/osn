@@ -90,6 +90,9 @@ describe("OrgPicker", () => {
     renderPicker();
     await waitFor(() => expect(screen.getByText(/no organisations yet/i)).toBeInTheDocument());
     expect(screen.getByText(/vendors publish through an OSN organisation/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Cire uses your main profile, so make it with that one\./),
+    ).toBeInTheDocument();
 
     const out = screen.getByRole("link", { name: /create one in musubi/i });
     expect(out).toHaveAttribute("href", expect.stringContaining("/settings/organisations"));

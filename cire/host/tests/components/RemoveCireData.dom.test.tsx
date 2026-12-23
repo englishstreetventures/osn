@@ -1,3 +1,4 @@
+import { LEGAL_ENTITY } from "@shared/legal";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -301,24 +302,41 @@ describe("RemoveCireData and a wedding's payout account", () => {
     expect(screen.queryByRole("link", { name: "Money gifts" })).toBeNull();
   });
 
-  it("sends the person to the profile that holds a seat this session cannot open", async () => {
-    serve([heldPlan(true)], []);
-    render(() => (
-      <RemoveCireData
-        code="code_ok"
-        canOpen={() => false}
-        onOpen={() => {}}
-        onCancel={() => {}}
-        onDone={() => {}}
-      />
-    ));
-    expect(
-      await screen.findByText(
-        /To hand it over, sign in to Cire with the profile that holds this seat\./,
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Money gifts" })).toBeNull();
-  });
+  it.each([
+    [
+      "a wedding they alone own",
+      () => plan([ROSA], true),
+      "Another profile of your Musubi account holds this seat. Cire now opens with your main profile alone, so write to us at",
+      "to have it moved.",
+    ],
+    [
+      "a Stripe account they hold",
+      () => heldPlan(true),
+      "You connected the Stripe account money gifts are paid into. To hand it over, write to us at",
+      "",
+    ],
+  ])(
+    "asks the person to write to us about %s from another profile's seat",
+    async (_, served, before, after) => {
+      serve([served()], []);
+      render(() => (
+        <RemoveCireData
+          code="code_ok"
+          canOpen={() => false}
+          onOpen={() => {}}
+          onCancel={() => {}}
+          onDone={() => {}}
+        />
+      ));
+      const link = await screen.findByRole("link", { name: LEGAL_ENTITY.supportEmail });
+      expect(link.getAttribute("href")).toBe(`mailto:${LEGAL_ENTITY.supportEmail}`);
+      expect(link.closest("p")?.textContent?.trim()).toBe(
+        `${before} ${LEGAL_ENTITY.supportEmail}${after === "" ? "." : ` ${after}`}`,
+      );
+      expect(screen.queryByText(/sign in to Cire with/)).toBeNull();
+      expect(screen.queryByRole("link", { name: /Money gifts|Download wedding/ })).toBeNull();
+    },
+  );
 
   it("says where to hand the account over when the refusal brings no words of its own", async () => {
     serve([plan([], true), heldPlan(true)], [json({ error: "holds_payout_account" }, 409)]);

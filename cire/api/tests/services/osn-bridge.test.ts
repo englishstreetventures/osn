@@ -396,6 +396,31 @@ describe("createArcHandleResolver", () => {
     await expect(resolve("alice")).rejects.toThrow(/missing profileId/);
   });
 
+  it.each([
+    ["the main profile", { isMain: true }, { ok: true, profileId: "usr_alice", handle: "alice" }],
+    [
+      "another profile of an account",
+      { isMain: false },
+      { ok: false, reason: "profile_not_found" },
+    ],
+    ["a profile osn does not say it of", {}, { ok: true, profileId: "usr_alice", handle: "alice" }],
+  ] as const)("resolves %s by whether it can open Cire", async (_, main, expected) => {
+    const { privateKey } = await testKeyMaterial();
+    globalThis.fetch = mockFetch(
+      async () =>
+        new Response(JSON.stringify({ profileId: "usr_alice", handle: "alice", ...main }), {
+          status: 200,
+        }),
+    );
+
+    const resolve = createArcHandleResolver({
+      osnApiUrl: "https://osn.example",
+      arcPrivateKey: privateKey,
+      arcKeyId: "kid-1",
+    });
+    expect(await resolve("alice")).toEqual(expected);
+  });
+
   it("echoes the requested handle when osn omits it from the response", async () => {
     const { privateKey } = await testKeyMaterial();
     globalThis.fetch = mockFetch(
