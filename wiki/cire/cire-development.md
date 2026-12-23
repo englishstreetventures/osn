@@ -24,7 +24,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # Cire development guide
@@ -339,7 +339,7 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
 
 ## Type-check configs
 
-Four cire packages check their shipped source under a narrower config than their
+Five cire packages check their shipped source under a narrower config than their
 tests, so the compiler rejects what the runtime lacks. Each package's `typecheck`
 script runs both configs with `bun check` (`@cire/invites` checks its source
 through `scripts/astro-typecheck.ts`), and the test config sits at `tests/tsconfig.json` so

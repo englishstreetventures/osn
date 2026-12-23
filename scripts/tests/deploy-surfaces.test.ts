@@ -141,6 +141,7 @@ describe("which surfaces a change redeploys", () => {
       "cire/dietary/src/index.ts",
       ["cire_api", "cire_invites", "cire_host", "cire_vendor", "cire_landing"],
     ],
+    ["cire/places/src/index.ts", ["cire_api"]],
     ["cire/guest-email/src/index.ts", ["cire_api", "cire_invites", "cire_host"]],
     ["cire/theme/src/index.ts", ["cire_api", "cire_invites", "cire_host", "cire_vendor"]],
     ["cire/invite-frames/src/index.ts", ["cire_api", "cire_invites", "cire_host"]],
