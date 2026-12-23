@@ -326,16 +326,26 @@ pressed `Button` this way.
 
 ### A key on a `<select>`
 
-Do not press an arrow key to change a closed `<select>`. In Chromium on Linux
-it moves the value and fires `change`; on macOS it opens the menu, the value
-stays and no `change` fires, so the test passes in CI and fails on a Mac.
+Do not press an arrow key or `Home` to change a closed native `<select>`. In
+Chromium on Linux an arrow key moves the value and fires `change`. On macOS an
+up or down arrow opens the menu, and a left arrow or `Home` does nothing: the
+value stays and no `change` fires. A test that waits for the change then passes
+in CI and fails on a Mac, and a test that expects a pick to be ignored passes
+on a Mac without a pick.
+
 Press the first letter of the option instead. Chromium picks that option on the
-closed select on both, with real `input` and `change` events, and pressing the
-same letter again moves to the next option that starts with it.
-`HostsPanel.scope.browser.test.tsx` in `@cire/host` changes its select this
-way. Where the test is not about the keyboard, use `userEvent.selectOptions`.
-An ARIA combobox or listbox handles its own keys, so arrow keys work there on
-both.
+closed select, with real `input` and `change` events, and the same letter again
+moves to the next option that starts with it. Different letters typed within a
+second join into one prefix. Where the component should ignore or undo a pick,
+record each `change` in a capture listener on an ancestor and assert it, so the
+test proves there was a pick to ignore. `HostsPanel.scope.browser.test.tsx` in
+`@cire/host` does both.
+
+Where the test is not about the keyboard, use `userEvent.selectOptions`. A
+combobox or listbox the component draws itself handles its own keys, so arrow
+keys work there on both systems.
+
+*Measured 2026-12-23 — a throwaway test in `cire/host` that pressed `ArrowUp`, `ArrowLeft`, `Home` and a letter on a focused two-option `<select>`, `bunx --bun vitest run --project browser`, macOS on Apple silicon.*
 
 ### A failed fetch
 
