@@ -207,6 +207,27 @@ export async function loginSurfaces(flow: Flow, page: Page): Promise<void> {
  * The island's script is held on a fresh load, so the boot bar can be measured
  * before it goes.
  */
+export async function portalFavicons(flow: Flow, page: Page): Promise<void> {
+  for (const [portal, origin] of [
+    ["host", ORIGINS.cireHost],
+    ["vendor", ORIGINS.cireVendor],
+  ] as const) {
+    const served = await flow.step(`surfaces: fetch the ${portal} portal's favicon`, async () => {
+      const html = await (await page.request.get(`${origin}/login`)).text();
+      const link = /<link\b[^>]*\brel="icon"[^>]*>/.exec(html)?.[0] ?? "";
+      const href = /\bhref="([^"]+)"/.exec(link)?.[1];
+      if (!href) return "no icon link";
+      const icon = await page.request.get(new URL(href, origin).href);
+      return `${href} ${icon.status()} ${icon.headers()["content-type"]?.split(";")[0]}`;
+    });
+    flow.check(
+      `${portal} portal: the tab's icon is served as a drawing`,
+      "/favicon.svg 200 image/svg+xml",
+      served,
+    );
+  }
+}
+
 export async function wordmarkSwap(flow: Flow, page: Page): Promise<void> {
   const places = (marks: Locator) =>
     marks.evaluateAll((svgs) =>

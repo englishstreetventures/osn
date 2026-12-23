@@ -116,6 +116,8 @@ describe("_headers", () => {
       ["/*", "Cache-Control: no-store"],
       ["/_astro/*", "! Cache-Control"],
       ["/_astro/*", "Cache-Control: public, max-age=31536000, immutable"],
+      ["/favicon.svg", "! Cache-Control"],
+      ["/favicon.svg", "Cache-Control: public, max-age=86400"],
     ]);
   });
 });
