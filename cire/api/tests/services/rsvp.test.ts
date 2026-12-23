@@ -565,8 +565,12 @@ describe("the consent record of a reply that holds answers", () => {
   }
 
   it("keeps the RSVP record when the same guest ticks the dietary-only copy", async () => {
-    const { bo, reply, submit, hold, recordOf } = setUp("person");
+    const { db, bo, reply, submit, hold, recordOf } = setUp("person");
     await submit(reply(bo.id, rsvpTick));
+    db.update(rsvpsTable)
+      .set({ dietaryConsentAt: Temporal.Instant.from("2026-01-02T03:04:05Z") })
+      .where(eq(rsvpsTable.guestId, bo.id))
+      .run();
     const given = recordOf(bo.id);
     hold();
     await submit(reply(bo.id, { dietary: "Halal", dietaryConsent: true }));

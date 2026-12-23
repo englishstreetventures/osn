@@ -177,13 +177,13 @@ Import it only in code that uses Temporal, so a bundle grows only when it holds 
 
 Four apps read the clock through `@shared/rp-auth` and, in `cire/host`, `@shared/realtime`'s client. Both read it through `@shared/temporal/now`, so none of the four ships the polyfill:
 
-| App            | Measured                                                | Before    | After     | Growth |
-| -------------- | ------------------------------------------------------- | --------- | --------- | ------ |
-| `cire/host`    | `dist/_astro/*.js` and `*.css`, the bundle-size guard's | 579,865 B | 579,938 B | 73 B   |
-| `cire/vendor`  | `dist/_astro/*.js` and `*.css`, the bundle-size guard's | 191,295 B | 191,363 B | 68 B   |
-| `cire/invites` | `dist/client/**/*.js`, which the guard does not measure | 308,500 B | 308,689 B | 189 B  |
-| `cire/invites` | `dist/server`, the guard's; the Worker takes `workerd`  | 244,705 B | 244,859 B | 154 B  |
-| `pulse/web`    | `dist/**/*.js`; no guard                                | 256,823 B | 256,823 B | 0 B    |
+| App            | Measured                                                 | Before    | After     | Growth |
+| -------------- | -------------------------------------------------------- | --------- | --------- | ------ |
+| `cire/host`    | `dist/_astro/*.js` and `*.css`, the bundle-size guard's  | 579,865 B | 579,938 B | 73 B   |
+| `cire/vendor`  | `dist/_astro/*.js` and `*.css`, the bundle-size guard's  | 191,295 B | 191,363 B | 68 B   |
+| `cire/invites` | `dist/client/**/*.js`, which the guard does not measure  | 308,500 B | 308,689 B | 189 B  |
+| `cire/invites` | `dist/server`, the guard's; the Worker takes `workerd`   | 244,705 B | 244,859 B | 154 B  |
+| `pulse/web`    | `dist/**/*.js`; no guard                                 | 256,823 B | 256,823 B | 0 B    |
 
 _Measured 2026-12-18 — `bun run build` in each app, then the sum of `gzip -nc <file> | wc -c` over the files named; before is `shared/` at `33cb7706a`, before either package read Temporal, after is both packages on `@shared/temporal/now`. The same builds with the two packages on the main entry grew each browser total by 19,229–19,625 B, the polyfill._
 
@@ -299,11 +299,11 @@ _Measured 2026-12-23 — Vitest 5.1.2 through `bunx --bun` and `bun:test` 1.4.5:
 
 Three rules hold this, all at `error` ([[house-lint-rules]]):
 
-| Rule                                                | Refuses                                                                                                                                                                                                    | Where                                                                                                                                                                                            |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Rule                                                | Refuses                                                                                                                                                                                                    | Where                                   |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
 | `no-restricted-globals`, `no-restricted-properties` | `Temporal`, `globalThis.Temporal`, `window.Temporal` and `self.Temporal`                                                                                                                                   | everywhere but `shared/temporal/src/**`, the E2E suite clock (`tools/e2e/src/clock.mjs`) and the module its test hides `Temporal.Now` with (`tools/e2e/tests/support/temporal-out-of-reach.mjs`) |
-| `house/no-date`                                     | `new Date(…)`, `Date(…)`, `Date.now`, `Date.parse`, `Date.UTC`, also through `globalThis`, `window` and `self`, destructured (`const { now } = Date`), or passed to `Reflect.construct` or `Reflect.apply` | every path not on the off-list                                                                                                                                                                   |
-| `house/fake-temporal-with-date`                     | a `toFake` list holding `"Date"` without `"Temporal"`                                                                                                                                                      | everywhere                                                                                                                                                                                       |
+| `house/no-date`                                     | `new Date(…)`, `Date(…)`, `Date.now`, `Date.parse`, `Date.UTC`, also through `globalThis`, `window` and `self`, destructured (`const { now } = Date`), or passed to `Reflect.construct` or `Reflect.apply` | every path not on the off-list          |
+| `house/fake-temporal-with-date`                     | a `toFake` list holding `"Date"` without `"Temporal"`                                                                                                                                                      | everywhere                              |
 
 The off-list is one `overrides` entry in `oxlintrc.json` that turns `house/no-date` off for every path still calling `Date`: each package not yet moved, the paths of `cire/api` not yet moved, `cire/db/tests/`, `scripts/` and `.claude/mods/branch-gates/`. A path leaves the list when its code moves to Temporal; none joins it, so a new package gets the rule from its first commit. The entry straight after it turns the rule back on, file by file, for code that has moved inside a folder still on the list: add a file there once its last `Date` call goes. It must stay second, since the last match wins, and `no-date.test.ts` fails if it moves or names a file that does not exist. `house/fake-temporal-with-date` holds everywhere, moved or not: a test of an unmoved package still runs shared code that reads `Temporal.Now`. The `Date` type, `instanceof Date` and a `Date`'s own methods stay allowed: a value from a library is still a `Date`.
 

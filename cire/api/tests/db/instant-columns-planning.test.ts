@@ -273,6 +273,9 @@ describe("the time columns of the planning tables, in a write", () => {
     // @ts-expect-error -- a Date for a column that holds an instant
     const refused = () => bound(new Date(0), tasks.createdAt);
     expect(refused).toBeFunction();
+    // @ts-expect-error -- a Date for a column that holds an instant
+    const refusedRow: Pick<typeof tasks.$inferInsert, "createdAt"> = { createdAt: new Date(0) };
+    expect(refusedRow.createdAt).toBeInstanceOf(Date);
     expect(bound(EPOCH, rsvps.dietaryConsentAt).fieldAlias).toBe("dietary_consent_at");
   });
 
