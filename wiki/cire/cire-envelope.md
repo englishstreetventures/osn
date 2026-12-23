@@ -182,7 +182,7 @@ font, together. Then:
    them) and any `background-image` pointed at the blob.
 3. In the canvas's `paint` event, it allocates an `RGBA8` texture the size of the
    drawing buffer and copies the clone into it with `texElementSubImage2D`
-   (rows flipped for three's UVs). three 0.186's own `HTMLTexture` calls only the
+   (rows flipped for three's UVs). three 0.187's own `HTMLTexture` calls only the
    pre-155 `texElementImage2D`, so the scene wraps its own WebGL texture in
    `ExternalTexture`.
 
@@ -190,13 +190,19 @@ The overlay is painted from the moment it is added, looking exactly like the
 cover beneath it: a drawable child that is not painted has no paint record, and
 the upload throws.
 
-The card mesh is a window onto that texture: full width, its height growing.
-Inside the envelope it shows the hero's middle at a smaller scale; in `fill`
-the card and the window grow together until the plane is the viewport at
-`z = 0`, with the camera at `fitDistance` (half the viewport height over
-`tan(fov / 2)`). Colour management is off for the scene, every material sits in
-three's transparent list ordered by `renderOrder`, and at opacity 1 the texel
-reaches the screen unchanged.
+The card is a sheet that bends ([`card-paper.ts`](../../cire/envelope/src/scene/card-paper.ts))
+and a window onto that texture: full width, its height growing. Inside the
+envelope it shows the hero's middle at a smaller scale; in `fill` the card and
+the window grow together until the plane is the viewport at `z = 0`, with the
+camera at `fitDistance` (half the viewport height over `tan(fov / 2)`).
+
+The rest of the scene is lit; the card's light is a tint on each row of its
+points and its shadows a second sheet laid over it. Both reach zero in `done`,
+where the bend, the tilt and the paper edge are zero too. The texture is already
+in screen colour, so the card's material drops three's output conversion
+(`colorspace_fragment`), and the texel reaches the screen unchanged. Colours
+from the theme are `oklch()`, which three's `Color` cannot read: they are painted
+through a 2D canvas.
 
 The clone is made again at the start of `slide` from the live hero, so a title
 a returning household's restore changed is on the card when it lands; `done`
@@ -244,19 +250,23 @@ a vibration) and starts the opening; each tap after it steps the playback rate
 
 | Phase | Animation seconds |
 |---|---|
-| `breaking` (at least; longer only if the seal has not let go) | 0.45 |
-| `flap` | 0.55 |
+| `breaking` (at least; longer only if the seal has not let go) | 0.4 |
+| `flap` | 0.5 |
 | `slide` | 0.6 |
-| `fill` | 0.8 |
+| `fill` | 0.85 |
 
-Two quick taps land in about 0.8 s.
+The motion overlaps the phases: the flap takes 0.8 s to settle and the card
+0.78 s to rise, each running on into the phase after. While any of the card is
+above the fold, the flap is held behind it. Two quick taps, the second at 250 ms,
+land within 1000 ms, which the total of 2.35 s allows and 2.45 s would not.
 
-The seal is `buildSeal({ radius, flap, layers, font })`, returning
-`{ group, break(style), update(dt), setOpacity(alpha), dispose() }`. `break`
+The seal is `buildSeal({ radius, flap, drop, font })`, returning
+`{ group, break(style), update(dt), dispose() }`. `break`
 resolves once the seal has released the flap; the scene owns the clock and
 calls `update` with animation seconds already scaled by the rate, so a tap
-speeds the break too. A piece that rides the flap is attached to `flap` and
-takes the flap's layer. The three breaks:
+speeds the break too. A piece that rides the flap is attached to `flap`, a point
+on the flap under the seal that moves with its bend; a piece that falls is
+hidden once it is `drop` below. The three breaks:
 
 - **split** — a crack along the flap's edge; the upper half opens with the flap,
   the lower stays on the pocket.
@@ -271,9 +281,12 @@ The seal is a placeholder until the owner's references for the real one arrive.
 | Element | Choice |
 |---|---|
 | Ground | The invite's `--color-bg`: the cover, the overlay and the canvas's clear colour behind the scene |
-| Envelope | Warm ivory paper (`#f2ebdd` family), portrait on a portrait screen, landscape on a landscape one, a little over half the screen's height, below centre. Side and bottom flaps in slightly different shades with a soft edge shadow, fine paper grain: a 128-texel tile from a fixed seed, laid as a repeating pattern |
-| Liner | The open flap's inside: `--color-surface-raised` with a diagonal hatch in `--color-gold`, so it follows the couple's palette |
-| Seal (placeholder) | Crimson wax (`#7d1622`), an irregular poured rim, a pressed ring and a raised "C" in `--font-display`, lit by one key light. The guest site's link-preview card (`cire/invites/public/link-preview.png`, drawn by `cire/invites/scripts/link-preview.ts`) shows the same seal; a new seal redraws it |
+| Envelope | Warm ivory cotton paper (`#f5f0e6`), portrait on a portrait screen, landscape on a landscape one, a little over half the screen's height, near the middle while sealed. Four sheets a few pixels apart, with a V-shaped mouth, rounded folds and a swell while the card is inside. The surface is a 256-texel tile from fixed seeds, a colour map and a normal map: soft unevenness, fibres and grain |
+| Flap | Lifts from its tip, bends as it comes up and settles flat behind the card |
+| Liner | The open flap's inside and the pocket's back: `--color-surface-raised` with a diagonal hatch in `--color-gold` that shines like foil, inside a margin of bare paper, so it follows the couple's palette |
+| Light | One key light high and a little to the left, whose shadows fall on every sheet, the card and the ground; a soft fill from the sky; a weak light from behind |
+| Leaving | Nothing fades: the envelope drops away below the card, and falling wax leaves by the bottom of the screen |
+| Seal (placeholder) | Crimson wax (`#7d1622`), an irregular poured rim, a pressed ring and a raised "C" in `--font-display`. A domed solid, cut so the pieces of a break fill the whole seal, glossy where the die pressed and dull where it broke; its light is a painted matcap. The guest site's link-preview card (`cire/invites/public/link-preview.png`, drawn by `cire/invites/scripts/link-preview.ts`) draws its own flat seal in the same colours: change the two together |
 | Card | The hero, with a 5 px paper edge (`#fbf8f1`) that shrinks to nothing as it fills |
 | Prompt | "Open your invitation", `--font-body`, 0.8125 rem, 0.2 em tracking, upper case, `--color-text-muted`, near the bottom edge, fading in over 0.6 s |
 | Focus | A 2 px `--color-gold-ink` ring inset on the overlay's button whenever it has keyboard focus, in every phase (Enter and Space speed the opening up); the hero, focused once the cover goes, draws none |
@@ -296,10 +309,10 @@ only for a sealed page, so no other guest downloads `three`. `cire/invites`'s
 `build` runs `scripts/guard-no-scene-in-server.sh` after the bundle-size guard
 and fails if `WebGLRenderer` appears anywhere in `dist/server`.
 
-The scene chunk is **148,468 bytes** gzip (580,634 raw). What the Worker weighs,
+The scene chunk is **143,209 bytes** gzip (565,151 raw). What the Worker weighs,
 and its budget, are in [[bundle-size-guards]].
 
-*Measured 2026-12-22 — `bun run --cwd cire/invites build`, then `bun run scripts/guard-first-load.ts cire/invites`, which prints the chunk's gzip size; `wc -c` on `dist/client/_astro/scene.*.js` for the raw one*
+*Measured 2026-12-24 — `bun run --cwd cire/invites build`, then `bun run scripts/guard-first-load.ts cire/invites`, which prints the chunk's gzip size; `wc -c` on `dist/client/_astro/scene.*.js` for the raw one*
 
 `astro dev`'s toolbar audits every `<img>` by fetching its `src`, the card's
 `blob:` included, which logs a report-only `connect-src` line in development
@@ -322,7 +335,9 @@ only.
   within 1000 ms of page time on a frame that matches the hero at the new size
   and focus on the hero, the seen reload, peel by tap and crumble by Enter (its
   ring showing) from the replay button, each break read off
-  `data-envelope-break`, a hero with no image in the gala pack, reduced motion
+  `data-envelope-break` and photographed in its `flap`, `slide` and `fill`, the last
+  frame of every break matched to the hero (pixels that differ, and the mean
+  difference, so a card left a shade dark fails), a hero with no image in the gala pack, reduced motion
   and no API getting the page as it is, a refused scene module, a scene module
   and a first paint that come after the watchdog (the page inert meanwhile, and
   a replay's watchdog), the 6 s deadline, a lost WebGL context, a consent prompt
