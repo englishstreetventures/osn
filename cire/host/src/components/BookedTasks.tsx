@@ -29,17 +29,19 @@ export default function BookedTasks(props: {
       <p class="text-text text-ui-sm max-w-prose">
         Booked. Tick a task on your checklist if this finishes it.
       </p>
-      <For each={props.tasks}>
-        {(task) => (
-          <Checkbox
-            box="native"
-            size="sm"
-            checked={props.isDone(task.id)}
-            onChange={(done) => void tick(task, done)}
-            label={<span class="wrap-anywhere">{task.title}</span>}
-          />
-        )}
-      </For>
+      <div class="flex flex-col gap-2">
+        <For each={props.tasks}>
+          {(task) => (
+            <Checkbox
+              box="native"
+              size="sm"
+              checked={props.isDone(task.id)}
+              onChange={(done) => void tick(task, done)}
+              label={<span class="wrap-anywhere">{task.title}</span>}
+            />
+          )}
+        </For>
+      </div>
       <Show when={refused()}>
         <Notice size="inline" tone="danger" alert>
           Couldn't update that task. Try again.

@@ -5,12 +5,7 @@ import { Notice } from "@shared/ui/ui/notice";
 import { createEffect, createMemo, createSignal, flush, onSettled, Show, untrack } from "solid-js";
 
 import { isAuthExpired, redirectToLogin } from "../lib/api";
-import {
-  budgetAccessor,
-  type BudgetItemRow,
-  ensureBudget,
-  peekCachedBudget,
-} from "../lib/budget-store";
+import { budgetAccessor, type BudgetItemRow, ensureBudget } from "../lib/budget-store";
 import { addLine, budgetWriter, linkLine } from "../lib/budget-writes";
 import {
   enquiryErrorMessage,
@@ -28,8 +23,8 @@ import {
   loadMoreEnquiries,
   upsertCachedEnquiry,
 } from "../lib/enquiries-store";
-import { createLinePanel } from "../lib/line-panel";
-import { inBudgetText, linesOf, linkableLines, saidOfAdd } from "../lib/vendor-budget";
+import { createLinePanel, type LineAction } from "../lib/line-panel";
+import { inBudgetText, linesByVendor, linkableLines, saidOfAdd } from "../lib/vendor-budget";
 import { needsSignIn } from "../lib/wedding-read";
 import EnquiryInbox from "./EnquiryInbox";
 import EnquiryThread from "./EnquiryThread";
@@ -132,7 +127,11 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     }
   };
 
-  const budget = createMemo(budgetAccessor(props.weddingId));
+  const readBudget = budgetAccessor(props.weddingId);
+  const budget = createMemo(readBudget);
+  const linesOf = createMemo(() => linesByVendor(budget()));
+  const inBudget = (enquiry: EnquiryListItem) =>
+    props.currency === null ? null : inBudgetText(linesOf()(enquiry.vendorId), props.currency);
   const writer = untrack(() => budgetWriter(props.weddingId, authFetch));
   onSettled(() => {
     ensureBudget(props.weddingId, authFetch).catch((err) => {
@@ -142,43 +141,82 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
   const addButton = () => document.querySelector<HTMLElement>("[data-add-to-budget]");
   const choice = createLinePanel(addButton);
 
-  const nowInBudget = () => {
-    choice.close();
-    flush();
-    const active = document.activeElement;
-    if (active === document.body) document.querySelector<HTMLElement>("[data-in-budget]")?.focus();
+  const open = (id: string | null) => {
+    choice.drop(selectedId() ?? "");
+    setSelectedId(id);
   };
 
-  const addNewLine = async (enquiry: EnquiryListItem) => {
-    const answer = await choice.run(() =>
-      addLine(writer, () => postEnquiryToBudget(authFetch, props.weddingId, enquiry.id)),
-    );
+  const nowInBudget = (enquiryId: string) => {
+    if (selectedId() !== enquiryId) return;
+    choice.drop(enquiryId);
+    flush();
+    if (document.activeElement === document.body)
+      document.querySelector<HTMLElement>("[data-in-budget]")?.focus();
+  };
+  const answered = () => {
+    const enquiry = selectedEnquiry();
+    return enquiry && choice.isOpen(enquiry.id) && inBudget(enquiry) !== null ? enquiry.id : null;
+  };
+  createEffect(answered, (enquiryId) => {
+    if (enquiryId !== null) nowInBudget(enquiryId);
+  });
+
+  const addNewLine = async (enquiry: EnquiryListItem, as: LineAction) => {
+    const answer = await choice.run({
+      row: enquiry.id,
+      as,
+      closes: false,
+      send: () =>
+        addLine(writer, () => postEnquiryToBudget(authFetch, props.weddingId, enquiry.id)),
+    });
     if (!answer) return;
     toast.success(saidOfAdd(answer, props.currency));
-    nowInBudget();
+    nowInBudget(enquiry.id);
   };
 
   const linkToLine = async (enquiry: EnquiryListItem, line: BudgetItemRow) => {
-    if (await choice.run(() => linkLine(writer, line.id, enquiry.vendorId))) nowInBudget();
+    const linked = await choice.run({
+      row: enquiry.id,
+      as: "choose",
+      closes: false,
+      send: () => linkLine(writer, line.id, enquiry.vendorId),
+    });
+    if (linked) nowInBudget(enquiry.id);
+  };
+
+  const budgetNow = async () => {
+    await ensureBudget(props.weddingId, authFetch);
+    if (readBudget() === null) await ensureBudget(props.weddingId, authFetch);
+    return readBudget();
   };
 
   const handleAddToBudget = async (enquiry: EnquiryListItem) => {
+    const unread = "Couldn't check your budget, so nothing was added. Please try again.";
+    let held;
     try {
-      await ensureBudget(props.weddingId, authFetch);
+      held = await budgetNow();
     } catch (err) {
       if (needsSignIn(err)) return redirectToLogin();
-      toast.error("Couldn't check your budget, so nothing was added. Please try again.");
+      toast.error(unread);
       return;
     }
-    const read = peekCachedBudget(props.weddingId);
-    const older = read?.vendorLinks && linkableLines(budget(), enquiry.category).alike.length > 0;
-    if (older) {
+    if (held === null) {
+      toast.error(unread);
+      return;
+    }
+    if (held.vendorLinks && linkableLines(held, enquiry.category).alike.length > 0) {
+      if (selectedId() !== enquiry.id) {
+        toast.error(
+          `Nothing was added for ${enquiry.vendorName}: your budget has a line this could be. Open the enquiry to choose.`,
+        );
+        return;
+      }
       choice.show(enquiry.id);
       flush();
       document.querySelector<HTMLElement>("[data-line-choice] select")?.focus();
       return;
     }
-    await addNewLine(enquiry);
+    await addNewLine(enquiry, "add");
   };
 
   return (
@@ -200,7 +238,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
               currency={props.currency}
               canEdit={props.canEdit}
               selectedId={selectedId()}
-              onOpen={setSelectedId}
+              onOpen={open}
               hasMore={hasMore()}
               loadingMore={loadingMore()}
               onLoadMore={handleLoadMore}
@@ -226,23 +264,20 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
               ownProfileId={activeProfileId() ?? ""}
               currency={props.currency}
               canEdit={props.canEdit}
-              onBack={() => setSelectedId(null)}
+              onBack={() => open(null)}
               onSend={handleSend}
-              inBudget={
-                props.currency === null
-                  ? null
-                  : inBudgetText(linesOf(budget(), selectedEnquiry()!.vendorId), props.currency)
-              }
+              inBudget={inBudget(selectedEnquiry()!)}
               choice={
-                choice.isOpen(enquiryId)
+                choice.isOpen(enquiryId) && inBudget(selectedEnquiry()!) === null
                   ? linkableLines(budget(), selectedEnquiry()!.category)
                   : null
               }
-              saving={choice.saving()}
+              busy={choice.busy()}
+              out={choice.out(enquiryId)}
               refusal={choice.refusal()}
               onAddToBudget={() => void handleAddToBudget(selectedEnquiry()!)}
               onLinkLine={(line) => void linkToLine(selectedEnquiry()!, line)}
-              onNewLine={() => void addNewLine(selectedEnquiry()!)}
+              onNewLine={() => void addNewLine(selectedEnquiry()!, "choose")}
               onCancelChoice={choice.close}
             />
           )}

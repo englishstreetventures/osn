@@ -16,11 +16,11 @@ import { tasksToOffer } from "../lib/booking-tasks";
 import { budgetAccessor, clearVendorLinks, ensureBudget } from "../lib/budget-store";
 import { addVendorLine, budgetWriter, linkLine, patchLine } from "../lib/budget-writes";
 import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
-import { hideVendor, showVendor } from "../lib/deleted-vendors";
+import { hideVendor, isVendorDeleted, showVendor } from "../lib/deleted-vendors";
 import { markDirectoryListingLeft } from "../lib/directory-store";
 import { peekCachedEnquiries } from "../lib/enquiries-store";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
-import { createLinePanel } from "../lib/line-panel";
+import { createLinePanel, type LineAction } from "../lib/line-panel";
 import { formatMinor } from "../lib/money";
 import { createQuoteEntry } from "../lib/quote-entry";
 import { createRowEdit, createRowEdits, editRefusal, type SaveResult } from "../lib/row-edits";
@@ -35,7 +35,7 @@ import {
 } from "../lib/tasks-store";
 import { haptic } from "../lib/touch-feedback";
 import { deleteWithUndo, isReturning, returned } from "../lib/undo-delete";
-import { linesOf, linkableLines, saidOfAdd } from "../lib/vendor-budget";
+import { linesByVendor, linkableLines, saidOfAdd } from "../lib/vendor-budget";
 import {
   detailsOf,
   type VendorChanges,
@@ -122,6 +122,7 @@ export default function VendorsView(props: VendorsViewProps) {
   const [listingLoading, setListingLoading] = createSignal(false);
 
   const budget = createMemo(budgetAccessor(props.weddingId));
+  const linesOf = createMemo(() => linesByVendor(budget()));
   const [budgetUnread, setBudgetUnread] = createSignal(false);
   const writer = untrack(() => budgetWriter(props.weddingId, authFetch));
   const budgetToggle = (vendorId: string) =>
@@ -135,28 +136,45 @@ export default function VendorsView(props: VendorsViewProps) {
     });
   });
 
-  const addLine = async (v: VendorRow, name?: string) => {
-    const answer = await panel.run(() => addVendorLine(writer, v.id, name));
-    if (!answer) return;
-    toast.success(saidOfAdd(answer, props.currency));
-    panel.close();
+  const addLine = async (v: VendorRow, as: LineAction, name?: string) => {
+    const answer = await panel.run({
+      row: v.id,
+      as,
+      closes: true,
+      send: () => addVendorLine(writer, v.id, name),
+    });
+    if (answer) toast.success(saidOfAdd(answer, props.currency));
   };
 
-  const link = async (v: VendorRow, itemId: string) => {
-    if (await panel.run(() => linkLine(writer, itemId, v.id))) panel.close();
-  };
+  const linkTo = (v: VendorRow, itemId: string) =>
+    panel.run({
+      row: v.id,
+      as: "choose",
+      closes: true,
+      send: () => linkLine(writer, itemId, v.id),
+    });
 
-  const unlink = async (itemId: string) => {
-    if (!(await panel.run(() => linkLine(writer, itemId, null)))) return;
+  const unlink = async (v: VendorRow, itemId: string) => {
+    const unlinked = await panel.run({
+      row: v.id,
+      as: "unlink",
+      closes: false,
+      send: () => linkLine(writer, itemId, null),
+    });
+    if (!unlinked || !panel.isOpen(v.id)) return;
     flush();
     if (document.activeElement === document.body)
       document.querySelector<HTMLElement>("[data-vendor-budget] select")?.focus();
   };
 
   const takeQuote = async (v: VendorRow, itemId: string, quotedMinor: number) => {
-    const saved = await panel.run(() =>
-      patchLine(writer, itemId, { quotedMinor }, "Couldn't change that line's quote. Try again."),
-    );
+    const saved = await panel.run({
+      row: v.id,
+      as: "quote",
+      closes: false,
+      send: () =>
+        patchLine(writer, itemId, { quotedMinor }, "Couldn't change that line's quote. Try again."),
+    });
     if (!saved) return;
     flush();
     if (document.activeElement === document.body) budgetToggle(v.id)?.focus();
@@ -175,7 +193,14 @@ export default function VendorsView(props: VendorsViewProps) {
     const vendor = peekCachedVendors(props.weddingId)?.find((v) => v.id === vendorId);
     if (vendor?.status !== "booked") return;
     const matching = tasksToOffer(peekCachedTasks(props.weddingId) ?? [], vendor.category);
-    setBooked(matching.length > 0 ? { vendorId, tasks: matching } : null);
+    if (matching.length > 0) setBooked({ vendorId, tasks: matching });
+  };
+
+  const bookedWords = () => {
+    const offer = booked();
+    return offer && !isVendorDeleted(offer.vendorId)
+      ? "Booked. Some checklist tasks may be finished: see under the vendor."
+      : "";
   };
 
   const closeBooked = () => {
@@ -194,7 +219,7 @@ export default function VendorsView(props: VendorsViewProps) {
       if (rows)
         setCachedTasks(
           props.weddingId,
-          rows.map((t) => (t.id === task.id ? { ...t, status } : t)),
+          rows.map((t) => (t.id === task.id ? Object.assign({}, t, { status }) : t)),
         );
     };
     show(done ? "done" : "open");
@@ -366,7 +391,7 @@ export default function VendorsView(props: VendorsViewProps) {
     const url = vendorUrl(v.id);
     const { weddingId } = props;
     const enquired = peekCachedEnquiries(weddingId)?.some((enquiry) => enquiry.vendorId === v.id);
-    const held = linesOf(budget(), v.id).length;
+    const held = linesOf()(v.id).length;
     const stays =
       held === 0 ? "" : held === 1 ? " Its budget line stays." : ` Its ${held} budget lines stay.`;
     deleteWithUndo(
@@ -377,7 +402,10 @@ export default function VendorsView(props: VendorsViewProps) {
           : `Deleted “${v.name}”. Any enquiry with them goes too.${stays}`,
         undoName: `Undo deleting “${v.name}”`,
         restored: `Restored “${v.name}”`,
-        hide: () => hideVendor(v.id),
+        hide: () => {
+          panel.drop(v.id);
+          hideVendor(v.id);
+        },
         restore: () => {
           showVendor(v.id);
           if (peekCachedVendors(weddingId) === null) void reload();
@@ -475,9 +503,7 @@ export default function VendorsView(props: VendorsViewProps) {
           again.
         </Notice>
       </Show>
-      <p role="status" class="sr-only">
-        {booked() ? "Booked. Some checklist tasks may be finished: see under the vendor." : ""}
-      </p>
+      <output class="sr-only">{bookedWords()}</output>
 
       <Show when={props.canEdit}>
         <form onSubmit={addVendor} class={`${FIELD_BAR_CLASS} items-start`}>
@@ -652,9 +678,10 @@ export default function VendorsView(props: VendorsViewProps) {
                         {(snapshot) => (
                           <VendorBudgetFigures
                             quotedMinor={v().quotedMinor}
-                            lines={linesOf(snapshot(), v().id)}
+                            lines={linesOf()(v().id)}
                             snapshot={snapshot()}
                             currency={props.currency!}
+                            busy={panel.busy()}
                             onUse={
                               props.canEdit
                                 ? (line, quotedMinor) => void takeQuote(v(), line.id, quotedMinor)
@@ -682,13 +709,15 @@ export default function VendorsView(props: VendorsViewProps) {
                             <div class="pt-2" data-vendor-budget>
                               <VendorBudgetPanel
                                 vendorName={v().name}
-                                lines={linesOf(budget(), v().id)}
+                                lines={linesOf()(v().id)}
                                 linkable={linkableLines(budget(), v().category)}
-                                saving={panel.saving()}
+                                busy={panel.busy()}
+                                out={panel.out(v().id)}
                                 refusal={panel.refusal()}
-                                onAdd={(name) => void addLine(v(), name)}
-                                onLink={(line) => void link(v(), line.id)}
-                                onUnlink={(line) => void unlink(line.id)}
+                                onAdd={() => void addLine(v(), "add")}
+                                onNew={(name) => void addLine(v(), "choose", name)}
+                                onLink={(line) => void linkTo(v(), line.id)}
+                                onUnlink={(line) => void unlink(v(), line.id)}
                                 onCancel={panel.close}
                               />
                             </div>

@@ -21,6 +21,7 @@ import {
   spentSoFar,
   upcomingPayments,
 } from "../../src/lib/budget-store";
+import { ReadFailed } from "../../src/lib/wedding-read";
 
 const item = (over: Partial<BudgetItemRow>): BudgetItemRow => ({
   id: "bit_1",
@@ -259,7 +260,18 @@ describe("budget-store", () => {
     expect(hasCachedBudget("wed_1")).toBe(false);
   });
 
-  it("a generation-stale rejection still propagates but does not blank an entry a newer load owns", async () => {
+  it.each<[string, Error, (pending: Promise<boolean>) => Promise<unknown>]>([
+    [
+      "answers false, since the newer read speaks for the budget",
+      new Error("500"),
+      (pending) => expect(pending).resolves.toBe(false),
+    ],
+    [
+      "is still thrown when it means signing in again",
+      new ReadFailed("/budget", 401),
+      (pending) => expect(pending).rejects.toBeInstanceOf(ReadFailed),
+    ],
+  ])("a read replaced before it fails %s, and blanks nothing", async (_, refusal, answers) => {
     await ensureBudgetLoaded("wed_1", async () => snap({ items: [item({ id: "seed" })] }));
     invalidateBudget("wed_1");
 
@@ -267,7 +279,6 @@ describe("budget-store", () => {
     const gate = new Promise<void>((r) => {
       release = r;
     });
-    const refusal = new Error("403");
     const pending = ensureBudgetLoaded("wed_1", async () => {
       await gate;
       throw refusal;
@@ -276,7 +287,7 @@ describe("budget-store", () => {
     invalidateBudget("wed_1");
     release();
 
-    await expect(pending).rejects.toBe(refusal);
+    await answers(pending);
     expect(budgetAccessor("wed_1")()?.items.map((i) => i.id)).toEqual(["seed"]);
   });
 });
@@ -368,7 +379,7 @@ describe("per-head lines", () => {
 });
 
 describe("a line being deleted", () => {
-  const payment = (id: string, budgetItemId: string): PaymentRow => ({
+  const paymentOn = (id: string, budgetItemId: string): PaymentRow => ({
     id,
     budgetItemId,
     label: id,
@@ -380,7 +391,7 @@ describe("a line being deleted", () => {
   const both = () =>
     snap({
       items: [item({ id: "a", actualMinor: 500 }), item({ id: "b", actualMinor: 70 })],
-      payments: [payment("pa", "a"), payment("pb", "b")],
+      payments: [paymentOn("pa", "a"), paymentOn("pb", "b")],
     });
 
   it("is off every total and list with its payments, whichever read lands meanwhile", async () => {
@@ -401,7 +412,7 @@ describe("a line being deleted", () => {
     hideLine("a");
     landBudget("wed_1", (s) => ({
       ...s,
-      items: s.items.map((it) => (it.id === "a" ? { ...it, quotedMinor: 9 } : it)),
+      items: s.items.map((line) => (line.id === "a" ? { ...line, quotedMinor: 9 } : line)),
     }));
     showLine("a");
     expect(budgetAccessor("wed_1")()?.items.map((i) => [i.id, i.quotedMinor])).toEqual([

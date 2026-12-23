@@ -248,6 +248,24 @@ describe("planningExportService.budgetCsv", () => {
     expect(lines(after)[1]).toBe("Budget line,Florals,Arch,,,,,,,,,,,AUD,");
   });
 
+  it("names no vendor of another wedding, whatever a line's link says", async () => {
+    const db = freshDb();
+    db.insert(vendors)
+      .values({
+        id: "ven_theirs",
+        weddingId: OTHER,
+        name: "Their florist",
+        category: "florals",
+        createdAt: at(0),
+        updatedAt: at(0),
+      })
+      .run();
+    insertItem(db, { id: "bit_1", category: "florals", name: "Arch", sortOrder: 0 });
+    db.update(budgetItems).set({ vendorId: "ven_theirs" }).run();
+    const csv = await run(db, planningExportService.budgetCsv(BOOTSTRAP_WEDDING_ID));
+    expect(lines(csv)[1]).toBe("Budget line,Florals,Arch,,,,,,,,,,,AUD,");
+  });
+
   it("prices a per-head line on the guests expected while RSVPs are open", async () => {
     const db = freshDb();
     insertItem(db, {

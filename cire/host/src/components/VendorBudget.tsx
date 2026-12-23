@@ -3,44 +3,56 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, createUniqueId, For, Show } from "solid-js";
 
 import type { BudgetItemRow, BudgetSnapshot } from "../lib/budget-store";
 import { ROW_FORM_CLASS } from "../lib/form-field";
+import type { LineAction } from "../lib/line-panel";
 import { formatMinor } from "../lib/money";
 import { categoryLabel } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
-import { lineFigures, type LinkableLines, type QuoteGap, quoteGap } from "../lib/vendor-budget";
+import {
+  lineFigures,
+  type LinkableLines,
+  OLDER_LINE_WORDS,
+  type QuotesApart,
+  quotesApart,
+} from "../lib/vendor-budget";
 
 const NEW_LINE = "new";
 
 /** Two quotes that differ, both said, with the press that makes the line's theirs. */
 export function QuoteDifference(props: {
-  gap: QuoteGap;
+  apart: QuotesApart;
   currency: string;
+  /** Another write is out, so this one would not be sent. */
+  busy?: boolean;
   /** Absent for a viewer. */
   onUse?: (line: BudgetItemRow, quotedMinor: number) => void;
 }) {
   const money = (minor: number) => formatMinor(minor, props.currency);
   const ours = () => {
-    const { lines, ours: held } = props.gap;
+    const { lines, ours: held } = props.apart;
     if (lines > 1) return `Their ${lines} lines come to ${money(held ?? 0)}.`;
     return held === null ? "This line has none." : `This line's is ${money(held)}.`;
   };
   return (
     <p class="text-text-muted text-ui-sm" data-testid="quote-difference">
-      Their quote is {money(props.gap.theirs)}. {ours()}
-      <Show when={props.onUse && props.gap.line}>
+      Their quote is {money(props.apart.theirs)}. {ours()}
+      <Show when={props.onUse && props.apart.line}>
         {(line) => (
           <>
             {" "}
             <Button
               variant="link"
               type="button"
-              aria-label={`Use ${money(props.gap.theirs)} as the quote for ${line().name}`}
-              onClick={() => props.onUse?.(line(), props.gap.theirs)}
+              aria-label={`Use ${money(props.apart.theirs)} as the quote for ${line().name}`}
+              aria-disabled={props.busy ? "true" : undefined}
+              onClick={() => {
+                if (!props.busy) props.onUse?.(line(), props.apart.theirs);
+              }}
             >
-              Use {money(props.gap.theirs)}
+              Use {money(props.apart.theirs)}
             </Button>
           </>
         )}
@@ -56,6 +68,7 @@ export function VendorBudgetFigures(props: {
   lines: BudgetItemRow[];
   snapshot: BudgetSnapshot;
   currency: string;
+  busy: boolean;
   onUse?: (line: BudgetItemRow, quotedMinor: number) => void;
 }) {
   return (
@@ -68,8 +81,15 @@ export function VendorBudgetFigures(props: {
             </p>
           )}
         </For>
-        <Show when={quoteGap(props.quotedMinor, props.lines)}>
-          {(gap) => <QuoteDifference gap={gap()} currency={props.currency} onUse={props.onUse} />}
+        <Show when={quotesApart(props.quotedMinor, props.lines)}>
+          {(apart) => (
+            <QuoteDifference
+              apart={apart()}
+              currency={props.currency}
+              busy={props.busy}
+              onUse={props.onUse}
+            />
+          )}
         </Show>
       </div>
     </Show>
@@ -81,37 +101,51 @@ export function VendorBudgetFigures(props: {
  * is chosen when it opens, and nothing is sent until Save.
  */
 export function LineChoice(props: {
+  /** Why it is asked, read out with the list. */
+  reason: string;
   lines: LinkableLines;
   /** "A new line" is one of the answers. */
   offersNew: boolean;
   /** A new line has to be named: the vendor has one already. */
   newNeedsName: boolean;
+  /** It stands under Add to budget, so its Save is the second act. */
+  second?: boolean;
+  /** A write is out: nothing here can be sent. */
+  busy: boolean;
+  /** That write is this form's. */
   saving: boolean;
+  /** Why the last one was refused. */
+  refusal: string | null;
   onLink: (line: BudgetItemRow) => void;
   onNew: (name?: string) => void;
   onCancel: () => void;
 }) {
   const [chosen, setChosen] = createSignal("");
   const [name, setName] = createSignal("");
-  const [missing, setMissing] = createSignal<string | null>(null);
+  const [missing, setMissing] = createSignal<{ of: "line" | "name"; words: string } | null>(null);
   const names = () => chosen() === NEW_LINE && props.newNeedsName;
+  const reasonId = createUniqueId();
 
-  const refuse = (message: string) => {
+  const missingOf = (field: "line" | "name") => {
+    const now = missing();
+    return now?.of === field ? [now.words] : [];
+  };
+  const refuse = (of: "line" | "name", words: string) => {
     haptic("reject");
-    setMissing(message);
+    setMissing({ of, words });
   };
   const submit = (e: Event) => {
     e.preventDefault();
-    if (props.saving) return;
+    if (props.busy) return;
     setMissing(null);
-    if (chosen() === "") return refuse("Choose a line, or Cancel.");
+    if (chosen() === "") return refuse("line", "Choose a line, or Cancel.");
     if (chosen() === NEW_LINE) {
       if (!names()) return props.onNew();
-      if (!name().trim()) return refuse("A second line needs a name.");
+      if (!name().trim()) return refuse("name", "A second line needs a name.");
       return props.onNew(name().trim());
     }
     const line = [...props.lines.alike, ...props.lines.other].find((it) => it.id === chosen());
-    if (!line) return refuse("That line is no longer free. Choose another.");
+    if (!line) return refuse("line", "That line is no longer free. Choose another.");
     props.onLink(line);
   };
 
@@ -119,57 +153,74 @@ export function LineChoice(props: {
     <For each={lines}>{(line) => <option value={line.id}>{line.name}</option>}</For>
   );
   return (
-    <form onSubmit={submit} class="flex flex-wrap items-start gap-3">
-      <Field label="Budget line" class="w-56">
-        {(field) => (
-          <Select
-            {...field}
-            size="form-compact"
-            class="grid-cols-1"
-            value={chosen()}
-            onChange={(e) => setChosen(e.currentTarget.value)}
-          >
-            <option value="">Choose…</option>
-            <Show when={props.lines.alike.length > 0}>
-              <optgroup label={categoryLabel(props.lines.alike[0]!.category)}>
-                {options(props.lines.alike)}
-              </optgroup>
-            </Show>
-            <Show when={props.lines.other.length > 0}>
-              <optgroup label="Other categories">{options(props.lines.other)}</optgroup>
-            </Show>
-            <Show when={props.offersNew}>
-              <option value={NEW_LINE}>A new line</option>
-            </Show>
-          </Select>
-        )}
-      </Field>
-      <Show when={names()}>
-        <Field label="Name" hint="It starts with no quote." class="w-56">
+    <form onSubmit={submit} class="flex flex-col gap-3">
+      <p id={reasonId} class="text-text-muted text-ui-sm max-w-prose">
+        {props.reason}
+      </p>
+      <div class="flex flex-wrap items-start gap-3">
+        <Field label="Budget line" errors={missingOf("line")} class="w-56">
           {(field) => (
-            <Input
+            <Select
               {...field}
+              aria-describedby={[field["aria-describedby"], reasonId].filter(Boolean).join(" ")}
               size="form-compact"
-              maxlength={200}
-              value={name()}
-              onInput={(e) => setName(e.currentTarget.value)}
-            />
+              class="grid-cols-1"
+              value={chosen()}
+              onChange={(e) => {
+                setChosen(e.currentTarget.value);
+                setMissing(null);
+              }}
+            >
+              <option value="">Choose…</option>
+              <Show when={props.lines.alike.length > 0}>
+                <optgroup label={categoryLabel(props.lines.alike[0]!.category)}>
+                  {options(props.lines.alike)}
+                </optgroup>
+              </Show>
+              <Show when={props.lines.other.length > 0}>
+                <optgroup label="Other categories">{options(props.lines.other)}</optgroup>
+              </Show>
+              <Show when={props.offersNew}>
+                <option value={NEW_LINE}>A new line</option>
+              </Show>
+            </Select>
           )}
         </Field>
-      </Show>
-      <Show when={missing()}>
-        {(message) => (
-          <Notice size="inline" tone="danger" alert class="w-full">
-            {message()}
+        <Show when={names()}>
+          <Field
+            label="Name"
+            hint="It starts with no quote."
+            errors={missingOf("name")}
+            class="w-56"
+          >
+            {(field) => (
+              <Input
+                {...field}
+                size="form-compact"
+                maxlength={200}
+                value={name()}
+                onInput={(e) => {
+                  setName(e.currentTarget.value);
+                  setMissing(null);
+                }}
+              />
+            )}
+          </Field>
+        </Show>
+      </div>
+      <Show when={props.refusal}>
+        {(refusal) => (
+          <Notice size="inline" tone="danger" alert>
+            {refusal()}
           </Notice>
         )}
       </Show>
-      <div class="flex w-full items-center gap-2">
+      <div class="flex items-center gap-2">
         <Button
           type="submit"
-          variant="primary"
+          variant={props.second ? "outline" : "primary"}
           size="sm"
-          aria-disabled={props.saving ? "true" : undefined}
+          aria-disabled={props.busy ? "true" : undefined}
         >
           {props.saving ? "Saving…" : "Save"}
         </Button>
@@ -189,9 +240,14 @@ export function VendorBudgetPanel(props: {
   vendorName: string;
   lines: BudgetItemRow[];
   linkable: LinkableLines;
-  saving: boolean;
+  busy: boolean;
+  /** Which of the panel's controls has a write out. */
+  out: LineAction | null;
   refusal: string | null;
-  onAdd: (name?: string) => void;
+  /** The vendor's first line, made at one press. */
+  onAdd: () => void;
+  /** A new line, as the answer to the choice. */
+  onNew: (name?: string) => void;
   onLink: (line: BudgetItemRow) => void;
   onUnlink: (line: BudgetItemRow) => void;
   onCancel: () => void;
@@ -209,9 +265,9 @@ export function VendorBudgetPanel(props: {
               variant="link"
               type="button"
               aria-label={`Unlink ${line.name} from ${props.vendorName}`}
-              aria-disabled={props.saving ? "true" : undefined}
+              aria-disabled={props.busy ? "true" : undefined}
               onClick={() => {
-                if (!props.saving) props.onUnlink(line);
+                if (!props.busy) props.onUnlink(line);
               }}
             >
               Unlink
@@ -224,38 +280,36 @@ export function VendorBudgetPanel(props: {
           variant="primary"
           size="sm"
           type="button"
-          aria-disabled={props.saving ? "true" : undefined}
+          aria-disabled={props.busy ? "true" : undefined}
           onClick={() => {
-            if (!props.saving) props.onAdd();
+            if (!props.busy) props.onAdd();
           }}
         >
-          {props.saving ? "Adding…" : "Add to budget"}
+          {props.out === "add" ? "Adding…" : "Add to budget"}
         </Button>
       </Show>
       <Show when={choice()}>
-        <p class="text-text-muted text-ui-sm max-w-prose">
-          <Show
-            when={addsAtOnce()}
-            fallback={
-              props.lines.length > 0
-                ? "Link another line, or add one."
-                : "Your budget has a line this could be. Choose it, or add a new one."
-            }
-          >
-            Or link a line you already have.
-          </Show>
-        </p>
         <LineChoice
+          reason={
+            addsAtOnce()
+              ? "Or link a line you already have."
+              : props.lines.length > 0
+                ? "Link another line, or add one."
+                : OLDER_LINE_WORDS
+          }
           lines={props.linkable}
           offersNew={!addsAtOnce()}
           newNeedsName={props.lines.length > 0}
-          saving={props.saving}
+          second={addsAtOnce()}
+          busy={props.busy}
+          saving={props.out === "choose"}
+          refusal={props.refusal}
           onLink={props.onLink}
-          onNew={props.onAdd}
+          onNew={props.onNew}
           onCancel={props.onCancel}
         />
       </Show>
-      <Show when={props.refusal}>
+      <Show when={!choice() && props.refusal}>
         {(refusal) => (
           <Notice size="inline" tone="danger" alert>
             {refusal()}

@@ -8,12 +8,27 @@ import type { AddedLine } from "./budget-writes";
 import { isVendorDeleted } from "./deleted-vendors";
 import { formatMinor } from "./money";
 
-/** The vendor's lines, the first made first. */
-export function linesOf(snapshot: BudgetSnapshot | null, vendorId: string): BudgetItemRow[] {
-  return (snapshot?.items ?? [])
-    .filter((it) => it.vendorId === vendorId)
-    .toSorted((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+const NO_LINES: BudgetItemRow[] = [];
+
+/** Every vendor's lines, each list with the first made first. */
+export function linesByVendor(
+  snapshot: BudgetSnapshot | null,
+): (vendorId: string) => BudgetItemRow[] {
+  const lines = new Map<string, BudgetItemRow[]>();
+  for (const line of snapshot?.items ?? []) {
+    if (line.vendorId == null) continue;
+    const held = lines.get(line.vendorId);
+    if (held) held.push(line);
+    else lines.set(line.vendorId, [line]);
+  }
+  for (const held of lines.values())
+    held.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+  return (vendorId) => lines.get(vendorId) ?? NO_LINES;
 }
+
+/** The question asked of a wedding whose budget has a line in the vendor's category. */
+export const OLDER_LINE_WORDS =
+  "Your budget has a line this could be. Choose it, or add a new one.";
 
 /** The lines a vendor could be linked to: those with no vendor, or one being deleted. */
 export interface LinkableLines {
@@ -54,7 +69,7 @@ export function lineFigures(
 }
 
 /** The vendor's quote and what the budget has for them, where the two differ. */
-export type QuoteGap =
+export type QuotesApart =
   | { lines: 1; theirs: number; line: BudgetItemRow; ours: number | null }
   | { lines: number; theirs: number; line: null; ours: number };
 
@@ -62,7 +77,10 @@ export type QuoteGap =
  * `null` when they agree, or there is nothing to compare. Only a vendor with
  * one line has a line to put right; with more, which one is the couple's to say.
  */
-export function quoteGap(theirs: number | null, lines: readonly BudgetItemRow[]): QuoteGap | null {
+export function quotesApart(
+  theirs: number | null,
+  lines: readonly BudgetItemRow[],
+): QuotesApart | null {
   const [line] = lines;
   if (theirs === null || !line) return null;
   if (lines.length === 1) {

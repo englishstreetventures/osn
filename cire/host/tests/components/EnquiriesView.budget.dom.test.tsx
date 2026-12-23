@@ -4,7 +4,7 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import EnquiriesView from "../../src/components/EnquiriesView";
-import { __resetBudgetCache } from "../../src/lib/budget-store";
+import { __resetBudgetCache, clearVendorLinks, rereadBudget } from "../../src/lib/budget-store";
 import { __resetEnquiriesCache } from "../../src/lib/enquiries-store";
 import { formatMinor } from "../../src/lib/money";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
@@ -112,6 +112,98 @@ describe("adding an enquiry to the budget", () => {
     expect(server.writes()).toEqual([]);
   });
 
+  it("asks about the older line though the read it waited on was dropped for a newer one", async () => {
+    server.state.items = [lineRow({ name: "Table flowers" })];
+    const release = server.hold("GET /budget");
+    await show();
+    fireEvent.click(await add());
+    clearVendorLinks(WEDDING, "ven_gone", () => void rereadBudget(WEDDING, server.authFetch));
+    release();
+    expect(await screen.findByLabelText("Budget line")).toBeInTheDocument();
+    expect(server.writes()).toEqual([]);
+  });
+
+  it("adds nothing while no read has come back for good", async () => {
+    const first = server.hold("GET /budget");
+    await show();
+    fireEvent.click(await add());
+    clearVendorLinks(WEDDING, "ven_gone");
+    const second = server.hold("GET /budget");
+    first();
+    await waitFor(() => expect(server.reads("/budget")).toBe(2));
+    clearVendorLinks(WEDDING, "ven_gone");
+    second();
+    await waitFor(() => expect(messages()).toHaveLength(1));
+    expect(messages()[0]).toMatch(/^Couldn't check your budget, so nothing was added/);
+    expect(server.writes()).toEqual([]);
+  });
+
+  it("says a refused add in a toast, and still offers it", async () => {
+    await show();
+    server.refuse("POST /enquiries/enq_1/add-to-budget", 500);
+    fireEvent.click(await add());
+    await waitFor(() => expect(messages()).toEqual(["Couldn't add that line. Try again."]));
+    expect(await add()).toBeInTheDocument();
+  });
+
+  it("says a refused answer in the question, which stays open", async () => {
+    server.state.items = [lineRow({ name: "Table flowers" })];
+    await show();
+    fireEvent.click(await add());
+    const select = await screen.findByLabelText<HTMLSelectElement>("Budget line");
+    expect(select).toHaveAccessibleDescription(
+      "Your budget has a line this could be. Choose it, or add a new one.",
+    );
+    server.refuse("PUT /budget/items/bit_1/vendor", 409, { error: "line_has_another_vendor" });
+    fireEvent.change(select, { target: { value: "bit_1" } });
+    const form = select.closest("form")!;
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(await within(form).findByRole("alert")).toHaveTextContent(
+      "Someone else has just linked that line to another vendor.",
+    );
+    expect(messages()).toEqual([]);
+  });
+
+  it("takes the question away once a co-host has put the vendor in the budget", async () => {
+    server.state.items = [lineRow({ name: "Table flowers" })];
+    await show();
+    fireEvent.click(await add());
+    const select = await screen.findByLabelText("Budget line");
+    server.state.items[0]!.vendorId = "ven_1";
+    await rereadBudget(WEDDING, server.authFetch);
+    const said = await screen.findByText(`In your budget at ${aud(480_000)}`);
+    expect(select).not.toBeInTheDocument();
+    await waitFor(() => expect(said).toHaveFocus());
+  });
+
+  it("asks nothing on another enquiry, and says that nothing was added", async () => {
+    server.state.enquiries.push(
+      enquiryRow({ id: "enq_2", vendorId: "ven_2", vendorName: "Fern", quotedMinor: 90_000 }),
+    );
+    server.state.items = [lineRow({ name: "Table flowers" })];
+    const release = server.hold("GET /budget");
+    await show();
+    fireEvent.click(await add());
+    fireEvent.click(await screen.findByRole("button", { name: /Fern/ }));
+    release();
+    await waitFor(() => expect(messages()).toHaveLength(1));
+    expect(messages()[0]).toMatch(/^Nothing was added for Bower & Bloom/);
+    expect(screen.queryByLabelText("Budget line")).not.toBeInTheDocument();
+    expect(server.writes()).toEqual([]);
+  });
+
+  it("closes the question when another enquiry is opened", async () => {
+    server.state.enquiries.push(enquiryRow({ id: "enq_2", vendorId: "ven_2", vendorName: "Fern" }));
+    server.state.items = [lineRow({ name: "Table flowers" })];
+    await show();
+    fireEvent.click(await add());
+    await screen.findByLabelText("Budget line");
+    fireEvent.click(await screen.findByRole("button", { name: /Fern/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Bower & Bloom/ }));
+    expect(await add()).toBeInTheDocument();
+    expect(screen.queryByLabelText("Budget line")).not.toBeInTheDocument();
+  });
+
   it("works with an API that sends neither marker nor line, and reads the budget again", async () => {
     server.state.vendorLinks = false;
     server.state.items = [lineRow({ name: "Table flowers" })];
@@ -129,7 +221,6 @@ describe("adding an enquiry to the budget", () => {
     ];
     await show(false);
     expect(await screen.findByText("In your budget: 2 lines")).toBeInTheDocument();
-    server.state.items = [];
     expect(screen.queryByRole("button", { name: "Add to budget" })).not.toBeInTheDocument();
   });
 });

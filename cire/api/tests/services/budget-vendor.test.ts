@@ -12,6 +12,7 @@ import {
   LineHasAnotherVendor,
 } from "../../src/services/budget";
 import { vendorsService, VendorNotInWedding } from "../../src/services/vendors";
+import { beforeStatement } from "../test-helpers";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -164,6 +165,29 @@ describe("budgetService.addVendorLine", () => {
       VendorNotInWedding,
     );
     expect(lines()).toHaveLength(0);
+  });
+
+  it.each([undefined, "Extra garlands"])(
+    "refuses a vendor deleted between the read and the write, for the name %p",
+    async (name) => {
+      beforeStatement(db, /insert into "budget_items"/i, () =>
+        db.delete(vendors).where(eq(vendors.id, FLORIST)).run(),
+      );
+      expect(await refusal(add({ name }))).toBeInstanceOf(VendorNotInWedding);
+      expect(lines()).toHaveLength(0);
+    },
+  );
+
+  it("keeps no quote when the caller says there is none", async () => {
+    expect((await run(add({ quotedMinor: null }))).item.quotedMinor).toBeNull();
+  });
+
+  it("counts only its own category and wedding when it takes its place", async () => {
+    await plainLine();
+    await plainLine();
+    await plainLine(OTHER);
+    expect((await run(add({ vendorId: BAND }))).item.sortOrder).toBe(0);
+    expect((await run(add())).item.sortOrder).toBe(2);
   });
 });
 

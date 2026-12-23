@@ -15,7 +15,14 @@ import { and, asc, desc, eq, exists, isNull, ne, notExists, or, sql } from "driz
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
-import { type Db, DbService, bound, commitGroupedBatches, dbQuery } from "../db";
+import {
+  type Db,
+  DbService,
+  bound,
+  commitBatchResults,
+  commitGroupedBatches,
+  dbQuery,
+} from "../db";
 import { displayRank } from "../lib/display-rank";
 import { isRsvpClosed } from "../lib/rsvp-deadline";
 import { isServiceCategory, SERVICE_CATEGORY_KEYS } from "../lib/service-categories";
@@ -65,6 +72,13 @@ export interface BudgetItemDto {
   /** The wedding's vendor the line is with, or `null`. */
   vendorId: string | null;
 }
+
+/**
+ * What a write to a line's link answers with: the line's own columns. The
+ * events and headcount of a per-head line are read from elsewhere, and a link
+ * changes neither.
+ */
+type LinkedLineDto = Omit<BudgetItemDto, "eventIds" | "headcount">;
 
 /** One of the wedding's events, as the per-head event picker lists it. */
 interface BudgetEventDto {
@@ -180,7 +194,7 @@ interface AddVendorLineInput {
   vendorId: string;
   /** A further line, under a name of its own. Absent: the vendor's first line. */
   name?: string;
-  /** The first line's quote. Absent: the vendor's own. */
+  /** The first line's quote, `null` for none. Absent: the vendor's own. */
   quotedMinor?: number | null;
 }
 
@@ -207,7 +221,7 @@ interface PaymentRow {
   createdAt: Temporal.Instant;
 }
 
-const toItemDto = (r: ItemRow, perHead: PerHeadFields): BudgetItemDto => ({
+const toLinkedLineDto = (r: ItemRow): LinkedLineDto => ({
   id: r.id,
   weddingId: r.weddingId,
   category: r.category,
@@ -220,9 +234,13 @@ const toItemDto = (r: ItemRow, perHead: PerHeadFields): BudgetItemDto => ({
   createdAt: r.createdAt.epochMilliseconds,
   updatedAt: r.updatedAt.epochMilliseconds,
   unitPriceMinor: r.unitPriceMinor,
+  vendorId: r.vendorId,
+});
+
+const toItemDto = (r: ItemRow, perHead: PerHeadFields): BudgetItemDto => ({
+  ...toLinkedLineDto(r),
   eventIds: perHead.eventIds,
   headcount: perHead.headcount,
-  vendorId: r.vendorId,
 });
 
 const toPaymentDto = (r: PaymentRow): PaymentDto => ({
@@ -448,6 +466,14 @@ const linesWith = (db: Db, weddingId: string, vendorId: string) =>
     .from(budgetItems)
     .where(and(eq(budgetItems.vendorId, vendorId), eq(budgetItems.weddingId, weddingId)));
 
+const endOfCategory = (db: Db, weddingId: string, category: ServiceCategory) =>
+  sql<number>`${db
+    .select({ next: sql`coalesce(max(${budgetItems.sortOrder}), -1) + 1` })
+    .from(budgetItems)
+    .where(and(eq(budgetItems.weddingId, weddingId), eq(budgetItems.category, category)))}`.as(
+    "next_sort_order",
+  );
+
 function nextSortOrder(
   weddingId: string,
   category: ServiceCategory,
@@ -578,7 +604,13 @@ export const budgetService = {
             db
               .select({ item: budgetItems, vendorName: vendors.name })
               .from(budgetItems)
-              .leftJoin(vendors, eq(budgetItems.vendorId, vendors.id))
+              .leftJoin(
+                vendors,
+                and(
+                  eq(budgetItems.vendorId, vendors.id),
+                  eq(vendors.weddingId, budgetItems.weddingId),
+                ),
+              )
               .where(eq(budgetItems.weddingId, weddingId))
               .orderBy(...lineOrder)
               .limit(limit)
@@ -706,65 +738,49 @@ export const budgetService = {
 
       const category = isServiceCategory(vendor.category) ? vendor.category : "other";
       const first = input.name === undefined;
+      const quotedMinor = input.quotedMinor === undefined ? vendor.quotedMinor : input.quotedMinor;
       const now = Temporal.Now.instant();
-      const row: ItemRow = {
-        id: `bit_${crypto.randomUUID()}`,
-        weddingId,
-        category,
-        name: input.name ?? vendor.name,
-        estimateMinor: null,
-        quotedMinor: first ? (input.quotedMinor ?? vendor.quotedMinor) : null,
-        actualMinor: null,
-        unitPriceMinor: null,
-        perHeadEventIds: null,
-        notes: null,
-        sortOrder: yield* nextSortOrder(weddingId, category),
-        createdAt: now,
-        updatedAt: now,
-        vendorId,
-      };
-      const written = yield* dbQuery(() =>
-        db
-          .insert(budgetItems)
-          .select(
-            db
-              .select({
-                id: bound(row.id, budgetItems.id),
-                weddingId: bound(row.weddingId, budgetItems.weddingId),
-                category: bound(row.category, budgetItems.category),
-                name: bound(row.name, budgetItems.name),
-                estimateMinor: bound(row.estimateMinor, budgetItems.estimateMinor),
-                quotedMinor: bound(row.quotedMinor, budgetItems.quotedMinor),
-                actualMinor: bound(row.actualMinor, budgetItems.actualMinor),
-                unitPriceMinor: bound(row.unitPriceMinor, budgetItems.unitPriceMinor),
-                perHeadEventIds: bound(row.perHeadEventIds, budgetItems.perHeadEventIds),
-                notes: bound(row.notes, budgetItems.notes),
-                sortOrder: bound(row.sortOrder, budgetItems.sortOrder),
-                createdAt: bound(row.createdAt, budgetItems.createdAt),
-                updatedAt: bound(row.updatedAt, budgetItems.updatedAt),
-                vendorId: bound(row.vendorId, budgetItems.vendorId),
-              })
-              .from(sql`(select 1)`)
-              .where(
-                and(
-                  vendorInWedding(db, weddingId, vendorId),
-                  first ? notExists(linesWith(db, weddingId, vendorId)) : undefined,
-                ),
+      const insert = db
+        .insert(budgetItems)
+        .select(
+          db
+            .select({
+              id: bound(`bit_${crypto.randomUUID()}`, budgetItems.id),
+              weddingId: bound(weddingId, budgetItems.weddingId),
+              category: bound(category, budgetItems.category),
+              name: bound(input.name ?? vendor.name, budgetItems.name),
+              estimateMinor: bound(null, budgetItems.estimateMinor),
+              quotedMinor: bound(first ? quotedMinor : null, budgetItems.quotedMinor),
+              actualMinor: bound(null, budgetItems.actualMinor),
+              unitPriceMinor: bound(null, budgetItems.unitPriceMinor),
+              perHeadEventIds: bound(null, budgetItems.perHeadEventIds),
+              notes: bound(null, budgetItems.notes),
+              sortOrder: endOfCategory(db, weddingId, category),
+              createdAt: bound(now, budgetItems.createdAt),
+              updatedAt: bound(now, budgetItems.updatedAt),
+              vendorId: bound(vendorId, budgetItems.vendorId),
+            })
+            .from(sql`(select 1)`)
+            .where(
+              and(
+                vendorInWedding(db, weddingId, vendorId),
+                first ? notExists(linesWith(db, weddingId, vendorId)) : undefined,
               ),
-          )
-          .returning({ id: budgetItems.id })
-          .all(),
-      );
-      if (written.length > 0) return { item: toItemDto(row, FIXED_LINE), created: true };
-
-      const [held] = yield* dbQuery(() =>
-        linesWith(db, weddingId, vendorId)
-          .orderBy(asc(budgetItems.createdAt), asc(budgetItems.id))
-          .limit(1)
-          .all(),
-      );
-      if (!held) return yield* Effect.fail(new VendorNotInWedding());
-      return { item: yield* describeItem(weddingId, held as ItemRow), created: false };
+            ),
+        )
+        .returning();
+      const oldest = linesWith(db, weddingId, vendorId)
+        .orderBy(asc(budgetItems.createdAt), asc(budgetItems.id))
+        .limit(1);
+      const [written, held] = (yield* dbQuery(() => commitBatchResults(db, [insert, oldest]))) as [
+        ItemRow[],
+        ItemRow[],
+      ];
+      const [made] = written;
+      if (made) return { item: toItemDto(made, FIXED_LINE), created: true };
+      const [line] = held;
+      if (!line || !first) return yield* Effect.fail(new VendorNotInWedding());
+      return { item: yield* describeItem(weddingId, line), created: false };
     }).pipe(Effect.withSpan("cire.budget.addVendorLine"));
   },
 
@@ -780,7 +796,7 @@ export const budgetService = {
     vendorId: string | null;
     from: string | null;
   }): Effect.Effect<
-    BudgetItemDto,
+    LinkedLineDto,
     BudgetItemNotInWedding | VendorNotInWedding | LineHasAnotherVendor,
     DbService
   > {
@@ -806,19 +822,22 @@ export const budgetService = {
           .returning()
           .all(),
       );
-      if (updated) return yield* describeItem(weddingId, updated as ItemRow);
+      if (updated) return toLinkedLineDto(updated as ItemRow);
 
-      yield* requireItem(weddingId, itemId);
-      if (vendorId !== null) {
-        const [vendor] = yield* dbQuery(() =>
-          db
-            .select({ id: vendors.id })
-            .from(vendors)
-            .where(and(eq(vendors.id, vendorId), eq(vendors.weddingId, weddingId)))
-            .all(),
-        );
-        if (!vendor) return yield* Effect.fail(new VendorNotInWedding());
-      }
+      const [seen] = yield* dbQuery(() =>
+        db
+          .select({
+            line: sql<number>`${itemInWedding(db, weddingId, itemId)}`,
+            vendor:
+              vendorId === null
+                ? sql<number>`1`
+                : sql<number>`${vendorInWedding(db, weddingId, vendorId)}`,
+          })
+          .from(sql`(select 1)`)
+          .all(),
+      );
+      if (!seen?.line) return yield* Effect.fail(new BudgetItemNotInWedding());
+      if (!seen.vendor) return yield* Effect.fail(new VendorNotInWedding());
       return yield* Effect.fail(new LineHasAnotherVendor());
     }).pipe(Effect.withSpan("cire.budget.linkVendor"));
   },

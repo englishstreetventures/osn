@@ -1,8 +1,9 @@
 import Button from "@cire/ui/button";
+import Loading from "@cire/ui/loading";
 import { Field } from "@shared/ui/ui/field";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, For, Match, Show, Switch } from "solid-js";
 
 import type { BudgetItemRow } from "../lib/budget-store";
 import { ROW_FORM_CLASS } from "../lib/form-field";
@@ -11,7 +12,9 @@ import type { VendorRow } from "../lib/vendors-store";
 
 /**
  * Which vendor a budget line is with. It opens on the vendor the line has, or
- * on nobody: a match by name or category is listed first and never chosen.
+ * on nobody: a match by name or category is listed first and never chosen. Save
+ * sends only a choice that was made, since "No vendor" also stands for a vendor
+ * this page cannot name. The view holds the choice, above rows it draws again.
  */
 export default function BudgetVendor(props: {
   item: BudgetItemRow;
@@ -19,13 +22,19 @@ export default function BudgetVendor(props: {
   vendors: VendorRow[] | null;
   vendorsFailed: boolean;
   linkedTo: string | null;
+  /** What has been chosen since it opened: a vendor's id, `""` for nobody. */
+  picked: string | null;
+  onPick: (vendorId: string) => void;
+  /** A write is out: nothing here can be sent. */
+  busy: boolean;
+  /** That write is this form's. */
   saving: boolean;
   refusal: string | null;
   onSave: (vendorId: string | null) => void;
   onCancel: () => void;
 }) {
-  const [picked, setPicked] = createSignal<string | null>(null);
-  const chosen = () => picked() ?? props.linkedTo ?? "";
+  const held = () => props.linkedTo ?? "";
+  const chosen = () => props.picked ?? held();
   const alike = createMemo(() =>
     (props.vendors ?? []).filter((v) => v.category === props.item.category),
   );
@@ -37,20 +46,27 @@ export default function BudgetVendor(props: {
   );
   const submit = (e: Event) => {
     e.preventDefault();
-    if (!props.saving) props.onSave(chosen() || null);
+    if (props.busy) return;
+    if (chosen() === held()) return props.onCancel();
+    props.onSave(chosen() || null);
   };
   return (
     <form onSubmit={submit} aria-label={`Vendor for ${props.item.name}`} class={ROW_FORM_CLASS}>
       <Show
         when={props.vendors?.length}
         fallback={
-          <p class="text-text-muted text-ui-sm w-full">
-            {props.vendors !== null
-              ? "No vendors yet. Add them in Vendors, then link this line."
-              : props.vendorsFailed
-                ? "Couldn't load your vendors. Refresh to try again."
-                : "Loading your vendors…"}
-          </p>
+          <Switch fallback={<Loading label="Loading your vendors…" />}>
+            <Match when={props.vendors !== null}>
+              <p class="text-text-muted text-ui-sm w-full">
+                No vendors yet. Add them in Vendors, then link this line.
+              </p>
+            </Match>
+            <Match when={props.vendorsFailed}>
+              <Notice size="inline" tone="danger" alert class="w-full">
+                Couldn't load your vendors. Refresh to try again.
+              </Notice>
+            </Match>
+          </Switch>
         }
       >
         <Field label="Vendor" class="w-56">
@@ -60,7 +76,7 @@ export default function BudgetVendor(props: {
               size="form-compact"
               class="grid-cols-1"
               value={chosen()}
-              onChange={(e) => setPicked(e.currentTarget.value)}
+              onChange={(e) => props.onPick(e.currentTarget.value)}
             >
               <option value="">No vendor</option>
               <Show when={alike().length > 0}>
@@ -86,7 +102,7 @@ export default function BudgetVendor(props: {
             type="submit"
             variant="primary"
             size="sm"
-            aria-disabled={props.saving ? "true" : undefined}
+            aria-disabled={props.busy ? "true" : undefined}
           >
             {props.saving ? "Saving…" : "Save"}
           </Button>

@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import {
   BOOTSTRAP_WEDDING_ID,
+  budgetItems,
   directoryVendors,
   events,
   families,
@@ -914,6 +915,18 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/add-to-budget", 
     });
     expect(again.status).toBe(200);
     expect(await again.json()).toMatchObject({ budgetItemId: body.budgetItemId, created: false });
+  });
+
+  it("returns 404, and adds nothing, when the vendor goes while the add is on its way", async () => {
+    const { app, db } = buildApp();
+    const opened = await openClaimed(app);
+    beforeStatement(db, /insert into "budget_items"/i, () => db.delete(vendors).run());
+    const res = await req(app, `${enquiriesPath}/${opened.id}/add-to-budget`, {
+      method: "POST",
+      profileId: BOOTSTRAP_OWNER,
+    });
+    expect(res.status).toBe(404);
+    expect(db.select().from(budgetItems).all()).toEqual([]);
   });
 
   it("returns 404 for another wedding's enquiry (cross-tenant)", async () => {

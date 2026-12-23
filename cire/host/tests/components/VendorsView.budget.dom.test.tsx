@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import BudgetView from "../../src/components/BudgetView";
 import VendorsView from "../../src/components/VendorsView";
-import { __resetBudgetCache, invalidateBudget } from "../../src/lib/budget-store";
+import { __resetBudgetCache, ensureBudget, invalidateBudget } from "../../src/lib/budget-store";
 import { formatMinor } from "../../src/lib/money";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import {
@@ -51,8 +51,8 @@ const openPanel = async (name?: string) => {
 const figures = () => screen.queryAllByTestId("vendor-budget-line").map((el) => el.textContent);
 const choose = (panel: HTMLElement, value: string) =>
   fireEvent.change(within(panel).getByLabelText("Budget line"), { target: { value } });
-const press = (within_: HTMLElement, name: string) =>
-  fireEvent.click(within(within_).getByRole("button", { name }));
+const press = (panel: HTMLElement, name: string) =>
+  fireEvent.click(within(panel).getByRole("button", { name }));
 const undo = (name: string) =>
   toasts()
     .find((t) => t.action?.ariaLabel === `Undo deleting “${name}”`)!
@@ -70,7 +70,9 @@ describe("a vendor's line in the budget", () => {
       expect(figures()).toEqual([`In the budget: Bower & Bloom · quote ${aud(480_000)}`]),
     );
     expect(server.writes()).toEqual(["POST /vendors/ven_1/budget-lines"]);
-    expect(toasts().map((t) => t.message)).toEqual([`Added to budget at ${aud(480_000)}`]);
+    await waitFor(() =>
+      expect(toasts().map((t) => t.message)).toEqual([`Added to budget at ${aud(480_000)}`]),
+    );
     expect(await toggle()).toHaveFocus();
     expect(await toggle()).toHaveAttribute("aria-expanded", "false");
   });
@@ -195,7 +197,6 @@ describe("a vendor's line in the budget", () => {
     const panel = await openPanel();
     invalidateBudget(WEDDING);
     const release = server.hold("GET /budget");
-    const { ensureBudget } = await import("../../src/lib/budget-store");
     const old = ensureBudget(WEDDING, server.authFetch);
     press(panel, "Add to budget");
     await waitFor(() => expect(figures()).toHaveLength(1));
@@ -205,7 +206,85 @@ describe("a vendor's line in the budget", () => {
     expect(figures()).toHaveLength(1);
   });
 
-  it("offers no link when the API sends no marker for it, or the budget was not read", async () => {
+  it("says the budget could not be read, and offers nothing that needs it", async () => {
+    server.refuse("GET /budget", 500);
+    show();
+    expect(await screen.findByText(/^Couldn't load your budget/)).toBeInTheDocument();
+    expect(await screen.findByText("Bower & Bloom")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Budget for/ })).not.toBeInTheDocument();
+  });
+
+  it("ties what is missing, and why it is asked, to the field", async () => {
+    server.state.items = [lineRow({ vendorId: "ven_1" })];
+    show();
+    const panel = await openPanel();
+    const line = within(panel).getByLabelText("Budget line");
+    expect(line).toHaveAccessibleDescription("Link another line, or add one.");
+    press(panel, "Save");
+    await waitFor(() => expect(line).toHaveAttribute("aria-invalid", "true"));
+    expect(line).toHaveAccessibleDescription(
+      "Choose a line, or Cancel. Link another line, or add one.",
+    );
+    choose(panel, "new");
+    await waitFor(() => expect(line).not.toHaveAttribute("aria-invalid"));
+    press(panel, "Save");
+    const name = await within(panel).findByLabelText("Name");
+    await waitFor(() =>
+      expect(name).toHaveAccessibleDescription(
+        "A second line needs a name. It starts with no quote.",
+      ),
+    );
+    fireEvent.input(name, { target: { value: "A" } });
+    await waitFor(() => expect(name).toHaveAccessibleDescription("It starts with no quote."));
+  });
+
+  it("says a chosen line that has gone is no longer free, and sends nothing", async () => {
+    server.state.items = [lineRow()];
+    show();
+    const panel = await openPanel();
+    choose(panel, "bit_1");
+    server.state.items = [lineRow({ id: "bit_2", name: "Arch" })];
+    invalidateBudget(WEDDING);
+    await ensureBudget(WEDDING, server.authFetch);
+    press(panel, "Save");
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(
+      "That line is no longer free. Choose another.",
+    );
+    expect(server.writes()).toEqual([]);
+  });
+
+  it("says only the pressed button is working, and holds the others", async () => {
+    server.state.items = [lineRow({ name: "Hall", category: "venue" })];
+    show();
+    const panel = await openPanel();
+    const release = server.hold("POST /vendors/ven_1/budget-lines");
+    press(panel, "Add to budget");
+    expect(await within(panel).findByRole("button", { name: "Adding…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    const other = within(panel).getByRole("button", { name: "Save" });
+    expect(other).toHaveAttribute("aria-disabled", "true");
+    choose(panel, "bit_1");
+    fireEvent.click(other);
+    release();
+    await waitFor(() => expect(figures()).toHaveLength(1));
+    expect(server.writes()).toHaveLength(1);
+  });
+
+  it("closes from Cancel, and from its own button, with focus on that button", async () => {
+    server.state.items = [lineRow({ vendorId: "ven_1" })];
+    show();
+    press(await openPanel(), "Cancel");
+    expect(await toggle()).toHaveFocus();
+    const panel = await openPanel();
+    within(panel).getByLabelText("Budget line").focus();
+    fireEvent.click(await toggle());
+    await waitFor(() => expect(panel).not.toBeInTheDocument());
+    expect(await toggle()).toHaveFocus();
+  });
+
+  it("offers no link when the API sends no marker for it", async () => {
     server.state.vendorLinks = false;
     show();
     await screen.findByText("Bower & Bloom");
@@ -214,8 +293,82 @@ describe("a vendor's line in the budget", () => {
   });
 });
 
+describe("an answer that comes after the page has moved on", () => {
+  const fern = () => vendorRow({ id: "ven_2", name: "Fern", quotedMinor: 90_000 });
+  const typed = async () => {
+    const panel = await openPanel("Fern");
+    choose(panel, "new");
+    const name = await within(panel).findByLabelText<HTMLInputElement>("Name");
+    fireEvent.input(name, { target: { value: "Arch hire" } });
+    return { panel, name };
+  };
+
+  it("leaves another vendor's panel, and what is typed in it, open", async () => {
+    server.state.vendors.push(fern());
+    server.state.items = [lineRow({ id: "bit_f", vendorId: "ven_2", quotedMinor: 90_000 })];
+    show();
+    const release = server.hold("POST /vendors/ven_1/budget-lines");
+    press(await openPanel(), "Add to budget");
+    const { panel, name } = await typed();
+    release();
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    expect(panel).toBeInTheDocument();
+    expect(name.value).toBe("Arch hire");
+  });
+
+  it("says a refusal for one vendor in a toast while another's panel is open", async () => {
+    server.state.vendors = [vendorRow({ quotedMinor: 500_000 }), fern()];
+    server.state.items = [
+      lineRow({ vendorId: "ven_1" }),
+      lineRow({ id: "bit_f", vendorId: "ven_2", quotedMinor: 90_000 }),
+    ];
+    show();
+    const { panel } = await typed();
+    server.refuse("PATCH /budget/items/bit_1", 500);
+    fireEvent.click(screen.getByRole("button", { name: /^Use / }));
+    await waitFor(() =>
+      expect(toasts().map((t) => t.message)).toEqual([
+        "Couldn't change that line's quote. Try again.",
+      ]),
+    );
+    expect(within(panel).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["the view has gone", () => cleanup()],
+    [
+      "the vendor is being deleted",
+      () => fireEvent.click(screen.getByRole("button", { name: "Delete Bower & Bloom" })),
+    ],
+  ])("says a refusal in a toast once %s", async (_, leave) => {
+    server.state.items = [lineRow()];
+    show();
+    const panel = await openPanel();
+    server.refuse("PUT /budget/items/bit_1/vendor", 500);
+    const release = server.hold("PUT /budget/items/bit_1/vendor");
+    choose(panel, "bit_1");
+    press(panel, "Save");
+    leave();
+    release();
+    await waitFor(() =>
+      expect(toasts().map((t) => t.message)).toContain("Couldn't link that line. Try again."),
+    );
+  });
+});
+
 describe("two quotes that differ", () => {
   const notes = () => screen.queryAllByTestId("quote-difference").map((el) => el.textContent);
+
+  it("stay as they were, and say so, when the change is refused", async () => {
+    server.state.vendors = [vendorRow({ quotedMinor: 500_000 })];
+    server.state.items = [lineRow({ vendorId: "ven_1", quotedMinor: 420_000 })];
+    show();
+    server.refuse("PATCH /budget/items/bit_1", 500);
+    fireEvent.click(await screen.findByRole("button", { name: /^Use / }));
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    expect(notes()).toHaveLength(1);
+    expect(server.state.items[0]!.quotedMinor).toBe(420_000);
+  });
 
   it("are both said, and the line takes theirs only when the couple press", async () => {
     server.state.vendors = [vendorRow({ quotedMinor: 500_000 })];
@@ -273,8 +426,19 @@ describe("two quotes that differ", () => {
 });
 
 describe("deleting one end of a link", () => {
+  const fern = () => vendorRow({ id: "ven_2", name: "Fern", quotedMinor: null });
+  const linkToFern = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Vendor for Flowers" }));
+    const select = await screen.findByLabelText("Vendor");
+    fireEvent.change(select, { target: { value: "ven_2" } });
+    press(select.closest("form")!, "Save");
+    await waitFor(() =>
+      expect(server.sent.at(-1)).toMatchObject({ body: { vendorId: "ven_2", from: null } }),
+    );
+  };
   it("a vendor: the budget keeps the line, without them, and Undo links it again", async () => {
     server.state.items = [lineRow({ vendorId: "ven_1" })];
+    server.state.vendors.push(fern());
     show();
     showBudget();
     const named = () => screen.queryByTestId("line-vendor");
@@ -292,9 +456,47 @@ describe("deleting one end of a link", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete Bower & Bloom" }));
     expire();
     await waitFor(() => expect(server.writes()).toEqual(["DELETE /vendors/ven_1"]));
-    fireEvent.click(await screen.findByRole("button", { name: "Vendor for Flowers" }));
-    expect(named()).not.toBeInTheDocument();
     expect(server.state.items).toMatchObject([{ vendorId: null, quotedMinor: 480_000 }]);
+    await linkToFern();
+    await waitFor(() => expect(named()).toHaveTextContent("With Fern"));
+  });
+
+  it("a line, then Undo: it is back with its vendor, and nothing was sent", async () => {
+    server.state.items = [lineRow({ vendorId: "ven_1" })];
+    show();
+    showBudget();
+    await waitFor(() => expect(figures()).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Delete item" }));
+    await waitFor(() => expect(figures()).toEqual([]));
+    undo("Flowers");
+    await waitFor(() =>
+      expect(figures()).toEqual([`In the budget: Flowers · quote ${aud(480_000)}`]),
+    );
+    expect(screen.getByTestId("line-vendor")).toHaveTextContent("With Bower & Bloom");
+    expect(server.writes()).toEqual([]);
+  });
+
+  it("both of a vendor's lines: an add sees each delete through, then makes one", async () => {
+    server.state.items = [
+      lineRow({ vendorId: "ven_1" }),
+      lineRow({ id: "bit_2", name: "Arch", vendorId: "ven_1", createdAt: 2 }),
+    ];
+    show();
+    showBudget();
+    await waitFor(() => expect(figures()).toHaveLength(2));
+    for (const cross of screen.getAllByRole("button", { name: "Delete item" }))
+      fireEvent.click(cross);
+    await waitFor(() => expect(figures()).toEqual([]));
+    press(await openPanel(), "Add to budget");
+    await waitFor(() => expect(figures()).toHaveLength(1));
+    expect(server.writes()).toEqual([
+      "POST /vendors/ven_1/budget-lines",
+      "DELETE /budget/items/bit_1",
+      "POST /vendors/ven_1/budget-lines",
+      "DELETE /budget/items/bit_2",
+      "POST /vendors/ven_1/budget-lines",
+    ]);
+    expect(server.state.items.map((line) => line.id)).toEqual(["bit_new1"]);
   });
 
   it("a line: it leaves the vendor's row, and an add meanwhile makes one new line", async () => {
@@ -338,11 +540,12 @@ describe("deleting one end of a link", () => {
     await waitFor(() => expect(server.writes()).toHaveLength(1));
     letDelete!();
     await waitFor(() => expect(figures()).toHaveLength(1));
-    expect(server.state.items.map((it) => it.id)).toEqual(["bit_new1"]);
+    expect(server.state.items.map((line) => line.id)).toEqual(["bit_new1"]);
   });
 
   it("a line, then its vendor for good, then Undo of the line: it is back with no vendor", async () => {
     server.state.items = [lineRow({ vendorId: "ven_1" })];
+    server.state.vendors.push(fern());
     show();
     showBudget();
     await waitFor(() => expect(figures()).toHaveLength(1));
@@ -351,12 +554,11 @@ describe("deleting one end of a link", () => {
     toast.dismiss(toasts().find((t) => String(t.message).includes("Bower"))!.id);
     await waitFor(() => expect(server.writes()).toEqual(["DELETE /vendors/ven_1"]));
     undo("Flowers");
-    fireEvent.click(await screen.findByRole("button", { name: "Vendor for Flowers" }));
-    expect(screen.queryByTestId("line-vendor")).not.toBeInTheDocument();
+    await linkToFern();
   });
 
   it("a vendor on their toast: their line can go to another, and Undo leaves it there", async () => {
-    server.state.vendors.push(vendorRow({ id: "ven_2", name: "Fern", quotedMinor: null }));
+    server.state.vendors.push(fern());
     server.state.items = [lineRow({ vendorId: "ven_1" })];
     show();
     await waitFor(() => expect(figures()).toHaveLength(1));
@@ -367,9 +569,12 @@ describe("deleting one end of a link", () => {
     await waitFor(() =>
       expect(server.sent.at(-1)?.body).toEqual({ vendorId: "ven_2", from: "ven_1" }),
     );
+    await waitFor(() => expect(figures()).toHaveLength(1));
     undo("Bower & Bloom");
-    await screen.findByText("Bower & Bloom");
-    expect(figures()).toEqual([`In the budget: Flowers · quote ${aud(480_000)}`]);
-    expect(server.state.items[0]!.vendorId).toBe("ven_2");
+    const rowOf = async (name: string) => within((await screen.findByText(name)).closest("li")!);
+    expect((await rowOf("Bower & Bloom")).queryByTestId("vendor-budget-line")).toBeNull();
+    expect((await rowOf("Fern")).getByTestId("vendor-budget-line")).toHaveTextContent(
+      `In the budget: Flowers · quote ${aud(480_000)}`,
+    );
   });
 });

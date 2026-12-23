@@ -9,6 +9,7 @@ const FLOW = "cire-registry-money";
 const WEDDING_API = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}`;
 const ADD_URL = `${WEDDING_API}/enquiries/${quoted.enquiryId}/add-to-budget`;
 const UNDO_WINDOW_MS = 5_000;
+const FURTHER_LINE = "Arch hire";
 const SUPPLIERS_TASK = "Book the suppliers you most want";
 
 const linked = (): string =>
@@ -47,8 +48,9 @@ const vendorId = (): string =>
 /**
  * The quoted vendor's budget line, made from their enquiry in the step before,
  * followed from both views: asked for again, their quote changed and taken, a
- * payment made, booked with a checklist task finished, and the vendor deleted
- * with the line and its payment left. `page` is signed in as the owner.
+ * payment made, booked with a checklist task finished, a further line named,
+ * unlinked and linked again, and the vendor deleted with both lines and the
+ * payment left. `page` is signed in as the owner.
  */
 export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   const again = await flow.step("cire-api: add the same quote to the budget again", async () => {
@@ -75,10 +77,13 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   });
   flow.check("booking the suppliers is still to do", "open", suppliersTask());
 
-  const line = page
-    .getByTestId(`budget-${quoted.category}`)
-    .getByRole("listitem")
-    .filter({ hasText: quoted.name });
+  const lineOf = (name: string) =>
+    page
+      .getByTestId(`budget-${quoted.category}`)
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("button", { name: `Vendor for ${name}`, exact: true }) });
+  const line = lineOf(quoted.name);
+  const further = lineOf(FURTHER_LINE);
   const vendor = page.getByRole("listitem").filter({
     has: page.getByRole("button", { name: `Delete ${quoted.name}`, exact: true }),
   });
@@ -155,6 +160,52 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
     await shoot(page, FLOW, "host-budget-linked.png");
   });
 
+  await flow.step("My vendors: name a further line", async () => {
+    await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/vendors`);
+    await vendor.getByRole("button", { name: `Budget for ${quoted.name}`, exact: true }).click();
+    const panel = vendor.getByRole("group", { name: `${quoted.name} in the budget`, exact: true });
+    await panel.getByLabel("Budget line", { exact: true }).selectOption({ label: "A new line" });
+    await panel.getByLabel("Name", { exact: true }).fill(FURTHER_LINE);
+    await panel.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(panel).toHaveCount(0);
+    await expect(figures).toHaveCount(2);
+  });
+  flow.check(
+    "the further line has its own name and no quote",
+    `${FURTHER_LINE} - with ${quoted.name}; ${quoted.name} 500000 with ${quoted.name}`,
+    linked(),
+  );
+
+  const pickVendor = async (label: string) => {
+    await further.getByRole("button", { name: `Vendor for ${FURTHER_LINE}`, exact: true }).click();
+    const form = further.getByRole("form", { name: `Vendor for ${FURTHER_LINE}`, exact: true });
+    await form.getByLabel("Vendor", { exact: true }).selectOption({ label });
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(form).toHaveCount(0);
+  };
+
+  await flow.step("the Budget: unlink the further line", async () => {
+    await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/budget`);
+    await expect(further.getByTestId("line-vendor")).toContainText(quoted.name);
+    await pickVendor("No vendor");
+    await expect(further.getByTestId("line-vendor")).toHaveCount(0);
+  });
+  flow.check(
+    "the unlinked line stays, with nobody",
+    `${FURTHER_LINE} - with nobody; ${quoted.name} 500000 with ${quoted.name}`,
+    linked(),
+  );
+
+  await flow.step("the Budget: link it again", async () => {
+    await pickVendor(quoted.name);
+    await expect(further.getByTestId("line-vendor")).toContainText(quoted.name);
+  });
+  flow.check(
+    "the line is linked again",
+    `${FURTHER_LINE} - with ${quoted.name}; ${quoted.name} 500000 with ${quoted.name}`,
+    linked(),
+  );
+
   const removed = await flow.step("My vendors: delete them, toast run out", async () => {
     const id = vendorId();
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/vendors`);
@@ -171,6 +222,10 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   });
   flow.check("cire-api deletes the vendor", 200, removed.status);
   flow.check("the line names no vendor", 0, removed.named);
-  flow.check("the line stays, with nobody", `${quoted.name} 500000 with nobody`, linked());
+  flow.check(
+    "both lines stay, with nobody",
+    `${FURTHER_LINE} - with nobody; ${quoted.name} 500000 with nobody`,
+    linked(),
+  );
   flow.check("its payment stays", "Deposit 100000", payments());
 }

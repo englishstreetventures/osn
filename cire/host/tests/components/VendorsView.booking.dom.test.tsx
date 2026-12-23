@@ -1,4 +1,4 @@
-import { resetToasts } from "@shared/toast";
+import { resetToasts, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -53,6 +53,8 @@ const setStatus = async (value: string) =>
 const offer = () => screen.queryByRole("group", { name: "Tasks this booking may finish" });
 const boxes = () => within(offer()!).getAllByRole<HTMLInputElement>("checkbox");
 
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 describe("booking a vendor", () => {
   it("offers the matching tasks unticked, and finishes only the one the couple tick", async () => {
     show();
@@ -74,11 +76,73 @@ describe("booking a vendor", () => {
         ["tsk_v", "open", null],
       ]),
     );
-    expect(boxes().map((box) => box.checked)).toEqual([true, false]);
+    await waitFor(() => expect(boxes().map((box) => box.checked)).toEqual([true, false]));
 
     fireEvent.click(within(offer()!).getByRole("button", { name: "Done" }));
     expect(offer()).not.toBeInTheDocument();
     expect(await screen.findByLabelText("Status for Bower & Bloom")).toHaveFocus();
+  });
+
+  it("an untick opens the task again, with the date the server gives it", async () => {
+    server.state.tasks = [taskRow({ dueAt: "2026-03-01" })];
+    show();
+    await setStatus("booked");
+    await waitFor(() => expect(offer()).toBeInTheDocument());
+    fireEvent.click(boxes()[0]!);
+    await waitFor(() => expect(boxes()[0]).toBeChecked());
+    server.state.tasks[0]!.dueAt = "2026-05-01";
+    fireEvent.click(boxes()[0]!);
+    await waitFor(() =>
+      expect(peekCachedTasks(WEDDING)).toMatchObject([
+        { status: "open", completedAt: null, dueAt: "2026-05-01" },
+      ]),
+    );
+    expect(server.sent.at(-1)).toMatchObject({ path: "/tasks/tsk_1", body: { status: "open" } });
+    await waitFor(() => expect(boxes()[0]).not.toBeChecked());
+  });
+
+  it("an untick pressed before the tick is answered stays", async () => {
+    show();
+    await setStatus("booked");
+    await waitFor(() => expect(offer()).toBeInTheDocument());
+    const tick = server.hold("PATCH /tasks/tsk_1");
+    const untick = server.hold("PATCH /tasks/tsk_1");
+    fireEvent.click(boxes()[0]!);
+    fireEvent.click(boxes()[0]!);
+    tick();
+    await waitFor(() => expect(server.writes()).toHaveLength(3));
+    expect(peekCachedTasks(WEDDING)![0]).toMatchObject({ status: "open", completedAt: null });
+    untick();
+    await waitFor(() => expect(boxes()[0]).not.toBeChecked());
+  });
+
+  it("a booking that matches nothing leaves another vendor's offer open", async () => {
+    server.state.vendors.push(
+      vendorRow({ id: "ven_2", name: "The Hall", category: "venue", sortOrder: 1 }),
+    );
+    server.state.tasks = [taskRow()];
+    show();
+    await setStatus("booked");
+    await waitFor(() => expect(offer()).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText("Status for The Hall"), { target: { value: "booked" } });
+    await waitFor(() => expect(server.writes()).toHaveLength(2));
+    await settled();
+    expect(offer()).toBeInTheDocument();
+  });
+
+  it("says nothing of the offer while its vendor is being deleted, and says it again on Undo", async () => {
+    show();
+    await setStatus("booked");
+    const said = () =>
+      screen.getAllByRole("status").filter((el) => el.textContent?.startsWith("Booked."));
+    await waitFor(() => expect(said()).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Delete Bower & Bloom" }));
+    await waitFor(() => expect(said()).toHaveLength(0));
+    toasts()
+      .find((t) => t.action)!
+      .action!.onClick();
+    await waitFor(() => expect(said()).toHaveLength(1));
+    expect(offer()).toBeInTheDocument();
   });
 
   it("Not now leaves every task open", async () => {
@@ -121,6 +185,9 @@ describe("booking a vendor", () => {
     expect(server.reads("/tasks")).toBe(0);
     await setStatus("booked");
     await waitFor(() => expect(peekCachedTasks(WEDDING)).toHaveLength(3));
+    await settled();
+    expect(offer()).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Booked\. Some/)).not.toBeInTheDocument();
     await setStatus("contacted");
     await waitFor(() => expect(server.writes()).toHaveLength(3));
     expect(offer()).not.toBeInTheDocument();

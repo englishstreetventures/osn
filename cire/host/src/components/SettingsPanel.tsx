@@ -257,8 +257,9 @@ export default function SettingsPanel(props: SettingsPanelProps) {
       if (registry && registry.currency !== body.wedding.currency) {
         invalidateRegistry(props.weddingId);
       }
-      const budget = peekCachedBudget(props.weddingId);
-      if (budget && budget.currency !== body.wedding.currency) invalidateBudget(props.weddingId);
+      if (peekCachedBudget(props.weddingId)?.currency !== body.wedding.currency) {
+        invalidateBudget(props.weddingId);
+      }
       seed(body.wedding);
       props.onWeddingUpdated?.({
         displayName: body.wedding.displayName,

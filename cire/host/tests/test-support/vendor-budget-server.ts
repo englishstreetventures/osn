@@ -126,6 +126,7 @@ export function createVendorBudgetServer() {
     tasks: [] as TaskRow[],
     enquiries: [] as EnquiryListItem[],
     vendorLinks: true as boolean,
+    budgetTotalMinor: null as number | null,
   };
   const sent: Sent[] = [];
   const refusals: Array<{ of: string; status: number; body: unknown }> = [];
@@ -135,7 +136,7 @@ export function createVendorBudgetServer() {
   const snapshot = (): BudgetSnapshot => ({
     items: structuredClone(state.items),
     payments: structuredClone(state.payments),
-    budgetTotalMinor: null,
+    budgetTotalMinor: state.budgetTotalMinor,
     currency: "AUD",
     events: [],
     rsvpsClosed: false,
@@ -153,7 +154,8 @@ export function createVendorBudgetServer() {
       id: `bit_new${made}`,
       name: name ?? vendor.name,
       category: vendor.category,
-      quotedMinor: name === undefined ? (quotedMinor ?? vendor.quotedMinor) : null,
+      quotedMinor:
+        name === undefined ? (quotedMinor === undefined ? vendor.quotedMinor : quotedMinor) : null,
       createdAt: 100 + made,
       vendorId,
     });
@@ -166,6 +168,36 @@ export function createVendorBudgetServer() {
     if (!item) return json({ error: "budget_item_not_found" }, 404);
     Object.assign(item, body, { updatedAt: item.updatedAt + 1 });
     return json({ item });
+  };
+
+  const patchLine = (id: string, body: Record<string, unknown>) => {
+    const perHead = body["perHead"] as { unitPriceMinor: number } | undefined;
+    const priced = perHead ?? state.items.find((it) => it.id === id)?.unitPriceMinor;
+    if (!priced) return editLine(id, body);
+    return editLine(id, {
+      ...body,
+      estimateMinor: null,
+      perHead: undefined,
+      ...(perHead && { unitPriceMinor: perHead.unitPriceMinor }),
+      headcount: { expected: 2, confirmed: 1 },
+    });
+  };
+
+  const payment = (method: string, path: string, body: Record<string, unknown>) => {
+    const [, , , budgetItemId, , id] = path.split("/");
+    const held = state.payments.find((p) => p.id === id);
+    if (method === "POST") {
+      made += 1;
+      const added = paymentRow({ ...body, id: `pay_new${made}`, budgetItemId: budgetItemId! });
+      state.payments.push(added);
+      return json({ payment: added });
+    }
+    if (method === "PATCH") {
+      Object.assign(held!, { paidAt: body["paid"] ? 9 : null });
+      return json({ payment: held });
+    }
+    state.payments = state.payments.filter((p) => p.id !== id);
+    return json({ ok: true });
   };
 
   const linkLine = (id: string, body: { vendorId: string | null; from: string | null }) => {
@@ -203,8 +235,25 @@ export function createVendorBudgetServer() {
     }
     if (method === "PUT" && path.endsWith("/vendor"))
       return linkLine(path.split("/")[3]!, patch as { vendorId: string | null; from: string });
+    if (path.includes("/payments")) return payment(method, path, patch);
+    if (method === "PATCH" && path === "/budget/items/reorder") {
+      const order = patch["orderedIds"] as string[];
+      for (const item of state.items)
+        if (order.includes(item.id)) item.sortOrder = order.indexOf(item.id);
+      return json({ ok: true });
+    }
+    if (method === "PUT" && path === "/budget/total") {
+      state.budgetTotalMinor = patch["budgetTotalMinor"] as number | null;
+      return json({ ok: true });
+    }
+    if (method === "POST" && path === "/budget/items") {
+      made += 1;
+      const item = lineRow({ quotedMinor: null, ...patch, id: `bit_new${made}` });
+      state.items.push(item);
+      return json({ item });
+    }
     if (method === "PATCH" && path.startsWith("/budget/items/")) {
-      return editLine(path.split("/")[3]!, patch);
+      return patchLine(path.split("/")[3]!, patch);
     }
     if (method === "PATCH" && collection === "vendors") {
       const vendor = state.vendors.find((v) => v.id === id)!;

@@ -60,11 +60,12 @@ import { patchBudgetTotal } from "../lib/settings-store";
 import { sameButOrder } from "../lib/sortable-rows";
 import { haptic } from "../lib/touch-feedback";
 import { deleteWithUndo, isReturning, returned } from "../lib/undo-delete";
-import { linesOf, quoteGap } from "../lib/vendor-budget";
+import { linesByVendor, quotesApart } from "../lib/vendor-budget";
 import {
   ensureVendors,
   invalidateVendors,
   peekCachedVendors,
+  type VendorRow,
   vendorsAccessor,
 } from "../lib/vendors-store";
 import { needsSignIn } from "../lib/wedding-read";
@@ -175,12 +176,27 @@ export default function BudgetView(props: BudgetViewProps) {
   );
   const linksVendors = () =>
     props.canEdit === true && props.vendorsOpen === true && snapshot()?.vendorLinks === true;
-  const saveVendor = async (itemId: string, vendorId: string | null) => {
-    if (await vendorPanel.run(() => linkLine(writer, itemId, vendorId))) vendorPanel.close();
+  const [pickedVendor, setPickedVendor] = createSignal<string | null>(null);
+  const toggleVendor = (itemId: string) => {
+    if (vendorPanel.isOpen(itemId)) return vendorPanel.close();
+    setPickedVendor(null);
+    vendorPanel.show(itemId);
   };
-  const takeQuote = async (itemId: string, quotedMinor: number) => {
+  const saveVendor = (itemId: string, vendorId: string | null) =>
+    vendorPanel.run({
+      row: itemId,
+      as: "choose",
+      closes: true,
+      send: () => linkLine(writer, itemId, vendorId),
+    });
+  const linesOf = createMemo(() => linesByVendor(snapshot()));
+  const quotesApartAt = (itemId: string, vendor: VendorRow) => {
+    const lines = linesOf()(vendor.id);
+    return lines[0]?.id === itemId ? quotesApart(vendor.quotedMinor, lines) : null;
+  };
+  const takeQuote = (itemId: string, quotedMinor: number) => {
     setError(null);
-    await saveMoney(itemId, "quotedMinor", quotedMinor);
+    void saveMoney(itemId, "quotedMinor", quotedMinor);
     flush();
     if (document.activeElement === document.body)
       root
@@ -192,6 +208,8 @@ export default function BudgetView(props: BudgetViewProps) {
     const cur = peekCachedBudget(props.weddingId);
     if (cur) setCachedBudget(props.weddingId, fn(cur));
   };
+  const land = (fold: (s: BudgetSnapshot) => BudgetSnapshot) =>
+    landBudget(props.weddingId, fold, writer.reread);
 
   const itemsByCategory = createMemo(() => {
     const byCategory = new Map<string, BudgetItemRow[]>();
@@ -249,7 +267,7 @@ export default function BudgetView(props: BudgetViewProps) {
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`create ${res.status}`);
       const { item } = (await res.json()) as { item: BudgetItemRow };
-      landBudget(props.weddingId, (s) => ({ ...s, items: [...s.items, item] }), writer.reread);
+      land((s) => ({ ...s, items: [...s.items.filter((it) => it.id !== item.id), item] }));
       haptic("commit");
     } catch {
       haptic("reject");
@@ -333,7 +351,10 @@ export default function BudgetView(props: BudgetViewProps) {
         message: `Deleted “${item.name}”`,
         undoName: `Undo deleting “${item.name}”`,
         restored: `Restored “${item.name}”`,
-        hide: () => hideLine(item.id),
+        hide: () => {
+          vendorPanel.drop(item.id);
+          hideLine(item.id);
+        },
         restore: () => {
           showLine(item.id);
           if (peekCachedBudget(props.weddingId) === null) void reload();
@@ -360,6 +381,7 @@ export default function BudgetView(props: BudgetViewProps) {
     );
   };
 
+  const lastMove = new Map<ServiceCategory, string[]>();
   const move = async (
     category: ServiceCategory,
     from: number,
@@ -373,13 +395,15 @@ export default function BudgetView(props: BudgetViewProps) {
     reordered.splice(to, 0, moved!);
     const orderedIds = reordered.map((it) => it.id);
     const bySort = new Map(orderedIds.map((id, i) => [id, i]));
-    patchSnap((s) => ({
+    const inOrder = (s: BudgetSnapshot) => ({
       ...s,
       items: s.items.map((it) => {
         const next = it.category === category ? bySort.get(it.id) : undefined;
         return next === undefined || next === it.sortOrder ? it : { ...it, sortOrder: next };
       }),
-    }));
+    });
+    patchSnap(inOrder);
+    lastMove.set(category, orderedIds);
     try {
       const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/budget/items/reorder")), {
         method: "PATCH",
@@ -388,6 +412,7 @@ export default function BudgetView(props: BudgetViewProps) {
       });
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`reorder ${res.status}`);
+      land((s) => (lastMove.get(category) === orderedIds ? inOrder(s) : s));
     } catch {
       haptic("reject");
       setError("Couldn't save the new order.");
@@ -435,11 +460,10 @@ export default function BudgetView(props: BudgetViewProps) {
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`payment ${res.status}`);
       const { payment } = (await res.json()) as { payment: PaymentRow };
-      landBudget(
-        props.weddingId,
-        (s) => ({ ...s, payments: [...s.payments, payment] }),
-        writer.reread,
-      );
+      land((s) => ({
+        ...s,
+        payments: [...s.payments.filter((p) => p.id !== payment.id), payment],
+      }));
       haptic("commit");
     } catch {
       haptic("reject");
@@ -474,7 +498,7 @@ export default function BudgetView(props: BudgetViewProps) {
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`patch payment ${res.status}`);
       const { payment: updated } = (await res.json()) as { payment: PaymentRow };
-      patchSnap((s) => ({
+      land((s) => ({
         ...s,
         payments: s.payments.map((p) => (p.id === updated.id ? updated : p)),
       }));
@@ -486,7 +510,11 @@ export default function BudgetView(props: BudgetViewProps) {
   };
 
   const deletePayment = async (item: BudgetItemRow, payment: PaymentRow) => {
-    patchSnap((s) => ({ ...s, payments: s.payments.filter((p) => p.id !== payment.id) }));
+    const without = (s: BudgetSnapshot) => ({
+      ...s,
+      payments: s.payments.filter((p) => p.id !== payment.id),
+    });
+    patchSnap(without);
     haptic("commit");
     try {
       const res = await authFetch(
@@ -500,6 +528,7 @@ export default function BudgetView(props: BudgetViewProps) {
       );
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`delete payment ${res.status}`);
+      land(without);
     } catch {
       haptic("reject");
       setError("Couldn't delete that payment.");
@@ -508,6 +537,7 @@ export default function BudgetView(props: BudgetViewProps) {
   };
 
   const [capDraft, setCapDraft] = createSignal<string | null>(null);
+  let lastCap: ((s: BudgetSnapshot) => BudgetSnapshot) | undefined;
   const saveCap = async () => {
     const draft = capDraft();
     if (draft == null) return;
@@ -517,7 +547,9 @@ export default function BudgetView(props: BudgetViewProps) {
       setError(belowSmallestUnitError(draft, currency()) ?? "Budget must be a positive amount.");
       return;
     }
-    patchSnap((s) => ({ ...s, budgetTotalMinor: minor }));
+    const withCap = (s: BudgetSnapshot) => ({ ...s, budgetTotalMinor: minor });
+    patchSnap(withCap);
+    lastCap = withCap;
     setCapDraft(null);
     try {
       const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/budget/total")), {
@@ -527,6 +559,7 @@ export default function BudgetView(props: BudgetViewProps) {
       });
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`cap ${res.status}`);
+      land((s) => (lastCap === withCap ? withCap(s) : s));
       patchBudgetTotal(props.weddingId, minor);
       haptic("commit");
     } catch {
@@ -758,7 +791,7 @@ export default function BudgetView(props: BudgetViewProps) {
                                               item={sortableItem}
                                             />
                                           </Show>
-                                          <span class="text-text text-ui-base min-w-32 flex-1">
+                                          <span class="text-text text-ui-base min-w-32 flex-1 wrap-anywhere">
                                             {item.name}
                                           </span>
                                           <MoneyCell
@@ -827,11 +860,7 @@ export default function BudgetView(props: BudgetViewProps) {
                                                 aria-expanded={
                                                   vendorPanel.isOpen(item.id) ? "true" : "false"
                                                 }
-                                                onClick={() =>
-                                                  vendorPanel.isOpen(item.id)
-                                                    ? vendorPanel.close()
-                                                    : vendorPanel.show(item.id)
-                                                }
+                                                onClick={() => toggleVendor(item.id)}
                                               >
                                                 vendor
                                               </Button>
@@ -868,20 +897,15 @@ export default function BudgetView(props: BudgetViewProps) {
                                               >
                                                 With {vendor().name}
                                               </p>
-                                              <Show
-                                                when={quoteGap(
-                                                  vendor().quotedMinor,
-                                                  linesOf(snapshot(), vendor().id),
-                                                )}
-                                              >
-                                                {(gap) => (
+                                              <Show when={quotesApartAt(item.id, vendor())}>
+                                                {(apart) => (
                                                   <QuoteDifference
-                                                    gap={gap()}
+                                                    apart={apart()}
                                                     currency={currency()}
                                                     onUse={
                                                       props.canEdit
                                                         ? (line, quoted) =>
-                                                            void takeQuote(line.id, quoted)
+                                                            takeQuote(line.id, quoted)
                                                         : undefined
                                                     }
                                                   />
@@ -923,7 +947,10 @@ export default function BudgetView(props: BudgetViewProps) {
                                                 vendors={vendors()}
                                                 vendorsFailed={vendorsFailed()}
                                                 linkedTo={vendorOf(item.id)?.id ?? null}
-                                                saving={vendorPanel.saving()}
+                                                picked={pickedVendor()}
+                                                onPick={setPickedVendor}
+                                                busy={vendorPanel.busy()}
+                                                saving={vendorPanel.out(item.id) !== null}
                                                 refusal={vendorPanel.refusal()}
                                                 onSave={(vendorId) =>
                                                   void saveVendor(item.id, vendorId)

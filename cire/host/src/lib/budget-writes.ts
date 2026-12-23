@@ -39,6 +39,7 @@ async function send<T>(
   { reread }: BudgetWriter,
   request: () => Promise<Response>,
   words: { failed: string } & Partial<Record<string, string>>,
+  answered: (answer: T) => void = () => {},
 ): Promise<LineResult<T>> {
   try {
     const res = await request();
@@ -46,7 +47,11 @@ async function send<T>(
       redirectToLogin();
       return { ok: false, refused: null };
     }
-    if (res.ok) return { ok: true, answer: (await res.json()) as T };
+    if (res.ok) {
+      const answer = (await res.json()) as T;
+      answered(answer);
+      return { ok: true, answer };
+    }
     const { error } = ((await res.json().catch(() => null)) ?? {}) as { error?: string };
     reread();
     return { ok: false, refused: (error && words[error]) || words.failed };
@@ -81,31 +86,35 @@ export interface LinePatch {
   perHead?: { unitPriceMinor: number; eventIds?: string[] | null } | null;
 }
 
-const PER_HEAD_FIELDS = ["unitPriceMinor", "eventIds", "headcount"] as const;
+const ESTIMATE_FIELDS = ["estimateMinor", "unitPriceMinor", "eventIds", "headcount"] as const;
 
-const fieldsOf = (patch: LinePatch): (keyof BudgetItemRow)[] =>
-  Object.keys(patch).flatMap((key) =>
-    key === "perHead" ? [...PER_HEAD_FIELDS] : [key as keyof BudgetItemRow],
-  );
+const fieldsOf = (patch: LinePatch): (keyof BudgetItemRow)[] => [
+  ...new Set(
+    Object.keys(patch).flatMap((key): readonly (keyof BudgetItemRow)[] =>
+      key === "perHead" || key === "estimateMinor" ? ESTIMATE_FIELDS : [key as keyof BudgetItemRow],
+    ),
+  ),
+];
 
-async function writeLine(
+async function writeLine<Row extends Partial<BudgetItemRow>>(
   writer: BudgetWriter,
   itemId: string,
   fields: readonly (keyof BudgetItemRow)[],
   request: () => Promise<Response>,
   words: { failed: string } & Partial<Record<string, string>>,
-): Promise<LineResult<{ item: BudgetItemRow }>> {
+  answered: (answer: { item: Row }) => void = () => {},
+): Promise<LineResult<{ item: Row }>> {
   const mine = Symbol(itemId);
   const slot = (field: string) => `${itemId}.${field}`;
   for (const field of fields) newest.set(slot(field), mine);
   const result = await inLineTurn(itemId, () =>
-    send<{ item: BudgetItemRow }>(writer, request, words),
+    send<{ item: Row }>(writer, request, words, answered),
   );
   const still = fields.filter((field) => newest.get(slot(field)) === mine);
   for (const field of still) newest.delete(slot(field));
   if (!result.ok) return result;
   const { item } = result.answer;
-  const written = Object.fromEntries([...still, "updatedAt"].map((f) => [f, item[f as "id"]]));
+  const written = Object.fromEntries([...still, "updatedAt"].map((f) => [f, item[f as keyof Row]]));
   landBudget(
     writer.weddingId,
     (s) => ({
@@ -120,7 +129,8 @@ async function writeLine(
 /**
  * Change a line's figures. Writes to one line go one at a time, and each folds
  * into the cached line only the fields it sent, less any that a later write has
- * sent since: a link and a quote on their way together both stay.
+ * sent since: a link and a quote on their way together both stay. An estimate
+ * and a price per head replace each other on the server, so either folds both.
  */
 export const patchLine = (
   writer: BudgetWriter,
@@ -136,24 +146,39 @@ export const patchLine = (
     { failed },
   );
 
-/** Link a line to a vendor, or with `null` to nobody. The link it had when this
- *  was pressed goes with it, so one a co-host has made since is left alone. */
-export function linkLine(
+interface LinkOut {
+  confirmed?: string | null;
+}
+
+const linksOut = new Map<string, LinkOut>();
+
+/** What a link answers: the line's own columns, without its headcount. */
+export type LinkedLine = Pick<BudgetItemRow, "id" | "vendorId" | "updatedAt">;
+
+/** Link a line to a vendor, or with `null` to nobody. The link it replaces goes
+ *  with it, so one a co-host has made since is left alone: the one it had when
+ *  this was pressed, or the one this page's own earlier write has made of it. */
+export async function linkLine(
   writer: BudgetWriter,
   itemId: string,
   vendorId: string | null,
-): Promise<LineResult<{ item: BudgetItemRow }>> {
-  const from =
+): Promise<LineResult<{ item: LinkedLine }>> {
+  const seen =
     peekCachedBudget(writer.weddingId)?.items.find((it) => it.id === itemId)?.vendorId ?? null;
-  return writeLine(
+  const before = linksOut.get(itemId);
+  const mine: LinkOut = {};
+  linksOut.set(itemId, mine);
+  const result = await writeLine<LinkedLine>(
     writer,
     itemId,
     ["vendorId"],
-    () =>
-      writer.authFetch(
+    () => {
+      const from = before?.confirmed === undefined ? seen : before.confirmed;
+      return writer.authFetch(
         `${lineUrl(writer.weddingId, itemId)}/vendor`,
         jsonInit("PUT", { vendorId, from }),
-      ),
+      );
+    },
     {
       failed:
         vendorId === null
@@ -163,7 +188,13 @@ export function linkLine(
       budget_item_not_found: "That line is no longer in the budget.",
       vendor_not_found: "That vendor is no longer in My vendors.",
     },
+    ({ item }) => {
+      mine.confirmed = item.vendorId ?? null;
+    },
   );
+  if (!result.ok) mine.confirmed = before?.confirmed;
+  if (linksOut.get(itemId) === mine) linksOut.delete(itemId);
+  return result;
 }
 
 /** What an add answers. `item` and `created` are absent from an API older than
@@ -176,23 +207,32 @@ export interface AddedLine {
 const ADD_WORDS = {
   failed: "Couldn't add that line. Try again.",
   vendor_not_found: "That vendor is no longer in My vendors.",
+  enquiry_not_found: "That enquiry, or its vendor, is no longer here.",
 };
+
+async function sendUntilShown(
+  writer: BudgetWriter,
+  request: () => Promise<Response>,
+  settled: Set<string> = new Set(),
+): Promise<LineResult<AddedLine>> {
+  const result = await send<AddedLine>(writer, request, ADD_WORDS);
+  const held = result.ok && result.answer.created === false ? result.answer.item?.id : undefined;
+  if (held === undefined || !isLineHidden(held) || settled.has(held)) return result;
+  await settleDelete(budgetKey(held));
+  return sendUntilShown(writer, request, settled.add(held));
+}
 
 /**
  * Put a vendor in the budget, through whichever route asks for it, and fold the
  * line into the cached budget. The server answers the line there is rather than
  * make a second. When that one is on its way out here, its delete is seen
- * through first and the add is sent once more.
+ * through and the add is sent again, until the answer is a line that is shown.
  */
 export async function addLine(
   writer: BudgetWriter,
   request: () => Promise<Response>,
 ): Promise<LineResult<AddedLine>> {
-  let result = await send<AddedLine>(writer, request, ADD_WORDS);
-  if (result.ok && result.answer.created === false && isLineHidden(result.answer.item?.id ?? "")) {
-    await settleDelete(budgetKey(result.answer.item!.id));
-    result = await send<AddedLine>(writer, request, ADD_WORDS);
-  }
+  const result = await sendUntilShown(writer, request);
   if (!result.ok) return result;
   const { item } = result.answer;
   if (!item) {

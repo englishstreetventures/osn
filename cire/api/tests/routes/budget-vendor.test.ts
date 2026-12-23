@@ -7,6 +7,7 @@ import { createDb, seedDb } from "../../src/db/setup";
 import type { BudgetItemDto } from "../../src/services/budget";
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
+import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -95,7 +96,7 @@ function setup(tier: Tier = "crimson") {
       .from(budgetItems)
       .all()
       .filter((row) => row.vendorId !== null);
-  return { db, req, linked };
+  return { app, db, req, linked };
 }
 const both = (req: ReturnType<typeof setup>["req"], profile?: string) =>
   Promise.all([
@@ -113,6 +114,48 @@ describe("linking a budget line to a vendor over HTTP", () => {
     const second = await req("POST", ADD, EDITOR, {});
     expect(second.status).toBe(200);
     expect(await jsonBody(second)).toMatchObject({ created: false, item: { id: made.item.id } });
+  });
+
+  it("adds a further line under the name it is sent, up to 200 characters", async () => {
+    const { req, linked } = setup();
+    await req("POST", ADD, EDITOR, {});
+    const name = "x".repeat(200);
+    const further = await req("POST", ADD, EDITOR, { name });
+    expect(further.status).toBe(201);
+    expect(await jsonBody(further)).toMatchObject({
+      created: true,
+      item: { name, quotedMinor: null, vendorId: "ven_mine" },
+    });
+    expect(linked()).toHaveLength(2);
+  });
+
+  it("takes a live session cookie on both writes, and refuses a dead one", async () => {
+    const { app, db, linked } = setup();
+    const send = (method: string, path: string, token: string, body: unknown) =>
+      appRequest(app, path, {
+        method,
+        headers: { "Content-Type": "application/json", cookie: `cire_org_session=${token}` },
+        body: JSON.stringify(body),
+      });
+    const link = { vendorId: "ven_mine", from: null };
+    const dead = "not-a-live-session-token";
+    expect((await send("POST", ADD, dead, {})).status).toBe(401);
+    expect((await send("PUT", LINK, dead, link)).status).toBe(401);
+    expect(linked()).toEqual([]);
+
+    const live = await seedOrganiserSession(db, EDITOR);
+    expect((await send("POST", ADD, live, {})).status).toBe(201);
+    expect((await send("PUT", LINK, live, link)).status).toBe(200);
+    expect(linked()).toHaveLength(2);
+  });
+
+  it("still sends the link's id to a wedding that has gone down to Gold", async () => {
+    const { db, req } = setup();
+    await req("PUT", LINK, EDITOR, { vendorId: "ven_mine", from: null });
+    setTier(db, BOOTSTRAP_WEDDING_ID, "gold");
+    expect(await jsonBody(await req("GET", `${BASE}/budget`, VIEWER))).toMatchObject({
+      items: [{ id: "bit_mine", vendorId: "ven_mine" }],
+    });
   });
 
   it("links and unlinks a line", async () => {

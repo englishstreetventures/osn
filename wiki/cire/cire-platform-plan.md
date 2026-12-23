@@ -6,7 +6,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[monorepo-structure]]"
   - "[[cire-guest-event-editor]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 # Platform Plan — from digital invite to wedding management platform
 

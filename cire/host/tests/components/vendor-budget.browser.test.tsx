@@ -48,6 +48,7 @@ beforeEach(() => {
   server.state.items = [
     lineRow({ name: "Flowers and arch", vendorId: "ven_1", quotedMinor: 1_190_000 }),
     lineRow({ id: "bit_2", name: "Hall hire", category: "venue", quotedMinor: null }),
+    lineRow({ id: "bit_3", name: LONG_LINE, category: "attire", quotedMinor: null }),
   ];
   server.state.payments = [
     paymentRow({ amountMinor: 200_000, paidAt: 5 }),
@@ -74,7 +75,10 @@ const settled = () =>
 
 const wide = (el: Element) => el.scrollWidth - el.clientWidth;
 
-const figures = () =>
+const LONG_LINE =
+  "Flowersforthearchandtheaislesandthetablesandthecakeandeverychairinthewholeglasshouse";
+
+const offers = () =>
   [...document.querySelectorAll('[data-testid="quote-difference"] button')].map(
     (button) => button.getClientRects().length,
   );
@@ -82,12 +86,18 @@ const figures = () =>
 const press = (name: string) =>
   screen.findByRole("button", { name }).then((b) => fireEvent.click(b));
 
-async function held(view: string, theme: string, width: number) {
+function stacks(field: HTMLElement) {
+  const reason = document.getElementById(field.getAttribute("aria-describedby")!)!;
+  const label = document.querySelector(`label[for="${field.id}"]`)!;
+  expect(label.getBoundingClientRect().top).toBeGreaterThan(reason.getBoundingClientRect().bottom);
+}
+
+async function held(view: string, theme: string, width: number, quotes: number) {
   await document.fonts.ready;
   await settled();
   expect(wide(document.documentElement)).toBeLessThanOrEqual(0);
   for (const row of document.querySelectorAll("main li")) expect(wide(row)).toBeLessThanOrEqual(0);
-  expect(figures().every((lines) => lines === 1)).toBe(true);
+  expect(offers()).toEqual(Array.from({ length: quotes }, () => 1));
   const chosen = [...document.querySelectorAll<HTMLElement>("main .w-56 select")];
   expect(chosen.map((select) => select.getBoundingClientRect().width)).toEqual(
     chosen.map(() => 224),
@@ -114,11 +124,16 @@ describe.each(THEMES)("a vendor's budget, in %s", (theme) => {
     const lines = await screen.findByLabelText("Budget line");
     fireEvent.change(lines, { target: { value: "new" } });
     await screen.findByLabelText("Name");
-    await held("vendors", theme, width);
+    stacks(lines);
+    await held("vendors", theme, width, 1);
     await press("Cancel");
     fireEvent.change(screen.getByLabelText(`Status for ${LONG}`), { target: { value: "booked" } });
     await screen.findByRole("group", { name: "Tasks this booking may finish" });
-    await held("booked", theme, width);
+    await held("booked", theme, width, 1);
+    const [first, second] = [...document.querySelectorAll("fieldset label")].map((label) =>
+      label.getBoundingClientRect(),
+    );
+    expect(second!.top - first!.bottom).toBeCloseTo(8, 0);
     cleanup();
 
     render(() => (
@@ -129,7 +144,7 @@ describe.each(THEMES)("a vendor's budget, in %s", (theme) => {
     await screen.findByTestId("line-vendor");
     await press("Vendor for Hall hire");
     await screen.findByLabelText("Vendor");
-    await held("budget", theme, width);
+    await held("budget", theme, width, 1);
     cleanup();
 
     server.state.items = [lineRow({ name: "Table flowers" })];
@@ -144,6 +159,7 @@ describe.each(THEMES)("a vendor's budget, in %s", (theme) => {
     await press("Add to budget");
     const choice = await screen.findByLabelText("Budget line");
     await waitFor(() => expect(within(choice).getAllByRole("option")).toHaveLength(3));
-    await held("enquiry", theme, width);
+    stacks(choice);
+    await held("enquiry", theme, width, 0);
   });
 });

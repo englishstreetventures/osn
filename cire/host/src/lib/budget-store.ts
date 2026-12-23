@@ -120,16 +120,18 @@ export function itemSpend(item: BudgetItemRow, rsvpsClosed: boolean): number {
 function visible(entry: CacheEntry): BudgetSnapshot | null {
   const snapshot = entry.snapshot();
   const without = hidden.ids();
-  if (!snapshot?.items.some((it) => without.has(it.id))) return snapshot;
+  if (!snapshot) return null;
   if (entry.shown?.of !== snapshot || entry.shown.without !== without) {
     entry.shown = {
       of: snapshot,
       without,
-      snapshot: {
-        ...snapshot,
-        items: snapshot.items.filter((it) => !without.has(it.id)),
-        payments: snapshot.payments.filter((p) => !without.has(p.budgetItemId)),
-      },
+      snapshot: snapshot.items.some((it) => without.has(it.id))
+        ? {
+            ...snapshot,
+            items: snapshot.items.filter((it) => !without.has(it.id)),
+            payments: snapshot.payments.filter((p) => !without.has(p.budgetItemId)),
+          }
+        : snapshot,
     };
   }
   return entry.shown.snapshot;
@@ -230,8 +232,12 @@ export function ensureBudgetLoaded(
           return true;
         },
         (err: unknown) => {
+          if (generationOf(weddingId) !== startedAt) {
+            if (needsSignIn(err)) throw err;
+            return false;
+          }
           const kept = onFailure === "keep" && !lostAccess(err) && !needsSignIn(err);
-          if (generationOf(weddingId) === startedAt && !kept) {
+          if (!kept) {
             entryFor(weddingId).setSnapshot(null);
             stale.delete(weddingId);
           }

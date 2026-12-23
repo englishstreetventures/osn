@@ -9,7 +9,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-rsvp-table]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 # Host Portal Layout System
 
@@ -558,7 +558,10 @@ A cached wedding is in one of four states:
    reading the last-known rows behind an error banner. Dropping this branch
    — say, by collapsing the two-argument `.then(onOk, onErr)` back into a
    single `.then` with a trailing `.catch` — would keep serving that
-   organiser's stale, now-unauthorised data.
+   organiser's stale, now-unauthorised data. One reread is an exception: after
+   a write in My vendors or the inbox, `rereadBudget` keeps the budget's rows,
+   still stale, on any failure but a 401, 403 or 404, which blank them as here
+   ([[cire-budget#Client-Store Fetch-Lift]]).
 
 Both the success and the failure branch are **generation-guarded**:
 `invalidateXxx` bumps a per-wedding counter, and a load that settles —
@@ -572,7 +575,7 @@ Shared export surface, and what each does under a stale mark:
 | Export | Under a stale mark |
 |---|---|
 | `hasCachedXxx(id)` | `false` — the refetch trigger, not a render gate |
-| `xxxAccessor(id)` | Unchanged: the same signal, still holding the last-known rows |
+| `xxxAccessor(id)` | Unchanged: still the last-known rows. A list with undo deletes leaves out the rows being deleted |
 | `peekCachedXxx(id)` | Also still returns the last-known rows — deliberately does **not** consult the stale mark (see the gap below) |
 | `setCachedXxx(id, rows)` | Writes the signal. Does **not** clear the stale mark |
 | `invalidateXxx(id)` | Marks stale, bumps the generation, drops any inflight slot. Does **not** touch the signal |

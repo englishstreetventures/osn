@@ -195,7 +195,7 @@ export async function replyEnquiry(
 }
 
 /** Ask for the enquiry's vendor to be put in the budget, at the enquiry's quote.
- *  The answer is `sendFirstLine`'s to read (`budget-writes.ts`). */
+ *  The answer is `addLine`'s to read (`budget-writes.ts`). */
 export function postEnquiryToBudget(
   authFetch: AuthFetch,
   weddingId: string,

@@ -27,8 +27,8 @@ import { allPlansRowCount } from "./seating-export";
  * 10 ms of CPU per invocation, and building a file is dominated by
  * `serialiseCsv`, at roughly 6 ms for 2,000 gift rows.
  *
- * Half that figure, because these rows can be heavier. A budget row has the
- * same fourteen cells as a gift row, and the notes on both modules run to 2,000
+ * Half that figure, because these rows can be heavier. A budget row has fifteen
+ * cells to a gift row's fourteen, and the notes on both modules run to 2,000
  * characters against a gift note's 1,000; `serialiseCsv` scans every character.
  * Measured locally, 2,000 budget rows with 2,000-character notes take about
  * twice as long to serialise as 2,000 rows with short ones, so 1,000 of the

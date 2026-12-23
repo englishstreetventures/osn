@@ -87,7 +87,8 @@ function internalSync(set: { status?: number | string }) {
  *
  * Budget is a Gold module: every route here and in the write factory sits
  * behind `weddingTier(db, "gold")`, reads included, so a wedding below Gold
- * gets 402 `payment_required` and its data stays where it is. The wedding's
+ * gets 402 `payment_required` and its data stays where it is. The one
+ * exception is a line's vendor, which needs `"crimson"`. The wedding's
  * total is the one budget figure outside the gate — `PUT /settings` still
  * writes `budget_total_minor`, because onboarding asks for it on every tier.
  */
