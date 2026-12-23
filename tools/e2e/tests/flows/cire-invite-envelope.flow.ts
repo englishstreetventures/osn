@@ -19,12 +19,15 @@ const PLAIN = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_ORGANISER.envelope
 const NO_ENVELOPE = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_ORGANISER.envelope.noneSlug}`;
 const HERO_IMAGE = `**/api/invite/${CIRE_ORGANISER.envelope.slug}/image/hero*`;
 const SCENE_MODULE = "**/cire/envelope/src/scene.ts*";
-const PHONE = devices["Pixel 7"];
+const PHONE = { ...devices["Pixel 7"], deviceScaleFactor: 2 };
 const OVERLAY = "[data-envelope-overlay]";
 const SEEN_PREFIX = "cire:envelope:";
 const HANDOVER_TOLERANCE = 0.005;
 const HANDOVER_MEAN = 2;
-const DESK = { width: 1280, height: 800 };
+const DESK = { width: 800, height: 500 };
+const FRAME_MS = 16;
+const OPENING_STEP_MS = 80;
+const TIMED_STEP_MS = 25;
 
 type Colour = readonly [red: number, green: number, blue: number];
 interface Sight {
@@ -61,7 +64,7 @@ const OPENING_SHOTS: readonly {
     at: 1200,
     phase: "slide",
     sights: [
-      { name: "the flap stands open above the card", x: 206, y: 213, across: 4, looks: isPaper },
+      { name: "the flap stands open above the card", x: 206, y: 215, across: 4, looks: isPaper },
       { name: "the open flap is lined", x: 206, y: 240, looks: isLining },
     ],
   },
@@ -211,6 +214,18 @@ async function stepClockUntilOverlay(page: Page): Promise<void> {
   }
 }
 
+async function alignToFrame(page: Page): Promise<void> {
+  const past = await page.evaluate((frame) => performance.now() % frame, FRAME_MS);
+  await page.clock.runFor(Math.max(1, Math.round(FRAME_MS - past)));
+}
+
+async function advance(page: Page, ms: number, stepMs = OPENING_STEP_MS): Promise<void> {
+  await page.clock.runFor(FRAME_MS);
+  for (let left = ms - FRAME_MS; left > 0; left -= stepMs) {
+    await page.clock.fastForward(Math.min(stepMs, left));
+  }
+}
+
 async function captureLastFrame(page: Page): Promise<void> {
   await page.evaluate(() => {
     new MutationObserver((_records, observer) => {
@@ -333,9 +348,10 @@ async function playOpening(
   await expect(page.locator(`${OVERLAY}[data-armed]`)).toBeAttached();
   await captureLastFrame(page);
   await pauseClock(page);
+  await alignToFrame(page);
   if (input.how === "tap") await page.locator(`${OVERLAY} button`).tap();
   else await page.keyboard.press("Enter");
-  await page.clock.runFor(input.midMs);
+  await advance(page, input.midMs);
   const mid = await envelopeState(page);
   flow.check(`${input.style}: the seal breaks`, "breaking", mid.phase ?? "none");
   flow.check(
@@ -361,7 +377,7 @@ async function playOpening(
   await page.screenshot({ path: resolve(SHOTS, input.shot) });
   let elapsed = input.midMs;
   for (const { at, phase, sights } of OPENING_SHOTS) {
-    await page.clock.runFor(at - elapsed);
+    await advance(page, at - elapsed);
     elapsed = at;
     flow.check(
       `${input.style}: ${at} ms in, the opening is in its ${phase} phase`,
@@ -373,7 +389,7 @@ async function playOpening(
     });
     await checkSights(flow, page, { prefix: `${input.style}, ${at} ms in`, shot, sights });
   }
-  await page.clock.runFor(3000 - elapsed);
+  await advance(page, 3000 - elapsed);
   flow.check(
     `${input.style}: lands within 3000 ms at rate 1`,
     "open",
@@ -558,7 +574,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
           () => (window as unknown as { vibrations: unknown[] }).vibrations.length,
         ),
       );
-      await page.clock.runFor(250);
+      await advance(page, 250, TIMED_STEP_MS);
       const mid = await envelopeState(page);
       flow.check("split: the seal breaks", "breaking", mid.phase ?? "none");
       flow.check("split: the scene draws the split break", "split", mid.breakStyle ?? "none");
@@ -569,7 +585,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
         sights: SEALED_SIGHTS,
       });
       await page.locator(`${OVERLAY} button`).tap();
-      await page.clock.runFor(750);
+      await advance(page, 750, TIMED_STEP_MS);
       flow.check(
         "two taps land within 1000 ms of page time",
         "open",
@@ -633,10 +649,11 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
         await expect(page.locator(`${OVERLAY}[data-armed]`)).toBeAttached();
         await captureLastFrame(page);
         await pauseClock(page);
+        await alignToFrame(page);
         await button.tap();
       };
       const lands = async (name: string, afterMs: number) => {
-        await page.clock.runFor(afterMs);
+        await advance(page, afterMs);
         flow.check(
           `${name}: lands within ${afterMs} ms`,
           "open",
@@ -653,14 +670,14 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       };
 
       await reopen();
-      await page.clock.runFor(700);
+      await advance(page, 700);
       const shot = await page.screenshot({ path: resolve(SHOTS, "11-desk-flap.png") });
       await checkSights(flow, page, {
         prefix: "desk, 700 ms in",
         shot,
         sights: [
-          { name: "the lifted flap shades the paper", x: 735, y: 375, looks: isShaded },
-          { name: "the paper beside it is lit", x: 390, y: 520, looks: isPaper },
+          { name: "the lifted flap shades the paper", x: 459, y: 234, looks: isShaded },
+          { name: "the paper beside it is lit", x: 244, y: 325, looks: isPaper },
         ],
       });
       await button.tap();
@@ -668,7 +685,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       await lands("desk, two more taps", 600);
 
       await reopen();
-      await page.clock.runFor(1000);
+      await advance(page, 1000);
       await page.setViewportSize(PHONE.viewport);
       await bufferFits(page);
       flow.check(
