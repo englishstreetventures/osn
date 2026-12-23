@@ -75,7 +75,7 @@ const underDailyCap = ({ at, cost, limits }: Asking): SQL =>
   sql`COALESCE((SELECT d.spent FROM day_spend d WHERE d.day = ${dayOf(at)}), 0) + ${cost} <= ${limits.dailyCap}`;
 
 const includedFund = ({ product, group }: Asking): SQL =>
-  sql`funds f WHERE f.kind = 'included' AND f.product = ${product} AND f.group_id = ${group}`;
+  sql`f.kind = 'included' AND f.product = ${product} AND f.group_id = ${group}`;
 
 const ownPermission = ({ product, profile }: Asking): SQL =>
   sql`p.product = ${product} AND p.profile_id = ${profile} AND p.loan = 0 AND p.ended_at IS NULL`;
@@ -83,38 +83,52 @@ const ownPermission = ({ product, profile }: Asking): SQL =>
 const loanToGroup = ({ product, group }: Asking): SQL =>
   sql`p.product = ${product} AND p.group_id = ${group} AND p.loan = 1 AND p.ended_at IS NULL`;
 
-const throughPermission = (source: SQL, which: SQL, { at, cost }: Asking): SQL =>
+const throughPermission = (source: SQL, first: SQL, which: SQL, { at, cost }: Asking): SQL =>
   sql`SELECT ${source}, p.created_at AS granted_at, p.id AS permission_id, CASE f.kind WHEN 'plan' THEN 0 ELSE 1 END AS fund_rank, f.ends_at AS ends_at, f.id AS fund_id, 0 AS free, NULL AS free_owner
     FROM permissions p JOIN funds f ON f.wallet_id = p.wallet_id
-    WHERE ${which}
+    WHERE ${first} AND ${which}
       AND (f.starts_at IS NULL OR f.starts_at <= ${at}) AND (f.ends_at IS NULL OR f.ends_at > ${at})
       AND ${usedThisMonth(at)} + ${cost} <= p.monthly_limit
       AND f.amount - ${spentFromFund(at)} >= ${cost}`;
 
-const candidates = (asking: Asking): SQL => {
+const throughIncluded = (asking: Asking): SQL => {
   const { at, cost, limits } = asking;
-  const included = sql`SELECT 1 AS source, 'included' AS paid_by, 0 AS granted_at, NULL AS permission_id, 0 AS fund_rank, NULL AS ends_at, f.id AS fund_id, f.free AS free, CASE f.free WHEN 1 THEN f.owner_profile END AS free_owner
-    FROM ${includedFund(asking)}
+  return sql`SELECT 1 AS source, 'included' AS paid_by, 0 AS granted_at, NULL AS permission_id, 0 AS fund_rank, NULL AS ends_at, f.id AS fund_id, f.free AS free, CASE f.free WHEN 1 THEN f.owner_profile END AS free_owner
+    FROM funds f
+    WHERE EXISTS (SELECT 1 FROM day) AND ${includedFund(asking)}
       AND f.amount - ${spentFromFund(at)} >= ${cost}
       AND (f.free = 0 OR (f.owner_profile IS NOT NULL
         AND COALESCE((SELECT u.spent FROM free_use u WHERE u.product = f.product AND u.profile_id = f.owner_profile), 0) + ${cost} <= ${limits.freeOwnerCap}
         AND COALESCE((SELECT d.free_spent FROM day_spend d WHERE d.day = ${dayOf(at)}), 0) + ${cost} <= ${limits.freeDailyCap}))`;
+};
+
+// WARNING: skip a step only when an earlier one can pay, not when one exists, and keep that test and the day's first in its WHERE; SQLite sums the calls before a later one.
+const steps = (asking: Asking): SQL => {
+  const included = sql`day AS MATERIALIZED (SELECT 1 WHERE ${underDailyCap(asking)}),
+    included AS MATERIALIZED (${throughIncluded(asking)})`;
   if (!asking.asked) return included;
-  const own = throughPermission(sql`2 AS source, 'own' AS paid_by`, ownPermission(asking), asking);
+  const own = throughPermission(
+    sql`2 AS source, 'own' AS paid_by`,
+    sql`EXISTS (SELECT 1 FROM day) AND NOT EXISTS (SELECT 1 FROM included)`,
+    ownPermission(asking),
+    asking,
+  );
   const shared = throughPermission(
     sql`3 AS source, 'shared' AS paid_by`,
+    sql`EXISTS (SELECT 1 FROM day) AND NOT EXISTS (SELECT 1 FROM included) AND NOT EXISTS (SELECT 1 FROM own)`,
     loanToGroup(asking),
     asking,
   );
-  return sql`${included} UNION ALL ${own} UNION ALL ${shared}`;
+  return sql`${included}, own AS MATERIALIZED (${own}), shared AS MATERIALIZED (${shared})`;
 };
 
-const firstToPay = (asking: Asking): SQL =>
-  sql`FROM (${candidates(asking)}) WHERE ${underDailyCap(asking)}
+const firstToPay = (asking: Asking, columns: SQL): SQL =>
+  sql`WITH ${steps(asking)}
+    SELECT ${columns} FROM (SELECT * FROM included${asking.asked ? sql` UNION ALL SELECT * FROM own UNION ALL SELECT * FROM shared` : sql``})
     ORDER BY source, granted_at, permission_id, fund_rank, ends_at, fund_id LIMIT 1`;
 
 const anySource = (asking: Asking): SQL => {
-  const included = sql`EXISTS (SELECT 1 FROM ${includedFund(asking)})`;
+  const included = sql`EXISTS (SELECT 1 FROM funds f WHERE ${includedFund(asking)})`;
   if (!asking.asked) return included;
   return sql`${included} OR EXISTS (SELECT 1 FROM permissions p WHERE ${ownPermission(asking)}) OR EXISTS (SELECT 1 FROM permissions p WHERE ${loanToGroup(asking)})`;
 };
@@ -140,10 +154,10 @@ const refusalOf = (
 
 const holdStatements = (input: HoldInput, asking: Asking): readonly SQL[] => {
   const mine = sql`c.product = ${input.product} AND c.call_id = ${input.callId} AND c.attempt = ${input.attempt}`;
+  const held = sql`${input.product}, ${input.callId}, ${input.attempt}, paid_by, ${input.feature}, ${input.model}, ${input.profile}, ${input.group}, fund_id, permission_id, free, free_owner, ${input.cost}, 0, 'open', ${asking.at}`;
   return [
     sql`INSERT INTO calls (product, call_id, attempt, paid_by, feature, model, profile_id, group_id, fund_id, permission_id, free, free_owner, held, charged, outcome, created_at)
-      SELECT ${input.product}, ${input.callId}, ${input.attempt}, paid_by, ${input.feature}, ${input.model}, ${input.profile}, ${input.group}, fund_id, permission_id, free, free_owner, ${input.cost}, 0, 'open', ${asking.at}
-      ${firstToPay(asking)}
+      ${firstToPay(asking, held)}
       ON CONFLICT DO NOTHING RETURNING paid_by`,
     sql`INSERT INTO day_spend (day, spent, free_spent)
       SELECT ${dayOf(asking.at)}, c.held, c.held * c.free FROM calls c WHERE ${mine}
@@ -241,10 +255,7 @@ export const whoPays = (
         yield* Effect.annotateCurrentSpan({ feature: name, model: feature.model });
         const cost = highestCost(feature.model, feature.maxInputBytes, feature.maxOutputTokens);
         const asking = { ...who, product, cost, limits, at: epochMilliseconds() };
-        const [payer] = yield* query<{ paid_by: PaidBy }>(
-          db,
-          sql`SELECT paid_by ${firstToPay(asking)}`,
-        );
+        const [payer] = yield* query<{ paid_by: PaidBy }>(db, firstToPay(asking, sql`paid_by`));
         return payer === undefined
           ? yield* refusalOf(db, asking, null)
           : ({ ok: true, paidBy: payer.paid_by } as const);
