@@ -43,6 +43,7 @@ import { hasAnyHouseholdReply, hasHouseholdResponded } from "../../components/rs
 import { RsvpDeadlineNotice } from "../../components/RsvpDeadlineNotice";
 import type { ClaimResult, EventSummary } from "../../components/types";
 import { Z_CLASS } from "../../lib/z-index";
+import { LOGIN_PANEL } from "./login-panel";
 
 const EventSheet = lazy(() =>
   import("../../components/EventSheet").then((m) => ({ default: m.EventSheet })),
@@ -231,7 +232,7 @@ export default function InvitePage(props: InvitePageProps) {
   return (
     <>
       <LoginSection
-        layout="panel"
+        layout={LOGIN_PANEL}
         apiUrl={props.apiUrl}
         result={claimResult()}
         revealed={revealed()}

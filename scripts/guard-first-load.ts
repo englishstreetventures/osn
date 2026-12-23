@@ -36,7 +36,7 @@ interface Build {
 
 interface Page {
   readonly type: string;
-  readonly pack?: string;
+  readonly label?: string;
   readonly html: string;
   readonly extraRoots?: readonly string[];
   readonly problems?: readonly string[];
@@ -158,6 +158,8 @@ const STATIC_IMPORT = /(?:\bfrom|\bimport)\s*["']([^"']+)["']/g;
 const IMPORT_CALL = /\bimport\s*\(\s*["']([^"']+)["']/g;
 const PICTURE_SIZE = /^data:image\/svg\+xml,.*?\bwidth='(\d+)' height='(\d+)'/;
 const UNCOUNTED_PIXELS = 32 * 32;
+const PACK_BLOCK = /\[data-unlock-pack=["']?([\w-]+)["']?\]/g;
+const DEFAULT_PACK = "classic";
 
 function outlineOf(html: string): Outline {
   const outline: Outline = {
@@ -315,6 +317,48 @@ function sizesOf(build: Build, page: Page): Reading {
       sum(new Set([...outline.headSheets, ...outline.blockingScripts].map(local))),
     lazy,
   };
+}
+
+function ownPackProblems(build: Build, html: string, pack: string): string[] {
+  const files = new Set([...outlineOf(html).scripts].map((url) => url.replace(/^\//, "")));
+  const reached = new Set<string>();
+  const queue = Object.keys(build.manifest).filter((key) =>
+    files.has(build.manifest[key]?.file ?? ""),
+  );
+  for (let key = queue.pop(); key !== undefined; key = queue.pop()) {
+    if (reached.has(key)) continue;
+    reached.add(key);
+    const { imports = [], dynamicImports = [] } = build.manifest[key] ?? {};
+    queue.push(...imports, ...dynamicImports);
+  }
+  const packs = new Set(packHeaders(build).map((header) => header.pack));
+  return [...reached]
+    .filter((key) => {
+      const owner = /^src\/[^/]+\/([^/]+)\//.exec(key)?.[1];
+      return owner !== undefined && owner !== pack && packs.has(owner);
+    })
+    .toSorted()
+    .map((key) => `can load another frame's ${key}`);
+}
+
+function sheetProblems(build: Build, html: string, pack: string | null): string[] {
+  const { headSheets, bodySheets } = outlineOf(html);
+  const paths = [...headSheets, ...bodySheets].map((url) =>
+    join(build.publicDir, url.replace(/[?#].*$/, "")),
+  );
+  const css = paths.filter((path) => existsSync(path)).map((path) => readFileSync(path, "utf8"));
+  const found = css.flatMap((text) => [...text.matchAll(PACK_BLOCK)].map(([, name = ""]) => name));
+  const named = [...new Set(found)].toSorted().join(", ");
+  if (named === (pack ?? "")) return [];
+  const links = `links a stylesheet for ${named || "no frame"}`;
+  return [pack === null ? `${links}, and belongs to no frame` : `${links}, not ${pack} alone`];
+}
+
+function packHeaders(build: Build): { readonly pack: string; readonly file: string }[] {
+  return Object.entries(build.manifest).flatMap(([key, chunk]) => {
+    const pack = /^src\/[^/]+\/([^/]+)\/InviteHeader\.tsx$/.exec(key)?.[1];
+    return pack ? [{ pack, file: chunk.file }] : [];
+  });
 }
 
 function packProblems(html: string, header: string, keyed: boolean): string[] {
@@ -504,10 +548,7 @@ async function workerPages(appDir: string, build: Build): Promise<Page[]> {
     return html;
   };
 
-  const headers = Object.entries(build.manifest).flatMap(([key, chunk]) => {
-    const pack = /^src\/[^/]+\/([^/]+)\/InviteHeader\.tsx$/.exec(key)?.[1];
-    return pack ? [{ pack, file: chunk.file }] : [];
-  });
+  const headers = packHeaders(build);
   if (headers.length === 0) {
     throw new Refusal("the client manifest holds no pack (src/<dir>/<pack>/InviteHeader.tsx)");
   }
@@ -525,36 +566,49 @@ async function workerPages(appDir: string, build: Build): Promise<Page[]> {
     answer = () => Response.json(fixtureInvite(pack, envelopeId));
     try {
       const html = await render(`/cire/invite?slug=${SLUG}`, 200, ["Ada & Kit", STORY]);
-      const problems = packProblems(html, file, envelopeId !== null);
-      return { type, pack, html, extraRoots: envelopeId ? [scene] : [], problems };
+      const problems = [
+        ...packProblems(html, file, envelopeId !== null),
+        ...ownPackProblems(build, html, pack),
+        ...sheetProblems(build, html, pack),
+      ];
+      return { type, label: pack, html, extraRoots: envelopeId ? [scene] : [], problems };
     } catch (error) {
       if (error instanceof Refusal) throw new Refusal(`${type} [${pack}]: ${error.message}`);
       throw error;
     }
   });
-  answer = () => Response.json(fixtureInvite(headers[0]?.pack ?? "", null));
-  pages.push({
-    type: "gift-list",
-    html: await render(`/cire/registry?slug=${SLUG}`, 200, ["Ada & Kit"]),
-  });
+  const giftList = async (label: string, pack: string, expected: readonly string[]) => {
+    const html = await render(`/cire/registry?slug=${SLUG}`, 200, expected);
+    pages.push({ type: "gift-list", label, html, problems: sheetProblems(build, html, pack) });
+  };
+  for (const { pack } of headers) {
+    answer = () => Response.json(fixtureInvite(pack, null));
+    // oxlint-disable-next-line no-await-in-loop -- one Worker answers from one fixture at a time
+    await giftList(pack, pack, ["Ada & Kit"]);
+  }
+  answer = () => new Response(null, { status: 500 });
+  await giftList("no invite", DEFAULT_PACK, []);
   answer = () => new Response(null, { status: 404 });
-  pages.push({ type: "not-found", html: await render(`/cire/invite?slug=${SLUG}`, 404, []) });
+  const missing = await render(`/cire/invite?slug=${SLUG}`, 404, []);
+  pages.push({ type: "not-found", html: missing, problems: sheetProblems(build, missing, null) });
   return pages;
 }
 
-function builtPages(publicDir: string): Page[] {
+function builtPages(build: Build): Page[] {
+  const { publicDir } = build;
   return readdirSync(publicDir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".html"))
     .map((entry) => join(entry.parentPath, entry.name))
     .toSorted()
-    .map((path) => ({
-      type: `/${relative(publicDir, path)}`.replace(/\/index\.html$/, "/"),
-      html: readFileSync(path, "utf8"),
-    }));
+    .map((path) => {
+      const html = readFileSync(path, "utf8");
+      const type = `/${relative(publicDir, path)}`.replace(/\/index\.html$/, "/");
+      return { type, html, problems: sheetProblems(build, html, null) };
+    });
 }
 
 function reportPage(app: string, build: Build, page: Page, limits: readonly Limit[]): boolean {
-  const name = `${app} ${page.type}${page.pack ? ` [${page.pack}]` : ""}`;
+  const name = `${app} ${page.type}${page.label ? ` [${page.label}]` : ""}`;
   const problems = [...(page.problems ?? [])];
   try {
     const reading = sizesOf(build, page);
@@ -585,7 +639,7 @@ async function guardApp(app: string, mode: Mode, limits: readonly Limit[]): Prom
   const build = openBuild(publicDir);
   const pages = [
     ...(mode === "worker" ? await workerPages(appDir, build) : []),
-    ...builtPages(publicDir),
+    ...builtPages(build),
   ];
   if (pages.length === 0) throw new Refusal(`${publicDir} holds no page`);
   const stray = limits.find(

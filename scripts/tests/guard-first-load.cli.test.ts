@@ -1,200 +1,28 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
-const SCRIPT = new URL("../guard-first-load.ts", import.meta.url).pathname;
+import {
+  BODY,
+  gz,
+  guest,
+  GUEST_MANIFEST,
+  type GuestOptions,
+  HTML,
+  LIMITS,
+  line,
+  newRoot,
+  noise,
+  PACK_SHEETS,
+  picture,
+  put,
+  removeRoots,
+  run,
+} from "./fixtures/first-load-build";
+
 const CI = new URL("../../.github/workflows/ci.yml", import.meta.url).pathname;
 
-const roots: string[] = [];
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
-const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-function noise(length: number, seed: number): string {
-  let state = seed;
-  let out = "";
-  for (let i = 0; i < length; i++) {
-    state = (Math.imul(state, 1103515245) + 12345) >>> 0;
-    out += ALPHABET[(state >>> 16) % 64];
-  }
-  return out;
-}
-
-const gz = (text: string) => Bun.gzipSync(Buffer.from(text), { level: 6 }).byteLength;
-
-interface Chunk {
-  readonly file: string;
-  readonly src?: string;
-  readonly imports?: readonly string[];
-  readonly dynamicImports?: readonly string[];
-  readonly css?: readonly string[];
-}
-
-function newRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "guard-first-load-"));
-  roots.push(root);
-  return root;
-}
-
-function put(root: string, path: string, text: string): void {
-  const full = join(root, path);
-  mkdirSync(dirname(full), { recursive: true });
-  writeFileSync(full, text);
-}
-
-async function run(root: string, ...args: readonly string[]) {
-  const proc = Bun.spawn(["bun", SCRIPT, ...args], {
-    stdout: "pipe",
-    stderr: "pipe",
-    env: {
-      ...Bun.env,
-      BUNDLE_SIZE_BUDGETS_ROOT: root,
-      BUNDLE_SIZE_BUDGETS_FILE: join(root, "sizes.txt"),
-      FIRST_LOAD_BUDGETS_FILE: join(root, "first-load.txt"),
-    },
-  });
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
-  return { out: stdout + stderr, exitCode };
-}
-
-const LIMITS = `# comment
-guest basic-invite first-load fail 9000
-guest basic-invite first-paint fail 3000
-guest premium-invite first-load fail 40000
-* * first-load warn 6000
-`;
-
-const BODY = {
-  runtime: noise(700, 1),
-  shared: noise(900, 2),
-  classic: noise(500, 3),
-  gala: noise(600, 4),
-  page: noise(400, 5),
-  lazy: noise(2000, 6),
-  scene: noise(9000, 7),
-  sheet: noise(1500, 8),
-} as const;
-
-const GUEST_MANIFEST: Record<string, Chunk> = {
-  _runtime: { file: "_astro/runtime.js", imports: ["_shared"] },
-  _shared: { file: "_astro/shared.js" },
-  "src/packs/classic/InviteHeader.tsx": {
-    file: "_astro/classic.js",
-    src: "src/packs/classic/InviteHeader.tsx",
-    imports: ["_shared"],
-  },
-  "src/packs/gala/InviteHeader.tsx": {
-    file: "_astro/gala.js",
-    src: "src/packs/gala/InviteHeader.tsx",
-    imports: ["_shared"],
-  },
-  "src/packs/page.tsx": {
-    file: "_astro/page.js",
-    src: "src/packs/page.tsx",
-    imports: ["_shared"],
-    dynamicImports: ["src/lazy.tsx", "../envelope/src/scene.ts"],
-  },
-  "src/lazy.tsx": { file: "_astro/lazy.js", src: "src/lazy.tsx", imports: ["_shared"] },
-  "../envelope/src/scene.ts": {
-    file: "_astro/scene.js",
-    src: "../envelope/src/scene.ts",
-    imports: ["_shared"],
-  },
-};
-
-function picture(side: number, attributes = ""): string {
-  const svg = `%3Csvg xmlns='http://www.w3.org/2000/svg' width='${side}' height='${side}'/%3E`;
-  return `<img src="data:image/svg+xml,${svg}" alt=""${attributes}>`;
-}
-
-const HTML = {
-  critical: "<style data-critical>.hero{color:red}</style>",
-  sheet: '<link rel="stylesheet" href="/_astro/sheet.css">',
-  picture: picture(33),
-  script: "<script>/*visible*/start()</script>",
-} as const;
-
-interface PageParts {
-  readonly head?: string;
-  readonly picture?: string;
-  readonly beforeHero?: string;
-  readonly afterHero?: string;
-  readonly tail?: string;
-  readonly keyed?: boolean | "always";
-  readonly status?: number;
-  readonly prelude?: string;
-  readonly packOf?: string;
-}
-
-function entry(parts: PageParts): string {
-  const head = parts.head ?? HTML.critical;
-  const afterHero = parts.afterHero ?? HTML.sheet + HTML.script;
-  return `
-import { env } from "cloudflare:workers";
-void env;
-let renders = 0;
-export default {
-  async fetch(request) {
-    const url = new URL(request.url);
-    let invite = null;
-    ${parts.prelude ?? ""}
-    try {
-      const res = await fetch("https://api.example/api/invite/resolve", {
-        method: "POST",
-        body: JSON.stringify({ slug: url.searchParams.get("slug") }),
-      });
-      if (res.status === 404) return new Response("<html><head></head><body>missing</body></html>", { status: 404 });
-      invite = await res.json();
-    } catch {}
-    renders++;
-    const pack = ${parts.packOf ?? '(invite?.frameId ?? "classic")'};
-    const keyed = ${JSON.stringify(parts.keyed ?? true)};
-    const key = keyed === "always" || (keyed && invite?.envelopeId) ? ' data-envelope-key="k"' : "";
-    if (url.pathname === "/cire/registry") {
-      return new Response('<html><head>${HTML.sheet}</head><body>' + (invite?.hero.title ?? "") + '</body></html>');
-    }
-    const island = (name) => '<astro-island component-url="/_astro/' + name + '.js" renderer-url="/_astro/runtime.js"></astro-island>';
-    return new Response(
-      '<!DOCTYPE html><html' + key + '><head>' + ${JSON.stringify(head)} + '</head><body>' +
-        ${JSON.stringify((parts.picture ?? HTML.picture) + (parts.beforeHero ?? ""))} + island(pack) + (invite?.hero.title ?? "Someone") + (invite?.story.body ?? "") +
-        ${JSON.stringify(afterHero)} + island("page") + ${JSON.stringify(parts.tail ?? "")} + '</body></html>',
-      { status: ${parts.status ?? 200} },
-    );
-  },
-};
-`;
-}
-
-interface GuestOptions extends PageParts {
-  readonly manifest?: Record<string, Chunk> | null;
-  readonly limits?: string;
-  readonly bodies?: Partial<Record<keyof typeof BODY, string>>;
-}
-
-function guest(options: GuestOptions = {}): string {
-  const root = newRoot();
-  put(root, "sizes.txt", "guest worker 100\n");
-  put(root, "first-load.txt", options.limits ?? LIMITS);
-  put(root, "guest/dist/server/entry.mjs", entry(options));
-  const manifest = options.manifest === undefined ? GUEST_MANIFEST : options.manifest;
-  if (manifest) {
-    put(root, "guest/dist/client/.vite/manifest.json", JSON.stringify(manifest));
-  }
-  const bodies = { ...BODY, ...options.bodies };
-  for (const [name, text] of Object.entries(bodies)) {
-    if (name !== "sheet") put(root, `guest/dist/client/_astro/${name}.js`, text);
-  }
-  put(root, "guest/dist/client/_astro/sheet.css", bodies.sheet);
-  put(root, "guest/dist/client/privacy/index.html", `<html><head>${HTML.sheet}</head></html>`);
-  return root;
-}
+afterEach(removeRoots);
 
 function site(root: string, name: string, js: string): void {
   put(
@@ -206,9 +34,6 @@ function site(root: string, name: string, js: string): void {
   put(root, `${name}/dist/.vite/manifest.json`, JSON.stringify({ a: { file: "_astro/a.js" } }));
 }
 
-const line = (out: string, start: string) =>
-  out.split("\n").find((text) => text.startsWith(start)) ?? `no line starts with: ${start}\n${out}`;
-
 const packs = ["classic", "gala"] as const;
 const staticJs = (pack: (typeof packs)[number]) =>
   gz(BODY.runtime) + gz(BODY.shared) + gz(BODY[pack]) + gz(BODY.page);
@@ -219,12 +44,12 @@ test("reports each pack's basic and premium invite apart, counting every static 
   for (const pack of packs) {
     const basic = line(out, `guest basic-invite [${pack}]`);
     expect(basic).toContain(`JS ${staticJs(pack)} `);
-    expect(basic).toContain(`CSS ${gz(BODY.sheet)} `);
+    expect(basic).toContain(`CSS ${gz(PACK_SHEETS[pack])} `);
     const premium = line(out, `guest premium-invite [${pack}]`);
     expect(premium).toContain(`JS ${staticJs(pack) + gz(BODY.scene)} `);
   }
   expect(line(out, "guest /privacy/")).toContain(`CSS ${gz(BODY.sheet)} `);
-  expect(line(out, "guest gift-list")).toContain(`CSS ${gz(BODY.sheet)} `);
+  expect(line(out, "guest gift-list")).toContain(`CSS ${gz(PACK_SHEETS.classic)} `);
   expect(line(out, "guest not-found")).toContain("first load");
 });
 
@@ -267,7 +92,7 @@ test("adds a stylesheet linked in the head to first paint, and one in the body o
   );
   const paint = (out: string) =>
     Number(/first paint (\d+)/.exec(line(out, "guest basic-invite [classic]"))?.[1]);
-  expect(paint(inHead.out) - paint(inBody.out)).toBeGreaterThan(gz(BODY.sheet) - 60);
+  expect(paint(inHead.out) - paint(inBody.out)).toBeGreaterThan(gz(PACK_SHEETS.classic) - 60);
   expect(inHead.exitCode).toBe(1);
 });
 
@@ -430,8 +255,8 @@ for (const [name, options, reason] of REFUSALS) {
       writeFileSync(
         path,
         source.replace(
-          `+ '</body></html>',\n      { status`,
-          `+ globalThis.__n + '</body></html>',\n      { status`,
+          `+ '</body></html>').replaceAll`,
+          `+ globalThis.__n + '</body></html>').replaceAll`,
         ),
       );
     }

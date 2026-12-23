@@ -1,14 +1,24 @@
-import { mkdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { globSync, mkdirSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
 
 import type { Page, Route } from "@playwright/test";
 
-import { CIRE_HOUSEHOLD, CIRE_ORGANISER, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
-import { expect, test } from "../support/fixtures";
+import {
+  CIRE_HOUSEHOLD,
+  CIRE_ORGANISER,
+  ORIGINS,
+  REPO_ROOT,
+  SCREENSHOT_DIR,
+} from "../../src/config";
+import { expect, guestSitePaths, test } from "../support/fixtures";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-invite-first-paint");
 const INVITE = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_ORGANISER.envelope.noneSlug}`;
 const NO_HERO = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_HOUSEHOLD.slug}`;
+const GIFTS = `${ORIGINS.cireInvites}/cire/registry?slug=${CIRE_ORGANISER.envelope.noneSlug}`;
+const FRAMES = globSync("cire/invites/src/frames/*/Document.astro", { cwd: REPO_ROOT })
+  .map((path) => basename(dirname(path)))
+  .toSorted();
 const HERO = "section[data-edge-hero]";
 
 function sheetsIn(html: string): string[] {
@@ -64,9 +74,15 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
     });
   };
   holdSheet();
-  const sheet = new URL(sheets[0] ?? "", ORIGINS.cireInvites).href;
+  const galaHtml = await (await page.request.get(`${INVITE}&frame=gala`)).text();
+  const galaSheets = sheetsIn(galaHtml.slice(galaHtml.indexOf("</head>")));
+  flow.check("the gala page links one stylesheet after its head", 1, galaSheets.length);
+  flow.check("the gala page's stylesheet is its own", true, galaSheets[0] !== sheets[0]);
+  const heldSheets = new Set(
+    [...sheets, ...galaSheets].map((href) => new URL(href, ORIGINS.cireInvites).href),
+  );
   await page.route(
-    (url) => url.href === sheet,
+    (url) => heldSheets.has(url.href),
     async (route: Route) => {
       held += 1;
       await released;
@@ -158,4 +174,33 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
     await expect(page.getByLabel("Invitation code")).toBeVisible();
   });
   flow.check("a page with no hero keeps none", "auto", await gutter());
+
+  const paths = guestSitePaths(page);
+  flow.check("the frames folder holds classic", true, FRAMES.includes("classic"));
+  for (const frame of FRAMES) {
+    const from = paths.length;
+    await flow.step(`open the ${frame} frame and let it fetch what it prepares`, async () => {
+      await page.goto("about:blank");
+      const prepared = page.waitForResponse((response) =>
+        response.url().includes(`/src/frames/${frame}/UnlockReveal.motion.ts`),
+      );
+      await page.goto(`${INVITE}&frame=${frame}`);
+      await expect(page.getByLabel("Invitation code")).toBeVisible();
+      await prepared;
+    });
+    const frames = paths
+      .slice(from)
+      .flatMap((path) => /\/src\/frames\/([\w-]+)\//.exec(path)?.[1] ?? []);
+    flow.check(
+      `the ${frame} page asks for no other frame's files`,
+      frame,
+      [...new Set(frames)].join(", "),
+    );
+  }
+  const giftHtml = await (await page.request.get(GIFTS)).text();
+  flow.check(
+    "the gift list links its invite's stylesheet",
+    sheets.join(),
+    sheetsIn(giftHtml).join(),
+  );
 });

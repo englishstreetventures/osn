@@ -3,13 +3,11 @@ import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import "../../src/styles/page.css";
 import "../../src/components/GuestEmailBox";
 import "../../src/components/PulseAccountLink";
 import { EventSheet } from "../../src/components/EventSheet";
 import { GiftMoneyPanel } from "../../src/components/gift-registry/GiftMoneyPanel";
 import { GiftRegistryItemCard } from "../../src/components/gift-registry/GiftRegistryItemCard";
-import { LoginSection } from "../../src/components/LoginSection";
 import type {
   ClaimResult,
   EventSummary,
@@ -18,6 +16,10 @@ import type {
 } from "../../src/components/types";
 import type { GiftRegistryHouseholdClaim } from "../../src/lib/gift-registry";
 import type { GiftRegistryItem } from "../../src/lib/gift-registry-read";
+import { wearFrame } from "../test-support/frame-sheet";
+import { LoginSection } from "../test-support/login-section";
+
+wearFrame("classic");
 
 const PHONE: readonly [number, number] = [390, 844];
 const WIDE: readonly [number, number] = [1024, 900];

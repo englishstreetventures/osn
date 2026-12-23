@@ -7,7 +7,7 @@
 # scripts/guard-first-load.ts takes its apps and their modes from here too, not
 # the thresholds: a record puts an app under both guards.
 #
-# One record per line: <package-dir> <worker|static> <threshold>
+# One record per line: <package-dir> <worker|static> <threshold> [<per-frame>]
 #   <package-dir> is the repo-relative path used everywhere else this app is
 #     named (e.g. "cire/host") — also what a caller running from inside the
 #     package (build scripts pass ".") gets resolved to before the lookup.
@@ -16,6 +16,10 @@
 #   <threshold> — gzip byte ceiling. Comment after the line's own trailing
 #     `#` records the measured reading it was set from, so the headroom
 #     arithmetic stays checkable without a rebuild.
+#   <per-frame> — worker mode only, for an app with invite frames under
+#     src/frames/: the gzip ceiling of one frame's own Worker chunks. The
+#     threshold then covers the code every frame shares, and grows by 300 B a
+#     frame (FRAME_SHARED_BYTES), so a new frame edits no number here.
 #
 # Re-baselining after an intentional bundle change: build (clean, alone),
 # read the printed total, and edit ONLY this line — package.json, ci.yml,
@@ -92,7 +96,12 @@
 # 2026-12-22): the third frame pack (src/frames/atelier/, including its inlined critical.css) and LoginSection's
 # framed layout join the Worker, +13211 B on main's 260969 (measured 274180 B on this machine). Rounded up to the
 # next 100 B, as above.
-cire/invites   worker  274200   # measured 274180
+# cire/invites is then split by frame (englishstreetventures/osn#2975, 2026-12-23): each frame's Worker code is in
+# chunks of its own, loaded when a page asks for that frame, so the row holds the shared code and one frame apart and
+# a new frame raises neither. Shared: measured 238028 B with three frames, less 300 B a frame, plus 500 B. A frame:
+# the largest, atelier, measured 14465 B, plus 10%, rounded down to 100 B. The whole Worker measured 280273 B, 6066 B
+# over main's 274207 on this machine: chunks compress apart, and each names the shared chunks it imports.
+cire/invites   worker  237628 15900   # measured shared 238028, atelier 14465, gala 13988, classic 13792
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch

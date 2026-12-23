@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, waitFor } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ClaimResult } from "../../src/components/types";
+import { LOGIN_PANEL } from "../../src/frames/classic/login-panel";
 
 const loads = vi.hoisted(() => ({ pulse: 0, auth: 0, authCore: 0, plusOne: 0 }));
 
@@ -55,7 +56,9 @@ describe("LoginSection keeps account linking out of the first download", () => {
   it("does not load it for a visitor who has not claimed", async () => {
     vi.stubGlobal("fetch", vi.fn());
     const { LoginSection } = await import("../../src/components/LoginSection");
-    render(() => <LoginSection apiUrl="http://x" result={null} onClaimed={() => {}} />);
+    render(() => (
+      <LoginSection layout={LOGIN_PANEL} apiUrl="http://x" result={null} onClaimed={() => {}} />
+    ));
     await settle();
     expect(loads).toEqual({ pulse: 0, auth: 0, authCore: 0, plusOne: 0 });
   });
@@ -64,7 +67,12 @@ describe("LoginSection keeps account linking out of the first download", () => {
     vi.stubGlobal("fetch", vi.fn());
     const { LoginSection } = await import("../../src/components/LoginSection");
     render(() => (
-      <LoginSection apiUrl="http://x" result={{ ...claim, preview: true }} onClaimed={() => {}} />
+      <LoginSection
+        layout={LOGIN_PANEL}
+        apiUrl="http://x"
+        result={{ ...claim, preview: true }}
+        onClaimed={() => {}}
+      />
     ));
     await settle();
     expect(loads).toEqual({ pulse: 0, auth: 0, authCore: 0, plusOne: 0 });
@@ -77,7 +85,7 @@ describe("LoginSection keeps account linking out of the first download", () => {
     );
     const { LoginSection } = await import("../../src/components/LoginSection");
     const { getByLabelText, getByText } = render(() => (
-      <LoginSection apiUrl="http://x" result={null} onClaimed={() => {}} />
+      <LoginSection layout={LOGIN_PANEL} apiUrl="http://x" result={null} onClaimed={() => {}} />
     ));
     fireEvent.input(getByLabelText("Invitation code"), { target: { value: "OKAFOR-LILY-AB12CD" } });
     fireEvent.click(getByText("Open invitation"));
@@ -89,6 +97,7 @@ describe("LoginSection keeps account linking out of the first download", () => {
     const { LoginSection } = await import("../../src/components/LoginSection");
     const { findByTestId } = render(() => (
       <LoginSection
+        layout={LOGIN_PANEL}
         apiUrl="http://x"
         result={claim}
         onClaimed={() => {}}

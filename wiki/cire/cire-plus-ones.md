@@ -258,5 +258,5 @@ Migration 0066 only adds. Dropping the columns means rebuilding `guests`, and un
 | RSVP table | `cire/host/src/components/RsvpView.tsx`, `cire/host/src/lib/rsvp-filter.ts`, `cire/host/src/lib/osn.ts` (`CIRE_MARKETING_URL`, the privacy link's origin) |
 | Attestation wording and version | `cire/dietary/src/attestation.ts` |
 | Consent version and "current" | `cire/api/src/services/rsvp.ts` (`dietaryConsentVersionFor`, `isConsentCurrent`) |
-| Guest capture | `cire/invites/src/components/PlusOnePrompt.tsx`, `plus-one.ts`, `plus-one-updates.ts`, `LoginSection.tsx`, `RsvpPanel.tsx`, `designs/{classic,gala}/InvitePage.tsx` |
+| Guest capture | `cire/invites/src/components/PlusOnePrompt.tsx`, `plus-one.ts`, `plus-one-updates.ts`, `LoginSection.tsx`, `RsvpPanel.tsx`, `frames/{classic,gala}/InvitePage.tsx` |
 | Privacy notice | `cire/ui/src/guest-privacy-notice.astro`, rendered by `cire/invites/src/pages/privacy.astro` and `cire/landing/src/pages/privacy/guests.astro` |

@@ -1,9 +1,11 @@
+import type { FrameId } from "@cire/invite-frames";
+
 import { motionScale } from "../lib/motion-scale";
 
 /** A frame pack's reveal. */
 export interface RevealPack {
-  /** Picks the pack's timing in `styles/page.css` (`[data-unlock-pack]`). */
-  name: "classic" | "gala" | "atelier";
+  /** Picks the pack's timing in its own `page.css` (`[data-unlock-pack]`). */
+  name: FrameId;
   /**
    * The pause between the welcome's rise and the events' step: the events
    * section takes its place in the layout first. Script waits it out, so it

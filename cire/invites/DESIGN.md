@@ -81,7 +81,8 @@ an already-loaded face or a system stack, so no choice adds a font download.
 - **Metric-matched fallbacks** on Georgia and Arial hold the box the web font
   will take, so the hero title does not reflow when the font lands. A title with
   an extended latin letter (Ł, ğ) is the exception: that letter paints in the
-  fallback until `page.css` brings its face, and the title may rewrap once.
+  fallback until the page's stylesheet brings its face, and the title may rewrap
+  once.
 - **Weights.** Cormorant loads 300, 400, 600 and 700; Lato 300, 400 and 700. A
   boxed label's medium weight draws Lato's 400.
 - **The root is 16px, and 17px from 1024px.** The type is in rem, so the one
@@ -219,7 +220,7 @@ The portals' ladder, value for value, in `global.css`:
 | The scroll cue leaving on the first scroll                                           | 500ms                                                      | `--ease-out`, the default curve             | yes    |
 | The hero photo fading in once it loads                                               | 700ms                                                      | `--ease-out`, the default curve             | yes    |
 | The closing band settling into or out of its cap, on a live resize across 1536px     | 500ms                                                      | `--ease-out`                                | yes    |
-| The unlock reveal after a claim (`unlock-rise` and `unlock-shimmer` in `src/styles/page.css`, ordered by `src/components/unlock-reveal.ts`) | classic: rises of 450–500ms and a 1.2s shimmer, a 200ms beat, cards 120ms apart after 150ms; gala: 350–400ms and 1s, a 150ms beat, cards 80ms apart after 100ms; atelier: 400–460ms and 1.1s, a 180ms beat, cards 100ms apart after 120ms | the rises `--ease-out`; the shimmer one CSS `ease-in-out`, cut at its keyframes | yes    |
+| The unlock reveal after a claim (`unlock-rise` and `unlock-shimmer` in `src/styles/page.css`, each frame's times in its `src/frames/<id>/page.css`, ordered by `src/components/unlock-reveal.ts`) | classic: rises of 450–500ms and a 1.2s shimmer, a 200ms beat, cards 120ms apart after 150ms; gala: 350–400ms and 1s, a 150ms beat, cards 80ms apart after 100ms; atelier: 400–460ms and 1.1s, a 180ms beat, cards 100ms apart after 120ms | the rises `--ease-out`; the shimmer one CSS `ease-in-out`, cut at its keyframes | yes    |
 | A swipe between the sheet's panels settling (`settleCurve`, `[data-settling]`)       | a critically damped spring with a 0.3s response, started at the finger's speed: a full panel from rest settles in about 0.4s | the spring sampled into a `linear()` at release; a `cubic-bezier()` with the same first slope where the engine has none | yes    |
 | The envelope opening (`@cire/envelope`)                                              | its own timeline: `wiki/cire/cire-envelope.md` §Taps, timeline and breaks | —                    | —      |
 
@@ -237,7 +238,7 @@ Three other easings in these tables are no token, each for a reason: `Modal`'s
 exit and the toast run curves their shared packages set (`@shared/ui`,
 `@shared/toast`), and the unlock shimmer, choreography longer than
 `--dur-slow`, is one CSS `ease-in-out` cut at its keyframes, each cut marked
-`motion-literal` in `page.css`.
+`motion-literal` in `src/styles/page.css`.
 
 The unlock reveal closes the code form at once, brings the welcome in with a
 shimmer on its heading, then lifts the events section and its cards one by
@@ -331,6 +332,6 @@ A new pseudo-element animation or a script-driven motion needs a gate of its own
 Each frame — `classic`, `gala`, `atelier` — owns its shell (`src/frames/<frame>/Document.astro`),
 its hero, its layout and its unlock reveal's timing, and draws the shared pieces in
 `src/components/`. Each frame inlines its own `critical.css` and links
-`src/styles/page.css` under its hero (`wiki/cire/cire-invite-designs.md` §First
+its own `page.css` under its hero (`wiki/cire/cire-invite-designs.md` §First
 paint); both are built on `global.css`, and a frame declares no colour, corner or
 motion token of its own. Adding one: the same page, §Adding a frame.

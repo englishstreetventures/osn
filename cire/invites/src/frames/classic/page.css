@@ -1,0 +1,20 @@
+/* The Classic invite's whole stylesheet: what every page shares, then the
+   classes this folder names. One sheet, not two, because Tailwind settles which
+   class wins by its order within a sheet. */
+@import "../../styles/page.css";
+@source "../classic";
+
+/* The unlock reveal's times (`styles/page.css`, "The unlock reveal"). */
+[data-unlock-pack="classic"] {
+  --unlock-welcome-time: calc(500ms * var(--motion-scale));
+  --unlock-welcome-y: 16px;
+  --unlock-shimmer-time: calc(1.2s * var(--motion-scale));
+  --unlock-shimmer-from: 0.4;
+  --unlock-shimmer-dip: 0.85;
+  --unlock-section-time: calc(500ms * var(--motion-scale));
+  --unlock-section-y: 32px;
+  --unlock-card-time: calc(450ms * var(--motion-scale));
+  --unlock-card-y: 24px;
+  --unlock-card-start: calc(150ms * var(--motion-scale));
+  --unlock-card-step: calc(120ms * var(--motion-scale));
+}

@@ -3,7 +3,6 @@ import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CLAIM_SESSION_EVENT } from "../../src/components/claim-session";
-import { LoginSection, type LoginSectionLayout } from "../../src/components/LoginSection";
 import {
   returningHousehold,
   setReturningHousehold,
@@ -17,6 +16,7 @@ import type {
   RsvpSummary,
 } from "../../src/components/types";
 import { description } from "../test-support/described";
+import { LOGIN_PANELS, LoginSection } from "../test-support/login-section";
 
 vi.mock("../../src/components/PulseAccountLink", () => ({
   PulseAccountLink: (props: {
@@ -839,7 +839,7 @@ describe("LoginSection layout", () => {
     );
   }
 
-  it("band: paints the tone across the whole section, on a centred column", () => {
+  it("classic: paints the tone across the whole section, on a centred column", () => {
     const { container, getByText } = render(() => (
       <LoginSection apiUrl="http://x" result={null} onClaimed={noop} themeVars={surface} />
     ));
@@ -852,14 +852,14 @@ describe("LoginSection layout", () => {
     expect(boxes(section)).toEqual([]);
   });
 
-  it("panel: paints only a bordered card, centred on phones and flush left from md", () => {
+  it("gala: paints only a bordered card, centred on phones and flush left from md", () => {
     const { container, getByText } = render(() => (
       <LoginSection
         apiUrl="http://x"
         result={null}
         onClaimed={noop}
         themeVars={surface}
-        layout="panel"
+        layout={LOGIN_PANELS.gala}
       />
     ));
     const section = getByText("Enter your code").closest("section") as HTMLElement;
@@ -877,11 +877,16 @@ describe("LoginSection layout", () => {
     expect(getByText("Enter your code").closest(".text-center")).toBeNull();
   });
 
-  it.each<LoginSectionLayout>(["band", "panel", "framed"])(
+  it.each(["classic", "gala", "atelier"] as const)(
     "%s: every heading follows the organiser's heading typography",
-    (layout) => {
+    (frame) => {
       const { container } = render(() => (
-        <LoginSection apiUrl="http://x" result={null} onClaimed={noop} layout={layout} />
+        <LoginSection
+          apiUrl="http://x"
+          result={null}
+          onClaimed={noop}
+          layout={LOGIN_PANELS[frame]}
+        />
       ));
       const headings = [...container.querySelectorAll("h2")];
       expect(headings.length).toBeGreaterThanOrEqual(2);
@@ -907,7 +912,7 @@ describe("LoginSection layout", () => {
         apiUrl="http://x"
         result={result([member("Chidi")])}
         onClaimed={noop}
-        layout="panel"
+        layout={LOGIN_PANELS.gala}
       />
     ));
     const classes = panel.getByText(/Dear Chidi/).className.split(/\s+/);
@@ -938,19 +943,19 @@ describe("LoginSection household controls", () => {
   });
 
   it.each([
-    ["band", ["max-w-column-sm", "mx-auto", "mb-8"], []],
-    ["panel", ["mb-8"], ["mx-auto", "max-w-column-sm"]],
-    ["framed", ["max-w-column-sm", "mx-auto", "mb-8"], []],
+    ["classic", ["max-w-column-sm", "mx-auto", "mb-8"], []],
+    ["gala", ["mb-8"], ["mx-auto", "max-w-column-sm"]],
+    ["atelier", ["max-w-column-sm", "mx-auto", "mb-8"], []],
   ] as const)(
     "%s: places the account link on the panel's own measure",
-    async (layout, expected, absent) => {
+    async (frame, expected, absent) => {
       const { findByTestId } = render(() => (
         <LoginSection
           apiUrl="http://x"
           result={offeringLink(result([member("Chidi")]))}
           onClaimed={noop}
           onMemberChange={noop}
-          layout={layout}
+          layout={LOGIN_PANELS[frame]}
         />
       ));
       const classes = (await findByTestId("pulse-account-link-stub")).className.split(/\s+/);

@@ -413,7 +413,7 @@ Success is read from the page, not from an event: Pinterest's script strips `dat
 ## Where it's mounted
 
 `<ConsentBanner client:idle />`, the dialog, in four document shells:
-`designs/classic/Document.astro`, `designs/gala/Document.astro`,
+`frames/classic/Document.astro`, `frames/gala/Document.astro`,
 `components/gift-registry/GiftRegistryDocument.astro` and
 `components/NotFoundDocument.astro`. The fifth, `layouts/LegalPage.astro`,
 mounts the banner after the footer, through `@cire/ui`'s legal layout's

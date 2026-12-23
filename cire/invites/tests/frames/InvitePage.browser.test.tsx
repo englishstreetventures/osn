@@ -1,8 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { resetToasts } from "@shared/toast";
 import { cleanup, fireEvent, render, waitFor, within } from "@tools/solid-testing";
-
-import "../../src/styles/page.css";
 import { flush } from "solid-js";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -16,6 +14,7 @@ import classicInvitePage from "../../src/frames/classic/InvitePage";
 import galaInvitePage from "../../src/frames/gala/InvitePage";
 import { Z_LAYER } from "../../src/lib/z-index";
 import { noSession, withSession } from "../test-support/claim-fetch";
+import { wearFrame } from "../test-support/frame-sheet";
 
 vi.mock("../../src/components/PulseAccountLink", () => ({
   PulseAccountLink: () => <div data-testid="pulse-account-link-stub" />,
@@ -257,7 +256,9 @@ describe.each([
   ["classic", classicInvitePage],
   ["gala", galaInvitePage],
   ["atelier", atelierInvitePage],
-])("InvitePage (%s) — the RSVP confirmation in the page it ships in", (_name, Pack) => {
+] as const)("InvitePage (%s) — the RSVP confirmation in the page it ships in", (frameId, Pack) => {
+  beforeAll(() => wearFrame(frameId));
+
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
@@ -516,6 +517,8 @@ describe.each([
 });
 
 describe("gala InvitePage — the claim panel on a wide screen", () => {
+  beforeAll(() => wearFrame("gala"));
+
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
@@ -546,8 +549,9 @@ describe.each([
   ["classic", classicInvitePage, () => import("../../src/frames/classic/FaqSection")],
   ["gala", galaInvitePage, () => import("../../src/frames/gala/FaqSection")],
   ["atelier", atelierInvitePage, () => import("../../src/frames/atelier/FaqSection")],
-] as const)("%s InvitePage — the FAQ in a real browser", (_name, Pack, loadFaqSection) => {
+] as const)("%s InvitePage — the FAQ in a real browser", (name, Pack, loadFaqSection) => {
   beforeAll(async () => {
+    wearFrame(name);
     await loadFaqSection();
   });
 

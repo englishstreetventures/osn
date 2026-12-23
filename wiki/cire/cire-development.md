@@ -1015,6 +1015,9 @@ chunk as its own module. It leaves out only the adapter's top-level
 after that parses as a source map. Any other `.map`-named file is counted, so
 the total can run above what wrangler uploads but never below it. A total
 over the app's budget is a warning, not a failure ([[bundle-size-guards]]).
+The budget is in two parts, the code every frame shares and one frame's own
+chunks, and a frame with no chunk of its own fails the build
+([[bundle-size-guards#`cire/invites` is counted by frame]]).
 It prints the source maps' own total beside it, and fails when modules and
 maps together pass Workers Free's 3 MiB, since both uploads send the maps. It
 fails if a source map turns up under `dist/client`, which is served publicly
