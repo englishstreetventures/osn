@@ -32,7 +32,7 @@ test("an empty file, a commented-out test and an empty describe are each caught"
 
 test("every test file of a package on `bun test` holds a test, which Bun does not check", () => {
   const packages = ["*/*/package.json", "tools/oxlint/*/package.json"]
-    .flatMap((pattern) => [...new Bun.Glob(pattern).scanSync(root)])
+    .flatMap((pattern) => Array.from(new Bun.Glob(pattern).scanSync(root)))
     .filter((path) => {
       const { scripts } = JSON.parse(readFileSync(join(root, path), "utf8")) as {
         scripts?: Record<string, string>;
