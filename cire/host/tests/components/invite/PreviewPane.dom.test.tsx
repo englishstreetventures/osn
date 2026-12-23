@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -35,6 +35,12 @@ afterEach(() => {
   cleanup();
 });
 
+const heroCropStyle = () =>
+  screen
+    .getByRole("figure", { name: "Invite preview" })
+    .querySelector("div[style*='background-size']")
+    ?.getAttribute("style");
+
 describe("PreviewPane", () => {
   it("names the pack, falling back to the raw id for one this build doesn't carry", () => {
     render(() => <PreviewPane {...previewProps} frame="not-a-frame" />);
@@ -51,6 +57,44 @@ describe("PreviewPane", () => {
     render(() => <PreviewPane {...previewProps} frame="atelier" />);
     expect(screen.getByTestId("preview-frame").textContent).toContain("Atelier frame");
     expect(document.querySelector("[data-preview-arch]")).toBeTruthy();
+  });
+
+  it("frames the phone hero with the desktop crop when there is no phone crop", () => {
+    render(() => (
+      <PreviewPane
+        {...previewProps}
+        hero={{
+          ...previewProps.hero,
+          imageUrl: "/api/organiser/weddings/wed_1/invite/image/hero?v=1",
+          crop: { x: 0.25, y: 0, w: 0.5, h: 1 },
+        }}
+      />
+    ));
+    const phone = screen.getByRole("button", { name: "Phone" });
+    fireEvent.click(phone);
+
+    expect(phone.getAttribute("aria-pressed")).toBe("true");
+    expect(heroCropStyle()).toContain("background-size: 200.0000%");
+  });
+
+  it("frames the hero with the crop of the chosen device", () => {
+    render(() => (
+      <PreviewPane
+        {...previewProps}
+        hero={{
+          ...previewProps.hero,
+          imageUrl: "/api/organiser/weddings/wed_1/invite/image/hero?v=1",
+          crop: { x: 0.25, y: 0, w: 0.5, h: 1 },
+          cropMobile: { x: 0, y: 0, w: 0.25, h: 1 },
+        }}
+      />
+    ));
+    expect(heroCropStyle()).toContain("background-size: 200.0000%");
+
+    const phone = screen.getByRole("button", { name: "Phone" });
+    fireEvent.click(phone);
+    expect(phone.getAttribute("aria-pressed")).toBe("true");
+    expect(heroCropStyle()).toContain("background-size: 400.0000%");
   });
 
   it("labels a hidden section's placeholder by its reason", () => {

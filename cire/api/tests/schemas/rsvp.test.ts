@@ -110,6 +110,20 @@ describe("OrganiserRsvpBody.dietaryAttestation", () => {
   });
 });
 
+describe("RSVP body caps", () => {
+  it("accepts a bulk save of 200 replies and refuses 201", () => {
+    const rsvps = (count: number) => ({ rsvps: Array.from({ length: count }, () => base) });
+    expect(dec(BulkRsvpBody, rsvps(200))._tag).toBe("Success");
+    expect(dec(BulkRsvpBody, rsvps(201))._tag).toBe("Failure");
+  });
+
+  it("accepts 500 characters of organiser dietary text and refuses 501", () => {
+    const organiser = (length: number) => ({ status: "attending", dietary: "x".repeat(length) });
+    expect(dec(OrganiserRsvpBody, organiser(500))._tag).toBe("Success");
+    expect(dec(OrganiserRsvpBody, organiser(501))._tag).toBe("Failure");
+  });
+});
+
 describe("seeded consent versions", () => {
   it("match the versions a reply made today holds", () => {
     expect(SEED_DIETARY_CONSENT_VERSION).toBe(GUEST_RSVP_CONSENT.version);
