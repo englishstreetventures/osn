@@ -752,7 +752,8 @@ pull request in a registered stack, which GitHub refuses. Then watch its checks,
 not only whether it is open or merged: `bash scripts/wait-pr.sh <n> <minutes>`,
 in the background, stops on the first failed check, and `--until-merged`
 watches the queue once it holds the pull request. Fix a red check without being
-asked (`review-pr` Step 4 says whether it is this branch's). After a fix push,
+asked (`review-pr` Step 4 says whether it is this branch's, and what the merge
+desk does about one that is not). After a fix push,
 or a close and reopen, confirm auto-merge is still set with
 `gh pr view <n> --json autoMergeRequest`, and run `--auto` again when it is
 `null`. A watch that reads only the merged state leaves the owner to

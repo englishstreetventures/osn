@@ -1595,7 +1595,9 @@ browser leg fails, [`test-with-retry.sh`](../../scripts/test-with-retry.sh) runs
 tier once more. It does so on every event: pull request, merge queue and push
 to `main`. The `E2E` job, which runs on pull requests only, does the same
 through [`e2e-with-retry.sh`](../../scripts/e2e-with-retry.sh)
-([[#The end-to-end suite]]).
+([[#The end-to-end suite]]). When both runs fail, the merge desk decides
+whether the job runs again and whether the test counts as a flake
+([[agent-tooling#Red CI]]).
 
 | Step (`.github/workflows/ci.yml`) | Runs | Each run cut at |
 |---|---|---|
