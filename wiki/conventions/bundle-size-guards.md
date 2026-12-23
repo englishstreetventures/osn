@@ -268,7 +268,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | cire/invites | worker | shared 238028 B; largest frame 14465 B | shared 237628 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
 | cire/host | static | shared 673412 B; largest frame 386 B | shared 672662 B plus 250 B a frame; one frame 800 B *(see [[#`cire/host` is counted by frame]]; the sections below and the budgets file say what raised it before)* |
 | cire/vendor | static | 218822 B | 218822 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability and quotes in the wedding's own currency — see below, and the budgets file for what came between)* |
-| cire/landing | static | 75016 B | 75016 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes and the brand's marks — see below)* |
+| cire/landing | static | 75032 B | 75032 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes and the brand's marks — see below)* |
 | musubi/landing | static | 35328 B | 35328 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
 | pulse/landing | static | 38452 B | 38452 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
 

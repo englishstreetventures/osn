@@ -144,6 +144,18 @@ test("H2: allows a frame and the shared code exactly their limits, and not a byt
   expect(overFrame.exitCode).toBe(0);
 });
 
+test("H7: counts a file that two frames load as shared, in neither frame's bytes", async () => {
+  const { root, pkg, size } = build("99999 99999", {
+    ...MANIFEST,
+    [preview("atelier")]: { file: "_astro/atelier.js", css: ["_astro/gala.css"] },
+  });
+  const { out, exitCode } = await run(root, pkg);
+  expect(out).toContain(`frame gala: ${size("gala.js", "gala-arch.js")} bytes gzip of`);
+  expect(out).toContain(`frame atelier: ${size("atelier.js")} bytes gzip of`);
+  expect(out).toContain(`shared by every frame: ${size(...SHARED, "gala.css")} bytes gzip of`);
+  expect(exitCode).toBe(0);
+});
+
 const { [preview("atelier")]: _own, ...withoutAtelier } = MANIFEST;
 const REFUSALS: readonly (readonly [string, Manifest | null, readonly string[], RegExp])[] = [
   ["the build wrote no manifest", null, FRAMES, /dist\/\.vite\/manifest\.json/],
@@ -158,6 +170,18 @@ const REFUSALS: readonly (readonly [string, Manifest | null, readonly string[], 
     { ...MANIFEST, [GALLERY]: { file: "_astro/gallery.js", dynamicImports: [preview("gala")] } },
     FRAMES,
     /frame atelier has no file of its own/,
+  ],
+  [
+    "a frame's preview is folded into the builder and another of its files is not",
+    {
+      ...MANIFEST,
+      [GALLERY]: {
+        file: "_astro/gallery.js",
+        dynamicImports: [preview("atelier"), `${FRAMES_DIR}/gala/arch.tsx`],
+      },
+    },
+    FRAMES,
+    /frame gala has no file of its own/,
   ],
   [
     "the manifest names a file the build does not hold",

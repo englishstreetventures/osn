@@ -513,8 +513,10 @@ it("P15: says a preview is on its way once it is two seconds late, and stops whe
 
   choose(next);
   await next.asked();
-  await vi.advanceTimersByTimeAsync(1900);
+  await vi.advanceTimersByTimeAsync(0);
   expect(chosen(next.name)).toBe(true);
+  expect(drawn()).toEqual(as(first));
+  await vi.advanceTimersByTimeAsync(1900);
   expect(late()).toBe("");
   await vi.advanceTimersByTimeAsync(200);
   expect(late()).toBe(`Loading the ${next.name} preview…`);
