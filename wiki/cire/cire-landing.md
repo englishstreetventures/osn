@@ -17,7 +17,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-upgrades]]"
   - "[[cire-organiser]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-24
 ---
 
 # Cire Landing
@@ -436,6 +436,13 @@ fonts are self-hosted for the same reason (`astro.config.mjs`).
   `tests/self-hosted-images.test.ts` fails if another origin is added.
   `astro preview`, which the E2E stack runs, applies no `_headers`, so the
   `cire-landing-home` flow checks the photo loads from the landing's own origin.
+- **`sizes`.** `Figure.astro` takes the image's width from its caller, since only
+  the caller knows its grid. In the craft section the image is 478px wide from a
+  1072px viewport up (half of a 64rem container less its gap, less the frame's
+  1px borders), `50vw - 58px` from 768px, and `100vw - 50px` below that. At
+  1920px a 1x screen fetches the 800w file and a 2x screen the 1600w one; the
+  flow checks both, and the width. Change the grid in `Craft.astro` and its
+  `sizes` changes with it.
 - **Cache.** `/images/*` is `public, max-age=86400`: the file names carry no
   content hash, so a replaced image reaches every browser within a day.
 - **Placeholder.** Swap the files and `IMAGES.craft` for the brand's own art
@@ -541,7 +548,7 @@ platform is a product decision, not a migration — see [[cire]].
   mouse and arrow keys and by the caption a screen reader hears; the demo
   sending nothing; the journey tabs; the plans' prices and caps, and the FAQ
   giving each plan the same; the craft photo loading from the site's own
-  origin; the page with JavaScript off, once as it loads and once with each
+  origin, and which of its files 1x and 2x screens fetch; the page with JavaScript off, once as it loads and once with each
   stylesheet arriving last, and under reduced motion; and the layout
   at 390 and 768 px. It never loads the portal, whose API calls would make
   `results.json` differ between runs: Enter in the claim field lands on a page

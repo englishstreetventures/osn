@@ -547,6 +547,36 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
     );
   });
 
+  await flow.step("fetch the craft photograph at the width it is drawn", async () => {
+    for (const [scale, file] of [
+      [1, "craft-place-setting-800.webp"],
+      [2, "craft-place-setting-1600.webp"],
+    ] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1920, height: 1080 },
+        deviceScaleFactor: scale,
+      });
+      const wide = await flow.newPage(context);
+      await wide.goto(HOME);
+      const photo = wide.getByRole("img", { name: CRAFT_PHOTO, exact: true });
+      await photo.scrollIntoViewIfNeeded();
+      await expect
+        .poll(() => photo.evaluate((img: HTMLImageElement) => img.currentSrc))
+        .not.toBe("");
+      flow.check(
+        `at 1920 px and ${scale}x the photograph's file`,
+        file,
+        await photo.evaluate((img: HTMLImageElement) => img.currentSrc.split("/").at(-1) ?? ""),
+      );
+      flow.check(
+        `at 1920 px and ${scale}x the photograph is as wide as its sizes say`,
+        478,
+        await photo.evaluate((img) => Math.round(img.getBoundingClientRect().width)),
+      );
+      await context.close();
+    }
+  });
+
   await flow.step("read the page with JavaScript off", async () => {
     const context = await browser.newContext({
       javaScriptEnabled: false,
