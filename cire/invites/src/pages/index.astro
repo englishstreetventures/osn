@@ -17,7 +17,8 @@
 //
 // 302, not 301: where the bare domain points is a product decision we may
 // revisit, and a permanent redirect would sit in browser caches indefinitely.
-import { MARKETING_URL } from '../lib/invite'
+// `marketingRedirect` lets a browser keep this one for five minutes.
+import { marketingRedirect } from '../lib/invite'
 
-return Astro.redirect(MARKETING_URL, 302)
+return marketingRedirect()
 ---

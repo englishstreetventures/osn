@@ -44,6 +44,21 @@ export function resolveMarketingUrl(raw: string | undefined): string {
  */
 export const MARKETING_URL = resolveMarketingUrl(import.meta.env.PUBLIC_MARKETING_URL);
 
+/**
+ * The answer to the bare domain: a redirect to the marketing site that a
+ * browser may keep for five minutes, so a repeat visit does not reach the
+ * Worker, and a changed destination reaches everyone within that time.
+ *
+ * Built by hand, not with `Astro.redirect`: that returns a response of its own
+ * and drops any header the page set.
+ */
+export function marketingRedirect(): Response {
+  return new Response(null, {
+    status: 302,
+    headers: { Location: MARKETING_URL, "Cache-Control": "public, max-age=300" },
+  });
+}
+
 /** Discriminated result of a server-side invite fetch for a slug. */
 type InviteFetch =
   | { kind: "ok"; invite: InviteCustomisation }
