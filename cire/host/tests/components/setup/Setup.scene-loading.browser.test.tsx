@@ -76,6 +76,7 @@ it("is a plain cloth when no picture arrives, and setup goes on", async () => {
     await question("How big, and how much?");
     expect(lost).not.toHaveBeenCalled();
   } finally {
+    cleanup();
     await cdp().send("Network.setBlockedURLs", { urls: [] });
     window.removeEventListener("unhandledrejection", lost);
   }
