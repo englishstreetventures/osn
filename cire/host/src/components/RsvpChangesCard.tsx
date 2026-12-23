@@ -76,7 +76,7 @@ export default function RsvpChangesCard(props: {
                   <li class="flex flex-wrap items-baseline gap-x-1.5">
                     <span class="text-text min-w-0 wrap-break-word">{item.familyName}</span>
                     <span>{describeChangeKinds(item.kinds)}</span>
-                    <span class="text-text-muted/70 text-ui-xs">· {formatChangeTime(item.at)}</span>
+                    <span class="text-text-muted text-ui-xs">· {formatChangeTime(item.at)}</span>
                   </li>
                 )}
               </For>
@@ -86,7 +86,7 @@ export default function RsvpChangesCard(props: {
             </CardCtaButton>
           </Show>
           <Show when={feed().digest.available}>
-            <div class="border-border/40 border-t pt-3">
+            <div class="border-border/40 flex border-t pt-3">
               <Switch
                 checked={feed().digest.enabled}
                 busy={saving()}

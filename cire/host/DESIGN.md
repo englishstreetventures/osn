@@ -581,6 +581,13 @@ target never drops under 44px (the owner's choice). The dietary picker's trigger
 `@cire/ui`'s `field`-variant button, is 34px too. Not on the rule, and why: the
 command palette's and the task holders' search boxes draw no box of their own.
 
+**A setting that saves as it is pressed is a switch, not a box**
+(`@shared/ui`'s `Switch`): a guest's "may bring a plus-one", the floor's "Real
+size", and the Overview's "Email me a daily summary" (the owner's choice). Where
+a press must wait for its save, the switch takes `busy`, never `disabled`, which
+drops keyboard focus. A box is for a choice saved with a form, or an item marked
+off a list: a task done, a payment paid.
+
 **Checkboxes and radios: the checked box is the browser's, the unchecked one
 sits on its surface.** A checked or indeterminate native box keeps the
 browser's own fill and tick on purpose: it reads as a form control. An
@@ -607,13 +614,6 @@ in the secondary ink; a line about the box that holds a link — the notice an
 attestation asks the organiser to pass on — is its `note`, outside the label,
 indented to the label's words, and it describes the box. A radio group is
 named by the label over it (`aria-labelledby`) or by `aria-label`.
-
-A setting that saves as it is pressed is `@shared/ui`'s `Switch`, not a box: a
-guest's "may bring a plus-one", and the Overview's "Email me a daily summary"
-(the owner's choice). It takes `busy` while it saves, never `disabled`, which
-drops keyboard focus. A box is for a choice saved with a form, or an item marked
-off a list: a task done, a payment paid.
-
 `tests/styles/checkboxes.browser.test.tsx` holds the unchecked look, the
 checked box's `appearance: auto`, the same size both ways and a tick that
 moves nothing, in light and dark, and that the part draws exactly what the
@@ -2055,6 +2055,9 @@ kind with its own size and ink: the table heads (`Th`, and the guest editor's
 `STRIP_HEAD`), the "New" reply mark
 (§A badge that explains itself), the status words ("Current" and "Locked" on
 a design, the RSVP tally's terms) and the getting-started count.
+
+**Switches** are `@shared/ui`'s `Switch` as it is drawn, with no class of the
+call site's on it; §4 says when a setting is one.
 
 **Checkboxes and radios** are `@shared/ui`'s `Checkbox` and `RadioGroup` with
 `box="native"` (§4): native inputs inside their labels, named by the label or
