@@ -137,7 +137,7 @@ A hold stops counting against a balance and a monthly limit after ten minutes, s
 
 A limit that is missing or is not a whole number turns AI off. None has a default in code. The dev values are for testing.
 
-The day's and the free limits are kept totals, in `day_spend` and `free_use`, changed in the same batch as the call. A group is free when `setIncluded` says so, and its use counts against the profile named as `owner`. Deleting a group gives that owner nothing back.
+The day's and the free limits are kept totals, in `day_spend` and `free_use`, changed in the same batch as the call. Each call keeps what it adds to its day in `counted`, so a day's calls add up to its total. A group is free when `setIncluded` says so, and its use counts against the profile named as `owner`. Deleting a group gives that owner nothing back.
 
 ## Endings
 
@@ -154,7 +154,7 @@ No service calls the three `forget` methods yet. The phase that first opens a wa
 
 **A call keeps its fund's id,** because the balance is summed by it. So an old call can be traced to a wallet through the fund, until the wallet is deleted, or to a wedding until the wedding is. After that nothing links them, as long as callers keep to random call ids: every fund's id is random, and the purchase it came from is only in `fund_changes`, which goes with the wallet.
 
-`tidy` also marks a call `expired` when it has been open for over an hour, and gives a free one's hold back to its owner's limit. The Worker has no cron, because the dev account has no trigger to spare ([[free-tier-limits#Cloudflare Workers]]): osn-api calls `tidy` in its own run every six hours, waits ten seconds at most, and logs `scheduled Musubi AI tidy failed` with a reason when it fails.
+`tidy` first marks each call open for over an hour as `expired`, and gives a free one's hold back to its owner's limit, both in one batch. Then it clears the ids of old calls, 500 at a time and at most 2,500 in a run, with 75 ms between two. It never clears an open call's. A failure undoes nothing before it, and a run that stops at its bound leaves the rest to the next one. The Worker has no cron, because the dev account has no trigger to spare ([[free-tier-limits#Cloudflare Workers]]): osn-api calls `tidy` in its own run every six hours, waits ten seconds at most, and logs `scheduled Musubi AI tidy failed` with a reason when it fails.
 
 ## Turning it on
 
@@ -198,32 +198,43 @@ The musubi stack's dev job asks it after osn-api's own check has passed ([[dev-e
 
 ## What it reads
 
-The balance is summed on each hold, so a hold reads every call its fund has ever paid for.
+The balance is summed on each hold, so a hold reads every call its payer's fund has ever paid for. It tries the sources in order and sums a later one's calls only when no earlier one can cover the cost.
 
 | Read | Rows |
 |---|---|
-| A hold, in an empty database | 21 |
-| … beside 1,000 calls today | 23 |
-| … beside 1,000 unrelated wallets, funds, changes and loans as well | 29 |
-| … on a fund that has paid 10,000 calls before this month | 10,031 |
-| A hold, on a fund that has paid 10,000 calls this month | 20,014 |
-| `whoPays`, on that fund | 20,007 |
-| `usage`, for that fund's wallet | 40,011 |
+| A hold, in a near-empty database | 24 |
+| … beside 1,000 calls today | 26 |
+| … beside 1,000 unrelated wallets, funds, changes and loans as well | 31 |
+| … on a fund that has paid 10,000 calls before this month | 10,033 |
+| A hold, on a fund that has paid 10,000 calls this month | 20,018 |
+| `whoPays`, on that fund | 20,013 |
+| `usage`, for that fund's wallet | 20,213 |
 
-*Measured 2026-12-23 at commit 9c89ffa75, on Miniflare's D1 — the first four: `bun test tests/d1/payment.test.ts -t T3` in `tools/local-ai`, whose `results.json` holds each. The last three: an untracked test beside it that runs one call on one wallet's credits, adds 10,000 finished ones this month on the same fund and approval, then sums `meta.rows_read` over what each method sends.*
+With several payers, where the person's own credits and each of two loans to the group have paid 10,000 calls this month:
 
-The dev account may read five million rows a day in all ([[free-tier-limits#Cloudflare D1]]). On a fund with 10,000 calls, about 500 holds would spend it all when those are from before this month, and about 250 when they are this month's: a call on an approval or a loan sums them a second time, for its monthly limit. `usage` on a busy one costs twice what a hold does, so a page that shows it must not poll it.
+| The hold | Rows |
+|---|---|
+| The group's included AI pays | 23 |
+| Their own credits pay | 20,034 |
+| Their own limit is reached, and the first loan pays | 50,037 |
+| Every limit is reached, so nobody pays | 30,029 |
+| The day's cap is reached | 10 |
+
+*Measured 2026-12-23 at commit 28dde5170, on Miniflare's D1 — the first four: `bun test tests/d1/payment.test.ts -t T3` in `tools/local-ai`, whose `results.json` holds each. The rest: an untracked test beside it that seeds finished calls this month on each wallet's credits and permission, then sums `meta.rows_read` over what each method sends. `tests/d1/payers.test.ts` holds the shape of the second table on 1,000 calls.*
+
+The dev account may read five million rows a day in all ([[free-tier-limits#Cloudflare D1]]). On a fund with 10,000 calls, about 500 holds would spend it all when those are from before this month, and about 250 when they are this month's: a call on an approval or a loan sums them a second time, for its monthly limit. `usage` on a busy one costs what a hold does, so a page that shows it must not poll it.
 
 A call writes rows too. In a near-empty local database:
 
 | A call | Hold | Settle | In all |
 |---|---|---|---|
-| On free included AI | 11 to 12 | 3 | 14 to 15 |
-| On one's own credits | 10 | 2 | 12 |
+| On free included AI | 10 to 11 | 3 | 13 to 14 |
+| On paid included AI | 8 | 2 | 10 |
+| On one's own credits, or a loan | 9 | 2 | 11 |
 
-An owner's first free call is the one whose hold writes 12. `tidy` writes each call again after 90 days, to clear its ids; that is not counted here. The dev account may write 100,000 rows a day in all ([[free-tier-limits#Cloudflare D1]]).
+An owner's first free call is the one whose hold writes 11. `tidy` writes each call once more after 90 days, to clear its ids; that is not counted here. A run of it that clears its most, 2,500 calls, reads 12,506 rows and writes 2,500, and one with nothing to do reads 9. The dev account may write 100,000 rows a day in all ([[free-tier-limits#Cloudflare D1]]).
 
-*Measured 2026-12-23 at commit 437215433, on Miniflare's D1 — an untracked test beside `payment.test.ts` in `tools/local-ai/tests/d1` that runs three calls of each kind, each kind on a database of its own, and sums `meta.rows_written` over the statements of the hold's batch and of the settle's.*
+*Measured 2026-12-23 at commit 28dde5170, on Miniflare's D1 — an untracked test beside `payment.test.ts` in `tools/local-ai/tests/d1` that runs three calls of each kind, each kind on a database of its own, and `tidy` three times over 20,000 old calls, and sums `meta.rows_written` and `meta.rows_read` over the statements each sends.*
 
 ## Watching it
 
@@ -250,9 +261,10 @@ Each error below is in the logs of `musubi-ai-dev`, and names no call or person.
 | `musubi_ai: a settle found no open call, and its cost was not charged` | The call's row was expired, or gone, before its answer came. `charged` and `counted` hold what was not written; the caller still got the answer, and `musubi.ai.spend` does not count it | Find why the call ran past an hour, or what else wrote to `calls` |
 | `musubi_ai: a settle was given up, and its cost may not be charged` | The database failed twice. `charged` holds the cost, 0 after a failed hold. No row can be corrected by hand from it | Treat it as the next row |
 | `musubi_ai: the database failed` | D1 refused a statement; `code` holds SQLite's name for the fault, or `unknown` when D1's error has none | Check the account's daily rows ([[free-tier-limits#Cloudflare D1]]), then the last migration |
+| `musubi_ai: tidy left old calls for its next run` (a warning) | At least 2,500 calls were due. `cleared` holds how many this run did | Nothing for one run. If every run says so, more calls are made in six hours than it clears: raise its bound in `src/accounts.ts` |
 | `musubi_ai: no database is bound`, `musubi_ai: no rate limiter is bound` | The deploy lacks a binding | Compare the Worker with `musubiDeclaration` and deploy |
 | `musubi_ai: call failed unexpectedly`, `musubi_ai: asking the provider failed unexpectedly`, `musubi_ai: the runtime failed` | A fault in our code | Roll back to the last good deploy, then correct it |
 
 ## Testing it
 
-`bun run --cwd tools/local-ai test:d1` runs the bundle the stack deploys in workerd, on Miniflare's D1, against a stand-in for Anthropic that refuses every other address. Each case writes its answers, rows and requests to `e2e-artifacts/musubi-ai/results.json`, with ids replaced and times left out, so two runs write the same bytes. CI runs it in the D1 job and uploads the file as `musubi-ai-local`. In `musubi/ai`, `tests/price.test.ts` checks the arithmetic of the prices, and `tests/db/ddl-lockstep.test.ts` that the migrations build what the schema declares.
+`bun run --cwd tools/local-ai test:d1` runs the bundle the stack deploys in workerd, on Miniflare's D1, against a stand-in for Anthropic that refuses every other address. Each case writes its answers, rows and requests to `e2e-artifacts/musubi-ai/results.json`, with ids replaced and times left out, so two runs write the same bytes. CI runs it in the D1 job and uploads the file as `musubi-ai-local`. `tests/workerd/ai-binding.test.ts` in `musubi/infra` binds the same bundle to osn-api's, asks `/health/ai` and starts osn-api's scheduled run. In `musubi/ai`, `tests/entry.test.ts` checks that a call's spans reach the Workers tracer, `tests/price.test.ts` checks the arithmetic of the prices, and `tests/db/ddl-lockstep.test.ts` that the migrations build what the schema declares.

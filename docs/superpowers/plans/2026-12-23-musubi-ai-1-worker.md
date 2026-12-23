@@ -77,15 +77,15 @@ Each is this plan's call, for the owner to correct.
 
 ## Tables
 
-`amount`, `held` and `charged` are integers. Every `*_at` is epoch milliseconds.
+`amount`, `held`, `charged` and `counted` are integers. Every `*_at`, and `as_of`, is epoch milliseconds.
 
 - `wallets(id PK, created_at)`
-- `funds(id PK, kind 'plan'|'credits'|'included', wallet_id → wallets CASCADE, product, group_id, amount, starts_at, ends_at, free, owner_profile, created_at)`. A CHECK holds that `included` has a group and no wallet, and the others the reverse. Unique `(product, group_id)` where included; unique `(wallet_id)` where credits, so a wallet has one credits fund. Indexes: `(wallet_id)`, `(owner_profile)`. Every fund's id is random, because `calls.fund_id` outlives the account and must not lead back to an invoice. A notice sent twice finds the same fund through `fund_changes.source`, which goes with the wallet. `owner_profile` may be null; a `free` fund without one pays for nothing until `setIncluded` names an owner.
+- `funds(id PK, kind 'plan'|'credits'|'included', wallet_id → wallets CASCADE, product, group_id, amount, starts_at, ends_at, free, owner_profile, as_of, created_at)`. A CHECK holds that `included` has a group and no wallet, and the others the reverse; another, that a plan has both dates, in order, and the others none. Unique `(product, group_id)` where included; unique `(wallet_id)` where credits, so a wallet has one credits fund. Indexes: `(wallet_id)`, `(owner_profile)`. Every fund's id is random, because `calls.fund_id` outlives the account and must not lead back to an invoice. A notice sent twice finds the same fund through `fund_changes.source`, which goes with the wallet. `owner_profile` may be null; a `free` fund without one pays for nothing until `setIncluded` names an owner. `as_of` is when an included fund's state was read, and null on the others.
 - `fund_changes(source PK, fund_id → funds CASCADE, amount, created_at)`, for plan and credits funds alone. Index: `(fund_id)`. `setIncluded` is the only writer of an included fund's `amount`.
 - `permissions(id PK, wallet_id → wallets CASCADE, product, loan, profile_id, group_id, monthly_limit, created_at, ended_at)`. `loan` is 0 or 1, so a loan whose group id was cleared still reads as a loan. `profile_id`, and a loan's `group_id`, may be null only once ended (a CHECK). Unique `(product, profile_id)` where it is no loan and has not ended; unique `(wallet_id, product, group_id)` where it is a loan and has not ended. Indexes: `(wallet_id)`, `(group_id)`, `(profile_id)`.
 - `free_use(product, profile_id, spent, PK(product, profile_id))`
 - `day_spend(day PK, spent, free_spent)`, `day` being `created_at / 86_400_000`
-- `calls(product, call_id, PK(product, call_id), attempt, paid_by 'included'|'own'|'shared', feature, model, profile_id, group_id, fund_id, permission_id, free, free_owner, held, charged, input_tokens, output_tokens, outcome 'open'|'ok'|'declined'|'unavailable'|'expired', created_at)`. `attempt` is random, one per hold. Indexes: `(fund_id)`, `(permission_id, created_at)`, `(created_at)` where `outcome = 'open'`, `(created_at)` where any id is still set, `(group_id)`, `(profile_id)`, `(free_owner)`. No foreign key to `funds` or `permissions`: a call outlives both.
+- `calls(product, call_id, PK(product, call_id), attempt, paid_by 'included'|'own'|'shared', feature, model, profile_id, group_id, fund_id, permission_id, free, free_owner, held, charged, counted, input_tokens, output_tokens, outcome 'open'|'ok'|'declined'|'unavailable'|'expired', created_at)`. `attempt` is random, one per hold. `counted` is what the day's total keeps for the call: `held` until it settles, and still `held` when it expires. Indexes: `(fund_id, created_at)`; `(created_at)` where `outcome = 'open'`; `(created_at)` where any id is still set; and `(permission_id, created_at)`, `(group_id)`, `(profile_id)` and `(free_owner)`, each where its first column is not null. No foreign key to `funds` or `permissions`: a call outlives both.
 
 ## The hold
 
@@ -93,11 +93,11 @@ Each is this plan's call, for the owner to correct.
 
 One batch, so all of it happens or none:
 
-1. `INSERT INTO calls … SELECT … FROM (candidates) WHERE <day cap> ORDER BY source, granted_at, permission_id, fund_rank, ends_at, fund_id LIMIT 1 ON CONFLICT DO NOTHING RETURNING fund_id, permission_id, paid_by`. `RETURNING` sees the columns of `calls` alone.
+1. `INSERT INTO calls … WITH day, included, own, shared SELECT … FROM (included UNION ALL own UNION ALL shared) ORDER BY source, granted_at, permission_id, fund_rank, ends_at, fund_id LIMIT 1 ON CONFLICT DO NOTHING RETURNING paid_by`. `RETURNING` sees the columns of `calls` alone.
 2. Add `held` to today's `day_spend` (`spent`, and `free_spent` for a free call), selecting from `calls` by `product`, `call_id` and this hold's `attempt`. A refused or repeated call has no such row, so it adds nothing.
 3. The same for the `free_owner`'s `free_use`. This is the only statement that may create a `free_use` row.
 
-Three candidate arms, joined by `UNION ALL` (D1 allows five), each only where the cost fits:
+Four steps, each a `MATERIALIZED` CTE. `day` holds one row while the day's cap has room, and each source below, only where the cost fits, runs while `day` has a row and no earlier source has one. A step is skipped only when an earlier one can pay, by every rule in the table, and never because one exists: an empty fund leaves the call to the next source. The two tests come first in each `WHERE`, because SQLite would sum the calls before a later one. `whoPays` runs the same steps.
 
 | Source | What | `paid_by` | Must hold |
 |---|---|---|---|
@@ -111,9 +111,9 @@ No row back means a refusal. A second, read-only query names it, in this order: 
 
 A hold is never retried: the first try may have been written although its answer was lost, and a second would count it twice. When `hold` throws, `run` calls `settle` with its own `attempt`, 0 and 0, which does nothing if that hold wrote no row, and answers `unavailable`.
 
-`settle(product, callId, attempt, charged, counted)` is one batch, and every statement in it matches `attempt` as well as the call. Without that, a repeated `callId` whose hold throws would close the first call's row at no charge while that call still runs. `charged` is what the payer pays, and `counted` is what the limits keep: the same number, except when the cost is unknown (§The model call), where they are 0 and `held`. First it adds `counted − held` to the `day_spend` row of the call's own day, and to `free_use` for a free call, each only while the call's row is `open`. Both are an `UPDATE`, never an insert, so a deleted profile's `free_use` stays gone. Then it updates the row `WHERE outcome = 'open'`. So a second settle, or one after `tidy`, adds nothing.
+`settle(product, callId, attempt, charged, counted)` is one batch, and every statement in it matches `attempt` as well as the call. Without that, a repeated `callId` whose hold throws would close the first call's row at no charge while that call still runs. `charged` is what the payer pays, and `counted` is what the limits keep: the same number, except when the cost is unknown (§The model call), where they are 0 and `held`. First it adds `counted − held` to the `day_spend` row of the call's own day, and to `free_use` for a free call, each only while the call's row is `open`. Both are an `UPDATE`, never an insert, so a deleted profile's `free_use` stays gone. Then it updates the row `WHERE outcome = 'open'`. So a second settle, or one after `tidy`, adds nothing. Last it reads the row back: when the row does not hold this settlement, `run` counts no spend and logs an error with the outcome and the cost. A retried settle that had landed holds it, and logs nothing.
 
-`tidy` marks a row `expired` only while it is `open` and over an hour old. In the same batch, and first, it takes `held` off `free_use` for each such free call. `day_spend` stays as it is.
+`tidy` marks a row `expired` only while it is `open` and over an hour old. In the same batch, and first, it takes `held` off `free_use` for each such free call. `day_spend` stays as it is. The ids of calls over 90 days old are cleared after that batch, never an open call's, 500 at a time and at most 2,500 in a run.
 
 ## Invariants
 
@@ -132,6 +132,7 @@ A hold is never retried: the first try may have been written although its answer
 | A purchase notice arrives twice | One `fund_changes` row, the amount added once | T15 |
 | A refund larger than what is left | The fund covers nothing, and other funds still pay | T15 |
 | A new month starts | A loan at its limit pays again | T5 |
+| `setIncluded` arrives after one that read a later state | Nothing changes, and it answers `{ ok: true }` | `included.test.ts` |
 | `setIncluded` repeated, raised, lowered | No change; more to spend and limits lifted; less to spend, never below what was spent | T12 |
 
 ## Failure modes tested in isolation
@@ -191,15 +192,17 @@ The stand-in answers `POST https://api.anthropic.com/v1/messages` with the test'
 // CireAi, product "cire" fixed by the class
 run(i: { callId: string; profile: string; group: string; feature: string; input: unknown; asked: boolean })
 whoPays(i: { profile: string; group: string; feature: string; asked: boolean })  // { ok: true; paidBy }, priced at the feature's largest input, so a call may still be paid by another source
-setIncluded(i: { group: string; amount: number; owner: string; free: boolean })
+setIncluded(i: { group: string; amount: number; owner: string; free: boolean; asOf?: number })
+// asOf: when the caller read the state it sends; an older one than the fund holds changes nothing. Cire always sends it
 endLoans(i: { group: string; profile?: string })   // with a profile, that lender's; without, all
 forgetGroup(i: { group: string })
 
 // AiAccount
 openWallet(i: { wallet: string })                  // repeating it changes nothing
-approve(i: { wallet: string; product: "cire"; profile: string; monthlyLimit: number }) // again: new limit
+approve(i: { wallet: string; product: "cire"; profile: string; monthlyLimit: number }) // starts one; again while it is live: new limit
 lend(i: { wallet: string; product: "cire"; profile: string; group: string; monthlyLimit: number })
-// again: a new limit for the same profile; bad_request when the wallet's other profile lends to that group
+// starts one; again while it is live: a new limit for the same profile; bad_request when the wallet's other profile lends to that group
+changeLimit(i: { wallet: string; permission: string; monthlyLimit: number }) // a live permission of that wallet; else bad_request
 endPermission(i: { wallet: string; permission: string })
 usage(i: { wallet: string })  // funds with what is left, permissions with this month's use, last 100 calls
 forgetWallet(i: { wallet: string })
@@ -210,7 +213,7 @@ health()                      // { ok: true; on: boolean; keyed: boolean } after
 
 `addFunds({ wallet, kind, amount, source, startsAt, endsAt })` and `removeFunds({ fund, amount, source })` are functions in `accounts.ts`, on neither class: build 2 brings the class that exposes them. The tests call them over the D1 handle. Each inserts the change `ON CONFLICT DO NOTHING`, then sets `funds.amount` to the sum of its changes, in one batch. `usage` returns, for a loan, who used it, when and how much, and no `callId` or feature input. Every method that takes a wallet checks the row belongs to it. `approve` updates only a permission of the same wallet, and answers `bad_request` when another wallet holds that profile. `addFunds` and `removeFunds` refuse an included fund. Each writer of `ended_at` requires it to be null.
 
-`forgetProfile` ends the profile's live permissions, then sets `profile_id` and `group_id` to null on every permission that names it, ended before or now, `funds.owner_profile` to null, and its ids in `calls` to null, and deletes its `free_use`. `forgetGroup` does the same for a group's loans. `tidy` clears `profile_id`, `group_id`, `free_owner` and `permission_id` from a call after 90 days; `fund_id` stays, because the balance is summed from it.
+`forgetProfile` ends the profile's live permissions, then sets `profile_id` and `group_id` to null on every permission that names it, ended before or now, `funds.owner_profile` to null, and its ids in `calls` to null, and deletes its `free_use`. `forgetGroup` does the same for a group's loans. `tidy` clears `profile_id`, `group_id`, `free_owner` and `permission_id` from a call after 90 days, in chunks; `fund_id` stays, because the balance is summed from it.
 
 - [ ] Implement, with `features.ts` and `probe` (below) and `run` still answering `unavailable`. T9 and T15 pass. T15 asks `whoPays`, and counts the rows of `funds` as well as `fund_changes`. Commit.
 
