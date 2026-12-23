@@ -1028,7 +1028,7 @@ export default function ModuleSidebar(props: {
           sliding() ? "transition-[width] duration-(--dur-base) ease-(--ease-in-out)" : ""
         } ${collapsed() ? "w-10.5" : "w-52 @5xl/shell:w-56"}`}
       >
-        <div class="border-border mb-2 shrink-0 border-b pb-2">
+        <div class="border-border mb-2 shrink-0 border-b pb-2.5">
           <RailTip
             enabled={!cardOpen()}
             label={collapsed() ? "Expand sidebar" : "Collapse sidebar"}

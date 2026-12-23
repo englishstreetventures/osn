@@ -616,17 +616,9 @@ export default function ModuleShell(props: ModuleShellProps) {
         />
 
         <div ref={panelEl} class="@container/panel relative min-w-0 flex-1">
-          <header class="mb-4 flex flex-col gap-4">
-            <h2
-              ref={heading}
-              tabindex="-1"
-              class="font-display text-text text-ui-lg leading-ui-none font-light"
-            >
-              {moduleDef(module()).label}
-            </h2>
-
-            <hr class="gilt-rule opacity-60" />
-          </header>
+          <h2 ref={heading} tabindex="-1" class="sr-only">
+            {moduleDef(module()).label}
+          </h2>
 
           <div
             ref={sentinel}
