@@ -195,8 +195,8 @@ Production account:
 | `billing-db-prod` | billing prod ([[cire-billing#Production]]) | none in a file: the owner made it, and the cire stack adopts it by name |
 
 Dev account: `cire-db-dev`, `osn-db-dev`, `zap-db-dev`, `billing-db-dev` and
-`musubi-ai-db-dev`, created
-by the stacks. No file holds their ids; Alchemy binds each by resource. Each is
+`musubi-ai-db-dev`, created by the stacks. No file holds their ids; Alchemy
+binds each by resource. Each is
 declared with its production database's settings, but `musubi-ai-db-dev`, which has
 no production database yet ([[ai-worker]]): in `oc`, with read replication
 `auto` for `cire-db-dev` and `disabled` for the other four. No stack sets or checks

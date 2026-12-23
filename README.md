@@ -181,6 +181,9 @@ shared/           # @shared/* — cross-cutting utilities
 tools/            # @tools/* — local-only developer tooling, never shipped
   e2e/              # The end-to-end suite (`bun run test:e2e`)
   lab/              # Component and three.js scratchpad (`bun run dev:lab`)
+  local-ai/         # The Musubi AI Worker in workerd, against a stand-in for Anthropic, for its tests
+  local-billing/    # Cire's billing Worker in workerd, on local Stripe
+  local-stripe/     # An in-process Stripe for the billing Worker
   metrics/          # Session-metrics dashboard over .claude/metrics
   oxlint/house/     # This repo's own lint rules (@tools/oxlint-house)
   pr-metrics/       # The session-performance cards

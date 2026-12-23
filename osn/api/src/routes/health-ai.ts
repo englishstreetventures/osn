@@ -24,7 +24,7 @@ type Unhealthy = "not_bound" | "threw" | "timed_out" | "refused" | "answer_outsi
 const checkHealth = (ai: AiHealthProbe | null): Effect.Effect<void, Unhealthy> =>
   ai === null
     ? Effect.fail("not_bound")
-    : Effect.tryPromise({ try: async () => ai.health(), catch: () => "threw" as const }).pipe(
+    : Effect.tryPromise({ try: () => ai.health(), catch: () => "threw" as const }).pipe(
         Effect.timeoutOrElse({
           duration: Duration.millis(HEALTH_TIMEOUT_MS),
           orElse: () => Effect.fail("timed_out" as const),

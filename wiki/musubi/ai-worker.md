@@ -22,6 +22,8 @@ related:
   - "[[subprocessors]]"
   - "[[retention]]"
   - "[[access-control]]"
+  - "[[production-deploy]]"
+  - "[[overview]]"
 last-reviewed: 2026-12-23
 ---
 
@@ -72,8 +74,8 @@ An amount is a whole number of millionths of a US dollar, at the provider's list
 ### What a caller must do
 
 - **Check the person first.** `run` trusts the profile and group it is given. The caller checks that the profile may spend for the group.
-- **Give each call its own `callId`.** Once a call is held its id is spent, whatever comes of it. One refused before the hold may be sent again.
-- **Never name a deleted owner in `setIncluded`, and never run a call for a deleted group.** The Worker keeps no list of what it has forgotten, so either writes the deleted id again.
+- **Give each call its own random `callId`, made from no other id.** It is kept for ever, so one built from a profile or a wedding would name it for ever. Once a call is held its id is spent, whatever comes of it; one refused before the hold may be sent again.
+- **Never name a deleted profile or group in any call but a `forget` one.** The Worker keeps no list of what it has forgotten. A deleted owner named in `setIncluded`, a call run for a deleted group, or a loan or an approval for either writes the id again.
 - **Never send a wallet id to Cire,** or an account id to this Worker. A wallet id is random, and osn-api alone will know whose it is ([[identity-model#Privacy Rules]]).
 
 ## One call
@@ -84,7 +86,7 @@ An amount is a whole number of millionths of a US dollar, at the provider's list
 2. Decode the input, and find the feature in [`src/features.ts`](../../musubi/ai/src/features.ts). The Worker picks the model, never the caller.
 3. Measure the whole request against the feature's limit.
 4. Check the rate limit for the profile.
-5. Hold the most the call can cost: one token for each byte of the request, 2,000 tokens for the prompt Anthropic adds to a JSON output format, and the feature's whole output limit.
+5. Hold the most the call can cost: one token for each byte of the request, 2,000 tokens as our guess at the prompt Anthropic adds to a JSON output format, and the feature's whole output limit.
 6. Call the model once, for at most 25 seconds. No retry, since a second try could be billed twice.
 7. Settle: charge the real cost and let go of the rest.
 
@@ -106,7 +108,7 @@ With `asked: false`, a suggestion nobody requested, only included AI is tried. O
 
 ### What a call is charged
 
-| The provider's answer | Error | The payer pays | The limits count |
+| The provider's answer | Error | The payer pays | The day's and free limits count |
 |---|---|---|---|
 | A usable answer | none | the real cost | the real cost |
 | A refusal that is billed | `declined` | the real cost | the real cost |
@@ -115,7 +117,7 @@ With `asked: false`, a suggestion nobody requested, only included AI is tried. O
 | An HTTP error, or a request that never left the Worker | `unavailable` | nothing | nothing |
 | A timeout, a lost connection, or a body that cannot be read | `unavailable` | nothing | the whole hold |
 
-The last row is on purpose. Anthropic may bill a call whose answer we lost, and a caller could cause one, so the payer is not charged and the day's cap still stops a run of them.
+The last row is on purpose. Anthropic may bill a call whose answer we lost, and a caller could cause one, so the payer is not charged, their monthly limit counts nothing, and the day's cap still stops a run of them.
 
 A hold stops counting against a balance and a monthly limit after ten minutes, so a Worker that stops mid-call locks nothing for long. It counts towards that day's limits until it settles, and towards the owner's lifetime free limit until `tidy` expires it.
 
@@ -126,10 +128,10 @@ A hold stops counting against a balance and a monthly limit after ten minutes, s
 | Every call of a UTC day | `AI_DAILY_CAP` | `5000000` (US$5) | **All AI, paid use included** |
 | Every free group's calls of a UTC day | `AI_FREE_DAILY_CAP` | `1000000` (US$1) | Free groups' included AI |
 | One owner's free groups, for ever | `AI_FREE_OWNER_CAP` | `200000` (US$0.20) | That owner's free groups' included AI |
-| A person's calls a minute | the binding `RL_AI_PROFILE_20_60` | 20 | That person's calls |
+| A profile's calls a minute, counted in each Cloudflare location | the binding `RL_AI_PROFILE_20_60` | 20 | That profile's calls |
 
 > [!warning] The day's cap is an emergency stop
-> When it is reached, nobody's call runs until 00:00 UTC, people spending their own plan or credits included. It bounds the damage from a bug or abuse. Production's value must sit well above a normal day's use, or a busy day turns AI off for people who have paid.
+> A call whose hold does not fit under what is left of it is refused with `ai_off`, whoever pays. Once it is spent nobody's call runs until 00:00 UTC, people spending their own plan or credits included. It bounds the damage from a bug or abuse. Production's value must sit well above a normal day's use, or a busy day turns AI off for people who have paid.
 
 A limit that is missing or is not a whole number turns AI off. None has a default in code. The dev values are for testing.
 
@@ -144,11 +146,11 @@ The day's and the free limits are kept totals, in `day_spend` and `free_use`, ch
 | A group is deleted | `forgetGroup` | Its included AI goes and its loans end. Its id is cleared from `permissions` and `calls`. What it spent still counts for its owner |
 | A profile is deleted | `forgetProfile` | Its permissions end and its `free_use` goes. Its id is cleared from `permissions`, `funds` and `calls`. A free group it owned gets no included AI until `setIncluded` names another owner |
 | An account is deleted | `forgetWallet` | The wallet goes, with its funds, their changes and its permissions |
-| 90 days pass | `tidy` | A call loses its profile, group, free owner and permission. It keeps its amounts and its `fund_id` |
+| 90 days pass | `tidy` | A call loses its profile, group, free owner and permission. It keeps its `call_id`, its amounts and its `fund_id` |
 
 No service calls the three `forget` methods yet. The phase that first opens a wallet or includes AI has to wire each to its deletion ([[account-deletion]]).
 
-**A call keeps its fund's id,** because the balance is summed by it. So an old call can be traced to a wallet through the fund, until the wallet is deleted, or to a wedding until the wedding is. After that nothing links them: every fund's id is random, and the purchase it came from is only in `fund_changes`, which goes with the wallet.
+**A call keeps its fund's id,** because the balance is summed by it. So an old call can be traced to a wallet through the fund, until the wallet is deleted, or to a wedding until the wedding is. After that nothing links them, as long as callers keep to random call ids: every fund's id is random, and the purchase it came from is only in `fund_changes`, which goes with the wallet.
 
 `tidy` also marks a call `expired` when it has been open for over an hour, and gives a free one's hold back to its owner's limit. The Worker has no cron, because the dev account has no trigger to spare ([[free-tier-limits#Cloudflare Workers]]): osn-api calls `tidy` in its own run every six hours, waits ten seconds at most, and logs `scheduled Musubi AI tidy failed` with a reason when it fails.
 
@@ -156,25 +158,41 @@ No service calls the three `forget` methods yet. The phase that first opens a wa
 
 On dev, in this order:
 
-1. Make an Anthropic API key with a spending limit, in a workspace whose **default inference geography is global**. Anthropic charges 1.1 times the price for US-only inference, and a workspace may default to it. [`src/price.ts`](../../musubi/ai/src/price.ts) holds the global prices and the Worker sends no geography, so under a US default we would record too little.
-2. Set it as `MUSUBI_AI_ANTHROPIC_KEY` in the `dev` GitHub Environment. It is optional: without it the stack deploys and AI stays off. A value that is not of the form `sk-ant-…`, or is an admin key or an OAuth token, stops the whole musubi stack's deploy before anything is written ([[infrastructure-as-code#GitHub Environment secrets]]).
-3. Set `AI_ENABLED` to `"true"` in `musubiDeclaration` ([`musubi/infra/src/declaration.ts`](../../musubi/infra/src/declaration.ts)) through a pull request. Any other value is off.
-4. After the deploy, read the Worker's logs. `musubi_ai: configuration missing or malformed; AI is off` names what is missing, on the first `run` or `whoPays`.
+1. Make a [workspace](https://platform.claude.com/docs/en/manage-claude/workspaces) for it in the Claude Console, with a monthly spend limit and a [default inference geography](https://platform.claude.com/docs/en/manage-claude/data-residency) of **global**. The limit belongs to the workspace, not to a key. Anthropic charges 1.1 times the price for US-only inference; [`src/price.ts`](../../musubi/ai/src/price.ts) holds the global prices and the Worker sends no geography, so under a US default we would record too little.
+2. Make a key scoped to that workspace, owned by a service account, so it outlives the person who made it.
+3. Set it as `MUSUBI_AI_ANTHROPIC_KEY` in the `dev` GitHub Environment, with no newline at its end ([[infrastructure-as-code#GitHub Environment secrets]] has the command). It is optional: without it the stack deploys and AI stays off. A value that does not start `sk-ant-`, holds whitespace, or is an admin key or an OAuth token stops the whole musubi stack's deploy before anything is written.
+4. In a pull request, set `AI_ENABLED` to `"true"` in `musubiDeclaration` ([`musubi/infra/src/declaration.ts`](../../musubi/infra/src/declaration.ts)), and in the test that pins it, AI2 in `musubi/infra/tests/ai-stack.test.ts`. Any other value is off.
+
+> [!note] Nothing on dev can show that AI is on yet
+> The Worker reports a missing limit or key only on a `run` or a `whoPays`, and nothing binds `CireAi`, so nobody can make one. `/health/ai` does not say either. Once a product binds it, a first `probe` call is the check, and a refusal logs `musubi_ai: configuration missing or malformed; AI is off` with what is missing.
 
 To turn it off, set `AI_ENABLED` to `"false"` and deploy. Included AI, wallets and `tidy` work with the flag off; only `run` and `whoPays` answer `ai_off`.
 
 **Before production,** the owner has to accept Anthropic's data processing agreement and confirm that it does not train on what the API is sent ([[subprocessors]]), and set the real limits.
 
-The key is on this Worker alone, and the inventory forbids it on every other. This Worker in turn may never hold `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS` or `ANTHROPIC_LOG`: the SDK reads each from the environment, and `ANTHROPIC_LOG=debug` prints what is sent.
+The key is on this Worker alone, and the inventory forbids it on every other. This Worker in turn may never hold `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS` or `ANTHROPIC_LOG`: the SDK reads each from the environment, and `ANTHROPIC_LOG=debug` would print what is sent. The client also sets its own key, address and log level, so for those three the ban is a second guard.
 
 ## Health and deploys
 
-`GET /health/ai` on osn-api answers 200 `{ "ok": true }` when the Worker has read its database, and 503 `{ "ok": false }` when none is bound, it throws, it refuses, it answers outside its contract or it takes over five seconds. It takes `INTERNAL_SERVICE_SECRET` as a bearer and allows ten calls a minute from one address, as `/health/coordination` does. It never says whether AI is on; each 503 logs `Musubi AI health check failed` with the reason `not_bound`, `threw`, `refused`, `answer_outside_contract` or `timed_out`. osn-api on production serves the route too, and answers 503.
+`GET /health/ai` on osn-api answers 200 `{ "ok": true }` when the Worker has read its database, and 503 `{ "ok": false }` when none is bound, it throws, it refuses, it answers outside its contract or it takes over five seconds. It takes `INTERNAL_SERVICE_SECRET` as a bearer and allows ten calls a minute from one address, as `/health/coordination` does. It never says whether AI is on. osn-api on production serves the route too, and answers 503.
 
-The musubi stack's dev job asks it after osn-api's own check has passed ([[dev-environment#2. How a deploy runs]]).
+Each 503 logs `Musubi AI health check failed` in **osn-api's** logs, with a reason:
+
+| Reason | Means | Do |
+|---|---|---|
+| `not_bound` | osn-api has no `AI` binding. Always so on production | On dev, compare osn-api with `musubiDeclaration` and deploy |
+| `threw` | The call over the binding failed | Read `musubi-ai-dev`'s logs; a Worker that does not start shows there |
+| `refused` | The Worker could not read its database | Read its logs for `musubi_ai: the database failed` and its `code`, or `no database is bound` |
+| `answer_outside_contract` | The two Workers disagree on the answer's shape | Deploy the whole musubi stack from one commit |
+| `timed_out` | No answer in five seconds | Read `musubi-ai-dev`'s logs, and check D1's status |
+
+The musubi stack's dev job asks it after osn-api's own check has passed ([[dev-environment#2. How a deploy runs]]). A wrong answer rolls `musubi-ai-dev` back to its last version, if this run uploaded a new one. The rollback leaves the database's migrations in place, and a first deploy has nothing to go back to ([[production-deploy#The automatic check]]).
 
 > [!warning] This Worker can hold back osn-api
-> It is in osn-api's stack. If its upload or its migration fails on dev, osn-api's dev deploy stops with it. If its check is red on dev, the production release of the musubi stack waits, osn-api included, as it does for every surface's check.
+> It is in osn-api's stack.
+>
+> - **Its upload or its migration fails on dev:** osn-api's dev deploy stops with it, and osn-api's own changes wait to reach production until a dev deploy passes.
+> - **Its check is red on dev:** a production release that changes `musubi/infra/` or `shared/infra/` holds the whole musubi stack back, osn-api included. Any other release of the stack still ships.
 
 ## What it reads
 
@@ -185,12 +203,12 @@ The balance is summed on each hold, so a hold reads every call its fund has ever
 | A hold, in an empty database | 21 |
 | … beside 1,000 calls today | 23 |
 | … beside 1,000 unrelated wallets, funds, changes and loans as well | 29 |
-| … on a fund that has paid 10,000 calls | 10,031 |
+| … on a fund that has paid 10,000 calls before this month | 10,031 |
 | A hold, on a fund that has paid 10,000 calls this month | 20,014 |
 | `whoPays`, on that fund | 20,007 |
 | `usage`, for that fund's wallet | 40,011 |
 
-*Measured 2026-12-23 at commit 9c89ffa75, on Miniflare's D1 — the holds: `bun test tests/d1/payment.test.ts -t T3` in `tools/local-ai`, whose `results.json` holds each figure. `whoPays` and `usage`: an untracked test beside it that gives one wallet's credits fund and approval 10,000 finished calls this month, then sums `meta.rows_read` over what each method sends.*
+*Measured 2026-12-23 at commit 9c89ffa75, on Miniflare's D1 — the first four: `bun test tests/d1/payment.test.ts -t T3` in `tools/local-ai`, whose `results.json` holds each. The last three: an untracked test beside it that runs one call on one wallet's credits, adds 10,000 finished ones this month on the same fund and approval, then sums `meta.rows_read` over what each method sends.*
 
 The dev account may read five million rows a day in all ([[free-tier-limits#Cloudflare D1]]). On a fund with 10,000 old calls, about 500 holds would spend it all; `usage` on a busy one costs twice what a hold does, so a page that shows it must not poll it.
 
@@ -198,22 +216,29 @@ The dev account may read five million rows a day in all ([[free-tier-limits#Clou
 
 No log line, span, metric or error holds a prompt, an answer or an id, and no table holds a prompt or an answer. A provider error is logged by its `status` and `type`, never its message, which can quote the prompt. The tables that hold ids are in [[data-map]].
 
+No metric reaches an exporter on any runtime yet ([[metrics]], englishstreetventures/osn#501), so logs and spans are what can be read today.
+
 | Signal | What |
 |---|---|
 | `musubi.ai.calls` | Every `run`, by `feature`, `outcome` and `paid_by` ([[metrics]]) |
 | `musubi.ai.spend` | Millionths of a US dollar charged, by `feature`, `model` and `paid_by`, counted once the settle is written |
-| Spans | `musubi_ai.<method>`, and inside a `run`, `musubi_ai.hold`, `musubi_ai.provider` and `musubi_ai.settle`, with `product`, `feature`, `model` and `outcome` |
+| Spans | `musubi_ai.<method>`, and inside a `run`, `musubi_ai.hold`, `musubi_ai.provider` and `musubi_ai.settle`. Each has `product` and `outcome`; `run`, `whoPays`, the hold and the provider also have `feature` and `model` |
 
-Errors worth an alarm:
+Each error below is in the logs of `musubi-ai-dev`, and names no call or person. Where the two Workers' logs are: [[overview]].
 
-| Log line | Means |
-|---|---|
-| `musubi_ai: the day's spending cap is reached` | All AI is off until 00:00 UTC |
-| `musubi_ai: a settle was given up, and its cost may not be charged` | The database failed twice after a call; the line holds the cost |
-| `musubi_ai: a call cost more than its hold` | The real cost was charged; the estimate for that feature is too low |
-| `musubi_ai: the provider failed` | An HTTP error, a timeout or a lost connection |
-| `musubi_ai: the provider's answer cannot be used` | Cut off, or not in the feature's format; the payer was charged |
+| Log line | Means | Do |
+|---|---|---|
+| `musubi_ai: configuration missing or malformed; AI is off` | The flag is on, and `missing` names each limit or key that is absent or not a whole number | Correct it and deploy |
+| `musubi_ai: the day's spending cap is reached` | A call, or a `whoPays`, did not fit under the day's cap | Find what spent it in `day_spend` and `calls` before raising the cap |
+| `musubi_ai: the provider failed` | An HTTP error (`status` holds it), a timeout, a lost connection, an unreadable answer, or a request that never left | On 401 or 403, replace the key in the `dev` Environment and dispatch **Deploy**; a new secret alone deploys nothing. On 429 or 5xx, wait |
+| `musubi_ai: the provider's answer cannot be used` | Cut off, or not in the feature's format; the payer was charged | Read `stopReason`. For `max_tokens`, raise the feature's output limit |
+| `musubi_ai: the feature's output check threw` | A fault in the feature's own schema; the payer was charged | Correct the feature |
+| `musubi_ai: a call cost more than its hold` | The real cost was charged; the estimate is too low | Raise the estimate in `src/price.ts` |
+| `musubi_ai: a settle was given up, and its cost may not be charged` | The database failed twice. `charged` holds the cost, 0 after a failed hold. No row can be corrected by hand from it | Treat it as the next row |
+| `musubi_ai: the database failed` | D1 refused a statement; `code` holds SQLite's | Check the account's daily rows ([[free-tier-limits#Cloudflare D1]]), then the last migration |
+| `musubi_ai: no database is bound`, `musubi_ai: no rate limiter is bound` | The deploy lacks a binding | Compare the Worker with `musubiDeclaration` and deploy |
+| `musubi_ai: call failed unexpectedly`, `musubi_ai: asking the provider failed unexpectedly`, `musubi_ai: the runtime failed` | A fault in our code | Roll back to the last good deploy, then correct it |
 
 ## Testing it
 
-`bun run --cwd tools/local-ai test:d1` runs the bundle the stack deploys in workerd, on Miniflare's D1, against a stand-in for Anthropic that refuses every other address. Each case writes its answers, rows and requests to `e2e-artifacts/musubi-ai/results.json`, with ids replaced and times left out, so two runs write the same bytes. CI runs it in the D1 job and uploads the file as `musubi-ai-local`. `musubi/ai/tests/price.test.ts` holds the prices alone.
+`bun run --cwd tools/local-ai test:d1` runs the bundle the stack deploys in workerd, on Miniflare's D1, against a stand-in for Anthropic that refuses every other address. Each case writes its answers, rows and requests to `e2e-artifacts/musubi-ai/results.json`, with ids replaced and times left out, so two runs write the same bytes. CI runs it in the D1 job and uploads the file as `musubi-ai-local`. In `musubi/ai`, `tests/price.test.ts` checks the arithmetic of the prices, and `tests/db/ddl-lockstep.test.ts` that the migrations build what the schema declares.

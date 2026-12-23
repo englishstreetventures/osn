@@ -381,7 +381,8 @@ Worker, so its tables hold no rows yet. No table holds a prompt or an answer.
 A call keeps its fund's id after its other ids are cleared, because a balance
 is summed by it. Through that fund an old call can be traced to a wallet until
 the account's wallet is deleted, or to a wedding until the wedding is. Every
-fund's id is random, so nothing links the call to anyone after that.
+fund's id is random, and callers must make each `call_id` at random too, so
+nothing links the call to anyone after that.
 
 | Field | Purpose | Lawful basis | Retention | Recipients | System page |
 |---|---|---|---|---|---|
@@ -390,9 +391,9 @@ fund's id is random, so nothing links the call to anyone after that.
 | `fund_changes` (`source`, `fund_id`, `amount`, `created_at`) | Each purchase and refund, once. `source` names the purchase, so a notice sent twice adds once | Art. 6(1)(b) — contract | With its fund | `musubi-ai` only | [[ai-worker]] |
 | `permissions` (`id`, `wallet_id`, `product`, `loan`, `profile_id`, `group_id`, `monthly_limit`, `created_at`, `ended_at`) | A person's approval of a product, or their loan to a group, and its monthly limit | Art. 6(1)(b) — contract | Until `forgetWallet`; the profile and group ids until `forgetProfile` or, for a loan, `forgetGroup` | `musubi-ai`; osn-api sees its own wallet's through `usage` | [[ai-worker]] |
 | `free_use` (`product`, `profile_id`, `spent`) | What one owner's free groups have spent, so making more groups gives no more free AI | Art. 6(1)(f) — our interest in bounding the cost of free AI; it holds one number for a profile, and goes with the profile | Until `forgetProfile` | `musubi-ai` only | [[ai-worker]] |
-| `calls` (`product`, `call_id`, `attempt`, `paid_by`, `feature`, `model`, `profile_id`, `group_id`, `fund_id`, `permission_id`, `free`, `free_owner`, `held`, `charged`, token counts, `outcome`, `created_at`) | One for each model call: what it cost and who paid, so a balance and a limit are right, and a lender can see who used their AI and how much | Art. 6(1)(b) — contract | The profile, group, free-owner and permission ids: 90 days, sooner with `forgetProfile` or `forgetGroup`. The amounts and `fund_id`: indefinitely | `musubi-ai`; osn-api sees the last 100 a wallet paid for through `usage` | [[ai-worker]] |
+| `calls` (`product`, `call_id`, `attempt`, `paid_by`, `feature`, `model`, `profile_id`, `group_id`, `fund_id`, `permission_id`, `free`, `free_owner`, `held`, `charged`, token counts, `outcome`, `created_at`) | One for each model call: what it cost and who paid, so a balance and a limit are right, and a lender can see who used their AI and how much | Art. 6(1)(b) — contract | The profile, group, free-owner and permission ids: 90 days, sooner with `forgetProfile` or `forgetGroup`. `call_id`, which the caller makes at random, the amounts and `fund_id`: indefinitely | `musubi-ai`; osn-api sees the last 100 a wallet paid for through `usage` | [[ai-worker]] |
 | `day_spend` (`day`, `spent`, `free_spent`) | What each UTC day's calls cost in all. Not personal data | — | Indefinitely | `musubi-ai` only | [[ai-worker]] |
-| What a feature sends the model (not stored) | Answer the request. The Worker sends the feature's input and no profile, wallet, account or group id. The one feature is `probe`, a line of test text on dev | Art. 6(1)(b) — contract; each product feature records its own basis and fields here before it ships | None by us | **Anthropic (US)**, once AI is on ([[subprocessors]]) | [[ai-worker]] |
+| What a feature sends the model (not stored) | Answer the request. The Worker sends the feature's input and no profile, wallet, account or group id. The one feature is `probe`, a line of test text on dev | Art. 6(1)(b) — contract; each product feature records its own basis and fields here before it ships | None by us | **Anthropic (US company; inference in any geography it uses)**, once AI is on ([[subprocessors]]) | [[ai-worker]] |
 
 ## Observability (`@shared/observability` → Cloudflare; Grafana Cloud for Bun processes only)
 

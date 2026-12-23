@@ -550,8 +550,8 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      cire organiser sessions, and a profile's deletion that profile's
      ([[sessions#Sign out everywhere else reaches cire]]). After setting or
      changing it, deploy both the musubi and cire stacks.
-   - Optional: `MUSUBI_AI_ANTHROPIC_KEY`, an Anthropic API key with a spending
-     limit, for the Musubi AI Worker alone. Without it the musubi stack deploys
+   - Optional: `MUSUBI_AI_ANTHROPIC_KEY`, an Anthropic API key from a workspace
+     with a spend limit, for the Musubi AI Worker alone. Without it the musubi stack deploys
      and AI stays off ([[ai-worker#Turning it on]]).
    - The guest site's build: `ASTRO_KEY`, from `bunx --bun astro create-key` in
      `cire/invites`, fixed so two builds of one commit match. Root `turbo.json`

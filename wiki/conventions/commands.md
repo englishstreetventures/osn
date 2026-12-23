@@ -6,7 +6,7 @@ related:
   - "[[contributing]]"
   - "[[testing-patterns]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # CLI Commands Reference
@@ -76,7 +76,7 @@ Pre-commit hooks (via lefthook) automatically run oxlint + bun fmt on staged fil
 Run these from the relevant package directory:
 
 ```bash
-bun run db:generate --name <snake_case>  # Write the next migration (osn, pulse, zap, cire)
+bun run db:generate --name <snake_case>  # Write the next migration (osn, pulse, zap, cire, musubi/ai)
 bun run db:migrate --name <snake_case>   # The same, in osn, pulse and zap
 bun run db:push          # Push schema changes to the local database
 bun run db:studio        # Open Drizzle Studio (visual DB browser)
