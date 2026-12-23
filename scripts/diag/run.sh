@@ -1,0 +1,20 @@
+#!/bin/bash
+# run.sh <copies|suite>: loop the files that froze until one freezes or six minutes pass.
+root=$PWD; cd cire/host || exit 1
+export REAL_CHROME; REAL_CHROME=$(find ~/.cache/ms-playwright -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1); echo "chrome: $REAL_CHROME"; nproc
+export VITEST_BROWSER_EXECUTABLE_PATH=$root/scripts/diag/chrome.sh
+out=$root/stuck.txt; : >"$out"; node "$root/scripts/diag/watch.mjs" 9333 "$out" & watcher=$!
+files=()
+if [ "$1" = copies ]; then
+  for f in GuestsStack.households GuestsStack.households-search RsvpView.layout; do for i in 1 2 3 4; do
+    c=tests/components/zz-$i-$f.browser.test.tsx; cp "tests/components/$f.browser.test.tsx" "$c"; files+=("$c"); done; done
+fi
+end=$((SECONDS + 360)); n=0
+while [ $SECONDS -lt $end ] && ! grep -q STUCK "$out"; do
+  n=$((n + 1)); s=$SECONDS
+  setsid bunx --bun vitest run --project browser --project browser-touch --reporter=verbose "${files[@]}" >"/tmp/run-$n.log" 2>&1 & p=$!
+  while kill -0 $p 2>/dev/null && ! grep -q DONE "$out" && [ $SECONDS -lt $((end + 240)) ]; do sleep 1; done
+  kill -9 -- -$p 2>/dev/null; wait $p 2>/dev/null; echo "run $n rc=$? $((SECONDS - s))s passed=$(grep -c '✓' "/tmp/run-$n.log")"
+done
+kill $watcher; echo "runs: $n"
+if grep -q STUCK "$out"; then echo "=== STUCK"; cat "$out"; echo "=== last tests"; grep '✓' "/tmp/run-$n.log" | grep -E 'households|RsvpView.layout' | tail -30; fi

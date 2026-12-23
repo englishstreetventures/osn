@@ -1,0 +1,27 @@
+name: Diagnose cire-host freeze
+on:
+  push:
+    branches: [chore/cire-host-freeze-diagnosis]
+permissions:
+  contents: read
+jobs:
+  freeze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [copies, suite]
+        n: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version-file: .bun-version }
+      - run: bun install --frozen-lockfile --filter '!@*/infra'
+      - run: bunx --no-install playwright install --with-deps chromium
+        working-directory: cire/host
+        timeout-minutes: 8
+      - run: bash scripts/diag/run.sh ${{ matrix.mode }}
