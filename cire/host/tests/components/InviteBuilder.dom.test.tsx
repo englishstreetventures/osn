@@ -1380,22 +1380,36 @@ describe("InviteBuilder hero phone crop (migration 0046)", () => {
     await waitFor(() => expect(inviteAccessor("wed_1")()?.hero.imageCrop).toEqual(crop));
   });
 
-  it("hands a refused crop save's reason to the modal, keeping the crop and the session", async () => {
-    authFetchMock.mockResolvedValueOnce(json(WITH_IMAGES));
-    authFetchMock.mockResolvedValueOnce(json({ error: "Invalid crop" }, 400));
+  it.each([
+    [
+      "a refused crop save",
+      "Invalid crop",
+      () => authFetchMock.mockResolvedValueOnce(json({ error: "Invalid crop" }, 400)),
+    ],
+    [
+      "a crop save nothing answers",
+      "offline",
+      () => authFetchMock.mockRejectedValueOnce(new Error("offline")),
+    ],
+  ])(
+    "hands the reason of %s to the modal, keeping the crop and the session",
+    async (_, reason, fail) => {
+      authFetchMock.mockResolvedValueOnce(json(WITH_IMAGES));
+      fail();
 
-    render(() => <InviteBuilder {...WEDDING} />);
-    await openSection("Hero");
-    const cropButtons = await waitFor(() => screen.getAllByRole("button", { name: "Crop" }));
-    fireEvent.click(cropButtons[0]);
-    await waitFor(() => screen.getByTestId("mock-crop-modal"));
-    fireEvent.click(screen.getByRole("button", { name: "mock-save" }));
+      render(() => <InviteBuilder {...WEDDING} />);
+      await openSection("Hero");
+      const cropButtons = await waitFor(() => screen.getAllByRole("button", { name: "Crop" }));
+      fireEvent.click(cropButtons[0]);
+      await waitFor(() => screen.getByTestId("mock-crop-modal"));
+      fireEvent.click(screen.getByRole("button", { name: "mock-save" }));
 
-    await waitFor(() => screen.getByText("Invalid crop"));
-    expect(toastSuccess).not.toHaveBeenCalled();
-    expect(redirectSpy).not.toHaveBeenCalled();
-    expect(inviteAccessor("wed_1")()?.hero.imageCrop).toBeNull();
-  });
+      await waitFor(() => screen.getByText(reason));
+      expect(toastSuccess).not.toHaveBeenCalled();
+      expect(redirectSpy).not.toHaveBeenCalled();
+      expect(inviteAccessor("wed_1")()?.hero.imageCrop).toBeNull();
+    },
+  );
 
   it("crop reset PUTs an explicit null — desktop and phone nouns both toast", async () => {
     authFetchMock.mockResolvedValueOnce(json(WITH_IMAGES));
