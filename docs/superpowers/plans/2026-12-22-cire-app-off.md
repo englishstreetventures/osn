@@ -2,7 +2,7 @@
 
 Status: outline
 
-**Goal** — Turning Cire off for one profile signs it out at once and erases its Cire data seven days later, and leaves the account's other profiles alone.
+**Goal** — Turning Cire off for the main profile, the only one that can have it on, signs it out at once and erases its Cire data seven days later.
 
 **Spec** — `docs/superpowers/specs/2026-12-22-apps-per-profile-design.md` §Turning an app off, §Cire (guest links). Part of #2778.
 
@@ -12,8 +12,8 @@ Status: outline
 
 - osn-api: `app_off_notices`, the batch that turns an app off, the background send, the cron steps, `app_erasing`, and the batch that turns it back on. Only an app whose handler exists is sent anything: a flag on its entry in `services/deletion-apps.ts`, on for Cire alone in this phase. For Pulse and Zap, turning off stays a plain revoke until phase 8.
 - Cire: `POST /internal/app-off` under an ARC token with scope `app:off`. `sign_out` ends the profile's sessions as `revokeAllForProfile` does. `erase` runs the removal behind "Remove my Cire data" for the one profile, skips each live wedding it owns alone, and writes the same deletion record that removal writes.
-- Cire's guest links are unique on (`family_id`, `osn_profile_id`); the check in `services/account-link.ts` follows. The test DDL in `cire/api/src/db/setup.ts` follows too.
-- "Remove my Cire data" takes the signed-in profile alone, which must be among the step-up answer's `profile_ids`.
+- Cire's guest links stay unique on household and account: only the main profile can use Cire (phase 2), so an account has one link in a household.
+- "Remove my Cire data" takes the main profile's data, which is all an account has in Cire.
 - Musubi: an app that is off shows the date its data goes and "Turn back on".
 - `connection_revoked` no longer goes through the shared-secret route for Cire. The other triggers there stay.
 
@@ -35,6 +35,5 @@ Status: outline
 ## Prove
 
 - End to end: turning Cire off signs the profile out of the host portal; turning it on again inside the week keeps its seat.
-- Two profiles of one account each link their own seat in one household; removing one profile's data leaves the other's.
 - The erase holds a wedding the profile owns alone, and takes its seat on a shared one.
 - A lost answer, a second delivery, a turn-on between the two steps, and a turn-on during an erase.

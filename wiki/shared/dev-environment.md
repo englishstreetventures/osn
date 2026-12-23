@@ -10,7 +10,7 @@ related:
   - "[[cire-auth]]"
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-23
 ---
 
 # Dev environment (cire + OSN identity)
@@ -926,7 +926,7 @@ the checks already ask.
    sign-up live, so "Resend link" sends another once the cause is fixed.
 4. Sign in on `https://host.cire.<D>` through the OIDC redirect. Proves the
    seeded `oauth_clients` row, the pairwise salt and the redirect URI agree. A
-   consent row in `osn-db-dev` with no `organiser_sessions` row in `cire-db-dev`
+   `profile_apps` row for `cire` in `osn-db-dev` with no `organiser_sessions` row in `cire-db-dev`
    means the token came back but cire refused it — look at
    `CIRE_OIDC_CLIENT_SECRET` and the pairwise salt.
 5. Open one wedding's checklist on `https://host.cire.<D>` in two tabs and tick

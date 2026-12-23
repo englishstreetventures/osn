@@ -501,7 +501,8 @@ worktree's own portless host), and the client id and secret from
 path when `OSN_JWKS_URL` is unset. Either way the local OSN database needs an
 `oauth_clients` row for that client whose redirect URI is exactly
 `<CIRE_API_ORIGIN>/api/auth/oidc/callback` and whose `client_secret_hash` is the
-secret's SHA-256; only the E2E suite seeds one (`tools/e2e/src/seed.ts`), and
+secret's SHA-256, with `app` set to `cire` by the statement that inserts it
+([[oidc-provider#Data]]); only the E2E suite seeds one (`tools/e2e/src/seed.ts`), and
 its stack sets every value, against its own osn-api
 ([[testing-patterns#The end-to-end suite]]). With any of it missing,
 `/api/auth/oidc/*` sends the browser back to `/login` with

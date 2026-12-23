@@ -11,6 +11,7 @@ Status: outline
 ## Scope
 
 - osn-api: the `app` and `enable` fields on `POST /token`, the spec's answers in its order, the audience per app, and the three names in `RESERVED_OIDC_CLIENT_IDS`.
+- osn-api: a migration settles `profile_apps` from `app_enrollments`, which Pulse's join and leave calls and the account deletion have gone on writing alone since phase 2: an account that joined gets a row for its main profile, and one that left has its row turned off. A row the person turned off in Musubi stays off. From then on join and leave write the main profile's `profile_apps` row in their own batch.
 - zap-api accepts `zap-access` alone, cire-api `cire-access` alone. pulse-api accepts `pulse-access` and, until phase 7, `osn-access`.
 - osn-api's own routes keep `osn-access`, now Musubi's.
 

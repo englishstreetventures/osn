@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # DSAR Runbook
@@ -74,7 +74,8 @@ Use `GET /account/export`. The endpoint returns a JSON bundle:
 - `security_events[]` — `kind`, `createdAt`, `acknowledgedAt`, `uaLabel`, `ipHash`. `ipHash` is an HMAC-SHA256 of the request's IP under the server pepper; it cannot be turned back into an address.
 - `recovery_codes` — `total`, `used` (counts only; never the hashes).
 - `email_changes[]` — old / new email, timestamp.
-- `oidc_consents[]` — the apps this account authorised via the OIDC provider: `clientId`, `clientName` (null if the client row was hand-deleted), `profileId`, `scope`, `grantedAt`, `revokedAt`. Revoked grants are **included** — the withdrawal itself is the person's record. Never the internal `accountId`.
+- `profile_apps[]` — which app is on for which profile, one record per row: `profileId`, `app` (`cire`, `pulse`, `zap` or a relying party's client id), `clientName` (null where no client is registered for the app), `scope` (null on a row copied from an enrolment), `enabledAt`, `disabledAt`. Rows turned off are **included** — the withdrawal itself is the person's record. Never the row's own id, nor the internal `accountId`.
+- `oidc_consents[]` — the consents recorded before `profile_apps` for which no profile of the account has a row for the same app: `clientId`, `clientName` (null if the client row was hand-deleted), `profileId`, `scope`, `grantedAt`, `revokedAt`. One a row did replace is left out, since it would still read as live after the person turned the app off. Never the internal `accountId`.
 - `oidc_clients_owned[]` — the relying parties this account registered via `POST /oidc/clients` (added 2026-07-24): `clientId`, `name`, `redirectUris`, `sectorIdentifier`, `createdAt`, `disabledAt`. **Never** the secret hash, never the internal `accountId`.
 - `connections[]` — requester / addressee handles + status + timestamps.
 - `blocks[]` — blocked handles + timestamps.
@@ -120,7 +121,7 @@ Status: **shipped**. Two flows:
 
 How the flows work — the screens, the soft delete, the seven-day window and its limited session, the fan-out to every app, the hard delete, organisations, handle holds and emails — is in [[account-deletion]]. What a request needs from it:
 
-- **What is erased.** At the hard delete: the account, its profiles, sessions, passkeys, recovery codes, TOTP, app enrolments, connections, blocks, organisation memberships, and OIDC consents and authorization codes; OIDC clients the account registered are disabled and unlinked; each organisation a profile owned passes to another member or is deleted ([[account-deletion#Organisations the person owns]]). In each app, what [[account-deletion#What each app does]] lists.
+- **What is erased.** At the hard delete: the account, its profiles, sessions, passkeys, recovery codes, TOTP, app enrolments, connections, blocks, organisation memberships, which apps each profile has on, and OIDC consents and authorization codes; OIDC clients the account registered are disabled and unlinked; each organisation a profile owned passes to another member or is deleted ([[account-deletion#Organisations the person owns]]). In each app, what [[account-deletion#What each app does]] lists.
 - **What is kept, and why.** `security_events` (12 months) and `email_changes` (90 days), with the account id they name, as security records (Art. 6(1)(c)+(f), [[data-map]]); handle holds, keyed hashes with no account id, for 30 days; and what each app reports keeping, which the `account-deleted` email repeats ([[account-deletion#What is kept after the deletion]]). The periods are in [[retention]].
 - **When.** Seven days after the request, the fan-out reaches every app, and the hard delete follows once every app has finished. On a deployed tier that is 6 to 12 hours after the window ends (englishstreetventures/osn#2386), later while an app has not answered. So the person is shown the day the window ends on, never a clock time: the window screen and the scheduled email say the account is deleted "on or shortly after" that day, in the reader's own zone on the screen and in UTC, named, in the email ([[account-deletion#The end of the window]]). Musubi's privacy notice ([`PrivacyPage.tsx`](../../musubi/social/src/pages/PrivacyPage.tsx)) says "usually within a day of the date we show you".
 - **Cancelling.** Until the window ends the person can keep the account: they sign in to Musubi by passkey or email and choose "Keep my account". osn-api refuses a keep from the moment the window ends (`hard_delete_at`), which can fall early in the day shown, so the screen and the email offer it before that day. Mailbox access alone is enough ([[account-deletion#What happens, in order]]).

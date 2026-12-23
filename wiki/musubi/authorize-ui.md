@@ -12,7 +12,7 @@ related:
   - "[[passkey-primary]]"
   - "[[sessions]]"
   - "[[musubi-identity-migration]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # Authorize UI — the OIDC consent screen
@@ -73,7 +73,7 @@ along. If the user opens the link in a *different* browser, every call
 
 | Call | When | Notes |
 |---|---|---|
-| `GET /authorize/context?request=<id>` | On load, and again after any sign-in, keep or sign-out | Returns `{ client: { clientId, name, logoUrl, firstParty, redirectDomain }, scopes: string[], signedIn: boolean, pendingDeletion: boolean, profiles: PublicProfile[], linkedProfileId: string \| null }`. `pendingDeletion` is true while the signed-in account's deletion is pending: show the deletion screen (state 9) and ignore `profiles`. 404 ⇒ expired (10 min TTL), consumed, or wrong browser. |
+| `GET /authorize/context?request=<id>` | On load, and again after any sign-in, keep or sign-out | Returns `{ client: { clientId, name, logoUrl, firstParty, redirectDomain }, scopes: string[], signedIn: boolean, pendingDeletion: boolean, profiles: PublicProfile[], linkedProfileId: string \| null }`. `pendingDeletion` is true while the signed-in account's deletion is pending: show the deletion screen (state 9) and ignore `profiles`. `linkedProfileId` is the profile that has the app on when exactly one does, else null: with two or more on, the page opens its picker. For Cire, which only a main profile can use, `profiles` holds the main one alone, so the page draws no picker. 404 ⇒ expired (10 min TTL), consumed, or wrong browser. |
 | `POST /authorize/decision` `{ requestId, profileId, approved }` | On Allow (`approved: true`) | Success ⇒ `{ redirectTo }` — assign `window.location`. The request id is single-use on success. The route also takes `approved: false`, which the page does not send: a refusal there must first pass the request's freshness demand. |
 | `POST /authorize/decline` `{ requestId }` | On every Cancel, signed in or out, and the deletion screen's Back to <app> | A refusal with no profile, no session read and no freshness demand: success ⇒ `{ redirectTo }` carrying `access_denied`. `400 invalid_request` ⇒ terminal, as for the decision. |
 | Existing sign-in surface (`/passkey/login/*`, registration, recovery) | When `signedIn` is false or a fresh login is demanded | Reuse the `@osn/auth-ui` `<SignIn>`/`<Register>` components; no new auth UI. `AuthorizeSignIn` holds both and swaps between them — a "No account yet? Create one" link under sign-in, and Cancel back from registration. Without that second half, a relying party's "Create account" button would land on a screen demanding a passkey the visitor has not got. |
@@ -163,7 +163,10 @@ keeps its place and its address stays off the request for the page.
    sign-in there is itself the choice of account, so the account screen
    does not return after it.
 5. **Profile picker** (multiple profiles and no `linkedProfileId`, or
-   `reason=select_account` after a sign-in made on this page) — the client
+   `reason=select_account` after a sign-in made on this page) — osn-api sends
+   `select_account` for a first-party app that two profiles could use and none
+   has on, and for any app two or more have on
+   ([[oidc-provider#`prompt` handling]]). It shows the client
    card, "Choose a profile", and one radio per profile (`ProfileChoice`:
    avatar, display name, handle). Checked to start: the profile already in
    force — the one chosen before, when consent's **Change** reopens the
@@ -385,8 +388,8 @@ link: no "Go to Musubi" and no Terms and Privacy foot.
 
   **`submitDecision` gets neither by default, and this is load-bearing.**
   Aborting a fetch does not un-send it, and that call is the state-changing
-  one: the server consumes the parked request, records the consent row and
-  mints the code. A client deadline firing while the server commits would
+  one: the server consumes the parked request, turns the app on for the profile
+  and mints the code. A client deadline firing while the server commits would
   surface a *retryable* error over a grant that actually happened — Allow and
   Cancel become clickable again, the next click hits a consumed request and
   renders "This request has already been used or has expired.", and a live

@@ -312,16 +312,16 @@ Built with Task 2 and committed with it: the revoke route's Cire tests need both
 
 **Files** — `osn/api/src/services/account-export.ts`, its test, `osn/api/tests/d1/account-hard-delete.test.ts`, the wiki pages listed above, the changeset.
 
-- [ ] A D1 test that the hard delete of an account whose two profiles hold rows leaves none. It passes as soon as it is written, by Task 1's cascade; see it fail once with the cascade taken out of the schema and the migration. A failing test: the export holds one `profile_apps` record per row, off rows included, with `profileId`, `app`, `clientName`, `scope`, `enabledAt`, `disabledAt`, and `oidc_consents` holds the one consent no row replaces and leaves out the one a row does. `EXPORT_SECTIONS` gains `profile_apps`. Commit.
-- [ ] The hard delete's batch does not change: the cascade does it, and the sweep's statement count stands.
-- [ ] Update the later outlines:
+- [x] A D1 test that the hard delete of an account whose two profiles hold rows leaves none. It passes as soon as it is written, by Task 1's cascade; see it fail once with the cascade taken out of the schema and the migration. A failing test: the export holds one `profile_apps` record per row, off rows included, with `profileId`, `app`, `clientName`, `scope`, `enabledAt`, `disabledAt`, and `oidc_consents` holds the one consent no row replaces and leaves out the one a row does. `EXPORT_SECTIONS` gains `profile_apps`. Commit.
+- [x] The hard delete's batch does not change: the cascade does it, and the sweep's statement count stands.
+- [x] Update the later outlines:
   - phase 3 takes the chooser for `prompt=consent` and for a third-party app with nothing on, and loses the line that has Cire's sign-in offer another profile;
   - phase 4 keeps Cire's guest links unique on household and account, and loses the re-keying (its Scope line on the unique key) and the proof that two profiles each link a seat; "Remove my Cire data" takes the main profile's data, which is all an account has there;
   - phase 5 invites the handle of a profile that is not the main one, the host sees the same "invite sent" as for any profile without Cire and the person accepts as their main profile. The accept screen says before the press that the host will see that profile's handle, since the seat then shows it; until the accept nothing tells the host there is one. The invite is held by account, or it could not be accepted. The outline loses "the portal says which profile the invite is for" and the proof of an invite opened as another profile. The add uses the lookup's `isMain`, and the "no such handle" answer Task 3 gave goes;
   - phase 6 settles `profile_apps` from `app_enrollments` and has join and leave write it, as §The old table says;
   - phase 8 turns off each row whose old consent has `revoked_at >= enabled_at`, and removes the export's `oidc_consents` and the two deletes of `oauth_consents` with the table.
-- [ ] Update the wiki with the `write-wiki` skill, `production-deploy.md` §4 on rolling back past this release and the line on `oidc_consents` in `dsar.md` and `retention.md` among it. In the data map the new record is personal data with today's bases: consent for a third-party app, contract for our own.
-- [ ] Run; commit.
+- [x] Update the wiki with the `write-wiki` skill, `production-deploy.md` §4 on rolling back past this release and the line on `oidc_consents` in `dsar.md` and `retention.md` among it. In the data map the new record is personal data with today's bases: consent for a third-party app, contract for our own.
+- [x] Run; commit.
 
 **Check** — `bun run --cwd osn/api test:run`; `bun run test:d1`; `bun run typecheck`.
 

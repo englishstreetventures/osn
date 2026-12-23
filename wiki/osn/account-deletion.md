@@ -14,7 +14,7 @@ related:
   - "[[zap]]"
   - "[[billing-worker]]"
   - "[[cire-billing]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # Account deletion
@@ -105,7 +105,7 @@ Tests: `osn/api/tests/routes/oidc.test.ts` ("GET /authorize for an account whose
 
 3. **Hard delete** (`hardDeleteAccount`), once the window has passed and the fan-out has finished with every app. One batch, with no read before it:
    - each organisation a profile of the account owns passes on or goes ([[#Organisations the person owns]]), and the forget of a deleted one's billing is queued ([[#Organisation billing]]);
-   - deleted: connections, blocks, the account's memberships, the organisation invites to or from its profiles and every invite of an organisation it deletes, OIDC consents and authorization codes, the profiles, sessions, rotation records, passkeys, recovery codes, TOTP, every `app_enrollments` row of the account, open or closed, the `deletion_jobs` row, and the `accounts` row;
+   - deleted: connections, blocks, the account's memberships, the organisation invites to or from its profiles and every invite of an organisation it deletes, OIDC consents and authorization codes, the profiles, with their `profile_apps` rows by the foreign key's cascade, sessions, rotation records, passkeys, recovery codes, TOTP, every `app_enrollments` row of the account, open or closed, the `deletion_jobs` row, and the `accounts` row;
    - OIDC clients the account registered are disabled and unlinked;
    - the handle holds lose their account id and are released 30 days on;
    - kept, as security records (Art. 6(1)(c)+(f), [[data-map]]): `security_events` (12 months) and `email_changes` (90 days), with the account id they name.

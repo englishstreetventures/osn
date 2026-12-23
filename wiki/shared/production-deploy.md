@@ -1003,6 +1003,27 @@ Cire Vendor Pro: the billing routes a vendor admin subscribes through, and the g
 > made in that window: the old Worker writes the old store, and the new one does not
 > read it when it returns.
 
+> [!warning]
+> **Rolling osn-api back past `profile_apps` brings back what people turned off.**
+> Migration `20261223090032_profile_apps` copies `oauth_consents` into `profile_apps`,
+> and osn-api goes by the new table alone from that release. A Worker built before it
+> reads the consents as the migration found them. For as long as it runs:
+>
+> - an app turned off since the release is on again;
+> - an app first used since the release is not in Connected apps and cannot be revoked
+>   there, and a first-party one signs the person in as their main profile;
+> - `select_account` lets a person into Cire as a profile that is not their main one, in
+>   a session that can outlast the rollback by up to seven days, and what they make there
+>   stays with that profile;
+> - for an account that first used Cire since the release, a sign-out everywhere, an email
+>   change, a disowned recovery and an account deletion do not end its Cire sessions or
+>   clear its address there.
+>
+> So fix forward where that is quicker than a rollback. The release that goes forward
+> again after one carries a migration that repeats the first and the last `INSERT` of
+> `20261223090032_profile_apps.sql`, both `ON CONFLICT DO NOTHING`: they copy the consents
+> the old Worker wrote, live and revoked, for which there is no row yet.
+
 ### 4.1 How a production database is migrated
 
 **CI applies every migration; nothing is run by hand.** Each stack job's `migrate` step

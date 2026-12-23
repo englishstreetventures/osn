@@ -1,0 +1,16 @@
+---
+"@cire/api": minor
+"@cire/host": patch
+"@cire/vendor": patch
+"@musubi/infra": patch
+"@musubi/social": minor
+"@osn/api": minor
+"@osn/client": minor
+"@osn/db": minor
+"@shared/observability": patch
+"@tools/e2e": patch
+---
+
+An app is on for one profile, not for a whole account. osn-api keeps one record for each profile and app, `profile_apps`, and a migration fills it from the consents and app enrolments people already have. `GET /authorize` signs a person in as the one profile that has the app on. It shows the profile picker when several have it on, and for one of our own apps when none does and the account has more than one profile; `prompt=none` then answers `account_selection_required`. Connected apps in Musubi lists each profile's apps, shows the profile's handle on an app two profiles have on, and revokes an app for that profile alone: `DELETE /oidc/connections/:clientId` now needs `profileId`. The data export gains `profile_apps`, and its `oidc_consents` keeps only the consents no profile has an app record for.
+
+Cire is for an account's main profile alone. A signed-in person opens Cire as their main profile with no picker, and adding a co-host by the handle of another profile answers that no such handle exists. Where a page sent a person to another of their profiles for a seat, it now asks them to write to us. When an operator's replay after a database restore deletes a profile again, Cire hears of that profile and no other.
