@@ -392,7 +392,7 @@ describe("a caller who hangs up while a household's code is replaced", () => {
 });
 
 describe("an owner's browser asking for a household's new code", () => {
-  it("L6: is taken by its sign-in cookie, and refused with one that names no live session", async () => {
+  it("L18: is taken by its sign-in cookie, and refused with one that names no live session", async () => {
     const records = memoryDeletionRecordStore();
     const { db, app } = build(records);
     const { id } = theFamily(db);
@@ -413,7 +413,7 @@ describe("an owner's browser asking for a household's new code", () => {
 });
 
 describe("how often one person may replace a household's code", () => {
-  it("L7: an editor, whom the owner gate refuses, is refused by the limit after ten", async () => {
+  it("L5: an editor, whom the owner gate refuses, is refused by the limit after ten", async () => {
     const { db, app } = build();
     const { id } = theFamily(db);
     const statuses: number[] = [];
@@ -524,14 +524,48 @@ describe("a household's new code beside what else changes the household", () => 
       { status: 404, body: { error: "family_not_found" } },
       undefined,
     ],
-  ])("L10: answers %s, and leaves no record", async (_name, meanwhile, answer, left) => {
+  ])(
+    "L10: answers %s, leaves no record and signs nobody out",
+    async (_name, meanwhile, answer, left) => {
+      const records = memoryDeletionRecordStore();
+      const { db, app } = build(records);
+      const { id } = theFamily(db);
+      const now = new Date();
+      db.insert(sessions)
+        .values({
+          id: "ses_kept",
+          familyId: id,
+          token: "kept",
+          expiresAt: new Date(now.getTime() + 60_000),
+          createdAt: now,
+        })
+        .run();
+      beforeStatement(db, /^update "families"/i, () => meanwhile(db, id));
+      const res = await regenerate(app, id);
+      expect({ status: res.status, body: await jsonBody(res) }).toEqual(answer);
+      expect(db.select().from(families).where(eq(families.id, id)).get()?.publicId).toBe(left!);
+      expect(records.records()).toEqual([]);
+      expect(db.select().from(sessions).all()).toHaveLength(left === undefined ? 0 : 1);
+    },
+  );
+
+  it("L15: a re-mint that finds every code changed meanwhile answers 409, and leaves no record", async () => {
     const records = memoryDeletionRecordStore();
     const { db, app } = build(records);
-    const { id } = theFamily(db);
-    beforeStatement(db, /^update "families"/i, () => meanwhile(db, id));
-    const res = await regenerate(app, id);
-    expect({ status: res.status, body: await jsonBody(res) }).toEqual(answer);
-    expect(db.select().from(families).where(eq(families.id, id)).get()?.publicId).toBe(left!);
+    const style = () => db.select().from(weddings).where(eq(weddings.id, W)).get()!.codeStyle;
+    const before = style();
+    beforeStatement(db, /^update "families"/i, () => {
+      db.update(families)
+        .set({ codeChangedAt: new Date(Date.now() + 60_000) })
+        .where(eq(families.weddingId, W))
+        .run();
+    });
+    const res = await remint(app, before === "simple" ? "secure" : "simple");
+    expect({ status: res.status, body: await jsonBody(res) }).toEqual({
+      status: 409,
+      body: { error: "code_changed" },
+    });
+    expect(style()).toBe(before);
     expect(records.records()).toEqual([]);
   });
 

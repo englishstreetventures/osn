@@ -1296,7 +1296,8 @@ of a fixed path:
   also stamps the server's time on the household's cached guest rows when that
   list is fresh, so Households shows "Sent" after a remount. The request carries
   the code that was copied: the API answers 409 `code_changed` and marks nothing
-  once the household has another, and the cached rows are then marked stale. A
+  once the household has another. Both copy actions then say that the copied
+  message won't open the invite, and read their list again for the new code. A
   viewer's or helper's copy marks nothing. A re-mint
   invalidates the cached guest and household rows, since every code in them has
   just stopped working.
@@ -1378,7 +1379,7 @@ endpoints; `@shared/toast` for feedback, `isAuthExpired` / `redirectToLogin` for
 | `invite/frame-layout.ts` | Per-pack structural signature the previews render (hero anchoring, copy alignment, code-entry panel, events rule) — drift-guarded against the catalog |
 | `invite/ImageField.tsx` | Upload/crop/remove per slot, inline per-slot errors, remove confirm lives in the builder |
 | `invite/FaqEditor.tsx` | The FAQ list: add/edit/delete (each an immediate API call), drag and keyboard reorder through `@shared/sortable`, the coalesced order save, the pending flag for the unsaved guard |
-| `invite/InviteMessageCopy.tsx` | The invite message's copy action, in Codes: its own `GET /households` read, the household picker, the composed-message preview, the copy and the owner's mark-sent |
+| `invite/InviteMessageCopy.tsx` | The invite message's copy action, in Codes: its own `GET /households` read, the household picker, the composed-message preview, the copy and the mark-sent |
 | `lib/mark-shared.ts` | `markHouseholdShared` — the mark-sent POST both copy actions share, with the code that was copied, and the patch to the cached guest rows |
 | `lib/unsaved-guard.ts` | Cross-component dirty registry; `OrganiserApp.setRoute` confirms before SPA navigation, unless the guard `keeps` the next route (the builder keeps every Invite view of its wedding) |
 
@@ -1429,8 +1430,8 @@ so an organiser can send the message without leaving the Invite module:
   the button keeps its tab stop and the note stays reachable. The comparison
   trims both and reads blank as the default, so a trailing space alone does
   not block it.
-- **Roles.** The builder is editor-gated, so owners and editors copy; only the
-  owner's copy marks the household sent. Selecting the preview selects the whole
+- **Roles.** The builder is editor-gated, so owners and editors copy, and either's
+  copy marks the household sent. Selecting the preview selects the whole
   message, which is the way to copy it by hand when the clipboard refuses.
 
 **The message points at the other place it comes from.** A household's

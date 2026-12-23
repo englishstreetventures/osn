@@ -1,5 +1,5 @@
 import { families, sessions, weddings as weddingsTable } from "@cire/db";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, exists, inArray } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Data, Effect } from "effect";
 
@@ -101,7 +101,17 @@ export const regenerateCodeService = {
             ),
           )
           .returning({ id: families.id }),
-        db.delete(sessions).where(eq(sessions.familyId, familyId)),
+        db.delete(sessions).where(
+          and(
+            eq(sessions.familyId, familyId),
+            exists(
+              db
+                .select({ id: families.id })
+                .from(families)
+                .where(and(eq(families.id, familyId), eq(families.publicId, newCode))),
+            ),
+          ),
+        ),
       ];
 
       const [replaced] = yield* Effect.tryPromise({

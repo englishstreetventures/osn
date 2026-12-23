@@ -1448,7 +1448,8 @@ const cireReplay = (
  * call's budget covers it. Answers counts and the cursor to go on from.
  *
  * A household code last changed before the newest record of it, or before the
- * newest re-mint finished and not by that re-mint, is replaced by a new one.
+ * newest re-mint finished and not by that re-mint, is replaced by a new one:
+ * one the household got on its own while that re-mint ran is replaced too.
  * Its time becomes the latest of the records that name its household, so a
  * second run finds it no older than any of them.
  */

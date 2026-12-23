@@ -173,7 +173,12 @@ describe("remintCodesService.remint, beside another change of the same codes", (
         }
         later = await run(db, remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "simple"));
       });
-      const earlier = await run(db, remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "secure"));
+      const earlier = await run(
+        db,
+        remintCodesService
+          .remint(BOOTSTRAP_WEDDING_ID, "secure")
+          .pipe(Effect.catchTag("CodesReplaced", () => Effect.succeed({ reminted: 0 }))),
+      );
 
       expect(styleOf(db)).toBe("simple");
       expect([...parts(db)]).toEqual([3]);
@@ -191,6 +196,16 @@ describe("remintCodesService.remint, beside another change of the same codes", (
         .set({ publicId: "OWN-NEW-CODE", codeChangedAt: new Date(Date.now() + 5_000) })
         .where(eq(families.id, first!.id))
         .run();
+      const now = new Date();
+      db.insert(sessions)
+        .values({
+          id: "ses_own",
+          familyId: first!.id,
+          token: "own",
+          expiresAt: new Date(now.getTime() + 60_000),
+          createdAt: now,
+        })
+        .run();
     });
     const count = guestFamilies(db, BOOTSTRAP_WEDDING_ID).length;
     const { reminted } = await run(db, remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "simple"));
@@ -198,6 +213,8 @@ describe("remintCodesService.remint, beside another change of the same codes", (
     expect(guestFamilies(db, BOOTSTRAP_WEDDING_ID).map((f) => f.publicId)).toContain(
       "OWN-NEW-CODE",
     );
+    const kept = db.select().from(sessions).all();
+    expect(kept.map(({ id }) => id)).toContain("ses_own");
   });
 
   it("moves the style of a wedding that has no household yet", async () => {

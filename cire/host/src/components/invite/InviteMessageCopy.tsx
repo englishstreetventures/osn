@@ -20,7 +20,7 @@ import {
   type OrganiserHouseholdRow,
 } from "../../lib/households-store";
 import { buildInviteMessage, copyToClipboard } from "../../lib/invite-message";
-import { markHouseholdShared } from "../../lib/mark-shared";
+import { CODE_CHANGED_MESSAGE, markHouseholdShared } from "../../lib/mark-shared";
 import { Copy } from "../icons";
 
 const CODE_PLACEHOLDER = "[household code]";
@@ -117,7 +117,7 @@ export default function InviteMessageCopy(props: InviteMessageCopyProps) {
         : null;
   const chosen = () => households.find((row) => row.familyId === chosenId()) ?? null;
   const isSent = (row: OrganiserHouseholdRow) =>
-    row.codeSharedAt !== null || sentNow().has(row.familyId);
+    row.codeSharedAt !== null || sentNow().has(row.publicId);
   const unsaved = () => asSent(props.draftLine) !== asSent(props.savedLine);
   const message = (line: string | null) =>
     buildInviteMessage(
@@ -140,8 +140,12 @@ export default function InviteMessageCopy(props: InviteMessageCopyProps) {
     }
     toast.success(`Copied ${household.familyName}'s invite message`);
     if (!props.canEdit) return;
-    if (await markHouseholdShared(authFetch, props.weddingId, household)) {
-      setSentNow((prev) => new Set(prev).add(household.familyId));
+    const { publicId } = household;
+    const outcome = await markHouseholdShared(authFetch, props.weddingId, household);
+    if (outcome === "marked") setSentNow((prev) => new Set(prev).add(publicId));
+    if (outcome === "code_changed") {
+      toast.error(CODE_CHANGED_MESSAGE);
+      await loadHouseholds();
     }
   }
 

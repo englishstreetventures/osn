@@ -188,8 +188,9 @@ owners, each with an `owner` seat. Two consequences:
   from a person's own rows a listing shows which objects are theirs. No route
   does that lookup; an operator who needs the objects themselves can. An access
   answer says that these records exist, what they hold and that each goes after
-  31 days ([[retention]]). An erasure leaves them: they are what keeps a restore
-  from undoing the person's own choice
+  31 days at most ([[retention]]). An erasure leaves them: they are what keeps a
+  restore from undoing the person's own choice, or bringing back a code their
+  hosts replaced
   ([[backup-dr#Deletion records outside the databases]]).
 - **OSN account deletion reaches cire** over ARC
   (`cire/api/src/routes/internal-account-deletion.ts`,

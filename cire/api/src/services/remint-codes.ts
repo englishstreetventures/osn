@@ -10,6 +10,8 @@ import type { CodeStyle } from "./family-code";
 
 class WeddingNotFound extends Data.TaggedError("WeddingNotFound") {}
 
+class CodesReplaced extends Data.TaggedError("CodesReplaced") {}
+
 class RemintWriteError extends Data.TaggedError("RemintWriteError")<{
   reason: string;
   changedAt: number;
@@ -29,9 +31,11 @@ export const remintCodesService = {
    * it, clearing each family's marks of a sent and an opened code and revoking
    * its sessions. Each family's writes are atomic; a wedding of more than 24
    * takes several batches, so one that fails may have rotated some. Fails
-   * `WeddingNotFound` when the wedding doesn't exist.
+   * `WeddingNotFound` when the wedding doesn't exist, and `CodesReplaced`,
+   * having changed nothing, when every family's code was changed by something
+   * later than this run's stamp.
    *
-   * Of two at once the one that started later wins, whichever order their
+   * Of two at once the one with the later stamp wins, whichever order their
    * batches land in: a family is rotated only while its stamp is no later than
    * this run's ({@link codeChangeTime}), and the wedding's style moves, with
    * the first family and again after the last, only while this run's stamp is
@@ -41,7 +45,7 @@ export const remintCodesService = {
   remint(
     weddingId: string,
     codeStyle: CodeStyle,
-  ): Effect.Effect<RemintResult, WeddingNotFound | RemintWriteError, DbService> {
+  ): Effect.Effect<RemintResult, WeddingNotFound | CodesReplaced | RemintWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
@@ -122,7 +126,17 @@ export const remintCodesService = {
               ),
             )
             .returning({ id: families.id }),
-          db.delete(sessions).where(eq(sessions.familyId, fam.id)),
+          db.delete(sessions).where(
+            and(
+              eq(sessions.familyId, fam.id),
+              exists(
+                db
+                  .select({ id: families.id })
+                  .from(families)
+                  .where(and(eq(families.id, fam.id), eq(families.publicId, code))),
+              ),
+            ),
+          ),
         ]);
       }
       const last = groups.at(-1);
@@ -139,6 +153,9 @@ export const remintCodesService = {
       );
 
       const reminted = results.filter(Array.isArray).flat().length;
+      if (guestFamilies.length > 0 && reminted === 0) {
+        return yield* Effect.fail(new CodesReplaced());
+      }
       yield* Effect.logInfo("wedding-code remint complete", { weddingId, codeStyle, reminted });
 
       return { codeStyle, reminted, changedAt };

@@ -14,6 +14,11 @@ import {
   type OrganiserGuestRow,
   setCachedGuests,
 } from "../../src/lib/guests-store";
+import {
+  __resetHouseholdsCache,
+  ensureHouseholdsLoaded,
+  hasCachedHouseholds,
+} from "../../src/lib/households-store";
 import { markHouseholdShared } from "../../src/lib/mark-shared";
 
 const URL = "https://api.test/api/organiser/weddings/wed_1/families/fam_a/mark-shared";
@@ -52,12 +57,13 @@ function answer(body: unknown, status = 200) {
 describe("markHouseholdShared", () => {
   afterEach(() => {
     __resetGuestsCache();
+    __resetHouseholdsCache();
   });
 
   it("POSTs the household's mark-shared route and reports success", async () => {
     const authFetch = vi.fn(async () => answer({ familyId: "fam_a", codeSharedAt: 5 }));
 
-    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe(true);
+    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe("marked");
     expect(authFetch).toHaveBeenCalledWith(URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -69,17 +75,19 @@ describe("markHouseholdShared", () => {
     await ensureGuestsLoaded("wed_1", async () => ROWS);
     const authFetch = vi.fn(async () => answer({ error: "forbidden" }, 403));
 
-    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe(false);
+    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe("failed");
     expect(guestsAccessor("wed_1")()).toBe(ROWS);
     expect(hasCachedGuests("wed_1")).toBe(true);
   });
 
-  it("marks a fresh list stale when the household has another code by now", async () => {
+  it("marks both cached lists stale when the household has another code by now", async () => {
     await ensureGuestsLoaded("wed_1", async () => ROWS);
+    await ensureHouseholdsLoaded("wed_1", async () => []);
     const authFetch = vi.fn(async () => answer({ error: "code_changed" }, 409));
 
-    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe(false);
+    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe("code_changed");
     expect(hasCachedGuests("wed_1")).toBe(false);
+    expect(hasCachedHouseholds("wed_1")).toBe(false);
   });
 
   it("never throws: a network failure reports failure", async () => {
@@ -87,7 +95,7 @@ describe("markHouseholdShared", () => {
       throw new TypeError("network down");
     });
 
-    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe(false);
+    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe("failed");
   });
 
   it("stamps the server's time on every row of the household in a fresh list", async () => {
@@ -132,7 +140,7 @@ describe("markHouseholdShared", () => {
   it("leaves a cold list cold, and makes the next load ask the server", async () => {
     const authFetch = vi.fn(async () => answer({ familyId: "fam_a", codeSharedAt: 5 }));
 
-    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe(true);
+    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe("marked");
 
     expect(guestsAccessor("wed_1")()).toBeNull();
     const fetcher = vi.fn(async () => ROWS);
@@ -145,7 +153,7 @@ describe("markHouseholdShared", () => {
     invalidateGuests("wed_1");
     const authFetch = vi.fn(async () => answer({ familyId: "fam_a", codeSharedAt: 5 }));
 
-    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe(true);
+    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe("marked");
 
     expect(guestsAccessor("wed_1")()).toBe(ROWS);
     expect(hasCachedGuests("wed_1")).toBe(false);
@@ -155,7 +163,7 @@ describe("markHouseholdShared", () => {
     await ensureGuestsLoaded("wed_1", async () => ROWS);
     const authFetch = vi.fn(async () => new Response(null, { status: 204 }));
 
-    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe(true);
+    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe("marked");
     expect(hasCachedGuests("wed_1")).toBe(false);
   });
 });

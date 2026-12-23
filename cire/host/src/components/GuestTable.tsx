@@ -52,7 +52,7 @@ import {
 import { invalidateHouseholds } from "../lib/households-store";
 import { buildInviteMessage, copyToClipboard } from "../lib/invite-message";
 import { ensureInviteLoaded, inviteAccessor } from "../lib/invite-store";
-import { markHouseholdShared } from "../lib/mark-shared";
+import { CODE_CHANGED_MESSAGE, markHouseholdShared } from "../lib/mark-shared";
 import {
   type ConfirmedPlusOne,
   householdPermission,
@@ -445,7 +445,11 @@ export default function GuestTable(props: GuestTableProps) {
   function markShared(family: FamilyGroup) {
     if (!canEdit()) return;
     setSharedNow((prev) => new Set(prev).add(family.publicId));
-    void markHouseholdShared(authFetch, props.weddingId, family);
+    void markHouseholdShared(authFetch, props.weddingId, family).then((outcome) => {
+      if (outcome !== "code_changed") return;
+      toast.error(CODE_CHANGED_MESSAGE);
+      return reloadGuests();
+    });
   }
 
   async function toggleDeactivated(family: FamilyGroup, deactivate: boolean) {

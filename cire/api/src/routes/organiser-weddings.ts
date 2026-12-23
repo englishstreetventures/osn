@@ -782,6 +782,12 @@ export const createOrganiserRemintRoutes = (
                   return { error: "wedding_not_found" };
                 }),
               ),
+              Effect.catchTag("CodesReplaced", () =>
+                Effect.sync(() => {
+                  set.status = 409;
+                  return { error: "code_changed" };
+                }),
+              ),
               Effect.catchTag("RemintWriteError", () =>
                 Effect.sync(() => {
                   set.status = 500;
