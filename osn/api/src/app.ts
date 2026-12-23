@@ -300,7 +300,16 @@ export function createApp(deps: AppDeps) {
         clientIpConfig,
       ),
     )
-    .use(createAiHealthRoutes(ai, healthProbeLimiter, internalServiceSecret, clientIpConfig))
+    .use(
+      createAiHealthRoutes(
+        ai,
+        healthProbeLimiter,
+        internalServiceSecret,
+        clientIpConfig,
+        observabilityLayer,
+        appRuntime,
+      ),
+    )
     .get("/", () => ({ status: "ok", service: "osn-auth" }));
 
   const withDocs = includeOpenapiPlugin

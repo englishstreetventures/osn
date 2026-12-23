@@ -5,19 +5,35 @@ import {
   type ClientIpOptions,
   type RateLimiterBackend,
 } from "@shared/rate-limit";
+import { Effect, Layer } from "effect";
 import { Elysia } from "elysia";
+
+import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 
 /** The part of the Musubi AI Worker's `AiAccount` this probe asks. */
 export interface AiHealthProbe {
   health(): Promise<{ readonly ok: boolean }>;
 }
 
+type AiHealth = "ok" | "not_bound" | "threw" | "refused";
+
+const healthOf = async (ai: AiHealthProbe | null): Promise<AiHealth> => {
+  if (ai === null) return "not_bound";
+  try {
+    return (await ai.health())?.ok === true ? "ok" : "refused";
+  } catch {
+    return "threw";
+  }
+};
+
 /**
  * `GET /health/ai`: asks the Musubi AI Worker, which has no public host of its
  * own, for one read of its database. 200 `{ ok: true }` when it answers, 503
  * `{ ok: false }` when none is bound, it throws or it refuses. The answer says
- * nothing of whether AI is on or keyed, which the Worker reports beside `ok`.
- * The post-deploy smoke check asks it.
+ * nothing of whether AI is on or keyed, which the Worker reports beside `ok`,
+ * nor of why it failed: each 503 logs one error whose reason is `not_bound`,
+ * `threw` or `refused`, never the text the Worker threw. Dev's post-deploy
+ * smoke check asks it; no Worker is bound on production, and nothing asks there.
  *
  * Guarded as `GET /health/coordination` is: `INTERNAL_SERVICE_SECRET` as a
  * bearer (401 without it, 501 where it is unset), then the same per-IP
@@ -29,7 +45,10 @@ export function createAiHealthRoutes(
   limiter: RateLimiterBackend,
   internalServiceSecret: string | undefined,
   clientIpConfig: Omit<ClientIpOptions, "socketIp"> = {},
+  loggerLayer: Layer.Layer<never> = Layer.empty,
+  runtime?: AppRuntime,
 ) {
+  const { run } = makeAppRunner(runtime, loggerLayer);
   return new Elysia().get("/health/ai", async ({ headers, set, server, request }) => {
     set.headers["cache-control"] = "no-store";
     if (!internalServiceSecret) {
@@ -58,13 +77,12 @@ export function createAiHealthRoutes(
       return { error: "rate_limited" };
     }
 
-    let ok = false;
-    try {
-      ok = (await ai?.health())?.ok === true;
-    } catch {
-      ok = false;
-    }
-    if (!ok) set.status = 503;
-    return { ok };
+    const health = await healthOf(ai);
+    if (health === "ok") return { ok: true };
+    set.status = 503;
+    await run(Effect.logError("Musubi AI health check failed", { reason: health })).catch(
+      () => undefined,
+    );
+    return { ok: false };
   });
 }
