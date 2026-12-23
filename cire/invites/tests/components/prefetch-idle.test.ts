@@ -40,25 +40,50 @@ describe("prefetchOnIdle", () => {
     expect(idle.mock.calls[0]?.[1]).toEqual({ timeout: 3000 });
   });
 
-  it("falls back to a delayed timer when requestIdleCallback is missing (Safari < 17)", () => {
-    vi.useFakeTimers();
-    const load = vi.fn(() => Promise.resolve());
+  describe("without requestIdleCallback (Safari before 17)", () => {
+    const pageIs = (state: DocumentReadyState) =>
+      vi.spyOn(document, "readyState", "get").mockReturnValue(state);
 
-    prefetchOnIdle(load);
-    expect(load).not.toHaveBeenCalled();
+    it("waits for the page's load event, however long it takes, and runs once", () => {
+      vi.useFakeTimers();
+      pageIs("interactive");
+      const load = vi.fn(() => Promise.resolve());
 
-    vi.advanceTimersByTime(1500);
-    expect(load).toHaveBeenCalledOnce();
-  });
+      prefetchOnIdle(load);
+      vi.advanceTimersByTime(60_000);
+      expect(load).not.toHaveBeenCalled();
 
-  it("cancel stops a pending timer-path prefetch", () => {
-    vi.useFakeTimers();
-    const load = vi.fn(() => Promise.resolve());
+      window.dispatchEvent(new Event("load"));
+      window.dispatchEvent(new Event("load"));
+      expect(load).toHaveBeenCalledOnce();
+    });
 
-    prefetchOnIdle(load)();
-    vi.advanceTimersByTime(5000);
+    it("runs at once, off the current task, when the page has already loaded", () => {
+      vi.useFakeTimers();
+      pageIs("complete");
+      const load = vi.fn(() => Promise.resolve());
 
-    expect(load).not.toHaveBeenCalled();
+      prefetchOnIdle(load);
+      expect(load).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(0);
+      expect(load).toHaveBeenCalledOnce();
+    });
+
+    it.each(["interactive", "complete"] as const)(
+      "cancel stops a prefetch still to run on a page that is %s",
+      (state) => {
+        vi.useFakeTimers();
+        pageIs(state);
+        const load = vi.fn(() => Promise.resolve());
+
+        prefetchOnIdle(load)();
+        window.dispatchEvent(new Event("load"));
+        vi.advanceTimersByTime(60_000);
+
+        expect(load).not.toHaveBeenCalled();
+      },
+    );
   });
 
   it("cancel forwards to cancelIdleCallback on the idle path", () => {

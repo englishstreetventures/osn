@@ -21,6 +21,9 @@ const EMPTY_THEME = {
 
 const DEFAULT_HERO_DISPLAY = { blur: 28, titleBackdrop: { opacity: 0, blur: 0 } } as const;
 
+const photoShown = (container: HTMLElement) =>
+  container.querySelector<HTMLElement>("[data-edge-hero]")?.style.getPropertyValue("--hero-photo");
+
 describe("InviteHeader render", () => {
   it("requests the blurred hero-bg backdrop variant for the hero image (T-M2)", async () => {
     const initial: InviteCustomisation = {
@@ -47,33 +50,6 @@ describe("InviteHeader render", () => {
       "https://api.test/api/invite/s/image/hero?v=123&variant=hero-bg",
     );
     expect(img.getAttribute("sizes")).toBe("100vw");
-  });
-
-  it("starts the hero backdrop hidden, then fades it in on load", async () => {
-    const initial: InviteCustomisation = {
-      hero: { title: "A & B", subtitle: null, imageUrl: "/api/invite/s/image/hero?v=1" },
-      story: { eyebrow: null, heading: null, body: null, imageUrl: null },
-      heroDisplay: DEFAULT_HERO_DISPLAY,
-      theme: EMPTY_THEME,
-    };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() => Promise.reject(new Error("offline"))),
-    );
-
-    const { container } = render(() => (
-      <InviteHeader apiUrl="https://api.test" slug="s" initial={initial} />
-    ));
-
-    let img!: HTMLImageElement;
-    await waitFor(() => {
-      img = container.querySelector("section img") as HTMLImageElement;
-      expect(img).not.toBeNull();
-    });
-    expect(img.className).toContain("opacity-0");
-
-    img.dispatchEvent(new Event("load"));
-    await waitFor(() => expect(img.className).toContain("opacity-100"));
   });
 
   it("renders per-breakpoint crop layers: desktop from md: up, the phone crop below (0046)", async () => {
@@ -103,14 +79,6 @@ describe("InviteHeader render", () => {
       img = container.querySelector("section img") as HTMLImageElement;
       expect(img).not.toBeNull();
     });
-    const layers = () => [
-      ...container.querySelectorAll<HTMLDivElement>(
-        "section div.md\\:block, section div.md\\:hidden",
-      ),
-    ];
-    expect(layers().map((layer) => layer.style.opacity)).toEqual(["0", "0"]);
-    img.dispatchEvent(new Event("load"));
-    await waitFor(() => expect(layers().map((layer) => layer.style.opacity)).toEqual(["1", "1"]));
 
     const wide = container.querySelector("section div.md\\:block") as HTMLDivElement;
     const narrow = container.querySelector("section div.md\\:hidden") as HTMLDivElement;
@@ -121,7 +89,6 @@ describe("InviteHeader render", () => {
     expect(narrow.style.backgroundPosition).toBe("75% 45%");
     expect(wide.style.backgroundImage).toContain("variant=hero-bg");
     expect(narrow.style.backgroundImage).toContain("variant=hero-bg");
-    await waitFor(() => expect(img.className).toContain("opacity-0"));
   });
 
   it("drops the hero backdrop on a failed load so the gradient shows (T-M3)", async () => {
@@ -364,8 +331,7 @@ describe("InviteHeader render", () => {
     ));
 
     await waitFor(() => {
-      const img = container.querySelector("section img") as HTMLImageElement;
-      expect(img?.className).toContain("opacity-100");
+      expect(photoShown(container)).toBe("1");
     });
 
     completeSpy.mockRestore();
@@ -391,13 +357,11 @@ describe("InviteHeader render", () => {
       expect(img).not.toBeNull();
     });
     img.dispatchEvent(new Event("load"));
-    await waitFor(() => expect(img.className).toContain("opacity-100"));
+    await waitFor(() => expect(photoShown(container)).toBe("1"));
 
     setCurrent({ ...initial, hero: { ...initial.hero, title: "C & D" } });
     await waitFor(() => expect(getByText("C & D")).toBeTruthy());
-    expect((container.querySelector("section img") as HTMLImageElement).className).toContain(
-      "opacity-100",
-    );
+    expect(photoShown(container)).toBe("1");
   });
 
   it("fetches nothing when the route's payload is in `initial`", async () => {
@@ -490,6 +454,68 @@ describe("InviteHeader render", () => {
     const panel = title.parentElement as HTMLElement;
     expect(panel.style.getPropertyValue("background-color")).toBe("");
     expect(panel.style.getPropertyValue("backdrop-filter")).toBe("");
+  });
+
+  const offline = () =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.reject(new Error("offline"))),
+    );
+
+  const panelFor = (title: HTMLElement) => title.parentElement as HTMLElement;
+
+  it("pins an over-range opacity to 100% and an over-range blur to 20px", async () => {
+    const initial: InviteCustomisation = {
+      hero: { title: "A & B", subtitle: null, imageUrl: null },
+      story: { eyebrow: null, heading: null, body: null, imageUrl: null },
+      heroDisplay: { blur: 28, titleBackdrop: { opacity: 500, blur: 99 } },
+      theme: EMPTY_THEME,
+    };
+    offline();
+
+    const { getByText } = render(() => (
+      <InviteHeader apiUrl="https://api.test" slug="s" initial={initial} />
+    ));
+
+    const panel = panelFor(await waitFor(() => getByText("A & B")));
+    expect(panel.style.getPropertyValue("background-color")).toContain("100%");
+    expect(panel.style.getPropertyValue("backdrop-filter")).toBe("blur(20px)");
+  });
+
+  it("drops a non-numeric opacity to the default, so no panel renders", async () => {
+    const initial = {
+      hero: { title: "A & B", subtitle: null, imageUrl: null },
+      story: { eyebrow: null, heading: null, body: null, imageUrl: null },
+      heroDisplay: { blur: 28, titleBackdrop: { opacity: "60", blur: 0 } },
+      theme: EMPTY_THEME,
+    } as unknown as InviteCustomisation;
+    offline();
+
+    const { getByText } = render(() => (
+      <InviteHeader apiUrl="https://api.test" slug="s" initial={initial} />
+    ));
+
+    const panel = panelFor(await waitFor(() => getByText("A & B")));
+    expect(panel.style.getPropertyValue("background-color")).toBe("");
+    expect(panel.style.getPropertyValue("backdrop-filter")).toBe("");
+  });
+
+  it("drops a non-numeric blur to the default, keeping the panel unfrosted", async () => {
+    const initial = {
+      hero: { title: "A & B", subtitle: null, imageUrl: null },
+      story: { eyebrow: null, heading: null, body: null, imageUrl: null },
+      heroDisplay: { blur: 28, titleBackdrop: { opacity: 60, blur: "8" } },
+      theme: EMPTY_THEME,
+    } as unknown as InviteCustomisation;
+    offline();
+
+    const { getByText } = render(() => (
+      <InviteHeader apiUrl="https://api.test" slug="s" initial={initial} />
+    ));
+
+    const panel = panelFor(await waitFor(() => getByText("A & B")));
+    expect(panel.style.getPropertyValue("background-color")).toContain("60%");
+    expect(panel.style.getPropertyValue("backdrop-filter")).toBe("blur(0px)");
   });
 });
 

@@ -90,6 +90,24 @@ describe("atelier InviteHeader render", () => {
     expect(panel.style.getPropertyValue("backdrop-filter")).toBe("blur(8px)");
   });
 
+  it("pins an over-range opacity to 100% and an over-range blur to 20px", async () => {
+    const initial: InviteCustomisation = {
+      hero: { title: "A & B", subtitle: null, imageUrl: null },
+      story: { eyebrow: null, heading: null, body: null, imageUrl: null },
+      heroDisplay: { blur: 28, titleBackdrop: { opacity: 500, blur: 99 } },
+      theme: EMPTY_THEME,
+    };
+    offline();
+
+    const { getByText } = render(() => (
+      <InviteHeader apiUrl="https://api.test" slug="s" initial={initial} />
+    ));
+
+    const panel = (await waitFor(() => getByText("A & B"))).parentElement as HTMLElement;
+    expect(panel.style.getPropertyValue("background-color")).toContain("100%");
+    expect(panel.style.getPropertyValue("backdrop-filter")).toBe("blur(20px)");
+  });
+
   it("switches the fallback title for a returning household", async () => {
     const initial: InviteCustomisation = {
       hero: { title: null, subtitle: "Sydney", imageUrl: null },

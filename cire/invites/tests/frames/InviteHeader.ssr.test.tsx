@@ -107,6 +107,20 @@ describe.each(packs)("%s InviteHeader, rendered on the server", (_pack, InviteHe
     }
   });
 
+  it("holds the hero photo back in the HTML until it has loaded", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+
+    const html = await renderIsland(InviteHeader, {
+      apiUrl: "https://api.test",
+      slug: "anita-and-ben",
+      initial: { ...initial, hero: { ...initial.hero, imageUrl: "/photo.jpg" } },
+    });
+
+    const hero = /<section[^>]*data-edge-hero[^>]*>/.exec(html)?.[0] ?? "";
+    expect(hero).toContain('data-hero-backdrop="pending"');
+    expect(hero).toMatch(/--hero-photo:\s*0/);
+  });
+
   it("renders no scroll cue when the hero is switched off", async () => {
     vi.stubGlobal("fetch", vi.fn());
 
