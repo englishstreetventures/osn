@@ -537,7 +537,7 @@
         "cire/api/src/services/**",
         "cire/api/tests/**",
         "cire/build-tools/**",
-        "cire/db/**",
+        "cire/db/tests/**",
         "cire/host/**",
         "cire/infra/**",
         "cire/invites/**",
@@ -558,6 +558,23 @@
       ],
       "rules": {
         "house/no-date": "off"
+      }
+    },
+    {
+      // Files that have moved to Temporal inside a folder the entry above
+      // still lists: the rule holds in them again. This entry comes second
+      // because the last match wins.
+      "files": [
+        "cire/api/src/routes/registry-guest.ts",
+        "cire/api/src/routes/registry-stripe-oauth.ts",
+        "cire/api/src/services/gift-export.ts",
+        "cire/api/src/services/registry.ts",
+        "cire/api/src/services/unlock-codes.ts",
+        "cire/api/src/services/upgrade-settle.ts",
+        "cire/api/src/services/upgrade-shop.ts"
+      ],
+      "rules": {
+        "house/no-date": "error"
       }
     },
     {

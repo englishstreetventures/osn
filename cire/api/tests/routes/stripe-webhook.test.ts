@@ -9,6 +9,7 @@ import {
   registrySettings,
   weddings,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -17,6 +18,7 @@ import { CIRE_METRICS } from "../../src/metrics";
 import { WEBHOOK_TOLERANCE_SECONDS } from "../../src/services/stripe";
 import { appRequest, beforeStatement, jsonBody, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 
 const SECRET = "whsec_test";
@@ -49,8 +51,8 @@ function buildApp({ secret = SECRET as string | null } = {}) {
       title: "Copper pan",
       quantityWanted: 1,
       sortOrder: 0,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   db.insert(registrySettings)
@@ -62,8 +64,8 @@ function buildApp({ secret = SECRET as string | null } = {}) {
       stripeConnectedByOsnProfileId: DEV_OWNER_PROFILE_ID,
       stripeChargesEnabled: false,
       stripePayoutsEnabled: false,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   const familyId = db.select({ id: families.id }).from(families).get()?.id as string;
@@ -266,9 +268,9 @@ describe("account.updated", () => {
         stripeAccountId: otherAccount,
         stripeChargesEnabled: false,
         stripePayoutsEnabled: false,
-        stripeAccountUpdatedAt: stamp,
-        createdAt: now,
-        updatedAt: now,
+        stripeAccountUpdatedAt: instantOf(stamp),
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     const otherRow = () =>
@@ -288,7 +290,7 @@ describe("account.updated", () => {
     const row = otherRow();
     expect(row?.stripeChargesEnabled).toBe(false);
     expect(row?.stripePayoutsEnabled).toBe(false);
-    expect(row?.stripeAccountUpdatedAt?.getTime()).toBe(stamp.getTime());
+    expect(row?.stripeAccountUpdatedAt?.epochMilliseconds).toBe(stamp.getTime());
   });
 
   it("acknowledges a signed event whose object is not an account", async () => {
@@ -320,8 +322,8 @@ function seedPending(
       stripePaymentIntentId: null,
       message: "Enjoy Japan",
       displayName: "The Ashworths",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
 }
@@ -812,9 +814,9 @@ describe("account.application.deauthorized — the couple revoked our access", (
         stripeAccountId: "acct_other",
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
-        stripeAccountUpdatedAt: stamp,
-        createdAt: now,
-        updatedAt: now,
+        stripeAccountUpdatedAt: instantOf(stamp),
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
 
@@ -832,7 +834,7 @@ describe("account.application.deauthorized — the couple revoked our access", (
     expect(row?.stripePayoutsEnabled).toBe(true);
     expect(row?.stripeDeauthorizedAccountId).toBeNull();
     expect(row?.stripeDeauthorizedAt).toBeNull();
-    expect(row?.stripeAccountUpdatedAt?.getTime()).toBe(stamp.getTime());
+    expect(row?.stripeAccountUpdatedAt?.epochMilliseconds).toBe(stamp.getTime());
   });
 
   it("acknowledges a revocation for an account it does not know", async () => {
@@ -1190,8 +1192,8 @@ describe("one account taking gifts for two weddings", () => {
         stripeAccountId: ACCOUNT,
         stripeChargesEnabled: false,
         stripePayoutsEnabled: false,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(families)
@@ -1356,6 +1358,42 @@ describe("deliveries that race each other", () => {
 
     expect(await jsonBody(res)).toEqual({ received: true, outcome: "ignored" });
     expect((await gifts(db))[0]?.status).toBe("disputed");
+  });
+
+  it("refunds a gift whose dispute opened while its lost close was being written", async () => {
+    const { app, db, familyId } = buildApp();
+    await seedSettled(app, db, familyId);
+    beforeStatement(db, UPDATE, () => setRow(db, { status: "disputed" }));
+
+    const res = await deliver(app, dispute("charge.dispute.closed"));
+
+    expect(await jsonBody(res)).toEqual({ received: true, outcome: "refunded" });
+    expect((await gifts(db))[0]?.status).toBe("refunded");
+  });
+
+  it.each([
+    ["won", "refunded"],
+    ["lost", "failed"],
+  ] as const)("a dispute that closes %s leaves a %s gift as it is", async (status, ended) => {
+    const { app, db, familyId } = buildApp();
+    await seedSettled(app, db, familyId);
+    setRow(db, { status: ended });
+
+    const res = await deliver(app, dispute("charge.dispute.closed", { dispute: { status } }));
+
+    expect(await jsonBody(res)).toEqual({ received: true, outcome: "ignored" });
+    expect((await gifts(db))[0]?.status).toBe(ended);
+  });
+
+  it("does not call a gift disputed when a refund took hold of it first", async () => {
+    const { app, db, familyId } = buildApp();
+    await seedSettled(app, db, familyId);
+    beforeStatement(db, UPDATE, () => setRow(db, { status: "refunded" }));
+
+    const res = await deliver(app, dispute("charge.dispute.created"));
+
+    expect(await jsonBody(res)).toEqual({ received: true, outcome: "ignored" });
+    expect((await gifts(db))[0]?.status).toBe("refunded");
   });
 });
 
@@ -1611,8 +1649,8 @@ describe("an account a wedding retired", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         stripeAccountId: RETIRED,
         stripeAccountType: over.type === undefined ? "standard" : over.type,
-        stripeConnectedAt: over.connectedAt === undefined ? null : over.connectedAt,
-        retiredAt: new Date(),
+        stripeConnectedAt: over.connectedAt ? instantOf(over.connectedAt) : null,
+        retiredAt: Temporal.Now.instant(),
         reason: "replaced",
       })
       .run();
@@ -1624,7 +1662,7 @@ describe("an account a wedding retired", () => {
         .select({ id: registryRetiredAccounts.id, releasedAt: registryRetiredAccounts.releasedAt })
         .from(registryRetiredAccounts)
         .all()
-        .map((r) => [r.id, r.releasedAt?.getTime() ?? null]),
+        .map((r) => [r.id, r.releasedAt?.epochMilliseconds ?? null]),
     );
 
   const deauthorizedAt = (created: number) =>
@@ -1693,5 +1731,100 @@ describe("an account a wedding retired", () => {
       rra_unknown: created * 1000,
       rra_after: later * 1000,
     });
+  });
+
+  it("releases a row with no connect time as of 1970 when created is no moment", async () => {
+    const { app, db } = buildApp();
+    retiredRow(db, "rra_unknown", { connectedAt: null });
+    retiredRow(db, "rra_known", { connectedAt: new Date(1_700_000_000_000) });
+
+    await deliver(app, deauthorizedAt(1e300));
+
+    expect(releasedAt(db)).toEqual({ rra_unknown: 0, rra_known: null });
+  });
+});
+
+describe("an event from the second a stored time falls in", () => {
+  const STORED = 1_700_000_000;
+  const enable = (created: number) =>
+    JSON.stringify({
+      id: "evt_same_second",
+      type: "account.updated",
+      created,
+      data: { object: { id: ACCOUNT, charges_enabled: true } },
+    });
+  const revoke = (created: number) =>
+    JSON.stringify({
+      id: "evt_same_second",
+      type: "account.application.deauthorized",
+      created,
+      account: ACCOUNT,
+      data: { object: {} },
+    });
+
+  it.each([
+    [STORED, true],
+    [STORED - 1, false],
+  ])("account.updated created at %i: applied %p", async (created, applied) => {
+    const { app, db } = buildApp();
+    db.$client.query("UPDATE registry_settings SET stripe_account_updated_at = ?").run(STORED);
+
+    const res = await deliver(app, enable(created));
+
+    expect(await jsonBody(res)).toEqual({ received: true, matched: applied });
+    expect((await settings(db))?.stripeChargesEnabled).toBe(applied);
+  });
+
+  it.each([
+    [STORED, null, STORED],
+    [STORED - 1, ACCOUNT, null],
+  ])("a revocation created at %i leaves account %p", async (created, account, released) => {
+    const { app, db } = buildApp();
+    db.$client.query("UPDATE registry_settings SET stripe_connected_at = ?").run(STORED);
+    db.$client
+      .query(
+        `INSERT INTO registry_retired_accounts
+           (id, wedding_id, stripe_account_id, stripe_connected_at, retired_at, reason)
+         VALUES ('rra_same', ?, ?, ?, ?, 'replaced')`,
+      )
+      .run(BOOTSTRAP_WEDDING_ID, ACCOUNT, STORED, STORED);
+
+    await deliver(app, revoke(created));
+
+    expect((await settings(db))?.stripeAccountId).toBe(account);
+    expect(
+      db.$client.query("SELECT released_at AS at FROM registry_retired_accounts").get(),
+    ).toEqual({ at: released });
+  });
+});
+
+describe("an event whose created is no moment", () => {
+  const state = (db: ReturnType<typeof buildApp>["db"]) =>
+    db.$client
+      .query(
+        `SELECT stripe_account_id AS account, stripe_charges_enabled AS charges,
+                stripe_connected_at AS connected, stripe_account_updated_at AS heard
+         FROM registry_settings WHERE wedding_id = ?`,
+      )
+      .get(BOOTSTRAP_WEDDING_ID);
+
+  it.each([
+    ["account.updated", { data: { object: { id: ACCOUNT, charges_enabled: true } } }],
+    ["account.application.deauthorized", { account: ACCOUNT, data: { object: {} } }],
+  ])("%s is answered, and changes no account with a recorded time", async (type, event) => {
+    const { app, db } = buildApp();
+    db.$client
+      .query(
+        "UPDATE registry_settings SET stripe_connected_at = 1700000000, stripe_account_updated_at = 1700000001",
+      )
+      .run();
+    const before = state(db);
+    const res = await deliver(
+      app,
+      JSON.stringify({ id: "evt_far", type, created: 1e300, ...event }),
+    );
+    expect(res.status).toBe(200);
+    expect(await jsonBody(res)).toEqual({ received: true, matched: false });
+    expect(state(db)).toEqual(before);
   });
 });

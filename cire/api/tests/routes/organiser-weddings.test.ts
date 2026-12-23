@@ -19,6 +19,7 @@ import {
   weddings,
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -32,6 +33,7 @@ import type { TestDb } from "../../src/db/setup";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import { appRequest, jsonBody, recordStatements, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { guestNamed, seedPlusOne } from "../test-helpers/plus-one";
@@ -203,7 +205,7 @@ describe("GET /api/organiser/weddings", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         entitlement,
         source: "comp",
-        grantedAt: new Date(),
+        grantedAt: Temporal.Now.instant(),
         grantedBy: "usr_admin",
         providerRef: null,
       })
@@ -1577,8 +1579,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         id: "ritem_pan",
         weddingId: BOOTSTRAP_WEDDING_ID,
         title: "Copper Pan",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryClaims)
@@ -1591,8 +1593,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         status: "purchased",
         note: "Bought the pair",
         displayName: "Auntie Ros",
-        createdAt: new Date(now.getTime() - 60_000),
-        updatedAt: now,
+        createdAt: instantOf(new Date(now.getTime() - 60_000)),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryContributions)
@@ -1605,8 +1607,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         amountMinor: 12_500,
         currency: "AUD",
         message: "For the honeymoon",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryContributions)
@@ -1619,8 +1621,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         amountMinor: 9_900,
         currency: "AUD",
         message: "Card declined here",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryItems)
@@ -1628,8 +1630,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         id: "ritem_other",
         weddingId: OTHER_WEDDING_ID,
         title: "Someone Elses Kettle",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryClaims)
@@ -1640,8 +1642,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         familyId: "fam_other",
         quantity: 1,
         status: "reserved",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }
@@ -1962,8 +1964,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
         id: "ritem_rows",
         weddingId: BOOTSTRAP_WEDDING_ID,
         title: "Teapot",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryClaims)
@@ -1974,8 +1976,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
         familyId: "fam_rows",
         quantity: 1,
         status: "purchased",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     for (const [id, status] of [
@@ -1990,8 +1992,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           status,
           amountMinor: 5_000,
           currency: "AUD",
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
     }

@@ -58,6 +58,7 @@ import { beforeStatement, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { fullWeddingStatements } from "../test-helpers/full-wedding";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -875,8 +876,8 @@ describe("the records of one account", () => {
           weddingId: "w",
           stripeAccountId: "acct_w",
           stripeConnectedByOsnProfileId: connector,
-          createdAt: SEEDED,
-          updatedAt: SEEDED,
+          createdAt: instantOf(SEEDED),
+          updatedAt: instantOf(SEEDED),
         })
         .run();
     };
@@ -915,8 +916,8 @@ describe("the records of one account", () => {
         weddingId: "w_c",
         stripeAccountId: "acct_c",
         stripeConnectedByOsnProfileId: P,
-        createdAt: SEEDED,
-        updatedAt: SEEDED,
+        createdAt: instantOf(SEEDED),
+        updatedAt: instantOf(SEEDED),
       })
       .run();
     seedBystander(db);

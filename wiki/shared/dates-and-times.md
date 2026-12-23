@@ -106,7 +106,16 @@ An event's start and end, a task's time and an RSVP deadline are stored as text:
 
 **Check a zone name with `canonicalTimeZone`** (in [rsvp-deadline.ts](../../cire/api/src/lib/rsvp-deadline.ts)), or `isKnownTimeZone` where one is checked per row, never with `Intl` alone. A name must resolve in both `Intl` and `Temporal`, and workerd's two lists differ. Bun's `Intl` refuses the names workerd's `Temporal` refuses, so only a test in `cire/api/tests/workerd/` sees the difference.
 
-The database columns, the routes and most services still hold a `Date`; `oxlintrc.json` lists those paths ([[#Lint]]).
+**A time column is an `instant`** in the registry, gift, payout, upgrade and unlock code tables: `registry_settings`, `registry_stripe_oauth_states`, `registry_retired_accounts`, `registry_items`, `registry_claims`, `registry_contributions`, `wedding_upgrade_purchases`, `platform_sales`, `platform_refunds`, `wedding_entitlements`, `unlock_codes` and `unlock_code_redemptions`. The type is a `customType` in [cire/db/src/instant.ts](../../cire/db/src/instant.ts) that holds an `Instant` and stores whole epoch **seconds**, floored, as `integer(…, { mode: "timestamp" })` does, so a column moves to it with no migration.
+
+- **It reads what that mode reads.** `codec: "integer:timestamp"` keeps drizzle's own decoding of a stored time, date text and a fraction included, and the column turns the `Date` it hands over into an `Instant`. Billing's `codec: "integer"` runs `Number()` first and would lose date text.
+- **A stored value that is no moment reads as the epoch, never `null`**, since `null` has a meaning in many of these columns (an unlock code that never expires, a note not hidden). One bad row does not fail the gift export.
+- **Raw `sql` binds `toEpochSeconds(at)`**, from `@cire/db/instant`: a value in a fragment bypasses the column. `lt`, `gte`, `.set()`, `.values()` and `bound(value, column)` go through it and take the `Instant`.
+- **Seconds from outside go through `epochSecondsToInstant`**, such as a Stripe event's `created`: a number that is no moment is the epoch, where `Temporal.Instant.fromEpochMilliseconds` throws and Stripe retries the 500.
+- **A value read back has lost its fraction.** `createItem` answers from the row it built, with milliseconds; the next read of that item has whole seconds.
+- **A test whose clock is still a `Date`** passes it to one of these columns through `instantOf` in `cire/api/tests/test-helpers/instant.ts`. A helper that casts its rows (`as never`) hides a `Date` from the type check; the write then throws, since `toEpochSeconds` refuses what is no Instant.
+
+Every other table still holds a `Date`, and so do the services and routes that read them; `oxlintrc.json` lists those paths ([[#Lint]]).
 
 ## Formatting
 
@@ -275,9 +284,9 @@ _Measured 2026-12-18 — Playwright 1.64.1 and Chromium 156.0.8078.4: `page.cloc
 
 ## Comparing Instants in a test
 
-**`toMatchObject` calls any two Instants equal**, nested or not, in Vitest and in `bun:test`: it compares an object's own properties, and an `Instant` has none. Put a time in `toEqual`, which compares the moment, as `toStrictEqual`, `toContainEqual`, `toHaveBeenCalledWith`, `expect.objectContaining` and `expect.arrayContaining` do.
+**`toMatchObject` calls any two Instants equal**, nested or not, in Vitest and in `bun:test`: it compares an object's own properties, and an `Instant` has none. `bun:test` does the same with two `Date`s, or an `Instant` and a `Date`, so a line that held no time before a column moves holds none after. Put a time in `toEqual`, which compares the moment, as `toStrictEqual`, `toContainEqual`, `toHaveBeenCalledWith`, `expect.objectContaining` and `expect.arrayContaining` do.
 
-_Measured 2026-12-23 — Vitest 5.1.2 through `bunx --bun` and `bun:test` 1.4.5: each matcher given two Instants a millisecond apart (`bun:test`: `toEqual`, `toStrictEqual` and `toMatchObject` alone)._
+_Measured 2026-12-23 — Vitest 5.1.2 through `bunx --bun` and `bun:test` 1.4.5: each matcher given two Instants a millisecond apart (`bun:test`: `toEqual`, `toStrictEqual` and `toMatchObject` alone); the `Date` pairs on `bun:test` 1.5.0._
 
 ## Lint
 
@@ -289,7 +298,7 @@ Three rules hold this, all at `error` ([[house-lint-rules]]):
 | `house/no-date`                                     | `new Date(…)`, `Date(…)`, `Date.now`, `Date.parse`, `Date.UTC`, also through `globalThis`, `window` and `self`, destructured (`const { now } = Date`), or passed to `Reflect.construct` or `Reflect.apply` | every path not on the off-list          |
 | `house/fake-temporal-with-date`                     | a `toFake` list holding `"Date"` without `"Temporal"`                                                                                                                                                      | everywhere                              |
 
-The off-list is one `overrides` entry in `oxlintrc.json` that turns `house/no-date` off for every path still calling `Date`: each package not yet moved, the paths of `cire/api` not yet moved, `scripts/` and `.claude/mods/branch-gates/`. A path leaves the list when its code moves to Temporal; none joins it, so a new package gets the rule from its first commit. `house/fake-temporal-with-date` holds everywhere, moved or not: a test of an unmoved package still runs shared code that reads `Temporal.Now`. The `Date` type, `instanceof Date` and a `Date`'s own methods stay allowed: a value from a library is still a `Date`.
+The off-list is one `overrides` entry in `oxlintrc.json` that turns `house/no-date` off for every path still calling `Date`: each package not yet moved, the paths of `cire/api` not yet moved, `cire/db/tests/`, `scripts/` and `.claude/mods/branch-gates/`. A path leaves the list when its code moves to Temporal; none joins it, so a new package gets the rule from its first commit. The entry straight after it turns the rule back on, file by file, for code that has moved inside a folder still on the list: add a file there once its last `Date` call goes. It must stay second, since the last match wins, and `no-date.test.ts` fails if it moves or names a file that does not exist. `house/fake-temporal-with-date` holds everywhere, moved or not: a test of an unmoved package still runs shared code that reads `Temporal.Now`. The `Date` type, `instanceof Date` and a `Date`'s own methods stay allowed: a value from a library is still a `Date`.
 
 **A library that takes a `Date`.** Where a moved path must hand a library a real `Date` — a drizzle column in `mode: "timestamp"`, Alchemy's `prettyLine({ date })` — that one line carries this directive, and no other form:
 

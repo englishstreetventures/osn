@@ -9,6 +9,7 @@ import {
   weddingHosts,
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Exit } from "effect";
 
@@ -28,6 +29,7 @@ import type { HouseholdRegistryDto, PublicRegistryDto } from "../../src/services
 import { StripeError, type StripeClient } from "../../src/services/stripe";
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, jsonBody, recordStatements, setTier } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const SLUG = "cire-wedding";
@@ -186,8 +188,8 @@ function buildApp(
         shippingVisibleFrom,
         stripeAccountId: "acct_secret_123",
         stripeConnectedByOsnProfileId: holder,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }
@@ -195,8 +197,8 @@ function buildApp(
     .values({
       weddingId: OTHER_WEDDING_ID,
       published: true,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
 
@@ -214,8 +216,8 @@ function buildApp(
         quantityWanted: 2,
         category: "Kitchen",
         sortOrder: 1,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       },
       {
         id: BOWL,
@@ -223,8 +225,8 @@ function buildApp(
         title: "Mixing bowl",
         quantityWanted: 1,
         sortOrder: 0,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       },
       {
         id: OTHER_ITEM,
@@ -232,8 +234,8 @@ function buildApp(
         title: "Other pan",
         quantityWanted: 5,
         sortOrder: 0,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       },
       {
         id: FUND,
@@ -244,8 +246,8 @@ function buildApp(
         imageKey: `assets/${BOOTSTRAP_WEDDING_ID}/${FUND_IMAGE}`,
         targetMinor: FUND_TARGET,
         sortOrder: 2,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       },
     ])
     .run();
@@ -265,8 +267,8 @@ function buildApp(
       status: "reserved",
       note: FOREIGN_NOTE,
       displayName: FOREIGN_DISPLAY_NAME,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
 
@@ -710,7 +712,10 @@ describe("GET /api/invite/:slug/registry/mine", () => {
     const cookie = await guestCookie(app);
     expect((await claim(app, cookie, { quantity: 1, note: "ours" })).status).toBe(200);
     db.update(registryClaims)
-      .set({ noteHiddenAt: new Date(), noteHiddenByOsnProfileId: "usr_dev_bootstrap_owner" })
+      .set({
+        noteHiddenAt: Temporal.Now.instant(),
+        noteHiddenByOsnProfileId: "usr_dev_bootstrap_owner",
+      })
       .run();
     expect((await mine(app, cookie)).claims).toEqual([
       { itemId: PAN, quantity: 1, status: "reserved", note: "ours", displayName: null },
@@ -987,8 +992,8 @@ describe("a host preview session reads the gift list and writes nothing", () => 
         familyId: hostId,
         quantity: 1,
         status: "reserved",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }

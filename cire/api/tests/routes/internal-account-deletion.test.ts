@@ -19,6 +19,7 @@ import {
   missingDeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
 import { makeLogEmailLive } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect } from "effect";
@@ -381,8 +382,8 @@ describe("the account-deletion calls", () => {
           stripeAccountId: `acct_${id}`,
           stripeAccountType: type,
           stripeConnectedByOsnProfileId: P,
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          createdAt: Temporal.Now.instant(),
+          updatedAt: Temporal.Now.instant(),
         })
         .run();
     }
@@ -642,8 +643,8 @@ describe("the deletion record of an erasure", () => {
           weddingId: "w1",
           stripeAccountId: "acct_w1",
           stripeConnectedByOsnProfileId: P,
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          createdAt: Temporal.Now.instant(),
+          updatedAt: Temporal.Now.instant(),
         })
         .run();
     for (const lookup of ["answers", "fails"] as const) {
@@ -1076,8 +1077,8 @@ describe("the remaining owners' email, after a restore", () => {
         weddingId: "w1",
         stripeAccountId: "acct_w1",
         stripeConnectedByOsnProfileId: P,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
 

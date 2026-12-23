@@ -64,6 +64,7 @@ import {
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { insertManyViaJsonEach, jsonEachIn } from "@shared/db-utils";
 import { EmailService, type SendEmailInput } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { and, asc, count, eq, inArray, isNotNull, like, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { Miniflare } from "miniflare";
@@ -194,6 +195,7 @@ import {
   fullWeddingStatements,
   WEDDING_CHILD_TABLES,
 } from "../test-helpers/full-wedding";
+import { instantOf } from "../test-helpers/instant";
 import { ownerSeat } from "../test-helpers/wedding";
 
 /* eslint-disable no-await-in-loop */
@@ -2260,8 +2262,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         id: "ritem_d1",
         weddingId: BOOTSTRAP_WEDDING_ID,
         title: "Copper Pan",
-        createdAt: at(0),
-        updatedAt: at(0),
+        createdAt: instantOf(at(0)),
+        updatedAt: instantOf(at(0)),
       });
       await db.insert(registryClaims).values({
         id: "rclaim_d1",
@@ -2272,9 +2274,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
         status: "purchased",
         note: "Bought the pair",
         displayName: "Auntie Ros",
-        thankedAt: at(5),
-        createdAt: at(1),
-        updatedAt: at(5),
+        thankedAt: instantOf(at(5)),
+        createdAt: instantOf(at(1)),
+        updatedAt: instantOf(at(5)),
       });
       await db.insert(registryContributions).values({
         id: "rcon_d1",
@@ -2290,9 +2292,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
         primaryAmountMinor: 20_400,
         primaryCurrency: "AUD",
         fxRate: "0.0102",
-        thankedAt: at(6),
-        createdAt: at(2),
-        updatedAt: at(6),
+        thankedAt: instantOf(at(6)),
+        createdAt: instantOf(at(2)),
+        updatedAt: instantOf(at(6)),
       });
 
       const csv = await runEffect(giftExportService.giftsCsv(BOOTSTRAP_WEDDING_ID));
@@ -2356,8 +2358,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         published: true,
         headline: "Gifts",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       });
       expect(await run(registryGuestService.visibleWeddingId("w"))).toBe(BOOTSTRAP_WEDDING_ID);
       const view = await run(
@@ -2371,8 +2373,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         title: "Copper Pan",
         imageKey: `assets/${BOOTSTRAP_WEDDING_ID}/registry-d1`,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       });
       expect(await run(registryGuestService.visibleImageKey("w", "registry-d1", false))).toBe(
         `assets/${BOOTSTRAP_WEDDING_ID}/registry-d1`,
@@ -2402,16 +2404,16 @@ describe("cire/api over real D1 (Miniflare)", () => {
         stripeConnectedByOsnProfileId: "usr_test",
         stripeChargesEnabled: true,
         stripeDefaultCurrency: "AUD",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       });
       await db.insert(registryItems).values([
         {
           id: "ritem_d1_pan",
           weddingId: BOOTSTRAP_WEDDING_ID,
           title: "Copper Pan",
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         },
         {
           id: "ritem_d1_fund",
@@ -2420,8 +2422,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
           title: "Honeymoon",
           imageKey: `assets/${BOOTSTRAP_WEDDING_ID}/registry-d1-fund`,
           targetMinor: 500_000,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         },
       ]);
 
@@ -2546,23 +2548,23 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await db.insert(registrySettings).values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         published: true,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       });
       await db.insert(registryItems).values([
         {
           id: "ritem_free",
           weddingId: BOOTSTRAP_WEDDING_ID,
           title: "Pan",
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         },
         {
           id: "ritem_held",
           weddingId: BOOTSTRAP_WEDDING_ID,
           title: "Bowl",
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         },
       ]);
       await db.insert(registryClaims).values({
@@ -2572,8 +2574,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         familyId: HOST,
         quantity: 1,
         status: "reserved",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       });
       const claimAs = (familyId: string, itemId = "ritem_free") =>
         registryService.claim({
@@ -2647,8 +2649,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         id: "ritem_log",
         weddingId: BOOTSTRAP_WEDDING_ID,
         title: "Copper Pan",
-        createdAt: at(0),
-        updatedAt: at(0),
+        createdAt: instantOf(at(0)),
+        updatedAt: instantOf(at(0)),
       });
       await db.insert(registryClaims).values({
         id: "rclaim_log",
@@ -2657,8 +2659,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         familyId: FAMILY_ID,
         quantity: 1,
         status: "reserved",
-        createdAt: at(0),
-        updatedAt: at(0),
+        createdAt: instantOf(at(0)),
+        updatedAt: instantOf(at(0)),
       });
       for (let start = 1; start <= 51; start += 10) {
         await db.insert(registryContributions).values(
@@ -2670,8 +2672,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
             status: "succeeded" as const,
             amountMinor: 1_000,
             currency: "AUD",
-            createdAt: at(start + i),
-            updatedAt: at(start + i),
+            createdAt: instantOf(at(start + i)),
+            updatedAt: instantOf(at(start + i)),
           })),
         );
       }
@@ -2793,16 +2795,17 @@ describe("cire/api over real D1 (Miniflare)", () => {
     "registry Stripe: a retire records the account and clears the row together or not at all, on D1",
     async () => {
       const now = new Date();
+      const connectedAt = Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000);
       await db.insert(registrySettings).values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         cashGiftsEnabled: true,
         stripeAccountId: "acct_d1_retire",
         stripeConnectedByOsnProfileId: "usr_test",
         stripeAccountType: "standard",
-        stripeConnectedAt: new Date(1_700_000_000_000),
+        stripeConnectedAt: connectedAt,
         stripeChargesEnabled: true,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       });
       const retire = () =>
         registryService.retireStripeAccount(
@@ -2848,12 +2851,13 @@ describe("cire/api over real D1 (Miniflare)", () => {
         stripeConnectedByOsnProfileId: null,
         stripeAccountGeneration: 1,
       });
-      expect(await records()).toMatchObject([
+      const kept = await records();
+      expect(kept.map((r) => r.stripeConnectedAt)).toEqual([connectedAt]);
+      expect(kept).toMatchObject([
         {
           weddingId: BOOTSTRAP_WEDDING_ID,
           stripeAccountId: "acct_d1_retire",
           stripeAccountType: "standard",
-          stripeConnectedAt: new Date(1_700_000_000_000),
           reason: "disconnected",
           releasedAt: null,
         },
@@ -2884,9 +2888,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
         stripeDefaultCurrency: "AUD",
-        stripeAccountUpdatedAt: stamp,
-        createdAt: now,
-        updatedAt: now,
+        stripeAccountUpdatedAt: instantOf(stamp),
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       });
       const adopt = () =>
         registryService.adoptStripeAccount(
@@ -2908,7 +2912,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(inserted.stripeConnectedByOsnProfileId).toBe("usr_test");
       expect(inserted.stripeChargesEnabled).toBe(true);
       expect(inserted.moneyGiftsBlockedBy).toBe("cash_gifts_off");
-      expect((await stored())?.stripeAccountUpdatedAt?.getTime()).toBe(stamp.getTime());
+      expect((await stored())?.stripeAccountUpdatedAt?.epochMilliseconds).toBe(stamp.getTime());
 
       const exit = await Effect.runPromiseExit(adopt().pipe(Effect.provideService(DbService, db)));
       const error = Exit.isFailure(exit)
@@ -3245,8 +3249,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await db.insert(registrySettings).values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         published: true,
-        createdAt: stamp,
-        updatedAt: stamp,
+        createdAt: instantOf(stamp),
+        updatedAt: instantOf(stamp),
       });
       await db.insert(registryContributions).values({
         id: "rct_d1_sweep",
@@ -3257,8 +3261,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         amountMinor: 5_000,
         currency: "AUD",
         stripeCheckoutSessionId: "cs_d1_sweep",
-        createdAt: stamp,
-        updatedAt: stamp,
+        createdAt: instantOf(stamp),
+        updatedAt: instantOf(stamp),
       });
 
       const seen: GiftSummaryNotice[] = [];
@@ -3352,8 +3356,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await db.insert(registrySettings).values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         published: true,
-        createdAt: stamp,
-        updatedAt: stamp,
+        createdAt: instantOf(stamp),
+        updatedAt: instantOf(stamp),
       });
       await db.insert(registryContributions).values({
         id: "rct_d1_atomic",
@@ -3364,8 +3368,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         amountMinor: 5_000,
         currency: "AUD",
         stripeCheckoutSessionId: "cs_d1_atomic",
-        createdAt: stamp,
-        updatedAt: stamp,
+        createdAt: instantOf(stamp),
+        updatedAt: instantOf(stamp),
       });
       const now = new Date("2026-06-17T04:00:00.000Z");
       const summary = async () =>
@@ -3415,8 +3419,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         stripeConnectedByOsnProfileId: "usr_test",
         stripeChargesEnabled: true,
         stripeDefaultCurrency: "AUD",
-        createdAt: stamp,
-        updatedAt: stamp,
+        createdAt: instantOf(stamp),
+        updatedAt: instantOf(stamp),
       });
       const currency = async () =>
         (
@@ -3522,7 +3526,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await db.run(
         insertManyViaJsonEach(
           registrySettings,
-          ids.map((id) => ({ weddingId: id, published: true, createdAt: stamp, updatedAt: stamp })),
+          ids.map((id) => ({
+            weddingId: id,
+            published: true,
+            createdAt: instantOf(stamp),
+            updatedAt: instantOf(stamp),
+          })),
         ),
       );
       await db.run(
@@ -3538,8 +3547,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
               amountMinor: 100_000_000 + g,
               currency: "AUD",
               stripeCheckoutSessionId: `cs_${id}_${g}`,
-              createdAt: new Date(stamp.getTime() + g * 1_000),
-              updatedAt: stamp,
+              createdAt: instantOf(new Date(stamp.getTime() + g * 1_000)),
+              updatedAt: instantOf(stamp),
             })),
           ),
         ),
@@ -3685,8 +3694,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         await db.insert(registrySettings).values({
           weddingId,
           published: true,
-          createdAt: stamp,
-          updatedAt: stamp,
+          createdAt: instantOf(stamp),
+          updatedAt: instantOf(stamp),
         });
         await db.insert(registryContributions).values({
           id: `rct_d1_ceiling_${n}`,
@@ -3697,8 +3706,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
           amountMinor: 5_000,
           currency: "AUD",
           stripeCheckoutSessionId: `cs_d1_ceiling_${n}`,
-          createdAt: stamp,
-          updatedAt: stamp,
+          createdAt: instantOf(stamp),
+          updatedAt: instantOf(stamp),
         });
       }
       const householdsOf = async (weddingId: string) =>
@@ -4224,8 +4233,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
               fromTier: "ivory",
               checkoutSessionId: "cs_rival",
               createdByOsnProfileId: "usr_test",
-              createdAt: now,
-              updatedAt: now,
+              createdAt: instantOf(now),
+              updatedAt: instantOf(now),
             });
             return {
               ok: true,
@@ -4309,7 +4318,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         maxRedemptions: opts.max,
         redeemedCount: opts.used,
         createdBy: "script:ops",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       });
     }
 
@@ -6173,7 +6182,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
           weddingId,
           entitlement,
           source: "comp",
-          grantedAt: stamp,
+          grantedAt: instantOf(stamp),
           grantedBy: "usr_test",
         });
       }
@@ -6183,8 +6192,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         entitlement: "vendors",
         status: "pending",
         createdByOsnProfileId: "usr_test",
-        createdAt: stamp,
-        updatedAt: stamp,
+        createdAt: instantOf(stamp),
+        updatedAt: instantOf(stamp),
       });
 
       for (const stmt of updates) await d1.prepare(stmt).run();
@@ -6208,7 +6217,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .from(weddingUpgradePurchases)
         .where(eq(weddingUpgradePurchases.id, "upg_d1_legacy"));
       expect(purchase?.status).toBe("expired");
-      expect(purchase!.updatedAt.getTime()).toBeGreaterThan(stamp.getTime());
+      expect(purchase!.updatedAt.epochMilliseconds).toBeGreaterThan(stamp.getTime());
     },
     MF_TIMEOUT_MS,
   );
@@ -6253,8 +6262,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         status: "pending",
         checkoutSessionId: `cs_${id}`,
         createdByOsnProfileId: "usr_test",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
         paymentHolder: "billing_worker",
       });
       const { binding, calls } = fakeBillingBinding({
@@ -6334,8 +6343,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         stripeAccountId: "acct_d1_holder",
         stripeConnectedByOsnProfileId: "usr_second",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       });
       await run(rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, "usr_second", false));
       const refusal = async (effect: Effect.Effect<unknown, unknown, DbService>) => {

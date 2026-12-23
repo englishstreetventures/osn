@@ -33,6 +33,7 @@ import { CLAIM_TTL_MS } from "../../src/services/changes";
 import { maintenanceSweeps } from "../../src/services/maintenance-sweeps";
 import { weddingLifecycleService } from "../../src/services/wedding-lifecycle";
 import { appRequest, failStatements, jsonBody } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -172,8 +173,8 @@ function purchase(db: TestDb, fields: Partial<typeof weddingUpgradePurchases.$in
       entitlement: "vendors",
       status: "pending",
       createdByOsnProfileId: CREATOR,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
       ...fields,
     })
     .run();
@@ -190,8 +191,8 @@ function gift(db: TestDb, fields: Partial<typeof registryContributions.$inferIns
       status: "pending",
       amountMinor: 5_000,
       currency: "AUD",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
       ...fields,
     })
     .run();
@@ -327,7 +328,10 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
   describe("waits for money that can still move", () => {
     it("refuses while an upgrade checkout under a day old can be paid", async () => {
       const { app, db } = buildApp();
-      purchase(db, { checkoutSessionId: "cs_live", createdAt: new Date(Date.now() - 3_600_000) });
+      purchase(db, {
+        checkoutSessionId: "cs_live",
+        createdAt: instantOf(new Date(Date.now() - 3_600_000)),
+      });
       const res = await del(app, CREATOR);
       expect(res.status).toBe(409);
       expect(await jsonBody(res)).toEqual({ error: "purchase_in_flight" });
@@ -336,17 +340,26 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
 
     it("does not wait on a checkout Stripe has already closed", async () => {
       const { app, db } = buildApp();
-      purchase(db, { checkoutSessionId: "cs_old", createdAt: new Date(Date.now() - 2 * DAY_MS) });
+      purchase(db, {
+        checkoutSessionId: "cs_old",
+        createdAt: instantOf(new Date(Date.now() - 2 * DAY_MS)),
+      });
       expect((await del(app, CREATOR)).status).toBe(200);
     });
 
     it("refuses while another request is still opening a checkout, and not after", async () => {
       const fresh = buildApp();
-      purchase(fresh.db, { checkoutSessionId: null, createdAt: new Date(Date.now() - 5_000) });
+      purchase(fresh.db, {
+        checkoutSessionId: null,
+        createdAt: instantOf(new Date(Date.now() - 5_000)),
+      });
       expect((await del(fresh.app, CREATOR)).status).toBe(409);
 
       const stale = buildApp();
-      purchase(stale.db, { checkoutSessionId: null, createdAt: new Date(Date.now() - 120_000) });
+      purchase(stale.db, {
+        checkoutSessionId: null,
+        createdAt: instantOf(new Date(Date.now() - 120_000)),
+      });
       expect((await del(stale.app, CREATOR)).status).toBe(200);
     });
 
@@ -354,7 +367,7 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
       const open = buildApp();
       gift(open.db, {
         stripeCheckoutSessionId: "cs_gift_open",
-        createdAt: new Date(Date.now() - 3_600_000),
+        createdAt: instantOf(new Date(Date.now() - 3_600_000)),
       });
       const res = await del(open.app, CREATOR);
       expect(res.status).toBe(409);
@@ -364,7 +377,7 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
       const closed = buildApp();
       gift(closed.db, {
         stripeCheckoutSessionId: "cs_gift_closed",
-        createdAt: new Date(Date.now() - 2 * DAY_MS),
+        createdAt: instantOf(new Date(Date.now() - 2 * DAY_MS)),
       });
       expect((await del(closed.app, CREATOR)).status).toBe(200);
     });
@@ -374,7 +387,7 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
       gift(settling.db, {
         stripeCheckoutSessionId: "cs_gift_debit",
         stripePaymentIntentId: "pi_gift_debit",
-        createdAt: new Date(Date.now() - 3 * DAY_MS),
+        createdAt: instantOf(new Date(Date.now() - 3 * DAY_MS)),
       });
       const res = await del(settling.app, CREATOR);
       expect(res.status).toBe(409);
@@ -384,14 +397,17 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
       gift(stale.db, {
         stripeCheckoutSessionId: "cs_gift_stale",
         stripePaymentIntentId: "pi_gift_stale",
-        createdAt: new Date(Date.now() - 8 * DAY_MS),
+        createdAt: instantOf(new Date(Date.now() - 8 * DAY_MS)),
       });
       expect((await del(stale.app, CREATOR)).status).toBe(200);
     });
 
     it("never waits on a pending gift that got no checkout session, however new", async () => {
       const { app, db } = buildApp();
-      gift(db, { stripeCheckoutSessionId: null, createdAt: new Date(Date.now() - 5_000) });
+      gift(db, {
+        stripeCheckoutSessionId: null,
+        createdAt: instantOf(new Date(Date.now() - 5_000)),
+      });
       expect((await del(app, CREATOR)).status).toBe(200);
       expect(weddingRow(db)!.deletedAt).not.toBeNull();
     });

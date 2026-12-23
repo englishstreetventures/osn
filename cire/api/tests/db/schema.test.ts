@@ -5,6 +5,7 @@ import { families, guestAccountLinks, guests, weddingHosts } from "@cire/db";
 import { eq, sql } from "drizzle-orm";
 
 import { createDb, seedBootstrapWedding } from "../../src/db/setup";
+import { instantOf } from "../test-helpers/instant";
 
 function makeDb() {
   const db = createDb();
@@ -356,7 +357,7 @@ describe("unlock_codes constraints", () => {
     tier: "gold" as const,
     maxRedemptions: 1,
     createdBy: "script:ops",
-    createdAt: now,
+    createdAt: instantOf(now),
     ...fields,
   });
 
@@ -410,8 +411,8 @@ describe("upgrade payment records", () => {
     weddingId: "wed_bootstrap",
     entitlement: "gold" as const,
     createdByOsnProfileId: "usr_owner",
-    createdAt: now,
-    updatedAt: now,
+    createdAt: instantOf(now),
+    updatedAt: instantOf(now),
   });
 
   it("records a purchase written without a payment holder as the billing Worker's", () => {
@@ -430,8 +431,8 @@ describe("upgrade payment records", () => {
         entitlement: "gold",
         reason: "no_tier",
         status: "refunding",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     const [row] = db.select().from(schema.platformRefunds).all();

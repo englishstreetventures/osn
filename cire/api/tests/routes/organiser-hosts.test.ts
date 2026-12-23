@@ -25,6 +25,7 @@ import type {
 } from "../../src/services/osn-bridge";
 import { appRequest, jsonBody, setTier, TEST_CF_IP, TEST_ORIGIN } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -910,8 +911,8 @@ describe("GET /hosts — the payout account's holder", () => {
         weddingId: WEDDING_ID,
         stripeAccountId: "acct_hosts",
         stripeConnectedByOsnProfileId: holder,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }
@@ -969,8 +970,8 @@ describe("the payout account's holder keeps their owner seat while they hold it"
         weddingId: WEDDING_ID,
         stripeAccountId: "acct_hosts",
         stripeConnectedByOsnProfileId: holder,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }
@@ -1154,8 +1155,8 @@ describe("the payout account's holder keeps their owner seat while they hold it"
         weddingId: "wed_hosts_party",
         stripeAccountId: "acct_hosts",
         stripeConnectedByOsnProfileId: HOLDER,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
 
