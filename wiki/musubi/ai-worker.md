@@ -150,7 +150,7 @@ The day's and the free limits are kept totals, in `day_spend` and `free_use`, ch
 | An account is deleted | `forgetWallet` | The wallet goes, with its funds, their changes and its permissions |
 | 90 days pass | `tidy` | A call loses its profile, group, free owner and permission. It keeps its `call_id`, its amounts and its `fund_id` |
 
-No service calls the three `forget` methods yet. The phase that first opens a wallet or includes AI has to wire each to its deletion ([[account-deletion]]).
+No service calls the three `forget` methods yet. The phase that first opens a wallet or includes AI has to wire each to its deletion ([[account-deletion]]). Before the first wallet opens, the account export has to include a person's Musubi AI rows too ([[dsar#Art. 15 — Right of access]]).
 
 **A call keeps its fund's id,** because the balance is summed by it. So an old call can be traced to a wallet through the fund, until the wallet is deleted, or to a wedding until the wedding is. After that nothing links them, as long as callers keep to random call ids: every fund's id is random, and the purchase it came from is only in `fund_changes`, which goes with the wallet.
 

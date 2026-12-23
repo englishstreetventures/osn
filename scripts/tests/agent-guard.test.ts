@@ -449,6 +449,8 @@ describe("18. production database reads", () => {
     "wrangler d1 execute cire-db-dev --remote --file zap-db-prod",
     "wrangler d1 execute cire-db-dev --remote --file billing-db-prod",
     "wrangler d1 execute billing-db-prod --remote --command 'SELECT 1'",
+    "wrangler d1 execute musubi-ai-db-prod --remote --command 'SELECT 1'",
+    "wrangler d1 execute cire-db-dev --remote --file musubi-ai-db-prod",
     "wrangler d1 execute cire-db-dev --remote --envFile .env.production",
     "wrangler d1 execute cire-db-dev --remote --unknown value",
     "wrangler d1 execute cire-db-dev --remote -yc other.toml",

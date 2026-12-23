@@ -8,6 +8,7 @@ Spec: `docs/superpowers/specs/2026-12-22-musubi-ai-worker-design.md` (approved 2
 
 **Scope**
 - osn-api: a table joining an account to its random wallet id, made the first time it is asked for. A durable queue that calls `forgetWallet` and `forgetProfile` until the Worker confirms, as `osn/api/src/services/organisation-billing.ts` does for billing. Profile deletion is one immediate batch today with no retry of its own (`services/profile.ts:190`), so its forget is queued in that batch.
+- osn-api: a `musubi_ai` section in `GET /account/export`, before the first wallet opens: the account's funds, permissions and calls, which `usage` answers but for the calls before the last 100, and its profiles' `free_use`, which no method answers yet. `wiki/compliance/dsar.md` §Art. 15 lists it once it ships.
 - cire-api: an `AI` binding to `CireAi` on dev; a client that turns a throw, a timeout or no binding into `unavailable`, as `cire/api/src/services/billing.ts` does; `forgetGroup` when a wedding is purged; `endLoans` when a member leaves or is removed (`services/hosts.ts:879`).
 - A script that adds funds on dev only, using `addFunds`'s own statements.
 - One real call from cire-api on dev, by an operator route that exists on dev alone, and a check that the charge equals the provider's reported usage. Also read the dev logs for the call's text, which must not be there.

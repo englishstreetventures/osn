@@ -826,6 +826,7 @@ const PRODUCTION_DATABASES: ReadonlySet<string> = new Set([
   "billing-db-prod",
   "zap-db-prod",
   "pulse-db-prod",
+  "musubi-ai-db-prod",
 ]);
 
 const isWrangler = (word: string): boolean => basename(word).replace(/@[^/]*$/, "") === "wrangler";
