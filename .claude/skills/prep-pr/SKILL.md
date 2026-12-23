@@ -759,7 +759,9 @@ or a close and reopen, confirm auto-merge is still set with
 find the red check first; the owner's words: "These mistakes cost us
 productivity." Once it has merged, send the notice in
 `next-batch` §Message the holder to each session whose open pull request the
-merge added a conflict to.
+merge added a conflict to. The merge desk removes the worktree and closes what the
+`Closes` lines name, and wakes this session if the watch ended before the merge
+(`wiki/conventions/agent-tooling.md` §The merge desk).
 A session that another dispatched — under `orchestrate`, or with
 a brief that says not to merge — leaves all of this to the session that
 dispatched it.

@@ -182,7 +182,7 @@ Then read the card's current Status with step 2's query. Touch the card, or clos
 
 - `closed`: nothing to do.
 - Open, and a pull request is open for it, this session's draft included: In Review. A card already there is left as it is.
-- Open after a merge whose `Closes` line for it GitHub did not register, as on a stacked pull request: close it, with a comment naming the pull request, as below.
+- Open after a merge whose `Closes` line for it GitHub did not register, as on a stacked pull request: the merge desk closes it, five minutes after the merge, when it is running (`wiki/conventions/agent-tooling.md` §The merge desk); otherwise close it, with a comment naming the pull request, as below.
 - Open after a merge whose `Closes englishstreetventures/osn-tracker#<n>` line the classifier refused: the owner closes it (`write-pr` §When a tracker line is refused). Leave the issue and its card, and say so in the reminder.
 - Open after any other merge, with no pull request open for it — the pull request named it `Part of`, or did not name it, as with an epic: read what is left, below, before touching the card.
 - Open and no pull request is open, and the task was dropped or the read below left items: put it back, with the option id on the claim line (`from <Status name> <option id>`), not the In Progress option id; a card that had no Status goes to Up Next. The same body clears Held by with `null` (an empty string is refused with HTTP 400) and sets Last touched to today. A dropped task gets no comment.
