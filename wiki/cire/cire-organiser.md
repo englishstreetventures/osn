@@ -85,24 +85,38 @@ setup, or whose caller is not an owner, has its address replaced by `#/w/<id>`.
 - **Setup owns its frame.** `createSetupSession` (`setup-session.ts`) holds it as
   `open`, `sealing`, `leaving` or `closed`. The list of weddings is read again on
   its own, so a frame worked out from that list could close mid-word; an open one
-  closes only when the address leaves setup or the wedding is gone.
+  closes only when the address leaves setup, the wedding is gone, or this person
+  is no longer an owner of it. The last goes to the dashboard, with a toast that
+  says only owners can finish setting up.
 - **`setup-host.tsx` is the part in the first load.** It decides when an address
   opens setup, and draws `Setup.tsx`, a lazy chunk that a pointer or focus on any
   button that opens it starts to fetch. If the chunk does not load, a toast says
-  so and the dashboard or the list shows.
-- **What is beneath is `inert`** and does not scroll, and ⌘K does nothing. The
-  Overview mounts beneath from the last page on. `release()` takes `inert` off,
-  flushes, then focuses the heading beneath: focus on an element still `inert`
-  is lost.
-- **Setup's history entries carry `setupDepth`**, how many of its own lie below.
-  Finishing goes back over them, so Back from the dashboard leads to the list.
+  so and the dashboard or the list shows. It mounts setup afresh for each wedding
+  the address opens it at.
+- **What is beneath is `inert`** and does not scroll, and ⌘K does nothing; a
+  palette that is open closes. The scroll is held by `data-setup-open` on
+  `<html>` (`styles/global.css`), never by writing `overflow` there: the palette
+  and the dialogs write it too, and each puts back what it found. The Overview
+  mounts beneath from the last page on. `release()` takes `inert` off, flushes,
+  then focuses the heading beneath: focus on an element still `inert` is lost.
+- **Setup's history entries carry `setupDepth`** (`lib/entry-state.ts`), how many
+  of its own lie below. Finishing and "Finish later" both go back over them and
+  put `#/w/<id>` in place of the first, so Back from the dashboard leads to the
+  list.
+- **A press acts on the page it was made on.** `goOn` notes the page before it
+  waits for anything, so what a press waits for goes in the work it is given. An
+  answer that comes after they have left the page moves nothing.
+- **A finishing save has 15 s**, since the frame is `sealing` while it runs. After
+  that it has failed, and the next press sends it again.
 - **A retry after a lost answer to the create** reads the list first, and takes
   up a wedding of that name only if it was not there before, this person owns it
   and its setup is at `partner`. A name alone proves nothing: anybody can be
   seated on somebody else's wedding.
 - **A page sends only what changed on it**, so two owners do not put back each
-  other's answers. What is typed and not saved stays while the frame is up.
-- **"Finish later"** goes to the Overview. `FinishSetupLink` then stands over
+  other's answers. It also sends each answer it has already tried to save, since
+  a save may have landed where the step after it failed. What is typed and not saved stays while the frame is up.
+- **"Finish later"** goes to the Overview; from the names page of a new wedding,
+  "Not now" goes to the list. `FinishSetupLink` then stands over
   every module, for an owner, until setup is finished.
 
 A payment made on the plan page comes back to it: [[cire-upgrades#The portal]].

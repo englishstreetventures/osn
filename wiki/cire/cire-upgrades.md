@@ -596,13 +596,26 @@ setup's whatever `m` says, cancels included. In another browser the toasts below
 say the outcome.
 
 `createSetupHost` (`cire/host/src/components/setup/setup-host.tsx`) reads the
-receipt. For a module it strips those params at once: `setRoute` rebuilds the URL
-as `pathname + search + hash` on every hash write and the login bounce carries
-`search` through, so anything left behind would re-run the poll on every later
-navigation. For setup it replaces the hash with `#/w/<id>/setup/plan` and keeps
-the params until the plan page has shown the outcome or setup closes, so a reload
-while the payment is being confirmed polls again. Where setup cannot open, or
-closes first, the toasts say the outcome; a cancel then says nothing.
+receipt. It takes those params off the address at once and holds the receipt in
+the `history.state` of that one entry (`cire/host/src/lib/entry-state.ts`). They
+cannot stay in the address: `setRoute` rebuilds the URL as
+`pathname + search + hash` on every hash write, so each entry pushed after would
+carry them, and a browser fires no `hashchange` between two entries whose queries
+differ. The portal reads the route on `popstate` as well for that reason.
+
+For setup it also replaces the hash with `#/w/<id>/setup/plan`, where the plan
+page says the outcome. Everywhere else a toast does: a return to a module, one
+whose wedding is not the one setup opens at, and one setup closed on before the
+answer. A cancel then says nothing.
+
+- **The entry holds the receipt until the outcome is said**, so a reload before
+  then polls again. A payment still being confirmed is held until setup closes.
+- **Each outcome is said once in a page load.** An entry come to whose purchase
+  was already said lets go of it.
+- **Replacing that entry's address keeps the receipt; pushing one never copies
+  it.** `stateFor` decides, so write a new address through `setRoute`.
+- **A sign-in puts it back in the address** (`addressToResume`), since coming
+  back from the sign-in page makes a new entry.
 
 `watchPurchase` (`cire/host/src/lib/purchase-outcome.ts`) does the polling. It
 reads the purchase up to eight times (`POLL_ATTEMPTS`), waiting longer after
@@ -617,7 +630,7 @@ outcome in a toast:
 | --- | --- | --- |
 | `succeeded` | `paid`, with the tier | Drops the cached catalogue, refetches the wedding list — which is what the nav locks by, so that is what unlocks the modules — and names the tier bought in a success toast |
 | `failed`, `expired` | `failed` | Error toast: "That payment did not go through. Nothing was charged." |
-| `refunding`, `auto_refunded`, `refund_failed` | `refunding` | Error toast, pinned until closed: "Your payment could not upgrade this wedding, so we are refunding it in full. Questions? Write to us at <address>.", the address being `LEGAL_ENTITY.supportEmail` from `@shared/legal`, as a `mailto:` link (`proseLinkClass()`). Pinned because the receipt is gone from the URL and nothing else in the portal says it again, and held until no modal dialog is open, since a toast over one is never announced |
+| `refunding`, `auto_refunded`, `refund_failed` | `refunding` | Error toast, pinned until closed: "Your payment could not upgrade this wedding, so we are refunding it in full. Questions? Write to us at <address>.", the address being `LEGAL_ENTITY.supportEmail` from `@shared/legal`, as a `mailto:` link (`proseLinkClass()`). Pinned because the receipt is let go of once it shows and nothing else in the portal says it again, and held until no modal dialog is open, since a toast over one is never announced |
 | `refunded` | `refunded` | Info toast: "That purchase was refunded, so it no longer applies to this wedding." A person refunded it, so the poll meets it on a return URL opened again |
 | Still `pending` (or a legacy `mismatch`), not found, or unreadable at the last attempt | `pending` | Info toast: "Your payment is still being confirmed. This page will show it once it is." |
 
