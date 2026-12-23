@@ -1990,6 +1990,7 @@ describe("check-replay and replay-deletions", () => {
     wedding_deleted: cell(deleted),
     wedding_restored: cell(0),
     guest_email_removed: cell(0),
+    guest_unsubscribed: cell(0),
   });
   const answer = (extra: Record<string, unknown>) =>
     json(200, {
@@ -2459,6 +2460,56 @@ describe("check-replay and replay-deletions", () => {
       expect(osn.text()).not.toContain("OSN_DELETION_REPLAY_SECRET");
       expectClean(osn);
     }
+  });
+
+  test("RP18: a cire run prints the sign-out's counts, summed over its calls and begun again with the run, never an id; an osn run prints none", async () => {
+    const signedOut = (sessions: number, households: number, addresses: number) => ({
+      sessionsEnded: sessions,
+      householdSessionsEnded: households,
+      accountEmailsCleared: addresses,
+    });
+    const h = harness({
+      env: inputs({ PRODUCT: "cire" }),
+      routes: {
+        [CIRE_URL]: [
+          answer({ done: false, cursor: CURSOR, counts: cireCounts(1), ...signedOut(9, 9, 9) }),
+          json(409, { error: "window_changed" }),
+          answer({
+            done: false,
+            cursor: CURSOR,
+            counts: cireCounts(1),
+            ...signedOut(4, 2, 0),
+            subject: WEDDING,
+          }),
+          answer({ counts: cireCounts(1), ...signedOut(1, 1, 3), sessions: [WEDDING] }),
+        ],
+      },
+    });
+    expect(await run(["replay-deletions"], h.deps)).toBe(0);
+    expect(h.text()).toContain(
+      "Signed out: organiser sessions ended 5, household sessions ended 3; account addresses cleared 3.",
+    );
+    expectNoId(h);
+
+    const dry = harness({
+      env: inputs({ PRODUCT: "cire", DRY_RUN: "true" }),
+      routes: {
+        [CIRE_URL]: [answer({ dryRun: true, counts: cireCounts(1), ...signedOut(4, 2, 6) })],
+      },
+    });
+    expect(await run(["replay-deletions"], dry.deps)).toBe(0);
+    expect(dry.text()).toContain(
+      "A live run would sign out: organiser sessions 4, household sessions 2; account addresses 6.",
+    );
+    expectNoId(dry);
+
+    const osn = harness({
+      env: inputs(),
+      routes: { [OSN_URL]: [answer(signedOut(4, 2, 6))] },
+    });
+    expect(await run(["replay-deletions"], osn.deps)).toBe(0);
+    expect(osn.text()).not.toContain("sign");
+    expect(osn.text()).not.toContain("Sign");
   });
 
   test("RP8: the script's literals agree with the routes and services it calls", () => {

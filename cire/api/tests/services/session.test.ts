@@ -306,6 +306,28 @@ describe("sessionService member", () => {
   }
 
   it(
+    "a rotation of a session already ended mints none and fails as a missing session",
+    withDb(
+      Effect.gen(function* () {
+        const db = yield* DbService;
+        const familyId = yield* pickFamilyId();
+        const { token } = yield* sessionService.create(familyId);
+        yield* sessionService.revoke(token);
+        const before = yield* Effect.promise(() =>
+          Promise.resolve(db.select().from(sessions).where(eq(sessions.familyId, familyId)).all()),
+        );
+        const error = yield* Effect.flip(sessionService.rotate(familyId, token));
+        expect(error).toBeInstanceOf(SessionInvalid);
+        expect(error).toMatchObject({ _tag: "SessionInvalid", reason: "missing" });
+        const after = yield* Effect.promise(() =>
+          Promise.resolve(db.select().from(sessions).where(eq(sessions.familyId, familyId)).all()),
+        );
+        expect(after).toEqual(before);
+      }),
+    ),
+  );
+
+  it(
     "carries the chosen member through a rotation",
     withDb(
       Effect.gen(function* () {

@@ -305,10 +305,11 @@ export interface AppOptions {
   /** R2 bucket binding for the organiser import flow. */
   r2?: R2Bucket;
   /**
-   * Where each erasure request and withdrawal cire accepts is recorded
-   * outside the database (`lib/deletion-records.ts`): the
-   * `cire-deletion-records` bucket on Workers, memory on the Bun entry and in
-   * tests. Absent, every such route answers 503.
+   * Where each erasure request and withdrawal cire accepts, and each guest's
+   * unsubscribe, is recorded outside the database (`lib/deletion-records.ts`):
+   * the `cire-deletion-records` bucket on Workers, memory on the Bun entry and
+   * in tests. Absent, every erasure route answers 503, and an unsubscribe goes
+   * ahead unrecorded.
    */
   deletionRecords?: DeletionRecordStore;
   /**
@@ -985,6 +986,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       createGuestCommsLinkRoutes(db, {
         keys: guestLinkKeysFor(guestLinkSecret),
         limiter: guestCommsLinkLimiter,
+        deletionRecords,
       }),
     )
     .use(createInviteResolveRoutes(db))

@@ -1,6 +1,7 @@
 import { Cause, Data, Effect, Exit, Option, Schema } from "effect";
 
 const Id = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/));
+const MailboxHash = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
 /**
  * An open action's id: `<app>:<kind>` and, for one item, its id. The app
  * contract holds every app's answers to it, so no answer a person can give
@@ -122,6 +123,14 @@ const GuestEmailRemoved = Schema.Struct({
   guestId: Id,
 });
 
+const GuestUnsubscribed = Schema.Struct({
+  ...head,
+  kind: Schema.Literal("guest_unsubscribed"),
+  weddingId: Id,
+  mailbox: MailboxHash,
+  osnAccountId: Schema.NullOr(Id),
+});
+
 const AccountErased = Schema.Struct({
   ...head,
   kind: Schema.Literal("account_erased"),
@@ -140,6 +149,7 @@ export const DeletionRecord = Schema.Union([
   WeddingDeleted,
   WeddingRestored,
   GuestEmailRemoved,
+  GuestUnsubscribed,
   AccountErased,
 ]);
 export type DeletionRecord = typeof DeletionRecord.Type;
@@ -152,15 +162,19 @@ export class DeletionRecordWriteError extends Data.TaggedError("DeletionRecordWr
   /** The record's key, which names no one: an operator removes a stray record by it. */
   readonly key?: string;
   /**
-   * A withdrawal's put that did not answer in time and may still land. The
-   * withdrawal goes ahead without its record (`neverBlocking`), so a record
-   * that lands is kept while the withdrawal stands; `withDeletionRecord`
-   * deletes it once it lands if the database refused the withdrawal.
+   * The put of a withdrawal or a guest's unsubscribe that did not answer in
+   * time and may still land. Either request goes ahead without its record
+   * (`neverBlocking` for a withdrawal), so a record that lands is kept while
+   * the request stands; `withDeletionRecord` deletes a withdrawal's once it
+   * lands if the database refused the withdrawal.
    */
   readonly landing?: Promise<unknown>;
 }> {}
 
-/** The record holds a value that is not an id, a time, a flag or a token: a bug in its caller. */
+/**
+ * The record holds a value that is not an id, a time, a flag, a token or, for
+ * a guest's unsubscribe, the mailbox's hash: a bug in its caller.
+ */
 export class DeletionRecordRefused extends Data.TaggedError("DeletionRecordRefused")<{
   readonly kind: string;
 }> {}
@@ -213,17 +227,20 @@ export interface R2BucketLike {
 /** How long one R2 call may take before the request is refused. */
 export const DELETION_RECORD_TIMEOUT_MS = 5_000;
 
-const WITHDRAWAL_KINDS: ReadonlySet<DeletionRecordKind> = new Set([
+const KEPT_WHEN_LATE: ReadonlySet<DeletionRecordKind> = new Set([
   "account_deletion_withdrawn",
   "wedding_restored",
+  "guest_unsubscribed",
 ]);
 
 /**
  * The product's R2 bucket. A put that fails or does not answer in time is a
  * write error. A put that has not answered in time may still land, after its
- * request was refused, so its key is deleted once it settles. A withdrawal's
- * is not: its error carries the put (`landing`), and `withDeletionRecord`
- * deletes the key once it lands only if the withdrawal was refused.
+ * request was refused, so its key is deleted once it settles. The put of a
+ * request that goes ahead without its record is not: a withdrawal's, and a
+ * guest's unsubscribe's. Its error carries the put (`landing`), and
+ * `withDeletionRecord` deletes the key once it lands only if a withdrawal was
+ * refused.
  */
 export function r2DeletionRecordStore(
   bucket: R2BucketLike,
@@ -270,13 +287,13 @@ export function r2DeletionRecordStore(
       Effect.gen(function* () {
         const body = yield* encode(record);
         const key = recordKey(record);
-        const withdrawal = WITHDRAWAL_KINDS.has(record.kind);
+        const kept = KEPT_WHEN_LATE.has(record.kind);
         yield* call(
           record.kind,
           key,
           () => bucket.put(key, body, { httpMetadata: { contentType: "application/json" } }),
-          withdrawal ? undefined : () => void bucket.delete(key).catch(() => undefined),
-          withdrawal,
+          kept ? undefined : () => void bucket.delete(key).catch(() => undefined),
+          kept,
         );
         return { key, kind: record.kind };
       }),

@@ -1274,7 +1274,9 @@ export const REPLAY = {
   /**
    * Each product's route. `held` names what its replay holds and a release
    * frees, null where it holds nothing; `stopped` names what `sweep/stop` in
-   * its bucket stops; `perRun` marks a secret put for one run and deleted after.
+   * its bucket stops; `perRun` marks a secret put for one run and deleted after;
+   * `signsOut` marks a replay that ends every session and clears every link's
+   * account address, and answers how many.
    */
   products: {
     osn: {
@@ -1285,6 +1287,7 @@ export const REPLAY = {
       held: "job",
       stopped: "Deletion sweeps",
       perRun: false,
+      signsOut: false,
     },
     zap: {
       host: PRODUCTION_HOSTS.zapApi,
@@ -1294,6 +1297,7 @@ export const REPLAY = {
       held: null,
       stopped: null,
       perRun: false,
+      signsOut: false,
     },
     cire: {
       host: PRODUCTION_HOSTS.cireApi,
@@ -1307,10 +1311,12 @@ export const REPLAY = {
         "wedding_deleted",
         "wedding_restored",
         "guest_email_removed",
+        "guest_unsubscribed",
       ],
       held: "wedding",
       stopped: "Wedding purge",
       perRun: true,
+      signsOut: true,
     },
   },
 } as const;
@@ -1471,7 +1477,16 @@ export const REPLAY_ERRORS: ReadonlySet<string> = new Set([
   "bucket_unavailable",
   "internal",
 ]);
-const REPLAY_NUMBERS = ["records", "unreadable", "holdsPlaced", "held", "released", "notHeld"];
+const SIGN_OUT_NUMBERS = ["sessionsEnded", "householdSessionsEnded", "accountEmailsCleared"];
+const REPLAY_NUMBERS = [
+  "records",
+  "unreadable",
+  "holdsPlaced",
+  "held",
+  "released",
+  "notHeld",
+  ...SIGN_OUT_NUMBERS,
+];
 const REPLAY_FLAGS = ["sweepsStopped", "holdsList"];
 const CURSOR = new RegExp(REPLAY.cursorPattern);
 
@@ -1651,9 +1666,10 @@ async function replayDeletions(deps: Deps): Promise<void> {
 }
 
 async function replayCalls(deps: Deps, inputs: ReplayInputs, bearer: string): Promise<void> {
-  const { bucket, kinds, held: noun, stopped, perRun } = REPLAY.products[inputs.product];
+  const { bucket, kinds, held: noun, stopped, perRun, signsOut } = REPLAY.products[inputs.product];
 
   const totals = new Map<string, number>();
+  const signedOut = new Map<string, number>();
   let records = 0;
   let unreadable = 0;
   let holdsPlaced: number | null = null;
@@ -1681,12 +1697,16 @@ async function replayCalls(deps: Deps, inputs: ReplayInputs, bearer: string): Pr
     if (answer.error === "window_changed" && restarts === 0) {
       restarts += 1;
       totals.clear();
+      signedOut.clear();
       runId = deps.now() * 1_000 + 1;
       cursor = null;
       continue;
     }
     if (!answer.ok) throw new Refusal(replayRefusal(inputs.product, answer));
     for (const [key, value] of answer.counts) totals.set(key, (totals.get(key) ?? 0) + value);
+    for (const key of SIGN_OUT_NUMBERS) {
+      signedOut.set(key, (signedOut.get(key) ?? 0) + (answer.numbers.get(key) ?? 0));
+    }
     if (cursor === null) {
       records = answer.numbers.get("records") ?? 0;
       unreadable = answer.numbers.get("unreadable") ?? 0;
@@ -1722,6 +1742,7 @@ async function replayCalls(deps: Deps, inputs: ReplayInputs, bearer: string): Pr
           `Holds ${inputs.dryRun ? "a live run would place" : "placed"}: ${holdsPlaced ?? 0}.${held === null ? "" : ` ${noun === "wedding" ? "Weddings" : "Jobs"} held now: ${held}.`}`,
           `${stopped} stopped: ${sweepsStopped === true ? "yes" : "no"}.`,
         ]),
+    ...(signsOut ? [signOutLine(inputs.dryRun, signedOut)] : []),
     ...(inputs.dryRun
       ? []
       : operatorList === "not_written" || operatorList === null
@@ -1738,6 +1759,13 @@ async function replayCalls(deps: Deps, inputs: ReplayInputs, bearer: string): Pr
   ];
   for (const line of lines) deps.out(line);
   summary(deps, lines);
+}
+
+function signOutLine(dryRun: boolean, signedOut: ReadonlyMap<string, number>): string {
+  const [sessions, households, addresses] = SIGN_OUT_NUMBERS.map((key) => signedOut.get(key) ?? 0);
+  return dryRun
+    ? `A live run would sign out: organiser sessions ${sessions}, household sessions ${households}; account addresses ${addresses}.`
+    : `Signed out: organiser sessions ended ${sessions}, household sessions ended ${households}; account addresses cleared ${addresses}.`;
 }
 
 function summary(deps: Deps, lines: readonly string[]): void {
