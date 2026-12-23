@@ -84,7 +84,8 @@ const TemplateItemKeys = Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLe
   Schema.isMaxLength(100),
 );
 
-/** `undated` names the picked `items` to add with no due date. */
+/** `items` get their due date and `undated` get none. A key in both is added
+ *  once, undated. */
 export const ApplyTemplateBody = Schema.Struct({
   items: TemplateItemKeys,
   undated: Schema.optional(TemplateItemKeys),

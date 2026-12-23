@@ -165,28 +165,34 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
     if (busy() || count() === 0) return;
     setBusy(true);
     setApplyError(null);
+    const keys = [...picked()];
+    const undated = keys.filter((key) => past().has(key));
     try {
       const res = await authFetch(path(), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          items: [...picked()],
-          undated: late()
-            .map((i) => i.key)
-            .filter((key) => picked().has(key)),
+          items: keys.filter((key) => !past().has(key)),
+          undated,
         }),
       });
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`apply ${res.status}`);
       const { added, tasks } = (await res.json()) as { added: number; tasks: TaskWire[] };
       setFreshTasks(props.weddingId, tasks.map(readTaskRow));
+      setOpen(false);
+      const left = undated.filter((key) => !tasks.some((t) => t.templateItem === key)).length;
+      if (left > 0) {
+        haptic("reject");
+        toast.error(`Couldn't add ${left} of those tasks. Try again in a few minutes.`);
+        return;
+      }
       haptic("commit");
       toast.success(
         added === 0
           ? "Those tasks are already on your checklist."
           : `Added ${added} ${added === 1 ? "task" : "tasks"} to your checklist.`,
       );
-      setOpen(false);
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
       haptic("reject");

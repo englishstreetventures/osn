@@ -99,9 +99,9 @@ export const taskTemplatesService = {
   },
 
   /**
-   * Add the template items in `keys` (each one an item of the template; the
-   * route has checked) that the checklist does not already hold, and return
-   * the whole checklist after it.
+   * Add the template items in `keys` and `undated` (each one an item of the
+   * template; the route has checked) that the checklist does not already hold,
+   * and return the whole checklist after it.
    *
    * Picking an item the couple removed is their confirmation to bring it
    * back, so its removal record is cleared in the same batch. One batch, no
@@ -109,8 +109,9 @@ export const taskTemplatesService = {
    * new task goes after the tasks already in its bucket. The checklist it
    * answers with carries every task's holders, read in the same batch.
    *
-   * An item also in `undated` is added with no due date, as the couple's own
-   * choice, so nothing dates it later: not a new month, an event or a reopen.
+   * An item in `undated`, in `keys` too or not, is added with no due date, as
+   * the couple's own choice, so nothing dates it later: not a new month, an
+   * event or a reopen.
    */
   apply(input: {
     weddingId: string;
@@ -123,10 +124,11 @@ export const taskTemplatesService = {
       const db = yield* DbService;
       const { weddingId, templateId } = input;
       const now = input.now ?? Temporal.Now.instant();
-      const wanted = new Set(input.keys);
+      const undated = new Set(input.undated);
+      const wanted = new Set([...input.keys, ...undated]);
       const chosen = CHECKLIST_TEMPLATES[templateId].filter((item) => wanted.has(item.key));
 
-      const rows = pickedRows(chosen, new Set(input.undated));
+      const rows = pickedRows(chosen, undated);
       const results = yield* dbQuery(() =>
         commitBatchResults(db, [
           db

@@ -508,12 +508,21 @@ bucket by bucket.
 | Route | Body | Answer |
 |---|---|---|
 | `GET …/tasks/templates/:templateId` | — | `{ preview: { templateId, countsFrom, weddingDate, items } }`; each item `{ key, title, timeframeBucket, dueAt, state }` |
-| `POST …/tasks/templates/:templateId` | `{ items: string[], undated?: string[] }`: the keys the couple ticked, and those of them to add with no due date | `{ added, tasks }`, the whole checklist after the apply |
+| `POST …/tasks/templates/:templateId` | `{ items: string[], undated?: string[] }`: the ticked keys that get their due date, and the ticked keys that get none | `{ added, tasks }`, the whole checklist after the apply |
 
 An unknown template answers 404 `template_not_found`; a key the template does
-not have, a key in `undated` that is not in `items`, or more than 100 keys in
-either, 400. With no `undated` every item follows the wedding's anchor, so a
-portal from before that key keeps working.
+not have, in either list, or more than 100 keys in one, 400. `items` is required
+and may be empty. A key in both lists is added once, undated. With no `undated`
+every item follows the wedding's anchor, so a portal from before that key keeps
+working.
+
+The portal never puts a key it wants undated in `items` as well. The portal and
+the API deploy in no set order, and an API from before `undated` ignores it: it
+then leaves the task off the checklist, where a key in `items` would have landed
+with its past date. The portal looks for each `undated` key among the
+`templateItem`s of the checklist it gets back, and says so when one is missing
+("Couldn't add 1 of those tasks. Try again in a few minutes.") instead of
+claiming it was added.
 
 `state` is `new` (not on the checklist), `added` (on it) or `removed` (the
 couple deleted it). `countsFrom` is the anchor, `YYYY-MM-DD`, and null while the

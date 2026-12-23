@@ -283,11 +283,7 @@ export const createTaskWriteRoutes = (
               Effect.gen(function* () {
                 const body = yield* Schema.decodeUnknownEffect(ApplyTemplateBody)(raw);
                 const undated = body.undated ?? [];
-                const picked = new Set(body.items);
-                if (
-                  !body.items.every((key) => known.has(key)) ||
-                  !undated.every((key) => picked.has(key))
-                ) {
+                if (![...body.items, ...undated].every((key) => known.has(key))) {
                   set.status = 400;
                   return { error: "Missing or invalid fields" };
                 }
