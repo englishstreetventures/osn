@@ -25,7 +25,13 @@ import type { Tier } from "../stage";
  * <tier>` compares either tier with what is live and reports any forbidden
  * name a Worker still holds.
  */
-export type WorkerKey = "osn-api" | "billing-api-cire" | "cire-api" | "zap-api" | "cire-invites";
+export type WorkerKey =
+  | "osn-api"
+  | "musubi-ai"
+  | "billing-api-cire"
+  | "cire-api"
+  | "zap-api"
+  | "cire-invites";
 
 /**
  * Where a tier's Worker secrets come from: the GitHub Environment, which the
@@ -91,7 +97,12 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "OSN_SESSION_IP_PEPPER_PREVIOUS",
           "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS",
         ],
-        forbidden: ["BILLING_HTTP_URL", "OSN_EMAIL_VERIFICATION_EMULATOR_URL", "RESEND_API_URL"],
+        forbidden: [
+          "BILLING_HTTP_URL",
+          "MUSUBI_AI_ANTHROPIC_KEY",
+          "OSN_EMAIL_VERIFICATION_EMULATOR_URL",
+          "RESEND_API_URL",
+        ],
       },
       production: {
         scriptName: "osn-api-production",
@@ -117,9 +128,35 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         forbidden: [
           "BILLING_HTTP_URL",
           "DEV_LOGIN_SECRET",
+          "MUSUBI_AI_ANTHROPIC_KEY",
           "OSN_EMAIL_VERIFICATION_EMULATOR_URL",
           "RESEND_API_URL",
         ],
+      },
+    },
+  },
+  {
+    worker: "musubi-ai",
+    sourceDir: "musubi/ai/src",
+    tiers: {
+      dev: {
+        scriptName: "musubi-ai-dev",
+        source: "environment",
+        secrets: [],
+        optional: ["MUSUBI_AI_ANTHROPIC_KEY"],
+        forbidden: [
+          "ANTHROPIC_API_KEY",
+          "ANTHROPIC_BASE_URL",
+          "ANTHROPIC_CUSTOM_HEADERS",
+          "ANTHROPIC_LOG",
+        ],
+      },
+      production: {
+        scriptName: null,
+        source: "worker",
+        secrets: [],
+        optional: [],
+        forbidden: [],
       },
     },
   },
@@ -132,14 +169,14 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         source: "environment",
         secrets: ["BILLING_STRIPE_SECRET_KEY", "STRIPE_BILLING_WEBHOOK_SECRET"],
         optional: [],
-        forbidden: ["STRIPE_SECRET_KEY"],
+        forbidden: ["MUSUBI_AI_ANTHROPIC_KEY", "STRIPE_SECRET_KEY"],
       },
       production: {
         scriptName: "billing-api-cire-production",
         source: "worker",
         secrets: ["BILLING_STRIPE_SECRET_KEY", "STRIPE_BILLING_WEBHOOK_SECRET"],
         optional: [],
-        forbidden: ["STRIPE_SECRET_KEY"],
+        forbidden: ["MUSUBI_AI_ANTHROPIC_KEY", "STRIPE_SECRET_KEY"],
       },
     },
   },
@@ -168,6 +205,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         forbidden: [
           "BILLING_HTTP_URL",
           "CIRE_LOCAL_VENDOR_CHAT",
+          "MUSUBI_AI_ANTHROPIC_KEY",
           "RESEND_API_URL",
           "STRIPE_API_URL",
           "STRIPE_CONNECT_URL",
@@ -197,6 +235,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "CIRE_DELETION_REPLAY_SECRET",
           "CIRE_LOCAL_VENDOR_CHAT",
           "CIRE_OPERATOR_ERASURE_SECRET",
+          "MUSUBI_AI_ANTHROPIC_KEY",
           "RESEND_API_URL",
           "STRIPE_API_URL",
           "STRIPE_CONNECT_URL",
@@ -214,14 +253,14 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         source: "environment",
         secrets: ["INTERNAL_SERVICE_SECRET", "OSN_ARC_KID_SECRET"],
         optional: [],
-        forbidden: ["GROWTHBOOK_CLIENT_KEY"],
+        forbidden: ["GROWTHBOOK_CLIENT_KEY", "MUSUBI_AI_ANTHROPIC_KEY"],
       },
       production: {
         scriptName: "zap-api-production",
         source: "worker",
         secrets: ["INTERNAL_SERVICE_SECRET", "OSN_ARC_KID_SECRET"],
         optional: ["ZAP_DELETION_REPLAY_SECRET"],
-        forbidden: ["GROWTHBOOK_CLIENT_KEY"],
+        forbidden: ["GROWTHBOOK_CLIENT_KEY", "MUSUBI_AI_ANTHROPIC_KEY"],
       },
     },
   },
@@ -234,14 +273,14 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         source: "environment",
         secrets: [],
         optional: [],
-        forbidden: [],
+        forbidden: ["MUSUBI_AI_ANTHROPIC_KEY"],
       },
       production: {
         scriptName: "cire-invites",
         source: "worker",
         secrets: [],
         optional: [],
-        forbidden: [],
+        forbidden: ["MUSUBI_AI_ANTHROPIC_KEY"],
       },
     },
   },

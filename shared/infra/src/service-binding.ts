@@ -38,6 +38,16 @@ export const CIRE_BILLING_ERASURE: ServiceTarget = {
 };
 
 /**
+ * The Musubi AI Worker's `AiAccount`, wallets and permissions, which osn-api
+ * alone binds. Both are in the musubi stack, so it is bound in-stack.
+ */
+export const MUSUBI_AI_ACCOUNT: ServiceTarget = {
+  stack: "musubi",
+  worker: "MusubiAi",
+  entrypoint: "AiAccount",
+};
+
+/**
  * A service binding to `target` from a Worker in any stack, for its `env`.
  * The Worker is referenced by logical id, never yielded, so the binding
  * stack adds no dependency on it and does not deploy it. Its script name

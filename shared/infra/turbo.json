@@ -64,6 +64,7 @@
         "$TURBO_ROOT$/cire/api/src/**",
         "$TURBO_ROOT$/zap/api/src/**",
         "$TURBO_ROOT$/cire/invites/src/**",
+        "$TURBO_ROOT$/musubi/ai/src/**",
         "$TURBO_ROOT$/shared/billing-worker/src/**",
         "$TURBO_ROOT$/**/*wrangler.toml",
         "$TURBO_ROOT$/**/*wrangler.jsonc",
