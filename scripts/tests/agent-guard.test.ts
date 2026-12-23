@@ -360,6 +360,10 @@ describe("10b. wrappers", () => {
   test("a command run through a wrapper or by full path is judged like the bare command", () => {
     const commands = [
       "env gh pr merge 1 --admin",
+      "bash scripts/heavy.sh gh pr merge 1 --admin",
+      "bash scripts/heavy.sh --low env X=1 gh pr merge 1 --admin",
+      "./scripts/heavy.sh bun run clean",
+      "bash scripts/retry.sh 2 60 gh pr merge 1 --admin",
       "env -u X FOO=1 gh pr merge 1 --admin",
       "command gh pr merge 1 --admin",
       "exec gh pr merge 1 --admin",
@@ -383,6 +387,8 @@ describe("10b. wrappers", () => {
   test("a wrapper around an allowed command passes", () => {
     for (const command of [
       "env FOO=1 ls",
+      "bash scripts/heavy.sh bun run test:run",
+      "bash scripts/heavy.sh",
       "command -v gh",
       "bash -c 'git push origin feat/x'",
       "bash scripts/x.sh main",

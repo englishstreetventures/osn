@@ -950,7 +950,7 @@ describe("PR2: ci.yml's Build & Test job runs the guest route comparison's refer
     const scripts = rootScripts();
     expect(scripts["test:scripts:wrangler"]).toBe(`bun test ./${WRANGLER_TEST}`);
     expect(existsSync(join(root, WRANGLER_TEST))).toBe(true);
-    expect(scripts["test:scripts"]).toBe("bun test ./scripts/");
+    expect(scripts["test:scripts"]).toBe("bash scripts/heavy.sh bun test ./scripts/");
     expect(WRANGLER_TEST).not.toMatch(BUN_TEST_NAME);
   });
 });
