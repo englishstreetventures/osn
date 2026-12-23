@@ -2796,13 +2796,14 @@ field over the accent menu's panel and rows. The host portal's country field
   leaves, a press lands outside or the form is sent, the component takes the
   value `meantBy` answers, or the one row left.
 - **Other text stays in the field, and the caller refuses it.** `onUnmatched`
-  is told the text no choice has been made for, and null once there is none.
-  `value` is still the earlier choice, so a form must send nothing while there
-  is such text: say so with the `Field`'s `errors` and focus the input by its
-  `name`, as `CountryPage` and `SettingsPanel` do.
-- **Escape closes the list and puts the choice back.** It closes nothing else,
-  inside a `Modal` too: the list is drawn in the top layer, beside the field in
-  the document.
+  is told the text no choice has been made for, and null once there is none or
+  the field goes. `value` is still the earlier choice, so a form must send
+  nothing while there is such text: say so with the `Field`'s `errors` and focus
+  the input by its `name`, as `CountryPage` and `SettingsPanel` do.
+- **Escape closes the list and puts the choice back**, and with the list closed
+  over text left in the field it still puts the choice back. It closes nothing
+  else, inside a `Modal` too: the list is drawn in the top layer, beside the
+  field in the document.
 - **It says each choice aloud** in a polite live region of its own, the same
   row chosen again included. UI SDK says how many rows are left.
 - **Import it from a lazy chunk** where the page's first load is watched. The

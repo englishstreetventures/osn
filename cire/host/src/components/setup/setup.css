@@ -123,10 +123,17 @@
 /* ── The country's line ───────────────────────────────────────────────────── */
 
 /* As tall as its longest words, so that no choice moves the button beneath it
- * while a press is on its way: three lines in a phone's column and two in a
- * wide one. A guess whose money cannot be shown says both, in up to five. */
+ * while a press is on its way: three lines in a phone's column, four in the
+ * narrowest and two in a wide one. A guess whose money cannot be shown says
+ * both, in up to five. */
 [data-country-line] {
   min-height: 3lh;
+}
+
+@container page (width < 20rem) {
+  [data-country-line] {
+    min-height: 4lh;
+  }
 }
 
 [data-country-line="long"] {

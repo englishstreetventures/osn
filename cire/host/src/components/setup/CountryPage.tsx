@@ -130,12 +130,10 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
           aria-live="polite"
           class={LINE_CLASS}
         >
-          <Show when={!refused()}>
-            <Show when={guessing()}>
-              We guessed from your device’s {guessed?.from}, so change it if it is wrong.{" "}
-            </Show>
-            {money()}
+          <Show when={guessing()}>
+            We guessed from your device’s {guessed?.from}, so change it if it is wrong.{" "}
           </Show>
+          {money()}
         </p>
       </div>
       <Foot error={save.error()}>

@@ -240,7 +240,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
   async function save(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
     e.preventDefault();
     if (saving() || !canSave()) return;
-    if (unmatchedCountry() !== null) {
+    if (!readOnly() && unmatchedCountry() !== null) {
       haptic("reject");
       setCountryRefused(true);
       e.currentTarget.querySelector<HTMLElement>('[name="country"]')?.focus();

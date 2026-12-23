@@ -57,7 +57,7 @@ const LEFT: ReadonlySet<string> = new Set(["focus-out", "outside-press"]);
 /**
  * One choice from a list that narrows as you type: a form-height field over the
  * portals' menu. Clearing the text clears the choice, and Escape closes the list
- * and puts the choice back. Text left in the field, or sent from it, is taken
+ * and puts the choice back, also when the list is closed over text left behind. Text left in the field, or sent from it, is taken
  * when it means one value. Otherwise it stays, and `onUnmatched` has been told.
  */
 export default function Combobox(props: ComboboxProps) {
@@ -118,8 +118,19 @@ export default function Combobox(props: ComboboxProps) {
       flush();
     };
     form?.addEventListener("submit", send, true);
-    return () => form?.removeEventListener("submit", send, true);
+    return () => {
+      form?.removeEventListener("submit", send, true);
+      tell(null);
+    };
   });
+
+  const putBack = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || unmatched === null || list.isOpen()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    list.open();
+    list.close({ reason: "escape-key" });
+  };
 
   return (
     <>
@@ -140,6 +151,7 @@ export default function Combobox(props: ComboboxProps) {
             if (reason === "input-change") return;
             typing = false;
             if (unmatched === null) setTyped("");
+            else list.setQuery(unmatched);
           } else if (LEFT.has(reason)) settle();
           else if (reason === "item-press") setSaid(`${list.getQuery()} chosen`);
         }}
@@ -162,6 +174,7 @@ export default function Combobox(props: ComboboxProps) {
           placeholder={props.placeholder}
           class={controlClass("form", CONTROL_HEIGHT.form)}
           onFocus={(event) => event.currentTarget.select()}
+          onKeyDown={putBack}
         />
         <ComboboxContent
           sideOffset={4}
