@@ -307,6 +307,13 @@ export interface AuthConfig {
    */
   clientAppOrigins?: ReadonlyMap<string, string>;
   /**
+   * The OIDC client id of cire (`CIRE_OIDC_CLIENT_ID`), which only a person's
+   * main profile can use. A client row whose `app` is `cire` is held to that
+   * without it; this covers one that names no app. Absent: only the row's
+   * `app` says so.
+   */
+  cireOidcClientId?: string;
+  /**
    * Allowed WebAuthn COSE algorithm identifiers passed to passkey registration
    * (`generateRegistrationOptions` and `verifyRegistrationResponse`). When
    * omitted, `@simplewebauthn/server` uses its default set (`[-8, -7, -257]`).

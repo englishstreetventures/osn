@@ -8485,6 +8485,17 @@
               "minLength": 1,
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "profileId",
+            "required": true,
+            "schema": {
+              "description": "The profile to turn the app off for: `profileId` of the listed connection",
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
           }
         ],
         "responses": {

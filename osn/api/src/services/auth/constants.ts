@@ -409,6 +409,19 @@ export const OIDC_PARAM_MAX_LENGTH = 512;
  */
 export const OIDC_MAX_AGE_CEILING = duration({ seconds: 315_360_000 });
 
+/**
+ * The first-party apps `profile_apps.app` names. A row for one with no client
+ * comes from an enrolment, and is not shown among the connected apps.
+ */
+export const FIRST_PARTY_APPS = ["pulse", "zap", "cire"] as const;
+
+/**
+ * The apps only a person's main profile can have on. A client is held to it
+ * when its app is here, or when it is the client the deployment names as
+ * cire's (`AuthConfig.cireOidcClientId`), whose row may name no app.
+ */
+export const MAIN_PROFILE_APPS: ReadonlySet<string> = new Set(["cire"]);
+
 const RESERVED_OIDC_CLIENT_IDS: ReadonlySet<string> = new Set([
   ACCESS_TOKEN_AUDIENCE,
   RECOVERY_TOKEN_AUDIENCE,
@@ -418,6 +431,7 @@ const RESERVED_OIDC_CLIENT_IDS: ReadonlySet<string> = new Set([
   "pulse-api",
   "zap-api",
   "cire-api",
+  ...FIRST_PARTY_APPS,
 ]);
 
 export function isReservedOidcClientId(clientId: string): boolean {

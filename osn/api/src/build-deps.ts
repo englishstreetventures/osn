@@ -482,6 +482,7 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     emailVerification: emailVerificationConfig(env),
     appStepUpReturn,
     clientAppOrigins: clientAppOrigins(env.CIRE_OIDC_CLIENT_ID, appStepUpReturn),
+    cireOidcClientId: env.CIRE_OIDC_CLIENT_ID?.trim() || undefined,
     supportedAlgorithmIDs: parseWebAuthnSupportedAlgorithmIds(
       env.OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS,
     ),

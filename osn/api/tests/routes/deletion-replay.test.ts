@@ -765,14 +765,14 @@ describe("what the records cannot settle goes to the operator", () => {
     const { answers } = await r.replay(snap.at);
 
     expect(answers.map((a) => a.body.done)).toEqual([false, false, true]);
-    expect(answers[0]?.body.counts).toEqual(counts({ profile_deleted: { applied: 2 } }));
+    expect(answers[0]?.body.counts).toEqual(counts({ profile_deleted: { applied: 3 } }));
     expect(answers[1]?.body.counts).toEqual(
       counts({
         account_deletion_requested: { needs_operator: 1 },
         profile_deleted: { applied: 2 },
       }),
     );
-    expect(answers[2]?.body.counts).toEqual(counts({ profile_deleted: { applied: 2 } }));
+    expect(answers[2]?.body.counts).toEqual(counts({ profile_deleted: { applied: 1 } }));
     expect(answers.map((a) => a.body.unreadable)).toEqual([1, 0, 0]);
     expect(
       r.row<{ deleted_at: number | null }>(

@@ -1,6 +1,7 @@
-import { oauthConsents, users } from "@osn/db/schema";
+import { profileApps, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
-import { and, eq, exists } from "drizzle-orm";
+import { and, eq, exists, inArray } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { Effect, Schedule } from "effect";
 
 import {
@@ -23,10 +24,10 @@ import type { ProfileDeleteWritten } from "./profile";
  * the account id, by which cire finds the account's guest links whichever
  * profile made them, authenticated by a shared bearer secret. An account that
  * has never signed in to cire holds no cire session, so nothing about it is
- * sent. Deleting one profile of an account that lives on sends one
- * request for that profile, so that cire deletes its guest links, and the
- * account-wide request for each of the account's others when the consent to
- * cire went with it ({@link revokeCireSessionsOfProfile}).
+ * sent: one has when any profile of it has a `profile_apps` row for cire, on or
+ * off. Deleting one profile of an account that lives on sends one request, for
+ * that profile, so that cire deletes its guest links
+ * ({@link revokeCireSessionsOfProfile}).
  *
  * Best effort and never in the user's way: callers fork this with
  * `forkBackground`, and every failure is an error log and a counter. A request
@@ -57,6 +58,8 @@ export const DISABLED_CIRE_ORGANISER_REVOKE: CireOrganiserRevokeConfig = {
 };
 
 const MIN_REVOKE_SECRET_LENGTH = 32;
+
+const CIRE_APP = "cire";
 
 const REVOKE_PATH = "/internal/revoke-organiser-sessions";
 const REQUEST_TIMEOUT_MS = 5_000;
@@ -223,8 +226,9 @@ const revokeEach = <R>(
 
 /**
  * Asks cire-api to end the organiser sessions of every live profile of
- * `accountId`, when the account has ever signed in to cire. Never fails. Logs
- * neither the secret, the account id nor any profile id.
+ * `accountId`, when the account has ever signed in to cire. Its rows are keyed
+ * `cire`, or by the client id where cire's client row names no app. Never
+ * fails. Logs neither the secret, the account id nor any profile id.
  */
 export const revokeCireOrganiserSessions = (
   config: CireOrganiserRevokeConfig,
@@ -234,21 +238,20 @@ export const revokeCireOrganiserSessions = (
   revokeEach(config, trigger, (cireClientId) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const cireConsent = and(
-        eq(oauthConsents.accountId, accountId),
-        eq(oauthConsents.clientId, cireClientId),
-      );
+      const holder = alias(users, "holder");
+      const cireRow = db
+        .select({ id: profileApps.id })
+        .from(profileApps)
+        .innerJoin(holder, eq(holder.id, profileApps.profileId))
+        .where(
+          and(eq(holder.accountId, accountId), inArray(profileApps.app, [CIRE_APP, cireClientId])),
+        );
       return yield* Effect.tryPromise({
         try: async () =>
           db
             .select({ osnProfileId: users.id, osnAccountId: users.accountId })
             .from(users)
-            .where(
-              and(
-                eq(users.accountId, accountId),
-                exists(db.select({ id: oauthConsents.id }).from(oauthConsents).where(cireConsent)),
-              ),
-            ),
+            .where(and(eq(users.accountId, accountId), exists(cireRow))),
         catch: (cause) => cause,
       });
     }),
@@ -258,26 +261,18 @@ export const revokeCireOrganiserSessions = (
  * Asks cire-api to end the organiser sessions of one profile of an account that
  * lives on, from what its deletion wrote, and to delete the guest links it made
  * once it is `"deleted"`. While the outcome is `"unknown"` the profile may
- * still stand, so cire keeps the links. Sent whether or not the account holds a
- * consent to cire, since a guest link outlives that. When the consent to cire
- * named this profile it went too, and no later sign out or email change would
- * reach cire for the account, so each other profile is asked for now as
- * {@link revokeCireOrganiserSessions} asks: its sessions end, and cire forgets
- * the address it keeps for the account's guest links until the next sign-in
- * there. Reads no database. Never fails, and logs no id.
+ * still stand, so cire keeps the links. Sent whether or not the profile ever
+ * had cire on, since a guest link outlives that, and names no other profile.
+ * Reads no database. Never fails, and logs no id.
  */
 export const revokeCireSessionsOfProfile = (
   config: CireOrganiserRevokeConfig,
-  osnAccountId: string,
   osnProfileId: string,
   written: ProfileDeleteWritten,
   trigger: CireSessionRevokeTrigger,
 ): Effect.Effect<void> =>
-  revokeEach(config, trigger, (cireClientId) =>
+  revokeEach(config, trigger, () =>
     Effect.succeed<readonly Ask[]>([
       { osnProfileId, links: written.outcome === "deleted" ? "delete" : "keep" },
-      ...(written.consentsOf.includes(cireClientId)
-        ? written.otherProfileIds.map((other) => ({ osnProfileId: other, osnAccountId }))
-        : []),
     ]),
   );
