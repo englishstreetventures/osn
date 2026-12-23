@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onSettled } from "solid-js";
+import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
 
 import { theme } from "../../../lib/preferences";
 import { LINEN } from "./art";
@@ -34,17 +34,20 @@ export default function Scene(props: { desk: Desk }) {
     );
   });
 
-  const pose = () => {
+  const pose = createMemo(() => {
     const { beat, page, guests } = props.desk;
     if (beat() !== "idle") return beat();
     return page() === "size" && envelopesFor(guests()) > 0 ? "mail" : page();
-  };
+  });
 
   let ghost: HTMLElement | undefined;
   createEffect(
     () => {
       const now = pose();
-      if (world && still()) ghost = world.cloneNode(true) as HTMLElement;
+      if (world && still()) {
+        ghost = world.cloneNode(true) as HTMLElement;
+        for (const named of ghost.querySelectorAll("[id]")) named.removeAttribute("id");
+      }
       return now;
     },
     (_now, was) => {

@@ -24,14 +24,14 @@ async function picture(name: string): Promise<HTMLImageElement | null> {
   }
 }
 
-function keep<K, T>(read: (key: K) => Promise<T>, lost: (made: T) => boolean) {
+function keep<K, T>(read: (key: K) => Promise<T>, lost: (made: T, key: K) => boolean) {
   const held = new Map<K, Promise<T>>();
   return (key: K): Promise<T> => {
     const known = held.get(key);
     if (known) return known;
     const made = read(key);
     held.set(key, made);
-    void made.then((one) => lost(one) && held.delete(key));
+    void made.then((one) => lost(one, key) && held.delete(key));
     return made;
   };
 }
@@ -63,7 +63,7 @@ export const thingsOf: (name: Scatter) => Promise<Laid[]> = keep(
     );
     return all.filter((one) => one !== null);
   },
-  (laid) => laid.length === 0,
+  (laid, name) => laid.length < widths[name].length,
 );
 
 /** The light through one kind of tree, or null when its picture did not arrive.

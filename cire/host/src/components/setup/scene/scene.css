@@ -21,7 +21,7 @@
   --sc-move: calc(620ms * var(--motion-scale));
   --sc-light: calc(900ms * var(--motion-scale));
   --page: var(--bg);
-  --band: clamp(8.5rem, 30svh, 17rem);
+  --band: clamp(8.5rem, 0.3 * var(--frame-h, 100svh), 17rem);
   --gutter: clamp(1.25rem, 3cqi, 3.5rem);
   /* A field reached by Tab stops clear of the picture above and the foot below. */
   scroll-padding-block: calc(var(--chrome-h) + var(--band) + 1rem) 9rem;
@@ -98,11 +98,14 @@
   color: var(--text);
 }
 
+/* Chromium can leave the window's own ground at the colour it is turning from, so the words stand on one that turns. */
 .sc-body {
   position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
+  background: var(--page);
+  transition: background-color var(--sc-light) var(--ease-out);
 }
 
 .sc-ask {
@@ -130,10 +133,20 @@
   display: none;
 }
 
+/* On the step's own line, and clear of its words: a second line pushes the question down, not into it. */
 .sc-ask .sc-facts {
-  position: absolute;
-  top: 1.5rem;
-  right: var(--gutter);
+  position: relative;
+  z-index: 1;
+  width: fit-content;
+  max-width: calc(100% - 7.5rem);
+  margin-left: auto;
+  justify-content: flex-end;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.sc-ask .sc-facts:has(li:not(.sr-only, .sc-own)) {
+  margin-bottom: -1lh;
 }
 
 .sc-ask .sc-facts .sc-own {
@@ -150,6 +163,7 @@
   .sc-body {
     pointer-events: none;
     z-index: 1;
+    background: none;
   }
 
   .sc-ask {
@@ -219,13 +233,12 @@
     inset: 0;
     z-index: -1;
     background: linear-gradient(90deg, transparent 56%, var(--page) 64%);
-    transition: background-color var(--sc-light) var(--ease-out);
   }
 }
 
-/* A keyboard is up: the picture shrinks to a strip and the bar scrolls away. */
+/* A short window, or a keyboard up: the picture is a strip no taller than the bar needs, behind it. */
 [data-setup][data-tight] {
-  --band: clamp(4.75rem, 22svh, 7rem);
+  --band: clamp(4.75rem, 0.22 * var(--frame-h, 100svh), 7rem);
   scroll-padding-block: calc(var(--band) + 0.75rem) 5rem;
 }
 
@@ -233,13 +246,24 @@
   height: var(--band);
 }
 
-[data-setup][data-tight] .sc-head {
-  display: none;
+[data-setup][data-tight] .sc-head::before {
+  inset: 0;
 }
 
 [data-setup][data-tight] .sc-ask {
   padding-top: 0.75rem;
   min-height: 0;
+}
+
+/* So short that a foot in sight would leave the question no room, as at 400% zoom. */
+@media (max-height: 20rem) {
+  [data-setup][data-tight] {
+    scroll-padding-block-end: 1rem;
+  }
+
+  [data-setup][data-tight] [data-setup-foot] {
+    position: static;
+  }
 }
 
 /* ── The desk ─────────────────────────────────────────────────────────────── */
@@ -297,7 +321,7 @@
 
 .sc-scene {
   --pool: ellipse 72cqw 92cqh at 52cqw 30cqh;
-  --pane: calc(2.15 * hypot(50cqw, 50cqh));
+  --pane: calc(2.15 * (0.96 * max(50cqw, 50cqh) + 0.4 * min(50cqw, 50cqh)));
 }
 
 /* The dye. A month's cloth is laid over the last one's and faded in. */
@@ -352,7 +376,7 @@
   width: calc(var(--w) * var(--u));
   left: calc(var(--w) * var(--u) / -2);
   top: calc(var(--w) * var(--u) / -2);
-  animation: pc-fall calc(1050ms * var(--motion-scale)) cubic-bezier(0.22, 0.8, 0.3, 1)
+  animation: sc-piece-fall calc(1050ms * var(--motion-scale)) cubic-bezier(0.22, 0.8, 0.3, 1)
     calc(var(--n) * 55ms * var(--motion-scale)) both; /* motion-literal: a thing drifts down onto cloth, slower than any control moves */
 }
 
@@ -360,7 +384,7 @@
   width: calc(var(--sw) * var(--u));
   left: calc(var(--sw) * var(--u) / -2);
   top: calc(var(--sw) * var(--u) / -2);
-  animation-name: pc-shade;
+  animation-name: sc-piece-shade;
 }
 
 /* On a phone the cloth has faded out below the card, so nothing lies there. */
@@ -369,7 +393,7 @@
 }
 
 /* It drifts in from the window's side, turning, and its shadow closes under it. */
-@keyframes pc-fall {
+@keyframes sc-piece-fall {
   from {
     opacity: 0;
     transform: translate(calc(-7 * var(--u)), calc(-13 * var(--u))) rotate(-46deg) scale(1.22);
@@ -382,7 +406,7 @@
   }
 }
 
-@keyframes pc-shade {
+@keyframes sc-piece-shade {
   from {
     opacity: 0;
     transform: translate(calc(3 * var(--u)), calc(5 * var(--u))) rotate(-46deg) scale(1.3);
@@ -395,12 +419,12 @@
 
 /* A sprig has weight: it is laid down, where a petal drifts. */
 .sc-piece[data-laid] img {
-  animation-name: pc-lay;
+  animation-name: sc-piece-lay;
   animation-duration: calc(760ms * var(--motion-scale));
   animation-delay: calc(var(--n) * 120ms * var(--motion-scale));
 }
 
-@keyframes pc-lay {
+@keyframes sc-piece-lay {
   from {
     opacity: 0;
     transform: translate(calc(-3 * var(--u)), calc(-6 * var(--u))) rotate(-9deg) scale(1.1);
@@ -488,7 +512,7 @@
     --cx: 34.1cqw;
     --cy: 51cqh;
     --pool: ellipse 56cqw 108cqh at 34cqw 20cqh;
-    --pane: calc(2.3 * hypot(28cqw, 52cqh));
+    --pane: calc(2.3 * (0.96 * max(28cqw, 52cqh) + 0.4 * min(28cqw, 52cqh)));
     mask-image: linear-gradient(
       90deg,
       #000 53%,
@@ -570,6 +594,19 @@
   }
 }
 
+/* The light's reach to the far corner, exactly, where the engine can work it out. */
+@supports (width: hypot(1px, 1px)) {
+  .sc-scene {
+    --pane: calc(2.15 * hypot(50cqw, 50cqh));
+  }
+
+  @container frame (min-width: 56rem) {
+    .sc-scene {
+      --pane: calc(2.3 * hypot(28cqw, 52cqh));
+    }
+  }
+}
+
 /* ── Where everything stands on each page ─────────────────────────────────── */
 .sc-world,
 .sc-fallen {
@@ -591,7 +628,7 @@
 }
 
 [data-setup][data-tight] :is(.sc-world, .sc-fallen) {
-  --u: calc(min(56cqw, 122cqh) / 100);
+  --u: calc(min(56cqw, 122cqh, 100cqw - 14.75rem) / 100);
 }
 
 .sc-world:is([data-pose="country"], [data-pose="month"], [data-pose="size"]) {
@@ -1143,15 +1180,15 @@
 
 /* It comes down flat from just above the desk, and its shadow closes under it. */
 .sc-st {
-  animation: st-land 460ms var(--ease-spring) var(--st-wait) both; /* motion-literal: a stamp comes down on paper, slower than any control moves */
+  animation: sc-stamp-land 460ms var(--ease-spring) var(--st-wait) both; /* motion-literal: a stamp comes down on paper, slower than any control moves */
 }
 
 .sc-st .sc-st-cast {
-  animation: st-shade 460ms var(--ease-out) var(--st-wait) both; /* motion-literal: a stamp comes down on paper, slower than any control moves */
+  animation: sc-stamp-shade 460ms var(--ease-out) var(--st-wait) both; /* motion-literal: a stamp comes down on paper, slower than any control moves */
 }
 
 .sc-st[data-gone] {
-  animation: st-leave 260ms var(--ease-out) var(--st-wait) both; /* motion-literal: a stamp comes down on paper, slower than any control moves */
+  animation: sc-stamp-leave 260ms var(--ease-out) var(--st-wait) both; /* motion-literal: a stamp comes down on paper, slower than any control moves */
 }
 
 .sc-st-cast {
@@ -1192,7 +1229,7 @@
   fill: var(--ink);
 }
 
-@keyframes st-land {
+@keyframes sc-stamp-land {
   from {
     opacity: 0;
     transform: translateY(calc(-5 * var(--u))) rotate(5deg) scale(1.16);
@@ -1202,14 +1239,14 @@
   }
 }
 
-@keyframes st-shade {
+@keyframes sc-stamp-shade {
   from {
     opacity: 0;
     transform: translate(calc(var(--sun) * -4 * var(--u)), calc(7 * var(--u)));
   }
 }
 
-@keyframes st-leave {
+@keyframes sc-stamp-leave {
   to {
     opacity: 0;
     transform: translate(calc(-7 * var(--u)), calc(3 * var(--u))) rotate(-6deg);
@@ -1310,15 +1347,23 @@
   transition: opacity 180ms var(--ease-out); /* motion-literal: the dark opening, played once for a new wedding */
 }
 
+/* The light opens from a disc far larger than the window. Its frame cuts it off, so no engine counts it as page to scroll. */
 .sc-iris {
   position: fixed;
+  inset: 0;
   z-index: 59;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sc-iris::before {
+  content: "";
+  position: absolute;
   left: 50vw;
   top: calc(var(--chrome-h) + 14svh);
   width: 300vmax;
   height: 300vmax;
   margin: -150vmax 0 0 -150vmax;
-  pointer-events: none;
   background: radial-gradient(
     circle,
     transparent 4%,
@@ -1335,7 +1380,7 @@
 }
 
 @container frame (min-width: 56rem) {
-  .sc-iris {
+  .sc-iris::before {
     left: 27.5vw;
     top: 49svh;
   }
@@ -1346,7 +1391,7 @@
   transition: none;
 }
 
-[data-opening="dark"] ~ .sc-iris {
+[data-opening="dark"] ~ .sc-iris::before {
   opacity: 1;
   visibility: visible;
   transform: scale(0.62);
@@ -1357,7 +1402,7 @@
   transition: opacity 520ms cubic-bezier(0.42, 0, 0.58, 1); /* motion-literal: the dark opening, played once for a new wedding */
 }
 
-[data-opening="lit"] ~ .sc-iris {
+[data-opening="lit"] ~ .sc-iris::before {
   opacity: 0;
   visibility: visible;
   transition:
@@ -1415,8 +1460,6 @@
   padding: 0 0.25rem 0.3rem;
   border: 1px solid var(--border);
   border-radius: var(--ui-radius-field, 14px);
-  overflow: clip;
-  overflow-clip-margin: 4px;
   text-align: center;
   cursor: pointer;
   color: var(--on);
@@ -1434,20 +1477,30 @@
   cursor: not-allowed;
 }
 
-.sc-mo:has(input:checked) {
+.sc-mo[data-chosen] {
   border-color: var(--gold-ink);
   box-shadow: 0 0 0 2px var(--gold-ink);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .sc-mo:hover:not(:has(input:checked), [data-gone]) {
+  .sc-mo:hover:not([data-chosen], [data-gone]) {
     border-color: var(--border-strong);
   }
 }
 
-.sc-mo:has(input:focus-visible) {
+.sc-mo input:focus-visible + span::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: var(--ui-radius-field, 14px);
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: 4px;
+}
+
+@media (forced-colors: active) {
+  .sc-mo[data-chosen] {
+    outline: 3px solid Highlight;
+  }
 }
 
 .sc-mo-none {
@@ -1459,10 +1512,6 @@
   margin-top: 0.5rem;
   padding: 0.25rem 0.75rem;
   color: var(--text);
-  background: var(--pill-ground);
-}
-
-[data-tone="dark"] .sc-mo-none {
   background: var(--pill-ground);
 }
 

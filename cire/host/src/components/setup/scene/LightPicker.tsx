@@ -62,6 +62,7 @@ export default function LightPicker(props: LightPickerProps) {
   };
 
   const words = () => {
+    if (props.error) return "";
     const value = props.choice.value();
     if (value === null) {
       const gone = props.choice.dropped();
@@ -108,6 +109,7 @@ export default function LightPicker(props: LightPickerProps) {
               return (
                 <label
                   class={TILE}
+                  data-chosen={isChosen(one.value) ? "" : undefined}
                   data-gone={gone() ? "" : undefined}
                   title={gone() ? `${formatMonth(at(one.value))} has passed` : undefined}
                   style={lightVars(lightsOf(yearOf(props.country))[i()]!, theme())}
@@ -132,7 +134,10 @@ export default function LightPicker(props: LightPickerProps) {
             }}
           </For>
         </div>
-        <label class={`${TILE} sc-mo-none`}>
+        <label
+          class={`${TILE} sc-mo-none`}
+          data-chosen={props.choice.value() === null ? "" : undefined}
+        >
           <input
             type="radio"
             class="sr-only"

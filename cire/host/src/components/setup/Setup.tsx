@@ -55,7 +55,7 @@ export default function Setup(props: SetupProps) {
   createEffect(
     () => {
       const { key } = session.visit();
-      leave = question ? copyLeaving(ask, question) : null;
+      leave = question ? copyLeaving(ask, question, frame.scrollTop) : null;
       return key;
     },
     (_key, was) => {

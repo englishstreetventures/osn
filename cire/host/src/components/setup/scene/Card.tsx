@@ -1,13 +1,12 @@
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 
+import { graphemes } from "../../../lib/graphemes";
 import { formatMonth } from "../../../lib/wedding-month";
 import type { Desk } from "./desk";
 import { timeToGo } from "./months";
 import { widthOf } from "./type-width";
 
 const TYPE = "400 40px 'Cormorant Garamond'";
-const segments = new Intl.Segmenter("en", { granularity: "grapheme" });
-const graphemes = (words: string) => Array.from(segments.segment(words), (s) => s.segment);
 /** A name's first letter, as it is set large. */
 export const initial = (name: string) => graphemes(name.trim())[0]?.toLocaleUpperCase() ?? "";
 const JOINED =

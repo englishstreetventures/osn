@@ -54,7 +54,9 @@ export function Leafy(props: DeskProps & { onLit: () => void }) {
     if (kind === current) return;
     current = kind;
     const light = await lightThrough(kind);
-    if (current !== kind || !light || !box.isConnected) return;
+    if (current !== kind) return;
+    if (!light) current = null;
+    if (!light || !box.isConnected) return;
     const others = [...box.children].filter((one) => one !== light);
     const shown = new Map(
       [...others, light].map((one) => [

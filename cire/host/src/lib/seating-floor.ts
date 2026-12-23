@@ -1,3 +1,4 @@
+import { graphemes } from "./graphemes";
 import type { SeatingFeature, SeatingGuest, SeatingRoom, SeatingTable } from "./seating-api";
 import { NARROW_PANEL_PX } from "./seating-device";
 
@@ -638,16 +639,6 @@ export function floorScale(
   );
   const least = !room.real && widthPx >= NARROW_PANEL_PX ? 0 : MIN_PX_PER_M;
   return Math.max(least, fit) / 100;
-}
-
-let graphemeSegmenter: Intl.Segmenter | undefined;
-
-/** `text` as what reads as one character each: an emoji, a joined family, a
- *  letter and its accents. By code point where there is no `Intl.Segmenter`. */
-export function graphemes(text: string): string[] {
-  if (typeof Intl.Segmenter !== "function") return Array.from(text);
-  graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
-  return Array.from(graphemeSegmenter.segment(text), (part) => part.segment);
 }
 
 /** `text` cut to at most `most` characters, the last an ellipsis when cut;
