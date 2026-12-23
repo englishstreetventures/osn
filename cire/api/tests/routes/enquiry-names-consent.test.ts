@@ -199,3 +199,44 @@ describe("the version of the words a couple saw when they sent an event's name",
     }
   });
 });
+
+describe("an enquiry that names some events, or none", () => {
+  const WALIMA = { id: "evt_walima", date: "2027-03-07" };
+  const withTwo = () => {
+    const s = setup();
+    const nikah = s.db.select().from(events).get()!;
+    s.db
+      .insert(events)
+      .values({
+        ...nikah,
+        id: WALIMA.id,
+        slug: "walima",
+        name: "Walima",
+        startAt: "2027-03-07T10:00:00+11:00",
+        sortOrder: 1,
+      })
+      .run();
+    return s;
+  };
+
+  it.each([
+    ["a date alone", { events: [DAY] }],
+    ["an area alone", { area: "Bowral" }],
+  ])("needs no version for %s", async (_label, details) => {
+    const s = setup();
+    expect((await s.send({ details })).status).toBe(201);
+    expect(s.held()[0]?.version).toBeNull();
+  });
+
+  it("stores the version when one of two events is named, and refuses that name without it", async () => {
+    const details = { events: [DAY, { ...WALIMA, name: "Walima" }] };
+    const refused = withTwo();
+    const res = await refused.send({ details });
+    expect([res.status, res.body, refused.held()]).toEqual([...OUTDATED, []]);
+    const s = withTwo();
+    expect((await s.send({ details, nameConsentVersion: VERSION })).status).toBe(201);
+    expect(s.held()).toEqual([
+      { events: '[{"date":"2027-03-06"},{"date":"2027-03-07","name":"Walima"}]', version: VERSION },
+    ]);
+  });
+});

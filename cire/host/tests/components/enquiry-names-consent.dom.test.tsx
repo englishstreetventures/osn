@@ -25,7 +25,11 @@ beforeEach(() => {
         listing: { id: "dv_1", repliesByEmail: false, canReceive: true },
         sharing: {
           enquired: null,
-          events: [event("evt_1", "Nikah"), event("evt_2", "Walima")],
+          events: [
+            event("evt_1", "Nikah"),
+            event("evt_2", "Walima"),
+            { ...event("evt_3", "Lunch at The Mill"), canSendName: false },
+          ],
           guestCountEstimate: null,
         },
       });
@@ -93,4 +97,18 @@ it("asks for a reload when the API does not know the words this page showed", as
     ),
   );
   expect(screen.getByRole("textbox", { name: "Your message" })).toHaveValue("Hello");
+});
+
+it("sends the version when only some of the events can be named", async () => {
+  await open();
+  fireEvent.click(await box(/Lunch at The Mill/));
+  fireEvent.click(await box(EVENT_NAMES_CONSENT.label(1)));
+  const body = await send();
+  expect(body.details).toEqual({
+    events: [
+      { id: "evt_1", date: "2027-03-06", name: "Nikah" },
+      { id: "evt_3", date: "2027-03-06" },
+    ],
+  });
+  expect(body.nameConsentVersion).toBe(EVENT_NAMES_CONSENT.version);
 });
