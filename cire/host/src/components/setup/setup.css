@@ -5,8 +5,6 @@
 [data-setup] {
   /* The chosen plan's radio, at 3:1 or more on its card: `--gold` is under that in light. */
   --plan-radio: var(--gold);
-  /* A field reached by Tab stops clear of the bar above and the foot below. */
-  scroll-padding-block: calc(var(--chrome-h) + 1rem) 9rem;
 }
 
 [data-setup-foot] {
@@ -14,10 +12,9 @@
   bottom: 0;
   z-index: 10;
   /* It covers the edge of a card's ring as the card goes under it. */
-  margin-inline: -0.75rem;
-  padding: 0.75rem 0.75rem max(0.75rem, env(safe-area-inset-bottom));
+  margin-inline: calc(-1 * var(--gutter));
+  padding: 0.75rem var(--gutter) max(0.75rem, env(safe-area-inset-bottom));
   margin-block-start: -0.75rem;
-  background: var(--bg);
 }
 
 [data-setup-wide] > [data-setup-foot] {
@@ -86,7 +83,7 @@
 }
 
 /* A wide phone or a tablet: what a plan holds goes beside its name and price. */
-@container setup-plans (28rem <= width < 40rem) {
+@container setup-plans (28rem <= width < 38rem) {
   [data-plan] {
     grid-template: auto auto 1fr / minmax(0, 1fr) minmax(0, 1fr);
     column-gap: 1.25rem;
@@ -102,7 +99,7 @@
 }
 
 /* Three across, sharing their rows, so prices and lists stand level. */
-@container setup-plans (width >= 40rem) {
+@container setup-plans (width >= 38rem) {
   [data-setup-plan-grid] {
     grid-template: auto auto auto 1fr / repeat(3, minmax(0, 1fr));
     gap: 0 1rem;
@@ -157,12 +154,7 @@
 
 /* ── A desk ───────────────────────────────────────────────────────────────── */
 
-@container page (width >= 56rem) {
-  /* The plans can run past a laptop's window, so their button stays in sight. */
-  [data-setup-foot]:not([data-setup-wide] > *) {
-    position: static;
-  }
-
+@container frame (width >= 56rem) {
   [data-setup-wide] > [data-setup-foot] {
     box-shadow: none;
   }

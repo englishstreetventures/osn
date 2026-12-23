@@ -1,5 +1,5 @@
 import { currencyOf } from "@cire/places";
-import { createSignal, Show, untrack } from "solid-js";
+import { createEffect, createSignal, Show, untrack } from "solid-js";
 
 import { currencyWords, guessPlace, placeInSentence, startCurrency } from "../../lib/place-words";
 import { CURRENCY_LOCKED } from "../../lib/settings-refusals";
@@ -45,6 +45,7 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
   const [country, setCountry] = createSignal(
     drafted === undefined ? (savedCountry ?? guessed?.country ?? null) : drafted,
   );
+  createEffect(country, (now) => session.tell({ country: now }));
   const [guessing, setGuessing] = createSignal(guessed !== null && drafted === undefined);
   const [locked, setLocked] = createSignal(false);
   const [unmatched, setUnmatched] = createSignal<string | null>(null);

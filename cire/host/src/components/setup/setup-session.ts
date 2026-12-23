@@ -128,6 +128,18 @@ export interface SetupDrafts {
   size?: { guests: string; budget: string; currency: string };
 }
 
+/** What is on the page now, saved or not, for the desk to show. A page leaves out
+ *  what it does not ask, and the next page starts with none. */
+export interface SetupLive {
+  names?: { first: string; second: string; whole: string | null };
+  country?: string | null;
+  month?: string | null;
+  /** The month (0 to 11) the pointer rests on. */
+  pointedAt?: number | null;
+  guests?: number;
+  tier?: Tier;
+}
+
 /** Saves a page's answers: null once they are saved, or why they were not.
  *  "stay" when the page has something to say before the couple go on. */
 export type Work = () => Promise<NotSaved | "stay" | null>;
@@ -156,6 +168,9 @@ export interface SetupSession {
   readPartner: () => Promise<void>;
   /** Not reactive: a page reads its own as it is drawn, and writes it as they type. */
   drafts: SetupDrafts;
+  live: Accessor<SetupLive>;
+  /** Shows on the desk what has just been put on the page. */
+  tell: (answers: SetupLive) => void;
   /** Whether this page's button finishes setup. */
   isLast: Accessor<boolean>;
   /** This page's place. */
@@ -235,6 +250,8 @@ export function createSetupSession(props: SetupProps): SetupSession {
   const [catalogue, setCatalogue] = createSharedSignal<Catalogue | "reading" | "failed">("reading");
   const [planAnswer, setPlanAnswer] = createSharedSignal<PlanState | null>(null);
   const [partner, setPartner] = createSharedSignal<string | null>(null);
+
+  const [live, setLive] = createSharedSignal<SetupLive>({});
 
   const drafts: SetupDrafts = {};
   const attempts = new Map<keyof SetupAnswers, Attempt>();
@@ -328,6 +345,7 @@ export function createSetupSession(props: SetupProps): SetupSession {
 
   function come(page: SetupPage): void {
     for (const [answer, { landed }] of attempts) if (landed) attempts.delete(answer);
+    setLive({});
     setVisit({ page, key: visit().key + 1 });
   }
 
@@ -771,6 +789,8 @@ export function createSetupSession(props: SetupProps): SetupSession {
     partner,
     readPartner,
     drafts,
+    live,
+    tell: (answers) => void setLive({ ...untrack(live), ...answers }),
     isLast,
     step: () => SETUP_PAGES.indexOf(visit().page) + 1,
     total: () => {

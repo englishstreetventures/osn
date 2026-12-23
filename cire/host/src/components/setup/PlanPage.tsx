@@ -4,7 +4,16 @@ import Loading from "@cire/ui/loading";
 import { type Plan, PLANS } from "@cire/ui/plans";
 import { LEGAL_ENTITY } from "@shared/legal";
 import { Notice } from "@shared/ui/ui/notice";
-import { createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+  untrack,
+} from "solid-js";
 
 import { BLOCK_CHOSEN, BLOCK_IDLE } from "../../lib/chosen-block";
 import { formatMinor, minorToInput } from "../../lib/money";
@@ -237,6 +246,7 @@ function Cards(props: SetupPageProps & { note: Extract<PlanState, { kind: "cards
   const session = untrack(() => props.session);
   const save = createSave();
   const [picked, setPicked] = createSignal<Tier>("ivory");
+  createEffect(picked, (tier) => session.tell({ tier }));
   const [away, setAway] = createSignal(false);
   const catalogue = session.catalogue;
   const priceOf = (tier: Tier): string | null => {

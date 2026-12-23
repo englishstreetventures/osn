@@ -1,7 +1,7 @@
 import { useAuth } from "@shared/rp-auth/solid";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
-import { createSignal, onSettled, Show, untrack } from "solid-js";
+import { createEffect, createSignal, onSettled, Show, untrack } from "solid-js";
 
 import { clearNamePrefill, readNamePrefill, tidyName } from "../../lib/name-prefill";
 import { CIRE_WEB_URL } from "../../lib/osn";
@@ -52,6 +52,7 @@ export default function NamesPage(props: SetupPageProps) {
           }
         : fieldsOf(title)),
   );
+  createEffect(names, (now) => session.tell({ names: now }));
   const [missing, setMissing] = createSignal<NameField | null>(null);
   const errorsAt = (field: NameField) => (missing() === field ? [MISSING[field]] : undefined);
 

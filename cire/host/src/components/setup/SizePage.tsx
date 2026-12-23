@@ -1,6 +1,6 @@
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
-import { createSignal, untrack } from "solid-js";
+import { createEffect, createSignal, untrack } from "solid-js";
 
 import { minorToInput, parseMinor } from "../../lib/money";
 import { optionalLabel } from "../../lib/optional-label";
@@ -57,6 +57,10 @@ function SizeForm(props: SetupPageProps & { saved: WeddingSettings }) {
       budget: amountOf(saved),
       currency: saved.currency,
     },
+  );
+  createEffect(
+    () => Number(typed().guests) || 0,
+    (guests) => session.tell({ guests }),
   );
   const [wrong, setWrong] = createSignal<{ field: SizeField; words: string } | null>(null);
   const errorsAt = (field: SizeField) => {

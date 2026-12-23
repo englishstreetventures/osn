@@ -1,0 +1,1557 @@
+/* Setup's window: the desk and the invitation on it, the words beside it, the
+ * dark it opens from, and the month tiles.
+ *
+ * The invitation being made. Every length inside `.sc-world` counts in `--u`,
+ * one hundredth of the card's width, so the scene is one drawing at any size. */
+/* How far the foot of the cloth has sunk into the page: 0 not at all, 1 fully. */
+@property --foot {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --u {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 1px;
+}
+
+/* ── The page round it ────────────────────────────────────────────────────── */
+[data-setup] {
+  --sc-move: calc(620ms * var(--motion-scale));
+  --sc-light: calc(900ms * var(--motion-scale));
+  --page: var(--bg);
+  --band: clamp(8.5rem, 30svh, 17rem);
+  --gutter: clamp(1.25rem, 3cqi, 3.5rem);
+  /* A field reached by Tab stops clear of the picture above and the foot below. */
+  scroll-padding-block: calc(var(--chrome-h) + var(--band) + 1rem) 9rem;
+  background: var(--page);
+  transition: background-color var(--sc-light) var(--ease-out);
+}
+
+[data-setup][data-hue],
+.sc-scene .sc-glow[data-month] {
+  --page: color-mix(in oklab, var(--bg) 50%, var(--air));
+}
+
+.sc-stage {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  height: calc(var(--chrome-h) + var(--band));
+  background: var(--page);
+  transition: background-color var(--sc-light) var(--ease-out);
+}
+
+/* It takes no room of its own: the picture starts at the window's top, under it. */
+.sc-head {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: var(--chrome-h);
+  margin-bottom: calc(-1 * var(--chrome-h));
+}
+
+/* The room behind the words that sit on the desk is a little quieter, so they read under any light. */
+.sc-head::before,
+.sc-stage .sc-facts:has(li:not(.sr-only))::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.sc-head::before {
+  inset: 0 0 -4rem;
+  background:
+    radial-gradient(
+      ellipse var(--quiet, 17rem 6.5rem) at 2rem 0,
+      color-mix(in oklab, var(--page) 90%, transparent) 20%,
+      color-mix(in oklab, var(--page) 66%, transparent) 52%,
+      color-mix(in oklab, var(--page) 22%, transparent) 80%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 11rem 6.5rem at calc(100% - 2rem) 0,
+      color-mix(in oklab, var(--page) 90%, transparent) 20%,
+      color-mix(in oklab, var(--page) 66%, transparent) 52%,
+      color-mix(in oklab, var(--page) 22%, transparent) 80%,
+      transparent
+    );
+}
+
+.sc-head::after {
+  content: none;
+}
+
+/* Seen only where a petal or a leaf lies behind the answers: the cloth itself has gone by here. */
+.sc-stage .sc-facts:has(li:not(.sr-only))::before {
+  inset: -1.25rem 0 -2.5rem;
+  background: linear-gradient(
+    transparent,
+    color-mix(in oklab, var(--page) 84%, transparent) 1.1rem
+  );
+  mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+}
+
+.sc-head button {
+  color: var(--text);
+}
+
+.sc-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.sc-ask {
+  --ui-ground: var(--page);
+
+  flex: 1;
+  position: relative;
+  padding: 1.5rem var(--gutter) 0;
+  min-height: calc(var(--frame-h, 100dvh) - var(--chrome-h) - 17rem);
+}
+
+[data-setup] [data-setup-foot] {
+  background: var(--page);
+  transition: background-color var(--sc-light) var(--ease-out);
+}
+
+/* What has been answered, in words: under the invitation at a desk, beside the step on a phone. */
+.sc-facts {
+  display: flex;
+  justify-content: center;
+  gap: 0.2rem 1.1rem;
+}
+
+.sc-stage .sc-facts {
+  display: none;
+}
+
+.sc-ask .sc-facts {
+  position: absolute;
+  top: 1.5rem;
+  right: var(--gutter);
+}
+
+.sc-ask .sc-facts .sc-own {
+  display: none;
+}
+
+@container frame (min-width: 56rem) {
+  .sc-stage {
+    height: var(--frame-h, 100dvh);
+    margin-bottom: calc(-1 * var(--frame-h, 100dvh));
+    z-index: 0;
+  }
+
+  .sc-body {
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .sc-ask {
+    box-sizing: border-box;
+    min-height: var(--frame-h, 100dvh);
+    display: grid;
+    align-content: center;
+    padding: calc(var(--chrome-h) + 1rem) clamp(2rem, 7cqi, 9rem) 2rem 57cqi;
+  }
+
+  .sc-ask[data-wide] {
+    padding: calc(var(--chrome-h) + 0.5rem) clamp(1.5rem, 3.2cqi, 6rem) 1rem 48.5cqi;
+  }
+
+  .sc-ask > * {
+    pointer-events: auto;
+  }
+
+  [data-setup] [data-setup-foot] {
+    position: static;
+    margin-inline: 0;
+    padding-inline: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  /* The plans can run past a laptop's window, so the way on stays in sight. */
+  [data-setup] [data-setup-wide] > [data-setup-foot] {
+    position: sticky;
+    margin-inline: -0.75rem;
+    padding-inline: 0.75rem;
+    background: var(--page);
+  }
+
+  .sc-ask .sc-facts {
+    display: none;
+  }
+
+  .sc-stage .sc-facts {
+    position: absolute;
+    z-index: 2;
+    display: flex;
+    inset: auto auto clamp(1rem, 3.5svh, 2.25rem) 0;
+    width: 55cqi;
+  }
+
+  .sc-stage .sc-facts[data-wide] {
+    width: 37cqi;
+  }
+
+  .sc-head {
+    pointer-events: none;
+  }
+
+  .sc-head button {
+    pointer-events: auto;
+  }
+
+  .sc-head::before {
+    --quiet: 25rem 8rem;
+  }
+
+  /* Words that run past the window go under the bar, not through its buttons. */
+  .sc-head::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(90deg, transparent 56%, var(--page) 64%);
+    transition: background-color var(--sc-light) var(--ease-out);
+  }
+}
+
+/* A keyboard is up: the picture shrinks to a strip and the bar scrolls away. */
+[data-setup][data-tight] {
+  --band: clamp(4.75rem, 22svh, 7rem);
+  scroll-padding-block: calc(var(--band) + 0.75rem) 5rem;
+}
+
+[data-setup][data-tight] .sc-stage {
+  height: var(--band);
+}
+
+[data-setup][data-tight] .sc-head {
+  display: none;
+}
+
+[data-setup][data-tight] .sc-ask {
+  padding-top: 0.75rem;
+  min-height: 0;
+}
+
+/* ── The desk ─────────────────────────────────────────────────────────────── */
+.sc-scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container: scene / size;
+  contain: strict;
+  mask-image: linear-gradient(#000 78%, transparent);
+  --cx: 50cqw;
+  --cy: calc(var(--chrome-h) + (100cqh - var(--chrome-h)) / 2);
+  --desk: oklch(83.5% 0.016 86);
+  --shade: 38 26 30;
+  --cast-a: 0.34;
+}
+
+.sc-scene[data-tone="dark"] {
+  --desk: oklch(27.5% 0.036 150);
+  --shade: 3 9 6;
+  --cast-a: 0.62;
+}
+
+[data-setup][data-tight] .sc-scene {
+  --cy: 50cqh;
+}
+
+.sc-defs {
+  position: absolute;
+}
+
+.sc-desk {
+  position: absolute;
+  inset: 0;
+  background: var(--desk);
+}
+
+.sc-light,
+.sc-linen,
+.sc-foot,
+.sc-fallen,
+.sc-scatter,
+.sc-fall,
+.sc-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.sc-glow {
+  position: absolute;
+  inset: 0;
+  --out: linear-gradient(transparent 46%, var(--page) 92%);
+}
+
+.sc-scene {
+  --pool: ellipse 72cqw 92cqh at 52cqw 30cqh;
+  --pane: calc(2.15 * hypot(50cqw, 50cqh));
+}
+
+/* The dye. A month's cloth is laid over the last one's and faded in. */
+.sc-on-desk .sc-glow {
+  background:
+    var(--out),
+    radial-gradient(var(--pool), oklch(94% 0.018 88), oklch(85% 0.02 84) 52%, oklch(73% 0.022 78));
+}
+
+[data-tone="dark"] .sc-on-desk .sc-glow {
+  background:
+    var(--out),
+    radial-gradient(
+      var(--pool),
+      oklch(50% 0.03 110),
+      oklch(36% 0.034 145) 52%,
+      oklch(23% 0.032 148)
+    );
+}
+
+.sc-scene .sc-on-desk .sc-glow[data-month] {
+  background: var(--out), radial-gradient(var(--pool), var(--lit), var(--cloth) 50%, var(--deep));
+}
+
+/* The weave and the folds lie over the dye, so the cloth is the same cloth in every colour. */
+.sc-linen {
+  background: var(--weave), var(--folds);
+  background-size:
+    288px,
+    100% 100%;
+  mask-image: linear-gradient(#000 50%, transparent 88%);
+}
+
+[data-tone="dark"] .sc-linen {
+  opacity: 0.62;
+}
+
+.sc-foot {
+  display: none;
+}
+
+/* ── What has come down on the cloth ──────────────────────────────────────── */
+.sc-piece {
+  position: absolute;
+  left: calc(var(--cx) + var(--x) * var(--u));
+  top: calc(var(--cy) + var(--y) * var(--u));
+}
+
+.sc-piece img {
+  position: absolute;
+  max-width: none;
+  width: calc(var(--w) * var(--u));
+  left: calc(var(--w) * var(--u) / -2);
+  top: calc(var(--w) * var(--u) / -2);
+  animation: pc-fall calc(1050ms * var(--motion-scale)) cubic-bezier(0.22, 0.8, 0.3, 1)
+    calc(var(--n) * 55ms * var(--motion-scale)) both; /* motion-literal: a thing drifts down onto cloth, slower than any control moves */
+}
+
+.sc-piece .sc-piece-shade {
+  width: calc(var(--sw) * var(--u));
+  left: calc(var(--sw) * var(--u) / -2);
+  top: calc(var(--sw) * var(--u) / -2);
+  animation-name: pc-shade;
+}
+
+/* On a phone the cloth has faded out below the card, so nothing lies there. */
+.sc-piece[data-low] {
+  display: none;
+}
+
+/* It drifts in from the window's side, turning, and its shadow closes under it. */
+@keyframes pc-fall {
+  from {
+    opacity: 0;
+    transform: translate(calc(-7 * var(--u)), calc(-13 * var(--u))) rotate(-46deg) scale(1.22);
+  }
+  30% {
+    opacity: 1;
+  }
+  62% {
+    transform: translate(calc(1.2 * var(--u)), calc(-2.4 * var(--u))) rotate(7deg) scale(1.04);
+  }
+}
+
+@keyframes pc-shade {
+  from {
+    opacity: 0;
+    transform: translate(calc(3 * var(--u)), calc(5 * var(--u))) rotate(-46deg) scale(1.3);
+  }
+  62% {
+    opacity: 0.6;
+    transform: translate(calc(1.8 * var(--u)), calc(1.2 * var(--u))) rotate(7deg) scale(1.08);
+  }
+}
+
+/* A sprig has weight: it is laid down, where a petal drifts. */
+.sc-piece[data-laid] img {
+  animation-name: pc-lay;
+  animation-duration: calc(760ms * var(--motion-scale));
+  animation-delay: calc(var(--n) * 120ms * var(--motion-scale));
+}
+
+@keyframes pc-lay {
+  from {
+    opacity: 0;
+    transform: translate(calc(-3 * var(--u)), calc(-6 * var(--u))) rotate(-9deg) scale(1.1);
+  }
+  45% {
+    opacity: 1;
+  }
+}
+
+/* Shade everywhere, and the window's light cut out of it. Together they multiply what they fall on,
+ * so paper in the sun keeps its own white and crimson stays crimson. */
+.sc-fall {
+  mix-blend-mode: multiply;
+  isolation: isolate;
+  /* The shade goes before the cloth does, or it leaves smudges on the page. */
+  mask-image: linear-gradient(#000 56%, transparent 86%);
+}
+
+/* No shade falls before the light that comes through it has arrived. */
+.sc-fall:not([data-lit]) {
+  opacity: 0;
+}
+
+.sc-fall {
+  transition: opacity var(--dur-slow) var(--ease-out);
+}
+
+.sc-in-shade .sc-glow {
+  background: oklch(78% 0.014 70);
+}
+
+[data-tone="dark"] .sc-in-shade .sc-glow {
+  background: oklch(46% 0.018 130);
+}
+
+.sc-scene .sc-in-shade .sc-glow[data-month] {
+  background: var(--tint);
+}
+
+.sc-leaves {
+  position: absolute;
+  left: calc(var(--cx) - var(--pane) / 2);
+  top: calc(var(--cy) - var(--pane) / 2);
+  width: var(--pane);
+  aspect-ratio: 1;
+  isolation: isolate;
+  transform: translate(calc(var(--sun) * 2.2cqw), calc(var(--low) * 1.5cqh))
+    rotate(calc(var(--sun) * 13deg)) skewX(calc(var(--low) * -9deg))
+    scaleX(calc(1 + 0.14 * var(--low)));
+  transition: transform calc(1100ms * var(--motion-scale)) var(--ease-glide);
+  will-change: transform;
+}
+
+/* Two pictures cross-fading add up to one, so the light never dips between them. */
+.sc-leaves canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  mix-blend-mode: plus-lighter;
+}
+
+/* After dark the window gives a little less, so the paper is the brightest thing here and still not a lamp. */
+[data-tone="dark"] .sc-leaves {
+  opacity: 0.92;
+}
+
+.sc-vignette {
+  background: radial-gradient(
+    ellipse 75cqw 95cqh at var(--cx) 42cqh,
+    transparent 55%,
+    rgb(var(--shade) / 0.16)
+  );
+}
+
+@container frame (min-width: 56rem) {
+  [data-setup] {
+    scroll-padding-block: calc(var(--chrome-h) + 1rem) 9rem;
+  }
+
+  /* Wider than the window by a tenth: on the plan page the whole desk slides left to make room. */
+  .sc-scene {
+    inset: 0 auto 0 -10cqi;
+    width: 110cqi;
+    --cx: 34.1cqw;
+    --cy: 51cqh;
+    --pool: ellipse 56cqw 108cqh at 34cqw 20cqh;
+    --pane: calc(2.3 * hypot(28cqw, 52cqh));
+    mask-image: linear-gradient(
+      90deg,
+      #000 53%,
+      rgb(0 0 0 / 0.86) 55.2%,
+      rgb(0 0 0 / 0.5) 57.8%,
+      rgb(0 0 0 / 0.14) 60.2%,
+      transparent 62%
+    );
+    --rise: min(1rem, 1.9cqh);
+    transition:
+      transform var(--sc-move) var(--ease-glide),
+      --foot var(--sc-move) var(--ease-glide);
+  }
+
+  .sc-scene[data-wide] {
+    transform: translateX(-9cqi);
+  }
+
+  /* The cloth bleaches into the page before the words begin. */
+  .sc-glow {
+    --out: linear-gradient(
+      90deg,
+      transparent 46%,
+      color-mix(in oklab, transparent, var(--page) 20%) 50.5%,
+      color-mix(in oklab, transparent, var(--page) 62%) 55.5%,
+      var(--page) 60%
+    );
+  }
+
+  .sc-linen {
+    mask-image: linear-gradient(90deg, #000 47%, transparent 59%);
+  }
+
+  .sc-fall {
+    mask-image:
+      linear-gradient(90deg, #000 45%, transparent 55.5%),
+      linear-gradient(
+        to top,
+        rgb(0 0 0 / calc(1 - var(--foot))) calc(3.6 * var(--rise)),
+        rgb(0 0 0 / calc(1 - 0.88 * var(--foot))) calc(5 * var(--rise)),
+        rgb(0 0 0 / calc(1 - 0.62 * var(--foot))) calc(7 * var(--rise)),
+        rgb(0 0 0 / calc(1 - 0.34 * var(--foot))) calc(9.25 * var(--rise)),
+        rgb(0 0 0 / calc(1 - 0.12 * var(--foot))) calc(11.75 * var(--rise)),
+        #000 calc(14.5 * var(--rise))
+      );
+    mask-composite: intersect;
+  }
+
+  /* Once there are answers to read at the foot of the desk, the cloth goes into the page there as it does at its side.
+     Only the cloth and the shade on it go: what lies on it stays whole. */
+  .sc-stage:has(.sc-facts li:not(.sr-only)) .sc-scene {
+    --foot: 1;
+  }
+
+  .sc-foot {
+    display: block;
+    opacity: var(--foot);
+    background: linear-gradient(
+      to top,
+      var(--page) calc(3.6 * var(--rise)),
+      color-mix(in oklab, var(--page) 88%, transparent) calc(5 * var(--rise)),
+      color-mix(in oklab, var(--page) 62%, transparent) calc(7 * var(--rise)),
+      color-mix(in oklab, var(--page) 34%, transparent) calc(9.25 * var(--rise)),
+      color-mix(in oklab, var(--page) 12%, transparent) calc(11.75 * var(--rise)),
+      transparent calc(14.5 * var(--rise))
+    );
+  }
+
+  .sc-piece[data-far] {
+    display: none;
+  }
+
+  .sc-piece[data-low] {
+    display: block;
+  }
+
+  .sc-vignette {
+    background: none;
+  }
+}
+
+/* ── Where everything stands on each page ─────────────────────────────────── */
+.sc-world,
+.sc-fallen {
+  --u: calc(min(56cqw, 118cqh - 1.18 * var(--chrome-h)) / 100);
+}
+
+.sc-world {
+  position: absolute;
+  inset: 0;
+  --rig: 1;
+  --rig-x: 0;
+  --rig-y: 0;
+  --card: translate(0, calc(-1 * var(--u))) rotate(-1.4deg);
+  --env: translate(0, calc(130 * var(--u))) scale(0.9);
+  --env-a: 0;
+  --seal: translate(calc(70 * var(--u)), calc(22 * var(--u))) scale(1.2) rotate(24deg);
+  --seal-a: 0;
+  --st1: translate(calc(-53 * var(--u)), calc(24 * var(--u))) rotate(-7deg);
+}
+
+[data-setup][data-tight] :is(.sc-world, .sc-fallen) {
+  --u: calc(min(56cqw, 122cqh) / 100);
+}
+
+.sc-world:is([data-pose="country"], [data-pose="month"], [data-pose="size"]) {
+  --card: translate(0, calc(-2 * var(--u))) rotate(-1.4deg);
+  --seal: translate(calc(52 * var(--u)), calc(21 * var(--u))) rotate(8deg);
+  --seal-a: 1;
+}
+
+/* The first envelope comes down onto the desk with the rest, so it waits just above its place. */
+.sc-world[data-pose="size"] {
+  --env: translate(calc(43 * var(--u)), calc(4 * var(--u))) scale(0.56);
+}
+
+.sc-world[data-pose="partner"] {
+  --card: translate(calc(-9 * var(--u)), calc(-1 * var(--u))) rotate(-1.4deg);
+  --seal: translate(calc(44 * var(--u)), calc(21 * var(--u))) rotate(8deg);
+  --seal-a: 1;
+}
+
+.sc-world[data-pose="mail"] {
+  --rig: calc(1 - 0.36 * var(--many));
+  --card: translate(calc(-38 * var(--u)), calc(-3 * var(--u))) rotate(-1.4deg) scale(0.76);
+  --st1: translate(calc(-66 * var(--u)), calc(23 * var(--u))) rotate(-7deg) scale(0.8);
+  --env: translate(calc(43 * var(--u)), calc(11 * var(--u))) scale(0.56);
+  --env-a: 1;
+  --seal: translate(calc(-4 * var(--u)), calc(20 * var(--u))) rotate(8deg) scale(0.82);
+  --seal-a: 1;
+}
+
+.sc-world[data-pose="plan"] {
+  --rig: 0.63;
+  --rig-y: -3;
+  --card: translate(0, calc(-4 * var(--u))) scale(0.88);
+  --env: translate(0, calc(27 * var(--u))) scale(1);
+  --env-a: 1;
+  --seal: translate(calc(66 * var(--u)), calc(44 * var(--u))) rotate(8deg) scale(1.1);
+  --seal-a: 1;
+  --st1: translate(calc(-68 * var(--u)), calc(46 * var(--u))) rotate(-7deg) scale(1.05);
+}
+
+.sc-world:is([data-pose="closing"], [data-pose="pressed"]) {
+  --rig: 0.86;
+  --rig-y: -20;
+  --card: translate(0, calc(20.5 * var(--u))) scale(0.88);
+  --env: translate(0, calc(20 * var(--u))) scale(1);
+  --env-a: 1;
+  --seal: translate(calc(1 * var(--u)), calc(23 * var(--u))) scale(1.32) rotate(-2deg);
+  --seal-a: 1;
+  --st1: translate(calc(-37 * var(--u)), calc(46 * var(--u))) rotate(-1.5deg) scale(0.86);
+}
+
+@container frame (min-width: 56rem) {
+  .sc-world,
+  .sc-fallen {
+    --u: calc(min(35.5cqw, 64cqh) / 100);
+  }
+
+  .sc-world {
+    --st1: translate(calc(-36 * var(--u)), calc(36 * var(--u))) rotate(-7deg);
+  }
+
+  .sc-world:is(
+    [data-pose="partner"],
+    [data-pose="country"],
+    [data-pose="month"],
+    [data-pose="size"]
+  ) {
+    --card: translate(0, calc(-4 * var(--u))) rotate(-1.4deg);
+    --seal: translate(calc(36 * var(--u)), calc(35 * var(--u))) rotate(8deg);
+  }
+
+  .sc-world[data-pose="size"] {
+    --env: translate(0, calc(33 * var(--u))) scale(0.6);
+  }
+
+  .sc-world[data-pose="mail"] {
+    --card: translate(0, calc(-31 * var(--u))) rotate(-1.4deg) scale(0.8);
+    --rig: 1;
+    --env: translate(0, calc(41 * var(--u))) scale(0.6);
+    --st1: translate(calc(-35 * var(--u)), calc(-3 * var(--u))) rotate(-7deg) scale(0.86);
+    --seal: translate(calc(36 * var(--u)), calc(-6 * var(--u))) rotate(8deg) scale(0.86);
+  }
+
+  .sc-world[data-pose="plan"] {
+    --rig: 0.84;
+    --rig-y: 0;
+    --card: translate(0, calc(-3 * var(--u))) scale(0.88);
+    --env: translate(0, calc(27 * var(--u))) scale(1);
+    --seal: translate(calc(38 * var(--u)), calc(62 * var(--u))) rotate(8deg);
+    --st1: translate(calc(-38 * var(--u)), calc(63 * var(--u))) rotate(-7deg);
+  }
+
+  .sc-world:is([data-pose="closing"], [data-pose="pressed"]) {
+    --rig: 0.84;
+    --rig-y: 0;
+    --card: translate(0, calc(27.5 * var(--u))) scale(0.88);
+    --env: translate(0, calc(27 * var(--u))) scale(1);
+    --seal: translate(calc(1 * var(--u)), calc(31 * var(--u))) scale(1.32) rotate(-2deg);
+    --st1: translate(calc(-37 * var(--u)), calc(53 * var(--u))) rotate(-1.5deg) scale(0.86);
+  }
+}
+
+.sc-rig {
+  position: absolute;
+  left: var(--cx);
+  top: var(--cy);
+  transform: translate(calc(var(--rig-x) * 1cqw), calc(var(--rig-y) * var(--u))) scale(var(--rig));
+  transition: transform var(--sc-move) var(--ease-glide);
+}
+
+.sc-card,
+.sc-env,
+.sc-seal,
+.sc-stamp,
+.sc-mail {
+  position: absolute;
+  transition:
+    transform var(--sc-move) var(--ease-glide),
+    opacity var(--dur-slow) var(--ease-out);
+}
+
+/* ── Paper ────────────────────────────────────────────────────────────────── */
+.sc-cotton {
+  background: var(--grain), linear-gradient(168deg, oklch(98% 0.011 92), oklch(95.2% 0.015 86));
+  background-size: calc(42 * var(--u)), auto;
+}
+
+.sc-card {
+  left: calc(-50 * var(--u));
+  top: calc(-35.7 * var(--u));
+  width: calc(100 * var(--u));
+  height: calc(71.4 * var(--u));
+  transform: var(--card);
+  color: oklch(27% 0.03 30);
+  font-family: var(--font-flair);
+}
+
+.sc-paper {
+  position: absolute;
+  inset: 0;
+  border-radius: calc(0.7 * var(--u));
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.5),
+    0 0.5px 0 rgb(255 250 238 / 0.9),
+    0 calc(0.45 * var(--u)) 0 oklch(86% 0.02 82),
+    0 calc(0.6 * var(--u)) calc(0.7 * var(--u)) rgb(var(--shade) / 0.45),
+    0 calc(2 * var(--u)) calc(4 * var(--u)) rgb(var(--shade) / calc(var(--cast-a) * 0.6));
+}
+
+/* The sunk line a plate leaves in thick paper. */
+.sc-paper::after {
+  content: "";
+  position: absolute;
+  inset: calc(4 * var(--u));
+  border-radius: calc(0.5 * var(--u));
+  box-shadow:
+    inset 0 0 0 0.5px rgb(90 60 50 / 0.13),
+    inset 0 1px 1.5px rgb(90 60 50 / 0.1),
+    0 1px 0 rgb(255 255 255 / 0.7);
+}
+
+/* The long shadow leans away from the light. */
+.sc-cast {
+  position: absolute;
+  inset: calc(1 * var(--u));
+  background: rgb(var(--shade) / var(--cast-a));
+  filter: blur(calc(3.4 * var(--u)));
+  transform: translate(
+    calc(var(--sun) * -5.5 * var(--u) * (1 + 0.7 * var(--low))),
+    calc(var(--u) * (5 + 4.5 * var(--low)))
+  );
+  transition: transform calc(1100ms * var(--motion-scale)) var(--ease-glide);
+}
+
+.sc-mono {
+  position: absolute;
+  inset: calc(9 * var(--u)) 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(1.9 * var(--u));
+  font-size: calc(6.6 * var(--u));
+  line-height: 1.2;
+  font-weight: 500;
+  color: oklch(58% 0.088 74);
+  opacity: 0;
+  transform: scale(0.94);
+  transition:
+    opacity 500ms var(--ease-out),
+    transform 500ms var(--ease-spring); /* motion-literal: the card is printed at the pace of ink, not of a control */
+}
+
+.sc-mono[data-on] {
+  opacity: 1;
+  transform: none;
+}
+
+.sc-mono i {
+  width: max(0.75px, calc(0.17 * var(--u)));
+  height: calc(6.4 * var(--u));
+  background: currentColor;
+}
+
+.sc-names {
+  position: absolute;
+  inset: calc(17 * var(--u)) calc(7 * var(--u)) calc(18 * var(--u));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: calc(var(--size) * var(--u));
+  font-weight: 400;
+  line-height: 1.12;
+  white-space: pre;
+}
+
+.sc-names[data-lines="one"] {
+  flex-direction: row;
+}
+
+.sc-names[data-lines="wrap"] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  line-height: 1.05;
+}
+
+.sc-and {
+  color: oklch(58% 0.088 74);
+  font-style: italic;
+}
+
+/* Ink: the letter darkens into the paper while the wet edge round it dries. */
+.sc-letter {
+  position: relative;
+  animation: sc-ink 320ms var(--ease-out) both; /* motion-literal: ink darkening into paper */
+}
+
+.sc-letter::after {
+  content: attr(data-wet);
+  position: absolute;
+  inset: 0 auto auto 0;
+  white-space: pre;
+  color: transparent;
+  text-shadow: 0 0 0.09em oklch(30% 0.06 20 / 0.75);
+  opacity: 0;
+  animation: sc-dry 760ms var(--ease-out) both; /* motion-literal: the wet edge drying after the ink */
+}
+
+@keyframes sc-ink {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sc-dry {
+  from {
+    opacity: 1;
+  }
+}
+
+.sc-when {
+  position: absolute;
+  inset: auto 0 calc(8 * var(--u));
+  height: calc(13 * var(--u));
+  text-align: center;
+}
+
+.sc-when-in {
+  animation: sc-set 500ms var(--ease-out) both; /* motion-literal: the card is printed at the pace of ink, not of a control */
+}
+
+@keyframes sc-set {
+  from {
+    opacity: 0;
+    transform: translateY(calc(1.2 * var(--u)));
+  }
+}
+
+.sc-month {
+  font-size: calc(5.4 * var(--u));
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+}
+
+.sc-count {
+  font-size: calc(3.5 * var(--u));
+  line-height: 1.4;
+  font-style: italic;
+  color: oklch(44% 0.03 40);
+}
+
+/* ── The envelope ─────────────────────────────────────────────────────────── */
+.sc-ivory {
+  --stock: oklch(96.4% 0.017 92);
+  --edge: oklch(76% 0.03 84 / 0.8);
+  --lining: oklch(94.5% 0.018 112);
+  --sprig: oklch(58% 0.052 138 / 0.85);
+}
+
+.sc-gold {
+  --stock: oklch(89% 0.058 84);
+  --edge: oklch(62% 0.098 74);
+  --lining: oklch(68% 0.118 78);
+  --sprig: oklch(91% 0.075 90 / 0.8);
+}
+
+.sc-crimson {
+  --stock: oklch(43.5% 0.142 22);
+  --edge: oklch(30% 0.1 20 / 0.7);
+  --lining: oklch(91% 0.03 84);
+  --sprig: oklch(56% 0.13 24 / 0.6);
+}
+
+.sc-paperfill {
+  fill: var(--stock);
+}
+
+.sc-lining {
+  fill: var(--lining);
+}
+
+.sc-sprig path {
+  fill: none;
+  stroke: var(--sprig);
+  stroke-width: 0.26;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sc-sheen {
+  opacity: 0.25;
+}
+
+.sc-gold .sc-sheen {
+  opacity: 1;
+}
+
+.sc-edge {
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 0.22;
+}
+
+.sc-gold .sc-edge {
+  stroke-width: 0.5;
+}
+
+.sc-env {
+  left: calc(-52 * var(--u));
+  top: calc(-37.5 * var(--u));
+  width: calc(104 * var(--u));
+  height: calc(75 * var(--u));
+  transform: var(--env) translateY(calc(var(--lift) * -1.15 * var(--u)));
+  opacity: var(--env-a);
+}
+
+.sc-cast-env {
+  inset: calc(2 * var(--u));
+}
+
+.sc-env > div:not(.sc-cast) {
+  position: absolute;
+  left: 0;
+  width: 100%;
+}
+
+.sc-inside,
+.sc-pocket,
+.sc-flap-shut {
+  top: 0;
+}
+
+.sc-stock {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  opacity: 0;
+  transition: opacity 400ms var(--ease-in-out); /* motion-literal: one paper stock or wax fading into the next */
+}
+
+.sc-stock[data-on] {
+  opacity: 1;
+}
+
+.sc-flap-open {
+  bottom: 100%;
+  transform-origin: 50% 100%;
+  transform: scaleY(0);
+  transition: transform 130ms cubic-bezier(0.5, 0, 0.9, 0.5) 190ms; /* motion-literal: the flap and the card move in turn, so one waits for the other */
+}
+
+.sc-flap-shut {
+  transform-origin: 50% 0;
+  transition: transform 210ms var(--ease-out) 320ms; /* motion-literal: the flap and the card move in turn, so one waits for the other */
+}
+
+/* The flap lifts first and the card goes in after it. */
+[data-pose="plan"] .sc-flap-open {
+  transform: none;
+  transition: transform 340ms var(--ease-glide) 120ms; /* motion-literal: the flap and the card move in turn, so one waits for the other */
+}
+
+[data-pose="plan"] .sc-flap-shut {
+  transform: scaleY(0);
+  transition: transform 120ms cubic-bezier(0.5, 0, 0.9, 0.5); /* motion-literal: the flap and the card move in turn, so one waits for the other */
+}
+
+.sc-world[data-pose="plan"]:not([data-reopened]) .sc-card {
+  transition-delay: 170ms; /* motion-literal: the flap and the card move in turn, so one waits for the other */
+}
+
+/* ── The seal ─────────────────────────────────────────────────────────────── */
+.sc-seal {
+  left: calc(-11 * var(--u));
+  top: calc(-11 * var(--u));
+  width: calc(22 * var(--u));
+  height: calc(22 * var(--u));
+  transform: var(--seal);
+  opacity: var(--seal-a);
+}
+
+.sc-seal-in,
+.sc-seal-cast,
+.sc-wax {
+  position: absolute;
+  inset: 0;
+}
+
+.sc-seal-cast {
+  inset: calc(1.4 * var(--u));
+  border-radius: 50%;
+  background: rgb(var(--shade) / 0.62);
+  filter: blur(calc(1 * var(--u)));
+  transform: translate(calc(var(--sun) * -1.2 * var(--u)), calc(1.3 * var(--u)));
+  transition:
+    transform 260ms var(--ease-out),
+    opacity 260ms var(--ease-out); /* motion-literal: the seal and the stamp land in turn, timed to one press */
+}
+
+.sc-wax {
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 400ms var(--ease-out); /* motion-literal: one paper stock or wax fading into the next */
+}
+
+.sc-wax[data-on] {
+  opacity: 1;
+}
+
+.sc-die {
+  font-family: var(--font-flair);
+  font-size: 43px;
+  font-weight: 600;
+}
+
+/* The last press. The seal is lifted while the save is on its way. */
+.sc-world:is([data-pose="closing"], [data-pose="pressed"]) :is(.sc-card, .sc-rig, .sc-env) {
+  transition-duration: calc(380ms * var(--motion-scale)), var(--dur-slow);
+  transition-timing-function: var(--ease-in-out);
+}
+
+.sc-world[data-reopened] .sc-card {
+  transition-delay: 260ms; /* motion-literal: the flap and the card move in turn, so one waits for the other */
+}
+
+.sc-world[data-pose="closing"] .sc-seal {
+  transition: transform calc(400ms * var(--motion-scale)) var(--ease-in-out) 130ms; /* motion-literal: the seal and the stamp land in turn, timed to one press */
+}
+
+[data-pose="closing"] .sc-seal-cast {
+  transform: translate(calc(4 * var(--u)), calc(7 * var(--u))) scale(1.05);
+  opacity: 0.55;
+  transition-delay: 150ms; /* motion-literal: the seal and the stamp land in turn, timed to one press */
+}
+
+.sc-world[data-pose="pressed"] .sc-seal-in {
+  animation: sc-press 300ms both; /* motion-literal: the seal and the stamp land in turn, timed to one press */
+}
+
+.sc-world[data-pose="pressed"] .sc-seal-cast {
+  transition-duration: 105ms; /* motion-literal: the seal and the stamp land in turn, timed to one press */
+  transform: scale(0.8) translate(0, calc(0.6 * var(--u)));
+}
+
+.sc-world[data-pose="pressed"] .sc-rig {
+  animation: sc-give 300ms both; /* motion-literal: the seal and the stamp land in turn, timed to one press */
+}
+
+@keyframes sc-press {
+  0% {
+    transform: none;
+    animation-timing-function: cubic-bezier(
+      0.6,
+      0,
+      0.9,
+      0.6
+    ); /* motion-literal: a weight falling */
+  }
+  35% {
+    transform: scale(0.735);
+    animation-timing-function: var(--ease-out);
+  }
+  100% {
+    transform: scale(0.765);
+  }
+}
+
+@keyframes sc-give {
+  0%,
+  30% {
+    scale: 1;
+    animation-timing-function: var(--ease-out);
+  }
+  48% {
+    scale: 0.984;
+    animation-timing-function: cubic-bezier(
+      0.34,
+      1.32,
+      0.64,
+      1
+    ); /* motion-literal: the desk giving under the press */
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+/* ── The stamp ────────────────────────────────────────────────────────────── */
+.sc-stamp {
+  left: calc(-13.4 * var(--u));
+  top: calc(-10.3 * var(--u));
+  width: calc(26.8 * var(--u));
+  height: calc(20.6 * var(--u));
+  transform: var(--st1);
+  --ink: oklch(37% 0.062 158);
+}
+
+.sc-st,
+.sc-st-cast,
+.sc-st-paper {
+  position: absolute;
+  inset: 0;
+}
+
+/* It comes down flat from just above the desk, and its shadow closes under it. */
+.sc-st {
+  animation: st-land 460ms var(--ease-spring) var(--st-wait) both; /* motion-literal: a stamp comes down on paper, slower than any control moves */
+}
+
+.sc-st .sc-st-cast {
+  animation: st-shade 460ms var(--ease-out) var(--st-wait) both; /* motion-literal: a stamp comes down on paper, slower than any control moves */
+}
+
+.sc-st[data-gone] {
+  animation: st-leave 260ms var(--ease-out) var(--st-wait) both; /* motion-literal: a stamp comes down on paper, slower than any control moves */
+}
+
+.sc-st-cast {
+  inset: calc(0.8 * var(--u));
+  background: rgb(var(--shade) / 0.5);
+  filter: blur(calc(0.7 * var(--u)));
+  transform: translate(calc(var(--sun) * -0.5 * var(--u)), calc(0.9 * var(--u)));
+}
+
+.sc-st-paper {
+  width: 100%;
+  height: 100%;
+}
+
+.sc-st-stock {
+  fill: oklch(96.5% 0.014 90);
+}
+
+.sc-st-ink {
+  fill: var(--ink);
+}
+
+.sc-st-rule {
+  fill: none;
+  stroke: oklch(96.5% 0.014 90 / 0.7);
+  stroke-width: 0.7;
+}
+
+.sc-st-sprig {
+  color: oklch(95% 0.02 90);
+  fill: currentColor;
+}
+
+.sc-st-name {
+  font-family: var(--font-flair);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  fill: var(--ink);
+}
+
+@keyframes st-land {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-5 * var(--u))) rotate(5deg) scale(1.16);
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+@keyframes st-shade {
+  from {
+    opacity: 0;
+    transform: translate(calc(var(--sun) * -4 * var(--u)), calc(7 * var(--u)));
+  }
+}
+
+@keyframes st-leave {
+  to {
+    opacity: 0;
+    transform: translate(calc(-7 * var(--u)), calc(3 * var(--u))) rotate(-6deg);
+  }
+}
+
+/* The last press puts it on the envelope before the wax comes down. */
+.sc-world:is([data-pose="closing"], [data-pose="pressed"]) .sc-stamp {
+  transition: transform calc(360ms * var(--motion-scale)) var(--ease-in-out) 90ms; /* motion-literal: the seal and the stamp land in turn, timed to one press */
+}
+
+/* ── The envelopes on the desk ────────────────────────────────────────────── */
+.sc-mail {
+  left: calc(-52 * var(--u));
+  top: calc(-37.5 * var(--u));
+  width: calc(104 * var(--u));
+  height: calc(75 * var(--u));
+  transform: translate(calc(43 * var(--u)), calc(11 * var(--u))) scale(0.56);
+}
+
+/* The rest of the post is kept while it fades, so nothing blinks out from under the envelope that stays. */
+.sc-world:is([data-pose="plan"], [data-pose="closing"], [data-pose="pressed"]) .sc-mail {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 220ms var(--ease-out),
+    visibility 0s 220ms; /* motion-literal: post landing on the desk, one after another */
+}
+
+@container frame (min-width: 56rem) {
+  .sc-mail {
+    transform: translate(0, calc(41 * var(--u))) scale(0.6);
+  }
+}
+
+.sc-pile {
+  position: absolute;
+  inset: 0;
+  transform: translate(calc(var(--px) * var(--u)), calc(var(--py) * var(--u))) rotate(var(--turn));
+}
+
+.sc-pile::before {
+  content: "";
+  position: absolute;
+  inset: calc(-4 * var(--u)) calc(-1 * var(--u)) calc(-3 * var(--u));
+  background: rgb(var(--shade) / var(--cast-a));
+  filter: blur(calc(4 * var(--u)));
+  opacity: 0;
+  transition: opacity 300ms var(--ease-out); /* motion-literal: post landing on the desk, one after another */
+}
+
+.sc-pile[data-on]::before {
+  opacity: 1;
+}
+
+.sc-sheet,
+.sc-top {
+  position: absolute;
+  inset: 0;
+  transform: translate(calc(var(--dx, 0) * 0.9 * var(--u)), calc(var(--i) * -1.15 * var(--u)))
+    rotate(var(--dr, 0deg));
+  animation: sc-land 380ms var(--ease-out) var(--wait, 200ms) both; /* motion-literal: post landing on the desk, one after another */
+}
+
+.sc-sheet {
+  border-radius: calc(1.1 * var(--u));
+  background: linear-gradient(
+    90deg,
+    oklch(91% 0.024 86),
+    oklch(95.5% 0.02 90) 45%,
+    oklch(90% 0.026 84)
+  );
+  box-shadow:
+    inset 0 calc(-0.2 * var(--u)) 0 oklch(80% 0.03 80),
+    0 calc(0.45 * var(--u)) calc(0.6 * var(--u)) rgb(var(--shade) / 0.32);
+}
+
+.sc-top svg {
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes sc-land {
+  from {
+    opacity: 0;
+    translate: 0 calc(-7 * var(--u));
+  }
+}
+
+/* ── The opening ──────────────────────────────────────────────────────────── */
+.sc-dark {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  background: oklch(11% 0.018 148);
+  opacity: 0;
+  transition: opacity 180ms var(--ease-out); /* motion-literal: the dark opening, played once for a new wedding */
+}
+
+.sc-iris {
+  position: fixed;
+  z-index: 59;
+  left: 50vw;
+  top: calc(var(--chrome-h) + 14svh);
+  width: 300vmax;
+  height: 300vmax;
+  margin: -150vmax 0 0 -150vmax;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    transparent 4%,
+    oklch(11% 0.018 148 / 0.75) 9%,
+    oklch(11% 0.018 148) 14%
+  );
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(3.4);
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 180ms var(--ease-out),
+    visibility 0s 180ms; /* motion-literal: the dark opening, played once for a new wedding */
+}
+
+@container frame (min-width: 56rem) {
+  .sc-iris {
+    left: 27.5vw;
+    top: 49svh;
+  }
+}
+
+[data-opening="dark"] ~ .sc-dark {
+  opacity: 1;
+  transition: none;
+}
+
+[data-opening="dark"] ~ .sc-iris {
+  opacity: 1;
+  visibility: visible;
+  transform: scale(0.62);
+  transition: none;
+}
+
+[data-opening="lit"] ~ .sc-dark {
+  transition: opacity 520ms cubic-bezier(0.42, 0, 0.58, 1); /* motion-literal: the dark opening, played once for a new wedding */
+}
+
+[data-opening="lit"] ~ .sc-iris {
+  opacity: 0;
+  visibility: visible;
+  transition:
+    transform 1250ms var(--ease-in-out) 220ms,
+    opacity 520ms var(--ease-out) 900ms; /* motion-literal: the dark opening, played once for a new wedding */
+}
+
+.sc-scene[data-opening="dark"] .sc-leaves {
+  transform: translate(-7cqw, 2cqh) rotate(-20deg);
+  transition: none;
+}
+
+.sc-scene[data-opening="lit"] .sc-leaves {
+  transition: transform 1500ms var(--ease-out); /* motion-literal: the dark opening, played once for a new wedding */
+}
+
+.sc-scene[data-opening="dark"] .sc-card {
+  transform: var(--card) translateY(calc(3 * var(--u))) scale(0.965);
+  transition: none;
+}
+
+.sc-scene[data-opening="lit"] .sc-card {
+  transition: transform 1100ms var(--ease-out) 180ms; /* motion-literal: the dark opening, played once for a new wedding */
+}
+
+.sc-scene[data-opening="lit"] .sc-letter {
+  animation-delay: calc(
+    860ms + var(--n, 0) * 90ms
+  ); /* motion-literal: the dark opening, played once for a new wedding */
+}
+
+/* ── The twelve lights ────────────────────────────────────────────────────── */
+/* The year stands on the legend's own line, so it costs the page no height. */
+.sc-mo-year {
+  align-self: flex-end;
+  width: 6.5rem;
+  margin-top: -1.75rem;
+}
+
+.sc-mo-year select {
+  height: 2rem;
+}
+
+.sc-mo-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.sc-mo {
+  position: relative;
+  display: grid;
+  align-items: end;
+  height: 3.25rem;
+  padding: 0 0.25rem 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: var(--ui-radius-field, 14px);
+  overflow: clip;
+  overflow-clip-margin: 4px;
+  text-align: center;
+  cursor: pointer;
+  color: var(--on);
+  background: linear-gradient(168deg, var(--lit), var(--cloth) 28%, var(--tile) 52%);
+  transition:
+    box-shadow var(--dur-base) var(--ease-in-out),
+    border-color var(--dur-base) var(--ease-in-out);
+}
+
+/* A month that has gone keeps its place and lets go of its light. */
+[data-setup] .sc-mo[data-gone] {
+  background: none;
+  border-style: dashed;
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.sc-mo:has(input:checked) {
+  border-color: var(--gold-ink);
+  box-shadow: 0 0 0 2px var(--gold-ink);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sc-mo:hover:not(:has(input:checked), [data-gone]) {
+    border-color: var(--border-strong);
+  }
+}
+
+.sc-mo:has(input:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: 4px;
+}
+
+.sc-mo-none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: auto;
+  min-height: 34px;
+  margin-top: 0.5rem;
+  padding: 0.25rem 0.75rem;
+  color: var(--text);
+  background: var(--pill-ground);
+}
+
+[data-tone="dark"] .sc-mo-none {
+  background: var(--pill-ground);
+}
+
+@media (max-height: 43rem) {
+  @container frame (min-width: 56rem) {
+    [data-setup] [data-setup-foot] {
+      position: sticky;
+      background: var(--page);
+    }
+  }
+}
+
+.sc-wax-under {
+  fill: #6b1320;
+}
+
+/* The fields stand on the page and let it through, so they turn with it and never ahead of it. */
+.sc-ask :is(.group\/handle, input:not([type="radio"], .group\/handle input), select) {
+  background-color: transparent;
+  min-width: 0;
+}
+
+.sc-ask select {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 40rem), (pointer: coarse) {
+  .sc-ask .sc-mo-none {
+    min-height: 2.875rem;
+  }
+
+  .sc-mo-year {
+    height: 2.875rem;
+    margin-top: -2.25rem;
+  }
+
+  .sc-mo-year select {
+    height: 100%;
+  }
+}
+
+/* ── One question giving way to the next ──────────────────────────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  [data-setup] .view-arrive[data-swapped] > * {
+    transition: none;
+  }
+
+  [data-setup] .view-arrive[data-swapped] > * > * {
+    --late: 20ms;
+
+    transition:
+      opacity var(--dur-slow) var(--ease-out) var(--late),
+      translate calc(var(--dur-slow) * 1.2) var(--ease-out) var(--late),
+      background-color var(--sc-light) var(--ease-out);
+
+    @starting-style {
+      opacity: 0;
+      translate: 0 6px;
+    }
+  }
+
+  [data-setup] .view-arrive[data-swapped] > * > :nth-child(2) {
+    --late: 70ms;
+  }
+
+  [data-setup] .view-arrive[data-swapped] > * > :nth-child(n + 3) {
+    --late: 120ms;
+  }
+
+  .sc-stage .sc-facts li:not(.sr-only) {
+    transition: opacity var(--dur-slow) var(--ease-out) 140ms; /* motion-literal: after the invitation has set off */
+
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+
+/* Less motion: nothing waits its turn, because nothing travels. The scene cross-fades instead. */
+@media (prefers-reduced-motion: reduce) {
+  .sc-scene,
+  .sc-scene *,
+  .sc-scene *::before {
+    transition-property: none !important;
+    animation-delay: 0ms !important;
+  }
+
+  .sc-piece img {
+    animation: none !important;
+  }
+}

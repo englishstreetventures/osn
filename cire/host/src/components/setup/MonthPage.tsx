@@ -1,9 +1,8 @@
-import { createSignal, untrack } from "solid-js";
+import { createEffect, createSignal, untrack } from "solid-js";
 
 import { MONTH_PASSED, MONTH_PASSED_WORDS } from "../../lib/settings-refusals";
 import type { WeddingSettings } from "../../lib/settings-store";
 import { monthOf, thisMonth } from "../../lib/wedding-month";
-import MonthField from "../MonthField";
 import {
   Answers,
   createSave,
@@ -12,15 +11,20 @@ import {
   PAGE_CLASS,
   Question,
   type SetupPageProps,
-  Skip,
 } from "./page-parts";
+import { createThisMonth } from "./scene/clock";
+import LightPicker from "./scene/LightPicker";
+import { createMonthChoice } from "./scene/month-choice";
 
 /** Page 4: the month the wedding starts in. "Not decided" is an answer. */
 export default function MonthPage(props: SetupPageProps) {
   return (
     <div class={PAGE_CLASS}>
       <Question session={props.session} heading="When is it?">
-        <p>A month is enough. Each event gets its own date when you add it.</p>
+        <p>
+          A month is enough. Each event gets its own date when you add it. If your events fall in
+          different months, choose the first one.
+        </p>
       </Question>
       <Answers session={props.session}>
         {(saved) => <MonthForm session={props.session} saved={saved} />}
@@ -35,17 +39,27 @@ function MonthForm(props: SetupPageProps & { saved: WeddingSettings }) {
   const save = createSave();
   let form!: HTMLFormElement;
   const drafted = session.drafts.month;
-  const [month, setMonth] = createSignal(drafted === undefined ? saved : drafted);
-
   const [passed, setPassed] = createSignal(false);
+  const now = createThisMonth();
+  const choice = createMonthChoice({
+    start: drafted === undefined ? saved : drafted,
+    saved,
+    now,
+    isRefused: passed,
+    onChange: (to) => {
+      session.drafts.month = to;
+      setPassed(false);
+    },
+  });
+  createEffect(choice.value, (month) => session.tell({ month }));
 
   const refuse = () => {
     setPassed(true);
-    form.querySelector("select")?.focus();
+    form.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.focus();
   };
 
-  const answer = (button: string, to: string | null) =>
-    void save.run(button, async () => {
+  const answer = (to: string | null) =>
+    void save.run("go", async () => {
       setPassed(false);
       const held = monthOf(session.profile() ?? props.saved);
       if (to !== null && to !== held && to < thisMonth()) {
@@ -68,26 +82,18 @@ function MonthForm(props: SetupPageProps & { saved: WeddingSettings }) {
       novalidate
       onSubmit={(event) => {
         event.preventDefault();
-        answer("go", month());
+        answer(choice.value());
       }}
     >
-      <MonthField
-        label="Wedding month"
-        value={month()}
-        saved={saved}
-        onChange={(to) => {
-          session.drafts.month = to;
-          setMonth(to);
-          setPassed(false);
-        }}
-        errors={passed() ? [MONTH_PASSED_WORDS] : undefined}
-        hint="If your events fall in different months, choose the first one."
+      <LightPicker
+        choice={choice}
+        country={session.profile()?.country ?? null}
+        now={now}
+        onPoint={(pointedAt) => session.tell({ pointedAt })}
+        error={passed() ? MONTH_PASSED_WORDS : undefined}
       />
       <Foot error={save.error()}>
-        <GoOn busy={save.busy() === "go"} label="Continue" />
-        <Skip busy={save.busy() === "none"} onPress={() => answer("none", null)}>
-          We haven’t decided
-        </Skip>
+        <GoOn busy={save.busy() !== null} label="Continue" />
       </Foot>
     </form>
   );
