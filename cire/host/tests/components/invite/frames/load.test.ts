@@ -1,5 +1,5 @@
 import { DEFAULT_FRAME_ID, FRAMES } from "@cire/invite-frames";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import classic from "../../../../src/components/invite/frames/classic/preview";
 import { FRAME_DRAWINGS, FRAME_PREVIEWS } from "../../../../src/components/invite/frames/gallery";
@@ -24,3 +24,21 @@ it.each(["not-a-frame", "", "constructor", "toString", "__proto__"])(
     expect(await loadFrameDrawing(id)).toBe(FRAME_DRAWINGS[DEFAULT_FRAME_ID]);
   },
 );
+
+it("L4: asks for the gallery again after it failed to load", async () => {
+  const path = "../../../../src/components/invite/frames/gallery";
+  const gallery = vi.fn(async () => ({ FRAME_PREVIEWS, FRAME_DRAWINGS }));
+  gallery.mockRejectedValueOnce(new Error("the file is gone"));
+  vi.resetModules();
+  vi.doMock(path, gallery);
+  try {
+    const load = await import("../../../../src/components/invite/frames/load");
+    await expect(load.loadFramePreview("gala")).rejects.toThrow("error when mocking a module");
+    expect(await load.loadFramePreview("gala")).toBe(await loadFramePreview("gala"));
+    expect(await load.loadFrameDrawing("gala")).toBe(FRAME_DRAWINGS.gala);
+    expect(gallery).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.doUnmock(path);
+    vi.resetModules();
+  }
+});

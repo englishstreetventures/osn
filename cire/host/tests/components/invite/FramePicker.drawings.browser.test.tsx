@@ -42,8 +42,14 @@ afterEach(() => {
 });
 
 it("D1: keeps each drawing's place, so nothing moves when the drawings land", async () => {
-  let land!: (drawing: () => JSX.Element) => void;
-  loadFrameDrawing.mockReturnValue(new Promise((resolve) => (land = resolve)));
+  let land!: () => void;
+  const landed = new Promise<void>((resolve) => (land = resolve));
+  loadFrameDrawing.mockImplementation(async (id) => {
+    await landed;
+    return () => (
+      <svg data-drawing={id} viewBox="0 0 120 84" width="120" height="84" aria-hidden="true" />
+    );
+  });
   const { drawings } = openPicker();
   expect(drawings()).toHaveLength(0);
   const before = places();
@@ -51,13 +57,18 @@ it("D1: keeps each drawing's place, so nothing moves when the drawings land", as
     expect(height).toBeGreaterThan(84);
   }
 
-  land(() => <svg viewBox="0 0 120 84" width="120" height="84" aria-hidden="true" />);
+  land();
   await waitFor(() => expect(drawings()).toHaveLength(NAMES.length));
   expect(places()).toEqual(before);
   for (const drawing of drawings()) {
     const { width, height } = drawing.getBoundingClientRect();
     expect([width, height]).toEqual([120, 84]);
   }
+  expect(
+    NAMES.map((name) =>
+      card(name).querySelector("svg[data-drawing]")?.getAttribute("data-drawing"),
+    ),
+  ).toEqual(["classic", "gala", "atelier"]);
 });
 
 it("D2: keeps every card's place, name and choice when the drawings fail", async () => {

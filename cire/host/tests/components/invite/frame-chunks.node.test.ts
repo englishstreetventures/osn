@@ -111,6 +111,8 @@ function sources(dir: string): string[] {
   });
 }
 
+const ownFolder = (file: string) => /^components\/invite\/frames\/[^/]+\//.exec(file)?.[0];
+
 it("C2: nothing in the portal imports a frame's preview, or the gallery, with its own code", () => {
   const files = sources(SRC);
   expect(files.length).toBeGreaterThan(100);
@@ -119,6 +121,7 @@ it("C2: nothing in the portal imports a frame's preview, or the gallery, with it
     return STATIC.flatMap((pattern) => Array.from(code.matchAll(pattern)))
       .map(([, target]) => relative(SRC, join(dirname(file), target!)).replace(/\.tsx?$/, ""))
       .filter((target) => /^components\/invite\/frames\/(?:gallery|[^/]+\/.+)$/.test(target))
+      .filter((target) => !target.startsWith(ownFolder(relative(SRC, file)) ?? "/"))
       .map((target) => `${relative(SRC, file)} imports ${target}`);
   });
   expect(found).toEqual([`${FRAMES_DIR}/load.ts imports ${FRAMES_DIR}/classic/preview`]);

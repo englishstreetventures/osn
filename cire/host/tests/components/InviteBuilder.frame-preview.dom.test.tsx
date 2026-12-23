@@ -38,6 +38,8 @@ vi.mock("../../src/lib/api", async () => {
   return organiserApiMock();
 });
 
+vi.mock("@cire/waves/gilded", () => Promise.reject(new Error("the full preview opens at once")));
+
 vi.mock("@cire/invite-frames", () => ({ FRAMES: catalog, DEFAULT_FRAME_ID: "classic" }));
 
 vi.mock("../../src/components/invite/frames/gallery", async () => {
@@ -100,8 +102,9 @@ function newFrame(): TestFrame {
   };
   const preview: FramePreview = {
     hero: { box: "", panel: "", title: "", ornament: () => <i data-shape={id} /> },
-    copy: "",
-    eventsRule: false,
+    copy: `copy-${id}`,
+    welcome: { card: `card-${id}`, style: () => ({}) },
+    eventsRule: true,
   };
   previews[id] = () => {
     const file = held<{ default: FramePreview }>();
@@ -189,8 +192,8 @@ const as = (frame: TestFrame) => [frame.id, `${frame.name} frame`];
 
 const card = (name: string) => screen.getByRole("radio", { name: new RegExp(`${name}\\b`) });
 const chosen = (name: string) => card(name).getAttribute("aria-checked") === "true";
-const choose = (frame: TestFrame) => fireEvent.click(card(frame.name));
-const chooseAndSave = async (frame: TestFrame) => {
+const choose = (frame: { name: string }) => fireEvent.click(card(frame.name));
+const chooseAndSave = async (frame: { name: string }) => {
   choose(frame);
   await waitFor(() => expect(chosen(frame.name)).toBe(true));
   await waitFor(() => expect(card(frame.name).getAttribute("aria-disabled")).toBeNull());
@@ -252,6 +255,15 @@ it.each([
     expect(other.timesAsked()).toBe(0);
   },
 );
+
+it("P1: draws classic's shape under a saved frame's own name when no such frame exists", async () => {
+  api({ read: () => json(inviteOn("not-a-frame")) });
+  openBuilder();
+  await waitFor(() => expect(loading()).toBe(false));
+  expect(drawn()).toEqual(["classic", "not-a-frame frame"]);
+  expect(note()).toBe("");
+  expect(late()).toBe("");
+});
 
 it("P2: waits for the wedding's own frame, and never draws classic's shape first", async () => {
   const frame = newFrame();
@@ -375,6 +387,9 @@ it("P8: keeps the last choice when the first one's file lands after it", async (
   await first.land();
   await nextTurn();
   expect(drawn()).toEqual(as(last));
+  await chooseAndSave(first);
+  expect(drawn()).toEqual(as(first));
+  expect(first.timesAsked()).toBe(1);
 });
 
 it("P9: asks again for a file that failed when its frame is chosen again", async () => {
@@ -559,6 +574,21 @@ it("P16: swaps the loading line for the notice when a late file fails", async ()
   expect(failure()).toContain(`Could not load the ${frame.name} preview`);
 });
 
+const SECTIONS = [
+  ["Hero", "invite-hero"],
+  ["Our story", "invite-story"],
+  ["Welcome", "invite-welcome"],
+  ["Events", "invite-events"],
+  ["FAQ", "invite-faq"],
+  ["Closing", "invite-closing"],
+] as const;
+const openSection = (tab: string) =>
+  fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${tab}`) }));
+const openFullPreview = async () => {
+  fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+  return screen.findByRole("region", { name: "Live preview" });
+};
+
 it("P17: says a failed preview beside the one drawn, and nowhere else", async () => {
   builderWidth(600);
   const frame = newFrame();
@@ -572,21 +602,54 @@ it("P17: says a failed preview beside the one drawn, and nowhere else", async ()
   expect(note()).toBe("");
 
   setView("content");
-  for (const [tab, section] of [
-    ["Hero", "invite-hero"],
-    ["Our story", "invite-story"],
-    ["Welcome", "invite-welcome"],
-    ["Events", "invite-events"],
-    ["FAQ", "invite-faq"],
-    ["Closing", "invite-closing"],
-  ] as const) {
-    fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${tab}`) }));
+  for (const [tab, section] of SECTIONS) {
+    openSection(tab);
     await waitFor(() =>
       expect(
         within(document.getElementById(section)!).getByText(/^Could not load the/).textContent,
       ).toContain(frame.name),
     );
   }
+
+  const full = await openFullPreview();
+  expect(within(full).getByText(/^Could not load the/).textContent).toContain(frame.name);
+});
+
+it("P20: draws the wedding's frame in every section's preview, and in the full one", async () => {
+  builderWidth(600);
+  setView("content");
+  const frame = newFrame();
+  api({ read: () => json(inviteOn(frame.id)) });
+  openBuilder();
+  await frame.asked();
+  await frame.land();
+  await waitFor(() => expect(loading()).toBe(false));
+
+  const parts = {
+    shape: `[data-shape="${frame.id}"]`,
+    copy: `.copy-${frame.id}`,
+    card: `.card-${frame.id}`,
+    rule: "hr",
+  };
+  const seen: Record<string, string[]> = {};
+  for (const [tab, section] of SECTIONS) {
+    openSection(tab);
+    const preview = document.querySelector(`#${section} [aria-label$=" preview"]`);
+    seen[tab] = Object.entries(parts).flatMap(([part, mark]) =>
+      preview?.querySelector(mark) ? [part] : [],
+    );
+  }
+  expect(seen).toEqual({
+    Hero: ["shape"],
+    "Our story": ["copy"],
+    Welcome: ["copy", "card"],
+    Events: ["copy", "rule"],
+    FAQ: ["copy"],
+    Closing: ["copy"],
+  });
+
+  await openFullPreview();
+  expect(drawn()).toEqual(as(frame));
 });
 
 it("P18: interrupts once for each failure, not on every return from Codes", async () => {
@@ -603,7 +666,7 @@ it("P18: interrupts once for each failure, not on every return from Codes", asyn
   expect(note()).toContain(broken.name);
   expect(failure()).toBe("");
 
-  await chooseAndSave({ ...broken, name: "Classic" });
+  await chooseAndSave({ name: "Classic" });
   await chooseAndSave(broken);
   await broken.fail();
   await waitFor(() => expect(failure()).toContain(broken.name));
@@ -622,4 +685,21 @@ it("P19: says to save first when a reload would lose unsaved changes", async () 
   );
   await saveTitle("Anita & Ben");
   expect(note()).toContain("Reload the page to try again.");
+});
+
+it("P19: counts a question being typed as unsaved", async () => {
+  setView("content");
+  const frame = newFrame();
+  api({ read: () => json(inviteOn(frame.id)) });
+  openBuilder();
+  await frame.asked();
+  await frame.fail();
+  await waitFor(() => expect(failure()).toContain("Reload the page to try again."));
+  openSection("FAQ");
+  const faq = within(document.getElementById("invite-faq")!);
+  fireEvent.click(await faq.findByText("Add a question"));
+  fireEvent.input(faq.getByLabelText("Question"), { target: { value: "Parking?" } });
+  await waitFor(() => expect(failure()).toContain("Save your changes, then reload the page"));
+  fireEvent.click(faq.getByText("Cancel"));
+  await waitFor(() => expect(failure()).toContain("Reload the page to try again."));
 });
