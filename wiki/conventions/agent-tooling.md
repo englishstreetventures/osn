@@ -8,7 +8,7 @@ related:
   - "[[contributing]]"
   - "[[wiki-search]]"
   - "[[review-findings]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # Agent tooling
@@ -75,7 +75,10 @@ The owner's Claude Code configs turn on Claude Code's OS sandbox for Bash: write
 - `$TMPDIR` is a sandbox-only directory inside and `/var/folders/…/T/` outside, so a file one command writes to `$TMPDIR` outside the sandbox is not where a sandboxed command reads `$TMPDIR`, and a stale file of the same name from another session may sit there instead. A `cd "$TMPDIR/…"` that fails for the same reason leaves the next command in the worktree. Read a file back from a command that runs where it was written, or write it to a gitignored path in the worktree.
 - Bash cannot write `.claude/settings.json`, `.claude/skills/` or `.claude/agents/`, so `sed -i`, `python` or a redirect into them fails with `Operation not permitted`. Edit them with the Edit tool.
 - `bun scripts/stop-check.ts --check .` fails there with `lint: vendored plugin check failed` (`diff: /dev/fd/63: Operation not permitted`): `scripts/verify-vendored.sh` compares through process substitution, which reads `/dev/fd`. Run it outside the sandbox.
+- `bunx --bun vitest` runs on Node there, not Bun, and nothing says so. Suites that load `bun:sqlite`, or that need Bun's own `Temporal` ([[dates-and-times]]), then fail, and a pass says nothing about Bun. From the package's folder, `bun --bun node_modules/.bin/vitest run` keeps the workers on Bun inside the sandbox. A suite that writes to `~/.alchemy` or signs a git commit still fails there; run that one outside, on a branch you wrote or have read.
 - A hook (the guard, the Stop check) runs outside the sandbox.
+
+*Measured 2026-12-24 — the unit suite of `shared/temporal` in the macOS sandbox, Bun 1.5.0: `bunx --bun vitest run` failed 12 of 40 tests; `bun --bun node_modules/.bin/vitest run` passed all 40.*
 
 ### The Stop check
 

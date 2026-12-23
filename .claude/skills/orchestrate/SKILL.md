@@ -69,7 +69,8 @@ this run; the deliverable is merged pull requests.
 Write `ORCHESTRATE.md` in the `main` worktree — outside every *task* worktree, so
 no `.gitignore` governs it and no worktree can stage it, which is the point: one
 file for a run that spans several branches. Other runs keep their blocks in it
-too, so change only your own, with Edit, and never write the whole file again.
+too, so change only your own, with Edit, and never write the whole file again
+(`references/close-out.md` §3 holds the one exception).
 Bring your blocks up to date at every step
 boundary — a task dispatched, a gate run, a commit made, a PR opened. A long run
 gets compacted, and what survives a compaction is what was written down, not what
