@@ -58,7 +58,7 @@ function internalSync(set: { status?: number | string }) {
 export interface VendorWriteDeps {
   directoryService: ReturnType<typeof createDirectoryService>;
   emailLayer: Layer.Layer<EmailService>;
-  /** Spent by every route of the group, per signed-in profile. */
+  /** Spent by every write route, per signed-in profile. */
   limiter: RateLimiterBackend;
   /** Spent by list-in-directory as well as `limiter`, per signed-in profile. */
   listingLimiter: RateLimiterBackend;
@@ -106,8 +106,8 @@ export const createVendorReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  *
  * Each organiser's requests, past both gates, spend `limiter`, and
  * list-in-directory spends `listingLimiter` too: it sends email. Past either,
- * 429. It sits in a group of its own so that `listingLimiter` covers no other
- * route.
+ * 429. list-in-directory has a group of its own, so `listingLimiter` covers no
+ * other route.
  *
  * NOTE `/vendors/reorder` is registered BEFORE `/vendors/:vendorId` so the
  * literal wins over the param.

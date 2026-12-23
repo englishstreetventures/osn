@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, VENDOR_STATUSES, weddingHosts } from "@cire/db";
 import { EmailError, EmailService, makeLogEmailLive, type LogEmailTransport } from "@shared/email";
+import { createRateLimiter } from "@shared/rate-limit";
 import { Effect, Layer } from "effect";
 
 import { createApp } from "../../src/app";
@@ -75,6 +76,8 @@ function buildApp({
     osnTestKey: auth.key,
     directoryService,
     emailLayer: emailLayer ?? logEmailLayer,
+    vendorWriteLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
+    vendorListingLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
   });
 }
 type App = ReturnType<typeof buildApp>;
@@ -288,6 +291,17 @@ describe("vendor CRM routes", () => {
     const res = await req(buildApp({ tier: "gold" }), "POST", base, EDITOR, VENDOR);
     expect(res.status).toBe(402);
     expect(await jsonBody(res)).toEqual(crimsonRequired);
+  });
+
+  it("list-in-directory asks for an editor, then for Crimson, before it looks at the vendor", async () => {
+    const path = `${base}/ven_any/list-in-directory`;
+    const viewer = await req(buildApp({ tier: "gold" }), "POST", path, VIEWER, {});
+    expect(viewer.status).toBe(403);
+    expect(await jsonBody(viewer)).toEqual({ error: "read_only_role" });
+
+    const editor = await req(buildApp({ tier: "gold" }), "POST", path, EDITOR, {});
+    expect(editor.status).toBe(402);
+    expect(await jsonBody(editor)).toEqual(crimsonRequired);
   });
 
   it("a VIEWER still gets 403 (role wins over 402) on the write route", async () => {

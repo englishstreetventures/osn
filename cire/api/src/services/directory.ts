@@ -4,6 +4,7 @@ import { likeContains } from "@shared/db-utils/search";
 import { Temporal } from "@shared/temporal";
 import { and, asc, count, eq, exists, gte, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
+import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
 import { bound, commitBatch, commitBatchResults, DbService, dbQuery } from "../db";
@@ -161,23 +162,6 @@ interface DvRow {
   updatedAt: Temporal.Instant;
 }
 
-interface VendorRow {
-  id: string;
-  weddingId: string;
-  directoryVendorId: string | null;
-  name: string;
-  category: string;
-  status: string;
-  contactName: string | null;
-  email: string | null;
-  phone: string | null;
-  notes: string | null;
-  quotedMinor: number | null;
-  sortOrder: number;
-  createdAt: Temporal.Instant;
-  updatedAt: Temporal.Instant;
-}
-
 function hashToken(raw: string): Effect.Effect<string> {
   return Effect.promise(async () => {
     const data = new TextEncoder().encode(raw);
@@ -186,6 +170,21 @@ function hashToken(raw: string): Effect.Effect<string> {
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
   });
+}
+
+function listingColumns(fields: Omit<UpsertListingBody, "categories">) {
+  return {
+    name: bound(fields.name, directoryVendors.name),
+    description: bound(fields.description, directoryVendors.description),
+    email: bound(fields.email, directoryVendors.email),
+    phone: bound(fields.phone, directoryVendors.phone),
+    website: bound(fields.website, directoryVendors.website),
+    instagram: bound(fields.instagram, directoryVendors.instagram),
+    locationText: bound(fields.locationText, directoryVendors.locationText),
+    priceBand: bound(fields.priceBand, directoryVendors.priceBand),
+    priceMinMinor: bound(fields.priceMinMinor, directoryVendors.priceMinMinor),
+    priceMaxMinor: bound(fields.priceMaxMinor, directoryVendors.priceMaxMinor),
+  };
 }
 
 function claimRefusal(
@@ -314,24 +313,6 @@ function replaceCategories(
   });
 }
 
-function requireVendor(
-  weddingId: string,
-  vendorId: string,
-): Effect.Effect<VendorRow, VendorNotInWedding, DbService> {
-  return Effect.gen(function* () {
-    const db = yield* DbService;
-    const [row] = yield* dbQuery(() =>
-      db
-        .select()
-        .from(vendors)
-        .where(and(eq(vendors.id, vendorId), eq(vendors.weddingId, weddingId)))
-        .all(),
-    );
-    if (!row) return yield* Effect.fail(new VendorNotInWedding());
-    return row as VendorRow;
-  });
-}
-
 export function createDirectoryService(config: DirectoryServiceConfig = {}) {
   const vendorPortalOrigin = config.vendorPortalOrigin ?? "https://vendor.cireweddings.com";
 
@@ -357,70 +338,71 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
     ): Effect.Effect<ListingDto, ListingAwaitingConfirmation, DbService> {
       return Effect.gen(function* () {
         const db = yield* DbService;
-        const [found] = yield* dbQuery(() =>
+        const readListing = dbQuery(() =>
           db.select().from(directoryVendors).where(ownedOrPending(orgId)).all(),
         );
-        if (found && found.ownerOrgId !== orgId) {
-          return yield* Effect.fail(new ListingAwaitingConfirmation());
-        }
-        const existing = found;
+        const fields = {
+          name: body.name,
+          description: body.description,
+          email: body.email,
+          phone: body.phone,
+          website: body.website,
+          instagram: body.instagram,
+          locationText: body.locationText,
+          priceBand: body.priceBand,
+          priceMinMinor: body.priceMinMinor,
+          priceMaxMinor: body.priceMaxMinor,
+        };
+        const now = Temporal.Now.instant();
 
-        let dvId: string;
-        let dvRow: DvRow;
-
-        if (!existing) {
-          dvId = `dv_${crypto.randomUUID()}`;
-          const now = Temporal.Now.instant();
-          dvRow = {
-            id: dvId,
-            ownerOrgId: orgId,
-            name: body.name,
-            description: body.description,
-            email: body.email,
-            phone: body.phone,
-            website: body.website,
-            instagram: body.instagram,
-            locationText: body.locationText,
-            priceBand: body.priceBand,
-            priceMinMinor: body.priceMinMinor,
-            priceMaxMinor: body.priceMaxMinor,
-            listed: "live",
-            createdAt: now,
-            updatedAt: now,
-          };
-          yield* dbQuery(() => db.insert(directoryVendors).values(dvRow).run());
-        } else {
-          dvId = (existing as DvRow).id;
-          const now = Temporal.Now.instant();
-          const [updated] = yield* dbQuery(() =>
+        let [found] = yield* readListing;
+        let saved: DvRow | undefined;
+        if (!found) {
+          [saved] = yield* dbQuery(() =>
             db
-              .update(directoryVendors)
-              .set({
-                name: body.name,
-                description: body.description,
-                email: body.email,
-                phone: body.phone,
-                website: body.website,
-                instagram: body.instagram,
-                locationText: body.locationText,
-                priceBand: body.priceBand,
-                priceMinMinor: body.priceMinMinor,
-                priceMaxMinor: body.priceMaxMinor,
-                listed: "live",
-                updatedAt: now,
-              })
-              .where(and(eq(directoryVendors.id, dvId), eq(directoryVendors.ownerOrgId, orgId)))
+              .insert(directoryVendors)
+              .select(
+                db
+                  .select({
+                    id: bound(`dv_${crypto.randomUUID()}`, directoryVendors.id),
+                    ownerOrgId: bound(orgId, directoryVendors.ownerOrgId),
+                    ...listingColumns(fields),
+                    listed: bound("live", directoryVendors.listed),
+                    createdAt: bound(now, directoryVendors.createdAt),
+                    updatedAt: bound(now, directoryVendors.updatedAt),
+                  })
+                  .from(sql`(select 1)`)
+                  .where(
+                    notExists(
+                      db
+                        .select({ one: sql`1` })
+                        .from(directoryVendors)
+                        .where(ownedOrPending(orgId)),
+                    ),
+                  ),
+              )
               .returning()
               .all(),
           );
-          if (!updated) {
-            return yield* Effect.die(new Error("listing changed owner during save"));
-          }
-          dvRow = updated;
+          if (!saved) [found] = yield* readListing;
         }
 
-        yield* replaceCategories(dvId, body.categories);
-        return toDto(dvRow, body.categories.toSorted());
+        if (found) {
+          const { id, ownerOrgId } = found;
+          if (ownerOrgId !== orgId) return yield* Effect.fail(new ListingAwaitingConfirmation());
+          [saved] = yield* dbQuery(() =>
+            db
+              .update(directoryVendors)
+              .set({ ...fields, listed: "live", updatedAt: now })
+              .where(and(eq(directoryVendors.id, id), eq(directoryVendors.ownerOrgId, orgId)))
+              .returning()
+              .all(),
+          );
+        }
+        if (!saved) return yield* Effect.die(new Error("listing changed owner during save"));
+
+        yield* replaceCategories(saved.id, body.categories);
+        return toDto(saved, body.categories.toSorted());
       }).pipe(Effect.withSpan("cire.directory.upsertListingForOrg"));
     },
 
@@ -435,11 +417,6 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
     > {
       return Effect.gen(function* () {
         const db = yield* DbService;
-
-        const vendor = yield* requireVendor(weddingId, vendorId);
-        if (vendor.directoryVendorId !== null) {
-          return yield* Effect.fail(new VendorAlreadyHasListing());
-        }
 
         const dvId = `dv_${crypto.randomUUID()}`;
         const token = generateToken();
@@ -462,16 +439,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                 .select({
                   id: bound(dvId, directoryVendors.id),
                   ownerOrgId: bound(null, directoryVendors.ownerOrgId),
-                  name: bound(body.name, directoryVendors.name),
-                  description: bound(body.description, directoryVendors.description),
-                  email: bound(body.email, directoryVendors.email),
-                  phone: bound(body.phone, directoryVendors.phone),
-                  website: bound(body.website, directoryVendors.website),
-                  instagram: bound(body.instagram, directoryVendors.instagram),
-                  locationText: bound(body.locationText, directoryVendors.locationText),
-                  priceBand: bound(body.priceBand, directoryVendors.priceBand),
-                  priceMinMinor: bound(body.priceMinMinor, directoryVendors.priceMinMinor),
-                  priceMaxMinor: bound(body.priceMaxMinor, directoryVendors.priceMaxMinor),
+                  ...listingColumns(body),
                   listed: bound("draft", directoryVendors.listed),
                   createdAt: bound(now, directoryVendors.createdAt),
                   updatedAt: bound(now, directoryVendors.updatedAt),
@@ -486,7 +454,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                   category: sql`value`.as("category"),
                 })
                 .from(vendors)
-                .innerJoin(sql`json_each(${categories})`, sql`1`)
+                .crossJoin(sql`json_each(${categories})`)
                 .where(linkedHere),
             ),
             db.insert(vendorClaims).select(
@@ -652,6 +620,8 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
         );
         if (!burned) return yield* Effect.fail(yield* claimRefusal(tokenHash, orgId, now));
         const { directoryVendorId } = burned;
+        const own = alias(directoryVendors, "own_listing");
+        const ownListing = db.select({ id: own.id }).from(own).where(eq(own.ownerOrgId, orgId));
 
         // WARNING: never start the bind before the burn commits: a crash between them must leave the token spent, not bound and reusable.
         const [bindResults, categories] = yield* Effect.all(
@@ -671,6 +641,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                       eq(directoryVendors.id, directoryVendorId),
                       isNull(directoryVendors.ownerOrgId),
                       isNull(directoryVendors.reviewOrgId),
+                      notExists(ownListing),
                     ),
                   )
                   .returning(),
@@ -681,6 +652,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                     and(
                       eq(vendorClaims.directoryVendorId, directoryVendorId),
                       isNull(vendorClaims.consumedAt),
+                      notExists(ownListing),
                     ),
                   ),
               ]),
@@ -690,7 +662,12 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           { concurrency: "unbounded" },
         );
         const [held] = bindResults[0] as DvRow[];
-        if (!held) return yield* Effect.fail(new ClaimInvalid());
+        if (!held) {
+          const owned = yield* dbQuery(() => ownListing.all());
+          return yield* Effect.fail(
+            owned.length > 0 ? new OrgAlreadyHasListing() : new ClaimInvalid(),
+          );
+        }
         yield* Effect.sync(() => metricVendorClaimReview("requested"));
         yield* Effect.logWarning("vendor claim awaiting operator review").pipe(
           Effect.annotateLogs({ directoryVendorId: held.id }),
