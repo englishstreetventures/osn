@@ -209,24 +209,29 @@ describe("directoryService.upsertListingForOrg", () => {
     expect(cats).toEqual(["venue"]);
   });
 
-  it("fails a save that repeats a category, first save or update", async () => {
+  it("stores a category named twice once, first save or update", async () => {
     const db = db0();
-    const dup = await run(
-      db,
-      directoryService.upsertListingForOrg("org_dup", deltaBody("Dup", ["venue", "venue"])),
-    );
-    expect(Exit.isFailure(dup)).toBe(true);
+    const stored = () =>
+      db
+        .select({ category: directoryVendorCategories.category })
+        .from(directoryVendorCategories)
+        .all()
+        .map((r) => r.category)
+        .toSorted();
 
-    const saved = await run(
+    const first = await run(
       db,
-      directoryService.upsertListingForOrg("org_dup", deltaBody("Dup", ["cake"])),
+      directoryService.upsertListingForOrg("org_dup", deltaBody("Dup", ["venue", "cake", "venue"])),
     );
-    expect(Exit.isSuccess(saved)).toBe(true);
+    expect(Exit.isSuccess(first) && first.value.categories).toEqual(["cake", "venue"]);
+    expect(stored()).toEqual(["cake", "venue"]);
+
     const again = await run(
       db,
       directoryService.upsertListingForOrg("org_dup", deltaBody("Dup", ["florals", "florals"])),
     );
-    expect(Exit.isFailure(again)).toBe(true);
+    expect(Exit.isSuccess(again) && again.value.categories).toEqual(["florals"]);
+    expect(stored()).toEqual(["florals"]);
   });
 
   it("answers an update from the UPDATE itself, reading nothing back", async () => {
@@ -1257,6 +1262,46 @@ describe("a claim held for an operator", () => {
     expect(failedWith(res, ListingAwaitingConfirmation)).toBe(true);
     expect(listingOf(db, dvId).listed).toBe("draft");
     expect(db.select().from(directoryVendors).all()).toHaveLength(1);
+  });
+
+  it("refuses the save of an org that also owns a listing, and changes neither listing", async () => {
+    const db = db0();
+    const { dvId } = await held(db);
+    const now = new Date();
+    db.insert(directoryVendors)
+      .values({
+        id: "dv_owned",
+        ownerOrgId: "org_held",
+        name: "Owned Listing",
+        listed: "live",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    db.insert(directoryVendorCategories)
+      .values({ directoryVendorId: "dv_owned", category: "venue" })
+      .run();
+    const stored = () => ({
+      listings: db.select().from(directoryVendors).orderBy(directoryVendors.id).all(),
+      categories: db
+        .select()
+        .from(directoryVendorCategories)
+        .orderBy(directoryVendorCategories.directoryVendorId, directoryVendorCategories.category)
+        .all(),
+    });
+    const before = stored();
+
+    const res = await run(
+      db,
+      directoryService.upsertListingForOrg("org_held", {
+        ...LISTING_BODY,
+        categories: ["cake", "florals"],
+      }),
+    );
+
+    expect(failedWith(res, ListingAwaitingConfirmation)).toBe(true);
+    expect(before.listings.map((l) => l.id).toSorted()).toEqual([dvId, "dv_owned"].toSorted());
+    expect(stored()).toEqual(before);
   });
 
   it("is not claimable: no preview, no new claim CTA", async () => {
