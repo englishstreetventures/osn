@@ -114,7 +114,7 @@ function GateFrame(props: ParentProps) {
 
 const WEDDINGS_PATH = "/api/organiser/weddings";
 
-type TakeFirstRead = () => Promise<Response | null>;
+type TakeFirstRead = () => Promise<Response | null> | null;
 
 function WeddingDashboard(props: {
   weddingId: string;
@@ -529,7 +529,7 @@ function Dashboard(props: {
     { loadingValue: undefined },
   );
 
-  const waited = `${Math.round(performance.now() - untrack(() => props.startedAt))}ms`;
+  const waited = () => `${Math.round(performance.now() - untrack(() => props.startedAt))}ms`;
 
   const loadError = () => {
     const state = loaded();
@@ -842,7 +842,7 @@ function Dashboard(props: {
                 <Show
                   when={loaded()}
                   fallback={
-                    <div class="late-line" style={{ "--waited": waited }}>
+                    <div class="late-line" style={{ "--waited": waited() }}>
                       <Loading label="Loading weddings…" />
                     </div>
                   }
@@ -923,18 +923,20 @@ function Dashboard(props: {
 function Portal(props: { removalCode: string | undefined; onRemoved: () => void }) {
   const auth = useAuth();
   const startedAt = performance.now();
-  const cancel = new AbortController();
+  const abort = new AbortController();
 
   const read = async (): Promise<Response | null> => {
     try {
-      const res = await auth.authFetch(apiUrl(WEDDINGS_PATH), { signal: cancel.signal });
-      return res.ok || res.status === 401 ? res : null;
-    } catch {
+      const res = await auth.authFetch(apiUrl(WEDDINGS_PATH), { signal: abort.signal });
+      return res.status >= 500 ? null : res;
+    } catch (err) {
+      if (isAuthExpired(err)) throw err;
       return null;
     }
   };
   let firstRead: Promise<Response | null> | null = read();
-  const takeFirstRead: TakeFirstRead = async () => {
+  firstRead.catch(() => {});
+  const takeFirstRead: TakeFirstRead = () => {
     const taken = firstRead;
     firstRead = null;
     return taken;
@@ -943,7 +945,7 @@ function Portal(props: { removalCode: string | undefined; onRemoved: () => void 
   createEffect(auth.sessionError, (failed) => {
     if (failed === null || firstRead === null) return;
     firstRead = null;
-    cancel.abort();
+    abort.abort();
   });
 
   return (

@@ -957,9 +957,9 @@ export async function signInToCireHost(
     } else if (arriveAt === undefined) {
       await page.goto(`${ORIGINS.cireHost}/login/`);
     } else {
-      const refused = await holdSessionUntilWeddingsRefused(page);
+      const untilRefused = await holdSessionUntilWeddingsRefused(page);
       await page.goto(`${ORIGINS.cireHost}${arriveAt}`);
-      await refused();
+      await untilRefused();
       await page.waitForURL((url) => url.origin === ORIGINS.cireHost && url.pathname === "/login/");
       carried = new URL(page.url()).searchParams.get("returnTo");
     }
@@ -1014,9 +1014,9 @@ export async function declineCireHostSignIn(
   const sessionsBefore = allOrganiserSessions();
 
   const returnTo = await flow.step("organiser, signed out, opens the portal root", async () => {
-    const refused = await holdSessionUntilWeddingsRefused(page);
+    const untilRefused = await holdSessionUntilWeddingsRefused(page);
     await page.goto(`${ORIGINS.cireHost}/`);
-    await refused();
+    await untilRefused();
     await page.waitForURL((url) => url.origin === ORIGINS.cireHost && url.pathname === "/login/");
     return new URL(page.url()).searchParams.get("returnTo");
   });

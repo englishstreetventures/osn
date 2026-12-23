@@ -15,7 +15,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[social-graph]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-24
 ---
 
 # Cire auth model
@@ -99,6 +99,8 @@ Cire still adds no login surface of its own, and still owns no identity store �
 The start leg forwards two `prompt` values and drops any other. `select_account` is sent by both portals on the first sign-in after a sign-out, so the issuer asks which account to use rather than signing the last one back in: `signOut()` in `@shared/rp-auth` sets `rp-auth.select-account` in `localStorage`, so a tab opened later asks too, and the next probe that finds a live session clears it. `create`, and `startCreateAccount()` which sends it, are a supported [[oidc-provider]] capability with no caller in cire.
 
 **When cire-api cannot be reached.** Both portals gate every page on the session probe. A probe that fails for the network, a rate limit or a server error is not a sign-out: while no session has been read yet, the page shows a line saying which it was and Try again, and stays where it is. Only an answer that says signed out goes to `/login/`. A page that already has its session keeps it through a later outage, and a 401 on any request signs it out at once.
+
+**The host portal asks for the weddings before the session answers.** `Portal` in [OrganiserApp.tsx](../../cire/host/src/components/OrganiserApp.tsx) sends the session probe and `GET /api/organiser/weddings` together, and the dashboard takes that first weddings answer once. A first read that never arrived, or answered 5xx, is read again. A failed probe aborts it, so its late 401 cannot sign out the person who presses Try again. A signed-out visitor costs one extra request, answered 401. "Checking session…" and "Loading weddings…" stay hidden for the first two seconds of a load (`late-line` in `cire/host/src/styles/global.css`): the probe can itself wait a second for osn-api (`PROFILE_LOOKUP_WAIT`), so a shorter hold would flash them. The portal keeps no copy of the session or the wedding list in browser storage to paint from, since one would outlive a sign-out. `cire/host/tests/components/OrganiserApp.first-load.browser.test.tsx` holds the reads and the two seconds.
 
 **Resuming instead of redirecting.** The login page does **not** redirect on mount. It asks `GET /api/auth/session` behind the rendered page — `resumeSession()` in `@shared/rp-auth`. A visitor who still holds a cire session is sent to the dashboard with `location.replace`, so the login page leaves no history entry to bounce back through; everyone else sees the button with no wait, because the check runs after the panel renders and an unreachable API reads as signed out.
 

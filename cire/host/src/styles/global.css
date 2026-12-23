@@ -1052,7 +1052,7 @@
 }
 
 /* ── A late line ────────────────────────────────────────────────────────────
- * Around a loading line on the portal's first load: hidden for the first two
+ * Around the line that stands in for the whole portal: hidden for the first two
  * seconds of the wait, then shown, so a refresh that answers promptly flashes
  * no words. The session read may itself wait a second for the identity API, so
  * a shorter hold would still flash. `--waited` is the time already spent when
