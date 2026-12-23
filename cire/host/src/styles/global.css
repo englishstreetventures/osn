@@ -418,7 +418,8 @@
  * straight into each utility and stop emitting `--color-surface` as a real
  * custom property — which would break two things that depend on it:
  *
- * - the invite preview, where `previews.tsx` / `PaletteField.tsx` write
+ * - the invite preview, where `previews.tsx`, the frames' `preview.tsx` and
+ *   `PaletteField.tsx` write
  *   `style={{ color: "var(--color-gold)" }}` and rely on the *nearest* scope
  *   defining it (the invite's own palette inside a preview, the portal's ramp
  *   outside one);

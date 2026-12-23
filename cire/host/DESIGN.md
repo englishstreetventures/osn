@@ -58,7 +58,8 @@ hue. The same moves in sRGB hex shift hue, and the greens drift blue.
 `--color-*` as a real custom property. Two things in this app depend on those
 properties existing:
 
-- the invite preview — `previews.tsx` and `PaletteField.tsx` write
+- the invite preview — `previews.tsx`, the frames' `preview.tsx` files and
+  `PaletteField.tsx` write
   `style={{ color: "var(--color-gold)" }}` and rely on the _nearest_ scope
   defining it (the invite's own palette inside a preview, the portal's ramp
   outside one);
@@ -419,7 +420,8 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   `shared/ui/src/ui/table.tsx`): the guest list, the RSVP table, the phone's
   stacked reply list and their skeletons. A 16px frame would need a corner role
   for `Table`, since the shared `Table` also draws musubi's and pulse's tables;
-- the invite preview's frames (`PaletteField`, `PreviewPane`, `previews.tsx`).
+- the invite preview's frames (`PaletteField`, `PreviewPane`, `previews.tsx`,
+  `invite/frames/*/preview.tsx`).
 
 **Where the table does not decide a corner:**
 

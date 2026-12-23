@@ -48,8 +48,8 @@ round-trips.
   lock badge on a premium frame the wedding cannot use, instant save. The lock
   reads `premium_templates` from the wedding list's `entitlements`, which the
   API fills for a Crimson wedding as well as for one holding the row. **The live previews
-  follow the pack**: `invite/frame-layout.ts` names each pack's
-  structural signature and `HeroSample`/`SectionSample` render it, so switching
+  follow the pack**: `invite/frames/<id>/preview.tsx` describes each pack's
+  shape and `HeroSample`/`SectionSample` render it, so switching
   frames visibly re-shapes the miniature. See [[cire-invite-builder]] §preview.
 
 ## One frame's files
@@ -182,8 +182,9 @@ passes its data and a `layout`, the class strings in its own `login-panel.ts`
 | gala | `panel` | 400px bordered card, centred on phones, flush with the page's left gutter from `md` up | the card only |
 | atelier | `framed` | 540px double-bordered stationery card, centred at every width | the card only |
 
-The words are the ones the organiser preview uses for the same section
-(`welcome` in `frame-layout.ts`, see [[cire-invite-builder]]). A layout chooses
+The organiser preview draws the same three shapes (`welcome` in
+`cire/host/src/components/invite/frames/<id>/preview.tsx`, see
+[[cire-invite-builder]]). A layout chooses
 class strings only — the frame, the heading size curve, the form width, the
 measure, and the greeting's gold: the metal `text-gold` only where the heading
 is large text (classic, 2rem × 0.85 = 27.2px at the smallest heading scale),
@@ -1265,10 +1266,12 @@ edge, in the colour of the page there (issue #1700).
    [First paint](#first-paint)); the first-load guard refuses a pack without
    them. The size guard counts the new frame by itself and needs no new number
    ([[bundle-size-guards]]).
-3. Row in `cire/host/src/components/invite/frame-layout.ts` describing how
-   the pack is SHAPED, so the builder's preview stops previewing it as Classic.
-   Not optional — `frame-layout.test.ts` asserts every catalog id has its own
-   entry, so step 1 without this fails the organiser suite.
+3. New file `cire/host/src/components/invite/frames/<id>/preview.tsx` describing
+   how the pack is SHAPED, with its loader and its picker drawing in
+   `frames/gallery.tsx` beside the others (each a type error until it is there).
+   Import the preview nowhere else: a static import puts it in the code every
+   organiser downloads, and `frame-chunks.node.test.ts` refuses it. The size
+   guard counts the new file by itself here too, and needs no new number.
 4. Tier `premium` → gate already enforced; no api change.
 
 ## Testing seams

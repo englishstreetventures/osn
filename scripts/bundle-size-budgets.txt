@@ -288,10 +288,10 @@ cire/invites   worker  237628 15900   # measured shared 238028, atelier 14465, g
 # (englishstreetventures/osn#2892, 2026-12-23): it tries the offset a day earlier, then the one a day later. No
 # dependency added. Measured with main at 0cc5cf6ce. The threshold is the measured total.
 # cire/host then has its invite frames' previews counted apart (englishstreetventures/osn#2975, 2026-12-23): each
-# frame but classic loads its preview from a file of its own, so the threshold covers the code the frames share. The
-# whole app grew by @GROWTH@ B: two more files a frame's worth of code moved to, the loader, and the notice for a file that
-# fails. The shared code measured 673136 B, and the threshold is that less 200 B for each of three frames. The
-# per-frame limit is about twice the largest frame's 386 B.
+# frame but classic loads its preview from a file of its own. The whole app goes from 672434 B (main at 058f8b223, same
+# machine) to 673727 B: small files compress worse apart, and the builder gains the wait for a file and the notice for
+# one that fails. The threshold now covers the 673136 B the frames share, less 200 B for each of three frames, with no
+# headroom. The per-frame limit is about twice the largest frame's 386 B.
 cire/host      static  672536 800   # measured 673136 shared
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.

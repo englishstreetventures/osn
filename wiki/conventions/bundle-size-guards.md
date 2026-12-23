@@ -113,7 +113,10 @@ stops a deploy or release:
   and no Cloudflare source says whether the limit counts them — Wrangler's own
   size report leaves them out — so the guard counts them, as each stack's K10
   test does for the bundled API Workers ([[free-tier-limits]]);
-- `bun` missing in `worker` mode;
+- an invite frame with no file of its own, in an app whose row has a per-frame
+  limit, or no frame at all there; in `static` mode, a build with no
+  `dist/.vite/manifest.json`, or one that names a file the build does not hold;
+- `bun` missing in `worker` mode, or with a per-frame limit;
 - a budgets file that is absent, empty or malformed, or has no row for the app.
 
 A warning is acted on the way a failure would be: find what is newly reachable
@@ -196,6 +199,17 @@ touching a threshold. In short:
   that shouldn't have shipped. It separately refuses a source map anywhere
   under `dist`, in either form, because the static assets serve all of it.
 
+  A row with a **per-frame limit** (`cire/host`) is counted in parts here too. A
+  frame is a `src/components/invite/frames/<id>/` with a `preview.tsx`, and its
+  files are the ones the build's manifest names for a module of that folder that
+  something loads with `import()`, stylesheets included. Classic is the default
+  and loads with the builder, so it counts as shared. The rest is held to the
+  threshold plus 200 B a frame (`HOST_FRAME_SHARED_BYTES`). A frame that no
+  `import()` loads is a failure. The guard cannot see a frame that is loaded with
+  `import()` and also imported by other code: the manifest still lists it, as a
+  chunk of a few bytes that points at that code. A test in `cire/host`
+  (`frame-chunks.node.test.ts`) refuses the import.
+
 > [!warning] Known blind spot: inline `<style>`/`<script>` in the HTML
 > `build.inlineStylesheets: "auto"` is Astro's default and is unset in all
 > five static apps, which writes some generated CSS/JS inline into each
@@ -250,7 +264,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | shared 238028 B; largest frame 14465 B | shared 237628 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
-| cire/host | static | 669994 B | 669994 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, and a gift's name offered from its link — see below, and the budgets file for what came between)* |
+| cire/host | static | shared 673136 B; largest frame 386 B | shared 672536 B plus 200 B a frame; one frame 800 B *(see [[#`cire/host` is counted by frame]]; the sections below and the budgets file say what raised it before)* |
 | cire/vendor | static | 218822 B | 218822 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability and quotes in the wedding's own currency — see below, and the budgets file for what came between)* |
 | cire/landing | static | 75016 B | 75016 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes and the brand's marks — see below)* |
 | musubi/landing | static | 35328 B | 35328 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
@@ -1395,6 +1409,38 @@ compress apart, and each names the shared chunks it imports.
 
 *Measured 2026-12-23 — `bun run --cwd cire/invites build` on main at b4c488a19 and
 on the branch, in one worktree: the guard's own lines*
+
+### `cire/host` is counted by frame
+
+The invite builder loads the preview of the frame a wedding uses, each from a
+file of its own ([[cire-invite-builder#Organiser UI]]).
+
+| Part | Before | After |
+|---|---:|---:|
+| the invite builder's own file | 26946 B | 26951 B |
+| gallery: the loaders and the picker's drawings | in the builder | 684 B |
+| atelier | in the builder | 386 B |
+| gala | in the builder | 205 B |
+| shared by every frame | | 673136 B |
+| the whole app | 672434 B, 135 files | 673727 B, 138 files |
+
+With three frames an organiser downloads a little more, not less: the builder and
+the gallery, and the wedding's own frame, come to 689 to 1075 B more than the one
+file did. Small files compress worse apart, and the builder now also holds the
+code that waits for a file and the notice for one that fails. What it buys is
+that the figure no longer grows with the list of frames. A fourth frame, with a
+copy of Atelier's preview and a drawing of its own, put 40 bytes into the builder
+before compression, which is its line in the catalog, and 194 B into the shared
+code, 181 B of it the drawing and the loader in the gallery.
+
+The shared line is that reading less 200 B a frame, with no headroom. The frame
+line, 800 B, is about twice the largest frame: these files are so small that 10%
+over the largest would warn at the first ornament.
+
+*Measured 2026-12-23 — `bunx --bun astro build` in `cire/host` with main's source
+at 058f8b223, with the branch's, and with the fourth frame, in one worktree; then
+`scripts/guard-bundle-size.sh cire/host`, and `gzip -nc` of the files the
+manifest names*
 
 ### The three landing sites set to what main builds
 

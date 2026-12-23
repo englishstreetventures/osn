@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 # Cire invite builder
 
@@ -1370,9 +1370,12 @@ endpoints; `@shared/toast` for feedback, `isAuthExpired` / `redirectToLogin` for
 | `invite/previews.tsx` | `HeroSample`+`HeroPreview` (crop-aware, desktop/phone toggle), `SectionSample`+`SectionPreview`, `DeviceToggle` |
 | `invite/PreviewPane.tsx` | The composed whole-invite preview markup (exports `PreviewPaneProps`) — sticky side pane at wide widths |
 | `invite/NarrowPreview.tsx` | The SAME composed preview below the wide breakpoint, opened by the "Preview" button in the module's view bar with a wave from `@cire/waves`: the Gilded frame (`PreviewFrame`), or Distortion's second view (`?preview-wave=distortion`); the open and close states, focus, Escape and the wave's dynamic import |
-| `invite/DesignPicker.tsx` | Design radiogroup, roving tabindex, `aria-disabled` locked cards, thumbnails |
+| `invite/FramePicker.tsx` | Frame radiogroup, roving tabindex, `aria-disabled` locked cards; each card holds a 120 by 84 px box, and its drawing appears in it once `frames/gallery.tsx` has loaded |
 | `invite/EnvelopePicker.tsx` | Envelope radiogroup ("None", then the `@cire/envelope` catalog) under the design cards: the same card layout and roving tabindex, the premium lock, a stored choice shown switched off, and the notes on why guests would not see it |
-| `invite/frame-layout.ts` | Per-pack structural signature the previews render (hero anchoring, copy alignment, code-entry panel, events rule) — drift-guarded against the catalog |
+| `invite/frames/<id>/preview.tsx` | One frame's `FramePreview` (`frames/frame-preview.ts`): the hero's box and ornament, the copy's alignment, the code-entry card, the events rule |
+| `invite/frames/gallery.tsx` | A loader for each frame's preview but Classic's, and each frame's drawing for the picker; both type-checked against the catalog. Itself loaded on demand |
+| `invite/frames/load.ts` | Loads and remembers previews; Classic's is imported here, so it is always at hand |
+| `invite/frames/shown-frame.ts` | `createShownFrame`: which frame the previews draw while a file is on its way, late or failed |
 | `invite/ImageField.tsx` | Upload/crop/remove per slot, inline per-slot errors, remove confirm lives in the builder |
 | `invite/FaqEditor.tsx` | The FAQ list: add/edit/delete (each an immediate API call), drag and keyboard reorder through `@shared/sortable`, the coalesced order save, the pending flag for the unsaved guard |
 | `invite/InviteMessageCopy.tsx` | The invite message's copy action, in Codes: its own `GET /households` read, the household picker, the composed-message preview, the copy and the owner's mark-sent |
@@ -1530,42 +1533,56 @@ frame uses the hero's phone rectangle, falling back to the desktop crop
 exactly as the guest site does. Tone pickers render **as their surface**
 (swatch buttons on the scoped tokens), not as text-only chips.
 
-**The preview follows the DESIGN PACK too (2026-08-06).** It didn't, for as
-long as there was more than one pack: colours, fonts and copy were exact and
-the layout — the one thing a design pack actually *is* — was a fiction, so
-switching Classic → Gala changed the radio card and nothing else in the
-miniature. `invite/frame-layout.ts` now names each pack's structural signature
-and `HeroSample`/`SectionSample` render it, in all three presentations at once
+**The preview takes the frame's shape too.** Each frame describes, in
+`invite/frames/<id>/preview.tsx`, the few moves that make it itself at 20rem
+wide, and `HeroSample`/`SectionSample` draw them in all three presentations
 (inline cards, sticky pane, narrow preview):
 
-| | `classic` | `gala` |
-|---|---|---|
-| Hero copy | centred in the frame | anchored bottom-left (editorial) |
-| Section copy | centred column | left-aligned |
-| Code entry | full-bleed band | narrow bordered panel, flush left |
-| Events header | heading, then cards | heading closed by a hairline rule |
+| | `classic` | `gala` | `atelier` |
+|---|---|---|---|
+| Hero copy | centred | anchored bottom-left | centred under an arch |
+| Section copy | centred column | left-aligned | centred column |
+| Code entry | full-width band | narrow bordered panel, flush left | centred card with a double border |
+| Events header | heading, then cards | closed by a hairline rule | closed by a hairline rule |
 
-Every row traces to the pack's own markup — gala's hero is `items-start
-justify-end` against classic's centred block, its columns are `text-left`
-against classic's `text-center`, its claim panel is a `max-w-[400px]` bordered
-card rather than a section band, its events header closes with a full-width
-`<hr>`. It is deliberately a **sketch, not a second implementation**: the packs
-in `cire/invites/src/frames/<id>/` own the real markup, and re-rendering it here at
-miniature scale would be a copy to drift. What is described is the handful of
-moves that read at 20rem wide and that an organiser is actually choosing
-between. `frame-layout.test.ts` asserts every catalog id has an entry of its
-own (a KEY-set assertion — comparing stringified shapes would fail the first
-time two packs legitimately shared a signature, and a guard that fails for a
-legitimate reason is a guard that gets deleted), and
-`designLayout()` falls back to `DEFAULT_DESIGN_ID` for an id this build's
-catalog doesn't carry — via `Object.hasOwn`, because a bare lookup resolves
-PROTOTYPE keys, so `constructor`/`__proto__`/`toString` each returned something
-truthy, the `??` never fired, and every field read `undefined`: a fourth,
-unintended shape — the same fallback the guest registry's `resolveDesignId`
-makes, so the two can't disagree about what an unknown id renders as. The pane
-names the pack it is showing ("Gala design"), because the packs differ in
-layout rather than colour: unlabelled, a re-shaped preview reads as a rendering
-glitch instead of the design changing.
+It is a **sketch, not a second implementation**: the packs in
+`cire/invites/src/frames/<id>/` own the real markup, and a copy of it here
+would drift. The pane names the frame it shows ("Gala frame"), because frames
+differ in layout and not in colour: with no name, a preview that changes shape
+reads as a fault.
+
+**Each frame's preview is a file of its own**, so adding a frame adds its
+catalog line to the builder and nothing else. Classic's is the exception: every
+other one falls back to it, so it loads with the builder.
+
+- **On opening**, the builder asks for `frames/gallery.tsx` beside the invite
+  read, and for the frame of an invite it already holds. If the view draws a
+  preview, "Loading invite…" stays until the wedding's own frame is here, for
+  at most 2 seconds; then Classic is drawn until it comes. Codes, and Template
+  and Style on a narrow builder, draw none and never wait.
+- **On choosing a frame**, its file is asked for before the save. The picker
+  follows the saved frame; the preview keeps the old shape and the old name
+  until the new file is here.
+- **When a file fails**, the preview is Classic, named Classic, and a `danger`
+  `Notice` under the builder's heading says so and says to reload. It offers no
+  button: after a release the old address answers with the dashboard page, and
+  the browser keeps that answer for a year (`cire/host/public/_headers`), so
+  asking again gets the same answer. A reload gets the new addresses. A save
+  does not ask again; choosing the frame again does.
+- **An id with no frame** in this build, `constructor` and `__proto__` included,
+  draws Classic's shape under the id, as the guest registry does.
+
+`createShownFrame` is a plain signal set by an effect, and not an async memo: a
+pending read holds the writes that started it
+([[frontend-patterns#Solid 2]]), so with a memo the picker's own choice would
+wait for the file. The saved id goes through a memo first, since an effect runs
+again on every save whether or not the id changed.
+
+Nothing in the portal may import a frame's preview, or the gallery, with a
+static import: that puts it back into code every organiser downloads.
+`frame-chunks.node.test.ts` refuses one, and builds the builder with a fourth
+frame to check what it adds. The size guard counts each frame apart
+([[bundle-size-guards#`cire/host` is counted by frame]]).
 
 **The narrow preview: opened with a wave.** Below `@4xl/builder` there is no
 room for the sticky side pane, and the inline per-section previews only ever
