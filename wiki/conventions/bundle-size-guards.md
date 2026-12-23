@@ -1283,7 +1283,7 @@ total: 692778 B across 137 files.
 
 *Measured 2026-12-24 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
 cire/host build`, which ends with the guard's own total line, on
-`fix/cire-vendor-enquiry-lists` at `944fdc349`. The increase is against the
+`fix/cire-vendor-enquiry-lists` at `abf294826`. The increase is against the
 threshold before it; `main` was not built again.*
 
 ### `@cire/ui`'s toggle Button in the other cire apps
