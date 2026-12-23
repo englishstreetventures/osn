@@ -172,12 +172,12 @@ export function buildSeal(options: SealOptions): Seal {
         scatter();
         releaseAt = 0.16;
       } else if (next === "peel") {
-        const whole = makePiece(rim(r));
-        show([whole]);
         pivot = new Group();
         pivot.position.x = -r;
-        whole.mesh.position.x = r;
-        pivot.add(whole.mesh);
+        for (const whole of pieces) {
+          whole.mesh.position.x = r;
+          pivot.add(whole.mesh);
+        }
         group.add(pivot);
         releaseAt = 0.2;
       } else {

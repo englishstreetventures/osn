@@ -7,13 +7,17 @@ export const KEY_DIRECTION = new Vector3(-0.34, 0.8, 0.84).normalize();
  * The scene's light: a warm key that casts the shadows, a soft fill from the
  * room, and a low light from the right that only foil and lifted paper catch.
  */
-export interface Light {
+export interface LightRig {
   /** Sizes the shadow to a viewport. */
   fit(width: number, height: number): void;
   dispose(): void;
 }
 
-export function createLight(scene: Scene): Light {
+const COARSEST_TEXEL = 0.95;
+
+const texelsFor = (length: number) => (length <= 1024 * COARSEST_TEXEL ? 1024 : 2048);
+
+export function createLight(scene: Scene): LightRig {
   const key = new DirectionalLight(0xfffaf2, 2.05);
   const fill = new HemisphereLight(0xfffaf3, 0xd8c8ae, 1.72);
   const rim = new DirectionalLight(0xffe2b8, 0.35);
@@ -35,13 +39,8 @@ export function createLight(scene: Scene): Light {
       camera.near = reach * 0.6;
       camera.far = reach * 3.4;
       camera.updateProjectionMatrix();
-      const columns = across < reach * 0.7 ? 1024 : 2048;
-      if (mapSize.x !== columns || mapSize.y !== 2048) {
-        mapSize.set(columns, 2048);
-        key.shadow.map?.dispose();
-        key.shadow.map = null;
-      }
-      const texel = Math.max((across * 2) / columns, (reach * 2) / 2048);
+      mapSize.set(texelsFor(across * 2), texelsFor(reach * 2));
+      const texel = Math.max((across * 2) / mapSize.x, (reach * 2) / mapSize.y);
       key.shadow.normalBias = texel * 2.6;
     },
     dispose() {

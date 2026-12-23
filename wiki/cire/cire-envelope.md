@@ -284,7 +284,7 @@ The seal is a placeholder until the owner's references for the real one arrive.
 | Envelope | Warm ivory cotton paper (`#f5f0e6`), portrait on a portrait screen, landscape on a landscape one, a little over half the screen's height, near the middle while sealed. Four sheets a few pixels apart, with a V-shaped mouth, rounded folds and a swell while the card is inside. The surface is a 256-texel tile from fixed seeds, a colour map and a normal map: soft unevenness, fibres and grain |
 | Flap | Lifts from its tip, bends as it comes up and settles flat behind the card |
 | Liner | The open flap's inside and the pocket's back: `--color-surface-raised` with a diagonal hatch in `--color-gold` that shines like foil, inside a margin of bare paper, so it follows the couple's palette |
-| Light | One key light high and a little to the left, whose shadows fall on every sheet, the card and the ground; a soft fill from the sky; a weak light from behind |
+| Light | One key light high and a little to the left, whose shadows fall on every sheet, the card and the ground; a soft fill from the sky; a weak, warm light low on the right, which foil and lifted paper catch |
 | Leaving | Nothing fades: the envelope drops away below the card, and falling wax leaves by the bottom of the screen |
 | Seal (placeholder) | Crimson wax (`#7d1622`), an irregular poured rim, a pressed ring and a raised "C" in `--font-display`. A domed solid, cut so the pieces of a break fill the whole seal, glossy where the die pressed and dull where it broke; its light is a painted matcap. The guest site's link-preview card (`cire/invites/public/link-preview.png`, drawn by `cire/invites/scripts/link-preview.ts`) draws its own flat seal in the same colours: change the two together |
 | Card | The hero, with a 5 px paper edge (`#fbf8f1`) that shrinks to nothing as it fills |
@@ -309,7 +309,7 @@ only for a sealed page, so no other guest downloads `three`. `cire/invites`'s
 `build` runs `scripts/guard-no-scene-in-server.sh` after the bundle-size guard
 and fails if `WebGLRenderer` appears anywhere in `dist/server`.
 
-The scene chunk is **143,209 bytes** gzip (565,151 raw). What the Worker weighs,
+The scene chunk is **143,489 bytes** gzip (565,865 raw). What the Worker weighs,
 and its budget, are in [[bundle-size-guards]].
 
 *Measured 2026-12-24 — `bun run --cwd cire/invites build`, then `bun run scripts/guard-first-load.ts cire/invites`, which prints the chunk's gzip size; `wc -c` on `dist/client/_astro/scene.*.js` for the raw one*

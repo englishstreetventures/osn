@@ -1,9 +1,11 @@
 import {
   BackSide,
   BufferAttribute,
+  BufferGeometry,
   DoubleSide,
   FrontSide,
   Group,
+  type Material,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -25,6 +27,7 @@ import {
   paperTextures,
 } from "./paint";
 import {
+  between,
   createSheet,
   evenStations,
   foldedStations,
@@ -203,8 +206,7 @@ export function buildEnvelope(
     });
   };
 
-  let full = 1;
-  const puff = (u: number, y: number) =>
+  const puff = (u: number, y: number, full: number) =>
     (1 - Math.abs(2 * u - 1) ** 3) *
     (1 - Math.abs((2 * y) / height) ** 3) *
     Math.min(width, height) *
@@ -216,7 +218,7 @@ export function buildEnvelope(
   const upwards = foldedStations(height, 30, FOLD);
   const backHeight = mouthDepth + height * 0.06;
   const back = createSheet(evenStations(1), evenStations(1), (u, v) => [u, v]);
-  back.arrange((u, v, out) => out.set((u - 0.5) * (width - 2), top - backHeight * (1 - v), -0.5));
+  back.arrange((u, v, out) => out.set((u - 0.5) * width, top - backHeight * (1 - v), v - 1));
   const mouth = (u: number) => top - mouthDepth * taper(u, SIDE_ROUND);
   const sides = createSheet(across, upwards, paperUv(width, height));
   const sidesUv = sides.geometry.getAttribute("uv");
@@ -234,16 +236,20 @@ export function buildEnvelope(
     "uv1",
     clearOfCrease(bottom.geometry.getAttribute("position").count),
   );
-  const placeSides: Place = (u, v, out) => {
-    const y = lerp(-top, mouth(u), v);
-    const rise = foldRise(Math.min(fromSides(u), y + top));
-    out.set((u - 0.5) * width, y, DEPTH.SIDES * rise + puff(u, y));
-  };
-  const placeBottom: Place = (u, v, out) => {
-    const y = lerp(-top, bottomTip(u), v);
-    const rise = foldRise(Math.min(fromSides(u) + 1.5, y + top));
-    out.set((u - 0.5) * width, y, DEPTH.BOTTOM * rise + puff(u, y));
-  };
+  const placeSides =
+    (full: number): Place =>
+    (u, v, out) => {
+      const y = lerp(-top, mouth(u), v);
+      const rise = foldRise(Math.min(fromSides(u), y + top));
+      out.set((u - 0.5) * width, y, DEPTH.SIDES * rise + puff(u, y, full));
+    };
+  const placeBottom =
+    (full: number): Place =>
+    (u, v, out) => {
+      const y = lerp(-top, bottomTip(u), v);
+      const rise = foldRise(Math.min(fromSides(u) + 1.5, y + top));
+      out.set((u - 0.5) * width, y, DEPTH.BOTTOM * rise + puff(u, y, full));
+    };
 
   const flapSheet = createSheet(across, evenStations(28), (u, v) => [
     u,
@@ -258,7 +264,7 @@ export function buildEnvelope(
     );
   }
 
-  const meshes: Mesh[] = [];
+  const meshes: Mesh<BufferGeometry, Material>[] = [];
   const add = (sheet: Sheet, material: MeshStandardMaterial, casts = true) => {
     const mesh = new Mesh(sheet.geometry, material);
     mesh.castShadow = casts;
@@ -300,7 +306,8 @@ export function buildEnvelope(
       BackSide,
     ),
   );
-  const outer = new Mesh(flapSheet.geometry.clone(), paper);
+  const outer = new Mesh(new BufferGeometry(), paper);
+  outer.geometry.setIndex(flapSheet.geometry.getIndex());
   outer.geometry.setAttribute("position", flapSheet.geometry.getAttribute("position"));
   outer.geometry.setAttribute("uv", flapUv);
   outer.geometry.setAttribute("uv1", clearOfCrease(flapUv.count));
@@ -331,11 +338,15 @@ export function buildEnvelope(
   const sealAt = top - layout.sealY;
   const supple = sealAt - layout.sealRadius * 0.95;
 
-  const setFlap = ({ angle, curl, twist }: FlapPose) => {
+  let flapPose: FlapPose | null = null;
+  const setFlap = (next: FlapPose) => {
+    const { angle, curl, twist } = next;
+    if (flapPose?.angle === angle && flapPose.curl === curl && flapPose.twist === twist) return;
+    flapPose = next;
     const closed = 1 - clamp01(angle / 1.1);
     const lay = (s: number, u: number) => {
       const bent = bendPaper(s, Math.min(Math.PI, angle + twist * (u - 0.5)), curl, supple);
-      const lift = closed * (DEPTH.FLAP * foldRise(s) + puff(u, top - s));
+      const lift = closed * (DEPTH.FLAP * foldRise(s) + puff(u, top - s, 1));
       return {
         y: top - bent.along + Math.sin(bent.angle) * lift,
         z: bent.out + Math.cos(bent.angle) * lift,
@@ -355,12 +366,9 @@ export function buildEnvelope(
     flap.rotation.x = -under.angle;
   };
 
-  const setFill = (next: number) => {
-    full = next;
-    sides.arrange(placeSides);
-    bottom.arrange(placeBottom);
-  };
-  setFill(1);
+  const fillSides = between(sides, placeSides(0), placeSides(1));
+  const fillBottom = between(bottom, placeBottom(0), placeBottom(1));
+  let full = 1;
   setFlap({ angle: 0, curl: 0, twist: 0 });
 
   return {
@@ -368,12 +376,15 @@ export function buildEnvelope(
     flap,
     setFlap,
     setFill(next) {
-      if (Math.abs(next - full) > 0.004) setFill(next);
+      if (next === full) return;
+      full = next;
+      fillSides(full);
+      fillBottom(full);
     },
     dispose() {
       for (const mesh of [...meshes, table, contact]) {
         mesh.geometry.dispose();
-        (mesh.material as MeshStandardMaterial).dispose();
+        mesh.material.dispose();
       }
       for (const t of textures) t.dispose();
     },

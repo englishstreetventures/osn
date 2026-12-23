@@ -57,6 +57,7 @@ const PHASE_S = {
 } satisfies Record<Phase, number>;
 const LEAN = -0.13;
 const LEAN_DROPPED = -0.3;
+const isDevelopment = (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV === true;
 
 export interface EnvelopeSceneOptions {
   /** The live hero the card is drawn from, looked up again when the card is redrawn. */
@@ -129,6 +130,7 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
   let armed = false;
   let released = false;
   let fresh = true;
+  let painted = false;
   let landWaitFrom = -1;
   let lastFrame = -1;
   let loop = 0;
@@ -168,8 +170,6 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
 
   const buildPaper = () => {
     envelope?.group.removeFromParent();
-    envelope?.dispose();
-    seal?.dispose();
     layout = envelopeLayout(viewport.width, viewport.height);
     envelope = buildEnvelope(
       layout,
@@ -375,9 +375,11 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     renderer.setPixelRatio(viewport.dpr);
     renderer.setSize(viewport.width, viewport.height, false);
     fitCamera();
+    const outgrown = phase === "sealed" ? [seal, envelope] : [];
     if (phase === "sealed") buildPaper();
+    draw();
+    for (const old of outgrown) old?.dispose();
     void card?.refresh(viewport);
-    requestDraw();
   };
 
   const onResize = () => {
@@ -392,8 +394,8 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     if (disposed) throw new Error("envelope: disposed");
 
     viewport = measure();
-    renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
-    renderer.debug.checkShaderErrors = false;
+    renderer = new WebGLRenderer({ canvas, alpha: true, antialias: viewport.dpr < 2 });
+    renderer.debug.checkShaderErrors = isDevelopment;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
     renderer.setClearColor(0x000000, 0);
@@ -407,13 +409,17 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
       hero: options.hero,
       blobUrl: options.blobUrl,
       viewport,
-      onUpload: draw,
+      onUpload: () => {
+        if (painted) requestDraw();
+      },
     });
     cardPaper = createCardPaper(card.texture);
     scene.add(cardPaper.group);
+    renderer.compile(scene, camera);
     await card.firstUpload;
     if (disposed) throw new Error("envelope: disposed");
     draw();
+    painted = true;
   })();
 
   const dispose = () => {

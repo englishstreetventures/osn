@@ -11,6 +11,28 @@ export interface Sheet {
 }
 
 /**
+ * Lays the sheet at `from` and at `to`, and returns a way to set it any part of
+ * the way between them, 0 to 1. Every point has to move in a straight line.
+ */
+export function between(sheet: Sheet, from: Place, to: Place): (part: number) => void {
+  const position = sheet.geometry.getAttribute("position");
+  const poses = [from, to].map((place) => {
+    sheet.arrange(place);
+    const normal = sheet.geometry.getAttribute("normal");
+    return [Float32Array.from(position.array), Float32Array.from(normal.array)] as const;
+  });
+  const [start, end] = poses as [(typeof poses)[0], (typeof poses)[0]];
+  return (part) => {
+    const live = [position, sheet.geometry.getAttribute("normal")];
+    live.forEach((attribute, which) => {
+      const [a, b] = [start[which]!, end[which]!];
+      for (let i = 0; i < a.length; i++) attribute.array[i] = a[i]! + (b[i]! - a[i]!) * part;
+      attribute.needsUpdate = true;
+    });
+  };
+}
+
+/**
  * Where a grid's lines fall along a side `length` units long: `count` even
  * steps, with extra lines inside `fold` units of each end so a folded edge
  * rounds over instead of breaking at one line.

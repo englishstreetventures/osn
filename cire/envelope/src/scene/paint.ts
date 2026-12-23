@@ -277,8 +277,8 @@ type WaxSurface = "pressed" | "broken";
 
 const matcaps = new Map<WaxSurface, HTMLCanvasElement>();
 
-function drawWaxMatcap(wear: WaxSurface): HTMLCanvasElement {
-  const size = MATCAP_TEXELS[wear];
+function drawWaxMatcap(finish: WaxSurface): HTMLCanvasElement {
+  const size = MATCAP_TEXELS[finish];
   const ctx = surface(size, size, true);
   const image = ctx.createImageData(size, size);
   const wax = [1, 3, 5].map((i) => toLinear(Number.parseInt(SEAL_WAX.slice(i, i + 2), 16)));
@@ -294,7 +294,7 @@ function drawWaxMatcap(wear: WaxSurface): HTMLCanvasElement {
       const [rx, ry] = [2 * x * z, 2 * y * z];
       const front = 1 / (1 + Math.exp((0.42 - z) / 0.05));
       const sheen =
-        (wear === "broken" ? 0.08 : 1) *
+        (finish === "broken" ? 0.08 : 1) *
         (front * 0.5 * pane(rx, -0.4, 0.2, 0.075) * pane(ry, 0.66, 0.16, 0.075) +
           0.05 * pane(rx, 0.78, 0.1, 0.09) * pane(ry, -0.1, 0.5, 0.1));
       const edge = (1 - z) ** 3;
@@ -313,9 +313,9 @@ function drawWaxMatcap(wear: WaxSurface): HTMLCanvasElement {
 }
 
 /** How wax takes the room's light, by the way each part of it faces: glossy where pressed, dull where broken. */
-export function waxMatcap(wear: WaxSurface): CanvasTexture {
-  const drawn = matcaps.get(wear) ?? drawWaxMatcap(wear);
-  matcaps.set(wear, drawn);
+export function waxMatcap(finish: WaxSurface): CanvasTexture {
+  const drawn = matcaps.get(finish) ?? drawWaxMatcap(finish);
+  matcaps.set(finish, drawn);
   const tex = texture(drawn, "colour");
   tex.minFilter = LinearFilter;
   tex.generateMipmaps = false;
@@ -328,12 +328,26 @@ export interface DieMark {
   readonly tint: CanvasTexture;
 }
 
+interface DrawnDie {
+  readonly relief: HTMLCanvasElement;
+  readonly tint: HTMLCanvasElement;
+}
+
+const dies = new Map<string, DrawnDie>();
+
 /**
  * What the die pressed into the wax, across the whole seal: a fine ring, the
  * letter raised inside it, and the wax's own slight unevenness. The
  * placeholder die is a "C" in the invite's display face.
  */
 export function dieMark(letter: string, font: string): DieMark {
+  const key = `${letter} ${font}`;
+  const drawn = dies.get(key) ?? drawDie(letter, font);
+  dies.set(key, drawn);
+  return { relief: texture(drawn.relief, "data"), tint: texture(drawn.tint, "colour") };
+}
+
+function drawDie(letter: string, font: string): DrawnDie {
   const size = RELIEF_TEXELS;
   const c = size / 2;
   const stamp = (blur: number) => {
@@ -374,8 +388,5 @@ export function dieMark(letter: string, font: string): DieMark {
     image.data[i * 4 + 3] = 255;
   }
   tint.putImageData(image, 0, 0);
-  return {
-    relief: texture(normalMap(height, size, 0.5), "data"),
-    tint: texture(tint.canvas, "colour"),
-  };
+  return { relief: normalMap(height, size, 0.5), tint: tint.canvas };
 }
