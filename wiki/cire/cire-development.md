@@ -340,45 +340,25 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
 
 Four cire packages check their shipped source under a narrower config than their
 tests, so the compiler rejects what the runtime lacks. Each package's `typecheck`
-script runs both configs with `bun check`, and the test config sits at `tests/tsconfig.json` so
+script runs both configs with `bun check` (`@cire/invites` checks its source with
+`tsc` through `scripts/astro-typecheck.ts`), and the test config sits at `tests/tsconfig.json` so
 the editor finds it for test files (see [[testing-patterns#Rules]]).
 
 | Package | `tsconfig.json` (shipped source) | `tests/tsconfig.json` |
 |---|---|---|
-| `@cire/api` | The Worker: Workers types and `node` types (the `node:` modules `nodejs_compat` serves), never Bun's; `lib` ES2023 plus `ES2024.Collection` and `ESNext.TypedArrays`. Leaves out `src/local.ts`, `src/db/setup.ts` and `src/db/local-d1.ts`, which only run under Bun. `declaration` off ([[#Declaration output is off in cire-api]]) | Swaps `node` for `bun-types`; includes the tests, `src/local.ts`, `src/db/setup.ts` and `src/aot-globals.d.ts`; inherits `declaration` off |
+| `@cire/api` | The Worker: Workers types and `node` types (the `node:` modules `nodejs_compat` serves), never Bun's; `lib` ES2023 plus `ES2024.Collection` and `ESNext.TypedArrays`. Leaves out `src/local.ts`, `src/db/setup.ts` and `src/db/local-d1.ts`, which only run under Bun. `declaration` off ([[#Declaration output is off]]) | Swaps `node` for `bun-types`; includes the tests, `src/local.ts`, `src/db/setup.ts` and `src/aot-globals.d.ts`; inherits `declaration` off |
 | `@cire/invites` | `lib` ES2022 + DOM, set in the file rather than inherited, which the browser floor in the root `.browserslistrc` implements (see [[frontend-patterns#Supported browsers]]) | `lib` ES2023, for `toSorted` and `toReversed` in tests; also includes `scripts/`, whose scripts (such as `scripts/favicon.ts` and `scripts/link-preview.ts`, `bun run link-preview`) are run by hand under Bun, never in the Worker |
 | `@cire/dietary`, `@cire/theme` | `lib` ES2022 and no ambient types, the guest site's floor (see [[#The guest site's packages]]) | `lib` ES2023 and `bun-types`, for `bun:test`, `node:fs` and `toSorted` in tests |
 
 No config adds `ESNext`, `ESNext.Date`, `ESNext.Intl` or `ESNext.Temporal` to `lib`: `Temporal` and its types come from `@shared/temporal`, and with no global type a `Temporal` used without the import fails type-check ([[dates-and-times#Types]]).
 
-### Declaration output is off in cire-api
+### Declaration output is off
 
-`cire/api/tsconfig.json` sets `declaration` and `declarationMap` to `false`,
-and `tests/tsconfig.json` inherits it. `shared/typescript-config/base.json`
-leaves both off as well, for every package. No config in the repository emits
-(`noEmit` is on in `base.json`), so `declaration` would only add declaration
-diagnostics: across the packages, TS2883 on each export whose inferred type
-comes from `temporal-spec`, and more in cire-api. With it on, `bun check` prints the inferred Elysia type of every
-exported route factory (`createUpgradeRoutes` and the other 72). Bun gives each
-checking task a fixed 3 MB of stack, and in some task orders printing one of
-those types runs past it: Bun reports `ran out of stack in <file>. This is a
-bug in Bun: errors in this file may be missing.` and exits 1. Which file depends
-on how Bun's threads reach the types, so the name moves between runs
-(`upgrade.ts`, `vendor-portal.ts`, `organiser-settings.ts`, `rsvp.ts`), and a
-run with fewer threads hits it more often. Before turning `declaration` back
-on, give the exported route factories explicit return types.
-
-With `declaration` on, `bun check --no-script --threads=2` in `cire/api` ran
-out of stack in **6, 11 and 13 runs of 30** in three sets; with it off, in
-**0 of 30** in each of three sets. A file holding only
-`export const probe = createUpgradeRoutes(db, o, d)` runs out of stack on every
-run with it on, `--threads=1` included, and passes with it off, at 107 KB of
-stack.
-
-*Measured 2026-12-16 — Bun 1.4.5 on macOS arm64; the on runs with
-`--declaration=true --declarationMap=true` added, the off runs on the branch's
-config or with `--declaration=false --declarationMap=false`; `--timing` prints
-the stack figure*
+`shared/typescript-config/base.json` leaves `declaration` and `declarationMap`
+off, and `@cire/api` inherits that. No script in the repository emits
+declarations and `noEmit` is on in `base.json`, so `declaration` would only add
+diagnostics: TS2883 on an export whose inferred type names a package the
+importing project cannot name, most often `temporal-spec`. Leave it off.
 
 CI's Type Check job runs both of its steps through
 [`scripts/surface-out-of-stack.sh`](../../scripts/surface-out-of-stack.sh):

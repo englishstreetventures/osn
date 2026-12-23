@@ -231,7 +231,7 @@ test("throws on a file it cannot parse, rather than reading it as empty", () => 
   expect(() => compareConfigs(BASE, "[]", NO_RENAMES)).toThrow();
 });
 
-type Run = { readonly exitCode: number; readonly output: string };
+type Run = { readonly exitCode: number | null; readonly output: string };
 
 function repository(files: Readonly<Record<string, string>>) {
   const root = mkdtempSync(join(tmpdir(), "landmines-allowlist-"));
