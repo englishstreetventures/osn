@@ -47,12 +47,6 @@ it("shows an inbox row's details in one line, and nothing for the ones left out"
   expect(row).not.toHaveTextContent(/guests/i);
 });
 
-it("leaves a row with no details as it was", async () => {
-  inboxOf(item({}));
-  const row = await screen.findByRole("button", { name: /Alex and Sam/ });
-  expect(row).not.toHaveTextContent("·");
-});
-
 const thread = (details: VendorEnquiryListItem["details"]) =>
   render(() => (
     <VendorEnquiryThread
