@@ -9,7 +9,7 @@ import {
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 
 type Tier = "unit" | "browser" | "e2e";
@@ -59,7 +59,7 @@ interface Progress {
   cut: boolean;
 }
 
-const root = process.cwd();
+let root = process.cwd();
 const scratch = mkdtempSync(join(tmpdir(), "repeat-changed-tests-"));
 let reports = 0;
 
@@ -118,9 +118,10 @@ const execute = (
       cut = true;
       if (group === undefined) return;
       signal(group, "SIGTERM");
-      const until = performance.now() + graceSeconds * 1000;
-      // oxlint-disable-next-line no-await-in-loop
-      while (alive(group) && performance.now() < until) await Bun.sleep(100);
+      for (let waits = 0; waits < graceSeconds * 10 && alive(group); waits += 1) {
+        // oxlint-disable-next-line no-await-in-loop
+        await Bun.sleep(100);
+      }
       signal(group, "SIGKILL");
       finish(1);
     }, cutSeconds * 1000);
@@ -161,7 +162,14 @@ const casesIn = (xml: string) =>
     },
   );
 
-const NOTHING_MATCHED = /did not match any test files|No test files found/;
+const BUN_MATCHED_NOTHING =
+  /^(The following filters did not match any test files in |Test filter ".*" had no matches in )/m;
+const BUN_LOAD_ERROR = /^\s*\d+ errors?$/m;
+
+const matchedNothing = (suite: Suite, xml: string | null, output: string): boolean =>
+  suite.runner === "bun"
+    ? xml === null && BUN_MATCHED_NOTHING.test(output) && !BUN_LOAD_ERROR.test(output)
+    : xml !== null && xml.includes("</testsuites>") && casesIn(xml).length === 0;
 
 const runTests = async (suite: Suite, cutSeconds: number): Promise<Outcome> => {
   reports += 1;
@@ -190,22 +198,55 @@ const runTests = async (suite: Suite, cutSeconds: number): Promise<Outcome> => {
       cut,
     };
   }
-  const cases = existsSync(report) ? casesIn(readFileSync(report, "utf8")) : [];
+  const xml = existsSync(report) ? readFileSync(report, "utf8") : null;
+  const cases = casesIn(xml ?? "");
+  const listed = new Set(suite.files);
+  const known = new Set(
+    cases.map((one) => join(suite.dir, one.file)).filter((file) => existsSync(join(root, file))),
+  );
   for (const one of cases) {
     if (!one.skipped) ran.add(join(suite.dir, one.file));
   }
-  if (status === 0) return { ran, failures: [], output, cut };
-  const failures = cases
-    .filter((one) => one.failed)
-    .map((one) => `${join(suite.dir, one.file)} > ${one.name}`);
-  if (failures.length > 0) return { ran, failures, output, cut };
-  if (cases.length === 0 && NOTHING_MATCHED.test(output)) return { ran, failures: [], output, cut };
-  return {
+  const fail = (what: string): Outcome => ({
     ran,
-    failures: [`${suite.files.join(", ")}: exited ${status} without naming a failing test`],
+    failures: [`${suite.files.join(", ")}: ${what}`],
     output,
     cut,
-  };
+  });
+  if (status === 0) {
+    return xml === null ? fail("exited 0 and wrote no report") : { ran, failures: [], output, cut };
+  }
+  const failed = cases.filter((one) => one.failed);
+  const ours = failed.filter((one) => {
+    const file = join(suite.dir, one.file);
+    return listed.has(file) || !known.has(file);
+  });
+  if (ours.length > 0) {
+    return {
+      ran,
+      failures: ours.map((one) => `${join(suite.dir, one.file)} > ${one.name}`),
+      output,
+      cut,
+    };
+  }
+  if (failed.length > 0 || matchedNothing(suite, xml, output)) {
+    return { ran, failures: [], output, cut };
+  }
+  return fail(`exited ${status} without naming a failing test`);
+};
+
+interface Flow {
+  readonly flow: string;
+  readonly status: string;
+}
+
+const flowsIn = (path: string): readonly Flow[] | null => {
+  if (!existsSync(path)) return null;
+  try {
+    return (JSON.parse(readFileSync(path, "utf8")) as { readonly flows: readonly Flow[] }).flows;
+  } catch {
+    return null;
+  }
 };
 
 const runFlows = async (suite: Suite, cutSeconds: number, round: number): Promise<Outcome> => {
@@ -217,35 +258,29 @@ const runFlows = async (suite: Suite, cutSeconds: number, round: number): Promis
     E2E_GRACE_SECONDS,
   );
   const artifacts = join(root, "e2e-artifacts");
-  const results = join(artifacts, "results.json");
-  const flows = existsSync(results)
-    ? (
-        JSON.parse(readFileSync(results, "utf8")) as {
-          readonly flows: readonly { readonly flow: string; readonly status: string }[];
-        }
-      ).flows
-    : [];
+  const flows = flowsIn(join(artifacts, "results.json"));
   if (existsSync(artifacts)) {
     const kept = join(root, "repeat-e2e-artifacts", `run-${round}`);
     rmSync(kept, { recursive: true, force: true });
     mkdirSync(dirname(kept), { recursive: true });
     renameSync(artifacts, kept);
   }
-  const ran = new Set(flows.length > 0 ? suite.files : []);
-  if (cut) return { ran, failures: [`flows: cut at their ${cutSeconds} s limit`], output, cut };
-  if (status === 0) return { ran, failures: [], output, cut };
+  const played = new Set(
+    (flows ?? []).filter((one) => one.status !== "skipped").map((one) => one.flow),
+  );
+  const ran = new Set(suite.files.filter((file) => played.has(basename(file, ".flow.ts"))));
+  const fail = (what: string): Outcome => ({ ran, failures: [`flows: ${what}`], output, cut });
+  if (cut) return fail(`cut at their ${cutSeconds} s limit`);
+  if (status === 0) {
+    return flows === null
+      ? fail("exited 0 and wrote no results")
+      : { ran, failures: [], output, cut };
+  }
+  if (flows === null || flows.length === 0) return fail("the stack did not start, so no flow ran");
   const failed = flows.filter((one) => one.status !== "passed" && one.status !== "skipped");
-  if (failed.length > 0) return { ran, failures: failed.map((one) => one.flow), output, cut };
-  return {
-    ran,
-    failures: [
-      flows.length === 0
-        ? "flows: the stack did not start, so no flow ran"
-        : `flows: exited ${status} without naming a failing flow`,
-    ],
-    output,
-    cut,
-  };
+  return failed.length > 0
+    ? { ran, failures: failed.map((one) => one.flow), output, cut }
+    : fail(`exited ${status} without naming a failing flow`);
 };
 
 const packageOf = (file: string): string | null => {
@@ -266,6 +301,9 @@ const filesFor = (tier: Tier, base: string | undefined): readonly string[] => {
     const all = JSON.parse(process.env.REPEAT_FILES ?? "{}") as Partial<Record<Tier, string[]>>;
     return all[tier] ?? [];
   }
+  const top = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], { cwd: root });
+  if (top.exitCode !== 0) throw new Error(top.stderr.toString());
+  root = top.stdout.toString().trimEnd();
   const diff = Bun.spawnSync(["git", "diff", "-M", "-z", "--name-status", `${base}...HEAD`], {
     cwd: root,
   });
@@ -411,8 +449,8 @@ export const main = async (): Promise<number> => {
         left = [];
         break;
       }
-      const failed = outcome.failures.length > 0;
-      const claimed = failed ? left : left.filter((file) => outcome.ran.has(file));
+      const seen = left.filter((file) => outcome.ran.has(file));
+      const claimed = outcome.failures.length > 0 && seen.length === 0 ? left : seen;
       if (claimed.length === 0) continue;
       progress.suite = { ...progress.suite, files: claimed };
       record(progress, 1, true, outcome);
@@ -435,7 +473,18 @@ export const main = async (): Promise<number> => {
       // oxlint-disable-next-line no-await-in-loop
       const outcomes = await Promise.all(numbers.map((run) => runSuite(progress, run)));
       for (const [i, outcome] of outcomes.entries()) {
-        if (outcome !== null) record(progress, numbers[i] ?? 0, together === 1, outcome);
+        if (outcome === null) continue;
+        const missed =
+          outcome.failures.length > 0
+            ? []
+            : progress.suite.files.filter((file) => !outcome.ran.has(file));
+        record(progress, numbers[i] ?? 0, together === 1, {
+          ...outcome,
+          failures: [
+            ...outcome.failures,
+            ...missed.map((file) => `${file}: ran before, and no test of it ran this time`),
+          ],
+        });
       }
     }
   }
@@ -451,7 +500,8 @@ export const main = async (): Promise<number> => {
   for (const line of lines) annotate("error", line);
   const done = all.length === 0 ? 0 : Math.min(...all.map((progress) => progress.runs));
   const verdict = `${tier}: ${done} of ${rounds} rounds of ${files.length - unrun.length} changed test files, ${lines.length} failing`;
-  say(verdict);
+  if (done < rounds && lines.length === 0 && all.length > 0) annotate("notice", verdict);
+  else say(verdict);
   if (process.env.GITHUB_STEP_SUMMARY) {
     const detail = [...lines, ...unrun.map((file) => `Not repeated, no test ran: ${file}`)].join(
       "\n",

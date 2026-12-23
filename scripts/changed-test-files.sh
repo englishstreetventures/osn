@@ -10,7 +10,9 @@
 #   {"unit":["a/tests/b.test.ts"],"browser":[...],"e2e":[...]}
 #
 # A deleted file and a pure rename are left out; a renamed and edited file is
-# listed by its new path. Whether a listed file really runs is for the runner
+# listed by its new path. Tests that a command of their own runs are left out:
+# `*.test.sh`, `*.e2e.ts`, `*.slow.ts`, `*.tear.ts`, and the flows outside
+# tools/e2e/tests/flows/. Whether a listed file really runs is for the runner
 # to see: many D1 files look like unit tests here and skip themselves there.
 #
 # Exit: 0 with the JSON; 1 when the input is not `-z --name-status` output.
@@ -34,6 +36,7 @@ field() {
 }
 
 listed=()
+status=""
 while IFS= read -r -d '' status; do
   path=""
   field path
@@ -46,6 +49,10 @@ while IFS= read -r -d '' status; do
   tier=$(tier_of "$path")
   [ -z "$tier" ] || listed+=("$tier" "$path")
 done
+if [ -n "$status" ]; then
+  echo "error: input does not end in a NUL; pass \`git diff -M -z --name-status\` output" >&2
+  exit 1
+fi
 
 jq -cn '[$ARGS.positional | range(0; length; 2) as $i | {tier: .[$i], path: .[$i + 1]}]
   | group_by(.tier) | map({(.[0].tier): map(.path)}) | add // {}' \

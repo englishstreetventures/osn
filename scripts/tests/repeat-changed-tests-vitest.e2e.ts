@@ -20,7 +20,11 @@ afterAll(() => {
 
 const vitest = (body: string) => `import { expect, test } from "vitest"; ${body}`;
 
-const repeat = (name: string, tests: Readonly<Record<string, string>>) => {
+const repeat = (
+  name: string,
+  tests: Readonly<Record<string, string>>,
+  unlisted: Readonly<Record<string, string>> = {},
+) => {
   const at = join(scratch, name);
   const pkg = join(at, "pkg");
   mkdirSync(join(pkg, "tests"), { recursive: true });
@@ -40,11 +44,12 @@ const repeat = (name: string, tests: Readonly<Record<string, string>>) => {
     join(pkg, "vitest.config.ts"),
     `import { defineConfig } from "vitest/config";
 export default defineConfig({ test: { projects: [
-  { test: { name: "unit", include: ["tests/**/*.test.ts"], exclude: ["tests/repo.test.ts"] } },
+  { test: { name: "unit", include: ["tests/**/*.test.{ts,tsx}"], exclude: ["tests/repo.test.ts"] } },
   { test: { name: "repo", include: ["tests/repo.test.ts"] } },
 ] } });`,
   );
-  for (const [file, body] of Object.entries(tests)) writeFileSync(join(pkg, "tests", file), body);
+  for (const [file, body] of Object.entries({ ...tests, ...unlisted }))
+    writeFileSync(join(pkg, "tests", file), body);
   const result = Bun.spawnSync(
     [process.execPath, SCRIPT, "--tier", "unit", "--rounds", "4", "--build-command", "true"],
     {
@@ -74,6 +79,28 @@ describe("repeat-changed-tests.ts on real Vitest", () => {
     expect(said).toEqual(["unit: 4 of 4 rounds of 2 changed test files, 0 failing"]);
   });
 
+  test("a file the change does not touch neither runs nor counts, one whose name extends a listed file's included", () => {
+    const { exitCode, output } = repeat(
+      "siblings",
+      { "a.test.ts": vitest('test("a", () => {});') },
+      {
+        "other.test.ts": vitest('test("other", () => { console.log("OTHER RAN"); });'),
+        "a.test.tsx": vitest('test("clash", () => { expect(1).toBe(2); });'),
+      },
+    );
+    expect(exitCode, output).toBe(0);
+    expect(output).not.toContain("OTHER RAN");
+  });
+
+  test("a file whose tests skip themselves after the first run fails", () => {
+    const { exitCode, output } = repeat("hides", {
+      "hides.test.ts": vitest(
+        'import { appendFileSync, readFileSync } from "node:fs"; appendFileSync("../count", "x"); test.skipIf(readFileSync("../count", "utf8").length > 1)("hides", () => {});',
+      ),
+    });
+    expect(exitCode, output).toBe(1);
+  });
+
   test("a file whose tests are all skipped is named, beside one that runs", () => {
     const { exitCode, output, said } = repeat("skipped", {
       "ok.test.ts": vitest('test("ok", () => {});'),
@@ -83,7 +110,7 @@ describe("repeat-changed-tests.ts on real Vitest", () => {
     expect(said).toContain("::notice::Not repeated, no test ran: pkg/tests/later.test.ts");
   });
 
-  test("a test that fails one run in two fails, with its count", () => {
+  test("a test that fails its first run only fails, with its count", () => {
     const { exitCode, output, said } = repeat("flaky", {
       "flaky.test.ts": vitest(
         `import { appendFileSync, readFileSync } from "node:fs"; test("settles", () => { appendFileSync("../count", "x"); expect(readFileSync("../count", "utf8").length).not.toBe(1); });`,

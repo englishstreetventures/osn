@@ -66,7 +66,10 @@ interface Job {
   readonly "continue-on-error"?: boolean | string;
   readonly strategy?: {
     readonly "fail-fast"?: boolean;
-    readonly matrix?: { readonly include?: readonly Record<string, string | number>[] };
+    readonly matrix?: {
+      readonly include?: readonly Record<string, string | number>[];
+      readonly tier?: string;
+    };
   };
 }
 
@@ -3138,6 +3141,16 @@ ${listing?.run ?? "exit 9"}`;
 
   test("the file list reaches the runner through the environment, never inside the script", () => {
     const step = stepsOf(job).find((one) => one.run?.includes("repeat-changed-tests.ts"));
+    expect(step?.if).toBeUndefined();
+    expect(job?.strategy?.matrix).toEqual({
+      tier: "${{ fromJSON(needs.changes.outputs.repeat-tiers) }}",
+    });
+    expect(ci.jobs.changes?.outputs).toMatchObject({
+      "repeat-tiers": "${{ steps.repeat.outputs.repeat-tiers }}",
+      "repeat-files": "${{ steps.repeat.outputs.repeat-files }}",
+    });
+    const upload = stepsOf(job).find((one) => one.with?.path === "repeat-e2e-artifacts/");
+    expect(upload?.if).toBe("always() && matrix.tier == 'e2e'");
     expect(step?.run).not.toContain("${{");
     expect(step?.env).toEqual({
       TIER: "${{ matrix.tier }}",

@@ -46,7 +46,7 @@ describe("changed-test-files.sh", () => {
     });
   });
 
-  test("leaves out a deleted test, a pure rename, a helper and source", () => {
+  test("leaves out a deleted test, a pure rename, a helper, source, and a test some other command runs", () => {
     expect(
       files(
         "D",
@@ -58,6 +58,14 @@ describe("changed-test-files.sh", () => {
         "cire/api/tests/test-helpers/db.ts",
         "M",
         "cire/api/src/app.ts",
+        "M",
+        "scripts/tests/a.test.sh",
+        "M",
+        "scripts/tests/a-vitest.e2e.ts",
+        "M",
+        "scripts/tests/a.slow.ts",
+        "M",
+        "tools/e2e/tests/perf/a.flow.ts",
       ),
     ).toEqual({});
   });
@@ -111,5 +119,6 @@ describe("changed-test-files.sh", () => {
   test("prints an empty object for no input, and fails on a status with no path", () => {
     expect(list("")).toEqual({ exitCode: 0, output: "{}\n" });
     expect(list("M\0").exitCode).not.toBe(0);
+    expect(list("M\ta/tests/b.test.ts\n").exitCode).not.toBe(0);
   });
 });

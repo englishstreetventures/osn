@@ -291,7 +291,7 @@ describe("repeat-changed-tests.ts", () => {
     expect(summary).toMatch(/^````text\n[\s\S]*draws <img src=x> and ```[\s\S]*\n````$/m);
   });
 
-  test("the time cap ends after a whole round, passes, and says how many rounds ran", async () => {
+  test("a time cap already spent ends after the first round, passes, and says how many rounds ran", async () => {
     const at = repo({ "pkg/tests/a.test.ts": PASS });
     const { exitCode, output } = await run(
       at,
@@ -326,16 +326,19 @@ describe("repeat-changed-tests.ts", () => {
       const root = "../..";
       appendFileSync(root + "/runs", "x"); const n = readFileSync(root + "/runs", "utf8").length;
       rmSync(root + "/e2e-artifacts", { recursive: true, force: true }); mkdirSync(root + "/e2e-artifacts");
+      writeFileSync(root + "/argv", JSON.stringify(process.argv.slice(2)));
       const results = (status: string) => writeFileSync(root + "/e2e-artifacts/results.json", JSON.stringify({ flows: [{ flow: "opens the invite", status }] }));
       ${body}`,
-    "tools/e2e/tests/flows/a.flow.ts": "",
+    "tools/e2e/tests/flows/opens the invite.flow.ts": "",
   });
 
   test("a flow that fails its first run and then passes fails the step and keeps the failed run's artifacts", async () => {
     const at = repo(
       launcher('results(n === 1 ? "failed" : "passed"); process.exit(n === 1 ? 1 : 0);'),
     );
-    const { exitCode, output } = await run(at, "e2e", ["tools/e2e/tests/flows/a.flow.ts"]);
+    const { exitCode, output } = await run(at, "e2e", [
+      "tools/e2e/tests/flows/opens the invite.flow.ts",
+    ]);
     expect(exitCode, output).toBe(1);
     expect(output).toContain("opens the invite");
     expect(output).toContain("failed 1 of 3 runs");
@@ -356,7 +359,7 @@ describe("repeat-changed-tests.ts", () => {
     const { exitCode, output } = await run(
       at,
       "e2e",
-      ["tools/e2e/tests/flows/a.flow.ts"],
+      ["tools/e2e/tests/flows/opens the invite.flow.ts"],
       "--cut-seconds",
       "3",
     );
@@ -365,9 +368,203 @@ describe("repeat-changed-tests.ts", () => {
     expect(() => process.kill(pid, 0)).toThrow();
   });
 
+  test("a file that ran once and then runs no test fails the run it missed", async () => {
+    const at = repo({
+      "pkg/tests/exits.test.ts": `${countTo(join(scratch, "exits-count"))} import { expect, test } from "bun:test"; test("leaves", () => { if (n > 1) process.exit(0); }); test("is broken later", () => { expect(n).toBe(1); });`,
+      "pkg/tests/skips.test.ts": `${countTo(join(scratch, "skips-count"))} import { test } from "bun:test"; test.skipIf(n > 1)("hides", () => {});`,
+    });
+    for (const file of ["pkg/tests/exits.test.ts", "pkg/tests/skips.test.ts"]) {
+      const { exitCode, output } = await run(at, "unit", [file], "--rounds", "3", "--copies", "1");
+      expect(exitCode, output).toBe(1);
+      expect(output).toMatch(new RegExp(`${file}: .*failed 2 of 3 runs`));
+    }
+  });
+
+  test("a run that exits 0 and writes no report fails", async () => {
+    const at = repo({
+      "pkg/tests/exits.test.ts":
+        'import { expect, test } from "bun:test"; test("leaves", () => { process.exit(0); }); test("is broken", () => { expect(1).toBe(2); });',
+      "pkg/tests/ok.test.ts": PASS,
+    });
+    const paths = ["pkg/tests/exits.test.ts", "pkg/tests/ok.test.ts"];
+    const { exitCode, output } = await run(at, "unit", paths, "--rounds", "1");
+    expect(exitCode, output).toBe(1);
+    expect(output).toContain("exited 0 and wrote no report");
+  });
+
+  test.each([
+    ["on load", 'const phrase = "No test files found";\nthrow new Error("boom " + phrase.length);'],
+    ["on load, in its message", 'throw new Error("boom\\nNo test files found");'],
+    [
+      "in a test",
+      'import { test } from "bun:test"; test("prints", () => { console.log("No test files found"); throw new Error("boom"); });',
+    ],
+  ])("a file that prints a runner's own no-match words and throws %s fails", async (_, body) => {
+    const at = repo({ "pkg/tests/words.test.ts": body });
+    const { exitCode, output } = await run(
+      at,
+      "unit",
+      ["pkg/tests/words.test.ts"],
+      "--rounds",
+      "1",
+    );
+    expect(exitCode, output).toBe(1);
+  });
+
+  test("a crash is said to name no failing test, and an unrun file is in the summary", async () => {
+    const at = repo({
+      "pkg/tests/crash.test.ts": 'throw new Error("boom at load");',
+      ".claude/mods/m/tests/y.test.ts": PASS,
+    });
+    const paths = ["pkg/tests/crash.test.ts", ".claude/mods/m/tests/y.test.ts"];
+    const { output, summary } = await run(at, "unit", paths, "--rounds", "1");
+    expect(output).toContain("without naming a failing test");
+    expect(summary).toContain("Not repeated, no test ran: .claude/mods/m/tests/y.test.ts");
+  });
+
+  test("a file only `test:alchemy` selects runs through it", async () => {
+    const at = repo({
+      "pkg/package.json": JSON.stringify({
+        name: "pkg",
+        scripts: {
+          test: "bun test --path-ignore-patterns='tests/stack.test.ts'",
+          "test:alchemy": "bun test",
+        },
+      }),
+      "pkg/tests/stack.test.ts": `${countTo(join(scratch, "alchemy-count"))} ${PASS}`,
+    });
+    const { output } = await run(at, "unit", ["pkg/tests/stack.test.ts"], "--rounds", "2");
+    expect(output).not.toContain("Not repeated");
+    expect(readFileSync(join(scratch, "alchemy-count"), "utf8")).toHaveLength(2);
+  });
+
+  test("a unit file runs ten times, and a browser file ten times through test:browser", async () => {
+    const at = repo({
+      "pkg/package.json": JSON.stringify({
+        name: "pkg",
+        scripts: { test: "bun test", "test:browser": "bun test" },
+      }),
+      "web/package.json": JSON.stringify({
+        name: "web",
+        scripts: { test: "exit 9", "test:browser": "bun test" },
+      }),
+      "pkg/tests/unit.test.ts": `${countTo(join(scratch, "unit-ten"))} ${PASS}`,
+      "web/tests/page.browser.test.ts": `${countTo(join(scratch, "browser-ten"))} ${PASS}`,
+    });
+    const unit = await run(at, "unit", ["pkg/tests/unit.test.ts"]);
+    expect(unit.output).toContain("10 of 10 rounds");
+    expect(readFileSync(join(scratch, "unit-ten"), "utf8")).toHaveLength(10);
+    const browser = await run(at, "browser", ["web/tests/page.browser.test.ts"]);
+    expect(browser.exitCode, browser.output).toBe(0);
+    expect(browser.output).toContain("10 of 10 rounds");
+    expect(readFileSync(join(scratch, "browser-ten"), "utf8")).toHaveLength(10);
+  });
+
+  test.each(["cire/invites", "tools/oxlint/house"])(
+    "%s, a real package, runs its copies one at a time",
+    async (dir) => {
+      expect(existsSync(join(import.meta.dir, "..", "..", dir, "package.json"))).toBe(true);
+      const at = repo({
+        [`${dir}/package.json`]: JSON.stringify({ name: "alone", scripts: { test: "bun test" } }),
+        [`${dir}/tests/lock.test.ts`]: `import { expect, test } from "bun:test"; import { mkdirSync, rmdirSync } from "node:fs";
+          test("has the lock", async () => { mkdirSync("lock"); await Bun.sleep(400); rmdirSync("lock"); });`,
+      });
+      const { exitCode, output } = await run(
+        at,
+        "unit",
+        [`${dir}/tests/lock.test.ts`],
+        "--rounds",
+        "4",
+      );
+      expect(exitCode, output).toBe(0);
+    },
+  );
+
+  test("--base lists the committed changes itself, from a subdirectory too, and refuses an unknown ref", () => {
+    const at = repo({ "sub/keep": "" });
+    const git = (...args: string[]) => {
+      const flags = ["user.name=t", "user.email=t@example.com", "commit.gpgsign=false"];
+      const result = Bun.spawnSync(["git", ...flags.flatMap((flag) => ["-c", flag]), ...args], {
+        cwd: at,
+      });
+      expect(result.exitCode, result.stderr.toString()).toBe(0);
+    };
+    git("init", "-q");
+    git("add", ".");
+    git("commit", "-q", "--no-verify", "-m", "one");
+    mkdirSync(join(at, "pkg/tests"), { recursive: true });
+    writeFileSync(
+      join(at, "pkg/tests/bad.test.ts"),
+      'import { expect, test } from "bun:test"; test("bad", () => { expect(1).toBe(2); });',
+    );
+    git("add", ".");
+    git("commit", "-q", "--no-verify", "-m", "two");
+    const from = (cwd: string, base: string) => {
+      const result = Bun.spawnSync(
+        [
+          process.execPath,
+          SCRIPT,
+          "--tier",
+          "unit",
+          "--rounds",
+          "1",
+          "--build-command",
+          "true",
+        ].concat(["--base", base]),
+        { cwd, env: { ...process.env, GITHUB_STEP_SUMMARY: "" } },
+      );
+      return { exitCode: result.exitCode, output: result.stdout.toString() };
+    };
+    for (const cwd of [at, join(at, "sub")]) {
+      const { exitCode, output } = from(cwd, "HEAD^1");
+      expect(exitCode, output).toBe(1);
+      expect(output).toContain("pkg/tests/bad.test.ts > bad");
+    }
+    expect(from(at, "HEAD").exitCode).toBe(0);
+    expect(from(at, "no-such-ref").exitCode).toBe(1);
+  });
+
+  const FLOW = "tools/e2e/tests/flows/opens the invite.flow.ts";
+
+  test("the launcher is given the changed flow and nothing else, three times", async () => {
+    const at = repo(launcher('results("passed");'));
+    const { exitCode, output } = await run(at, "e2e", [FLOW]);
+    expect(exitCode, output).toBe(0);
+    expect(output).toContain("3 of 3 rounds");
+    expect(JSON.parse(readFileSync(join(at, "argv"), "utf8"))).toEqual([
+      "./tests/flows/opens the invite.flow.ts",
+    ]);
+  });
+
+  test.each([
+    ["exits 0 and writes no results", "", "wrote no results"],
+    ["writes results on its first run only", 'if (n === 1) results("passed");', "wrote no results"],
+    ["passes every flow and exits 1", 'results("passed"); process.exit(1);', "without naming"],
+    [
+      "cuts its results short",
+      'writeFileSync(root + "/e2e-artifacts/results.json", "{"); process.exit(1);',
+      "did not start",
+    ],
+  ])("a launcher that %s fails, and its first run's artifacts are kept", async (_, body, said) => {
+    const at = repo(launcher(body));
+    const { exitCode, output } = await run(at, "e2e", [FLOW]);
+    expect(exitCode, output).toBe(1);
+    expect(output).toContain(said);
+    expect(existsSync(join(at, "repeat-e2e-artifacts/run-1"))).toBe(true);
+  });
+
+  test("a flow that is skipped is named as not repeated", async () => {
+    const at = repo(launcher('results("skipped");'));
+    const { exitCode, output } = await run(at, "e2e", [FLOW]);
+    expect(exitCode, output).toBe(0);
+    expect(output).toContain(`Not repeated, no test ran: ${FLOW}`);
+  });
+
   test("a stack that never starts is said to be that, not a failed flow", async () => {
     const at = repo(launcher("process.exit(1);"));
-    const { exitCode, output } = await run(at, "e2e", ["tools/e2e/tests/flows/a.flow.ts"]);
+    const { exitCode, output } = await run(at, "e2e", [
+      "tools/e2e/tests/flows/opens the invite.flow.ts",
+    ]);
     expect(exitCode, output).toBe(1);
     expect(output).toContain("the stack did not start");
   });

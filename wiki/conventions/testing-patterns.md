@@ -1655,7 +1655,11 @@ them, each run in new processes:
   test. Read the run's output in the log; a runner fault may be rerun once.
 - **A file whose tests never ran is named in a notice**, never counted as a
   pass: D1 and workerd files, which skip themselves outside `test:d1`, are the
-  usual case. The job reads each run's report for this, not the file's path.
+  usual case. The job reads each run's report for this, not the file's path. A
+  file that ran once and then runs no test fails.
+- **Tests with a command of their own are not repeated**, and no notice names
+  them: `*.test.sh`, `*.e2e.ts`, `*.slow.ts`, `*.tear.ts`, and the E2E flows
+  outside `tools/e2e/tests/flows/`.
 - **A failure in a test of auth, sessions, tokens, single-use challenges or
   rate limits may be a race in the code.** Treat it as one first: reproduce it
   locally, file it in the private tracker if the code is at fault, and never
