@@ -200,7 +200,7 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
       });
       const { message } = error as Error;
       expect(message).toContain(
-        "MUSUBI_AI_ANTHROPIC_KEY (must be an Anthropic API key, starting sk-ant-, and neither an admin key nor an OAuth token)",
+        "MUSUBI_AI_ANTHROPIC_KEY (must be an Anthropic API key, starting sk-ant-, with no whitespace in it, and neither an admin key nor an OAuth token)",
       );
       expect(message.replace("starting sk-ant-,", "")).not.toContain(value);
     },
@@ -215,7 +215,11 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
           env: { MUSUBI_AI_ANTHROPIC_KEY: key },
         }),
       ).map(([name, value]) => [name, Redacted.value(value)]);
-    for (const key of ["sk-ant-placeholder", "sk-ant-abc01-Place_holder-0"]) {
+    for (const key of [
+      "sk-ant-placeholder",
+      "sk-ant-abc01-Place_holder-0",
+      "sk-ant-place.holder+/=",
+    ]) {
       expect(uploaded(key)).toEqual([["MUSUBI_AI_ANTHROPIC_KEY", key]]);
     }
     expect(uploaded(undefined)).toEqual([]);

@@ -6,35 +6,12 @@ import { createD1Db } from "@shared/db-utils";
 import { Effect } from "effect";
 
 import { DEFAULTS } from "../../src/runner";
+import { CREDITS, givenOpen, money, PLAN } from "./support/funds";
 import { OK, refused, scenario, type Scenario } from "./support/scenario";
 
 setDefaultTimeout(120_000);
 
 const BAD_REQUEST = refused("bad_request");
-
-const CREDITS = {
-  wallet: "wallet_a",
-  kind: "credits",
-  amount: 1_000,
-  source: "purchase_1",
-  startsAt: null,
-  endsAt: null,
-} as const satisfies AddFundsInput;
-
-const PLAN = {
-  wallet: "wallet_a",
-  kind: "plan",
-  amount: 3_000,
-  source: "invoice_1",
-  startsAt: 1_000,
-  endsAt: 4_000_000_000_000,
-} as const satisfies AddFundsInput;
-
-const givenOpen = async (s: Scenario, ...wallets: readonly string[]) => {
-  for (const wallet of wallets) {
-    await s.given(`opening ${wallet}`, s.account.call("openWallet", { wallet }));
-  }
-};
 
 const givenTwoLoans = async (s: Scenario) => {
   for (const lender of ["one", "two"]) {
@@ -48,11 +25,6 @@ const givenTwoLoans = async (s: Scenario) => {
 
 const live = async (s: Scenario) =>
   (await s.rows("permissions")).filter(({ ended_at }) => ended_at === null).length;
-
-const money = async (s: Scenario) => ({
-  funds: await s.rows("funds"),
-  changes: await s.rows("fund_changes"),
-});
 
 const whoPays = (s: Scenario, asked: boolean, profile = "profile_a", group = "group_a") =>
   s.cire.call("whoPays", { profile, group, feature: "probe", asked });
@@ -150,6 +122,14 @@ test("a source used again for another amount, wallet, kind, period or fund is re
     const plan = period.ok ? period.fund : "no fund";
     expect(await s.removeFunds({ ...refund, fund: plan })).toEqual(BAD_REQUEST);
     expect(await money(s)).toEqual(refunded);
+  }));
+
+test("credits and a plan for a wallet that is not open are refused, and make no fund", () =>
+  scenario("refusal: funds for a wallet that is not open", async (s) => {
+    await givenOpen(s, "wallet_b");
+    expect(await s.addFunds(CREDITS)).toEqual(BAD_REQUEST);
+    expect(await s.addFunds(PLAN)).toEqual(BAD_REQUEST);
+    expect(await money(s)).toEqual({ funds: [], changes: [] });
   }));
 
 test("the usage of a wallet that is not open is refused", () =>

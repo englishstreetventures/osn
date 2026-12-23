@@ -133,8 +133,12 @@ describe("GET /health/ai", () => {
       },
     ],
     ["the Worker refuses", "refused", answering({ ok: false, error: "unavailable" })],
-    ["the Worker answers nothing", "refused", answering(undefined)],
-    ["the Worker answers outside its contract", "refused", answering({ ok: "yes" })],
+    ["the Worker answers nothing", "answer_outside_contract", answering(undefined)],
+    [
+      "the Worker answers outside its contract",
+      "answer_outside_contract",
+      answering({ ok: "yes" }),
+    ],
   ])(
     "answers 503 { ok: false } alone when %s, and logs one error whose reason is %s",
     async (_what, reason, ai) => {
@@ -151,6 +155,32 @@ describe("GET /health/ai", () => {
       expect(JSON.stringify(lines)).not.toContain(IP);
     },
   );
+
+  it("answers 503 { ok: false } after five seconds when the Worker never answers, and logs that it timed out", async () => {
+    const { lines, layer } = capturing();
+    const app = await appWith({
+      ai: { health: () => new Promise(() => {}) },
+      observabilityLayer: layer,
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let answered: Response | undefined;
+      const asking = ask(app).then((res) => {
+        answered = res;
+      });
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(answered).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      await asking;
+      expect(answered?.status).toBe(503);
+      expect(await answered?.json()).toEqual({ ok: false });
+      expect(lines.map(({ level, message }) => ({ level, message }))).toEqual([
+        { level: "ERROR", message: ["Musubi AI health check failed", { reason: "timed_out" }] },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("refuses the eleventh call in a minute from one IP without asking the Worker, on a count of its own", async () => {
     const ai = answering(HEALTHY);

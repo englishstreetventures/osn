@@ -1,27 +1,9 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 
-import type { AddFundsInput } from "@musubi/ai/contract";
-
-import { OK, scenario, type Scenario } from "./support/scenario";
+import { givenOpen, money, PLAN } from "./support/funds";
+import { OK, scenario } from "./support/scenario";
 
 setDefaultTimeout(120_000);
-
-const PLAN = {
-  wallet: "wallet_a",
-  kind: "plan",
-  amount: 3_000,
-  source: "invoice_1",
-  startsAt: 1_000,
-  endsAt: 4_000_000_000_000,
-} as const satisfies AddFundsInput;
-
-const givenOpen = (s: Scenario, wallet: string) =>
-  s.given(`opening ${wallet}`, s.account.call("openWallet", { wallet }));
-
-const money = async (s: Scenario) => ({
-  funds: await s.rows("funds"),
-  changes: await s.rows("fund_changes"),
-});
 
 test("a plan's notice sent four times at once, then once more, makes one fund with one change, and every answer names it", () =>
   scenario("plan funds: a notice sent many times", async (s) => {
@@ -34,6 +16,18 @@ test("a plan's notice sent four times at once, then once more, makes one fund wi
     expect(together).toEqual([1, 2, 3, 4].map(() => ({ ok: true, fund })));
     expect(await s.addFunds(PLAN)).toEqual({ ok: true, fund });
     expect(await money(s)).toEqual({ funds, changes });
+  }));
+
+test("a plan's notice sent again after a refund names the same fund and adds nothing back", () =>
+  scenario("plan funds: a notice after a refund", async (s) => {
+    await givenOpen(s, "wallet_a");
+    const added = await s.given("a plan", s.addFunds(PLAN));
+    const fund = added.ok ? added.fund : "no fund";
+    expect(await s.removeFunds({ fund, amount: 1_000, source: "refund_1" })).toEqual(added);
+    const refunded = await money(s);
+    expect(refunded.funds).toMatchObject([{ id: fund, amount: 2_000 }]);
+    expect(await s.addFunds(PLAN)).toEqual(added);
+    expect(await money(s)).toEqual(refunded);
   }));
 
 test("a plan fund's id does not follow from its purchase: the same notice, after the wallet is deleted and opened again, makes a fund with another id", () =>
