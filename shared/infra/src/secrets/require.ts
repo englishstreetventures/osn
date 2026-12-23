@@ -56,8 +56,8 @@ const TIER_VALUE_RULES = {
     [
       "MUSUBI_AI_ANTHROPIC_KEY",
       {
-        rule: "an Anthropic API key, starting sk-ant-, and neither an admin key nor an OAuth token",
-        fits: (value) => /^sk-ant-(?!admin|oat)[\w-]+$/.test(value),
+        rule: "an Anthropic API key, starting sk-ant-, with no whitespace in it, and neither an admin key nor an OAuth token",
+        fits: (value) => /^sk-ant-(?!admin|oat)\S+$/.test(value),
       },
     ],
     ["DEV_LOGIN_SECRET", AT_LEAST_32],

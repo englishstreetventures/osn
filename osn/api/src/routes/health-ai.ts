@@ -5,7 +5,7 @@ import {
   type ClientIpOptions,
   type RateLimiterBackend,
 } from "@shared/rate-limit";
-import { Effect, Layer } from "effect";
+import { Duration, Effect, Layer, Schema } from "effect";
 import { Elysia } from "elysia";
 
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
@@ -15,25 +15,37 @@ export interface AiHealthProbe {
   health(): Promise<{ readonly ok: boolean }>;
 }
 
-type AiHealth = "ok" | "not_bound" | "threw" | "refused";
+const HEALTH_TIMEOUT_MS = 5_000;
 
-const healthOf = async (ai: AiHealthProbe | null): Promise<AiHealth> => {
-  if (ai === null) return "not_bound";
-  try {
-    return (await ai.health())?.ok === true ? "ok" : "refused";
-  } catch {
-    return "threw";
-  }
-};
+const HealthAnswer = Schema.Struct({ ok: Schema.Boolean });
+
+type Unhealthy = "not_bound" | "threw" | "timed_out" | "refused" | "answer_outside_contract";
+
+const checkHealth = (ai: AiHealthProbe | null): Effect.Effect<void, Unhealthy> =>
+  ai === null
+    ? Effect.fail("not_bound")
+    : Effect.tryPromise({ try: async () => ai.health(), catch: () => "threw" as const }).pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(HEALTH_TIMEOUT_MS),
+          orElse: () => Effect.fail("timed_out" as const),
+        }),
+        Effect.flatMap((raw) =>
+          Schema.decodeUnknownEffect(HealthAnswer)(raw).pipe(
+            Effect.mapError(() => "answer_outside_contract" as const),
+          ),
+        ),
+        Effect.flatMap(({ ok }) => (ok ? Effect.void : Effect.fail("refused" as const))),
+      );
 
 /**
  * `GET /health/ai`: asks the Musubi AI Worker, which has no public host of its
  * own, for one read of its database. 200 `{ ok: true }` when it answers, 503
- * `{ ok: false }` when none is bound, it throws or it refuses. The answer says
- * nothing of whether AI is on or keyed, which the Worker reports beside `ok`,
- * nor of why it failed: each 503 logs one error whose reason is `not_bound`,
- * `threw` or `refused`, never the text the Worker threw. Dev's post-deploy
- * smoke check asks it; no Worker is bound on production, and nothing asks there.
+ * `{ ok: false }` when none is bound, it throws, it refuses, it answers outside
+ * its contract or it does not answer in five seconds. The answer says nothing
+ * of whether AI is on or keyed, which the Worker reports beside `ok`, nor of
+ * why it failed: each 503 logs one error whose reason is one of `Unhealthy`,
+ * never the text the Worker threw. Dev's post-deploy smoke check asks it; no
+ * Worker is bound on production, and nothing asks there.
  *
  * Guarded as `GET /health/coordination` is: `INTERNAL_SERVICE_SECRET` as a
  * bearer (401 without it, 501 where it is unset), then the same per-IP
@@ -77,12 +89,15 @@ export function createAiHealthRoutes(
       return { error: "rate_limited" };
     }
 
-    const health = await healthOf(ai);
-    if (health === "ok") return { ok: true };
-    set.status = 503;
-    await run(Effect.logError("Musubi AI health check failed", { reason: health })).catch(
-      () => undefined,
-    );
-    return { ok: false };
+    const ok = await run(
+      checkHealth(ai).pipe(
+        Effect.as(true),
+        Effect.catch((reason) =>
+          Effect.logError("Musubi AI health check failed", { reason }).pipe(Effect.as(false)),
+        ),
+      ),
+    ).catch(() => false);
+    if (!ok) set.status = 503;
+    return { ok };
   });
 }
