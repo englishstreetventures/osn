@@ -106,7 +106,7 @@ CI runs the suite in two jobs, each on a runner of its own, one flow against Str
 
 **The retry is the whole run, never one flow.** Each run boots the stack afresh, on newly seeded databases with empty in-memory rate-limit windows. The flows spend small windows that last the whole run — five osn-api sign-up begins a minute from the suite's one address, ten link confirms, five step-up email begins, ten profile lists, three recovery links an account a day — and seeded state a flow can use once, so a flow retried inside the run it failed in can fail again for that alone. Playwright's own `retries` stay at 0 (`tools/e2e/playwright.config.ts`). A pass on the second run is still a flake: the job passes, but shows a warning annotation and a line in its summary naming the failed run, and uploads that run's traces, screenshots and logs as `e2e-artifacts-attempt-1`. Read them before calling the change done.
 
-**A pull request runs the suite once.** The determinism job runs it twice, so it stays off pull requests and pushes. The cost: a flow that starts recording a value that differs between runs, through a change under `tools/e2e` or a page that starts doing something on a timer, is found by the next daily run, or by a person who runs `bun run test:e2e:repro`, not by the pull request that adds it. That is why a flow records only facts every run reproduces ([[#Reading the artifact]]), and why whoever adds or changes a flow reads its record for such values before the pull request opens ([[#Adding a flow]], step 9).
+**A pull request runs the suite once.** Only the flows it adds or edits run again, three times, in a job of their own ([[#Changed tests run several times]]). The determinism job runs it twice, so it stays off pull requests and pushes. The cost: a flow that starts recording a value that differs between runs, through a change under `tools/e2e` or a page that starts doing something on a timer, is found by the next daily run, or by a person who runs `bun run test:e2e:repro`, not by the pull request that adds it. That is why a flow records only facts every run reproduces ([[#Reading the artifact]]), and why whoever adds or changes a flow reads its record for such values before the pull request opens ([[#Adding a flow]], step 9).
 
 **Nothing runs the suite on the commit that lands.** The merge queue and the push to `main` skip `E2E`, so the determinism run is the suite's only run on `main`, and GitHub starts it hours after its cron. A break that lands, from two pull requests that pass alone or from one last run against an older `main`, turns every open pull request's `E2E` red until a fix merges; the fix's own run passes, since it runs on `main` with the fix. So when `E2E` fails on a flow the pull request does not touch, check `main` before the branch: the same flow red on other pull requests opened since, or on the latest determinism run, puts the break on `main`. [[#Cutting tests]] says what this means for a flow step used as a cover.
 
@@ -1590,8 +1590,8 @@ therefore no `test:browser` to run.
 
 The merge queue tests a pull request on the commit it would land as, often on a
 busy runner, and drops the pull request when a check fails there. So CI runs
-each test tier once, and when a run of the Scripts tier or of a browser leg
-fails, [`test-with-retry.sh`](../../scripts/test-with-retry.sh) runs the whole
+each test tier once, and when a run of the unit tests, the Scripts tier or a
+browser leg fails, [`test-with-retry.sh`](../../scripts/test-with-retry.sh) runs the whole
 tier once more. It does so on every event: pull request, merge queue and push
 to `main`. The `E2E` job, which runs on pull requests only, does the same
 through [`e2e-with-retry.sh`](../../scripts/e2e-with-retry.sh)
@@ -1599,15 +1599,18 @@ through [`e2e-with-retry.sh`](../../scripts/e2e-with-retry.sh)
 
 | Step (`.github/workflows/ci.yml`) | Runs | Each run cut at |
 |---|---|---|
+| `Build & Test`, "Test" | `bun run test` for every package but `@cire/api` and `@cire/invites` | 8 minutes |
+| `Unit tests (@cire/api)` and `Unit tests (@cire/invites)`, "Test" | that package's `test` | 5 minutes |
 | `Scripts`, "Test the scripts" | `bun run test:scripts` | 5 minutes |
-| `Browser tests (<leg>)`, "Browser tests" | `turbo run test:browser` with the leg's filters | 10 minutes |
+| `Browser tests (<leg>)`, "Browser tests" | `turbo run test:browser` with the leg's filters | 7 minutes |
 
 - **Only after a failure.** A run that passes never runs again, and no step
   repeats tests that passed (`--rerun-each`, `--repeats`) or shuffles them
   (`--randomize`). The owner decided that a test runs twice only when it failed
-  once, so an always-repeat on pull requests is not used.
-  `deploy-workflows.test.ts` PR3 fails when any workflow step carries one of
-  those flags.
+  once, with one exception: the test files a pull request adds or edits
+  ([[#Changed tests run several times]]). `deploy-workflows.test.ts` PR3 fails
+  when any workflow step carries one of those flags, or when a second step
+  runs the repeat script.
 - **The whole tier, on new processes.** The second run starts every process
   afresh, so a browser test file gets a new page. Under turbo, each package
   that passed replays from turbo's cache, and only a failed package runs again.
@@ -1624,6 +1627,44 @@ through [`e2e-with-retry.sh`](../../scripts/e2e-with-retry.sh)
 - **Both runs failing** fails the step with the last run's status (124 when
   the run was cut at its limit), and the summary lists the last run's failing
   lines.
+
+`deploy.yml` and `production-release.yml` run their unit steps once, with no
+second run.
+
+### Changed tests run several times
+
+The `Repeat changed tests` job in `ci.yml` runs the test files a pull request
+adds or edits several times over, so a test that fails only sometimes stops the
+pull request that brings it. It runs on pull requests only, one runner per tier,
+and starts nothing when no test file changed.
+[`changed-test-files.sh`](../../scripts/changed-test-files.sh) lists the files
+and [`repeat-changed-tests.ts`](../../scripts/repeat-changed-tests.ts) runs
+them, each run in new processes:
+
+| Tier | Runs | How | Each run cut at |
+|---|---|---|---|
+| unit | 10 | once alone, then three copies at a time; `@cire/invites` and `tools/oxlint/house` one at a time | 5 minutes |
+| browser | 10 | one at a time | 7 minutes |
+| E2E flow | 3 | one at a time, a new stack each | 15 minutes |
+
+- **A red run is the branch's to fix**, even when the test was flaky before the
+  branch edited its file. Never rerun the job to get it green. The error names
+  the test, how many runs failed, and whether it failed only beside copies of
+  itself, which points at a shared path, a shared port or a tight time limit.
+- **"The stack did not start"** and **"did not build"** are not flakes of the
+  test. Read the run's output in the log; a runner fault may be rerun once.
+- **A file whose tests never ran is named in a notice**, never counted as a
+  pass: D1 and workerd files, which skip themselves outside `test:d1`, are the
+  usual case. The job reads each run's report for this, not the file's path.
+- **After ten minutes no new round starts**, and the job says how many ran.
+- **It does not see every flake.** A few files make little load, so a time limit
+  that breaks only beside the whole suite can still pass here. Three runs catch
+  a flow that fails one time in three about 70% of the time.
+
+Run it before a push with `bun scripts/repeat-changed-tests.ts --tier unit
+--base origin/main`, once the tests are committed.
+
+### Budgets for tests that spawn processes
 
 A test that spawns a shell or a process for each case in a loop takes one test
 per case (`test.each`), so each case has its own budget: one test that loops

@@ -720,7 +720,10 @@ Each leg runs the tier once. When that run fails,
 command once more: turbo replays the packages that passed, and a failed
 package runs again in a new page. A pass then shows as a warning naming the
 first run's failed tests
-([[testing-patterns#A test that fails only sometimes]]). CI never passes
+([[testing-patterns#A test that fails only sometimes]]). Each run is cut at
+seven minutes. The browser files a pull request adds or edits also run ten
+times in a job of their own, each time in a new page
+([[testing-patterns#Changed tests run several times]]). CI never passes
 `--repeats` or `--retry`, which run a test again inside the page it ran in
 ([[#A test run twice in one page]]).
 

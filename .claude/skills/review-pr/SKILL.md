@@ -314,6 +314,7 @@ step name.
 | What you find | Whose it is | What to do |
 |---|---|---|
 | The same test or error line failed in a recent run on `main` | main's | Find its issue, or open one with `write-issue`. Do not fix it on this branch. The test-plan row names main's run. Whether to merge over it is the owner's decision; never `gh pr merge --admin` |
+| The job is `Repeat changed tests` | the branch's, even when the test was flaky before it | Fix the test on this branch; never rerun the job to get it green. "The stack did not start" is a runner fault: rerun it once (`wiki/conventions/testing-patterns.md` §Changed tests run several times) |
 | It passes on `main` and the branch changes nothing in that package | probably a flake | `gh run rerun <run-id> --failed`, once. Green: say so, and make the test robust in a follow-up pull request (`prep-pr` Step 6); an issue only when the cause needs more than this session has. Red again: treat it as the branch's |
 | The branch changes that package, or the test fails here and passes on `origin/main` | the branch's | Step 6 fixes it |
 

@@ -56,6 +56,8 @@ jobs:
       docs-only: ${{ steps.classify.outputs.docs-only }}
       bend: ${{ steps.classify.outputs.bend }}
       bend-pins: ${{ steps.classify.outputs.bend-pins }}
+      repeat-tiers: ${{ steps.repeat.outputs.repeat-tiers }}
+      repeat-files: ${{ steps.repeat.outputs.repeat-files }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -110,6 +112,28 @@ jobs:
             echo "docs-only=$docs_only"
             echo "bend=$bend"
             echo "bend-pins=$bend_pins"
+          } >> "$GITHUB_OUTPUT"
+
+      # The test files this pull request adds or edits, for the `Repeat changed
+      # tests` job. After the step above, so nothing here can touch its verdict.
+      # The script is this checkout's own, as the runner it feeds is. When the
+      # list cannot be made, the tier is `error`, which that job fails on: the
+      # other jobs still run, and the gate is still red.
+      - name: List the changed test files
+        id: repeat
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          if files=$(git diff -M -z --name-status HEAD^1 HEAD | bash scripts/changed-test-files.sh) &&
+            tiers=$(jq -ce 'keys_unsorted' <<< "$files"); then
+            echo "$files"
+          else
+            files='{}'
+            tiers='["error"]'
+          fi
+          {
+            echo "repeat-files=$files"
+            echo "repeat-tiers=$tiers"
           } >> "$GITHUB_OUTPUT"
 
   lint:
@@ -342,7 +366,7 @@ jobs:
     # The backstop under the per-step timeouts below. Without it the job's
     # ceiling is GitHub's six hours, which is long enough for one stuck runner
     # to hold up a day of review.
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -423,8 +447,15 @@ jobs:
       # suite, and on this runner's four cores, shared with every other
       # package's, `@cire/invites`' RsvpPanel tests ran past Vitest's 5000 ms
       # timeout.
+      #
+      # A failed run is run once more, whole, on every event: turbo replays the
+      # packages that passed, so only a failed package's tests run again. The
+      # step takes about 2 minutes, 3.5 at most (30 green runs to 2026-12-23);
+      # each run is cut at eight. `--log-order=stream` prints each package's
+      # output as it comes, so a run that is cut shows where it stopped.
       - name: Test
-        run: bun run test --filter='!@cire/api' --filter='!@cire/invites' --summarize
+        timeout-minutes: 17
+        run: bash scripts/test-with-retry.sh 2 480 "Build & Test" bun run test --filter='!@cire/api' --filter='!@cire/invites' --summarize --log-order=stream
 
       # 200-trial randomized model test of refresh-token rotation CAS.
       # Failure output stays out of the public CI log (tear prints replies and
@@ -492,6 +523,14 @@ jobs:
       - name: Check cire sites link their pages by the slash form
         run: bun run scripts/check-directory-links.ts
 
+      # scripts/repeat-changed-tests.ts reads Vitest's reports to tell a file
+      # that ran from one that was skipped or crashed. This runs it on a
+      # fixture package under the real Vitest. Here because the Scripts job
+      # installs nothing.
+      - name: Test the repeat runner on real Vitest
+        timeout-minutes: 5
+        run: bun test ./scripts/tests/repeat-changed-tests-vitest.e2e.ts
+
       # The guest route comparison (scripts/guest-route-parity.ts) starts
       # Wrangler's local runtime on Node through
       # scripts/guest-route-parity-reference.js, and relays the Worker's
@@ -506,8 +545,8 @@ jobs:
         timeout-minutes: 5
         run: bun run test:scripts:wrangler
 
-      # What the fake origins saw, ports and paths normalised, whether the
-      # test passed or not.
+      # What the fake origins saw, ports and paths normalised, and the repeat
+      # runner's verdicts, whether the tests passed or not.
       - name: Keep the reference test's request logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -599,7 +638,8 @@ jobs:
             ${{ runner.os }}-turbo-cire-api-
 
       - name: Test
-        run: bun run test --filter=@cire/api --cache-dir=.turbo/cire-api --summarize -- --parallel
+        timeout-minutes: 11
+        run: bash scripts/test-with-retry.sh 2 300 "Unit tests (@cire/api)" bun run test --filter=@cire/api --cache-dir=.turbo/cire-api --summarize --log-order=stream -- --parallel
 
       - name: Prune stale turbo cache entries
         if: github.event_name != 'merge_group'
@@ -626,7 +666,7 @@ jobs:
       group: ${{ format('ci-{0}-cire-invites-tests', github.event_name == 'pull_request' && github.ref || github.run_id) }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -661,7 +701,8 @@ jobs:
             ${{ runner.os }}-turbo-cire-invites-
 
       - name: Test
-        run: bun run test --filter=@cire/invites --cache-dir=.turbo/cire-invites --summarize
+        timeout-minutes: 11
+        run: bash scripts/test-with-retry.sh 2 300 "Unit tests (@cire/invites)" bun run test --filter=@cire/invites --cache-dir=.turbo/cire-invites --summarize --log-order=stream
 
       - name: Prune stale turbo cache entries
         if: github.event_name != 'merge_group'
@@ -916,8 +957,8 @@ jobs:
       group: ${{ format('ci-{0}-browser-{1}', github.event_name == 'pull_request' && github.ref || github.run_id, matrix.leg) }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
-    # Room for the setup, about three minutes, and the test step's 21: two
-    # runs of the leg at their ten-minute limit.
+    # Room for the setup, about three minutes, and the test step's 15: two
+    # runs of the leg at their seven-minute limit.
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -1103,7 +1144,7 @@ jobs:
       # first run left there. A pass on the second run is a flake: the step
       # passes with a warning and a summary naming what failed. The slowest
       # leg, cire-host, takes 4 to 5.5 minutes on a four-CPU runner (240-330 s
-      # in 40 runs to 2026-12-21); each run is cut at ten.
+      # in 40 runs to 2026-12-21); each run is cut at seven.
       #
       # turbo streams its output as it comes (`--log-order=stream`), and
       # Vitest's verbose reporter prints each test as it finishes. In GitHub
@@ -1117,10 +1158,10 @@ jobs:
       # 50768394555, #2956).
       - name: Browser tests
         shell: bash
-        timeout-minutes: 21
+        timeout-minutes: 15
         run: |
           # shellcheck disable=SC2086 # FILTERS holds several flags.
-          bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize --log-order=stream -- --reporter=verbose --silent=passed-only
+          bash scripts/test-with-retry.sh 2 420 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize --log-order=stream -- --reporter=verbose --silent=passed-only
 
       - name: Prune stale turbo cache entries
         if: github.event_name != 'merge_group'
@@ -1505,6 +1546,82 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # The test files a pull request adds or edits, run several times over on that
+  # pull request: ten times for a unit or browser file, three for an E2E flow.
+  # A test that fails only sometimes then stops the pull request that brings
+  # it, not whichever one is in the merge queue when it next fails. The owner
+  # made this the one exception to "a test runs twice only when it failed
+  # once" (2026-12-23). No retry here: a red run is the finding. Pull requests
+  # only; a change with no test file starts no job.
+  # scripts/repeat-changed-tests.ts holds the counts and the time cap: after
+  # ten minutes it starts no new round and says how many it ran.
+  repeat-changed-tests:
+    name: Repeat changed tests (${{ matrix.tier }})
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.repeat-tiers != '[]'
+    concurrency:
+      group: ${{ format('ci-{0}-repeat-changed-tests-{1}', github.event_name == 'pull_request' && github.ref || github.run_id, matrix.tier) }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: ${{ fromJSON(needs.changes.outputs.repeat-tiers) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Stop when the changed test files could not be listed
+        if: matrix.tier == 'error'
+        run: |
+          echo "::error::The changes job could not list the changed test files; see its 'List the changed test files' step."
+          exit 1
+
+      # Infra packages have unit tests too, so this tier installs everything.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: matrix.tier == 'unit'
+        with:
+          node-version: 24
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        if: matrix.tier == 'unit'
+        with:
+          bun-version-file: .bun-version
+
+      - name: Restore bun dependencies
+        if: matrix.tier == 'unit'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Install dependencies
+        if: matrix.tier == 'unit'
+        run: bun install --frozen-lockfile
+
+      - uses: ./.github/actions/e2e-setup
+        if: matrix.tier != 'unit'
+
+      - name: Repeat the changed tests
+        timeout-minutes: 32
+        env:
+          TIER: ${{ matrix.tier }}
+          REPEAT_FILES: ${{ needs.changes.outputs.repeat-files }}
+        run: bun scripts/repeat-changed-tests.ts --tier "$TIER"
+
+      - name: Upload every E2E run's artifacts
+        if: always() && matrix.tier == 'e2e'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: repeat-e2e-artifacts
+          path: repeat-e2e-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # The migration workflow end to end: `db:generate` on parallel branches of
   # copies of cire's and osn's real schemas (cire/db's migration-flow), and
   # timestamped migrations applied by the real wrangler to a local D1 that
@@ -1805,7 +1922,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, lint, typecheck, build-test, cire-api-tests, cire-invites-tests, d1, browser, script-tests, openapi-freshness, migration-flow, e2e, bend-proofs, secrets]
+    needs: [changes, lint, typecheck, build-test, cire-api-tests, cire-invites-tests, d1, browser, repeat-changed-tests, script-tests, openapi-freshness, migration-flow, e2e, bend-proofs, secrets]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

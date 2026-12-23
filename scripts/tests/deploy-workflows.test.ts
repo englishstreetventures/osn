@@ -819,7 +819,7 @@ const rootScripts = (): Readonly<Record<string, string>> =>
     }
   ).scripts;
 
-describe("PR3: ci.yml runs the scripts and browser tiers once, and the whole tier once more only when it fails, on every event", () => {
+describe("PR3: ci.yml runs the unit, scripts and browser tiers once, and the whole tier once more only when it fails, on every event", () => {
   const ci = load(".github/workflows/ci.yml");
   const PER_RUN_EXTRA = 10 + 10;
 
@@ -859,12 +859,29 @@ describe("PR3: ci.yml runs the scripts and browser tiers once, and the whole tie
     );
   });
 
-  test("each browser leg runs its turbo `test:browser` through test-with-retry.sh, at most two runs of ten minutes, with no `--force`, streaming each test and the logs of failed tests only", () => {
+  test("each browser leg runs its turbo `test:browser` through test-with-retry.sh, at most two runs of seven minutes, with no `--force`, streaming each test and the logs of failed tests only", () => {
     throughTheWrapper(
       "browser",
       /\bturbo run test:browser\b(?!.*--dry)/,
-      'bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize --log-order=stream -- --reporter=verbose --silent=passed-only',
+      'bash scripts/test-with-retry.sh 2 420 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize --log-order=stream -- --reporter=verbose --silent=passed-only',
     );
+  });
+
+  test.each([
+    [
+      "build-test",
+      `bash scripts/test-with-retry.sh 2 480 "Build & Test" bun run test --filter='!@cire/api' --filter='!@cire/invites' --summarize --log-order=stream`,
+    ],
+    [
+      "cire-api-tests",
+      'bash scripts/test-with-retry.sh 2 300 "Unit tests (@cire/api)" bun run test --filter=@cire/api --cache-dir=.turbo/cire-api --summarize --log-order=stream -- --parallel',
+    ],
+    [
+      "cire-invites-tests",
+      'bash scripts/test-with-retry.sh 2 300 "Unit tests (@cire/invites)" bun run test --filter=@cire/invites --cache-dir=.turbo/cire-invites --summarize --log-order=stream',
+    ],
+  ])("%s runs its unit tests through test-with-retry.sh, at most two runs", (id, wrapped) => {
+    throughTheWrapper(id, /\bbun run test(\s|$)/, wrapped);
   });
 
   test("the E2E step keeps its own wrapper, which sets the failed run's artifacts aside, and does not go through test-with-retry.sh", () => {
@@ -873,7 +890,7 @@ describe("PR3: ci.yml runs the scripts and browser tiers once, and the whole tie
     expect(steps.filter((step) => step.run?.includes("test-with-retry.sh"))).toEqual([]);
   });
 
-  test("no step in any workflow runs a test again after it passed: none carries --rerun-each, --repeats or --randomize", () => {
+  test("no step in any workflow runs a test again after it passed, but the one that repeats a pull request's changed tests: none carries --rerun-each, --repeats or --randomize", () => {
     const workflows = Array.from(
       new Bun.Glob(".github/workflows/*.yml").scanSync({ cwd: root }),
     ).toSorted();
@@ -886,6 +903,16 @@ describe("PR3: ci.yml runs the scripts and browser tiers once, and the whole tie
       ),
     );
     expect(repeating).toEqual([]);
+    const repeats = workflows.flatMap((path) =>
+      Object.entries(load(path).jobs).flatMap(([id, job]) =>
+        stepsOf(job)
+          .filter((step) => step.run?.includes("repeat-changed-tests.ts"))
+          .map((step) => `${path} ${id}: ${step.run}`),
+      ),
+    );
+    expect(repeats).toEqual([
+      '.github/workflows/ci.yml repeat-changed-tests: bun scripts/repeat-changed-tests.ts --tier "$TIER"',
+    ]);
   });
 });
 
@@ -1012,9 +1039,11 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
         .map((one) => `--filter='!${workspaceName(one)}'`)
         .join(" ");
       const runsOf = (id: string) => stepsOf(ci.jobs[id]).map((step) => step.run ?? "");
-      expect(runsOf("build-test")).toContain(`bun run test ${excluded} --summarize`);
+      expect(runsOf("build-test")).toContain(
+        `bash scripts/test-with-retry.sh 2 480 "Build & Test" bun run test ${excluded} --summarize --log-order=stream`,
+      );
       expect(runsOf(job)).toContain(
-        `bun run test --filter=${name} --cache-dir=.turbo/${own} --summarize${extra}`,
+        `bash scripts/test-with-retry.sh 2 300 "Unit tests (${name})" bun run test --filter=${name} --cache-dir=.turbo/${own} --summarize --log-order=stream${extra}`,
       );
       const running = Object.entries(ci.jobs).flatMap(([id, one]) =>
         stepsOf(one)
@@ -1124,6 +1153,18 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
         key: "${{ steps.chromium-apt.outputs.cache-primary-key }}",
         fallback: undefined,
       },
+      {
+        id: "repeat-changed-tests",
+        uses: "actions/cache/restore",
+        key: "${{ steps.chromium-apt-key.outputs.key }}",
+        fallback: "${{ steps.chromium-apt-key.outputs.prefix }}",
+      },
+      {
+        id: "repeat-changed-tests",
+        uses: "actions/cache/save",
+        key: "${{ steps.chromium-apt.outputs.cache-primary-key }}",
+        fallback: undefined,
+      },
     ]);
     const keyStep = (id: string) =>
       stepsOf(ci.jobs[id]).find((step) => step.id === "chromium-apt-key");
@@ -1200,7 +1241,7 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
           return { id, seconds: 60 * Number(step["timeout-minutes"] ?? minutes ?? 0) };
         }),
     );
-    expect(limits.map((limit) => limit.id)).toEqual(["browser", "e2e"]);
+    expect(limits.map((limit) => limit.id)).toEqual(["browser", "e2e", "repeat-changed-tests"]);
     for (const limit of limits) expect(longest, limit.id).toBeLessThanOrEqual(limit.seconds);
   });
 
@@ -1254,12 +1295,17 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
         "e2e",
         "migration-flow",
         "openapi-freshness",
+        "repeat-changed-tests",
         "typecheck",
       ].toSorted(),
     );
     for (const [id, job] of grouped) {
       const [key, extra] =
-        id === "browser" || id === "d1" ? [`${id}-{1}`, ", matrix.leg"] : [id, ""];
+        id === "browser" || id === "d1"
+          ? [`${id}-{1}`, ", matrix.leg"]
+          : id === "repeat-changed-tests"
+            ? [`${id}-{1}`, ", matrix.tier"]
+            : [id, ""];
       expect({ id, concurrency: job.concurrency }).toEqual({
         id,
         concurrency: {
@@ -1412,7 +1458,12 @@ describe("ci.yml skips its build, test and E2E jobs for a prose-only change, and
     const waiting = Object.entries(ci.jobs)
       .filter(([, job]) => needsOf(job).includes("changes"))
       .map(([id]) => id);
-    expect(waiting.toSorted()).toEqual([...SKIPPABLE, "bend-proofs", "ci"].toSorted());
+    expect(waiting.toSorted()).toEqual(
+      [...SKIPPABLE, "bend-proofs", "ci", "repeat-changed-tests"].toSorted(),
+    );
+    expect(ci.jobs["repeat-changed-tests"]?.if).toBe(
+      `github.event_name == 'pull_request' && ${SKIP} && needs.changes.outputs.repeat-tiers != '[]'`,
+    );
     expect(ci.jobs["bend-proofs"]?.if).toBe("needs.changes.outputs.bend == 'true'");
     for (const id of SKIPPABLE) {
       expect({ id, if: ci.jobs[id]?.if }).toEqual({
@@ -1650,7 +1701,7 @@ describe("CI's E2E job runs the suite once and retries the whole run only when i
     ).toEqual(["bun run test:e2e:repro"]);
   });
 
-  test("of the workflows a pull request, a push or a merge-queue group starts, only CI's E2E step runs the suite, and nothing runs test:e2e:repro", () => {
+  test("of the workflows a pull request, a push or a merge-queue group starts, only CI's E2E step runs the whole suite, and nothing runs test:e2e:repro", () => {
     const CHANGE_EVENTS = new Set(["pull_request", "pull_request_target", "push", "merge_group"]);
     const workflows = Array.from(
       new Bun.Glob(".github/workflows/*.{yml,yaml}").scanSync({ cwd: root }),
@@ -2727,12 +2778,22 @@ describe("installs", () => {
     );
     const cached = files.flatMap((file) =>
       Object.entries(load(`.github/workflows/${file}`).jobs).flatMap(([id, job]) => {
-        const caches = stepsOf(job).filter((step) => step.with?.path === "~/.bun/install/cache");
-        if (caches.length === 0) return [];
-        const installs = stepsOf(job)
-          .map((step) => step.run ?? "")
-          .filter((run) => /\bbun install\b/.test(run));
-        return [{ job: `${file} ${id}`, caches, installs }];
+        const UNIT = "matrix.tier == 'unit'";
+        const steps = stepsOf(job);
+        const branches = steps.some((step) => step.if === UNIT)
+          ? [
+              steps.filter((step) => step.if === UNIT),
+              stepsOf({ ...job, steps: job.steps?.filter((step) => step.if !== UNIT) }),
+            ]
+          : [steps];
+        return branches.flatMap((branch) => {
+          const caches = branch.filter((step) => step.with?.path === "~/.bun/install/cache");
+          if (caches.length === 0) return [];
+          const installs = branch
+            .map((step) => step.run ?? "")
+            .filter((run) => /\bbun install\b/.test(run));
+          return [{ job: `${file} ${id}`, caches, installs }];
+        });
       }),
     );
     expect(cached.length).toBeGreaterThan(0);
@@ -3020,5 +3081,74 @@ describe("workflow supply-chain and timeout invariants", () => {
     expect(step).toBeDefined();
     expect(step?.run).toContain("--json --out");
     expect(step?.run).toContain(">/dev/null 2>&1");
+  });
+});
+
+describe("ci.yml repeats a pull request's changed test files in a job of their own", () => {
+  const ci = load(".github/workflows/ci.yml");
+  const listing = stepsOf(ci.jobs.changes).find((step) => step.id === "repeat");
+  const job = ci.jobs["repeat-changed-tests"];
+
+  const listed = (setup: string) => {
+    const at = mkdtempSync(join(tmpdir(), "ci-repeat-"));
+    const output = join(at, "github-output");
+    mkdirSync(join(at, "scripts"));
+    writeFileSync(
+      join(at, "scripts/changed-test-files.sh"),
+      readFileSync(join(root, "scripts/changed-test-files.sh"), "utf8"),
+    );
+    const git = "git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false";
+    const script = `git init -q && ${git} commit -q --allow-empty -m one
+${setup.replaceAll("COMMIT", `git add . && ${git} commit -q --allow-empty -m two`)}
+${listing?.run ?? "exit 9"}`;
+    const result = Bun.spawnSync(
+      ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+      {
+        cwd: at,
+        env: { PATH: process.env.PATH ?? "", GITHUB_OUTPUT: output },
+      },
+    );
+    const written = existsSync(output) ? readFileSync(output, "utf8") : "";
+    rmSync(at, { recursive: true, force: true });
+    return { exitCode: result.exitCode, written };
+  };
+
+  test("the changes job lists them on a pull request only, after its prose verdict", () => {
+    const ids = stepsOf(ci.jobs.changes).map((step) => step.id);
+    expect(ids.indexOf("repeat")).toBeGreaterThan(ids.indexOf("classify"));
+    expect(listing?.if).toBe("github.event_name == 'pull_request'");
+    expect(listed("mkdir -p a/tests && touch a/tests/b.test.ts && COMMIT")).toEqual({
+      exitCode: 0,
+      written: 'repeat-files={"unit":["a/tests/b.test.ts"]}\nrepeat-tiers=["unit"]\n',
+    });
+    expect(listed("touch a.ts && COMMIT")).toEqual({
+      exitCode: 0,
+      written: "repeat-files={}\nrepeat-tiers=[]\n",
+    });
+  });
+
+  test("a list that cannot be made gives the tier `error`, which the job fails on", () => {
+    expect(listed("true")).toEqual({
+      exitCode: 0,
+      written: 'repeat-files={}\nrepeat-tiers=["error"]\n',
+    });
+    const stop = stepsOf(job).find((step) => step.if === "matrix.tier == 'error'");
+    expect(stop?.run).toContain("exit 1");
+  });
+
+  test("the file list reaches the runner through the environment, never inside the script", () => {
+    const step = stepsOf(job).find((one) => one.run?.includes("repeat-changed-tests.ts"));
+    expect(step?.run).not.toContain("${{");
+    expect(step?.env).toEqual({
+      TIER: "${{ matrix.tier }}",
+      REPEAT_FILES: "${{ needs.changes.outputs.repeat-files }}",
+    });
+    expect(job?.["timeout-minutes"] ?? 0).toBeGreaterThan(step?.["timeout-minutes"] ?? 0);
+  });
+
+  test("Build & Test runs the runner's own test on real Vitest", () => {
+    expect(stepsOf(ci.jobs["build-test"]).map((step) => step.run)).toContain(
+      "bun test ./scripts/tests/repeat-changed-tests-vitest.e2e.ts",
+    );
   });
 });
