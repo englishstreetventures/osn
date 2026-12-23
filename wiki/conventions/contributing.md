@@ -7,7 +7,7 @@ related:
   - "[[review-findings]]"
   - "[[stacked-prs]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-23
 ---
 
 # Contributing
@@ -136,7 +136,7 @@ The `main` ruleset requires four checks: `CI` (the gate job in `.github/workflow
 
 *Measured 2026-11-24 — `gh api repos/englishstreetventures/osn/actions/runs/<id>/jobs` on four pull-request runs (45421980711, 45407529704, 45357789446, 45343275270): `E2E` took 8 min 42 s to 10 min 2 s.*
 
-**A prose-only change skips the heavy jobs.** The first job in `ci.yml`, `Detect a prose-only change`, diffs the change and pipes the paths through [`docs-only.sh`](../../scripts/docs-only.sh). When every path is prose, Type Check, Build & Test, the `@cire/api` and `@cire/invites` unit tests, the D1 tests, the three browser legs, OpenAPI Freshness, the migration workflow and `E2E` are skipped, and the `CI` gate counts a skipped job as passed. The Bend proofs run only when a law set (`<workspace>/laws/<topic>/`), `tools/bend/` or `ci.yml` changes. Lint & Format, Scripts and the Secret scan run on every change. Prose is:
+**A prose-only change skips the heavy jobs.** The first job in `ci.yml`, `Detect a prose-only change`, diffs the change and pipes the paths through [`docs-only.sh`](../../scripts/docs-only.sh). When every path is prose, Type Check, Build & Test, the `@cire/api` and `@cire/invites` unit tests, the D1 tests, the three browser legs, the repeat of changed tests, OpenAPI Freshness, the migration workflow and `E2E` are skipped, and the `CI` gate counts a skipped job as passed. The Bend proofs run only when a law set (`<workspace>/laws/<topic>/`), `tools/bend/` or `ci.yml` changes. Lint & Format, Scripts and the Secret scan run on every change. Prose is:
 
 | Counts | Does not count |
 |---|---|
@@ -146,7 +146,7 @@ A pull request diffs its merge commit against the base it was merged with; a mer
 
 `scripts/tests/deploy-workflows.test.ts` holds which jobs may skip and runs the detection step against throwaway repositories, one per event; `scripts/tests/docs-only.cli.test.ts` holds what counts as prose.
 
-`E2E` runs the suite once and reruns a failed run whole; `E2E determinism` runs it twice and compares, daily and by hand only, so no pull request or push runs the suite twice ([[testing-patterns#The end-to-end suite]]). Swift CI (`ci-swift.yml`) runs only when Swift, Xcode or the OpenAPI documents change.
+`E2E` runs the suite once and reruns a failed run whole; `E2E determinism` runs it twice and compares, daily and by hand only, so no pull request or push runs the whole suite twice ([[testing-patterns#The end-to-end suite]]). On a pull request, the test files it adds or edits also run several times over, in `Repeat changed tests` ([[testing-patterns#Changed tests run several times]]). Swift CI (`ci-swift.yml`) runs only when Swift, Xcode or the OpenAPI documents change.
 
 *Measured 2026-11-11 — job times from `gh api repos/englishstreetventures/osn/actions/runs/<id>/jobs` on seven pull-request runs: a wiki-only change (run 42205244609) spent 9 min 9 s in `E2E`, 2 min 17 s in the migration workflow and 30 to 47 s in each other job; on most changes the migration workflow took 1.5 to 2.4 min.*
 
