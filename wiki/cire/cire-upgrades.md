@@ -11,7 +11,7 @@ related:
   - "[[cire-auth]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-development]]"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-24
 ---
 
 # Self-serve upgrades — buying a plan tier
@@ -174,9 +174,10 @@ route ([[cire-development]]): `tier` must be one of `PAID_TIERS`
 (`cire/api/src/services/tiers.ts`) and
 `module` a string of at most 32 characters. Any other body, including one that
 is not JSON, answers 404 `not_purchasable`. `module` is then checked against
-the portal's module list and anything else lands on `overview`, so a request
-body can never put an arbitrary string into a URL Stripe redirects to. Stripe
-returns the organiser to
+`RETURN_MODULES` (`cire/api/src/routes/upgrade.ts`), which holds the portal's
+modules and `setup`, the wedding's setup pages. Anything else lands on
+`overview`, so a request body can never put an arbitrary string into a URL
+Stripe redirects to. Stripe returns the organiser to
 `<organiser origin>/?w=<weddingId>&m=<module>&upgrade=<purchaseId>`, and to the
 same URL without `upgrade` on cancel.
 
@@ -581,20 +582,32 @@ The return from Stripe carries its receipt in the **query**, not the fragment
 https://host.cireweddings.com/?w=<weddingId>&m=<module>&upgrade=<purchaseId>
 ```
 
-`readUpgradeReturn` (`cire/host/src/lib/upgrade-return.ts`) validates it, and
+`readUpgradeReturn` (`cire/host/src/lib/upgrade-return.ts`) validates it. A
+link with no `upgrade` is a cancelled checkout, and only `m=setup` reads as one,
+with a `null` purchase; a link to a module with no purchase reads as nothing.
+`startUpgrade` takes `setup` as its last argument, but no screen passes it yet.
+
 `OrganiserApp` strips those params the moment it reads them: `setRoute`
 rebuilds the URL as `pathname + search + hash` on every hash write and the
 login bounce carries `search` through, so anything left behind would re-run
-the poll on every later navigation. It then polls with a bounded backoff, and
-each status the purchase reaches ends the poll its own way:
+the poll on every later navigation. A cancel to setup is stripped too, and
+nothing is polled or said.
 
-| Status | What the portal does |
-| --- | --- |
-| `succeeded` | Drops the cached catalogue, refetches the wedding list — which is what the nav locks by, so that is what unlocks the modules — and names the tier bought in a success toast |
-| `failed`, `expired` | Error toast: "That payment did not go through. Nothing was charged." |
-| `refunding`, `auto_refunded`, `refund_failed` | Error toast, pinned until closed: "Your payment could not upgrade this wedding, so we are refunding it in full. Questions? Write to us at <address>.", the address being `LEGAL_ENTITY.supportEmail` from `@shared/legal`, as a `mailto:` link (`proseLinkClass()`). Pinned because the receipt is gone from the URL and nothing else in the portal says it again, and held until no modal dialog is open, since a toast over one is never announced |
-| `refunded` | Info toast: "That purchase was refunded, so it no longer applies to this wedding." A person refunded it, so the poll meets it on a return URL opened again |
-| Still `pending` (or a legacy `mismatch`), not found, or unreadable at the last attempt | Info toast: "Your payment is still being confirmed. This page will show it once it is." |
+`watchPurchase` (`cire/host/src/lib/purchase-outcome.ts`) does the polling. It
+reads the purchase up to eight times (`POLL_ATTEMPTS`), waiting longer after
+each read (`pollDelayMs`), and answers one outcome. It shows nothing itself, so
+each caller says the outcome in its own way. Aborting the signal it takes stops
+the wait at once and rejects with the signal's reason; it rejects for nothing
+else. `OrganiserApp` aborts it when the portal goes away, and says each outcome
+in a toast:
+
+| Status | Outcome | What `OrganiserApp` does |
+| --- | --- | --- |
+| `succeeded` | `paid`, with the tier | Drops the cached catalogue, refetches the wedding list — which is what the nav locks by, so that is what unlocks the modules — and names the tier bought in a success toast |
+| `failed`, `expired` | `failed` | Error toast: "That payment did not go through. Nothing was charged." |
+| `refunding`, `auto_refunded`, `refund_failed` | `refunding` | Error toast, pinned until closed: "Your payment could not upgrade this wedding, so we are refunding it in full. Questions? Write to us at <address>.", the address being `LEGAL_ENTITY.supportEmail` from `@shared/legal`, as a `mailto:` link (`proseLinkClass()`). Pinned because the receipt is gone from the URL and nothing else in the portal says it again, and held until no modal dialog is open, since a toast over one is never announced |
+| `refunded` | `refunded` | Info toast: "That purchase was refunded, so it no longer applies to this wedding." A person refunded it, so the poll meets it on a return URL opened again |
+| Still `pending` (or a legacy `mismatch`), not found, or unreadable at the last attempt | `pending` | Info toast: "Your payment is still being confirmed. This page will show it once it is." |
 
 After any refund status the portal reads nothing again: nothing was granted.
 A soft-deleted wedding's poll is refused like every organiser read of it, so

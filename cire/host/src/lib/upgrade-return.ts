@@ -1,30 +1,33 @@
 import { isDotSegment, isModule, type Module } from "./dashboard-route";
 
-interface UpgradeReturn {
-  purchaseId: string;
-  weddingId: string;
-  /** Where to land once it settles. Absent when the param was not a module. */
-  module: Module | null;
-}
+type UpgradeReturn = { weddingId: string } & (
+  | { purchaseId: string; module: Module | "setup" | null }
+  | { purchaseId: null; module: "setup" }
+);
 
 /**
  * Read the receipt out of a URL's query, or `null` when there isn't one.
  *
- * `m` is validated against the real module list rather than trusted: it decides
- * a route, and an unknown value would otherwise put the shell into a state its
- * parser cannot produce.
+ * `m` is validated against the real module list, and `setup`, rather than
+ * trusted: it decides a route, and an unknown value would otherwise put the
+ * shell into a state its parser cannot produce. An unknown one reads as a
+ * `null` module.
+ *
+ * A `null` purchase means the organiser cancelled at Stripe. Only a link to
+ * setup reads that way; one to a module with no purchase is not a receipt.
  */
 export function readUpgradeReturn(search: string): UpgradeReturn | null {
   const params = new URLSearchParams(search);
   const purchaseId = params.get("upgrade");
   const weddingId = params.get("w");
-  if (!purchaseId || !weddingId) return null;
-  if (isDotSegment(purchaseId) || isDotSegment(weddingId)) return null;
-  const rawModule = params.get("m");
+  const from = params.get("m");
+  if (!weddingId || isDotSegment(weddingId)) return null;
+  if (!purchaseId) return from === "setup" ? { weddingId, purchaseId: null, module: from } : null;
+  if (isDotSegment(purchaseId)) return null;
   return {
     purchaseId,
     weddingId,
-    module: rawModule && isModule(rawModule) ? rawModule : null,
+    module: from !== null && (from === "setup" || isModule(from)) ? from : null,
   };
 }
 

@@ -51,6 +51,7 @@ const RETURN_MODULES: ReadonlySet<string> = new Set([
   "invite",
   "registry",
   "settings",
+  "setup",
 ]);
 
 export const createUpgradeRoutes = (db: Db, osnAuthOptions: OsnAuthOptions, deps: UpgradeDeps) =>

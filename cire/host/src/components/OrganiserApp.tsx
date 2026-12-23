@@ -43,6 +43,7 @@ import { MembersChangedContext } from "../lib/members-changed";
 import { isModuleLocked, moduleDef } from "../lib/module-nav";
 import { CIRE_API_URL } from "../lib/osn";
 import { initTheme } from "../lib/preferences";
+import { watchPurchase } from "../lib/purchase-outcome";
 import { reportRealtimeFallback, weddingTopicUrl } from "../lib/realtime";
 import { takeRemovalCode } from "../lib/removal-code";
 import { markRunSheetStale } from "../lib/run-sheet-store";
@@ -58,13 +59,7 @@ import { markTasksStale } from "../lib/tasks-store";
 import { TIER_LABEL, tierOf } from "../lib/tiers";
 import type { PaidTier, Tier } from "../lib/tiers";
 import { confirmNavigation } from "../lib/unsaved-guard";
-import { fetchPurchase } from "../lib/upgrade-api";
-import {
-  clearUpgradeParams,
-  POLL_ATTEMPTS,
-  pollDelayMs,
-  readUpgradeReturn,
-} from "../lib/upgrade-return";
+import { clearUpgradeParams, readUpgradeReturn } from "../lib/upgrade-return";
 import { invalidateCatalogue } from "../lib/upgrade-store";
 import { dropWeddingCaches, openWeddingCaches } from "../lib/wedding-caches";
 import { deletedWeddingsOf, restoreUntilLabel } from "../lib/wedding-lifecycle";
@@ -671,45 +666,38 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     const receipt = readUpgradeReturn(window.location.search);
     if (!receipt) return;
     history.replaceState(null, "", clearUpgradeParams(new URL(window.location.href)));
+    const { weddingId, purchaseId } = receipt;
+    if (purchaseId === null) return;
 
-    let cancelled = false;
-    let pollTimer: ReturnType<typeof setTimeout> | undefined;
+    const stop = new AbortController();
+    const { signal } = stop;
 
     void (async () => {
-      // oxlint-disable no-await-in-loop, no-unmodified-loop-condition
-      for (let attempt = 0; attempt < POLL_ATTEMPTS && !cancelled; attempt += 1) {
-        let state: Awaited<ReturnType<typeof fetchPurchase>> = null;
-        try {
-          state = await fetchPurchase(authFetch, receipt.weddingId, receipt.purchaseId);
-        } catch {}
-        if (cancelled) return;
+      const result = await watchPurchase(authFetch, weddingId, purchaseId, signal).catch(
+        () => null,
+      );
+      if (result === null || signal.aborted) return;
 
-        if (state?.status === "succeeded") {
-          invalidateCatalogue(receipt.weddingId);
+      switch (result.outcome) {
+        case "paid":
+          invalidateCatalogue(weddingId);
           try {
-            await readListOutsideRecheck(() => !cancelled);
+            await readListOutsideRecheck(() => !signal.aborted);
           } catch {}
-          if (!cancelled) {
-            toast.success(
-              state.tier
-                ? `Upgrade complete — this wedding is on ${TIER_LABEL[state.tier]}.`
-                : "Upgrade complete.",
-            );
-          }
+          if (signal.aborted) return;
+          toast.success(
+            result.tier
+              ? `Upgrade complete — this wedding is on ${TIER_LABEL[result.tier]}.`
+              : "Upgrade complete.",
+          );
           return;
-        }
-        if (state?.status === "failed" || state?.status === "expired") {
-          if (!cancelled) toast.error("That payment did not go through. Nothing was charged.");
+        case "failed":
+          toast.error("That payment did not go through. Nothing was charged.");
           return;
-        }
-        if (
-          state?.status === "refunding" ||
-          state?.status === "auto_refunded" ||
-          state?.status === "refund_failed"
-        ) {
+        case "refunding": {
           const contact = LEGAL_ENTITY.supportEmail;
           whenNoModalOpen(() => {
-            if (cancelled) return;
+            if (signal.aborted) return;
             toast.error(
               <span>
                 Your payment could not upgrade this wedding, so we are refunding it in full.
@@ -724,24 +712,15 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
           });
           return;
         }
-        if (state?.status === "refunded") {
+        case "refunded":
           toast.info("That purchase was refunded, so it no longer applies to this wedding.");
           return;
-        }
-        if (attempt === POLL_ATTEMPTS - 1) break;
-        await new Promise((resolve) => {
-          pollTimer = setTimeout(resolve, pollDelayMs(attempt));
-        });
-      }
-      // oxlint-enable no-await-in-loop, no-unmodified-loop-condition
-      if (!cancelled) {
-        toast.info("Your payment is still being confirmed. This page will show it once it is.");
+        case "pending":
+          toast.info("Your payment is still being confirmed. This page will show it once it is.");
+          return;
       }
     })();
-    return () => {
-      cancelled = true;
-      if (pollTimer !== undefined) clearTimeout(pollTimer);
-    };
+    return () => stop.abort();
   });
 
   function handleCreated(wedding: WeddingSummary) {
