@@ -190,19 +190,119 @@ describe("the profile-apps migration", () => {
     expect(rowsOf(db, "acc_a")).toEqual([
       {
         profileId: "usr_a1",
-        app: "cid_other",
-        scope: "openid email",
-        enabledAt: 110,
-        disabledAt: 160,
-      },
-      {
-        profileId: "usr_a1",
         app: "cire",
         scope: "openid email",
         enabledAt: 100,
         disabledAt: 150,
       },
+      {
+        profileId: "usr_a2",
+        app: "cid_other",
+        scope: "openid email",
+        enabledAt: 110,
+        disabledAt: 160,
+      },
     ]);
+  });
+
+  it("copies no revoked third-party consent whose profile is gone or another account's", () => {
+    const { db, file } = before();
+    clients(db);
+    account(db, "acc_a", ["usr_a1", "usr_a2"]);
+    account(db, "acc_b", ["usr_b1"]);
+    account(db, "acc_c", ["usr_c1", "usr_c2"]);
+    const revoked = { clientId: "cid_other", grantedAt: 100, revokedAt: 150 };
+    consent(db, { ...revoked, accountId: "acc_a", profileId: "usr_a2" });
+    consent(db, { ...revoked, accountId: "acc_b", profileId: "usr_a1" });
+    consent(db, { ...revoked, accountId: "acc_c", profileId: "usr_c2" });
+    db.run("PRAGMA foreign_keys = OFF");
+    db.run("DELETE FROM users WHERE id = 'usr_c2'");
+    db.run("PRAGMA foreign_keys = ON");
+
+    apply(db, file);
+
+    expect(db.query("SELECT profile_id AS profileId FROM profile_apps").all()).toEqual([
+      { profileId: "usr_a2" },
+    ]);
+  });
+
+  it("keys a consent by its client id when the client is gone, on or off as it was", () => {
+    const { db, file } = before();
+    clients(db);
+    account(db, "acc_a", ["usr_a1", "usr_a2"]);
+    consent(db, {
+      accountId: "acc_a",
+      profileId: "usr_a1",
+      clientId: "cid_gone_live",
+      grantedAt: 100,
+    });
+    consent(db, {
+      accountId: "acc_a",
+      profileId: "usr_a1",
+      clientId: "cid_gone_revoked",
+      grantedAt: 110,
+      revokedAt: 160,
+    });
+
+    apply(db, file);
+
+    expect(rowsOf(db, "acc_a")).toEqual([
+      {
+        profileId: "usr_a1",
+        app: "cid_gone_live",
+        scope: "openid email",
+        enabledAt: 100,
+        disabledAt: null,
+      },
+      {
+        profileId: "usr_a1",
+        app: "cid_gone_revoked",
+        scope: "openid email",
+        enabledAt: 110,
+        disabledAt: 160,
+      },
+    ]);
+  });
+
+  it("keys a first-party client that names no app by its client id, for the main profile", () => {
+    const { db, file } = before();
+    clients(db);
+    client(db, "cid_portal", 1);
+    account(db, "acc_live", ["usr_l1", "usr_l2"]);
+    account(db, "acc_revoked", ["usr_r1", "usr_r2"]);
+    const portal = { clientId: "cid_portal", grantedAt: 100 };
+    consent(db, { ...portal, accountId: "acc_live", profileId: "usr_l2" });
+    consent(db, { ...portal, accountId: "acc_revoked", profileId: "usr_r2", revokedAt: 150 });
+
+    apply(db, file);
+
+    const row = { app: "cid_portal", scope: "openid email", enabledAt: 100 };
+    expect(rowsOf(db, "acc_live")).toEqual([{ ...row, profileId: "usr_l1", disabledAt: null }]);
+    expect(rowsOf(db, "acc_revoked")).toEqual([{ ...row, profileId: "usr_r1", disabledAt: 150 }]);
+  });
+
+  it.each([
+    ["a value that is no app of ours", "Cire", 1],
+    ["one of our apps on a client that is not first-party", "pulse", 0],
+  ] as const)("refuses %s as a client's app", (_name, app, isFirstParty) => {
+    const { db, file } = before();
+    client(db, "cid_new", isFirstParty);
+    apply(db, file);
+    const setApp = (value: string | null) => () =>
+      db.run("UPDATE oauth_clients SET app = ? WHERE client_id = 'cid_new'", [value]);
+
+    expect(setApp(app)).toThrow(/oauth_clients_app_ck/);
+    expect(setApp(null)).not.toThrow();
+  });
+
+  it.each(["pulse", "zap", "cire"])("takes %s as a first-party client's app", (app) => {
+    const { db, file } = before();
+    client(db, "cid_new", 1);
+    apply(db, file);
+
+    db.run("UPDATE oauth_clients SET app = ? WHERE client_id = 'cid_new'", [app]);
+
+    expect(db.query("SELECT app FROM oauth_clients").all()).toEqual([{ app }]);
   });
 
   it("turns an app on from an open enrolment, and not from one the person closed", () => {

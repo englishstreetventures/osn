@@ -904,8 +904,10 @@ export const oauthClients = sqliteTable(
      * The first-party app this client signs people in to: "pulse" | "zap" |
      * "cire". `profile_apps.app` holds it for such a client, and the client id
      * for one where it is NULL. Set it in the statement that inserts the
-     * client, never later: rows already keyed by the client id would be left
-     * behind. Unique, so one app has one client.
+     * client, never later: a sign-in reads the new key alone, so a profile
+     * whose row is keyed by the client id counts as not having the app on.
+     * Unique, so one app has one client, and the check admits those three
+     * names alone, on a first-party client.
      */
     app: text("app"),
   },
@@ -913,6 +915,10 @@ export const oauthClients = sqliteTable(
     index("oauth_clients_sector_idx").on(t.sectorIdentifier),
     index("oauth_clients_owner_idx").on(t.ownerAccountId),
     uniqueIndex("oauth_clients_app_idx").on(t.app),
+    check(
+      "oauth_clients_app_ck",
+      sql`app IS NULL OR (app IN ('pulse', 'zap', 'cire') AND is_first_party = 1)`,
+    ),
   ],
 );
 

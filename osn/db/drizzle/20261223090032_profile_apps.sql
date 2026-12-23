@@ -9,7 +9,7 @@ CREATE TABLE `profile_apps` (
 	CONSTRAINT `profile_apps_profile_app_uq` UNIQUE(`profile_id`,`app`)
 );
 --> statement-breakpoint
-ALTER TABLE `oauth_clients` ADD `app` text;--> statement-breakpoint
+ALTER TABLE `oauth_clients` ADD `app` text CONSTRAINT `oauth_clients_app_ck` CHECK(app IS NULL OR (app IN ('pulse', 'zap', 'cire') AND is_first_party = 1));--> statement-breakpoint
 CREATE UNIQUE INDEX `oauth_clients_app_idx` ON `oauth_clients` (`app`);--> statement-breakpoint
 CREATE INDEX `oauth_consents_profile_idx` ON `oauth_consents` (`profile_id`);--> statement-breakpoint
 UPDATE `oauth_clients` SET `app` = 'cire' WHERE `client_id` = 'cid_cire' AND `is_first_party` = 1;
@@ -35,9 +35,10 @@ GROUP BY `m`.`id`, `e`.`app`
 ON CONFLICT DO NOTHING;
 --> statement-breakpoint
 INSERT INTO `profile_apps` (`id`, `profile_id`, `app`, `scope`, `enabled_at`, `disabled_at`)
-SELECT 'pap_' || lower(hex(randomblob(6))), `m`.`id`, coalesce(`c`.`app`, `o`.`client_id`), `o`.`scope`, `o`.`granted_at`, `o`.`revoked_at`
+SELECT 'pap_' || lower(hex(randomblob(6))), `u`.`id`, coalesce(`c`.`app`, `o`.`client_id`), `o`.`scope`, `o`.`granted_at`, `o`.`revoked_at`
 FROM `oauth_consents` AS `o`
-JOIN `users` AS `m` ON `m`.`account_id` = `o`.`account_id` AND `m`.`is_default` = 1
 LEFT JOIN `oauth_clients` AS `c` ON `c`.`client_id` = `o`.`client_id`
+JOIN `users` AS `u` ON `u`.`account_id` = `o`.`account_id`
+	AND CASE WHEN `c`.`is_first_party` = 1 THEN `u`.`is_default` = 1 ELSE `u`.`id` = `o`.`profile_id` END
 WHERE `o`.`revoked_at` IS NOT NULL
 ON CONFLICT DO NOTHING;

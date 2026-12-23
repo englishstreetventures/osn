@@ -444,15 +444,15 @@ describe("GET /account/export — bundle", () => {
       `INSERT INTO users (id, account_id, handle, is_default, created_at, updated_at)
        VALUES ('usr_export_stranger', 'acc_export_stranger', 'export_stranger', 1, 1, 1)`,
     );
-    for (const [clientId, name, app] of [
-      ["cid_cire", "Cire", "cire"],
-      ["cid_asked_again", "Asked again", null],
+    for (const [clientId, name, isFirstParty, app] of [
+      ["cid_cire", "Cire", 1, "cire"],
+      ["cid_asked_again", "Asked again", 0, null],
     ] as const) {
       sqlite.run(
         `INSERT INTO oauth_clients
            (id, client_id, name, redirect_uris, sector_identifier, is_first_party, created_at, app)
-         VALUES (?, ?, ?, '["https://rp.example.com/cb"]', 'rp.example.com', 0, 1000, ?)`,
-        [`oc_${clientId}`, clientId, name, app],
+         VALUES (?, ?, ?, '["https://rp.example.com/cb"]', 'rp.example.com', ?, 1000, ?)`,
+        [`oc_${clientId}`, clientId, name, isFirstParty, app],
       );
     }
     for (const [id, profileId, app, scope, enabledAt, disabledAt] of [
