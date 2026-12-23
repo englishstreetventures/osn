@@ -2,6 +2,9 @@ import { headingSizeCss, typographyVar } from "@cire/theme";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import atelierFrame from "../../../src/components/invite/frames/atelier/preview";
+import classicFrame from "../../../src/components/invite/frames/classic/preview";
+import galaFrame from "../../../src/components/invite/frames/gala/preview";
 import {
   HeroPreview,
   HeroSample,
@@ -25,6 +28,7 @@ describe("SectionSample", () => {
   });
 
   const props = {
+    frame: classicFrame,
     surface: "var(--color-bg)",
     eyebrow: "Celebrate With Us",
     heading: "Your Events",
@@ -171,6 +175,7 @@ describe("HeroSample", () => {
     const styles = captureDeclaredStyles();
     const { container } = render(() => (
       <HeroSample
+        frame={classicFrame}
         imageUrl={null}
         title="Anita & Ben"
         heroBlur={28}
@@ -213,12 +218,12 @@ describe("frame-aware shape", () => {
   };
 
   it("centres classic's hero title, anchors gala's bottom-left, and draws atelier's arch", () => {
-    const classic = render(() => <HeroSample {...hero} frame="classic" />);
+    const classic = render(() => <HeroSample {...hero} frame={classicFrame} />);
     expect(classic.container.firstElementChild?.className).toContain("items-center");
     expect(classic.container.querySelector("[data-preview-arch]")).toBeNull();
     cleanup();
 
-    const gala = render(() => <HeroSample {...hero} frame="gala" />);
+    const gala = render(() => <HeroSample {...hero} frame={galaFrame} />);
     const frame = gala.container.firstElementChild!.className;
     expect(frame).toContain("items-start");
     expect(frame).toContain("justify-end");
@@ -226,65 +231,57 @@ describe("frame-aware shape", () => {
     expect(screen.getByText("Anita & Ben").className).toContain("text-left");
     cleanup();
 
-    const atelier = render(() => <HeroSample {...hero} frame="atelier" />);
+    const atelier = render(() => <HeroSample {...hero} frame={atelierFrame} />);
     expect(atelier.container.firstElementChild?.className).toContain("items-center");
     expect(atelier.container.querySelector("[data-preview-arch]")).toBeTruthy();
   });
 
-  it("previews an unknown or absent frame as the default pack, never as nothing", () => {
-    const { container } = render(() => <HeroSample {...hero} frame="not-a-frame" />);
-    expect(container.firstElementChild?.className).toContain("items-center");
-    cleanup();
-    const bare = render(() => <HeroSample {...hero} />);
-    expect(bare.container.firstElementChild?.className).toContain("items-center");
-  });
-
   it("centres classic's and atelier's section copy and left-aligns gala's", () => {
-    const classic = render(() => <SectionSample {...section} frame="classic" />);
+    const classic = render(() => <SectionSample {...section} frame={classicFrame} />);
     expect(classic.container.querySelector(".text-center")).toBeTruthy();
     cleanup();
 
-    const atelier = render(() => <SectionSample {...section} frame="atelier" />);
+    const atelier = render(() => <SectionSample {...section} frame={atelierFrame} />);
     expect(atelier.container.querySelector(".text-center")).toBeTruthy();
     cleanup();
 
-    const gala = render(() => <SectionSample {...section} frame="gala" />);
+    const gala = render(() => <SectionSample {...section} frame={galaFrame} />);
     expect(gala.container.querySelector(".text-left")).toBeTruthy();
     expect(gala.container.querySelector(".text-center")).toBeNull();
   });
 
   it("draws the events hairline only for packs that have one", () => {
-    const classic = render(() => <SectionSample {...section} frame="classic" rule />);
+    const classic = render(() => <SectionSample {...section} frame={classicFrame} rule />);
     expect(classic.container.querySelector("hr")).toBeNull();
     cleanup();
 
-    const gala = render(() => <SectionSample {...section} frame="gala" rule />);
+    const gala = render(() => <SectionSample {...section} frame={galaFrame} rule />);
     expect(gala.container.querySelector("hr")).toBeTruthy();
     cleanup();
 
-    const atelier = render(() => <SectionSample {...section} frame="atelier" rule />);
+    const atelier = render(() => <SectionSample {...section} frame={atelierFrame} rule />);
     expect(atelier.container.querySelector("hr")).toBeTruthy();
     cleanup();
 
-    const galaStory = render(() => <SectionSample {...section} frame="gala" />);
+    const galaStory = render(() => <SectionSample {...section} frame={galaFrame} />);
     expect(galaStory.container.querySelector("hr")).toBeNull();
   });
 
   it("insets gala's and atelier's code-entry blocks as cards, leaving classic's a full band", () => {
-    const classic = render(() => <SectionSample {...section} frame="classic" panel />);
+    const classic = render(() => <SectionSample {...section} frame={classicFrame} panel />);
     const classicBlock = classic.getByText(section.heading).parentElement!;
     expect(classicBlock.classList.contains("p-4")).toBe(true);
     expect(classicBlock.className).not.toContain("border");
     cleanup();
 
-    const gala = render(() => <SectionSample {...section} frame="gala" panel />);
+    const gala = render(() => <SectionSample {...section} frame={galaFrame} panel />);
     const galaBlock = gala.getByText(section.heading).parentElement!;
     expect(galaBlock.classList.contains("border")).toBe(true);
     expect(galaBlock.classList.contains("m-4")).toBe(true);
     expect(galaBlock.classList.contains("rounded-ui-lg")).toBe(true);
     cleanup();
 
-    const atelier = render(() => <SectionSample {...section} frame="atelier" panel />);
+    const atelier = render(() => <SectionSample {...section} frame={atelierFrame} panel />);
     const atelierBlock = atelier.getByText(section.heading).parentElement!;
     expect(atelierBlock.classList.contains("border")).toBe(true);
     expect(atelierBlock.classList.contains("mx-auto")).toBe(true);
@@ -308,7 +305,7 @@ describe("inline preview wrappers forward the frame", () => {
         backdropBlur={0}
         tokens={{}}
         surface="var(--color-bg)"
-        frame="gala"
+        frame={galaFrame}
       />
     ));
     const frame = screen.getByLabelText("Hero preview");
@@ -327,7 +324,7 @@ describe("inline preview wrappers forward the frame", () => {
         backdropBlur={0}
         tokens={{}}
         surface="var(--color-bg)"
-        frame="classic"
+        frame={classicFrame}
       />
     ));
     const frame = screen.getByLabelText("Hero preview");
@@ -344,7 +341,7 @@ describe("inline preview wrappers forward the frame", () => {
         eyebrow="Celebrate With Us"
         heading="Your Events"
         body="Your events, from the spreadsheet import."
-        frame="gala"
+        frame={galaFrame}
         rule
       />
     ));
@@ -362,7 +359,7 @@ describe("inline preview wrappers forward the frame", () => {
         eyebrow="Your Invitation"
         heading="Enter your code"
         body="We are delighted to invite you."
-        frame="gala"
+        frame={galaFrame}
         panel
       />
     ));
@@ -379,7 +376,7 @@ describe("inline preview wrappers forward the frame", () => {
         eyebrow="Celebrate With Us"
         heading="Your Events"
         body="Your events, from the spreadsheet import."
-        frame="classic"
+        frame={classicFrame}
         rule
         panel
       />

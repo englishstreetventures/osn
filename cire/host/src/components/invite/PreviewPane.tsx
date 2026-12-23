@@ -1,17 +1,16 @@
-import { FRAMES } from "@cire/invite-frames";
 import type { SectionState } from "@cire/theme";
 import { createSignal, Show } from "solid-js";
 
 import type { ImageCrop } from "../../lib/image-crop";
-import { frameLayout } from "./frame-layout";
-import { DEFAULTS, faqSampleBody, sampleCopy, type ThemeSection } from "./model";
+import type { ShownFrame } from "./frames/load";
+import { DEFAULTS, faqSampleBody, frameName, sampleCopy, type ThemeSection } from "./model";
 import { DeviceToggle, HeroSample, type PreviewDevice, SectionSample } from "./previews";
 
 export interface PreviewPaneProps {
   tokens: Record<string, string>;
   toneSurface: (section: ThemeSection) => string;
-  /** The wedding's frame pack id (`classic` / `gala` / `atelier` / …). */
-  frame: string;
+  /** The frame drawn: its shape, and the id its name comes from. */
+  frame: ShownFrame;
   hero: {
     state: SectionState;
     imageUrl: string | null;
@@ -37,8 +36,6 @@ export interface PreviewPaneProps {
 
 export default function PreviewPane(props: PreviewPaneProps) {
   const [device, setDevice] = createSignal<PreviewDevice>("desktop");
-  const layout = () => frameLayout(props.frame);
-  const frameName = () => FRAMES.find((f) => f.id === props.frame)?.name ?? props.frame;
   const heroCrop = () =>
     device() === "phone" ? (props.hero.cropMobile ?? props.hero.crop) : props.hero.crop;
 
@@ -62,7 +59,7 @@ export default function PreviewPane(props: PreviewPaneProps) {
         data-testid="preview-frame"
         class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase"
       >
-        {frameName()} frame
+        {frameName(props.frame.id)} frame
       </span>
       <figure
         aria-label="Invite preview"
@@ -78,7 +75,7 @@ export default function PreviewPane(props: PreviewPaneProps) {
             backdropOpacity={props.hero.backdropOpacity}
             backdropBlur={props.hero.backdropBlur}
             surface={props.toneSurface("hero")}
-            frame={props.frame}
+            frame={props.frame.preview}
             class={device() === "phone" ? "h-64" : "h-36"}
           />
         </Show>
@@ -88,7 +85,7 @@ export default function PreviewPane(props: PreviewPaneProps) {
         >
           <SectionSample
             surface={props.toneSurface("story")}
-            frame={props.frame}
+            frame={props.frame.preview}
             eyebrow={sampleCopy(props.story.eyebrow, DEFAULTS.storyEyebrow, 40)}
             heading={sampleCopy(props.story.heading, DEFAULTS.storyHeading, 60)}
             body={sampleCopy(props.story.body, DEFAULTS.storyBody)}
@@ -96,16 +93,16 @@ export default function PreviewPane(props: PreviewPaneProps) {
         </Show>
         <SectionSample
           surface={props.toneSurface("welcome")}
-          frame={props.frame}
-          panel={layout().welcome !== "band"}
+          frame={props.frame.preview}
+          panel
           eyebrow="Your Invitation"
           heading="Enter your code"
           body={sampleCopy(props.welcome.message, DEFAULTS.welcomeMessage)}
         />
         <SectionSample
           surface={props.toneSurface("details")}
-          frame={props.frame}
-          rule={layout().eventsRule}
+          frame={props.frame.preview}
+          rule
           eyebrow={sampleCopy(props.events.eyebrow, DEFAULTS.detailsEyebrow, 40)}
           heading={sampleCopy(props.events.heading, DEFAULTS.detailsHeading, 60)}
           body="Your events, from the spreadsheet import."
@@ -114,7 +111,7 @@ export default function PreviewPane(props: PreviewPaneProps) {
         <Show when={props.faq.state === "shown"} fallback={hiddenStrip("FAQ", props.faq.state)}>
           <SectionSample
             surface={props.toneSurface("details")}
-            frame={props.frame}
+            frame={props.frame.preview}
             eyebrow={DEFAULTS.faqEyebrow}
             heading={DEFAULTS.faqHeading}
             body={faqSampleBody(props.faq.questions)}
@@ -126,7 +123,7 @@ export default function PreviewPane(props: PreviewPaneProps) {
         >
           <SectionSample
             surface={props.toneSurface("welcome")}
-            frame={props.frame}
+            frame={props.frame.preview}
             imageUrl={props.closing.imageUrl}
             imageCrop={props.closing.imageCrop}
             body={

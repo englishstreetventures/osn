@@ -1,3 +1,4 @@
+import { FRAMES } from "@cire/invite-frames";
 import {
   FONT_CHOICES,
   FONT_STYLE_CHOICES,
@@ -98,6 +99,11 @@ export interface InviteCustomisation {
   frameId?: string;
   envelopeId?: string | null;
   envelopeEntitled?: boolean;
+}
+
+/** A frame's name in the catalog, or the id itself for one the catalog lacks. */
+export function frameName(id: string): string {
+  return FRAMES.find((frame) => frame.id === id)?.name ?? id;
 }
 
 /** Whether a catalog design is locked for this wedding: premium, with no

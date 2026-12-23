@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import "../../../src/styles/global.css";
+import classic from "../../../src/components/invite/frames/classic/preview";
 import { SectionSample } from "../../../src/components/invite/previews";
 import PaletteField from "../../../src/components/PaletteField";
 
@@ -37,6 +38,7 @@ describe.each(["chapel", "garden"] as const)("on the %s scheme", (preset) => {
     const { container } = render(() => (
       <div style={tokens}>
         <SectionSample
+          frame={classic}
           surface="var(--color-bg)"
           heading="Your Events"
           body="Your events."

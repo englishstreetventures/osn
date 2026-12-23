@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { FramePreview } from "../../src/components/invite/frames/frame-preview";
 
 const { catalog, previews, held, galleryAsked } = vi.hoisted(() => {
-  function held<T>() {
+  function hold<T>() {
     let resolve!: (value: T) => void;
     let reject!: (reason: Error) => void;
     const promise = new Promise<T>((yes, no) => {
@@ -17,8 +17,8 @@ const { catalog, previews, held, galleryAsked } = vi.hoisted(() => {
   return {
     catalog: [{ id: "classic", name: "Classic", tier: "free" }],
     previews: {} as Record<string, () => Promise<{ default: FramePreview }>>,
-    held,
-    galleryAsked: held<true>(),
+    held: hold,
+    galleryAsked: hold<true>(),
   };
 });
 

@@ -116,7 +116,7 @@ it("C2: nothing in the portal imports a frame's preview, or the gallery, with it
   expect(files.length).toBeGreaterThan(100);
   const found = files.flatMap((file) => {
     const code = readFileSync(file, "utf8");
-    return STATIC.flatMap((pattern) => [...code.matchAll(pattern)])
+    return STATIC.flatMap((pattern) => Array.from(code.matchAll(pattern)))
       .map(([, target]) => relative(SRC, join(dirname(file), target!)).replace(/\.tsx?$/, ""))
       .filter((target) => /^components\/invite\/frames\/(?:gallery|[^/]+\/.+)$/.test(target))
       .map((target) => `${relative(SRC, file)} imports ${target}`);

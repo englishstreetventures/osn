@@ -11,6 +11,7 @@ vi.mock("@cire/invite-frames", () => ({
     { id: "gala", name: "Gala", tier: "free" },
     { id: "atelier", name: "Atelier", tier: "free" },
   ],
+  DEFAULT_FRAME_ID: "classic",
 }));
 
 import FramePicker from "../../../src/components/invite/FramePicker";
