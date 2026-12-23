@@ -49,7 +49,7 @@ run-time columns and `tasks_event_idx`, again in place ([[cire-run-sheet]]).
 | `template_id` | `text` | the template that seeded the task (`'starter'`); NULL on a task the couple typed |
 | `template_item` | `text` | the item's stable key in that template; NULL on a typed task |
 | `due_offset_days` | `integer` | days from the wedding's anchor ([[#Due dates that follow the wedding]]) the item was seeded with, negative before it; NULL on a typed task |
-| `due_source` | `text` NOT NULL | `'template'`: `due_at` follows the wedding's anchor. `'manual'` (default, and every typed task): `due_at` is whatever the couple set |
+| `due_source` | `text` NOT NULL | `'template'`: `due_at` follows the wedding's anchor. `'manual'` (default, and every typed task): `due_at` is whatever the couple set, or NULL for a starter task they added with no due date |
 | `run_at` | `text` | a fixed time on the day, `YYYY-MM-DDTHH:MM:SS±HH:MM`, or the time a task kept when its event was removed; NULL on an untimed or linked task |
 | `run_timezone` | `text` | the IANA zone of `run_at`, as the organiser chose it |
 | `event_id` | `text` | FK → `events(id)` ON DELETE SET NULL; the event a linked task's time is counted from |
@@ -508,10 +508,21 @@ bucket by bucket.
 | Route | Body | Answer |
 |---|---|---|
 | `GET …/tasks/templates/:templateId` | — | `{ preview: { templateId, countsFrom, weddingDate, items } }`; each item `{ key, title, timeframeBucket, dueAt, state }` |
-| `POST …/tasks/templates/:templateId` | `{ items: string[] }`, the keys the couple ticked | `{ added, tasks }`, the whole checklist after the apply |
+| `POST …/tasks/templates/:templateId` | `{ items: string[], undated?: string[] }`: the ticked keys that get their due date, and the ticked keys that get none | `{ added, tasks }`, the whole checklist after the apply |
 
 An unknown template answers 404 `template_not_found`; a key the template does
-not have, or more than 100 keys, 400.
+not have, in either list, or more than 100 keys in one, 400. `items` is required
+and may be empty. A key in both lists is added once, undated. With no `undated`
+every item follows the wedding's anchor, so a portal from before that key keeps
+working.
+
+The portal never puts a key it wants undated in `items` as well. The portal and
+the API deploy in no set order, and an API from before `undated` ignores it: it
+then leaves the task off the checklist, where a key in `items` would have landed
+with its past date. The portal looks for each `undated` key among the
+`templateItem`s of the checklist it gets back, and says so when one is missing
+("Couldn't add 1 of those tasks. Try again in a few minutes.") instead of
+claiming it was added.
 
 `state` is `new` (not on the checklist), `added` (on it) or `removed` (the
 couple deleted it). `countsFrom` is the anchor, `YYYY-MM-DD`, and null while the
@@ -534,7 +545,8 @@ The apply is one batch with no read before it
    constraint). The picked items ride as one bound JSON array, so
    the statement binds the same handful of parameters whatever the template's
    length ([[d1-limits]]). The unique index skips an item already there. Each
-   task's `due_at` is computed in SQL from the stored month and events, and its
+   task's `due_at` is computed in SQL from the stored month and events, or is
+   NULL with `due_source = 'manual'` when its key is in `undated`, and its
    `sort_order` puts it after the tasks already in its bucket: SQLite runs the
    whole SELECT before inserting a row when it reads the table it inserts into.
 3. Read the checklist back.
@@ -583,7 +595,7 @@ two equal across a leap day.
 
 | Event | What happens to `due_at` |
 |---|---|
-| Apply | The anchor moved by the item's offset; NULL without an anchor |
+| Apply | The anchor moved by the item's offset; NULL without an anchor. An item in `undated` gets NULL and `due_source = 'manual'`, so neither a new anchor nor a reopen ever dates it |
 | A settings save that carries `weddingMonth`, or a `weddingDate` alone | `reanchorTemplateDueDates` re-dates every open task with `due_source = 'template'` whose date is not the one its anchor gives, in the same batch as the month's write; one already right is not written, so a save that does not move the anchor writes no task row. A done task keeps its date, a date the couple set is never touched, and a refused save stores no month, so the anchor stays where it was. Clearing the month leaves the first event of any kind as the anchor, and with no event clears these due dates |
 | An event is added, changed or removed | The same statement, once, in one group with the last statement that writes `events` in `applyImport` (`cire/api/src/services/import.ts`), so the two commit in one batch and a change too long for one batch cannot store its last event without the new dates. The events editor, the spreadsheet import and a revert all write through it, and nothing else writes an event's day. A change to the guests alone writes no task |
 | The couple sends a `dueAt` | The task's `due_source` becomes `'manual'`, unless the date sent is the one already there. The portal sends a date only when the couple changed it |
@@ -607,16 +619,28 @@ and `PUT …/settings` takes a `weddingDate` alone as its month; with both keys,
 
 `ChecklistStarter.tsx`, rendered by `ChecklistView` for an owner or editor: a
 card on an empty checklist, a quiet "Starter checklist" button otherwise. The
-dialog lists the items not on the checklist by bucket, each with its due date,
-and ticks every one whose date is still ahead (or that has none yet). It says
+dialog lists each new item whose date is still ahead (or that has none yet)
+under its bucket, with its due date, and ticks it. It says
 what the due dates count from, taking the month from the settings the rail has
 read (`settings-store.ts`): with a month, the first event in or after it, or the
 1st until there is one; with an event and no month, the first event of any kind,
 and that choosing a month would change that; with the settings unread, only that
-each task is due a set time before the wedding. An item whose date has passed
-starts unticked and says so, so a late start does not fill the Overview with
-overdue tasks; the removed items start unticked under "You removed these
-earlier". With nothing to count from (`countsFrom` null) an owner is asked to
+the due dates count back from the wedding.
+
+**A late start.** Every item not on the checklist whose date has passed leads
+the dialog, under "Check these first", and is in no other group. Each shows its
+usual date and starts unticked, since the couple may have done it already. One
+they tick is sent in `undated`, so it lands with no due date and never shows as
+overdue on the Overview; it stays undated if the wedding moves, further away
+too. The dialog decides which dates have passed, by the viewer's own local day,
+once, when the preview is drawn: the ticks, the groups and the request agree
+even when midnight passes with the dialog open, and the API, whose clock is UTC,
+never judges it. An item the couple removed whose date has passed is in this
+group too, last, with "you removed this earlier" on its row; the removed items
+whose date is ahead start unticked under "You removed these earlier". With no
+date passed there is no such group.
+
+With nothing to count from (`countsFrom` null) an owner is asked to
 set the wedding month in Settings, or add a first event, and an editor is told the
 tasks get due dates when either is added.
 Each opening starts from the preview's own ticks, never from an earlier
@@ -655,6 +679,10 @@ task's new due date on the checklist; adds an event on 20 November in the events
 editor and finds the task due a year before it, with the rail's card and the
 Overview counting down to the event by name; then removes the event and finds
 the task back on the month's 1st.
+Last, it opens the starter for a wedding five months out: the first group holds
+the nine tasks whose date has passed, none ticked; one is added and its `due_at`
+is NULL, What's next on the Overview leaves it out, and it stays undated when
+Settings moves the wedding three months later.
 
 ## Live refresh
 

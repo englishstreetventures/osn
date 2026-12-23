@@ -293,7 +293,11 @@ cire/invites   worker  238213 15900   # measured shared 238613, atelier 14375, g
 # on a quote before it is sent, the queue that sends a row's writes in turn, and what a delete does at sign-out. It
 # adds no dependency. Its base, main at 058f8b223, measured 672434 B on this machine, 65 B over the line above from
 # main's own changes since, and the branch adds 4862 B. The threshold is the measured total.
-cire/host      static  677296   # measured 677296
+# cire/host is then raised for the late tasks at the top of the starter checklist (englishstreetventures/osn#3022,
+# 2026-12-24): the group and its words, the split of the ticked tasks into dated and undated, and the check that each
+# undated one landed. No dependency added. Its base, main at 600d497ba, measured 677528 B on this machine, 232 B over
+# the line above from main's own changes since, and the branch adds 242 B. The threshold is the measured total.
+cire/host      static  677770   # measured 677770
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
