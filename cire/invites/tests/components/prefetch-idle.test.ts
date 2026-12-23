@@ -16,6 +16,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const pageIs = (state: DocumentReadyState) =>
+  vi.spyOn(document, "readyState", "get").mockReturnValue(state);
+
 describe("prefetchOnIdle", () => {
   it("runs the loader via requestIdleCallback when available", () => {
     const idle = vi.fn((cb: () => void) => {
@@ -40,10 +43,44 @@ describe("prefetchOnIdle", () => {
     expect(idle.mock.calls[0]?.[1]).toEqual({ timeout: 3000 });
   });
 
-  describe("without requestIdleCallback (Safari before 17)", () => {
-    const pageIs = (state: DocumentReadyState) =>
-      vi.spyOn(document, "readyState", "get").mockReturnValue(state);
+  it("asks for an idle moment only once the page has loaded", () => {
+    pageIs("interactive");
+    const idle = vi.fn(() => 1);
+    win.requestIdleCallback = idle;
 
+    prefetchOnIdle(() => Promise.resolve());
+    expect(idle).not.toHaveBeenCalled();
+
+    window.dispatchEvent(new Event("load"));
+    window.dispatchEvent(new Event("load"));
+    expect(idle).toHaveBeenCalledOnce();
+  });
+
+  it("cancel before the page has loaded never asks for an idle moment", () => {
+    pageIs("interactive");
+    const idle = vi.fn(() => 1);
+    win.requestIdleCallback = idle;
+
+    prefetchOnIdle(() => Promise.resolve())();
+    window.dispatchEvent(new Event("load"));
+
+    expect(idle).not.toHaveBeenCalled();
+  });
+
+  it("cancel after the page has loaded gives the idle moment back", () => {
+    pageIs("interactive");
+    win.requestIdleCallback = () => 42;
+    const cancelIdle = vi.fn();
+    win.cancelIdleCallback = cancelIdle;
+
+    const cancel = prefetchOnIdle(() => Promise.resolve());
+    window.dispatchEvent(new Event("load"));
+    cancel();
+
+    expect(cancelIdle).toHaveBeenCalledWith(42);
+  });
+
+  describe("without requestIdleCallback (Safari, which has it off by default)", () => {
     it("waits for the page's load event, however long it takes, and runs once", () => {
       vi.useFakeTimers();
       pageIs("interactive");
@@ -55,6 +92,7 @@ describe("prefetchOnIdle", () => {
 
       window.dispatchEvent(new Event("load"));
       window.dispatchEvent(new Event("load"));
+      vi.advanceTimersByTime(0);
       expect(load).toHaveBeenCalledOnce();
     });
 

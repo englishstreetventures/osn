@@ -1,5 +1,6 @@
 /**
- * Warm a dynamically-imported chunk while the browser is idle.
+ * Warm a dynamically-imported chunk once the page has loaded and the browser is
+ * idle.
  *
  * The invite's unlock sequence (`UnlockReveal.motion`) is imported at the
  * moment it is needed, inside the claim handler, so its network fetch is
@@ -14,9 +15,10 @@
  * their fallbacks (a prefetch that failed leaves them exactly as they are
  * today). This is a hint, never a dependency.
  *
- * A browser with no `requestIdleCallback` (Safari before 17) runs it once the
- * page's `load` event has fired, when the hero photo and the rest of the page
- * are in.
+ * It waits for the page's `load` event first, when the hero photo and the rest
+ * of the page are in, so a warm-up never shares the line with them. A browser
+ * with no `requestIdleCallback` (Safari has it off by default) then runs it in
+ * the next task.
  *
  * Returns a cancel function for the case where the component unmounts before
  * the callback runs.
@@ -35,17 +37,23 @@ export function prefetchOnIdle<TChunk>(load: () => Promise<TChunk>): () => void 
     void load().catch(() => {});
   };
 
-  if (typeof window.requestIdleCallback === "function") {
-    const handle = window.requestIdleCallback(run, { timeout: 3000 });
-    return () => {
-      if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(handle);
-    };
-  }
-
-  if (document.readyState === "complete") {
+  let cancel = () => {};
+  const whenIdle = () => {
+    if (typeof window.requestIdleCallback === "function") {
+      const handle = window.requestIdleCallback(run, { timeout: 3000 });
+      cancel = () => {
+        if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(handle);
+      };
+      return;
+    }
     const timer = window.setTimeout(run, 0);
-    return () => window.clearTimeout(timer);
+    cancel = () => window.clearTimeout(timer);
+  };
+
+  if (document.readyState === "complete") whenIdle();
+  else {
+    window.addEventListener("load", whenIdle, { once: true });
+    cancel = () => window.removeEventListener("load", whenIdle);
   }
-  window.addEventListener("load", run, { once: true });
-  return () => window.removeEventListener("load", run);
+  return () => cancel();
 }
