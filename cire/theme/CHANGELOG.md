@@ -1,5 +1,12 @@
 # @cire/theme
 
+## 0.3.16
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @shared/color@0.3.11
+
 ## 0.3.15
 
 ### Patch Changes

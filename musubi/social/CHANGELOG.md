@@ -1,5 +1,13 @@
 # @osn/social
 
+## 0.38.1
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @shared/design-tokens@0.13.1
+  - @shared/ui@0.31.3
+
 ## 0.38.0
 
 ### Minor Changes

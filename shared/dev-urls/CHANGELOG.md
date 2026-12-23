@@ -1,5 +1,11 @@
 # @shared/dev-urls
 
+## 0.4.1
+
+### Patch Changes
+
+- 341325e: Run the unit tests of these packages with `bun test` instead of Vitest. A lint rule reports a test file or a `describe` that holds no test, which `bun test` passes.
+
 ## 0.4.0
 
 ### Minor Changes

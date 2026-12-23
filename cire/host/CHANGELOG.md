@@ -1,5 +1,18 @@
 # @cire/host
 
+## 0.81.5
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @shared/db-utils@0.16.2
+  - @shared/design-tokens@0.13.1
+  - @cire/theme@0.3.16
+  - @cire/waves@0.2.2
+  - @cire/ui@0.11.5
+  - @shared/ui@0.31.3
+  - @shared/realtime@0.3.11
+
 ## 0.81.4
 
 ### Patch Changes

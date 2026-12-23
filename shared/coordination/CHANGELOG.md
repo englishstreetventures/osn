@@ -1,5 +1,11 @@
 # @shared/coordination
 
+## 0.1.13
+
+### Patch Changes
+
+- 341325e: Run the unit tests of these packages with `bun test` instead of Vitest. A lint rule reports a test file or a `describe` that holds no test, which `bun test` passes.
+
 ## 0.1.12
 
 ### Patch Changes

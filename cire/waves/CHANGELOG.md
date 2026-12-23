@@ -1,5 +1,12 @@
 # @cire/waves
 
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @shared/color@0.3.11
+
 ## 0.2.1
 
 ### Patch Changes

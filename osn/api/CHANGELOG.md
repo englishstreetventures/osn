@@ -1,5 +1,20 @@
 # @osn/osn
 
+## 3.68.1
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @osn/db@0.35.1
+  - @shared/coordination@0.1.13
+  - @shared/db-utils@0.16.2
+  - @shared/observability@0.30.6
+  - @shared/openapi-tools@0.2.1
+  - @shared/rate-limit@0.4.7
+  - @shared/turnstile@0.2.47
+  - @shared/crypto@0.20.3
+  - @shared/email@0.27.7
+
 ## 3.68.0
 
 ### Minor Changes
