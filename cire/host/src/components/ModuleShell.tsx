@@ -615,7 +615,10 @@ export default function ModuleShell(props: ModuleShellProps) {
           onSelect={props.onModule}
         />
 
-        <div ref={panelEl} class="@container/panel relative min-w-0 flex-1">
+        <div
+          ref={panelEl}
+          class="has-[>h2:focus-visible]:outline-focus @container/panel relative min-w-0 flex-1 has-[>h2:focus-visible]:outline-2 has-[>h2:focus-visible]:outline-offset-2"
+        >
           <h2 ref={heading} tabindex="-1" class="sr-only">
             {moduleDef(module()).label}
           </h2>

@@ -656,6 +656,31 @@ describe("moving within the stack", () => {
     expectPass("link deep: the new view's bar is painted", onTop(viewBar()));
   });
 
+  for (const [width, height] of SIZES) {
+    it(`rings the view a link opens from the keyboard at ${width}`, async () => {
+      await page.viewport(width, height);
+      render({ module: "guests", sub: "list" }, { ...FULL, customisation: EMPTY_CUSTOMISATION });
+      await loaded("list");
+      const link = screen.getByRole("link", { name: "Invite, Codes" });
+      link.focus();
+      await userEvent.keyboard("{Enter}");
+      await vi.waitFor(() => expect(document.activeElement?.tagName).toBe("H2"));
+      await frames();
+      const panel = document.activeElement!.parentElement!;
+      const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(panel);
+      expectPass(
+        `link ring ${width}: the panel wears the focus ring`,
+        outlineStyle === "solid" && outlineWidth === "2px" && outlineOffset === "2px",
+        `${outlineStyle} ${outlineWidth} ${outlineOffset}`,
+      );
+      expectPass(
+        `link ring ${width}: the ring's sides are on screen`,
+        rect(panel).left >= 4 && rect(panel).right + 4 <= document.documentElement.clientWidth,
+        `${rect(panel).left} to ${rect(panel).right}`,
+      );
+    });
+  }
+
   it("moves nothing on a sub-tab change made at the top", async () => {
     await page.viewport(1280, 800);
     render({ module: "guests", sub: "list" });

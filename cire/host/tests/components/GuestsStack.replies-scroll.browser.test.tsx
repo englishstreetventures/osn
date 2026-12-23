@@ -475,6 +475,7 @@ describe("the replies draw near the screen", () => {
   });
 
   it("at 1280: leaves focus in the search box, and the page still, when the host types there before a save made away lands", async () => {
+    // DEFER: bounded until englishstreetventures/osn#3077 lands.
     await openRsvps(1280, 744);
     const net = answerPuts();
     await editorAway(90, "Save reply");

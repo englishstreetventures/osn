@@ -283,8 +283,8 @@ from Tailwind's own. A paragraph of prose takes `leading-ui-normal` (1.6) and a
 hint or a tight stack of lines `leading-ui-snug` (1.4); `leading-ui-relaxed`
 (1.75) is the `md` `Notice` body's (its `sm` box takes 1.6, its `inline` line
 1.4). Words or figures in Cormorant are never set at a line height of 1, because
-its descenders need the room. A display line that keeps to one line — a module's
-heading, the wedding switcher's name — takes `leading-ui-none` (1.1); a title
+its descenders need the room. A display line that keeps to one line — the
+helper seat's title, the wedding switcher's name — takes `leading-ui-none` (1.1); a title
 that can wrap — a section heading, a popover's title, a wedding's name in the
 list — takes `leading-ui-tight` (1.2). Where a display line is clipped, as the
 switcher's name is by `truncate`, 1.1 is still short of Cormorant's g, j, p and
@@ -308,14 +308,16 @@ A module draws no title, no rule and no hint over its content (the owner's
 choice, englishstreetventures/osn#3069: "the sidebar already tells you where you
 are"). The rail marks the open module; on a phone the bottom bar does, and More
 wears the module's icon and name when it is not one of the bar's four. Its
-sub-tabs, or its first card, start at the top of the panel. The label stays as
-an `sr-only` `<h2>`: a reader moving by headings needs it, and an in-app link
-that opens a module puts focus on it. The hint stays where it tells a reader
+sub-tabs, or its first card, start at the top of the panel
+(`tests/components/Overview.header.dom.test.tsx`,
+`Overview.look.browser.test.tsx`). The label stays as an `sr-only` `<h2>`: a
+reader moving by headings needs it, and an in-app link that opens a module puts
+focus on it. The panel then wears the focus ring for it
+(`GuestsStack.browser.test.tsx`). The hint stays where it tells a reader
 what is behind a module before they open it: the rail's tooltip and collapsed
 label, and the command palette. The run sheet's helper seat has no rail and no
 bottom bar, so it keeps a title and the gilt rule
-(`tests/components/Overview.header.dom.test.tsx`,
-`Overview.look.browser.test.tsx`).
+(`tools/e2e/tests/flows/cire-helper-scope.flow.ts`).
 
 **A word a card's label already says is not repeated on its rows** (the
 owner's choice, englishstreetventures/osn#2359). The Overview's "Attending by
@@ -1798,9 +1800,9 @@ Each choice, and what it was weighed against:
   rail's wedding card). It stays in that one place in both states, so after
   a click it is still under the pointer and a second click undoes the first.
   It is icon-only in both states (`panel-left-close`, `panel-left-open`), so it
-  never reads as one more module. Its hairline is level with the one under a
-  module's row of sub-tabs, so the two read as one line across the page
-  (`ModuleSidebar.card.browser.test.tsx`).
+  never reads as one more module. At the top of the page, over a view whose bar
+  is one row, its hairline is level with the one under the sub-tabs, so the two
+  read as one line (`ModuleSidebar.card.browser.test.tsx`).
 - **The toggle comes first in the tab order.** Focus follows what is on screen
   (WCAG 2.4.3 focus order, 1.3.2 meaningful sequence): a toggle drawn above the
   modules but reached after them, by CSS `order` or a `tabindex`, would send
@@ -3637,8 +3639,8 @@ message alone.
 
 A long view keeps what it is about on screen while its rows scroll by. Under
 the top bar, layers hold at the top of the window, each one's top at the foot
-of the one above. On a laptop the whole stack, top bar included, is at most 220px; on a phone, 200px (both
-asserted in `GuestsStack.browser.test.tsx`).
+of the one above. On a laptop the whole stack, top bar included, is at most
+220px; on a phone, 200px (both asserted in `GuestsStack.browser.test.tsx`).
 
 | Layer                              | `top`                   | z   | Ground                                                |
 | ---------------------------------- | ----------------------- | --- | ----------------------------------------------------- |
@@ -3698,8 +3700,8 @@ sticks, because Safari has no scroll anchoring to hide the jump. A shadow on
 drawn.
 
 **The view bar.** One compact bar per module that has sub-tabs (Events,
-Vendors, Registry, Guests, Seating, Invite, Settings), between the title and the panel,
-outside the panel's animated frame. A `role="region"` named "<Module>
+Vendors, Registry, Guests, Seating, Invite, Settings), at the top of the panel
+and outside its animated frame. A `role="region"` named "<Module>
 controls" — one landmark, outside the module's tab panel, whose sub-tabs still
 control it. First row: the sub-tabs, icon and label, then whatever the open
 view lends the row (`<ViewBar slot="end">`); a second row draws only when a

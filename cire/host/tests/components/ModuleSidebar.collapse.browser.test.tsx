@@ -109,9 +109,9 @@ const nav = () => screen.getByRole("navigation", { name: "Wedding modules" });
 const toggle = () => screen.getByRole("button", { name: /^(Collapse|Expand) sidebar$/ });
 const row = (name: string | RegExp) => within(nav()).getByRole("button", { name });
 const vendors = () => row(/^Vendors — locked/);
-const MARGIN = { position: { x: 8, y: 8 } };
+const IN_MARGIN = { position: { x: 8, y: 8 } };
 const main = () => document.querySelector("main")!;
-const restPointer = () => userEvent.hover(main(), MARGIN);
+const restPointer = () => userEvent.hover(main(), IN_MARGIN);
 const upgrade = () => screen.queryByRole("button", { name: "Upgrade to Crimson" });
 const tip = () => document.querySelector<HTMLElement>("[data-rail-tip]");
 const width = (el: Element) => el.getBoundingClientRect().width;
@@ -611,7 +611,7 @@ describe("the collapsed rail at desktop width", () => {
     expect(tip()).toBeNull();
     expect(upgrade()).not.toBeNull();
 
-    await userEvent.click(main(), MARGIN);
+    await userEvent.click(main(), IN_MARGIN);
     await vi.waitFor(() => expect(upgrade()).toBeNull());
     await pause(700);
     expect(tip()).toBeNull();

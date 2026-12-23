@@ -677,7 +677,10 @@ test("cire-helper-scope", async ({ page, flow }) => {
     await expect(page.getByTestId("run-sheet-seat")).toBeVisible();
     await expect(sheetRow(page, RSH.programmes.id)).toBeVisible();
     await expect(page.getByText("Your tasks for the day")).toBeVisible();
+    const title = page.getByRole("heading", { level: 2, name: "Run sheet", exact: true });
     const view = {
+      titleDrawn: ((await title.boundingBox())?.height ?? 0) > 10,
+      rules: await page.getByTestId("run-sheet-seat").locator("header > hr").count(),
       status: response.status(),
       raw,
       rows: await rowIds(page),
@@ -688,6 +691,11 @@ test("cire-helper-scope", async ({ page, flow }) => {
     await shot(page, "run-sheet-helper");
     return view;
   });
+  flow.check(
+    "helper: the page, which has no rail, draws its title over one rule",
+    "true 1",
+    `${seat.titleDrawn} ${seat.rules}`,
+  );
   const helperPaper = await flow.step(
     "print and download the run sheet as the helper",
     async () => {
