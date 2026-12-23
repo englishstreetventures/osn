@@ -9,6 +9,7 @@ import {
   vendors,
   weddings,
 } from "@cire/db";
+import { EVENT_NAMES_CONSENT } from "@cire/dietary/enquiry-details";
 import { makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
 import { eq } from "drizzle-orm";
@@ -210,7 +211,9 @@ function setup(options: { subscribed?: boolean; events?: EventSeed[] } = {}) {
         category: "photography",
         message: "Are you free?",
         repliesByEmailShown: true,
-        ...(details === undefined ? {} : { details }),
+        ...(details === undefined
+          ? {}
+          : { details, nameConsentVersion: EVENT_NAMES_CONSENT.version }),
       }),
     reach: (listing = CLAIMED) => call("POST", `${wedding}/directory/${listing}/reach`, OWNER),
     coupleInbox: () => call("GET", `${wedding}/enquiries`, OWNER),

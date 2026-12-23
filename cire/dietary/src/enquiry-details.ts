@@ -25,6 +25,30 @@ export const MAX_EVENT_NAME_CHARS = 120;
 /** Most guests an enquiry can say. */
 export const MAX_ENQUIRY_GUESTS = 10_000;
 
+/**
+ * What a couple is told as they choose to send their events' names, and the
+ * version that names those words. A name can reveal religion or ethnic origin
+ * (GDPR Art. 9), so the tick is their explicit consent.
+ *
+ * The composer draws `label` and `text` at the tick and sends `version` with
+ * the enquiry. The API stores a name only when the version sent is this one,
+ * and stamps it into `vendor_enquiries.shared_names_consent_version`. So a
+ * portal and an API built from different commits cannot store evidence naming
+ * words that were not on screen: a mismatch is refused.
+ *
+ * Changing `label` or `text` means changing `version` in the same commit
+ * (`tests/event-names-consent.test.ts` pins them together), and with it the
+ * enquiry-details row of `wiki/compliance/data-map.md`.
+ */
+export const EVENT_NAMES_CONSENT = {
+  version: "2026-12-23",
+  /** The tick's own words, for one name or for several. */
+  label: (names: number): string =>
+    names > 1 ? "Send the event names too" : "Send the event name too",
+  /** The line under the tick. */
+  text: "A name can show your faith or culture.",
+} as const;
+
 const GAPS = /[\p{Cc}\p{Zl}\p{Zp}ᅟᅠㅤﾠ⠀\s]+/gu;
 const UNSEEN = /(?![‌‍])\p{Cf}/gu;
 
