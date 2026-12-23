@@ -1,3 +1,5 @@
+import { Temporal } from "@shared/temporal";
+import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -6,8 +8,8 @@ import { APP_ORIGIN, counting, createHarness, DAY, flip, run, T0 } from "../supp
 
 type Harness = Awaited<ReturnType<typeof createHarness>>;
 
-const later = (ms: number) => new Date(T0.getTime() + ms);
-const activeUntil = (h: Harness, end: Date, fetched = h.now()) =>
+const later = (ms: number) => T0.add({ milliseconds: ms });
+const activeUntil = (h: Harness, end: Temporal.Instant, fetched = h.now()) =>
   run(
     h.storage.upsertSubscription(
       subscriptionWrite({ currentPeriodEnd: end, fetchStartedAt: fetched }),
@@ -54,7 +56,7 @@ describe("applying access", () => {
         onAccess: () =>
           h.storage
             .upsertSubscription(
-              subscriptionWrite({ fetchStartedAt: new Date(Date.now()) }),
+              subscriptionWrite({ fetchStartedAt: Temporal.Now.instant() }),
               h.now(),
             )
             .pipe(Effect.orDie),
@@ -73,8 +75,8 @@ describe("applying access", () => {
     );
     expect(error._tag).toBe("AccessBusy");
     expect(
-      (await run(h.storage.findCustomer("org_1")))!.nextAccessBoundaryAt!.getTime(),
-    ).toBeLessThanOrEqual(h.now().getTime());
+      (await run(h.storage.findCustomer("org_1")))!.nextAccessBoundaryAt!.epochMilliseconds,
+    ).toBeLessThanOrEqual(h.now().epochMilliseconds);
   });
 
   it("takes over the lease of a holder that died", async () => {
@@ -115,6 +117,25 @@ describe("applying access", () => {
         ),
       20,
     );
+    await run(
+      h.billing.grant({
+        customerRef: "org_1",
+        featureId: "workspace",
+        source: "comp",
+        grantedBy: "ops",
+        expiresAt: null,
+      }),
+    );
+    expect(h.decisions).toHaveLength(1);
+  });
+
+  it("takes a lease it waits for from exactly the moment it runs out", async () => {
+    const h = await createHarness({ tuning: { accessBudgetMs: 2_000 } });
+    await run(h.storage.ensureCustomer("org_1", h.now()));
+    await run(
+      h.storage.acquireAccess({ customerRef: "org_1", now: h.now(), until: later(30_000) }),
+    );
+    setTimeout(() => h.advance(30_000), 20);
     await run(
       h.billing.grant({
         customerRef: "org_1",
@@ -328,6 +349,25 @@ describe("check and status", () => {
     await run(h.billing.status("org_1"));
     expect(h.stripe.calls).toHaveLength(0);
   });
+
+  it.each(["'2099-01-01T00:00:00Z'", "4070908800000000000"])(
+    "deny a grant whose stored expiry is %s, not a count of milliseconds",
+    async (stored) => {
+      const h = await createHarness();
+      await run(
+        h.billing.grant({
+          customerRef: "org_1",
+          featureId: "workspace",
+          source: "comp",
+          grantedBy: "ops",
+          expiresAt: later(DAY),
+        }),
+      );
+      expect((await run(h.billing.check("org_1", "workspace"))).allowed).toBe(true);
+      h.db.run(sql.raw(`UPDATE "billing_grants" SET "expires_at" = ${stored}`));
+      expect((await run(h.billing.check("org_1", "workspace"))).allowed).toBe(false);
+    },
+  );
 });
 
 describe("forgetCustomer", () => {

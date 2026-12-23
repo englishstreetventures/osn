@@ -1,6 +1,6 @@
 {
   "name": "@cire/db",
-  "version": "0.53.0",
+  "version": "0.55.1",
   "private": true,
   "license": "UNLICENSED",
   "author": "English Street Ventures Pty Ltd",
@@ -11,6 +11,7 @@
   "type": "module",
   "exports": {
     ".": "./src/schema.ts",
+    "./instant": "./src/instant.ts",
     "./seed": "./seed/data/index.ts"
   },
   "scripts": {
@@ -28,6 +29,7 @@
     "db:reset": "rm -rf ../api/.wrangler/state/v3/d1 && bun run db:push && bun run db:seed"
   },
   "dependencies": {
+    "@shared/temporal": "workspace:*",
     "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.1.7"
   },

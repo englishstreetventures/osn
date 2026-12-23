@@ -17,14 +17,18 @@ afterEach(async () => {
 
 describe("prefers-reduced-motion", () => {
   it("leaves animation at full length by default", async () => {
-    const { container } = render(() => <div class="transition-transform duration-500 ease-out" />);
+    const { container } = render(() => (
+      <div class="transition-transform ease-out" style={{ "transition-duration": "500ms" }} />
+    ));
     const cs = getComputedStyle(container.firstElementChild as HTMLElement);
     expect(cs.transitionDuration).toBe("0.5s");
   });
 
   it("clamps transitions to effectively zero when the guest asks for less motion", async () => {
     await emulate({ reducedMotion: "reduce" });
-    const { container } = render(() => <div class="transition-transform duration-500 ease-out" />);
+    const { container } = render(() => (
+      <div class="transition-transform ease-out" style={{ "transition-duration": "500ms" }} />
+    ));
     const cs = getComputedStyle(container.firstElementChild as HTMLElement);
     expect(Number.parseFloat(cs.transitionDuration)).toBeLessThan(0.001);
     expect(cs.transitionDelay).toBe("0s");
@@ -69,7 +73,10 @@ describe("prefers-reduced-motion", () => {
   it("lands a transition on its END state rather than skipping it", async () => {
     await emulate({ reducedMotion: "reduce" });
     const { container } = render(() => (
-      <div class="origin-left scale-x-0 transition-transform duration-500" />
+      <div
+        class="origin-left scale-x-0 transition-transform"
+        style={{ "transition-duration": "500ms" }}
+      />
     ));
     const el = container.firstElementChild as HTMLElement;
 

@@ -31,6 +31,7 @@ import {
 } from "solid-js";
 
 import type { Module } from "../lib/dashboard-route";
+import { countdownWords, formatEventDay } from "../lib/event-day";
 import { followInApp, type InAppLink } from "../lib/link-click";
 import { type LockedExport as LockedExportSpec, lockedExportFor } from "../lib/locked-exports";
 import {
@@ -47,7 +48,7 @@ import { type RailCounts, repliesWords } from "../lib/rail-counts";
 import { readRailCollapsed, writeRailCollapsed } from "../lib/rail-preference";
 import { isPaidTier, type PaidTier, type Tier, TIER_LABEL, TIERS } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
-import { countdownWords } from "../lib/wedding-date";
+import { formatMonth } from "../lib/wedding-month";
 import {
   CalendarOff,
   CalendarPlus,
@@ -66,6 +67,8 @@ const MenuSheet = lazy(() => import("./MenuSheet"));
 const rowLayout = "font-body flex w-full items-center tracking-ui-normal";
 
 const rowBase = `${rowLayout} rounded-sm text-left transition-ui-colors duration-(--dur-fast) ease-(--ease-out)`;
+
+const tipName = "font-body text-text text-ui-xs leading-ui-snug wrap-anywhere";
 
 const tipDetail = "font-body text-text-muted text-ui-xs leading-ui-snug";
 
@@ -158,13 +161,28 @@ const CARD_CONTROLS = "button:not(:disabled), a[href]";
 
 const TIP_DELAY_MS = 300;
 
+const TIP_GAP = 8;
+
+const CARD_TIP_DROP = 54;
+
+function shownPart(card: HTMLElement): DOMRect {
+  const { left, top, width, bottom } = card.getBoundingClientRect();
+  const box = card.closest("[data-rail-scroll]");
+  if (!box) return new DOMRect(left, top, width, bottom - top);
+  const edge = box.getBoundingClientRect().top + parseFloat(getComputedStyle(box).paddingTop);
+  const from = Math.min(Math.max(top, edge), bottom);
+  return new DOMRect(left, from, width, bottom - from);
+}
+
 const unreferenced = <T extends JSX.HTMLAttributes<HTMLElement>>(attrs: T) =>
   omit(attrs, "aria-describedby");
 
 function RailTip(props: {
   enabled: boolean;
-  label: string;
+  label?: string;
   detail?: JSX.Element;
+  card?: () => HTMLElement | undefined;
+  toggleable?: boolean;
   trigger?: () => HTMLElement | undefined;
   children: JSX.Element;
 }) {
@@ -179,27 +197,47 @@ function RailTip(props: {
     el.addEventListener("focusin", enter);
     return () => el.removeEventListener("focusin", enter);
   });
+  const beside = () => {
+    const card = props.card;
+    if (!card) return {};
+    return {
+      align: "start" as const,
+      alignOffset: CARD_TIP_DROP,
+      anchor: {
+        getBoundingClientRect: () => {
+          const el = card();
+          return el ? shownPart(el) : new DOMRect();
+        },
+      },
+    };
+  };
   return (
     <Tooltip
       open={shown()}
       onOpenChange={(next) => setOpen(next && props.enabled)}
       disabled={!props.enabled}
+      toggleable={props.toggleable}
       delay={TIP_DELAY_MS}
       closeDelay={TIP_DELAY_MS}
     >
       {props.children}
       <TooltipContent
         side="right"
-        sideOffset={8}
+        sideOffset={TIP_GAP}
+        {...beside()}
         aria-hidden="true"
         data-rail-tip={shown() ? "" : undefined}
-        class="rail-tip border-border bg-surface-raised z-50 flex max-w-64 flex-col gap-0.5 rounded-md border px-3 py-2 shadow-md"
+        class="rail-tip border-border bg-surface-raised z-50 max-w-64 rounded-md border px-3 py-2 shadow-md"
       >
         <Show when={shown()}>
-          <span class="font-body text-text text-ui-xs tracking-ui-wider uppercase">
-            {props.label}
+          <span aria-hidden="true" class="flex flex-col gap-0.5">
+            <Show when={props.label}>
+              <span class="font-body text-text text-ui-xs tracking-ui-wider uppercase">
+                {props.label}
+              </span>
+            </Show>
+            {props.detail}
           </span>
-          {props.detail}
         </Show>
       </TooltipContent>
     </Tooltip>
@@ -289,28 +327,35 @@ function RailPill(props: { style: JSX.CSSProperties }) {
   );
 }
 
-const tileWord = (days: number) => (days < 0 ? "ago" : days === 1 ? "day" : "days");
-
 function RailWeddingCard(props: {
   card: RailCard;
   collapsed: boolean;
   fade: boolean;
   tips: boolean;
-  setDateLink?: InAppLink;
+  setMonthLink?: InAppLink;
 }) {
-  const dated = () => {
-    const { date } = props.card;
-    if (date === "unset" || date === null) return undefined;
-    return { ...date, ...countdownWords(date.days) };
-  };
-  const link = () => (props.card.date === "unset" ? props.setDateLink : undefined);
+  const coming = createMemo(() => {
+    const { countdown } = props.card;
+    if (countdown?.kind !== "event") return undefined;
+    const { name, date, days } = countdown;
+    return { name, day: formatEventDay(date), days, ...countdownWords(days) };
+  });
+  const month = () =>
+    props.card.countdown?.kind === "month" ? props.card.countdown.month : undefined;
+  const link = () => (props.card.countdown?.kind === "none" ? props.setMonthLink : undefined);
   const headline = () => {
-    const date = dated();
-    if (!date) return props.setDateLink ? "Set a date" : "No date yet";
-    return date.unit ? `${date.figure} ${date.unit}` : date.figure;
+    const next = coming();
+    if (next) return next.unit ? `${next.figure} ${next.unit}` : next.figure;
+    const chosen = month();
+    if (chosen) return formatMonth(chosen);
+    return props.setMonthLink ? "Set a month" : "No month yet";
   };
   const replied = () => (props.card.replies ? repliesWords(props.card.replies) : undefined);
-  const whole = () => [headline(), dated()?.text, replied()].filter(Boolean).join(". ");
+  const whole = () =>
+    [headline(), coming()?.name, coming()?.day, replied()].filter(Boolean).join(". ");
+
+  const countId = createUniqueId();
+  let cardEl: HTMLDivElement | undefined;
 
   const Bar = (bar: { label: string }) => (
     <Meter
@@ -322,25 +367,41 @@ function RailWeddingCard(props: {
 
   const Tile = () => (
     <Show
-      when={dated()}
+      when={coming()}
       fallback={
-        <ModuleIcon
-          icon={props.setDateLink ? CalendarPlus : CalendarOff}
-          class={props.setDateLink ? "text-gold-ink" : "text-text-muted"}
-        />
+        <Show
+          when={month()}
+          fallback={
+            <ModuleIcon
+              icon={props.setMonthLink ? CalendarPlus : CalendarOff}
+              class={props.setMonthLink ? "text-gold-ink" : "text-text-muted"}
+            />
+          }
+        >
+          {(chosen) => (
+            <>
+              <span aria-hidden="true" class="font-body text-text text-ui-sm">
+                {formatMonth(chosen()).slice(0, 3)}
+              </span>
+              <span aria-hidden="true" class="font-body text-text-muted text-ui-xs tabular-nums">
+                {chosen().slice(0, 4)}
+              </span>
+            </>
+          )}
+        </Show>
       }
     >
-      {(date) => (
+      {(next) => (
         <>
           <span
             aria-hidden="true"
-            class={`text-text ${date().days === 0 ? "font-body" : "font-ui-mono tabular-nums"} ${date().figure.length > 4 ? "text-ui-xs" : "text-ui-sm"}`}
+            class={`text-text ${next().days === 0 ? "font-body" : "font-ui-mono tabular-nums"} ${next().figure.length > 4 ? "text-ui-xs" : "text-ui-sm"}`}
           >
-            {date().figure}
+            {next().figure}
           </span>
-          <Show when={date().days !== 0}>
+          <Show when={next().days !== 0}>
             <span aria-hidden="true" class="font-body text-text-muted text-ui-xs">
-              {tileWord(date().days)}
+              {next().days === 1 ? "day" : "days"}
             </span>
           </Show>
         </>
@@ -351,12 +412,15 @@ function RailWeddingCard(props: {
   const tileClass = "flex h-full w-10 flex-col items-center justify-center rounded-ui-lg";
 
   return (
-    <Show when={props.card.date !== null || (!props.collapsed && props.card.replies)}>
+    <Show when={props.card.countdown !== null || (!props.collapsed && props.card.replies)}>
       <div
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: the card holds facts and a link, no form controls
         role="group"
-        aria-label="Wedding date and replies"
+        aria-label="Countdown and replies"
         data-rail-card=""
+        ref={(el) => {
+          cardEl = el;
+        }}
         class={`${cardBoxClass()} rail-card-arrive h-23`}
       >
         <Show
@@ -365,14 +429,14 @@ function RailWeddingCard(props: {
             <div
               class={`flex h-full flex-col justify-center px-3 ${props.fade ? "rail-label" : ""}`}
             >
-              <Show when={props.card.date !== null}>
-                <p
-                  class={`font-body text-text text-ui-sm leading-ui-snug truncate ${link() ? "-m-1 p-1" : ""}`}
-                >
-                  <Show
-                    when={dated()}
-                    fallback={
-                      <Show when={link()} fallback={headline()}>
+              <Show when={props.card.countdown !== null}>
+                <Show
+                  when={coming()}
+                  fallback={
+                    <p
+                      class={`font-body text-text text-ui-sm leading-ui-snug truncate ${link() ? "-m-1 p-1" : ""}`}
+                    >
+                      <Show when={link()} fallback={<span class="text-ui-md">{headline()}</span>}>
                         {(to) => (
                           <a
                             href={to().href}
@@ -383,31 +447,56 @@ function RailWeddingCard(props: {
                           </a>
                         )}
                       </Show>
-                    }
-                  >
-                    {(date) => (
-                      <>
-                        <span
-                          class={`text-ui-md ${date().days === 0 ? "" : "font-ui-mono tabular-nums"}`}
-                        >
-                          {date().figure}
-                        </span>{" "}
-                        <span class="text-text-muted">{date().unit}</span>
-                      </>
-                    )}
-                  </Show>
-                </p>
-              </Show>
-              <Show when={dated()}>
-                {(date) => (
-                  <p class="font-body text-text-muted text-ui-xs leading-ui-snug truncate">
-                    {date().text}
-                  </p>
-                )}
+                    </p>
+                  }
+                >
+                  {(next) => (
+                    <RailTip
+                      enabled={props.tips}
+                      card={() => cardEl}
+                      toggleable
+                      detail={
+                        <>
+                          <span dir="auto" class={tipName}>
+                            {next().name}
+                          </span>
+                          <span class={tipDetail}>{next().day}</span>
+                        </>
+                      }
+                    >
+                      <TooltipTrigger
+                        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<img>`: the count, the name and the day are text, named as one thing
+                        role="img"
+                        tabindex={0}
+                        aria-labelledby={countId}
+                        class="cursor-default rounded-sm"
+                        render={(attrs) => <div {...unreferenced(attrs)} />}
+                      >
+                        <div id={countId}>
+                          <p class="font-body text-text text-ui-sm leading-ui-snug truncate">
+                            <span
+                              class={`text-ui-md ${next().days === 0 ? "" : "font-ui-mono tabular-nums"}`}
+                            >
+                              {next().figure}
+                            </span>{" "}
+                            <span class="text-text-muted">{next().unit}</span>
+                          </p>
+                          <p
+                            dir="auto"
+                            class="font-body text-text-muted text-ui-xs leading-ui-snug truncate text-left"
+                          >
+                            {next().name}
+                          </p>
+                          <span class="sr-only">{next().day}</span>
+                        </div>
+                      </TooltipTrigger>
+                    </RailTip>
+                  )}
+                </Show>
               </Show>
               <Show when={replied()}>
                 {(words) => (
-                  <div class={`flex flex-col gap-1 ${props.card.date === null ? "" : "mt-2"}`}>
+                  <div class={`flex flex-col gap-1 ${props.card.countdown === null ? "" : "mt-2"}`}>
                     <Bar label={words()} />
                     <RailCount text={words()} arrive={false} />
                   </div>
@@ -419,9 +508,20 @@ function RailWeddingCard(props: {
           <RailTip
             enabled={props.tips}
             label={headline()}
+            card={() => cardEl}
+            toggleable={!link()}
             detail={
               <>
-                <Show when={dated()}>{(date) => <span class={tipDetail}>{date().text}</span>}</Show>
+                <Show when={coming()}>
+                  {(next) => (
+                    <>
+                      <span dir="auto" class={tipName}>
+                        {next().name}
+                      </span>
+                      <span class={tipDetail}>{next().day}</span>
+                    </>
+                  )}
+                </Show>
                 <Show when={replied()}>
                   {(words) => (
                     <>
@@ -664,9 +764,9 @@ export default function ModuleSidebar(props: {
    *  its rows on every module but the Overview. `null` until its reads have
    *  answered: the card's room is held, so no row moves when they do. */
   card?: RailCard | null;
-  /** Where the date is set, for a member who may set it. Without it a wedding
-   *  with no date says so and offers nothing. */
-  setDateLink?: InAppLink;
+  /** Where the month is set, for a member who may set it. Without it a wedding
+   *  with no month yet says so and offers nothing. */
+  setMonthLink?: InAppLink;
   onSelect: (module: Module) => void;
 }) {
   const [settled, setSettled] = createSignal(false);
@@ -960,8 +1060,8 @@ export default function ModuleSidebar(props: {
                     card={card()}
                     collapsed={collapsed()}
                     fade={moved()}
-                    tips={railTips()}
-                    setDateLink={props.setDateLink}
+                    tips={!cardOpen()}
+                    setMonthLink={props.setMonthLink}
                   />
                 )}
               </Show>

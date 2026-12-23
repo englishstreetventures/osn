@@ -1,5 +1,26 @@
 # @shared/billing
 
+## 0.7.2
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @shared/db-utils@0.16.2
+  - @shared/observability@0.30.6
+
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies [2c307d0]
+  - @shared/observability@0.30.5
+
+## 0.7.0
+
+### Minor Changes
+
+- 3c215cb: Billing holds every time as a `Temporal.Instant` from `@shared/temporal` instead of a `Date`: the `now` option, a grant's `expiresAt`, and the times in `BillingStatus`. The columns, the Stripe calls and cire-api's answers keep their bytes. The billing Worker's `status` answers its times as ISO text with milliseconds, since an `Instant` cannot cross a service binding.
+
 ## 0.6.4
 
 ### Patch Changes

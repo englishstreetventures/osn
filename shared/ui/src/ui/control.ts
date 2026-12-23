@@ -13,7 +13,8 @@ export type ControlSize = "sm" | "md" | "form" | "form-compact" | "touch";
 
 /**
  * - `ground` — the default: the page's ground for a fill and the strong
- *   hairline for an edge, with a ring for focus.
+ *   hairline for an edge, with a ring for focus, which a Windows contrast theme
+ *   drops with every box shadow: `outline-hidden` is an outline only such a theme paints.
  * - `ink` — edge and fill drawn from the text colour at an alpha, so the field
  *   reads on whatever surface it sits on: a page, a card, or a guest site's
  *   section in the couple's own colour, where a ground fill could vanish or
@@ -59,7 +60,7 @@ const GROUND_HEAD = `${GROUND_BODY} ${GROUND_PLACEHOLDER}`;
 
 const GROUND_TAIL =
   `${EDGE} ` +
-  "base:focus-visible:ring-ui-focus base:focus-visible:outline-none " +
+  "base:focus-visible:ring-ui-focus base:focus-visible:outline-hidden " +
   "base:focus-visible:ring-2 base:focus-visible:ring-offset-2 " +
   "base:aria-[invalid=true]:border-ui-danger " +
   "base:disabled:cursor-not-allowed base:disabled:opacity-50";

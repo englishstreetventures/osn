@@ -20,7 +20,7 @@ related:
   - "[[auth-failure]]"
   - "[[account-deletion]]"
 dev-host: https://id.musubi.localhost
-last-reviewed: 2026-12-04
+last-reviewed: 2026-12-22
 ---
 
 # OSN Core
@@ -79,7 +79,8 @@ Passkey-only primary login. The OTP and magic-link primary surfaces are gone; OT
 | `GET /account/deletion-preview`, `DELETE /account`, `POST /account/restore`, `GET /account/deletion-status` | Account deletion and its seven-day window ([[account-deletion]]) |
 | `GET/PATCH/DELETE /passkeys[/:id]` | Settings-surface passkey management |
 | `GET /profiles/list`, `POST /profiles/switch` | Multi-profile session operations |
-| `POST /profiles/create`, `POST /profiles/delete`, `POST /profiles/:profileId/default`, `PATCH /profiles/:profileId` | Add, delete, make default and rename (the display name; a handle never changes) a profile of the caller's account ([[identity-model]]) |
+| `POST /profiles/create`, `PATCH /profiles/:profileId` | Add and rename (the display name; a handle never changes) a profile of the caller's account ([[identity-model]]) |
+| `POST /profiles/delete` | Answers 409 `profile_delete_unavailable` for every profile until englishstreetventures/osn#2989 ([[identity-model]]) |
 | `GET /handle/:handle` | Real-time handle availability |
 | `GET /.well-known/{jwks.json,openid-configuration}` | JWKS for downstream JWT verification |
 

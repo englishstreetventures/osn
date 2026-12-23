@@ -1,5 +1,28 @@
 # @tools/oxlint-house
 
+## 0.3.4
+
+### Patch Changes
+
+- aa7498f: The registry, gift, payout, upgrade and unlock code tables hold their times as `Temporal.Instant`, through a new `instant` column type in `@cire/db/instant`. A stored time keeps its value, and so do the answers and exports made from it.
+
+  - A stored time that cannot be read counts as 1970, so one bad row leaves the rest of the gift export whole. So does a Stripe event's time that cannot be read.
+  - An `instant` column takes a `Temporal.Instant` or null, and throws for anything else.
+  - A lost Stripe dispute refunds its gift even when the notice that opened the dispute arrives at the same moment.
+  - Marking a failed contribution as thanked answers 404, as hiding its note does.
+
+## 0.3.3
+
+### Patch Changes
+
+- 341325e: Run the unit tests of these packages with `bun test` instead of Vitest. A lint rule reports a test file or a `describe` that holds no test, which `bun test` passes.
+
+## 0.3.2
+
+### Patch Changes
+
+- f44f333: The `house/no-date` test probes a Pulse path for the list of paths still on `Date`, since most of Cire's API is now listed folder by folder.
+
 ## 0.3.1
 
 ### Patch Changes

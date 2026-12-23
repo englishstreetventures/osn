@@ -1,5 +1,7 @@
+import type { Temporal } from "@shared/temporal";
 import type { Effect } from "effect";
 
+import { now } from "../clock";
 import type { AnyPlan } from "../plans";
 import { DEFAULT_POLICY, type AccessPolicy } from "../policy";
 import type { AnyProduct } from "../products";
@@ -46,7 +48,7 @@ export interface BillingContext {
   readonly onAccess:
     | ((decision: AccessDecision, context: AccessHookContext) => Effect.Effect<void, unknown>)
     | undefined;
-  readonly now: () => Date;
+  readonly now: () => Temporal.Instant;
 }
 
 export function createContext(input: {
@@ -61,7 +63,7 @@ export function createContext(input: {
   returnOrigins: readonly string[];
   portalConfiguration: string | undefined;
   onAccess: BillingContext["onAccess"];
-  now: (() => Date) | undefined;
+  now: (() => Temporal.Instant) | undefined;
 }): BillingContext {
   const tax = input.tax ?? { automatic: false, collectTaxIds: false, requireTaxId: false };
   if (tax.requireTaxId && !tax.collectTaxIds) {
@@ -139,11 +141,9 @@ export function createContext(input: {
     returnOrigins,
     portalConfiguration: input.portalConfiguration,
     onAccess: input.onAccess,
-    now: input.now ?? (() => new Date()),
+    now: input.now ?? now,
   };
 }
-
-export const after = (date: Date, ms: number) => new Date(date.getTime() + ms);
 
 function definedOnly<T extends object>(overrides: Partial<T> | undefined): Partial<T> {
   const out: Partial<T> = {};

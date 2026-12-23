@@ -405,7 +405,6 @@
           "cire/host/tests/components/ModuleSidebar.keyboard.browser.test.tsx": 2,
           "cire/host/tests/components/OrganiserApp.realtime.browser.test.tsx": 2,
           "cire/host/tests/components/Overview.checklist.dom.test.tsx": 4,
-          "cire/host/tests/components/Overview.look.browser.test.tsx": 1,
           "cire/host/tests/components/Overview.dom.test.tsx": 1,
           "cire/host/tests/components/RegistryView.undo.browser.test.tsx": 2,
           "cire/host/tests/components/RsvpChangesCard.dom.test.tsx": 1,
@@ -419,14 +418,12 @@
           "cire/invites/tests/components/AnimatedModal.browser.test.tsx": 1,
           "cire/invites/tests/components/EventSheet.browser.test.tsx": 4,
           "cire/invites/tests/components/LoginSection.warm-no-plus-one.test.tsx": 1,
-          "cire/invites/tests/designs/classic/InviteHeader.test.tsx": 1,
-          "cire/invites/tests/designs/gala/InviteHeader.test.tsx": 2,
           "cire/ui/tests/file-input.browser.test.tsx": 1,
           "cire/ui/tests/message-thread.browser.test.tsx": 4,
           "cire/vendor/tests/components/VendorApp.thread-chunk.dom.test.tsx": 1,
           "musubi/social/tests/App.pending-deletion.dom.test.tsx": 1,
           "musubi/social/tests/App.profile-sheet-load-failure.browser.test.tsx": 1,
-          "musubi/social/tests/App.profiles.browser.test.tsx": 3,
+          "musubi/social/tests/App.profiles.browser.test.tsx": 2,
           "musubi/social/tests/components/CheckEmailView.layout.browser.test.tsx": 2,
           "musubi/social/tests/components/SecurityStepUp.browser.test.tsx": 2,
           "musubi/social/tests/components/SignInFlow.browser.test.tsx": 4,
@@ -472,7 +469,7 @@
           "musubi/infra/tests/bundle.test.ts": 1,
           "musubi/infra/tests/plan-guard.test.ts": 5,
           "musubi/social/tests/App.profile-sheet-load-failure.browser.test.tsx": 1,
-          "musubi/social/tests/App.profiles.browser.test.tsx": 23,
+          "musubi/social/tests/App.profiles.browser.test.tsx": 21,
           "musubi/social/tests/App.signed-in.browser.test.tsx": 3,
           "musubi/social/tests/components/AuthorizeDeletion.browser.test.tsx": 4,
           "musubi/social/tests/components/DeletionWindow.browser.test.tsx": 3,
@@ -529,9 +526,18 @@
       // everywhere.
       "files": [
         ".claude/mods/branch-gates/**",
-        "cire/api/**",
+        "cire/api/scripts/**",
+        "cire/api/src/db/**",
+        "cire/api/src/index.ts",
+        "cire/api/src/lib/deletion-records.ts",
+        "cire/api/src/lib/guest-comms-links.ts",
+        "cire/api/src/lib/owner-notice-email.ts",
+        "cire/api/src/metrics.ts",
+        "cire/api/src/routes/**",
+        "cire/api/src/services/**",
+        "cire/api/tests/**",
         "cire/build-tools/**",
-        "cire/db/**",
+        "cire/db/tests/**",
         "cire/host/**",
         "cire/infra/**",
         "cire/invites/**",
@@ -541,8 +547,6 @@
         "pulse/db/**",
         "pulse/web/**",
         "scripts/**",
-        "shared/billing/**",
-        "shared/billing-worker/**",
         "tools/e2e/**",
         "tools/lab/**",
         "tools/local-billing/**",
@@ -554,6 +558,23 @@
       ],
       "rules": {
         "house/no-date": "off"
+      }
+    },
+    {
+      // Files that have moved to Temporal inside a folder the entry above
+      // still lists: the rule holds in them again. This entry comes second
+      // because the last match wins.
+      "files": [
+        "cire/api/src/routes/registry-guest.ts",
+        "cire/api/src/routes/registry-stripe-oauth.ts",
+        "cire/api/src/services/gift-export.ts",
+        "cire/api/src/services/registry.ts",
+        "cire/api/src/services/unlock-codes.ts",
+        "cire/api/src/services/upgrade-settle.ts",
+        "cire/api/src/services/upgrade-shop.ts"
+      ],
+      "rules": {
+        "house/no-date": "error"
       }
     },
     {
@@ -777,6 +798,21 @@
       "files": ["**/*.test.*", "**/tests/**"],
       "rules": {
         "no-await-in-loop": "off"
+      }
+    },
+    {
+      // `bun test` passes a test file, or a `describe`, that holds no test.
+      "files": ["**/*.test.*", "**/*.spec.*"],
+      "rules": {
+        "house/no-empty-suite": "error"
+      }
+    },
+    {
+      // The type checker is this file's test: it holds `@ts-expect-error`
+      // lines and nothing to run.
+      "files": ["cire/api/tests/services/invite.test.ts"],
+      "rules": {
+        "house/no-empty-suite": "off"
       }
     },
     {

@@ -26,6 +26,7 @@ import type {
 import { registryService } from "../../src/services/registry";
 import { TIER_PEOPLE_LIMIT, TIERS } from "../../src/services/tiers";
 import { failLikeD1, recordStatements, setTier } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const STORED_ROLES = Object.keys(STORED_HOST_ROLES) as StoredHostRole[];
@@ -870,8 +871,8 @@ describe("the payout account's holder, in the hosts writes", () => {
         weddingId: WEDDING_ID,
         stripeAccountId: "acct_alice",
         stripeConnectedByOsnProfileId: holder,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }

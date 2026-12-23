@@ -453,11 +453,11 @@ describe("OrganiserApp Dashboard", () => {
     authFetchMock.mockImplementation(async () =>
       listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
     );
-    await ensureInviteLoaded("wed_a", async () => ({ designId: "classic" }) as never);
+    await ensureInviteLoaded("wed_a", async () => ({ frameId: "classic" }) as never);
     render(() => <OrganiserApp />);
     await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
     fireEvent.click(screen.getByText("select-first"));
-    const readAgain = vi.fn(async () => ({ designId: "classic" }) as never);
+    const readAgain = vi.fn(async () => ({ frameId: "classic" }) as never);
     await ensureInviteLoaded("wed_a", readAgain);
     expect(readAgain).not.toHaveBeenCalled();
 

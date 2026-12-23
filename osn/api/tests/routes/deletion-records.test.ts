@@ -17,7 +17,7 @@ import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
 import { joinOrg } from "../helpers/join-org";
-import { createAccountErasureRoutes, createProfileRoutes } from "../helpers/routes";
+import { createAccountErasureRoutes } from "../helpers/routes";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
@@ -81,15 +81,6 @@ async function seed(store: DeletionRecordStore, layerOf = createTestLayerWithSql
     undefined,
     store,
   );
-  const profiles = createProfileRoutes(
-    config,
-    layer,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    store,
-  );
   const stepUp = (purpose: "account_delete" | "account_restore") =>
     runOn(layer, mintStepUpToken(auth, eraser.profile.accountId, "otp", purpose));
   const del = async (body: Record<string, unknown>) =>
@@ -125,7 +116,6 @@ async function seed(store: DeletionRecordStore, layerOf = createTestLayerWithSql
     auth,
     eraser,
     bystander,
-    profiles,
     stepUp,
     del,
     restore,
@@ -405,95 +395,5 @@ describe("POST /account/restore records the cancel it accepts", () => {
     expect(await res.json()).toEqual({ cancelled: true });
     expect(h.tombstone(h.eraser.profile.accountId)).toBeNull();
     expect(h.job()).toBeNull();
-  });
-});
-
-describe("POST /profiles/delete records the deletion it accepts", () => {
-  const remove = (h: Awaited<ReturnType<typeof seed>>, profileId: string) =>
-    h.profiles.handle(
-      new Request("http://localhost/profiles/delete", {
-        method: "POST",
-        headers: { ...h.eraser.authed, "content-type": "application/json" },
-        body: JSON.stringify({ profile_id: profileId }),
-      }),
-    );
-  const secondProfile = async (h: Awaited<ReturnType<typeof seed>>) => {
-    const res = await h.profiles.handle(
-      new Request("http://localhost/profiles/create", {
-        method: "POST",
-        headers: { ...h.eraser.authed, "content-type": "application/json" },
-        body: JSON.stringify({ handle: "eraser_alt" }),
-      }),
-    );
-    return ((await res.json()) as { profile: { id: string } }).profile.id;
-  };
-
-  it("records the profile it deletes", async () => {
-    const store = memoryDeletionRecordStore();
-    const h = await seed(store);
-    const alt = await secondProfile(h);
-    const res = await remove(h, alt);
-    expect(res.status).toBe(200);
-    expect(store.records()).toEqual([
-      {
-        v: 1,
-        kind: "profile_deleted",
-        at: expect.any(Number),
-        accountId: h.eraser.profile.accountId,
-        profileId: alt,
-      },
-    ]);
-    expectBystanderUntouched(h, store.records());
-  });
-
-  it("records nothing for the account's last profile, nor for one that owns an organisation", async () => {
-    const store = memoryDeletionRecordStore();
-    const h = await seed(store);
-    const last = await remove(h, h.eraser.profile.id);
-    expect(last.status).toBe(400);
-
-    const alt = await secondProfile(h);
-    const orgs = createOrganisationService({ heldHandleDigest: h.auth.heldHandleDigest });
-    await runOn(h.layer, orgs.createOrganisation(alt, "altclub", "Alt Club"));
-    const owner = await remove(h, alt);
-    expect(owner.status).toBe(400);
-    expect(store.records()).toEqual([]);
-  });
-
-  it("keeps no record when the profile becomes the last between the read and the write", async () => {
-    const store = memoryDeletionRecordStore();
-    const h = await seed(store);
-    const alt = await secondProfile(h);
-    const write = h.held.hold(/^delete from "connections"/);
-    const removing = remove(h, alt);
-    await write.reached;
-    h.base.sqlite.run("DELETE FROM users WHERE id = ?", [h.eraser.profile.id]);
-    write.release();
-    expect((await removing).status).toBe(400);
-    expect(store.records()).toEqual([]);
-  });
-
-  it("keeps the record when the database fails after it, since the write may have landed", async () => {
-    const store = memoryDeletionRecordStore();
-    const h = await seed(store);
-    const alt = await secondProfile(h);
-    const write = h.held.hold(/^delete from "connections"/);
-    const removing = remove(h, alt);
-    await write.reached;
-    h.base.sqlite.run("DROP TABLE blocks");
-    write.release();
-    expect((await removing).status).toBe(500);
-    expect(store.records().map(({ kind }) => kind)).toEqual(["profile_deleted"]);
-  });
-
-  it("refuses the deletion with 503, deleting nothing, when the record cannot be written", async () => {
-    const h = await seed(missingDeletionRecordStore());
-    const alt = await secondProfile(h);
-    const res = await remove(h, alt);
-    expect({ status: res.status, body: await res.json() }).toEqual({
-      status: 503,
-      body: { error: "temporarily_unavailable" },
-    });
-    expect(h.row("SELECT 1 AS one FROM users WHERE id = ?", alt)).toEqual({ one: 1 });
   });
 });

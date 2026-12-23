@@ -133,6 +133,63 @@ describe("the wedding archive on workerd", () => {
     expect(entries.every((entry) => entry.crcMatches)).toBe(true);
   });
 
+  describe.each(["Factory", "SystemV/PST8PDT"])("the zone name %s", (zone) => {
+    const call = (method: string, path: string, body?: unknown) =>
+      archiveMf.dispatchFetch(`https://api.example.test/api/organiser/weddings/${W}${path}`, {
+        method,
+        headers: {
+          cookie,
+          Origin: "https://host.example.test",
+          "content-type": "application/json",
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+
+    it.each([
+      [
+        "an RSVP deadline",
+        "PUT",
+        "/settings",
+        { rsvpDeadline: "2099-06-20", rsvpDeadlineTimezone: zone },
+      ],
+      [
+        "a task's run time",
+        "PATCH",
+        `/tasks/task_${W}`,
+        { runTime: { kind: "fixed", at: "2099-06-20T12:00", timezone: zone } },
+      ],
+    ])("is refused on %s", async (_name, method, path, body) => {
+      expect((await call(method, path, body)).status).toBe(400);
+      const good = JSON.parse(JSON.stringify(body).replace(zone, "Australia/Sydney"));
+      expect((await call(method, path, good)).status).toBe(200);
+    });
+
+    it("reads as no zone on a row that holds it", async () => {
+      const d1 = await archiveMf.getD1Database("DB");
+      await d1.batch([
+        d1
+          .prepare("UPDATE events SET start_at = ?, timezone = ? WHERE wedding_id = ?")
+          .bind("2099-06-20T15:00:00+10:00", zone, W),
+        d1
+          .prepare(
+            "UPDATE tasks SET run_at = NULL, run_timezone = NULL, run_offset_minutes = 30, event_id = (SELECT id FROM events WHERE wedding_id = ?1) WHERE wedding_id = ?1",
+          )
+          .bind(W),
+      ]);
+      const read = async (method: string, path: string) => {
+        const res = await call(method, path);
+        await res.arrayBuffer();
+        return res.status;
+      };
+      expect({
+        tasks: await read("GET", "/tasks"),
+        sheet: await read("GET", "/run-sheet"),
+        csv: await read("GET", "/run-sheet.csv"),
+        archive: await read("POST", "/archive"),
+      }).toEqual({ tasks: 200, sheet: 200, csv: 200, archive: 200 });
+    });
+  });
+
   it("records an owner's wedding delete in the bucket bound as DELETION_RECORDS", async () => {
     const res = await archiveMf.dispatchFetch(
       `https://api.example.test/api/organiser/weddings/${W}`,

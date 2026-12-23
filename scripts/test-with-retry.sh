@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# CI's Scripts and browser test steps (the `script-tests` and `browser` jobs in
+# CI's unit, Scripts and browser test steps (the `build-test`, `cire-api-tests`,
+# `cire-invites-tests`, `script-tests` and `browser` jobs in
 # .github/workflows/ci.yml): runs a test command once, and when the run fails,
 # runs the whole command again, at most <attempts> runs, each cut at
 # <seconds>, through scripts/retry.sh. A run that passes is never run again.

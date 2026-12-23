@@ -1348,7 +1348,8 @@ describe("StepUpDialog — the sheet", () => {
       await waitOnLink();
       const stored = sessionStorage.getItem(WAIT_KEY);
       expect(stored).not.toBeNull();
-      expect(stored).not.toContain(LINK_REQUEST.pairingCode);
+      expect(stored).not.toContain("pairingCode");
+      expect(Object.values(JSON.parse(stored!))).not.toContain(LINK_REQUEST.pairingCode);
 
       reloadTab();
       renderSheet({ purpose: "account_export", profileId: ALICE });

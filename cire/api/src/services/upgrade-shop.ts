@@ -1,4 +1,5 @@
 import { weddings, weddingUpgradePurchases } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { Clock, Data, Duration, Effect } from "effect";
 
@@ -64,7 +65,7 @@ export const UPGRADE_COPY = {
   },
   crimson: {
     title: "Crimson",
-    blurb: "Everything in Gold, plus vendors and premium invite designs, for up to 1,000 guests.",
+    blurb: "Everything in Gold, plus vendors and premium invite frames, for up to 1,000 guests.",
   },
 } satisfies Record<PaidTier, { title: string; blurb: string }>;
 
@@ -105,7 +106,7 @@ export interface UpgradeShopDeps {
   readonly settler: PurchaseSettler;
   /** Runs a read that must see every commit made before it; the read after a settle goes through it. */
   readonly fromPrimary?: <A>(read: () => Promise<A>) => Promise<A>;
-  readonly now?: () => number;
+  readonly now?: () => Temporal.Instant;
   readonly newId?: (prefix: string) => string;
 }
 
@@ -159,7 +160,7 @@ type NextStep =
  * error, since nothing in Cire can settle it.
  */
 export function createUpgradeShop(deps: UpgradeShopDeps) {
-  const now = deps.now ?? (() => Date.now());
+  const now = deps.now ?? (() => Temporal.Now.instant());
   const newId = deps.newId ?? ((prefix: string) => `${prefix}_${crypto.randomUUID()}`);
   const fromPrimary = deps.fromPrimary ?? (<A>(read: () => Promise<A>) => read());
 
@@ -237,7 +238,7 @@ export function createUpgradeShop(deps: UpgradeShopDeps) {
   const closeOld = (db: Db, row: OpenRow) =>
     db
       .update(weddingUpgradePurchases)
-      .set({ status: "expired", updatedAt: new Date(now()) })
+      .set({ status: "expired", updatedAt: now() })
       .where(
         and(
           eq(weddingUpgradePurchases.id, row.id),
@@ -257,7 +258,7 @@ export function createUpgradeShop(deps: UpgradeShopDeps) {
     purchaseId: string,
     sessionId: string,
   ) => {
-    const at = new Date(now());
+    const at = now();
     const p = weddingUpgradePurchases;
     return db
       .insert(p)
@@ -473,7 +474,7 @@ export function createUpgradeShop(deps: UpgradeShopDeps) {
               const moved = yield* dbQuery(() =>
                 db
                   .update(weddingUpgradePurchases)
-                  .set({ checkoutSessionId: page.sessionId, updatedAt: new Date(now()) })
+                  .set({ checkoutSessionId: page.sessionId, updatedAt: now() })
                   .where(
                     and(
                       eq(weddingUpgradePurchases.id, held.id),

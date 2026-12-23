@@ -7,7 +7,7 @@ const REPO = join(import.meta.dirname, "..", "..", "..", "..");
 const SOURCES = ["cire/host/src", "cire/vendor/src", "cire/ui/src"];
 
 const UNREADABLE_INK =
-  /(?<![\w-])(?:[\w-]+:)*text-(?:gold(?:-dim|-hi)?|ui-accent(?:-soft|-strong)?|text-faint|ui-ink-tertiary)(?:\/\d+)?(?![\w-])/;
+  /(?<![\w-])(?:[\w-]+:)*text-(?:gold(?:-dim|-hi)?|brand(?:-hi)?|ui-accent(?:-soft|-strong)?|text-faint|ui-ink-tertiary)(?:\/\d+)?(?![\w-])/;
 
 const ORNAMENT: readonly { file: string; line: string; why: string }[] = [
   {

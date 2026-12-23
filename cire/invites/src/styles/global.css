@@ -716,8 +716,9 @@
  * Aliases onto `--color-*`, never onto the literals behind them — and that is
  * load-bearing here in a way it is not in the portals. An invite's palette is
  * DERIVED per wedding and injected as `--color-*` overrides on `<html>`
- * (`paletteRootVars`, applied by `designs/classic/Document.astro`,
- * `designs/gala/Document.astro` and `gift-registry/GiftRegistryDocument.astro`).
+ * (`paletteRootVars`, applied by `frames/classic/Document.astro`,
+ * `frames/gala/Document.astro`, `frames/atelier/Document.astro` and
+ * `gift-registry/GiftRegistryDocument.astro`).
  * Pointing at the `--color-*` names is what carries every organiser's own
  * palette through the contract unchanged; a literal would pin the evergreen
  * fallback into every invite. Same join, same reason, as the `--toast-accent-*`

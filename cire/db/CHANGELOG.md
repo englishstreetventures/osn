@@ -1,5 +1,36 @@
 # @cire/db
 
+## 0.55.1
+
+### Patch Changes
+
+- aa7498f: The registry, gift, payout, upgrade and unlock code tables hold their times as `Temporal.Instant`, through a new `instant` column type in `@cire/db/instant`. A stored time keeps its value, and so do the answers and exports made from it.
+
+  - A stored time that cannot be read counts as 1970, so one bad row leaves the rest of the gift export whole. So does a Stripe event's time that cannot be read.
+  - An `instant` column takes a `Temporal.Instant` or null, and throws for anything else.
+  - A lost Stripe dispute refunds its gift even when the notice that opened the dispute arrives at the same moment.
+  - Marking a failed contribution as thanked answers 404, as hiding its note does.
+
+## 0.55.0
+
+### Minor Changes
+
+- 3c45f58: A wedding has a month in place of a date. In Settings the couple choose a month and a year, or leave it "Not decided".
+
+  The starter checklist's due dates count from the first event in or after that month, or from the month's 1st until there is one. With no month they count from the first event of any kind. Saving the month, or adding, moving or removing an event, moves the open tasks whose dates the couple have not set. When this ships, the dates already on such tasks move once to match.
+
+  The Overview and the rail's wedding card count down to the next event of any kind and name it. With no event ahead they show the month. A wedding with neither shows "No month yet", and an owner gets a way to set it. An event's name in Arabic or Hebrew reads from its own side in both places.
+
+  For API callers: `GET` and `PUT …/settings` carry `weddingMonth` (`YYYY-MM`, or null for not decided), and the starter preview answers `countsFrom`, the day its dates count from. `weddingDate` is still answered and accepted for now: settings answer it as the month's 1st, a save that sends it alone sets the month it falls in, and the preview answers it with the value of `countsFrom`. The settings file in a wedding's download has the row "Wedding month" in place of "Wedding date".
+
+  New for owners: `PUT /api/organiser/weddings/:weddingId/onboarding` saves how far a couple is through setup, and `GET /api/organiser/weddings` answers `setup` for a wedding in setup. No page uses either yet.
+
+## 0.54.0
+
+### Minor Changes
+
+- 4795c74: Rename Cire invitation designs to frames across the catalog, database, API, guest site, host portal, landing page and E2E flows, and add the free Atelier frame alongside Classic and Gala.
+
 ## 0.53.0
 
 ### Minor Changes

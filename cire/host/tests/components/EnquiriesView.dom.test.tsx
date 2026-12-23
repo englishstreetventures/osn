@@ -121,6 +121,33 @@ describe("EnquiriesView", () => {
     expect(String(authFetch.mock.calls[0]![0])).toMatch(/\/enquiries\/enq_1\/messages$/);
   });
 
+  it("shows that it is loading, then an empty inbox once the read answers", async () => {
+    const EnquiriesView = await importComponent();
+    let answer: (res: Response) => void = () => {};
+    authFetch.mockReturnValue(
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+    expect(await screen.findByRole("status")).toHaveTextContent("Loading enquiries…");
+    expect(screen.queryByText("No enquiries yet")).not.toBeInTheDocument();
+    answer(new Response(JSON.stringify({ enquiries: [], nextCursor: null })));
+    expect(await screen.findByText("No enquiries yet")).toBeInTheDocument();
+    expect(screen.queryByText("Loading enquiries…")).not.toBeInTheDocument();
+  });
+
+  it("says the inbox could not be read, and not that it is empty", async () => {
+    const EnquiriesView = await importComponent();
+    authFetch.mockRejectedValue(new Error("network down"));
+    render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't load your enquiries. Refresh to try again.",
+    );
+    expect(screen.queryByText("No enquiries yet")).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading enquiries…")).not.toBeInTheDocument();
+  });
+
   it("does not redirect on an unrelated load failure", async () => {
     const EnquiriesView = await importComponent();
     authFetch.mockRejectedValue(new Error("network down"));

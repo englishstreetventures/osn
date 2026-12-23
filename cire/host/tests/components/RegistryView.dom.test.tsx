@@ -991,7 +991,7 @@ describe("RegistryView — gifts received", () => {
     render(() => (
       <RegistryView weddingId="wed_1" weddingSlug="wed-1" view="gifts" canEdit={true} />
     ));
-    expect(await screen.findByText("No gifts yet.")).toBeInTheDocument();
+    expect(await screen.findByText("No gifts yet")).toBeInTheDocument();
   });
 
   it("reads the parting summary as a record of detail that has been erased", async () => {
@@ -1203,7 +1203,7 @@ describe("RegistryView — gifts received", () => {
       <RegistryView weddingId="wed_1" weddingSlug="wed-1" view="gifts" canEdit={true} />
     ));
     await screen.findByText("Your record of gifts");
-    expect(screen.queryByText("No gifts yet.")).not.toBeInTheDocument();
+    expect(screen.queryByText("No gifts yet")).not.toBeInTheDocument();
   });
 
   it("shows no summary band while the gifts themselves are still here", async () => {
@@ -1244,7 +1244,7 @@ describe("RegistryView — gift log export", () => {
     render(() => (
       <RegistryView weddingId="wed_1" weddingSlug="wed-1" view="gifts" canEdit={true} canManage />
     ));
-    await screen.findByText("No gifts yet.");
+    await screen.findByText("No gifts yet");
     expect(screen.queryByRole("button", { name: /Download gifts/i })).not.toBeInTheDocument();
   });
 

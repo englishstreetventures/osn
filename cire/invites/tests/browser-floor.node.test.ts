@@ -28,7 +28,7 @@ const PACKAGES = [
   "@cire/dietary",
   "@cire/envelope",
   "@cire/guest-email",
-  "@cire/invite-designs",
+  "@cire/invite-frames",
   "@cire/theme",
   "@cire/ui",
   "@shared/color",

@@ -21,7 +21,8 @@ const mockFriendlyEnquiryError = vi.fn((...args: unknown[]) => {
   return err instanceof Error ? err.message : String(err);
 });
 
-vi.mock("../../src/lib/enquiries-store", () => ({
+vi.mock("../../src/lib/enquiries-store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/enquiries-store")>()),
   getEnquiryMessages: (...args: any[]) => mockGetEnquiryMessages(...args),
   replyToEnquiry: (...args: any[]) => mockReplyToEnquiry(...args),
   submitQuote: (...args: any[]) => mockSubmitQuote(...args),
@@ -41,6 +42,7 @@ vi.mock("@shared/toast", () => ({
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic: vi.fn() }));
 
 import VendorEnquiryThread from "../../src/components/VendorEnquiryThread";
+import { QuoteCurrencyChanged } from "../../src/lib/enquiries-store";
 import { haptic } from "../../src/lib/touch-feedback";
 
 const makeMessage = (
@@ -67,7 +69,12 @@ describe("VendorEnquiryThread", () => {
   it("renders the notice that enquiries are not end-to-end encrypted", async () => {
     mockGetEnquiryMessages.mockResolvedValue([]);
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
     await waitFor(() =>
       expect(screen.getByText(/Enquiries aren't end-to-end encrypted/i)).toBeInTheDocument(),
@@ -87,7 +94,12 @@ describe("VendorEnquiryThread", () => {
     mockGetEnquiryMessages.mockResolvedValue([mine, theirs]);
 
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
 
     await waitFor(() => expect(screen.getByText("My reply")).toBeInTheDocument());
@@ -105,7 +117,12 @@ describe("VendorEnquiryThread", () => {
       makeMessage({ id: "msg-2", senderProfileId: "p-vendor", body: "We are" }),
     ]);
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
     await waitFor(() => expect(screen.getByText("We are")).toBeInTheDocument());
     const row = (text: string) => screen.getByText(text).closest("[data-message-id]");
@@ -116,7 +133,12 @@ describe("VendorEnquiryThread", () => {
   it("draws no message while the first read is out", async () => {
     mockGetEnquiryMessages.mockReturnValue(new Promise(() => {}));
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
     expect(await screen.findByText("Loading messages…")).toBeInTheDocument();
     expect(document.querySelector("[data-message-id]")).toBeNull();
@@ -130,7 +152,12 @@ describe("VendorEnquiryThread", () => {
     );
 
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
 
     await waitFor(() => expect(screen.getByText("First message")).toBeInTheDocument());
@@ -162,7 +189,12 @@ describe("VendorEnquiryThread", () => {
       .mockResolvedValueOnce([makeMessage({ id: "msg-2", body: "Sent early" })]);
     mockReplyToEnquiry.mockResolvedValue(makeMessage({ id: "msg-2", body: "Sent early" }));
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
     expect(await screen.findByText("Loading messages…")).toBeInTheDocument();
     fireEvent.input(screen.getByPlaceholderText(/write a reply/i), {
@@ -196,7 +228,12 @@ describe("VendorEnquiryThread", () => {
       makeMessage({ id: "msg-2", senderProfileId: "p-vendor", body: "Hello back!" }),
     );
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
     expect(await screen.findByText("Could not load messages. Please refresh.")).toBeInTheDocument();
 
@@ -216,7 +253,12 @@ describe("VendorEnquiryThread", () => {
     mockGetEnquiryMessages.mockResolvedValueOnce([msg]).mockReturnValueOnce(new Promise(() => {}));
     mockSubmitQuote.mockResolvedValue({ id: "enq_1", status: "quoted" });
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
     await waitFor(() => expect(screen.getByText("First message")).toBeInTheDocument());
     fireEvent.input(screen.getByLabelText(/quote amount/i), { target: { value: "15" } });
@@ -232,7 +274,12 @@ describe("VendorEnquiryThread", () => {
       .mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
     mockSubmitQuote.mockResolvedValue({ id: "enq_1", status: "quoted" });
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
     await waitFor(() => expect(mockGetEnquiryMessages).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByText("Loading messages…")).toBeNull());
@@ -249,7 +296,12 @@ describe("VendorEnquiryThread", () => {
   it("disables send button when textarea is empty", async () => {
     mockGetEnquiryMessages.mockResolvedValue([]);
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
     await waitFor(() => expect(screen.getByRole("button", { name: /back/i })).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: /^send$/i })).not.toBeInTheDocument();
@@ -263,7 +315,12 @@ describe("VendorEnquiryThread", () => {
     mockReplyToEnquiry.mockRejectedValue(new Error("network error"));
 
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
 
     await waitFor(() => expect(screen.getByRole("button", { name: /back/i })).toBeInTheDocument());
@@ -309,7 +366,12 @@ describe("VendorEnquiryThread", () => {
     });
 
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
 
     await waitFor(() => expect(screen.getByLabelText(/quote amount/i)).toBeInTheDocument());
@@ -318,7 +380,11 @@ describe("VendorEnquiryThread", () => {
     fireEvent.click(screen.getByRole("button", { name: /send quote/i }));
 
     await waitFor(() =>
-      expect(mockSubmitQuote).toHaveBeenCalledWith(mockAuthFetch, "enq_1", 1500, undefined),
+      expect(mockSubmitQuote).toHaveBeenCalledWith(mockAuthFetch, "enq_1", {
+        amountMinor: 1500,
+        currency: "AUD",
+        note: undefined,
+      }),
     );
     expect(mockToastSuccess).toHaveBeenCalledWith("Quote sent");
   });
@@ -343,7 +409,12 @@ describe("VendorEnquiryThread", () => {
     });
 
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
 
     await waitFor(() => expect(screen.getByLabelText(/quote amount/i)).toBeInTheDocument());
@@ -354,14 +425,23 @@ describe("VendorEnquiryThread", () => {
     fireEvent.click(screen.getByRole("button", { name: /send quote/i }));
 
     await waitFor(() =>
-      expect(mockSubmitQuote).toHaveBeenCalledWith(mockAuthFetch, "enq_1", 5000, "Includes setup"),
+      expect(mockSubmitQuote).toHaveBeenCalledWith(mockAuthFetch, "enq_1", {
+        amountMinor: 5000,
+        currency: "AUD",
+        note: "Includes setup",
+      }),
     );
   });
 
   it("describes the quote box with the formatted amount without naming it that", async () => {
     mockGetEnquiryMessages.mockResolvedValue([]);
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
 
     await waitFor(() => expect(screen.getByLabelText(/quote amount/i)).toBeInTheDocument());
@@ -369,13 +449,18 @@ describe("VendorEnquiryThread", () => {
     fireEvent.input(amount, { target: { value: "1200" } });
 
     await waitFor(() => expect(amount).toHaveAccessibleDescription(/1,200/));
-    expect(amount).toHaveAccessibleName(/^quote amount$/i);
+    expect(amount).toHaveAccessibleName("Quote amount (AUD)");
   });
 
   it("disables send quote button when amount is 0", async () => {
     mockGetEnquiryMessages.mockResolvedValue([]);
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
 
     await waitFor(() => expect(screen.getByLabelText(/quote amount/i)).toBeInTheDocument());
@@ -387,11 +472,143 @@ describe("VendorEnquiryThread", () => {
   it("disables send quote button when amount is empty", async () => {
     mockGetEnquiryMessages.mockResolvedValue([]);
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
 
     await waitFor(() => expect(screen.getByLabelText(/quote amount/i)).toBeInTheDocument());
     expect(screen.getByRole("button", { name: /send quote/i })).toBeDisabled();
+  });
+
+  describe("a quote in the wedding's currency", () => {
+    const openIn = async (currency: string | undefined) => {
+      mockGetEnquiryMessages.mockResolvedValue([]);
+      render(() => (
+        <VendorEnquiryThread
+          enquiryId="enq_1"
+          currency={currency}
+          ownProfileId="p-vendor"
+          onBack={() => {}}
+        />
+      ));
+      return screen.findByLabelText<HTMLInputElement>(/^quote amount/i);
+    };
+    const type = (box: HTMLElement, value: string) => fireEvent.input(box, { target: { value } });
+    const sendQuote = () => screen.getByRole("button", { name: /send quote/i });
+
+    it.each([
+      { currency: "JPY", typed: "50000", amountMinor: 50_000, shown: /^(¥|JPY\s)50,000$/ },
+      { currency: "KWD", typed: "1.5", amountMinor: 1500, shown: /KWD\s1\.500/ },
+    ])(
+      "sends $typed $currency as $amountMinor minor units",
+      async ({ currency, typed, amountMinor, shown }) => {
+        mockSubmitQuote.mockResolvedValue({ id: "enq_1", status: "quoted" });
+        const box = await openIn(currency);
+        expect(box).toHaveAccessibleName(`Quote amount (${currency})`);
+        expect(document.body).not.toHaveTextContent("$");
+        expect(box).toHaveAttribute("step", "any");
+        expect(box).toHaveAttribute("min", "0");
+        type(box, typed);
+        await waitFor(() => expect(box).toHaveAccessibleDescription(shown));
+        fireEvent.click(sendQuote());
+        await waitFor(() =>
+          expect(mockSubmitQuote).toHaveBeenCalledWith(mockAuthFetch, "enq_1", {
+            amountMinor,
+            currency,
+            note: undefined,
+          }),
+        );
+      },
+    );
+
+    it("says why an amount below the smallest unit cannot be sent", async () => {
+      const box = await openIn("JPY");
+      type(box, "0.4");
+      await waitFor(() => expect(box).toHaveValue(0.4));
+      expect(box).not.toHaveAccessibleDescription();
+      fireEvent.blur(box);
+      await waitFor(() =>
+        expect(box).toHaveAccessibleDescription(
+          /Amounts between 0 and (¥|JPY\s)1 are not allowed\./,
+        ),
+      );
+      expect(sendQuote()).toBeDisabled();
+
+      type(box, "0.45");
+      await waitFor(() => expect(box).not.toHaveAccessibleDescription());
+    });
+
+    it("sends no quote of nothing", async () => {
+      const box = await openIn("AUD");
+      type(box, "0");
+      await waitFor(() => expect(box).toHaveValue(0));
+      expect(sendQuote()).toBeDisabled();
+      expect(box).not.toHaveAccessibleDescription();
+    });
+
+    it("takes the couple's new currency, empties the amount and keeps the note when the API refuses", async () => {
+      mockSubmitQuote
+        .mockRejectedValueOnce(new QuoteCurrencyChanged("JPY"))
+        .mockResolvedValueOnce({ id: "enq_1", status: "quoted" });
+      const box = await openIn("AUD");
+      type(box, "500");
+      fireEvent.input(screen.getByLabelText(/note/i), { target: { value: "Includes setup" } });
+      await waitFor(() => expect(sendQuote()).toBeEnabled());
+      fireEvent.click(sendQuote());
+
+      await waitFor(() => expect(box).toHaveAccessibleName("Quote amount (JPY)"));
+      expect(box).toHaveValue(null);
+      expect(box).toHaveAccessibleDescription("quote_currency_changed");
+      expect(screen.getByLabelText(/note/i)).toHaveValue("Includes setup");
+      expect(haptic).toHaveBeenCalledWith("reject");
+
+      type(box, "50000");
+      await waitFor(() => expect(sendQuote()).toBeEnabled());
+      expect(box).toHaveAccessibleDescription(/^(¥|JPY\s)50,000$/);
+      fireEvent.click(sendQuote());
+      await waitFor(() =>
+        expect(mockSubmitQuote).toHaveBeenLastCalledWith(mockAuthFetch, "enq_1", {
+          amountMinor: 50_000,
+          currency: "JPY",
+          note: "Includes setup",
+        }),
+      );
+    });
+
+    it("takes no amount while the API has not said the currency", async () => {
+      const box = await openIn(undefined);
+      expect(box).toHaveAccessibleName("Quote amount");
+      expect(box).toBeDisabled();
+      expect(box).toHaveAccessibleDescription("Refresh the page to send a quote.");
+      expect(sendQuote()).toBeDisabled();
+    });
+  });
+
+  it.each([
+    { canReply: false, forms: 0 },
+    { canReply: true, forms: 1 },
+    { canReply: undefined, forms: 1 },
+  ])("offers $forms of each form when canReply is $canReply", async ({ canReply, forms }) => {
+    mockGetEnquiryMessages.mockResolvedValue([makeMessage()]);
+    render(() => (
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        canReply={canReply}
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
+    ));
+    expect(await screen.findByText("Hello, are you available?")).toBeInTheDocument();
+    expect(screen.queryAllByPlaceholderText(/reply/i)).toHaveLength(forms);
+    expect(screen.queryAllByRole("button", { name: "Send quote" })).toHaveLength(forms);
+    expect(
+      screen.queryAllByText("Only the person who claimed this listing can reply or send a quote."),
+    ).toHaveLength(1 - forms);
   });
 
   it("calls onQuoted after a successful quote submission", async () => {
@@ -417,6 +634,7 @@ describe("VendorEnquiryThread", () => {
     render(() => (
       <VendorEnquiryThread
         enquiryId="enq_1"
+        currency="AUD"
         ownProfileId="p-vendor"
         onBack={() => {}}
         onQuoted={onQuoted}
@@ -435,7 +653,12 @@ describe("VendorEnquiryThread", () => {
     mockSubmitQuote.mockRejectedValue(new Error("quote_already_submitted"));
 
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
 
     await waitFor(() => expect(screen.getByLabelText(/quote amount/i)).toBeInTheDocument());
@@ -443,12 +666,19 @@ describe("VendorEnquiryThread", () => {
     fireEvent.click(screen.getByRole("button", { name: /send quote/i }));
 
     await waitFor(() => expect(mockToastError).toHaveBeenCalled());
+    expect(await screen.findByRole("button", { name: "Send quote" })).toBeEnabled();
+    expect(screen.getByLabelText(/quote amount/i)).toHaveValue(15);
   });
 
   it("shows an error state when message fetch fails", async () => {
     mockGetEnquiryMessages.mockRejectedValue(new Error("network error"));
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
   });

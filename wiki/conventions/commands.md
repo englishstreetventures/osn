@@ -16,7 +16,7 @@ last-reviewed: 2026-12-23
 ```bash
 bun run dev              # Start all dev servers (turbo)
 bun run build            # Build all packages (turbo)
-bun run typecheck        # Type-check all packages (turbo: bun check, or tsc with the .astro mapper in Astro sites)
+bun run typecheck        # Type-check all packages (turbo: bun check, with the .astro mapper in Astro sites)
 ```
 
 Dev servers answer on named HTTPS hosts, not ports — `https://id.musubi.localhost`, `https://host.cire.localhost` — and each worktree gets its own stack. The names, the one-time `portless proxy start`, and the `PORTLESS=0` fallback are in [[devloop-urls]].
@@ -33,10 +33,11 @@ bun run --cwd osn/client test:run         # OSN Client SDK tests
 bun run --cwd osn/auth-ui test:run        # OSN auth views (SignIn, Register, StepUpDialog, …)
 bun run --cwd shared/ui test:run          # Shared UI primitives — the unit project only
 bun run --cwd pulse/db test:run           # Pulse DB schema tests
-bun run --cwd cire/api test               # instead of test:run where the test script is `bun test`, or there is no test:run
+bun run --cwd cire/api test               # instead of test:run where there is none
 
 # Watch mode
-bun run --cwd pulse/api test              # Pulse API tests in watch mode
+bun run --cwd osn/api test                # a Vitest package: its `test` script watches in a terminal
+bun run --cwd pulse/db test --watch       # a `bun test` package: ask for it
 
 # The real-Chromium tier, per package
 bun run --cwd shared/ui test:browser      # Modal, form and data primitives under real CSS
@@ -48,13 +49,17 @@ bun run test:e2e:stripe                   # one flow against a Stripe sandbox; n
 bun run test:e2e:perf                     # times the Guests views on a production build; gates locally
 ```
 
+When other sessions are busy on the same machine, run `bunx turbo test --continue --concurrency=2`: several suites boot Miniflare or a DOM, and at Turbo's default of ten tasks at once they pass their time limits. Run a package that still fails on its own before you read the failure as a defect.
+
+_Measured 2026-12-23 — one tree, 70 tasks: ten at once at a load average of 108, 9 failed; two at once at about 25, one failed, and it passed alone._
+
 The E2E suite refuses to start while anything holds its ports, so stop `bun run dev` first. What it boots and how to read its artifact: [[testing-patterns#The end-to-end suite]]; what the Stripe run needs: [[testing-patterns#A gift against Stripe's test mode]]; the timing run: [[testing-patterns#Timing the Guests views]].
 
 `@shared/ui` splits its suite into a `unit` project and a `browser` one, so
 `test` and `test:run` there cover the unit project alone and `test:browser` is a
 separate script. `@osn/auth-ui` has a single config and no `test:browser`.
 
-When you call Vitest yourself, use `bunx --bun vitest` instead of plain `vitest`: the `--bun` flag is required for `bun:sqlite` module access. A package's own `test` and `test:run` scripts already carry the flags its tests need — most of those that run Vitest say `bunx --bun vitest`, and the few whose tests never load `bun:sqlite` call plain `vitest` — so prefer those scripts. The one exception is a mutation run (`test:mutation`, cire only): Stryker starts Vitest under Node itself — [[testing-patterns#Mutation testing]].
+Some packages run their unit tests with `bun test` and the rest with Vitest: [[testing-patterns#Which runner]]. When you call Vitest yourself, use `bunx --no-install --bun vitest`, in a package that lists `vitest`, instead of plain `vitest`: the `--bun` flag is required for `bun:sqlite` module access. A package's own `test` and `test:run` scripts already carry the flags its tests need — most of those that run Vitest say `bunx --bun vitest`, and the few whose tests never load `bun:sqlite` call plain `vitest` — so prefer those scripts. The one exception is a mutation run (`test:mutation`, cire only): Stryker starts Vitest under Node itself — [[testing-patterns#Mutation testing]].
 
 ## Code Quality
 

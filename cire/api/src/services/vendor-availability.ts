@@ -1,4 +1,5 @@
 import { directoryVendors, vendorAvailability, type VendorAvailabilityStatus } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, asc, eq, exists, gte, lt, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { alias } from "drizzle-orm/sqlite-core";
@@ -65,7 +66,7 @@ export function vendorCalendar(
 ): Effect.Effect<VendorCalendarDto | null, never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
-    const window = availabilityWindow(new Date());
+    const window = availabilityWindow(Temporal.Now.instant());
     const owned = db
       .select({ id: directoryVendors.id })
       .from(directoryVendors)
@@ -158,7 +159,7 @@ export function saveVendorCalendar(
 > {
   return Effect.gen(function* () {
     const db = yield* DbService;
-    const window = availabilityWindow(new Date());
+    const window = availabilityWindow(Temporal.Now.instant());
     if (changes.some((change) => change.date > window.last)) {
       return yield* Effect.fail(new DayPastCalendar());
     }

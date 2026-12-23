@@ -1,4 +1,5 @@
 import { directoryVendors, events, vendorAvailability } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -46,7 +47,7 @@ export function eventAvailability(
     const byListing = new Map<string, EventAvailabilityDto[]>();
     if (listingIds.length === 0) return byListing;
     const db = yield* DbService;
-    const { first } = availabilityWindow(new Date());
+    const { first } = availabilityWindow(Temporal.Now.instant());
     const rows = yield* dbQuery(() =>
       db
         .select({
@@ -89,7 +90,7 @@ export function coupleCalendar(
 ): Effect.Effect<CoupleCalendarDto | null, never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
-    const { first, last } = availabilityWindow(new Date());
+    const { first, last } = availabilityWindow(Temporal.Now.instant());
     const [live, days, coming] = yield* Effect.all(
       [
         dbQuery(() =>

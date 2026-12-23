@@ -1,5 +1,86 @@
 # @tools/e2e
 
+## 0.3.30
+
+### Patch Changes
+
+- 9acb191: An owner or editor can change a vendor's name, category, contact, email, phone, quote and notes from its row, and a checklist task's title and due date from the task's title. Only what changed is sent, so a new title leaves a starter task's date following the wedding's month and events. The form for adding a vendor takes a phone number and notes, and a vendor's notes show on its row.
+
+  Deleting a vendor can be undone for five seconds. The toast says that any enquiry goes with the vendor, and Undo brings back both.
+
+  Signing out sends any delete still waiting on its undo toast before the session ends, on every list that offers Undo. A page closed in the meantime signs out as it goes, and the sign-out request outlives the page. A delete the server refuses says so in a toast when the couple have moved to another screen, and a row someone else has already deleted counts as deleted. Changes to one vendor or one task reach the server one at a time, in the order they were made. The vendors' privacy notice lists the notes a couple write about a vendor.
+
+## 0.3.29
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @osn/db@0.35.1
+  - @pulse/db@0.20.43
+  - @shared/dev-urls@0.4.1
+
+## 0.3.28
+
+### Patch Changes
+
+- 2c307d0: An account's oldest profile is its main profile, for good. Musubi marks it "Main profile" in Settings and in the account menu, and lists it first. No one can change which profile is main, and no one can delete a single profile for now: the Delete button is gone, `POST /profiles/:profileId/default` is removed, and `POST /profiles/delete` answers 409 `profile_delete_unavailable`. `GET /profiles/list` names the main profile as `mainProfileId`, and `@osn/client` exposes it. When an operator's replay after a database restore deletes a profile again, the profile's app consents and authorization codes go with it, and Cire deletes the guest links it made. If the account's consent to Cire named that profile, Cire also signs out the account's other profiles. A new profile is always younger than every other on its account, and creates sent together never take an account past its profile cap. When a profile is deleted while an app signs in as it, `GET /authorize` answers as for the account's current consent, or for none, and `POST /authorize/decision` answers 400 `invalid_request`. Cire refuses a revoke that names both an account and what becomes of a profile's guest links with 400 `invalid_request`.
+- Updated dependencies [2c307d0]
+  - @osn/db@0.35.0
+
+## 0.3.27
+
+### Patch Changes
+
+- e964d7e: An invite downloads its own frame's stylesheet and no other frame's, and the Worker runs only that frame's code. The gift list links the same stylesheet as its invite.
+
+## 0.3.26
+
+### Patch Changes
+
+- 3c45f58: A wedding has a month in place of a date. In Settings the couple choose a month and a year, or leave it "Not decided".
+
+  The starter checklist's due dates count from the first event in or after that month, or from the month's 1st until there is one. With no month they count from the first event of any kind. Saving the month, or adding, moving or removing an event, moves the open tasks whose dates the couple have not set. When this ships, the dates already on such tasks move once to match.
+
+  The Overview and the rail's wedding card count down to the next event of any kind and name it. With no event ahead they show the month. A wedding with neither shows "No month yet", and an owner gets a way to set it. An event's name in Arabic or Hebrew reads from its own side in both places.
+
+  For API callers: `GET` and `PUT …/settings` carry `weddingMonth` (`YYYY-MM`, or null for not decided), and the starter preview answers `countsFrom`, the day its dates count from. `weddingDate` is still answered and accepted for now: settings answer it as the month's 1st, a save that sends it alone sets the month it falls in, and the preview answers it with the value of `countsFrom`. The settings file in a wedding's download has the row "Wedding month" in place of "Wedding date".
+
+  New for owners: `PUT /api/organiser/weddings/:weddingId/onboarding` saves how far a couple is through setup, and `GET /api/organiser/weddings` answers `setup` for a wedding in setup. No page uses either yet.
+
+## 0.3.25
+
+### Patch Changes
+
+- 5cffeed: When a gift on the list has a link and no name, the portal offers the linked page's title as a button under the name. Pressing it fills the name in, ready to edit; nothing is filled in without the press. The offer is in the add form and the edit form. A link used for both the name and the picture is read once.
+
+## 0.3.24
+
+### Patch Changes
+
+- 3d7f92b: Vendor quotes are read and shown in the wedding currency's own minor unit in the organiser and vendor portals: a quote of 50,000 yen is stored as 50,000, not 5,000,000. A vendor's quote names its currency, and cire-api refuses one the couple has since changed. Neither portal takes or prints a quote until it knows the currency. The hosts' and vendors' privacy notices say the vendor sees the wedding's currency.
+
+## 0.3.23
+
+### Patch Changes
+
+- c56c46c: The guest editor marks a guest who is invited to no event, in words, and counts them. Pressing the count goes to the next one, and so does a button in the row it went to. The preview of a save and of a spreadsheet import says how many guests are invited to nothing and names the first five. Nothing is ticked for the host, and saving works as before.
+
+  A spreadsheet import that leaves a hand-added guest in place keeps their invitations, and their plus-one's.
+
+  The guest editor's bar keeps Add household clear of the sub-tabs at every panel width.
+
+## 0.3.22
+
+### Patch Changes
+
+- 46ac923: The phones on the cireweddings.com home page draw their invitations in Chrome with JavaScript off, whichever of the page's stylesheets arrives first.
+
+## 0.3.21
+
+### Patch Changes
+
+- 4795c74: Rename Cire invitation designs to frames across the catalog, database, API, guest site, host portal, landing page and E2E flows, and add the free Atelier frame alongside Classic and Gala.
+
 ## 0.3.20
 
 ### Patch Changes

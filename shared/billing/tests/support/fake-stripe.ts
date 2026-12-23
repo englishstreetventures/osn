@@ -1,3 +1,5 @@
+import type { Temporal } from "@shared/temporal";
+
 import { hmacHex } from "./stripe";
 
 export interface StripeCall {
@@ -568,7 +570,7 @@ export const WEBHOOK_SECRET = "whsec_billing_test";
 /** A webhook delivery Stripe would send: signed body, JSON content type. */
 export async function signedEvent(
   event: { id: string; type: string; object: Json; account?: string },
-  now: Date,
+  now: Temporal.Instant,
   secret = WEBHOOK_SECRET,
 ): Promise<Request> {
   return signedBody(
@@ -587,10 +589,10 @@ export async function signedEvent(
 /** A delivery with exactly this body, signed as Stripe would sign it. */
 export async function signedBody(
   body: string,
-  now: Date,
+  now: Temporal.Instant,
   secret = WEBHOOK_SECRET,
 ): Promise<Request> {
-  const t = Math.floor(now.getTime() / 1000);
+  const t = Math.floor(now.epochMilliseconds / 1000);
   return new Request("https://api.example.test/billing/webhook", {
     method: "POST",
     headers: {

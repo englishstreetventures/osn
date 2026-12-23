@@ -1,5 +1,6 @@
 import { families, guestEvents, guests, rsvpAnswers, rsvps, weddings } from "@cire/db";
 import { rowsChanged } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, eq, exists, isNotNull, isNull, ne, notExists, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -267,7 +268,9 @@ function readGuestContext(familyId: string, inviterGuestId: string, options: { d
       yield* Effect.sync(() => metricPlusOneBlocked("preview"));
       return yield* Effect.fail(new PlusOnePreview());
     }
-    if (isRsvpClosed(household.rsvpDeadline, household.rsvpDeadlineTimezone, new Date())) {
+    if (
+      isRsvpClosed(household.rsvpDeadline, household.rsvpDeadlineTimezone, Temporal.Now.instant())
+    ) {
       yield* Effect.sync(() => metricPlusOneBlocked("deadline"));
       return yield* Effect.fail(new PlusOneRsvpClosed());
     }

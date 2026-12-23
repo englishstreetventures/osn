@@ -129,7 +129,7 @@ function fakeRuntime() {
   const service = {
     loadSession: () =>
       Effect.sync(() => (world.account ? sessionFor(world.account, world.profile!) : null)),
-    listProfiles: () => Effect.sync(() => ({ profiles: [], maxProfiles: 5 })),
+    listProfiles: () => Effect.sync(() => ({ profiles: [], maxProfiles: 5, mainProfileId: null })),
     getActiveProfile: () => Effect.sync(() => world.profile),
     logout: () =>
       Effect.sync(() => {

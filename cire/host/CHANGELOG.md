@@ -1,5 +1,148 @@
 # @cire/host
 
+## 0.82.0
+
+### Minor Changes
+
+- 9acb191: An owner or editor can change a vendor's name, category, contact, email, phone, quote and notes from its row, and a checklist task's title and due date from the task's title. Only what changed is sent, so a new title leaves a starter task's date following the wedding's month and events. The form for adding a vendor takes a phone number and notes, and a vendor's notes show on its row.
+
+  Deleting a vendor can be undone for five seconds. The toast says that any enquiry goes with the vendor, and Undo brings back both.
+
+  Signing out sends any delete still waiting on its undo toast before the session ends, on every list that offers Undo. A page closed in the meantime signs out as it goes, and the sign-out request outlives the page. A delete the server refuses says so in a toast when the couple have moved to another screen, and a row someone else has already deleted counts as deleted. Changes to one vendor or one task reach the server one at a time, in the order they were made. The vendors' privacy notice lists the notes a couple write about a vendor.
+
+### Patch Changes
+
+- Updated dependencies [9acb191]
+  - @shared/rp-auth@0.3.5
+  - @cire/ui@0.11.6
+
+## 0.81.5
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @shared/db-utils@0.16.2
+  - @shared/design-tokens@0.13.1
+  - @cire/theme@0.3.16
+  - @cire/waves@0.2.2
+  - @cire/ui@0.11.5
+  - @shared/ui@0.31.3
+  - @shared/realtime@0.3.11
+
+## 0.81.4
+
+### Patch Changes
+
+- f44f333: Cire: times on the nights the clocks change now follow one rule in every zone, in the spreadsheet import, the schedule editor and a task's clock time. An event typed at 2:30 in an hour that comes twice is the first 2:30; one typed in an hour that is skipped moves past the gap (in the Americas it was stored an hour early). An RSVP deadline in Santiago, Nuuk and Scoresbysund stays open for the whole of its last day on the night the clocks go back. Undoing a change leaves an event's stored time as it was.
+- @shared/realtime@0.3.10
+
+## 0.81.3
+
+### Patch Changes
+
+- 5c446be: The host portal's browser tests no longer freeze partway through a long list: their Chromium runs without low-priority background work, where a Chromium bug could stop a page for good.
+
+## 0.81.2
+
+### Patch Changes
+
+- 9c163d5: Move to Bun 1.5.0 and bun-types 1.5.0. The shared tsconfig no longer asks for declaration output, which no package emits, and the guest site's test type check runs the Astro content mapper. The host portal writes event dates as "Sat, 14 Nov 2026" whatever locale data the browser has.
+- @cire/dietary@0.2.1
+  - @cire/envelope@0.1.10
+  - @cire/guest-email@0.1.1
+  - @cire/invite-frames@0.3.0
+  - @cire/theme@0.3.15
+  - @cire/ui@0.11.4
+  - @cire/waves@0.2.1
+  - @shared/db-utils@0.16.1
+  - @shared/design-tokens@0.13.0
+  - @shared/legal@0.2.3
+  - @shared/realtime@0.3.9
+  - @shared/rp-auth@0.3.4
+  - @shared/sortable@0.4.2
+  - @shared/toast@0.4.3
+  - @shared/ui@0.31.3
+
+## 0.81.1
+
+### Patch Changes
+
+- dbfbb2e: The browser test for a helper's run-sheet scope changes the dropdown by typing an option's first letter, which works on macOS as well as Linux.
+
+## 0.81.0
+
+### Minor Changes
+
+- a60e4b0: The overview's What's next card groups its rows into Overdue, This week and Later. Each name has room to be read, with its date under it, and long names and amounts stay inside the card on a phone. Payments also reach the card when the budget is the last thing on the overview to load.
+
+## 0.80.0
+
+### Minor Changes
+
+- 3c45f58: A wedding has a month in place of a date. In Settings the couple choose a month and a year, or leave it "Not decided".
+
+  The starter checklist's due dates count from the first event in or after that month, or from the month's 1st until there is one. With no month they count from the first event of any kind. Saving the month, or adding, moving or removing an event, moves the open tasks whose dates the couple have not set. When this ships, the dates already on such tasks move once to match.
+
+  The Overview and the rail's wedding card count down to the next event of any kind and name it. With no event ahead they show the month. A wedding with neither shows "No month yet", and an owner gets a way to set it. An event's name in Arabic or Hebrew reads from its own side in both places.
+
+  For API callers: `GET` and `PUT …/settings` carry `weddingMonth` (`YYYY-MM`, or null for not decided), and the starter preview answers `countsFrom`, the day its dates count from. `weddingDate` is still answered and accepted for now: settings answer it as the month's 1st, a save that sends it alone sets the month it falls in, and the preview answers it with the value of `countsFrom`. The settings file in a wedding's download has the row "Wedding month" in place of "Wedding date".
+
+  New for owners: `PUT /api/organiser/weddings/:weddingId/onboarding` saves how far a couple is through setup, and `GET /api/organiser/weddings` answers `setup` for a wedding in setup. No page uses either yet.
+
+## 0.79.1
+
+### Patch Changes
+
+- Updated dependencies [6a0b785]
+  - @shared/ui@0.31.3
+  - @cire/ui@0.11.4
+
+## 0.79.0
+
+### Minor Changes
+
+- 7722c87: Cire host and vendor portals: the new brand's colours. Dark mode takes the brand sheet's near-black green and its gold. Light mode takes its ivory, with near-black green ink, and gold replaces the greens that acted as accents: attending chairs, picked households, pressed buttons, holder ticks, the run sheet's own-row bar and the focus ring.
+
+### Patch Changes
+
+- Updated dependencies [7722c87]
+  - @cire/ui@0.11.3
+  - @shared/ui@0.31.2
+
+## 0.78.0
+
+### Minor Changes
+
+- 5cffeed: When a gift on the list has a link and no name, the portal offers the linked page's title as a button under the name. Pressing it fills the name in, ready to edit; nothing is filled in without the press. The offer is in the add form and the edit form. A link used for both the name and the picture is read once.
+
+## 0.77.1
+
+### Patch Changes
+
+- 3d7f92b: Vendor quotes are read and shown in the wedding currency's own minor unit in the organiser and vendor portals: a quote of 50,000 yen is stored as 50,000, not 5,000,000. A vendor's quote names its currency, and cire-api refuses one the couple has since changed. Neither portal takes or prints a quote until it knows the currency. The hosts' and vendors' privacy notices say the vendor sees the wedding's currency.
+
+## 0.77.0
+
+### Minor Changes
+
+- c56c46c: The guest editor marks a guest who is invited to no event, in words, and counts them. Pressing the count goes to the next one, and so does a button in the row it went to. The preview of a save and of a spreadsheet import says how many guests are invited to nothing and names the first five. Nothing is ticked for the host, and saving works as before.
+
+  A spreadsheet import that leaves a hand-added guest in place keeps their invitations, and their plus-one's.
+
+  The guest editor's bar keeps Add household clear of the sub-tabs at every panel width.
+
+## 0.76.0
+
+### Minor Changes
+
+- 4795c74: Rename Cire invitation designs to frames across the catalog, database, API, guest site, host portal, landing page and E2E flows, and add the free Atelier frame alongside Classic and Gala.
+
+### Patch Changes
+
+- Updated dependencies [4795c74]
+  - @cire/invite-frames@0.3.0
+  - @cire/theme@0.3.15
+
 ## 0.75.1
 
 ### Patch Changes

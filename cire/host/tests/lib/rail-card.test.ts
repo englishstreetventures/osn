@@ -6,7 +6,7 @@ import type { RsvpEvent } from "../../src/lib/rsvps-store";
 
 const NOW = new Date(2026, 9, 1, 9).getTime();
 
-const event = (invited: number, responded: number): RsvpEvent => ({
+const tally = (invited: number, responded: number): RsvpEvent => ({
   id: `evt_${invited}_${responded}`,
   name: "Event",
   invited,
@@ -19,38 +19,82 @@ const event = (invited: number, responded: number): RsvpEvent => ({
   unresponded: [],
 });
 
-const card = (settings: { weddingDate: string | null } | null, replies: RsvpEvent[] | null) =>
-  railCard({ settings, replies, now: NOW });
+const on = (name: string, month: number, day: number) => ({
+  name,
+  startAt: new Date(2026, month - 1, day, 15).toISOString(),
+});
+
+const PARTY = on("Engagement party", 10, 13);
+const CEREMONY = on("Ceremony", 11, 20);
+const LUNCH = on("Family lunch", 9, 30);
+
+const JUNE = { weddingMonth: "2027-06", weddingDate: "2027-06-01" };
+const UNDECIDED = { weddingMonth: null, weddingDate: null };
+
+type Input = Parameters<typeof railCard>[0];
+const countdown = (input: Partial<Input>) =>
+  railCard({ settings: JUNE, events: [], replies: null, now: NOW, ...input }).countdown;
+const replies = (rows: RsvpEvent[] | null) =>
+  railCard({ settings: null, events: null, replies: rows, now: NOW }).replies;
 
 describe("railCard", () => {
-  it("counts the days to the date and names it", () => {
-    const { date } = card({ weddingDate: "2026-10-13" }, null);
-    expect(date).toMatchObject({ days: 12 });
-    expect((date as { text: string }).text).toContain("13 October 2026");
+  it("counts to the first event that has not passed, of any kind, whatever the month", () => {
+    expect(countdown({ events: [CEREMONY, PARTY, LUNCH] })).toEqual({
+      kind: "event",
+      days: 12,
+      name: "Engagement party",
+      date: "2026-10-13",
+    });
+    expect(countdown({ settings: UNDECIDED, events: [CEREMONY] })).toMatchObject({
+      name: "Ceremony",
+      days: 50,
+    });
   });
 
-  it("tells a wedding with no date from one whose settings are unread", () => {
-    expect(card({ weddingDate: null }, null).date).toBe("unset");
-    expect(card(null, null).date).toBeNull();
+  it("counts an event today, and passes over one whose start cannot be read", () => {
+    const today = on("Ceremony", 10, 1);
+    const unread = { name: "Brunch", startAt: "to be confirmed" };
+    expect(countdown({ events: [unread, today] })).toMatchObject({ name: "Ceremony", days: 0 });
+    expect(countdown({ events: [unread] })).toEqual({ kind: "month", month: "2027-06" });
   });
 
-  it("names no day for a value that is not a date", () => {
-    expect(card({ weddingDate: "soon" }, null).date).toBeNull();
+  it("shows the month when every event has passed, there are none, or they are unread", () => {
+    for (const events of [[LUNCH], [], null]) {
+      expect(countdown({ events })).toEqual({ kind: "month", month: "2027-06" });
+    }
+  });
+
+  it("reads the month from the date an older API answers alone", () => {
+    expect(countdown({ settings: { weddingDate: "2027-06-20" } })).toEqual({
+      kind: "month",
+      month: "2027-06",
+    });
+  });
+
+  it("says there is no month only of a wedding known to have none", () => {
+    for (const events of [[LUNCH], [], null]) {
+      expect(countdown({ settings: UNDECIDED, events })).toEqual({ kind: "none" });
+      expect(countdown({ settings: null, events })).toBeNull();
+    }
+  });
+
+  it("still counts to an event while the settings are unread", () => {
+    expect(countdown({ settings: null, events: [CEREMONY] })).toMatchObject({ name: "Ceremony" });
   });
 
   it("counts the replies as the Guests row does", () => {
-    const events = [event(100, 80), event(20, 4)];
-    expect(card(null, events).replies).toEqual({ responded: 84, invited: 120 });
-    expect(guestsCount(events)?.spoken).toBe("84 of 120 replied");
+    const rows = [tally(100, 80), tally(20, 4)];
+    expect(replies(rows)).toEqual({ responded: 84, invited: 120 });
+    expect(guestsCount(rows)?.spoken).toBe("84 of 120 replied");
   });
 
   it("has no replies while nobody is invited or they are unread", () => {
-    expect(card(null, [event(0, 0)]).replies).toBeNull();
-    expect(card(null, []).replies).toBeNull();
-    expect(card(null, null).replies).toBeNull();
+    expect(replies([tally(0, 0)])).toBeNull();
+    expect(replies([])).toBeNull();
+    expect(replies(null)).toBeNull();
   });
 
   it("counts an invitation nobody has answered", () => {
-    expect(card(null, [event(3, 0)]).replies).toEqual({ responded: 0, invited: 3 });
+    expect(replies([tally(3, 0)])).toEqual({ responded: 0, invited: 3 });
   });
 });

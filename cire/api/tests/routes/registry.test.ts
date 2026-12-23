@@ -12,6 +12,7 @@ import {
   weddings,
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -36,6 +37,7 @@ import { StripeError, type StripeClient } from "../../src/services/stripe";
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, jsonBody, recordStatements, setTier } from "../test-helpers";
 import type { RecordedStatement } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -168,8 +170,8 @@ function seedGifts(db: ReturnType<typeof createDb>, n: number): void {
         status: "succeeded",
         amountMinor: 1_000,
         currency: "AUD",
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       })
       .run();
   }
@@ -297,9 +299,9 @@ describe("registry routes (Gold)", () => {
             weddingId: BOOTSTRAP_WEDDING_ID,
             published: true,
             giftSummaryJson: JSON.stringify(kept),
-            giftSummaryAt: now,
-            createdAt: now,
-            updatedAt: now,
+            giftSummaryAt: instantOf(now),
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .run();
       },
@@ -546,8 +548,8 @@ describe("registry routes (Gold)", () => {
             stripeConnectedByOsnProfileId: OWNER,
             stripeChargesEnabled: true,
             stripeDefaultCurrency: "USD",
-            createdAt: now,
-            updatedAt: now,
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .run();
       },
@@ -574,8 +576,8 @@ describe("registry routes (Gold)", () => {
             stripeConnectedByOsnProfileId: OWNER,
             stripeChargesEnabled: true,
             stripeDefaultCurrency: null,
-            createdAt: now,
-            updatedAt: now,
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .run();
         token = seedOrganiserSession(db, EDITOR);
@@ -607,8 +609,8 @@ describe("registry routes (Gold)", () => {
             stripeConnectedByOsnProfileId: OWNER,
             stripeChargesEnabled: true,
             stripeDefaultCurrency: "AUD",
-            createdAt: now,
-            updatedAt: now,
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .run();
       },
@@ -637,8 +639,8 @@ describe("registry routes (Gold)", () => {
             stripeConnectedByOsnProfileId: OWNER,
             stripeChargesEnabled: true,
             stripeDefaultCurrency: null,
-            createdAt: now,
-            updatedAt: now,
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .run();
       },
@@ -739,8 +741,8 @@ describe("registry routes (Gold)", () => {
             stripeConnectedByOsnProfileId: OWNER,
             stripeChargesEnabled: true,
             stripePayoutsEnabled: true,
-            createdAt: now,
-            updatedAt: now,
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .run();
       },
@@ -868,8 +870,8 @@ describe("why guests cannot give money (`settings.moneyGiftsBlockedBy`)", () => 
           stripeChargesEnabled: row.stripeChargesEnabled ?? true,
           stripeDefaultCurrency:
             row.stripeDefaultCurrency === undefined ? "AUD" : row.stripeDefaultCurrency,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
       if (row.weddingCurrency) {
@@ -1160,8 +1162,8 @@ describe("POST /registry/gifts/:kind/:giftId/note-hidden", () => {
         amountMinor: 5_000,
         currency: "AUD",
         message: NOTE,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       })
       .run();
   }
@@ -1202,7 +1204,7 @@ describe("POST /registry/gifts/:kind/:giftId/note-hidden", () => {
     expect(await jsonBody(hide)).toEqual({ ok: true, note: null, noteHidden: true });
     expect(await noteMetric("note_hidden")).toBe(hiddenBefore + 1);
     expect(hideColumns(db)?.by).toBe(EDITOR);
-    expect(hideColumns(db)?.at).toBeInstanceOf(Date);
+    expect(hideColumns(db)?.at).toBeInstanceOf(Temporal.Instant);
 
     const snap = (await (await req(app, "GET", base, VIEWER)).json()) as RegistrySnapshot;
     expect(snap.gifts).toEqual([expect.objectContaining({ note: null, noteHidden: true })]);
@@ -2263,8 +2265,8 @@ describe("whether the account's holder is an owner (`settings.payoutHolderAbsent
         stripeConnectedByOsnProfileId: connector ?? null,
         stripeChargesEnabled: true,
         stripeDefaultCurrency: "AUD",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   };
@@ -2549,8 +2551,8 @@ describe("gifts paid into an earlier account (`paidIntoEarlierAccount`)", () => 
           weddingId: BOOTSTRAP_WEDDING_ID,
           stripeAccountId: current,
           stripeConnectedByOsnProfileId: current === null ? null : OWNER,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
       const family = db
@@ -2568,8 +2570,8 @@ describe("gifts paid into an earlier account (`paidIntoEarlierAccount`)", () => 
             status: "succeeded",
             amountMinor: 1_000,
             currency: "AUD",
-            createdAt: at,
-            updatedAt: at,
+            createdAt: instantOf(at),
+            updatedAt: instantOf(at),
           })
           .run();
         db.update(registryContributions)
@@ -2629,8 +2631,8 @@ describe("gifts paid into an earlier account (`paidIntoEarlierAccount`)", () => 
             title: "Copper pan",
             quantityWanted: 1,
             sortOrder: 0,
-            createdAt: now,
-            updatedAt: now,
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .run();
         db.insert(registryClaims)
@@ -2641,8 +2643,8 @@ describe("gifts paid into an earlier account (`paidIntoEarlierAccount`)", () => 
             familyId: family!.id,
             quantity: 1,
             status: "reserved",
-            createdAt: now,
-            updatedAt: now,
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .run();
       },

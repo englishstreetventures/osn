@@ -58,7 +58,7 @@ export interface PublicProfile {
   avatarUrl: string | null;
 }
 
-/** An account's profiles, and the most it may hold. */
+/** An account's profiles, the most it may hold, and which of them is its main one. */
 export interface ProfileList {
   profiles: PublicProfile[];
   /**
@@ -66,6 +66,11 @@ export interface ProfileList {
    * answer named none, so the cap is unknown.
    */
   maxProfiles: number | null;
+  /**
+   * The id of the account's main profile, its oldest, which osn-api lists
+   * first; `null` when the answer named none, so it is unknown.
+   */
+  mainProfileId: string | null;
 }
 
 export interface ProfileToken {
@@ -139,6 +144,7 @@ const PublicProfileSchema = Schema.Struct({
 const ListProfilesResponseSchema = Schema.Struct({
   profiles: Schema.Array(PublicProfileSchema),
   maxProfiles: Schema.optional(Schema.Number.check(Schema.isInt())),
+  mainProfileId: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
 export const decodeListProfilesResponse = Schema.decodeUnknownSync(ListProfilesResponseSchema);

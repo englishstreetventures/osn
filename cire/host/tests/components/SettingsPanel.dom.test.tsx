@@ -34,6 +34,7 @@ import {
   ensureSettingsLoaded,
   patchBudgetTotal,
   settingsAccessor,
+  settingsFailedAccessor,
 } from "../../src/lib/settings-store";
 import { __resetTasksCache, hasCachedTasks, setCachedTasks } from "../../src/lib/tasks-store";
 import {
@@ -57,7 +58,8 @@ const PROFILE = {
   id: "wed_1",
   slug: "aisha-and-ben",
   displayName: "Aisha & Ben",
-  weddingDate: "2027-03-20",
+  weddingMonth: "2027-03",
+  weddingDate: "2027-03-01",
   guestCountEstimate: 120,
   currency: "AUD",
   budgetTotalMinor: 4_500_000,
@@ -67,12 +69,42 @@ const PROFILE = {
 
 const EMPTY_PROFILE = {
   ...PROFILE,
+  weddingMonth: null,
   weddingDate: null,
   guestCountEstimate: null,
   budgetTotalMinor: null,
   rsvpDeadline: null,
   rsvpDeadlineTimezone: null,
 };
+
+const { weddingMonth: _month, ...WITHOUT_MONTH } = PROFILE;
+
+const OLD_API_PROFILE = { ...WITHOUT_MONTH, weddingDate: "2027-03-20" };
+
+const monthSelect = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Month" });
+const yearSelect = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Year" });
+
+const choose = (select: HTMLSelectElement, value: string) =>
+  fireEvent.change(select, { target: { value } });
+
+function sentMonth(call: number) {
+  const [, init] = authFetchMock.mock.calls[call] as [string, RequestInit];
+  const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+  return { weddingMonth: body.weddingMonth, weddingDate: body.weddingDate };
+}
+
+async function openAsOwner(wedding: unknown) {
+  authFetchMock.mockResolvedValueOnce(json({ wedding }));
+  render(() => <SettingsPanel exportPage={EXPORT_PAGE} weddingId="wed_1" tier="gold" canManage />);
+  await waitFor(() => expect(screen.getByDisplayValue("Aisha & Ben")).toBeTruthy());
+}
+
+async function saveAnswered(wedding: unknown) {
+  toastSuccess.mockClear();
+  authFetchMock.mockResolvedValueOnce(json({ wedding }));
+  fireEvent.click(screen.getByText("Save settings"));
+  await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Settings saved"));
+}
 
 describe("SettingsPanel", () => {
   afterEach(() => {
@@ -94,7 +126,16 @@ describe("SettingsPanel", () => {
     const slug = screen.getByRole("textbox", { name: "Invite link" }) as HTMLInputElement;
     expect([slug.value, slug.readOnly]).toEqual(["aisha-and-ben", true]);
     expect(slug).toHaveAccessibleDescription(/can.t be changed/);
-    expect(screen.getByText(/20 March 2027/)).toBeTruthy();
+    expect([monthSelect().value, yearSelect().value]).toEqual(["03", "2027"]);
+    expect(screen.getByRole("group", { name: "Wedding month" })).toBeTruthy();
+    expect(monthSelect()).toHaveAccessibleDescription(
+      "Leave this as not decided if you haven't chosen yet. If you have ceremonies in different months, choose the first one your checklist should count to.",
+    );
+    expect(
+      screen.getByText(
+        /the month and roughly how many guests.+the currency; the rest is for you and your co-hosts\.$/,
+      ),
+    ).toBeTruthy();
     expect(screen.getByDisplayValue("120")).toBeTruthy();
   });
 
@@ -159,16 +200,16 @@ describe("SettingsPanel", () => {
   it("reads the profile on every visit, even with a fresh one cached, and keeps the answer", async () => {
     await ensureSettingsLoaded("wed_1", async () => PROFILE);
     authFetchMock.mockResolvedValueOnce(
-      json({ wedding: { ...PROFILE, weddingDate: "2027-04-10" } }),
+      json({ wedding: { ...PROFILE, weddingMonth: "2027-04", weddingDate: "2027-04-01" } }),
     );
     render(() => (
       <SettingsPanel exportPage={EXPORT_PAGE} weddingId="wed_1" tier="gold" canManage />
     ));
 
-    await waitFor(() => expect(screen.getByText(/10 April 2027/)).toBeTruthy());
-    expect(screen.queryByText(/20 March 2027/)).toBeNull();
+    await waitFor(() => expect(monthSelect().value).toBe("04"));
+    expect(yearSelect().value).toBe("2027");
     expect(authFetchMock).toHaveBeenCalledTimes(1);
-    expect(settingsAccessor("wed_1")()?.weddingDate).toBe("2027-04-10");
+    expect(settingsAccessor("wed_1")()?.weddingMonth).toBe("2027-04");
   });
 
   it("leaves a budget total saved while its read was out in the cache", async () => {
@@ -204,6 +245,7 @@ describe("SettingsPanel", () => {
       ));
       expect(await screen.findByText("Could not load the wedding profile (403).")).toBeTruthy();
       expect(settingsAccessor("wed_1")()).toBeNull();
+      expect(settingsFailedAccessor("wed_1")()).toBe(true);
     });
 
     it("stops the Overview drawing a cached profile once the panel's read is refused", async () => {
@@ -227,43 +269,97 @@ describe("SettingsPanel", () => {
     });
   });
 
-  it("saves a date picked through the DatePicker", async () => {
-    authFetchMock.mockResolvedValueOnce(json({ wedding: PROFILE }));
-    render(() => (
-      <SettingsPanel exportPage={EXPORT_PAGE} weddingId="wed_1" tier="gold" canManage />
-    ));
-    await waitFor(() => expect(screen.getByDisplayValue("Aisha & Ben")).toBeTruthy());
+  it("saves a month chosen in MonthField, with its 1st for an old API", async () => {
+    await openAsOwner(PROFILE);
+    choose(monthSelect(), "09");
+    await saveAnswered({ ...PROFILE, weddingMonth: "2027-09", weddingDate: "2027-09-01" });
 
-    fireEvent.click(screen.getByText(/20 March 2027/));
-    await waitFor(() => expect(screen.getByRole("grid")).toBeTruthy());
-    fireEvent.click(screen.getByRole("gridcell", { name: /28 March 2027/ }));
+    expect(sentMonth(1)).toEqual({ weddingMonth: "2027-09", weddingDate: "2027-09-01" });
+    expect(settingsAccessor("wed_1")()?.weddingMonth).toBe("2027-09");
+  });
 
-    authFetchMock.mockResolvedValueOnce(
-      json({ wedding: { ...PROFILE, weddingDate: "2027-03-28" } }),
-    );
+  it("holds the month and the year while a save is out", async () => {
+    await openAsOwner(PROFILE);
+    let answer!: (res: Response) => void;
+    authFetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
     fireEvent.click(screen.getByText("Save settings"));
 
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Settings saved"));
-    const [, init] = authFetchMock.mock.calls[1] as [string, RequestInit];
-    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-    expect(body.weddingDate).toBe("2027-03-28");
+    await waitFor(() => expect(monthSelect()).toBeDisabled());
+    expect(yearSelect()).toBeDisabled();
+    expect([monthSelect().value, yearSelect().value]).toEqual(["03", "2027"]);
+    answer(json({ wedding: PROFILE }));
+    await waitFor(() => expect(monthSelect()).toBeEnabled());
+  });
+
+  it("keeps the chosen month through a refused save, and sends it on the retry", async () => {
+    await openAsOwner(PROFILE);
+    choose(monthSelect(), "09");
+    authFetchMock.mockResolvedValueOnce(json({ error: "internal" }, 500));
+    fireEvent.click(screen.getByText("Save settings"));
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    await waitFor(() => expect(monthSelect()).toBeEnabled());
+    expect([monthSelect().value, yearSelect().value]).toEqual(["09", "2027"]);
+
+    await saveAnswered({ ...PROFILE, weddingMonth: "2027-09", weddingDate: "2027-09-01" });
+    expect(sentMonth(2)).toEqual({ weddingMonth: "2027-09", weddingDate: "2027-09-01" });
   });
 
   it("sends nulls for cleared optional fields", async () => {
-    authFetchMock.mockResolvedValueOnce(json({ wedding: EMPTY_PROFILE }));
-    render(() => (
-      <SettingsPanel exportPage={EXPORT_PAGE} weddingId="wed_1" tier="gold" canManage />
-    ));
-    await waitFor(() => expect(screen.getByDisplayValue("Aisha & Ben")).toBeTruthy());
+    await openAsOwner(EMPTY_PROFILE);
+    expect([monthSelect().value, yearSelect().value]).toEqual(["", ""]);
+    await saveAnswered(EMPTY_PROFILE);
 
-    authFetchMock.mockResolvedValueOnce(json({ wedding: EMPTY_PROFILE }));
-    fireEvent.click(screen.getByText("Save settings"));
-
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
     const [, init] = authFetchMock.mock.calls[1] as [string, RequestInit];
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    expect(body.weddingMonth).toBeNull();
     expect(body.weddingDate).toBeNull();
     expect(body.guestCountEstimate).toBeNull();
+  });
+
+  it("sends null for both once a month goes back to not decided", async () => {
+    await openAsOwner(PROFILE);
+    choose(monthSelect(), "");
+    await saveAnswered(EMPTY_PROFILE);
+
+    expect(sentMonth(1)).toEqual({ weddingMonth: null, weddingDate: null });
+  });
+
+  describe("an API that answers only the date", () => {
+    it("shows its month, and is sent its exact date back while the month holds", async () => {
+      await openAsOwner(OLD_API_PROFILE);
+      expect([monthSelect().value, yearSelect().value]).toEqual(["03", "2027"]);
+      await saveAnswered(OLD_API_PROFILE);
+
+      expect(sentMonth(1)).toEqual({ weddingMonth: "2027-03", weddingDate: "2027-03-20" });
+    });
+
+    it("is sent the 1st of another month, and from then on the date it last answered", async () => {
+      await openAsOwner(OLD_API_PROFILE);
+      choose(monthSelect(), "09");
+      await saveAnswered({ ...OLD_API_PROFILE, weddingDate: "2027-09-01" });
+      expect(sentMonth(1)).toEqual({ weddingMonth: "2027-09", weddingDate: "2027-09-01" });
+
+      choose(monthSelect(), "03");
+      await saveAnswered({ ...OLD_API_PROFILE, weddingDate: "2027-03-01" });
+      expect(sentMonth(2)).toEqual({ weddingMonth: "2027-03", weddingDate: "2027-03-01" });
+    });
+
+    it("is sent back, on the next save, the exact date a save answered", async () => {
+      await openAsOwner(PROFILE);
+      await saveAnswered(OLD_API_PROFILE);
+      expect(sentMonth(1)).toEqual({ weddingMonth: "2027-03", weddingDate: "2027-03-01" });
+
+      await saveAnswered(OLD_API_PROFILE);
+      expect(sentMonth(2)).toEqual({ weddingMonth: "2027-03", weddingDate: "2027-03-20" });
+    });
+
+    it("reads a null date as not decided", async () => {
+      await openAsOwner({ ...OLD_API_PROFILE, weddingDate: null });
+      expect([monthSelect().value, yearSelect().value]).toEqual(["", ""]);
+      await saveAnswered({ ...OLD_API_PROFILE, weddingDate: null });
+
+      expect(sentMonth(1)).toEqual({ weddingMonth: null, weddingDate: null });
+    });
   });
 
   it("seeds the RSVP deadline and explains what guests get", async () => {
@@ -364,6 +460,10 @@ describe("SettingsPanel", () => {
     expect(screen.queryByText("Save RSVP-by date")).toBeNull();
     expect(screen.getByText(/Only the wedding.s owner can change these settings/)).toBeTruthy();
     expect((screen.getByDisplayValue("Aisha & Ben") as HTMLInputElement).disabled).toBe(true);
+    const month = screen.getByRole<HTMLInputElement>("textbox", { name: "Wedding month" });
+    expect([month.value, month.readOnly]).toEqual(["March 2027", true]);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByText(/Leave this as not decided/)).toBeNull();
     expect(screen.queryByRole("button", { name: /RSVP by/ })).toBeNull();
   });
 
@@ -670,25 +770,39 @@ describe("SettingsPanel", () => {
   describe("the checklist's due dates", () => {
     afterEach(() => __resetTasksCache());
 
-    async function saveAnswering(saved: typeof PROFILE) {
+    async function saveAnswering(saved: unknown) {
       setCachedTasks("wed_1", []);
-      authFetchMock.mockResolvedValueOnce(json({ wedding: PROFILE }));
-      render(() => (
-        <SettingsPanel exportPage={EXPORT_PAGE} weddingId="wed_1" tier="gold" canManage />
-      ));
-      await waitFor(() => expect(screen.getByDisplayValue("Aisha & Ben")).toBeTruthy());
-      authFetchMock.mockResolvedValueOnce(json({ wedding: saved }));
-      fireEvent.click(screen.getByText("Save settings"));
-      await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Settings saved"));
+      await openAsOwner(PROFILE);
+      await saveAnswered(saved);
     }
 
-    it("are read again after a save that moves the wedding date", async () => {
-      await saveAnswering({ ...PROFILE, weddingDate: "2027-03-28" });
+    it.each([
+      ["moves the month", { ...PROFILE, weddingMonth: "2027-04", weddingDate: "2027-04-01" }],
+      ["takes the month away", EMPTY_PROFILE],
+      ["leaves the month where it was", { ...PROFILE, displayName: "Aisha & Benjamin" }],
+    ])("are read again after an owner's save that %s", async (_name, saved) => {
+      await saveAnswering(saved);
       expect(hasCachedTasks("wed_1")).toBe(false);
     });
 
-    it("are kept after a save that leaves the date where it was", async () => {
-      await saveAnswering({ ...PROFILE, displayName: "Aisha & Benjamin" });
+    it("are kept after an editor's save, which sends no month", async () => {
+      setCachedTasks("wed_1", []);
+      authFetchMock.mockResolvedValueOnce(json({ wedding: PROFILE }));
+      render(() => (
+        <SettingsPanel
+          exportPage={EXPORT_PAGE}
+          weddingId="wed_1"
+          tier="gold"
+          canManage={false}
+          canEditRsvpDeadline
+        />
+      ));
+      await screen.findByDisplayValue("Aisha & Ben");
+      authFetchMock.mockResolvedValueOnce(
+        json({ wedding: { ...PROFILE, weddingMonth: "2027-04", weddingDate: "2027-04-01" } }),
+      );
+      fireEvent.click(screen.getByText("Save RSVP-by date"));
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Settings saved"));
       expect(hasCachedTasks("wed_1")).toBe(true);
     });
   });

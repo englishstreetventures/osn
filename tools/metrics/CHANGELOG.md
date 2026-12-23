@@ -1,5 +1,26 @@
 # @tools/metrics
 
+## 0.3.13
+
+### Patch Changes
+
+- 341325e: Run the unit tests of these packages with `bun test` instead of Vitest. A lint rule reports a test file or a `describe` that holds no test, which `bun test` passes.
+- @shared/ui@0.31.3
+
+## 0.3.12
+
+### Patch Changes
+
+- Updated dependencies [6a0b785]
+  - @shared/ui@0.31.3
+
+## 0.3.11
+
+### Patch Changes
+
+- Updated dependencies [7722c87]
+  - @shared/ui@0.31.2
+
 ## 0.3.10
 
 ### Patch Changes

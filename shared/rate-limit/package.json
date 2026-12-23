@@ -1,6 +1,6 @@
 {
   "name": "@shared/rate-limit",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -14,12 +14,11 @@
   },
   "scripts": {
     "typecheck": "bun check --no-script",
-    "test": "bunx --bun vitest",
-    "test:run": "bunx --bun vitest run"
+    "test": "bun test --isolate",
+    "test:run": "bun test --isolate"
   },
   "devDependencies": {
-    "@shared/typescript-config": "workspace:*",
-    "vitest": "5.1.2"
+    "@shared/typescript-config": "workspace:*"
   },
   "dependencies": {
     "@shared/temporal": "workspace:*"

@@ -55,7 +55,7 @@ for (const viewport of VIEWPORTS) {
     await serveImages();
     const api = API;
     const { container } = render(() => (
-      <div class="flex flex-col gap-8 px-6 py-8">
+      <div class="flex flex-col gap-8 px-6" style={{ "padding-block": "2rem" }}>
         <EventCard
           event={EVENT}
           apiUrl={api}

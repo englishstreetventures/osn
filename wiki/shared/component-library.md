@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-24
 ---
 
 # Component Library (Zaidan)
@@ -1723,7 +1723,7 @@ lab's `DialogScrollEdge` story shows it.
 | Alignment | The control sits on the words' first line, whatever their length: a slot one line tall (`FIRST_LINE`, `h-lh`) centres it, and the row aligns to the start. Words are set at prose leading (`leading-ui-normal`), drawn and native alike. A box with no words, as in a table cell, is the row on its own |
 | Gap to the words | 8px, all three, both boxes |
 | Between options | 8px in a column, 16px in a row (twice the gap to the words, so each control reads with its own), both boxes |
-| Touch | `touch` on `RadioGroup` or `Checkbox`: below `md` each row is padded above and below by half of what one line falls short of 44px (`max(0px, (44px − 1lh) / 2)`), so a one-line row is a 44px target and a longer one grows by its lines. A group's rows abut, so the space between options is the same whatever their length, and no two targets overlap; the group, or a lone box's row, is pulled back by the same amount, so it sits where it would without `touch` and only what answers a tap grows. No app draws a switch below 44px, so `Switch` takes no `touch` |
+| Touch | `touch` on `RadioGroup` or `Checkbox`: below `md` each row is padded above and below by half of what one line falls short of 44px (`max(0px, (44px − 1lh) / 2)`), so a one-line row is a 44px target and a longer one grows by its lines. A group's rows abut, so the space between options is the same whatever their length, and no two targets overlap; the group, or a lone box's row, is pulled back by the same amount, so it sits where it would without `touch` and only what answers a tap grows. `Switch` takes no `touch`: on a phone what answers a tap is its own row, the track and the words |
 | Focus | The house outline from the hidden input's `:focus-visible` on the drawn box, circle and track: 2px of `--ui-focus`, 2px off, at once (the drawn parts fade `color`, `background-color` and `border-color` only). The native box draws the same outline on itself. An outline, so a contrast theme keeps it |
 | Hover | An unchosen, enabled control's edge turns `--ui-ink-secondary` while its row is under the pointer: the native box's own `:hover`, the drawn box's and circle's through the row (`group/choice`) |
 | Disabled | The drawn box, circle and track 50%, the unticked native box 40%; the words stay at full ink, and a caller that dims them (Musubi's deletion flow) dims them itself |
@@ -1755,7 +1755,7 @@ Thin wrappers that apply consistent base styling and accept a `class` prop for p
 | Prop | Values | What it does |
 |---|---|---|
 | `size` | `md` (default, 36px), `sm` (28px), `form` and `form-compact` (34px), `touch` | `md` is a form, `sm` a table row or a filter bar. `form` (12px sides, the base type step) and `form-compact` (8px sides, the small step) are cire's portal fields. `touch` is a guest's field: 46px with 16px type below 640px, 44px from there, so iOS never zooms and the tap target never drops under 44px. Heights are rem, so on the guest site's 17px desktop root a touch field is 46.75px. `Input` and `Select` take a fixed height at every size, so no field's height comes from the platform's font; `Textarea` takes the size's sides and type and grows with its rows |
-| `fill` | `ground` (default), `ink` | `ink` draws the edge and fill from the text colour at 55% and 4.5%, for a field on a surface the page does not choose (a guest site's section in the couple's colour): focus turns the edge to the accent and draws the 2px `--ui-focus` outline 2px off, with no ring offset to paint a halo; 16px type below 640px; normal letter-spacing, whatever the label above sets. The placeholder is the secondary ink taken 15% toward the text colour, because the well alone takes the secondary ink under 4.5:1 on a light palette such as garden's |
+| `fill` | `ground` (default), `ink` | On `ground`, keyboard focus draws a 2px `--ui-focus` ring 2px off; a Windows contrast theme drops its box shadow, so there `Input`, `Select` and `Textarea` draw a 2px outline instead (`tests/control.browser.test.tsx`). `ink` draws the edge and fill from the text colour at 55% and 4.5%, for a field on a surface the page does not choose (a guest site's section in the couple's colour): focus turns the edge to the accent and draws the 2px `--ui-focus` outline 2px off, with no ring offset to paint a halo; 16px type below 640px; normal letter-spacing, whatever the label above sets. The placeholder is the secondary ink taken 15% toward the text colour, because the well alone takes the secondary ink under 4.5:1 on a light palette such as garden's |
 | `face` (`Input`) | `text` (default), `code`, `claim`, `amount` | `code`: mono with wide tracking, for an identifier. `claim`: an invitation's code, centred capitals at `tracking-ui-wider`, 1rem at every width, 16px sides, with the browser's spelling help off and a phone's keyboard in capitals. `amount`: centred |
 
 `controlClass` picks one padding, one type size and at most one letter-spacing for each size, face and fill, because two zero-specificity `base:` classes on one property are decided by the stylesheet's order. With no fill, every string it returns for `sm` and `md` is the one it returned before the fills existed, and `tests/ui/control.dom.test.tsx` pins them with the rendered classes of `Input` and `Textarea`.
@@ -1907,10 +1907,10 @@ The focus mark matches the ground-fill text field's ring (`GROUND_HEAD` and
 test fails when a ring class on `Input` is missing from the boxes, so a change
 to one reaches the other. It is 2px of `--ui-focus` 2px off a `--ui-ground`
 offset, drawn at once because the boxes fade only their colours, on the
-contract's `--ui-dur-fast`. `focus-visible:outline-hidden`, where the text
-field has `outline-none`, adds a transparent 2px outline that only a Windows
-contrast theme paints, on the focused box only, because the theme drops the
-ring's box shadow.
+contract's `--ui-dur-fast`. `focus-visible:outline-hidden`, which the text
+field takes too, adds a transparent 2px outline that only a Windows contrast
+theme paints, because the theme drops the ring's box shadow. Among the code
+boxes only the focused one draws it.
 
 **Errors.** `OtpInput` renders no text. The caller's error line takes an `id`
 the boxes name in `aria-describedby` — an inline `Notice` with `alert`, or any

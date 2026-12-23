@@ -706,7 +706,8 @@ export const metricSessionPasskeylessRefused = (reader: PasskeylessRefusedReader
 
 /**
  * What made osn-api end cire organiser sessions: those of the whole account,
- * or, for `profile_deleted`, those of the profile deleted from it.
+ * or, for `profile_deleted`, those of the profile deleted from it, and those of
+ * its other profiles when the account's consent to cire went with it.
  */
 export type CireSessionRevokeTrigger =
   | "sign_out_everywhere"

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { createD1Db } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 
 import { billingWebhookEvents } from "../../src/db/schema";
 import { createBillingWorker, type Env } from "../../src/index";
@@ -10,7 +11,7 @@ import { d1Database } from "../support/d1";
 const worker = createBillingWorker(TEST_CATALOGUE).handler;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const SCHEDULED = Date.parse("2025-06-01T04:00:00.000Z");
+const SCHEDULED = Temporal.Instant.from("2025-06-01T04:00:00.000Z").epochMilliseconds;
 
 const { boot } = d1Database();
 
@@ -23,13 +24,13 @@ describe("scheduled on D1", () => {
         eventId: "evt_31_days",
         type: "invoice.paid",
         outcome: "processed",
-        receivedAt: new Date(SCHEDULED - 31 * DAY_MS),
+        receivedAt: Temporal.Instant.fromEpochMilliseconds(SCHEDULED - 31 * DAY_MS),
       },
       {
         eventId: "evt_29_days",
         type: "invoice.paid",
         outcome: "processed",
-        receivedAt: new Date(SCHEDULED - 29 * DAY_MS),
+        receivedAt: Temporal.Instant.fromEpochMilliseconds(SCHEDULED - 29 * DAY_MS),
       },
     ]);
     const env: Env = {

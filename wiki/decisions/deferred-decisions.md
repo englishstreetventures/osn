@@ -7,7 +7,7 @@ related:
   - "[[github-issues-setup]]"
   - "[[cire-platform-plan]]"
   - "[[cire]]"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-23
 ---
 
 # Deferred decisions
@@ -85,7 +85,7 @@ A row graduates to an issue when its "Revisit When" lands.
 
 ### Decided 2026-10-26
 
-- **The vite 8 and Astro 7 upgrade is done.** The repo runs `astro` 7.4 and `vite` 8.3.3 (the root `overrides` pin), and `@astrojs/check` is gone: the Astro sites type-check with TypeScript 7.1 and `@astrojs/ts-content-mapper` ([[frontend-patterns#Type-checking .astro files]]).
+- **The vite 8 and Astro 7 upgrade is done.** The repo runs `astro` 7.4 and `vite` 8.3.3 (the root `overrides` pin), and `@astrojs/check` is gone: the Astro sites type-check with `bun check` and `@astrojs/ts-content-mapper` ([[frontend-patterns#Type-checking .astro files]]).
 
 ### Decided 2026-10-20 and 2026-10-21
 

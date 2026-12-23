@@ -1,6 +1,6 @@
 import { heroState } from "../components/invite-emptiness";
 import { variantSrc } from "../components/invite-images";
-import type { InviteCustomisation } from "../designs/types";
+import type { InviteCustomisation } from "../frames/types";
 
 /** The fixed preview image, served from `public/`, for a wedding with no shown hero photo. */
 export const LINK_PREVIEW_IMAGE_PATH = "/link-preview.png";

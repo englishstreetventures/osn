@@ -1,4 +1,4 @@
-import type { InviteCustomisation } from "../designs/types";
+import type { InviteCustomisation } from "../frames/types";
 import { resolveApiUrl } from "./api-origin";
 
 /** cire-api URL, baked in at build time, with a local-dev default. */

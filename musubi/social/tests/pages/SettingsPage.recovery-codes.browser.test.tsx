@@ -121,6 +121,7 @@ function signIn(options: { loading?: boolean } = {}) {
       sessionError: () => undefined,
       profiles: ready([]),
       maxProfiles: () => 5,
+      mainProfileId: () => null,
       activeProfileId: () => profileId,
     },
     land: () => setCurrent(held),

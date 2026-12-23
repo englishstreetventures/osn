@@ -93,11 +93,11 @@ Build:
 bun run --cwd <workspace-path> build
 ```
 
-Then tests, once per workspace. `test:run` runs a package's tests once; use `test` instead where the `test` script is `bun test` or there is no `test:run`:
+Then tests, once per workspace. `test:run` runs a package's tests once; use `test` instead where there is no `test:run`:
 
 ```bash
 bun run --cwd <workspace-path> test:run   # most workspaces
-bun run --cwd <workspace-path> test       # `test` script is `bun test`, or no test:run
+bun run --cwd <workspace-path> test       # no test:run
 ```
 
 If the workspace has neither script, it has no test surface — record that; it is itself a finding if the branch added source to it.

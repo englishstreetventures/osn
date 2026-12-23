@@ -3,6 +3,7 @@ import {
   type PurchaseChange,
   type PurchaseReconcileReport,
 } from "@shared/billing";
+import { Temporal } from "@shared/temporal";
 import { Effect, Logger } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -153,7 +154,7 @@ describe("T7: a batch from a queue the Worker consumes", () => {
 describe("T8: one purchases run at its limits", () => {
   async function filled() {
     const h = await harness({ selling: true });
-    const now = Date.now();
+    const now = Temporal.Now.instant();
     const base = {
       consumer: "cire",
       productId: "wedding_gold",
@@ -163,8 +164,8 @@ describe("T8: one purchases run at its limits", () => {
       priceId: "price_wedding_gold",
       returnHash: "0000000000000000",
       automaticTax: true,
-      expiresAt: new Date(now - 2 * 24 * HOUR_MS),
-      createdAt: new Date(now - 3 * 24 * HOUR_MS),
+      expiresAt: now.subtract({ milliseconds: 2 * 24 * HOUR_MS }),
+      createdAt: now.subtract({ milliseconds: 3 * 24 * HOUR_MS }),
     } as const;
     for (let i = 0; i <= PURCHASE_LIMITS.check; i += 1) {
       const id = `bpur_refund_${i}`;
@@ -176,9 +177,9 @@ describe("T8: one purchases run at its limits", () => {
         providerPaymentIntentId: `pi_refund_${i}`,
         status: "refunding",
         acknowledgedStatus: "paid",
-        statusChangedAt: new Date(now - 2 * HOUR_MS),
-        refundRequestedAt: new Date(now - 2 * HOUR_MS),
-        nextCheckAt: new Date(now - HOUR_MS + i * 60_000),
+        statusChangedAt: now.subtract({ milliseconds: 2 * HOUR_MS }),
+        refundRequestedAt: now.subtract({ milliseconds: 2 * HOUR_MS }),
+        nextCheckAt: now.add({ milliseconds: i * 60_000 - HOUR_MS }),
       });
       h.stripe.addPaymentIntent(`pi_refund_${i}`, id, 7900);
       h.stripe.personRefund(`pi_refund_${i}`, 100);
@@ -191,8 +192,8 @@ describe("T8: one purchases run at its limits", () => {
         providerSessionId: `cs_waiting_${i}`,
         providerPaymentIntentId: `pi_waiting_${i}`,
         status: "paid",
-        statusChangedAt: new Date(now - 24 * HOUR_MS),
-        lastNotifiedAt: new Date(now - 7 * HOUR_MS + i * 60_000),
+        statusChangedAt: now.subtract({ milliseconds: 24 * HOUR_MS }),
+        lastNotifiedAt: now.add({ milliseconds: i * 60_000 - 7 * HOUR_MS }),
       });
     }
     h.stripe.setIntercept((call) => {
@@ -209,7 +210,9 @@ describe("T8: one purchases run at its limits", () => {
   it("stays inside 50 D1 queries and 50 external subrequests, with every send counted apart", async () => {
     const h = await filled();
     const statements = recordStatements(h.db);
-    const { batch, acked } = messageBatch("billing-tick-dev", [{ kind: "tick", at: Date.now() }]);
+    const { batch, acked } = messageBatch("billing-tick-dev", [
+      { kind: "tick", at: Temporal.Now.instant().epochMilliseconds },
+    ]);
     await Effect.runPromise(handleQueueBatch(h.billing, batch));
     const run = [...statements];
 

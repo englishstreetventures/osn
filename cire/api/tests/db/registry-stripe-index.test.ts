@@ -7,6 +7,7 @@ import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { registryService } from "../../src/services/registry";
+import { instantOf } from "../test-helpers/instant";
 import { ownerSeat } from "../test-helpers/wedding";
 
 interface Captured {
@@ -83,8 +84,8 @@ function seeded(): TestDb {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   return db;

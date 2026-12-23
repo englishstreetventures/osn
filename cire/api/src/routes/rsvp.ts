@@ -9,6 +9,7 @@ import {
   type DietaryPreset,
 } from "@cire/dietary";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import type { TurnstileVerifier } from "@shared/turnstile";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
@@ -157,16 +158,16 @@ export const createRsvpRoutes = (
 
           const matchRead =
             memberGuestId === null || !linkingOn
-              ? Effect.succeed(false)
+              ? Effect.succeed(null)
               : accountLinkService
                   .memberMatch(
                     memberGuestId,
                     parseOrganiserSessionToken(request.headers.get("cookie"), secureCookies),
                     accountLinking?.resolveAccountIdFresh,
                   )
-                  .pipe(Effect.map((m) => m.result === "match"));
+                  .pipe(Effect.map((m) => (m.result === "match" ? m.linkedAccountId : null)));
           const answerRequests = body.answers ?? [];
-          const [[family], familyGuestEvents, submittedViaLink] = yield* Effect.all(
+          const [[family], familyGuestEvents, submittedViaAccountId] = yield* Effect.all(
             [
               dbQuery(() =>
                 dbService
@@ -240,7 +241,9 @@ export const createRsvpRoutes = (
             return { error: "Preview sessions cannot submit RSVPs" };
           }
 
-          if (isRsvpClosed(family.rsvpDeadline, family.rsvpDeadlineTimezone, new Date())) {
+          if (
+            isRsvpClosed(family.rsvpDeadline, family.rsvpDeadlineTimezone, Temporal.Now.instant())
+          ) {
             set.status = 403;
             yield* Effect.sync(() => metricRsvpBlocked("deadline"));
             return { error: "rsvp_closed" };
@@ -470,7 +473,7 @@ export const createRsvpRoutes = (
                 : undefined,
               answersConsent: covered ? "stamp" : "keep",
               submittedByGuestId,
-              submittedViaLink,
+              submittedViaAccountId,
               attestedName: plusOneNames.get(rsvp.guestId),
               onFile: partsLeftAlone(
                 rsvp.unchanged,

@@ -44,7 +44,7 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 }));
 
 import RsvpView from "../../src/components/RsvpView";
-import { peekCachedRsvps } from "../../src/lib/rsvps-store";
+import { peekCachedRsvps, rsvpsFailedAccessor } from "../../src/lib/rsvps-store";
 import { authFetchMock, redirectSpy, resetOrganiserMocks, toastError } from "../test-support/mocks";
 import { mockViewport } from "../test-support/viewport";
 
@@ -339,6 +339,7 @@ describe("RsvpView", () => {
     authFetchMock.mockResolvedValueOnce(json({ error: "boom" }, 500));
     render(() => <RsvpView weddingId="wed_a" />);
     await waitFor(() => expect(screen.getByText(/Could not load RSVPs/i)).toBeTruthy());
+    expect(rsvpsFailedAccessor("wed_a")()).toBe(true);
   });
 
   it("keeps one live region mounted, silent until it has something to say", async () => {

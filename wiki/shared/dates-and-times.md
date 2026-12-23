@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
   - "[[monorepo-structure]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-24
 ---
 
 # Dates and times
@@ -38,7 +38,7 @@ Never the global `Temporal`, and never `Date` in a path that has moved off it. T
 
 | Runtime                                                                            | `globalThis.Temporal`                                                            |
 | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Bun 1.4 (every unit test, through `bunx --bun vitest`)                             | always                                                                           |
+| Bun 1.5 (unit tests: `bun test` and `bunx --bun vitest`)                           | always                                                                           |
 | Node 24                                                                            | never                                                                            |
 | workerd at our compatibility dates                                                 | only with the `temporal` compatibility flag ([[#Workers and the temporal flag]]) |
 | Browsers at the `.browserslistrc` floor ([[frontend-patterns#Supported browsers]]) | none; Chrome 144 and Firefox 139 ship it, Safari does not                        |
@@ -51,11 +51,13 @@ The package gives each runtime the same `Temporal`: the runtime's own where it h
 | ---------------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------- |
 | A moment: a row's `created_at`, a token's expiry, a log time           | `Temporal.Instant`       | `Temporal.Now.instant()`, `Temporal.Instant.fromEpochMilliseconds(ms)`, `Temporal.Instant.from(iso)` |
 | A wall-clock time in a named place: an event's start and its IANA zone | `Temporal.ZonedDateTime` | `Temporal.PlainDateTime.from(wall).toZonedDateTime(zone)`                                            |
-| A calendar date with no time or zone: a wedding date, a birthday       | `Temporal.PlainDate`     | `Temporal.PlainDate.from("2026-12-17")`                                                              |
+| A calendar date with no time or zone: a task's due date, a birthday    | `Temporal.PlainDate`     | `Temporal.PlainDate.from("2026-12-17")`                                                              |
 | A time of day with no date                                             | `Temporal.PlainTime`     | `Temporal.PlainTime.from("15:00")`                                                                   |
 | A length of time: a TTL, a rate-limit window                           | `Temporal.Duration`      | `Temporal.Duration.from({ minutes: 15 })`                                                            |
 
 Every type is a type member of the export too: `Temporal.Instant`, `Temporal.ZonedDateTimeLike` and the rest of temporal-spec's namespace, so a signature needs no second import. Zones are IANA names (`Australia/Sydney`), never an abbreviation or a fixed offset.
+
+**A month with no day stays text.** A wedding's month (`weddings.wedding_month`) is `YYYY-MM`, or NULL while it is not decided, in the column, in the JSON and in the portal; a CHECK and the request schema hold the form. Text in that form sorts in time order, so SQL compares it with an event's day as text. Code that needs a day from it takes the 1st, `<month>-01`.
 
 **Storage formats do not change.** A database column, a JSON body or a JWT claim keeps what it holds today: epoch seconds or milliseconds as integers, ISO 8601 strings. Code converts at the edge: `Temporal.Instant.fromEpochMilliseconds(row.createdAt)` on the way in, `.epochMilliseconds` or `.toString()` on the way out. `Instant.toString()` drops trailing zeros from the fraction (`2026-01-01T00:00:00Z`, `…00.78Z`); where the bytes must match what `Date.toISOString()` wrote, pass `{ smallestUnit: "millisecond" }` (`…00.000Z`, `…00.780Z`).
 
@@ -79,6 +81,42 @@ A length's constant drops its unit from the name (`ROTATION_GRACE`, `RECOVERY_CO
 
 A length read on every request becomes its number once, where it is built, and the `Duration` stays beside it as the source: `MAX_AGE_SEC` next to `MAX_AGE` in `lib/cookie-session.ts`, and the access and step-up token lifetimes in seconds in `createAuthContext`. A timer subtracts two `now().epochMilliseconds` and divides, rather than building a `Duration` to read one number (`measureSeconds` in `metrics.ts`).
 
+### In shared billing
+
+`shared/billing` and `shared/billing-worker` hold every moment as a `Temporal.Instant` and every length as a plain number whose name says its unit (`leaseMs`, `graceDays`), since Effect's timeouts take numbers. The helpers are in [shared/billing/src/clock.ts](../../shared/billing/src/clock.ts): `now()` and `toEpochSeconds` as above, `after(at, ms)` and `msSince(at, from)`, and two that answer `null` for a number that is no moment, `instantOrNull(ms)` and `fromEpochSeconds(s)`.
+
+- **The column does the converting.** The package owns its drizzle schema, so a time column there is a `customType` that holds an `Instant` and stores the integer milliseconds (`instant` in [sqlite-schema.ts](../../shared/billing/src/storage/sqlite-schema.ts)). No query converts by hand and no line needs the `house/no-date` directive. It needs `codec: "integer"`: without it drizzle hands `fromDriver` a `bigint` on `bun:sqlite` and a `number` on D1. The generated DDL is that of `integer(…, { mode: "timestamp_ms" })`. Prefer it to `toDbDate` in a package that owns its schema.
+- **A number that is no moment gives no access.** `fromEpochMilliseconds` throws on `NaN`, a fraction or a number out of range, so each edge answers for one. A length from the policy or a time from Stripe becomes `null`, and an access end that is `null` gives no access. A stored value becomes the epoch, a time long past: `null` in `expires_at` is a grant that never expires. A fraction is cut to the millisecond at every edge.
+
+### In Cire's API
+
+An event's start and end, a task's time and an RSVP deadline are stored as text: a wall clock with its offset, or a day with its zone. In `cire/api`, code that needs the moment or the day goes through two modules.
+
+| Function                                                                                                             | Does                                                                                                                                                                                                                          |
+| -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `storedInstant(text)` in [event-time.ts](../../cire/api/src/lib/event-time.ts)                                       | the moment a stored time names, or `null`; it never throws. It takes what a row can hold and `Temporal.Instant.from` refuses: no offset and a date alone (both read in UTC), 31 February, a fraction of more than nine digits |
+| `zoneOffsetAt(zone, date, time)`, `stampEventOffset(text, zone)`                                                     | the offset a zone is on at a wall clock, and the text stored with it                                                                                                                                                          |
+| `restoreEventOffset(text, zone)`                                                                                     | the same for a time read back from a before-image, which keeps the offset it was stored with if the zone was on it                                                                                                            |
+| `formatInstantInZone(at, zone)`                                                                                      | a moment as stored text, on the zone's clock                                                                                                                                                                                  |
+| `countedDay(text)`, `isCalendarDay(text)`, `utcDay(at)` in [calendar-day.ts](../../cire/api/src/lib/calendar-day.ts) | a `YYYY-MM-DD` day counted on past its month's end as SQLite's `date()` counts it, whether the calendar has that day, and the UTC day of a moment                                                                             |
+
+**A wall clock in an hour the clocks repeat is the first pass, and one in an hour they skip moves past the gap**, in every zone: Temporal's `compatible`. The host portal's editor gives the same answer without Temporal (`zoneOffset` in [timezones.ts](../../cire/host/src/lib/timezones.ts)), so change the two together.
+
+**Store the offset as the typed clock less the moment, never the `ZonedDateTime`'s own offset.** For a skipped hour, `compatible` has moved the clock as well: 02:30 in New York on 14 March 2027 becomes 03:30 at `-04:00`, and `02:30-04:00` names a moment an hour before it.
+
+**Check a zone name with `canonicalTimeZone`** (in [rsvp-deadline.ts](../../cire/api/src/lib/rsvp-deadline.ts)), or `isKnownTimeZone` where one is checked per row, never with `Intl` alone. A name must resolve in both `Intl` and `Temporal`, and workerd's two lists differ. Bun's `Intl` refuses the names workerd's `Temporal` refuses, so only a test in `cire/api/tests/workerd/` sees the difference.
+
+**A time column is an `instant`** in the registry, gift, payout, upgrade and unlock code tables: `registry_settings`, `registry_stripe_oauth_states`, `registry_retired_accounts`, `registry_items`, `registry_claims`, `registry_contributions`, `wedding_upgrade_purchases`, `platform_sales`, `platform_refunds`, `wedding_entitlements`, `unlock_codes` and `unlock_code_redemptions`. The type is a `customType` in [cire/db/src/instant.ts](../../cire/db/src/instant.ts) that holds an `Instant` and stores whole epoch **seconds**, floored, as `integer(…, { mode: "timestamp" })` does, so a column moves to it with no migration.
+
+- **It reads what that mode reads.** `codec: "integer:timestamp"` keeps drizzle's own decoding of a stored time, date text and a fraction included, and the column turns the `Date` it hands over into an `Instant`. Billing's `codec: "integer"` runs `Number()` first and would lose date text.
+- **A stored value that is no moment reads as the epoch, never `null`**, since `null` has a meaning in many of these columns (an unlock code that never expires, a note not hidden). One bad row does not fail the gift export.
+- **Raw `sql` binds `toEpochSeconds(at)`**, from `@cire/db/instant`: a value in a fragment bypasses the column. `lt`, `gte`, `.set()`, `.values()` and `bound(value, column)` go through it and take the `Instant`.
+- **Seconds from outside go through `epochSecondsToInstant`**, such as a Stripe event's `created`: a number that is no moment is the epoch, where `Temporal.Instant.fromEpochMilliseconds` throws and Stripe retries the 500.
+- **A value read back has lost its fraction.** `createItem` answers from the row it built, with milliseconds; the next read of that item has whole seconds.
+- **A test whose clock is still a `Date`** passes it to one of these columns through `instantOf` in `cire/api/tests/test-helpers/instant.ts`. A helper that casts its rows (`as never`) hides a `Date` from the type check; the write then throws, since `toEpochSeconds` refuses what is no Instant.
+
+Every other table still holds a `Date`, and so do the services and routes that read them; `oxlintrc.json` lists those paths ([[#Lint]]).
+
 ## Formatting
 
 Format a Temporal value with the package's `DateTimeFormat`, never `Intl.DateTimeFormat`. Where `Temporal` is the polyfill, `DateTimeFormat` is the polyfill's `Intl.DateTimeFormat`; native `Intl.DateTimeFormat` refuses a polyfill object with `TypeError: Cannot use valueOf`. Where `Temporal` is native, `DateTimeFormat` is the runtime's own. Under the `development` entry, `x instanceof DateTimeFormat` holds only for the polyfill's instances; nothing should test it.
@@ -98,6 +136,8 @@ _Measured 2026-12-22 — Bun 1.4 (native) and Node 24 (polyfill), 32 locales, 7 
 ## Values that cross a `structuredClone` boundary
 
 Pass a Temporal value as its ISO string across `postMessage`, `history.state` and IndexedDB, and parse it on the other side. A native Temporal object refuses to clone; a polyfill object clones to `{}` without an error and arrives empty.
+
+A call over a service binding clones its arguments and its answer too. The billing Worker's `status` therefore sends each time as ISO text with milliseconds, the bytes a `Date` in the same place became in cire-api's JSON ([[billing-worker#The calls]]).
 
 ## How the package picks an implementation
 
@@ -240,7 +280,13 @@ _Measured 2026-12-18 — Playwright 1.64.1 and Chromium 156.0.8078.4: `page.cloc
 
 **In the E2E suite's servers.** `tools/e2e/src/clock.mjs` shifts `Temporal.Now` beside `Date` in Bun, whose `Temporal` is native: it replaces `Now.instant`, `zonedDateTimeISO`, `plainDateISO`, `plainDateTimeISO` and `plainTimeISO` in place with ones read off the shifted `Date.now()`, and leaves `timeZoneId` and the classes alone. Node 24 has no `Temporal`, and the polyfill reads `Date.now()` on every call, so it follows the shifted `Date` with no help. The launcher checks both runtimes before a run ([[testing-patterns#What one run does]]).
 
-**A sandboxed run may not be on Bun.** Claude Code's macOS sandbox hides Bun's `node` shim, so Vitest falls back to Node 24, which has no `Temporal`. The suites that run each case on native Temporal and on the polyfill then fail with "this runtime has no Temporal of its own". Run them outside the sandbox; a pass on the polyfill alone says nothing about the native half.
+**A sandboxed run may not be on Bun.** In Claude Code's macOS sandbox, `bunx --bun vitest` falls back to Node 24, which has no `Temporal`. The suites that run each case on native Temporal and on the polyfill then fail with "this runtime has no Temporal of its own". Run them with `bun --bun node_modules/.bin/vitest run` from the package's folder, which stays on Bun ([[agent-tooling#The sandbox]]); a pass on the polyfill alone says nothing about the native half.
+
+## Comparing Instants in a test
+
+**`toMatchObject` calls any two Instants equal**, nested or not, in Vitest and in `bun:test`: it compares an object's own properties, and an `Instant` has none. `bun:test` does the same with two `Date`s, or an `Instant` and a `Date`, so a line that held no time before a column moves holds none after. Put a time in `toEqual`, which compares the moment, as `toStrictEqual`, `toContainEqual`, `toHaveBeenCalledWith`, `expect.objectContaining` and `expect.arrayContaining` do.
+
+_Measured 2026-12-23 — Vitest 5.1.2 through `bunx --bun` and `bun:test` 1.4.5: each matcher given two Instants a millisecond apart (`bun:test`: `toEqual`, `toStrictEqual` and `toMatchObject` alone); the `Date` pairs on `bun:test` 1.5.0._
 
 ## Lint
 
@@ -252,7 +298,7 @@ Three rules hold this, all at `error` ([[house-lint-rules]]):
 | `house/no-date`                                     | `new Date(…)`, `Date(…)`, `Date.now`, `Date.parse`, `Date.UTC`, also through `globalThis`, `window` and `self`, destructured (`const { now } = Date`), or passed to `Reflect.construct` or `Reflect.apply` | every path not on the off-list          |
 | `house/fake-temporal-with-date`                     | a `toFake` list holding `"Date"` without `"Temporal"`                                                                                                                                                      | everywhere                              |
 
-The off-list is one `overrides` entry in `oxlintrc.json` that turns `house/no-date` off for every path still calling `Date`: each package not yet moved, `scripts/` and `.claude/mods/branch-gates/`. A path leaves the list when its code moves to Temporal; none joins it, so a new package gets the rule from its first commit. `house/fake-temporal-with-date` holds everywhere, moved or not: a test of an unmoved package still runs shared code that reads `Temporal.Now`. The `Date` type, `instanceof Date` and a `Date`'s own methods stay allowed: a value from a library is still a `Date`.
+The off-list is one `overrides` entry in `oxlintrc.json` that turns `house/no-date` off for every path still calling `Date`: each package not yet moved, the paths of `cire/api` not yet moved, `cire/db/tests/`, `scripts/` and `.claude/mods/branch-gates/`. A path leaves the list when its code moves to Temporal; none joins it, so a new package gets the rule from its first commit. The entry straight after it turns the rule back on, file by file, for code that has moved inside a folder still on the list: add a file there once its last `Date` call goes. It must stay second, since the last match wins, and `no-date.test.ts` fails if it moves or names a file that does not exist. `house/fake-temporal-with-date` holds everywhere, moved or not: a test of an unmoved package still runs shared code that reads `Temporal.Now`. The `Date` type, `instanceof Date` and a `Date`'s own methods stay allowed: a value from a library is still a `Date`.
 
 **A library that takes a `Date`.** Where a moved path must hand a library a real `Date` — a drizzle column in `mode: "timestamp"`, Alchemy's `prettyLine({ date })` — that one line carries this directive, and no other form:
 

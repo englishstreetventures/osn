@@ -59,7 +59,10 @@ describe("Input and Select", () => {
     expect(all.length).toBeGreaterThan(50);
     expect(all.filter((f) => /\bh-(8\.5|7)\b/.test(f.tag)).map((f) => f.at)).toEqual([]);
     const controls = all.filter((f) => /^<(Input|Select)\b/.test(f.tag));
-    const without = controls.filter((f) => !/\bsize="form(-compact)?"/.test(f.tag));
+    const without = controls.filter(
+      (f) =>
+        !/\bsize=(?:"form(?:-compact)?"|\{props\.compact \? "form-compact" : "form"\})/.test(f.tag),
+    );
     expect(without.map((f) => `${f.file}:${f.tag.match(/^<\w+/)![0]}`)).toEqual(FILTER_PARTS);
     expect(without.every((f) => /\bsize="sm"/.test(f.tag))).toBe(true);
     const filters = all.filter((f) => /^<Filter(Search|Select)\b/.test(f.tag));

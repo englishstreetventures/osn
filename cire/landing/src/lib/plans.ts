@@ -29,7 +29,7 @@ export const PLANS: readonly Plan[] = [
     guestCap: 100,
     description: "The invitation, and every reply to it.",
     inclusions: [
-      "Classic and Gala designs",
+      "Classic, Gala and Atelier frames",
       "Events, guest list and replies",
       "Guest import and household codes",
       "Co-hosts to plan with you",

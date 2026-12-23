@@ -1,7 +1,7 @@
 /* What an invite needs before `page.css` arrives, whichever pack it wears: the
    shared base, and the utilities of the parts both heroes draw. Imported by
    each pack's `critical.css`, which adds the pack's own header.
-   `tests/designs/critical-css.browser.test.tsx` fails when a class is missing.
+   `tests/frames/critical-css.browser.test.tsx` fails when a class is missing.
    The name sorts after `global.css`: the class-name lint reads the first
    Tailwind sheet by name, and this one knows only some classes. */
 @import "./global.css" source(none);

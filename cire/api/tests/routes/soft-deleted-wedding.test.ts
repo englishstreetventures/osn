@@ -126,7 +126,7 @@ async function fixture(deleted: boolean): Promise<Fixture> {
   for (const statement of fullWeddingStatements(WID)) db.run(statement);
   const now = new Date();
   db.update(directoryVendors)
-    .set({ ownerOrgId: ORG })
+    .set({ ownerOrgId: ORG, claimedByProfileId: VENDOR_PROFILE })
     .where(eq(directoryVendors.id, LISTING))
     .run();
   db.update(vendorEnquiries)
@@ -409,7 +409,7 @@ const REQUESTS: Record<string, Row> = {
     request: (f) =>
       send(f, "POST", `/api/vendor/enquiries/${ENQUIRY}/quote`, {
         as: VENDOR_PROFILE,
-        body: { amountMinor: 120_000 },
+        body: { amountMinor: 120_000, currency: "AUD" },
       }),
     live: status(201),
     deleted: status(404),

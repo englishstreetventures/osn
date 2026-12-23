@@ -55,12 +55,12 @@ describe("the contract reaches the pixel", () => {
 
   it("keeps component defaults at zero specificity, so a call site still wins", () => {
     const { getByRole } = render(() => (
-      <Button variant="cta" class="border-error">
+      <Button variant="cta" class="border-border">
         Open invitation
       </Button>
     ));
     expect(getComputedStyle(getByRole("button")).borderTopColor).toBe(
-      paint(token("--color-error")),
+      paint(token("--color-border")),
     );
   });
 

@@ -7,6 +7,7 @@ import { epochSeconds, RESTORE_WINDOW_S, restoreUntil } from "../db/live-wedding
 import { slugifyDisplayName } from "../lib/slug";
 import { metricWeddingCreated } from "../metrics";
 import { policyFor } from "../middleware/wedding-role";
+import type { OnboardingStep } from "../schemas/onboarding";
 import type { CodeStyle } from "./family-code";
 import { normaliseHostRole } from "./hosts";
 import type { WeddingRole } from "./hosts";
@@ -36,6 +37,9 @@ type WeddingSummary = {
    *  seat that can set the events' dates (owner, editor). The route fills in
    *  the events' names. */
   guestDataBound?: GuestDataBound;
+  /** The page setup has reached. Set only while the wedding is in setup, and
+   *  only for an owner, the one seat that can save it. */
+  setup?: { step: OnboardingStep };
 };
 
 /** A soft-deleted wedding its owner can still restore, as the list shows it. */
@@ -97,6 +101,8 @@ export const weddingsService = {
             tier: weddings.tier,
             role: weddingHosts.role,
             deletedAt: weddings.deletedAt,
+            onboardingStep: weddings.onboardingStep,
+            onboardingCompletedAt: weddings.onboardingCompletedAt,
             boundState: bound.state,
             boundNoEvents: bound.noEvents,
             boundCreatedAt: bound.createdAt,
@@ -139,6 +145,13 @@ export const weddingsService = {
               events: [],
               eventCount: 0,
             };
+          }
+          if (
+            w.onboardingStep !== null &&
+            w.onboardingCompletedAt === null &&
+            policyFor(role).capabilities.includes("manage")
+          ) {
+            summary.setup = { step: w.onboardingStep };
           }
           live.push(summary);
         } else {

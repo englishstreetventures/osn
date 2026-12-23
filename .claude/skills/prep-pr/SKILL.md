@@ -312,6 +312,8 @@ Collect it when it returns, and write its result into the report then; on the fu
 
 **When `prep-pr-preflight.ts`'s `scripts-changed:` line (or a `package.json` `.scripts` diff against the merge-base) names any manifest, run `bun run test:scripts` as well**, whatever the verdict, and give it its own `## Test plan` row (`scripts/tests/deploy-workflows.test.ts` checks every workspace's scripts against CI).
 
+**When the branch adds or edits a unit test file, run `bun scripts/repeat-changed-tests.ts --tier unit --base "$DIFF_BASE"` once its tests are committed**, and give it its own `## Test plan` row. CI's `Repeat changed tests` job runs the same thing, and a test that fails there is this branch's to fix. Leave the browser and E2E tiers to CI.
+
 **Write the missing tests the review reports**, on this branch, for the files the branch changes, once no reviewer is reading the worktree: as soon as it returns on the light tier or `trivial-tests`, and with Step 6's fixes on the full tier, where the lenses read the tree meanwhile — a coverage gap is the cheapest finding there is, and none is filed (`wiki/conventions/review-findings.md`). A session that owns this branch and is not an orchestrator writes them itself when they are a handful of edits. An orchestrator, which writes no code, dispatches them — to a `mechanic` when the review spells out the cases, to an `implementer` when it does not — and so does any session facing many separable gaps; one code-writing agent at a time. A `T-S` suggestion you decline is a line in the report with the reason. Then re-run the gates the new tests touch.
 
 ---
@@ -757,7 +759,9 @@ or a close and reopen, confirm auto-merge is still set with
 find the red check first; the owner's words: "These mistakes cost us
 productivity." Once it has merged, send the notice in
 `next-batch` §Message the holder to each session whose open pull request the
-merge added a conflict to.
+merge added a conflict to. The merge desk removes the worktree and closes what the
+`Closes` lines name, and wakes this session if the watch ended before the merge
+(`wiki/conventions/agent-tooling.md` §The merge desk).
 A session that another dispatched — under `orchestrate`, or with
 a brief that says not to merge — leaves all of this to the session that
 dispatched it.
@@ -772,7 +776,8 @@ When this branch is one phase of several (its `NEW-FEAT.md` has a `## Phases`
 list) and this session was not dispatched by `orchestrate`, the phase ends with
 this report: write `HANDOFF-<feature>.md`, start the next session with
 `bash scripts/next-session.sh <file> <name>` and stop, as `orchestrate` §One phase per
-session says. Under `orchestrate`, the orchestrator does that. On the remote
+session says. After the last phase, `orchestrate` §Close out a project replaces
+the handoff and the new session. Under `orchestrate`, the orchestrator does that. On the remote
 environment, with no `main` worktree to hold the file, post the handoff as a
 comment on the next phase's issue and give the owner its link instead.
 

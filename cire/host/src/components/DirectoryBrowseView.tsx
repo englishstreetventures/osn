@@ -23,9 +23,11 @@ import {
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
+  beginDirectoryRead,
   type BrowseListing,
   type EventAvailability,
   freshDirectoryPage,
+  hasLeftWedding,
   markDirectoryListingAdded,
   refuseDirectoryPage,
   setFreshDirectoryPage,
@@ -142,13 +144,16 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
 
   let pageSeq = 0;
   const addedHere = new Set<string>();
-  const withAdded = (rows: BrowseListing[]) =>
-    rows.map((l) => (addedHere.has(l.id) && !l.inWedding ? { ...l, inWedding: true } : l));
+  const withAdded = (rows: BrowseListing[]) => {
+    for (const { id } of rows) if (hasLeftWedding(props.weddingId, id)) addedHere.delete(id);
+    return rows.map((l) => (addedHere.has(l.id) && !l.inWedding ? { ...l, inWedding: true } : l));
+  };
 
   const fetchPage = async (currentOffset: number, append: boolean) => {
     const seq = ++pageSeq;
     const firstUnfiltered = currentOffset === 0 && !category() && !q() && !location();
     const url = buildUrl(currentOffset);
+    const landed = beginDirectoryRead(props.weddingId);
     setLoading(true);
     setError(null);
     try {
@@ -160,7 +165,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
       if (!res.ok) throw new Error(`browse ${res.status}`);
       const body = (await res.json()) as { listings: BrowseListing[]; total: number };
       if (seq !== pageSeq) return;
-      const data = { listings: withAdded(body.listings), total: body.total };
+      const data = { listings: landed(withAdded(body.listings)), total: body.total };
       if (append) {
         setListings((prev) => [...prev, ...data.listings]);
       } else {
@@ -214,6 +219,9 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     flush();
     void fetchPage(0, false);
   };
+
+  const inWedding = (listing: BrowseListing) =>
+    listing.inWedding && !hasLeftWedding(props.weddingId, listing.id);
 
   const markInWedding = (id: string) => {
     addedHere.add(id);
@@ -408,7 +416,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
 
                   <Show when={props.canEdit}>
                     <Show
-                      when={!item.inWedding}
+                      when={!inWedding(item)}
                       fallback={
                         <Button
                           variant="bare"
@@ -595,7 +603,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
 
                     <Show when={props.canEdit}>
                       <Show
-                        when={!ml().inWedding}
+                        when={!inWedding(ml())}
                         fallback={
                           <Button
                             variant="bare"

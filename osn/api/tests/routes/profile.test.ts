@@ -1,4 +1,4 @@
-import { accounts } from "@osn/db/schema";
+import { accounts, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { eq } from "drizzle-orm";
@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, beforeAll } from "vitest";
 
 import { now, toEpochSeconds } from "../../src/lib/clock";
 import { createAuthService } from "../../src/services/auth";
+import { createProfileService } from "../../src/services/profile";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
 import { createProfileRoutes } from "../helpers/routes";
@@ -181,92 +182,83 @@ describe("profile routes", () => {
     });
   });
 
-  describe("POST /profiles/delete", () => {
-    it("returns 200 on success", async () => {
-      const at = await getAccessToken("pd@test.com", "pduser");
-      const createRes = await profileApp.handle(
-        new Request("http://localhost/profiles/create", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${at}` },
-          body: JSON.stringify({ handle: "pd_alt" }),
-        }),
+  describe("the main profile, and no delete", () => {
+    async function twoProfiles(handle: string) {
+      const main = await Effect.runPromise(
+        auth.registerProfile(`${handle}@test.com`, handle).pipe(Effect.provide(layer)),
       );
-      const { profile: created } = (await createRes.json()) as {
-        profile: { id: string };
-      };
-
-      const res = await profileApp.handle(
-        new Request("http://localhost/profiles/delete", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${at}` },
-          body: JSON.stringify({ profile_id: created.id }),
-        }),
-      );
-      expect(res.status).toBe(200);
-      const json = (await res.json()) as { deleted: boolean; default_profile_id: string };
-      expect(json.deleted).toBe(true);
-      const registered = (
-        JSON.parse(Buffer.from(at.split(".")[1]!, "base64url").toString()) as { sub: string }
-      ).sub;
-      expect(json.default_profile_id).toBe(registered);
-    });
-
-    it("returns 400 for deleting the last profile", async () => {
-      const p = await Effect.runPromise(
-        auth.registerProfile("lastrd@test.com", "lastrduser").pipe(Effect.provide(layer)),
-      );
-      const tokens = await Effect.runPromise(
-        auth
-          .issueTokens(p.id, p.accountId, p.email, p.handle, p.displayName)
+      const other = await Effect.runPromise(
+        createProfileService(auth)
+          .createProfile(main.accountId, `${handle}_alt`)
           .pipe(Effect.provide(layer)),
       );
-      const res = await profileApp.handle(
+      const { accessToken } = await Effect.runPromise(
+        auth
+          .issueTokens(main.id, main.accountId, main.email, main.handle, main.displayName)
+          .pipe(Effect.provide(layer)),
+      );
+      const rows = async () => {
+        const held = await Effect.runPromise(
+          Effect.gen(function* () {
+            const { db } = yield* Db;
+            return yield* Effect.promise(() =>
+              db
+                .select({ id: users.id, isDefault: users.isDefault })
+                .from(users)
+                .where(eq(users.accountId, main.accountId)),
+            );
+          }).pipe(Effect.provide(layer)),
+        );
+        return Object.fromEntries(held.map((row) => [row.id, row.isDefault]));
+      };
+      return { main, other, accessToken, rows };
+    }
+
+    const remove = (profileId: string, token?: string) =>
+      profileApp.handle(
         new Request("http://localhost/profiles/delete", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${tokens.accessToken}`,
+            ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
           },
-          body: JSON.stringify({ profile_id: p.id }),
+          body: JSON.stringify({ profile_id: profileId }),
         }),
       );
-      expect(res.status).toBe(400);
-    });
-  });
 
-  describe("POST /profiles/:profileId/default", () => {
-    it("returns 200 on success with profile data", async () => {
-      const at = await getAccessToken("sd@test.com", "sduser");
-      const createRes = await profileApp.handle(
-        new Request("http://localhost/profiles/create", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${at}` },
-          body: JSON.stringify({ handle: "sd_alt" }),
-        }),
-      );
-      const { profile: created } = (await createRes.json()) as {
-        profile: { id: string; handle: string };
-      };
+    it("refuses to delete the main profile and any other with 409, and both rows stand", async () => {
+      const { main, other, accessToken, rows } = await twoProfiles("pdel");
 
-      const res = await profileApp.handle(
-        new Request(`http://localhost/profiles/${created.id}/default`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${at}` },
-        }),
-      );
-      expect(res.status).toBe(200);
-      const json = (await res.json()) as { profile: { id: string; handle: string } };
-      expect(json.profile.handle).toBe("sd_alt");
+      for (const profileId of [main.id, other.id]) {
+        // oxlint-disable-next-line no-await-in-loop -- one at a time
+        const res = await remove(profileId, accessToken);
+        expect(res.status).toBe(409);
+        // oxlint-disable-next-line no-await-in-loop -- one at a time
+        expect(await res.json()).toEqual({ error: "profile_delete_unavailable" });
+      }
+      expect(await rows()).toEqual({ [main.id]: true, [other.id]: false });
     });
 
-    it("returns 401 for invalid access token", async () => {
+    it("answers a delete with no token, or a bad one, 401", async () => {
+      const { main, other, rows } = await twoProfiles("pdelanon");
+
+      expect((await remove(other.id)).status).toBe(401);
+      expect((await remove(other.id, "bad-token")).status).toBe(401);
+      expect(await rows()).toEqual({ [main.id]: true, [other.id]: false });
+    });
+
+    it("has no route that makes another profile the main one", async () => {
+      const { main, other, accessToken, rows } = await twoProfiles("pmain");
+
       const res = await profileApp.handle(
-        new Request("http://localhost/profiles/usr_000000000000/default", {
+        new Request(`http://localhost/profiles/${other.id}/default`, {
           method: "POST",
-          headers: { Authorization: "Bearer bad-token" },
+          headers: { Authorization: `Bearer ${accessToken}` },
         }),
       );
-      expect(res.status).toBe(401);
+
+      expect(res.status).toBe(404);
+      expect(await rows()).toEqual({ [main.id]: true, [other.id]: false });
     });
   });
 
@@ -541,27 +533,6 @@ describe("profile routes", () => {
       expect(blocked.status).toBe(429);
     });
 
-    it("returns 429 after exceeding rate limit on /profiles/:profileId/default", async () => {
-      const freshApp = createProfileRoutes(config, layer);
-      const at = await getAccessToken("rl3@test.com", "rl3user");
-      for (let i = 0; i < 10; i++) {
-        // eslint-disable-next-line no-await-in-loop -- sequential dispatch required for rate-limit correctness
-        await freshApp.handle(
-          new Request("http://localhost/profiles/usr_000000000000/default", {
-            method: "POST",
-            headers: { "x-forwarded-for": "3.3.3.3", Authorization: `Bearer ${at}` },
-          }),
-        );
-      }
-      const blocked = await freshApp.handle(
-        new Request("http://localhost/profiles/usr_000000000000/default", {
-          method: "POST",
-          headers: { "x-forwarded-for": "3.3.3.3", Authorization: `Bearer ${at}` },
-        }),
-      );
-      expect(blocked.status).toBe(429);
-    });
-
     it("returns 429 after exceeding rate limit on PATCH /profiles/:profileId", async () => {
       const freshApp = createProfileRoutes(config, layer);
       const at = await getAccessToken("rl7@test.com", "rl7user");
@@ -632,7 +603,6 @@ describe("profile routes", () => {
       const freshApp = createProfileRoutes(config, layer, undefined, {
         profileCreate: rejectAll,
         profileDelete: rejectAll,
-        profileSetDefault: rejectAll,
         profileUpdate: rejectAll,
       });
       const at = await getAccessToken("rl5@test.com", "rl5user");
@@ -655,7 +625,6 @@ describe("profile routes", () => {
       const freshApp = createProfileRoutes(config, layer, undefined, {
         profileCreate: brokenBackend,
         profileDelete: brokenBackend,
-        profileSetDefault: brokenBackend,
         profileUpdate: brokenBackend,
       });
       const at = await getAccessToken("rl6@test.com", "rl6user");

@@ -46,8 +46,8 @@ class RunTimeOutOfRange extends Data.TaggedError("RunTimeOutOfRange") {}
 
 export type TaskStatus = "open" | "done";
 
-/** Where a task's due date comes from: `template` follows the wedding date,
- *  `manual` is whatever the couple set. */
+/** Where a task's due date comes from: `template` follows the wedding's
+ *  anchor ({@link weddingAnchorDay}), `manual` is whatever the couple set. */
 export type TaskDueSource = "manual" | "template";
 
 export interface TaskDto extends DerivedRunTime {
@@ -325,22 +325,44 @@ const onAssignmentDefect = (action: TaskAssignmentAction, weddingId: string) =>
   );
 
 /**
- * A seeded task's due date: the wedding's STORED date moved by `offset` days,
- * in SQLite's own date arithmetic. NULL when the wedding has no date or the
- * item no offset, so nothing is ever guessed. The wedding id is bound rather
- * than correlated to an outer row, so the subquery cannot pick up a column of
- * the statement around it.
+ * The day a wedding's seeded tasks count from, as `YYYY-MM-DD`. With a month,
+ * it is the earliest event day on or after the month's 1st, or else the 1st;
+ * with no month, the earliest event day of all. NULL with neither.
+ *
+ * An event's day is the first ten characters of its `start_at`, the day the
+ * couple typed. One that is not a real date is passed over. The test compares
+ * `date(day)` with the day itself, because SQLite reads `2027-02-30` as 2 March
+ * instead of refusing it.
+ *
+ * The wedding id is bound rather than correlated to an outer row, and each
+ * subquery is a fragment of its own, which makes drizzle write its columns with
+ * their tables. So neither can pick up a column of the statement around it.
  */
-export const anchoredDueAt = (weddingId: string, offset: SQL): SQL =>
-  sql`date((SELECT ${weddings.weddingDate} FROM ${weddings} WHERE ${weddings.id} = ${weddingId}), ${offset} || ' days')`;
+export const weddingAnchorDay = (weddingId: string): SQL<string | null> => {
+  const eventDay = sql`substr(${events.startAt}, 1, 10)`;
+  const monthStart = sql`${weddings.weddingMonth} || '-01'`;
+  const firstEvent = sql`SELECT min(${eventDay}) FROM ${events} JOIN ${weddings} ON ${weddings.id} = ${events.weddingId} WHERE ${events.weddingId} = ${weddingId} AND date(${eventDay}) = ${eventDay} AND (${weddings.weddingMonth} IS NULL OR ${eventDay} >= ${monthStart})`;
+  const month = sql`SELECT ${monthStart} FROM ${weddings} WHERE ${weddings.id} = ${weddingId}`;
+  return sql<string | null>`coalesce((${firstEvent}), (${month}))`;
+};
 
 /**
- * Re-date every open task of `weddingId` whose due date follows the wedding
- * date, from the date as stored. A done task keeps the date it was done
+ * A seeded task's due date: the wedding's {@link weddingAnchorDay}, read as
+ * stored, moved by `offset` days in SQLite's own date arithmetic. NULL when
+ * the wedding has neither a month nor a readable event, or the item no offset,
+ * so nothing is ever guessed.
+ */
+export const anchoredDueAt = (weddingId: string, offset: SQL): SQL =>
+  sql`date(${weddingAnchorDay(weddingId)}, ${offset} || ' days')`;
+
+/**
+ * Re-date every open task of `weddingId` whose due date follows the wedding,
+ * from its month and events as stored. A done task keeps the date it was done
  * against, and a date the couple set (`due_source = 'manual'`) is never
- * touched. A task already on the right date is not written, so a save that
- * does not move the date writes no task row. Returned unrun, so the settings
- * save can commit it in the same batch as the date it reads; it answers the id
+ * touched. A task already on the right date is not written, so a change that
+ * does not move the day they count from writes no task row. Returned unrun, so
+ * a settings save commits it in the same batch as the month it reads, and an
+ * event change in the same batch as the last event it writes; it answers the id
  * of each task it re-dated.
  */
 export const reanchorTemplateDueDates = (db: Db, weddingId: string) => {

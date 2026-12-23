@@ -45,6 +45,7 @@ import {
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { fullWeddingStatements } from "../test-helpers/full-wedding";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -494,8 +495,8 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
         weddingId,
         stripeAccountId: `acct_${weddingId}`,
         stripeConnectedByOsnProfileId: profile,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }
@@ -600,6 +601,7 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
       unsettledWeddings: [],
       cleanUp: "not_run",
       finished: false,
+      doneAt: expect.any(Number),
     });
     expect(sessionsOf(h.db, P)).toBe(1);
     expect(sessionsOf(h.db, O)).toBe(1);
@@ -628,6 +630,7 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
       unsettledWeddings: [],
       cleanUp: "not_run",
       finished: false,
+      doneAt: expect.any(Number),
     });
 
     const noneStore = memoryDeletionRecordStore();
@@ -747,6 +750,7 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
       unsettledWeddings: [],
       cleanUp: "done",
       finished: true,
+      doneAt: expect.any(Number),
     });
   });
 
@@ -1170,6 +1174,7 @@ describe("a host's removal of their Cire data: the deletion record", () => {
         unsettledWeddings: [],
         cleanUp: "done",
         finished: true,
+        doneAt: expect.any(Number),
       },
     });
     expect(JSON.stringify(store.records())).not.toContain(O);
@@ -1204,6 +1209,7 @@ describe("a host's removal of their Cire data: the deletion record", () => {
       unsettledWeddings: [],
       cleanUp: "unsettled",
       finished: false,
+      doneAt: expect.any(Number),
     });
   });
 
@@ -1230,6 +1236,7 @@ describe("a host's removal of their Cire data: the deletion record", () => {
       unsettledWeddings: [],
       cleanUp: "done",
       finished: false,
+      doneAt: expect.any(Number),
     });
   });
 
@@ -1595,6 +1602,29 @@ describe("a guest's removal of their Cire data: what it removes", () => {
     expect(store.records()).toHaveLength(1);
     expect(linksLeft(h.db)).toEqual(["gst_o"]);
     expect(replies(h.db)["gst_o"]?.viaLink).toBe(true);
+  });
+
+  it("a store that breaks as the finish time is written leaves the answer done, and the failure is logged and names no one", async () => {
+    const h = await guestSetup({
+      deletionRecords: {
+        ...memoryDeletionRecordStore(),
+        rewrite: () => Effect.die(new Error(`broken for ${ACCOUNT}`)),
+      },
+    });
+    const removal = await confirmation(h);
+    let res: Response | undefined;
+    const logs = await captureLogs(async () => {
+      res = await removeGuestLinks(h, removal);
+    });
+
+    expect({ status: res!.status, body: await jsonBody(res!) }).toEqual({
+      status: 200,
+      body: { removedLinks: 4, clearedReplies: 4 },
+    });
+    expect(logs).toMatch(
+      /ERROR[^\n]*deletion record settle failed\s*\{"kind":"guest_links_removed"\}/,
+    );
+    expect(logs).not.toContain(ACCOUNT);
   });
 
   it("F42: links another request removes between the count and the batch leave no record, and the answer is none", async () => {

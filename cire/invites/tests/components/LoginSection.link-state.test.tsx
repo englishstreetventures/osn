@@ -2,8 +2,8 @@ import { cleanup, fireEvent, render, waitFor } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { LoginSection } from "../../src/components/LoginSection";
 import type { ClaimResult } from "../../src/components/types";
+import { LoginSection } from "../test-support/login-section";
 
 const accountLink = {
   enabled: true,

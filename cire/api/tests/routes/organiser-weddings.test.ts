@@ -19,6 +19,7 @@ import {
   weddings,
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -32,6 +33,7 @@ import type { TestDb } from "../../src/db/setup";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import { appRequest, jsonBody, recordStatements, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { guestNamed, seedPlusOne } from "../test-helpers/plus-one";
@@ -203,7 +205,7 @@ describe("GET /api/organiser/weddings", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         entitlement,
         source: "comp",
-        grantedAt: new Date(),
+        grantedAt: Temporal.Now.instant(),
         grantedBy: "usr_admin",
         providerRef: null,
       })
@@ -742,10 +744,19 @@ describe("GET /api/organiser/weddings/:weddingId/events", () => {
   });
 });
 
-async function post(app: ReturnType<typeof buildApp>["app"], path: string, profileId?: string) {
+async function post(
+  app: ReturnType<typeof buildApp>["app"],
+  path: string,
+  profileId?: string,
+  body?: unknown,
+) {
   const headers: Record<string, string> = {};
   if (profileId) headers.Authorization = `Bearer ${await auth.sign(profileId)}`;
-  return appRequest(app, path, { method: "POST", headers });
+  return appRequest(app, path, {
+    method: "POST",
+    headers,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
 }
 
 describe("POST /api/organiser/weddings/:weddingId/families/:familyId/regenerate-code (C2)", () => {
@@ -1028,9 +1039,9 @@ describe("POST /api/organiser/weddings/:weddingId/remint (C3)", () => {
 });
 
 describe("POST /api/organiser/weddings/:weddingId/families/:familyId/mark-shared", () => {
-  function aBootstrapFamily(db: TestDb): { id: string } {
+  function aBootstrapFamily(db: TestDb): { id: string; publicId: string } {
     const row = db
-      .select({ id: families.id })
+      .select({ id: families.id, publicId: families.publicId })
       .from(families)
       .where(eq(families.weddingId, BOOTSTRAP_WEDDING_ID))
       .all()[0];
@@ -1041,34 +1052,34 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/mark-shared
   async function postMark(
     app: ReturnType<typeof buildApp>["app"],
     weddingId: string,
-    familyId: string,
+    fam: { id: string; publicId?: string },
     profileId?: string,
   ) {
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { "content-type": "application/json" };
     if (profileId) headers.Authorization = `Bearer ${await auth.sign(profileId)}`;
-    return appRequest(
-      app,
-      `/api/organiser/weddings/${weddingId}/families/${familyId}/mark-shared`,
-      { method: "POST", headers },
-    );
+    return appRequest(app, `/api/organiser/weddings/${weddingId}/families/${fam.id}/mark-shared`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ publicId: fam.publicId }),
+    });
   }
 
   it("returns 401 without a token", async () => {
     const { db, app } = buildApp();
-    const res = await postMark(app, BOOTSTRAP_WEDDING_ID, aBootstrapFamily(db).id);
+    const res = await postMark(app, BOOTSTRAP_WEDDING_ID, aBootstrapFamily(db));
     expect(res.status).toBe(401);
   });
 
   it("returns 403 for a non-owner", async () => {
     const { db, app } = buildApp();
-    const res = await postMark(app, BOOTSTRAP_WEDDING_ID, aBootstrapFamily(db).id, OTHER_OWNER);
+    const res = await postMark(app, BOOTSTRAP_WEDDING_ID, aBootstrapFamily(db), OTHER_OWNER);
     expect(res.status).toBe(403);
   });
 
   it("sets code_shared_at for the owner and surfaces it in the guest list", async () => {
     const { db, app } = buildApp();
     const fam = aBootstrapFamily(db);
-    const res = await postMark(app, BOOTSTRAP_WEDDING_ID, fam.id, BOOTSTRAP_OWNER);
+    const res = await postMark(app, BOOTSTRAP_WEDDING_ID, fam, BOOTSTRAP_OWNER);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { familyId: string; codeSharedAt: number };
     expect(body.familyId).toBe(fam.id);
@@ -1115,8 +1126,26 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/mark-shared
 
   it("returns 404 when the family does not belong to the wedding", async () => {
     const { app } = buildApp();
-    const res = await postMark(app, BOOTSTRAP_WEDDING_ID, "fam_other", BOOTSTRAP_OWNER);
+    const other = { id: "fam_other", publicId: "OTHER-CODE" };
+    const res = await postMark(app, BOOTSTRAP_WEDDING_ID, other, BOOTSTRAP_OWNER);
     expect(res.status).toBe(404);
+  });
+
+  it("returns 409 for a code the household no longer has, and 400 for none, marking nothing", async () => {
+    const { db, app } = buildApp();
+    const { id } = aBootstrapFamily(db);
+    const answers = [
+      await postMark(app, BOOTSTRAP_WEDDING_ID, { id, publicId: "OLD-CODE" }, BOOTSTRAP_OWNER),
+      await postMark(app, BOOTSTRAP_WEDDING_ID, { id }, BOOTSTRAP_OWNER),
+    ];
+    expect(answers.map(({ status }) => status)).toEqual([409, 400]);
+    expect(await answers[0]!.json()).toEqual({ error: "code_changed" });
+    const [stored] = db
+      .select({ codeSharedAt: families.codeSharedAt })
+      .from(families)
+      .where(eq(families.id, id))
+      .all();
+    expect(stored!.codeSharedAt).toBeNull();
   });
 });
 
@@ -1131,21 +1160,22 @@ describe("per-IP budgets on preview-code, remint and mark-shared", () => {
     seedDb(db);
     const app = createApp(db, { osnTestKey: auth.key, ...limiters });
     const family = db
-      .select({ id: families.id })
+      .select({ id: families.id, publicId: families.publicId })
       .from(families)
       .where(eq(families.weddingId, BOOTSTRAP_WEDDING_ID))
       .all()[0];
     if (!family) throw new Error("no bootstrap family seeded");
-    return { app, familyId: family.id };
+    return { app, familyId: family.id, publicId: family.publicId };
   }
 
   it("remint and mark-shared share one budget, and a failed sign-in spends it", async () => {
-    const { app, familyId } = appWith({
+    const { app, familyId, publicId } = appWith({
       remintLimiter: createRateLimiter({ maxRequests: 2, windowMs: 60_000 }),
     });
     expect((await post(app, `${base}/remint`)).status).toBe(401);
     expect(
-      (await post(app, `${base}/families/${familyId}/mark-shared`, BOOTSTRAP_OWNER)).status,
+      (await post(app, `${base}/families/${familyId}/mark-shared`, BOOTSTRAP_OWNER, { publicId }))
+        .status,
     ).toBe(200);
     expect((await post(app, `${base}/remint`, BOOTSTRAP_OWNER)).status).toBe(429);
   });
@@ -1577,8 +1607,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         id: "ritem_pan",
         weddingId: BOOTSTRAP_WEDDING_ID,
         title: "Copper Pan",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryClaims)
@@ -1591,8 +1621,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         status: "purchased",
         note: "Bought the pair",
         displayName: "Auntie Ros",
-        createdAt: new Date(now.getTime() - 60_000),
-        updatedAt: now,
+        createdAt: instantOf(new Date(now.getTime() - 60_000)),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryContributions)
@@ -1605,8 +1635,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         amountMinor: 12_500,
         currency: "AUD",
         message: "For the honeymoon",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryContributions)
@@ -1619,8 +1649,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         amountMinor: 9_900,
         currency: "AUD",
         message: "Card declined here",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryItems)
@@ -1628,8 +1658,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         id: "ritem_other",
         weddingId: OTHER_WEDDING_ID,
         title: "Someone Elses Kettle",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryClaims)
@@ -1640,8 +1670,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         familyId: "fam_other",
         quantity: 1,
         status: "reserved",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }
@@ -1962,8 +1992,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
         id: "ritem_rows",
         weddingId: BOOTSTRAP_WEDDING_ID,
         title: "Teapot",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryClaims)
@@ -1974,8 +2004,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
         familyId: "fam_rows",
         quantity: 1,
         status: "purchased",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     for (const [id, status] of [
@@ -1990,8 +2020,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           status,
           amountMinor: 5_000,
           currency: "AUD",
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
     }

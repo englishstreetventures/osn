@@ -8,7 +8,7 @@ import { describe, expect, test } from "vitest";
 const SCRIPT = fileURLToPath(new URL("../scripts/dev-hosts.ts", import.meta.url));
 
 interface Run {
-  readonly exitCode: number;
+  readonly exitCode: number | null;
   readonly stdout: string;
   readonly output: string;
   readonly summary: string;

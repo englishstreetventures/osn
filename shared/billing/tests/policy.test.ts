@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -10,8 +11,8 @@ import {
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const now = new Date("2030-06-01T00:00:00.000Z");
-const at = (offsetMs: number) => new Date(now.getTime() + offsetMs);
+const now = Temporal.Instant.from("2030-06-01T00:00:00.000Z");
+const at = (offsetMs: number) => now.add({ milliseconds: offsetMs });
 const LEEWAY = DEFAULT_POLICY.periodLeewayHours * HOUR;
 const GRACE = DEFAULT_POLICY.graceDays * DAY;
 
@@ -97,6 +98,21 @@ describe("decideSubscription", () => {
       );
     },
   );
+
+  it("refuses a subscription, and finds no boundary, when a policy number puts its end past every valid time", () => {
+    const policy = { ...DEFAULT_POLICY, graceDays: 1e300 };
+    const pastDue = sub({ status: "past_due", pastDueSince: now });
+    expect(decideSubscription(pastDue, policy, now)).toMatchObject({ allowed: false, until: null });
+    expect(nextBoundary({ subscriptions: [pastDue], grants: [], policy, now })).toBeNull();
+  });
+
+  it("cuts an end that a policy number puts between two milliseconds", () => {
+    const policy = { ...DEFAULT_POLICY, periodLeewayHours: 0.5 / HOUR, graceDays: 1.5 / DAY };
+    const until = (facts: Partial<SubscriptionFacts>) =>
+      decideSubscription(sub(facts), policy, now).until;
+    expect(until({ status: "active", currentPeriodEnd: at(1) })).toEqual(at(1));
+    expect(until({ status: "past_due", pastDueSince: now })).toEqual(at(1));
+  });
 });
 
 describe("decideFeature", () => {
@@ -147,6 +163,20 @@ describe("decideFeature", () => {
     ]);
   });
 
+  it("lets the first of two subscriptions with the same end decide", () => {
+    const access = decideFeature({
+      featureId: "workspace",
+      subscriptions: [
+        sub({ status: "trialing", trialEnd: at(DAY) }),
+        sub({ status: "active", currentPeriodEnd: at(DAY) }),
+      ],
+      grants: [],
+      policy: DEFAULT_POLICY,
+      now,
+    });
+    expect([access.reason, access.until]).toEqual(["trial", at(DAY + LEEWAY)]);
+  });
+
   it("reports the latest expiry when several dated grants allow the feature", () => {
     const access = decideFeature({
       featureId: "workspace",
@@ -186,6 +216,16 @@ describe("nextBoundary", () => {
       now,
     });
     expect(boundary).toEqual(at(3 * DAY));
+  });
+
+  it("does not count an end exactly now", () => {
+    const boundary = nextBoundary({
+      subscriptions: [sub({ status: "active", currentPeriodEnd: at(-LEEWAY) })],
+      grants: [{ featureId: "workspace", expiresAt: now }],
+      policy: DEFAULT_POLICY,
+      now,
+    });
+    expect(boundary).toBeNull();
   });
 
   it("is null when every candidate is past or there is none", () => {

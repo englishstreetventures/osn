@@ -28,6 +28,7 @@ describe("ownerOnlySettingsIn", () => {
   });
 
   it("treats an explicit null on an owner-only field as a write", () => {
+    expect(ownerOnlySettingsIn({ weddingMonth: null })).toEqual(["weddingMonth"]);
     expect(ownerOnlySettingsIn({ weddingDate: null })).toEqual(["weddingDate"]);
     expect(ownerOnlySettingsIn({ budgetTotalMinor: null })).toEqual(["budgetTotalMinor"]);
   });

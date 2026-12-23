@@ -18,7 +18,7 @@ export interface DetailsCopy {
  * (it is addressed to the invited household and arrives in the claim response
  * instead), so a field for it here would describe something that is always null.
  * The header islands consume the wider `InviteCustomisation` from
- * `../designs/types` instead — hence the `Body` type parameter below.
+ * `../frames/types` instead — hence the `Body` type parameter below.
  */
 export interface InviteCustomisationResponse {
   theme?: InviteTheme | null;

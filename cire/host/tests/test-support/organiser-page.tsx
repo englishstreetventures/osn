@@ -31,6 +31,8 @@ export interface PageRoutes {
   rsvps?: Body;
   guests?: Body;
   events?: Body;
+  /** `GET …/settings`, which the rail's wedding card and the Overview read. */
+  settings?: Body;
   households?: Body;
   /** `GET …/invite` — Households reads the invite message from it. */
   invite?: Body;
@@ -64,6 +66,7 @@ export function routeFetch(authFetch: Mock, routes: PageRoutes): void {
     if (path.endsWith("/rsvps")) return answer(routes.rsvps ?? { events: [] });
     if (path.endsWith("/guests")) return answer(routes.guests ?? []);
     if (path.endsWith("/events")) return answer(routes.events ?? []);
+    if (path.endsWith("/settings")) return answer(routes.settings ?? {});
     if (path.endsWith("/households")) return answer(routes.households ?? []);
     if (path.endsWith("/invite")) return answer(routes.invite ?? { inviteMessage: null });
     if (path.endsWith("/changes/head")) return json({ revision: routes.head ?? "rev_1" });
@@ -117,13 +120,15 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
   const [module, setModule] = createSignal<Module>(opts.module);
   const [sub, setSub] = createSignal(opts.sub);
   const [rsvpEvent, setRsvpEvent] = createSignal(opts.rsvpEvent);
+  const wedding: WeddingSummary =
+    opts.canManage === false ? { ...WEDDING, role: "editor" } : WEDDING;
   const result = render(() => (
     <div class="@container/frame">
       <div class="chrome-scope contents">
         <TopBar
           session={SESSION}
-          wedding={WEDDING}
-          weddings={[WEDDING]}
+          wedding={wedding}
+          weddings={[wedding]}
           sectionLabel="All weddings"
           onWedding={() => {}}
           onAll={() => {}}
@@ -137,7 +142,7 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
             weddingId="wed_1"
             weddingName="Rosa & Viktor"
             weddingSlug="rosa-and-viktor"
-            callerRole={opts.canManage === false ? "editor" : "owner"}
+            callerRole={wedding.role}
             canManage={opts.canManage ?? true}
             canEdit={opts.canEdit ?? true}
             module={module()}

@@ -1,6 +1,7 @@
 import { Effect, Schema, SchemaTransformation } from "effect";
 
 import { REGISTRY_IMAGE_KEY } from "../services/invite-assets";
+import { CalendarDate } from "./settings";
 
 const MAX_TITLE_CHARS = 200;
 const MAX_HEADLINE_CHARS = 200;
@@ -51,15 +52,6 @@ const Note = Schema.String.check(Schema.isMaxLength(MAX_NOTE_CHARS));
 const DisplayName = Schema.String.check(Schema.isMaxLength(MAX_DISPLAY_NAME_CHARS));
 const Category = Schema.String.check(Schema.isMaxLength(MAX_CATEGORY_CHARS));
 const ShippingAddress = Schema.String.check(Schema.isMaxLength(MAX_ADDRESS_CHARS));
-const IsoDate = Schema.String.check(
-  Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/),
-  Schema.makeFilter((s) => {
-    const t = Date.parse(`${s}T00:00:00Z`);
-    return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === s
-      ? undefined
-      : "not a real calendar date";
-  }),
-);
 
 const ImageKey = Schema.String.check(Schema.isMaxLength(512), Schema.isPattern(REGISTRY_IMAGE_KEY));
 
@@ -85,7 +77,7 @@ const SettingsFields = {
   message: Schema.optional(Schema.NullOr(Message)),
   cashGiftsEnabled: Schema.optional(Schema.Boolean),
   shippingAddress: Schema.optional(Schema.NullOr(ShippingAddress)),
-  shippingVisibleFrom: Schema.optional(Schema.NullOr(IsoDate)),
+  shippingVisibleFrom: Schema.optional(Schema.NullOr(CalendarDate)),
 };
 
 /**

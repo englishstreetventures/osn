@@ -13,7 +13,7 @@ vi.mock("../../../src/lib/api", async () => {
 const previewProps: PreviewPaneProps = {
   tokens: {},
   toneSurface: () => "var(--color-bg)",
-  design: "classic",
+  frame: "classic",
   hero: {
     state: "shown",
     imageUrl: null,
@@ -37,14 +37,20 @@ afterEach(() => {
 
 describe("PreviewPane", () => {
   it("names the pack, falling back to the raw id for one this build doesn't carry", () => {
-    render(() => <PreviewPane {...previewProps} design="not-a-design" />);
-    expect(screen.getByTestId("preview-design").textContent).toContain("not-a-design");
+    render(() => <PreviewPane {...previewProps} frame="not-a-frame" />);
+    expect(screen.getByTestId("preview-frame").textContent).toContain("not-a-frame");
     expect(screen.getByLabelText("Invite preview").querySelector(".text-center")).toBeTruthy();
   });
 
   it("names a catalog pack by its display name, not its id", () => {
-    render(() => <PreviewPane {...previewProps} design="gala" />);
-    expect(screen.getByTestId("preview-design").textContent).toContain("Gala");
+    render(() => <PreviewPane {...previewProps} frame="gala" />);
+    expect(screen.getByTestId("preview-frame").textContent).toContain("Gala frame");
+  });
+
+  it("names atelier by its display name and renders its arch preview", () => {
+    render(() => <PreviewPane {...previewProps} frame="atelier" />);
+    expect(screen.getByTestId("preview-frame").textContent).toContain("Atelier frame");
+    expect(document.querySelector("[data-preview-arch]")).toBeTruthy();
   });
 
   it("labels a hidden section's placeholder by its reason", () => {

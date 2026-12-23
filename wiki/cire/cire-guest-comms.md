@@ -10,7 +10,8 @@ related:
   - "[[retention]]"
   - "[[dpia/cire-guest-data]]"
   - "[[free-tier-limits]]"
-last-reviewed: 2026-12-17
+  - "[[backup-dr]]"
+last-reviewed: 2026-12-23
 ---
 
 # Cire guest comms pipeline
@@ -90,6 +91,8 @@ This one email goes to an address that was unsubscribed, so the hosts' words in 
 
 ## Sending
 
+A send reads `sweep/stop` in the deletion-record bucket before anything else, as the wedding purge does ([`purge-stop.ts`](../../cire/api/src/services/purge-stop.ts)). While it stands, or when the bucket cannot answer, or on a deployed Worker with no bucket bound, the send reads, writes and mails nothing, fails `GuestCommsPaused` and logs `guest comms paused by the restore stop`: the operator puts the stop before a restore of `cire-db`, and until the replay has run the restored rows may hold an address someone unsubscribed ([[backup-dr#cire-api, after a restore of cire-db]]). A local run with no bucket bound sends. It reads the stop again before each batch after the first: when it stands then, or the bucket cannot answer, the send stops there, as at a 429, logs the same line, and writes that batch and every later one `not_sent` / `send_stopped`, with the batch before it settled. So a restore that lands while a send runs costs at most the batch already on its way.
+
 Delivery is on only when the `EmailService` has `sendKeyedBatch` (the Resend transport) and links are configured (`CIRE_GUEST_LINK_SECRET`, the API origin and the privacy notice URL). cire-api holds no `RESEND_API_KEY` on any tier, so delivery is off everywhere: a send logs `not_sent` / `delivery_off` and asks nothing.
 
 With delivery on, seats go in batches of 100, one after another, under the key `guest-comms/<send id>/<n>`, each allowed 10 seconds. Each batch is composed and its links sealed just before it goes. Then one D1 call does three things at once:
@@ -107,7 +110,7 @@ With delivery on, seats go in batches of 100, one after another, under the key `
 | 429 | this batch and every later one `not_sent` / `rate_limited` | stops |
 | Timeout, network error, 409, 5xx | retried once under the same key: `sent` if the retry is accepted, else `unknown` whatever the retry says, its asks kept; later rows `not_sent` / `send_stopped` | stops |
 
-A batch that cannot be built is `failed` / `render_failed`, and the send stops there with the batch before it settled. A failed log write stops the send before that batch goes.
+A batch that cannot be built is `failed` / `render_failed`, and the send stops there with the batch before it settled. A failed log write stops the send before that batch goes, and so does the restore's stop, above.
 
 Guest email shares cire's Resend account and its free plan's daily quota (100 emails a day on [Resend's pricing page](https://resend.com/pricing), re-verify), so a large send stops at the first 429 and nothing queues the rest. A send costs 2 + ⌈seats mailed or held back ÷ 100⌉ D1 calls; a renewal of hashes ([[#Suppressions]]) rides in its first write. A send to 1,000 addresses fits Workers Paid and not Workers Free ([[free-tier-limits]]).
 
@@ -120,7 +123,9 @@ Two links, both on cire-api's own origin and both mounted before `originGuard` (
 
 The token is AES-GCM sealed under a key derived (HKDF-SHA-256) from `CIRE_GUEST_LINK_SECRET`, one key per link, so the URL shows no id or hash ([guest-comms-links.ts](../../cire/api/src/lib/guest-comms-links.ts)). It names the wedding, the seat, the hash of the address the email went to, the linked account's id when the address was the account's, and when it was sent. Without the secret, or with one under 32 characters, the routes answer 503.
 
-`guestCommsService.unsubscribe` runs in one batch, whatever has become of the seat since the email. Either way, every account link of the wedding that keeps the mailbox, in any of its spellings ([[#Confirmation]]), loses that address and is marked stopped (`mail_stopped_at`), and a repeat moves the time of the mailbox's rows on, so a confirmation sent before it lifts nothing.
+`guestCommsService.unsubscribe` runs in one batch, whatever has become of the seat since the email. Either way, every account link of the wedding that keeps the mailbox, in any of its spellings ([[#Confirmation]]), loses that address and is marked stopped (`mail_stopped_at`), and a repeat moves the time of the mailbox's rows on, so a confirmation sent before it lifts nothing. No time it writes moves back. Each row is written once by an insert that skips a row already there, and its time moved on by a statement of its own, so the batch can tell a repeat, which only moves times, from an unsubscribe that changed something.
+
+**The record outside the database.** An unsubscribe that changed something, a row written, an address cleared or a link stopped, writes a `guest_unsubscribed` deletion record once its batch has run: the wedding, the mailbox's hash (`mailboxKey`) and the account the email went to, or none ([[backup-dr#Deletion records outside the databases]]). A restore of `cire-db` would otherwise bring the address back unseen; the replay applies the record again. It is one try, run after the page answers, which the Worker waits for (`waitUntil`; a run with no Worker context, such as a test or the Bun dev server, waits for it before answering): a record that cannot be written is logged (`deletion record write failed`) and counted (`cire.deletion.record.writes`, `result` `failed`), and the page says what the batch did. A repeat that changes nothing writes none; one that changes something, after an address was given again, takes the older record's place. A confirmation writes none, so a restore loses a confirmation and the mail stays stopped.
 
 From an email to an address on the guest list:
 
@@ -153,7 +158,7 @@ A guest who links their seat to a Musubi account is told, before the Link button
 
 | Column on `guest_account_links` | Written by |
 |---|---|
-| `account_email` | the link route, from the guest's own `cire_org_session` email when that session is the linking profile's and still stands; every sign-in of a profile that made one of the account's links, on every versioned link of the account that is not stopped; cleared by a stop, when a sign-in brings no proven address or one cire does not store (`isValidGuestEmail` in `@cire/guest-email`), and when osn-api revokes the account's sessions (connection revoked, sign out everywhere, recovery disowned, email changed, erasure). A deleted profile's links move to the profile the account last signed in to cire with and keep the address ([[cire-auth#Sign-in chain (click → cookie)]]) |
+| `account_email` | the link route, from the guest's own `cire_org_session` email when that session is the linking profile's and still stands; every sign-in of a profile that made one of the account's links, on every versioned link of the account that is not stopped; cleared by a stop, when a sign-in brings no proven address or one cire does not store (`isValidGuestEmail` in `@cire/guest-email`), and when osn-api revokes the account's sessions (connection revoked, sign out everywhere, recovery disowned, email changed, erasure). A deleted profile's links go with it. The account's other links keep the address, unless the account's consent to cire named that profile: osn-api then revokes the account's sessions, and the address is cleared as above ([[sessions#Sign out everywhere else reaches cire]]) |
 | `email_notice_version` | the link route |
 | `mail_stopped_at` | an unsubscribe of the account, or of the address the link keeps; a `link:` row in `email_suppressions` says it was the account's own |
 

@@ -63,19 +63,14 @@ function hasPlusOneToOffer(result: ClaimResult): boolean {
 }
 
 /**
- * How the claim and welcome panel sits on the page. The two values are the
- * words the organiser's design preview uses for the same section
- * (`cire/host/src/components/invite/design-layout.ts`).
- *
- * - `band` — a full-bleed section on a centred column (classic).
- * - `panel` — an inset bordered card, centred on phones and flush with the
- *   page's left gutter from `md` up (gala).
+ * How the claim and welcome panel sits on the page, in Tailwind classes. Each
+ * frame holds its own in `frames/<id>/login-panel.ts`, so no guest downloads
+ * another frame's; `layout` has no default for the same reason.
  */
-export type LoginSectionLayout = "band" | "panel";
-
-interface LayoutClasses {
+export interface LoginPanelClasses {
   section: string;
   column: string;
+  /** The box inside the section. `null` for a panel that is the whole section. */
   card: string | null;
   headingSize: string;
   greeting: string;
@@ -84,31 +79,6 @@ interface LayoutClasses {
   line: string;
   box: string;
 }
-
-const LAYOUTS = {
-  band: {
-    section: "border-border border-b px-6 py-16 md:px-8 md:py-20",
-    column: "max-w-column-lg md:max-w-column-xl mx-auto text-center",
-    card: null,
-    headingSize: "text-[calc(clamp(2rem,5vw,3rem)*var(--invite-heading-scale,1))]",
-    greeting: "text-gold",
-    form: "max-w-column-2xs mx-auto",
-    measure: "max-w-column-sm mx-auto",
-    line: "flex justify-center text-left",
-    box: "rounded-ui-lg",
-  },
-  panel: {
-    section: "px-6 py-16 md:px-10 md:py-20",
-    column: "max-w-column-4xl mx-auto",
-    card: "border-border rounded-ui-lg max-w-column-xs mx-auto border px-7 py-10 md:mx-0",
-    headingSize: "text-[calc(clamp(1.5rem,4vw,2rem)*var(--invite-heading-scale,1))]",
-    greeting: "text-gold-ink",
-    form: "",
-    measure: "",
-    line: "",
-    box: "rounded-sm",
-  },
-} satisfies Record<LoginSectionLayout, LayoutClasses>;
 
 const HEADING =
   "font-display leading-ui-none [font-weight:var(--invite-heading-weight,300)] [font-style:var(--invite-heading-style,normal)]";
@@ -122,8 +92,7 @@ interface LoginSectionProps {
    * result, and the unlock choreography.
    */
   onClaimed: (result: ClaimResult) => void;
-  /** Absent ⇒ `band`. */
-  layout?: LoginSectionLayout;
+  layout: LoginPanelClasses;
   /**
    * Which half of this section is on screen: `false` ⇒ the code form, `true` ⇒
    * the welcome banner. Absent ⇒ derived from `result`, i.e. the plain instant
@@ -145,7 +114,7 @@ interface LoginSectionProps {
    * (`sectionVars(theme, "welcome")`) — which derived surface the code-entry
    * form and post-claim welcome banner sit on. The colours themselves come from
    * the palette at the document root. Empty/absent ⇒ the page ground. The
-   * layout decides which element paints it: the whole band, or only the card.
+   * layout decides which element paints it: the whole section, or only the card.
    */
   themeVars?: Record<string, string>;
   /**
@@ -205,11 +174,11 @@ const DEFAULT_WELCOME_MESSAGE = "We are delighted to invite you to celebrate wit
 /**
  * The claim and welcome panel, shared by every design pack: the code entry
  * before a claim, and after it the greeting and the household's controls —
- * account linking and sign-out. A pack chooses a `layout` and passes its data;
+ * account linking and sign-out. A pack passes its own `layout` and its data;
  * it draws none of this markup itself.
  */
 export function LoginSection(props: LoginSectionProps) {
-  const layout = () => LAYOUTS[props.layout ?? "band"];
+  const layout = () => props.layout;
 
   const claimErrorId = createUniqueId();
   const claim = createClaimCode({

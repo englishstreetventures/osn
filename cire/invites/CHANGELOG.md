@@ -1,5 +1,74 @@
 # @cire/invites
 
+## 0.43.2
+
+### Patch Changes
+
+- Updated dependencies [9acb191]
+  - @shared/rp-auth@0.3.5
+  - @cire/ui@0.11.6
+
+## 0.43.1
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @shared/design-tokens@0.13.1
+  - @cire/theme@0.3.16
+  - @cire/ui@0.11.5
+  - @shared/ui@0.31.3
+
+## 0.43.0
+
+### Minor Changes
+
+- e964d7e: An invite downloads its own frame's stylesheet and no other frame's, and the Worker runs only that frame's code. The gift list links the same stylesheet as its invite.
+
+## 0.42.3
+
+### Patch Changes
+
+- 9c163d5: Move to Bun 1.5.0 and bun-types 1.5.0. The shared tsconfig no longer asks for declaration output, which no package emits, and the guest site's test type check runs the Astro content mapper. The host portal writes event dates as "Sat, 14 Nov 2026" whatever locale data the browser has.
+- @cire/dietary@0.2.1
+  - @cire/envelope@0.1.10
+  - @cire/guest-email@0.1.1
+  - @cire/invite-frames@0.3.0
+  - @cire/theme@0.3.15
+  - @cire/ui@0.11.4
+  - @shared/design-tokens@0.13.0
+  - @shared/legal@0.2.3
+  - @shared/rp-auth@0.3.4
+  - @shared/toast@0.4.3
+  - @shared/ui@0.31.3
+
+## 0.42.2
+
+### Patch Changes
+
+- Updated dependencies [6a0b785]
+  - @shared/ui@0.31.3
+  - @cire/ui@0.11.4
+
+## 0.42.1
+
+### Patch Changes
+
+- Updated dependencies [7722c87]
+  - @cire/ui@0.11.3
+  - @shared/ui@0.31.2
+
+## 0.42.0
+
+### Minor Changes
+
+- 4795c74: Rename Cire invitation designs to frames across the catalog, database, API, guest site, host portal, landing page and E2E flows, and add the free Atelier frame alongside Classic and Gala.
+
+### Patch Changes
+
+- Updated dependencies [4795c74]
+  - @cire/invite-frames@0.3.0
+  - @cire/theme@0.3.15
+
 ## 0.41.1
 
 ### Patch Changes

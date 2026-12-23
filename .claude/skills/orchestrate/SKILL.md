@@ -68,7 +68,10 @@ this run; the deliverable is merged pull requests.
 
 Write `ORCHESTRATE.md` in the `main` worktree — outside every *task* worktree, so
 no `.gitignore` governs it and no worktree can stage it, which is the point: one
-file for a run that spans several branches. Rewrite it at every step
+file for a run that spans several branches. Other runs keep their blocks in it
+too, so change only your own, with Edit, and never write the whole file again
+(`references/close-out.md` §3 holds the one exception).
+Bring your blocks up to date at every step
 boundary — a task dispatched, a gate run, a commit made, a PR opened. A long run
 gets compacted, and what survives a compaction is what was written down, not what
 you were holding in context. Read it first after any compaction, before touching a
@@ -76,6 +79,7 @@ worktree. One block per task:
 
 ```markdown
 ## task 3 — vendor enquiry weddingName
+project:     vendor-enquiries (the <feature> in its HANDOFF file), or none
 issue:       englishstreetventures/osn#812
 claimed:     osn#812 item 264995573 from <Status name> <option id> held "<Held by value>"
 agent:       implementer — new field on a route response plus its test; rating unconfirmed, chosen from the text
@@ -138,7 +142,7 @@ A session finishes **at most one phase**, then hands off and stops. A long sessi
 
 **A phase ends** when its pull request has reached one of these:
 
-- merged, and its worktree removed (Step 5);
+- merged, and its worktree removed or left to the merge desk (Step 5);
 - parked as a draft that waits on the owner (Step 5);
 - queued, or waiting on a pull request ahead of it, with nothing left for this session to do but wait. The handoff then names that wait, and the merge watch and teardown, as the next session's first step.
 
@@ -178,11 +182,19 @@ A phase stopped short — a usage limit near, an owner question with no answer �
    - <each draft, decision or action still open>
    ```
 
-   Rewrite the file each phase; it states where the work stands now. The last phase's session deletes it once its closing summary is sent.
+   Rewrite the file each phase; it states where the work stands now. After the last phase, §Close out a project says what to do in place of steps 2 and 3.
 3. Start the next session: `bash scripts/next-session.sh /Users/ac/.work/osn.git/main/HANDOFF-<feature>.md <name>`. The session always starts the next one itself; it never asks the owner first. `<name>` is the session's display name, and the owner picks sessions by it: kebab-case, at most 48 characters, the feature and what the next phase does — `musubi-design-totp-org-errors`, `cire-rsvp-phase3-questions-api`. Never a name that fits any phase (`next-batch`, `next-phase`, `continue`, `handoff`); the script refuses those. It starts a background session in the `main` worktree with `claude --bg`, pointed at the file, and prints `started <id>`; the owner opens it with `claude attach <id>`. It never opens a Rex session, even when Rex is running, and no session starts the next one any other way. Exit 2 means it could not start one: it prints a fish command instead, which goes to the owner word for word.
 4. Send the closing summary, naming the new session's id (and `claude attach <id>` for a background one) or the command the owner must run, and stop. Start no further work in this session, even when the owner is present: the new session is where they carry on.
 
 A ready task list with no phases is not split this way. One `orchestrate` run of independent tasks still keeps Step 0's limit of four stacked pull requests.
+
+## Close out a project
+
+The session that finishes a project's last phase closes out its `HANDOFF-*.md` and `ORCHESTRATE-*.md` files, and its blocks in `ORCHESTRATE.md`, as `references/close-out.md` says: unfinished work becomes an issue, the little that belongs in the wiki goes there, and the files move to a dated archive folder. A project is finished when every phase's pull request has merged or been dropped, so what the last phase's session does depends on where its own stands:
+
+- **Merged or dropped:** close out now. Write no handoff and start no session.
+- **Queued:** wait for the merge in this session (Step 5), then close out.
+- **Parked as a draft that waits on the owner:** rewrite the handoff so that `## Next phase` reads "once #<n> has merged or been dropped, close out (`orchestrate` §Close out a project)", start no session, and stop. The merge desk wakes this session after the merge (Step 5), and it closes out then. Give the owner `bash scripts/next-session.sh <that file> <feature>-close-out` as well, for a draft they drop or a day the desk is not running.
 
 ## Step 0 — Order the work
 
@@ -447,11 +459,12 @@ line and the shepherd report:
 - All checks green, `mergeStateStatus: CLEAN` and no line from the body check still holding → **you** hand it to the merge queue, without asking anyone, with `gh pr merge <n> --squash --auto` (in a remote session, which has no GraphQL, the GitHub MCP `enable_pr_auto_merge` tool with the squash method). With the `main` ruleset's merge queue on, that queues it, and the queue re-runs CI on the pull request together with the ones ahead of it; without the queue, `--auto` merges once the required checks pass. A pull request in a registered stack is never queued with `--auto`: GitHub refuses it (`GraphQL: Auto-merge is not supported for stacked pull requests.`). A linked stack whose pull requests all meet these three conditions is queued whole instead, with `gh stack merge <stack> --squash --yes` as `wiki/conventions/stacked-prs.md` §A whole stack says, once `bash scripts/queue-sim.sh --stack <n>` prints no `CONFLICT`: each pull request's mergeable badge compares it with its parent branch, not with `main`, so it proves nothing about the queue. A `CONFLICT` takes the `DIRTY` rule below. A frontend stack is queued only once the owner has marked its feature pull request ready (Step 0 §A frontend stack). Then wait for the merge itself, in the background: `bash scripts/wait-pr.sh --until-merged <n> 60`. For a whole stack, `<n>` is the highest pull request one round can land, `max_entries_to_build` up from the bottom; then queue the next round as that page says. Exit 0 is `MERGED`; exit 1 with "left the merge queue" means the group failed. Read that group's failing check as for any red check: a migration that clashes with one that merged first is regenerated on the new `main` (`wiki/conventions/commands.md` §Migrations), then pushed and queued again.
 - `DIRTY` or `BEHIND` → change nothing on your own (`AGENTS.md` §How work runs). `BEHIND` alone needs nothing: the merge queue tests the pull request on top of `main`. On `DIRTY`, run `bash scripts/queue-sim.sh <n>` (`--stack <n>` for a stack). When a branch the pass would rebase is on a card with another session's ref, send that session the question in `next-batch` §Message the holder first, and put its reply, or "no reply", in the message. Then send the owner one message: what is stale, the conflicting files, and that you will restack once, bottom-up, and ready the pull requests when they say nothing else will merge to `main` in between. Write `next:` naming that wait, and work on something else. On the green light, dispatch one **`implementer`** for one pass (`stacked-prs.md` §Rebasing a stack: onto `origin/main` at the bottom, onto its parent branch above): it resolves conflicts (sibling PRs that merged first are usually additive — keep both sides; for changeset or version churn from the release workflow, take the regenerated state), runs the changed packages' tests, pushes with the lease pinned to the head it recorded before the pass (`--force-with-lease=<branch>:<head> --force-if-includes`) and runs `queue-sim.sh` on the result. Conflict resolution is a judgement call and a force-push is not recoverable, so neither belongs to the polling agent. The one exception, which the owner's go-ahead to queue the stack covers: a child whose parent has just squash-merged gets one plain merge of `main` (`stacked-prs.md` §A whole stack).
 - A check failure → first find out whose it is: a test or error line that also fails on `main`, or one the branch never touches that passes on a rerun, is not this branch's to fix (`review-pr` Step 4 has the commands). A real failure of the branch's → dispatch an `implementer` fix subagent, push, re-poll. Never merge red.
+- `Repeat changed tests` red → this branch's, whatever the test did before: dispatch an `implementer` to fix it, and never rerun the job to get it green. In a test of auth, sessions, tokens, single-use challenges or rate limits it looks for a race in the code first (`review-pr` Step 4).
 - A flake → not this branch's, but not nobody's: a check that fails for reasons the change does not cause, and ejects merge-queue groups, is fixed, not only rerun. The first time, rerun it once (`review-pr` Step 4). The second time this run sees the same flake, find its issue (`gh issue list --repo englishstreetventures/osn --state open --search "<job or test name>"`) or file one with `write-issue`, add this run's evidence — the job, the decisive line, the run link — and put its fix next in Step 0's order, ahead of the remaining feature work.
-- Once `MERGED`, **you** remove the worktree this run created and delete the local branch: `git -C <dir> status --porcelain` must print nothing first, since `--force` would take uncommitted work with it, then `git worktree remove --force <dir>`. Never leave one of those behind. A worktree another tool or session made — an adopted pull request's — stays where it is, and the closing summary names it.
+- Once `MERGED`, leave the worktree, its branch and the `Closes` lines to the merge desk when it is running: `bun scripts/merge-desk.ts status` prints a `last good pass` less than ten minutes old (`wiki/conventions/agent-tooling.md` §The merge desk). It removes the worktree itself, whoever made it. When the desk is not running, in a remote session for one, **you** remove the worktree this run created and delete the local branch: `git -C <dir> status --porcelain` must print nothing first, since `--force` would take uncommitted work with it, then `git worktree remove --force <dir>`. Never leave one of those behind. A worktree another tool or session made — an adopted pull request's — stays where it is, and the closing summary names it.
 - Once `MERGED`, send the notice in `next-batch` §Message the holder to each session whose open pull request the merge added a conflict to, and name those pull requests to the owner.
 - Once `MERGED`, run `next-batch` §Claim step 5 for each `claimed:` line of that task, and send the owner its **Issues taken** block at once, not only in the closing summary. A task dropped or parked gets the same step.
-- Once `MERGED`, read the state of every issue a `Closes` line in the body names, in either repository, whatever the subagent reported: a tracker issue a public pull request closes can stay open after the merge even when GitHub listed it as a closing reference before. Close each one still open with `gh api -X PATCH repos/englishstreetventures/<repo>/issues/<n> -f state=closed -f state_reason=completed`, and name it in the **Issues taken** block. Carry into the closing summary only what that call could not close — tracker lines the classifier refused, a stacked pull request's closes that never registered (`write-pr` Step 6): those stay open until the owner closes them by hand.
+- Once `MERGED`, and the desk is not running, read the state of every issue a `Closes` line in the body names, in either repository, whatever the subagent reported: a tracker issue a public pull request closes can stay open after the merge even when GitHub listed it as a closing reference before. Close each one still open with `gh api -X PATCH repos/englishstreetventures/<repo>/issues/<n> -f state=closed -f state_reason=completed`, and name it in the **Issues taken** block. Carry into the closing summary only what that call could not close — tracker lines the classifier refused, a stacked pull request's closes that never registered (`write-pr` Step 6): those stay open until the owner closes them by hand.
 
   ```bash
   gh api repos/englishstreetventures/osn/pulls/<n> --jq .body | grep -oE '^Closes (englishstreetventures/osn-tracker)?#[0-9]+' \

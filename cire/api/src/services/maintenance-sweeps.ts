@@ -12,7 +12,9 @@ import {
   weddings,
   weddingUpgradePurchases,
 } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import { and, asc, count, eq, isNotNull, isNull, lt, lte, min, not, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Cause, Clock, Data, Effect } from "effect";
@@ -602,12 +604,12 @@ export const maintenanceSweeps = {
    * is released on the next run, by the refusal path.
    */
   handBackRetiredAccounts(
-    now: Date,
+    now: Temporal.Instant,
     stripe: HandBackStripe,
   ): Effect.Effect<HandBackRunResult, MaintenanceSweepError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const nowS = epochSeconds(now);
+      const nowS = toEpochSeconds(now);
       const failRead = (e: unknown) =>
         new MaintenanceSweepError({ op: "hand_back_retired_accounts", reason: String(e) });
       const dueAccounts = (limit: number, accountId?: string) =>

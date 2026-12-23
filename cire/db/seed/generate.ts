@@ -86,7 +86,7 @@ function weddingBlock(): string {
 -- seeding via CIRE_DEV_OWNER_PROFILE_ID (see scripts/cire-db-seed.sh). The
 -- events/families below are FK-scoped to it.
 --
--- The profile columns (date, guest estimate, currency, budget, RSVP deadline)
+-- The profile columns (month, guest estimate, currency, budget, RSVP deadline)
 -- are set rather than left NULL: an organiser fills them in early, and every
 -- planning surface reads as "not started" without them.
 --
@@ -94,13 +94,13 @@ function weddingBlock(): string {
 -- sits locked, and a dev tier has no payment provider to buy one with.
 INSERT OR IGNORE INTO weddings (
   id, slug, display_name, code_style,
-  wedding_date, guest_count_estimate, currency, budget_total_minor,
+  wedding_month, guest_count_estimate, currency, budget_total_minor,
   rsvp_deadline, rsvp_deadline_timezone,
   tier, tier_source, tier_granted_by,
   created_at, updated_at
 ) VALUES (
   ${sql(bootstrapWedding.id)}, ${sql(bootstrapWedding.slug)}, ${sql(bootstrapWedding.displayName)}, ${sql(bootstrapWedding.codeStyle)},
-  ${sql(bootstrapWedding.weddingDate)}, ${bootstrapWedding.guestCountEstimate}, ${sql(bootstrapWedding.currency)}, ${bootstrapWedding.budgetTotalMinor},
+  ${sql(bootstrapWedding.weddingMonth)}, ${bootstrapWedding.guestCountEstimate}, ${sql(bootstrapWedding.currency)}, ${bootstrapWedding.budgetTotalMinor},
   ${sql(bootstrapWedding.rsvpDeadline)}, ${sql(bootstrapWedding.rsvpDeadlineTimezone)},
   ${sql(bootstrapWedding.tier)}, ${sql(bootstrapWedding.tierSource)}, ${sql(bootstrapWedding.tierGrantedBy)},
   unixepoch(), unixepoch()
@@ -170,7 +170,7 @@ INSERT OR IGNORE INTO wedding_invite_customisations (
   theme_heading_weight, theme_heading_style, theme_body_weight, theme_body_style,
   palette_preset, palette_ground, palette_card, palette_ink, palette_gilt, palette_bloom,
   hero_tone, story_tone, details_tone, welcome_tone,
-  invite_message, design_id,
+  invite_message, frame_id,
   updated_at, images_updated_at
 ) VALUES (
   ${sql(bootstrapWedding.id)},
@@ -187,7 +187,7 @@ INSERT OR IGNORE INTO wedding_invite_customisations (
   ${sql(c.themeHeadingWeight)}, ${sql(c.themeHeadingStyle)}, ${sql(c.themeBodyWeight)}, ${sql(c.themeBodyStyle)},
   ${sql(c.palettePreset)}, ${sql(c.paletteGround)}, ${sql(c.paletteCard)}, ${sql(c.paletteInk)}, ${sql(c.paletteGilt)}, ${sql(c.paletteBloom)},
   ${sql(c.heroTone)}, ${sql(c.storyTone)}, ${sql(c.detailsTone)}, ${sql(c.welcomeTone)},
-  ${sql(c.inviteMessage)}, ${sql(c.designId)},
+  ${sql(c.inviteMessage)}, ${sql(c.frameId)},
   unixepoch(), unixepoch()
 );`,
   );

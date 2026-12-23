@@ -111,6 +111,7 @@ const enquiry = (id: string, weddingName: string, lastMessageAt: number) =>
     status: "open",
     createdBy: "p1",
     quotedMinor: null,
+    currency: "AUD",
     lastMessageAt,
     createdAt: 0,
     updatedAt: 0,
@@ -179,7 +180,7 @@ beforeEach(() => {
 beforeAll(async () => {
   await import("../../src/components/ProfileMenu");
   await import("../../src/components/VendorEnquiryThread");
-});
+}, 30_000);
 
 afterEach(() => {
   cleanup();

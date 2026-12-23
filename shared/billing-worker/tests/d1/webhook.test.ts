@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 
 import type { FeatureIdOf, PlanIdOf } from "@shared/billing";
 import { createD1Db } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { createWorkerBilling } from "../../src/billing";
@@ -64,7 +65,7 @@ async function subscribed(stripe: ReturnType<typeof scriptedStripe>, deps: Servi
   expect(opened.ok).toBe(true);
   const [session] = stripe.callsTo("POST", "/v1/checkout/sessions");
   const customer = session?.form.customer ?? "";
-  const now = Math.floor(Date.now() / 1000);
+  const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
   const periodEnd = now + 29 * DAY_S;
   stripe.subscriptions.set(
     "sub_vendor",
@@ -91,7 +92,7 @@ describe("webhook on D1", () => {
     expect(await check(deps, REF, "vendor_pro")).toMatchObject({ ok: true, allowed: false });
 
     const { body, periodEnd } = await subscribed(stripe, deps);
-    const response = await app.handle(await signedDelivery(body, new Date()));
+    const response = await app.handle(await signedDelivery(body, Temporal.Now.instant()));
     expect(response.status).toBe(200);
     expect(((await response.json()) as { outcome: string }).outcome).toBe("processed");
 
@@ -108,8 +109,8 @@ describe("webhook on D1", () => {
     const { db, stripe, deps, app } = await worker();
     const { body } = await subscribed(stripe, deps);
     const deliveries = await Promise.all([
-      signedDelivery(body, new Date()),
-      signedDelivery(body, new Date()),
+      signedDelivery(body, Temporal.Now.instant()),
+      signedDelivery(body, Temporal.Now.instant()),
     ]);
     const responses = await Promise.all(deliveries.map((delivery) => app.handle(delivery)));
     const outcomes = await Promise.all(

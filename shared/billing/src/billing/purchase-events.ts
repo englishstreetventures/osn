@@ -115,7 +115,7 @@ export const handlePurchaseEvent = (
   receivedAt: number,
 ): Effect.Effect<EventOutcome, unknown> => {
   const deadline = receivedAt + ctx.tuning.webhookBudgetMs;
-  const remaining = () => deadline - ctx.now().getTime();
+  const remaining = () => deadline - ctx.now().epochMilliseconds;
 
   const bound: ProviderBound = (call) =>
     Effect.suspend(() => {

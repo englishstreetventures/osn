@@ -24,7 +24,7 @@ interface PrivateJwk {
 }
 
 interface Run {
-  readonly exitCode: number;
+  readonly exitCode: number | null;
   readonly stdout: string;
   readonly stderr: string;
   readonly output: string;

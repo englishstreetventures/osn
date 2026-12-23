@@ -62,9 +62,9 @@ const GiftMoneyPanel = lazy(() =>
  * fetch it: `cire_session` is host-scoped to the API origin, so the browser
  * never sends it to the guest site and the SSR render has no household to be.
  *
- * NAMING: `src/designs/registry.ts` is the invite DESIGN-PACK map and predates
+ * NAMING: `src/frames/registry.ts` is the invite FRAME-PACK map and predates
  * this feature. Everything here is `gift-registry` / `GiftRegistry*` so the two
- * can never be confused, and no gift code lives under `src/designs/`.
+ * can never be confused, and no gift code lives under `src/frames/`.
  *
  * WHAT A GUEST MAY SEE. What they themselves have reserved, and nothing about
  * anybody else. Who reserved what, what anyone spent, and any running total —

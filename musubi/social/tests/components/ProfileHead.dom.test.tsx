@@ -41,6 +41,7 @@ function authValue() {
     session: resource({ accessToken: "t", idToken: null, expiresAt: 0, scopes: [] }),
     profiles: resource([ADA]),
     maxProfiles: () => 5,
+    mainProfileId: () => null,
     profilesError: () => undefined,
     refetchProfiles,
     activeProfileId: () => ADA.id,

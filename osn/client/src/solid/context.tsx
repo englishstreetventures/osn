@@ -53,6 +53,12 @@ interface AuthContextValue {
    */
   maxProfiles: () => number | null;
   /**
+   * The id of the account's main profile, its oldest, as the list now in
+   * `profiles` came with it from osn-api: null while there is no list, and
+   * when the answer named none. It goes and stays with that list.
+   */
+  mainProfileId: () => string | null;
+  /**
    * Why the last profile list failed, for `describeAuthError`; undefined once
    * a list loads, while signed out, and when the session ended on the way —
    * the end itself is the news then, not the list.
@@ -201,6 +207,7 @@ export function AuthProvider(props: AuthProviderProps) {
   const hasSession = createMemo(() => (current() && !pendingDeletion() ? true : null));
   const listable = createMemo(() => (listsProfiles ? hasSession() : null));
   const capOf = new WeakMap<PublicProfile[], number>();
+  const mainOf = new WeakMap<PublicProfile[], string>();
   let listGeneration = 0;
   const listFresh = async (ask: typeof run): Promise<ProfileList> => {
     const generation = listGeneration;
@@ -212,10 +219,11 @@ export function AuthProvider(props: AuthProviderProps) {
   const listNow = async (): Promise<PublicProfile[] | null> => {
     const epoch = profilesEpoch;
     try {
-      const { profiles: list, maxProfiles } = await listFresh(runOutside);
+      const { profiles: list, maxProfiles, mainProfileId } = await listFresh(runOutside);
       if (epoch !== profilesEpoch) return show(null);
       setProfilesError(undefined);
       if (maxProfiles !== null) capOf.set(list, maxProfiles);
+      if (mainProfileId !== null) mainOf.set(list, mainProfileId);
       return show(list);
     } catch (err) {
       if (epoch !== profilesEpoch || isAuthExpiredError(err)) return show(null);
@@ -246,6 +254,10 @@ export function AuthProvider(props: AuthProviderProps) {
   const maxProfiles = () => {
     const list = profiles();
     return list ? (capOf.get(list) ?? null) : null;
+  };
+  const mainProfileId = () => {
+    const list = profiles();
+    return list ? (mainOf.get(list) ?? null) : null;
   };
 
   const [activeProfileId, setActiveProfileId] = createSignal<string | null>(null);
@@ -351,6 +363,8 @@ export function AuthProvider(props: AuthProviderProps) {
       const next = list.map((p) => (p.id === profile.id ? profile : p));
       const cap = capOf.get(list);
       if (cap !== undefined) capOf.set(next, cap);
+      const main = mainOf.get(list);
+      if (main !== undefined) mainOf.set(next, main);
       setProfiles(show(next));
     }
     return profile;
@@ -371,6 +385,7 @@ export function AuthProvider(props: AuthProviderProps) {
         sessionError,
         profiles,
         maxProfiles,
+        mainProfileId,
         profilesError,
         refetchProfiles,
         activeProfileId,

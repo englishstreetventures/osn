@@ -113,7 +113,7 @@ The overlay (`[data-envelope-overlay]`) carries `data-phase`
 (`sealed`, `breaking`, `flap`, `slide`, `fill`, `done`), `data-armed` once taps
 count, `data-prompt` once the prompt words show, and `data-envelope-break`
 from the first tap: the style the scene handed the seal. Each pack's
-`Document.astro` marks `<html>` with `data-design`.
+`Document.astro` marks `<html>` with `data-frame`.
 
 **Focus.** The overlay's button takes focus at the reveal and when armed; a
 `focusin` anywhere outside the overlay and outside an open `<dialog>` returns

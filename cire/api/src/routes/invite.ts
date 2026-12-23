@@ -1,6 +1,6 @@
 import { ENVELOPES } from "@cire/envelope";
-import { DESIGNS } from "@cire/invite-designs";
-import type { DesignMeta } from "@cire/invite-designs";
+import { FRAMES } from "@cire/invite-frames";
+import type { FrameMeta } from "@cire/invite-frames";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Schema } from "effect";
 import { Elysia } from "elysia";
@@ -17,8 +17,8 @@ import { weddingMember } from "../middleware/wedding-member";
 import { runCire } from "../observability";
 import {
   ImageCropBody,
-  InviteDesignBody,
   InviteEnvelopeBody,
+  InviteFrameBody,
   InviteResolveBody,
   InviteTextBody,
   InviteThemeBody,
@@ -379,7 +379,7 @@ export const createInviteImageServeRoutes = (
  *                                                     (`?include=faqs` adds the FAQ entries)
  *   PUT    /weddings/:weddingId/invite/text        → text overrides
  *   PUT    /weddings/:weddingId/invite/theme       → per-section fonts + colours
- *   PUT    /weddings/:weddingId/invite/design      → which design pack renders
+ *   PUT    /weddings/:weddingId/invite/frame       → which frame pack renders
  *   PUT    /weddings/:weddingId/invite/envelope    → which envelope guests open, or none
  *   PUT    /weddings/:weddingId/invite/visibility  → which sections show (partial body)
  *   …/invite/faqs                                   → the FAQ entries (`routes/invite-faq.ts`)
@@ -395,7 +395,7 @@ export const createInviteOrganiserRoutes = (
   assets: AssetsBucket | undefined,
   osnAuthOptions: OsnAuthOptions,
   limiter: RateLimiterBackend,
-  designs: readonly DesignMeta[] = DESIGNS,
+  frames: readonly FrameMeta[] = FRAMES,
 ) =>
   new Elysia({ prefix: "/api/organiser" })
     .use(rateLimitMiddleware(limiter))
@@ -496,7 +496,7 @@ export const createInviteOrganiserRoutes = (
           );
         })
         .put(
-          "/invite/design",
+          "/invite/frame",
           manualParse,
           async ({ request, weddingId, weddingSlug, weddingTier, set }) => {
             if (!weddingId || !weddingSlug) {
@@ -506,20 +506,20 @@ export const createInviteOrganiserRoutes = (
             const raw: unknown = await request.json().catch(() => null);
             return runCire(
               Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(InviteDesignBody)(raw);
-                const design = designs.find((d) => d.id === body.designId);
-                if (!design) {
+                const body = yield* Schema.decodeUnknownEffect(InviteFrameBody)(raw);
+                const frame = frames.find((f) => f.id === body.frameId);
+                if (!frame) {
                   set.status = 422;
-                  return { error: "Unknown design" };
+                  return { error: "Unknown frame" };
                 }
-                if (design.tier === "premium") {
+                if (frame.tier === "premium") {
                   const entitled = yield* tierService.hasPremiumTemplates(weddingId, weddingTier);
                   if (!entitled) {
                     set.status = 403;
-                    return { error: "premium_design" };
+                    return { error: "premium_frame" };
                   }
                 }
-                return yield* inviteService.setDesign(weddingId, weddingSlug, design.id);
+                return yield* inviteService.setFrame(weddingId, weddingSlug, frame.id);
               }).pipe(
                 Effect.provideService(DbService, db),
                 Effect.catchTag("SchemaError", () =>
@@ -530,7 +530,7 @@ export const createInviteOrganiserRoutes = (
                 ),
                 Effect.catchDefect(() =>
                   Effect.gen(function* () {
-                    yield* Effect.logError("invite design save failed", { weddingId });
+                    yield* Effect.logError("invite frame save failed", { weddingId });
                     set.status = 500;
                     return { error: "Internal error" };
                   }),

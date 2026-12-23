@@ -1,4 +1,12 @@
-import { guests, weddingHosts, weddings } from "@cire/db";
+import {
+  families,
+  guestAccountLinks,
+  guests,
+  organiserSessions,
+  sessions as householdSessions,
+  weddingHosts,
+  weddings,
+} from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { DeletionRecord } from "@shared/db-utils/deletion-records";
 import {
@@ -20,7 +28,7 @@ import {
   type ReplayWindowChanged,
   runReplayCall,
 } from "@shared/db-utils/replay-engine";
-import { and, eq, inArray, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Clock, Data, Effect } from "effect";
 
@@ -46,6 +54,9 @@ import {
   replayRemoveSeatsStage,
   type ReplaySeat,
   type ReplayStage,
+  revokeMarksBefore,
+  secondsUpTo,
+  sessionKind,
 } from "./account-erasure";
 import {
   holdWeddingsStatement,
@@ -55,10 +66,17 @@ import {
   type WeddingHoldError,
 } from "./deletion-replay-holds";
 import {
+  keptSpellings,
+  keptSpellingsQuery,
   leaveUnsubscribesStatement,
   NO_ADDRESS,
+  restoredAddress,
   suppressCurrentStatement,
+  unsubscribeStatements,
 } from "./email-suppression";
+import { type CodeStyle, generateFamilyCode } from "./family-code";
+import { clearViaLinkFor } from "./linked-account-email";
+import { digestStopQuery, stopDigestStatement } from "./rsvp-changes";
 
 /** The kinds cire-api records, the only ones its replay applies. */
 export const CIRE_REPLAY_KINDS = [
@@ -69,6 +87,11 @@ export const CIRE_REPLAY_KINDS = [
   "wedding_deleted",
   "wedding_restored",
   "guest_email_removed",
+  "guest_unsubscribed",
+  "rsvp_digest_stopped",
+  "guest_unlinked",
+  "household_code_replaced",
+  "household_codes_reminted",
 ] as const;
 export type CireReplayKind = (typeof CIRE_REPLAY_KINDS)[number];
 type CireRecord = Extract<DeletionRecord, { readonly kind: CireReplayKind }>;
@@ -79,11 +102,18 @@ type ErasureRecord = Extract<
 type AccountRecord = ErasureRecord | Extract<CireRecord, { readonly kind: "guest_links_removed" }>;
 type WeddingRecord = Extract<CireRecord, { readonly kind: "wedding_deleted" | "wedding_restored" }>;
 type GuestRecord = Extract<CireRecord, { readonly kind: "guest_email_removed" }>;
+type UnsubscribeRecord = Extract<CireRecord, { readonly kind: "guest_unsubscribed" }>;
+type DigestStopRecord = Extract<CireRecord, { readonly kind: "rsvp_digest_stopped" }>;
+type UnlinkRecord = Extract<CireRecord, { readonly kind: "guest_unlinked" }>;
+type RemintRecord = Extract<CireRecord, { readonly kind: "household_codes_reminted" }>;
+type CodeRecord = RemintRecord | Extract<CireRecord, { readonly kind: "household_code_replaced" }>;
 
 /**
  * D1 statements one call's subjects may spend, every statement counted singly.
- * With the hooks' own (at most three: the holds' placement and two reads of
- * them), a call stays inside Workers Free's 50 D1 queries an invocation.
+ * With the hooks' own (at most eight: the holds' placement and two reads of
+ * them, the first call's two session deletes, and the finishing call's two
+ * session deletes and clear of the links' addresses), a call stays inside
+ * Workers Free's 50 D1 queries an invocation.
  */
 export const CIRE_REPLAY_STATEMENT_BUDGET = 40;
 
@@ -112,26 +142,52 @@ export const CIRE_REPLAY_COST = {
   holdDeleted: 1,
   /** The read of the deleters the clean-up's "no seat left" guard kept. */
   deletersKept: 1,
+  /**
+   * The read of the spellings links keep, and the unsubscribe's batch: ten
+   * statements from an email to an account, six from one to an address.
+   */
+  unsubscribe: { account: 11, address: 7 },
+  /** The switch-off of one person's digest. */
+  digestStop: 1,
+  /** The "signed in" mark on the replies sent through the link, then the link. */
+  unlink: 2,
+  /** The read of a wedding's households and code style, then the style and the new codes. */
+  codes: 3,
 } as const;
 
 /**
- * What a dry call charges a subject: the reads it sends. A wedding and a guest
- * each read their row once; an account reads once for each stage it has, and
- * places no hold.
+ * What a dry call charges a subject: the reads it sends. A wedding, a guest, a
+ * digest stop, an unlink and a wedding's codes each read their rows once, and
+ * an unsubscribe its wedding's; an account reads once for each stage it has, and places no hold.
+ * An account's sessions stage reads only its profiles' revoke marks (`osr_`):
+ * the run's sign-out ends every other session first, and a dry run cannot see
+ * a sign-in made later.
  */
 export const CIRE_REPLAY_DRY_COST = {
   wedding: 1,
   guest: 1,
   accountStage: 1,
+  unsubscribe: 1,
+  digestStop: 1,
+  unlink: 1,
+  codes: 1,
 } as const;
 
 /**
- * The least budget a call runs on: a wedding's or a guest's cost, which no
- * call can split. An account costing more than the budget goes to the
- * operator `too_large`, its sessions ended, so on this floor the first
+ * The least budget a call runs on: the most a subject other than an account
+ * costs, which no call can split. An account costing more than the budget goes
+ * to the operator `too_large`, its sessions ended, so on this floor the first
  * subject of every call starts or goes to the operator.
  */
-export const CIRE_REPLAY_BUDGET_FLOOR = Math.max(CIRE_REPLAY_COST.wedding, CIRE_REPLAY_COST.guest);
+export const CIRE_REPLAY_BUDGET_FLOOR = Math.max(
+  CIRE_REPLAY_COST.wedding,
+  CIRE_REPLAY_COST.guest,
+  CIRE_REPLAY_COST.unsubscribe.account,
+  CIRE_REPLAY_COST.unsubscribe.address,
+  CIRE_REPLAY_COST.digestStop,
+  CIRE_REPLAY_COST.unlink,
+  CIRE_REPLAY_COST.codes,
+);
 
 /**
  * Why the replay left something to the operator: fixed tokens, never an id.
@@ -153,10 +209,13 @@ export const CIRE_REPLAY_BUDGET_FLOOR = Math.max(CIRE_REPLAY_COST.wedding, CIRE_
  *   lists keeps a wedding's deleter naming the account.
  * - `too_large`: an account whose records cost more than a whole call;
  *   nothing of them applied but the end of the sessions they ask for, one
- *   statement charged to the call that ends them.
+ *   statement charged to the live call that ends them.
  * - `refused`: a wedding's delete or restore, or a guest's removal, the
  *   restored rows refuse.
  * - `raced`: the wedding's row changed between the replay's read and write.
+ * - `household_missing`: a household whose code was replaced that its wedding
+ *   does not have on the restored rows, which may hold the same people, and
+ *   the old code, under another id.
  * - `unreadable`: a record no one can read.
  */
 export const CIRE_REPLAY_REASONS = [
@@ -169,6 +228,7 @@ export const CIRE_REPLAY_REASONS = [
   "too_large",
   "refused",
   "raced",
+  "household_missing",
   "unreadable",
 ] as const;
 export type CireReplayReason = (typeof CIRE_REPLAY_REASONS)[number];
@@ -181,7 +241,16 @@ export class SweepsNotStopped extends Data.TaggedError("SweepsNotStopped")<{}> {
  * text can quote the ids the statement was bound with.
  */
 export class CireReplayDbError extends Data.TaggedError("CireReplayDbError")<{
-  readonly step: "account" | "wedding" | "guest" | "seats_left";
+  readonly step:
+    | "account"
+    | "wedding"
+    | "guest"
+    | "unsubscribe"
+    | "digest_stop"
+    | "unlink"
+    | "codes"
+    | "seats_left"
+    | "sign_out";
 }> {}
 
 export interface CireReplayInput extends ReplayCallInput {
@@ -211,6 +280,20 @@ export interface CireReplayResult {
   /** Whether `operator/holds.json` was written; null where this call does not write it. */
   readonly holdsList: boolean | null;
   readonly sweepsStopped: boolean;
+  /**
+   * Organiser sessions this call ended: every one on a live run's first call
+   * and again on its finishing call, the revoke marks (`osr_`) aside. A dry
+   * run's first call counts those it would end; any other call answers 0.
+   */
+  readonly sessionsEnded: number;
+  /** Household sessions this call ended, or a dry run's first call would; as {@link sessionsEnded}. */
+  readonly householdSessionsEnded: number;
+  /**
+   * Links' account addresses this call cleared, every one on a live run's
+   * finishing call, once its records have applied; a dry run's first call
+   * counts those that hold one now. Any other call answers 0.
+   */
+  readonly accountEmailsCleared: number;
 }
 
 type CireReplayError =
@@ -222,9 +305,17 @@ type CireReplayError =
 
 const sec = (ms: number): number => Math.floor(ms / 1_000);
 
-const restoreFinished = (untilMs: number): Date => new Date(Math.ceil(untilMs / 1_000) * 1_000);
+const secondAfter = (atMs: number): Date => new Date(secondsUpTo(atMs) * 1_000);
 
-const SUBJECT = { account: "account:", wedding: "wedding:", guest: "guest:" } as const;
+const SUBJECT = {
+  account: "account:",
+  wedding: "wedding:",
+  guest: "guest:",
+  unsubscribe: "unsubscribe:",
+  digest: "digest:",
+  unlink: "unlink:",
+  codes: "codes:",
+} as const;
 
 const subjectOf = (record: CireRecord): string => {
   switch (record.kind) {
@@ -233,12 +324,26 @@ const subjectOf = (record: CireRecord): string => {
       return `${SUBJECT.wedding}${record.weddingId}`;
     case "guest_email_removed":
       return `${SUBJECT.guest}${record.guestId}`;
+    case "guest_unsubscribed":
+      return `${SUBJECT.unsubscribe}${record.weddingId}:${record.mailbox}:${record.osnAccountId ?? "-"}`;
+    case "rsvp_digest_stopped":
+      return `${SUBJECT.digest}${record.weddingId}:${record.profileId}`;
+    case "guest_unlinked":
+      return `${SUBJECT.unlink}${record.weddingId}:${record.guestId}:${record.osnAccountId}`;
+    case "household_code_replaced":
+    case "household_codes_reminted":
+      return `${SUBJECT.codes}${record.weddingId}`;
     default:
       return `${SUBJECT.account}${record.accountId}`;
   }
 };
 
 const idOf = (subjectId: string): string => subjectId.slice(subjectId.indexOf(":") + 1);
+
+const operatorSubject = (subjectId: string): string => {
+  const id = idOf(subjectId);
+  return subjectId.startsWith(SUBJECT.unsubscribe) ? id.slice(0, id.indexOf(":")) : id;
+};
 
 const isCireRecord = (record: DeletionRecord): record is CireRecord =>
   (CIRE_REPLAY_KINDS as ReadonlyArray<string>).includes(record.kind);
@@ -294,6 +399,11 @@ interface WeddingCase {
   readonly weddingId: string;
 }
 
+interface BoundedProfiles {
+  readonly profileIds: ReadonlyArray<string>;
+  readonly beforeMs: number;
+}
+
 interface AccountPlan {
   readonly deletes: ReadonlyArray<ReplayDelete>;
   readonly deleted: ReadonlyArray<string>;
@@ -305,12 +415,14 @@ interface AccountPlan {
   readonly cleanUp: {
     readonly scope: "account" | "all_but_payout" | "host";
     readonly profileIds: ReadonlyArray<string>;
+    readonly beforeMs: number;
+    readonly wideBeforeMs: number;
     readonly key: string;
     readonly kind: ErasureRecord["kind"];
   } | null;
-  readonly sessionProfiles: ReadonlyArray<string>;
-  readonly finishedProfiles: ReadonlyArray<string>;
-  readonly linkProfiles: ReadonlyArray<string> | null;
+  readonly sessions: BoundedProfiles;
+  readonly finished: BoundedProfiles;
+  readonly links: BoundedProfiles | null;
   readonly needsOperator: ReadonlyMap<string, CireReplayReason>;
   readonly cost: number;
   readonly dryCost: number;
@@ -323,7 +435,20 @@ const profilesOf = (records: ReadonlyArray<ReadRecord<AccountRecord>>): string[]
   ...new Set(records.flatMap((r) => r.record.profileIds)),
 ];
 
-function planAccount(records: ReadonlyArray<ReadRecord<AccountRecord>>): AccountPlan {
+const writtenBefore = ({ record }: ReadRecord<AccountRecord>, untilMs: number): number => {
+  if (record.kind === "account_erased") return untilMs;
+  const doneAt = record.kind === "guest_links_removed" ? record.doneAt : record.outcome?.doneAt;
+  return Math.min(doneAt ?? untilMs, untilMs);
+};
+
+function planAccount(
+  records: ReadonlyArray<ReadRecord<AccountRecord>>,
+  untilMs: number,
+): AccountPlan {
+  const bounded = (entries: ReadonlyArray<ReadRecord<AccountRecord>>): BoundedProfiles => ({
+    profileIds: profilesOf(entries),
+    beforeMs: Math.max(0, ...entries.map((entry) => writtenBefore(entry, untilMs))),
+  });
   const erasures = records.filter(isErasure);
   const needsOperator = new Map<string, CireReplayReason>();
   const deletes: Array<AccountPlan["deletes"][number]> = [];
@@ -350,7 +475,9 @@ function planAccount(records: ReadonlyArray<ReadRecord<AccountRecord>>): Account
       deletes.push({ atMs: record.at, weddingIds: fresh, profileIds: record.profileIds });
     }
     for (const seat of outcome.removedSeats) {
-      seats.set(JSON.stringify([seat.weddingId, seat.profileId]), seat);
+      const id = JSON.stringify([seat.weddingId, seat.profileId]);
+      const beforeMs = Math.max(seats.get(id)?.beforeMs ?? 0, writtenBefore(entry, untilMs));
+      seats.set(id, { ...seat, beforeMs });
       seatRecords.set(seat.weddingId, (seatRecords.get(seat.weddingId) ?? new Set()).add(entry));
     }
     for (const weddingId of outcome.unsettledWeddings) {
@@ -362,6 +489,7 @@ function planAccount(records: ReadonlyArray<ReadRecord<AccountRecord>>): Account
   });
 
   const newestDone = done.at(-1);
+  const wideDone = done.filter((r) => r.record.kind !== "organiser_data_removed");
   const cleanUp =
     newestDone === undefined
       ? null
@@ -371,12 +499,12 @@ function planAccount(records: ReadonlyArray<ReadRecord<AccountRecord>>): Account
             : done.some((r) => r.record.kind === "cire_data_erased")
               ? ("all_but_payout" as const)
               : ("host" as const),
-          profileIds: profilesOf(done),
+          ...bounded(done),
+          wideBeforeMs: bounded(wideDone).beforeMs,
           key: newestDone.key,
           kind: newestDone.record.kind,
         };
-  const finishedProfiles = profilesOf(finished);
-  const sessionProfiles = profilesOf(
+  const sessions = bounded(
     erasures.filter(
       (r) =>
         r.record.kind === "account_erased" ||
@@ -384,8 +512,7 @@ function planAccount(records: ReadonlyArray<ReadRecord<AccountRecord>>): Account
         r.record.outcome?.finished === true,
     ),
   );
-  const links = records.filter((r) => r.record.kind === "guest_links_removed");
-  const linkProfiles = links.length === 0 ? null : profilesOf(links);
+  const linkRemovals = records.filter((r) => r.record.kind === "guest_links_removed");
 
   const cost =
     (deletes.length > 0 ? REPLAY_ERASURE_COST.deleteWeddings : 0) +
@@ -393,13 +520,13 @@ function planAccount(records: ReadonlyArray<ReadRecord<AccountRecord>>): Account
     (settledLater.length > 0 ? CIRE_REPLAY_COST.seatsLeft : 0) +
     (deleted.size > 0 ? CIRE_REPLAY_COST.holdDeleted : 0) +
     (cleanUp === null ? 0 : REPLAY_ERASURE_COST.cleanUp[cleanUp.scope]) +
-    (finishedProfiles.length > 0
+    (finished.length > 0
       ? REPLAY_ERASURE_COST.clearDeleters
       : cleanUp === null
         ? 0
         : CIRE_REPLAY_COST.deletersKept) +
-    (sessionProfiles.length > 0 ? REPLAY_ERASURE_COST.endSessions : 0) +
-    (linkProfiles === null ? 0 : REPLAY_ERASURE_COST.removeGuestLinks);
+    (sessions.profileIds.length > 0 ? REPLAY_ERASURE_COST.endSessions : 0) +
+    (linkRemovals.length === 0 ? 0 : REPLAY_ERASURE_COST.removeGuestLinks);
   const dryCost =
     CIRE_REPLAY_DRY_COST.accountStage *
     [
@@ -407,9 +534,9 @@ function planAccount(records: ReadonlyArray<ReadRecord<AccountRecord>>): Account
       seats.size > 0,
       settledLater.length > 0,
       cleanUp !== null,
-      sessionProfiles.length > 0,
-      finishedProfiles.length > 0 || cleanUp !== null,
-      linkProfiles !== null,
+      finished.length > 0 || cleanUp !== null,
+      linkRemovals.length > 0,
+      sessions.profileIds.length > 0,
     ].filter(Boolean).length;
 
   return {
@@ -421,9 +548,9 @@ function planAccount(records: ReadonlyArray<ReadRecord<AccountRecord>>): Account
     settledLater,
     erasureProfiles: profilesOf(erasures),
     cleanUp,
-    sessionProfiles,
-    finishedProfiles,
-    linkProfiles,
+    sessions,
+    finished: bounded(finished),
+    links: linkRemovals.length === 0 ? null : bounded(linkRemovals),
     needsOperator,
     cost,
     dryCost,
@@ -467,11 +594,28 @@ interface AccountRun {
 
 const NO_STAGE: ReplayStage<number> = { statements: [], answer: () => 0 };
 
+const revokeMarksOf = ({ profileIds, beforeMs }: BoundedProfiles) =>
+  Effect.gen(function* () {
+    const db = yield* DbService;
+    const [row] = yield* Effect.tryPromise({
+      try: () =>
+        Promise.resolve(
+          db
+            .select({ n: count() })
+            .from(organiserSessions)
+            .where(revokeMarksBefore(profileIds, beforeMs))
+            .all(),
+        ),
+      catch: () => new CireReplayDbError({ step: "account" }),
+    });
+    return Number(row?.n ?? 0);
+  });
+
 const dryAccount = (accountId: string, plan: AccountPlan, untilMs: number) =>
   Effect.gen(function* () {
     const dryRun = true;
     let changed = (yield* replayDeleteWeddings({ deletes: plan.deletes, dryRun })).length;
-    const seats = yield* replayRemoveSeats({ seats: plan.seats, untilMs, dryRun });
+    const seats = yield* replayRemoveSeats({ seats: plan.seats, dryRun });
     changed += seats.removed;
     const left =
       plan.settledLater.length === 0
@@ -481,29 +625,20 @@ const dryAccount = (accountId: string, plan: AccountPlan, untilMs: number) =>
             plan.erasureProfiles,
           );
     if (plan.cleanUp !== null) {
-      const { scope, profileIds } = plan.cleanUp;
-      changed += (yield* replayCleanUp({ accountId, profileIds, scope, untilMs, dryRun })).changed;
+      changed += (yield* replayCleanUp({ accountId, ...plan.cleanUp, untilMs, dryRun })).changed;
     }
-    changed += yield* replayEndSessions({ profileIds: plan.sessionProfiles, dryRun });
     let deletersKept = 0;
-    if (plan.finishedProfiles.length > 0) {
-      changed += yield* replayClearDeleters({ profileIds: plan.finishedProfiles, untilMs, dryRun });
+    if (plan.finished.profileIds.length > 0) {
+      changed += yield* replayClearDeleters({ ...plan.finished, dryRun });
     } else if (plan.cleanUp !== null) {
-      deletersKept = yield* replayClearDeleters({
-        profileIds: plan.cleanUp.profileIds,
-        untilMs,
-        dryRun,
-      });
+      const { profileIds, beforeMs } = plan.cleanUp;
+      deletersKept = yield* replayClearDeleters({ profileIds, beforeMs, dryRun });
     }
-    if (plan.linkProfiles !== null) {
-      const links = yield* replayRemoveGuestLinks({
-        accountId,
-        profileIds: plan.linkProfiles,
-        untilMs,
-        dryRun,
-      });
+    if (plan.links !== null) {
+      const links = yield* replayRemoveGuestLinks({ accountId, ...plan.links, dryRun });
       changed += links.removedLinks + links.clearedReplies;
     }
+    if (plan.sessions.profileIds.length > 0) changed += yield* revokeMarksOf(plan.sessions);
     return { changed, wouldLeaveNoOwner: seats.wouldLeaveNoOwner, left, deletersKept };
   });
 
@@ -519,7 +654,7 @@ const liveAccount = (accountId: string, plan: AccountPlan, step: SubjectStep) =>
       return (results: ReadonlyArray<unknown>): A => stage.answer(results.slice(from, to));
     };
     const deleted = add(replayDeleteWeddingsStage(db, plan.deletes));
-    const seats = add(replayRemoveSeatsStage(db, plan.seats, step.untilMs));
+    const seats = add(replayRemoveSeatsStage(db, plan.seats));
     const left = add<ReadonlySet<string>>(
       plan.settledLater.length === 0
         ? { statements: [], answer: () => new Set<string>() }
@@ -547,21 +682,21 @@ const liveAccount = (accountId: string, plan: AccountPlan, step: SubjectStep) =>
         ? { statements: [], answer: () => ({ changed: 0 }) }
         : replayCleanUpStage(db, { accountId, ...plan.cleanUp, untilMs: step.untilMs }),
     );
-    const sessions = add(replayEndSessionsStage(db, plan.sessionProfiles));
-    const cleared = add(replayClearDeletersStage(db, plan.finishedProfiles, step.untilMs));
+    const sessions = add(
+      replayEndSessionsStage(db, plan.sessions.profileIds, plan.sessions.beforeMs),
+    );
+    const cleared = add(
+      replayClearDeletersStage(db, plan.finished.profileIds, plan.finished.beforeMs),
+    );
     const deletersKept = add(
-      plan.finishedProfiles.length === 0 && plan.cleanUp !== null
-        ? replayDeletersNamingStage(db, plan.cleanUp.profileIds, step.untilMs)
+      plan.finished.profileIds.length === 0 && plan.cleanUp !== null
+        ? replayDeletersNamingStage(db, plan.cleanUp.profileIds, plan.cleanUp.beforeMs)
         : NO_STAGE,
     );
     const links = add(
-      plan.linkProfiles === null
+      plan.links === null
         ? { statements: [], answer: () => ({ removedLinks: 0, clearedReplies: 0 }) }
-        : replayRemoveGuestLinksStage(db, {
-            accountId,
-            profileIds: plan.linkProfiles,
-            untilMs: step.untilMs,
-          }),
+        : replayRemoveGuestLinksStage(db, { accountId, ...plan.links }),
     );
     const results = yield* Effect.tryPromise({
       try: () => commitBatchResults(db, statements),
@@ -588,20 +723,16 @@ const liveAccount = (accountId: string, plan: AccountPlan, step: SubjectStep) =>
 const applyAccount = (subject: ReplaySubject<AccountRecord>, step: SubjectStep) =>
   Effect.gen(function* () {
     const accountId = idOf(subject.id);
-    const plan = planAccount(subject.records);
+    const plan = planAccount(subject.records, step.untilMs);
     yield* Effect.annotateCurrentSpan({ cost: plan.cost });
     if (plan.cost > step.budget) {
-      const ends = plan.sessionProfiles.length > 0;
-      const sessionCharge = !ends
-        ? 0
-        : step.dryRun
-          ? CIRE_REPLAY_DRY_COST.accountStage
-          : REPLAY_ERASURE_COST.endSessions;
+      const ends = plan.sessions.profileIds.length > 0 && !step.dryRun;
+      const sessionCharge = ends ? REPLAY_ERASURE_COST.endSessions : 0;
       if (sessionCharge > step.budgetLeft) {
         return { spent: 0, stoppedAt: subject.records[0]!.key };
       }
       if (ends) {
-        yield* replayEndSessions({ profileIds: plan.sessionProfiles, dryRun: step.dryRun });
+        yield* replayEndSessions({ ...plan.sessions, dryRun: false });
       }
       for (const { key, record } of subject.records) {
         step.record(operatorCase(key, record.kind, "needs_operator", "too_large"));
@@ -774,7 +905,7 @@ const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
     const guestId = idOf(subject.id);
     const newest = subject.records[subject.records.length - 1]!.record;
     const db = yield* DbService;
-    const finished = restoreFinished(step.untilMs);
+    const keepFrom = secondAfter(newest.at);
     let refused: boolean;
     let changed: boolean;
     if (step.dryRun) {
@@ -793,17 +924,12 @@ const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
         row?.email != null &&
         row.source === "guest" &&
         row.consentAt !== null &&
-        row.consentAt >= finished;
+        row.consentAt >= keepFrom;
       refused = row === undefined || givenLater;
       changed = row !== undefined && row.email !== null && !givenLater;
     } else {
       const now = new Date(newest.at);
-      const restored = or(
-        isNull(guests.emailSource),
-        ne(guests.emailSource, "guest"),
-        isNull(guests.emailConsentAt),
-        lt(guests.emailConsentAt, finished),
-      );
+      const restored = restoredAddress(keepFrom);
       const [, , cleared, standing] = yield* guestQuery(() =>
         commitBatchResults(db, [
           leaveUnsubscribesStatement(db, { weddingId: newest.weddingId, guestId }, restored),
@@ -834,14 +960,404 @@ const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
     }),
   );
 
+const unsubscribeQuery = <A>(query: () => A | Promise<A>) =>
+  Effect.tryPromise({
+    try: () => Promise.resolve(query()),
+    catch: () => new CireReplayDbError({ step: "unsubscribe" }),
+  });
+
+const applyUnsubscribe = (subject: ReplaySubject<UnsubscribeRecord>, step: SubjectStep) =>
+  Effect.gen(function* () {
+    const newest = subject.records[subject.records.length - 1]!.record;
+    const { weddingId, mailbox, osnAccountId } = newest;
+    const charge = step.dryRun
+      ? CIRE_REPLAY_DRY_COST.unsubscribe
+      : CIRE_REPLAY_COST.unsubscribe[osnAccountId === null ? "address" : "account"];
+    if (charge > step.budgetLeft) return { spent: 0, stoppedAt: subject.records[0]!.key };
+    const db = yield* DbService;
+    let changed: boolean;
+    if (step.dryRun) {
+      const rows = yield* unsubscribeQuery(() =>
+        db.select({ id: weddings.id }).from(weddings).where(eq(weddings.id, weddingId)).all(),
+      );
+      changed = rows.length > 0;
+    } else {
+      const kept = yield* unsubscribeQuery(() => keptSpellingsQuery(db, weddingId).all());
+      const spellings = yield* Effect.promise(() => keptSpellings(kept, weddingId, mailbox));
+      const batch = unsubscribeStatements(
+        db,
+        { weddingId, mailboxes: [mailbox], spellings, osnAccountId },
+        new Date(newest.at),
+        { keepFrom: secondAfter(newest.at) },
+      );
+      const results = yield* unsubscribeQuery(() => commitBatchResults(db, batch.statements));
+      changed = batch.answer(results).written > 0;
+    }
+    for (const { key, record } of subject.records) {
+      step.record(applied(key, record.kind, changed));
+    }
+    return { spent: charge, stoppedAt: null };
+  }).pipe(
+    Effect.withSpan("cire.deletion_replay.unsubscribe", {
+      attributes: { dry_run: step.dryRun, records: subject.records.length },
+    }),
+  );
+
+const RESTORE_POINT_SPAN_MS = 60_000;
+
+const digestQuery = <A>(query: () => A | Promise<A>) =>
+  Effect.tryPromise({
+    try: () => Promise.resolve(query()),
+    catch: () => new CireReplayDbError({ step: "digest_stop" }),
+  });
+
+const applyDigestStop = (subject: ReplaySubject<DigestStopRecord>, step: SubjectStep) =>
+  Effect.gen(function* () {
+    const charge = step.dryRun ? CIRE_REPLAY_DRY_COST.digestStop : CIRE_REPLAY_COST.digestStop;
+    if (charge > step.budgetLeft) return { spent: 0, stoppedAt: subject.records[0]!.key };
+    const { weddingId, profileId, at } = subject.records[subject.records.length - 1]!.record;
+    const seat = { weddingId, osnProfileId: profileId };
+    const bounds = {
+      keepFromS: secondsUpTo(at),
+      keepToS: secondsUpTo(Math.min(step.sinceMs + RESTORE_POINT_SPAN_MS, step.untilMs)),
+    };
+    const db = yield* DbService;
+    const changed = step.dryRun
+      ? (yield* digestQuery(() => digestStopQuery(db, seat, bounds).all())).length > 0
+      : rowsChanged(
+          yield* digestQuery(() => stopDigestStatement(db, seat, new Date(at), bounds).run()),
+        ) > 0;
+    for (const { key, record } of subject.records) {
+      step.record(applied(key, record.kind, changed));
+    }
+    return { spent: charge, stoppedAt: null };
+  }).pipe(
+    Effect.withSpan("cire.deletion_replay.digest_stop", {
+      attributes: { dry_run: step.dryRun, records: subject.records.length },
+    }),
+  );
+
+const unlinkQuery = <A>(query: () => A | Promise<A>) =>
+  Effect.tryPromise({
+    try: () => Promise.resolve(query()),
+    catch: () => new CireReplayDbError({ step: "unlink" }),
+  });
+
+const applyUnlink = (subject: ReplaySubject<UnlinkRecord>, step: SubjectStep) =>
+  Effect.gen(function* () {
+    const charge = step.dryRun ? CIRE_REPLAY_DRY_COST.unlink : CIRE_REPLAY_COST.unlink;
+    if (charge > step.budgetLeft) return { spent: 0, stoppedAt: subject.records[0]!.key };
+    const newest = subject.records[subject.records.length - 1]!.record;
+    const removed = sql`${and(
+      eq(guestAccountLinks.guestId, newest.guestId),
+      eq(guestAccountLinks.weddingId, newest.weddingId),
+      eq(guestAccountLinks.osnAccountId, newest.osnAccountId),
+      lt(guestAccountLinks.linkedAt, secondAfter(newest.at)),
+    )}`;
+    const db = yield* DbService;
+    let changed: boolean;
+    if (step.dryRun) {
+      const rows = yield* unlinkQuery(() =>
+        db.select({ id: guestAccountLinks.id }).from(guestAccountLinks).where(removed).all(),
+      );
+      changed = rows.length > 0;
+    } else {
+      const [, deleted] = yield* unlinkQuery(() =>
+        commitBatchResults(db, [
+          clearViaLinkFor(db, removed),
+          db.delete(guestAccountLinks).where(removed),
+        ]),
+      );
+      changed = rowsChanged(deleted) > 0;
+    }
+    for (const { key, record } of subject.records) {
+      step.record(applied(key, record.kind, changed));
+    }
+    return { spent: charge, stoppedAt: null };
+  }).pipe(
+    Effect.withSpan("cire.deletion_replay.unlink", {
+      attributes: { dry_run: step.dryRun, records: subject.records.length },
+    }),
+  );
+
+interface HouseholdCode {
+  readonly id: string;
+  readonly familyName: string;
+  readonly kind: "guest" | "host";
+  readonly publicId: string;
+  readonly changedAtS: number | null;
+  readonly createdAtS: number;
+}
+
+interface NewCode {
+  readonly household: HouseholdCode;
+  readonly changedAtS: number;
+}
+
+const codeOlderThan = (
+  { changedAtS, createdAtS }: HouseholdCode,
+  atS: number,
+  ownStampS?: number,
+): boolean =>
+  changedAtS === null ? createdAtS <= atS : changedAtS < atS && changedAtS !== ownStampS;
+
+const replacedBy = (record: RemintRecord, household: HouseholdCode): boolean =>
+  household.kind !== "host" && codeOlderThan(household, sec(record.doneAt), sec(record.at));
+
+interface StyleMove {
+  readonly style: CodeStyle;
+  readonly atS: number;
+  readonly households: ReadonlyArray<HouseholdCode>;
+}
+
+interface CodesPlan {
+  readonly newCodes: ReadonlyArray<NewCode>;
+  readonly move: StyleMove | null;
+  readonly decides: (record: RemintRecord) => RemintRecord;
+}
+
+function planCodes(
+  records: ReadonlyArray<ReadRecord<CodeRecord>>,
+  households: ReadonlyArray<HouseholdCode>,
+): CodesPlan {
+  const ownAtS = new Map<string, number>();
+  const newestIn = new Map<CodeStyle, RemintRecord>();
+  let newest: RemintRecord | undefined;
+  let newestStyled: RemintRecord | undefined;
+  for (const { record } of records) {
+    if (record.kind === "household_code_replaced") {
+      ownAtS.set(record.familyId, sec(record.at));
+      continue;
+    }
+    newest = record;
+    if (record.codeStyle === null) continue;
+    newestStyled = record;
+    newestIn.set(record.codeStyle, record);
+  }
+  const remint = newest;
+  const styled = newestStyled;
+  const newCodes = households.flatMap((household): NewCode[] => {
+    const own = ownAtS.get(household.id);
+    const byOwn = own !== undefined && codeOlderThan(household, own);
+    const byRemint = remint !== undefined && replacedBy(remint, household);
+    if (!byOwn && !byRemint) return [];
+    const finished = remint === undefined || household.kind === "host" ? 0 : sec(remint.doneAt);
+    return [{ household, changedAtS: Math.max(own ?? 0, finished) }];
+  });
+  const covered =
+    styled === undefined ? [] : households.filter((household) => replacedBy(styled, household));
+  return {
+    newCodes,
+    move:
+      styled === undefined || styled.codeStyle === null || covered.length === 0
+        ? null
+        : { style: styled.codeStyle, atS: sec(styled.doneAt), households: covered },
+    decides: (record) =>
+      (record.codeStyle === null ? undefined : newestIn.get(record.codeStyle)) ?? record,
+  };
+}
+
+const codesQuery = <A>(query: () => A | Promise<A>) =>
+  Effect.tryPromise({
+    try: () => Promise.resolve(query()),
+    catch: () => new CireReplayDbError({ step: "codes" }),
+  });
+
+const newCodesStatement = (
+  db: Db,
+  weddingId: string,
+  newCodes: ReadonlyArray<NewCode>,
+  style: CodeStyle,
+  taken: ReadonlySet<string>,
+) => {
+  const used = new Set(taken);
+  const rows = newCodes.map(({ household, changedAtS }) => {
+    let code = generateFamilyCode(household.familyName, style);
+    while (used.has(code)) code = generateFamilyCode(household.familyName, style);
+    used.add(code);
+    return [household.id, code, changedAtS, household.changedAtS];
+  });
+  return db
+    .update(families)
+    .set({
+      publicId: sql`json_extract(value, '$[1]')`,
+      codeChangedAt: sql`json_extract(value, '$[2]')`,
+      codeSharedAt: null,
+      firstOpenedAt: null,
+      updatedAt: sql`max(${families.updatedAt}, json_extract(value, '$[2]'))`,
+    })
+    .from(sql`json_each(${JSON.stringify(rows)})`)
+    .where(
+      and(
+        eq(families.id, sql`json_extract(value, '$[0]')`),
+        // WARNING: the + keeps the wedding's index out of the plan; with it, D1 reads the whole list once a household.
+        sql`+${families.weddingId} = ${weddingId}`,
+        sql`${families.codeChangedAt} is json_extract(value, '$[3]')`,
+      ),
+    )
+    .returning({ id: families.id });
+};
+
+const moveStyleStatement = (db: Db, weddingId: string, { style, atS, households }: StyleMove) =>
+  db
+    .update(weddings)
+    .set({ codeStyle: style, updatedAt: sql`max(${weddings.updatedAt}, ${atS})` })
+    .where(
+      and(
+        eq(weddings.id, weddingId),
+        sql`exists (select 1 from json_each(${JSON.stringify(
+          households.map(({ id, changedAtS }) => [id, changedAtS]),
+        )}) as read cross join ${families} on ${families.id} = json_extract(read.value, '$[0]') where ${families.codeChangedAt} is json_extract(read.value, '$[1]'))`,
+      ),
+    );
+
+const applyCodes = (subject: ReplaySubject<CodeRecord>, step: SubjectStep) =>
+  Effect.gen(function* () {
+    const charge = step.dryRun ? CIRE_REPLAY_DRY_COST.codes : CIRE_REPLAY_COST.codes;
+    if (charge > step.budgetLeft) return { spent: 0, stoppedAt: subject.records[0]!.key };
+    const weddingId = idOf(subject.id);
+    const db = yield* DbService;
+    const rows = yield* codesQuery(() =>
+      db
+        .select({
+          codeStyle: weddings.codeStyle,
+          household: {
+            id: families.id,
+            familyName: families.familyName,
+            kind: families.kind,
+            publicId: families.publicId,
+            codeChangedAt: families.codeChangedAt,
+            createdAt: families.createdAt,
+          },
+        })
+        .from(weddings)
+        .leftJoin(families, eq(families.weddingId, weddings.id))
+        .where(eq(weddings.id, weddingId))
+        .all(),
+    );
+    const households = new Map(
+      rows.flatMap(({ household }): Array<[string, HouseholdCode]> => {
+        if (household === null) return [];
+        const { codeChangedAt, createdAt, ...rest } = household;
+        return [
+          [
+            household.id,
+            {
+              ...rest,
+              changedAtS: codeChangedAt === null ? null : sec(codeChangedAt.getTime()),
+              createdAtS: sec(createdAt.getTime()),
+            },
+          ],
+        ];
+      }),
+    );
+    const plan = planCodes(subject.records, [...households.values()]);
+    const style = rows[0]?.codeStyle;
+    let given: ReadonlySet<string> = new Set(plan.newCodes.map(({ household }) => household.id));
+    if (!step.dryRun && style !== undefined && given.size > 0) {
+      const { newCodes, move } = plan;
+      const taken = new Set([...households.values()].map(({ publicId }) => publicId));
+      const codes = newCodesStatement(db, weddingId, newCodes, move?.style ?? style, taken);
+      const moveStyle =
+        move === null || move.style === style ? [] : [moveStyleStatement(db, weddingId, move)];
+      const results = yield* codesQuery(() => commitBatchResults(db, [...moveStyle, codes]));
+      given = new Set(
+        (results.at(-1) as ReadonlyArray<{ readonly id: string }>).map(({ id }) => id),
+      );
+    }
+    for (const { key, record } of subject.records) {
+      if (record.kind === "household_codes_reminted") {
+        const decides = plan.decides(record);
+        const changed = plan.newCodes.some(
+          ({ household }) => given.has(household.id) && replacedBy(decides, household),
+        );
+        step.record(applied(key, record.kind, changed));
+      } else if (style !== undefined && !households.has(record.familyId)) {
+        step.record(operatorCase(key, record.kind, "needs_operator", "household_missing"));
+      } else {
+        step.record(applied(key, record.kind, given.has(record.familyId)));
+      }
+    }
+    return { spent: charge, stoppedAt: null };
+  }).pipe(
+    Effect.withSpan("cire.deletion_replay.codes", {
+      attributes: { dry_run: step.dryRun, records: subject.records.length },
+    }),
+  );
+
+interface SignedOut {
+  readonly sessionsEnded: number;
+  readonly householdSessionsEnded: number;
+  readonly accountEmailsCleared: number;
+}
+
+const NOT_SIGNED_OUT: SignedOut = {
+  sessionsEnded: 0,
+  householdSessionsEnded: 0,
+  accountEmailsCleared: 0,
+};
+
+const signOutQuery = <A>(query: () => A | Promise<A>) =>
+  Effect.tryPromise({
+    try: () => Promise.resolve(query()),
+    catch: () => new CireReplayDbError({ step: "sign_out" }),
+  });
+
+const signIns = ne(sessionKind, "osr_");
+
+const signOut = (dryRun: boolean, clearAddresses: boolean) =>
+  Effect.gen(function* () {
+    const db = yield* DbService;
+    if (dryRun) {
+      const [counts] = yield* signOutQuery(() =>
+        db.all<{ sessions: number; households: number; addresses: number }>(
+          sql`SELECT (SELECT count(*) FROM ${organiserSessions} WHERE ${signIns}) AS sessions, (SELECT count(*) FROM ${householdSessions}) AS households, (SELECT count(*) FROM ${guestAccountLinks} WHERE ${isNotNull(guestAccountLinks.accountEmail)}) AS addresses`,
+        ),
+      );
+      return {
+        sessionsEnded: Number(counts?.sessions ?? 0),
+        householdSessionsEnded: Number(counts?.households ?? 0),
+        accountEmailsCleared: Number(counts?.addresses ?? 0),
+      };
+    }
+    const statements: BatchItem<"sqlite">[] = [
+      db.delete(organiserSessions).where(signIns),
+      db.delete(householdSessions),
+    ];
+    if (clearAddresses) {
+      statements.push(
+        db
+          .update(guestAccountLinks)
+          .set({ accountEmail: null })
+          .where(isNotNull(guestAccountLinks.accountEmail)),
+      );
+    }
+    const results = yield* signOutQuery(() => commitBatchResults(db, statements));
+    return {
+      sessionsEnded: rowsChanged(results[0]),
+      householdSessionsEnded: rowsChanged(results[1]),
+      accountEmailsCleared: clearAddresses ? rowsChanged(results[2]) : 0,
+    };
+  }).pipe(
+    Effect.tap((counts) => Effect.annotateCurrentSpan({ ...counts })),
+    Effect.withSpan("cire.deletion_replay.sign_out", {
+      attributes: { dry_run: dryRun, clear_addresses: clearAddresses },
+    }),
+  );
+
 interface CireBefore {
   readonly stop: { readonly uploaded: Pick<Date, "getTime"> } | null;
   readonly holdsPlaced: number | null;
   readonly held: number | null;
   readonly holdsList: boolean | null;
+  readonly signedOut: SignedOut;
 }
 
-type CireAfter = { readonly held: number; readonly holdsList: boolean } | null;
+type CireAfter = {
+  readonly held: number;
+  readonly holdsList: boolean;
+  readonly signedOut: SignedOut;
+} | null;
 
 const cireReplay = (
   input: CireReplayInput,
@@ -862,24 +1378,34 @@ const cireReplay = (
     kinds: CIRE_REPLAY_KINDS,
     isRecord: isCireRecord,
     subjectOf,
-    operatorSubject: idOf,
+    operatorSubject,
     budget,
-    metric: (kind, outcome, dryRun) => metricDeletionReplayRecord(kindOf(kind), outcome, dryRun),
+    metric: (kind, outcome, dryRun, records) =>
+      metricDeletionReplayRecord(kindOf(kind), outcome, dryRun, records),
     before: ({ firstCall, dryRun }) =>
       Effect.gen(function* () {
         const stop = yield* readSweepStop(input.bucket);
         if (!dryRun && stop === null) return yield* Effect.fail(new SweepsNotStopped());
+        const signedOut = firstCall ? yield* signOut(dryRun, false) : NOT_SIGNED_OUT;
         let holdsPlaced: number | null = null;
         if (firstCall || !dryRun) {
           holdsPlaced = yield* placeWeddingHolds(input.sinceMs, input.untilMs, dryRun);
           if (holdsPlaced > 0) metricDeletionReplayHolds("placed", holdsPlaced, dryRun);
         }
-        if (!firstCall || dryRun) return { stop, holdsPlaced, held: null, holdsList: null };
+        if (!firstCall || dryRun) {
+          return { stop, holdsPlaced, held: null, holdsList: null, signedOut };
+        }
         const { held, holdsList } = yield* writeHolds(input.bucket, input.nowMs);
-        return { stop, holdsPlaced, held, holdsList };
+        return { stop, holdsPlaced, held, holdsList, signedOut };
       }),
     after: ({ finished }) =>
-      finished ? writeHolds(input.bucket, input.nowMs) : Effect.succeed(null),
+      finished
+        ? Effect.gen(function* () {
+            const signedOut = yield* signOut(false, true);
+            const holds = yield* writeHolds(input.bucket, input.nowMs);
+            return { ...holds, signedOut };
+          })
+        : Effect.succeed(null),
     context: () => Effect.succeed(undefined),
     apply: ({ subject, dryRun, budgetLeft, record, toOperator }) => {
       const step: SubjectStep = {
@@ -897,6 +1423,18 @@ const cireReplay = (
       if (subject.id.startsWith(SUBJECT.guest)) {
         return applyGuest(subject as ReplaySubject<GuestRecord>, step);
       }
+      if (subject.id.startsWith(SUBJECT.unsubscribe)) {
+        return applyUnsubscribe(subject as ReplaySubject<UnsubscribeRecord>, step);
+      }
+      if (subject.id.startsWith(SUBJECT.digest)) {
+        return applyDigestStop(subject as ReplaySubject<DigestStopRecord>, step);
+      }
+      if (subject.id.startsWith(SUBJECT.unlink)) {
+        return applyUnlink(subject as ReplaySubject<UnlinkRecord>, step);
+      }
+      if (subject.id.startsWith(SUBJECT.codes)) {
+        return applyCodes(subject as ReplaySubject<CodeRecord>, step);
+      }
       return applyAccount(subject as ReplaySubject<AccountRecord>, step);
     },
   };
@@ -908,6 +1446,12 @@ const cireReplay = (
  * reads a record. Then it reads the window, takes the subjects from the
  * cursor on, and applies (or, in a dry run, counts) each whole while the
  * call's budget covers it. Answers counts and the cursor to go on from.
+ *
+ * A household code last changed before the newest record of it, or before the
+ * newest re-mint finished and not by that re-mint, is replaced by a new one:
+ * one the household got on its own while that re-mint ran is replaced too.
+ * Its time becomes the latest of the records that name its household, so a
+ * second run finds it no older than any of them.
  */
 export const replayCireRecords = (
   input: CireReplayInput,
@@ -919,6 +1463,8 @@ export const replayCireRecords = (
   runReplayCall(cireReplay(input), input).pipe(
     Effect.map((result) => {
       const holds = result.after ?? result.before;
+      const later = result.after?.signedOut ?? NOT_SIGNED_OUT;
+      const first = result.before.signedOut;
       return {
         done: result.done,
         cursor: result.cursor,
@@ -930,6 +1476,9 @@ export const replayCireRecords = (
         operatorList: result.operatorList,
         holdsList: holds.holdsList,
         sweepsStopped: result.before.stop !== null,
+        sessionsEnded: first.sessionsEnded + later.sessionsEnded,
+        householdSessionsEnded: first.householdSessionsEnded + later.householdSessionsEnded,
+        accountEmailsCleared: first.accountEmailsCleared + later.accountEmailsCleared,
       };
     }),
     Effect.withSpan("cire.deletion_replay.call", { attributes: { dry_run: input.dryRun } }),

@@ -1,5 +1,56 @@
 # @tools/lab
 
+## 0.4.36
+
+### Patch Changes
+
+- @cire/ui@0.11.6
+
+## 0.4.35
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @shared/color@0.3.11
+  - @shared/design-tokens@0.13.1
+  - @cire/ui@0.11.5
+  - @shared/ui@0.31.3
+
+## 0.4.34
+
+### Patch Changes
+
+- 2c307d0: An account's oldest profile is its main profile, for good. Musubi marks it "Main profile" in Settings and in the account menu, and lists it first. No one can change which profile is main, and no one can delete a single profile for now: the Delete button is gone, `POST /profiles/:profileId/default` is removed, and `POST /profiles/delete` answers 409 `profile_delete_unavailable`. `GET /profiles/list` names the main profile as `mainProfileId`, and `@osn/client` exposes it. When an operator's replay after a database restore deletes a profile again, the profile's app consents and authorization codes go with it, and Cire deletes the guest links it made. If the account's consent to Cire named that profile, Cire also signs out the account's other profiles. A new profile is always younger than every other on its account, and creates sent together never take an account past its profile cap. When a profile is deleted while an app signs in as it, `GET /authorize` answers as for the account's current consent, or for none, and `POST /authorize/decision` answers 400 `invalid_request`. Cire refuses a revoke that names both an account and what becomes of a profile's guest links with 400 `invalid_request`.
+- Updated dependencies [2c307d0]
+  - @osn/client@5.5.0
+  - @osn/auth-ui@7.8.21
+
+## 0.4.33
+
+### Patch Changes
+
+- Updated dependencies [6a0b785]
+  - @shared/ui@0.31.3
+  - @cire/ui@0.11.4
+  - @osn/auth-ui@7.8.20
+
+## 0.4.32
+
+### Patch Changes
+
+- 7722c87: Cire host and vendor portals: the new brand's colours. Dark mode takes the brand sheet's near-black green and its gold. Light mode takes its ivory, with near-black green ink, and gold replaces the greens that acted as accents: attending chairs, picked households, pressed buttons, holder ticks, the run sheet's own-row bar and the focus ring.
+- Updated dependencies [7722c87]
+  - @cire/ui@0.11.3
+  - @shared/ui@0.31.2
+  - @osn/auth-ui@7.8.19
+
+## 0.4.31
+
+### Patch Changes
+
+- Updated dependencies [0f4c2f2]
+  - @osn/auth-ui@7.8.18
+
 ## 0.4.30
 
 ### Patch Changes

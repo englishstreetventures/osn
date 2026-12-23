@@ -1,10 +1,11 @@
+import { FRAMES } from "@cire/invite-frames";
 import { cleanup, fireEvent, render } from "@tools/solid-testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
-import "../../src/styles/page.css";
-import { LoginSection, type LoginSectionLayout } from "../../src/components/LoginSection";
 import type { ClaimResult, FamilyMember } from "../../src/components/types";
+import { wearFrame } from "../test-support/frame-sheet";
+import { LOGIN_PANELS, LoginSection } from "../test-support/login-section";
 
 vi.mock("@shared/rp-auth/solid", () => ({
   AuthProvider: (props: { children: unknown }) => props.children,
@@ -66,9 +67,11 @@ function expectInside(section: HTMLElement) {
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 }
 
-describe.each<LoginSectionLayout>(["band", "panel"])(
+describe.each(FRAMES.map(({ id }) => id))(
   "LoginSection (%s) — the plus-one prompt at phone width",
-  (layout) => {
+  (frameId) => {
+    beforeAll(() => wearFrame(frameId));
+
     it("keeps the name form inside the panel", async () => {
       await page.viewport(375, 900);
       vi.stubGlobal(
@@ -81,7 +84,7 @@ describe.each<LoginSectionLayout>(["band", "panel"])(
           result={household([inviter])}
           onClaimed={() => {}}
           onPlusOneChange={() => {}}
-          layout={layout}
+          layout={LOGIN_PANELS[frameId]}
         />
       ));
       const heading = await view.findByText("Bringing a guest", {}, { timeout: 3000 });
@@ -112,7 +115,7 @@ describe.each<LoginSectionLayout>(["band", "panel"])(
           result={household([inviter, guest])}
           onClaimed={() => {}}
           onPlusOneChange={() => {}}
-          layout={layout}
+          layout={LOGIN_PANELS[frameId]}
         />
       ));
       const heading = await view.findByText("Bringing a guest", {}, { timeout: 3000 });
@@ -136,7 +139,7 @@ describe.each<LoginSectionLayout>(["band", "panel"])(
           result={household([inviter])}
           onClaimed={() => {}}
           onPlusOneChange={() => {}}
-          layout={layout}
+          layout={LOGIN_PANELS[frameId]}
         />
       ));
       const first = (await view.findByLabelText(

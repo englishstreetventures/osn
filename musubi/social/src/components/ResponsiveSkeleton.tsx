@@ -1,11 +1,11 @@
 import { Skeleton, type SkeletonStandIn } from "@shared/ui/ui/skeleton";
 
 /**
- * The placeholder for a row, card or button whose height changes at `md`: its
- * buttons grow to the 40px touch height below it (`DESIGN.md` §Responsive
- * layout, Touch targets), so one height cannot hold its place at both widths.
- * `Skeleton` takes one height, inline, so this draws one block per width and
- * hides each at the other. A hidden block takes no box, so a list's gap
+ * The placeholder for a row, card or button that is taller below `md`: its
+ * buttons grow to the 40px touch height there (`DESIGN.md` §Responsive layout,
+ * Touch targets), or its tags stack, so one height cannot hold its place at
+ * both widths. `Skeleton` takes one height, inline, so this draws one block
+ * per width and hides each at the other. A hidden block takes no box, so a list's gap
  * counts only the one shown.
  */
 export function ResponsiveSkeleton(props: {

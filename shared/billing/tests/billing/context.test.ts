@@ -1,5 +1,6 @@
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createBilling, defineProduct, type AnyProduct, type BillingOptions } from "../../src";
 import { createStripeProvider } from "../../src/stripe";
@@ -21,6 +22,33 @@ async function build(over: Partial<BillingOptions<typeof PLANS, readonly AnyProd
     ...over,
   });
 }
+
+describe("the clock an instance has by default", () => {
+  it("reads the runtime's, cut to the millisecond storage keeps", async () => {
+    const decided: Temporal.Instant[] = [];
+    const billing = await build({
+      hooks: {
+        onAccess: (decision) => Effect.sync(() => void decided.push(decision.decidedAt)),
+      },
+    });
+    const fine = Temporal.Instant.from("2030-06-01T00:00:00.123456789Z");
+    const clock = vi.spyOn(Temporal.Now, "instant").mockReturnValue(fine);
+    try {
+      await Effect.runPromise(
+        billing.grant({
+          customerRef: "org_1",
+          featureId: "workspace",
+          source: "comp",
+          grantedBy: "ops",
+          expiresAt: null,
+        }),
+      );
+    } finally {
+      clock.mockRestore();
+    }
+    expect(decided).toEqual([Temporal.Instant.from("2030-06-01T00:00:00.123Z")]);
+  });
+});
 
 describe("createBilling's configuration checks", () => {
   it.each([

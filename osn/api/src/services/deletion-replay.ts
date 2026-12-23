@@ -45,9 +45,9 @@ export const REPLAY_STATEMENT_BUDGET = 40;
 
 /**
  * What each step costs at most, counted from the services, charged only to a
- * step that writes: the account's state read; `deleteProfile`'s profile read, two checks, six writes and
- * its answer, then its refusal's read, or the read of its row after a failed write and the read of the
- * account's consent to cire; `cancelErasure`'s read and its six writes;
+ * step that writes: the account's state read; `deleteProfile`'s profile read, three checks, eight
+ * writes and its answer, then its refusal's read, or the read of its row after a
+ * failed write; `cancelErasure`'s read and its six writes;
  * `requestErasure`'s read, its ten writes and its read after a batch that
  * failed or wrote no tombstone.
  */
@@ -55,7 +55,7 @@ export const REPLAY_STEP_COST = {
   state: 1,
   /** Holding the job of a request a later record shows was withdrawn. */
   hold: 1,
-  profile_deleted: 12,
+  profile_deleted: 14,
   account_deletion_withdrawn: 7,
   account_deletion_requested: 12,
 } as const;
@@ -522,8 +522,9 @@ const osnReplay = (
         for (const step of steps.slice(fromIndex)) count(step, decide(step, state, ctx.holdBefore));
         return { spent: 0, stoppedAt: null };
       }
-      if (REPLAY_STEP_COST.state + REPLAY_STEP_COST.account_deletion_requested > budgetLeft) {
-        return { spent: 0, stoppedAt: steps[fromIndex]!.key };
+      const first = steps[fromIndex]!;
+      if (REPLAY_STEP_COST.state + REPLAY_STEP_COST[first.record.kind] > budgetLeft) {
+        return { spent: 0, stoppedAt: first.key };
       }
       let spent = REPLAY_STEP_COST.state;
       let state = yield* readAccount(subject.id);

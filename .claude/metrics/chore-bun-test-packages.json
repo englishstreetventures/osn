@@ -1,0 +1,188 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "chore/bun-test-packages",
+    "base_sha": "f44f333ba3037280ce5a470fcc18b8851b70f37a",
+    "head_sha": "fd775aa51d3f25b6b298f8bb6279e540b7def6dd",
+    "generated_at": "2026-12-23T09:00:58.421Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 3059,
+    "type": null,
+    "labels": [
+      "product:shared",
+      "area:ops",
+      "complexity:5"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-23T08:06:03.288Z",
+    "last_ts": "2026-12-23T09:00:51.910Z",
+    "span_seconds": 3289,
+    "active_seconds": 3184,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 14.653213199999994,
+    "tokens": {
+      "input": 220,
+      "output": 212514,
+      "thinking": 69031,
+      "cache_write_5m": 820391,
+      "cache_write_1h": 264174,
+      "cache_read": 20933531
+    },
+    "by_model": {
+      "claude-opus-5-6": {
+        "tokens": {
+          "input": 220,
+          "output": 212514,
+          "thinking": 69031,
+          "cache_write_5m": 820391,
+          "cache_write_1h": 264174,
+          "cache_read": 20933531
+        },
+        "usd_equivalent": 14.653213199999994,
+        "messages": 111
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 90,
+          "output": 76341,
+          "thinking": 15430,
+          "cache_write_5m": 0,
+          "cache_write_1h": 264174,
+          "cache_read": 12738895
+        },
+        "usd_equivalent": 6.188351,
+        "messages": 46
+      },
+      "subagent": {
+        "tokens": {
+          "input": 130,
+          "output": 136173,
+          "thinking": 53601,
+          "cache_write_5m": 820391,
+          "cache_write_1h": 0,
+          "cache_read": 8194636
+        },
+        "usd_equivalent": 8.4648622,
+        "messages": 65
+      }
+    },
+    "effort": {
+      "medium": 46,
+      "xhigh": 19,
+      "high": 46
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 8,
+      "docs": 11,
+      "config": 33,
+      "source": 17
+    },
+    "loc": {
+      "generated": {
+        "added": 20,
+        "deleted": 16
+      },
+      "test": {
+        "added": 120,
+        "deleted": 40
+      },
+      "docs": {
+        "added": 46,
+        "deleted": 27
+      },
+      "config": {
+        "added": 126,
+        "deleted": 71
+      },
+      "source": {
+        "added": 106,
+        "deleted": 113
+      }
+    },
+    "packages": [
+      "osn/db",
+      "pulse/db",
+      "shared/color",
+      "shared/coordination",
+      "shared/db-utils",
+      "shared/design-tokens",
+      "shared/dev-urls",
+      "shared/feature-flags",
+      "shared/observability",
+      "shared/openapi-tools",
+      "shared/osn-auth-client",
+      "shared/rate-limit",
+      "shared/turnstile",
+      "tools/metrics",
+      "tools/oxlint",
+      "zap/db"
+    ],
+    "touches_migration": false,
+    "commits": 4
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": 261940,
+    "sessions_with_observed_edit": 1,
+    "tool_calls": {
+      "Bash": 184,
+      "Agent": 4,
+      "SubagentHandback": 4,
+      "Read": 4,
+      "Skill": 3,
+      "EnterWorktree": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 0
+    },
+    "skills": {
+      "review-performance": 1,
+      "review-security": 1,
+      "review-tests": 1
+    },
+    "subagents": {
+      "attacker": 1,
+      "reviewer": 3
+    },
+    "requests": {
+      "main": 46,
+      "subagent": 65,
+      "with_tools": 105,
+      "with_one_tool": 47,
+      "context_median": 189013,
+      "context_p90": 350530
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 4,
+    "located": 4,
+    "acted_on": 3,
+    "paired": 2,
+    "acted_on_paired": 1,
+    "control_changed": 1,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}

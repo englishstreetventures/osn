@@ -8,6 +8,7 @@ import {
   type VendorAvailabilityStatus,
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -45,11 +46,8 @@ const OTHER_WEDDING = "wed_other";
 const DAY_MS = 86_400_000;
 const day = (offset: number): string =>
   new Date(Date.now() + offset * DAY_MS).toISOString().slice(0, 10);
-const inYears = (years: number): string => {
-  const date = new Date();
-  date.setUTCFullYear(date.getUTCFullYear() + years);
-  return date.toISOString().slice(0, 10);
-};
+const inYears = (years: number): string =>
+  Temporal.Now.plainDateISO("UTC").add({ years }).toString();
 
 let auth: OsnTestAuth;
 beforeAll(async () => {

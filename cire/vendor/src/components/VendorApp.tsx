@@ -18,7 +18,7 @@ import {
 import { redirectToLogin, signOutToLogin } from "../lib/api";
 import { reloadOnRestore } from "../lib/bfcache";
 import { takeBillingTrip } from "../lib/billing-trip";
-import { listEnquiries } from "../lib/enquiries-store";
+import { listEnquiries, type VendorEnquiryListItem } from "../lib/enquiries-store";
 import { createEnquiryInbox } from "../lib/enquiry-inbox";
 import { createOrgAvailability } from "../lib/org-availability";
 import { createOrgBilling, isReturning, type Returning } from "../lib/org-billing";
@@ -103,7 +103,7 @@ function Dashboard() {
 
   const [view, setView] = createSignal<VendorView>(initialView());
 
-  const [selectedEnquiryId, setSelectedEnquiryId] = createSignal<string | null>(null);
+  const [selectedEnquiry, setSelectedEnquiry] = createSignal<VendorEnquiryListItem | null>(null);
 
   createEffect(
     () => view() === "enquiries",
@@ -123,7 +123,7 @@ function Dashboard() {
 
   function goListings() {
     setView("listings");
-    setSelectedEnquiryId(null);
+    setSelectedEnquiry(null);
     clearOrgHash();
   }
 
@@ -226,7 +226,7 @@ function Dashboard() {
     }
 
     setView("listings");
-    setSelectedEnquiryId(null);
+    setSelectedEnquiry(null);
 
     const route = hashOrgRoute();
     if (!route) {
@@ -255,7 +255,7 @@ function Dashboard() {
 
   const panelKey = () =>
     view() === "enquiries"
-      ? `enquiries:${selectedEnquiryId() ?? "inbox"}`
+      ? `enquiries:${selectedEnquiry()?.id ?? "inbox"}`
       : `listings:${selectedOrg()?.id ?? (restoring() === null ? "picker" : "restoring")}`;
 
   return (
@@ -301,15 +301,17 @@ function Dashboard() {
 
                   <Show when={view() === "enquiries"}>
                     <Show
-                      when={selectedEnquiryId()}
-                      fallback={<VendorEnquiryInbox inbox={inbox} onOpen={setSelectedEnquiryId} />}
+                      when={selectedEnquiry()}
+                      fallback={<VendorEnquiryInbox inbox={inbox} onOpen={setSelectedEnquiry} />}
                     >
-                      {(id) => (
+                      {(enquiry) => (
                         <LoadingBoundary>
                           <VendorEnquiryThread
-                            enquiryId={id()}
+                            enquiryId={enquiry().id}
+                            currency={enquiry().currency}
+                            canReply={enquiry().canReply}
                             ownProfileId={activeProfileId() ?? ""}
-                            onBack={() => setSelectedEnquiryId(null)}
+                            onBack={() => setSelectedEnquiry(null)}
                           />
                         </LoadingBoundary>
                       )}

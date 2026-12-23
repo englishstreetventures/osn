@@ -1,4 +1,4 @@
-import { formatInstantInZone, parseWallTime, zoneOffsetAt } from "./event-time";
+import { formatInstantInZone, parseWallTime, storedInstant, zoneOffsetAt } from "./event-time";
 
 /** How far from its event's start a linked task may be: a day either way. */
 export const MAX_RUN_OFFSET_MINUTES = 1440;
@@ -18,9 +18,8 @@ export function anchoredRunAt(
   timezone: string,
   offsetMinutes: number,
 ): string | null {
-  const start = Date.parse(startAt);
-  if (Number.isNaN(start)) return null;
-  return formatInstantInZone(start + offsetMinutes * 60_000, timezone);
+  const start = storedInstant(startAt);
+  return start && formatInstantInZone(start.add({ minutes: offsetMinutes }), timezone);
 }
 
 /**
@@ -28,19 +27,18 @@ export function anchoredRunAt(
  * the event's clock — the offset a linked task stores. Any offset typed with
  * the clock reading is ignored, as an event's own time ignores one. A reading
  * in an hour the clocks skip is moved forward, and one in an hour they repeat
- * is its second occurrence, the choices `zoneOffsetAt` makes for an event's
+ * is its first pass, the choices `zoneOffsetAt` makes for an event's
  * start. Rounded to whole minutes; null when the reading, the start or the
  * zone cannot be read. Whether it is in range is the caller's to check.
  */
 export function clockOffsetMinutes(startAt: string, timezone: string, at: string): number | null {
-  const start = Date.parse(startAt);
+  const start = storedInstant(startAt);
   const wall = parseWallTime(at);
-  if (Number.isNaN(start) || wall === null) return null;
+  if (start === null || wall === null) return null;
   const offset = zoneOffsetAt(timezone, wall.date, wall.time);
   if (offset === null) return null;
-  const instant = Date.parse(`${wall.date}T${wall.time}:${wall.seconds}${offset}`);
-  if (Number.isNaN(instant)) return null;
-  return Math.round((instant - start) / 60_000);
+  const typed = storedInstant(`${wall.date}T${wall.time}:${wall.seconds}${offset}`);
+  return typed && Math.round((typed.epochMilliseconds - start.epochMilliseconds) / 60_000);
 }
 
 /** The run-time columns of a `tasks` row. */

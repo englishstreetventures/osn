@@ -116,6 +116,47 @@ describe("createProfile", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("makes each new profile younger than every one the account holds", () => {
+    const { layer, sqlite } = createTestLayerWithSqlite();
+    return Effect.gen(function* () {
+      const { profile: main, accountId } = yield* setupAccount("young@test.com", "young");
+      const ahead = toEpochSeconds(now()) + 60;
+      sqlite.run("UPDATE users SET created_at = ? WHERE id = ?", [ahead, main.id]);
+
+      const second = yield* profile.createProfile(accountId, "young_two");
+      const third = yield* profile.createProfile(accountId, "young_three");
+
+      expect(
+        sqlite
+          .query(
+            "SELECT id, created_at AS at FROM users WHERE account_id = ? ORDER BY created_at, id",
+          )
+          .all(accountId),
+      ).toEqual([
+        { id: main.id, at: ahead },
+        { id: second.id, at: ahead + 1 },
+        { id: third.id, at: ahead + 2 },
+      ]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("dates a new profile by the clock when that is later than the account's others", () => {
+    const { layer, sqlite } = createTestLayerWithSqlite();
+    return Effect.gen(function* () {
+      const { profile: main, accountId } = yield* setupAccount("clock@test.com", "clocked");
+      sqlite.run("UPDATE users SET created_at = 1000 WHERE id = ?", [main.id]);
+      const before = toEpochSeconds(now());
+
+      const second = yield* profile.createProfile(accountId, "clocked_two");
+
+      const { at } = sqlite
+        .query("SELECT created_at AS at FROM users WHERE id = ?")
+        .get(second.id) as { at: number };
+      expect(at).toBeGreaterThanOrEqual(before);
+      expect(at).toBeLessThanOrEqual(toEpochSeconds(now()));
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("creates profile without displayName", () =>
     Effect.gen(function* () {
       const { accountId } = yield* setupAccount("bob@test.com", "bob");
@@ -421,58 +462,6 @@ describe("deleteProfile", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.live(
-    "a delete of the default landing after another profile is made the default keeps that one",
-    () => {
-      const { queries, layer } = heldLayer();
-      return Effect.gen(function* () {
-        const { profile: main, accountId } = yield* setupAccount("swap@test.com", "swapuser");
-        const older = yield* profile.createProfile(accountId, "swap_older");
-        const chosen = yield* profile.createProfile(accountId, "swap_chosen");
-        yield* setCreatedAt(older.id, "2026-01-01T00:00:00Z");
-
-        const batch = queries.hold(/^delete from "connections"/);
-        const deleting = yield* Effect.forkChild(
-          Effect.result(profile.deleteProfile(accountId, main.id)),
-        );
-        yield* Effect.promise(() => batch.reached);
-        yield* profile.setDefaultProfile(accountId, chosen.id);
-        batch.release();
-
-        expect(yield* Fiber.join(deleting)).toMatchObject({
-          _tag: "Success",
-          success: { defaultProfileId: chosen.id },
-        });
-        expect(yield* defaultRows(accountId)).toEqual({ [older.id]: false, [chosen.id]: true });
-      }).pipe(Effect.provide(layer));
-    },
-  );
-
-  it.live(
-    "making a profile the default while it is deleted leaves the old default in place",
-    () => {
-      const { queries, layer } = heldLayer();
-      return Effect.gen(function* () {
-        const { profile: main, accountId } = yield* setupAccount("gone@test.com", "goneuser");
-        const gone = yield* profile.createProfile(accountId, "gone_alt");
-
-        const clear = queries.hold(/^update "users" set "is_default"/);
-        const choosing = yield* Effect.forkChild(
-          Effect.result(profile.setDefaultProfile(accountId, gone.id)),
-        );
-        yield* Effect.promise(() => clear.reached);
-        yield* profile.deleteProfile(accountId, gone.id);
-        clear.release();
-
-        expect(yield* Fiber.join(choosing)).toMatchObject({
-          _tag: "Failure",
-          failure: { _tag: "AuthError", message: "Profile not found" },
-        });
-        expect(yield* defaultRows(accountId)).toEqual({ [main.id]: true });
-      }).pipe(Effect.provide(layer));
-    },
-  );
-
   it.effect("fails with nonexistent profile", () =>
     Effect.gen(function* () {
       const { accountId } = yield* setupAccount("delnone@test.com", "delnone");
@@ -483,44 +472,230 @@ describe("deleteProfile", () => {
   );
 });
 
-describe("setDefaultProfile", () => {
-  it.effect("sets a new default profile and clears the old one", () =>
-    Effect.gen(function* () {
-      const { profile: main, accountId } = yield* setupAccount("def@test.com", "defuser");
-      const alt = yield* profile.createProfile(accountId, "def_alt");
+describe("deleteProfile and what named the profile", () => {
+  type Written = Parameters<NonNullable<Parameters<typeof profile.deleteProfile>[2]>>[0];
 
-      const result = yield* profile.setDefaultProfile(accountId, alt.id);
-      expect(result.id).toBe(alt.id);
-      expect(result.handle).toBe("def_alt");
-      expect(yield* defaultRows(accountId)).toEqual({ [main.id]: false, [alt.id]: true });
-    }).pipe(Effect.provide(createTestLayer())),
-  );
+  const setup = () => {
+    const { db, sqlite, email } = createTestLayerWithSqlite();
+    const queries = holdQueries(db);
+    const layer = Layer.merge(Layer.succeed(Db, { db: queries.db }), email.layer);
+    const consent = (id: string, accountId: string, profileId: string, clientId: string) =>
+      sqlite.run(
+        `INSERT INTO oauth_consents (id, account_id, client_id, profile_id, scope, granted_at)
+         VALUES (?, ?, ?, ?, 'openid', 1)`,
+        [id, accountId, clientId, profileId],
+      );
+    const code = (id: string, accountId: string, profileId: string) =>
+      sqlite.run(
+        `INSERT INTO oauth_authorization_codes
+           (id, client_id, account_id, profile_id, redirect_uri, scope, code_challenge,
+            auth_time, expires_at, created_at)
+         VALUES (?, 'cid_one', ?, ?, 'https://app.test/callback', 'openid', 'challenge', 1, 2, 1)`,
+        [id, accountId, profileId],
+      );
+    const idsIn = (table: "oauth_consents" | "oauth_authorization_codes" | "users") =>
+      sqlite
+        .query<{ id: string }, []>(`SELECT id FROM ${table} ORDER BY id`)
+        .all()
+        .map((row) => row.id);
+    const told: Written[] = [];
+    const onWritten = (written: Written) =>
+      Effect.sync(() => {
+        told.push(written);
+      });
+    return { sqlite, layer, hold: queries.hold, consent, code, idsIn, told, onWritten };
+  };
 
-  it.effect("succeeds when target is already default (idempotent)", () =>
+  const three = (h: ReturnType<typeof setup>, handle: string) =>
     Effect.gen(function* () {
-      const { profile: main, accountId } = yield* setupAccount("idem@test.com", "idemuser");
-      const result = yield* profile.setDefaultProfile(accountId, main.id);
-      expect(result.id).toBe(main.id);
-    }).pipe(Effect.provide(createTestLayer())),
-  );
+      const { profile: main, accountId } = yield* setupAccount(`${handle}@test.com`, handle);
+      const gone = yield* profile.createProfile(accountId, `${handle}_gone`);
+      const kept = yield* profile.createProfile(accountId, `${handle}_kept`);
+      const { profile: stranger } = yield* setupAccount(`${handle}s@test.com`, `${handle}s`);
+      h.consent("ocs_gone_one", accountId, gone.id, "cid_one");
+      h.consent("ocs_gone_two", accountId, gone.id, "cid_two");
+      h.consent("ocs_kept", accountId, kept.id, "cid_three");
+      h.consent("ocs_stranger", stranger.accountId, stranger.id, "cid_four");
+      h.code("code_gone", accountId, gone.id);
+      h.code("code_kept", accountId, kept.id);
+      const sorted = (written: Written | undefined) =>
+        written && {
+          ...written,
+          consentsOf: written.consentsOf.toSorted(),
+          otherProfileIds: written.otherProfileIds.toSorted(),
+        };
+      const named = {
+        consentsOf: ["cid_one", "cid_two"],
+        otherProfileIds: [main.id, kept.id].toSorted(),
+      };
+      return { main, gone, kept, accountId, sorted, named };
+    });
 
-  it.effect("cannot set default for profile on different account", () =>
-    Effect.gen(function* () {
-      const { accountId: rt1 } = yield* setupAccount("sdef1@test.com", "sdef1");
-      const { profile: other } = yield* setupAccount("sdef2@test.com", "sdef2");
-      const error = yield* Effect.flip(profile.setDefaultProfile(rt1, other.id));
+  it.effect("deletes its consents and codes alone, and reports them once it has gone", () => {
+    const h = setup();
+    return Effect.gen(function* () {
+      const { main, gone, accountId, sorted, named } = yield* three(h, "tell");
+
+      expect(yield* profile.deleteProfile(accountId, gone.id, h.onWritten)).toEqual({
+        defaultProfileId: main.id,
+      });
+
+      expect(h.idsIn("users")).not.toContain(gone.id);
+      expect(h.idsIn("oauth_consents")).toEqual(["ocs_kept", "ocs_stranger"]);
+      expect(h.idsIn("oauth_authorization_codes")).toEqual(["code_kept"]);
+      expect(h.told.map(sorted)).toEqual([{ outcome: "deleted", ...named }]);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.effect("leaves them, and reports nothing, when the profile owns an organisation", () => {
+    const h = setup();
+    return Effect.gen(function* () {
+      const { gone, accountId } = yield* three(h, "owns");
+      yield* org.createOrganisation(gone.id, "ownsclub", "Owns Club");
+
+      const error = yield* Effect.flip(profile.deleteProfile(accountId, gone.id, h.onWritten));
+
       expect(error._tag).toBe("AuthError");
-      expect(error.message).toContain("does not belong to this account");
-    }).pipe(Effect.provide(createTestLayer())),
+      expect(h.idsIn("oauth_consents")).toHaveLength(4);
+      expect(h.idsIn("oauth_authorization_codes")).toEqual(["code_gone", "code_kept"]);
+      expect(h.told).toEqual([]);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.each([
+    ["comes to own an organisation", "owner"],
+    ["becomes the account's last", "last"],
+  ] as const)(
+    "leaves them, and reports nothing, when the profile %s between the read and the write",
+    (_, why) => {
+      const h = setup();
+      return Effect.runPromise(
+        Effect.gen(function* () {
+          const { main, gone, kept, accountId } = yield* three(h, "late");
+          const batch = h.hold(/^delete from "connections"/);
+          const deleting = yield* Effect.forkChild(
+            Effect.result(profile.deleteProfile(accountId, gone.id, h.onWritten)),
+          );
+          yield* Effect.promise(() => batch.reached);
+          if (why === "owner") {
+            h.sqlite.run(
+              `INSERT INTO organisations (id, handle, name, owner_id, created_at, updated_at)
+             VALUES ('org_late', 'lateclub', 'Late', ?, 0, 0)`,
+              [gone.id],
+            );
+          } else {
+            h.sqlite.run("DELETE FROM oauth_consents WHERE profile_id = ?", [kept.id]);
+            h.sqlite.run("DELETE FROM oauth_authorization_codes WHERE profile_id = ?", [kept.id]);
+            h.sqlite.run("DELETE FROM users WHERE id IN (?, ?)", [main.id, kept.id]);
+          }
+          batch.release();
+
+          expect(yield* Fiber.join(deleting)).toMatchObject({
+            _tag: "Failure",
+            failure: { _tag: "AuthError" },
+          });
+          expect(h.idsIn("users")).toContain(gone.id);
+          expect(h.idsIn("oauth_consents")).toEqual(
+            expect.arrayContaining(["ocs_gone_one", "ocs_gone_two"]),
+          );
+          expect(h.idsIn("oauth_authorization_codes")).toContain("code_gone");
+          expect(h.told).toEqual([]);
+        }).pipe(Effect.provide(h.layer)),
+      );
+    },
   );
 
-  it.effect("fails with nonexistent profile", () =>
-    Effect.gen(function* () {
-      const { accountId } = yield* setupAccount("sdefnone@test.com", "sdefnone");
-      const error = yield* Effect.flip(profile.setDefaultProfile(accountId, "usr_000000000000"));
-      expect(error._tag).toBe("AuthError");
-      expect(error.message).toBe("Profile not found");
-    }).pipe(Effect.provide(createTestLayer())),
+  it.each([
+    [
+      "unknown, when the write fails and its row stands",
+      `CREATE TRIGGER refuse_delete BEFORE DELETE ON users
+       BEGIN SELECT RAISE(ABORT, 'refused by test'); END;`,
+      "unknown",
+    ],
+    [
+      "deleted, when the write fails after its row has gone",
+      `CREATE TRIGGER fail_default BEFORE UPDATE OF is_default ON users
+       BEGIN SELECT RAISE(ABORT, 'refused by test'); END;`,
+      "deleted",
+    ],
+  ] as const)("reports the profile %s", (_, fault, outcome) => {
+    const h = setup();
+    return Effect.runPromise(
+      Effect.gen(function* () {
+        const { main, gone, accountId, sorted, named } = yield* three(h, "fault");
+        h.sqlite.run("UPDATE users SET is_default = 0 WHERE id = ?", [main.id]);
+        h.sqlite.run(fault);
+
+        const error = yield* Effect.flip(profile.deleteProfile(accountId, gone.id, h.onWritten));
+
+        expect(error._tag).toBe("DatabaseError");
+        expect(h.idsIn("users").includes(gone.id)).toBe(outcome === "unknown");
+        expect(h.told.map(sorted)).toEqual([{ outcome, ...named }]);
+      }).pipe(Effect.provide(h.layer)),
+    );
+  });
+
+  it.live("reports the profile unknown, when the write fails and its row cannot be read", () => {
+    const h = setup();
+    return Effect.gen(function* () {
+      const { gone, accountId, sorted, named } = yield* three(h, "blind");
+      const lastWrite = h.hold(/^update "users"/);
+      const deleting = yield* Effect.forkChild(
+        Effect.result(profile.deleteProfile(accountId, gone.id, h.onWritten)),
+      );
+      yield* Effect.promise(() => lastWrite.reached);
+      h.sqlite.run("ALTER TABLE users RENAME COLUMN id TO away");
+      lastWrite.release();
+
+      expect(yield* Fiber.join(deleting)).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "DatabaseError" },
+      });
+      expect(h.told.map(sorted)).toEqual([{ outcome: "unknown", ...named }]);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.live("reports the consents its write deleted, when one moves to another profile first", () => {
+    const h = setup();
+    return Effect.gen(function* () {
+      const { gone, kept, accountId, sorted, named } = yield* three(h, "moveoff");
+      const batch = h.hold(/^delete from "connections"/);
+      const deleting = yield* Effect.forkChild(
+        profile.deleteProfile(accountId, gone.id, h.onWritten),
+      );
+      yield* Effect.promise(() => batch.reached);
+      h.sqlite.run("UPDATE oauth_consents SET profile_id = ? WHERE id = 'ocs_gone_one'", [kept.id]);
+      batch.release();
+      yield* Fiber.join(deleting);
+
+      expect(h.idsIn("oauth_consents")).toEqual(["ocs_gone_one", "ocs_kept", "ocs_stranger"]);
+      expect(h.told.map(sorted)).toEqual([
+        { ...named, outcome: "deleted", consentsOf: ["cid_two"] },
+      ]);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.live(
+    "reports the consents its write deleted, when one comes to name the profile first",
+    () => {
+      const h = setup();
+      return Effect.gen(function* () {
+        const { gone, accountId, sorted, named } = yield* three(h, "moveon");
+        const batch = h.hold(/^delete from "connections"/);
+        const deleting = yield* Effect.forkChild(
+          profile.deleteProfile(accountId, gone.id, h.onWritten),
+        );
+        yield* Effect.promise(() => batch.reached);
+        h.sqlite.run("UPDATE oauth_consents SET profile_id = ? WHERE id = 'ocs_kept'", [gone.id]);
+        batch.release();
+        yield* Fiber.join(deleting);
+
+        expect(h.idsIn("oauth_consents")).toEqual(["ocs_stranger"]);
+        expect(h.told.map(sorted)).toEqual([
+          { ...named, outcome: "deleted", consentsOf: ["cid_one", "cid_three", "cid_two"] },
+        ]);
+      }).pipe(Effect.provide(h.layer));
+    },
   );
 });
 

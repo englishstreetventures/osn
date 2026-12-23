@@ -22,8 +22,8 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 import { cancelButton } from "../../../../shared/ui/tests/test-support/cancel-button";
 import CreateWeddingForm from "../../src/components/CreateWeddingForm";
 import { FilterSearch, FilterSelect } from "../../src/components/FilterField";
-import DesignPicker from "../../src/components/invite/DesignPicker";
 import EnvelopePicker from "../../src/components/invite/EnvelopePicker";
+import FramePicker from "../../src/components/invite/FramePicker";
 import RemintPanel from "../../src/components/RemintPanel";
 import SecurityPanel from "../../src/components/SecurityPanel";
 
@@ -128,14 +128,14 @@ describe("a picker card", () => {
     return ringSpread(card);
   }
 
-  it("goes halfway over a design's radio, and not over its padding or its preview link", async () => {
+  it("goes halfway over a frame's radio, and not over its padding or its preview link", async () => {
     render(() => (
-      <DesignPicker
+      <FramePicker
         entitlements={[]}
         currentId="classic"
         saving={false}
         onSelect={() => {}}
-        previewHref={(id) => `https://invites.test/?design=${id}`}
+        previewHref={(id) => `https://invites.test/?frame=${id}`}
       />
     ));
     const radio = screen.getByRole("radio", { name: /Gala/ });

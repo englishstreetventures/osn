@@ -1,5 +1,17 @@
 # @shared/ui
 
+## 0.31.3
+
+### Patch Changes
+
+- 6a0b785: A focused `Input`, `Select` or `Textarea` on the ground fill draws an outline in a Windows contrast theme, which drops the ring.
+
+## 0.31.2
+
+### Patch Changes
+
+- 7722c87: Cire host and vendor portals: the new brand's colours. Dark mode takes the brand sheet's near-black green and its gold. Light mode takes its ivory, with near-black green ink, and gold replaces the greens that acted as accents: attending chairs, picked households, pressed buttons, holder ticks, the run sheet's own-row bar and the focus ring.
+
 ## 0.31.1
 
 ### Patch Changes

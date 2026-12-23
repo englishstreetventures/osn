@@ -1,10 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
+import { Temporal } from "@shared/temporal";
+
 import type { RunSheetEventItem, RunSheetItem, RunSheetTaskItem } from "../../src/lib/run-sheet";
 import { RUN_SHEET_CSV_HEADER, runSheetCsvRows } from "../../src/lib/run-sheet-csv";
 
 const SYDNEY = "Australia/Sydney";
-const MADE = new Date("2099-06-20T00:05:00Z");
+const MADE = Temporal.Instant.from("2099-06-20T00:05:00Z");
 
 const event = (over: Partial<RunSheetEventItem> = {}): RunSheetEventItem => ({
   kind: "event",
@@ -276,6 +278,28 @@ describe("run-sheet.csv: a run of show across a clock change", () => {
     expect(rows.map((row) => cells(row, "Starts", "Time Zone"))).toEqual([
       ["2099-04-04 23:30", "Australia/Sydney (UTC+11:00)"],
       ["2099-04-05 04:00", "Australia/Sydney (UTC+10:00)"],
+    ]);
+  });
+
+  it.each([
+    ["first", "+11:00"],
+    ["second", "+10:00"],
+  ])("follows an event in the %s pass of a repeated hour", (_pass, offset) => {
+    const rows = rowsOf([
+      event({
+        startAt: `2099-04-05T02:15:00${offset}`,
+        runOfShow: [
+          { time: "02:45", label: "First dance" },
+          { time: "04:00", label: "Pack down" },
+          { time: "01:00", label: "Hand back keys" },
+        ],
+      }),
+    ]);
+    expect(rows.map((row) => cells(row, "Starts", "Time Zone"))).toEqual([
+      ["2099-04-05 02:15", `Australia/Sydney (UTC${offset})`],
+      ["2099-04-05 02:45", `Australia/Sydney (UTC${offset})`],
+      ["2099-04-05 04:00", "Australia/Sydney (UTC+10:00)"],
+      ["2099-04-06 01:00", "Australia/Sydney (UTC+10:00)"],
     ]);
   });
 });

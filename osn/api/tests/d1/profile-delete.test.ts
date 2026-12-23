@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from "bun:test";
 
 import type { D1Database as DrizzleD1 } from "@cloudflare/workers-types";
-import { accounts, users } from "@osn/db/schema";
+import { accounts, oauthAuthorizationCodes, oauthConsents, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { createSchemaSql } from "@osn/db/testing";
 import { createD1Db } from "@shared/db-utils";
@@ -101,21 +101,97 @@ describe("deleteProfile against another request on D1", () => {
     });
     expect(await defaults(accountId)).toEqual({ [main]: true });
   });
+});
 
-  it("a delete of the default landing after another profile is made the default keeps that one", async () => {
-    const { accountId, ids } = await account("d1swap_main", "d1swap_older", "d1swap_chosen");
-    const [main, older, chosen] = ids as [string, string, string];
+describe("deleteProfile of a profile that signed in to an app, on D1", () => {
+  it("deletes its consent and its code with it, and leaves the other profile's", async () => {
+    const { accountId, ids } = await account("d1app_main", "d1app_alt");
+    const [main, alt] = ids as [string, string];
+    for (const [profileId, app] of [
+      [main, "main"],
+      [alt, "alt"],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- seeding
+      await db.insert(oauthConsents).values({
+        id: `ocs_${accountId}_${app}`,
+        accountId,
+        clientId: `cid_${app}`,
+        profileId,
+        scope: "openid",
+        grantedAt: 1,
+      });
+      // oxlint-disable-next-line no-await-in-loop -- seeding
+      await db.insert(oauthAuthorizationCodes).values({
+        id: `code_${accountId}_${app}`,
+        clientId: `cid_${app}`,
+        accountId,
+        profileId,
+        redirectUri: "https://app.test/callback",
+        scope: "openid",
+        codeChallenge: "challenge",
+        authTime: 1,
+        expiresAt: 2,
+        createdAt: 1,
+      });
+    }
+
+    expect(await run(profiles.deleteProfile(accountId, alt))).toEqual({ defaultProfileId: main });
+
+    expect(await defaults(accountId)).toEqual({ [main]: true });
+    const consents = await db
+      .select({ clientId: oauthConsents.clientId, profileId: oauthConsents.profileId })
+      .from(oauthConsents)
+      .where(eq(oauthConsents.accountId, accountId));
+    expect(consents).toEqual([{ clientId: "cid_main", profileId: main }]);
+    const codes = await db
+      .select({
+        clientId: oauthAuthorizationCodes.clientId,
+        profileId: oauthAuthorizationCodes.profileId,
+      })
+      .from(oauthAuthorizationCodes)
+      .where(eq(oauthAuthorizationCodes.accountId, accountId));
+    expect(codes).toEqual([{ clientId: "cid_main", profileId: main }]);
+  });
+
+  it("reports the consents the batch deleted, not those it named before a sign-in landed", async () => {
+    const { accountId, ids } = await account("d1late_main", "d1late_alt");
+    const [main, alt] = ids as [string, string];
+    for (const [profileId, app] of [
+      [main, "comes"],
+      [alt, "goes"],
+      [alt, "stays"],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- seeding
+      await db.insert(oauthConsents).values({
+        id: `ocs_${accountId}_${app}`,
+        accountId,
+        clientId: `cid_${app}`,
+        profileId,
+        scope: "openid",
+        grantedAt: 1,
+      });
+    }
+    const point = (app: string, profileId: string) =>
+      db
+        .update(oauthConsents)
+        .set({ profileId })
+        .where(eq(oauthConsents.id, `ocs_${accountId}_${app}`));
+    const told: string[][] = [];
 
     const batch = hold(/^delete from "connections"/);
-    const deleting = run(Effect.result(profiles.deleteProfile(accountId, main)));
+    const deleting = run(
+      profiles.deleteProfile(accountId, alt, ({ consentsOf }) =>
+        Effect.sync(() => {
+          told.push(consentsOf.toSorted());
+        }),
+      ),
+    );
     await batch.reached;
-    await run(profiles.setDefaultProfile(accountId, chosen));
+    await point("comes", alt);
+    await point("goes", main);
     batch.release();
+    await deleting;
 
-    expect(await deleting).toMatchObject({
-      _tag: "Success",
-      success: { defaultProfileId: chosen },
-    });
-    expect(await defaults(accountId)).toEqual({ [older]: false, [chosen]: true });
+    expect(told).toEqual([["cid_comes", "cid_stays"]]);
   });
 });

@@ -1,6 +1,6 @@
 ---
 title: Agent tooling
-description: How this repository configures coding agents — where sessions start, messages between sessions, code search with LSP and git grep, polling GitHub within its API quota, skills and their evals, third-party skills, subagent definitions, committed settings, deny rules, the guard hook, the Stop check, the mods in .claude/mods, and the vendored trees agents must not edit
+description: How this repository configures coding agents — where sessions start, messages between sessions, the merge desk that cleans up after a merge, code search with LSP and git grep, polling GitHub within its API quota, skills and their evals, third-party skills, subagent definitions, committed settings, deny rules, the guard hook, the Stop check, the mods in .claude/mods, and the vendored trees agents must not edit
 tags: [convention, agents, tooling]
 related:
   - "[[house-lint-rules]]"
@@ -8,7 +8,7 @@ related:
   - "[[contributing]]"
   - "[[wiki-search]]"
   - "[[review-findings]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-24
 ---
 
 # Agent tooling
@@ -19,7 +19,7 @@ last-reviewed: 2026-12-22
 
 Locally the repository is the bare `~/.work/osn.git`, and every worktree — `main/` among them — is a subdirectory of it. The parent is not a worktree: it has no `AGENTS.md`, no `.claude/settings.json` and no skills, so a session started there gets no hooks and no instructions, and nothing says so. Moving afterwards does not help, because Claude Code reads project settings from the directory the session started in. Git there has no working tree, so `status`, `add`, `checkout` and `stash` exit 128 with `fatal: this operation must be run in a work tree`.
 
-`bun run scripts/bootstrap-bare-root.ts` (part of `scripts/setup.sh`) writes a `SessionStart` hook into that directory saying so, and links its `.claude/skills` to `main`'s. It is idempotent and never overwrites a settings file it did not write. It writes each file by an atomic rename, because Claude Code writes every worktree session's approvals into the `settings.local.json` beside it at the same time. It resolves paths with `realpath` before comparing them, since macOS resolves `/tmp` to `/private/tmp` and git reports whichever form it was given.
+`bun run scripts/bootstrap-bare-root.ts` (part of `scripts/setup.sh`) writes a `SessionStart` hook into that directory saying so, links its `.claude/skills` to `main`'s, and creates the `claude-mods` worktree when it is missing ([[#Mods]]). It is idempotent and never overwrites a settings file it did not write. It writes each file by an atomic rename, because Claude Code writes every worktree session's approvals into the `settings.local.json` beside it at the same time. It resolves paths with `realpath` before comparing them, since macOS resolves `/tmp` to `/private/tmp` and git reports whichever form it was given.
 
 Every worktree on the machine runs the same commands — `bun src/local.ts` servers, `wrangler dev`, `astro dev`, the `sleep` in `scripts/wait-pr.sh` — often from other sessions at the same time. So a session stops a process it started by the PID it recorded when it started it (`cmd & echo $! > <file>`, then `kill $(cat <file>)`), never with `pkill -f <pattern>`, which matches another worktree's process just as well.
 
@@ -75,7 +75,10 @@ The owner's Claude Code configs turn on Claude Code's OS sandbox for Bash: write
 - `$TMPDIR` is a sandbox-only directory inside and `/var/folders/…/T/` outside, so a file one command writes to `$TMPDIR` outside the sandbox is not where a sandboxed command reads `$TMPDIR`, and a stale file of the same name from another session may sit there instead. A `cd "$TMPDIR/…"` that fails for the same reason leaves the next command in the worktree. Read a file back from a command that runs where it was written, or write it to a gitignored path in the worktree.
 - Bash cannot write `.claude/settings.json`, `.claude/skills/` or `.claude/agents/`, so `sed -i`, `python` or a redirect into them fails with `Operation not permitted`. Edit them with the Edit tool.
 - `bun scripts/stop-check.ts --check .` fails there with `lint: vendored plugin check failed` (`diff: /dev/fd/63: Operation not permitted`): `scripts/verify-vendored.sh` compares through process substitution, which reads `/dev/fd`. Run it outside the sandbox.
+- `bunx --bun vitest` runs on Node there, not Bun, and nothing says so. Suites that load `bun:sqlite`, or that need Bun's own `Temporal` ([[dates-and-times]]), then fail, and a pass says nothing about Bun. From the package's folder, `bun --bun node_modules/.bin/vitest run` keeps the workers on Bun inside the sandbox. A suite that writes to `~/.alchemy` or signs a git commit still fails there; run that one outside, on a branch you wrote or have read.
 - A hook (the guard, the Stop check) runs outside the sandbox.
+
+*Measured 2026-12-24 — the unit suite of `shared/temporal` in the macOS sandbox, Bun 1.5.0: `bunx --bun vitest run` failed 12 of 40 tests; `bun --bun node_modules/.bin/vitest run` passed all 40.*
 
 ### The Stop check
 
@@ -107,14 +110,13 @@ Its state lives beside the transcript Claude Code hands the hook, as `<transcrip
 
 *Measured 2026-10-26 — the three commands run in turn from the repository root in a cloud container: lint 7.0 s, `fmt:check` 0.5 s, the warning ceiling 18.6 s.*
 
-**Loading them.** Claude Code loads a folder of plugins named in `CLAUDE_CODE_PLUGIN_DIRS`, read from the process environment or the `env` block of the user settings file, never from a project's settings. The user settings file is `$CLAUDE_CONFIG_DIR/settings.json`, which is `~/.claude/settings.json` only when `CLAUDE_CONFIG_DIR` is unset; a machine that runs Claude Code under several config directories needs the entry in each one's `settings.json`. Give the mods a detached worktree of their own, used for nothing else, at `refs/remotes/origin/main`:
+**Loading them.** Claude Code loads a folder of plugins named in `CLAUDE_CODE_PLUGIN_DIRS`, read from the process environment or the `env` block of the user settings file, never from a project's settings. The user settings file is `$CLAUDE_CONFIG_DIR/settings.json`, which is `~/.claude/settings.json` only when `CLAUDE_CONFIG_DIR` is unset; a machine that runs Claude Code under several config directories needs the entry in each one's `settings.json`.
 
-```bash
-git -C ~/.work/osn.git fetch origin "+refs/heads/main:refs/remotes/origin/main"
-git -C ~/.work/osn.git worktree add --detach ~/.work/osn.git/claude-mods refs/remotes/origin/main
-```
+The mods load from a detached worktree of their own, `~/.work/osn.git/claude-mods`, used for nothing else. `bash scripts/setup.sh` creates it at `refs/remotes/origin/main` when it is missing, also after someone deleted or emptied the folder by hand, and never moves or changes one that is there. The step is `bun run scripts/bootstrap-bare-root.ts`, which can be run alone; inside the Bash sandbox git cannot create a worktree, and the script says `mods: refused`.
 
-Then add its `.claude/mods` to `CLAUDE_CODE_PLUGIN_DIRS` in that settings file, in fish; run it once per config directory, with `CLAUDE_CONFIG_DIR` set to each. The `jq` program keeps any folders the variable already names, appends this one after a `:`, and adds nothing when it is already there:
+Claude Code says nothing when a folder in `CLAUDE_CODE_PLUGIN_DIRS` does not exist: the mods just do not load. So setup also reads the `settings.json` of `$CLAUDE_CONFIG_DIR`, `~/.claude` and each `~/.claude-*`, and prints a warning naming the file for each missing folder. It never edits those files.
+
+Add its `.claude/mods` to `CLAUDE_CODE_PLUGIN_DIRS` in that settings file, in fish; run it once per config directory, with `CLAUDE_CONFIG_DIR` set to each. The `jq` program keeps any folders the variable already names, appends this one after a `:`, and adds nothing when it is already there:
 
 ```fish
 set f (set -q CLAUDE_CONFIG_DIR; and echo $CLAUDE_CONFIG_DIR; or echo ~/.claude)/settings.json
@@ -170,15 +172,45 @@ Both are covered by `bun run test:scripts` ([`prep-pr-preflight.test.ts`](../../
 
 ## Messages between sessions
 
-Sessions on one Claude account and one machine can reach each other. `ListAgents` prints this session's own name and ref on its first line, then one row for each peer: `<name> [<ref>] · bg · idle|busy|shell · started …`. `SendMessage`, a deferred tool loaded with `ToolSearch` `select:SendMessage`, delivers a message to a row. Sessions under another of the owner's accounts, on another machine or in the cloud are not listed while Remote Control is off.
+Sessions on one Claude account and one machine can reach each other. `ListAgents` prints this session's own name and ref on its first line, then one row for each peer: `<name> [<ref>] · bg · idle|busy|waiting|shell · started …`. `SendMessage`, a deferred tool loaded with `ToolSearch` `select:SendMessage`, delivers a message to a row. Sessions under another of the owner's accounts, on another machine or in the cloud are not listed while Remote Control is off.
 
-- **A session's name changes after it starts; its ref stays.** A session starts out named by its prompt text and is renamed minutes later. So the board's Held by carries the ref ([[github-issues-setup]]), and a sender matches that ref to a row of a listing it has just read. The ref is measured only within one run: whether it outlives a resumed or restarted session is not known, and a ref that matches no row means there is no one to message.
+- **A session's name changes after it starts; its ref stays until the session restarts.** A session starts out named by its prompt text and is renamed minutes later. So the board's Held by carries the ref ([[github-issues-setup]]), and a sender matches that ref to a row of a listing it has just read. A resumed or restarted session gets a new ref, so a ref that matches no row means there is no one to message. The CLI's `id`, the name of the session's folder in `$CLAUDE_JOB_DIR`, stays the same.
 - **A message wakes an idle session and costs it a turn.** It arrives there as a turn in its conversation, marked as coming from another session.
 - **Delivery is not reading.** A session in another permission mode holds the message for its owner, and a busy one reads it at its next tool round. No reply is not agreement.
 
 *Measured 2026-12-22 — two `ListAgents` calls some minutes apart in one background session (11 peers listed; the session's name changed, its ref `6323c0` did not), and one `SendMessage` to an idle background peer, which replied in about two minutes and said the message "arrived as a turn in my conversation".*
 
+*Measured 2026-12-23 — one background session before and after an overnight resume: its ref went from `c7ec43` to `9c88f7`, its CLI `id` did not change.*
+
 When a session sends a message, to whom and what it may say are in `next-batch` §Message the holder; the rule itself is in `AGENTS.md` §How work runs. A message only informs: the owner's word still decides a rebase or a restack ([[stacked-prs#Rebasing a stack]]).
+
+One message goes to many sessions at once. The owner types `/afk` ([SKILL.md](../../.claude/skills/afk/SKILL.md)), and that session tells the others it can reach that they are away: hold questions, take a default only where the choice is the session's own and can be undone, keep the open questions in `$CLAUDE_JOB_DIR/tmp/afk.md`, the session's own scratch folder, because a session isolated in a worktree is refused writes to any other checkout. It changes how a session asks, never what it may do. `/active` ([SKILL.md](../../.claude/skills/active/SKILL.md)) reads those files, lists the questions by session, and tells sessions still at work that the owner is back. Both are marked `disable-model-invocation`, so the Skill tool will not start them for an agent.
+
+`ListAgents` shows a session that stopped on a question as idle, the same as one that finished. `claude agents --json --all` tells them apart: `blocked` waits on the owner, `done` has finished. Run inside the sandbox it cannot see other sessions' processes and prints `failed` for one that is working, so take busy and waiting from `ListAgents`.
+
+*Measured 2026-12-23 — `claude agents --json --all`, Claude Code 2.1.356, inside and outside the sandbox: of 9 idle sessions, 5 were `blocked` and 4 `done`; 3 live sessions read `failed` inside it.*
+
+## The merge desk
+
+[`scripts/merge-desk.ts`](../../scripts/merge-desk.ts) finishes what a merge leaves behind, so neither a session nor the owner has to notice the merge. A launchd job on the owner's Mac, `social.osn.merge-desk`, runs it every 2 minutes for every Claude account on that machine (each `~/.claude` or `~/.claude-*` folder). Remote sessions have no desk.
+
+| Command | Does |
+|---|---|
+| `bun scripts/merge-desk.ts status` | Prints the last good pass, what needs the owner, and which worktrees wait on a session |
+| `bun scripts/merge-desk.ts tick --dry-run` | Prints what a pass would do, and changes nothing |
+| `bun scripts/merge-desk.ts install`, `uninstall` | Copies the script GitHub's `main` holds to the desk's folder and loads the launchd job, or removes the job. The owner runs these, outside the sandbox |
+
+When a pull request from this repository lands on `main`, by itself or through the stack it is part of, a pass does three things:
+
+- **Worktree.** It copies the worktree's ignored files to `worktree-archive-<date>/` in its own folder (below), then removes the worktree and its local branch. Files in a folder that a build or a test writes (`GENERATED` in the script: `node_modules`, `dist`, `e2e-artifacts`, `.local-billing` and the like) are not copied. It leaves alone `main`, a detached or locked worktree, one with anything in `git status`, one with another worktree or a committed repository inside it, and one whose HEAD is not the commit GitHub merged. To keep a merged worktree, lock it: `git worktree lock <dir>`.
+- **`Closes` lines.** Five minutes after the merge it closes each issue they name, in either repository, that is still open and that nobody has closed or reopened since the merge.
+- **The session.** It wakes the session that opened the pull request, unless that session was active after the merge. A live session is stopped and resumed under the same id, because resuming a live one starts a copy. It never wakes one that is working, was stopped, waits on the owner or is open in a terminal.
+
+A worktree waits while a session that used it has been active in the last 24 hours, whether or not its process still runs. A session used it when it opened the pull request, its folder is inside the worktree, or one of its tool calls named the worktree's path.
+
+What it cannot settle goes on one list, which `status` prints, and a new entry raises one Mac notification. The session and job files it reads are Claude Code's own and undocumented: when one lacks a field the desk needs, or an account folder has gone, it removes and wakes nothing and says so on the list. The log holds the sha of every branch it deleted.
+
+The job runs outside the sandbox, so everything it trusts is in `~/Library/Application Support/osn-merge-desk/`, which the sandbox lets no session write: the script it runs, its state, its lock, its logs and the archives. A merged change to the script therefore does nothing until the owner runs `install` again; the list says when `main` has another version. A sandboxed session can run `status` and `tick --dry-run`, not a real pass. [`scripts/tests/merge-desk.cli.test.ts`](../../scripts/tests/merge-desk.cli.test.ts) runs it against a real repository.
 
 ## Code search
 
@@ -213,7 +245,7 @@ Two traps wait for a script that searches the code:
 - **On macOS, `git grep -E` has no `\b`.** It does not read `\b` as a word boundary, so `git grep -E '\bforkBackground\b'` finds nothing. Use `-w`, or `-P` for Perl syntax, which does read `\b`.
 - **`import ts from "typescript"` gives only `{ version }`.** TypeScript 7 has no in-process compiler API. A script that needs a syntax tree uses its client API: `typescript/async` (`await api.createSourceFile(…)`) works under Bun and Node, `typescript/sync` only under Node. [[testing-patterns#Reading TypeScript from a test]] has the runtime table and two working files.
 
-`LSP` needs the worktree's `node_modules`: in a fresh worktree, run `bun install --frozen-lockfile` before trusting any answer. That also means an `LSP` call runs code from the branch: the server is the worktree's installed `typescript`, and a `tsconfig` can name a package under `contentMappers`, which `tsc --runExternalCode` runs and the language server may. On a branch nobody has read yet, read what it would run (`review-pr` Step 2) before any agent calls `LSP` there. Its streamed diagnostics stay untrusted either way (`.claude/skills/orchestrate/references/gotchas.md`).
+`LSP` needs the worktree's `node_modules`: in a fresh worktree, run `bun install --frozen-lockfile` before trusting any answer. That also means an `LSP` call runs code from the branch: the server is the worktree's installed `typescript`, and a `tsconfig` can name a package under `contentMappers`, which `tsc` or `bun check` runs when given `--runExternalCode`, and the language server may. On a branch nobody has read yet, read what it would run (`review-pr` Step 2) before any agent calls `LSP` there. Its streamed diagnostics stay untrusted either way (`.claude/skills/orchestrate/references/gotchas.md`).
 
 The tool comes from the `ts-lsp@osn-local` plugin in `tools/claude-ts-lsp`, which starts the worktree's own `node_modules/.bin/tsc --lsp --stdio`, TypeScript 7's built-in language server. The `setup-osn` skill installs it at user scope. `.claude/settings.json` does not enable the plugin: a project-scope `enabledPlugins` entry turns a plugin on without installing it. Cloud sessions and CI agents have no `LSP` at all — cloud sessions ignore project plugins and never start plugin language servers — so there grep is the only tool. Every agent except `shepherd` lists `LSP` in its `tools:`.
 

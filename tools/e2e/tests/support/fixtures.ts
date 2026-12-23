@@ -869,12 +869,16 @@ export const GIFT_LIST_MODULES = {
 /**
  * Every path `page` requests from the guest site from now on, in order, with
  * no query string (`astro dev` adds `?t=` to a module it has reloaded).
+ *
+ * A `?url` request is left out: `astro dev` links every stylesheet a page's
+ * modules can name, and answers this one with a script holding the file's
+ * address, which no browser applies. The built site has no such request.
  */
 export function guestSitePaths(page: Page): readonly string[] {
   const paths: string[] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
-    if (url.origin === ORIGINS.cireInvites) paths.push(url.pathname);
+    if (url.origin === ORIGINS.cireInvites && url.search !== "?url") paths.push(url.pathname);
   });
   return paths;
 }

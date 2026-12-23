@@ -52,7 +52,7 @@ async function envelopeState(page: Page) {
       state: root.getAttribute("data-envelope"),
       capable: root.hasAttribute("data-envelope-capable"),
       key: root.getAttribute("data-envelope-key"),
-      design: root.getAttribute("data-design"),
+      frame: root.getAttribute("data-frame"),
       backdrop:
         document.querySelector("[data-edge-hero]")?.getAttribute("data-hero-backdrop") ?? null,
       overlay: overlay !== null,
@@ -320,7 +320,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
     flow.check("the browser can play the opening", true, state.capable);
     flow.check("the server gave a hashed key", true, /^[0-9a-f]{64}$/.test(state.key ?? ""));
     flow.check("the key holds no part of the slug", false, (state.key ?? "").includes("envelope"));
-    flow.check("the envelope wedding renders the classic pack", "classic", state.design ?? "none");
+    flow.check("the envelope wedding renders the classic pack", "classic", state.frame ?? "none");
     flow.check("the hero's image loaded", "loaded", state.backdrop ?? "none");
     flow.check("the hero image is downloaded once", 1, heroDownloads());
     flow.check(
@@ -493,7 +493,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       await page.goto(`${PLAIN}&envelope-break=split`);
       await waitForState(page, "ready");
       const state = await envelopeState(page);
-      flow.check("plain: the page renders the gala pack", "gala", state.design ?? "none");
+      flow.check("plain: the page renders the gala pack", "gala", state.frame ?? "none");
       flow.check("plain: the hero says it has no image", "none", state.backdrop ?? "missing");
       await playOpening(flow, page, {
         style: "split",
@@ -834,7 +834,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       true,
       await page.locator("section[data-edge-hero]").isVisible(),
     );
-    flow.check("no envelope: the page renders the classic pack", "classic", state.design ?? "none");
+    flow.check("no envelope: the page renders the classic pack", "classic", state.frame ?? "none");
     flow.check("no envelope: the hero says it has no image", "none", state.backdrop ?? "missing");
     flow.check(
       "no envelope: the browser is capable",

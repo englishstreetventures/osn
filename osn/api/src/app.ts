@@ -392,8 +392,6 @@ export function createApp(deps: AppDeps) {
         profileRateLimiters,
         clientIpConfig,
         appRuntime,
-        deletionRecords,
-        cireOrganiserRevoke,
       ),
     )
     .use(

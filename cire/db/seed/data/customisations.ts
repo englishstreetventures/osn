@@ -38,7 +38,7 @@ export type SeedCustomisation = {
   readonly detailsTone: string;
   readonly welcomeTone: string;
   readonly inviteMessage: string;
-  readonly designId: string;
+  readonly frameId: string;
 };
 
 export const customisation = {
@@ -81,5 +81,5 @@ export const customisation = {
   detailsTone: "card",
   welcomeTone: "raised",
   inviteMessage: "You're invited! Here are your details for our wedding week:",
-  designId: "classic",
+  frameId: "classic",
 } as const satisfies SeedCustomisation;

@@ -1,5 +1,11 @@
 # @cire/build-tools
 
+## 0.2.1
+
+### Patch Changes
+
+- 3276e10: Raise `css-select` to 7 and `domutils` to 4.1.2 under `svgo`, past two high advisories in `domutils`.
+
 ## 0.2.0
 
 ### Minor Changes

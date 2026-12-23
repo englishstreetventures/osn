@@ -77,7 +77,7 @@ const neverClaimed = (h: Harness, eventId: string) =>
       eventId,
       type: "any",
       now: h.now(),
-      leaseUntil: new Date(h.now().getTime() + 60_000),
+      leaseUntil: h.now().add({ milliseconds: 60_000 }),
     }),
   );
 
@@ -86,7 +86,7 @@ const change = (status: string, reference = "upg_1") => ({ consumer: "cire", ref
 const resendable = (h: Harness) =>
   run(
     h.purchases.claimPurchasesToResend({
-      now: new Date(h.now().getTime() + HOUR),
+      now: h.now().add({ milliseconds: HOUR }),
       limit: 10,
       earlyWindowMs: 2 * HOUR,
       earlyGapMs: HOUR / 4,

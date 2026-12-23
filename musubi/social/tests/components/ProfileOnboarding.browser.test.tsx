@@ -38,6 +38,7 @@ function authValue() {
     session: resource(session),
     profiles: resource([{ id: "prof_1", handle: "ada", displayName: "Ada" }]),
     maxProfiles: () => 5,
+    mainProfileId: () => null,
     activeProfileId: () => "prof_1",
     createProfile: () => new Promise(() => {}),
   };

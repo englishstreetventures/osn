@@ -62,7 +62,12 @@ describe("a message's info in the vendor's thread, on a 390px phone", () => {
   it("opens at the pressed point as a popover inside the screen, and Escape hands focus back", async () => {
     await page.viewport(390, 844);
     render(() => (
-      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
     ));
     const words = await screen.findByText("Is the barn free on 14 March?");
     const row = words.closest<HTMLElement>("li")!;

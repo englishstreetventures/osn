@@ -18,7 +18,11 @@ vi.mock("../../src/lib/api", async () => {
 
 import GuestsEditor from "../../src/components/GuestsEditor";
 import { ViewBarContext, type ViewBarContextValue } from "../../src/components/ViewBar";
-import { __resetEventsCache, ensureEventsLoaded } from "../../src/lib/events-store";
+import {
+  __resetEventsCache,
+  ensureEventsLoaded,
+  eventsFailedAccessor,
+} from "../../src/lib/events-store";
 import type { DesiredStateWire } from "../../src/lib/guest-event-draft";
 import {
   __resetGuestsCache,
@@ -1176,6 +1180,7 @@ describe("GuestsEditor", () => {
       });
       render(() => <GuestsEditor weddingId="wed_a" />);
       await waitFor(() => expect(screen.getByText(/Could not load the guest list/i)).toBeTruthy());
+      expect(eventsFailedAccessor("wed_a")()).toBe(true);
       expect(screen.queryByLabelText("Household name")).toBeNull();
     });
 

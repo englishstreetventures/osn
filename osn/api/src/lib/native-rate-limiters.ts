@@ -18,8 +18,8 @@ import type { RecommendationRateLimiters } from "../routes/recommendations";
  * declared as a `[[ratelimits]]` block in `osn/api/wrangler.toml` with
  * `simple = { limit = <limit>, period = 60 }`, mirrored into every named env.
  *
- * - `RL_AUTH_IP_*`: per-IP, for the auth routes and profile create, delete
- *   and set-default. Optional: absent ⇒ those limiters stay on the fallback.
+ * - `RL_AUTH_IP_*`: per-IP, for the auth routes and profile create and
+ *   delete. Optional: absent ⇒ those limiters stay on the fallback.
  * - `RL_USER_*`: per-user, for graph and organisation writes and the two
  *   recommendation endpoints. A deployed Worker without them answers 503
  *   ({@link USER_TIERS}); only local tiers fall back.
@@ -175,7 +175,6 @@ type OsnMinuteBudget =
   | "recommendationSearch"
   | "profileCreate"
   | "profileDelete"
-  | "profileSetDefault"
   | "profileUpdate"
   | "healthCoordination"
   | "accountExportIp"
@@ -185,8 +184,8 @@ type OsnMinuteBudget =
 /**
  * Which tier each one-minute non-auth limiter runs on. Per-user keys (graph,
  * organisation, recommendations) and the per-account organisation invite
- * budget take an `RL_USER_*` tier; profile create, delete, set-default and
- * display-name change, `GET /health/coordination` and `GET /health/ai` (one
+ * budget take an `RL_USER_*` tier; profile create, delete and display-name
+ * change, `GET /health/coordination` and `GET /health/ai` (one
  * budget, counted apart), the account export's IP guard,
  * `GET /account/deletion-status` and the minute budget of
  * `GET /.well-known/arc-jwks.json` are keyed per IP, so they share the
@@ -201,7 +200,6 @@ export const NATIVE_BINDING_FOR_OSN_LIMITER = {
   recommendationSearch: "RL_USER_60_60",
   profileCreate: "RL_AUTH_IP_5_60",
   profileDelete: "RL_AUTH_IP_5_60",
-  profileSetDefault: "RL_AUTH_IP_10_60",
   profileUpdate: "RL_AUTH_IP_10_60",
   healthCoordination: "RL_AUTH_IP_10_60",
   accountExportIp: "RL_AUTH_IP_30_60",
@@ -244,7 +242,6 @@ export function selectOsnLimiters(
     profileRateLimiters: {
       profileCreate: pick("profileCreate", fallback.profileRateLimiters.profileCreate),
       profileDelete: pick("profileDelete", fallback.profileRateLimiters.profileDelete),
-      profileSetDefault: pick("profileSetDefault", fallback.profileRateLimiters.profileSetDefault),
       profileUpdate: pick("profileUpdate", fallback.profileRateLimiters.profileUpdate),
     },
     recommendationRateLimiters: {

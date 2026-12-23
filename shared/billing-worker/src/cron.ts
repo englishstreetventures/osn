@@ -1,4 +1,5 @@
 import type { Billing } from "@shared/billing";
+import type { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { metricCronStep, type CronStep } from "./metrics";
@@ -7,8 +8,6 @@ export const CRON_LIMITS = { reconcile: 2, sweep: 3, prune: 100 } as const;
 
 /** Webhook event claims older than this are deleted; Stripe redelivers for at most 3 days. */
 export const WEBHOOK_EVENT_RETENTION_DAYS = 30;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type CronBilling = Pick<
   Billing<string, string>,
@@ -51,7 +50,7 @@ export const step = <A, E extends { readonly _tag: string }>(
  */
 export const runCron = (
   billing: CronBilling,
-  now: Date,
+  now: Temporal.Instant,
   options: { readonly tick?: Effect.Effect<void, { readonly _tag: string }> | undefined } = {},
 ): Effect.Effect<void> =>
   Effect.gen(function* () {
@@ -60,7 +59,7 @@ export const runCron = (
     yield* step(
       "prune",
       billing.pruneWebhookEvents({
-        before: new Date(now.getTime() - WEBHOOK_EVENT_RETENTION_DAYS * DAY_MS),
+        before: now.subtract({ hours: WEBHOOK_EVENT_RETENTION_DAYS * 24 }),
         limit: CRON_LIMITS.prune,
       }),
     );

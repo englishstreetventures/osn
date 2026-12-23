@@ -139,7 +139,9 @@ with `fatal: '<branch>' is already used by worktree at '<path>'` — never
 `git checkout <branch>` inside another worktree, and never cut a new branch from
 the pull request to get round either: its commits would reach no pull request.
 
-After the merge, remove the worktree only if this run made it, and only after
+After the merge, the merge desk removes the worktree when it is running
+(`wiki/conventions/agent-tooling.md` §The merge desk). When it is not, remove the
+worktree only if this run made it, and only after
 `git -C <dir> status --porcelain` prints nothing. One another tool made stays
 where it is, and the report names it.
 
@@ -314,6 +316,7 @@ step name.
 | What you find | Whose it is | What to do |
 |---|---|---|
 | The same test or error line failed in a recent run on `main` | main's | Find its issue, or open one with `write-issue`. Do not fix it on this branch. The test-plan row names main's run. Whether to merge over it is the owner's decision; never `gh pr merge --admin` |
+| The job is `Repeat changed tests` | the branch's, even when the test was flaky before it | Fix it on this branch; never rerun the job to get it green. In a test of auth, sessions, tokens, single-use challenges or rate limits, look for a race in the code first, and never loosen the assertion. "The stack did not start" is a runner fault: rerun it once (`wiki/conventions/testing-patterns.md` §Changed tests run several times) |
 | It passes on `main` and the branch changes nothing in that package | probably a flake | `gh run rerun <run-id> --failed`, once. Green: say so, and make the test robust in a follow-up pull request (`prep-pr` Step 6); an issue only when the cause needs more than this session has. Red again: treat it as the branch's |
 | The branch changes that package, or the test fails here and passes on `origin/main` | the branch's | Step 6 fixes it |
 

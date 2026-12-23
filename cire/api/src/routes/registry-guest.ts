@@ -1,4 +1,6 @@
+import { toEpochSeconds } from "@cire/db/instant";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { Effect, Schema } from "effect";
 import { Elysia } from "elysia";
 
@@ -221,7 +223,7 @@ function giftIdempotencyKey(input: {
   displayName: string | null;
 }): Effect.Effect<string, never> {
   return Effect.promise(async () => {
-    const bucket = Math.floor(Date.now() / GIFT_ATTEMPT_WINDOW_MS);
+    const bucket = Math.floor(Temporal.Now.instant().epochMilliseconds / GIFT_ATTEMPT_WINDOW_MS);
     const canonical = JSON.stringify([
       input.stripeAccountId,
       input.familyId,
@@ -312,7 +314,7 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
             currency: context.currency,
             message: body.message,
             displayName: body.displayName,
-            since: new Date(Date.now() - GIFT_ATTEMPT_WINDOW_MS),
+            since: Temporal.Now.instant().subtract({ milliseconds: GIFT_ATTEMPT_WINDOW_MS }),
           });
           if (openAttempt) {
             const existing = yield* deps.stripe.retrieveCheckoutSession({
@@ -350,7 +352,7 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
               cancelUrl: `${giftUrl}&gift=cancelled`,
               metadata: { contributionId },
               clientReferenceId: contributionId,
-              expiresAt: Math.floor(Date.now() / 1000) + GIFT_CHECKOUT_LIFETIME_SECONDS,
+              expiresAt: toEpochSeconds(Temporal.Now.instant()) + GIFT_CHECKOUT_LIFETIME_SECONDS,
               idempotencyKey: yield* giftIdempotencyKey({
                 stripeAccountId: context.stripeAccountId,
                 familyId,

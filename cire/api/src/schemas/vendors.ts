@@ -11,7 +11,8 @@ const OptText = Schema.optional(
   Schema.Union([Schema.String.check(Schema.isMaxLength(2000)), Schema.Null]),
 );
 const Email = Schema.String.check(Schema.isMinLength(3), Schema.isMaxLength(200));
-const Minor = Schema.Number.check(
+/** An amount in minor units, up to the most a money column takes from a request. */
+export const Minor = Schema.Number.check(
   Schema.isInt(),
   Schema.isGreaterThanOrEqualTo(0),
   Schema.isLessThanOrEqualTo(9_000_000_000_000),

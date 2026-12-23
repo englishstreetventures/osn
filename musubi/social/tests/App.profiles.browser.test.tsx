@@ -1,5 +1,5 @@
 import { epochMilliseconds } from "@shared/temporal/now";
-import { resetToasts, toast } from "@shared/toast";
+import { resetToasts } from "@shared/toast";
 import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,10 +27,7 @@ const tokenFor = (claims: Record<string, string>) => `e30.${btoa(JSON.stringify(
 const control = vi.hoisted(() => ({
   created: [] as [string, string | undefined][],
   switched: [] as string[],
-  deleted: [] as string[],
   updateFails: null as unknown,
-  refetches: 0,
-  deleteFails: null as unknown,
   createFails: null as unknown,
   hold: false,
   release: null as null | (() => void),
@@ -43,6 +40,7 @@ const control = vi.hoisted(() => ({
     active: (id: string | null) => void;
     token: (token: string | null) => void;
     max: (cap: number | null) => void;
+    main: (id: string | null) => void;
   },
 }));
 
@@ -54,7 +52,14 @@ vi.mock("@osn/client/solid", async () => {
     const [active, setActive] = createSignal<string | null>(null);
     const [token, setToken] = createSignal<string | null>(null);
     const [max, setMax] = createSignal<number | null>(5);
-    control.set = { profiles: setProfiles, active: setActive, token: setToken, max: setMax };
+    const [main, setMain] = createSignal<string | null>(null);
+    control.set = {
+      profiles: setProfiles,
+      active: setActive,
+      token: setToken,
+      max: setMax,
+      main: setMain,
+    };
     const current = createMemo(() => {
       const accessToken = token();
       return accessToken ? { accessToken, expiresAt: epochMilliseconds() + 300_000 } : null;
@@ -75,6 +80,7 @@ vi.mock("@osn/client/solid", async () => {
       session: resource(current),
       profiles: resource(profiles),
       maxProfiles: max,
+      mainProfileId: main,
       activeProfileId: active,
       pendingDeletion: () => false,
       login: () => undefined,
@@ -130,22 +136,9 @@ vi.mock("@osn/client/solid", async () => {
           control.release = () => resolve(land());
         });
       },
-      deleteProfile: (id: string) => {
-        control.deleted.push(id);
-        if (control.deleteFails) return Promise.reject(control.deleteFails);
-        const land = () => {
-          setProfiles(profiles().filter((p) => p.id !== id));
-        };
-        if (!control.hold) return Promise.resolve(land());
-        return new Promise<void>((resolve) => {
-          control.release = () => resolve(land());
-        });
-      },
+      deleteProfile: () => Promise.resolve(),
       profilesError: () => undefined,
-      refetchProfiles: () => {
-        control.refetches += 1;
-        return Promise.resolve();
-      },
+      refetchProfiles: () => Promise.resolve(),
     };
     return {
       ...actual,
@@ -174,6 +167,7 @@ import { SettingsPage } from "../src/pages/SettingsPage";
 import { railChunks, topBarChunks } from "./test-support/shell-chunks";
 
 const SHOTS = "../../../e2e-artifacts/musubi-profiles";
+const MARK_SHOTS = "../../../e2e-artifacts/main-profile-mark";
 
 const DISMISSED_KEY = "@osn/ui:profile_onboarding_dismissed";
 
@@ -197,10 +191,16 @@ function renderApp(path: string) {
 
 function signIn(
   list: Profile[] | undefined,
-  options: { active?: string | null; sub?: boolean; max?: number | null } = {},
+  options: {
+    active?: string | null;
+    sub?: boolean;
+    max?: number | null;
+    main?: string | null;
+  } = {},
 ) {
   control.set!.profiles(list as Profile[]);
   control.set!.max(options.max === undefined ? 5 : options.max);
+  control.set!.main(options.main === undefined ? ALICE.id : options.main);
   control.set!.active(options.active === undefined ? ALICE.id : options.active);
   control.set!.token(
     tokenFor(options.sub === false ? { handle: "alice" } : { sub: ALICE.id, handle: "alice" }),
@@ -246,10 +246,7 @@ beforeAll(() => {
 beforeEach(() => {
   control.created.length = 0;
   control.switched.length = 0;
-  control.deleted.length = 0;
   control.updateFails = null;
-  control.refetches = 0;
-  control.deleteFails = null;
   control.createFails = null;
   control.heldSwitch = null;
   control.hold = false;
@@ -268,7 +265,6 @@ afterEach(async () => {
   cleanup();
   clearShellError();
   resetToasts();
-  vi.restoreAllMocks();
   localStorage.removeItem(DISMISSED_KEY);
   document.documentElement.classList.remove("dark");
 });
@@ -535,7 +531,7 @@ describe("the account menu's Add a profile", () => {
 });
 
 describe("Settings' profiles", () => {
-  it("lists every profile, marks the one in use and offers Delete on the others", async () => {
+  it("lists every profile and marks the one in use", async () => {
     await page.viewport(1440, 900);
     renderApp("/settings");
     await railChunks();
@@ -543,21 +539,19 @@ describe("Settings' profiles", () => {
     const alice = rowOf(section, "alice");
     const work = rowOf(section, "alice_work");
     expect(within(alice).getByText("Active")).toBeTruthy();
-    expect(within(alice).queryByRole("button", { name: /^Delete/ })).toBeNull();
     expect(within(work).queryByText("Active")).toBeNull();
-    expect(within(work).getByRole("button", { name: "Delete @alice_work" })).toBeTruthy();
     expect(screen.queryByText("Profile editing coming soon.")).toBeNull();
     expect(screen.queryByText("Display name", { exact: true })).toBeNull();
     expect(screen.queryByPlaceholderText("No display name set")).toBeNull();
   }, 30_000);
 
-  it("offers no Delete while it cannot tell which profile is in use", async () => {
+  it("marks no row as in use while it cannot tell which profile is", async () => {
     signIn([ALICE, WORK], { active: null, sub: false });
     await page.viewport(1440, 900);
     renderApp("/settings");
     await railChunks();
     const section = await profilesSection();
-    expect(within(section).queryAllByRole("button", { name: /^Delete/ })).toHaveLength(0);
+    expect(within(section).getAllByRole("listitem")).toHaveLength(2);
     expect(within(section).queryByText("Active")).toBeNull();
   }, 30_000);
 
@@ -568,98 +562,91 @@ describe("Settings' profiles", () => {
     await railChunks();
     const section = await profilesSection();
     expect(within(rowOf(section, "alice")).getByText("Active")).toBeTruthy();
-    expect(within(section).getAllByRole("button", { name: /^Delete/ })).toHaveLength(1);
+    expect(within(section).getAllByText("Active")).toHaveLength(1);
   }, 30_000);
 
-  it("offers no Delete to an account of one profile", async () => {
-    signIn([ALICE]);
+  it("marks the main profile's row and no other, whichever profile is in use", async () => {
+    signIn([ALICE, WORK], { active: WORK.id });
     await page.viewport(1440, 900);
     renderApp("/settings");
     await railChunks();
     const section = await profilesSection();
-    expect(within(section).getAllByRole("listitem")).toHaveLength(1);
-    expect(within(section).queryAllByRole("button", { name: /^Delete/ })).toHaveLength(0);
+    const alice = rowOf(section, "alice");
+    const work = rowOf(section, "alice_work");
+    expect(within(alice).getByText("Main profile")).toBeTruthy();
+    expect(within(alice).queryByText("Active")).toBeNull();
+    expect(within(work).queryByText("Main profile")).toBeNull();
+    expect(within(work).getByText("Active")).toBeTruthy();
   }, 30_000);
 
-  it("asks before deleting, then deletes the one asked about and says so", async () => {
-    const said = vi.spyOn(toast, "success");
+  it("marks no row as main while the list names none", async () => {
+    signIn([ALICE, WORK], { main: null });
     await page.viewport(1440, 900);
     renderApp("/settings");
     await railChunks();
     const section = await profilesSection();
-    await userEvent.click(within(section).getByRole("button", { name: "Delete @alice_work" }));
-    const confirm = await waitFor(() =>
-      screen.getByRole("dialog", { name: "Delete @alice_work?" }),
-    );
-    expect(control.deleted).toEqual([]);
-    await userEvent.click(within(confirm).getByRole("button", { name: "Delete profile" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(control.deleted).toEqual(["usr_alice_work"]);
-    expect(said).toHaveBeenCalledWith("Deleted @alice_work");
-    await waitFor(() => expect(within(section).getAllByRole("listitem")).toHaveLength(1));
+    expect(within(section).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(section).queryByText("Main profile")).toBeNull();
+    expect(within(rowOf(section, "alice")).getByText("Active")).toBeTruthy();
   }, 30_000);
 
-  it("will not close the confirmation while its delete runs, and closes on Escape before it", async () => {
-    await page.viewport(1440, 900);
-    renderApp("/settings");
-    await railChunks();
-    const section = await profilesSection();
-    const del = within(section).getByRole("button", { name: "Delete @alice_work" });
-    await userEvent.click(del);
-    await waitFor(() => screen.getByRole("dialog", { name: "Delete @alice_work?" }));
-    await settle();
-    await userEvent.keyboard("{Escape}");
-    await noDialog();
+  it.each([
+    ["one profile", [ALICE]],
+    ["two profiles", [ALICE, WORK]],
+  ] as const)(
+    "draws no Delete on any row of an account of %s",
+    async (_, list) => {
+      signIn([...list]);
+      await page.viewport(1440, 900);
+      renderApp("/settings");
+      await railChunks();
+      const section = await profilesSection();
+      const rows = within(section).getAllByRole("listitem");
+      expect(rows).toHaveLength(list.length);
+      expect(rows.flatMap((row) => within(row).queryAllByRole("button"))).toEqual([]);
+      expect(within(section).queryByText(/delete/i)).toBeNull();
+    },
+    30_000,
+  );
 
-    control.hold = true;
-    await userEvent.click(del);
-    const confirm = await waitFor(() =>
-      screen.getByRole("dialog", { name: "Delete @alice_work?" }),
-    );
-    await userEvent.click(within(confirm).getByRole("button", { name: "Delete profile" }));
-    await within(confirm).findByRole("button", { name: "Deleting…" });
-    await userEvent.keyboard("{Escape}");
-    pressOutside();
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(screen.getByRole("dialog", { name: "Delete @alice_work?" })).toBe(confirm);
-    expect(
-      (within(confirm).getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-
-    control.release!();
-    await noDialog();
-    expect(control.deleted).toEqual(["usr_alice_work"]);
-  }, 30_000);
-
-  it("keeps the profile it names in the title while the confirmation closes", async () => {
-    await page.viewport(390, 844);
-    renderApp("/settings");
-    await topBarChunks();
-    const section = await profilesSection();
-    await userEvent.click(within(section).getByRole("button", { name: "Delete @alice_work" }));
-    const confirm = await waitFor(() =>
-      screen.getByRole("dialog", { name: "Delete @alice_work?" }),
-    );
-    await settle();
-    await userEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Delete @alice_work?");
-    await noDialog();
-  }, 30_000);
-
-  it("deletes nothing when the profile it names became the one in use while it was open", async () => {
-    await page.viewport(1440, 900);
-    renderApp("/settings");
-    await railChunks();
-    const section = await profilesSection();
-    await userEvent.click(within(section).getByRole("button", { name: "Delete @alice_work" }));
-    const confirm = await waitFor(() =>
-      screen.getByRole("dialog", { name: "Delete @alice_work?" }),
-    );
-    control.set!.active(WORK.id);
-    await userEvent.click(within(confirm).getByRole("button", { name: "Delete profile" }));
-    await noDialog();
-    expect(control.deleted).toEqual([]);
-  }, 30_000);
+  it.each([
+    [320, 640],
+    [390, 844],
+    [1440, 900],
+  ] as const)(
+    "holds both tags inside the card beside the longest name and handle, at %ipx",
+    async (width, height) => {
+      const longest = { ...ALICE, handle: "a".repeat(30), displayName: "W".repeat(100) };
+      signIn([longest, WORK]);
+      await page.viewport(width, height);
+      renderApp("/settings");
+      await (width < 768 ? topBarChunks() : railChunks());
+      const section = await profilesSection();
+      const row = rowOf(section, longest.handle);
+      const main = within(row).getByText("Main profile");
+      const active = within(row).getByText("Active");
+      const card = row.firstElementChild!.getBoundingClientRect();
+      const [first, second] = [main.getBoundingClientRect(), active.getBoundingClientRect()];
+      for (const tag of [first, second]) {
+        expect(tag.left).toBeGreaterThanOrEqual(card.left);
+        expect(tag.right).toBeLessThanOrEqual(card.right);
+        expect(tag.top).toBeGreaterThanOrEqual(card.top);
+        expect(tag.bottom).toBeLessThanOrEqual(card.bottom);
+      }
+      expect(first.height, "each tag on one line").toBe(second.height);
+      expect(
+        main.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING,
+        "Main profile before Active",
+      ).toBeTruthy();
+      for (const text of [longest.displayName, `@${longest.handle}`]) {
+        const box = within(row).getByText(text).getBoundingClientRect();
+        expect(box.width, "the name and handle still read").toBeGreaterThanOrEqual(48);
+        expect(box.right).toBeLessThanOrEqual(Math.min(first.left, second.left));
+      }
+      expect(document.documentElement.scrollWidth).toBe(width);
+    },
+    30_000,
+  );
 
   it.each([320, 1440])(
     "holds the profile in use's place with a placeholder of its height while the list loads (%ipx)",
@@ -685,65 +672,6 @@ describe("Settings' profiles", () => {
     },
     30_000,
   );
-
-  it("keeps the row and the sheet, says why in it, and lists again after a 400", async () => {
-    control.deleteFails = Object.assign(new Error("PLANTED server text"), {
-      status: 429,
-      code: "rate_limited",
-    });
-    await page.viewport(1440, 900);
-    renderApp("/settings");
-    await railChunks();
-    const section = await profilesSection();
-    await userEvent.click(within(section).getByRole("button", { name: "Delete @alice_work" }));
-    const confirm = await waitFor(() =>
-      screen.getByRole("dialog", { name: "Delete @alice_work?" }),
-    );
-    const del = within(confirm).getByRole("button", { name: "Delete profile" });
-    await userEvent.click(del);
-    const alert = await within(confirm).findByRole("alert");
-    expect(alert.textContent).toContain(
-      "Couldn't delete @alice_work. Too many attempts. Wait a while, then try again.",
-    );
-    expect(alert.textContent).not.toContain("PLANTED");
-    expect(alert.compareDocumentPosition(del) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(section.querySelectorAll("li")).toHaveLength(2);
-    expect(control.refetches).toBe(0);
-
-    control.deleteFails = Object.assign(new Error("PLANTED server text"), {
-      status: 400,
-      code: "invalid_request",
-    });
-    await userEvent.click(del);
-    await waitFor(() => expect(control.refetches).toBe(1));
-    await waitFor(() =>
-      expect(within(confirm).getByRole("alert").textContent).toContain(
-        "Couldn't delete @alice_work. That didn't work. Try again.",
-      ),
-    );
-
-    await userEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
-    await noDialog();
-    await userEvent.click(within(section).getByRole("button", { name: "Delete @alice_work" }));
-    const again = await waitFor(() => screen.getByRole("dialog", { name: "Delete @alice_work?" }));
-    expect(within(again).queryByRole("alert")).toBeNull();
-    await userEvent.click(within(again).getByRole("button", { name: "Cancel" }));
-    await noDialog();
-  }, 30_000);
-
-  it("holds Delete while a profile switch runs", async () => {
-    await page.viewport(1440, 900);
-    renderApp("/settings");
-    await railChunks();
-    await openMenu("aside");
-    await userEvent.click(radioRows()[1]!);
-    await waitFor(() => expect(switching()).toBe(true));
-    const section = await profilesSection();
-    const del = within(section).getByRole("button", { name: "Delete @alice_work" });
-    expect((del as HTMLButtonElement).disabled).toBe(true);
-    control.heldSwitch!();
-    await waitFor(() => expect(switching()).toBe(false));
-  }, 30_000);
 
   it("opens the same sheet from the add-a-profile card, for an account of one profile", async () => {
     signIn([ALICE]);
@@ -1042,14 +970,14 @@ describe("the shell and Settings on a phone", () => {
 
 describe("pictures", () => {
   it.each([320, 390, 768])(
-    "shoots the shell, Settings' profiles and both sheets at %ipx",
+    "shoots the shell, Settings' profiles and the create sheet at %ipx",
     async (width) => {
       for (const theme of ["light", "dark"] as const) {
         document.documentElement.classList.toggle("dark", theme === "dark");
         await page.viewport(width, 900);
         const { unmount } = renderApp("/settings");
         await (width < 768 ? topBarChunks() : railChunks());
-        const section = await profilesSection();
+        await profilesSection();
         await userEvent.hover(screen.getByRole("heading", { level: 1 }));
         await settle();
         await page.screenshot({ path: `${SHOTS}/settings-profiles-${width}-${theme}.png` });
@@ -1063,16 +991,49 @@ describe("pictures", () => {
         await page.screenshot({ path: `${SHOTS}/create-sheet-${width}-${theme}.png` });
         await userEvent.keyboard("{Escape}");
         await waitFor(() => expect(sheet()).toBeNull());
-        await settle();
-
-        await userEvent.click(within(section).getByRole("button", { name: "Delete @alice_work" }));
-        await waitFor(() => screen.getByRole("dialog", { name: "Delete @alice_work?" }));
-        await settle();
-        await page.screenshot({ path: `${SHOTS}/delete-sheet-${width}-${theme}.png` });
-        await userEvent.keyboard("{Escape}");
-        await noDialog();
         unmount();
         resetToasts();
+      }
+    },
+    60_000,
+  );
+
+  const LONG = { ...ALICE, handle: "a".repeat(30), displayName: "Wilhelmina Featherstone" };
+
+  it.each([
+    [320, 900],
+    [390, 900],
+    [1440, 900],
+  ] as const)(
+    "shoots the main profile's mark in Settings and in the menu at %ipx",
+    async (width, height) => {
+      const accounts = {
+        "one-profile": [[ALICE], ALICE.id],
+        several: [profilesOf(4), ALICE.id],
+        "another-in-use": [profilesOf(3), WORK.id],
+        "longest-handle": [[LONG, WORK], ALICE.id],
+        "long-handle-short-name": [[{ ...ALICE, handle: "a".repeat(30) }, WORK], ALICE.id],
+      } as const;
+      for (const theme of ["light", "dark"] as const) {
+        document.documentElement.classList.toggle("dark", theme === "dark");
+        for (const [name, [list, active]] of Object.entries(accounts)) {
+          signIn([...list], { active });
+          await page.viewport(width, height);
+          const { unmount } = renderApp("/settings");
+          await (width < 768 ? topBarChunks() : railChunks());
+          const section = await profilesSection();
+          section.scrollIntoView({ block: "end" });
+          await userEvent.hover(section.querySelector("h3")!);
+          await settle();
+          const shot = `${name}-${width}-${theme}`;
+          await page.screenshot({ path: `${MARK_SHOTS}/settings-${shot}.png` });
+          await openMenu(width < 768 ? "header" : "aside");
+          await settle();
+          await page.screenshot({ path: `${MARK_SHOTS}/menu-${shot}.png` });
+          await userEvent.keyboard("{Escape}");
+          await waitFor(() => expect(screen.queryAllByRole("menu")).toHaveLength(0));
+          unmount();
+        }
       }
     },
     60_000,

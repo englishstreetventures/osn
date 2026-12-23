@@ -1,4 +1,5 @@
 import { events, taskAssignees, tasks, weddingHosts } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, asc, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -105,7 +106,7 @@ export const runSheetService = {
                 .orderBy(...kept)
                 .limit(taskLimit + 1),
             );
-      const readAt = new Date().toISOString();
+      const readAt = Temporal.Now.instant().toString({ smallestUnit: "millisecond" });
       const [taskRows, assigned, eventRows, seats] = yield* dbQuery(() =>
         commitBatchResults(db, [
           taskLimit === undefined ? everyTask : everyTask.orderBy(...kept).limit(taskLimit + 1),

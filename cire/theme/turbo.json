@@ -9,7 +9,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "!**/*.md",
-        "$TURBO_ROOT$/cire/invites/src/designs/**",
+        "$TURBO_ROOT$/cire/invites/src/frames/**",
         "$TURBO_ROOT$/cire/invites/src/components/**",
         "$TURBO_ROOT$/cire/invites/src/styles/**",
         "$TURBO_ROOT$/cire/host/src/components/**"

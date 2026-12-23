@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # Cire development guide
@@ -120,8 +120,9 @@ never reaches. Its reasons and cost are in [[cire-auth]] §Guest path. A per-use
 `rateLimitMiddlewareByUser` keys on `osnProfileId`, so it mounts after
 `osnAuth`. Most routes mount it after the role gate, and after a tier gate
 where there is one, so a wedding below the tier is answered 402 first. The
-organiser RSVP write mounts it before its role gate, so a refused request
-costs no gate query; the budget is the caller's own either way.
+organiser RSVP write, the RSVP digest switch, the RSVP questions, the seating
+writes and `regenerate-code` mount it before their role gate, so a refused
+request costs no gate query; the budget is the caller's own either way.
 `cire/api/tests/app.test.ts` holds a table of every per-IP limited route that
 checks a credential, with the contribute route's reversed order pinned in its
 own block beside it; add a row for a new one.
@@ -304,7 +305,7 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
   under `cire/api/tests/workerd/`, run on their own with
   `bun run --cwd cire/api test:d1`. The package's ordinary `test` script leaves
   out the first and the `workerd` folder with `--path-ignore-patterns`, as the
-  vitest packages exclude theirs by path, but workerd still boots there for the
+  other packages leave out theirs, but workerd still boots there for the
   index, D1 session, query error and R2 reconcile tests.
 - **Exercising the upgrade checkout locally** needs no Stripe account: `bun run
   dev` starts the local billing Worker, which sells the upgrades through local
@@ -340,44 +341,25 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
 
 Four cire packages check their shipped source under a narrower config than their
 tests, so the compiler rejects what the runtime lacks. Each package's `typecheck`
-script runs both configs with `bun check`, and the test config sits at `tests/tsconfig.json` so
+script runs both configs with `bun check` (`@cire/invites` checks its source
+through `scripts/astro-typecheck.ts`), and the test config sits at `tests/tsconfig.json` so
 the editor finds it for test files (see [[testing-patterns#Rules]]).
 
 | Package | `tsconfig.json` (shipped source) | `tests/tsconfig.json` |
 |---|---|---|
-| `@cire/api` | The Worker: Workers types and `node` types (the `node:` modules `nodejs_compat` serves), never Bun's; `lib` ES2023 plus `ES2024.Collection` and `ESNext.TypedArrays`. Leaves out `src/local.ts`, `src/db/setup.ts` and `src/db/local-d1.ts`, which only run under Bun. `declaration` off ([[#Declaration output is off in cire-api]]) | Swaps `node` for `bun-types`; includes the tests, `src/local.ts`, `src/db/setup.ts` and `src/aot-globals.d.ts`; inherits `declaration` off |
+| `@cire/api` | The Worker: Workers types and `node` types (the `node:` modules `nodejs_compat` serves), never Bun's; `lib` ES2023 plus `ES2024.Collection` and `ESNext.TypedArrays`. Leaves out `src/local.ts`, `src/db/setup.ts` and `src/db/local-d1.ts`, which only run under Bun. `declaration` off ([[#Declaration output is off]]) | Swaps `node` for `bun-types`; includes the tests, `src/local.ts`, `src/db/setup.ts` and `src/aot-globals.d.ts`; inherits `declaration` off |
 | `@cire/invites` | `lib` ES2022 + DOM, set in the file rather than inherited, which the browser floor in the root `.browserslistrc` implements (see [[frontend-patterns#Supported browsers]]) | `lib` ES2023, for `toSorted` and `toReversed` in tests; also includes `scripts/`, whose scripts (such as `scripts/favicon.ts` and `scripts/link-preview.ts`, `bun run link-preview`) are run by hand under Bun, never in the Worker |
 | `@cire/dietary`, `@cire/theme` | `lib` ES2022 and no ambient types, the guest site's floor (see [[#The guest site's packages]]) | `lib` ES2023 and `bun-types`, for `bun:test`, `node:fs` and `toSorted` in tests |
 
 No config adds `ESNext`, `ESNext.Date`, `ESNext.Intl` or `ESNext.Temporal` to `lib`: `Temporal` and its types come from `@shared/temporal`, and with no global type a `Temporal` used without the import fails type-check ([[dates-and-times#Types]]).
 
-### Declaration output is off in cire-api
+### Declaration output is off
 
-`cire/api/tsconfig.json` sets `declaration` and `declarationMap` to `false`
-over `shared/typescript-config/base.json`, and `tests/tsconfig.json` inherits
-it. Nothing imports cire-api's types, and no config in the repository emits
-(`noEmit` is on in `base.json`), so `declaration` would only add declaration
-diagnostics. With it on, `bun check` prints the inferred Elysia type of every
-exported route factory (`createUpgradeRoutes` and the other 72). Bun gives each
-checking task a fixed 3 MB of stack, and in some task orders printing one of
-those types runs past it: Bun reports `ran out of stack in <file>. This is a
-bug in Bun: errors in this file may be missing.` and exits 1. Which file depends
-on how Bun's threads reach the types, so the name moves between runs
-(`upgrade.ts`, `vendor-portal.ts`, `organiser-settings.ts`, `rsvp.ts`), and a
-run with fewer threads hits it more often. Before turning `declaration` back
-on, give the exported route factories explicit return types.
-
-With `declaration` on, `bun check --no-script --threads=2` in `cire/api` ran
-out of stack in **6, 11 and 13 runs of 30** in three sets; with it off, in
-**0 of 30** in each of three sets. A file holding only
-`export const probe = createUpgradeRoutes(db, o, d)` runs out of stack on every
-run with it on, `--threads=1` included, and passes with it off, at 107 KB of
-stack.
-
-*Measured 2026-12-16 — Bun 1.4.5 on macOS arm64; the on runs with
-`--declaration=true --declarationMap=true` added, the off runs on the branch's
-config or with `--declaration=false --declarationMap=false`; `--timing` prints
-the stack figure*
+`shared/typescript-config/base.json` leaves `declaration` and `declarationMap`
+off, and `@cire/api` inherits that. No script in the repository emits
+declarations and `noEmit` is on in `base.json`, so `declaration` would only add
+diagnostics: TS2883 on an export whose inferred type names a package the
+importing project cannot name, most often `temporal-spec`. Leave it off.
 
 CI's Type Check job runs both of its steps through
 [`scripts/surface-out-of-stack.sh`](../../scripts/surface-out-of-stack.sh):
@@ -387,8 +369,8 @@ summary.
 
 ### The guest site's packages
 
-The guest site's `typecheck` is one `tsc` program ([[frontend-patterns#Type-checking .astro files]])
-that loads the source of every workspace package the site imports, `.astro`
+The guest site's shipped source is checked as one `bun check` program
+([[frontend-patterns#Type-checking .astro files]]) that loads the source of every workspace package the site imports, `.astro`
 files included, and checks it at the site's `lib`. Each package also checks
 itself with `bun check` under its own tsconfig, which states the site's `lib`
 rather than inheriting it from a preset and loads no ambient types: `bun-types`
@@ -1034,6 +1016,9 @@ chunk as its own module. It leaves out only the adapter's top-level
 after that parses as a source map. Any other `.map`-named file is counted, so
 the total can run above what wrangler uploads but never below it. A total
 over the app's budget is a warning, not a failure ([[bundle-size-guards]]).
+The budget is in two parts, the code every frame shares and one frame's own
+chunks, and a frame with no chunk of its own fails the build
+([[bundle-size-guards#`cire/invites` is counted by frame]]).
 It prints the source maps' own total beside it, and fails when modules and
 maps together pass Workers Free's 3 MiB, since both uploads send the maps. It
 fails if a source map turns up under `dist/client`, which is served publicly

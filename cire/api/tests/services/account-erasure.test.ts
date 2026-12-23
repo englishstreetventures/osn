@@ -31,6 +31,7 @@ import {
 } from "../../src/services/account-erasure";
 import { beforeStatement, failStatements, recordStatements } from "../test-helpers";
 import { fullWeddingStatements } from "../test-helpers/full-wedding";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -1211,8 +1212,8 @@ describe("accountErasureService.eraseWithOutcomes — a host who holds a payout 
         weddingId,
         stripeAccountId: `acct_${weddingId}`,
         stripeConnectedByOsnProfileId: profile,
-        createdAt: NOW,
-        updatedAt: NOW,
+        createdAt: instantOf(NOW),
+        updatedAt: instantOf(NOW),
       })
       .run();
   }
@@ -1325,8 +1326,8 @@ function holdsAccount(
       stripeAccountId: `acct_${weddingId}`,
       stripeAccountType: type,
       stripeConnectedByOsnProfileId: profile,
-      createdAt: NOW,
-      updatedAt: NOW,
+      createdAt: instantOf(NOW),
+      updatedAt: instantOf(NOW),
     })
     .run();
 }
@@ -1653,6 +1654,7 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
         unsettledWeddings: [],
         cleanUp: "not_run",
         finished: false,
+        doneAt: expect.any(Number),
       });
     }
   });

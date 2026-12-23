@@ -1,6 +1,6 @@
 {
   "name": "@cire/api",
-  "version": "0.83.1",
+  "version": "0.87.2",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -17,7 +17,7 @@
     "test": "bun test --preload ./tests/test-helpers/metrics-harness.ts --path-ignore-patterns='tests/db/d1-integration.test.ts' --path-ignore-patterns='tests/db/d1-seating-seats.test.ts' --path-ignore-patterns='tests/db/deletion-replay-entry.test.ts' --path-ignore-patterns='tests/workerd/**'",
     "test:mutation": "bun ../../tools/stryker/src/cli.ts",
     "types": "wrangler types",
-    "test:d1": "CIRE_D1_TIER=1 bun test tests/db/d1-integration.test.ts tests/db/d1-seating-seats.test.ts tests/db/migrate-wrapper.test.ts tests/db/deletion-replay-entry.test.ts tests/workerd/entry.test.ts tests/workerd/guest-comms-send.test.ts tests/workerd/upgrade-queue.test.ts",
+    "test:d1": "CIRE_D1_TIER=1 bun test tests/db/instant-columns.test.ts tests/db/d1-integration.test.ts tests/db/d1-seating-seats.test.ts tests/db/migrate-wrapper.test.ts tests/db/deletion-replay-entry.test.ts tests/workerd/entry.test.ts tests/workerd/guest-comms-send.test.ts tests/workerd/upgrade-queue.test.ts",
     "typecheck": "bun check --no-script && bun check --no-script -p tests/tsconfig.json",
     "mint-unlock-code": "bun run scripts/mint-unlock-code.ts"
   },
@@ -30,7 +30,7 @@
     "@cire/dietary": "workspace:*",
     "@cire/envelope": "workspace:*",
     "@cire/guest-email": "workspace:*",
-    "@cire/invite-designs": "workspace:*",
+    "@cire/invite-frames": "workspace:*",
     "@cire/theme": "workspace:*",
     "@elysia/cors": "2.0.0-rc.1",
     "@shared/crypto": "workspace:*",
@@ -42,6 +42,7 @@
     "@shared/osn-auth-client": "workspace:*",
     "@shared/rate-limit": "workspace:*",
     "@shared/realtime": "workspace:*",
+    "@shared/temporal": "workspace:*",
     "@shared/turnstile": "workspace:*",
     "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.1.7",

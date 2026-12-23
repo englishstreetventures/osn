@@ -1376,6 +1376,60 @@ describe("auth routes", () => {
       expect(((await res.json()) as { maxProfiles: number }).maxProfiles).toBe(8);
     });
 
+    it("names the main profile and lists it first, then the others oldest first", async () => {
+      const { accessToken, profileId } = await getAccessToken();
+      const [first, lower, higher] = ["usr_000000000003", "usr_000000000001", "usr_000000000002"];
+      const list = async () => {
+        const res = await app.handle(
+          new Request("http://localhost/profiles/list", {
+            headers: { Authorization: `Bearer ${accessToken}` },
+          }),
+        );
+        expect(res.status).toBe(200);
+        const json = (await res.json()) as {
+          profiles: { id: string }[];
+          mainProfileId: string | null;
+        };
+        return { ids: json.profiles.map((p) => p.id), main: json.mainProfileId };
+      };
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const { db } = yield* Db;
+          const [main] = yield* Effect.promise(() =>
+            db.select().from(users).where(eq(users.id, profileId)),
+          );
+          const later = toDbDate(now().add({ minutes: 1 }));
+          for (const [id, createdAt] of [
+            [higher, later],
+            [lower, later],
+            [first, main!.createdAt],
+          ] as const) {
+            yield* Effect.promise(() =>
+              db.insert(users).values({
+                id: id!,
+                accountId: main!.accountId,
+                handle: id!.slice(4),
+                displayName: null,
+                isDefault: false,
+                createdAt,
+                updatedAt: createdAt,
+              }),
+            );
+          }
+        }).pipe(Effect.provide(layer)),
+      );
+
+      expect(await list()).toEqual({ ids: [profileId, first, lower, higher], main: profileId });
+
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const { db } = yield* Db;
+          yield* Effect.promise(() => db.update(users).set({ isDefault: false }));
+        }).pipe(Effect.provide(layer)),
+      );
+      expect((await list()).main).toBeNull();
+    });
+
     it("sets cache-control: private, no-store", async () => {
       const { accessToken } = await getAccessToken();
       const res = await app.handle(

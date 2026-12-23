@@ -1,5 +1,42 @@
 # @tools/local-billing
 
+## 0.4.12
+
+### Patch Changes
+
+- @cire/billing@0.2.7
+  - @cire/infra@0.10.6
+
+## 0.4.11
+
+### Patch Changes
+
+- @cire/billing@0.2.6
+  - @cire/infra@0.10.6
+
+## 0.4.10
+
+### Patch Changes
+
+- Updated dependencies [9c163d5]
+  - @shared/infra@0.20.4
+  - @cire/billing@0.2.5
+  - @cire/infra@0.10.6
+  - @tools/local-stripe@0.1.1
+
+## 0.4.9
+
+### Patch Changes
+
+- @cire/billing@0.2.5
+
+## 0.4.8
+
+### Patch Changes
+
+- Updated dependencies [4795c74]
+  - @cire/infra@0.10.5
+
 ## 0.4.7
 
 ### Patch Changes

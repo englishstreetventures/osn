@@ -1,5 +1,6 @@
 import Button from "@cire/ui/button";
 import { Chip, type ChipTone } from "@shared/ui/ui/chip";
+import { EmptyState } from "@shared/ui/ui/empty-state";
 import { createSignal, For, Show } from "solid-js";
 
 import type { EnquiryListItem } from "../lib/enquiries-store";
@@ -24,7 +25,10 @@ const STATUS_TONE = {
 
 interface EnquiryInboxProps {
   items: EnquiryListItem[];
-  currency: string;
+  /** The wedding's currency; `null` until it is read, and no quote is printed. */
+  currency: string | null;
+  /** Whether this host can ask a vendor; the empty list says who can. */
+  canEdit: boolean;
   onOpen: (id: string) => void;
   /** The open enquiry, when the view is showing the inbox and the thread side
    *  by side — the row needs to say which conversation is on screen. Absent on
@@ -56,7 +60,16 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
       <output class="sr-only">{announcement()}</output>
       <Show
         when={props.items.length > 0}
-        fallback={<p class="text-text-muted text-ui-sm italic">No enquiries yet.</p>}
+        fallback={
+          <EmptyState
+            title="No enquiries yet"
+            description={
+              props.canEdit
+                ? "Ask a vendor from My vendors or Browse, and the conversation lands here."
+                : "The wedding's owners and editors ask vendors, and the conversations land here."
+            }
+          />
+        }
       >
         <ul class="flex flex-col gap-1">
           <For each={props.items}>
@@ -77,7 +90,7 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
                       },
                     ]}
                   >
-                    <span class="text-text text-ui-base min-w-40 flex-1 font-medium">
+                    <span class="text-text text-ui-base min-w-40 flex-1 font-medium wrap-anywhere">
                       {item.vendorName}
                     </span>
 
@@ -85,9 +98,9 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
 
                     <Chip tone={STATUS_TONE[item.status]}>{STATUS_CHIP[item.status]}</Chip>
 
-                    <Show when={item.quotedMinor != null}>
+                    <Show when={item.quotedMinor != null && props.currency !== null}>
                       <span class="text-text text-ui-sm">
-                        {formatMinor(item.quotedMinor!, props.currency)}
+                        {formatMinor(item.quotedMinor!, props.currency!)}
                       </span>
                     </Show>
 

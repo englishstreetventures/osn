@@ -1,0 +1,5 @@
+/* Every class `src/` names, and the probe a test alone names: what
+   `tests/frames/frame-sheets.browser.test.ts` measures the shipped sheets
+   against. */
+@import "../../src/styles/global.css" source("../../src");
+@source "./scan-probe.ts";

@@ -1,17 +1,17 @@
-import { DESIGNS } from "@cire/invite-designs";
+import { FRAMES } from "@cire/invite-frames";
 import type { SectionState } from "@cire/theme";
 import { createSignal, Show } from "solid-js";
 
 import type { ImageCrop } from "../../lib/image-crop";
-import { designLayout } from "./design-layout";
+import { frameLayout } from "./frame-layout";
 import { DEFAULTS, faqSampleBody, sampleCopy, type ThemeSection } from "./model";
 import { DeviceToggle, HeroSample, type PreviewDevice, SectionSample } from "./previews";
 
 export interface PreviewPaneProps {
   tokens: Record<string, string>;
   toneSurface: (section: ThemeSection) => string;
-  /** The wedding's design pack id (`classic` / `gala` / …). */
-  design: string;
+  /** The wedding's frame pack id (`classic` / `gala` / `atelier` / …). */
+  frame: string;
   hero: {
     state: SectionState;
     imageUrl: string | null;
@@ -37,8 +37,8 @@ export interface PreviewPaneProps {
 
 export default function PreviewPane(props: PreviewPaneProps) {
   const [device, setDevice] = createSignal<PreviewDevice>("desktop");
-  const layout = () => designLayout(props.design);
-  const designName = () => DESIGNS.find((d) => d.id === props.design)?.name ?? props.design;
+  const layout = () => frameLayout(props.frame);
+  const frameName = () => FRAMES.find((f) => f.id === props.frame)?.name ?? props.frame;
   const heroCrop = () =>
     device() === "phone" ? (props.hero.cropMobile ?? props.hero.crop) : props.hero.crop;
 
@@ -59,10 +59,10 @@ export default function PreviewPane(props: PreviewPaneProps) {
         <DeviceToggle value={device()} onChange={setDevice} />
       </span>
       <span
-        data-testid="preview-design"
+        data-testid="preview-frame"
         class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase"
       >
-        {designName()} design
+        {frameName()} frame
       </span>
       <figure
         aria-label="Invite preview"
@@ -78,7 +78,7 @@ export default function PreviewPane(props: PreviewPaneProps) {
             backdropOpacity={props.hero.backdropOpacity}
             backdropBlur={props.hero.backdropBlur}
             surface={props.toneSurface("hero")}
-            design={props.design}
+            frame={props.frame}
             class={device() === "phone" ? "h-64" : "h-36"}
           />
         </Show>
@@ -88,7 +88,7 @@ export default function PreviewPane(props: PreviewPaneProps) {
         >
           <SectionSample
             surface={props.toneSurface("story")}
-            design={props.design}
+            frame={props.frame}
             eyebrow={sampleCopy(props.story.eyebrow, DEFAULTS.storyEyebrow, 40)}
             heading={sampleCopy(props.story.heading, DEFAULTS.storyHeading, 60)}
             body={sampleCopy(props.story.body, DEFAULTS.storyBody)}
@@ -96,15 +96,15 @@ export default function PreviewPane(props: PreviewPaneProps) {
         </Show>
         <SectionSample
           surface={props.toneSurface("welcome")}
-          design={props.design}
-          panel={layout().welcome === "panel"}
+          frame={props.frame}
+          panel={layout().welcome !== "band"}
           eyebrow="Your Invitation"
           heading="Enter your code"
           body={sampleCopy(props.welcome.message, DEFAULTS.welcomeMessage)}
         />
         <SectionSample
           surface={props.toneSurface("details")}
-          design={props.design}
+          frame={props.frame}
           rule={layout().eventsRule}
           eyebrow={sampleCopy(props.events.eyebrow, DEFAULTS.detailsEyebrow, 40)}
           heading={sampleCopy(props.events.heading, DEFAULTS.detailsHeading, 60)}
@@ -114,7 +114,7 @@ export default function PreviewPane(props: PreviewPaneProps) {
         <Show when={props.faq.state === "shown"} fallback={hiddenStrip("FAQ", props.faq.state)}>
           <SectionSample
             surface={props.toneSurface("details")}
-            design={props.design}
+            frame={props.frame}
             eyebrow={DEFAULTS.faqEyebrow}
             heading={DEFAULTS.faqHeading}
             body={faqSampleBody(props.faq.questions)}
@@ -126,7 +126,7 @@ export default function PreviewPane(props: PreviewPaneProps) {
         >
           <SectionSample
             surface={props.toneSurface("welcome")}
-            design={props.design}
+            frame={props.frame}
             imageUrl={props.closing.imageUrl}
             imageCrop={props.closing.imageCrop}
             body={

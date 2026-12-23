@@ -19,7 +19,7 @@ related:
   - "[[metrics]]"
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-23
 ---
 
 # The billing Worker
@@ -65,7 +65,7 @@ organisation).
 | Call | Reads or writes | Answers |
 |---|---|---|
 | `check(ref, feature)` | D1 only | `{ allowed, reason, status, until }`, `until` in epoch ms |
-| `status(ref)` | D1 only | the package's `BillingStatus` |
+| `status(ref)` | D1 only | the package's `BillingStatus`, each time as ISO text with milliseconds (`2026-12-15T00:00:00.000Z`) |
 | `checkout({ ref, plan, currency, successUrl, cancelUrl })` | D1 and Stripe | `{ url, reused }` |
 | `portal({ ref, returnUrl })` | D1 and Stripe | `{ url }` |
 | `catalogue()` | Stripe, cached five minutes per isolate | `{ plans }` with amounts as Stripe holds them |

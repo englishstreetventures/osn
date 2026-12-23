@@ -11,6 +11,8 @@ import {
   type AnySQLiteColumn,
 } from "drizzle-orm/sqlite-core";
 
+import { instant } from "./instant";
+
 export const BOOTSTRAP_WEDDING_ID = "wed_bootstrap";
 
 export const weddings = sqliteTable(
@@ -22,6 +24,7 @@ export const weddings = sqliteTable(
     codeStyle: text("code_style", { enum: ["simple", "secure"] })
       .notNull()
       .default("secure"),
+    // DEFER: weddingDate and the two triggers that keep it in step with weddingMonth stay until englishstreetventures/osn#2979 lands.
     weddingDate: text("wedding_date"),
     guestCountEstimate: integer("guest_count_estimate"),
     currency: text("currency").notNull().default("AUD"),
@@ -41,12 +44,23 @@ export const weddings = sqliteTable(
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
     deletedAt: integer("deleted_at", { mode: "timestamp" }),
     deletedByOsnProfileId: text("deleted_by_osn_profile_id"),
+    weddingMonth: text("wedding_month"),
+    onboardingStep: text("onboarding_step", { enum: ["partner", "month", "size", "plan"] }),
+    onboardingCompletedAt: integer("onboarding_completed_at", { mode: "timestamp" }),
   },
   (t) => [
     index("weddings_created_at_idx").on(t.createdAt),
     index("weddings_deleted_at_idx")
       .on(t.deletedAt)
       .where(sql`deleted_at IS NOT NULL`),
+    check(
+      "weddings_wedding_month_ck",
+      sql`wedding_month IS NULL OR wedding_month GLOB '[0-9][0-9][0-9][0-9]-0[1-9]' OR wedding_month GLOB '[0-9][0-9][0-9][0-9]-1[0-2]'`,
+    ),
+    check(
+      "weddings_onboarding_completed_ck",
+      sql`onboarding_completed_at IS NULL OR onboarding_step IS NOT NULL`,
+    ),
   ],
 );
 
@@ -88,6 +102,7 @@ export const families = sqliteTable(
       .notNull()
       .default("guest"),
     codeSharedAt: integer("code_shared_at", { mode: "timestamp" }),
+    codeChangedAt: integer("code_changed_at", { mode: "timestamp" }),
     firstOpenedAt: integer("first_opened_at", { mode: "timestamp" }),
     deactivatedAt: integer("deactivated_at", { mode: "timestamp" }),
     source: text("source", { enum: ["import", "manual"] })
@@ -658,7 +673,7 @@ export const weddingEntitlements = sqliteTable(
       enum: ["premium_templates", "vendors", "ai", "capacity_500", "capacity_1000", "registry"],
     }).notNull(),
     source: text("source", { enum: ["purchase", "comp"] }).notNull(),
-    grantedAt: integer("granted_at", { mode: "timestamp" }).notNull(),
+    grantedAt: instant("granted_at").notNull(),
     grantedBy: text("granted_by").notNull(),
     providerRef: text("provider_ref"),
   },
@@ -680,7 +695,7 @@ export const registrySettings = sqliteTable(
     stripeAccountId: text("stripe_account_id"),
     stripeConnectedByOsnProfileId: text("stripe_connected_by_osn_profile_id"),
     stripeAccountType: text("stripe_account_type", { enum: ["express", "standard"] }),
-    stripeConnectedAt: integer("stripe_connected_at", { mode: "timestamp" }),
+    stripeConnectedAt: instant("stripe_connected_at"),
     stripeAccountGeneration: integer("stripe_account_generation").notNull().default(0),
     stripeChargesEnabled: integer("stripe_charges_enabled", { mode: "boolean" })
       .notNull()
@@ -688,14 +703,14 @@ export const registrySettings = sqliteTable(
     stripePayoutsEnabled: integer("stripe_payouts_enabled", { mode: "boolean" })
       .notNull()
       .default(false),
-    stripeAccountUpdatedAt: integer("stripe_account_updated_at", { mode: "timestamp" }),
+    stripeAccountUpdatedAt: instant("stripe_account_updated_at"),
     stripeDefaultCurrency: text("stripe_default_currency"),
-    stripeDeauthorizedAt: integer("stripe_deauthorized_at", { mode: "timestamp" }),
+    stripeDeauthorizedAt: instant("stripe_deauthorized_at"),
     stripeDeauthorizedAccountId: text("stripe_deauthorized_account_id"),
     giftSummaryJson: text("gift_summary_json"),
-    giftSummaryAt: integer("gift_summary_at", { mode: "timestamp" }),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    giftSummaryAt: instant("gift_summary_at"),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
   },
   (t) => [
     index("registry_settings_stripe_account_idx")
@@ -712,8 +727,8 @@ export const registryStripeOAuthStates = sqliteTable(
       .references(() => weddings.id, { onDelete: "cascade" }),
     osnProfileId: text("osn_profile_id").notNull(),
     stateHash: text("state_hash").notNull(),
-    expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    expiresAt: instant("expires_at").notNull(),
+    createdAt: instant("created_at").notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.weddingId, t.osnProfileId] }),
@@ -730,13 +745,13 @@ export const registryRetiredAccounts = sqliteTable(
       .references(() => weddings.id, { onDelete: "cascade" }),
     stripeAccountId: text("stripe_account_id").notNull(),
     stripeAccountType: text("stripe_account_type", { enum: ["express", "standard"] }),
-    stripeConnectedAt: integer("stripe_connected_at", { mode: "timestamp" }),
-    retiredAt: integer("retired_at", { mode: "timestamp" }).notNull(),
+    stripeConnectedAt: instant("stripe_connected_at"),
+    retiredAt: instant("retired_at").notNull(),
     reason: text("reason", {
       enum: ["handed_over", "disconnected", "replaced", "holder_absent"],
     }).notNull(),
-    releasedAt: integer("released_at", { mode: "timestamp" }),
-    lastHandBackAt: integer("last_hand_back_at", { mode: "timestamp" }),
+    releasedAt: instant("released_at"),
+    lastHandBackAt: instant("last_hand_back_at"),
   },
   (t) => [
     index("registry_retired_accounts_account_idx").on(t.stripeAccountId),
@@ -773,8 +788,8 @@ export const registryItems = sqliteTable(
     targetMinor: integer("target_minor"),
     category: text("category"),
     sortOrder: integer("sort_order").notNull().default(0),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
   },
   (t) => [
     index("registry_items_wedding_sort_idx").on(t.weddingId, t.sortOrder, t.id),
@@ -803,12 +818,12 @@ export const registryClaims = sqliteTable(
       .default("reserved"),
     note: text("note"),
     displayName: text("display_name"),
-    thankedAt: integer("thanked_at", { mode: "timestamp" }),
+    thankedAt: instant("thanked_at"),
     thankedBy: text("thanked_by"),
-    noteHiddenAt: integer("note_hidden_at", { mode: "timestamp" }),
+    noteHiddenAt: instant("note_hidden_at"),
     noteHiddenByOsnProfileId: text("note_hidden_by_osn_profile_id"),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
   },
   (t) => [
     uniqueIndex("registry_claims_item_family_uniq").on(t.itemId, t.familyId),
@@ -846,7 +861,7 @@ export const registryContributions = sqliteTable(
     primaryAmountMinor: integer("primary_amount_minor"),
     primaryCurrency: text("primary_currency"),
     fxRate: text("fx_rate"),
-    fxRateAt: integer("fx_rate_at", { mode: "timestamp" }),
+    fxRateAt: instant("fx_rate_at"),
     refundedAmountMinor: integer("refunded_amount_minor"),
     stripeCheckoutSessionId: text("stripe_checkout_session_id").unique(),
     stripePaymentIntentId: text("stripe_payment_intent_id"),
@@ -854,12 +869,12 @@ export const registryContributions = sqliteTable(
     stripeAccountType: text("stripe_account_type", { enum: ["express", "standard"] }),
     message: text("message"),
     displayName: text("display_name"),
-    thankedAt: integer("thanked_at", { mode: "timestamp" }),
+    thankedAt: instant("thanked_at"),
     thankedBy: text("thanked_by"),
-    noteHiddenAt: integer("note_hidden_at", { mode: "timestamp" }),
+    noteHiddenAt: instant("note_hidden_at"),
     noteHiddenByOsnProfileId: text("note_hidden_by_osn_profile_id"),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
   },
   (t) => [
     index("registry_contributions_wedding_created_idx").on(t.weddingId, t.createdAt),
@@ -1179,7 +1194,7 @@ export const weddingInviteCustomisations = sqliteTable("wedding_invite_customisa
   footerVisible: integer("footer_visible", { mode: "boolean" }).notNull().default(true),
   faqVisible: integer("faq_visible", { mode: "boolean" }).notNull().default(true),
   inviteMessage: text("invite_message"),
-  designId: text("design_id").notNull().default("classic"),
+  frameId: text("frame_id").notNull().default("classic"),
   envelopeId: text("envelope_id"),
   updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
   imagesUpdatedAt: integer("images_updated_at", { mode: "timestamp" }),
@@ -1283,8 +1298,8 @@ export const weddingUpgradePurchases = sqliteTable(
     currency: text("currency"),
     refundId: text("refund_id"),
     createdByOsnProfileId: text("created_by_osn_profile_id").notNull(),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
     paymentHolder: text("billing_shape", { enum: PAYMENT_HOLDERS })
       .notNull()
       .default("stripe_platform")
@@ -1310,7 +1325,7 @@ export const platformSales = sqliteTable("platform_sales", {
   entitlement: text("entitlement").notNull(),
   amountMinor: integer("amount_minor").notNull(),
   currency: text("currency").notNull(),
-  settledAt: integer("settled_at", { mode: "timestamp" }).notNull(),
+  settledAt: instant("settled_at").notNull(),
 });
 
 export const platformRefunds = sqliteTable(
@@ -1336,9 +1351,9 @@ export const platformRefunds = sqliteTable(
       enum: ["refunding", "auto_refunded", "refunded", "refund_failed"],
     }).notNull(),
     refundId: text("refund_id"),
-    ownersNotifiedAt: integer("owners_notified_at", { mode: "timestamp" }),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    ownersNotifiedAt: instant("owners_notified_at"),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
     paymentHolder: text("billing_shape", { enum: PAYMENT_HOLDERS })
       .notNull()
       .default("stripe_platform")
@@ -1370,9 +1385,9 @@ export const unlockCodes = sqliteTable(
     tier: text("tier", { enum: ["gold", "crimson"] }).notNull(),
     maxRedemptions: integer("max_redemptions").notNull(),
     redeemedCount: integer("redeemed_count").notNull().default(0),
-    expiresAt: integer("expires_at", { mode: "timestamp" }),
+    expiresAt: instant("expires_at"),
     createdBy: text("created_by").notNull(),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    createdAt: instant("created_at").notNull(),
   },
   () => [
     check("unlock_codes_tier_ck", sql`tier in ('gold','crimson')`),
@@ -1394,7 +1409,7 @@ export const unlockCodeRedemptions = sqliteTable(
       .notNull()
       .references(() => weddings.id, { onDelete: "cascade" }),
     redeemedByOsnProfileId: text("redeemed_by_osn_profile_id"),
-    redeemedAt: integer("redeemed_at", { mode: "timestamp" }).notNull(),
+    redeemedAt: instant("redeemed_at").notNull(),
   },
   (t) => [
     uniqueIndex("unlock_code_redemptions_code_wedding_uniq").on(t.codeId, t.weddingId),

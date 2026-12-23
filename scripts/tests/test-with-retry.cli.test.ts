@@ -73,7 +73,7 @@ const flakes = (output: string, label: string): string[] =>
 const ESC = "\u001B";
 
 const FIRST_RUN = [
-  "bun test v1.4.5",
+  "bun test v1.5.0",
   "(pass) grid > keeps 3×3 cells [0.20ms]",
   "(fail) grid > fills 100% of the row [5001.23ms]",
   `@shared/ui:test:browser: ${ESC}[31m     ${ESC}[31m×${ESC}[31m opens the menu${ESC}[39m 12ms`,
