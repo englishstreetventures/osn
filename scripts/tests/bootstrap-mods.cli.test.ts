@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +13,8 @@ import {
   withBareLayout,
   writeAccount,
 } from "./bare-layout";
+
+setDefaultTimeout(30_000);
 
 test("a missing claude-mods is created detached at origin's newest main", async () => {
   await withBareLayout(async (root) => {

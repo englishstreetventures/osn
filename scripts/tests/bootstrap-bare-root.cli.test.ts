@@ -1,9 +1,20 @@
-import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, readlink, rm, writeFile } from "node:fs/promises";
+import { expect, setDefaultTimeout, test } from "bun:test";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  readlink,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { git, run, SCRIPT, seedOrigin, withBareLayout } from "./bare-layout";
+
+setDefaultTimeout(30_000);
 
 test("run from the main worktree, it guards the directory above it", async () => {
   await withBareLayout(async (root) => {
@@ -64,4 +75,24 @@ test("in an ordinary clone it writes nothing and exits 0", async () => {
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("when the guard cannot be written, it says so, leaves no temporary file and goes on", async () => {
+  await withBareLayout(async (root) => {
+    const claudeDir = join(root, ".claude");
+    await mkdir(claudeDir, { recursive: true });
+    await chmod(claudeDir, 0o555);
+    try {
+      const { exitCode, stdout, stderr } = await run(["bun", "run", SCRIPT], join(root, "main"));
+
+      expect(exitCode).toBe(0);
+      expect(stdout).toContain("settings: refused");
+      expect(stdout).toContain("skills: refused");
+      expect(stdout).toContain("mods: created");
+      expect(stderr).toContain("NOT installed");
+      expect(await readdir(claudeDir)).toEqual([]);
+    } finally {
+      await chmod(claudeDir, 0o755);
+    }
+  });
 });

@@ -178,11 +178,15 @@ A phase stopped short — a usage limit near, an owner question with no answer �
    - <each draft, decision or action still open>
    ```
 
-   Rewrite the file each phase; it states where the work stands now. The last phase's session deletes it once its closing summary is sent.
+   Rewrite the file each phase; it states where the work stands now. The last phase has no next session to write it for: §Close out a project replaces steps 2 and 3.
 3. Start the next session: `bash scripts/next-session.sh /Users/ac/.work/osn.git/main/HANDOFF-<feature>.md <name>`. The session always starts the next one itself; it never asks the owner first. `<name>` is the session's display name, and the owner picks sessions by it: kebab-case, at most 48 characters, the feature and what the next phase does — `musubi-design-totp-org-errors`, `cire-rsvp-phase3-questions-api`. Never a name that fits any phase (`next-batch`, `next-phase`, `continue`, `handoff`); the script refuses those. It starts a background session in the `main` worktree with `claude --bg`, pointed at the file, and prints `started <id>`; the owner opens it with `claude attach <id>`. It never opens a Rex session, even when Rex is running, and no session starts the next one any other way. Exit 2 means it could not start one: it prints a fish command instead, which goes to the owner word for word.
 4. Send the closing summary, naming the new session's id (and `claude attach <id>` for a background one) or the command the owner must run, and stop. Start no further work in this session, even when the owner is present: the new session is where they carry on.
 
 A ready task list with no phases is not split this way. One `orchestrate` run of independent tasks still keeps Step 0's limit of four stacked pull requests.
+
+## Close out a project
+
+The session that finishes a project's last phase closes out its `HANDOFF-*.md` and `ORCHESTRATE-*.md` files, and its blocks in `ORCHESTRATE.md`, as `references/close-out.md` says: unfinished work becomes an issue, the little that belongs in the wiki goes there, and the files move to a dated archive folder. A project is finished when every phase's pull request has merged or been dropped. While one is queued, or parked as a draft, the handoff stays and names that wait, with the close-out as its next step, and the session that sees the wait end does it.
 
 ## Step 0 — Order the work
 

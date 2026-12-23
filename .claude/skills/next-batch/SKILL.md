@@ -23,7 +23,7 @@ Questions:   Q1. osn#1328 needs:decision — proposal: … · Q2. release osn-tr
 
 Every Up Next item appears under Batch, Queue, Skipped or Questions. One that appears nowhere was not read.
 
-Read the file before writing to it. If every task in it is merged or dropped, move it to `ORCHESTRATE-<date of its first entry>.md` and start a new one. If any task is still open, add the block at the end and change nothing above it.
+Read the file before writing to it. If every task in it is merged or dropped, close it out as `orchestrate`'s `references/close-out.md` says, which moves it to a dated archive folder, and start a new one with the owner's standing rules copied to its top. If any task is still open, add the block at the end and change nothing above it.
 
 ## The API budget
 
