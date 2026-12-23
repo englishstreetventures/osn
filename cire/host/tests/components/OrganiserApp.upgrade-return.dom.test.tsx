@@ -41,6 +41,7 @@ vi.mock("../../src/components/WeddingList", () => ({
 }));
 
 import OrganiserApp from "../../src/components/OrganiserApp";
+import { __resetUpgradeStore, hasCachedCatalogue, setCatalogue } from "../../src/lib/upgrade-store";
 
 const list = () =>
   new Response(
@@ -85,6 +86,7 @@ const TO_REGISTRY = "?w=wed_a&m=registry&upgrade=upg_1";
 beforeEach(() => {
   authFetchMock.mockReset();
   said.length = 0;
+  __resetUpgradeStore();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 });
 
@@ -144,6 +146,18 @@ describe("OrganiserApp, back from Stripe", () => {
     await pass(0);
     expect(reads.list).toBe(2);
     expect(said).toEqual([PAID]);
+  });
+
+  it.each([
+    ["succeeded", false],
+    ["failed", true],
+  ])("keeps the prices it had read only if nothing was bought (%s)", async (status, kept) => {
+    setCatalogue("wed_a", { tier: "ivory", upgrades: [] });
+    comeBack(TO_REGISTRY, status);
+    expect(hasCachedCatalogue("wed_a")).toBe(true);
+    await pass(0);
+    expect(said).toHaveLength(1);
+    expect(hasCachedCatalogue("wed_a")).toBe(kept);
   });
 
   it("says nothing for a portal that went away while the list was read again", async () => {

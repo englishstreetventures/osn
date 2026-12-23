@@ -106,7 +106,7 @@ export async function startUpgrade(
   const res = await authFetch(apiUrl(`${base(weddingId)}/session`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(from === undefined ? { tier } : { tier, module: from }),
+    body: JSON.stringify({ tier, module: from }),
   });
   await ensureOk(res);
   return (await res.json()) as { purchaseId: string; url: string; reused: boolean };
