@@ -115,6 +115,32 @@ describe("Settings, where they are based and their currency", () => {
     expect(JSON.parse(String(puts()[0]![1].body)).country).toBe("FR");
   });
 
+  it.each([
+    ["with its list closed", false],
+    ["with its list open", true],
+  ])("let another change be saved once Escape puts the country back, %s", async (_what, open) => {
+    await page.viewport(1280, 900);
+    await openSettings();
+    const puts = () => authFetch.mock.calls.filter(([, init]) => init?.method === "PUT");
+    const saveIt = () => userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await userEvent.fill(country(), "atlantis");
+    await userEvent.fill(screen.getByRole("textbox", { name: "Wedding name" }), "Rosa & Vik");
+    await saveIt();
+    await screen.findByText("Choose a country from the list.");
+    if (open) {
+      await userEvent.click(country());
+      await screen.findByText("No country matches that.");
+    }
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect((country() as HTMLInputElement).value).toBe("United Kingdom"));
+    expect(screen.queryByText("Choose a country from the list.")).toBeNull();
+    await saveIt();
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    const sent = JSON.parse(String(puts()[0]![1].body));
+    expect(sent.displayName).toBe("Rosa & Vik");
+    expect("country" in sent).toBe(false);
+  });
+
   it("offer a country by what is typed, over the rest of the form", async () => {
     await page.viewport(390, 844);
     await openSettings();

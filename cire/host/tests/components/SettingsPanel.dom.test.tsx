@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
+import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
@@ -506,6 +507,35 @@ describe("SettingsPanel", () => {
       const money = screen.getByRole<HTMLInputElement>("textbox", { name: "Currency" });
       expect([money.value, money.readOnly]).toEqual(["AUD Australian Dollar", true]);
       expect(screen.queryByRole("combobox")).toBeNull();
+    });
+
+    it("lets an owner who becomes a co-host save the RSVP-by date over text that named no country", async () => {
+      const [canManage, setCanManage] = createSignal(true);
+      authFetchMock.mockResolvedValueOnce(json({ wedding: PROFILE }));
+      render(() => (
+        <SettingsPanel
+          exportPage={EXPORT_PAGE}
+          weddingId="wed_1"
+          tier="gold"
+          canManage={canManage()}
+          canEditRsvpDeadline
+        />
+      ));
+      fireEvent.input(await country(), { target: { value: "atlantis" } });
+      fireEvent.click(screen.getByText("Save settings"));
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "Choose a country from the list.",
+      );
+      expect(authFetchMock).toHaveBeenCalledTimes(1);
+      setCanManage(false);
+      const save = await screen.findByText("Save RSVP-by date");
+      authFetchMock.mockResolvedValueOnce(json({ wedding: PROFILE }));
+      fireEvent.click(save);
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Settings saved"));
+      expect(sent(1)).toEqual({
+        rsvpDeadline: PROFILE.rsvpDeadline,
+        rsvpDeadlineTimezone: PROFILE.rsvpDeadlineTimezone,
+      });
     });
 
     it("holds both while a save is out", async () => {

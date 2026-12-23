@@ -1,7 +1,7 @@
 import { Field } from "@shared/ui/ui/field";
 import { Modal } from "@shared/ui/ui/modal";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -75,6 +75,8 @@ afterEach(() => {
 });
 
 const input = () => screen.getByRole<HTMLInputElement>("combobox", { name: "Fruit" });
+const highlighted = () =>
+  document.getElementById(input().getAttribute("aria-activedescendant") ?? "")?.textContent;
 const rows = () => screen.queryAllByRole("option").map((row) => row.textContent);
 const opened = () => screen.findByRole("listbox");
 const spoken = () => document.querySelector("form [aria-live=polite]")!.textContent;
@@ -227,6 +229,85 @@ describe("a combobox", () => {
     await waitFor(() => expect(input().value).toBe(label));
     expect(unmatched).toHaveBeenLastCalledWith(null);
     expect(picked).not.toHaveBeenCalled();
+  });
+
+  describe.each([
+    ["could mean several rows", "ap"],
+    ["matches none", "zz"],
+  ])("with text left in it that %s", (_what, typed) => {
+    const leave = async () => {
+      await userEvent.fill(input(), typed);
+      await userEvent.click(screen.getByRole("button", { name: "Send" }));
+      await shut();
+      expect(input().value).toBe(typed);
+    };
+
+    it.each([
+      ["cherry", "Cherry"],
+      [null, ""],
+    ])("puts the choice back on Escape, list open, from %s", async (start, label) => {
+      render(() => <Form start={start} />);
+      await leave();
+      await userEvent.click(input());
+      await opened();
+      await userEvent.keyboard("{Escape}");
+      await shut();
+      expect(input().value).toBe(label);
+      expect(unmatched).toHaveBeenLastCalledWith(null);
+      expect(picked).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["cherry", "Cherry"],
+      [null, ""],
+    ])("puts the choice back on Escape, list closed, from %s", async (start, label) => {
+      const closed = vi.fn();
+      render(() => (
+        <Modal open onClose={closed} aria-label="Fruit bowl">
+          <Form start={start} />
+        </Modal>
+      ));
+      await leave();
+      input().focus();
+      expect(screen.queryByRole("listbox")).toBeNull();
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(input().value).toBe(label));
+      expect(unmatched).toHaveBeenLastCalledWith(null);
+      expect(picked).not.toHaveBeenCalled();
+      expect(closed).not.toHaveBeenCalled();
+      expect(screen.queryByRole("listbox")).toBeNull();
+      expect(document.activeElement).toBe(input());
+      await userEvent.click(input());
+      await waitFor(() => expect(rows()).toHaveLength(4));
+      await waitFor(() => expect(highlighted()).toBe(label === "" ? undefined : label));
+    });
+  });
+
+  it("takes the first match with Enter on coming back to text left in it, as at first", async () => {
+    render(() => <Form start="cherry" />);
+    await userEvent.fill(input(), "ap");
+    await waitFor(() => expect(highlighted()).toBe("AppleAAA"));
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await shut();
+    await userEvent.click(input());
+    await opened();
+    await waitFor(() => expect(highlighted()).toBe("AppleAAA"));
+    await userEvent.keyboard("{Enter}");
+    expect(input().value).toBe("Apple");
+    expect(picked.mock.calls).toEqual([["apple"]]);
+  });
+
+  it("reports nothing left once it goes", async () => {
+    const [shown, setShown] = createSignal(true);
+    render(() => (
+      <Show when={shown()}>
+        <Form />
+      </Show>
+    ));
+    await userEvent.fill(input(), "zz");
+    expect(unmatched).toHaveBeenLastCalledWith("zz");
+    setShown(false);
+    await waitFor(() => expect(unmatched).toHaveBeenLastCalledWith(null));
   });
 
   it("closes only its list on Escape, inside a dialog", async () => {

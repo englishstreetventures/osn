@@ -1,6 +1,6 @@
 import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { cdp, page, userEvent } from "vitest/browser";
+import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../../src/styles/global.css";
 
@@ -263,7 +263,7 @@ describe("going through setup", () => {
       expect(country.getAttribute("aria-invalid")).toBe("true");
       expect(country.value).toBe(typed);
       expect(document.activeElement).toBe(country);
-      expect(frame().queryByText(/Your budget will be/)).toBeNull();
+      expect(frame().getByText(/Your budget will be in Australian dollars/)).toBeTruthy();
       expect(hash()).toBe("#/w/wed_a/setup/country");
       expect(api.writes()).toEqual([]);
       await userEvent.fill(country, "uk");
@@ -284,6 +284,22 @@ describe("going through setup", () => {
     await press("Skip for now");
     await focused("When is it?");
     expect(api.writes()).toEqual(['PUT /weddings/wed_a/onboarding {"step":"month"}']);
+  });
+
+  it("puts the country back on Escape after a refusal, and stays", async () => {
+    at(wed("country"), { weddings: [inSetup("size")], profile: profile({ country: "AU" }) });
+    await focused("Where are you based?");
+    const country = await screen.findByRole<HTMLInputElement>("combobox", { name: "Country" });
+    await userEvent.fill(country, "atlantis");
+    await press("Continue");
+    await frame().findByRole("alert");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(country.value).toBe("Australia"));
+    expect(frame().queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(country);
+    expect(hash()).toBe("#/w/wed_a/setup/country");
+    await press("Continue");
+    await focused("When is it?");
   });
 
   it("closes the list of countries on Escape and stays", async () => {
@@ -358,6 +374,7 @@ describe("the button under the country", () => {
     [390, "mouse", "Australia/Sydney"],
     [390, "touch", "Australia/Sydney"],
     [320, "mouse", "Australia/Sydney"],
+    [320, "mouse", "Europe/Sarajevo"],
     [320, "touch", "Africa/Freetown"],
     [390, "mouse", "Africa/Freetown"],
   ])(
@@ -438,21 +455,28 @@ describe("the plan cards", () => {
   });
 
   it.each([
-    ["dark", "var(--gold)"],
-    ["light", "var(--gold-ink)"],
-  ])("draw the chosen radio in a gold that shows on the %s card", async (theme, gold) => {
-    onTestFinished(() => {
-      delete document.documentElement.dataset.theme;
-    });
-    await open(1280, 900);
-    document.documentElement.dataset.theme = theme;
-    const radio = screen.getByRole<HTMLInputElement>("radio", { name: /Ivory/ });
-    expect(radio.checked).toBe(true);
-    const ink = document.createElement("span");
-    ink.style.color = gold;
-    radio.parentElement!.append(ink);
-    expect(getComputedStyle(radio).accentColor).toBe(getComputedStyle(ink).color);
-  });
+    ["dark", "light", "var(--gold)"],
+    ["light", "dark", "var(--gold-ink)"],
+    [undefined, "dark", "var(--gold)"],
+    [undefined, "light", "var(--gold-ink)"],
+  ] as const)(
+    "draw the chosen radio in a gold that shows, set to %s on a %s system",
+    async (theme, system, gold) => {
+      await commands.emulateMedia({ colorScheme: system });
+      onTestFinished(() => {
+        delete document.documentElement.dataset.theme;
+        return commands.emulateMedia({ colorScheme: "no-preference" });
+      });
+      await open(1280, 900);
+      if (theme) document.documentElement.dataset.theme = theme;
+      const radio = screen.getByRole<HTMLInputElement>("radio", { name: /Ivory/ });
+      expect(radio.checked).toBe(true);
+      const ink = document.createElement("span");
+      ink.style.color = gold;
+      radio.parentElement!.append(ink);
+      expect(getComputedStyle(radio).accentColor).toBe(getComputedStyle(ink).color);
+    },
+  );
 
   it("scroll under their button, which stays in sight", async () => {
     await open(390, 700);
