@@ -67,7 +67,7 @@ describe("sessionAuth with secureCookies: true", () => {
     const [first] = db.select({ id: families.id }).from(families).all();
     const familyId = first!.id;
     const { token } = await Effect.runPromise(
-      sessionService.create(familyId, 3600).pipe(Effect.provideService(DbService, db)),
+      mintSession(familyId, 3600).pipe(Effect.provideService(DbService, db)),
     );
 
     const ok = await app.fetch(

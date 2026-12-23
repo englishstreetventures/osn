@@ -124,7 +124,7 @@ const ok = async (sent: ReturnType<typeof send>): Promise<Response> => {
 
 async function asBo(h: Harness): Promise<string> {
   const claimed = await ok(send(h, "POST", "/api/claim", { body: { publicId: FAMILY_CODE } }));
-  const cookie = `cire_session=${parseSessionToken(claimed.headers.get("set-cookie"))}`;
+  const cookie = `cire_session=${parseSessionToken(claimed.headers.get("set-cookie"), false)}`;
   await ok(send(h, "POST", "/api/claim/member", { cookie, body: { guestId: h.guest.id } }));
   return cookie;
 }
