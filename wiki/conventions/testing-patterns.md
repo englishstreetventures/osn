@@ -363,7 +363,7 @@ A package's `test` script says which runner it uses. Both run test files that im
 | Vitest | the rest: packages that need a Vite plugin, a DOM project or a browser tier, cire packages that Stryker tests through its Vitest runner, and `@osn/api`, `@osn/client`, `@shared/infra` and their like, whose tests fail under `bun test` |
 
 - **Plain `bun test` runs every file in one process**, with one `process.env` and one `globalThis`. `--isolate` gives each file fresh ones, as Vitest does by default, and `--parallel` does the same over several processes. A package that moves off Vitest takes one of the two.
-- **`bun test` passes a file, or a `describe`, that holds no test; Vitest fails it.** [`scripts/tests/bun-test-files.test.ts`](../../scripts/tests/bun-test-files.test.ts) catches an empty file, a commented-out one and an empty `describe` in every package on `bun test`. It reads the source, so it cannot see tests built from a list that turns out empty: keep a plain `it` beside those.
+- **`bun test` passes a file, or a `describe`, that holds no test; Vitest fails it.** The lint rule `house/no-empty-suite` ([[house-lint-rules]]) reports both. It reads the source, so it cannot see tests built from a list that turns out empty: keep a plain `it` beside those.
 - **`bun test` runs in UTC unless `TZ` is set.** `@pulse/api` reads the local date (`src/services/events.ts`), so its script sets `TZ=Australia/Sydney`; UTC hides a zone bug.
 - **Types.** A package on `bun test` drops `vitest` and lists `"bun-types/vitest"` beside `"bun-types"` in the `types` of the tsconfig that covers its tests, which declares only what Bun implements. One that uses `@effect/vitest` keeps `vitest`, its peer.
 - **A package whose tests need the Solid plugin stays on Vitest.** `@tools/metrics` tests plain functions only; its first component test needs a Vitest config again.
@@ -527,7 +527,7 @@ The rotation test runs the bun:sqlite path. Production's D1 path sends the same 
 
 - **OSN auth routes use `createAuthRoutes(authConfig, dbLayer?)`.** The `authConfig` parameter is required (no global default). `dbLayer` defaults to `DbLive`.
 
-- **Use `bunx --bun vitest`** (not plain `vitest`) when you call Vitest yourself -- the flag is required for `bun:sqlite` module access. A package's own `test` and `test:run` scripts already carry the flags its tests need: most of those that run Vitest say `bunx --bun vitest`, and the few whose tests never load `bun:sqlite` call plain `vitest`.
+- **Use `bunx --no-install --bun vitest`** (not plain `vitest`) when you call Vitest yourself, in a package that lists `vitest` -- the flag is required for `bun:sqlite` module access. A package's own `test` and `test:run` scripts already carry the flags its tests need: most of those that run Vitest say `bunx --bun vitest`, and the few whose tests never load `bun:sqlite` call plain `vitest`.
 
 - **Use future dates for test events.** For example, `2030-06-01T10:00:00.000Z`. The default `listEvents` implementation filters out past events, so tests with past dates will produce confusing empty results. A fixed date a few days or weeks ahead expires, and a view that shows only a window ahead of today (cire's overview agenda: today to 90 days on) has no date that stays inside it. There, pin the clock: `vi.useFakeTimers({ toFake: ["Date", "Temporal"] })` and `vi.setSystemTime(...)` in `beforeEach`, `vi.useRealTimers()` in `afterEach`, at a moment derived from the fixture's own dates so the two cannot drift (`NOW` in `cire/host/tests/components/skeletons.browser.test.tsx`). A case that reads the time of day (a greeting, a date that turns over at midnight) fails on any run that crosses the boundary; pin the clock there too.
 
@@ -1224,7 +1224,7 @@ The config spreads `configDefaults.exclude` into its own `exclude` list: naming 
 
 In `@osn/api` this halves the suite's CPU time, 44 s to 22 s, with the same 94 files and 1,707 tests. The suite passes with every shared file in one worker under five shuffled file orders.
 
-*Measured 2026-11-02 — `/usr/bin/time -p bunx --bun vitest run` in `osn/api` on a 10-core Mac, against the config without the split; `vitest run --maxWorkers=1 --sequence.shuffle.files --sequence.seed=<11, 23, 37, 41, 59>` in each package*
+*Measured 2026-11-02 — `/usr/bin/time -p bunx --bun vitest run` in `osn/api` on a 10-core Mac, against the config without the split; `vitest run --maxWorkers=1 --sequence.shuffle.files --sequence.seed=<11, 23, 37, 41, 59>`*
 
 ## Asserting a metric
 

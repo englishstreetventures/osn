@@ -9,7 +9,8 @@
     ],
     "moduleResolution": "bundler",
     "types": [
-      "bun-types", "bun-types/vitest"
+      "bun-types",
+      "bun-types/vitest"
     ],
     "allowImportingTsExtensions": true,
     "noEmit": true,

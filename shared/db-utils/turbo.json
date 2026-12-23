@@ -2,11 +2,9 @@
   "$schema": "https://turbo.build/schema.json",
   "extends": ["//"],
   "tasks": {
-    // `test:repo` holds the tests that read files outside this package: the
-    // rows-affected guard, which reads the Worker source trees and every
-    // Worker's Wrangler config, to find the Workers that bind D1, and the
-    // EffectLogger guard, which reads every workspace's `src/`. Each file
-    // fails unless what it reads is an input here.
+    // `test:repo` runs the rows-affected guard, which reads the Worker source
+    // trees and every Worker's Wrangler config, to find the Workers that bind
+    // D1. tests/no-raw-rows-affected.test.ts fails unless each is an input here.
     "test": {
       "dependsOn": ["^build", "test:repo"]
     },
@@ -19,8 +17,6 @@
         "$TURBO_ROOT$/zap/api/src/**",
         "$TURBO_ROOT$/pulse/api/src/**",
         "$TURBO_ROOT$/shared/billing/src/**",
-        "$TURBO_ROOT$/package.json",
-        "$TURBO_ROOT$/*/*/src/**",
         "$TURBO_ROOT$/*/*/wrangler.toml",
         "$TURBO_ROOT$/*/*/wrangler.jsonc",
         "$TURBO_ROOT$/*/*/wrangler.json"

@@ -19,8 +19,8 @@
   },
   "scripts": {
     "typecheck": "bun check --no-script && bun check --no-script -p tests/tsconfig.json",
-    "test": "bun test --isolate --path-ignore-patterns='tests/no-effect-logger-layer.test.ts' --path-ignore-patterns='tests/no-raw-rows-affected.test.ts'",
-    "test:repo": "bun test --isolate tests/no-effect-logger-layer.test.ts tests/no-raw-rows-affected.test.ts",
+    "test": "bun test --isolate --path-ignore-patterns='tests/no-raw-rows-affected.test.ts'",
+    "test:repo": "bun test --isolate tests/no-raw-rows-affected.test.ts",
     "test:run": "bun test --isolate"
   },
   "dependencies": {

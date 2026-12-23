@@ -775,6 +775,21 @@
       }
     },
     {
+      // `bun test` passes a test file, or a `describe`, that holds no test.
+      "files": ["**/*.test.*"],
+      "rules": {
+        "house/no-empty-suite": "error"
+      }
+    },
+    {
+      // The type checker is this file's test: it holds `@ts-expect-error`
+      // lines and nothing to run.
+      "files": ["cire/api/tests/services/invite.test.ts"],
+      "rules": {
+        "house/no-empty-suite": "off"
+      }
+    },
+    {
       "files": ["**/*.test.*", "**/*.spec.*", "**/tests/**", "**/__tests__/**"],
       "rules": {
         // `Reflect.get(target, prop, receiver)` inside a Proxy `get` trap is

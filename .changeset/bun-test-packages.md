@@ -18,6 +18,7 @@
 "@tools/metrics": patch
 "@zap/api": patch
 "@zap/db": patch
+"@tools/oxlint-house": patch
 ---
 
-Run the unit tests of these packages with `bun test` instead of Vitest.
+Run the unit tests of these packages with `bun test` instead of Vitest. A lint rule reports a test file or a `describe` that holds no test, which `bun test` passes.
