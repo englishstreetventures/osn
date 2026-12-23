@@ -2575,14 +2575,20 @@ describe("co-host add at the Worker entry", () => {
       },
     });
 
-  it("builds the block check from env: a handle osn-api reports blocked is refused, and one of someone's other profile as if nobody held it; another is seated", async () => {
+  async function open(weddingId: string) {
     const db = createD1Db(DB_REALTIME);
     const now = new Date();
     await db
       .insert(weddings)
-      .values({ id: "wed_add", slug: "add", displayName: "Add", createdAt: now, updatedAt: now })
+      .values({
+        id: weddingId,
+        slug: weddingId,
+        displayName: "Add",
+        createdAt: now,
+        updatedAt: now,
+      })
       .onConflictDoNothing();
-    await db.insert(weddingHosts).values(ownerSeat("wed_add", OWNER)).onConflictDoNothing();
+    await db.insert(weddingHosts).values(ownerSeat(weddingId, OWNER)).onConflictDoNothing();
     const token = await seedOrganiserSession(db, OWNER);
 
     const asked: string[] = [];
@@ -2618,7 +2624,7 @@ describe("co-host add at the Worker entry", () => {
     } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1];
     const add = (handle: string) =>
       handler.fetch!(
-        new Request("https://api.example.com/api/organiser/weddings/wed_add/hosts", {
+        new Request(`https://api.example.com/api/organiser/weddings/${weddingId}/hosts`, {
           method: "POST",
           headers: {
             origin: PORTAL,
@@ -2631,30 +2637,48 @@ describe("co-host add at the Worker entry", () => {
         env,
         ctx,
       );
+    const seated = async () =>
+      (
+        await db
+          .select({ osnProfileId: weddingHosts.osnProfileId })
+          .from(weddingHosts)
+          .where(eq(weddingHosts.weddingId, weddingId))
+      )
+        .map((seat) => seat.osnProfileId)
+        .toSorted();
+    return { add, asked, seated, close: () => osnApi.mockRestore() };
+  }
 
+  it("builds the block check from env: a handle osn-api reports blocked is refused, another is seated", async () => {
+    const { add, asked, seated, close } = await open("wed_add_block");
     try {
       const refused = await add("blocker");
       expect(refused.status).toBe(404);
       expect(await jsonBody(refused)).toEqual({ error: "No OSN account with that handle" });
 
+      expect((await add("friend")).status).toBe(201);
+    } finally {
+      close();
+    }
+
+    expect(asked).toEqual([`usr_add_blocker ${OWNER}`, `usr_add_friend ${OWNER}`]);
+    expect(await seated()).toEqual(["usr_add_friend", OWNER]);
+  });
+
+  it("answers the handle of someone's other profile as one nobody holds, and seats nobody", async () => {
+    const { add, asked, seated, close } = await open("wed_add_other");
+    try {
       const unknown = await add("nobody");
       const other = await add("friend_work");
       expect(other.status).toBe(404);
       expect(other.status).toBe(unknown.status);
       expect(await other.text()).toBe(await unknown.text());
-
-      const seated = await add("friend");
-      expect(seated.status).toBe(201);
     } finally {
-      osnApi.mockRestore();
+      close();
     }
 
-    expect(asked).toEqual([`usr_add_blocker ${OWNER}`, `usr_add_friend ${OWNER}`]);
-    const seats = await db
-      .select({ osnProfileId: weddingHosts.osnProfileId })
-      .from(weddingHosts)
-      .where(eq(weddingHosts.weddingId, "wed_add"));
-    expect(seats.map((s) => s.osnProfileId).toSorted()).toEqual(["usr_add_friend", OWNER]);
+    expect(asked).toEqual([]);
+    expect(await seated()).toEqual([OWNER]);
   });
 });
 

@@ -116,7 +116,7 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     await expect(sheet).toHaveCount(0);
   });
   flow.check("the account holds both profiles", `${P.handle} ${sideHandle}`, accountProfiles());
-  recordCireConsentInDb();
+  recordCireSignInInDb();
   const profileRow = (handle: string) =>
     page
       .getByRole("region", { name: "Profiles" })
@@ -369,7 +369,7 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
 
   const pulseLegs = await routeOidcLegsFrom(context, ORIGINS.pulseApi, ACCOUNT_DELETION_ADDRESS);
   const cireLegs = await routeOidcLegsFrom(context, ORIGINS.cireApi, ACCOUNT_DELETION_ADDRESS);
-  const consentsBefore = consents();
+  const appRecordsBefore = appRecords();
 
   const profileListsBefore = flow.count("GET osn-api /profiles/list");
   await flow.step("Pulse: start a sign-in, and sign in on Musubi with the passkey", async () => {
@@ -408,7 +408,7 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     await page.getByRole("button", { name: "Keep my account" }).isVisible(),
   );
   flow.check("no code was issued for the account", 0, codes());
-  flow.check("no consent was recorded for the account", consentsBefore, consents());
+  flow.check("no consent or app was recorded for the account", appRecordsBefore, appRecords());
   flow.check(
     "Pulse holds no session for the person",
     false,
@@ -801,7 +801,7 @@ function codes(): number {
   );
 }
 
-function consents(): number {
+function appRecords(): number {
   return (
     queryOne<{ n: number }>(
       DB_FILES.osn,
@@ -814,7 +814,7 @@ function consents(): number {
   );
 }
 
-function recordCireConsentInDb(): void {
+function recordCireSignInInDb(): void {
   const now = Math.floor(suiteNow() / 1000);
   writeRow(
     DB_FILES.osn,
