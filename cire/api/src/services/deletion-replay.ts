@@ -28,6 +28,7 @@ import {
   type ReplayWindowChanged,
   runReplayCall,
 } from "@shared/db-utils/replay-engine";
+import { Temporal } from "@shared/temporal";
 import { and, count, eq, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Clock, Data, Effect } from "effect";
@@ -1025,7 +1026,9 @@ const applyDigestStop = (subject: ReplaySubject<DigestStopRecord>, step: Subject
     const changed = step.dryRun
       ? (yield* digestQuery(() => digestStopQuery(db, seat, bounds).all())).length > 0
       : rowsChanged(
-          yield* digestQuery(() => stopDigestStatement(db, seat, new Date(at), bounds).run()),
+          yield* digestQuery(() =>
+            stopDigestStatement(db, seat, Temporal.Instant.fromEpochMilliseconds(at), bounds).run(),
+          ),
         ) > 0;
     for (const { key, record } of subject.records) {
       step.record(applied(key, record.kind, changed));

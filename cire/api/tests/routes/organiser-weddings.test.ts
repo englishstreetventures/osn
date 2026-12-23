@@ -1351,7 +1351,7 @@ describe("GET /api/organiser/weddings/:weddingId/rsvps.csv", () => {
         eventId: link.eventId,
         status: "attending",
         dietary: "Gluten free",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   }
@@ -1842,8 +1842,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           name: "Town hall",
           quotedMinor: 450_000,
           sortOrder: 0,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         },
         {
           id: "bit_flowers",
@@ -1853,8 +1853,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           estimateMinor: 80_000,
           notes: "=ask the florist",
           sortOrder: 0,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         },
         {
           id: "bit_other",
@@ -1862,8 +1862,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           category: "venue",
           name: "Someone elses barn",
           sortOrder: 0,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         },
       ])
       .run();
@@ -1874,7 +1874,7 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
         label: "Deposit",
         amountMinor: 100_000,
         dueAt: "2026-12-01",
-        createdAt: now,
+        createdAt: instantOf(now),
       })
       .run();
     db.insert(tasks)
@@ -1885,7 +1885,7 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           title: "Choose rings",
           timeframeBucket: "6m",
           sortOrder: 0,
-          createdAt: now,
+          createdAt: instantOf(now),
         },
         {
           id: "tsk_venue",
@@ -1894,8 +1894,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           timeframeBucket: "12m",
           status: "done",
           sortOrder: 0,
-          createdAt: now,
-          completedAt: now,
+          createdAt: instantOf(now),
+          completedAt: instantOf(now),
         },
         {
           id: "tsk_other",
@@ -1903,7 +1903,7 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           title: "Someone elses task",
           timeframeBucket: "6m",
           sortOrder: 0,
-          createdAt: now,
+          createdAt: instantOf(now),
         },
       ])
       .run();
@@ -2183,7 +2183,7 @@ describe("GET /api/organiser/weddings/:weddingId/rsvps (read-only JSON view)", (
         eventId: link.eventId,
         status: "attending",
         dietary: "Nut allergy",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     return { guestId: guest.id, eventId: link.eventId };

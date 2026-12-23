@@ -24,6 +24,7 @@ import {
   REPLAY_MAX_RECORDS,
   SWEEP_STOP_KEY,
 } from "@shared/db-utils/deletion-replay";
+import { Temporal } from "@shared/temporal";
 import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Miniflare } from "miniflare";
@@ -836,7 +837,9 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
           updatedAt: hostRsvpNotices.updatedAt,
         })
         .from(hostRsvpNotices),
-    ).toEqual([{ profile: HOST, enabled: false, updatedAt: new Date(at(10)) }]);
+    ).toEqual([
+      { profile: HOST, enabled: false, updatedAt: Temporal.Instant.fromEpochMilliseconds(at(10)) },
+    ]);
 
     const again = await replay({ ...body, run: run + MIN, dryRun: false });
     expect(again.body).toMatchObject({

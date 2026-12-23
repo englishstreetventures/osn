@@ -14,7 +14,7 @@ related:
   - "[[review-findings]]"
   - "[[testing-patterns]]"
   - "[[cire-development]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # State transitions
@@ -95,7 +95,7 @@ That line, in `shared/billing/src/storage/sqlite.ts`, keeps the first time a sub
 - Billing's instant column stores milliseconds, as `integer(…, { mode: "timestamp_ms" })` does: bind an `Instant`'s `.epochMilliseconds`, as `shared/billing/src/storage/sqlite.ts` does ([[dates-and-times#In shared billing]]).
 - A plain `integer` column stores whatever its comment says; read it.
 
-`bun:sqlite` refuses a `Date` there (`Binding expected string, TypedArray, boolean, number, bigint or null`), and milliseconds bound into a seconds column read back as a date some 50,000 years away. A plain `.set({ completedAt })` with a `Date` is mapped, and needs none of this.
+`bun:sqlite` refuses a `Date` there (`Binding expected string, TypedArray, boolean, number, bigint or null`), and milliseconds bound into a seconds column read back as a date some 50,000 years away. A plain `.set({ completedAt })` goes through the column and needs none of this: hand it what the column holds, a `Date` for `mode: "timestamp"` and an `Instant` for an instant column.
 
 ### Several statements: one batch, or guarded steps
 

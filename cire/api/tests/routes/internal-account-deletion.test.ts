@@ -983,7 +983,7 @@ describe("the deletion record of an erasure", () => {
             weddingId: "w1",
             osnProfileId: SECOND,
             digestEnabled: false,
-            updatedAt: new Date(),
+            updatedAt: Temporal.Now.instant(),
           })
           .run();
       },

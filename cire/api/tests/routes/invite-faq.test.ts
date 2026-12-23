@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { BOOTSTRAP_WEDDING_ID, weddingFaqs, weddingHosts } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { asc, eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -10,6 +11,7 @@ import { createDb, seedDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import { FAQ_LIMITS } from "../../src/schemas/invite-faq";
 import { appRequest, jsonBody } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -233,8 +235,8 @@ describe("invite FAQ routes", () => {
           question: "Theirs",
           answer: "Theirs.",
           sortOrder: 0,
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          createdAt: Temporal.Now.instant(),
+          updatedAt: Temporal.Now.instant(),
         })
         .run();
       expect(await organiserFaqs(app)).toEqual([]);
@@ -371,8 +373,8 @@ describe("invite FAQ routes", () => {
           question: "Theirs",
           answer: "Theirs.",
           sortOrder: 5,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
 

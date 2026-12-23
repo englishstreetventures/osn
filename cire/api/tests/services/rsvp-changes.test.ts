@@ -9,6 +9,7 @@ import {
   weddingHosts,
 } from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
+import { Temporal } from "@shared/temporal";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Cause, Effect, Exit } from "effect";
 
@@ -75,7 +76,7 @@ async function record(
     eventId: string | null;
     kind: "reply_new" | "reply_edited" | "plus_one_added";
   }[],
-  at = new Date(),
+  at = Temporal.Now.instant(),
 ) {
   const statement = buildRecordStatement(
     db,
@@ -89,7 +90,7 @@ async function recordHostStatus(
   db: TestDb,
   who: { id: string; familyId: string },
   eventId: string,
-  at = new Date(),
+  at = Temporal.Now.instant(),
 ) {
   await commitBatch(db, [
     buildHostStatusStatement(
@@ -156,14 +157,14 @@ describe("buildRecordStatement", () => {
       buildRecordStatement(
         db,
         { weddingId: BOOTSTRAP_WEDDING_ID, familyId: ada.familyId, changes: [] },
-        new Date(),
+        Temporal.Now.instant(),
       ),
     ).toBeNull();
   });
 
   it("writes every change, plus-one kinds with no event, in one statement", async () => {
     const { db, ada } = fixture();
-    const at = new Date("2026-09-20T10:00:00Z");
+    const at = Temporal.Instant.from("2026-09-20T10:00:00Z");
     const statement = buildRecordStatement(
       db,
       {
@@ -188,7 +189,7 @@ describe("buildRecordStatement", () => {
         guestId: ada.id,
         eventId: HINDU,
         kind: "reply_new",
-        createdAt: new Date("2026-09-20T10:00:00Z"),
+        createdAt: Temporal.Instant.from("2026-09-20T10:00:00Z"),
         actorGuestId: ada.id,
         actorOsnProfileId: null,
       },
@@ -199,7 +200,7 @@ describe("buildRecordStatement", () => {
         guestId: ada.id,
         eventId: null,
         kind: "plus_one_added",
-        createdAt: new Date("2026-09-20T10:00:00Z"),
+        createdAt: Temporal.Instant.from("2026-09-20T10:00:00Z"),
         actorGuestId: ada.id,
         actorOsnProfileId: null,
       },
@@ -216,7 +217,7 @@ describe("buildRecordStatement", () => {
     const statement = buildRecordStatement(
       db,
       { weddingId: BOOTSTRAP_WEDDING_ID, familyId: ada.familyId, changes },
-      new Date(),
+      Temporal.Now.instant(),
     ) as unknown as { toSQL(): { params: unknown[] } };
     expect(statement.toSQL().params.length).toBeLessThan(10);
   });
@@ -225,7 +226,7 @@ describe("buildRecordStatement", () => {
 describe("buildHostStatusStatement", () => {
   it("writes one host_status_set row naming the organiser, not a household member", async () => {
     const { db, ada } = fixture();
-    const at = new Date("2026-09-21T10:00:00Z");
+    const at = Temporal.Instant.from("2026-09-21T10:00:00Z");
     await recordHostStatus(db, ada, HINDU, at);
     const rows = db.select().from(rsvpChanges).all();
     expect(rows).toEqual([
@@ -279,13 +280,13 @@ describe("summariseHouseholds", () => {
           familyId: "fam_b",
           familyName: "FAM_B",
           kinds: ["reply_new", "reply_edited"],
-          at: new Date(90_000),
+          at: "1970-01-01T00:01:30.000Z",
         },
         {
           familyId: "fam_a",
           familyName: "FAM_A",
           kinds: ["reply_new", "plus_one_added"],
-          at: new Date(80_000),
+          at: "1970-01-01T00:01:20.000Z",
         },
       ],
     });
@@ -561,11 +562,12 @@ describe("the notice row a mark-seen or a switch-on writes", () => {
   const WRITES = [
     [
       "a mark-seen",
-      (now?: Date) => rsvpChangeService.markSeen(BOOTSTRAP_WEDDING_ID, EDITOR, 0, now),
+      (now?: Temporal.Instant) => rsvpChangeService.markSeen(BOOTSTRAP_WEDDING_ID, EDITOR, 0, now),
     ],
     [
       "a switch-on",
-      (now?: Date) => rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, EDITOR, true, now),
+      (now?: Temporal.Instant) =>
+        rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, EDITOR, true, now),
     ],
   ] as const;
   const updatedAt = (db: TestDb) =>
@@ -574,10 +576,10 @@ describe("the notice row a mark-seen or a switch-on writes", () => {
   it.each(WRITES)("%s never moves its time back, and moves it on", async (_n, write) => {
     const { db } = fixture();
     seatEditor(db);
-    const later = new Date("2026-09-27T04:00:10Z");
-    const latest = new Date("2026-09-27T04:00:11Z");
+    const later = Temporal.Instant.from("2026-09-27T04:00:10Z");
+    const latest = Temporal.Instant.from("2026-09-27T04:00:11Z");
     await ok<unknown, RsvpChangeError>(db, write(later));
-    await ok<unknown, RsvpChangeError>(db, write(new Date("2026-09-27T04:00:05Z")));
+    await ok<unknown, RsvpChangeError>(db, write(Temporal.Instant.from("2026-09-27T04:00:05Z")));
     expect(updatedAt(db)).toEqual([{ at: later }]);
     await ok<unknown, RsvpChangeError>(db, write(latest));
     expect(updatedAt(db)).toEqual([{ at: latest }]);
@@ -600,9 +602,9 @@ describe("the notice row a mark-seen or a switch-on writes", () => {
 describe("rsvpChangeService.sweepExpired", () => {
   it("deletes rows older than the retention window and nothing newer", async () => {
     const { db, ada } = fixture();
-    const now = new Date("2026-09-27T04:00:00Z");
-    const old = new Date(now.getTime() - RSVP_CHANGE_RETENTION_MS - 1000);
-    const fresh = new Date(now.getTime() - RSVP_CHANGE_RETENTION_MS + 60_000);
+    const now = Temporal.Instant.from("2026-09-27T04:00:00Z");
+    const old = now.subtract({ milliseconds: RSVP_CHANGE_RETENTION_MS + 1000 });
+    const fresh = now.subtract({ milliseconds: RSVP_CHANGE_RETENTION_MS - 60_000 });
     await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }], old);
     await record(
       db,
@@ -619,9 +621,9 @@ describe("rsvpChangeService.sweepExpired", () => {
 
   it("deletes an organiser's status saves on the same 90 days", async () => {
     const { db, ada } = fixture();
-    const now = new Date("2026-09-27T04:00:00Z");
-    const old = new Date(now.getTime() - RSVP_CHANGE_RETENTION_MS - 1000);
-    const fresh = new Date(now.getTime() - RSVP_CHANGE_RETENTION_MS + 60_000);
+    const now = Temporal.Instant.from("2026-09-27T04:00:00Z");
+    const old = now.subtract({ milliseconds: RSVP_CHANGE_RETENTION_MS + 1000 });
+    const fresh = now.subtract({ milliseconds: RSVP_CHANGE_RETENTION_MS - 60_000 });
     await recordHostStatus(db, ada, HINDU, old);
     await recordHostStatus(db, ada, RECEPTION, fresh);
     await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }], old);
@@ -673,7 +675,7 @@ describe("typed failures", () => {
 
     db.run(sql`DROP TABLE rsvp_changes`);
     const before = await counterValue(CIRE_METRICS.rsvpChangeSwept, { result: "error" });
-    expect(await flip(db, rsvpChangeService.sweepExpired(new Date()))).toMatchObject({
+    expect(await flip(db, rsvpChangeService.sweepExpired(Temporal.Now.instant()))).toMatchObject({
       _tag: "RsvpChangeError",
       op: "sweep",
     });
@@ -682,8 +684,8 @@ describe("typed failures", () => {
 
   it("counts the rows a sweep deletes", async () => {
     const { db, ada } = fixture();
-    const now = new Date("2026-09-27T04:00:00Z");
-    const old = new Date(now.getTime() - RSVP_CHANGE_RETENTION_MS - 1000);
+    const now = Temporal.Instant.from("2026-09-27T04:00:00Z");
+    const old = now.subtract({ milliseconds: RSVP_CHANGE_RETENTION_MS + 1000 });
     await record(
       db,
       ada.familyId,
@@ -833,9 +835,9 @@ describe("the feed's limits", () => {
 
   it("dates each household's latest change from the stored time", async () => {
     const { db, ada } = fixture();
-    const at = new Date("2026-09-20T10:00:00Z");
+    const at = Temporal.Instant.from("2026-09-20T10:00:00Z");
     await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }], at);
     const feed = await ok(db, rsvpChangeService.feed(BOOTSTRAP_WEDDING_ID, OWNER));
-    expect(feed.items[0]!.at).toEqual(at);
+    expect(feed.items[0]!.at).toBe("2026-09-20T10:00:00.000Z");
   });
 });

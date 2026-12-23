@@ -1653,7 +1653,7 @@ function seedE2eOrganiser(db: TestDb): void {
       timeframeBucket: "12m",
       status: "open",
       sortOrder: 0,
-      createdAt: now,
+      createdAt: at,
     })
     .run();
   db.insert(schema.weddingEntitlements)
@@ -1718,7 +1718,7 @@ function seedE2eOrganiser(db: TestDb): void {
     timeframeBucket,
     status: "open",
     sortOrder,
-    createdAt: now,
+    createdAt: at,
     eventId: link?.eventId ?? null,
     runOffsetMinutes: link?.runOffsetMinutes ?? null,
   });
@@ -1726,7 +1726,7 @@ function seedE2eOrganiser(db: TestDb): void {
     taskId,
     hostId,
     weddingId,
-    assignedAt: now,
+    assignedAt: at,
   });
 
   wedding("wed_e2e_runsheet", "run-sheet-wedding", "Run Sheet Wedding");
@@ -2711,6 +2711,7 @@ function seedE2eEnvelope(db: TestDb, now: Date): void {
 }
 
 function seedE2eCache(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddingId = "wed_e2e_cache";
   const ceremony = "evt_e2e_cache_ceremony";
   const reception = "evt_e2e_cache_reception";
@@ -2788,7 +2789,7 @@ function seedE2eCache(db: TestDb, now: Date): void {
       guestId: ada,
       eventId: ceremony,
       status: "attending",
-      createdAt: now,
+      createdAt: at,
     })
     .run();
   db.insert(schema.rsvpChanges)
@@ -2798,12 +2799,13 @@ function seedE2eCache(db: TestDb, now: Date): void {
       guestId: ada,
       eventId: ceremony,
       kind: "reply_new",
-      createdAt: now,
+      createdAt: at,
     })
     .run();
 }
 
 function seedE2eSeatingLocked(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddingId = "wed_e2e_seating_locked";
   const eventId = "evt_e2e_locked_rec";
   const familyId = "fam_e2e_locked_alpha";
@@ -2862,7 +2864,7 @@ function seedE2eSeatingLocked(db: TestDb, now: Date): void {
         guestId: person.id,
         eventId,
         status: "attending",
-        createdAt: now,
+        createdAt: at,
       })
       .run();
   });
@@ -2882,7 +2884,6 @@ function seedE2eSeatingLocked(db: TestDb, now: Date): void {
       seated: ["gst_e2e_locked_ada", "gst_e2e_locked_bo"],
     },
   ];
-  const later = new Date(now.getTime() + 60_000);
   for (const plan of plans) {
     db.insert(schema.seatingPlans)
       .values({
@@ -2891,8 +2892,8 @@ function seedE2eSeatingLocked(db: TestDb, now: Date): void {
         eventId,
         name: plan.name,
         selected: plan.selected,
-        createdAt: plan.selected ? later : now,
-        updatedAt: now,
+        createdAt: plan.selected ? at.add({ minutes: 1 }) : at,
+        updatedAt: at,
       })
       .run();
     db.insert(schema.seatingTables)
@@ -2904,19 +2905,20 @@ function seedE2eSeatingLocked(db: TestDb, now: Date): void {
         name: plan.table.name,
         capacity: plan.table.capacity,
         sortOrder: 0,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       })
       .run();
     plan.seated.forEach((guestId, seat) => {
       db.insert(schema.seatingAssignments)
-        .values({ tableId: plan.table.id, planId: plan.id, eventId, guestId, seat, createdAt: now })
+        .values({ tableId: plan.table.id, planId: plan.id, eventId, guestId, seat, createdAt: at })
         .run();
     });
   }
 }
 
 function seedE2eSeating(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddingId = "wed_e2e_seating";
   const reception = "evt_e2e_seating_rec";
   const party = "evt_e2e_seating_party";
@@ -2998,7 +3000,7 @@ function seedE2eSeating(db: TestDb, now: Date): void {
         guestId: person.id,
         eventId: reception,
         status: "attending",
-        createdAt: now,
+        createdAt: at,
       })
       .run();
   });
@@ -3010,8 +3012,8 @@ function seedE2eSeating(db: TestDb, now: Date): void {
       eventId: reception,
       name: "Plan 1",
       selected: true,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   const tables = [
@@ -3032,13 +3034,13 @@ function seedE2eSeating(db: TestDb, now: Date): void {
         name: table.name,
         capacity: 4,
         sortOrder,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       })
       .run();
     table.seated.forEach((guestId, seat) => {
       db.insert(schema.seatingAssignments)
-        .values({ tableId: table.id, planId, eventId: reception, guestId, seat, createdAt: now })
+        .values({ tableId: table.id, planId, eventId: reception, guestId, seat, createdAt: at })
         .run();
     });
   });
@@ -3053,8 +3055,8 @@ function seedE2eSeating(db: TestDb, now: Date): void {
       roomRatio: "3:2",
       roomWidthCm: 1200,
       roomLengthCm: 800,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   const hallTables = [
@@ -3094,8 +3096,8 @@ function seedE2eSeating(db: TestDb, now: Date): void {
         eventId: reception,
         planId: hallId,
         sortOrder,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       })
       .run();
   });
@@ -3121,7 +3123,7 @@ function seedE2eSeating(db: TestDb, now: Date): void {
   ] as const;
   hallFeatures.forEach((feature) => {
     db.insert(schema.seatingFeatures)
-      .values({ ...feature, weddingId, planId: hallId, createdAt: now, updatedAt: now })
+      .values({ ...feature, weddingId, planId: hallId, createdAt: at, updatedAt: at })
       .run();
   });
   db.insert(schema.weddingInviteCustomisations)

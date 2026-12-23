@@ -8,6 +8,7 @@ import {
   rsvps,
   weddings,
 } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
 import { Temporal } from "@shared/temporal";
 import { and, asc, desc, eq, exists, isNull, ne, sql } from "drizzle-orm";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
@@ -158,8 +159,8 @@ interface ItemRow {
   perHeadEventIds: string | null;
   notes: string | null;
   sortOrder: number;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: Temporal.Instant;
+  updatedAt: Temporal.Instant;
 }
 
 interface PerHeadFields {
@@ -175,8 +176,8 @@ interface PaymentRow {
   label: string;
   amountMinor: number;
   dueAt: string | null;
-  paidAt: Date | null;
-  createdAt: Date;
+  paidAt: Temporal.Instant | null;
+  createdAt: Temporal.Instant;
 }
 
 const toItemDto = (r: ItemRow, perHead: PerHeadFields): BudgetItemDto => ({
@@ -189,8 +190,8 @@ const toItemDto = (r: ItemRow, perHead: PerHeadFields): BudgetItemDto => ({
   actualMinor: r.actualMinor,
   notes: r.notes,
   sortOrder: r.sortOrder,
-  createdAt: r.createdAt.getTime(),
-  updatedAt: r.updatedAt.getTime(),
+  createdAt: r.createdAt.epochMilliseconds,
+  updatedAt: r.updatedAt.epochMilliseconds,
   unitPriceMinor: r.unitPriceMinor,
   eventIds: perHead.eventIds,
   headcount: perHead.headcount,
@@ -202,8 +203,8 @@ const toPaymentDto = (r: PaymentRow): PaymentDto => ({
   label: r.label,
   amountMinor: r.amountMinor,
   dueAt: r.dueAt,
-  paidAt: r.paidAt ? r.paidAt.getTime() : null,
-  createdAt: r.createdAt.getTime(),
+  paidAt: r.paidAt ? r.paidAt.epochMilliseconds : null,
+  createdAt: r.createdAt.epochMilliseconds,
 });
 
 /**
@@ -593,7 +594,7 @@ export const budgetService = {
       }
       const maxSort = top[0]?.sortOrder ?? -1;
       const id = `bit_${crypto.randomUUID()}`;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const row: ItemRow = {
         id,
         weddingId: input.weddingId,
@@ -630,7 +631,7 @@ export const budgetService = {
       const db = yield* DbService;
       const { weddingId, itemId, patch } = input;
 
-      const set: SQLiteUpdateSetSource<typeof budgetItems> = { updatedAt: new Date() };
+      const set: SQLiteUpdateSetSource<typeof budgetItems> = { updatedAt: Temporal.Now.instant() };
       if (patch.category !== undefined) set.category = patch.category;
       if (patch.name !== undefined) set.name = patch.name;
       if (patch.quotedMinor !== undefined) set.quotedMinor = patch.quotedMinor;
@@ -742,7 +743,7 @@ export const budgetService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const id = `pay_${crypto.randomUUID()}`;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const row: PaymentRow = {
         id,
         budgetItemId: input.itemId,
@@ -793,7 +794,7 @@ export const budgetService = {
       if (patch.dueAt !== undefined) set.dueAt = patch.dueAt;
       if (patch.paid !== undefined) {
         set.paidAt = patch.paid
-          ? sql`COALESCE(${payments.paidAt}, ${Math.floor(Date.now() / 1_000)})`
+          ? sql`COALESCE(${payments.paidAt}, ${toEpochSeconds(Temporal.Now.instant())})`
           : null;
       }
 

@@ -8,6 +8,7 @@ import {
 import { jsonEachIn } from "@shared/db-utils";
 import { EmailService, type SendEmailInput } from "@shared/email";
 import type { RsvpDigestChangeKind } from "@shared/email/templates";
+import { Temporal } from "@shared/temporal";
 import { and, eq, getTableColumns, gt, gte, inArray, max, sql, type SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
@@ -59,7 +60,7 @@ interface RsvpDigestOptions {
    * and whether the tier is deployed, where no bucket bound holds it too.
    */
   restoreStop: Pick<PurgeStopOptions, "bucket" | "deployed">;
-  now?: Date;
+  now?: Temporal.Instant;
   maxEmails?: number;
   /**
    * Where each email's one-click stop link points, and the secret its key is
@@ -107,8 +108,7 @@ const read = <A>(run: () => A | Promise<A>) =>
     catch: (e) => new RsvpDigestError({ reason: String(e) }),
   });
 
-const epochMs = (value: Date | number | null): number =>
-  value instanceof Date ? value.getTime() : typeof value === "number" ? value * 1000 : 0;
+const epochMs = (at: Temporal.Instant | null): number => at?.epochMilliseconds ?? 0;
 
 const receivesDigest = (role: WeddingRole) => decideCapability(role, "editor").allowed;
 
@@ -166,7 +166,7 @@ function countGroups(groups: readonly ChangeGroup[]) {
   return { households: households.size, counts };
 }
 
-function buildMarkStatement(db: Db, marks: readonly Mark[], now: Date) {
+function buildMarkStatement(db: Db, marks: readonly Mark[], now: Temporal.Instant) {
   const updatedAt = hostRsvpNotices.updatedAt.mapToDriverValue(now);
   const payload = JSON.stringify(marks.map((m) => [m.weddingId, m.osnProfileId, m.seq]));
   const wedding = sql`json_extract(value, '$[0]')`;
@@ -209,7 +209,7 @@ function buildMarkStatement(db: Db, marks: readonly Mark[], now: Date) {
  * `rsvp_changes_household_created_at_idx` (pinned by a plan test), the
  * household's rows of the window and no organiser's.
  */
-export function buildCandidateQuery(db: Db, since: Date) {
+export function buildCandidateQuery(db: Db, since: Temporal.Instant) {
   return db
     .select({
       weddingId: rsvpChanges.weddingId,
@@ -267,8 +267,11 @@ export const rsvpDigestService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const emailService = yield* EmailService;
-      const now = options.now ?? new Date();
-      const stop = yield* restoreStopState({ ...options.restoreStop, nowMs: now.getTime() });
+      const now = options.now ?? Temporal.Now.instant();
+      const stop = yield* restoreStopState({
+        ...options.restoreStop,
+        nowMs: now.epochMilliseconds,
+      });
       if (stop.stopped) {
         yield* stop.ageDays === null
           ? Effect.logError("rsvp digest paused by the restore stop")
@@ -276,7 +279,7 @@ export const rsvpDigestService = {
         return EMPTY;
       }
       const maxEmails = options.maxEmails ?? RSVP_DIGEST_MAX_EMAILS_PER_RUN;
-      const lookback = new Date(now.getTime() - RSVP_DIGEST_LOOKBACK_MS);
+      const lookback = now.subtract({ milliseconds: RSVP_DIGEST_LOOKBACK_MS });
 
       const candidates = yield* read(() => buildCandidateQuery(db, lookback).all());
       if (candidates.length === 0) return EMPTY;
@@ -340,7 +343,9 @@ export const rsvpDigestService = {
         const notice = notices.get(noticeKey(person.weddingId, person.osnProfileId));
         if (notice?.digestEnabled === false) continue;
         const cursor = notice?.digestSeq ?? 0;
-        const since = notice ? lookback.getTime() : Math.max(lookback.getTime(), person.seatedAt);
+        const since = notice
+          ? lookback.epochMilliseconds
+          : Math.max(lookback.epochMilliseconds, person.seatedAt);
         const latest = newest.get(person.weddingId);
         if (!latest || cursor >= latest.seq || latest.at < since) continue;
         pending.push({

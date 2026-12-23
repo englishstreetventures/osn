@@ -106,13 +106,20 @@ An event's start and end, a task's time and an RSVP deadline are stored as text:
 
 **Check a zone name with `canonicalTimeZone`** (in [rsvp-deadline.ts](../../cire/api/src/lib/rsvp-deadline.ts)), or `isKnownTimeZone` where one is checked per row, never with `Intl` alone. A name must resolve in both `Intl` and `Temporal`, and workerd's two lists differ. Bun's `Intl` refuses the names workerd's `Temporal` refuses, so only a test in `cire/api/tests/workerd/` sees the difference.
 
-**A time column is an `instant`** in the registry, gift, payout, upgrade and unlock code tables: `registry_settings`, `registry_stripe_oauth_states`, `registry_retired_accounts`, `registry_items`, `registry_claims`, `registry_contributions`, `wedding_upgrade_purchases`, `platform_sales`, `platform_refunds`, `wedding_entitlements`, `unlock_codes` and `unlock_code_redemptions`. The type is a `customType` in [cire/db/src/instant.ts](../../cire/db/src/instant.ts) that holds an `Instant` and stores whole epoch **seconds**, floored, as `integer(…, { mode: "timestamp" })` does, so a column moves to it with no migration.
+**A time column is an `instant`** in these tables:
+
+- **Registry, gifts, payouts, upgrades and unlock codes:** `registry_settings`, `registry_stripe_oauth_states`, `registry_retired_accounts`, `registry_items`, `registry_claims`, `registry_contributions`, `wedding_upgrade_purchases`, `platform_sales`, `platform_refunds`, `wedding_entitlements`, `unlock_codes` and `unlock_code_redemptions`.
+- **Seating, RSVPs, questions, tasks, budget and FAQs:** `seating_plans`, `seating_tables`, `seating_assignments`, `seating_features`, `rsvps`, `rsvp_changes`, `host_rsvp_notices`, `rsvp_questions`, `rsvp_question_options`, `rsvp_answers`, `rsvp_household_answers`, `wedding_faqs`, `tasks`, `task_assignees`, `task_template_dismissals`, `budget_items` and `payments`.
+
+The type is a `customType` in [cire/db/src/instant.ts](../../cire/db/src/instant.ts) that holds an `Instant` and stores whole epoch **seconds**, floored, as `integer(…, { mode: "timestamp" })` does, so a column moves to it with no migration.
 
 - **It reads what that mode reads.** `codec: "integer:timestamp"` keeps drizzle's own decoding of a stored time, date text and a fraction included, and the column turns the `Date` it hands over into an `Instant`. Billing's `codec: "integer"` runs `Number()` first and would lose date text.
 - **A stored value that is no moment reads as the epoch, never `null`**, since `null` has a meaning in many of these columns (an unlock code that never expires, a note not hidden). One bad row does not fail the gift export.
 - **Raw `sql` binds `toEpochSeconds(at)`**, from `@cire/db/instant`: a value in a fragment bypasses the column. `lt`, `gte`, `.set()`, `.values()` and `bound(value, column)` go through it and take the `Instant`.
 - **Seconds from outside go through `epochSecondsToInstant`**, such as a Stripe event's `created`: a number that is no moment is the epoch, where `Temporal.Instant.fromEpochMilliseconds` throws and Stripe retries the 500.
 - **A value read back has lost its fraction.** `createItem` answers from the row it built, with milliseconds; the next read of that item has whole seconds.
+- **No bare `Instant` goes into a response or a CSV.** `Instant.toJSON` drops a `.000` that a `Date` prints. Send `epochMilliseconds`, or text from `epochMillisecondsToIso` in `@shared/temporal/iso`, as the RSVP feed's `at` does.
+- **Compare times in a test with `toEqual`.** `toMatchObject` treats any two Instants as equal, as it does any two `Date`s.
 - **A test whose clock is still a `Date`** passes it to one of these columns through `instantOf` in `cire/api/tests/test-helpers/instant.ts`. A helper that casts its rows (`as never`) hides a `Date` from the type check; the write then throws, since `toEpochSeconds` refuses what is no Instant.
 
 Every other table still holds a `Date`, and so do the services and routes that read them; `oxlintrc.json` lists those paths ([[#Lint]]).

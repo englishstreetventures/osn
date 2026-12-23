@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 
 import { hostRsvpNotices, registrySettings, weddingHosts, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { Effect } from "effect";
@@ -1063,7 +1064,12 @@ describe("hostsService.authorize", () => {
 describe("hostsService.authorizeWithRsvpDigest", () => {
   function setDigest(db: TestDb, osnProfileId: string, digestEnabled: boolean) {
     db.insert(hostRsvpNotices)
-      .values({ weddingId: WEDDING_ID, osnProfileId, digestEnabled, updatedAt: new Date() })
+      .values({
+        weddingId: WEDDING_ID,
+        osnProfileId,
+        digestEnabled,
+        updatedAt: Temporal.Now.instant(),
+      })
       .onConflictDoUpdate({
         target: [hostRsvpNotices.weddingId, hostRsvpNotices.osnProfileId],
         set: { digestEnabled },
@@ -1271,7 +1277,7 @@ describe("equal owners", () => {
           seenSeq: 4,
           digestSeq: 4,
           digestEnabled: false,
-          updatedAt: new Date(),
+          updatedAt: Temporal.Now.instant(),
         })
         .run();
     }

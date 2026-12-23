@@ -9,6 +9,7 @@ import {
   serialisePresets,
   type DietaryPreset,
 } from "@cire/dietary";
+import { Temporal } from "@shared/temporal";
 import { eq, type GetColumnData, sql, type SQL } from "drizzle-orm";
 import { alias, type AnySQLiteColumn, unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
@@ -144,7 +145,7 @@ const commitOrRefuse = <A>(commit: () => Promise<A>): Effect.Effect<A, RefusedIn
 function statementsFor(
   db: Db,
   writes: AnswerWrites | undefined,
-  now: Date,
+  now: Temporal.Instant,
   decline: Parameters<typeof declineStatements>[1],
 ): AnswerStatements {
   const answers = writes === undefined ? null : answerStatements(db, writes, now);
@@ -301,7 +302,7 @@ const stillLinked = (guestId: string | null, osnAccountId: string | null): SQL |
   osnAccountId !== null &&
   sql`EXISTS (SELECT 1 FROM ${guestAccountLinks} WHERE ${guestAccountLinks.guestId} = ${guestId} AND ${guestAccountLinks.osnAccountId} = ${osnAccountId})`;
 
-function rsvpUpsertRow(input: RsvpInput, now: Date) {
+function rsvpUpsertRow(input: RsvpInput, now: Temporal.Instant) {
   const consentSource: ConsentSource = input.consentSource ?? "guest";
   const dietaryConsentAt = input.dietaryConsent ? now : null;
   const dietaryConsentVersion = input.dietaryConsent ? stampedVersion(input) : null;
@@ -378,7 +379,7 @@ function asRead({ guestId, eventId, onFile = {} }: RsvpInput): SQL | undefined {
   return sql`NOT EXISTS (SELECT 1 FROM ${rsvps} WHERE ${rsvps.guestId} = ${guestId} AND ${rsvps.eventId} = ${eventId} AND (${sql.join(moved, sql` OR `)}))`;
 }
 
-function rsvpUpsert(db: Db, input: RsvpInput, now: Date) {
+function rsvpUpsert(db: Db, input: RsvpInput, now: Temporal.Instant) {
   const row = rsvpUpsertRow(input, now);
   const { values } = row;
   const unmoved = asRead(input);
@@ -588,7 +589,7 @@ export const rsvpService = {
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const { before, after } = statementsFor(
         db,
         input.answers?.writes,
@@ -716,7 +717,7 @@ export const rsvpService = {
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const household = sql`(SELECT ${guests.familyId} FROM ${guests} WHERE ${guests.id} = ${input.guestId})`;
       const { before, after } = statementsFor(db, answers, now, declineOf(household, input));
       const upsert = rsvpUpsert(db, input, now).returning({ consentSource: rsvps.consentSource });
@@ -840,7 +841,7 @@ export const rsvpService = {
       const apart = rest.filter((r) => !leftAt.has(r.eventId));
       const leaving = rest.filter((r) => leftAt.has(r.eventId));
 
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const groupsOf = (together: readonly RsvpInput[][]) => {
         const lastFor = new Map(together.flatMap((g, i) => g.map((r) => [r.eventId, i] as const)));
         return together.map((group, i) => {

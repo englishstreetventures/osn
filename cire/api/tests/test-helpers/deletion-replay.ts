@@ -11,6 +11,7 @@ import {
   operatorListKey,
   SWEEP_STOP_KEY,
 } from "@shared/db-utils/deletion-replay";
+import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -110,7 +111,7 @@ export function notice(
       digestEnabled: row.enabled ?? true,
       seenSeq: row.seenSeq ?? 0,
       digestSeq: row.digestSeq ?? 0,
-      updatedAt: new Date(row.updatedAtMs ?? SEEDED.getTime()),
+      updatedAt: Temporal.Instant.fromEpochMilliseconds(row.updatedAtMs ?? SEEDED.getTime()),
     })
     .run();
 }

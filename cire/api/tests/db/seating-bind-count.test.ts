@@ -19,6 +19,7 @@ import type { TestDb } from "../../src/db/setup";
 import { seatingService } from "../../src/services/seating";
 import { seatingSeatsService } from "../../src/services/seating-seats";
 import { recordStatements } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 
 const W = BOOTSTRAP_WEDDING_ID;
 const EVENT = "evt_binds";
@@ -73,8 +74,8 @@ function fullWedding(): TestDb {
       eventId: EVENT,
       name: "Plan 1",
       selected: true,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   db.insert(seatingTables)
@@ -87,8 +88,8 @@ function fullWedding(): TestDb {
         name: id,
         capacity: FULL,
         sortOrder: i,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })),
     )
     .run();

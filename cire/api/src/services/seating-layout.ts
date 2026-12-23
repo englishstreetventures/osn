@@ -1,5 +1,6 @@
 import { seatingFeatures, seatingPlans, seatingTables } from "@cire/db";
 import { jsonEachIn } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, count, eq, exists, inArray, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
@@ -154,7 +155,7 @@ export const seatingLayoutService = {
       const charge = layoutCharge(weddingId);
       const landed = chargeLanded(db, charge);
       const cost = (room ? 1 : 0) + input.tables.length + input.features.length + BUDGET_ROW_COST;
-      const now = new Date();
+      const now = Temporal.Now.instant();
 
       const tablePath = (field: string) =>
         sql`json_extract(${tables}, ${memberOf(outerColumn(seatingTables.id), field)})`;
@@ -280,7 +281,7 @@ export const seatingLayoutService = {
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const charge = layoutCharge(input.weddingId);
       const peers = alias(seatingFeatures, "seat_feat_peers");
       const plan = exists(
@@ -368,7 +369,7 @@ export const seatingLayoutService = {
           }),
           db
             .update(seatingFeatures)
-            .set({ name: input.name, updatedAt: new Date() })
+            .set({ name: input.name, updatedAt: Temporal.Now.instant() })
             .where(and(ofWedding, chargeLanded(db, charge)))
             .returning(featureColumns),
         ]),

@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { emailSuppressions } from "@cire/db";
 import type { DeletionRecord } from "@shared/db-utils/deletion-records";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -78,7 +79,10 @@ describe("an RSVP digest stop, replayed on the restored rows", () => {
       return db;
     };
     const live = seeded();
-    await run(live, rsvpChangeService.setDigest(W, P, false, new Date(at(30))));
+    await run(
+      live,
+      rsvpChangeService.setDigest(W, P, false, Temporal.Instant.fromEpochMilliseconds(at(30))),
+    );
     const db = seeded();
     const bucket = await bucketWith([digestStopped(W, P, at(30) + 40)]);
 
@@ -147,9 +151,13 @@ describe("an RSVP digest stop, replayed on the restored rows", () => {
     const db = makeDb();
     hosts(db);
     notice(db, W, P, { seenSeq: 7, digestSeq: 9 });
-    await run(db, rsvpChangeService.markSeen(W, P, 0, new Date(UNTIL_MS + MIN)));
+    await run(
+      db,
+      rsvpChangeService.markSeen(W, P, 0, Temporal.Instant.fromEpochMilliseconds(UNTIL_MS + MIN)),
+    );
     const before = noticeOf(db, W, P)!;
-    expect(before).toMatchObject({ digestEnabled: true, updatedAt: new Date(UNTIL_MS + MIN) });
+    expect(before.digestEnabled).toBe(true);
+    expect(before.updatedAt).toEqual(Temporal.Instant.fromEpochMilliseconds(UNTIL_MS + MIN));
 
     await replayed(db, await bucketWith([digestStopped(W, P, at(30))]));
 

@@ -4,6 +4,7 @@ import { BOOTSTRAP_WEDDING_ID, guests, hostRsvpNotices, rsvpChanges, weddingHost
 import { events as eventsData } from "@cire/db/seed";
 import { memoryDeletionRecordStore } from "@shared/db-utils/deletion-records";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 
 import { type AppOptions, createApp } from "../../src/app";
@@ -67,7 +68,7 @@ function buildApp(options: AppOptions = {}) {
       guestId: ada.id,
       eventId: eventsData.hindu.id,
       kind: "reply_new",
-      createdAt: new Date("2026-09-26T08:00:00Z"),
+      createdAt: Temporal.Instant.from("2026-09-26T08:00:00Z"),
     })
     .run();
   const app = createApp(db, {

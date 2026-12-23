@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { hostRsvpNotices } from "@cire/db";
 import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import { EmailService, type SendEmailInput } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { Effect, Layer } from "effect";
 
 import { DbService } from "../../src/db";
@@ -20,7 +21,7 @@ const NONE = { sent: 0, failed: 0, noAddress: 0, lookupFailed: 0, deferred: 0 };
 
 type RestoreStop = Pick<PurgeStopOptions, "bucket" | "deployed">;
 
-async function digest(restoreStop: RestoreStop, now = new Date()) {
+async function digest(restoreStop: RestoreStop, now = Temporal.Now.instant()) {
   const db = createDb(":memory:");
   for (const statement of fullWeddingStatements(W, { owner: OWNER })) db.run(statement);
   const before = db.select().from(hostRsvpNotices).all();
@@ -64,7 +65,7 @@ describe("the daily RSVP digest while a restore's stop stands", () => {
   const PAUSED = { result: NONE, sent: [], asked: [], queries: 0, moved: false };
 
   it("reads and mails nothing, moves no marker, and warns with the stop's age", async () => {
-    const now = new Date(Date.now() + 2 * 86_400_000 + 60_000);
+    const now = Temporal.Now.instant().add({ hours: 48, minutes: 1 });
     for (const deployed of [true, false]) {
       // oxlint-disable-next-line no-await-in-loop -- one tier at a time
       const { logs, ...run } = await digest({ bucket: await stopped(), deployed }, now);

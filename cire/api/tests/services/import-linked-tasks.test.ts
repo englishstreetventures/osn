@@ -7,6 +7,7 @@ import {
   tasks,
   taskTemplateDismissals,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -16,6 +17,7 @@ import type { ImportPlan } from "../../src/schemas/import";
 import { currentEventsAsParsed } from "../../src/services/changes";
 import { applyImport, diffAgainstDb } from "../../src/services/import";
 import { recordStatements } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const W = BOOTSTRAP_WEDDING_ID;
@@ -55,7 +57,7 @@ function build(): TestDb {
     weddingId,
     title: `Title ${id}`,
     timeframeBucket: "day_of",
-    createdAt: now,
+    createdAt: instantOf(now),
     ...run,
   });
   db.insert(tasks)
@@ -75,7 +77,12 @@ function build(): TestDb {
     ])
     .run();
   db.insert(taskAssignees)
-    .values({ taskId: "t_cake", hostId: DEV_OWNER_SEAT_ID, weddingId: W, assignedAt: now })
+    .values({
+      taskId: "t_cake",
+      hostId: DEV_OWNER_SEAT_ID,
+      weddingId: W,
+      assignedAt: instantOf(now),
+    })
     .run();
   return db;
 }
@@ -176,7 +183,7 @@ describe("a schedule change's preview lists the tasks linked to the events it re
         weddingId: W,
         title: "Book the taxi",
         timeframeBucket: "day_of",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
         eventId: "evt_tbc",
         runOffsetMinutes: 15,
       })
@@ -223,7 +230,7 @@ describe("applying it", () => {
       runTimezone: "Australia/Sydney",
     });
     for (const id of ["t_sunrise", "t_cake", "t_toast"]) {
-      expect(row(db, id)?.eventRemovedAt?.getTime()).toBeGreaterThanOrEqual(
+      expect(row(db, id)?.eventRemovedAt?.epochMilliseconds).toBeGreaterThanOrEqual(
         Math.floor(before / 1000) * 1000,
       );
     }
@@ -336,7 +343,7 @@ describe("applying it", () => {
         weddingId: W,
         title: "Light the lamps",
         timeframeBucket: "day_of",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
         eventId: "evt_kolkata",
         runOffsetMinutes: -60,
       })
@@ -377,7 +384,7 @@ describe("applying it", () => {
           weddingId: W,
           title: `X ${i}`,
           timeframeBucket: "day_of",
-          createdAt: now,
+          createdAt: instantOf(now),
           eventId: `evt_x${i}`,
           runOffsetMinutes: 0,
         })

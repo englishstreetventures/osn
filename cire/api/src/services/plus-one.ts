@@ -112,7 +112,7 @@ function recordPlusOneChange(
       changes: [{ guestId: input.inviterGuestId, eventId: null, kind }],
       actorGuestId: input.actorGuestId ?? null,
     },
-    new Date(),
+    Temporal.Now.instant(),
     when,
   );
   if (!statement) throw new Error("plus-one change produced no statement");

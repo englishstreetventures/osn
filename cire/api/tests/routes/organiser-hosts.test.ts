@@ -4,6 +4,7 @@ import { hostRsvpNotices, registrySettings, weddingHosts, weddings } from "@cire
 import { makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
 import type { CloseTargets, HubNamespace } from "@shared/realtime/server";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Elysia } from "elysia";
 
@@ -978,7 +979,7 @@ describe("the payout account's holder keeps their owner seat while they hold it"
 
   function notice(db: Db, osnProfileId: string) {
     db.insert(hostRsvpNotices)
-      .values({ weddingId: WEDDING_ID, osnProfileId, updatedAt: new Date() })
+      .values({ weddingId: WEDDING_ID, osnProfileId, updatedAt: Temporal.Now.instant() })
       .run();
   }
 
@@ -1283,7 +1284,7 @@ describe("DELETE /api/organiser/weddings/:weddingId/hosts/me (leave)", () => {
 
   function seedNotice(db: Db, osnProfileId: string) {
     db.insert(hostRsvpNotices)
-      .values({ weddingId: WEDDING_ID, osnProfileId, updatedAt: new Date() })
+      .values({ weddingId: WEDDING_ID, osnProfileId, updatedAt: Temporal.Now.instant() })
       .run();
   }
 

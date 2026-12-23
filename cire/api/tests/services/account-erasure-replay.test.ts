@@ -90,7 +90,9 @@ function seat(db: TestDb, weddingId: string, profile: string, role: Role, daysAg
 }
 
 function notice(db: TestDb, weddingId: string, profile: string, updatedAt = NOW): void {
-  db.insert(hostRsvpNotices).values({ weddingId, osnProfileId: profile, updatedAt }).run();
+  db.insert(hostRsvpNotices)
+    .values({ weddingId, osnProfileId: profile, updatedAt: instantOf(updatedAt) })
+    .run();
 }
 
 function signedIn(db: TestDb, profile: string): void {

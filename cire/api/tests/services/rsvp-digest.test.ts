@@ -31,6 +31,7 @@ import {
   type RsvpDigestResult,
 } from "../../src/services/rsvp-digest";
 import { beforeStatement } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -99,7 +100,7 @@ function change(
       guestId: who.id,
       eventId: kind.startsWith("plus_one") ? null : eventsData.hindu.id,
       kind,
-      createdAt: at,
+      createdAt: instantOf(at),
       actorOsnProfileId: kind === "host_status_set" ? EDITOR : null,
     })
     .run();
@@ -142,14 +143,15 @@ async function run(
     stopLinks?: { apiOrigin: string; secret: string };
   } = {},
 ): Promise<RsvpDigestResult> {
+  const { now, ...rest } = opts;
   return Effect.runPromise(
     rsvpDigestService
       .sendDailyDigests({
-        now: opts.now ?? NOW,
+        now: instantOf(now ?? NOW),
         organiserOrigin: ORIGIN,
         lookup,
         restoreStop: NO_RESTORE,
-        ...opts,
+        ...rest,
       })
       .pipe(Effect.provideService(DbService, db), Effect.provide(layer)),
   );
@@ -518,7 +520,7 @@ describe("rsvpDigestService.sendDailyDigests", () => {
     const error = await Effect.runPromise(
       rsvpDigestService
         .sendDailyDigests({
-          now: NOW,
+          now: instantOf(NOW),
           organiserOrigin: ORIGIN,
           lookup: lookupOf(ADDRESSES).lookup,
           restoreStop: NO_RESTORE,
@@ -547,7 +549,7 @@ describe("rsvpDigestService.sendDailyDigests", () => {
     await Effect.runPromise(
       rsvpDigestService
         .sendDailyDigests({
-          now: NOW,
+          now: instantOf(NOW),
           organiserOrigin: `${ORIGIN}/`,
           lookup: lookupOf({ [OWNER]: ADDRESSES[OWNER]! }).lookup,
           restoreStop: NO_RESTORE,
@@ -678,7 +680,7 @@ describe("rsvpDigestService.sendDailyDigests", () => {
     const { db, ada } = fixture();
     change(db, ada, "reply_new");
     const [newest] = db.select({ seq: rsvpChanges.seq }).from(rsvpChanges).all();
-    const during = new Date(NOW.getTime() + 7_000);
+    const during = instantOf(NOW).add({ seconds: 7 });
     beforeStatement(db, /^insert into "host_rsvp_notices"/i, () => {
       db.insert(hostRsvpNotices)
         .values({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: EDITOR, updatedAt: during })
@@ -694,8 +696,8 @@ describe("rsvpDigestService.sendDailyDigests", () => {
     );
     expect(times).toEqual({
       [EDITOR]: [newest!.seq, during],
-      [LEGACY_HOST]: [newest!.seq, NOW],
-      [OWNER]: [newest!.seq, NOW],
+      [LEGACY_HOST]: [newest!.seq, instantOf(NOW)],
+      [OWNER]: [newest!.seq, instantOf(NOW)],
     });
   });
 
@@ -718,7 +720,7 @@ describe("rsvpDigestService.sendDailyDigests", () => {
 
   it("reads its candidates through the household created_at index, not the whole log", () => {
     const { db } = fixture();
-    const { sql: text, params } = buildCandidateQuery(db, NOW).toSQL();
+    const { sql: text, params } = buildCandidateQuery(db, instantOf(NOW)).toSQL();
     const plan = db.$client
       .query<{ detail: string }, never[]>(`EXPLAIN QUERY PLAN ${text}`)
       .all(...(params as never[]))

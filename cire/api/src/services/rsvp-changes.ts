@@ -7,8 +7,11 @@ import {
   type RsvpChangeKind,
   type RsvpHostChangeKind,
 } from "@cire/db";
+import { epochSecondsToInstant } from "@cire/db/instant";
 import { serialisePresets, type DietaryPreset } from "@cire/dietary";
 import { rowsChanged } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import {
   and,
   asc,
@@ -179,7 +182,7 @@ export function buildRecordStatement(
     /** The household member who made every change here; null when none chosen. */
     actorGuestId?: string | null;
   },
-  now: Date,
+  now: Temporal.Instant,
   when?: SQL,
 ): BatchItem<"sqlite"> | null {
   const { changes } = input;
@@ -217,7 +220,7 @@ export function buildHostStatusStatement(
     /** The organiser who saved the status. */
     osnProfileId: string;
   },
-  now: Date,
+  now: Temporal.Instant,
 ): BatchItem<"sqlite"> {
   return insertChanges(db, [
     [
@@ -359,8 +362,8 @@ export interface UnseenHousehold {
   familyName: string;
   /** In {@link RSVP_CHANGE_KINDS} order. */
   kinds: RsvpChangeKind[];
-  /** Its newest change. */
-  at: Date;
+  /** Its newest change, as ISO text with milliseconds. */
+  at: string;
 }
 
 interface UnseenSummary {
@@ -399,7 +402,7 @@ export function summariseHouseholds(rows: readonly UnseenHouseholdRow[]): Unseen
       familyId,
       familyName: f.familyName,
       kinds: RSVP_CHANGE_KINDS.filter((kind) => f.kinds.has(kind)),
-      at: new Date(f.at * 1000),
+      at: epochMillisecondsToIso(epochSecondsToInstant(f.at).epochMilliseconds),
     }));
   const [first] = rows;
   return {
@@ -482,7 +485,7 @@ export const laterNoticeTime = sql`max(${hostRsvpNotices.updatedAt}, excluded.up
 const insertNoticeOfSeat = (
   db: Db,
   seat: DigestSeat,
-  at: Date,
+  at: Temporal.Instant,
   marks: { readonly seenSeq?: SQL; readonly digestEnabled?: boolean },
   bounds?: DigestStopBounds,
 ) => {
@@ -511,7 +514,12 @@ const insertNoticeOfSeat = (
  * whether there was a stop to record; it writes nothing for someone with no
  * seat there, and never moves `updated_at` back or a marker at all.
  */
-export function stopDigestStatement(db: Db, seat: DigestSeat, at: Date, bounds?: DigestStopBounds) {
+export function stopDigestStatement(
+  db: Db,
+  seat: DigestSeat,
+  at: Temporal.Instant,
+  bounds?: DigestStopBounds,
+) {
   return insertNoticeOfSeat(db, seat, at, { digestEnabled: false }, bounds).onConflictDoUpdate({
     target: [hostRsvpNotices.weddingId, hostRsvpNotices.osnProfileId],
     set: { digestEnabled: false, updatedAt: laterNoticeTime },
@@ -589,7 +597,7 @@ export const rsvpChangeService = {
     weddingId: string,
     osnProfileId: string,
     seq: number,
-    now: Date = new Date(),
+    now: Temporal.Instant = Temporal.Now.instant(),
   ): Effect.Effect<number, RsvpChangeError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
@@ -627,7 +635,7 @@ export const rsvpChangeService = {
     weddingId: string,
     osnProfileId: string,
     enabled: boolean,
-    now: Date = new Date(),
+    now: Temporal.Instant = Temporal.Now.instant(),
   ): Effect.Effect<DigestSetting, RsvpChangeError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
@@ -654,10 +662,12 @@ export const rsvpChangeService = {
   },
 
   /** Delete change rows past the retention window. Returns rows deleted. */
-  sweepExpired(now: Date = new Date()): Effect.Effect<number, RsvpChangeError, DbService> {
+  sweepExpired(
+    now: Temporal.Instant = Temporal.Now.instant(),
+  ): Effect.Effect<number, RsvpChangeError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const cutoff = new Date(now.getTime() - RSVP_CHANGE_RETENTION_MS);
+      const cutoff = now.subtract({ milliseconds: RSVP_CHANGE_RETENTION_MS });
       const result = yield* Effect.tryPromise({
         try: () =>
           Promise.resolve(db.delete(rsvpChanges).where(lt(rsvpChanges.createdAt, cutoff)).run()),
