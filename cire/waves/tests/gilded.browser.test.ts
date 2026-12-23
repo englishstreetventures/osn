@@ -228,3 +228,80 @@ describe("GildedWave", () => {
     }
   });
 });
+
+describe("GildedWave's onSwap", () => {
+  let events: string[];
+  let atMutation: string[];
+  let watching: MutationObserver;
+
+  const swap = (revealed: boolean) =>
+    wave.update({
+      revealed,
+      source,
+      onSwap: (r) => events.push(`swap ${r}, hidden ${frame.hidden}`),
+      onHandover: (r) => events.push(`handover ${r}`),
+      onFinish: (r) => events.push(`finish ${r}`),
+    });
+
+  beforeEach(() => {
+    events = [];
+    atMutation = [];
+    let hidden = frame.hidden;
+    watching = new MutationObserver(() => {
+      if (frame.hidden === hidden) return;
+      hidden = frame.hidden;
+      atMutation.push(events.at(-1) ?? "nothing");
+    });
+    watching.observe(frame, { attributeFilter: ["hidden"] });
+  });
+
+  afterEach(() => watching.disconnect());
+
+  it("says nothing when the frame is first placed, shown or hidden", () => {
+    for (const revealed of [true, false]) {
+      const placed = document.createElement("section");
+      const onSwap = vi.fn();
+      const first = new GildedWave(placed);
+      first.update({ revealed, onSwap });
+      expect(placed.hidden).toBe(!revealed);
+      expect(onSwap).not.toHaveBeenCalled();
+      first.destroy();
+    }
+  });
+
+  it("comes once a wave, in the turn the frame shows or hides, ahead of the handover", async () => {
+    swap(true);
+    await vi.waitFor(() => expect(events.at(-1)).toBe("finish true"), { timeout: 5000 });
+    expect(events).toEqual(["swap true, hidden false", "handover true", "finish true"]);
+    expect(atMutation).toEqual(["swap true, hidden false"]);
+
+    events.length = 0;
+    atMutation.length = 0;
+    swap(false);
+    await vi.waitFor(() => expect(events.at(-1)).toBe("finish false"), { timeout: 5000 });
+    expect(events).toEqual(["swap false, hidden true", "handover false", "finish false"]);
+    expect(atMutation).toEqual(["swap false, hidden true"]);
+  });
+
+  it("comes as a fade in begins and as a fade out ends, when the frame shows and hides", async () => {
+    await emulateMedia({ reducedMotion: "reduce" });
+    swap(true);
+    expect(events).toEqual(["swap true, hidden false"]);
+    await vi.waitFor(() => expect(events.at(-1)).toBe("finish true"));
+    expect(events).toEqual(["swap true, hidden false", "handover true", "finish true"]);
+
+    events.length = 0;
+    swap(false);
+    expect(events).toEqual([]);
+    await vi.waitFor(() => expect(events.at(-1)).toBe("finish false"));
+    expect(events).toEqual(["swap false, hidden true", "handover false", "finish false"]);
+  });
+
+  it("says nothing when the wave is destroyed before the frame changes", async () => {
+    swap(true);
+    wave.destroy();
+    expect(frame.hidden).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(events).toEqual([]);
+  });
+});

@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+
+import { addHostError } from "../../src/lib/add-host-error";
+
+describe("addHostError", () => {
+  it.each([
+    [
+      "an unknown handle",
+      404,
+      { error: "No OSN account with that handle" },
+      "No OSN account found for @ghost.",
+    ],
+    ["someone already seated", 409, { error: "already_host" }, "That person is already a host."],
+    [
+      "a wedding with every seat taken",
+      409,
+      { error: "host_cap_reached" },
+      "This wedding has as many hosts as it can hold, owners included.",
+    ],
+    [
+      "a plan with no room for one more",
+      409,
+      { error: "people_limit_reached", used: 6, limit: 6, tier: "gold" },
+      "This wedding has reached its plan's limit of 6 people. Remove someone, or upgrade to Gold.",
+    ],
+    [
+      "a plan limit sent without its count",
+      409,
+      { error: "people_limit_reached" },
+      "This wedding has reached its plan's limit of people.",
+    ],
+    ["a conflict it does not know", 409, { error: "new_rule" }, "That person is already a host."],
+    ["a conflict with no body", 409, null, "That person is already a host."],
+    [
+      "someone who is not an owner",
+      403,
+      { error: "forbidden" },
+      "Only an owner can add someone to this wedding.",
+    ],
+    [
+      "a deployment that cannot look handles up",
+      503,
+      { error: "Adding hosts is not available" },
+      "Adding hosts isn't available on this deployment yet.",
+    ],
+    [
+      "too many tries",
+      429,
+      { error: "rate_limited" },
+      "Could not add that host. Please try again.",
+    ],
+    [
+      "a service that is down",
+      502,
+      { error: "OSN handle lookup failed" },
+      "Could not add that host. Please try again.",
+    ],
+  ])("words the refusal of %s", (_, status, body, sentence) => {
+    expect(addHostError(status, body, "ghost")).toBe(sentence);
+  });
+});
