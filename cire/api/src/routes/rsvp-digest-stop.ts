@@ -54,17 +54,17 @@ const CONFIRM = linkPage(
 
 const STOPPED = linkPage(
   "Daily RSVP summary stopped",
-  `<h1>Done</h1><p>You will not get the daily RSVP summary for this wedding again. To turn it back on, sign in and tick "Email me a daily summary" on the wedding's Overview page.</p>`,
+  `<h1>Done</h1><p>You will not get the daily RSVP summary for this wedding again. To get it again, sign in and turn on "Email me a daily summary" on the wedding's Overview page.</p>`,
 );
 
 const INVALID = linkPage(
   "Link not recognised",
-  `<h1>This link is not recognised</h1><p>It may be incomplete. To stop the daily RSVP summary, sign in and untick "Email me a daily summary" on the wedding's Overview page.</p>`,
+  `<h1>This link is not recognised</h1><p>It may be incomplete. To stop the daily RSVP summary, sign in and turn off "Email me a daily summary" on the wedding's Overview page.</p>`,
 );
 
 const UNAVAILABLE = linkPage(
   "Not available",
-  `<h1>This link is not available right now</h1><p>To stop the daily RSVP summary, sign in and untick "Email me a daily summary" on the wedding's Overview page.</p>`,
+  `<h1>This link is not available right now</h1><p>To stop the daily RSVP summary, sign in and turn off "Email me a daily summary" on the wedding's Overview page.</p>`,
 );
 
 const FAILED = linkPage(

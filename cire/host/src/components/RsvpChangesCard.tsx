@@ -1,8 +1,8 @@
 import Card, { CardCtaButton } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
-import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Notice } from "@shared/ui/ui/notice";
+import { Switch } from "@shared/ui/ui/switch";
 import { type Accessor, createSignal, For, Show } from "solid-js";
 
 import {
@@ -87,11 +87,9 @@ export default function RsvpChangesCard(props: {
           </Show>
           <Show when={feed().digest.available}>
             <div class="border-border/40 border-t pt-3">
-              <Checkbox
-                box="native"
-                size="sm"
+              <Switch
                 checked={feed().digest.enabled}
-                disabled={saving()}
+                busy={saving()}
                 onChange={(next) => void toggleDigest(next)}
                 label="Email me a daily summary"
               />

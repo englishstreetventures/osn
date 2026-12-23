@@ -607,6 +607,13 @@ in the secondary ink; a line about the box that holds a link — the notice an
 attestation asks the organiser to pass on — is its `note`, outside the label,
 indented to the label's words, and it describes the box. A radio group is
 named by the label over it (`aria-labelledby`) or by `aria-label`.
+
+A setting that saves as it is pressed is `@shared/ui`'s `Switch`, not a box: a
+guest's "may bring a plus-one", and the Overview's "Email me a daily summary"
+(the owner's choice). It takes `busy` while it saves, never `disabled`, which
+drops keyboard focus. A box is for a choice saved with a form, or an item marked
+off a list: a task done, a payment paid.
+
 `tests/styles/checkboxes.browser.test.tsx` holds the unchecked look, the
 checked box's `appearance: auto`, the same size both ways and a tick that
 moves nothing, in light and dark, and that the part draws exactly what the
