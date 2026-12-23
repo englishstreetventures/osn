@@ -52,6 +52,19 @@ function setup() {
 }
 
 describe("one listing per organisation", () => {
+  it("gives each organisation's first save a listing id of its own", async () => {
+    const { run, listings } = setup();
+
+    const first = await run(directory.upsertListingForOrg(ORG, BODY));
+    const second = await run(directory.upsertListingForOrg("org_two", BODY));
+
+    expect([first.id, second.id]).toEqual([
+      expect.stringMatching(/^dv_.+/),
+      expect.stringMatching(/^dv_.+/),
+    ]);
+    expect(listings().map((row) => row.id)).toEqual([first.id, second.id]);
+  });
+
   it("updates the listing another save made between a first save's read and its write", async () => {
     const { db, run, addListing, listings } = setup();
     beforeStatement(db, /^insert into "directory_vendors"/, () => {
