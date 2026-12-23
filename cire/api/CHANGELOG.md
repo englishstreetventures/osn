@@ -1,5 +1,21 @@
 # @cire/api
 
+## 0.87.0
+
+### Minor Changes
+
+- 2c307d0: An account's oldest profile is its main profile, for good. Musubi marks it "Main profile" in Settings and in the account menu, and lists it first. No one can change which profile is main, and no one can delete a single profile for now: the Delete button is gone, `POST /profiles/:profileId/default` is removed, and `POST /profiles/delete` answers 409 `profile_delete_unavailable`. `GET /profiles/list` names the main profile as `mainProfileId`, and `@osn/client` exposes it. When an operator's replay after a database restore deletes a profile again, the profile's app consents and authorization codes go with it, and Cire deletes the guest links it made. If the account's consent to Cire named that profile, Cire also signs out the account's other profiles. A new profile is always younger than every other on its account, and creates sent together never take an account past its profile cap. When a profile is deleted while an app signs in as it, `GET /authorize` answers as for the account's current consent, or for none, and `POST /authorize/decision` answers 400 `invalid_request`. Cire refuses a revoke that names both an account and what becomes of a profile's guest links with 400 `invalid_request`.
+
+### Patch Changes
+
+- f44f333: Cire: times on the nights the clocks change now follow one rule in every zone, in the spreadsheet import, the schedule editor and a task's clock time. An event typed at 2:30 in an hour that comes twice is the first 2:30; one typed in an hour that is skipped moves past the gap (in the Americas it was stored an hour early). An RSVP deadline in Santiago, Nuuk and Scoresbysund stays open for the whole of its last day on the night the clocks go back. Undoing a change leaves an event's stored time as it was.
+- Updated dependencies [2c307d0]
+  - @shared/observability@0.30.5
+  - @shared/crypto@0.20.2
+  - @shared/email@0.27.6
+  - @shared/realtime@0.3.10
+  - @shared/osn-auth-client@0.10.2
+
 ## 0.86.1
 
 ### Patch Changes

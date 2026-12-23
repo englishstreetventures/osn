@@ -1,5 +1,12 @@
 # @shared/email
 
+## 0.27.6
+
+### Patch Changes
+
+- Updated dependencies [2c307d0]
+  - @shared/observability@0.30.5
+
 ## 0.27.5
 
 ### Patch Changes
