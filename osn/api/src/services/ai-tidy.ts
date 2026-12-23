@@ -31,5 +31,5 @@ export const tidyAi = (ai: Pick<AiAccountBinding, "tidy">): Effect.Effect<void> 
     ),
     Effect.flatMap((answer) => (answer.ok ? Effect.void : Effect.fail(answer.error))),
     Effect.catch((reason) => Effect.logError("scheduled Musubi AI tidy failed", { reason })),
-    Effect.withSpan("ai.tidy.request"),
+    Effect.withSpan("musubi_ai.tidy.request"),
   );

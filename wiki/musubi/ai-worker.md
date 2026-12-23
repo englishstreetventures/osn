@@ -210,7 +210,7 @@ The balance is summed on each hold, so a hold reads every call its fund has ever
 
 *Measured 2026-12-23 at commit 9c89ffa75, on Miniflare's D1 — the first four: `bun test tests/d1/payment.test.ts -t T3` in `tools/local-ai`, whose `results.json` holds each. The last three: an untracked test beside it that runs one call on one wallet's credits, adds 10,000 finished ones this month on the same fund and approval, then sums `meta.rows_read` over what each method sends.*
 
-The dev account may read five million rows a day in all ([[free-tier-limits#Cloudflare D1]]). On a fund with 10,000 old calls, about 500 holds would spend it all, and about 250 when the calls are this month's; `usage` on a busy one costs twice what a hold does, so a page that shows it must not poll it.
+The dev account may read five million rows a day in all ([[free-tier-limits#Cloudflare D1]]). On a fund with 10,000 calls, about 500 holds would spend it all when those are from before this month, and about 250 when they are this month's: a call on an approval or a loan sums them a second time, for its monthly limit. `usage` on a busy one costs twice what a hold does, so a page that shows it must not poll it.
 
 A call writes rows too. In a near-empty local database:
 
@@ -219,7 +219,7 @@ A call writes rows too. In a near-empty local database:
 | On free included AI | 11 to 12 | 3 | 14 to 15 |
 | On one's own credits | 10 | 2 | 12 |
 
-An owner's first free call writes the one row more. The dev account may write 100,000 rows a day in all ([[free-tier-limits#Cloudflare D1]]).
+An owner's first free call is the one whose hold writes 12. `tidy` writes each call again after 90 days, to clear its ids; that is not counted here. The dev account may write 100,000 rows a day in all ([[free-tier-limits#Cloudflare D1]]).
 
 *Measured 2026-12-23 at commit 437215433, on Miniflare's D1 — an untracked test beside `payment.test.ts` in `tools/local-ai/tests/d1` that runs three calls of each kind, each kind on a database of its own, and sums `meta.rows_written` over the statements of the hold's batch and of the settle's.*
 
