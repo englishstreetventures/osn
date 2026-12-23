@@ -340,6 +340,6 @@ describe("the wedding setup holds", () => {
     const api = openPortal("/#/w/wed_a/setup/month", { weddings: [inSetup("month")] });
     api.next("GET", /settings/, () => json({}, 500));
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("combobox", { name: "Month" })).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "Wedding month" })).toBeTruthy();
   });
 });

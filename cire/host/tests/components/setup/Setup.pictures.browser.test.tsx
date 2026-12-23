@@ -1,4 +1,5 @@
 import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -14,6 +15,7 @@ vi.mock("@shared/toast", async () => {
 });
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 
+import { setThemePreference } from "../../../src/lib/preferences";
 import { pictureEach } from "../../test-support/picture-each";
 import { BOTH_PLANS, held, inSetup, json, profile } from "../../test-support/setup-api";
 import { button, openPortal, question, resetPortal } from "../../test-support/setup-portal";
@@ -23,6 +25,10 @@ const wed = (name: string) => `/#/w/wed_a/setup/${name}`;
 const press = async (name: string | RegExp) =>
   userEvent.click(await screen.findByRole("button", { name }));
 const setup = () => document.querySelector<HTMLElement>("[data-setup]")!;
+const litRoom = () =>
+  waitFor(() => expect(setup().querySelector('[data-opening="done"]')).toBeTruthy(), {
+    timeout: 5_000,
+  });
 const alert = (words: string | RegExp) =>
   waitFor(() => expect(within(setup()).getByRole("alert").textContent).toMatch(words));
 
@@ -41,6 +47,7 @@ afterEach(() => {
   cleanup();
   resetPortal();
   document.documentElement.removeAttribute("style");
+  setThemePreference("system");
   delete document.documentElement.dataset.theme;
 });
 
@@ -48,6 +55,7 @@ const STATES: Record<string, () => Promise<unknown>> = {
   "names-new": async () => {
     openPortal("/#/weddings/new");
     await question("Whose wedding is it?");
+    await litRoom();
   },
   "names-missing": async () => {
     openPortal("/#/weddings/new");
@@ -121,12 +129,14 @@ const STATES: Record<string, () => Promise<unknown>> = {
   },
   month: async () => {
     openPortal(wed("month"), { ...WEDDING, profile: profile({ weddingMonth: "2099-06" }) });
-    await screen.findByRole("combobox", { name: "Month" });
+    await screen.findByRole("radio", { name: "June" });
   },
   "month-passed": async () => {
     const api = openPortal(wed("month"), WEDDING);
     api.next("PUT", /settings/, () => json({ error: "wedding_month_in_past" }, 400));
-    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Month" }), "10");
+    await screen.findByRole("radio", { name: /^October/ });
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Year" }), "2028");
+    await userEvent.click(screen.getByText("Oct"));
     await press("Continue");
     await alert("That month has passed.");
   },
@@ -228,7 +238,8 @@ describe("setup, drawn at both widths in both themes", () => {
     await pictureEach(name, {
       dir: "../../../../../test-artifacts/setup-pages",
       setTheme: (theme) => {
-        document.documentElement.dataset.theme = theme;
+        setThemePreference(theme);
+        flush();
         const foot = document.querySelector("[data-setup-foot]")?.getBoundingClientRect();
         expect(setup().scrollWidth, `${name}, ${theme}`).toBeLessThanOrEqual(setup().clientWidth);
         expect(foot?.bottom ?? 0, `${name}, ${theme}`).toBeLessThanOrEqual(window.innerHeight);

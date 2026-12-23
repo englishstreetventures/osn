@@ -57,6 +57,11 @@ afterEach(() => {
   resetPortal();
 });
 
+async function notDecided() {
+  await userEvent.click(await screen.findByText("We haven’t decided"));
+  await press("Continue");
+}
+
 const chrome = () => document.querySelector<HTMLElement>(".chrome-scope")!;
 const beneath = () => document.querySelector<HTMLElement>(".chrome-scope main")!;
 const overview = () => screen.findByRole("heading", { level: 2, name: "Overview" });
@@ -144,7 +149,7 @@ describe("going through setup", () => {
   it("goes back by its button and by the browser, step unchanged, and keeps what was typed", async () => {
     const api = at(wed("month"), { weddings: [inSetup("month")] });
     await focused("When is it?");
-    await press("We haven’t decided");
+    await notDecided();
     await focused("How big, and how much?");
     await userEvent.fill(await guests(), "120");
     await press("Back");
@@ -166,7 +171,7 @@ describe("going through setup", () => {
     const api = at(wed("month"), { weddings: [inSetup("month")] });
     await focused("When is it?");
     api.next("PUT", /onboarding/, () => new Promise((resolve) => (answer = resolve)));
-    await press("We haven’t decided");
+    await notDecided();
     await waitFor(() => expect(api.count("PUT", /onboarding/)).toBe(1));
     await press("Back");
     await focused("Where are you based?");
@@ -318,7 +323,7 @@ describe("going through setup", () => {
     at(wed("month"), { weddings: [inSetup("month")] });
     await focused("When is it?");
     await userEvent.keyboard("{Tab}{Tab}{Tab}");
-    await press("We haven’t decided");
+    await notDecided();
     const heading = await focused("How big, and how much?");
     expect(getComputedStyle(heading).outlineStyle).toBe("none");
     const step = document.getElementById(heading.getAttribute("aria-describedby")!)!;
@@ -559,7 +564,7 @@ describe("while setup shows", () => {
     await readListAgain(api);
     await waitFor(() => expect(beneathText()).toContain("Changed Elsewhere"));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("When is it?");
-    await press("We haven’t decided");
+    await notDecided();
     await pageGivenBack();
     expect(document.activeElement).toBe(await overview());
     expect(hash()).toBe("#/w/wed_a");
@@ -693,7 +698,7 @@ describe("finishing", () => {
     const api = at("/#/weddings", { weddings: [inSetup("month")] });
     await userEvent.click(await screen.findByRole("button", { name: /Mia & Sam/ }));
     await focused("When is it?");
-    await press("We haven’t decided");
+    await notDecided();
     await focused("How big, and how much?");
     await userEvent.click(await screen.findByRole("button", { name: "Open your dashboard" }));
     await pageGivenBack();
@@ -759,7 +764,7 @@ describe("leaving for later", () => {
     at("/#/weddings", { weddings: [inSetup("month")] });
     await userEvent.click(await screen.findByRole("button", { name: /Mia & Sam/ }));
     await focused("When is it?");
-    await press("We haven’t decided");
+    await notDecided();
     await focused("How big, and how much?");
     await press("Finish later");
     await pageGivenBack();

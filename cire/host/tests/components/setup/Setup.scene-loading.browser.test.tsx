@@ -1,0 +1,103 @@
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { cdp, page, userEvent } from "vitest/browser";
+
+import "../../../src/styles/global.css";
+
+vi.mock("@shared/rp-auth/solid", async () => {
+  const { signedInMock } = await import("../../test-support/setup-api");
+  return signedInMock();
+});
+vi.mock("@shared/toast", async () => {
+  const { toastsMock } = await import("../../test-support/setup-api");
+  return toastsMock();
+});
+vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
+
+import { yearOf } from "../../../src/components/setup/scene/calendar";
+import { lightsOf } from "../../../src/components/setup/scene/seasons";
+import { inSetup, profile } from "../../test-support/setup-api";
+import { openPortal, question, resetPortal } from "../../test-support/setup-portal";
+
+const YEAR = new Date().getFullYear() + 1;
+
+beforeAll(async () => {
+  await import("../../../src/components/setup/Setup");
+});
+
+beforeEach(async () => {
+  await page.viewport(1440, 900);
+  performance.clearResourceTimings();
+});
+
+afterEach(() => {
+  cleanup();
+  resetPortal();
+});
+
+const read = () => [
+  ...new Set(
+    performance
+      .getEntriesByType("resource")
+      .map(({ name }) => /pictures\/([\w-]+)\.webp/.exec(name)?.[1])
+      .filter((name) => name !== undefined),
+  ),
+];
+const lightsRead = () => read().filter((name) => name.startsWith("light-"));
+const thingsRead = () => [
+  ...new Set(
+    read()
+      .map((name) => /^(.+)-\d+(-shade)?$/.exec(name)?.[1])
+      .filter((name) => name !== undefined),
+  ),
+];
+const file = (loose: string) => loose.replaceAll(" ", "-");
+const cloth = () => document.querySelector<HTMLElement>(".sc-on-desk")!;
+
+it("is a plain cloth when no picture arrives, and setup goes on", async () => {
+  const lost = vi.fn();
+  window.addEventListener("unhandledrejection", lost);
+  await cdp().send("Network.enable");
+  await cdp().send("Network.setBlockedURLs", { urls: ["*.webp*"] });
+  try {
+    openPortal("/#/w/wed_a/setup/month", {
+      weddings: [inSetup("month")],
+      profile: profile({ country: "GB", weddingMonth: `${YEAR}-06` }),
+    });
+    await question("When is it?");
+    await waitFor(() => expect(read()).toContain("light-full"));
+    expect(getComputedStyle(cloth().firstElementChild!).backgroundImage).toContain("gradient");
+    expect(getComputedStyle(document.querySelector(".sc-fall")!).opacity).toBe("0");
+    await waitFor(() => expect(document.querySelector(".sc-scatter")).toBeTruthy());
+    await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    await question("How big, and how much?");
+    expect(lost).not.toHaveBeenCalled();
+  } finally {
+    await cdp().send("Network.setBlockedURLs", { urls: [] });
+    window.removeEventListener("unhandledrejection", lost);
+  }
+});
+
+it("reads each picture only once it is needed, and never another country's year", async () => {
+  openPortal("/#/w/wed_a/setup/names", {
+    weddings: [inSetup("month")],
+    profile: profile({ country: "AU", weddingMonth: `${YEAR}-01` }),
+  });
+  await question("Whose wedding is it?");
+  await waitFor(() => expect(read().toSorted()).toEqual(["folds", "light-full", "weave"]));
+
+  const year = lightsOf(yearOf("AU"));
+  window.location.hash = "#/w/wed_a/setup/month";
+  await question("When is it?");
+  const kinds = [...new Set(year.map(({ leaves }) => `light-${leaves}`))].toSorted();
+  await waitFor(() => expect(lightsRead().toSorted()).toEqual(kinds));
+  await waitFor(() => expect(thingsRead()).toEqual([file(year[0]!.loose!)]));
+
+  await userEvent.hover((await screen.findByRole("radio", { name: "June" })).closest("label")!);
+  await waitFor(() =>
+    expect(thingsRead().toSorted()).toEqual(
+      [year[0]!, year[5]!].map(({ loose }) => file(loose!)).toSorted(),
+    ),
+  );
+  expect(lightsRead().toSorted()).toEqual(kinds);
+});
