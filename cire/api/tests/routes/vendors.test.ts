@@ -1,8 +1,9 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, VENDOR_STATUSES, weddingHosts } from "@cire/db";
+import { BOOTSTRAP_WEDDING_ID, directoryVendors, VENDOR_STATUSES, weddingHosts } from "@cire/db";
 import { EmailError, EmailService, makeLogEmailLive, type LogEmailTransport } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
+import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import { createApp } from "../../src/app";
@@ -11,6 +12,7 @@ import { createDirectoryService } from "../../src/services/directory";
 import type { Tier } from "../../src/services/tiers";
 import type { VendorDto } from "../../src/services/vendors";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
+import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -27,10 +29,15 @@ beforeAll(async () => {
 
 let lastEmail: LogEmailTransport;
 
-function buildApp({
+function buildApp(options: { tier?: Tier; emailLayer?: Layer.Layer<EmailService> } = {}) {
+  return buildWithDb(options).app;
+}
+
+function buildWithDb({
   tier = "crimson",
   emailLayer,
-}: { tier?: Tier; emailLayer?: Layer.Layer<EmailService> } = {}) {
+  allowance = 1_000,
+}: { tier?: Tier; emailLayer?: Layer.Layer<EmailService>; allowance?: number } = {}) {
   const db = createDb(":memory:");
   seedDb(db);
   const now = new Date();
@@ -72,13 +79,14 @@ function buildApp({
     vendorPortalOrigin: "https://vendor.test",
   });
 
-  return createApp(db, {
+  const app = createApp(db, {
     osnTestKey: auth.key,
     directoryService,
     emailLayer: emailLayer ?? logEmailLayer,
-    vendorWriteLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
-    vendorListingLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
+    vendorWriteLimiter: createRateLimiter({ maxRequests: allowance, windowMs: 60_000 }),
+    vendorListingLimiter: createRateLimiter({ maxRequests: allowance, windowMs: 60_000 }),
   });
+  return { app, db };
 }
 type App = ReturnType<typeof buildApp>;
 
@@ -302,6 +310,60 @@ describe("vendor CRM routes", () => {
     const editor = await req(buildApp({ tier: "gold" }), "POST", path, EDITOR, {});
     expect(editor.status).toBe(402);
     expect(await jsonBody(editor)).toEqual(crimsonRequired);
+  });
+
+  const INVITE = {
+    name: "Hillside Flowers",
+    email: "contact@hillside.com",
+    categories: ["florals"],
+    description: null,
+    phone: null,
+    website: null,
+    instagram: null,
+    locationText: null,
+  };
+
+  it("list-in-directory takes a live session cookie, and refuses a dead one or none", async () => {
+    const { app, db } = buildWithDb();
+    const created = await req(app, "POST", base, EDITOR, VENDOR);
+    const { vendor } = (await created.json()) as { vendor: VendorDto };
+    const list = (cookie: Record<string, string>) =>
+      appRequest(app, `${base}/${vendor.id}/list-in-directory`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...cookie },
+        body: JSON.stringify(INVITE),
+      });
+    const listings = () =>
+      db.select().from(directoryVendors).where(eq(directoryVendors.email, INVITE.email)).all();
+
+    expect((await list({})).status).toBe(401);
+    expect((await list({ cookie: "cire_org_session=not-a-live-session-token" })).status).toBe(401);
+    expect(listings()).toEqual([]);
+    expect(lastEmail.recorded()).toEqual([]);
+
+    const live = await seedOrganiserSession(db, EDITOR);
+    expect((await list({ cookie: `cire_org_session=${live}` })).status).toBe(200);
+    expect(listings()).toHaveLength(1);
+    expect(lastEmail.recorded()).toHaveLength(1);
+  });
+
+  it("a request the role or the tier refuses spends none of the caller's allowance", async () => {
+    const { app, db } = buildWithDb({ allowance: 1 });
+    const invite = `${base}/ven_any/list-in-directory`;
+    const setRole = (role: "editor" | "viewer") =>
+      db.update(weddingHosts).set({ role }).where(eq(weddingHosts.osnProfileId, EDITOR)).run();
+
+    setRole("viewer");
+    expect((await req(app, "POST", invite, EDITOR, INVITE)).status).toBe(403);
+    expect((await req(app, "POST", base, EDITOR, VENDOR)).status).toBe(403);
+    setRole("editor");
+    setTier(db, BOOTSTRAP_WEDDING_ID, "gold");
+    expect((await req(app, "POST", invite, EDITOR, INVITE)).status).toBe(402);
+    expect((await req(app, "POST", base, EDITOR, VENDOR)).status).toBe(402);
+    setTier(db, BOOTSTRAP_WEDDING_ID, "crimson");
+
+    expect((await req(app, "POST", invite, EDITOR, INVITE)).status).toBe(404);
+    expect((await req(app, "POST", invite, EDITOR, INVITE)).status).toBe(429);
   });
 
   it("a VIEWER still gets 403 (role wins over 402) on the write route", async () => {

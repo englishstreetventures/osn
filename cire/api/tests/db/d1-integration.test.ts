@@ -3060,17 +3060,17 @@ describe("cire/api over real D1 (Miniflare)", () => {
           .where(eq(vendors.id, id))
       )[0]?.listing;
 
-    it("lets one of two requests that both read the vendor unlisted list it", async () => {
+    it("lets one of two requests at once list the vendor", async () => {
       await addVendor("ven_seed_race");
       const email = "seed-race@example.com";
-      const bothRead = Promise.withResolvers<void>();
+      const bothReady = Promise.withResolvers<void>();
       let atBatch = 0;
       const raced = createD1Db({
         prepare: (query) => d1.prepare(query),
         batch: async (statements) => {
           atBatch += 1;
-          if (atBatch === 2) bothRead.resolve();
-          await bothRead.promise;
+          if (atBatch === 2) bothReady.resolve();
+          await bothReady.promise;
           return d1.batch(statements);
         },
       });
@@ -3321,33 +3321,101 @@ describe("cire/api over real D1 (Miniflare)", () => {
     expect(await stored()).toEqual(changed.days);
   });
 
-  it("upsertListingForOrg makes one listing of an organisation's two first saves at once", async () => {
-    const directory = createDirectoryService();
-    const save = (name: string) =>
-      run(
-        directory.upsertListingForOrg("org_two_saves", {
-          name,
-          description: null,
-          email: null,
-          phone: null,
-          website: null,
-          instagram: null,
-          locationText: null,
-          priceBand: null,
-          priceMinMinor: null,
-          priceMaxMinor: null,
-          categories: ["florals"],
-        }),
+  describe("upsertListingForOrg, one save beside another", () => {
+    const body = (name: string, categories: string[]) => ({
+      name,
+      description: null,
+      email: null,
+      phone: null,
+      website: null,
+      instagram: null,
+      locationText: null,
+      priceBand: null,
+      priceMinMinor: null,
+      priceMaxMinor: null,
+      categories,
+    });
+    const save = (on: Db, org: string, name: string, categories: string[]) =>
+      createDirectoryService()
+        .upsertListingForOrg(org, body(name, categories))
+        .pipe(Effect.provideService(DbService, on));
+    const storedFor = async (org: string) => {
+      const rows = await db
+        .select({ id: directoryVendors.id, name: directoryVendors.name })
+        .from(directoryVendors)
+        .where(eq(directoryVendors.ownerOrgId, org));
+      const categories = await db
+        .select({ category: directoryVendorCategories.category })
+        .from(directoryVendorCategories)
+        .innerJoin(
+          directoryVendors,
+          eq(directoryVendors.id, directoryVendorCategories.directoryVendorId),
+        )
+        .where(eq(directoryVendors.ownerOrgId, org));
+      return { rows, categories: categories.map((r) => r.category).toSorted() };
+    };
+
+    it("makes one listing of an organisation's two first saves at once", async () => {
+      const bothReadyy = Promise.withResolvers<void>();
+      let atBatch = 0;
+      const raced = createD1Db({
+        prepare: (query) => d1.prepare(query),
+        batch: async (statements) => {
+          atBatch += 1;
+          if (atBatch === 2) bothReadyy.resolve();
+          await bothReadyy.promise;
+          return d1.batch(statements);
+        },
+      });
+
+      const saved = await Promise.all([
+        Effect.runPromise(save(raced, "org_two_saves", "First", ["florals"])),
+        Effect.runPromise(save(raced, "org_two_saves", "Second", ["florals"])),
+      ]);
+
+      expect(atBatch).toBe(2);
+      const { rows, categories } = await storedFor("org_two_saves");
+      expect(rows).toHaveLength(1);
+      expect(saved.map((listing) => listing.id)).toEqual([rows[0]!.id, rows[0]!.id]);
+      expect(categories).toEqual(["florals"]);
+    });
+
+    it("keeps one save's details with that save's categories", async () => {
+      await Effect.runPromise(save(db, "org_whole_save", "Start", ["cake"]));
+      const held = createD1Db({
+        prepare: (query) => d1.prepare(query),
+        batch: async (statements) => {
+          await Effect.runPromise(save(db, "org_whole_save", "Florist", ["florals"]));
+          return d1.batch(statements);
+        },
+      });
+
+      await Effect.runPromise(save(held, "org_whole_save", "Venue", ["venue"]));
+
+      const { rows, categories } = await storedFor("org_whole_save");
+      expect({ name: rows[0]!.name, categories }).toEqual({
+        name: "Venue",
+        categories: ["venue"],
+      });
+    });
+
+    it("writes nothing of a save whose categories fail, first save or update", async () => {
+      const first = await Effect.runPromiseExit(
+        save(db, "org_failed_save", "Never", ["cake", "cake"]),
       );
+      expect(Exit.isFailure(first)).toBe(true);
+      expect(await storedFor("org_failed_save")).toEqual({ rows: [], categories: [] });
 
-    const saved = await Promise.all([save("First"), save("Second")]);
-
-    const stored = await db
-      .select({ id: directoryVendors.id })
-      .from(directoryVendors)
-      .where(eq(directoryVendors.ownerOrgId, "org_two_saves"));
-    expect(stored).toHaveLength(1);
-    expect(saved.map((listing) => listing.id)).toEqual([stored[0]!.id, stored[0]!.id]);
+      const { id } = await Effect.runPromise(save(db, "org_failed_save", "Kept", ["venue"]));
+      const update = await Effect.runPromiseExit(
+        save(db, "org_failed_save", "Never", ["cake", "cake"]),
+      );
+      expect(Exit.isFailure(update)).toBe(true);
+      expect(await storedFor("org_failed_save")).toEqual({
+        rows: [{ id, name: "Kept" }],
+        categories: ["venue"],
+      });
+    });
   });
 
   it(

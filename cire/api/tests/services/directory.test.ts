@@ -20,7 +20,7 @@ import {
   OrgAlreadyHasListing,
 } from "../../src/services/directory";
 import { VendorNotInWedding } from "../../src/services/vendors";
-import { refusal, recordStatements } from "../test-helpers";
+import { beforeStatement, refusal, recordStatements } from "../test-helpers";
 import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -164,39 +164,34 @@ describe("directoryService.upsertListingForOrg", () => {
     );
     if (!Exit.isSuccess(res)) throw new Error("failed");
 
-    expect(statements.filter(isSelect)).toHaveLength(1);
+    expect(statements.filter(isSelect)).toEqual([]);
     expect(
       statements.some((s) => s.sql.includes('"directory_vendor_categories"') && isSelect(s)),
     ).toBe(false);
     expect(res.value.categories).toEqual(["cake", "venue"]);
   });
 
-  it("writes nothing when the listing changes owner between the probe and the update", async () => {
+  it("leaves a listing alone once another organisation owns it, and gives the caller its own", async () => {
     const db = db0();
     const first = await run(
       db,
       directoryService.upsertListingForOrg("org_delta", deltaBody("Delta", ["venue"])),
     );
     if (!Exit.isSuccess(first)) throw new Error("first save failed");
-    const client = db.$client;
-    const prepare = client.prepare.bind(client);
-    Object.defineProperty(client, "query", {
-      configurable: true,
-      value: (sql: string) => {
-        if (/^update "directory_vendors"/i.test(sql)) {
-          prepare("UPDATE directory_vendors SET owner_org_id = 'org_other' WHERE id = ?1").run(
-            first.value.id,
-          );
-        }
-        return prepare(sql);
-      },
+    beforeStatement(db, /^insert into "directory_vendors"/, () => {
+      db.update(directoryVendors)
+        .set({ ownerOrgId: "org_other" })
+        .where(eq(directoryVendors.id, first.value.id))
+        .run();
     });
 
     const res = await run(
       db,
       directoryService.upsertListingForOrg("org_delta", deltaBody("Delta Renamed", ["cake"])),
     );
-    expect(Exit.isFailure(res)).toBe(true);
+    if (!Exit.isSuccess(res)) throw new Error("second save failed");
+    expect(res.value).toMatchObject({ ownerOrgId: "org_delta", name: "Delta Renamed" });
+    expect(res.value.id).not.toBe(first.value.id);
 
     const row = db
       .select()
@@ -252,7 +247,7 @@ describe("directoryService.upsertListingForOrg", () => {
     );
     if (!Exit.isSuccess(res)) throw new Error("update failed");
 
-    expect(statements.filter(isSelect)).toHaveLength(1);
+    expect(statements.filter(isSelect)).toEqual([]);
     expect(
       statements.some((s) => s.sql.includes('"directory_vendor_categories"') && isSelect(s)),
     ).toBe(false);
