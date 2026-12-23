@@ -1800,15 +1800,21 @@ describe("HostsPanel", () => {
   });
 
   it("says its list is closed once somebody is added and the rows are gone", async () => {
-    const sent = Promise.withResolvers<void>();
-    const answer = Promise.withResolvers<Response>();
+    let answer!: (response: Response) => void;
+    const answered = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    let markSent!: () => void;
+    const sent = new Promise<void>((resolve) => {
+      markSent = resolve;
+    });
     authFetchMock.mockResolvedValueOnce(json({ hosts: [] }));
     authFetchMock.mockResolvedValueOnce(
       searchJson([{ profileId: "usr_zoe", handle: "zoe", displayName: null, connected: false }]),
     );
     authFetchMock.mockImplementationOnce(() => {
-      sent.resolve();
-      return answer.promise;
+      markSent();
+      return answered;
     });
     render(() => <HostsPanel weddingId="wed_a" callerRole="owner" />);
     await waitFor(() => expect(screen.getByText(/No co-hosts yet/i)).toBeTruthy());
@@ -1816,11 +1822,11 @@ describe("HostsPanel", () => {
     typeHandle("zoe");
     await waitFor(() => expect(screen.getByRole("option")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
-    await sent.promise;
+    await sent;
     focusHandle();
     await waitFor(() => expect(handleInput().getAttribute("aria-expanded")).toBe("true"));
 
-    answer.resolve(
+    answer(
       json({ host: { osnProfileId: "usr_zoe", handle: "zoe", role: "editor", createdAt: 2 } }, 201),
     );
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
