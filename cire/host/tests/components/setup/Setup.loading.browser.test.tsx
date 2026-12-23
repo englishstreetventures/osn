@@ -1,5 +1,5 @@
 import { cleanup, screen, waitFor } from "@tools/solid-testing";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 
 import "../../../src/styles/global.css";
 
@@ -26,6 +26,10 @@ vi.mock("../../../src/components/setup/load-setup", () => ({
 
 import { BOTH_PLANS, inSetup, said } from "../../test-support/setup-api";
 import { hash, openPortal, question, resetPortal } from "../../test-support/setup-portal";
+
+beforeAll(async () => {
+  await import("../../../src/components/setup/Setup");
+});
 
 afterEach(() => {
   cleanup();
