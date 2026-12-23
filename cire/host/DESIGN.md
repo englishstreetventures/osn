@@ -463,13 +463,6 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   household bars, the hairlines and every ground stay as they are, and still.
   The 4px corner is a step of its own, not a radius role: it belongs to a bar
   of letters, about 11–16px tall, and to nothing else.
-  **The whole portal draws hollow** while the session and the weddings are read
-  (`PortalOutline`): the rail's rows (`RailSample`) and the heading, over the
-  Overview's own sample or, for another module, three card `Skeleton`s; the
-  wedding list is one tile and the dashed one. The rail's counts, plan pills
-  and wedding card are not known yet and are left out, the card's room held.
-  `tests/components/OrganiserApp.outline.browser.test.tsx` holds the rail, the
-  heading, the agenda and the tile to 2px of what lands, at 1280px and 390px.
   Three views draw them: the RSVP replies (the legend and three replies, as
   the table or the stacked list), the households (the head strip and three
   households; on a phone the count line over them; at 1280px the count line
@@ -481,6 +474,18 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   `tests/components/skeletons.browser.test.tsx` holds each outline's box, and
   its first bar, to 2px of the content and the first line that land, at
   1280px and 390px, and checks that nothing in a busy region can be reached.
+  **The whole portal draws hollow too** while the session and the weddings are
+  read (`PortalOutline`): the rail's rows (`RailSample`) and the heading, over
+  the Overview's own sample or, for another module, three card `Skeleton`s; the
+  wedding list is one tile and the dashed one; Security and "Your Cire data"
+  are the three blocks alone. A visually hidden status names the wait. The
+  rail's counts, plan pills and wedding card are not known yet and are left
+  out, the card's room held. Nor are the seat and the plan, so two addresses
+  draw a page that does not come: a helper's, which lands on the run sheet
+  alone, and a module the plan locks, which lands on the Overview.
+  `tests/components/OrganiserApp.outline.browser.test.tsx` holds the heading,
+  the agenda and the tile to 2px of what lands at 1280px and 390px, and the
+  rail, on the Overview and on Guests, at 1280px.
 - **The invite preview** gives an element it mirrors the guest element's corner.
 - **A card holding a stuck head** clips with `overflow-clip`, never
   `overflow-hidden` — the guest editor's household card. `hidden` makes the card

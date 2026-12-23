@@ -16,7 +16,8 @@ const BLOCKS = ["h-24", "h-24", "h-24"] as const;
 /**
  * What the portal shows while it finds out who is signed in and which weddings
  * they host: the page the address names, drawn hollow in its own layout, so the
- * real one lands where it stood. It says nothing, and `late-in` keeps it unseen
+ * real one lands where it stood. It shows no words, only a visually hidden
+ * status for a screen reader, and `late-in` keeps it unseen
  * for the first moments of a load, so a prompt refresh does not flash it.
  *
  * `waited` is how long this load has been going, in milliseconds. The outline
@@ -31,6 +32,9 @@ export default function PortalOutline(props: { route: DashboardRoute; waited: nu
   };
   return (
     <div class="late-in" style={{ "--waited": `${Math.round(props.waited)}ms` }}>
+      <p role="status" class="sr-only">
+        Opening your portal
+      </p>
       <Show when={page()} keyed>
         {(drawn) => (
           <SkeletonOutline>

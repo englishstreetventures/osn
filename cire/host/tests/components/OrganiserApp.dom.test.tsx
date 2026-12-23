@@ -94,12 +94,13 @@ vi.mock("../../src/components/WeddingList", () => ({
 }));
 
 let shellMounts = 0;
+const warmPanelSpy = vi.hoisted(() => vi.fn());
 vi.mock("../../src/components/ModuleShell", async () => {
   const { useAuth } = await import("@shared/rp-auth/solid");
   const { useMembersChanged } = await import("../../src/lib/members-changed");
   const { useTasksChanged } = await import("../../src/lib/tasks-changed");
   return {
-    warmPanel: () => {},
+    warmPanel: (...args: unknown[]) => warmPanelSpy(...args),
     default: (props: {
       weddingId: string;
       canManage: boolean;
@@ -376,6 +377,13 @@ describe("OrganiserApp Dashboard", () => {
     render(() => <OrganiserApp />);
     await waitFor(() => expect(screen.getByText("Could not load weddings (500).")).toBeTruthy());
     expect(screen.queryByTestId("wedding-list")).toBeNull();
+  });
+
+  it("fetches the panel the address names as the portal starts", () => {
+    window.location.hash = "#/w/wed_1/guests/edit";
+    warmPanelSpy.mockReset();
+    render(() => <OrganiserApp />);
+    expect(warmPanelSpy.mock.calls).toEqual([["guests", "edit"]]);
   });
 
   describe("the weddings read", () => {

@@ -104,7 +104,7 @@ const withKnownRole = (wedding: WeddingSummary): WeddingSummary => ({
   role: normaliseWeddingRole(wedding.role),
 });
 
-function gateFrame(startedAt: number) {
+function gateFrame(startedAt: number, route: () => DashboardRoute) {
   return function GateFrame(props: ParentProps) {
     const auth = useAuth();
     return (
@@ -113,7 +113,7 @@ function gateFrame(startedAt: number) {
         fallback={<main class="page-frame py-10">{props.children}</main>}
       >
         <main class={PAGE_MAIN} aria-busy="true">
-          <PortalOutline route={initialRoute()} waited={performance.now() - startedAt} />
+          <PortalOutline route={route()} waited={performance.now() - startedAt} />
         </main>
       </Show>
     );
@@ -960,11 +960,17 @@ function Portal(props: { removalCode: string | undefined; onRemoved: () => void 
     abort.abort();
   });
 
-  const { module, sub } = initialRoute();
+  const [route, setRoute] = createSignal(initialRoute());
+  onSettled(() => {
+    const follow = () => setRoute(initialRoute());
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  });
+  const { module, sub } = untrack(route);
   warmPanel(module, sub);
 
   return (
-    <RequireAuth frame={gateFrame(startedAt)} onSignedOut={redirectToLogin}>
+    <RequireAuth frame={gateFrame(startedAt, route)} onSignedOut={redirectToLogin}>
       <Dashboard
         removalCode={props.removalCode}
         onRemoved={props.onRemoved}

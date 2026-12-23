@@ -99,6 +99,7 @@ const hold = () => {
   if (!animation) throw new Error("the outline is not held");
   return animation;
 };
+const holdLeft = () => Number.parseFloat(getComputedStyle(lateNow()).animationDelay);
 const saysLoading = () => /checking session|loading/i.test(document.body.textContent ?? "");
 const inDashboard = () => screen.findByRole("button", { name: /account menu/i });
 const box = (el: Element | null | undefined) => {
@@ -125,7 +126,6 @@ describe("the portal's outline", () => {
       open(hash);
       expect(late()?.querySelector("[data-skeleton-outline]")).not.toBeNull();
       expect(saysLoading()).toBe(false);
-      expect(screen.queryByRole("status")).toBeNull();
       expect(document.querySelector("main")?.getAttribute("aria-busy")).toBe("true");
       answerSession();
       await inDashboard();
@@ -153,7 +153,7 @@ describe("the portal's outline", () => {
     later = 5_000;
     answerSession();
     await inDashboard();
-    await expect.poll(shown).toBe("1");
+    expect(holdLeft()).toBeLessThanOrEqual(0);
   });
 
   it("does not hold again for someone who leaves the list and comes back to it", async () => {
@@ -168,7 +168,7 @@ describe("the portal's outline", () => {
     history.replaceState(null, "", "#/weddings");
     window.dispatchEvent(new HashChangeEvent("hashchange"));
     await expect.poll(late).not.toBeNull();
-    await expect.poll(shown).toBe("1");
+    expect(holdLeft()).toBeLessThanOrEqual(0);
   });
 
   it("draws the rail and plain blocks for a module other than the Overview", async () => {
@@ -176,7 +176,56 @@ describe("the portal's outline", () => {
     const rail = lateNow().querySelector("[data-rail-sample]");
     expect(rail).not.toBeNull();
     expect(lateNow().querySelector(".overview-agenda")).toBeNull();
+    const blocks = [...lateNow().querySelectorAll(".animate-pulse, [class*=pulse]")].filter(
+      (el) => el.getBoundingClientRect().height === 96,
+    );
+    expect(blocks).toHaveLength(3);
     expect(lateNow().textContent).not.toContain("What’s next");
+  });
+
+  for (const [when, arrive] of [
+    ["before", async () => {}],
+    [
+      "after",
+      async () => {
+        answerSession();
+        await inDashboard();
+      },
+    ],
+  ] as const) {
+    it(`follows the address when it changes ${when} the session answers`, async () => {
+      open(OVERVIEW);
+      await arrive();
+      expect(lateNow().querySelector(".overview-agenda")).not.toBeNull();
+      history.replaceState(null, "", "#/weddings");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      await waitFor(() => expect(lateNow().querySelector(".overview-agenda")).toBeNull());
+      expect(lateNow().textContent).toContain("Create a wedding");
+    });
+  }
+
+  it("holds the rail's rows where Guests lands", async () => {
+    await page.viewport(1280, 900);
+    open("#/w/wed_1/guests");
+    await document.fonts.ready;
+    const icons = [...document.querySelectorAll("[data-rail-sample] svg")].map(box);
+    const rule = box(late()?.querySelector(".gilt-rule"));
+    answerSession();
+    answerWeddings();
+    const labels = await waitFor(() => {
+      const found = [...document.querySelectorAll("[data-rail] [data-rail-label]")];
+      expect(found.length).toBe(icons.length - 1);
+      return found;
+    });
+    await document.fonts.ready;
+    expectSamePlace("rule", rule, box(document.querySelector("main .gilt-rule")));
+    labels.forEach((label, i) =>
+      expectSamePlace(
+        `rail row ${i}`,
+        icons[i + 1]!,
+        box(label.parentElement!.querySelector("svg")),
+      ),
+    );
   });
 
   it("gives way to an outage's words", async () => {
@@ -265,6 +314,7 @@ describe("the portal's outline", () => {
           await expect.poll(shown).toBe("1");
           await document.fonts.ready;
           await page.screenshot({
+            element: document.querySelector("main")!,
             path: `../../../../e2e-artifacts/cire-host/portal-outline/${name}-${size}-${colorScheme}.png`,
           });
           cleanup();
