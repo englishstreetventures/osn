@@ -59,6 +59,7 @@ By this plan; each can be undone:
 21. **The dashboard's history is clean after the wave.** Setup steps back over its own entries, so the next Back goes to the list and not through five pages that no longer exist.
 22. **A payment's outcome is always said once**: by the plan page when setup is open, by today's toasts when it is not.
 23. **Toasts stay above setup's frame.** Those that can appear there are about signing in or a failed request, and the couple needs them. The Stripe Connect toast cannot meet the dark opening: its return address is a wedding's registry, never `#/weddings/new`.
+24. **A wrong field says so at the field, and focus goes to the first one.** The issue asks for a summary that takes focus; the approved pages hold three fields at most, and a summary would say the same sentence twice.
 
 ## Files
 
@@ -122,6 +123,7 @@ Deleted: `cire/host/src/components/CreateWeddingForm.tsx`.
 | Continue on names, coming back | wedding | title saved, step unchanged; `partner`; `<h1>` | `Setup.browser` |
 | Continue on a middle page | step n | answers saved, then step n+1; next page; `<h1>` | E2E; `Setup.browser` |
 | Continue, first write lands and second fails | step n | error in place, fields kept, focus stays on the button; a second press repeats both | `Setup.browser` |
+| Continue with a field wrong or empty | any page | nothing sent; the error stands at its field and is said aloud; focus on the first wrong field | page tests in `cire/host/tests/components/setup/` |
 | Skip | step n | no answer written (the country page writes the currency), step n+1 | `Setup.browser` |
 | Back, by the button or the browser | page n | page n−1 with what is saved; step unchanged; `<h1>` | E2E; `Setup.browser` |
 | Finish, save lands | on the last page | completed; Overview, mounted beforehand, is what the wave leaves; `inert` and the scroll lock go, and focus is on its heading, in the turn the frame hides | E2E; `Setup.browser` |
