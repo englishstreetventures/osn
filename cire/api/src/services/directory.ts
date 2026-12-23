@@ -6,7 +6,7 @@ import { and, asc, count, eq, exists, gte, inArray, isNull, notExists, or, sql }
 import type { BatchItem } from "drizzle-orm/batch";
 import { Data, Effect } from "effect";
 
-import { commitBatch, commitBatchResults, DbService, dbQuery } from "../db";
+import { bound, commitBatch, commitBatchResults, DbService, dbQuery } from "../db";
 import { metricVendorClaimReview } from "../metrics";
 import { eventAvailability, type EventAvailabilityDto } from "./couple-availability";
 import { VendorNotInWedding } from "./vendors";
@@ -22,6 +22,13 @@ export class ClaimInvalid extends Data.TaggedError("ClaimInvalid") {}
  * one (`directory_vendors.owner_org_id` is unique). 409-class.
  */
 export class OrgAlreadyHasListing extends Data.TaggedError("OrgAlreadyHasListing") {}
+
+/**
+ * The vendor is linked to a directory listing, so it takes no second one,
+ * whether the link was there first or a request at the same moment made it.
+ * 409-class.
+ */
+export class VendorAlreadyHasListing extends Data.TaggedError("VendorAlreadyHasListing") {}
 
 /**
  * The org's listing is a redeemed claim still waiting for an operator; the
@@ -423,75 +430,86 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
       body: SeedFromCrmBody,
     ): Effect.Effect<
       { claimToken: string; claimUrl: string; directoryVendorId: string },
-      VendorNotInWedding,
+      VendorNotInWedding | VendorAlreadyHasListing,
       DbService
     > {
       return Effect.gen(function* () {
         const db = yield* DbService;
 
-        yield* requireVendor(weddingId, vendorId);
-
-        const dvId = `dv_${crypto.randomUUID()}`;
-        const now = Temporal.Now.instant();
-        yield* dbQuery(() =>
-          db
-            .insert(directoryVendors)
-            .values({
-              id: dvId,
-              ownerOrgId: null,
-              name: body.name,
-              description: body.description,
-              email: body.email,
-              phone: body.phone,
-              website: body.website,
-              instagram: body.instagram,
-              locationText: body.locationText,
-              priceBand: body.priceBand,
-              priceMinMinor: body.priceMinMinor,
-              priceMaxMinor: body.priceMaxMinor,
-              listed: "draft",
-              createdAt: now,
-              updatedAt: now,
-            })
-            .run(),
-        );
-
-        if (body.categories.length > 0) {
-          yield* dbQuery(() =>
-            db
-              .insert(directoryVendorCategories)
-              .values(body.categories.map((c) => ({ directoryVendorId: dvId, category: c })))
-              .run(),
-          );
+        const vendor = yield* requireVendor(weddingId, vendorId);
+        if (vendor.directoryVendorId !== null) {
+          return yield* Effect.fail(new VendorAlreadyHasListing());
         }
 
-        yield* dbQuery(() =>
-          db
-            .update(vendors)
-            .set({ directoryVendorId: dvId, updatedAt: Temporal.Now.instant() })
-            .where(and(eq(vendors.id, vendorId), eq(vendors.weddingId, weddingId)))
-            .run(),
-        );
-
+        const dvId = `dv_${crypto.randomUUID()}`;
         const token = generateToken();
         const tokenHash = yield* hashToken(token);
-        const claimId = `clm_${crypto.randomUUID()}`;
-        const expiresAt = Temporal.Now.instant().add({ milliseconds: CLAIM_TTL_MS });
+        const now = Temporal.Now.instant();
+        const expiresAt = now.add({ milliseconds: CLAIM_TTL_MS });
+        const categories = JSON.stringify([...new Set(body.categories)]);
+        const inWedding = and(eq(vendors.id, vendorId), eq(vendors.weddingId, weddingId));
+        const linkedHere = and(inWedding, eq(vendors.directoryVendorId, dvId));
 
-        yield* dbQuery(() =>
-          db
-            .insert(vendorClaims)
-            .values({
-              id: claimId,
-              directoryVendorId: dvId,
-              tokenHash,
-              email: body.email,
-              createdAt: now,
-              expiresAt,
-              consumedAt: null,
-            })
-            .run(),
-        );
+        const [linked, , , , present] = (yield* dbQuery(() =>
+          commitBatchResults(db, [
+            db
+              .update(vendors)
+              .set({ directoryVendorId: dvId, updatedAt: now })
+              .where(and(inWedding, isNull(vendors.directoryVendorId)))
+              .returning({ id: vendors.id }),
+            db.insert(directoryVendors).select(
+              db
+                .select({
+                  id: bound(dvId, directoryVendors.id),
+                  ownerOrgId: bound(null, directoryVendors.ownerOrgId),
+                  name: bound(body.name, directoryVendors.name),
+                  description: bound(body.description, directoryVendors.description),
+                  email: bound(body.email, directoryVendors.email),
+                  phone: bound(body.phone, directoryVendors.phone),
+                  website: bound(body.website, directoryVendors.website),
+                  instagram: bound(body.instagram, directoryVendors.instagram),
+                  locationText: bound(body.locationText, directoryVendors.locationText),
+                  priceBand: bound(body.priceBand, directoryVendors.priceBand),
+                  priceMinMinor: bound(body.priceMinMinor, directoryVendors.priceMinMinor),
+                  priceMaxMinor: bound(body.priceMaxMinor, directoryVendors.priceMaxMinor),
+                  listed: bound("draft", directoryVendors.listed),
+                  createdAt: bound(now, directoryVendors.createdAt),
+                  updatedAt: bound(now, directoryVendors.updatedAt),
+                })
+                .from(vendors)
+                .where(linkedHere),
+            ),
+            db.insert(directoryVendorCategories).select(
+              db
+                .select({
+                  directoryVendorId: bound(dvId, directoryVendorCategories.directoryVendorId),
+                  category: sql`value`.as("category"),
+                })
+                .from(vendors)
+                .innerJoin(sql`json_each(${categories})`, sql`1`)
+                .where(linkedHere),
+            ),
+            db.insert(vendorClaims).select(
+              db
+                .select({
+                  id: bound(`clm_${crypto.randomUUID()}`, vendorClaims.id),
+                  directoryVendorId: bound(dvId, vendorClaims.directoryVendorId),
+                  tokenHash: bound(tokenHash, vendorClaims.tokenHash),
+                  email: bound(body.email, vendorClaims.email),
+                  createdAt: bound(now, vendorClaims.createdAt),
+                  expiresAt: bound(expiresAt, vendorClaims.expiresAt),
+                })
+                .from(vendors)
+                .where(linkedHere),
+            ),
+            db.select({ id: vendors.id }).from(vendors).where(inWedding),
+          ]),
+        )) as [{ id: string }[], unknown, unknown, unknown, { id: string }[]];
+        if (linked.length === 0) {
+          return yield* Effect.fail(
+            present.length === 0 ? new VendorNotInWedding() : new VendorAlreadyHasListing(),
+          );
+        }
 
         return {
           claimToken: token,
@@ -671,13 +689,13 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           ],
           { concurrency: "unbounded" },
         );
-        const [bound] = bindResults[0] as DvRow[];
-        if (!bound) return yield* Effect.fail(new ClaimInvalid());
+        const [held] = bindResults[0] as DvRow[];
+        if (!held) return yield* Effect.fail(new ClaimInvalid());
         yield* Effect.sync(() => metricVendorClaimReview("requested"));
         yield* Effect.logWarning("vendor claim awaiting operator review").pipe(
-          Effect.annotateLogs({ directoryVendorId: bound.id }),
+          Effect.annotateLogs({ directoryVendorId: held.id }),
         );
-        return toDto(bound, categories);
+        return toDto(held, categories);
       }).pipe(Effect.withSpan("cire.directory.consumeClaim"));
     },
 

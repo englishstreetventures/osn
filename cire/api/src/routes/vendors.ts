@@ -1,4 +1,5 @@
 import { EmailService } from "@shared/email";
+import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Layer, Schema } from "effect";
 import { Elysia } from "elysia";
 
@@ -7,6 +8,7 @@ import type { Db } from "../db";
 import { sendClaimInviteEmail } from "../lib/vendor-email";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
+import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
 import { weddingEditor } from "../middleware/wedding-editor";
 import { weddingMember } from "../middleware/wedding-member";
 import { weddingTier } from "../middleware/wedding-tier";
@@ -36,6 +38,12 @@ const vendorNotFound = (set: { status?: number | string }) =>
     return { error: "vendor_not_found" };
   });
 
+const vendorHasListing = (set: { status?: number | string }) =>
+  Effect.sync(() => {
+    set.status = 409;
+    return { error: "vendor_has_listing" };
+  });
+
 const internal = (set: { status?: number | string }) =>
   Effect.sync(() => {
     set.status = 500;
@@ -50,6 +58,10 @@ function internalSync(set: { status?: number | string }) {
 export interface VendorWriteDeps {
   directoryService: ReturnType<typeof createDirectoryService>;
   emailLayer: Layer.Layer<EmailService>;
+  /** Spent by every route of the group, per signed-in profile. */
+  limiter: RateLimiterBackend;
+  /** Spent by list-in-directory as well as `limiter`, per signed-in profile. */
+  listingLimiter: RateLimiterBackend;
 }
 
 /**
@@ -92,8 +104,17 @@ export const createVendorReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  * A viewer gets 403 `read_only_role` on all writes. The service re-scopes every
  * write by wedding_id, so a cross-tenant id 404s (`vendor_not_found`).
  *
+ * Each organiser's requests, past both gates, spend `limiter`, and
+ * list-in-directory spends `listingLimiter` too: it sends email. Past either,
+ * 429. It sits in a group of its own so that `listingLimiter` covers no other
+ * route.
+ *
  * NOTE `/vendors/reorder` is registered BEFORE `/vendors/:vendorId` so the
  * literal wins over the param.
+ *
+ * A vendor is listed once: for one that has a listing, added from the directory
+ * included, list-in-directory answers 409 `vendor_has_listing`, with nothing
+ * written or sent.
  *
  * The list-in-directory handler sends the claim link by email only, via
  * `sendClaimInviteEmail` (error channel is `never`), to the address in the
@@ -107,7 +128,7 @@ export const createVendorWriteRoutes = (
   osnAuthOptions: OsnAuthOptions,
   deps: VendorWriteDeps,
 ) => {
-  const { directoryService, emailLayer } = deps;
+  const { directoryService, emailLayer, limiter, listingLimiter } = deps;
 
   return new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
@@ -115,6 +136,7 @@ export const createVendorWriteRoutes = (
       group
         .use(weddingEditor(db))
         .use(weddingTier(db, "crimson"))
+        .use(rateLimitMiddlewareByUser(limiter))
         .post("/vendors", manualParse, async ({ weddingId, request, set }) => {
           if (!weddingId) return internalSync(set);
           const raw: unknown = await request.json().catch(() => null);
@@ -215,7 +237,14 @@ export const createVendorWriteRoutes = (
               ),
             );
           },
-        )
+        ),
+    )
+    .group("/weddings/:weddingId", (group) =>
+      group
+        .use(weddingEditor(db))
+        .use(weddingTier(db, "crimson"))
+        .use(rateLimitMiddlewareByUser(limiter))
+        .use(rateLimitMiddlewareByUser(listingLimiter))
         .post(
           "/vendors/:vendorId/list-in-directory",
           manualParse,
@@ -248,6 +277,7 @@ export const createVendorWriteRoutes = (
                 Effect.provideService(DbService, db),
                 Effect.catchTag("SchemaError", () => badRequest(set)),
                 Effect.catchTag("VendorNotInWedding", () => vendorNotFound(set)),
+                Effect.catchTag("VendorAlreadyHasListing", () => vendorHasListing(set)),
                 Effect.catchDefect(() => internal(set)),
               ),
             );

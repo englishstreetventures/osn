@@ -3074,14 +3074,14 @@ describe("cire/api over real D1 (Miniflare)", () => {
           return d1.batch(statements);
         },
       });
-      const seed = () =>
+      const listVendor = () =>
         Effect.runPromiseExit(
           createDirectoryService()
             .seedFromCrm(BOOTSTRAP_WEDDING_ID, "ven_seed_race", { ...listing, email })
             .pipe(Effect.provideService(DbService, raced)),
         );
 
-      const exits = await Promise.all([seed(), seed()]);
+      const exits = await Promise.all([listVendor(), listVendor()]);
 
       expect(atBatch).toBe(2);
       const won = exits.filter(Exit.isSuccess).map((exit) => exit.value.directoryVendorId);
@@ -3097,7 +3097,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
     it("leaves nothing behind when its last write fails, and can then be asked again", async () => {
       await addVendor("ven_seed_fails");
       const email = "seed-fails@example.com";
-      const seed = () =>
+      const listVendor = () =>
         Effect.runPromiseExit(
           createDirectoryService()
             .seedFromCrm(BOOTSTRAP_WEDDING_ID, "ven_seed_fails", { ...listing, email })
@@ -3112,7 +3112,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         )
         .run();
       try {
-        expect(Exit.isFailure(await seed())).toBe(true);
+        expect(Exit.isFailure(await listVendor())).toBe(true);
       } finally {
         await d1.prepare("DROP TRIGGER seed_claim_fails").run();
       }
@@ -3120,7 +3120,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(await held(email)).toEqual({ listings: [], claims: [] });
       expect(await categoryRows()).toBe(categoriesBefore);
 
-      const again = await seed();
+      const again = await listVendor();
       if (!Exit.isSuccess(again)) throw new Error("the second try failed");
       const id = again.value.directoryVendorId;
       expect(await linkOf("ven_seed_fails")).toBe(id);

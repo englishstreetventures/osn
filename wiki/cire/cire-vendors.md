@@ -122,10 +122,10 @@ The claim flow lets an organiser assert "this CRM entry is the same business as 
 ### Step-by-step
 
 1. **Organiser seeds the directory.** `POST /api/organiser/weddings/:weddingId/vendors/:vendorId/list-in-directory` (`weddingEditor()`-gated). cire-api (`directoryService.seedFromCrm`):
-   - Checks the CRM row belongs to the wedding, then inserts a new `listed = 'draft'` `directory_vendors` row from the request body, with its categories, and links the CRM row to it.
-   - Mints a 256-bit claim token and stores its SHA-256 hash in `vendor_claims` with a 7-day expiry.
+   - Reads the CRM row: 404 `vendor_not_found` when the wedding has no such vendor, and 409 `vendor_has_listing` when the row already has a `directory_vendor_id`, which a vendor added from the directory does too. Nothing is written or sent.
+   - Links the row to a new listing id with an `UPDATE` that matches only while `directory_vendor_id` is null. In the same batch it inserts the `listed = 'draft'` `directory_vendors` row from the request body, its categories, and a `vendor_claims` row holding the SHA-256 hash of a 256-bit token with a 7-day expiry. Each insert selects from the CRM row linked to that new id, so of two requests at once one lists the vendor, and the other writes nothing and answers 409. A batch commits whole or not at all ([[d1-limits]]).
 
-2. **The claim link goes to the vendor by email only.** cire-api sends the `@shared/email` `vendor-claim-invite` template, carrying `/claim/?token=<raw>`, to the address the organiser entered. The response never carries the link. Nothing checks that the address belongs to the vendor, so a claim proves control of that inbox and nothing more. The response is `{ directoryVendorId, invited }`, and the portal says "we emailed <address>" or, when `invited` is false, warns that the invite did not send. A couple's enquiry to an unclaimed listing mints a further token and emails it to the listing address (`issueClaimForListing`), so a listing can hold several live tokens at once.
+2. **The claim link goes to the vendor by email only.** cire-api sends the `@shared/email` `vendor-claim-invite` template, carrying `/claim/?token=<raw>`, to the address the organiser entered. The response never carries the link. Nothing checks that the address belongs to the vendor, so a claim proves control of that inbox and nothing more. The response is `{ directoryVendorId, invited }`, and the portal says "we emailed <address>" or, when `invited` is false, warns that the invite did not send. A couple's enquiry to a listing that is `live` and unclaimed mints a further token and emails it to the listing address (`issueClaimForListing`), so a listing can hold several live tokens at once.
 
 3. **Vendor consumes the claim.** The vendor navigates to `vendor.cireweddings.com/claim/?token=<raw>`, signs in with their OSN account, picks an OSN org they belong to (creating an org, if they have none, happens in the OSN app first — not the portal), and the portal calls `POST /api/vendor/claims/:token/consume` with the raw token in the path and `{ orgId }` in the body. cire-api:
    - **Burns the token first, in one statement that carries every check**: `UPDATE vendor_claims SET consumed_at = now WHERE token_hash = ? AND consumed_at IS NULL AND expires_at >= ? AND EXISTS (its listing, unowned and not pending) AND NOT EXISTS (a listing the picked org owns or waits on) RETURNING directory_vendor_id`. The hash is SHA-256 of the raw value presented. Of two concurrent requests, one changes the row and the other matches nothing. Expiry is compared to the millisecond: `expires_at` holds whole seconds, so the burn binds the ceiling of now.
@@ -138,7 +138,7 @@ The claim flow lets an organiser assert "this CRM entry is the same business as 
 
 ### Fail-soft email
 
-The `vendor-claim-invite` email template (`shared/email/src/templates/vendor-claim.ts`) is sent with the claim link and a brief call-to-action. A failed send never fails the request: `sendClaimInviteEmail` logs it (`Effect.logWarning`) and resolves to `false`, and the endpoint returns 200 with `invited: false`. There is no other way to deliver the link, and listing the vendor again creates a second draft listing.
+The `vendor-claim-invite` email template (`shared/email/src/templates/vendor-claim.ts`) is sent with the claim link and a brief call-to-action. A failed send never fails the request: `sendClaimInviteEmail` logs it (`Effect.logWarning`) and resolves to `false`, and the endpoint returns 200 with `invited: false`. Nothing sends that link again: the vendor is listed by then, so a second `list-in-directory` answers 409, and an enquiry mints a link only for a `live` listing.
 
 The claim page's preview (`GET /api/vendor/claims/:token`) returns 404 for a token that is spent or expired, or whose listing is gone, claimed or waiting on an operator.
 
@@ -176,7 +176,7 @@ bun scripts/cire-vendor-claim-review.ts reject  dv_… --env production --apply
 
 - **Before confirming**, decide whether the claimant is the business. The script prints the listing's email and website (both typed by the organiser, so not proof on their own) and, from the OSN D1, the claimant organisation's name and handle, the claiming profile's handle and role, and the email on the claimant's OSN account, with a line saying whether that email's domain matches the listing's website or email. A match is not proof either: the organiser typed those domains, and a mail provider anyone can sign up to matches nothing. Check the claimant against contact details for the business that you find yourself, and contact it that way when in doubt. Every stored string is printed quoted, with control characters escaped.
 - **Confirm** refuses a listing with no pending claim, one already owned, an org that already owns another listing, an org OSN does not have, and a profile that has left the org. It moves `review_org_id` and `review_profile_id` into `owner_org_id` and `claimed_by_profile_id` and sets `listed = 'live'`, in one UPDATE that repeats the checked state in its `WHERE`. New enquiries go straight to the vendor from then on.
-- **Reject** clears the `review_*` columns. The listing is unowned and claimable again; its tokens were all spent by the claim, so the next new enquiry thread mints the next one.
+- **Reject** clears the `review_*` columns. The listing is unowned and claimable again; its tokens were all spent by the claim. The next new enquiry thread mints another while the listing is `live`; a `draft` one takes no new enquiry.
 - **Record** each decision (listing id, confirm or reject, why) where the team keeps operator actions, per [[access-control#Internal admin actions on user data]].
 
 Every value the script puts in SQL is checked against a strict id pattern first (`wrangler d1 execute --command` takes no bound parameters), and writes use `RETURNING`, so a claim that changed between the check and the write reports zero rows rather than half-applying. Tests run its SQL against SQLite built from the real cire and OSN migrations (`scripts/tests/cire-vendor-claim-review.test.ts`).
@@ -205,7 +205,9 @@ Routes: `/api/organiser/weddings/:weddingId/vendors` — gated by `osnAuth()` + 
 | `PATCH` | `/vendors/:vendorId` | `weddingEditor()` | Change the fields the body names, `null` to clear one, and answer the whole row |
 | `DELETE` | `/vendors/:vendorId` | `weddingEditor()` | Delete the entry, and its enquiry by cascade. Its budget lines stay, linked to nobody |
 | `POST` | `/vendors/:vendorId/budget-lines` | `weddingEditor()` | Put the vendor in the budget: [[cire-budget#A line's vendor]] |
-| `POST` | `/vendors/:vendorId/list-in-directory` | `weddingEditor()` | Seed a draft directory listing and email the vendor a claim link |
+| `POST` | `/vendors/:vendorId/list-in-directory` | `weddingEditor()` | Seed a draft directory listing and email the vendor a claim link, once per vendor: 409 `vendor_has_listing` after that |
+
+**Per organiser.** Past the role and tier gates, every route here but the `GET` spends `vendorWriteLimiter`, 120 requests a minute (`defaultVendorWriteLimiter` in [`app.ts`](../../cire/api/src/app.ts)). `list-in-directory`, which sends email, also spends `vendorListingLimiter`, 10 a minute (`defaultVendorListingLimiter`). Past either, 429 with `retry-after: 60`. A request that answers 400, 404 or 409 counts. Both count per OSN profile, in each isolate's memory, as the checklist's does ([[cire-checklist-tasks]]).
 
 Service: `cire/api/src/services/vendors.ts` — `vendorsService` (Effect).
 
