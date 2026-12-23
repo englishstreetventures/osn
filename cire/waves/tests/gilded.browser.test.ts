@@ -297,6 +297,50 @@ describe("GildedWave's onSwap", () => {
     expect(events).toEqual(["swap false, hidden true", "handover false", "finish false"]);
   });
 
+  const startAt = (revealed: boolean) => {
+    wave.destroy();
+    wave = new GildedWave(frame);
+    swap(revealed);
+    expect(events).toEqual([]);
+  };
+  const whole = (to: boolean) => [`swap ${to}, hidden ${!to}`, `handover ${to}`, `finish ${to}`];
+
+  it.each([true, false])("comes for each side of a fade to %s turned back part-way", async (to) => {
+    await emulateMedia({ reducedMotion: "reduce" });
+    startAt(!to);
+    swap(to);
+    expect(wave.debug.mode).toBe("fade");
+    swap(!to);
+    await vi.waitFor(() => expect(events.at(-1)).toBe(`finish ${!to}`));
+    expect(events).toEqual([...whole(to), ...whole(!to)]);
+    expect(frame.hidden).toBe(to);
+  });
+
+  it.each([true, false])("comes for each side of a wave to %s turned back part-way", async (to) => {
+    startAt(!to);
+    await holdGilded(0.3);
+    swap(to);
+    await vi.waitFor(() => expect(mask()).toMatch(/^radial-gradient\(/));
+    expect(events).toEqual([`swap ${to}, hidden ${!to}`]);
+    swap(!to);
+    await vi.waitFor(() => expect(frame.hidden).toBe(to));
+    releaseGilded();
+    await vi.waitFor(() => expect(events.at(-1)).toBe(`finish ${!to}`));
+    expect(events).toEqual([...whole(to), ...whole(!to)]);
+    expect(frame.hidden).toBe(to);
+  });
+
+  it("says nothing more once a fade out is destroyed, and leaves the frame hidden", async () => {
+    await emulateMedia({ reducedMotion: "reduce" });
+    startAt(true);
+    swap(false);
+    const faded = frame.getAnimations()[0]!.finished;
+    wave.destroy();
+    expect(frame.hidden).toBe(true);
+    await expect(faded).rejects.toMatchObject({ name: "AbortError" });
+    expect(events).toEqual([]);
+  });
+
   it("says nothing when the wave is destroyed before the frame changes", async () => {
     swap(true);
     wave.destroy();

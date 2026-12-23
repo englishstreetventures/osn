@@ -87,6 +87,15 @@ describe("the words for a place and its money", () => {
     expect([placeName("AU"), placeInSentence("AU")]).toEqual(["Australia", "Australia"]);
   });
 
+  it.each([
+    ["CD", "the Democratic Republic of the Congo"],
+    ["CG", "the Republic of the Congo"],
+    ["HK", "Hong Kong"],
+    ["MO", "Macau"],
+  ])("reads %s in a sentence as %s", (code, words) => {
+    expect(placeInSentence(code)).toBe(words);
+  });
+
   it("names a currency with its code, and an unknown one by its code alone", () => {
     expect(currencyWords("AUD")).toBe("Australian dollars (AUD)");
     expect(currencyWords("ZZZ")).toBe("ZZZ");
@@ -119,6 +128,28 @@ describe("searchPlaces", () => {
     ["Aotearoa", "NZ"],
     ["Swaziland", "SZ"],
     ["East Timor", "TL"],
+    ["timor leste", "TL"],
+    ["st lucia", "LC"],
+    ["saint lucia", "LC"],
+    ["St. Lucia", "LC"],
+    ["st kitts", "KN"],
+    ["saint vincent", "VC"],
+    ["Saint Vincent and the Grenadines", "VC"],
+    ["st martin", "MF"],
+    ["saint helena", "SH"],
+    ["saint-barthelemy", "BL"],
+    ["guinea bissau", "GW"],
+    ["Guinea-Bissau", "GW"],
+    ["palestine", "PS"],
+    ["macau", "MO"],
+    ["macao", "MO"],
+    ["hong kong", "HK"],
+    ["kinshasa", "CD"],
+    ["Congo - Brazzaville", "CG"],
+    ["the Democratic Republic of the Congo", "CD"],
+    ["the netherlands", "NL"],
+    ["the bahamas", "BS"],
+    ["u.k.", "GB"],
   ])("finds the country meant by %s first", (typed, country) => {
     expect(codes(typed)[0]).toBe(country);
   });
@@ -139,6 +170,14 @@ describe("searchPlaces", () => {
     ]);
     expect(codes("ze")).toEqual(["NZ"]);
   });
+
+  it.each(["st", "sai", "saint"])(
+    "lists every saint for %s, however the name spells it",
+    (typed) => {
+      const saints = ["BL", "KN", "LC", "MF", "PM", "SH", "VC"];
+      expect(codes(typed).slice(0, saints.length).toSorted()).toEqual(saints);
+    },
+  );
 
   it("looks inside a word only once three letters are typed", () => {
     expect(codes("gy")).toEqual([]);

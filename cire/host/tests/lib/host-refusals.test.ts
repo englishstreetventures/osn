@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addHostError } from "../../src/lib/add-host-error";
+import { addHostError } from "../../src/lib/host-refusals";
 
 describe("addHostError", () => {
   it.each([

@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { ONBOARDING_STEPS } from "../../../src/components/setup/setup-flow";
+import { ONBOARDING_STEPS } from "../../../src/components/setup/setup-pages";
 
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
 

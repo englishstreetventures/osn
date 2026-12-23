@@ -1799,6 +1799,35 @@ describe("HostsPanel", () => {
     await waitFor(() => expect(screen.queryByText(/No OSN account found/)).toBeNull());
   });
 
+  it("says its list is closed once somebody is added and the rows are gone", async () => {
+    const sent = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<Response>();
+    authFetchMock.mockResolvedValueOnce(json({ hosts: [] }));
+    authFetchMock.mockResolvedValueOnce(
+      searchJson([{ profileId: "usr_zoe", handle: "zoe", displayName: null, connected: false }]),
+    );
+    authFetchMock.mockImplementationOnce(() => {
+      sent.resolve();
+      return answer.promise;
+    });
+    render(() => <HostsPanel weddingId="wed_a" callerRole="owner" />);
+    await waitFor(() => expect(screen.getByText(/No co-hosts yet/i)).toBeTruthy());
+
+    typeHandle("zoe");
+    await waitFor(() => expect(screen.getByRole("option")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
+    await sent.promise;
+    focusHandle();
+    await waitFor(() => expect(handleInput().getAttribute("aria-expanded")).toBe("true"));
+
+    answer.resolve(
+      json({ host: { osnProfileId: "usr_zoe", handle: "zoe", role: "editor", createdAt: 2 } }, 201),
+    );
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(handleInput().getAttribute("aria-expanded")).toBe("false");
+  });
+
   describe("the people limit", () => {
     const owner = (name: string) => ({
       osnProfileId: `usr_${name}`,

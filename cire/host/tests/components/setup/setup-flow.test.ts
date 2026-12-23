@@ -3,22 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   currencyAfterCountry,
   joinTitle,
-  pagesFor,
   pageToShow,
-  SETUP_PAGES,
-  type SetupPage,
   splitTitle,
 } from "../../../src/components/setup/setup-flow";
-
-describe("pagesFor", () => {
-  it("ends on the plan page where plans are sold", () => {
-    expect(pagesFor(true)).toEqual(["names", "partner", "country", "month", "size", "plan"]);
-  });
-
-  it("ends on the size page where none are", () => {
-    expect(pagesFor(false)).toEqual(["names", "partner", "country", "month", "size"]);
-  });
-});
+import { SETUP_PAGES, type SetupPage } from "../../../src/components/setup/setup-pages";
 
 describe("pageToShow", () => {
   const WITH_PLANS: Record<SetupPage, SetupPage[]> = {
@@ -184,6 +172,12 @@ describe("currencyAfterCountry", () => {
       ).toBeNull();
       expect(
         currencyAfterCountry({ ...later, saved: profile("NZ", "AUD"), country: "FR" }),
+      ).toBeNull();
+    });
+
+    it("does not count the guess once a country is saved", () => {
+      expect(
+        currencyAfterCountry({ ...later, saved: profile("NZ", "GBP"), country: "FR" }),
       ).toBeNull();
     });
 
