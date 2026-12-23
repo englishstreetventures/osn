@@ -70,6 +70,7 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
 
   await flow.step("apply the starter checklist", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/checklist`);
+    await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
     await page.getByRole("button", { name: "Preview the starter checklist" }).click();
     const dialog = page.getByRole("dialog", { name: "Starter checklist" });
     await dialog.getByRole("button", { name: /^Add \d+ tasks$/ }).click();
