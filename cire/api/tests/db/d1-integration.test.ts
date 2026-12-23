@@ -3356,14 +3356,14 @@ describe("cire/api over real D1 (Miniflare)", () => {
     };
 
     it("makes one listing of an organisation's two first saves at once", async () => {
-      const bothReadyy = Promise.withResolvers<void>();
+      const bothReady = Promise.withResolvers<void>();
       let atBatch = 0;
       const raced = createD1Db({
         prepare: (query) => d1.prepare(query),
         batch: async (statements) => {
           atBatch += 1;
-          if (atBatch === 2) bothReadyy.resolve();
-          await bothReadyy.promise;
+          if (atBatch === 2) bothReady.resolve();
+          await bothReady.promise;
           return d1.batch(statements);
         },
       });
@@ -3400,21 +3400,25 @@ describe("cire/api over real D1 (Miniflare)", () => {
     });
 
     it("writes nothing of a save whose categories fail, first save or update", async () => {
-      const first = await Effect.runPromiseExit(
-        save(db, "org_failed_save", "Never", ["cake", "cake"]),
-      );
-      expect(Exit.isFailure(first)).toBe(true);
-      expect(await storedFor("org_failed_save")).toEqual({ rows: [], categories: [] });
-
       const { id } = await Effect.runPromise(save(db, "org_failed_save", "Kept", ["venue"]));
-      const update = await Effect.runPromiseExit(
-        save(db, "org_failed_save", "Never", ["cake", "cake"]),
-      );
-      expect(Exit.isFailure(update)).toBe(true);
-      expect(await storedFor("org_failed_save")).toEqual({
-        rows: [{ id, name: "Kept" }],
-        categories: ["venue"],
-      });
+      await d1
+        .prepare(
+          "CREATE TRIGGER fail_listing_category BEFORE INSERT ON directory_vendor_categories BEGIN SELECT RAISE(ABORT, 'boom'); END",
+        )
+        .run();
+      try {
+        const first = await Effect.runPromiseExit(save(db, "org_never_saved", "Never", ["cake"]));
+        const update = await Effect.runPromiseExit(save(db, "org_failed_save", "Never", ["cake"]));
+
+        expect([Exit.isFailure(first), Exit.isFailure(update)]).toEqual([true, true]);
+        expect(await storedFor("org_never_saved")).toEqual({ rows: [], categories: [] });
+        expect(await storedFor("org_failed_save")).toEqual({
+          rows: [{ id, name: "Kept" }],
+          categories: ["venue"],
+        });
+      } finally {
+        await d1.prepare("DROP TRIGGER IF EXISTS fail_listing_category").run();
+      }
     });
   });
 
@@ -3455,17 +3459,18 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .where(eq(directoryVendorCategories.directoryVendorId, second.id));
       expect(stored.map((r) => r.category).toSorted()).toEqual(second.categories);
 
-      const dup = await Effect.runPromiseExit(
-        directory
-          .upsertListingForOrg("org_upsert", { ...body, categories: ["florals", "florals"] })
-          .pipe(Effect.provideService(DbService, db)),
+      const repeated = await run(
+        directory.upsertListingForOrg("org_upsert", {
+          ...body,
+          categories: ["florals", "cake", "florals"],
+        }),
       );
-      expect(Exit.isFailure(dup)).toBe(true);
+      expect(repeated.categories).toEqual(["cake", "florals"]);
       const after = await db
         .select({ category: directoryVendorCategories.category })
         .from(directoryVendorCategories)
         .where(eq(directoryVendorCategories.directoryVendorId, second.id));
-      expect(after.map((r) => r.category).toSorted()).toEqual(["cake", "venue"]);
+      expect(after.map((r) => r.category).toSorted()).toEqual(["cake", "florals"]);
     },
     MF_TIMEOUT_MS,
   );
