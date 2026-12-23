@@ -150,6 +150,14 @@ describe("deleting a vendor", () => {
     expect(listed()).toEqual(["b"]);
   });
 
+  it("sends both DELETEs when a second vendor goes while the first waits", async () => {
+    press("Bower");
+    press("Kyoto Lanterns");
+    for (const { id } of toasts()) toast.dismiss(id);
+    await waitFor(() => expect(deletes()).toHaveLength(2));
+    expect(deletes().map(([url]) => String(url).split("/").at(-1))).toEqual(["a", "b"]);
+  });
+
   it("names the enquiry it knows of", () => {
     setCachedEnquiries("wed_1", [enquiry("enq_a", "a")]);
     press("Bower");

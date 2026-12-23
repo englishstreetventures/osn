@@ -1,3 +1,4 @@
+import { AuthExpiredError } from "@shared/rp-auth";
 import { resetToasts, toast, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
@@ -60,6 +61,7 @@ const server = {
   refuseSend: false,
   addedWithoutRow: false,
   listStatus: 200,
+  listExpired: false,
   hold: {} as Record<string, Promise<void> | undefined>,
 };
 
@@ -110,6 +112,7 @@ async function answer(url: string, init?: RequestInit): Promise<Response> {
     return json(server.addedWithoutRow ? {} : { vendor }, 201);
   }
   if (path.endsWith("/vendors")) {
+    if (server.listExpired) throw new AuthExpiredError();
     const vendors = server.vendors;
     await server.hold.list;
     return json({ vendors }, server.listStatus);
@@ -150,6 +153,7 @@ beforeEach(() => {
     refuseSend: false,
     addedWithoutRow: false,
     listStatus: 200,
+    listExpired: false,
     hold: {},
   });
   redirect.mockReset();
@@ -168,8 +172,8 @@ const said = () => toasts().map((t) => String(t.message));
 const deleteToast = () => toasts().find((t) => String(t.message).startsWith("Deleted"));
 const enquiryStands = () => screen.queryByText(/already enquired with this vendor/i);
 const message = () => screen.getByRole("textbox", { name: "Your message" });
-const openComposer = async () => {
-  fireEvent.click(await screen.findByRole("button", { name: "Enquire with Blue Roses" }));
+const openComposer = async (vendor = "Blue Roses") => {
+  fireEvent.click(await screen.findByRole("button", { name: `Enquire with ${vendor}` }));
   await waitFor(() =>
     expect(authFetch.mock.calls.some(([url]) => String(url).endsWith("/reach"))).toBe(true),
   );
@@ -181,11 +185,11 @@ const pressSend = (words = "Hello") => {
 };
 const browse = () => render(() => <DirectoryBrowseView weddingId="wed_1" canEdit={true} />);
 
-function deleteOneACohostAddedThenBrowse(enquired = false) {
+function deleteOneACohostAddedThenBrowse(enquired = false, listings = [LISTING]) {
   server.vendors = [BAND, ROSES];
   if (enquired) server.enquiries = [{ id: "enq_old", vendorId: ROSES.id, message: "First" }];
   setCachedVendors("wed_1", server.vendors);
-  setFreshDirectoryPage("wed_1", { listings: [LISTING], total: 1 });
+  setFreshDirectoryPage("wed_1", { listings, total: listings.length });
   const mine = render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} />);
   fireEvent.click(screen.getByRole("button", { name: "Delete Blue Roses" }), { detail: 1 });
   mine.unmount();
@@ -207,6 +211,22 @@ describe("a vendor's listing written to while its delete waits", () => {
     expect(server.enquiries.map((e) => e.message)).toEqual(["Hello"]);
     expect(server.vendors.map((v) => v.id)).toEqual(["ven_band", "ven_new"]);
     expect(server.log).toEqual(["DELETE", "ENQUIRE"]);
+  });
+
+  it("still offers the couple's details to send with it", async () => {
+    deleteOneACohostAddedThenBrowse();
+    await openComposer();
+    expect(deleteToast()).toBeDefined();
+    expect(screen.getByRole("region", { name: "What this vendor will get" })).toBeInTheDocument();
+  });
+
+  it("leaves Undo up when the enquiry is to another vendor", async () => {
+    deleteOneACohostAddedThenBrowse(false, [LISTING, { ...LISTING, id: "dv_2", name: "Red Barn" }]);
+    await openComposer("Red Barn");
+    pressSend();
+    await waitFor(() => expect(said()).toContain("Enquiry sent"));
+    expect(server.log).toEqual(["ENQUIRE"]);
+    expect(deleteToast()).toBeDefined();
   });
 
   it("holds the enquiry back until a DELETE already out is answered", async () => {
@@ -360,6 +380,16 @@ describe("Browse after an add", () => {
     await screen.findByRole("button", { name: "Already added to this wedding" });
     await waitFor(() => expect(screen.getByRole("button", { name: "View" })).toHaveFocus());
   });
+
+  it("leaves focus where the couple have moved it meanwhile", async () => {
+    setFreshDirectoryPage("wed_1", { listings: [LISTING], total: 1 });
+    browse();
+    fireEvent.click(screen.getByRole("button", { name: "Add to wedding" }));
+    screen.getByLabelText("Keyword").focus();
+    await screen.findByRole("button", { name: "Already added to this wedding" });
+    await settled();
+    expect(screen.getByLabelText("Keyword")).toHaveFocus();
+  });
 });
 
 describe("the rail's vendors to book", () => {
@@ -434,5 +464,25 @@ describe("the rail's vendors to book", () => {
     pressSend();
     await waitFor(() => expect(said()).toContain("Enquiry sent"));
     await waitFor(() => expect(redirect).toHaveBeenCalled());
+  });
+
+  it("asks for sign-in when the list cannot be sent for because the session ended", async () => {
+    await openWedding();
+    await waitFor(() => expect(count("Vendors, 1 vendor to book")).toBeTruthy());
+    await openComposer();
+    server.listExpired = true;
+    pressSend();
+    await waitFor(() => expect(redirect).toHaveBeenCalled());
+  });
+
+  it("shows no count, rather than the old one, when the list cannot be read again", async () => {
+    await openWedding();
+    await waitFor(() => expect(count("Vendors, 1 vendor to book")).toBeTruthy());
+    await openComposer();
+    server.listStatus = 500;
+    pressSend();
+    await waitFor(() => expect(count("Vendors")).toBeTruthy());
+    expect(said()).toEqual(["Enquiry sent"]);
+    expect(redirect).not.toHaveBeenCalled();
   });
 });

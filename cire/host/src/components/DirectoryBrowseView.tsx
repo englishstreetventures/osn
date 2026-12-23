@@ -239,10 +239,9 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
       ?.focus({ preventScroll: true });
   };
 
-  const closeEnquiry = () => {
-    const listingId = enquireListing()?.id;
+  const closeEnquiry = (listingId: string) => {
     setEnquireListing(null);
-    if (listingId) focusIfLost(listingId);
+    focusIfLost(listingId);
   };
 
   const doAdd = async (listingId: string, chosenCategory: string) => {
@@ -717,7 +716,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
             category={listing().categories[0] ?? "other"}
             vendorName={listing().name}
             onInWedding={markInWedding}
-            onClose={closeEnquiry}
+            onClose={() => closeEnquiry(listing().id)}
           />
         )}
       </Show>
