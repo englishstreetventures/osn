@@ -60,6 +60,13 @@ async function guestNoticeText(page: Page): Promise<string> {
   });
 }
 
+async function allHydrated(page: Page): Promise<void> {
+  await expect(
+    page.locator("astro-island[ssr]"),
+    "an island on the page has not hydrated",
+  ).toHaveCount(0, { timeout: 60_000 });
+}
+
 async function paragraphGap(page: Page): Promise<number> {
   return page.locator("[data-guest-notice]").evaluate((root) => {
     const next = root.querySelector("p + p");
@@ -388,7 +395,7 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
       1,
       await invites.getByRole("heading", { name: "Who decides what", level: 2 }).count(),
     );
-    await expect(invites.locator("astro-island[ssr]")).toHaveCount(0, { timeout: 60_000 });
+    await allHydrated(invites);
     await invites.getByRole("button", { name: "Open my privacy choices" }).click();
     const sheet = invites.getByRole("dialog", { name: "Privacy choices", exact: true });
     await expect(sheet).toBeVisible();
@@ -494,7 +501,7 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
     ] as const) {
       await coded.locator("footer.site-footer").getByRole("link", { name: link }).click();
       await expect(coded).toHaveURL(path);
-      await expect(coded.locator("astro-island[ssr]")).toHaveCount(0, { timeout: 60_000 });
+      await allHydrated(coded);
       await expect(bannerOn(coded)).toBeVisible();
       flow.check(`nor does ${step}`, 1, log.scripts);
     }
@@ -522,7 +529,9 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
     await expect(sheet).toBeHidden();
     await hideFromScript(guest);
     flow.check("switched off, the script in the page sends nothing more", 3, log.posts.length);
-    await expect.poll(async () => (await cookies()).includes("cire_visits_off")).toBe(true);
+    await expect
+      .poll(cookies, { message: "the guest site has not set the cookie that keeps counting off" })
+      .toContain("cire_visits_off");
 
     for (const path of ["/privacy", "/terms"]) {
       await openCounting(guest, `${ORIGINS.cireInvites}${path}`, log);
@@ -547,9 +556,14 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
     await count.uncheck();
     await sheet.getByRole("button", { name: "Save choices" }).click();
     await expect
-      .poll(() => guest.evaluate(() => Reflect.has(window, "__e2eBeforeReload")).catch(() => true))
+      .poll(
+        () => guest.evaluate(() => Reflect.has(window, "__e2eBeforeReload")).catch(() => true),
+        {
+          message: "the page has not reloaded since the guest switched counting off",
+        },
+      )
       .toBe(false);
-    await expect(guest.locator("astro-island[ssr]")).toHaveCount(0, { timeout: 60_000 });
+    await allHydrated(guest);
     flow.check("a yes switched off reloads the page, without the script", 3, log.scripts);
     flow.check("and nothing more is sent", 4, log.posts.length);
     await context.close();

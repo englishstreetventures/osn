@@ -4,6 +4,7 @@ import { expect } from "./fixtures";
 
 const TOKEN_READ = "import.meta.env.PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN";
 const TOKEN = "e2e-stand-in-token";
+const POST_DEADLINE_MS = 15_000;
 
 const STAND_IN = `(function () {
   var element = document.currentScript;
@@ -32,7 +33,7 @@ export interface VisitCountLog {
   scripts: number;
   /** Each post, as `<event> <token>`. */
   readonly posts: string[];
-  /** Resolves once `count` posts have arrived. */
+  /** Waits until `count` posts have arrived. Fails, saying how many did, when they do not. */
   postsReach(count: number): Promise<void>;
   /** Times the guest site's `visit-count.ts` was served holding a token. */
   tokens: number;
@@ -49,11 +50,18 @@ function visitCountLog(): VisitCountLog & { readonly posted: (post: string) => v
       posts.push(post);
       waiting.get(posts.length)?.resolve();
     },
-    postsReach(count) {
-      if (posts.length >= count) return Promise.resolve();
-      const reached = waiting.get(count) ?? Promise.withResolvers<void>();
+    async postsReach(count) {
+      if (posts.length >= count) return;
+      const reached = Promise.withResolvers<void>();
       waiting.set(count, reached);
-      return reached.promise;
+      const deadline = setTimeout(() => {
+        reached.reject(
+          new Error(
+            `the visit count's script sent ${posts.length} of ${count} posts in ${POST_DEADLINE_MS} ms`,
+          ),
+        );
+      }, POST_DEADLINE_MS);
+      await reached.promise.finally(() => clearTimeout(deadline));
     },
   };
 }
@@ -114,8 +122,13 @@ export async function openCounting(page: Page, url: string, log: VisitCountLog):
   await page.goto(url);
   await expect(
     page.locator('astro-island[component-export="ConsentBanner"]:not([ssr])'),
+    "the consent banner, which holds the visit count, has not hydrated",
   ).toHaveCount(1, { timeout: 60_000 });
-  await expect.poll(() => log.tokens).toBeGreaterThan(before);
+  await expect
+    .poll(() => log.tokens, {
+      message: "the page has not asked for visit-count.ts, which carries the token",
+    })
+    .toBeGreaterThan(before);
 }
 
 /** Hide the page as a tab switch does, and wait until the script's own handler has run. */
@@ -128,5 +141,7 @@ export async function hideFromScript(page: Page): Promise<void> {
     document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
     Reflect.deleteProperty(window, "__e2eHiding");
   });
-  await expect.poll(hides).toBe(before + 1);
+  await expect
+    .poll(hides, { message: "the visit count's script has no handler on the page for it hiding" })
+    .toBe(before + 1);
 }

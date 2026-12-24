@@ -160,7 +160,12 @@ export interface Flow {
   step<T>(name: string, body: () => Promise<T>): Promise<T>;
   /** Records a named check and fails the flow when `actual !== expected`. */
   check(name: string, expected: string | number | boolean, actual: string | number | boolean): void;
-  /** A new page in `context` on the suite clock, with its API requests recorded. */
+  /**
+   * A new page in `context` on the suite clock, with its API requests recorded.
+   * Playwright's clock brings its own `performance`, which answers `[]` for how
+   * the page was opened; the fixture hands back the browser's own navigation
+   * entry, and leaves every other entry type empty.
+   */
   newPage(context: BrowserContext): Promise<Page>;
   /** True when an API request recorded so far normalises to `line` (`POST osn-api /token 200`). */
   saw(line: string): boolean;
@@ -195,6 +200,9 @@ export interface Flow {
  * context that checks an unsupported browser.
  */
 export const NO_HTML_IN_CANVAS = "delete HTMLCanvasElement.prototype.requestPaint;";
+
+const NAVIGATION_ENTRY = `performance.getEntriesByType = (type) =>
+  type === "navigation" ? __pwClock.builtins.performance.getEntriesByType(type) : [];`;
 
 export const test = base.extend<{ flow: Flow; envelope: boolean; turnstile: boolean }>({
   /**
@@ -243,6 +251,14 @@ export const test = base.extend<{ flow: Flow; envelope: boolean; turnstile: bool
       if (standIn) await standInForTurnstile(ctx, turnstile);
     };
 
+    const clocked = new WeakSet<BrowserContext>();
+    const startClock = async (p: Page): Promise<void> => {
+      await p.clock.install({ time: suiteNow() });
+      if (clocked.has(p.context())) return;
+      clocked.add(p.context());
+      await p.context().addInitScript(NAVIGATION_ENTRY);
+    };
+
     const flow: Flow = {
       finalPage: page,
       async step(name, body) {
@@ -257,7 +273,7 @@ export const test = base.extend<{ flow: Flow; envelope: boolean; turnstile: bool
       async newPage(ctx) {
         await watch(ctx);
         const p = await ctx.newPage();
-        await p.clock.install({ time: suiteNow() });
+        await startClock(p);
         return p;
       },
       saw(line) {
@@ -290,7 +306,7 @@ export const test = base.extend<{ flow: Flow; envelope: boolean; turnstile: bool
     };
 
     await watch(context);
-    await page.clock.install({ time: suiteNow() });
+    await startClock(page);
     try {
       await use(flow);
     } finally {
