@@ -17,7 +17,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-upgrades]]"
   - "[[cire-organiser]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-24
 ---
 
 # Cire Landing
@@ -336,8 +336,8 @@ Its cookie list is generated from the consent vendor registry, which lives in
 
 **The hosts' and vendors' notices** share every section that applies to both;
 what concerns only organisers (their accounts, guest information, purchases, who
-changed a reply) is in the hosts' notice, and directory listings and a supplier's
-own vendor-portal account in the vendors'.
+changed a reply, an AI assistant they run) is in the hosts' notice, and directory
+listings and a supplier's own vendor-portal account in the vendors'.
 Each points at the other in its first paragraph.
 
 **`PrivacyNav.astro`** (`src/components/`) is the row of links across the top of
