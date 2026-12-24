@@ -1,5 +1,13 @@
 # @tools/local-ai
 
+## 0.1.1
+
+### Patch Changes
+
+- Updated dependencies [a8ad9e8]
+  - @musubi/infra@0.12.19
+  - @musubi/ai@0.1.1
+
 ## 0.1.0
 
 ### Minor Changes
