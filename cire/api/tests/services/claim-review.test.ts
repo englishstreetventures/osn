@@ -132,9 +132,13 @@ const enquiry = (db: TestDb, id: string) =>
   db.select().from(vendorEnquiries).where(eq(vendorEnquiries.id, id)).get()!;
 
 describe("claimReviewService.sweep", () => {
-  it("hands a confirmed listing's buffered enquiries to its vendor", async () => {
+  it.each([
+    ["its claimant", VENDOR],
+    ["no claimant", null],
+  ])("hands an owned listing's buffered enquiries to its vendor, with %s", async (_, claimant) => {
     const db = db0();
     listing(db, "dv_confirmed", VENDOR, null);
+    db.update(directoryVendors).set({ claimedByProfileId: claimant }).run();
     const [id] = buffer(db, "dv_confirmed", 1);
     const zap = fakeZap();
 
