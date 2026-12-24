@@ -206,39 +206,83 @@ async function settleBadge() {
   await new Promise((resolve) => setTimeout(resolve, 320));
 }
 
-function heldOn(
+let testEnd = new AbortController();
+
+async function hear<T>(
   type: "click" | "pointerup",
-  started: () => Animation[],
-): Promise<[Animation, ...Animation[]]> {
-  return new Promise((resolve, reject) => {
+  send: () => Promise<void>,
+  read: (event: MouseEvent) => T,
+  capture = false,
+): Promise<T> {
+  const heard = new AbortController();
+  const signal = AbortSignal.any([heard.signal, testEnd.signal]);
+  let fail: (reason: Error) => void = () => {};
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const arrived = new Promise<T>((resolve, reject) => {
+    fail = reject;
     window.addEventListener(
       type,
-      () => {
-        const [first, ...rest] = started();
-        if (!first) {
-          reject(new Error(`the ${type} started nothing to hold`));
-          return;
+      (event) => {
+        try {
+          resolve(read(event));
+        } catch (error) {
+          reject(error);
         }
-        for (const animation of [first, ...rest]) animation.pause();
-        resolve([first, ...rest]);
       },
-      { once: true },
+      { capture, once: true, signal },
     );
+  });
+  testEnd.signal.addEventListener(
+    "abort",
+    () => fail(new Error(`the test ended waiting for a ${type}`)),
+    { signal: heard.signal },
+  );
+  const sent = async () => {
+    await send();
+    deadline = setTimeout(
+      () => fail(new Error(`no ${type} reached the window within 3s of its input`)),
+      3000,
+    );
+  };
+  try {
+    const [value] = await Promise.all([arrived, sent()]);
+    return value;
+  } finally {
+    clearTimeout(deadline);
+    heard.abort();
+  }
+}
+
+function heldOn(
+  type: "click" | "pointerup",
+  send: () => Promise<void>,
+  started: () => Animation[],
+): Promise<[Animation, ...Animation[]]> {
+  return hear(type, send, () => {
+    const [first, ...rest] = started();
+    if (!first) throw new Error(`the ${type} started nothing to hold`);
+    for (const animation of [first, ...rest]) animation.pause();
+    return [first, ...rest];
   });
 }
 
-function nextClick(): Promise<MouseEvent> {
-  return new Promise((resolve) => {
-    window.addEventListener("click", (e) => requestAnimationFrame(() => resolve(e)), {
-      capture: true,
-      once: true,
-    });
-  });
+async function nextClick(send: () => Promise<void>): Promise<MouseEvent> {
+  const click = await hear("click", send, (event) => event, true);
+  await new Promise(requestAnimationFrame);
+  return click;
+}
+
+async function outlast(held: Animation): Promise<void> {
+  const length = Number(held.effect!.getComputedTiming().endTime);
+  await document.documentElement.animate(null, { duration: 2 * length }).finished;
+  expect(held.playState).toBe("paused");
 }
 
 const afterTheCloseEvent = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 afterEach(async () => {
+  testEnd.abort();
+  testEnd = new AbortController();
   cleanup();
   document.documentElement.style.overflow = "";
   document.documentElement.style.scrollbarGutter = "";
@@ -545,14 +589,16 @@ describe("EventSheet — the badge", () => {
     await userEvent.click(cardButton("Event details"));
     await settle();
     const at = centre(badge("Give RSVP"));
-    const [[slide]] = await Promise.all([
-      heldOn("click", () => wrapperOf("rsvp").getAnimations()),
-      mouseClick(at),
-    ]);
+    const [slide] = await heldOn(
+      "click",
+      () => mouseClick(at),
+      () => wrapperOf("rsvp").getAnimations(),
+    );
     const again = badge("See details");
     expect(document.elementFromPoint(at.x, at.y)?.closest("button")).toBe(again);
+    await outlast(slide);
     expect(getComputedStyle(wrapperOf("rsvp")).pointerEvents).toBe("none");
-    const [second] = await Promise.all([nextClick(), mouseClick(at)]);
+    const second = await nextClick(() => mouseClick(at));
     expect(again.contains(second.target as Node)).toBe(true);
     expect(document.querySelector("dialog")?.open).toBe(true);
     slide.finish();
@@ -1252,17 +1298,14 @@ async function tapAt(at: Point, jitter = 0) {
   });
 }
 
-async function holdSettle(release: () => Promise<void>, at = 60) {
-  const [held] = await Promise.all([
-    heldOn("pointerup", () =>
-      dialog()
-        .getAnimations({ subtree: true })
-        .filter((a) => a instanceof CSSTransition),
-    ),
-    release(),
-  ]);
+async function holdSettle(release: () => Promise<void>) {
+  const held = await heldOn("pointerup", release, () =>
+    dialog()
+      .getAnimations({ subtree: true })
+      .filter((a) => a instanceof CSSTransition),
+  );
   expect(rail().hasAttribute("data-settling")).toBe(true);
-  for (const animation of held) animation.currentTime = at;
+  for (const animation of held) animation.currentTime = 60;
   const letGo = () => {
     for (const animation of held) if (animation.playState === "paused") animation.play();
   };
@@ -1787,7 +1830,7 @@ describe("EventSheet — the swipe's physics", () => {
     const watch = (e: MouseEvent) => seen.push(e);
     window.addEventListener("click", watch, true);
     try {
-      await Promise.all([nextClick(), tapAt(centre(target), 2)]);
+      await nextClick(() => tapAt(centre(target), 2));
       expect(pressed).toBe(0);
       expect(seen).toHaveLength(1);
       expect(seen[0]!.defaultPrevented).toBe(true);
@@ -1817,7 +1860,7 @@ describe("EventSheet — the swipe's physics", () => {
     const press = () => pressed++;
     control.addEventListener("click", press);
     try {
-      await Promise.all([nextClick(), tapAt(centre(control))]);
+      await nextClick(() => tapAt(centre(control)));
       expect(pressed).toBe(1);
     } finally {
       control.removeEventListener("click", press);
@@ -1836,7 +1879,7 @@ describe("EventSheet — the swipe's physics", () => {
     const watch = (e: MouseEvent) => seen.push(e);
     window.addEventListener("click", watch, true);
     try {
-      await Promise.all([nextClick(), tapAt(bodyOf("details"))]);
+      await nextClick(() => tapAt(bodyOf("details")));
       expect(seen).toHaveLength(1);
       expect(seen[0]!.defaultPrevented).toBe(false);
     } finally {
@@ -1895,7 +1938,7 @@ describe("EventSheet — the swipe's physics", () => {
     const watch = (e: MouseEvent) => seen.push(e);
     window.addEventListener("click", watch, true);
     try {
-      await Promise.all([nextClick(), tapAt(bodyOf("details"))]);
+      await nextClick(() => tapAt(bodyOf("details")));
       expect(seen).toHaveLength(1);
       expect(seen[0]!.defaultPrevented).toBe(false);
     } finally {
@@ -1913,7 +1956,7 @@ describe("EventSheet — the swipe's physics", () => {
       touchDrag(start, { x: start.x + 120, y: start.y }, { ms: 300 }),
     );
     const give = badge("Give RSVP");
-    const [tap] = await Promise.all([nextClick(), tapAt(centre(give))]);
+    const tap = await nextClick(() => tapAt(centre(give)));
     expect(give.contains(tap.target as Node)).toBe(true);
     letGo();
     await settleSwipe();
@@ -1933,7 +1976,7 @@ describe("EventSheet — the swipe's physics", () => {
     const watch = (e: MouseEvent) => seen.push(e);
     window.addEventListener("click", watch, true);
     try {
-      await Promise.all([nextClick(), tapAt(bodyOf("rsvp"))]);
+      await nextClick(() => tapAt(bodyOf("rsvp")));
       expect(seen.length).toBeGreaterThan(0);
       expect(seen.every((e) => !e.defaultPrevented)).toBe(true);
     } finally {
