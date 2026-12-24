@@ -308,11 +308,11 @@ cire/invites   worker  238213 15900   # measured shared 238613, atelier 14375, g
 # cire/host is then raised by 673 B for an enquiry or an add to a vendor being deleted (2026-12-24): the wait for
 # that delete, what the composer says and offers after it, and the second reads of the vendor and enquiry lists. It
 # adds no dependency. The threshold is the measured total.
-# cire/host is then raised by 2581 B with the agent tools (englishstreetventures/osn#2209, 2026-12-24): the module that
+# cire/host is then raised by 4069 B with the agent tools (englishstreetventures/osn#2209, 2026-12-24): the module that
 # registers three read-only WebMCP tools, picks and narrows their answers and words what they say. It adds no dependency;
-# webmcp-types is types alone. The line before it held 692778 B. Measured with main at 7640ab41c, which was not built on
-# its own, so main's own changes since that line are in the 2581 B too. The threshold is the measured total.
-cire/host      static  695359   # measured 695359
+# webmcp-types is types alone. The line before it held 692778 B. Measured with main at 87021d49e, which was not built on
+# its own, so main's own changes since that line are in the 4069 B too. The threshold is the measured total.
+cire/host      static  696847   # measured 696847
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
