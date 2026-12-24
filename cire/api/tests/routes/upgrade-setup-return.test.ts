@@ -1,15 +1,19 @@
 import { expect, it } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID } from "@cire/db";
+import { BOOTSTRAP_WEDDING_ID, weddingUpgradePurchases } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
 
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import { appRequest, jsonBody } from "../test-helpers";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
+import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 
-it("brings an owner who bought on setup's plan page back to setup, paid or cancelled", async () => {
+const OWNER = "usr_dev_bootstrap_owner";
+const SESSION = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/upgrade/session`;
+
+async function shop() {
   const auth = await makeOsnTestAuth();
   const db = createDb(":memory:");
   seedDb(db);
@@ -41,30 +45,57 @@ it("brings an owner who bought on setup's plan page back to setup, paid or cance
     billingBinding: fake.binding,
     weddingUpgradesEnabled: true,
   });
+  return {
+    auth,
+    db,
+    sent: () => fake.calls.flatMap((c) => (c.method === "purchase" ? [c.input] : [])),
+    buy: (credentials: Record<string, string>) =>
+      appRequest(app, SESSION, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...credentials },
+        body: JSON.stringify({ tier: "gold", module: "setup" }),
+      }),
+  };
+}
 
-  const res = await appRequest(
-    app,
-    `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/upgrade/session`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${await auth.sign("usr_dev_bootstrap_owner")}`,
-      },
-      body: JSON.stringify({ tier: "gold", module: "setup" }),
-    },
-  );
-  expect(res.status).toBe(200);
-  const { purchaseId } = (await jsonBody(res)) as { purchaseId: string };
+it.each([
+  [
+    "a bearer token",
+    async ({ auth }: Awaited<ReturnType<typeof shop>>) => ({
+      Authorization: `Bearer ${await auth.sign(OWNER)}`,
+    }),
+  ],
+  [
+    "the session cookie the portal signs in with",
+    async ({ db }: Awaited<ReturnType<typeof shop>>) => ({
+      cookie: `cire_org_session=${await seedOrganiserSession(db, OWNER)}`,
+    }),
+  ],
+] as const)(
+  "brings an owner who bought on setup's plan page back to setup, paid or cancelled, by %s",
+  async (_name, credentials) => {
+    const made = await shop();
+    const res = await made.buy(await credentials(made));
+    expect(res.status).toBe(200);
+    const { purchaseId } = (await jsonBody(res)) as { purchaseId: string };
+    const [sent] = made.sent();
+    expect(Object.fromEntries(new URL(sent!.successUrl).searchParams)).toEqual({
+      w: BOOTSTRAP_WEDDING_ID,
+      m: "setup",
+      upgrade: purchaseId,
+    });
+    expect(Object.fromEntries(new URL(sent!.cancelUrl).searchParams)).toEqual({
+      w: BOOTSTRAP_WEDDING_ID,
+      m: "setup",
+    });
+  },
+);
 
-  const [sent] = fake.calls.flatMap((c) => (c.method === "purchase" ? [c.input] : []));
-  expect(Object.fromEntries(new URL(sent!.successUrl).searchParams)).toEqual({
-    w: BOOTSTRAP_WEDDING_ID,
-    m: "setup",
-    upgrade: purchaseId,
-  });
-  expect(Object.fromEntries(new URL(sent!.cancelUrl).searchParams)).toEqual({
-    w: BOOTSTRAP_WEDDING_ID,
-    m: "setup",
-  });
+it("answers 401 to a dead session cookie, and begins no purchase", async () => {
+  const { buy, db, sent } = await shop();
+  const res = await buy({ cookie: "cire_org_session=not-a-live-session-token" });
+  expect(res.status).toBe(401);
+  expect(await jsonBody(res)).toEqual({ error: "unauthorised" });
+  expect(sent()).toEqual([]);
+  expect(db.select().from(weddingUpgradePurchases).all()).toEqual([]);
 });
