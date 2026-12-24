@@ -1295,7 +1295,7 @@ describe.concurrent("the queue", () => {
     expect(await d.list()).toContain("#1");
   });
 
-  test("a conflict after the desk queued it is listed", async () => {
+  test("a conflict after the desk queued it puts it in the line for a restack", async () => {
     const d = await desk();
     d.pull(1);
     const id = d.eject(1, [host()]);
@@ -1309,7 +1309,7 @@ describe.concurrent("the queue", () => {
       };
     });
     await d.tick();
-    expect(await d.list()).toContain("conflict");
+    expect(await d.list()).toContain("1. #1 ");
   });
 });
 

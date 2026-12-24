@@ -310,7 +310,9 @@ then `-f state=open`), which runs CI on the new merge commit. Rerunning the
 failed job reuses the old merge commit and does not help. A close takes the
 pull request out of the merge queue: when it had auto-merge before, read
 `gh pr view <n> --json autoMergeRequest` after the reopen, and run
-`gh pr merge <n> --squash --auto` again when it is `null`.
+`gh pr merge <n> --squash --auto` again when it is `null`. One in the merge
+desk's line needs neither: it keeps its place when it is open again within ten
+minutes, and its `wait` queues it.
 
 **Match the failing test or the decisive error line, never the job or step name
 alone.** One step can fail on `main` for one reason and on the branch for
