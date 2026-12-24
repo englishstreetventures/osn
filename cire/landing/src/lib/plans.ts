@@ -18,10 +18,9 @@ export interface Plan extends SharedPlan {
 
 const PRICE = { ivory: 0, gold: 79, crimson: 149 } as const satisfies Record<Plan["id"], number>;
 
-export const PLANS: readonly Plan[] = SHARED_PLANS.map((plan) => ({
-  ...plan,
-  price: PRICE[plan.id],
-}));
+export const PLANS: readonly Plan[] = SHARED_PLANS.map((plan) =>
+  Object.assign({ price: PRICE[plan.id] }, plan),
+);
 
 /** What a wedding already on Gold pays to move to Crimson, in Australian dollars. */
 export const GOLD_TO_CRIMSON_PRICE = 70;

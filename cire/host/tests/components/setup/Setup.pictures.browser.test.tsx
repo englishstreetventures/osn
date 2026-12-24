@@ -160,7 +160,7 @@ const STATES: Record<string, () => Promise<unknown>> = {
     api.next("PUT", /settings/, () => json({ error: "currency_locked_by_cash_gifts" }, 409));
     await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Currency" }), "GBP");
     await press("Continue");
-    await alert("money gifts are turned on");
+    await alert("Money gifts are turned on");
   },
   "size-saving": async () => {
     const api = openPortal(wed("size"), { weddings: [inSetup("size")] });
