@@ -138,7 +138,11 @@ export interface EnquiryRow extends WrittenDetailColumns {
   handoffChatId: string | null;
   /** `thread`: a conversation in Cire, or one waiting for its vendor. `email`: sent as an email. */
   routing: EnquiryRouting;
-  /** An email enquiry whose email is still owed: when it may next be tried. Null once sent, and on a thread. */
+  /**
+   * An email enquiry whose email is still owed: when the claim on it runs out.
+   * One nobody answered for also waits until 24 hours after it went. Null once
+   * sent, and on a thread.
+   */
   emailDueAt: Temporal.Instant | null;
   /** Whether its email carries the couple's address and reply-to: only one routed to email as the couple sent it. */
   emailCarriesAddress: boolean;
@@ -643,8 +647,9 @@ export interface EmailOnlyDelivery {
 
 /**
  * How long a writer's claim on an owed email holds: a send in flight is not
- * tried again before it runs out, and a failed one is tried by the first
- * sweep after it.
+ * tried again before it runs out. The first sweep after that tries again an
+ * email the mail service refused. One nobody answered for waits for the first
+ * sweep that begins 24 hours or more after it went.
  */
 export const EMAIL_CLAIM_MS = 15 * 60 * 1000;
 
@@ -657,8 +662,9 @@ export const emailClaimUntil = (now: Temporal.Instant): Temporal.Instant =>
 
 /**
  * Sends of one email tried before the sweep gives it up: the open's, and four
- * daily retries. An email still refused after them is not going to be
- * accepted; trying it every day would only take a slot from one that would.
+ * by the sweep, each when {@link EMAIL_CLAIM_MS} says. An email not taken after
+ * them is not going to be; trying it for ever would only take a slot from one
+ * that would.
  */
 export const EMAIL_ATTEMPTS = 5;
 

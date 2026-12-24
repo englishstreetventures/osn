@@ -5,7 +5,7 @@ import { and, eq, getTableColumns, gt, isNull, lte, or, type SQL, sql } from "dr
 import { Data, Effect } from "effect";
 
 import { bound, type Db, DbService, dbQuery, outerColumn } from "../db";
-import { metricEnquiryRefused } from "../metrics";
+import { type EnquiryRefusedReason, metricEnquiryRefused } from "../metrics";
 
 /** New enquiries a wedding may open in any 24 hours. */
 export const ENQUIRIES_PER_DAY = 20;
@@ -22,7 +22,7 @@ const windowStart = (now: Temporal.Instant): Temporal.Instant => now.subtract(WI
  * `nextAt`.
  */
 export class EnquiryRefused extends Data.TaggedError("EnquiryRefused")<{
-  readonly reason: "limit" | "recent";
+  readonly reason: EnquiryRefusedReason;
   readonly nextAt: Temporal.Instant;
 }> {}
 
@@ -30,7 +30,7 @@ export class EnquiryRefused extends Data.TaggedError("EnquiryRefused")<{
 export const REFUSED_AS = {
   limit: "enquiry_limit",
   recent: "enquired_recently",
-} as const satisfies Record<EnquiryRefused["reason"], string>;
+} as const satisfies Record<EnquiryRefusedReason, string>;
 
 const twentiethNewest = (
   weddingId: string,
@@ -174,7 +174,7 @@ const recordOfEnquiry = sql`${vendorEnquirySends.weddingId} = ${outerColumn(vend
 /** When the listing of the `vendor_enquiries` row around it was last emailed for that wedding. */
 export const lastEmailAt: SQL<Temporal.Instant | null> =
   sql`(SELECT ${vendorEnquirySends.emailAt} FROM ${vendorEnquirySends} WHERE ${recordOfEnquiry})`.mapWith(
-    vendorEnquirySends.openedAt,
+    vendorEnquirySends.emailAt,
   );
 
 /**

@@ -27,7 +27,7 @@
 - Plan: an email the mail service refused did not arrive, so it holds nothing back. The next daily run tries it again, as today. One to a listing nobody owns is not tried again until the listing is claimed, as today.
 - Plan: an email the mail service did not answer for may have arrived, so nothing more is sent to that listing for 24 hours. The daily run starts at 04:00 UTC, so the next try is the first run a full 24 hours later: up to two days after the first.
 - Plan, accepted: a request that loses the race for the last place may leave a vendor row with no enquiry. The directory then still offers Enquire (T4). The next enquiry to that listing uses the row.
-- Plan, accepted: what the previous Worker does between the migration and the deploy is not recorded: an enquiry it opens is not counted, and an email it sends then, or as it opened a chat late in the day before, holds nothing back. Only Crimson weddings can open one then.
+- Plan, accepted: the record starts with this release. The migration copies what the stored enquiries say, and nothing older is known.
 - Plan: the plan wording in T5 is a proposal. The owner approves or changes it before this merges.
 
 ## Files
