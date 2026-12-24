@@ -2423,6 +2423,57 @@ describe("image crop", () => {
       );
     });
 
+    it("bumps updatedAt and keeps imagesUpdatedAt, the guest image URL and the cache key", async () => {
+      const cache = createCacheStub();
+      await withCaches(cache.caches, async () => {
+        const images = createImagesStub();
+        const { app, db } = buildApp({ images });
+        await uploadHero(app);
+        db.update(weddingInviteCustomisations)
+          .set({
+            updatedAt: Temporal.Instant.from("2026-01-01T00:00:00.000Z"),
+            imagesUpdatedAt: Temporal.Instant.from("2026-01-01T00:00:00.000Z"),
+          })
+          .run();
+        const stored = () =>
+          db
+            .select({
+              updatedAt: weddingInviteCustomisations.updatedAt,
+              imagesUpdatedAt: weddingInviteCustomisations.imagesUpdatedAt,
+            })
+            .from(weddingInviteCustomisations)
+            .all()[0]!;
+        const guestImage = async () => {
+          const invite = (await (await appRequest(app, `/api/invite/${SLUG}`)).json()) as {
+            hero: { imageUrl: string };
+          };
+          const res = await appRequest(app, `${invite.hero.imageUrl}&variant=card`);
+          expect(res.status).toBe(200);
+          return { url: invite.hero.imageUrl, cacheKeys: [...cache.store.keys()] };
+        };
+        const before = { row: stored(), image: await guestImage() };
+
+        for (const body of [{ crop: VALID_CROP }, { crop: VALID_CROP, screen: "mobile" }]) {
+          const res = await appRequest(app, `${orgBase}/image/hero/crop`, {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+              ...(await authHeaders(BOOTSTRAP_OWNER)),
+            },
+            body: JSON.stringify(body),
+          });
+          expect(res.status).toBe(200);
+        }
+
+        expect(stored().updatedAt.epochMilliseconds).toBeGreaterThan(
+          before.row.updatedAt.epochMilliseconds,
+        );
+        expect(stored().imagesUpdatedAt).toEqual(before.row.imagesUpdatedAt);
+        expect(await guestImage()).toEqual(before.image);
+        expect(images.widths).toHaveLength(1);
+      });
+    });
+
     it("re-uploading an image clears the previous crop", async () => {
       const { app } = buildApp();
       await uploadHero(app);

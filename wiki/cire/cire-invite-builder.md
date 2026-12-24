@@ -1728,14 +1728,13 @@ close/reload, and `lib/unsaved-guard` lets `OrganiserApp.setRoute`
 Back/Forward deliberately bypasses it). Each dirty half is **skipped when
 unchanged**: a copy-only edit PUTs only `/invite/text`, a colour-only edit
 only `/invite/theme`, and a no-op save is unreachable from the UI.
-This keeps writes proportional to actual changes and pairs with the
-server-side split below: since migration `0029` the guest image-cache
-version is a dedicated `images_updated_at` column — bumped only by image
-upload/remove/crop and a `heroBlur` change (the one theme field that alters
-the served bytes), backfilled from `updated_at`, coalesced to it when NULL —
-so copy/colour saves never bust the per-variant transform cache or force
-guests to re-download the hero (transforms are the metered resource,
-see the root `[[free-tier-limits]]`). Dirty parts run sequentially (text,
+This keeps writes proportional to actual changes. On the server, a guest image
+URL's `?v=` and its transform cache key carry a digest of the slot's R2 key,
+and the hero's also folds in `heroBlur` (the one theme field that alters the
+served bytes), so a copy, colour or crop save changes neither and guests
+download no image again (transforms are the metered resource, see the root
+`[[free-tier-limits]]`). Image upload, image removal and a `heroBlur` change
+also write the `images_updated_at` column, whose value no read uses. Dirty parts run sequentially (text,
 then theme, then the section switches), mutating the loaded data after each
 success — the API's three-endpoint split is an implementation detail the
 organiser never sees.
