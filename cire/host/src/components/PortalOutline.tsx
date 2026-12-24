@@ -3,10 +3,9 @@ import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { For, Match, Show, Switch } from "solid-js";
 
 import type { DashboardRoute } from "../lib/dashboard-route";
-import { moduleDef } from "../lib/module-nav";
-import { RailSample } from "./ModuleSidebar";
+import { BESIDE_RAIL, RailSample } from "./ModuleSidebar";
 import { OverviewSample } from "./Overview";
-import { MODULE_HEADING, SHELL_COLUMNS, SHELL_PANEL } from "./shell-layout";
+import { SHELL_PANEL } from "./shell-layout";
 import WeddingTile, { CreateAffordance } from "./WeddingTile";
 
 const SAMPLE_WEDDING = { displayName: "Amelia & James", slug: "amelia-and-james" } as const;
@@ -69,13 +68,9 @@ function Blocks() {
 function ModuleSample(props: { module: DashboardRoute["module"] }) {
   return (
     <div class="@container/shell">
-      <div class={SHELL_COLUMNS}>
+      <div class={BESIDE_RAIL}>
         <RailSample active={props.module} />
         <div class={SHELL_PANEL}>
-          <div class="mb-4 flex flex-col gap-4">
-            <p class={MODULE_HEADING}>{moduleDef(props.module).label}</p>
-            <hr class="gilt-rule opacity-60" />
-          </div>
           <Show when={props.module === "overview"} fallback={<Blocks />}>
             <OverviewSample />
           </Show>

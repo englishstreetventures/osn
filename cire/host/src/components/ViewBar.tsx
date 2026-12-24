@@ -4,7 +4,7 @@ import { type Accessor, createContext, createMemo, onCleanup, Show, useContext }
 /**
  * The module shell's view bar, as a view sees it.
  *
- * A module with sub-tabs draws one compact bar under its title: the sub-tabs,
+ * A module with sub-tabs opens with one compact bar: the sub-tabs,
  * then whatever controls the open view lends it — the RSVP page's event strip
  * and search, the household list's search, the editor's mode switch. The bar
  * sticks under the top bar as the page scrolls, and it is the same bar stuck or

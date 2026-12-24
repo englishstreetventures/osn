@@ -878,24 +878,6 @@
   grid-area: modules;
 }
 
-/* ── Ornament ───────────────────────────────────────────────────────────────
- * The house's one piece of decoration: a rule that is a gradient rather than a
- * flat line, brightest in the middle where the eye lands. It is the only place
- * gold is allowed to touch a full-width element.
- */
-@utility gilt-rule {
-  height: 1px;
-  border: 0;
-  background: linear-gradient(
-    to right,
-    transparent,
-    var(--gold-dim) 18%,
-    var(--gold) 50%,
-    var(--gold-dim) 82%,
-    transparent
-  );
-}
-
 /* The lit top edge that turns a flat panel into an object. Paired with a
  * border, never used alone. */
 @utility lip {

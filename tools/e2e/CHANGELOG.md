@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.39
+
+### Patch Changes
+
+- aafa398: Every page of the host portal opens on its sub-tabs or its first card, about 56px higher, with no title or gold rule above it: the sidebar, and on a phone the bottom bar, show where you are. The name stays as a heading for screen readers. A helper now has the sidebar too, and the bottom bar on a phone, holding one tab: Run sheet.
+
 ## 0.3.38
 
 ### Patch Changes

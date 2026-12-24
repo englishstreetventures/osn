@@ -107,6 +107,10 @@ const box = (el: Element | null | undefined) => {
   const { left, top, width, height } = el.getBoundingClientRect();
   return [left, top, width, height] as const;
 };
+const panelTop = (root: Element | null) => {
+  const [left, top, width] = box(root?.querySelector('[class*="@container/panel"]'));
+  return [left, top, width, 0] as const;
+};
 function expectSamePlace(
   what: string,
   before: ReturnType<typeof box>,
@@ -209,7 +213,7 @@ describe("the portal's outline", () => {
     open("#/w/wed_1/guests");
     await document.fonts.ready;
     const icons = [...document.querySelectorAll("[data-rail-sample] svg")].map(box);
-    const rule = box(late()?.querySelector(".gilt-rule"));
+    const panel = panelTop(late());
     answerSession();
     answerWeddings();
     const labels = await waitFor(() => {
@@ -218,7 +222,8 @@ describe("the portal's outline", () => {
       return found;
     });
     await document.fonts.ready;
-    expectSamePlace("rule", rule, box(document.querySelector("main .gilt-rule")));
+    expect(late()).toBeNull();
+    expectSamePlace("panel", panel, panelTop(document.querySelector("main")));
     labels.forEach((label, i) =>
       expectSamePlace(
         `rail row ${i}`,
@@ -254,7 +259,7 @@ describe("the portal's outline", () => {
         await document.fonts.ready;
         const sampleRail = () => document.querySelector("[data-rail-sample]");
         const parts = () => ({
-          heading: box(late()?.querySelector(".gilt-rule")),
+          panel: panelTop(late()),
           card: box(late()?.querySelector(".overview-agenda")),
         });
         const first = parts();
@@ -265,7 +270,7 @@ describe("the portal's outline", () => {
         await inDashboard();
         await document.fonts.ready;
         const second = parts();
-        expectSamePlace("heading, session answered", first.heading, second.heading);
+        expectSamePlace("panel, session answered", first.panel, second.panel);
         expectSamePlace("agenda, session answered", first.card, second.card);
 
         answerWeddings();
@@ -275,7 +280,7 @@ describe("the portal's outline", () => {
           return el!;
         });
         await document.fonts.ready;
-        expectSamePlace("heading", first.heading, box(document.querySelector("main .gilt-rule")));
+        expectSamePlace("panel", first.panel, panelTop(document.querySelector("main")));
         expectSamePlace("agenda", first.card, box(document.querySelector(".overview-agenda")));
         expectSamePlace("rail", railBox, box(real));
         const landed = [...real.querySelectorAll("[data-rail-label]")].map((label) =>
