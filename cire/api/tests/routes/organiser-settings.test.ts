@@ -635,6 +635,36 @@ describe("the wedding's currency while money gifts are on", () => {
     expect(res.status).toBe(200);
     expect(getWedding(db).displayName).toBe("Renamed");
   });
+
+  it("refuses a form re-sending the currency it read once another owner has moved it", async () => {
+    const { app, db } = buildApp();
+    beforeStatement(db, /^update "weddings"/i, () => {
+      db.update(weddings)
+        .set({ currency: "USD" })
+        .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+        .run();
+      cashGiftsOn(db, "USD");
+    });
+
+    const res = await req(app, "PUT", SETTINGS_PATH, OWNER, {
+      displayName: "Renamed",
+      currency: "AUD",
+    });
+
+    expect(res.status).toBe(409);
+    expect((await res.json()) as unknown).toEqual({ error: "currency_locked_by_cash_gifts" });
+    const row = getWedding(db);
+    expect([row.currency, row.displayName]).toEqual(["USD", "Cire Wedding"]);
+  });
+
+  it("answers 404, not a lock, when the wedding is gone by the write", async () => {
+    const { app, db } = buildApp();
+    beforeStatement(db, /^update "weddings"/i, () => {
+      db.delete(weddings).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID)).run();
+    });
+    const res = await req(app, "PUT", SETTINGS_PATH, OWNER, { currency: "USD" });
+    expect(res.status).toBe(404);
+  });
 });
 
 describe("event location config is not accepted", () => {

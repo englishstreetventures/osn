@@ -1,6 +1,6 @@
 import { registrySettings, weddings } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { commitBatchResults, DbService, dbQuery, outerColumn } from "../db";
@@ -180,10 +180,13 @@ export const weddingSettingsService = {
         }
       }
 
-      const changesCurrency = patch.currency !== undefined && patch.currency !== current.currency;
-      const unlocked = changesCurrency
-        ? sql`not exists (select 1 from ${registrySettings} where ${registrySettings.weddingId} = ${outerColumn(weddings.id)} and ${registrySettings.cashGiftsEnabled} = 1 and ${registrySettings.stripeAccountId} is not null and (${registrySettings.stripeDefaultCurrency} is null or upper(${registrySettings.stripeDefaultCurrency}) <> ${patch.currency}))`
-        : undefined;
+      const unlocked =
+        patch.currency === undefined
+          ? undefined
+          : or(
+              eq(weddings.currency, patch.currency),
+              sql`not exists (select 1 from ${registrySettings} where ${registrySettings.weddingId} = ${outerColumn(weddings.id)} and ${registrySettings.cashGiftsEnabled} = 1 and ${registrySettings.stripeAccountId} is not null and (${registrySettings.stripeDefaultCurrency} is null or upper(${registrySettings.stripeDefaultCurrency}) <> ${patch.currency}))`,
+            );
 
       const write = db
         .update(weddings)
@@ -204,9 +207,8 @@ export const weddingSettingsService = {
       });
       const [saved] = written;
       if (!saved) {
-        return yield* changesCurrency
-          ? new CurrencyLockedByCashGifts()
-          : new WeddingNotFound({ weddingId });
+        yield* weddingSettingsService.get(weddingId);
+        return yield* new CurrencyLockedByCashGifts();
       }
 
       return { wedding: withLegacyDate(saved), tasksRedated: redated.length };
