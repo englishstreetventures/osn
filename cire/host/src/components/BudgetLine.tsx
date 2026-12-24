@@ -7,7 +7,7 @@ import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
 import type { JSX } from "@solidjs/web";
-import { createSignal, flush, For, Show } from "solid-js";
+import { createEffect, createSignal, flush, For, Show } from "solid-js";
 
 import { dueWords, type LineFigures } from "../lib/budget-figures";
 import {
@@ -79,6 +79,8 @@ export default function BudgetLine(props: {
     key === "estimateMinor" ? lineEstimate(props.item, props.rsvpsClosed) : props.item[key];
   const amountFixed = (key: AmountKey) => !props.canEdit || (key === "estimateMinor" && perHead());
 
+  const storedText = (key: AmountKey) =>
+    props.item[key] === null ? "" : moneyField(props.item[key], props.currency);
   const saveAmount = async (key: AmountKey, input: HTMLInputElement) => {
     const typed = readMoney(input, props.currency);
     if (!typed.ok) return refusals.say(key, typed.refused);
@@ -129,24 +131,32 @@ export default function BudgetLine(props: {
               }
             >
               <Field label={label} errors={refusals.at(key)}>
-                {(field) => (
-                  <Input
-                    size="form"
-                    class="w-full"
-                    {...field}
-                    data-amount={key}
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={
-                      props.item[key] === null ? "" : moneyField(props.item[key], props.currency)
-                    }
-                    onChange={(e) => void saveAmount(key, e.currentTarget)}
-                    onBlur={(e) => {
-                      if (e.currentTarget.validity.badInput) void saveAmount(key, e.currentTarget);
-                    }}
-                  />
-                )}
+                {(field) => {
+                  let input!: HTMLInputElement;
+                  createEffect(
+                    () => storedText(key),
+                    (text) => {
+                      input.value = text;
+                    },
+                  );
+                  return (
+                    <Input
+                      size="form"
+                      class="w-full"
+                      {...field}
+                      ref={(el) => (input = el)}
+                      data-amount={key}
+                      type="number"
+                      min="0"
+                      step="any"
+                      onChange={(e) => void saveAmount(key, e.currentTarget)}
+                      onBlur={(e) => {
+                        if (e.currentTarget.validity.badInput)
+                          void saveAmount(key, e.currentTarget);
+                      }}
+                    />
+                  );
+                }}
               </Field>
             </Show>
           )}

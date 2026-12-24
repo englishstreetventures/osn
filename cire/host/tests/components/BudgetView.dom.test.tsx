@@ -619,8 +619,9 @@ describe("BudgetView — amounts in the wedding's currency", () => {
       render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
       await openItem("Reception venue");
 
-      fireEvent.change(screen.getByLabelText("Final price"), { target: { value: "-5" } });
+      fireEvent.change(screen.getByLabelText("Quote"), { target: { value: "-5" } });
       expect(screen.getByRole("alert")).toHaveTextContent("Enter an amount of zero or more.");
+      expect(screen.getByLabelText("Quote")).toHaveValue(-5);
       expect(authFetch).not.toHaveBeenCalled();
 
       fireEvent.change(screen.getByLabelText("Quote"), { target: { value: "" } });
@@ -635,9 +636,11 @@ describe("BudgetView — amounts in the wedding's currency", () => {
       await openTotal();
       const total = screen.getByLabelText("Total budget (AUD)");
 
+      expect(total).toHaveValue(5000);
       fireEvent.input(total, { target: { value: "-1" } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(screen.getByRole("alert")).toHaveTextContent("Enter an amount of zero or more.");
+      expect(total).toHaveValue(-1);
       expect(authFetch).not.toHaveBeenCalled();
 
       fireEvent.input(total, { target: { value: "" } });

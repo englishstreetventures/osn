@@ -115,12 +115,12 @@ export default function BudgetFigures(props: {
                     {...field}
                     ref={(el) => {
                       totalField = el;
+                      el.value = openedAt();
                       queueMicrotask(() => el.focus());
                     }}
                     type="number"
                     min="0"
                     step="any"
-                    value={openedAt()}
                   />
                 )}
               </Field>

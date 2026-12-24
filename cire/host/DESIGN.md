@@ -2768,10 +2768,11 @@ what is due next, and where it goes
   wider, and above them where it is not. A service with two items or more
   carries its sum.
 - **An item's details** run amounts, price per head, vendor, payments, notes,
-  Delete item. An amount or a note saves as its field is left, with no Save. The
-  vendor has a Save and a Cancel, shown only once the choice has changed, under
-  the field where they would cut the name in it. The amounts stand three, two or
-  one to a row, each at least 7rem, so "120000.50" is never cut.
+  Delete item. An amount or a note saves as its field is left, with no Save. An
+  amount the field refuses, or a note the server does, stays as typed beside the
+  reason. The vendor has a Save and a Cancel, shown only once the choice has
+  changed, under the field where they would cut the name in it. The amounts stand
+  three, two or one to a row, each at least 7rem, so "120000.50" is never cut.
 - **Cormorant names what the side column holds**, the open item or Payments due.
   The list ("Where it goes"), its services and an item's Payments are headed in
   the working face, medium: they label rows.

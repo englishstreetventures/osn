@@ -110,10 +110,13 @@ describe("BudgetView in a three-decimal currency", () => {
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
     const refusals = () => screen.queryAllByRole("alert").map((alert) => alert.textContent);
     const refused = ["Enter an amount of zero or more."];
+    const stillTyped = (label: string) =>
+      screen.getByLabelText<HTMLInputElement>(label).validity.badInput;
 
     await userEvent.click(await screen.findByRole("button", { name: "Set a budget" }));
     await userEvent.type(screen.getByLabelText("Total budget (KWD)"), "1e{Enter}");
     expect(refusals()).toEqual(refused);
+    expect(stillTyped("Total budget (KWD)")).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     await userEvent.click(screen.getByRole("button", { name: "Add item" }));
@@ -127,6 +130,7 @@ describe("BudgetView in a three-decimal currency", () => {
     expect(refusals()).toEqual(refused);
     await userEvent.type(screen.getByLabelText("Quote"), "1e{Tab}");
     expect(refusals()).toEqual([...refused, ...refused]);
+    expect(["Amount", "Quote"].map(stillTyped)).toEqual([true, true]);
 
     expect(authFetch.mock.calls.filter(([, init]) => init?.method)).toEqual([]);
   });
