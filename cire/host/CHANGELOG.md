@@ -1,5 +1,17 @@
 # @cire/host
 
+## 0.87.0
+
+### Minor Changes
+
+- 59e9ab9: Every Cire site shows the whole monogram, crest and all, in the browser tab, and the host and vendor portals have a favicon for the first time. `bun run --cwd cire/invites favicon` writes all four `favicon.svg` files from `@cire/ui/brand/monogram.svg`, and each portal's is cached for a day. `@cire/ui/brand/monogram-small.svg` is gone.
+
+### Patch Changes
+
+- 04895de: Seating: a household or guest picked before the floor plan has finished loading stays picked when the plan appears. A change of plan or event still drops the pick.
+- Updated dependencies [59e9ab9]
+  - @cire/ui@0.13.0
+
 ## 0.86.0
 
 ### Minor Changes

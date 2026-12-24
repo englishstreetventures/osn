@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.38
+
+### Patch Changes
+
+- 59e9ab9: Every Cire site shows the whole monogram, crest and all, in the browser tab, and the host and vendor portals have a favicon for the first time. `bun run --cwd cire/invites favicon` writes all four `favicon.svg` files from `@cire/ui/brand/monogram.svg`, and each portal's is cached for a day. `@cire/ui/brand/monogram-small.svg` is gone.
+
 ## 0.3.37
 
 ### Patch Changes
