@@ -76,11 +76,20 @@ describe("the names of a new wedding", () => {
     expect(api.world.weddings).toHaveLength(1);
   });
 
-  it("takes up the wedding a lost answer had made, rather than making two", async () => {
+  it.each<[string, () => Response]>([
+    [
+      "a dropped connection",
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ],
+    ["a 500", () => json({ error: "internal" }, 500)],
+    ["a 502 with no JSON", () => new Response("Bad gateway", { status: 502 })],
+  ])("takes up the wedding a lost answer had made, rather than making two: %s", async (_, lost) => {
     const api = await newWedding();
     api.next("POST", /^\/weddings$/, () => {
       api.world.weddings = [inSetup("partner", { id: "wed_lost", displayName: "Mia Chen & Sam" })];
-      throw new TypeError("Failed to fetch");
+      return lost();
     });
     type("Your partner’s name", "Sam");
     fireEvent.click(button("Continue"));
