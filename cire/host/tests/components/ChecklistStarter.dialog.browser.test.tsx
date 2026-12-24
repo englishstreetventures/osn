@@ -53,9 +53,23 @@ const LATE_ITEMS = [
 async function openStarter(
   countsFrom: string | null,
   weddingMonth: string | null,
-  offered: readonly (readonly [string, string, string, string, "removed"?])[] = ITEMS,
+  offered: Offered = ITEMS,
 ) {
   routeFetch(authFetch, { settings: { wedding: { weddingMonth, weddingDate: null } } });
+  answerStarter(countsFrom, offered);
+  await page.viewport(1280, 800);
+  renderOrganiserPage({ module: "checklist", sub: "" });
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Preview the starter checklist" }),
+  );
+  const dialog = await screen.findByRole("dialog", { name: "Starter checklist" });
+  await within(dialog).findByRole("checkbox", { name: /Send your invitations/ });
+  return dialog;
+}
+
+type Offered = readonly (readonly [string, string, string, string, "removed"?])[];
+
+function answerStarter(countsFrom: string | null, offered: Offered) {
   const routed = authFetch.getMockImplementation()!;
   authFetch.mockImplementation(async (input: unknown) => {
     if (!String(input).endsWith("/tasks/templates/starter")) return routed(input);
@@ -73,14 +87,6 @@ async function openStarter(
       { headers: { "Content-Type": "application/json" } },
     );
   });
-  await page.viewport(1280, 800);
-  renderOrganiserPage({ module: "checklist", sub: "" });
-  await userEvent.click(
-    await screen.findByRole("button", { name: "Preview the starter checklist" }),
-  );
-  const dialog = await screen.findByRole("dialog", { name: "Starter checklist" });
-  await within(dialog).findByRole("checkbox", { name: /Send your invitations/ });
-  return dialog;
 }
 
 beforeEach(() => {
@@ -152,6 +158,35 @@ it("leads with the tasks whose date has passed, inside the screen at every width
       document.documentElement.dataset.theme = theme;
       await settle();
       await pictureViewport(`../../../../test-artifacts/late-starter/late-${width}-${theme}.png`);
+    }
+  }
+});
+
+it("says the dates are new above the buttons, in sight at every width, when the wedding has moved", async () => {
+  const dialog = await openStarter(null, null, LATE_ITEMS);
+  answerStarter("2099-06-19", LATE_ITEMS);
+  await userEvent.click(within(dialog).getByRole("button", { name: /^Add \d+ tasks$/ }));
+  const notice = await within(dialog).findByRole("alert");
+  expect(notice.textContent).toContain(
+    "The wedding date has changed, so these dates are new. Check them, then add.",
+  );
+  const add = within(dialog).getByRole("button", { name: "Add 2 tasks" });
+  for (const width of [320, 390, 1280]) {
+    await page.viewport(width, 844);
+    const at = dialog.getBoundingClientRect();
+    expect(at.left, `${width}px left`).toBeGreaterThanOrEqual(0);
+    expect(at.right, `${width}px right`).toBeLessThanOrEqual(width);
+    expect(dialog.scrollWidth, `${width}px cut`).toBeLessThanOrEqual(dialog.clientWidth);
+    const says = notice.getBoundingClientRect();
+    expect(says.top, `${width}px notice top`).toBeGreaterThanOrEqual(at.top);
+    expect(says.bottom, `${width}px notice bottom`).toBeLessThanOrEqual(
+      add.getBoundingClientRect().top,
+    );
+    expect(add.getBoundingClientRect().bottom, `${width}px button`).toBeLessThanOrEqual(at.bottom);
+    for (const theme of ["light", "dark"] as const) {
+      document.documentElement.dataset.theme = theme;
+      await settle();
+      await pictureViewport(`../../../../test-artifacts/late-starter/moved-${width}-${theme}.png`);
     }
   }
 });

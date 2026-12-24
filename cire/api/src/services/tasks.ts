@@ -349,10 +349,11 @@ export const weddingAnchorDay = (weddingId: string): SQL<string | null> => {
 };
 
 /**
- * A seeded task's due date: the wedding's {@link weddingAnchorDay}, read as
- * stored, moved by `offset` days in SQLite's own date arithmetic. NULL when
- * the wedding has neither a month nor a readable event, or the item no offset,
- * so nothing is ever guessed.
+ * The date a wedding gives a seeded task, passed or not: its
+ * {@link weddingAnchorDay}, read as stored, moved by `offset` days in SQLite's
+ * own date arithmetic. NULL when the wedding has neither a month nor a readable
+ * event, or the item no offset, so nothing is ever guessed. What a task that is
+ * re-dated or reopened gets from it is {@link reanchorTemplateDueDates}'s rule.
  */
 export const anchoredDueAt = (weddingId: string, offset: SQL): SQL =>
   sql`date(${weddingAnchorDay(weddingId)}, ${offset} || ' days')`;

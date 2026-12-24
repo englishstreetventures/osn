@@ -1481,8 +1481,11 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     expect((await answered).status(), "starter").toBe(200);
     await expect(starterDialog).toBeHidden();
   });
-  const undecidedAdded = undecidedRows("due_at IS NULL");
-  flow.check("undecided: every task is added with no date", true, undecidedAdded > 0);
+  flow.check(
+    "undecided: every task is added with no date",
+    `${offered} of ${offered}`,
+    `${undecidedRows("due_at IS NULL")} of ${undecidedRows("1 = 1")}`,
+  );
   const firstMonth = await flow.step("choose a month five months away", async () => {
     await toModule("Settings")();
     const field = page.getByRole("group", { name: "Wedding month" });
@@ -1496,9 +1499,10 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     await page.getByRole("button", { name: "Save settings" }).click();
     const status = (await saved).status();
     await toModule("Checklist")();
+    const ahead = await taskDueDate(page, LATE.ahead.title, daysBefore(`${LATE.month}-01`, 90));
     const row = (await (await showTask(page, LATE.picked.title)).textContent()) ?? "";
     await shot("first-month-checklist.png");
-    return { status, row };
+    return { status, ahead, row };
   });
   flow.check("first month: cire-api saved it", 200, firstMonth.status);
   flow.check(
@@ -1519,6 +1523,11 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       LATE.ahead.key,
       daysBefore(`${LATE.month}-01`, 90),
     ),
+  );
+  flow.check(
+    "first month: the checklist shows that task's date",
+    daysBefore(`${LATE.month}-01`, 90),
+    firstMonth.ahead,
   );
   flow.check("first month: the row says it has no date", true, firstMonth.row.includes("No date"));
   const firstMonthAgenda = await flow.step("read that wedding's Overview", async () => {

@@ -17,6 +17,7 @@ import { settingsAccessor } from "../lib/settings-store";
 import {
   ensureStarterPreviewLoaded,
   hasStarterPreview,
+  invalidateStarterPreview,
   type StarterPreview as Preview,
   type StarterPreviewItem as PreviewItem,
   starterPreviewAccessor,
@@ -71,6 +72,10 @@ const SAMPLE_ITEMS: readonly PreviewItem[] = [
  * date has already passed, and an item they deleted earlier — ticking that one
  * is how they ask for it back. Every item whose date has passed leads the
  * dialog in one group, a deleted one among them, and is added with no due date.
+ *
+ * Add reads the preview again before it sends anything. When the day the dates
+ * count from has moved since the dialog was drawn, it draws the new dates, keeps
+ * the ticks changed by hand and adds nothing until the next press.
  */
 export default function ChecklistStarter(props: ChecklistStarterProps) {
   const { authFetch } = useAuth();
@@ -81,10 +86,22 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
   const [busy, setBusy] = createSignal(false);
   const [picked, setPicked] = createSignal<ReadonlySet<string>>(new Set());
   const [past, setPast] = createSignal<ReadonlySet<string>>(new Set());
+  const [redrawn, setRedrawn] = createSignal(false);
+  const byHand = new Set<string>();
 
   const path = () => apiUrl(weddingPath(props.weddingId, `/tasks/templates/${TEMPLATE}`));
 
   const isPast = (item: PreviewItem) => past().has(item.key);
+
+  async function fetchPreview(): Promise<Preview> {
+    const res = await authFetch(path());
+    if (res.status === 401) {
+      redirectToLogin();
+      throw new Error("unauthenticated");
+    }
+    if (!res.ok) throw new Error(`preview ${res.status}`);
+    return starterPreviewFrom(((await res.json()) as { preview: StarterPreviewWire }).preview);
+  }
 
   function choose(loaded: Preview) {
     const today = toLocalDateKey(Date.now())!;
@@ -92,11 +109,10 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
       loaded.items.filter((i) => i.dueAt !== null && i.dueAt < today).map((i) => i.key),
     );
     setPast(pastKeys);
-    setPicked(
-      new Set(
-        loaded.items.filter((i) => i.state === "new" && !pastKeys.has(i.key)).map((i) => i.key),
-      ),
-    );
+    const ticked = ({ key, state }: PreviewItem) =>
+      state !== "added" &&
+      (byHand.has(key) ? picked().has(key) : state === "new" && !pastKeys.has(key));
+    setPicked(new Set(loaded.items.filter(ticked).map((i) => i.key)));
     setPreview(loaded);
   }
 
@@ -107,21 +123,15 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
     setOpen(true);
     setPreview(null);
     setPicked(new Set<string>());
+    byHand.clear();
+    setRedrawn(false);
     setLoadError(null);
     setApplyError(null);
     const cached = starterPreviewAccessor(props.weddingId);
     const fresh = hasStarterPreview(props.weddingId) ? cached() : null;
     if (fresh) return choose(fresh);
     try {
-      const loaded = await ensureStarterPreviewLoaded(props.weddingId, async () => {
-        const res = await authFetch(path());
-        if (res.status === 401) {
-          redirectToLogin();
-          throw new Error("unauthenticated");
-        }
-        if (!res.ok) throw new Error(`preview ${res.status}`);
-        return starterPreviewFrom(((await res.json()) as { preview: StarterPreviewWire }).preview);
-      });
+      const loaded = await ensureStarterPreviewLoaded(props.weddingId, fetchPreview);
       if (mine !== opening || !open()) return;
       const value = cached();
       if (loaded && value) choose(value);
@@ -143,6 +153,7 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
     const next = new Set(picked());
     if (next.has(key)) next.delete(key);
     else next.add(key);
+    byHand.add(key);
     setPicked(next);
   }
 
@@ -151,7 +162,7 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
     if (preview()?.countsFrom === null) {
       return "Due dates count back from the first event in or after your wedding month.";
     }
-    const profile = settings();
+    const profile = redrawn() ? null : settings();
     if (!profile) return "Due dates count back from your wedding.";
     if (monthOf(profile) !== null) {
       return "Due dates count back from the first event in or after your wedding month. Until you add one, they count from the 1st.";
@@ -181,13 +192,26 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
   const addedCount = createMemo(() => items().filter((i) => i.state === "added").length);
   const count = () => picked().size;
 
+  let adding = false;
+
   async function apply() {
-    if (busy() || count() === 0) return;
+    const drawn = preview();
+    if (adding || !drawn || count() === 0) return;
+    adding = true;
     setBusy(true);
     setApplyError(null);
     const keys = [...picked()];
     const undated = keys.filter((key) => past().has(key));
     try {
+      const latest = await fetchPreview();
+      if (latest.countsFrom !== drawn.countsFrom) {
+        invalidateStarterPreview(props.weddingId);
+        if (!open()) throw new Error("dates moved");
+        choose(latest);
+        setRedrawn(true);
+        haptic("reject");
+        return;
+      }
       const res = await authFetch(path(), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -220,6 +244,7 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
       if (open()) setApplyError(message);
       else toast.error(message);
     } finally {
+      adding = false;
       setBusy(false);
     }
   }
@@ -310,8 +335,8 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
                 <Show when={shown().countsFrom === null}>
                   <Notice tone="info">
                     {props.canManage
-                      ? "Set your wedding month in Settings, or add your first event, and these tasks get due dates. Until then they are added without one."
-                      : "When the wedding month or a first event is added, these tasks get due dates. Until then they are added without one."}
+                      ? "Set your wedding month in Settings, or add your first event, and the tasks still ahead get due dates. Until then they are added without one."
+                      : "When the wedding month or a first event is added, the tasks still ahead get due dates. Until then they are added without one."}
                   </Notice>
                 </Show>
                 <Show when={items().every((i) => i.state === "added")}>
@@ -368,6 +393,11 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
           <Show when={applyError()}>
             <Notice tone="danger" alert>
               {applyError()}
+            </Notice>
+          </Show>
+          <Show when={redrawn() && !busy() && !applyError()}>
+            <Notice tone="warn" alert>
+              The wedding date has changed, so these dates are new. Check them, then add.
             </Notice>
           </Show>
           <div class="flex flex-wrap justify-end gap-2">
