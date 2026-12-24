@@ -40,7 +40,7 @@ export type GuestCommsKind = Exclude<GuestMailKind, "address_confirmation">;
  * guest within {@link REPEAT_WINDOW_S}. `changed`: the seat is no longer as it
  * was when the send read it (deleted, withdrawn, linked, another address).
  * `mailbox_limit`: the address, or the sender and the address, has had its
- * emails for the day; the hosts are told `sent`. `sender_limit`: the sender has.
+ * emails for the day; the hosts are not told. `sender_limit`: the sender has.
  */
 export type GuestCommsSkipReason =
   | "suppressed"
@@ -81,8 +81,8 @@ const askDidNotGo = sql`exists (select 1 from ${guestCommsLog} as ${sql.identifi
 
 /**
  * True for a `guest_comms_log` row that keeps its guest from the same kind of
- * email: one mailed, one over its mailbox's limit, which the hosts were told
- * was mailed, and one {@link HELD_UNSHOWN} unless the request to confirm
+ * email: one mailed, one over its mailbox's limit, which the hosts read as
+ * mailed, and one {@link HELD_UNSHOWN} unless the request to confirm
  * that went in its stead did not go, as a mail that did not go keeps nobody.
  */
 export const mailedRecently = (nowS: number): SQL =>

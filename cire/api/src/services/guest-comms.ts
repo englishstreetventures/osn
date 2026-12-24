@@ -158,16 +158,17 @@ export type GuestCommsDelivery =
  *   whatever holds the account's address, and so does one whose link a stop of
  *   that address stopped from an email to somebody else.
  * - An email that only the stop of a linked account's own address, made while
- *   the send ran, held back reads `sent`.
+ *   the send ran, held back reads as any other of its batch does: `sent`, or the
+ *   batch's own result where the batch did not go.
  * - So does one the day's limit for its address held back (`mailbox_limit`): the
  *   count is of every wedding's emails and of linked accounts'.
  *
  * An unsubscribed address, whoever stopped it and from which email, reads
  * `unconfirmed`, whether or not a request to confirm went to it: the log alone
  * keeps what came of those. One held only by the stop of a linked account's own
- * address reads as an address nobody stopped would: `sent`, or what came of the
- * request to confirm that went to it where that did not go, and `repeat` within
- * the window. The hosts can type any address, so no answer about one may say
+ * address reads as an address nobody stopped would: what came of the request to
+ * confirm that went to it, or of its batch where none did, and `repeat` within the
+ * window. The hosts can type any address, so no answer about one may say
  * that it is a linked account's.
  */
 export interface GuestCommsAddressOutcome {

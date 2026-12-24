@@ -456,9 +456,10 @@ domain's DNS must be on Cloudflare. To set it up, once in each Cloudflare accoun
    `_dmarc.<domain>` holds none. Resend's own records stay.
 2. On dev, verify the operator's address as a destination address in that account
    ([destination addresses](https://developers.cloudflare.com/email-service/configuration/destination-addresses/)):
-   Workers Free sends to no other. `bunx wrangler email routing addresses create
-   <address>` starts it, and the link in the email that comes ends it. Production is on Workers Paid, which sends to any
-   address ([limits](https://developers.cloudflare.com/email-service/platform/limits/)).
+   Workers Free sends to no other. Run
+   `bunx wrangler email routing addresses create <address>`, then open the link in the
+   email that comes. Production is on Workers Paid, which sends to any address
+   ([limits](https://developers.cloudflare.com/email-service/platform/limits/)).
 3. Set `CIRE_OPS_EMAIL`: production with `wrangler secret put`
    ([[production-deploy#5.9 Setting a production secret 🔑]]), dev as a secret of the
    `dev` GitHub Environment, which the next Deploy run uploads.
