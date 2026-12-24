@@ -2,11 +2,9 @@
  * The plans the pricing section publishes: the offer as the owner set it.
  *
  * What a wedding pays is the price of its product in the billing Worker
- * (`cire/billing/src/products.ts`). The amounts here are the published offer,
- * checked by hand against those prices before a release; nothing compares them
- * automatically. The guest caps and the
- * list of tiers are compared: `tests/lib/plans.test.ts` holds them to
- * `TIERS` and `TIER_GUEST_CAP` in `cire/api/src/services/tiers.ts`.
+ * (`cire/billing/src/products.ts`). `tests/lib/plans.test.ts` holds the amounts
+ * here to those prices, and the guest caps and the list of tiers to
+ * `TIER_GUEST_CAP` and `TIERS` in `cire/api/src/services/tiers.ts`.
  */
 
 export interface Plan {

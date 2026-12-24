@@ -125,7 +125,9 @@ from `BILLING_PURCHASE_RETURN_ORIGINS`. `src/plans.ts` also exports them as
 `products`, built for production's host site, `https://host.cireweddings.com`;
 the plan sync reads that export beside `plans`, so the command above creates
 their one-time prices and the `billing_<id>` products with the tax code too.
-A changed amount takes a new lookup key, as a plan's does.
+A changed amount takes a new lookup key, as a plan's does. Run the plan sync
+before a Worker that names the new key deploys: until Stripe holds the price,
+the Worker lists that product as unavailable.
 
 ## Configuration
 

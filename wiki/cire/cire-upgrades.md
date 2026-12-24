@@ -201,8 +201,9 @@ cire-api stores no price. What each move costs is the billing Worker's product
 (`cire/billing/src/products.ts`, [[#Buying through the billing Worker]]), and
 the amount a person paid is what the Worker reports once the page is paid. The
 marketing site publishes the offer as text in `cire/landing/src/lib/plans.ts`
-(Gold A$99, Crimson A$149, A$50 from Gold to Crimson), checked by hand against
-those products before a release: change a product, change that file
+(Gold A$99, Crimson A$149, A$50 from Gold to Crimson), and
+`cire/landing/tests/lib/plans.test.ts` fails when the two differ: change a
+product, change that file
 ([[cire-landing#Pricing]]). The title and blurb for each tier are product copy
 that ships with the release (`UPGRADE_COPY` in
 `cire/api/src/services/upgrade-shop.ts`).
@@ -668,7 +669,7 @@ The E2E suite buys Gold through the local billing Worker:
 `cire-checklist-starter` opens a page, has it close quietly, opens a second,
 pays with the tab closed and is granted Gold; it pays for a deleted wedding's
 page, which the Worker refunds and whose owner is mailed once; and its Gold
-wedding is offered Crimson at 70.00 ([[testing-patterns]] §An upgrade bought and
+wedding is offered Crimson at 50.00 ([[testing-patterns]] §An upgrade bought and
 refunded).
 
 ---

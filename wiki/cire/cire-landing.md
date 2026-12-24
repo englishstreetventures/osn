@@ -87,7 +87,7 @@ first screen's only line saying what Cire makes, since the heading and the lede
 never say "wedding". "See it live" carries none, because its lede and the demo's
 frame already say the invitation is live (`cire/host/DESIGN.md` §3, "An eyebrow
 over a heading says what the screen does not"). No visible copy uses the
-em-dash or the word "premium" (Classic and Gala are free;
+em-dash or the word "premium" (Classic, Gala and Atelier are free;
 `tools/e2e/tests/flows/cire-landing-home.flow.ts` checks both over every text
 node, hidden states included).
 
