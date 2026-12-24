@@ -6182,6 +6182,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
           "rsvp_question_options",
           "rsvp_answers",
           "rsvp_household_answers",
+          "guest_mail_waiting",
         ].includes(table);
         if (direct) continue;
         const [row] = await db.all<{ n: number }>(
@@ -6197,6 +6198,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
         sql.raw(`SELECT count(*) AS n FROM guests WHERE family_id = 'fam_${gone}'`),
       );
       expect(orphans!.n).toBe(0);
+      expect(
+        await db.all(sql.raw("SELECT guest_id FROM guest_mail_waiting ORDER BY guest_id")),
+      ).toEqual([{ guest_id: `gst_${live}` }]);
       const seatCount = async (weddingId: string) =>
         (
           await db.all<{ n: number }>(

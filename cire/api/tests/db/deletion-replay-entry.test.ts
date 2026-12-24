@@ -48,7 +48,7 @@ setDefaultTimeout(30_000);
 const SECRET = "deletion-replay-d1-".repeat(3);
 const PATH = "https://api.example.com/internal/deletion-records/replay";
 const HOLD_STATEMENTS = 3;
-const SIGN_OUT_STATEMENTS = 2 + 3;
+const SIGN_OUT_STATEMENTS = 3 + 3;
 const CALL_LIMIT = CIRE_REPLAY_STATEMENT_BUDGET + HOLD_STATEMENTS + SIGN_OUT_STATEMENTS;
 
 const S = 1_000;
@@ -404,7 +404,7 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
       },
     });
     expect(dry.statements).toBeGreaterThan(0);
-    expect(CALL_LIMIT).toBe(48);
+    expect(CALL_LIMIT).toBe(49);
     expect(dry.statements).toBeLessThanOrEqual(CALL_LIMIT);
     expect(await rowsBesideHolds()).toEqual(before);
     expect(await db.select().from(weddingReplayHolds)).toEqual([]);
@@ -1009,7 +1009,7 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
   });
 
   it("reads a window at the cap and stops inside the call's statements", async () => {
-    expect(CALL_LIMIT).toBe(48);
+    expect(CALL_LIMIT).toBe(49);
     const since = Date.now() - 5 * HOUR;
     const restoredAt = since + HOUR;
     const run = since + 2 * HOUR;
