@@ -68,7 +68,7 @@ self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]
 retry="$(dirname "$self")/retry.sh"
 
 rm -rf "$ARTIFACTS"-attempt-*
-runs_file=$(mktemp)
+runs_file=$(mktemp "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/e2e-with-retry.XXXXXX")
 echo 0 >"$runs_file"
 
 bash "$retry" -k 30 "$attempts" "$seconds" bash "$self" --run "$runs_file" "$@"
