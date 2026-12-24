@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -27,6 +27,7 @@ import {
   blockedReason,
   startRelay,
   uncoveredRoutes,
+  UNKNOWN_SLUG,
   UNKNOWN_SLUG_PROBES,
   unreadAssetsIgnoreLines,
   type FetchLike,
@@ -40,6 +41,7 @@ const ROOT = join(import.meta.dir, "..", "..");
 const PAGES = join(ROOT, "cire", "invites", "src", "pages");
 const PUBLIC = join(ROOT, "cire", "invites", "public");
 const SEED = join(ROOT, "cire", "db", "seed", "dev-seed.sql");
+const FETCHERS = join(ROOT, "cire", "invites", "src", "lib", "invite.ts");
 
 const BUILT_IN_ROUTES = ["/_image", "/_server-islands/[name]"];
 
@@ -104,7 +106,14 @@ describe("routes and probes", () => {
 
   test("PF2: every file the guest site serves from public/ has a probe at its served path", () => {
     const probes = probePaths(tree({}), PUBLIC);
-    const served = ["_headers", "favicon.ico", "favicon.svg", "robots.txt"];
+    const served = [
+      "_headers",
+      "apple-touch-icon.png",
+      "apple-touch-icon-precomposed.png",
+      "favicon.ico",
+      "favicon.svg",
+      "robots.txt",
+    ];
     for (const file of served) expect(probes).toContain(`/${file}`);
   });
 
@@ -410,7 +419,7 @@ describe("refusals", () => {
     });
   });
 
-  test("PF31: the probes that ask cire-api for a slug are the seeded probes and the unknown-slug probes, found from the pages, not listed", () => {
+  test("PF31: the probes that ask cire-api for a slug are the seeded probes and the unknown-slug probes, found from the pages, not listed", async () => {
     const asking = readdirSync(PAGES, { recursive: true, encoding: "utf8" })
       .filter((file) => file.endsWith(".astro"))
       .map((file) => ({ file, source: readFileSync(join(PAGES, file), "utf8") }))
@@ -428,13 +437,33 @@ describe("refusals", () => {
         .filter((file) => !PLATFORM_FILES.has(file))
         .map((file) => `/${file}`),
     );
-    const asks = (probe: string): boolean => {
-      if (served.has(probe)) return false;
-      const its = asking.find((one) => one.route === routeFor(probe, routes));
-      if (its === undefined) return false;
-      return !its.byQuery || (new URL(probe, OWN).searchParams.get("slug") ?? "") !== "";
-    };
-    const askingProbes = probePaths(tree({}), PUBLIC).filter(asks);
+    const {
+      fetchInvite,
+      fetchInviteForQueryRoute,
+    }: Record<"fetchInvite" | "fetchInviteForQueryRoute", (slug: string) => Promise<unknown>> =
+      await import(FETCHERS);
+    const api = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(() => Promise.resolve(new Response(null, { status: 404 })), {
+        preconnect: fetch.preconnect,
+      }),
+    );
+    const askingProbes: string[] = [];
+    try {
+      for (const probe of probePaths(tree({}), PUBLIC)) {
+        if (served.has(probe)) continue;
+        const its = asking.find((one) => one.route === routeFor(probe, routes));
+        if (its === undefined) continue;
+        const url = new URL(probe, OWN);
+        const slug = its.byQuery ? url.searchParams.get("slug") : url.pathname.split("/")[1];
+        if (!slug) continue;
+        api.mockClear();
+        // eslint-disable-next-line no-await-in-loop
+        await (its.byQuery ? fetchInviteForQueryRoute : fetchInvite)(slug);
+        if (api.mock.calls.length > 0) askingProbes.push(probe);
+      }
+    } finally {
+      api.mockRestore();
+    }
     expect(askingProbes.filter((probe) => SEEDED_PROBES.includes(probe))).toEqual([
       ...SEEDED_PROBES,
     ]);
@@ -459,17 +488,13 @@ describe("refusals", () => {
       ...extra,
     });
     expect(
-      relayRefusals([
-        call("/cire-wedding", 200),
-        call("/wrangler.json", 404),
-        call("/privacy/", 500),
-      ]),
+      relayRefusals([call("/cire-wedding", 200), call("/_headers", 404), call("/privacy/", 500)]),
     ).toEqual([]);
     const refusals = relayRefusals([
       call("/cire-wedding", 500),
-      call("/wrangler.json", 200),
+      call("/_headers", 200),
       call("/cire-wedding/registry", 403, { blocked: "Cloudflare answered 403 (cf-mitigated)" }),
-      call("/.dev.vars", undefined, { error: "Unable to connect" }),
+      call(`/${UNKNOWN_SLUG}`, undefined, { error: "Unable to connect" }),
     ]);
     expect(refusals).toHaveLength(4);
     expect(refusals[0]).toContain("/cire-wedding: cire-api answered the Wrangler side 500");

@@ -46,6 +46,15 @@
 /favicon.ico
   Cache-Control: public, max-age=86400
 
+# Safari asks for these two on its own. Their names stay the same when
+# scripts/favicon.ts redraws them, so they are cached for a day, as the favicon
+# is.
+/apple-touch-icon.png
+  Cache-Control: public, max-age=86400
+
+/apple-touch-icon-precomposed.png
+  Cache-Control: public, max-age=86400
+
 # The link-preview card messaging apps fetch for an invite with no hero photo.
 # Its name stays the same when scripts/link-preview.ts redraws it, so it is
 # cached for a day, as the favicon is.

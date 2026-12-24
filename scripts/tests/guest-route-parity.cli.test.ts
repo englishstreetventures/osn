@@ -140,9 +140,6 @@ const ASKS = {
   "/cire/registry?slug=cire-wedding": ["POST", "cire-wedding"],
   "/route-parity-no-such-wedding": ["GET", "route-parity-no-such-wedding"],
   "/_headers": ["GET", "_headers"],
-  "/wrangler.json": ["GET", "wrangler.json"],
-  "/.dev.vars": ["GET", ".dev.vars"],
-  "/.assetsignore": ["GET", ".assetsignore"],
 };
 
 /** What the guest site renders when cire-api fails it. */

@@ -222,12 +222,32 @@ describe("clearedHalves", () => {
 describe("headRevision and the change claim", () => {
   const W = BOOTSTRAP_WEDDING_ID;
 
+  function changeRow(weddingId = W) {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const change = { id: crypto.randomUUID(), status: "preview" } as const;
+      db.insert(imports)
+        .values({
+          ...change,
+          weddingId,
+          uploadedAt: 1_000,
+          format: "csv",
+          eventsR2Key: "k",
+          guestsR2Key: "k",
+          summary: "{}",
+        })
+        .run();
+      return change;
+    });
+  }
+
   function commitOne() {
     return Effect.gen(function* () {
       const claim = yield* claimChanges(W, yield* headRevision(W));
       const db = yield* DbService;
+      const change = yield* changeRow();
       yield* Effect.promise(async () => {
-        await commitClaimStatement(db, claim);
+        await commitClaimStatement(db, claim, change);
       });
       return claim;
     });
@@ -392,10 +412,11 @@ describe("headRevision and the change claim", () => {
       Effect.gen(function* () {
         const claim = yield* claimChanges(W, "0");
         const db = yield* DbService;
+        const change = yield* changeRow();
         db.update(weddings).set({ changeClaim: "someone-else" }).where(eq(weddings.id, W)).run();
         const failed = yield* Effect.exit(
           Effect.tryPromise(async () => {
-            await commitClaimStatement(db, claim);
+            await commitClaimStatement(db, claim, change);
           }),
         );
         expect(failed._tag).toBe("Failure");
@@ -419,8 +440,9 @@ describe("headRevision and the change claim", () => {
           owners: ["usr_elsewhere"],
         });
         const claim = yield* claimChanges("wed_elsewhere", "0");
+        const change = yield* changeRow("wed_elsewhere");
         yield* Effect.promise(async () => {
-          await commitClaimStatement(db, claim);
+          await commitClaimStatement(db, claim, change);
         });
         expect(yield* headRevision("wed_elsewhere")).toBe("1");
         expect(yield* headRevision(W)).toBe("0");

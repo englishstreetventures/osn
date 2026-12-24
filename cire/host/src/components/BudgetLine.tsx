@@ -9,7 +9,7 @@ import { Textarea } from "@shared/ui/ui/textarea";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, flush, For, Show } from "solid-js";
 
-import { dueWords, type LineFigures } from "../lib/budget-figures";
+import type { LineFigures } from "../lib/budget-figures";
 import {
   type BudgetEvent,
   type BudgetItemRow,
@@ -17,6 +17,7 @@ import {
   type PaymentRow,
 } from "../lib/budget-store";
 import type { LinePatch } from "../lib/budget-writes";
+import { dueWords } from "../lib/due-dates";
 import { formatMinor, moneyField, readMoney } from "../lib/money";
 import { optionalLabel } from "../lib/optional-label";
 import { createRefusals } from "../lib/refusals";
@@ -244,7 +245,8 @@ export default function BudgetLine(props: {
           {(field) => (
             <Textarea
               size="form"
-              class="w-full"
+              resize="none"
+              class="field-sizing-content max-h-60 w-full wrap-anywhere"
               {...field}
               rows={2}
               maxlength={NOTES_MAX}

@@ -68,6 +68,8 @@ export type MalformedSpreadsheetReason =
   | "unterminated quoted cell"
   | "empty events sheet"
   | "empty guests sheet"
+  | "no rows in events sheet"
+  | "no rows in guests sheet"
   | "Event Name is required"
   | "Start is required"
   | "Timezone is required"
@@ -492,6 +494,13 @@ interface ParseEventsOptions {
    * Event Name stays required, and `MAX_EVENTS` still applies.
    */
   readonly snapshot?: boolean;
+  /**
+   * Read a sheet that holds a header and no rows as an empty schedule. An
+   * upload holding one is refused, since applying it would delete every event.
+   * A snapshot always reads one: it is what an empty wedding saves. A revert
+   * passes this for an earlier upload it replays.
+   */
+  readonly allowNoRows?: boolean;
 }
 
 export function parseEventsCsv(
@@ -529,6 +538,11 @@ export function parseEventsCsv(
       }
     }
 
+    const isBlankRow = (row: string[]) => row.every((cell) => cell.trim().length === 0);
+    if (!snapshot && !options.allowNoRows && rows.slice(1).every(isBlankRow)) {
+      return yield* Effect.fail(new MalformedSpreadsheet({ reason: "no rows in events sheet" }));
+    }
+
     const idxName = indexOf("Event Name");
     const idxStart = indexOf("Start");
     const idxEnd = indexOf("End");
@@ -552,7 +566,7 @@ export function parseEventsCsv(
     const out: ParsedEvent[] = [];
     for (let r = 1; r < rows.length; r += 1) {
       const row = rows[r]!;
-      if (row.every((cell) => cell.trim().length === 0)) continue;
+      if (isBlankRow(row)) continue;
 
       if (out.length === MAX_EVENTS) {
         return yield* Effect.fail(
@@ -738,6 +752,13 @@ interface ParseGuestsOptions {
    *    revert re-creates keeps its provenance.
    */
   readonly snapshot?: boolean;
+  /**
+   * Read a sheet that names nobody as an empty guest list. An upload holding
+   * one is refused, since applying it would delete every household. A snapshot
+   * always reads one: it is what an empty wedding saves. A revert passes this
+   * for an earlier upload it replays.
+   */
+  readonly allowNoRows?: boolean;
 }
 
 const decodeEmailRecord = Schema.decodeUnknownOption(Schema.fromJsonString(EmailRecord));
@@ -782,6 +803,12 @@ export function parseGuestsCsv(
     const idxFamilyName = indexOf("Family Name");
     const idxFirst = indexOf("Guest First Name");
     const idxLast = indexOf("Guest Last Name");
+    const namesNobody = (row: string[]) =>
+      [idxFamilyName, idxFirst, idxLast].every((idx) => (row[idx] ?? "").trim().length === 0);
+    if (!snapshot && !options.allowNoRows && rows.slice(1).every(namesNobody)) {
+      return yield* Effect.fail(new MalformedSpreadsheet({ reason: "no rows in guests sheet" }));
+    }
+
     const idxNickname = indexOf(GUEST_NICKNAME_HEADER);
     const idxEmail = indexOf(GUEST_EMAIL_HEADER);
     const fixedCols = new Set([
@@ -866,11 +893,10 @@ export function parseGuestsCsv(
 
     for (let r = 1; r < rows.length; r += 1) {
       const row = rows[r]!;
+      if (namesNobody(row)) continue;
       const familyName = (row[idxFamilyName] ?? "").trim();
       const firstName = (row[idxFirst] ?? "").trim();
       const lastName = (row[idxLast] ?? "").trim();
-
-      if (familyName.length === 0 && firstName.length === 0 && lastName.length === 0) continue;
 
       if (familyName.length === 0) {
         return yield* Effect.fail(

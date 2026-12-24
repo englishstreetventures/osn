@@ -36,8 +36,8 @@ export interface WeddingSignals {
   ): Effect.Effect<void>;
   /**
    * The wedding's checklist changed: a task was created, edited, ticked,
-   * unticked, deleted, reordered, seeded from a template or re-dated, or a
-   * seat was put on or taken off one. Closes nobody's socket.
+   * unticked, deleted, seeded from a template or re-dated, or a seat was put
+   * on or taken off one. Closes nobody's socket.
    */
   tasksChanged(weddingId: string, request: Request): Effect.Effect<void>;
 }

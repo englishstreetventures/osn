@@ -612,6 +612,23 @@ describe("GET /api/organiser/weddings/:weddingId/households", () => {
     expect(rows.filter((r) => r.guestCount > 0).length).toBeGreaterThan(0);
   });
 
+  it("gives when a household's code was shared, first opened and switched off", async () => {
+    const { app, db } = buildApp();
+    seedEmptyHousehold(db);
+    const at = {
+      codeSharedAt: Temporal.Instant.from("2026-10-01T08:00:00Z"),
+      firstOpenedAt: Temporal.Instant.from("2026-10-02T08:00:00Z"),
+      deactivatedAt: Temporal.Instant.from("2026-10-03T08:00:00Z"),
+    };
+    db.update(families).set(at).where(eq(families.id, "fam_codeonly")).run();
+    const rows = (await (await get(app, path, BOOTSTRAP_OWNER)).json()) as { familyId: string }[];
+    expect(rows.find((r) => r.familyId === "fam_codeonly")).toMatchObject({
+      codeSharedAt: at.codeSharedAt.epochMilliseconds,
+      firstOpenedAt: at.firstOpenedAt.epochMilliseconds,
+      deactivatedAt: at.deactivatedAt.epochMilliseconds,
+    });
+  });
+
   it("excludes the host-preview family and the other wedding's households", async () => {
     const { app, db } = buildApp();
     db.insert(families)

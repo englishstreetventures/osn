@@ -1,5 +1,22 @@
 # @cire/api
 
+## 0.92.3
+
+### Patch Changes
+
+- 05708b2: The checklist sorts tasks by when they are due: overdue, the next 30 days, no date yet, then a closed line for each later month. A strip of names narrows it to one person's tasks, and two people of one name show their handles. On a wide screen the tasks per month up to the wedding stand beside the list, and a task's details open there. Ticking a task keeps the keyboard focus on it. The drag handles are gone, and so is `PATCH /tasks/reorder` in cire-api.
+
+## 0.92.2
+
+### Patch Changes
+
+- 3a936ac: An event's Pinterest and map links are checked when the events editor saves: each is blank or an http(s) link, trimmed, and a save with any other is refused and says which link to mend.
+- 3a936ac: Amounts, quantities and exchange rates in the CSV downloads print as numbers when they are below zero, so a spreadsheet can add them up.
+- 3a936ac: A spreadsheet upload with a header and no rows is refused, and an upload that deletes an event or a household applies only when the request sends back the counts its preview showed. The preview says how many invitations go with what a change deletes. An apply or a revert commits only while its own change is still there and in the state it was read in.
+- 3a936ac: A wedding's name is stored on one line, and every email's subject is one line: line breaks and control characters become a space, and the characters that reorder text or take up no room are removed. The joiners that emoji and some scripts need stay. A new name must show at least one character; a name already stored never stops another setting from saving.
+- Updated dependencies [3a936ac]
+  - @shared/email@0.28.3
+
 ## 0.92.1
 
 ### Patch Changes

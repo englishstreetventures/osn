@@ -7,14 +7,13 @@ import {
   weddings,
 } from "@cire/db";
 import { toEpochSeconds } from "@cire/db/instant";
-import { rowsChanged } from "@shared/db-utils";
 import { Temporal } from "@shared/temporal";
-import { and, asc, eq, exists, isNotNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, exists, isNotNull, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
-import { bound, commitBatchResults, commitGroupedBatchResults, DbService, dbQuery } from "../db";
+import { bound, commitBatchResults, DbService, dbQuery } from "../db";
 import type { Db } from "../db";
 import type { TimeframeBucket } from "../lib/checklist-buckets";
 import { stampEventOffset } from "../lib/event-time";
@@ -90,7 +89,6 @@ interface UpdateTaskPatch {
   notes?: string | null;
   dueAt?: string | null;
   status?: TaskStatus;
-  sortOrder?: number;
   /** The task's whole run time; `null` makes it untimed. */
   runTime?: RunTimePatch | null;
 }
@@ -412,44 +410,33 @@ export const tasksService = {
   create(input: CreateTaskInput): Effect.Effect<TaskDto, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const [agg] = yield* dbQuery(() =>
+      const nextInBand = db
+        .select({ next: sql`coalesce(max(${tasks.sortOrder}), -1) + 1` })
+        .from(tasks)
+        .where(
+          and(
+            eq(tasks.weddingId, input.weddingId),
+            eq(tasks.timeframeBucket, input.timeframeBucket),
+          ),
+        );
+      const [row] = yield* dbQuery(() =>
         db
-          .select({ max: sql<number | null>`max(${tasks.sortOrder})`.mapWith(Number) })
-          .from(tasks)
-          .where(
-            and(
-              eq(tasks.weddingId, input.weddingId),
-              eq(tasks.timeframeBucket, input.timeframeBucket),
-            ),
-          )
-          .all(),
+          .insert(tasks)
+          .values({
+            id: `tsk_${crypto.randomUUID()}`,
+            weddingId: input.weddingId,
+            title: input.title,
+            notes: input.notes,
+            timeframeBucket: input.timeframeBucket,
+            dueAt: input.dueAt,
+            status: "open",
+            sortOrder: sql`${nextInBand}`,
+            createdAt: Temporal.Now.instant(),
+            dueSource: "manual",
+          })
+          .returning(),
       );
-      const sortOrder = (agg?.max ?? -1) + 1;
-      const id = `tsk_${crypto.randomUUID()}`;
-      const now = Temporal.Now.instant();
-      const row: TaskRow = {
-        id,
-        weddingId: input.weddingId,
-        title: input.title,
-        notes: input.notes,
-        timeframeBucket: input.timeframeBucket,
-        dueAt: input.dueAt,
-        status: "open",
-        sortOrder,
-        createdAt: now,
-        completedAt: null,
-        templateId: null,
-        templateItem: null,
-        dueOffsetDays: null,
-        dueSource: "manual",
-        runAt: null,
-        runTimezone: null,
-        eventId: null,
-        runOffsetMinutes: null,
-        eventRemovedAt: null,
-      };
-      yield* dbQuery(() => db.insert(tasks).values(row).run());
-      return toDto(row, [], NO_EVENTS);
+      return toDto(row!, [], NO_EVENTS);
     }).pipe(Effect.withSpan("cire.tasks.create"));
   },
 
@@ -489,7 +476,6 @@ export const tasksService = {
         set.dueAt = patch.dueAt;
         set.dueSource = sql`CASE WHEN ${tasks.dueAt} IS ${patch.dueAt} THEN ${tasks.dueSource} ELSE 'manual' END`;
       }
-      if (patch.sortOrder !== undefined) set.sortOrder = patch.sortOrder;
       if (patch.status !== undefined) {
         set.status = patch.status;
         set.completedAt =
@@ -725,40 +711,5 @@ export const tasksService = {
       const [removed] = results[1] as readonly { id: string }[];
       if (!removed) return yield* Effect.fail(new TaskNotInWedding());
     }).pipe(Effect.withSpan("cire.tasks.remove"));
-  },
-
-  /**
-   * Give each id its array index as `sort_order`, and answer how many tasks
-   * moved. A foreign or wrong-bucket id, and a task already at its index,
-   * match nothing, so an order that changes nothing answers 0 and writes no
-   * row.
-   */
-  reorder(
-    weddingId: string,
-    bucket: TimeframeBucket,
-    orderedIds: readonly string[],
-  ): Effect.Effect<number, never, DbService> {
-    return Effect.gen(function* () {
-      const db = yield* DbService;
-      const results = yield* dbQuery(() =>
-        commitGroupedBatchResults(
-          db,
-          orderedIds.map((id, index) => [
-            db
-              .update(tasks)
-              .set({ sortOrder: index })
-              .where(
-                and(
-                  eq(tasks.id, id),
-                  eq(tasks.weddingId, weddingId),
-                  eq(tasks.timeframeBucket, bucket),
-                  ne(tasks.sortOrder, index),
-                ),
-              ),
-          ]),
-        ),
-      );
-      return results.reduce<number>((moved, result) => moved + rowsChanged(result), 0);
-    }).pipe(Effect.withSpan("cire.tasks.reorder"));
   },
 };

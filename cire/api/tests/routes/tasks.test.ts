@@ -183,6 +183,63 @@ describe("tasks routes", () => {
     expect(res.status).toBe(400);
   });
 
+  it("400s a due date that is not a day the calendar has, on a new task and on an edit, and writes nothing", async () => {
+    const db = buildDb("gold");
+    const app = createApp(db, appOptions());
+    const created = await req(app, "POST", base, EDITOR, { ...CREATE, dueAt: "2028-02-29" });
+    expect(created.status).toBe(200);
+    const { task } = (await created.json()) as { task: { id: string } };
+
+    for (const dueAt of [
+      "tomorrow",
+      "2027-02-29",
+      "2027-13-01",
+      "2027-06-20T15:00",
+      "",
+      20270620,
+    ]) {
+      const said = JSON.stringify(dueAt);
+      expect((await req(app, "POST", base, EDITOR, { ...CREATE, dueAt })).status, said).toBe(400);
+      const edit = await req(app, "PATCH", `${base}/${task.id}`, EDITOR, { title: "Moved", dueAt });
+      expect(edit.status, said).toBe(400);
+    }
+    expect(db.select({ title: tasks.title, dueAt: tasks.dueAt }).from(tasks).all()).toEqual([
+      { title: "Book venue", dueAt: "2028-02-29" },
+    ]);
+  });
+
+  it("413s a body over 32 KB on every route that takes one, and writes nothing", async () => {
+    const db = buildDb("gold");
+    const app = createApp(db, appOptions());
+    const created = await req(app, "POST", base, EDITOR, CREATE);
+    const { task } = (await created.json()) as { task: { id: string } };
+    const TEMPLATE = "starter";
+    const pad = (body: object, bytes: number) => {
+      const room = bytes - JSON.stringify({ ...body, pad: "" }).length;
+      return { ...body, pad: "x".repeat(room) };
+    };
+
+    for (const [method, path, body] of [
+      ["POST", base, CREATE],
+      ["PATCH", `${base}/${task.id}`, { title: "Moved" }],
+      ["POST", `${base}/templates/${TEMPLATE}`, { items: [] }],
+    ] as const) {
+      const over = await req(app, method, path, EDITOR, pad(body, 32 * 1024 + 1));
+      expect(over.status, path).toBe(413);
+      expect(await over.json()).toEqual({ error: "Payload too large" });
+    }
+    expect(db.select({ title: tasks.title }).from(tasks).all()).toEqual([{ title: "Book venue" }]);
+
+    const whole = await req(
+      app,
+      "PATCH",
+      `${base}/${task.id}`,
+      EDITOR,
+      pad({ title: "Moved" }, 32 * 1024),
+    );
+    expect(whole.status).toBe(200);
+  });
+
   it("404 patching a task under the wrong wedding (tenancy)", async () => {
     const app = buildApp();
     const created = await req(app, "POST", base, EDITOR, CREATE);
@@ -202,7 +259,6 @@ describe("the checklist is a Gold module", () => {
       ["GET", base, VIEWER],
       ["GET", base, OWNER],
       ["POST", base, EDITOR, CREATE],
-      ["PATCH", `${base}/reorder`, EDITOR, { order: [] }],
       ["PATCH", `${base}/tsk_x`, EDITOR, { title: "x" }],
       ["PUT", `${base}/tsk_x/assignees/whost_helper`, EDITOR],
       ["DELETE", `${base}/tsk_x/assignees/whost_helper`, EDITOR],
@@ -1213,18 +1269,6 @@ describe("task writes publish tasks-changed", () => {
     expect(publishes).toStrictEqual([changed(), changed()]);
   });
 
-  it("after a reorder", async () => {
-    const { app, publishes } = buildWithHub();
-    const first = await newTask(app, "One");
-    const second = await newTask(app, "Two");
-    const res = await req(app, "PATCH", `${base}/reorder`, EDITOR, {
-      timeframeBucket: "12m",
-      orderedIds: [second, first],
-    });
-    expect(res.status).toBe(200);
-    expect(publishes).toStrictEqual([changed(), changed(), changed()]);
-  });
-
   it("after the starter adds tasks, and not when it adds none", async () => {
     const { app, publishes } = buildWithHub();
     const key = CHECKLIST_TEMPLATES.starter[0]!.key;
@@ -1260,7 +1304,6 @@ describe("task writes publish tasks-changed", () => {
       ["PATCH", `${base}/tsk_nope`, EDITOR, { status: "done" }, 404],
       ["PATCH", `${base}/${id}`, VIEWER, { status: "done" }, 403],
       ["DELETE", `${base}/tsk_nope`, EDITOR, undefined, 404],
-      ["PATCH", `${base}/reorder`, EDITOR, { timeframeBucket: "nope", orderedIds: [id] }, 400],
       ["POST", `${base}/templates/starter`, EDITOR, { items: ["no-such-item"] }, 400],
       ["POST", `${base}/templates/nope`, EDITOR, { items: [] }, 404],
       ["PUT", holderPath(id, OTHER_SEAT), EDITOR, undefined, 422],
@@ -1299,33 +1342,7 @@ describe("task writes publish tasks-changed", () => {
     const id = await newTask(app);
     publishes.length = 0;
     expect((await req(app, "PATCH", `${base}/${id}`, EDITOR, {})).status).toBe(200);
-    const reorder = { timeframeBucket: "12m", orderedIds: [] };
-    expect((await req(app, "PATCH", `${base}/reorder`, EDITOR, reorder)).status).toBe(200);
     expect(publishes).toStrictEqual([]);
-  });
-
-  it("not for a reorder that moves nothing", async () => {
-    const { app, publishes } = buildWithHub();
-    const first = await newTask(app, "One");
-    const second = await newTask(app, "Two");
-    const other = await req(app, "POST", "/api/organiser/weddings/wed_other/tasks", "usr_bob", {
-      ...CREATE,
-      title: "Theirs",
-    });
-    expect(other.status).toBe(200);
-    const theirs = ((await other.json()) as { task: { id: string } }).task.id;
-    const reorder = (timeframeBucket: string, orderedIds: string[]) =>
-      req(app, "PATCH", `${base}/reorder`, EDITOR, { timeframeBucket, orderedIds });
-    expect((await reorder("12m", [second, first])).status).toBe(200);
-    publishes.length = 0;
-
-    expect((await reorder("12m", [second, first])).status).toBe(200);
-    expect((await reorder("12m", [theirs])).status).toBe(200);
-    expect((await reorder("6m", [first, second])).status).toBe(200);
-    expect(publishes).toStrictEqual([]);
-
-    expect((await reorder("12m", [first, second])).status).toBe(200);
-    expect(publishes).toStrictEqual([changed()]);
   });
 
   it("not for a write past the organiser's limit, which is refused 429", async () => {

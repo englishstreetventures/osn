@@ -1,4 +1,5 @@
 import { apiUrl, isAuthExpired, weddingPath } from "./api";
+import { inTaskTurn } from "./task-patch";
 import {
   beginTaskWrite,
   peekCachedTasks,
@@ -46,12 +47,30 @@ function refusalOf(error: unknown): RunTimeRefusal {
   }
 }
 
+const timeOf = ({
+  runAt,
+  runTimezone,
+  eventId,
+  runOffsetMinutes,
+  anchored,
+  eventRemoved,
+}: TaskRow): Partial<TaskRow> => ({
+  runAt,
+  runTimezone,
+  eventId,
+  runOffsetMinutes,
+  anchored,
+  eventRemoved,
+});
+
 /**
  * Save a task's run time, as one of the portal's own task writes: no read the
  * server answered from before it lands on the checklist or the run sheet, and
- * both read again once it ends. The answer replaces the cached row. Never
- * throws: a signed-out answer is `signed_out`, for the caller to send the
- * organiser to sign in.
+ * both read again once it ends. It waits its turn among the task's other writes
+ * ({@link inTaskTurn}), and only the time goes from its answer into the cached
+ * row, so a title or a tick still on its way is left alone. Never throws: a
+ * signed-out answer is `signed_out`, for the caller to send the organiser to
+ * sign in.
  */
 export async function saveTaskRunTime(
   authFetch: AuthFetch,
@@ -61,13 +80,12 @@ export async function saveTaskRunTime(
 ): Promise<RunTimeSaveResult> {
   const done = beginTaskWrite(weddingId);
   try {
-    const res = await authFetch(
-      apiUrl(weddingPath(weddingId, `/tasks/${encodeURIComponent(taskId)}`)),
-      {
+    const res = await inTaskTurn(taskId, () =>
+      authFetch(apiUrl(weddingPath(weddingId, `/tasks/${encodeURIComponent(taskId)}`)), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ runTime }),
-      },
+      }),
     );
     if (res.status === 401) return { ok: false, reason: "signed_out" };
     if (!res.ok) {
@@ -82,7 +100,7 @@ export async function saveTaskRunTime(
     if (rows)
       setCachedTasks(
         weddingId,
-        rows.map((t) => (t.id === saved.id ? saved : t)),
+        rows.map((t) => (t.id === saved.id ? Object.assign({}, t, timeOf(saved)) : t)),
       );
     return { ok: true, task: saved };
   } catch (err) {

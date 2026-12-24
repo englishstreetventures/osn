@@ -2,8 +2,9 @@ import Button from "@cire/ui/button";
 import Reveal from "@cire/ui/reveal";
 import { createMemo, createSignal, flush, For, Show } from "solid-js";
 
-import { type DueGroup, dueGroups, dueWords } from "../lib/budget-figures";
+import { type DueGroup, dueGroups } from "../lib/budget-figures";
 import type { PaymentRow } from "../lib/budget-store";
+import { dueWords } from "../lib/due-dates";
 import { formatMinor } from "../lib/money";
 import { SidePanel } from "./Bench";
 

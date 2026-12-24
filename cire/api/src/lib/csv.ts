@@ -112,6 +112,25 @@ export function csvField(value: string, guard = true): string {
   return safe;
 }
 
+/** A cell {@link numberCell} made. */
+export interface NumberCell {
+  readonly number: string;
+}
+
+/** What {@link serialiseCsv} takes as a cell: text, or a number. */
+export type CsvCell = string | NumberCell;
+
+const PLAIN_NUMBER = /^-?[0-9]+(?:\.[0-9]+)?$/;
+
+/**
+ * A cell the server built from a stored number, so a spreadsheet reads it as
+ * one: `-12.50` prints without the formula guard. Text that is not a plain
+ * decimal is guarded like any other. Never pass text a person typed.
+ */
+export function numberCell(text: string): NumberCell {
+  return { number: text };
+}
+
 /** A file with a row ceiling, and whether the ceiling cut it. */
 export interface CappedCsv {
   readonly csv: string;
@@ -130,16 +149,20 @@ interface SerialiseCsvOptions {
 
 /**
  * Serialise a header + data rows into one CSV document — every cell, header
- * included, formula-guarded (unless `guard: false`) + RFC 4180 quoted, CRLF
- * line endings (matching the import templates).
+ * included, formula-guarded (unless `guard: false`, or a {@link numberCell}
+ * that holds a plain decimal) + RFC 4180 quoted, CRLF line endings (matching
+ * the import templates).
  */
 export function serialiseCsv(
   header: readonly string[],
-  rows: readonly (readonly string[])[],
+  rows: readonly (readonly CsvCell[])[],
   options: SerialiseCsvOptions = {},
 ): string {
   const guard = options.guard ?? true;
-  const field = (cell: string) => csvField(cell, guard);
+  const field = (cell: CsvCell) => {
+    if (typeof cell === "string") return csvField(cell, guard);
+    return PLAIN_NUMBER.test(cell.number) ? cell.number : csvField(cell.number, guard);
+  };
   const lines = [header.map(field).join(",")];
   for (const row of rows) {
     lines.push(row.map(field).join(","));

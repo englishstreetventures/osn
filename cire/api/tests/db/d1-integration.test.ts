@@ -799,6 +799,16 @@ describe("cire/api over real D1 (Miniflare)", () => {
     "a change whose claim was taken from it rolls back its final batch on D1",
     async () => {
       const claim = await run(claimChanges(BOOTSTRAP_WEDDING_ID, "0"));
+      const change = { id: "imp_kept", status: "preview" } as const;
+      await db.insert(imports).values({
+        ...change,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        uploadedAt: 1_000,
+        format: "csv",
+        eventsR2Key: "k",
+        guestsR2Key: "k",
+        summary: "{}",
+      });
       await db
         .update(weddings)
         .set({ changeClaim: "someone-else" })
@@ -820,7 +830,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
 
       const failure = await run(
         Effect.flip(
-          applyImport("imp_lost", plan, BOOTSTRAP_WEDDING_ID, [commitClaimStatement(db, claim)]),
+          applyImport("imp_lost", plan, BOOTSTRAP_WEDDING_ID, [
+            commitClaimStatement(db, claim, change),
+          ]),
         ),
       );
       expect(failure._tag).toBe("ImportError");
@@ -835,8 +847,13 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .update(weddings)
         .set({ changeClaim: claim.token })
         .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID));
+      const goneRow = commitClaimStatement(db, claim, { id: "imp_gone", status: "preview" });
+      await run(Effect.flip(applyImport("imp_gone", plan, BOOTSTRAP_WEDDING_ID, [goneRow])));
+      expect(await db.select().from(families).where(eq(families.id, "fam_lost"))).toHaveLength(0);
       await run(
-        applyImport("imp_kept", plan, BOOTSTRAP_WEDDING_ID, [commitClaimStatement(db, claim)]),
+        applyImport("imp_kept", plan, BOOTSTRAP_WEDDING_ID, [
+          commitClaimStatement(db, claim, change),
+        ]),
       );
       expect(await db.select().from(families).where(eq(families.id, "fam_lost"))).toHaveLength(1);
       expect(await run(headRevision(BOOTSTRAP_WEDDING_ID))).toBe("1");
@@ -2267,38 +2284,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
 
       await run(tasksService.remove(BOOTSTRAP_WEDDING_ID, doomed.id));
       expect(await stored(doomed.id)).toEqual([]);
-    },
-    MF_TIMEOUT_MS,
-  );
-
-  it(
-    "tasks.reorder commits its per-row updates over the D1 batch path",
-    async () => {
-      const created: string[] = [];
-      for (const title of ["first", "second", "third"]) {
-        const dto = await run(
-          tasksService.create({
-            weddingId: BOOTSTRAP_WEDDING_ID,
-            title,
-            timeframeBucket: "12m",
-            notes: null,
-            dueAt: null,
-          }),
-        );
-        created.push(dto.id);
-      }
-
-      const reversed = created.toReversed();
-      const moved = await run(tasksService.reorder(BOOTSTRAP_WEDDING_ID, "12m", reversed));
-
-      const rows = await db
-        .select({ id: tasks.id })
-        .from(tasks)
-        .where(eq(tasks.weddingId, BOOTSTRAP_WEDDING_ID))
-        .orderBy(asc(tasks.sortOrder));
-      expect(rows.map((r) => r.id)).toEqual(reversed);
-      expect(moved).toBeGreaterThan(0);
-      expect(await run(tasksService.reorder(BOOTSTRAP_WEDDING_ID, "12m", reversed))).toBe(0);
     },
     MF_TIMEOUT_MS,
   );

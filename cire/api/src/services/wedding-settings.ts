@@ -7,6 +7,7 @@ import { commitBatchResults, DbService, dbQuery, outerColumn } from "../db";
 import { isRsvpClosed } from "../lib/rsvp-deadline";
 import { metricWeddingSettingsSaved } from "../metrics";
 import type { UpdateSettingsBody } from "../schemas/settings";
+import { showsNothing } from "../schemas/wedding-name";
 import { reanchorTemplateDueDates } from "./tasks";
 
 /** The wedding profile as the Settings surface reads/writes it. Superset of
@@ -42,6 +43,8 @@ class SettingsWriteError extends Data.TaggedError("SettingsWriteError")<{
   readonly cause?: unknown;
 }> {}
 
+class WeddingNameShowsNothing extends Data.TaggedError("WeddingNameShowsNothing") {}
+
 class RsvpDeadlineInPast extends Data.TaggedError("RsvpDeadlineInPast")<{
   readonly date: string;
   readonly timezone: string | null;
@@ -74,6 +77,14 @@ const PROFILE_COLUMNS = {
   rsvpDeadline: weddings.rsvpDeadline,
   rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
 };
+
+type SettingsSaveError =
+  | WeddingNotFound
+  | SettingsWriteError
+  | WeddingNameShowsNothing
+  | RsvpDeadlineInPast
+  | RsvpDeadlineMoved
+  | CurrencyLockedByCashGifts;
 
 type SavedProfile = Omit<WeddingProfile, "weddingDate">;
 
@@ -110,7 +121,9 @@ export const weddingSettingsService = {
   /**
    * Apply a validated settings patch (PATCH semantics: only provided fields
    * change; explicit `null` clears a nullable column). The patch has already
-   * passed the schema boundary, so every value is shape-valid. The SLUG is
+   * passed the schema boundary, so every value is shape-valid. A `displayName`
+   * that shows nothing is the exception: sent back as it is stored it changes
+   * nothing, and any other is refused. The SLUG is
    * never written here — renaming would free the old slug for another
    * organiser to claim while printed invite links still point at it;
    * a rename feature needs slug tombstoning first. Answers the profile as
@@ -121,15 +134,7 @@ export const weddingSettingsService = {
     weddingId: string,
     patch: UpdateSettingsBody,
     updatedByOsnProfileId: string,
-  ): Effect.Effect<
-    WeddingProfile,
-    | WeddingNotFound
-    | SettingsWriteError
-    | RsvpDeadlineInPast
-    | RsvpDeadlineMoved
-    | CurrencyLockedByCashGifts,
-    DbService
-  > {
+  ): Effect.Effect<WeddingProfile, SettingsSaveError, DbService> {
     return weddingSettingsService
       .save(weddingId, patch, updatedByOsnProfileId)
       .pipe(Effect.map(({ wedding }) => wedding));
@@ -152,16 +157,16 @@ export const weddingSettingsService = {
     updatedByOsnProfileId: string,
   ): Effect.Effect<
     { wedding: WeddingProfile; tasksRedated: number },
-    | WeddingNotFound
-    | SettingsWriteError
-    | RsvpDeadlineInPast
-    | RsvpDeadlineMoved
-    | CurrencyLockedByCashGifts,
+    SettingsSaveError,
     DbService
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const weddingMonth = monthIn(patch);
+      const displayName =
+        patch.displayName !== undefined && !showsNothing(patch.displayName)
+          ? patch.displayName
+          : undefined;
       const namesOneHalf =
         (patch.rsvpDeadline === undefined) !== (patch.rsvpDeadlineTimezone === undefined);
       const touchesDeadline =
@@ -176,8 +181,16 @@ export const weddingSettingsService = {
 
       const writeAgainst = (current: WeddingProfile) =>
         Effect.gen(function* () {
+          if (
+            patch.displayName !== undefined &&
+            displayName === undefined &&
+            patch.displayName.trim() !== current.displayName.trim()
+          ) {
+            return yield* new WeddingNameShowsNothing();
+          }
+
           const changes: Partial<typeof weddings.$inferInsert> = {
-            ...(patch.displayName !== undefined && { displayName: patch.displayName }),
+            ...(displayName !== undefined && { displayName }),
             ...(weddingMonth !== undefined && { weddingMonth }),
             ...(patch.guestCountEstimate !== undefined && {
               guestCountEstimate: patch.guestCountEstimate,

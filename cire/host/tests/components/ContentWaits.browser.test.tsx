@@ -22,13 +22,13 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 
 import BudgetVendor from "../../src/components/BudgetVendor";
 import ChangeHistory from "../../src/components/ChangeHistory";
+import ChecklistTask from "../../src/components/ChecklistTask";
 import ListingAvailability from "../../src/components/ListingAvailability";
-import NotesEditor from "../../src/components/NotesEditor";
+import NotesField from "../../src/components/NotesField";
 import Overview from "../../src/components/Overview";
 import PayoutAccountActions from "../../src/components/PayoutAccountActions";
 import RemoveCireData from "../../src/components/RemoveCireData";
 import RunTimeEditor from "../../src/components/RunTimeEditor";
-import TaskHolders from "../../src/components/TaskHolders";
 import UpgradeDialog from "../../src/components/UpgradeDialog";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { __resetEventsCache, ensureEvents } from "../../src/lib/events-store";
@@ -153,17 +153,18 @@ const seat = (id: string): HostSeat => ({
   role: "owner",
 });
 
+const noted = (notes: string): TaskRow => ({ ...TASK, notes });
+
 function Notes(props: { seats: HostSeat[] | null }) {
   return (
-    <NotesEditor
-      weddingId={W}
-      task={TASK}
+    <NotesField
+      task={noted("Ask @[whost_sam] first")}
       seats={props.seats}
       seatsFailed={false}
-      seatOf={() => undefined}
+      seatOf={() => props.seats?.[1]}
       viewerHostId={null}
       drafts={new Map()}
-      onOpen={() => {}}
+      onSave={async () => null}
     />
   );
 }
@@ -180,20 +181,24 @@ function LineVendor(props: { vendors: VendorRow[] | null }) {
   );
 }
 
-function Assign(props: { seats: HostSeat[] | null }) {
+function Details(props: { seats: HostSeat[] | null }) {
   return (
-    <TaskHolders
-      title="Doors open"
-      open
-      holders={[]}
-      canAssign
+    <ChecklistTask
+      weddingId={W}
+      task={TASK}
       seats={props.seats}
       seatsFailed={false}
+      seatOf={() => undefined}
       viewerHostId={null}
-      holds={() => false}
-      busy={false}
-      onOpen={() => {}}
-      onToggle={() => {}}
+      holders={[]}
+      holdersBusy={false}
+      onToggleHolder={() => {}}
+      events={[]}
+      eventsFailed={false}
+      onOpenEvents={() => {}}
+      noteDrafts={new Map()}
+      onSave={async () => null}
+      onDelete={() => {}}
     />
   );
 }
@@ -299,32 +304,26 @@ const WAITS: readonly Wait[] = [
   },
   {
     name: "task-notes",
-    said: "Finding your co-hosts…",
+    said: "",
     open: async () => {
       show(() => <Notes seats={null} />);
-      await userEvent.click(screen.getByRole("button"));
-      await screen.findByRole("dialog");
     },
     land: async () => {
       cleanup();
-      show(() => <Notes seats={[seat("me")]} />);
-      await userEvent.click(screen.getByRole("button"));
+      show(() => <Notes seats={[seat("me"), seat("sam")]} />);
       await screen.findByRole("textbox", { name: "Notes" });
     },
   },
   {
-    name: "assign-people",
+    name: "task-people",
     said: "Finding your co-hosts…",
     open: async () => {
-      show(() => <Assign seats={null} />);
-      await userEvent.click(screen.getByRole("button"));
-      await screen.findByRole("dialog");
+      show(() => <Details seats={null} />);
     },
     land: async () => {
       cleanup();
-      show(() => <Assign seats={[seat("me"), seat("sam")]} />);
-      await userEvent.click(screen.getByRole("button"));
-      await screen.findByRole("option", { name: /sam/ });
+      show(() => <Details seats={[seat("me"), seat("sam")]} />);
+      await screen.findByRole("button", { name: "@sam" });
     },
   },
   {
@@ -424,7 +423,7 @@ describe("what is still on its way inside a view", () => {
       expect(Number.parseFloat(getComputedStyle(el).animationDelay)).toBeGreaterThan(0);
       expect(el.closest('[aria-busy="true"]')).not.toBeNull();
       expect(visibleWaitingWords()).toEqual([]);
-      expect(statuses()).toEqual([said]);
+      expect(statuses()).toEqual(said ? [said] : []);
       expect(document.querySelector('[aria-busy="true"] output')).toBeNull();
       const busy = document.querySelectorAll('[aria-busy="true"]');
       expect([...busy].filter((box) => within(box as HTMLElement).queryByRole("button"))).toEqual(
@@ -482,10 +481,10 @@ describe("what is still on its way inside a view", () => {
     it(`holds the room of the people and the fields to come, ${size}`, async () => {
       await page.viewport(width, height);
       const parts = [
-        ["assign-people", () => screen.getByRole("dialog")],
+        ["task-people", () => screen.getByRole("group", { name: "Who" })],
         ["budget-line-vendor", () => screen.getByRole("form")],
         ["run-time-event", () => screen.getByRole("dialog")],
-        ["task-notes", () => screen.getByRole("dialog")],
+        ["task-notes", () => document.querySelector("textarea")!.parentElement!],
       ] as const;
       for (const [name, box] of parts) {
         reset();

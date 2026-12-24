@@ -1,5 +1,17 @@
 # @cire/host
 
+## 0.91.0
+
+### Minor Changes
+
+- 05708b2: The checklist sorts tasks by when they are due: overdue, the next 30 days, no date yet, then a closed line for each later month. A strip of names narrows it to one person's tasks, and two people of one name show their handles. On a wide screen the tasks per month up to the wedding stand beside the list, and a task's details open there. Ticking a task keeps the keyboard focus on it. The drag handles are gone, and so is `PATCH /tasks/reorder` in cire-api.
+
+## 0.90.4
+
+### Patch Changes
+
+- 3a936ac: The spreadsheet import names the number of events and households a sheet deletes, announces it, and waits for a tick before it applies; a line beside "Apply import" says which tick it waits for. On a narrow screen the preview's counts are lines rather than a table, so every one is in view, and the invitations row counts those that go with what is deleted. Preview and "Apply import" keep the keyboard's focus while they work. A file with a header and no rows gets its own message.
+
 ## 0.90.3
 
 ### Patch Changes

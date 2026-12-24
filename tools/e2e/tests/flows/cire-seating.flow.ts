@@ -431,14 +431,7 @@ async function noEventSteps(flow: Flow, page: Page): Promise<void> {
   flow.check("the save applies with them in the list", 200, saved.status);
   flow.check(`only ${noAddress} is invited`, noAddress, invited());
 
-  const imported = await flow.step("import a sheet that leaves event cells blank", async () => {
-    writeRow(
-      DB_FILES.cire,
-      "INSERT INTO guest_events (guest_id, event_id) SELECT id, ? FROM guests WHERE first_name = ? AND source = 'manual' AND family_id IN (SELECT id FROM families WHERE wedding_id = ?)",
-      event.id,
-      kept,
-      emailsWeddingId,
-    );
+  const chooseSheet = async (rows: string[]) => {
     await page.getByRole("radio", { name: /Spreadsheet import/ }).click();
     await page.getByLabel("guests.csv").setInputFiles({
       name: "guests.csv",
@@ -448,20 +441,34 @@ async function noEventSteps(flow: Flow, page: Page): Promise<void> {
           `Family ID,Family Name,Guest First Name,Guest Last Name,${event.name}`,
           `1,${household},${noAddress},${household},yes`,
           `1,${household},${guestsOwn.firstName},${household},`,
-          ...sheet.guests.map((name) => `2,${sheet.household},${name},${sheet.household},`),
+          ...rows,
         ].join("\n"),
       ),
     });
     const previewed = change("preview");
     await page.getByRole("button", { name: "Preview", exact: true }).click();
     expect((await previewed).status(), "preview").toBe(200);
+  };
+  const applyButton = page.getByRole("button", { name: "Apply import" });
+
+  const imported = await flow.step("import a sheet that leaves event cells blank", async () => {
+    writeRow(
+      DB_FILES.cire,
+      "INSERT INTO guest_events (guest_id, event_id) SELECT id, ? FROM guests WHERE first_name = ? AND source = 'manual' AND family_id IN (SELECT id FROM families WHERE wedding_id = ?)",
+      event.id,
+      kept,
+      emailsWeddingId,
+    );
+    await chooseSheet(
+      sheet.guests.map((name) => `2,${sheet.household},${name},${sheet.household},`),
+    );
     const line = page.getByRole("listitem").filter({ hasText: "invited to no event" });
     await line.scrollIntoViewIfNeeded();
     await shoot("no-event-import");
     const says = await line.innerText();
     const applied = change("apply");
     const reloaded = page.waitForEvent("load");
-    await page.getByRole("button", { name: "Apply import" }).click();
+    await applyButton.click();
     const status = (await applied).status();
     await reloaded;
     return { says, status };
@@ -480,6 +487,40 @@ async function noEventSteps(flow: Flow, page: Page): Promise<void> {
     `${noAddress},${kept}`,
     invited(),
   );
+
+  const households = () =>
+    queryOne<{ names: string | null }>(
+      DB_FILES.cire,
+      `SELECT group_concat(family_name) AS names FROM (
+         SELECT family_name FROM families WHERE wedding_id = ? AND kind <> 'host' ORDER BY family_name)`,
+      emailsWeddingId,
+    )?.names ?? "none";
+  flow.check(
+    "the import added its household",
+    [household, sheet.household].toSorted().join(","),
+    households(),
+  );
+
+  const deleted = await flow.step(
+    `import the sheet without the ${sheet.household} household`,
+    async () => {
+      await chooseSheet([]);
+      const tick = page.getByRole("checkbox", { name: "Delete 1 household" });
+      await expect(applyButton).toBeDisabled();
+      await expect(page.getByText("Tick the box above first.")).toBeVisible();
+      await tick.scrollIntoViewIfNeeded();
+      await shoot("import-deletes-household");
+      await tick.check();
+      const applied = change("apply");
+      const reloaded = page.waitForEvent("load");
+      await applyButton.click();
+      const status = (await applied).status();
+      await reloaded;
+      return status;
+    },
+  );
+  flow.check("the import that deletes a household applies once it is ticked", 200, deleted);
+  flow.check(`the ${sheet.household} household is gone`, household, households());
 }
 
 async function unsubscribeSteps(

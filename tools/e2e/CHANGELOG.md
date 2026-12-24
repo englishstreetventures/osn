@@ -1,5 +1,17 @@
 # @tools/e2e
 
+## 0.3.52
+
+### Patch Changes
+
+- 05708b2: The checklist sorts tasks by when they are due: overdue, the next 30 days, no date yet, then a closed line for each later month. A strip of names narrows it to one person's tasks, and two people of one name show their handles. On a wide screen the tasks per month up to the wedding stand beside the list, and a task's details open there. Ticking a task keeps the keyboard focus on it. The drag handles are gone, and so is `PATCH /tasks/reorder` in cire-api.
+
+## 0.3.51
+
+### Patch Changes
+
+- 3a936ac: The seating flow imports a guest sheet without a household and ticks the box that lets it be deleted.
+
 ## 0.3.50
 
 ### Patch Changes

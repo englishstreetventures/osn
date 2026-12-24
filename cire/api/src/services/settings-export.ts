@@ -5,7 +5,7 @@ import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService, dbQuery } from "../db";
-import { serialiseCsv } from "../lib/csv";
+import { numberCell, serialiseCsv } from "../lib/csv";
 import { minorToDecimal } from "../lib/money";
 import { normaliseTier } from "./tiers";
 
@@ -65,11 +65,16 @@ export function weddingCsvOf(row: WeddingSettingsRow | undefined): string {
     ["Name", row.displayName],
     ["Invite address", row.slug],
     ["Wedding month", row.weddingMonth ?? ""],
-    ["Guests expected", row.guestCountEstimate === null ? "" : String(row.guestCountEstimate)],
+    [
+      "Guests expected",
+      row.guestCountEstimate === null ? "" : numberCell(String(row.guestCountEstimate)),
+    ],
     ["Currency", row.currency],
     [
       "Budget total",
-      row.budgetTotalMinor === null ? "" : minorToDecimal(row.budgetTotalMinor, row.currency),
+      row.budgetTotalMinor === null
+        ? ""
+        : numberCell(minorToDecimal(row.budgetTotalMinor, row.currency)),
     ],
     ["RSVP by", row.rsvpDeadline ?? ""],
     ["RSVP time zone", row.rsvpDeadlineTimezone ?? ""],
@@ -129,7 +134,7 @@ export function inviteCsvOf(
  * The wedding's own settings and the invite's words, for the whole-wedding
  * archive (`services/wedding-archive.ts`). Two files are one row each, so they
  * print as `Field,Value` pairs a person can read down; the questions print one
- * row each. Every cell goes through `serialiseCsv`'s formula guard.
+ * row each. Every text cell goes through `serialiseCsv`'s formula guard.
  */
 export const settingsExportService = {
   /** The wedding's settings: what the Settings page shows, and when it began. */

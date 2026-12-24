@@ -5,6 +5,7 @@ import type { Locator, Page, Route } from "@playwright/test";
 import { unzipSync } from "fflate";
 
 import { CIRE_ORGANISER, CLOCK_T0, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { openTask, taskRow } from "../support/cire-checklist";
 import {
   cookieNamed,
   declineCireHostSignIn,
@@ -591,9 +592,8 @@ test("cire-helper-scope", async ({ page, flow }) => {
 
   const mentioned = await flow.step("mention two people in the rings' notes", async () => {
     await freshPortal(page, `#/w/${RS.weddingId}/checklist`);
-    await page.getByRole("button", { name: `Add notes to ${RS.tasks.rings.title}` }).click();
-    const editor = page.getByRole("dialog", { name: "Task notes" });
-    const field = editor.getByRole("textbox", { name: "Notes" });
+    const details = await openTask(page, RS.tasks.rings.title);
+    const field = details.getByRole("textbox", { name: "Notes" });
     await field.pressSequentially("@");
     const people = page.getByRole("listbox", { name: "Co-hosts" });
     const offered = await people.getByRole("option").count();
@@ -609,12 +609,9 @@ test("cire-helper-scope", async ({ page, flow }) => {
       "PATCH",
       `${weddingApi(RS.weddingId)}/tasks/${RS.tasks.rings.id}`,
     );
-    await editor.getByRole("button", { name: "Save" }).click();
+    await field.blur();
     const status = (await saved).status();
-    await expect(editor).toBeHidden();
-    const row = page
-      .getByRole("listitem")
-      .filter({ has: page.getByRole("checkbox", { name: RS.tasks.rings.title }) });
+    const row = taskRow(page, RS.tasks.rings.title);
     await expect(row.locator("[data-mention]")).toHaveCount(2);
     const onChecklist = await mentionsIn(row);
     await shot(page, "mentions-checklist");

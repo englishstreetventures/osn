@@ -1345,7 +1345,7 @@ describe("EventsEditor", () => {
     );
     expect(
       screen.getByRole("dialog", { name: /Review changes before applying/i }).textContent,
-    ).toMatch(/removes every event \(2\)/i);
+    ).toMatch(/deletes every event \(2\)/i);
     fireEvent.click(screen.getByRole("button", { name: /Confirm & save/i }));
     await waitFor(() => expect(applyBody).not.toBeNull());
     expect(applyBody).toEqual({ changeId: "chg_1", confirmClears: { events: 2, households: 0 } });
