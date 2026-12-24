@@ -30,7 +30,7 @@ the save is heard.
 | `SPEAK_AFTER_CLOSE_MS` | 150 | How long after the sheet closes the words go into the region |
 
 The first two are in `cire/invites/src/components/rsvp-saved.ts`, the third in
-`cire/invites/src/components/RsvpSavedStatus.tsx`.
+`cire/invites/src/components/createRsvpSavedStatus.ts`.
 
 ## Why the sheet holds at all
 
@@ -66,18 +66,34 @@ goes. It answers to that label alone. 300ms is a judgement, not a measurement.
   inert. A region at the page root is out of the accessibility tree while the
   sheet is up, and words put in it then are never spoken. So the panel hands
   the event's name to the page as the save lands (`onSaved`), and the page holds
-  it until no sheet is open, however the sheet closed: at the end of the dwell,
-  or by a guest who closed it first.
+  it until no sheet is open, whichever event's it is and however it closes: at
+  the end of the dwell, or by a guest who closed it first. Two events saved
+  before then are both named.
 - **The region is mounted from the first render and never conditionally**, since
   a region created together with its words is often missed. It is empty as the
   sheet closes, and the words go in 150ms later: by then focus is on the card
   and the region is exposed. The 150ms is a judgement, not a figure measured
   with a screen reader.
-- **An open sheet empties the region.** So a second save of the same reply
-  changes the region's text, in a later task than the one that cleared it, and
-  is said too. Emptying it is silent: a polite region speaks what is added.
+- **An open sheet empties the region, and so does a save that lands with none
+  open.** So a second save of the same reply changes the region's text, in a
+  later task than the one that cleared it, and is said too. Emptying it is
+  silent: a polite region speaks what is added.
 - **Signing out empties it**, so the next household to use the device does not
   find the last one's event in it.
+
+## A save that ends after the sheet has closed
+
+The guest can close the sheet while the button reads "Saving…", and the save
+goes on. How it ends is shown as a toast:
+
+- **Landed:** the same toast as any save, and the page says it aloud, once.
+- **Refused, or not known to have landed:** an error toast in the words the open
+  form would use. It is an ordinary error toast, so it announces itself. One
+  raised while another event's sheet is up is seen, and is inert until that
+  sheet closes ([[toast]]).
+- **The household has signed out, or another has signed in:** nothing. The panel
+  asks the page whether it still shows that household (`isShowing`, from
+  `createInviteSync`).
 
 ## Said once
 

@@ -117,12 +117,19 @@ export interface RsvpPanelProps {
    */
   onBusyChange?: (busy: boolean) => void;
   /**
-   * A save landed with the form still up, the host preview's included: the
-   * event's name, for the page to say aloud once the sheet has closed
-   * (`RsvpSavedStatus`). It is the one spoken confirmation: the toast raised
-   * with it is silent, and the sheet has no live region of its own for it.
+   * A save landed, the host preview's included, whether or not the sheet is
+   * still open: the event's name, for the page to say aloud once no sheet is
+   * (`createRsvpSavedStatus`). It is the one spoken confirmation: the toast
+   * raised with it is silent, and the sheet has no live region of its own for
+   * it.
    */
   onSaved?: (eventName: string) => void;
+  /**
+   * Whether the page still shows the household `members` are of. Asked when a
+   * save ends after its sheet has closed: how it ended is then a toast, and
+   * for a household that has gone, nothing. Absent: it does.
+   */
+  isShowing?: (members: readonly FamilyMember[]) => boolean;
   /**
    * A save landed: the household's replies, and its answers (unproven), as they
    * now stand for every event, with the members the page had when Save was
@@ -288,6 +295,7 @@ const WORDS_WHEN_BEHIND = new Map<string, (moved: readonly string[] | null) => s
 const TICK = "consent";
 
 interface Press {
+  eventName: string;
   body: RsvpSaveBody | null;
   expected: Expected;
   members: readonly FamilyMember[];
@@ -295,6 +303,9 @@ interface Press {
   at: number;
   onSubmitted: RsvpPanelProps["onSubmitted"];
   onReread: RsvpPanelProps["onReread"];
+  onSaved: RsvpPanelProps["onSaved"];
+  isShowing: RsvpPanelProps["isShowing"];
+  onMemberRequired: RsvpPanelProps["onMemberRequired"];
 }
 
 /**
@@ -481,10 +492,14 @@ export function RsvpPanel(props: RsvpPanelProps) {
     if (dwellTimer !== undefined) clearTimeout(dwellTimer);
   });
 
+  function confirmSaved(eventName: string, onSaved: RsvpPanelProps["onSaved"]) {
+    toast.success(`Your RSVP for ${eventName} has been saved.`, { politeness: "off" });
+    onSaved?.(eventName);
+  }
+
   function enterSavedState(celebrate: boolean, requestMs: number) {
     setSaved(true);
-    toast.success(`Your RSVP for ${props.event.name} has been recorded.`, { politeness: "off" });
-    props.onSaved?.(props.event.name);
+    confirmSaved(props.event.name, props.onSaved);
     dwellTimer = setTimeout(() => {
       dwellTimer = undefined;
       if (celebrate) props.onConfirmed?.();
@@ -551,12 +566,22 @@ export function RsvpPanel(props: RsvpPanelProps) {
 
   let celebrationOwed = false;
 
+  const isGone = (press: Press) => !mounted && press.isShowing?.(press.members) === false;
+
   function endAsSaved(press: Press) {
+    if (!mounted) {
+      confirmSaved(press.eventName, press.onSaved);
+      return;
+    }
     setLoading(false);
     enterSavedState(celebrationOwed, performance.now() - press.at);
   }
 
   function fail(words: string) {
+    if (!mounted) {
+      toast.error(words);
+      return;
+    }
     setError(words);
     setLoading(false);
   }
@@ -571,10 +596,10 @@ export function RsvpPanel(props: RsvpPanelProps) {
     fail(moved.join(" "));
   }
 
-  function refuse(refusal: Extract<SaveOutcome, { kind: "refused" }>) {
+  function refuse(press: Press, refusal: Extract<SaveOutcome, { kind: "refused" }>) {
     if (refusal.code === "member_required" || refusal.code === "member_changed") {
       fail(MEMBER_REQUIRED_COPY);
-      props.onMemberRequired?.();
+      press.onMemberRequired?.();
     } else {
       fail(refusalWords(refusal));
     }
@@ -584,7 +609,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
     const { body, onReread } = press;
     if (body === null) {
       const now = await onReread?.();
-      if (!mounted) return;
+      if (isGone(press)) return;
       if (now === undefined) endAsSaved(press);
       else if (now === null) fail(TRY_AGAIN);
       else land(press, now);
@@ -596,7 +621,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
       const { rsvps, answers } = outcome.now;
       const here = readAnswers(answers).filter((a) => a.eventId === press.expected.eventId);
       const behind = outOfStep(press.questions, here);
-      if (mounted) land(press, outcome.now);
+      if (!isGone(press)) land(press, outcome.now);
       press.onSubmitted?.(rsvps, answers, press.members);
       if (behind.length > 0) void onReread?.(behind);
       return;
@@ -606,10 +631,10 @@ export function RsvpPanel(props: RsvpPanelProps) {
     const behind = WORDS_WHEN_BEHIND.get(code ?? "");
     const reads = outcome.kind === "unknown" || behind !== undefined;
     const now = reads ? ((await onReread?.()) ?? null) : null;
-    if (!mounted) return;
+    if (isGone(press)) return;
     const moved = now === null ? null : whatMoved(press.expected, now, "untouched", props.closed);
     if (behind !== undefined) fail(behind(moved));
-    else if (outcome.kind === "refused") refuse(outcome);
+    else if (outcome.kind === "refused") refuse(press, outcome);
     else if (now !== null && saveStands(body, now)) land(press, now);
     else if (now === null && outcome.why === "unreadable") endAsSaved(press);
     else fail([outcome.why === "lost" ? NO_CONNECTION : TRY_AGAIN, ...(moved ?? [])].join(" "));
@@ -654,6 +679,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
 
     setLoading(true);
     const press: Press = {
+      eventName: props.event.name,
       body: saveBody(now, people, props.event.id),
       expected: expectedAfter(now, props.event.id),
       members: props.members,
@@ -661,6 +687,9 @@ export function RsvpPanel(props: RsvpPanelProps) {
       at,
       onSubmitted: props.onSubmitted,
       onReread: props.onReread,
+      onSaved: props.onSaved,
+      isShowing: props.isShowing,
+      onMemberRequired: props.onMemberRequired,
     };
     const takeTurn = props.takeTurn;
     await (takeTurn ? takeTurn(() => end(press)) : end(press));

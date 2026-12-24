@@ -19,6 +19,7 @@ import {
   questionsOf,
 } from "../../components/claim-session";
 import { createRsvpDeadlineState } from "../../components/createRsvpDeadlineState";
+import { createRsvpSavedStatus } from "../../components/createRsvpSavedStatus";
 import type { EventPanel } from "../../components/EventSheet";
 import { faqEntries } from "../../components/faq-entries";
 import { chosenMember, memberRequired } from "../../components/household-member";
@@ -41,7 +42,7 @@ import { prefetchOnIdle } from "../../components/prefetch-idle";
 import { formatDeadlineDay, RSVP_NOTICE_ID } from "../../components/rsvp-deadline";
 import { hasAnyHouseholdReply, hasHouseholdResponded } from "../../components/rsvp-responded";
 import { RsvpDeadlineNotice } from "../../components/RsvpDeadlineNotice";
-import { createRsvpSavedStatus, RsvpSavedStatus } from "../../components/RsvpSavedStatus";
+import { RsvpSavedStatus } from "../../components/RsvpSavedStatus";
 import type { ClaimResult, EventSummary } from "../../components/types";
 import { Z_CLASS } from "../../lib/z-index";
 import { LOGIN_PANEL } from "./login-panel";
@@ -351,7 +352,8 @@ export default function InvitePage(props: InvitePageProps) {
               closedOn={rsvpDeadline() ? formatDeadlineDay(rsvpDeadline()!) : undefined}
               themeVars={detailsVars()}
               onClose={() => setSheet(null)}
-              onSaved={savedStatus.saved}
+              onSaved={savedStatus.announce}
+              isShowing={invite.isShowing}
               onSubmitted={invite.takeSaved}
               onReread={invite.reread}
               takeTurn={invite.takeTurn}

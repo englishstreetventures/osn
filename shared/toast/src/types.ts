@@ -50,7 +50,8 @@ export interface ToastOptions {
    * and `polite` for everything else: an error interrupts because the thing
    * the user just did did not happen, a confirmation does not. `off` is for a
    * toast whose message the page says aloud somewhere else: it is painted and
-   * can be read, and is not announced.
+   * can be read, and is not announced. Use it with any tone but `error`, which
+   * keeps `role="alert"` whatever this says.
    */
   politeness?: "polite" | "assertive" | "off";
 }

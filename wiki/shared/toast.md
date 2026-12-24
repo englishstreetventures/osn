@@ -255,7 +255,9 @@ CSS sink.
   thing the user just did did not happen — that is worth interrupting for; a
   confirmation is not. Override per call with `politeness`. `"off"` paints the
   toast and announces nothing, for a message the page says aloud somewhere
-  else: cire's RSVP save toast ([[rsvp-dwell-and-saved-announcement]]).
+  else: cire's RSVP save toast ([[rsvp-dwell-and-saved-announcement]]). It is
+  for any tone but `error`, which keeps `role="alert"` whatever `politeness`
+  says.
 - **The dwell pauses** on hover and on focus-within, so a toast can't expire
   mid-sentence.
 - **Motion is opt-out at the source**, not only via an app's global clamp:

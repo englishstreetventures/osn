@@ -603,6 +603,7 @@ describe("RsvpPanel", () => {
       [priyaReply],
       "success",
       ["Your RSVP for Mehndi has been saved.", { politeness: "off" }],
+      0,
     ],
     [
       "lands beside a reply changed elsewhere",
@@ -610,6 +611,7 @@ describe("RsvpPanel", () => {
       [priyaReply, rajReply],
       "error",
       ["Raj's reply was changed to Not attending while this page was open. Please check it."],
+      0,
     ],
     [
       "is refused",
@@ -617,6 +619,7 @@ describe("RsvpPanel", () => {
       null,
       "error",
       ["Your guest's name has changed since this page opened. Please reload the page."],
+      0,
     ],
     [
       "is refused for want of a member",
@@ -628,7 +631,7 @@ describe("RsvpPanel", () => {
     ],
   ] as const)(
     "goes on with a save the sheet closed on, and shows one toast when it %s",
-    async (_, answer, kept, tone, words, asksWho = 0) => {
+    async (_, answer, kept, tone, words, asksWho) => {
       let answerWith!: (response: Response) => void;
       const fetchSpy = vi.fn(
         (_url: string, _init: RequestInit) =>

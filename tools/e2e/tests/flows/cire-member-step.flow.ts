@@ -72,7 +72,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
     await attending.nth(1).click();
     await sheet.getByRole("button", { name: "Save" }).click();
     await rsvpSaid(page, "Reception");
-    await expect(sheet).toBeHidden();
   });
 
   flow.check(
@@ -128,7 +127,6 @@ test("cire-member-step", async ({ page, context, flow }) => {
     await sheet.getByRole("button", { name: "Not attending", exact: true }).first().click();
     await sheet.getByRole("button", { name: "Save" }).click();
     await rsvpSaid(page, "Reception");
-    await expect(sheet).toBeHidden();
   });
 
   const changed = queryOne<{ status: string; sender: string | null }>(

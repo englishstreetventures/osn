@@ -21,6 +21,8 @@ const reply = {
   consentCurrent: true,
 };
 
+const replyTo = (eventId: string) => ({ ...reply, eventId });
+
 const event = (id: string, name: string, sortOrder: number) => ({
   id,
   name,
@@ -138,7 +140,7 @@ describe.each([
       const { rsvps } = JSON.parse(String(init?.body)) as { rsvps: { eventId: string }[] };
       await held;
       if (refuseSaves) return json(429, { error: "rate_limited" });
-      const sent = rsvps.map(({ eventId }) => ({ ...reply, eventId }));
+      const sent = rsvps.map(({ eventId }) => replyTo(eventId));
       onFile = [...onFile.filter((row) => sent.every((s) => s.eventId !== row.eventId)), ...sent];
       return json(200, { rsvps: onFile });
     };
