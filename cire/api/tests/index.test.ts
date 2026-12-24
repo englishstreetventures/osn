@@ -1277,20 +1277,26 @@ describe("D1 session routing at the entry points", () => {
       expect(await waiting()).toEqual(["wed_cron_gone"]);
     });
 
-    it("hands the daily purge whether the Worker is expected, so a purged wedding queues its row there alone", async () => {
-      const seedPurgeable = async (id: string) => {
+    describe.each([
+      ["expected", EXPECTED, "wed_cron_ai_on", ["wed_cron_ai_on", "wed_cron_gone"]],
+      ["not expected", {}, "wed_cron_ai_off", ["wed_cron_gone"]],
+    ])("the daily purge with the Worker %s", (_label, env, id, queued) => {
+      beforeEach(async () => {
         for (const statement of fullWeddingStatements(id, {
           deletedAt: new Date(Date.now() - 9 * 24 * 60 * 60 * 1000),
         })) {
+          // oxlint-disable-next-line no-await-in-loop -- in order
           await drizzle(DB).run(statement);
         }
-      };
-      await seedPurgeable("wed_cron_ai_off");
-      await runCron();
-      expect(await waiting()).toEqual(["wed_cron_gone"]);
-      await seedPurgeable("wed_cron_ai_on");
-      await runCron(EXPECTED);
-      expect((await waiting()).toSorted()).toEqual(["wed_cron_ai_on", "wed_cron_gone"]);
+      }, MF_HOOK_TIMEOUT_MS);
+
+      it("hands the purge whether the Worker is expected, so the purged wedding queues its row there alone", async () => {
+        await runCron(env);
+        expect(
+          await DB.prepare("SELECT id FROM weddings WHERE id = ?").bind(id).first(),
+        ).toBeNull();
+        expect((await waiting()).toSorted()).toEqual(queued);
+      });
     });
   });
 
@@ -2797,6 +2803,92 @@ describe("co-host add at the Worker entry", () => {
       .from(weddingHosts)
       .where(eq(weddingHosts.weddingId, "wed_add"));
     expect(seats.map((s) => s.osnProfileId).toSorted()).toEqual(["usr_add_friend", OWNER]);
+  });
+});
+
+describe("co-host removal at the Worker entry", () => {
+  const PORTAL = "https://host.example.com";
+  const OWNER = "usr_remove_owner";
+
+  const freshBinding = (): D1Database =>
+    new Proxy(DB_REALTIME, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop, target) as unknown;
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+  it("tells the Worker it is a deployed tier, so with no deletion-record bucket a removal ends no loans and keeps the row", async () => {
+    const db = createD1Db(DB_REALTIME);
+    const now = new Date();
+    await db
+      .insert(weddings)
+      .values({
+        id: "wed_remove",
+        slug: "remove",
+        displayName: "Remove",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+    await db.insert(weddingHosts).values(ownerSeat("wed_remove", OWNER)).onConflictDoNothing();
+    const token = await seedOrganiserSession(db, OWNER);
+
+    const remove = async (profile: string, records: Record<string, unknown>) => {
+      await db.insert(weddingHosts).values({ ...ownerSeat("wed_remove", profile), role: "host" });
+      const ended: string[] = [];
+      const env = {
+        ...BASE_ENV,
+        OSN_ENV: "dev",
+        DB: freshBinding(),
+        WEB_ORIGIN: PORTAL,
+        AI_EXPECTED: "true",
+        AI: {
+          endLoans: async (seat: { profile: string }) => {
+            ended.push(seat.profile);
+            return { ok: true };
+          },
+          forgetGroup: async () => ({ ok: true }),
+        },
+        ...records,
+      } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1];
+      const later: Promise<unknown>[] = [];
+      let status = 0;
+      await captureLogs(async () => {
+        const res = await handler.fetch!(
+          new Request(
+            `https://api.example.com/api/organiser/weddings/wed_remove/hosts/${profile}`,
+            {
+              method: "DELETE",
+              headers: {
+                origin: PORTAL,
+                cookie: `__Host-cire_org_session=${token}`,
+                "cf-connecting-ip": "203.0.113.31",
+              },
+            },
+          ) as Parameters<NonNullable<typeof handler.fetch>>[0],
+          env,
+          { ...ctx, waitUntil: (promise) => void later.push(promise) },
+        );
+        status = res.status;
+        await Promise.all(later);
+      });
+      const rows = await DB_REALTIME.prepare(
+        "SELECT profile_id FROM ai_endings WHERE wedding_id = 'wed_remove' AND profile_id = ?",
+      )
+        .bind(profile)
+        .all<{ profile_id: string }>();
+      return { status, ended, waiting: rows.results.map((row) => row.profile_id) };
+    };
+
+    expect(
+      await remove("usr_remove_bound", { DELETION_RECORDS: memoryDeletionRecordBucket() }),
+    ).toEqual({ status: 200, ended: ["usr_remove_bound"], waiting: [] });
+    expect(await remove("usr_remove_unbound", {})).toEqual({
+      status: 200,
+      ended: [],
+      waiting: ["usr_remove_unbound"],
+    });
   });
 });
 
