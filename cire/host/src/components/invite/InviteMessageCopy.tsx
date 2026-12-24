@@ -5,6 +5,7 @@ import { toast } from "@shared/toast";
 import { Select } from "@shared/ui/ui/select";
 import {
   createEffect,
+  createMemo,
   createSignal,
   createUniqueId,
   For,
@@ -118,8 +119,16 @@ export default function InviteMessageCopy(props: InviteMessageCopyProps) {
         ? "No households to choose yet."
         : null;
   const chosen = () => households.find((row) => row.familyId === chosenId()) ?? null;
+  const sentInCache = createMemo(
+    () =>
+      new Set(
+        (householdsAccessor(props.weddingId)() ?? [])
+          .filter((row) => row.codeSharedAt !== null)
+          .map((row) => row.publicId),
+      ),
+  );
   const isSent = (row: OrganiserHouseholdRow) =>
-    row.codeSharedAt !== null || sentNow().has(row.publicId);
+    row.codeSharedAt !== null || sentNow().has(row.publicId) || sentInCache().has(row.publicId);
   const unsaved = () => asSent(props.draftLine) !== asSent(props.savedLine);
   const message = (line: string | null) =>
     buildInviteMessage({

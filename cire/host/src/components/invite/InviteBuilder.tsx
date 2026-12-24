@@ -69,6 +69,7 @@ import {
 import { frameLayout } from "./frame-layout";
 import FramePicker from "./FramePicker";
 import ImageField from "./ImageField";
+import InviteEmailReach from "./InviteEmailReach";
 import InviteMessageCopy from "./InviteMessageCopy";
 import {
   BACKDROP_BLUR_MAX,
@@ -1413,6 +1414,26 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 </Show>
                 {props.inviteMessageLinks}
               </SectionCard>
+
+              <Show when={props.canEdit}>
+                <SectionCard
+                  id="invite-email"
+                  legend="Invite email"
+                  hidden={props.view !== "codes"}
+                  description="Check who an invite email would reach, from the addresses on your guest list. It would hold the message above, with each household's own code."
+                >
+                  <Show when={messageOpened()}>
+                    <InviteEmailReach
+                      weddingId={props.weddingId}
+                      weddingName={props.weddingName}
+                      weddingSlug={props.weddingSlug}
+                      savedLine={d().inviteMessage ?? null}
+                      draftLine={draft.inviteMessage}
+                      codesRevision={props.codesRevision}
+                    />
+                  </Show>
+                </SectionCard>
+              </Show>
             </div>
           );
 

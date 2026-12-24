@@ -5,7 +5,11 @@ import {
   peekCachedGuests,
   setCachedGuests,
 } from "./guests-store";
-import { hasCachedHouseholds, invalidateHouseholds } from "./households-store";
+import {
+  hasCachedHouseholds,
+  invalidateHouseholds,
+  markCachedHouseholdShared,
+} from "./households-store";
 
 /** What a host is told when the code they just copied has been replaced. */
 export const CODE_CHANGED_MESSAGE =
@@ -21,15 +25,19 @@ type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 /**
  * Tell the API a household's invite message was just copied, so Guests →
- * Households shows it as sent. Both copy actions — the per-household one in
- * `GuestTable` and the one beside the message in the invite builder — come
- * through here. The route admits an owner or an editor; callers skip it for
- * anyone else rather than send a request that can only be refused.
+ * Households shows it as sent. Every copy action — the per-household one in
+ * `GuestTable`, the one beside the message in the invite builder and the ones on
+ * the households an invite email would not reach — comes through here. The
+ * route admits an owner or an editor; callers skip it for anyone else rather
+ * than send a request that can only be refused.
  *
  * The code that was copied goes with it: the server marks the household only
  * while it still has that code, and answers 409 once it has another. The cached
  * guest rows and households are stale then, and marked so; the caller reads its
  * list again and shows {@link CODE_CHANGED_MESSAGE}.
+ *
+ * The cached households take the server's time too, so the two lists of
+ * households on Invite → Codes show the same marks.
  *
  * Best-effort: it never throws — the copy has already happened.
  *
@@ -68,9 +76,10 @@ export async function markHouseholdShared(
   if (!res.ok) return "failed";
 
   const body = (await res.json().catch(() => null)) as { codeSharedAt?: unknown } | null;
+  const sharedAt = body?.codeSharedAt;
+  if (typeof sharedAt === "number") markCachedHouseholdShared(weddingId, familyId, sharedAt);
   const rows = peekCachedGuests(weddingId);
   if (!rows || !hasCachedGuests(weddingId)) return "marked";
-  const sharedAt = body?.codeSharedAt;
   if (typeof sharedAt === "number") {
     setCachedGuests(
       weddingId,

@@ -586,10 +586,12 @@ export const CIRE_ORGANISER = {
     },
   },
   /**
-   * Two households, Nguyen (whose code has been sent) and Patel, and two live
-   * unlock codes of one use each: `gold`, which the wedding already holds, and
-   * `crimson`, which raises it. `wrong` names no code. For redeeming a code,
-   * re-minting the family codes and deleting and restoring the wedding.
+   * Two households, Nguyen (whose code has been sent, and whose guest has an
+   * email address) and Patel (no address), and two live unlock codes of one use
+   * each: `gold`, which the wedding already holds, and `crimson`, which raises
+   * it. `wrong` names no code. For redeeming a code, checking who an invite email
+   * would reach, re-minting the family codes and deleting and restoring the
+   * wedding.
    */
   settings: {
     weddingId: "wed_e2e_settings",

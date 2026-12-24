@@ -2227,8 +2227,20 @@ function seedE2eSettings(db: TestDb, now: Date): void {
     .run();
   seatDevOwner(db, weddingId, "whost_e2e_settings_owner", now);
   const households = [
-    { id: "fam_e2e_settings_nguyen", code: "NGUYEN-E2E-ST01", name: "Nguyen", sent: true },
-    { id: "fam_e2e_settings_patel", code: "PATEL-E2E-ST02", name: "Patel", sent: false },
+    {
+      id: "fam_e2e_settings_nguyen",
+      code: "NGUYEN-E2E-ST01",
+      name: "Nguyen",
+      sent: true,
+      email: "linh.nguyen@e2e.test",
+    },
+    {
+      id: "fam_e2e_settings_patel",
+      code: "PATEL-E2E-ST02",
+      name: "Patel",
+      sent: false,
+      email: null,
+    },
   ];
   households.forEach((household, sortOrder) => {
     db.insert(schema.families)
@@ -2251,6 +2263,14 @@ function seedE2eSettings(db: TestDb, now: Date): void {
         sortOrder,
         createdAt: now,
         updatedAt: now,
+        ...(household.email && {
+          email: household.email,
+          emailHash: createHash("sha256").update(`${weddingId}:${household.email}`).digest("hex"),
+          emailSource: "organiser_attested" as const,
+          emailConsentAt: now,
+          emailConsentVersion: ORGANISER_EMAIL_ATTESTATION.version,
+          emailAttestedByOsnProfileId: DEV_OWNER_PROFILE_ID,
+        }),
       })
       .run();
   });

@@ -46,6 +46,22 @@ export function hasCachedHouseholds(weddingId: string): boolean {
   return !stale.has(weddingId) && cache.get(weddingId)?.households() != null;
 }
 
+/** Write the time a household's code was shared into the cached list, when that
+ *  list is loaded and fresh. A stale one is left for its next read. */
+export function markCachedHouseholdShared(
+  weddingId: string,
+  familyId: string,
+  codeSharedAt: number,
+): void {
+  if (!hasCachedHouseholds(weddingId)) return;
+  entryFor(weddingId).setHouseholds(
+    (rows) =>
+      rows?.map((row) =>
+        row.familyId === familyId ? Object.assign({}, row, { codeSharedAt }) : row,
+      ) ?? null,
+  );
+}
+
 /** Drop a wedding's cached households so the next read refetches. Call after a
  *  mutation that can change the roster — e.g. a change apply. */
 export function invalidateHouseholds(weddingId: string): void {

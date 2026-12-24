@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-import type { Page } from "@playwright/test";
+import type { Page, Response } from "@playwright/test";
 
 import { CIRE_ORGANISER, CLOCK_T0, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import {
@@ -320,6 +320,83 @@ function codeUses(codeId: string): string {
   return row ? `${row.used} used, ${row.redemptions} redemptions` : "no code";
 }
 
+async function inviteEmailSteps(
+  flow: Flow,
+  page: Page,
+  everyAnswered: Promise<Response>,
+  reachAnswer: () => Promise<Response>,
+): Promise<void> {
+  const card = page.locator("#invite-email");
+  const answer = card.getByRole("region", { name: "The email would reach" });
+  const noAddress = answer.getByRole("list", { name: "1 household has no email address" });
+
+  const every = await flow.step("see who an invite email to every household reaches", async () => {
+    const answered = await everyAnswered;
+    await expect(card.getByRole("radio", { name: "Every household (2)" })).toBeChecked();
+    await expect(
+      answer.getByText("1 of 2 households, 1 address. 1 household has no email address."),
+    ).toBeAttached();
+    await expect(noAddress.getByRole("listitem")).toHaveCount(1);
+    await expect(noAddress).toContainText("Patel");
+    await expect(noAddress).not.toContainText("Nguyen");
+    await expect(answer).not.toContainText("Email isn't set up yet.");
+    return { status: answered.status(), body: answered.request().postData() ?? "" };
+  });
+  flow.check("cire-api answers the preview", 200, every.status);
+  flow.check("the preview asks for every household", '{"households":"all"}', every.body);
+
+  await flow.step("screenshots of who an invite email reaches", async () => {
+    await page.mouse.move(0, 0);
+    await expect(page.locator(".ui-toast")).toHaveCount(0, { timeout: 20_000 });
+    for (const [width, height, device] of [
+      [1280, 720, "desktop"],
+      [390, 1600, "phone"],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await card.evaluate((node) => node.scrollIntoView({ block: "center" }));
+      for (const scheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await card.screenshot({
+          path: resolve(
+            SCREENSHOT_DIR,
+            `cire-checklist-holders--invite-email-${device}-${scheme}.png`,
+          ),
+          animations: "disabled",
+        });
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.emulateMedia({ colorScheme: "light" });
+  });
+
+  const one = await flow.step("untick Nguyen: the email reaches nobody", async () => {
+    const answered = reachAnswer();
+    await card.getByRole("checkbox", { name: /^Nguyen/ }).uncheck();
+    await expect(answer.getByText("1 of 2 households", { exact: false })).toHaveCount(0);
+    const response = await answered;
+    await expect(
+      answer.getByRole("paragraph").filter({
+        hasText: "This household would not get an invite email.",
+      }),
+    ).toBeVisible();
+    await expect(noAddress).toContainText("Patel");
+    return response.request().postData() ?? "";
+  });
+  flow.check(
+    "the preview asks for the one household picked",
+    JSON.stringify({ households: [SETTINGS.families[1]!.id] }),
+    one,
+  );
+  const logged = queryOne<{ n: number }>(
+    DB_FILES.cire,
+    `SELECT count(*) AS n FROM guest_comms_log l
+       JOIN guests g ON g.id = l.guest_id JOIN families f ON f.id = g.family_id
+      WHERE f.wedding_id = ?`,
+    SETTINGS.weddingId,
+  );
+  flow.check("the previews logged no email", 0, logged?.n ?? -1);
+}
+
 async function settingsSteps(flow: Flow, page: Page): Promise<void> {
   const planSection = page.getByRole("region", { name: "Plan", exact: true });
   const codeDialog = page.getByRole("dialog", { name: "Use a code" });
@@ -402,11 +479,17 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
   flow.check("redeemed on the suite clock", true, onSuiteClock(redeemed?.at));
 
   const remint = page.getByRole("button", { name: "Re-mint all codes" });
+  const reachAnswer = () =>
+    page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url() === `${SETTINGS_API}/invite-email/preview`,
+    );
+  const everyAnswered = reachAnswer();
   await flow.step("open the wedding's codes", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${SETTINGS.weddingId}/invite/codes`);
     await expect(remint).toBeEnabled({ timeout: 60_000 });
     await expect(page.getByRole("radio", { name: /^Simple/ })).toBeChecked();
   });
+  await inviteEmailSteps(flow, page, everyAnswered, reachAnswer);
 
   const warned = await flow.step(
     "re-mint: the owner is warned a sent code stops working",

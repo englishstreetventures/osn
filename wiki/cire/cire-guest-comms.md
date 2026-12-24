@@ -175,7 +175,7 @@ The first time in a UTC day that Resend refuses the email that follows a guest's
 
 ### The preview
 
-`POST /api/organiser/weddings/:weddingId/invite-email/preview` ([invite-email.ts](../../cire/api/src/routes/invite-email.ts)) tells an owner or an editor what the email would do. The body is `{ "households": "all" }` or a list of 1 to 5,000 household ids. It writes nothing. It is behind a limiter of its own, 60 a minute per organiser, before the role gate. An id that is no guest household of the wedding is left out of the answer.
+`POST /api/organiser/weddings/:weddingId/invite-email/preview` ([invite-email.ts](../../cire/api/src/routes/invite-email.ts)) tells an owner or an editor what the email would do. The body is `{ "households": "all" }` or a list of 1 to 5,000 household ids. It writes nothing. It is behind a limiter of its own, 60 a minute per organiser, before the role gate. An id that is no guest household of the wedding is left out of the answer. The host portal shows it on Invite → Codes, in the "Invite email" card ([[cire-invite-builder#Organiser UI]]).
 
 | Field | What it holds |
 |---|---|
@@ -323,6 +323,7 @@ The database also has an `email_confirmations` table and a `guests.email_confirm
 - `cire/api/tests/services/guest-comms.test.ts` holds the rules above, two sends at once and a send cut off between batches among them.
 - `cire/api/tests/services/guest-mail-limits.test.ts`, `guest-mail-waiting.test.ts` and `guest-mail-alert.test.ts` hold the limits, the wait and the alert; `cire/api/tests/routes/guest-email-mail.test.ts` holds the save's answer, given before the email goes.
 - `cire/api/tests/services/guest-comms-preview.test.ts` holds the preview: what each household is told, and pairs of weddings that differ only in something a host is not told, whose previews must be equal. `cire/api/tests/services/invite-mail.test.ts` sends the invitation and checks each logged message for its own household's code and no other. `cire/api/tests/routes/invite-email.test.ts` holds the route.
+- `cire/host/tests/components/invite/InviteEmailReach.dom.test.tsx` holds the card that shows the preview, `InviteEmailReach.browser.test.tsx` its layout with up to 400 households, and `tools/e2e/tests/flows/cire-checklist-holders.flow.ts` reads it against the real route.
 - `tools/e2e/tests/flows/cire-member-step.flow.ts` saves an address and follows the links in the emails that arrive.
 - `cire/api/tests/db/d1-integration.test.ts` runs the batches on Miniflare's D1, where each is one transaction.
 - `cire/api/tests/workerd/guest-comms-send.test.ts` runs a whole send on workerd; `guest-comms-send.measure.ts` beside it measures one.

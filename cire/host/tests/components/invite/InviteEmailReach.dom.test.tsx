@@ -158,7 +158,11 @@ function mount(setup: Setup = {}) {
 }
 
 const answer = () => screen.getByRole("region", { name: "The email would reach" });
-const answerText = () => answer().textContent?.replace(/\s+/g, " ") ?? "";
+const answerText = () => {
+  const drawn = answer().cloneNode(true) as HTMLElement;
+  for (const placeholder of drawn.querySelectorAll("[inert]")) placeholder.remove();
+  return drawn.textContent?.replace(/\s+/g, " ") ?? "";
+};
 const figure = (label: string) => within(answer()).getByText(label).previousElementSibling;
 const some = () => screen.getByRole("radio", { name: "Some households" });
 const every = () => screen.getByRole("radio", { name: /^Every household/ });
@@ -251,6 +255,20 @@ describe("what is asked", () => {
     expect(asked.at(-1)).toBe("all");
     click(some());
     expect(tick("Patel")).toHaveProperty("checked", true);
+  });
+
+  it("picks all but the one unticked while every household is picked", async () => {
+    mount();
+    await pass(LONG_ENOUGH);
+    expect(tick("Jones")).toHaveProperty("checked", true);
+    expect(screen.getByText("3 of 3 picked")).toBeTruthy();
+
+    click(tick("Jones"));
+    expect(some()).toHaveProperty("checked", true);
+    expect(tick("Jones")).toHaveProperty("checked", false);
+    expect(screen.getByText("2 of 3 picked")).toBeTruthy();
+    await pass(LONG_ENOUGH);
+    expect(asked).toEqual(["all", ["a", "c"]]);
   });
 
   it("keeps a pick that a search hides, and picks or clears only what the search shows", async () => {
@@ -570,7 +588,7 @@ describe("copying from the no-address list", () => {
     const text = writeText.mock.calls[0]![0];
     expect(text).toContain("Come to Goa!");
     expect(text).toContain("PATEL-KITE-c");
-    expect(text).toContain("https://guests.test/nadia-sam");
+    expect(text).toContain("https://guests.test/cire/invite?slug=nadia-sam");
     expect(toastSuccess).toHaveBeenCalledWith("Copied Patel's invite message");
     expect(marks().map(([url]) => url)).toEqual([`${WEDDING}/families/c/mark-shared`]);
     expect(noAddress()!.textContent).toContain("Sent");

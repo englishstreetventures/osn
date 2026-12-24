@@ -108,7 +108,7 @@ function expectNothingSpills() {
     .filter((el) => el.getBoundingClientRect().right > card.right + 0.5)
     .map((el) => `${el.tagName} ${el.textContent?.slice(0, 40)}`);
   expect(past).toEqual([]);
-  for (const list of screen.getAllByRole("list")) {
+  for (const list of screen.queryAllByRole("list")) {
     expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
   }
 }
@@ -167,6 +167,15 @@ describe("who an invite email would reach, drawn", () => {
     const { pick, answer } = await corners(1280);
     expect(answer.left).toBeGreaterThanOrEqual(pick.right);
     expect(Math.abs(answer.top - pick.top)).toBeLessThan(2);
+  });
+
+  it("draws the ticked list beside the answer for every household, and leaves it out on a phone", async () => {
+    await draw(12, 1280, 1000);
+    expect(screen.getAllByRole("checkbox")).toHaveLength(12);
+    cleanup();
+    __resetHouseholdsCache();
+    await draw(12, 390, 366);
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
   });
 
   it("gives every tick a 44px target on a phone, none over another", async () => {

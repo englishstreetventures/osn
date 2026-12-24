@@ -4025,9 +4025,36 @@ editing" once the preview has taken over, with no `aria-pressed`, and focus
 moves to the preview itself, a region named "Live preview". It draws no
 heading over the pane, whose first line, "Live invite preview", already names
 it (§3, An eyebrow over a heading).
-Codes holds the invite message and no guest-page preview, since nothing there
-edits the page; an owner sees the code style's re-mint above it, an editor the
-message alone.
+Codes holds the invite message and the "Invite email" card under it, and no
+guest-page preview, since nothing there edits the page; an owner sees the code
+style's re-mint above them, an editor the two cards alone.
+
+**The "Invite email" card is a question and its answer**
+(`InviteEmailReach.tsx`). "Pick households" and "The email would reach" are two
+regions under eyebrows: side by side from the builder's `@3xl`, five parts to
+six with a hairline between, and stacked below it with the hairline across. The
+pick stays where it is when the answer changes.
+
+- **The pick** is a native radio pair, "Every household (N)" and "Some
+  households", over the list of households as native ticks with a search and one
+  "Pick all" or "Clear all" button. While every household is picked, a wide card
+  shows the list ticked whole, so the column is never an empty half, and
+  unticking one picks all the others. A narrow card leaves the list out, so the
+  answer stands right under the choice.
+- **Every list scrolls inside itself**, at most `max-h-72` (`max-h-96` for the
+  wide pick), so 400 households make the card no taller than 20. Names and codes
+  wrap; none is cut.
+- **The figures are `Stat`s**, with no card of their own. The linked-account
+  figure carries "The email may not get to them", since cire may hold no address
+  for one and the hosts are not told which.
+- **The words say what an email would do**, never that one can be sent from
+  here, went or arrived. Nobody reached is a sentence, not three zeros.
+- **A new code since an earlier email is a warn `Notice`** over the list of
+  those households. A household with no address is no warning: it is a list with
+  the round copy action on each row and the "Sent" mark beside it.
+- **A new pick takes the old answer away at once**, and `HollowWait` holds the
+  figures' place until the next one. Nothing else moves: a tick is pressed many
+  times in a row, and a figure that slid or counted up would be read late.
 
 ### The stuck stack
 

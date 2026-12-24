@@ -1394,7 +1394,8 @@ endpoints; `@shared/toast` for feedback, `isAuthExpired` / `redirectToLogin` for
 | `invite/ImageField.tsx` | Upload/crop/remove per slot, inline per-slot errors, remove confirm lives in the builder |
 | `invite/FaqEditor.tsx` | The FAQ list: add/edit/delete (each an immediate API call), drag and keyboard reorder through `@shared/sortable`, the coalesced order save, the pending flag for the unsaved guard |
 | `invite/InviteMessageCopy.tsx` | The invite message's copy action, in Codes: its own `GET /households` read, the household picker, the composed-message preview, the copy and the mark-sent |
-| `lib/mark-shared.ts` | `markHouseholdShared` — the mark-sent POST both copy actions share, with the code that was copied, and the patch to the cached guest rows |
+| `invite/InviteEmailReach.tsx` | The "Invite email" card, in Codes: the pick of households and who an invite email would reach; its answer's types and words are in `lib/invite-reach.ts` |
+| `lib/mark-shared.ts` | `markHouseholdShared` — the mark-sent POST every copy action shares, with the code that was copied, and the patch to the cached guest rows and households |
 | `lib/unsaved-guard.ts` | Cross-component dirty registry; `OrganiserApp.setRoute` confirms before SPA navigation, unless the guard `keeps` the next route (the builder keeps every Invite view of its wedding) |
 
 **Structure: four views, one builder.** The Invite module's views are
@@ -1409,15 +1410,18 @@ below act on something visible; image + two crops, title/subtitle, tone, and
 the three hero-display sliders behind a "Hero display" disclosure), **Our
 story**, **Welcome**, **Events**, **FAQ** and **Closing**. Codes holds the
 copyable **Invite message** (not part of the guest page), with the owner's
-code-style re-mint (`RemintPanel`) above it. Codes draws no guest-page preview, since
-nothing there edits the page. `ModuleShell` mounts ONE builder
+code-style re-mint (`RemintPanel`) above it and the **Invite email** card
+under it. Codes draws no guest-page preview, since nothing there edits the
+page. `ModuleShell` mounts ONE builder
 while the module is Invite and hands it `view`; a move between views is a
 route change the builder's unsaved guard keeps, so the draft survives with no
 prompt. All four views are an editor's (owners and editors); only the re-mint
 is the owner's. The E2E flow `cire-checklist-holders` re-mints a seeded
 wedding's two households onto the simple style from Codes, after the warning
 that one household's code was sent, and checks in cire's database that both
-codes changed and neither counts as sent
+codes changed and neither counts as sent. Before it, the flow reads the Invite
+email card: one household with an address, one without, and nobody reached once
+the first is unticked
 ([`cire-checklist-holders.flow.ts`](../../tools/e2e/tests/flows/cire-checklist-holders.flow.ts)).
 
 **The invite message copies a household's message.** Under the first-line
@@ -1447,6 +1451,30 @@ so an organiser can send the message without leaving the Invite module:
 - **Roles.** The builder is editor-gated, so owners and editors copy, and either's
   copy marks the household sent. Selecting the preview selects the whole
   message, which is the way to copy it by hand when the clipboard refuses.
+
+**The Invite email card shows who an invite email would reach.** It sends
+nothing. An owner or editor picks every household or some of them, and
+`InviteEmailReach` asks `POST …/invite-email/preview`
+([[cire-guest-comms#The preview]]) and shows the answer: the households and
+addresses reached, the linked accounts, the households with no address, how
+many guests are left out by reason, and the households whose code was replaced
+after an earlier invite email. The look is in `cire/host/DESIGN.md` §The invite
+builder's two tiers.
+
+- **An answer belongs to one pick.** It is kept with a key made of the pick, the
+  re-mint count and the try, and drawn only while that key is the current one. A
+  new pick also aborts the request in flight.
+- **It asks by itself**, once Codes has been shown: at once for every household,
+  400 ms after the last tick for some, and never less than 1.1 s after the
+  request before it, so one tab stays under the route's 60 a minute.
+- **"Every household" goes as `"all"`**, never as the list the page holds, so a
+  household added since is counted. An answer that names a household the page
+  does not know, or leaves out one that was picked, reads the households again.
+- **Copying from a row** copies the message of the card above for that household,
+  marks it sent through `markHouseholdShared`, and waits while the first line is
+  unsaved. A household with no guests, or turned off, is named with no copy.
+- **Refusals.** A 401 goes to sign-in. A 429 and a failure offer "Try again"; a
+  403 says who may check.
 
 **The message points at the other place it comes from.** A household's
 message has two homes: Invite → Codes, where its first line is written beside
