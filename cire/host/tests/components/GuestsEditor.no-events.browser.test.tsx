@@ -184,30 +184,26 @@ describe("a guest invited to no event, among 300 households", () => {
     }
   });
 
-  it("the bar's controls never meet its sub-tabs, with 300 counted or none", async () => {
-    for (const [what, rows] of [
-      ["none", GUESTS_300],
-      ["300", guests300],
-    ] as const) {
-      await page.viewport(1280, 800);
-      const drawn = render({ module: "guests", sub: "edit" }, { ...FULL, guests: rows });
-      await loaded("edit");
-      for (const rem of [62, 61, 56, 52, 51, 45, 40, 39, 36, 20, 19]) {
-        for (const px of [rem * 16 + 1, rem * 16 - 1]) {
-          await panelTo(px);
-          await whenStill();
-          expectClear(`bar, ${what}, panel ${px}`);
-        }
-      }
-      for (const width of [1024, 900, 672, 390, 375, 360, 320]) {
-        document.querySelector<HTMLElement>("main")!.style.removeProperty("--page-max");
-        await page.viewport(width, 800);
+  it.each([
+    ["none", GUESTS_300],
+    ["300", guests300],
+  ] as const)("the bar's controls never meet its sub-tabs, with %s counted", async (what, rows) => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "edit" }, { ...FULL, guests: rows });
+    await loaded("edit");
+    for (const rem of [62, 61, 56, 52, 51, 45, 40, 39, 36, 20, 19]) {
+      for (const px of [rem * 16 + 1, rem * 16 - 1]) {
+        await panelTo(px);
         await whenStill();
-        expectClear(`bar, ${what}, window ${width}`);
-        expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
+        expectClear(`bar, ${what}, panel ${px}`);
       }
-      drawn.unmount();
-      __resetGuestsCache();
+    }
+    for (const width of [1024, 900, 672, 390, 375, 360, 320]) {
+      document.querySelector<HTMLElement>("main")!.style.removeProperty("--page-max");
+      await page.viewport(width, 800);
+      await whenStill();
+      expectClear(`bar, ${what}, window ${width}`);
+      expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
     }
   });
 });
