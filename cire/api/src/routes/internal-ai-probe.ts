@@ -52,7 +52,8 @@ const underLimit = async (limiter: RateLimiterBackend, ip: string): Promise<bool
  *
  * Refusals, in order: 404 unless `OSN_ENV` is `dev` or `local`; 501 while the
  * secret is unset or short; 401; 429 from the per-IP limiter; 400 for the
- * body; 502 with the Worker's reason. Mounted before the CSRF origin guard:
+ * body; 502 with the Worker's reason and the `callId`, which it may have
+ * charged. Mounted before the CSRF origin guard:
  * the call comes from a terminal, with no browser `Origin`.
  */
 export const createInternalAiProbeRoutes = ({
@@ -101,7 +102,9 @@ export const createInternalAiProbeRoutes = ({
           })
           .pipe(
             Effect.map(({ callId, paidBy }) => ({ callId, paidBy })),
-            Effect.catch(({ reason }) => Effect.sync(() => refuse(502, reason))),
+            Effect.catch(({ reason, callId }) =>
+              Effect.sync(() => ({ ...refuse(502, reason), callId })),
+            ),
           ),
       );
     },

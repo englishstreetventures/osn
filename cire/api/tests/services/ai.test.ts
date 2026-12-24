@@ -47,7 +47,7 @@ const call = (method: Method, binding: AiBinding | null, timeoutMs?: number) => 
 };
 
 const refusedWith = (method: Method, reason: AiRefused["reason"]) => ({
-  _tag: "AiRefused",
+  _tag: "AiRefused" as const,
   reason,
   callId: method === "run" ? expect.stringMatching(UUID) : null,
 });

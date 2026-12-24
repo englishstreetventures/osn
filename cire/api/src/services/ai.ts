@@ -28,8 +28,17 @@ const REFUSALS = [
 /** Why the Musubi AI Worker did not do a call, in its own words. */
 export type AiRefusal = (typeof REFUSALS)[number];
 
-/** A call that came to nothing. `unavailable` is also a Worker that is not bound, threw, did not answer in time, or answered outside its contract. */
-export class AiRefused extends Data.TaggedError("AiRefused")<{ readonly reason: AiRefusal }> {}
+/**
+ * A call that came to nothing. `unavailable` is also a Worker that is not
+ * bound, threw, did not answer in time, or answered outside its contract. The
+ * Worker may still charge a `run` that ended that way, so `callId` is the id it
+ * was sent under, for its caller to look up and never to log. Null for
+ * `whoPays`, which charges nothing.
+ */
+export class AiRefused extends Data.TaggedError("AiRefused")<{
+  readonly reason: AiRefusal;
+  readonly callId: string | null;
+}> {}
 
 const Refused = Schema.Struct({ ok: Schema.Literal(false), error: Schema.Literals(REFUSALS) });
 
@@ -56,6 +65,7 @@ type Answer<Ok> = (Ok & { readonly ok: true }) | (typeof Refused)["Type"];
 
 const calling = <Ok, Raw>(
   method: "run" | "whoPays",
+  callId: string | null,
   call: (() => Promise<Raw>) | null,
   answer: Schema.Codec<Answer<Ok>>,
   timeoutMs: number,
@@ -77,7 +87,7 @@ const calling = <Ok, Raw>(
     Effect.flatMap((answered) =>
       answered.ok
         ? Effect.succeed(answered)
-        : Effect.fail(new AiRefused({ reason: answered.error })),
+        : Effect.fail(new AiRefused({ reason: answered.error, callId })),
     ),
   );
 };
@@ -99,13 +109,20 @@ export const createAiClient = (
       const callId = crypto.randomUUID();
       return calling(
         "run",
+        callId,
         binding && (() => binding.run({ ...input, callId })),
         RunAnswer,
         timeoutMs,
       ).pipe(Effect.map(({ output, paidBy }) => ({ callId, output, paidBy })));
     }).pipe(Effect.withSpan("cire.ai.run", { attributes: { feature: input.feature } })),
   whoPays: (input: AiWhoPaysInput): Effect.Effect<{ readonly paidBy: AiPaidBy }, AiRefused> =>
-    calling("whoPays", binding && (() => binding.whoPays(input)), WhoPaysAnswer, timeoutMs).pipe(
+    calling(
+      "whoPays",
+      null,
+      binding && (() => binding.whoPays(input)),
+      WhoPaysAnswer,
+      timeoutMs,
+    ).pipe(
       Effect.map(({ paidBy }) => ({ paidBy })),
       Effect.withSpan("cire.ai.who_pays", { attributes: { feature: input.feature } }),
     ),
