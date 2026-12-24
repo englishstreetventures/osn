@@ -325,6 +325,29 @@ describe("the right of a row: counts and plans", () => {
     });
   }
 
+  it("keeps the space in a count while its characters change", async () => {
+    await page.viewport(1280, 800);
+    const setCounts = mountRail("crimson");
+    await document.fonts.ready;
+    const due = (shown: string) => ({
+      ...COUNTS,
+      checklist: { shown, spoken: `${shown} within 14 days` },
+    });
+    setCounts(due("99 due"));
+    const count = countOf(row(/^Checklist/))!;
+    const settled = async () => {
+      await Promise.all(count.getAnimations({ subtree: true }).map((a) => a.finished));
+      await expect.poll(() => count.querySelector(".rail-count-new")).toBeNull();
+      return width(count);
+    };
+    const atRest = await settled();
+    setCounts(due("100 due"));
+    expect(count.querySelectorAll(".rail-count-new")).toHaveLength(7);
+    const changing = width(count);
+    expect(changing).toBeCloseTo(await settled(), 1);
+    expect(changing).toBeGreaterThan(atRest);
+  });
+
   it("fits every name beside its plan or its largest count on the narrow rail, on the label's baseline", async () => {
     localStorage.setItem(RAIL_PREFERENCE_KEY, "expanded");
     await page.viewport(1000, 800);

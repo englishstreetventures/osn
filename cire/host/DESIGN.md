@@ -4140,7 +4140,8 @@ message alone.
 A long view keeps what it is about on screen while its rows scroll by. Under
 the top bar, layers hold at the top of the window, each one's top at the foot
 of the one above. On a laptop the whole stack, top bar included, is at most
-220px; on a phone, 200px (both asserted in `GuestsStack.browser.test.tsx`).
+220px; on a phone, 200px (both asserted in `GuestsStack.browser.test.tsx`). From
+155rem of frame the bars are a size up and it is 222px.
 
 | Layer                              | `top`                   | z   | Ground                                                |
 | ---------------------------------- | ----------------------- | --- | ----------------------------------------------------- |

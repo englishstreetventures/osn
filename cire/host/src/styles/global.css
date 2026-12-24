@@ -1499,6 +1499,7 @@
 
 @utility rail-count-new {
   display: inline-block;
+  white-space: pre;
   animation: rail-count-in var(--dur-count) var(--ease-out) both;
 }
 

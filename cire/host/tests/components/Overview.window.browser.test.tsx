@@ -156,7 +156,7 @@ function route(wedding: Wedding = {}) {
 const strip = () => document.querySelector<HTMLElement>("[data-overview-strip]")!;
 const bodyParts = () =>
   [...document.querySelector(".overview-body")!.children].flatMap((el) =>
-    getComputedStyle(el).display === "contents" ? [...el.children] : [el],
+    getComputedStyle(el).display === "contents" ? Array.from(el.children) : [el],
   );
 const stripWords = () => strip().textContent!.replaceAll(/\s+/g, " ").trim();
 const footOfPage = () =>
