@@ -4,7 +4,7 @@ import { createEffect, createSignal, untrack } from "solid-js";
 
 import { minorToInput, parseMinor } from "../../lib/money";
 import { optionalLabel } from "../../lib/optional-label";
-import { currencyWords } from "../../lib/place-words";
+import { currencyStays } from "../../lib/place-words";
 import { CURRENCY_LOCKED } from "../../lib/settings-refusals";
 import type { WeddingSettings } from "../../lib/settings-store";
 import CurrencySelect from "../CurrencySelect";
@@ -96,20 +96,21 @@ function SizeForm(props: SetupPageProps & { saved: WeddingSettings }) {
     if ((minor === null && budget.trim() !== "") || unreadable(form, "budget")) {
       return refuse("budget", "Enter an amount, like 40000.");
     }
-    const answers = session.changed(
+    const changed = session.changed(
       { guestCountEstimate: count, budgetTotalMinor: minor, currency },
       saved,
     );
+    const answers =
+      typeof changed.budgetTotalMinor === "number" ? { ...changed, currency } : changed;
 
     void save.run("go", () =>
       session.goOn(async () => {
         const failed = await session.saveAny(answers);
         if (failed?.code !== CURRENCY_LOCKED) return failed;
-        type("currency", saved.currency);
-        refuse(
-          "currency",
-          `Your currency stays in ${currencyWords(saved.currency)}, because money gifts are already on.`,
-        );
+        await session.reread();
+        const { currency: held } = session.profile() ?? saved;
+        type("currency", held);
+        refuse("currency", currencyStays(held));
         return "stay";
       }),
     );

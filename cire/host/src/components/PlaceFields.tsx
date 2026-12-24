@@ -2,7 +2,7 @@ import { Field } from "@shared/ui/ui/field";
 
 import CountryField, { type CountryFieldProps } from "./CountryField";
 import CurrencySelect from "./CurrencySelect";
-import { CURRENCY_HINT } from "./PlaceFieldsHeld";
+import { COUNTRY_HINT, COUNTRY_LABEL, CURRENCY_HINT } from "./PlaceFieldsHeld";
 
 interface PlaceFieldsProps extends Pick<CountryFieldProps, "onUnmatched" | "refused" | "disabled"> {
   country: string | null;
@@ -19,6 +19,8 @@ export default function PlaceFields(props: PlaceFieldsProps) {
   return (
     <>
       <CountryField
+        label={COUNTRY_LABEL}
+        hint={COUNTRY_HINT}
         value={props.country}
         onChange={props.onCountry}
         onUnmatched={props.onUnmatched}

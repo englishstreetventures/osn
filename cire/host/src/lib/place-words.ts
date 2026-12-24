@@ -113,6 +113,10 @@ export function currencyWords(code: string): string {
   return name && name !== code ? `${name} (${code})` : code;
 }
 
+/** What setup says when money gifts have locked the wedding's currency. */
+export const currencyStays = (code: string): string =>
+  `Money gifts are turned on, so your currency stays in ${currencyWords(code)}.`;
+
 /** Where a couple seem to be based, and what said so. */
 export interface PlaceGuess {
   country: string;

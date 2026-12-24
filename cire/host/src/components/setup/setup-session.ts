@@ -40,6 +40,7 @@ import {
   readAnswers,
   saveAnswers,
   type SetupAnswers,
+  type SetupSave,
 } from "./setup-saves";
 
 const PLANS_WAIT_MS = 3_000;
@@ -50,6 +51,7 @@ const WAVE_WAIT_MS = 1_500;
 interface Attempt {
   landed: boolean;
   sent: ReadonlySet<unknown>;
+  asStart?: boolean;
 }
 
 /** What the portal lends setup. */
@@ -206,15 +208,19 @@ export interface SetupSession {
   /**
    * For Skip: puts back what this page was drawn with, of the answers it has tried
    * to save. It reads what is saved now first, and leaves an answer that is no
-   * longer one this page sent; where that cannot be read it leaves them all.
+   * longer one this page sent, and a budget whose money is not; where that cannot
+   * be read it leaves them all.
    */
   putBack: (drawn: SetupAnswers) => Promise<NotSaved | null>;
-  /** Whether this page has tried to save this answer, and it may have landed. */
-  tried: (answer: keyof SetupAnswers) => boolean;
+  /** Reads into `profile` what is saved now, which may be a save whose answer was
+   *  lost. A read that fails leaves what there is. */
+  reread: () => Promise<void>;
+  /** The same, only where a save of this page may have been lost that way. */
+  rereadLost: () => Promise<void>;
   /** Saves answers and moves nothing; `goOn` is given it as its work. */
-  save: (answers: SetupAnswers) => Promise<NotSaved | null>;
+  save: (answers: SetupSave) => Promise<NotSaved | null>;
   /** The same, sending nothing where there is no answer to send. */
-  saveAny: (answers: SetupAnswers) => Promise<NotSaved | null>;
+  saveAny: (answers: SetupSave) => Promise<NotSaved | null>;
   /**
    * A page's press: `work` saves its answers, then the next page is recorded and
    * shown; from the last page setup finishes instead. Anything the press waits
@@ -476,13 +482,26 @@ export function createSetupSession(
     void readProfile();
   }
 
-  async function save(answers: SetupAnswers): Promise<NotSaved | null> {
+  async function reread(): Promise<void> {
+    const press = finishing;
+    const read = await readAnswers(authFetch, id()!);
+    if (read.ok && !press?.signal.aborted) setProfile(read.profile);
+  }
+
+  async function rereadLost(): Promise<void> {
+    if ([...attempts.values()].some(({ landed }) => !landed)) await reread();
+  }
+
+  async function save(answers: SetupSave): Promise<NotSaved | null> {
     const weddingId = id()!;
-    const sent = Object.keys(answers) as (keyof SetupAnswers)[];
+    const { startingCurrency, ...own } = answers;
+    const asStart = startingCurrency !== undefined;
+    const values: SetupAnswers = asStart ? { currency: startingCurrency.to, ...own } : own;
+    const sent = Object.keys(values) as (keyof SetupAnswers)[];
     const before = new Map(attempts);
     for (const answer of sent) {
-      const values = new Set(before.get(answer)?.sent).add(answers[answer]);
-      attempts.set(answer, { landed: false, sent: values });
+      const tried = new Set(before.get(answer)?.sent).add(values[answer]);
+      attempts.set(answer, { landed: false, sent: tried, asStart });
     }
     const saved = await saveAnswers(authFetch, weddingId, answers, finishing?.signal);
     if (!saved.ok) {
@@ -495,7 +514,7 @@ export function createSetupSession(
       return saved;
     }
     for (const answer of sent) {
-      attempts.set(answer, { landed: true, sent: new Set([answers[answer]]) });
+      attempts.set(answer, { landed: true, sent: new Set([values[answer]]), asStart });
     }
     setProfile(saved.profile);
     const { displayName, slug } = saved.profile;
@@ -503,7 +522,7 @@ export function createSetupSession(
     return null;
   }
 
-  const saveAny = async (answers: SetupAnswers) =>
+  const saveAny = async (answers: SetupSave) =>
     Object.keys(answers).length > 0 ? save(answers) : null;
 
   function changed(onPage: SetupAnswers, drawn: SetupAnswers): SetupAnswers {
@@ -520,15 +539,24 @@ export function createSetupSession(
     if (!read.ok || press?.signal.aborted) return null;
     const { profile: held } = read;
     setProfile(held);
-    const mine = keys.filter((key) => {
-      const value = held[key] ?? null;
-      return value !== (drawn[key] ?? null) && attempts.get(key)!.sent.has(value);
-    });
-    const answers: SetupAnswers = Object.fromEntries(mine.map((key) => [key, drawn[key]]));
-    const failed = await saveAny(answers);
-    if (failed?.code !== CURRENCY_LOCKED) return failed;
-    const { currency: _locked, ...rest } = answers;
-    return saveAny(rest);
+    const isMine = (key: keyof SetupAnswers) =>
+      attempts.get(key)?.sent.has(held[key] ?? null) === true;
+    const isTheirMoney = held.currency !== drawn.currency && !isMine("currency");
+    const mine = keys.filter(
+      (key) =>
+        (held[key] ?? null) !== (drawn[key] ?? null) &&
+        isMine(key) &&
+        !(key === "budgetTotalMinor" && isTheirMoney),
+    );
+    const undo: SetupAnswers = Object.fromEntries(mine.map((key) => [key, drawn[key]]));
+    const { currency: _currency, budgetTotalMinor: _budget, ...unpriced } = undo;
+    const hasBudget = typeof undo.budgetTotalMinor === "number";
+    const { currency = hasBudget ? drawn.currency : undefined, ...rest } = undo;
+    if (currency === undefined) return saveAny(rest);
+    const asStart = attempts.get("currency")?.asStart === true;
+    const startingCurrency = { from: held.currency, to: currency };
+    const failed = await save({ ...rest, ...(asStart ? { startingCurrency } : { currency }) });
+    return failed?.code === CURRENCY_LOCKED ? saveAny(hasBudget ? unpriced : rest) : failed;
   }
 
   async function plansAreSold(): Promise<boolean> {
@@ -873,7 +901,8 @@ export function createSetupSession(
     create,
     changed,
     putBack,
-    tried: (answer) => attempts.has(answer),
+    reread,
+    rereadLost,
     save,
     saveAny,
     goOn,

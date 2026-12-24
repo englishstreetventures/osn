@@ -64,7 +64,7 @@ describe("the size page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Open your dashboard" }));
     await setupHasHidden(SEALED_MS);
     expect(api.writes()).toEqual([
-      'PUT /weddings/wed_a/settings {"guestCountEstimate":120,"budgetTotalMinor":4000000}',
+      'PUT /weddings/wed_a/settings {"guestCountEstimate":120,"budgetTotalMinor":4000000,"currency":"AUD"}',
       DONE,
     ]);
   });
@@ -83,6 +83,24 @@ describe("the size page", () => {
     fireEvent.click(button("Continue"));
     await question("Which plan suits you?");
     expect(api.world.profile).toMatchObject({ guestCountEstimate: 90, budgetTotalMinor: 500000 });
+  });
+
+  it("saves a budget in the money it was typed in, though a co-owner has changed that since", async () => {
+    const api = await open({}, BOTH_PLANS);
+    api.world.profile = { ...api.world.profile, currency: "JPY" };
+    type(budget(), "40000");
+    fireEvent.click(button("Continue"));
+    await question("Which plan suits you?");
+    expect(api.world.profile).toMatchObject({ currency: "AUD", budgetTotalMinor: 4_000_000 });
+  });
+
+  it("leaves a co-owner's money when no budget goes, or an empty one", async () => {
+    const api = await open({ budgetTotalMinor: 100_000 }, BOTH_PLANS);
+    api.world.profile = { ...api.world.profile, currency: "JPY" };
+    type(budget(), "");
+    fireEvent.click(button("Continue"));
+    await question("Which plan suits you?");
+    expect(api.world.profile).toMatchObject({ currency: "JPY", budgetTotalMinor: null });
   });
 
   it.each([
@@ -153,9 +171,26 @@ describe("the size page", () => {
     fireEvent.change(currency(), { target: { value: "GBP" } });
     type(guests(), "90");
     fireEvent.click(button("Continue"));
-    expect(await screen.findByText(/money gifts are already on/)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Money gifts are turned on, so your currency stays in Australian dollars (AUD).",
+      ),
+    ).toBeTruthy();
     expect(currency().value).toBe("AUD");
     expect(guests().value).toBe("90");
+  });
+
+  it("puts back the money a co-owner has since turned gifts on in", async () => {
+    const api = await open({}, BOTH_PLANS);
+    api.world.profile = { ...api.world.profile, currency: "GBP" };
+    api.next("PUT", /settings/, () => json({ error: "currency_locked_by_cash_gifts" }, 409));
+    type(budget(), "40000");
+    fireEvent.click(button("Continue"));
+    expect(await screen.findByText(/stays in British pounds/)).toBeTruthy();
+    expect(currency().value).toBe("GBP");
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    await question("Which plan suits you?");
+    expect(api.world.profile).toMatchObject({ currency: "GBP", budgetTotalMinor: 4_000_000 });
   });
 
   it("keeps a saved currency that is not on the list on offer", async () => {
@@ -223,6 +258,28 @@ describe("Skip, after a save that landed and a step that was not saved", () => {
     await skip();
     expect(api.world.profile).toMatchObject({ guestCountEstimate: 200, budgetTotalMinor: 7 });
     expect(api.count("PUT", /settings/)).toBe(1);
+  });
+
+  it("leaves a budget whose money a co-owner has changed since", async () => {
+    const api = await open({ budgetTotalMinor: 100_000 }, BOTH_PLANS);
+    api.next("PUT", /onboarding/, () => json({}, 500));
+    type(budget(), "2000");
+    fireEvent.click(button("Continue"));
+    await screen.findByRole("alert");
+    api.world.profile = { ...api.world.profile, currency: "JPY" };
+    await skip();
+    expect(api.world.profile).toMatchObject({ currency: "JPY", budgetTotalMinor: 200_000 });
+  });
+
+  it("puts a budget back with the money it was in", async () => {
+    const api = await open({ budgetTotalMinor: 100_000 }, BOTH_PLANS);
+    api.next("PUT", /onboarding/, () => json({}, 500));
+    fireEvent.change(currency(), { target: { value: "JPY" } });
+    fireEvent.click(button("Continue"));
+    await screen.findByRole("alert");
+    expect(api.world.profile).toMatchObject({ currency: "JPY", budgetTotalMinor: 1000 });
+    await skip();
+    expect(api.world.profile).toMatchObject({ currency: "AUD", budgetTotalMinor: 100_000 });
   });
 
   it("puts nothing back when what is saved now cannot be read", async () => {

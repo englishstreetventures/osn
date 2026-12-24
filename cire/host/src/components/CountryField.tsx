@@ -1,6 +1,7 @@
 import { currencyOf } from "@cire/places";
 import Combobox from "@cire/ui/combobox";
 import { Field } from "@shared/ui/ui/field";
+import type { JSX } from "@solidjs/web";
 
 import { placeName } from "../lib/place-names";
 import { placeCalled, searchPlaces } from "../lib/place-words";
@@ -14,6 +15,8 @@ const offered = (typed: string) =>
   }));
 
 export interface CountryFieldProps {
+  label: JSX.Element;
+  hint?: string;
   /** An ISO 3166 code, or null for none. */
   value: string | null;
   onChange: (country: string | null) => void;
@@ -30,7 +33,11 @@ export interface CountryFieldProps {
  *  row's end. Empty is an answer. */
 export default function CountryField(props: CountryFieldProps) {
   return (
-    <Field label="Country" errors={props.refused ? [COUNTRY_UNKNOWN_WORDS] : undefined}>
+    <Field
+      label={props.label}
+      hint={props.hint}
+      errors={props.refused ? [COUNTRY_UNKNOWN_WORDS] : undefined}
+    >
       {(field) => (
         <Combobox
           {...field}

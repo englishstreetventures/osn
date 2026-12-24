@@ -188,7 +188,7 @@ describe("the desk", () => {
 
   it("prints the country on a stamp once it is chosen, and an envelope for each guest", async () => {
     open("country");
-    await userEvent.fill(await screen.findByRole("combobox", { name: "Country" }), "France");
+    await userEvent.fill(await screen.findByRole("combobox", { name: /^Country/ }), "France");
     await userEvent.keyboard("{Enter}");
     await waitFor(() =>
       expect(part("sc-stamp").querySelector(".sc-st:not([data-gone])")?.textContent).toBe("FRANCE"),

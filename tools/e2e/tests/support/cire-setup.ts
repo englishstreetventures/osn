@@ -119,7 +119,7 @@ export async function setUpWedding(flow: Flow, page: Page): Promise<void> {
     rowOf(weddingId)?.onboarding_step ?? "none",
   );
 
-  const country = setup.getByRole("combobox", { name: "Country", exact: true });
+  const country = setup.getByRole("combobox", { name: /^Country/ });
   const money = setup.locator("#setup-money");
   const guessed = await flow.step(
     "setup: skip the partner, and find a country guessed",

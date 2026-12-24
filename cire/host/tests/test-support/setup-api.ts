@@ -66,6 +66,13 @@ export interface World {
   purchase: { status: string; tier: PaidTier };
 }
 
+type SettingsBody = Partial<WeddingSettings> & { startingCurrency?: { from: string; to: string } };
+
+function settle(now: WeddingSettings, { startingCurrency, ...sent }: SettingsBody) {
+  const moves = now.currency === startingCurrency?.from && now.budgetTotalMinor === null;
+  return { ...now, ...(moves && { currency: startingCurrency!.to }), ...sent };
+}
+
 /** cire's API as setup sees it: it keeps what it is sent, and can be told to answer once otherwise. */
 export class FakeApi {
   readonly asked: Asked[] = [];
@@ -131,7 +138,7 @@ export class FakeApi {
       case "GET /settings":
         return json({ wedding: world.profile });
       case "PUT /settings":
-        world.profile = { ...world.profile, ...body };
+        world.profile = settle(world.profile, body);
         this.change(found.id, { displayName: world.profile.displayName });
         return json({ wedding: world.profile });
       case "PUT /onboarding":

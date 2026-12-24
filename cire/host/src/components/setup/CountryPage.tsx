@@ -1,7 +1,14 @@
 import { currencyOf } from "@cire/places";
 import { createEffect, createSignal, Show, untrack } from "solid-js";
 
-import { currencyWords, guessPlace, placeInSentence, startCurrency } from "../../lib/place-words";
+import { optionalLabel } from "../../lib/optional-label";
+import {
+  currencyStays,
+  currencyWords,
+  guessPlace,
+  placeInSentence,
+  startCurrency,
+} from "../../lib/place-words";
 import { CURRENCY_LOCKED } from "../../lib/settings-refusals";
 import type { WeddingSettings } from "../../lib/settings-store";
 import CountryField from "../CountryField";
@@ -25,7 +32,10 @@ export default function CountryPage(props: SetupPageProps) {
   return (
     <div class={PAGE_CLASS}>
       <Question session={props.session} heading="Where are you based?">
-        <p>This sets the currency for your budget. You can change it there too.</p>
+        <p>
+          This sets the currency for your budget. You can change the currency when you set the
+          budget.
+        </p>
       </Question>
       <Answers session={props.session}>
         {(saved) => <CountryForm session={props.session} saved={saved} />}
@@ -58,9 +68,10 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
     currencyAfterCountry({ saved: now(), country: to, guess: guess?.country ?? null, firstVisit });
 
   const money = () => {
-    if (locked()) {
-      return `Money gifts are already on, so your budget stays in ${currencyWords(now().currency)}.`;
+    if (unmatched() !== null) {
+      return "Choose a country from the list, or clear this to leave it for now.";
     }
+    if (locked()) return currencyStays(now().currency);
     const place = country();
     if (place === null) return "You can leave this empty and choose a currency with your budget.";
     const currency = moved(place) ?? now().currency;
@@ -70,9 +81,11 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
     return `We cannot show the currency of ${placeInSentence(place)} yet, so your budget will start in ${currencyWords(own)}. You can change it with your budget.`;
   };
 
-  const send = async (answers: SetupAnswers, currency: string | null) => {
+  const send = async (answers: SetupAnswers, to: string | null) => {
+    const currency = moved(to);
     if (currency === null || locked()) return session.saveAny(answers);
-    const failed = await session.save({ ...answers, currency });
+    const startingCurrency = { from: now().currency, to: currency };
+    const failed = await session.save({ ...answers, startingCurrency });
     if (failed?.code !== CURRENCY_LOCKED) return failed;
     const again = await session.saveAny(answers);
     if (again) return again;
@@ -88,8 +101,12 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
     }
     const to = country();
     const answers = session.changed({ country: to }, { country: savedCountry });
-    const currency = moved(to) ?? (session.tried("currency") ? now().currency : null);
-    void save.run("go", () => session.goOn(() => send(answers, currency)));
+    void save.run("go", () =>
+      session.goOn(async () => {
+        await session.rereadLost();
+        return send(answers, to);
+      }),
+    );
   };
 
   const skip = () =>
@@ -97,7 +114,7 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
       session.goOn(async () => {
         const failed = await session.putBack({ country: savedCountry, currency: saved.currency });
         if (failed) return failed;
-        return send({}, firstVisit ? moved(now().country ?? null) : null);
+        return firstVisit ? send({}, now().country ?? null) : null;
       }),
     );
 
@@ -112,6 +129,7 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
     >
       <div class="flex flex-col gap-3">
         <CountryField
+          label={optionalLabel("Country")}
           value={country()}
           describedBy="setup-money"
           onUnmatched={(text) => {
@@ -131,7 +149,7 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
           aria-live="polite"
           class={LINE_CLASS}
         >
-          <Show when={guessing()}>
+          <Show when={guessing() && unmatched() === null}>
             We guessed from your device’s {guessed?.from}, so change it if it is wrong.{" "}
           </Show>
           {money()}

@@ -446,7 +446,8 @@ describe("SettingsPanel", () => {
   });
 
   describe("where they are based, and their currency", () => {
-    const country = () => screen.findByRole<HTMLInputElement>("combobox", { name: "Country" });
+    const country = () =>
+      screen.findByRole<HTMLInputElement>("combobox", { name: "Where you are based" });
     const currency = () => screen.findByRole<HTMLSelectElement>("combobox", { name: "Currency" });
 
     function sent(call: number) {
@@ -464,6 +465,7 @@ describe("SettingsPanel", () => {
       await openAsOwner(PROFILE);
       expect((await country()).value).toBe("New Zealand");
       expect((await currency()).value).toBe("AUD");
+      expect(screen.getByText("Changing this does not change your currency.")).toBeTruthy();
       await chooseCountry("France");
       expect((await currency()).value).toBe("AUD");
       await saveAnswered({ ...PROFILE, country: "FR" });
@@ -528,11 +530,12 @@ describe("SettingsPanel", () => {
         <SettingsPanel exportPage={EXPORT_PAGE} weddingId="wed_1" tier="gold" canManage={false} />
       ));
       const place = await screen.findByDisplayValue(name);
-      expect(place).toBe(screen.getByRole("textbox", { name: "Country" }));
+      expect(place).toBe(screen.getByRole("textbox", { name: "Where you are based" }));
       expect((place as HTMLInputElement).readOnly).toBe(true);
       const money = screen.getByRole<HTMLInputElement>("textbox", { name: "Currency" });
       expect([money.value, money.readOnly]).toEqual(["AUD Australian Dollar", true]);
       expect(screen.queryByRole("combobox")).toBeNull();
+      expect(screen.queryByText(/Changing this/)).toBeNull();
     });
 
     it("lets an owner who becomes a co-host save the RSVP-by date over text that named no country", async () => {

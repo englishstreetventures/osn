@@ -140,6 +140,16 @@ export type SetupAnswers = Partial<
   >
 >;
 
+/** Money for setup to give the wedding: the API takes it only while the wedding
+ *  still holds `from` and has no budget, and saves the rest either way. */
+export interface StartingCurrency {
+  from: string;
+  to: string;
+}
+
+/** What one save of setup sends. */
+export type SetupSave = SetupAnswers & { startingCurrency?: StartingCurrency };
+
 /** Reads the answers saved so far, for setup alone: a read sent before a save may
  *  answer after it, so only a save writes to the settings the dashboard reads. */
 export async function readAnswers(
@@ -151,11 +161,12 @@ export async function readAnswers(
 
 /** Saves the answers given and leaves the rest. The profile that comes back also
  *  goes to the settings and the budget the dashboard reads, so it shows no old
- *  number, and a checklist already read is read again for a new month. One that `signal` stops is a save that was lost. */
+ *  number, and a checklist already read is read again for a new month. One that
+ *  `signal` stops is a save that was lost. */
 export async function saveAnswers(
   authFetch: AuthFetch,
   weddingId: string,
-  answers: SetupAnswers,
+  answers: SetupSave,
   signal?: AbortSignal,
 ): Promise<{ ok: true; profile: WeddingSettings } | NotSaved> {
   const path = weddingPath(weddingId, "/settings");

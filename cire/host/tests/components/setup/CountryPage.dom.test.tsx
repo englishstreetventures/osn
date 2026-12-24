@@ -40,12 +40,14 @@ afterEach(() => {
   resetPortal();
 });
 
-const country = () => screen.getByRole<HTMLInputElement>("combobox", { name: "Country" });
+const country = () => screen.getByRole<HTMLInputElement>("combobox", { name: /^Country/ });
 async function pick(name: string) {
   fireEvent.input(country(), { target: { value: name } });
   if (name !== "") fireEvent.click(await screen.findByRole("option", { name }));
 }
 const GO_ON = 'PUT /weddings/wed_a/onboarding {"step":"month"}';
+const moving = (from: string, to: string, based?: string) =>
+  `PUT /weddings/wed_a/settings ${JSON.stringify({ country: based, startingCurrency: { from, to } })}`;
 
 async function open(over = {}, step: "country" | "size" = "country") {
   const api = openPortal("/#/w/wed_a/setup/country", {
@@ -53,7 +55,7 @@ async function open(over = {}, step: "country" | "size" = "country") {
     profile: profile(over),
   });
   await question("Where are you based?");
-  await screen.findByRole("combobox", { name: "Country" });
+  await screen.findByRole("combobox", { name: /^Country/ });
   return api;
 }
 
@@ -66,10 +68,7 @@ describe("the country page", () => {
     expect(screen.getByText(/Your budget will be in British pounds/i)).toBeTruthy();
     fireEvent.click(button("Continue"));
     await question("When is it?");
-    expect(api.writes()).toEqual([
-      'PUT /weddings/wed_a/settings {"country":"GB","currency":"GBP"}',
-      GO_ON,
-    ]);
+    expect(api.writes()).toEqual([moving("AUD", "GBP", "GB"), GO_ON]);
   });
 
   it("drops the word on guessing once a country is chosen", async () => {
@@ -83,7 +82,7 @@ describe("the country page", () => {
     const api = await open();
     fireEvent.click(button("Skip for now"));
     await question("When is it?");
-    expect(api.writes()).toEqual(['PUT /weddings/wed_a/settings {"currency":"GBP"}', GO_ON]);
+    expect(api.writes()).toEqual([moving("AUD", "GBP"), GO_ON]);
   });
 
   it("changes nothing when it is skipped on a later visit", async () => {
@@ -102,6 +101,25 @@ describe("the country page", () => {
     fireEvent.click(button("Continue"));
     await question("When is it?");
     expect(api.writes()[0]).toBe('PUT /weddings/wed_a/settings {"country":null}');
+  });
+
+  it("asks for a country from the list, and names no money, while the text is none", async () => {
+    await open();
+    fireEvent.input(country(), { target: { value: "atlantis" } });
+    expect(
+      await screen.findByText("Choose a country from the list, or clear this to leave it for now."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/We guessed/)).toBeNull();
+    expect(screen.queryByText(/Your budget will be/)).toBeNull();
+    fireEvent.input(country(), { target: { value: "" } });
+    expect(await screen.findByText(/You can leave this empty/)).toBeTruthy();
+  });
+
+  it("says that the country may be left out", async () => {
+    await open();
+    expect(document.querySelector(`label[for="${country().id}"]`)?.textContent).toBe(
+      "Country (optional)",
+    );
   });
 
   it("describes the field by what the country does to their money", async () => {
@@ -134,7 +152,11 @@ describe("the country page", () => {
     api.next("PUT", /settings/, () => json({ error: "currency_locked_by_cash_gifts" }, 409));
     await pick("United Kingdom");
     fireEvent.click(button("Continue"));
-    expect(await screen.findByText(/stays in Australian dollars/)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Money gifts are turned on, so your currency stays in Australian dollars (AUD).",
+      ),
+    ).toBeTruthy();
     expect(api.world.profile).toMatchObject({ country: "GB", currency: "AUD" });
     expect(api.count("PUT", /onboarding/)).toBe(0);
     fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
@@ -149,7 +171,7 @@ describe("the country page", () => {
       profile: old,
     });
     await question("Where are you based?");
-    await screen.findByRole("combobox", { name: "Country" });
+    await screen.findByRole("combobox", { name: /^Country/ });
     expect(country().value).toBe("");
     fireEvent.click(button("Continue"));
     await question("When is it?");
@@ -216,7 +238,59 @@ describe("the country page", () => {
     expect(country().value).toBe("United Kingdom");
     fireEvent.click(button("Continue"));
     await question("When is it?");
-    const answers = 'PUT /weddings/wed_a/settings {"country":"GB","currency":"GBP"}';
-    expect(api.writes()).toEqual([answers, GO_ON, answers, GO_ON]);
+    expect(api.writes()).toEqual([
+      moving("AUD", "GBP", "GB"),
+      GO_ON,
+      'PUT /weddings/wed_a/settings {"country":"GB"}',
+      GO_ON,
+    ]);
+    expect(api.world.profile.currency).toBe("GBP");
+  });
+
+  describe("when a co-owner has saved a budget since the page was drawn", () => {
+    async function withTheirBudget() {
+      place.zone = "America/New_York";
+      const api = await open();
+      const theirs = { country: "GB", currency: "GBP", budgetTotalMinor: 4_000_000 };
+      api.world.profile = { ...api.world.profile, ...theirs };
+      return api;
+    }
+
+    it("saves the country and leaves the budget its money", async () => {
+      const api = await withTheirBudget();
+      fireEvent.click(button("Continue"));
+      await question("When is it?");
+      expect(api.world.profile).toMatchObject({
+        country: "US",
+        currency: "GBP",
+        budgetTotalMinor: 4_000_000,
+      });
+    });
+
+    it("leaves it all on Skip for now", async () => {
+      const api = await withTheirBudget();
+      fireEvent.click(button("Skip for now"));
+      await question("When is it?");
+      expect(api.world.profile).toMatchObject({
+        country: "GB",
+        currency: "GBP",
+        budgetTotalMinor: 4_000_000,
+      });
+    });
+  });
+
+  it("moves the money on from a save that landed with its answer lost", async () => {
+    const api = await open();
+    api.next("PUT", /settings/, () => {
+      api.world.profile = { ...api.world.profile, country: "GB", currency: "GBP" };
+      throw new TypeError("Failed to fetch");
+    });
+    await pick("United Kingdom");
+    fireEvent.click(button("Continue"));
+    await screen.findByRole("alert");
+    await pick("France");
+    fireEvent.click(button("Continue"));
+    await question("When is it?");
+    expect(api.world.profile).toMatchObject({ country: "FR", currency: "EUR" });
   });
 });

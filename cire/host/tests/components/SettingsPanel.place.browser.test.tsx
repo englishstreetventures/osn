@@ -52,12 +52,12 @@ async function openSettings(canManage = true) {
       : routed(input, init),
   );
   renderOrganiserPage({ module: "settings", sub: "wedding", canManage });
-  await screen.findByRole(canManage ? "combobox" : "textbox", { name: "Country" });
+  await screen.findByRole(canManage ? "combobox" : "textbox", { name: "Where you are based" });
   await screen.findByDisplayValue("United Kingdom");
 }
 
 const rect = (el: Element) => el.getBoundingClientRect();
-const country = () => screen.getByRole("combobox", { name: "Country" });
+const country = () => screen.getByRole("combobox", { name: "Where you are based" });
 
 const pictures = (name: string) =>
   pictureEach(name, {

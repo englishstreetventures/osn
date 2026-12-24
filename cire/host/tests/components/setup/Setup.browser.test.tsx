@@ -116,12 +116,12 @@ describe("going through setup", () => {
   it("saves the answers, then the step, and focuses the next question", async () => {
     const api = at(wed("country"), { weddings: [inSetup("country")] });
     await focused("Where are you based?");
-    await userEvent.fill(await screen.findByRole("combobox", { name: "Country" }), "uk");
+    await userEvent.fill(await screen.findByRole("combobox", { name: /^Country/ }), "uk");
     await userEvent.keyboard("{Enter}");
     await press("Continue");
     await focused("When is it?");
     expect(api.writes()).toEqual([
-      'PUT /weddings/wed_a/settings {"country":"GB","currency":"GBP"}',
+      'PUT /weddings/wed_a/settings {"country":"GB","startingCurrency":{"from":"AUD","to":"GBP"}}',
       'PUT /weddings/wed_a/onboarding {"step":"month"}',
     ]);
   });
@@ -246,7 +246,7 @@ describe("going through setup", () => {
   it("saves the country a name typed and left means", async () => {
     const api = at(wed("country"), { weddings: [inSetup("country")] });
     await focused("Where are you based?");
-    await userEvent.fill(await screen.findByRole("combobox", { name: "Country" }), "England");
+    await userEvent.fill(await screen.findByRole("combobox", { name: /^Country/ }), "England");
     button("Continue").focus();
     await userEvent.keyboard("{Enter}");
     await focused("When is it?");
@@ -261,7 +261,7 @@ describe("going through setup", () => {
         profile: profile({ country: "AU" }),
       });
       await focused("Where are you based?");
-      const country = await screen.findByRole<HTMLInputElement>("combobox", { name: "Country" });
+      const country = await screen.findByRole<HTMLInputElement>("combobox", { name: /^Country/ });
       await userEvent.fill(country, typed);
       await press("Continue");
       const alert = await frame().findByRole("alert");
@@ -270,7 +270,10 @@ describe("going through setup", () => {
       expect(country.getAttribute("aria-invalid")).toBe("true");
       expect(country.value).toBe(typed);
       expect(document.activeElement).toBe(country);
-      expect(frame().getByText(/Your budget will be in Australian dollars/)).toBeTruthy();
+      expect(
+        frame().getByText("Choose a country from the list, or clear this to leave it for now."),
+      ).toBeTruthy();
+      expect(frame().queryByText(/Your budget will be/)).toBeNull();
       expect(hash()).toBe("#/w/wed_a/setup/country");
       expect(api.writes()).toEqual([]);
       await userEvent.fill(country, "uk");
@@ -287,7 +290,7 @@ describe("going through setup", () => {
       profile: profile({ country: "AU" }),
     });
     await focused("Where are you based?");
-    await userEvent.fill(await screen.findByRole("combobox", { name: "Country" }), "atlantis");
+    await userEvent.fill(await screen.findByRole("combobox", { name: /^Country/ }), "atlantis");
     await press("Skip for now");
     await focused("When is it?");
     expect(api.writes()).toEqual(['PUT /weddings/wed_a/onboarding {"step":"month"}']);
@@ -296,7 +299,7 @@ describe("going through setup", () => {
   it("puts the country back on Escape after a refusal, and stays", async () => {
     at(wed("country"), { weddings: [inSetup("size")], profile: profile({ country: "AU" }) });
     await focused("Where are you based?");
-    const country = await screen.findByRole<HTMLInputElement>("combobox", { name: "Country" });
+    const country = await screen.findByRole<HTMLInputElement>("combobox", { name: /^Country/ });
     await userEvent.fill(country, "atlantis");
     await press("Continue");
     await frame().findByRole("alert");
@@ -312,7 +315,7 @@ describe("going through setup", () => {
   it("closes the list of countries on Escape and stays", async () => {
     at(wed("country"), { weddings: [inSetup("country")] });
     await focused("Where are you based?");
-    const country = await screen.findByRole("combobox", { name: "Country" });
+    const country = await screen.findByRole("combobox", { name: /^Country/ });
     await userEvent.fill(country, "ire");
     await screen.findByRole("option", { name: "Ireland" });
     await userEvent.keyboard("{Escape}");
@@ -392,7 +395,7 @@ describe("the button under the country", () => {
       const api = at(wed("country"), { weddings: [inSetup("country")] });
       await focused("Where are you based?");
       expect(await screen.findByText(/We guessed from your device/)).toBeTruthy();
-      await userEvent.fill(await screen.findByRole("combobox", { name: "Country" }), "uk");
+      await userEvent.fill(await screen.findByRole("combobox", { name: /^Country/ }), "uk");
       await screen.findByRole("option", { name: "United Kingdom" });
       await pressLow(button("Continue"), kind);
       await focused("When is it?");
@@ -404,7 +407,7 @@ describe("the button under the country", () => {
     await page.viewport(width, 844);
     at(wed("country"), { weddings: [inSetup("country")] });
     await focused("Where are you based?");
-    const country = await screen.findByRole("combobox", { name: "Country" });
+    const country = await screen.findByRole("combobox", { name: /^Country/ });
     const { top } = button("Continue").getBoundingClientRect();
     for (const name of ["Sierra Leone", "Bosnia & Herzegovina", "United Kingdom", "Uganda"]) {
       // oxlint-disable-next-line no-await-in-loop

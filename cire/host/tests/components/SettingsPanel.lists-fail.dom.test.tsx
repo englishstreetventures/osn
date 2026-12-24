@@ -63,13 +63,13 @@ describe("Settings, where the lists of countries and currencies did not load", (
   it("tells an owner to reload, and shows both in words", async () => {
     await open(true);
     expect(await screen.findByText(RELOAD)).toBeTruthy();
-    expect((await text("Country")).value).toBe("United Kingdom");
+    expect((await text("Where you are based")).value).toBe("United Kingdom");
     expect((await text("Currency")).value).toBe("GBP British Pound");
   });
 
   it("tells a co-host nothing of it, and shows both in words", async () => {
     await open(false);
-    expect((await text("Country")).value).toBe("United Kingdom");
+    expect((await text("Where you are based")).value).toBe("United Kingdom");
     expect((await text("Currency")).value).toBe("GBP British Pound");
     await expect(import("../../src/components/PlaceFields")).rejects.toThrow(/mocking a module/);
     expect(screen.queryByText(RELOAD)).toBeNull();

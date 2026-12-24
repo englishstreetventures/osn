@@ -390,7 +390,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
 
             <Show
               when={props.canManage}
-              fallback={<PlaceFieldsHeld country={country()} currency={currency()} />}
+              fallback={<PlaceFieldsHeld isReadOnly country={country()} currency={currency()} />}
             >
               <Errored
                 fallback={
