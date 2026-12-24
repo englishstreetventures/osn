@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.44
+
+### Patch Changes
+
+- 216a349: A run with a failed flow writes `failed-flows.txt`, one line a flow, and CI's warning about a suite that passed on its second run names them.
+
 ## 0.3.43
 
 ### Patch Changes
