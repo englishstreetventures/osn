@@ -22,6 +22,7 @@
         "$TURBO_ROOT$/musubi/infra/package.json",
         "$TURBO_ROOT$/shared/db-utils/src/**",
         "$TURBO_ROOT$/shared/db-utils/package.json",
+        "$TURBO_ROOT$/shared/dev-urls/src/index.ts",
         "$TURBO_ROOT$/shared/infra/src/**",
         "$TURBO_ROOT$/shared/infra/package.json",
         "$TURBO_ROOT$/shared/observability/src/**",
