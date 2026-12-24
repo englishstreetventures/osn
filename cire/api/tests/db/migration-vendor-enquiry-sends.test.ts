@@ -30,6 +30,9 @@ interface Enquiry {
   emailedAt?: number;
   unclaimedEmailedAt?: number;
   failedAt?: number;
+  status?: "open" | "quoted" | "closed";
+  chatId?: string;
+  pendingBody?: string;
 }
 
 const CREATED_AT = 1_000;
@@ -48,8 +51,9 @@ function seedEnquiry(db: Database, w: string, name: string, enquiry: Enquiry = {
   ).run(`ven_${id}`, w, `dv_${name}`);
   db.query(
     `INSERT INTO vendor_enquiries (id, wedding_id, directory_vendor_id, vendor_id, routing, email_attempts,
-       email_due_at, emailed_at, unclaimed_emailed_at, email_failed_at, created_by, last_message_at, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'usr_a', ?11, ?11, ?12)`,
+       email_due_at, emailed_at, unclaimed_emailed_at, email_failed_at, created_by, last_message_at, created_at, updated_at,
+       status, zap_chat_id, pending_body)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'usr_a', ?11, ?11, ?12, ?13, ?14, ?15)`,
   ).run(
     `enq_${id}`,
     w,
@@ -63,6 +67,9 @@ function seedEnquiry(db: Database, w: string, name: string, enquiry: Enquiry = {
     enquiry.failedAt ?? null,
     CREATED_AT,
     UPDATED_AT,
+    enquiry.status ?? "open",
+    enquiry.chatId ?? null,
+    enquiry.pendingBody ?? null,
   );
 }
 
@@ -121,6 +128,9 @@ const CASES: ReadonlyArray<{ name: string; enquiry: Enquiry; emailAt: number | n
   { name: "never_tried", enquiry: { routing: "email", dueAt: 6_000 }, emailAt: null },
   { name: "thread", enquiry: {}, emailAt: null },
   { name: "tried_then_moved_to_a_thread", enquiry: { attempts: 1 }, emailAt: null },
+  { name: "quoted_in_a_chat", enquiry: { status: "quoted", chatId: "chat_1" }, emailAt: null },
+  { name: "closed", enquiry: { status: "closed" }, emailAt: null },
+  { name: "waiting_for_a_chat", enquiry: { pendingBody: "Hello" }, emailAt: null },
 ];
 
 describe("migration vendor_enquiry_sends", () => {
@@ -137,6 +147,17 @@ describe("migration vendor_enquiry_sends", () => {
         email_at: emailAt,
       })).toSorted((a, b) => (a.directory_vendor_id < b.directory_vendor_id ? -1 : 1)),
     );
+  });
+
+  it("records an enquiry of a deleted wedding that can still be restored", () => {
+    const db = migrated((before) => {
+      seedWedding(before, "wed");
+      seedEnquiry(before, "wed", "a");
+      before.exec("UPDATE weddings SET deleted_at = 6000 WHERE id = 'wed'");
+    });
+    expect(sends(db)).toEqual([
+      { wedding_id: "wed", directory_vendor_id: "dv_a", opened_at: CREATED_AT, email_at: null },
+    ]);
   });
 
   it("holds one row for a wedding and a listing", () => {

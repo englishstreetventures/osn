@@ -15,7 +15,9 @@ CREATE TABLE `vendor_enquiry_sends` (
 CREATE INDEX `vendor_enquiry_sends_wedding_opened_idx` ON `vendor_enquiry_sends` (`wedding_id`,`opened_at`);--> statement-breakpoint
 -- `email_at` is the later of the two emails the mail service is known to have
 -- taken. An email enquiry with a try behind it and none taken holds no time of
--- that try, so it gets `updated_at`, which each try sets.
+-- that try, so it gets `updated_at`. Each try sets that, and so do other writes,
+-- so it is no earlier than the last try: the next email may be held back too
+-- long, never too short.
 INSERT INTO `vendor_enquiry_sends` (`wedding_id`, `directory_vendor_id`, `opened_at`, `email_at`)
 SELECT `wedding_id`, `directory_vendor_id`, `created_at`,
   CASE WHEN `routing` = 'email' AND `email_attempts` > 0 AND `emailed_at` IS NULL THEN `updated_at`
