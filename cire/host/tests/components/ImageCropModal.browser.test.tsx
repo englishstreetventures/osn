@@ -877,7 +877,7 @@ function spokenBy(dialog: HTMLDialogElement) {
 
 const ringed = () => getComputedStyle(selection(), "::after").outlineStyle === "solid";
 
-const edge = () => {
+const boxOutline = () => {
   const { outlineStyle, outlineWidth, outlineColor, outlineOffset } = getComputedStyle(selection());
   return { outlineStyle, outlineWidth, outlineColor, outlineOffset };
 };
@@ -906,13 +906,13 @@ describe("the crop box after a mouse press", () => {
       const heard = spokenBy(dialog);
       const [from, top] = [boxNow(), dialog.scrollTop];
       const at = { x: centre(boxRect()).x, y: Math.round(boxRect().top + 12) };
-      const atRest = edge();
+      const atRest = boxOutline();
       await mouse("mousePressed", at);
       await mouse("mouseReleased", at);
       await twoFrames();
       expect(document.activeElement).toBe(selection());
       expect(ringed()).toBe(false);
-      expect(edge()).toEqual(atRest);
+      expect(boxOutline()).toEqual(atRest);
       expect(boxNow()).toEqual(from);
       expect(dialog.scrollTop).toBe(top);
       expect(document.scrollingElement!.scrollTop).toBe(0);
