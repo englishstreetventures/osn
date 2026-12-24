@@ -1,6 +1,7 @@
 ---
 "@cire/api": patch
 "@cire/db": patch
+"@tools/e2e": patch
 ---
 
 The vendor, enquiry, claim, session, account link and guest email tables hold their times as `Temporal.Instant`, through the `instant` column. A stored time keeps its value, and so do the answers, links and exports made from it.
