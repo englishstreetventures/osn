@@ -145,7 +145,7 @@ describe("the operator's alert that guest email is failing", () => {
               code: "E_SENDER_NOT_VERIFIED",
             }),
           )
-        : Promise.resolve({}),
+        : Promise.resolve({ messageId: "sent" }),
     );
     const logs = await captureLogs(async () => {
       await mailOnce(db, quotaSpent, channel);
@@ -210,7 +210,7 @@ describe("the operator's alert that guest email is failing", () => {
     expect(got).toEqual([]);
   });
 
-  it.each<[string, () => Promise<unknown>]>([
+  it.each<[string, () => Promise<{ messageId: string }>]>([
     ["never answers", () => new Promise(() => {})],
     [
       "throws",
