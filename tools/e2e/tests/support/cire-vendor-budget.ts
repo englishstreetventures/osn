@@ -261,8 +261,8 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   });
   flow.check("cire-api deletes the vendor", 200, removed.status);
   flow.check(
-    "the line names nobody, and offers only the vendor who is left",
-    `No vendor, ${CIRE_ORGANISER.enquiries.open.name}`,
+    "the line names nobody, and offers only the vendors who are left",
+    `No vendor, ${CIRE_ORGANISER.enquiries.open.name}, ${CIRE_ORGANISER.enquiries.waiting.name}`,
     removed.offered,
   );
   flow.check(

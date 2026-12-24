@@ -642,9 +642,22 @@ describe("VendorEnquiryThread", () => {
     it("names a colleague, marks the reader's own reply after hers, and names nobody for the couple", async () => {
       mockGetEnquiryMessages.mockResolvedValue(
         read(
-          makeMessage({ id: "c", side: "vendor", mine: true, senderName: "Ana", body: "Mine" }),
-          makeMessage({ id: "b", side: "vendor", senderName: "Priya Raman", body: "Hers" }),
-          makeMessage({ id: "a", body: "Theirs" }),
+          makeMessage({
+            id: "c",
+            side: "vendor",
+            mine: true,
+            senderName: "Ana",
+            body: "Mine",
+            createdAt: Date.now(),
+          }),
+          makeMessage({
+            id: "b",
+            side: "vendor",
+            senderName: "Priya Raman",
+            body: "Hers",
+            createdAt: Date.now() - 1000,
+          }),
+          makeMessage({ id: "a", body: "Theirs", createdAt: Date.now() - 2000 }),
         ),
       );
       render(() => <Thread />);

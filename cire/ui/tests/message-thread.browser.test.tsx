@@ -2,7 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { createSignal, flush, Loading } from "solid-js";
 import "@testing-library/jest-dom/vitest";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import { cardClass } from "../src/card";
@@ -594,6 +594,8 @@ describe("MessageThread under a pointer and a finger", () => {
   });
 
   it("opens the info 2px right of the point and 2px below it", async () => {
+    onTestFinished(() => page.viewport(414, 896));
+    await page.viewport(1280, 896);
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const first = row("Is the barn free on 14 March?");
     first.dispatchEvent(

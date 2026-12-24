@@ -7,6 +7,7 @@
 "@cire/landing": patch
 "@zap/api": minor
 "@zap/db": minor
+"@zap/infra": patch
 "@tools/e2e": patch
 "@tools/lab": patch
 ---

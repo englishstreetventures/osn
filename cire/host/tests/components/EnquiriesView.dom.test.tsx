@@ -405,13 +405,18 @@ describe("EnquiriesView", () => {
   it("shows a sent reply without re-reading the thread", async () => {
     const EnquiriesView = await importComponent();
     setCachedEnquiries("wed_1", [makeItem()]);
-    const earlier = makeMessage({ id: "msg_old", body: "We have your date free." });
+    const earlier = makeMessage({
+      id: "msg_old",
+      body: "We have your date free.",
+      createdAt: Date.now() - 1000,
+    });
     const sent = makeMessage({
       id: "msg_new",
       side: "couple",
       mine: true,
       senderName: null,
       body: "Wonderful, please send a quote.",
+      createdAt: Date.now(),
     });
     authFetch.mockImplementation(async (_url: string, init?: RequestInit) =>
       init?.method === "POST"
