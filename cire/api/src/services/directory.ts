@@ -538,7 +538,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
               .returning({ name: directoryVendors.name }),
             db
               .update(vendorClaims)
-              .set({ expiresAt: new Date(0) })
+              .set({ expiresAt: epochSecondsToInstant(0) })
               .where(
                 and(
                   inArray(vendorClaims.directoryVendorId, listingId),

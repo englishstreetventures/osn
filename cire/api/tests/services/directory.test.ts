@@ -1275,7 +1275,7 @@ describe("a claim held for an operator", () => {
   it("refuses the save of an org that also owns a listing, and changes neither listing", async () => {
     const db = db0();
     const { dvId } = await held(db);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(directoryVendors)
       .values({
         id: "dv_owned",

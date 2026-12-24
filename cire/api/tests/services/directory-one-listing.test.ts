@@ -7,6 +7,7 @@ import {
   vendorClaims,
   vendors,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq, isNull } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -42,7 +43,7 @@ function setup() {
   const run = <A, E>(effect: Effect.Effect<A, E, DbService>) =>
     Effect.runPromise(effect.pipe(Effect.provideService(DbService, db)));
   const addListing = (id: string, org: { ownerOrgId?: string; reviewOrgId?: string }) => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(directoryVendors)
       .values({ id, name: "Rival Listing", ...org, createdAt: now, updatedAt: now })
       .run();
@@ -95,7 +96,7 @@ describe("one listing per organisation", () => {
 
   it("refuses a claim when the organisation gains a listing before the claim is recorded", async () => {
     const { db, run, addListing, listings } = setup();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(vendors)
       .values({
         id: "ven_claimed",

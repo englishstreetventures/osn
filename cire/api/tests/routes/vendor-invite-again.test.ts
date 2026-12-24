@@ -9,6 +9,7 @@ import {
 } from "@cire/db";
 import { EmailError, EmailService, makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -50,6 +51,13 @@ afterEach(() => {
   setSystemTime();
 });
 
+const dateOf = (at: Temporal.Instant) => new Date(at.epochMilliseconds);
+const dated = (claim: typeof vendorClaims.$inferSelect) => ({
+  ...claim,
+  createdAt: dateOf(claim.createdAt),
+  expiresAt: dateOf(claim.expiresAt),
+  consumedAt: claim.consumedAt && dateOf(claim.consumedAt),
+});
 const later = (ms: number) => setSystemTime(new Date(Date.now() + ms));
 
 function setup({
@@ -93,8 +101,8 @@ function setup({
         name: "Hillside Flowers",
         category: "florals",
         email: "crm@hillside.example",
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
         ...over,
       })
       .run();
@@ -106,8 +114,8 @@ function setup({
         id,
         name: "Hillside Flowers",
         email: FIRST,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
         ...over,
       })
       .run();
@@ -168,9 +176,9 @@ function setup({
   const listing = () => {
     const [only, ...others] = db.select().from(directoryVendors).all();
     expect(others).toEqual([]);
-    return only!;
+    return { ...only!, createdAt: dateOf(only!.createdAt), updatedAt: dateOf(only!.updatedAt) };
   };
-  const claims = () => db.select().from(vendorClaims).all();
+  const claims = () => db.select().from(vendorClaims).all().map(dated);
   const stored = () => ({
     vendors: db.select().from(vendors).all(),
     listings: db.select().from(directoryVendors).all(),
@@ -338,7 +346,7 @@ describe("sending a vendor's invite again", () => {
     later(8 * DAY_MS);
     await Effect.runPromise(
       maintenanceSweeps
-        .sweepExpiredVendorClaims(new Date())
+        .sweepExpiredVendorClaims(Temporal.Now.instant())
         .pipe(Effect.provideService(DbService, s.db)),
     );
     expect(s.claims()).toEqual([]);
@@ -448,7 +456,7 @@ describe("a vendor that cannot be invited again", () => {
     const s = setup();
     s.addVendor("ven_a");
     await s.list("ven_a");
-    s.db.update(vendorClaims).set({ consumedAt: new Date() }).run();
+    s.db.update(vendorClaims).set({ consumedAt: Temporal.Now.instant() }).run();
 
     later(59 * SECOND_MS);
     await s.refusesWithoutTrace(() => s.invite("ven_a"), 409, NOT_INVITABLE);

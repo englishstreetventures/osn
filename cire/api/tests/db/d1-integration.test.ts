@@ -3058,8 +3058,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         name: "Seed Florals",
         category: "florals",
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       });
     const held = async (email: string) => {
       const listings = await db
@@ -3149,8 +3149,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         name: "Again Florals",
         category: "florals",
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       });
       return run(
         directory.seedFromCrm(BOOTSTRAP_WEDDING_ID, id, {
@@ -3219,7 +3219,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       );
       await spent.promise;
       const before = await stored();
-      expect(before.claims.map((row) => row.consumedAt)).toEqual([expect.any(Date)]);
+      expect(before.claims.map((row) => row.consumedAt)).toEqual([expect.any(Temporal.Instant)]);
 
       const refused = await send(db, "ven_again_claimed", SECOND);
 

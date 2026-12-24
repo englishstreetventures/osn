@@ -16,6 +16,7 @@ import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import { createDirectoryService } from "../../src/services/directory";
 import { appRequest, beforeStatement, jsonBody, setTier } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 
 const VENDORS = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/vendors`;
@@ -61,8 +62,8 @@ function setup() {
         directoryVendorId,
         name: `Vendor ${id}`,
         category: "florals",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     return id;

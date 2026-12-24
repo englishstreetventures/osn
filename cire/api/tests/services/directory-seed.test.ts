@@ -7,6 +7,7 @@ import {
   vendorClaims,
   vendors,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -19,7 +20,7 @@ describe("directoryService.seedFromCrm rows", () => {
   it("writes each field to its own column, and leaves the rest of the vendor alone", async () => {
     const db = createDb(":memory:");
     seedDb(db);
-    const added = new Date("2026-01-05T00:00:00Z");
+    const added = Temporal.Instant.from("2026-01-05T00:00:00Z");
     const vendor = {
       id: "ven_seed",
       weddingId: BOOTSTRAP_WEDDING_ID,
@@ -83,7 +84,7 @@ describe("directoryService.seedFromCrm rows", () => {
       createdAt: expect.any(Date),
       updatedAt: expect.any(Date),
     });
-    const at = listing!.createdAt.getTime();
+    const at = listing!.createdAt.epochMilliseconds;
     expect(at).toBeGreaterThanOrEqual(from);
     expect(at).toBeLessThanOrEqual(until);
     expect(listing!.updatedAt.getTime()).toBe(at);
