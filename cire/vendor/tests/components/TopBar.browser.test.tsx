@@ -139,6 +139,8 @@ describe("the vendor top bar", () => {
       const trigger = screen.getByRole("button", { name: "Account menu" }).getBoundingClientRect();
       expect(trigger.right).toBeLessThanOrEqual(390);
       const enquiries = screen.getByRole("button", { name: "Enquiries" });
+      const strip = enquiries.closest("[class*='overflow-x-auto']")!.getBoundingClientRect();
+      expect(strip.width, "the strip shows most of a view's word").toBeGreaterThanOrEqual(150);
       enquiries.scrollIntoView({ inline: "nearest" });
       expect(enquiries.getBoundingClientRect().right).toBeLessThanOrEqual(trigger.left);
       expect(document.scrollingElement!.scrollLeft).toBe(0);
