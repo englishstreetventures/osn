@@ -1,4 +1,4 @@
-import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
+import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
@@ -17,6 +17,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 import ChecklistView from "../../src/components/ChecklistView";
 import { __resetEventsCache, type EventRow } from "../../src/lib/events-store";
 import { __resetHostsCache, type HostSeat } from "../../src/lib/hosts-store";
+import { __resetSettingsCache } from "../../src/lib/settings-store";
 import {
   __resetTasksCache,
   readTaskList,
@@ -118,6 +119,7 @@ const json = (body: unknown, status = 200) =>
 function answering() {
   authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url.endsWith("/events")) return json(EVENTS);
+    if (url.endsWith("/settings")) return json({}, 500);
     if (url.endsWith("/hosts"))
       return json({ hosts: SEATS, total: SEATS.length, peopleLimit: null });
     const write = /\/tasks\/([^/]+)$/.exec(url);
@@ -152,7 +154,14 @@ function checklist(canEdit = true) {
   ));
 }
 
-const rowOf = (title: string) => screen.getByRole("checkbox", { name: title }).closest("li")!;
+const titled = (title: string) => new RegExp(`^${title}`);
+const rowOf = (title: string) => screen.getByRole("button", { name: titled(title) }).closest("li")!;
+async function openTask(title: string) {
+  (await screen.findByRole("button", { name: titled(title) })).click();
+  await screen.findByRole("group", { name: "Who" });
+  await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
+  return triggerFor(title);
+}
 const triggerFor = (title: string) =>
   screen.getByRole("button", { name: new RegExp(`time for ${title}`) });
 
@@ -209,7 +218,10 @@ function wordsIn(root: Element): HTMLElement[] {
 }
 
 async function openFor(title: string) {
-  triggerFor(title).click();
+  (
+    screen.queryByRole("button", { name: new RegExp(`time for ${title}`) }) ??
+    (await openTask(title))
+  ).click();
   const dialog = await screen.findByRole("dialog", { name: "Set task time" });
   await Promise.all(dialog.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {})));
   return dialog;
@@ -240,6 +252,7 @@ beforeEach(() => {
   __resetTasksCache();
   __resetHostsCache();
   __resetEventsCache();
+  __resetSettingsCache();
   authFetch.mockReset();
   answering();
 });
@@ -250,12 +263,12 @@ afterEach(async () => {
   await commands.emulateMedia({ reducedMotion: "no-preference", forcedColors: "none" });
 });
 
-function paint(property: "border-top-color" | "color", value: string) {
+function paint(colour: string) {
   const probe = document.createElement("span");
   probe.style.setProperty("border-top-style", "solid");
-  probe.style.setProperty(property, value);
+  probe.style.setProperty("border-top-color", colour);
   document.body.append(probe);
-  const painted = getComputedStyle(probe).getPropertyValue(property);
+  const painted = getComputedStyle(probe).borderTopColor;
   probe.remove();
   return painted;
 }
@@ -276,8 +289,7 @@ describe("the time popover on a short screen", () => {
     it(`stays on ${name}, scrolls its fields and keeps Save in view`, async () => {
       await page.viewport(width, height);
       checklist();
-      await screen.findByTestId("tasks-day_of");
-      const trigger = triggerFor("Bring the rings");
+      const trigger = await openTask("Bring the rings");
       document.documentElement.scrollTop += trigger.getBoundingClientRect().top - height / 2;
       const dialog = await openFor("Bring the rings");
       const panel = dialog.getBoundingClientRect();
@@ -301,42 +313,39 @@ describe("the time popover on a short screen", () => {
   }
 });
 
-describe("a task's time on its row, painted", () => {
+describe("a task's time in its details, painted", () => {
   for (const viewport of VIEWPORTS) {
     for (const theme of THEMES) {
-      it(`keeps each row's time inside it, and readable — ${viewport.name}px, ${theme}`, async () => {
+      it(`is whole and readable on its button and its row — ${viewport.name}px, ${theme}`, async () => {
         await page.viewport(viewport.width, viewport.height);
         document.documentElement.dataset.theme = theme;
         checklist();
-        await screen.findByTestId("tasks-day_of");
+        await screen.findByTestId("tasks-undated");
         await document.fonts.ready;
+        expect(rowOf("Collect the flowers").textContent).toMatch(/runs at 10:00\sam GMT\+5:30/);
+        expect(rowOf("Greet the celebrant").textContent).toMatch(/runs at 1:30\spm/);
+        expect(rowOf("Set up the cake table").textContent).toContain(", its event removed");
+        expect(rowOf("Bring the rings").textContent).not.toMatch(/runs at/);
 
-        expect(triggerFor("Collect the flowers").textContent).toMatch(/^10:00\samGMT\+5:30,/);
-        expect(triggerFor("Greet the celebrant").textContent).toMatch(/^1:30\spm/);
-        for (const title of [
-          "Bring the rings",
-          "Greet the celebrant",
-          "Set up the cake table",
-          "Collect the flowers",
-        ]) {
-          const li = rowOf(title === "Greet the celebrant" ? TASKS[1]!.title : title);
-          const trigger = triggerFor(title);
+        for (const [title, shown] of [
+          ["Bring the rings", /^Set a time/],
+          ["Greet the celebrant", /^1:30\spm/],
+          ["Set up the cake table", /^3:00\spm/],
+          ["Collect the flowers", /^10:00\samGMT\+5:30,/],
+        ] as const) {
+          const trigger = await openTask(title);
+          expect(trigger.textContent).toMatch(shown);
           expect(
-            contains(li.getBoundingClientRect(), trigger.getBoundingClientRect()),
+            contains(rowOf(title).getBoundingClientRect(), trigger.getBoundingClientRect()),
             `${title}'s time inside its row`,
           ).toBe(true);
-        }
-        const slot = triggerFor("Bring the rings");
-        const box = slot.getBoundingClientRect();
-        expect([Math.round(box.width), Math.round(box.height)]).toEqual([28, 28]);
-        const edge = ratioOn(slot.parentElement!, getComputedStyle(slot).borderTopColor);
-        expect(edge, `the slot's edge at ${edge.toFixed(2)}:1`).toBeGreaterThanOrEqual(WCAG_UI_MIN);
-        for (const title of ["Greet the celebrant", "Set up the cake table"]) {
-          const words = triggerFor(title).querySelector("span:not(.sr-only)")!;
-          const measured = ratioOn(words, getComputedStyle(words).color);
-          expect(measured, `${title}'s time at ${measured.toFixed(2)}:1`).toBeGreaterThanOrEqual(
-            WCAG_TEXT_MIN,
-          );
+          expect(trigger.scrollWidth).toBeLessThanOrEqual(trigger.clientWidth);
+          for (const words of wordsIn(trigger)) {
+            const measured = ratioOn(words, getComputedStyle(words).color);
+            expect(measured, `${title} at ${measured.toFixed(2)}:1`).toBeGreaterThanOrEqual(
+              WCAG_TEXT_MIN,
+            );
+          }
         }
         await page.screenshot({ path: shot(`rows-${viewport.name}-${theme}`) });
       });
@@ -345,7 +354,7 @@ describe("a task's time on its row, painted", () => {
         await page.viewport(viewport.width, viewport.height);
         document.documentElement.dataset.theme = theme;
         checklist();
-        await screen.findByTestId("tasks-day_of");
+        await screen.findByTestId("tasks-undated");
         const dialog = await openFor("Greet the celebrant");
         expect(within(dialog).queryByLabelText("Time zone")).toBeNull();
         await waitFor(() =>
@@ -386,7 +395,7 @@ describe("a task's time on its row, painted", () => {
         await page.viewport(viewport.width, viewport.height);
         document.documentElement.dataset.theme = theme;
         checklist();
-        await screen.findByTestId("tasks-day_of");
+        await screen.findByTestId("tasks-undated");
         const dialog = await openFor("Bring the rings");
         await waitFor(() =>
           expect((within(dialog).getByLabelText("Time zone") as HTMLSelectElement).value).toBe(
@@ -427,7 +436,7 @@ describe("the event picker", () => {
       }),
     );
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    await screen.findByTestId("tasks-day_of");
+    await screen.findByTestId("tasks-undated");
     const dialog = await openFor("Cue the first dance");
     await waitFor(() =>
       expect(dialog.textContent).toContain("Sat 20 Jun, 7:30 pm, on Reception's clock"),
@@ -452,8 +461,8 @@ describe("the popover, from the keyboard", () => {
     it(`opens on ${name}, keeps Tab inside while open, and Escape hands the focus back`, async () => {
       await page.viewport(390, 1100);
       checklist();
-      await screen.findByTestId("tasks-day_of");
-      triggerFor("Bring the rings").focus();
+      await screen.findByTestId("tasks-undated");
+      (await openTask("Bring the rings")).focus();
       await userEvent.keyboard(key);
       const dialog = await screen.findByRole("dialog", { name: "Set task time" });
       expect(dialog.hasAttribute("data-instant")).toBe(true);
@@ -473,37 +482,33 @@ describe("the popover, from the keyboard", () => {
     });
   }
 
-  it("turns an untimed task's slot gold while its popover is open, and back once it closes", async () => {
+  it("turns its button's edge gold while its popover is open, and back once it closes", async () => {
     await page.viewport(390, 1100);
     checklist();
-    await screen.findByTestId("tasks-day_of");
+    await screen.findByTestId("tasks-undated");
+    const slot = await openTask("Bring the rings");
     await pointerAway();
-    const slot = triggerFor("Bring the rings");
-    const look = () => [getComputedStyle(slot).borderTopColor, getComputedStyle(slot).color];
-    const rest = [
-      paint("border-top-color", "var(--border-strong)"),
-      paint("color", "var(--text-muted)"),
-    ];
-    const open = [paint("border-top-color", "var(--gold-mark)"), paint("color", "var(--gold-ink)")];
-    expect(open).not.toEqual(rest);
-    expect(look()).toEqual(rest);
+    const look = () => getComputedStyle(slot).borderTopColor;
+    const rest = look();
+    const open = paint("var(--gold-mark)");
+    expect(open).not.toBe(rest);
 
     slot.focus();
     await userEvent.keyboard("{Enter}");
     await screen.findByRole("dialog", { name: "Set task time" });
-    await waitFor(() => expect(look()).toEqual(open));
+    await waitFor(() => expect(look()).toBe(open));
 
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set task time" })).toBeNull());
-    await waitFor(() => expect(look()).toEqual(rest));
+    await waitFor(() => expect(look()).toBe(rest));
   });
 
   it("draws a focus outline on its panel in a contrast theme", async () => {
     await page.viewport(390, 1100);
     await commands.emulateMedia({ forcedColors: "active" });
     checklist();
-    await screen.findByTestId("tasks-day_of");
-    triggerFor("Bring the rings").focus();
+    await screen.findByTestId("tasks-undated");
+    (await openTask("Bring the rings")).focus();
     await userEvent.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog", { name: "Set task time" });
     await waitFor(() => expect(document.activeElement).toBe(dialog));
@@ -515,8 +520,8 @@ describe("the popover, from the keyboard", () => {
   it("saves from the keyboard and leaves the focus on the trigger, now showing the time", async () => {
     await page.viewport(390, 1100);
     checklist();
-    await screen.findByTestId("tasks-day_of");
-    triggerFor("Bring the rings").focus();
+    await screen.findByTestId("tasks-undated");
+    (await openTask("Bring the rings")).focus();
     await userEvent.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog", { name: "Set task time" });
     await waitFor(() =>
@@ -539,7 +544,7 @@ describe("the popover, from the keyboard", () => {
 });
 
 describe("where the popover sits", () => {
-  it("hangs from the trigger's end where there is room, in the task list right after its trigger", async () => {
+  it("hangs from the trigger's end where there is room, in the list right after its trigger", async () => {
     await page.viewport(1280, 800);
     setCachedTasks("wed_1", readTaskList("wed_1", { tasks: TASKS, viewerHostId: "whost_ana" }));
     render(() => (
@@ -547,8 +552,8 @@ describe("where the popover sits", () => {
         <ChecklistView weddingId="wed_1" canEdit={true} />
       </div>
     ));
-    const list = await screen.findByTestId("tasks-day_of");
-    const trigger = triggerFor("Bring the rings");
+    const list = await screen.findByTestId("tasks-undated");
+    const trigger = await openTask("Bring the rings");
     const { left, right } = trigger.getBoundingClientRect();
     expect(right - 320).toBeGreaterThan(8);
     expect(left + 320).toBeLessThan(1280 - 8);
@@ -572,14 +577,16 @@ describe("a viewer's checklist", () => {
       await page.viewport(390, 1100);
       document.documentElement.dataset.theme = theme;
       checklist(false);
-      await screen.findByTestId("tasks-day_of");
+      await screen.findByTestId("tasks-undated");
       expect(screen.queryAllByRole("button", { name: /time for/ })).toHaveLength(0);
-      const greet = rowOf(TASKS[1]!.title);
       const away = Intl.DateTimeFormat().resolvedOptions().timeZone !== SYDNEY;
-      expect(greet.textContent).toMatch(
-        new RegExp(`1:30\\spm${away ? "AEST" : ""}, time for Greet the celebrant`),
-      );
-      expect(rowOf("Bring the rings").textContent).not.toMatch(/time for/);
+      const words = new RegExp(`runs at 1:30\\spm${away ? " AEST" : ""}`);
+      expect(rowOf("Greet the celebrant").textContent).toMatch(words);
+      expect(rowOf("Bring the rings").textContent).not.toMatch(/runs at/);
+      screen.getByRole("button", { name: titled("Greet the celebrant") }).click();
+      const told = await screen.findByText("Run sheet", { selector: "dt" });
+      expect(told.nextElementSibling!.textContent).toMatch(words);
+      expect(screen.queryAllByRole("button", { name: /time for/ })).toHaveLength(0);
       await page.screenshot({ path: shot(`rows-viewer-390-${theme}`) });
     });
   }

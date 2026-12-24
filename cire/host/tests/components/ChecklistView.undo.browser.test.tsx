@@ -82,7 +82,7 @@ beforeEach(() => {
       server = server.filter((t) => t.id !== one[1]);
       return json({ ok: true });
     }
-    if (init?.method === "PATCH" && url.endsWith("/tasks/reorder")) return json({ ok: true });
+    if (/\/(settings|events|hosts)$/.test(url)) return json({}, 500);
     if (!init?.method && url.endsWith("/tasks")) return json({ tasks: server });
     throw new Error(`unexpected ${init?.method ?? "GET"} ${url}`);
   });
@@ -110,12 +110,16 @@ function mount() {
 }
 
 const titles = () =>
-  [...screen.getByTestId("tasks-day_of").querySelectorAll(":scope > li")].map(
-    (li) => li.querySelector("span.wrap-break-word")?.firstChild?.textContent?.trim() ?? "",
-  );
-const rowOf = (title: string) => screen.getByRole("checkbox", { name: title }).closest("li")!;
-const deleteTask = (title: string) =>
-  userEvent.click(within(rowOf(title)).getByRole("button", { name: `Delete ${title}` }));
+  within(screen.getByTestId("tasks-undated"))
+    .getAllByRole("checkbox")
+    .map((box) => box.getAttribute("aria-label"));
+const rowButton = (title: string) => screen.getByRole("button", { name: title });
+const rowOf = (title: string) => rowButton(title).closest("li")!;
+const openTask = async (title: string) => {
+  await userEvent.click(await screen.findByRole("button", { name: title }));
+  return screen.getByRole("button", { name: "Delete task" });
+};
+const deleteTask = async (title: string) => userEvent.click(await openTask(title));
 const toastOf = (title: string) =>
   [...document.querySelectorAll<HTMLElement>(".ui-toast")].find(
     (el) => el.querySelector(".ui-toast__message")?.textContent === `Deleted “${title}”`,
@@ -139,11 +143,6 @@ describe("deleting a task", () => {
   it("Undo puts the task back where it stood, and nothing is deleted", async () => {
     mount();
     await screen.findByText("Send the invitations");
-    fireEvent.click(screen.getByRole("button", { name: "Move Send the invitations up" }));
-    await waitFor(() =>
-      expect(titles()).toEqual(["Send the invitations", "Book the venue", "Order the cake"]),
-    );
-
     await deleteTask("Send the invitations");
 
     expect(titles()).toEqual(["Book the venue", "Order the cake"]);
@@ -152,7 +151,7 @@ describe("deleting a task", () => {
     await undo("Send the invitations");
 
     await waitFor(() =>
-      expect(titles()).toEqual(["Send the invitations", "Book the venue", "Order the cake"]),
+      expect(titles()).toEqual(["Book the venue", "Send the invitations", "Order the cake"]),
     );
     expect(await screen.findByText("Restored “Send the invitations”")).toBeTruthy();
     await new Promise((done) => setTimeout(done, 300));
@@ -181,12 +180,10 @@ describe("deleting a task", () => {
     );
   });
 
-  it("takes a keyboard press of ✕ to Undo, and Undo back to the task's ✕", async () => {
+  it("takes a keyboard press of Delete to Undo, and Undo back to the task's row", async () => {
     mount();
     await screen.findByText("Send the invitations");
-    within(rowOf("Send the invitations"))
-      .getByRole("button", { name: "Delete Send the invitations" })
-      .focus();
+    (await openTask("Send the invitations")).focus();
 
     await userEvent.keyboard("{Enter}");
 
@@ -198,13 +195,7 @@ describe("deleting a task", () => {
     await waitFor(() =>
       expect(titles()).toEqual(["Book the venue", "Send the invitations", "Order the cake"]),
     );
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        within(rowOf("Send the invitations")).getByRole("button", {
-          name: "Delete Send the invitations",
-        }),
-      ),
-    );
+    await waitFor(() => expect(document.activeElement).toBe(rowButton("Send the invitations")));
     expect(deletes()).toEqual([]);
   });
 
@@ -276,7 +267,7 @@ describe("deleting a task", () => {
     await deleteTask("Order the cake");
 
     expect(document.querySelectorAll(".ui-toast")).toHaveLength(3);
-    expect(screen.queryByTestId("tasks-day_of")).toBeNull();
+    expect(screen.queryByTestId("tasks-undated")).toBeNull();
 
     await undo("Send the invitations");
 
@@ -355,7 +346,8 @@ describe("the undo stack, pictured", () => {
         await screen.findByText("Send the invitations");
 
         for (const title of ["Book the venue", "Send the invitations", "Order the cake"]) {
-          fireEvent.click(within(rowOf(title)).getByRole("button", { name: `Delete ${title}` }), {
+          fireEvent.click(rowButton(title), { detail: 1 });
+          fireEvent.click(await screen.findByRole("button", { name: "Delete task" }), {
             detail: 1,
           });
         }

@@ -15,13 +15,15 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 
 import ChecklistView from "../../src/components/ChecklistView";
 import { __resetEventsCache, type EventRow } from "../../src/lib/events-store";
-import { __resetHostsCache, type HostSeat } from "../../src/lib/hosts-store";
+import { __resetHostsCache } from "../../src/lib/hosts-store";
+import { __resetSettingsCache } from "../../src/lib/settings-store";
 import {
   __resetTasksCache,
   readTaskList,
   setCachedTasks,
   type TaskRow,
 } from "../../src/lib/tasks-store";
+import { timeOpeningMs } from "../test-support/popover-pace";
 
 const SYDNEY = "Australia/Sydney";
 
@@ -60,20 +62,6 @@ const EVENTS = [
   },
 ] as EventRow[];
 
-const seat = (key: string, role: HostSeat["role"]): HostSeat => ({
-  hostId: `whost_${key}`,
-  osnProfileId: `usr_${key}`,
-  handle: key,
-  role,
-});
-const FOUR = [
-  seat("ana", "owner"),
-  seat("ben", "editor"),
-  seat("cat", "editor"),
-  seat("dev", "viewer"),
-];
-const EIGHT = [...FOUR, ...["eli", "fay", "gus", "hal"].map((key) => seat(key, "viewer"))];
-
 const VIEWPORTS = [
   { name: "390", width: 390, height: 844 },
   { name: "1280", width: 1280, height: 800 },
@@ -89,42 +77,38 @@ const json = (body: unknown) =>
     headers: { "Content-Type": "application/json" },
   });
 
-function answering(seats: HostSeat[]) {
+function answering() {
   authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url.endsWith("/events")) return json(EVENTS);
-    if (url.endsWith("/hosts"))
-      return json({ hosts: seats, total: seats.length, peopleLimit: null });
+    if (url.endsWith("/hosts")) return json({ hosts: [], total: 0, peopleLimit: null });
+    if (url.endsWith("/settings")) return new Response("{}", { status: 500 });
     if (url.endsWith("/tasks") && init?.method === "POST") {
       const { title } = JSON.parse(String(init.body)) as { title: string };
       return json({ task: row({ id: "added", title, sortOrder: 9 }) });
-    }
-    const holder = /\/tasks\/([^/]+)\/assignees\/([^/]+)$/.exec(url);
-    if (holder) {
-      const task = TASKS.find((t) => t.id === holder[1])!;
-      return json({
-        task: { ...task, assigneeHostIds: init?.method === "PUT" ? [holder[2]] : [] },
-      });
     }
     throw new Error(`unexpected ${init?.method ?? "GET"} ${url}`);
   });
 }
 
-const writes = () =>
-  authFetch.mock.calls
-    .filter(([url]) => String(url).includes("/assignees/"))
-    .map(([url, init]) => `${(init as RequestInit).method} ${String(url).split("/").pop()}`);
-
-function checklist() {
+function checklist(width?: string) {
   setCachedTasks("wed_1", readTaskList("wed_1", { tasks: TASKS, viewerHostId: "whost_ana" }));
   render(() => (
-    <div style={{ padding: "16px" }}>
+    <div style={{ padding: "16px", width }}>
       <ChecklistView weddingId="wed_1" canEdit={true} />
     </div>
   ));
 }
 
 const TITLE = "Set the date and the guest-count ceiling";
-const assignTrigger = () => screen.getByRole("button", { name: `Assign people to ${TITLE}` });
+const timeTrigger = () => screen.getByRole("button", { name: /^Set a time for/ });
+const timeDialog = () => screen.findByRole("dialog", { name: "Set task time" });
+
+async function openedTask(width?: string) {
+  checklist(width);
+  await userEvent.click(await screen.findByRole("button", { name: TITLE }));
+  await screen.findByRole("group", { name: "Who" });
+  return timeTrigger();
+}
 
 async function open(trigger: HTMLElement, how: "mouse" | "keyboard") {
   if (how === "mouse") {
@@ -146,25 +130,13 @@ function expectPanelFocused(dialog: HTMLElement) {
   expect(getComputedStyle(dialog).outlineStyle).toBe("none");
 }
 
-function expectNobodyLit(dialog: HTMLElement) {
-  const listbox = within(dialog).getByRole("listbox", { name: "Co-hosts" });
-  expect(listbox.hasAttribute("aria-activedescendant")).toBe(false);
-  const search = within(dialog).queryByRole("combobox");
-  expect(search?.hasAttribute("aria-activedescendant") ?? false).toBe(false);
-  for (const option of within(listbox).getAllByRole("option")) {
-    expect(getComputedStyle(option).backgroundColor, `${option.textContent} unlit`).toBe(
-      "rgba(0, 0, 0, 0)",
-    );
-    expect(getComputedStyle(option, "::before").backgroundColor).toBe("rgba(0, 0, 0, 0)");
-  }
-}
-
 beforeEach(() => {
   __resetTasksCache();
   __resetHostsCache();
   __resetEventsCache();
   authFetch.mockReset();
-  answering(FOUR);
+  __resetSettingsCache();
+  answering();
 });
 
 afterEach(async () => {
@@ -174,13 +146,12 @@ afterEach(async () => {
   await commands.emulateMedia({ reducedMotion: "no-preference" });
 });
 
-describe("a row's popover opens with nothing focused or highlighted", () => {
+describe("the time popover opens with nothing in it focused", () => {
   for (const how of ["mouse", "keyboard"] as const) {
     it(`the time popover, opened by ${how}: the panel holds the focus, headed "Set task time" with no sentence under it`, async () => {
       await page.viewport(1280, 800);
-      checklist();
-      await open(await screen.findByRole("button", { name: new RegExp(`time for ${TITLE}`) }), how);
-      const dialog = await screen.findByRole("dialog", { name: "Set task time" });
+      await open(await openedTask(), how);
+      const dialog = await timeDialog();
       await waitFor(() =>
         expect((within(dialog).getByLabelText("Date") as HTMLInputElement).value).toBe(
           "2099-06-20",
@@ -208,123 +179,15 @@ describe("a row's popover opens with nothing focused or highlighted", () => {
       await userEvent.keyboard("{Tab}");
       expect(document.activeElement).toBe(within(dialog).getByLabelText("Event"));
     });
-
-    it(`the people popover, opened by ${how}: the panel holds the focus and nobody is highlighted`, async () => {
-      await page.viewport(1280, 800);
-      checklist();
-      await open(await screen.findByRole("button", { name: `Assign people to ${TITLE}` }), how);
-      const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-      await waitFor(() => expect(within(dialog).queryAllByRole("option")).toHaveLength(4));
-      await settled(dialog);
-      expectPanelFocused(dialog);
-      expectNobodyLit(dialog);
-
-      await userEvent.keyboard("{Enter}");
-      expect(authFetch.mock.calls.some(([, init]) => (init as RequestInit)?.method)).toBe(false);
-
-      const listbox = within(dialog).getByRole("listbox", { name: "Co-hosts" });
-      const options = within(listbox).getAllByRole("option");
-      expect(document.activeElement).toBe(listbox);
-      expect(listbox.hasAttribute("aria-activedescendant")).toBe(false);
-      await userEvent.keyboard("{ArrowUp}");
-      expect(listbox.getAttribute("aria-activedescendant")).toBe(options.at(-1)!.id);
-      await userEvent.keyboard("{ArrowDown}");
-      expect(listbox.getAttribute("aria-activedescendant")).toBe(options[0]!.id);
-    });
   }
-
-  it("the people popover over a search: the panel holds the focus, and a key typed there goes into the search", async () => {
-    await page.viewport(1280, 800);
-    answering(EIGHT);
-    checklist();
-    await userEvent.click(await screen.findByRole("button", { name: `Assign people to ${TITLE}` }));
-    const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-    const search = await within(dialog).findByRole("combobox", { name: "Search people" });
-    await settled(dialog);
-    expectPanelFocused(dialog);
-    expectNobodyLit(dialog);
-
-    await userEvent.keyboard("g");
-    expect(document.activeElement).toBe(search);
-    await waitFor(() => expect((search as HTMLInputElement).value).toBe("g"));
-    const options = within(dialog).getAllByRole("option");
-    expect(options.map((o) => o.querySelector("[data-name]")?.textContent)).toEqual(["@gus"]);
-    expect(search.getAttribute("aria-activedescendant")).toBe(options[0]!.id);
-  });
-
-  it("keys on the panel: a modifier or a letter with no search stays put, End goes to the last person, Space toggles the one the pointer lit", async () => {
-    await page.viewport(1280, 800);
-    checklist();
-    const trigger = await screen.findByRole("button", { name: `Assign people to ${TITLE}` });
-    await userEvent.click(trigger);
-    let dialog = await screen.findByRole("dialog", { name: "Assign people" });
-    await waitFor(() => expect(within(dialog).queryAllByRole("option")).toHaveLength(4));
-    await settled(dialog);
-
-    await userEvent.keyboard("{Shift}");
-    await userEvent.keyboard("{Control>}a{/Control}");
-    await userEvent.keyboard("g");
-    expectPanelFocused(dialog);
-    expectNobodyLit(dialog);
-
-    await userEvent.keyboard("{End}");
-    const listbox = within(dialog).getByRole("listbox", { name: "Co-hosts" });
-    expect(document.activeElement).toBe(listbox);
-    expect(listbox.getAttribute("aria-activedescendant")).toBe(
-      within(listbox).getAllByRole("option").at(-1)!.id,
-    );
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(dialog.isConnected).toBe(false));
-
-    await userEvent.click(trigger);
-    dialog = await screen.findByRole("dialog", { name: "Assign people" });
-    await waitFor(() => expect(within(dialog).queryAllByRole("option")).toHaveLength(4));
-    await settled(dialog);
-    expectPanelFocused(dialog);
-    await userEvent.hover(within(dialog).getAllByRole("option")[1]!);
-    await userEvent.keyboard(" ");
-    await waitFor(() => expect(writes()).toEqual(["PUT whost_ben"]));
-  });
-
-  it("over a search, a capital letter typed on the panel goes into the search as typed", async () => {
-    await page.viewport(1280, 800);
-    answering(EIGHT);
-    checklist();
-    await userEvent.click(await screen.findByRole("button", { name: `Assign people to ${TITLE}` }));
-    const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-    const search = await within(dialog).findByRole("combobox", { name: "Search people" });
-    await settled(dialog);
-    await userEvent.keyboard("{Shift}");
-    expectPanelFocused(dialog);
-    await userEvent.keyboard("{Shift>}G{/Shift}");
-    expect(document.activeElement).toBe(search);
-    await waitFor(() => expect((search as HTMLInputElement).value).toBe("G"));
-  });
-
-  it("a hover lights the person under the pointer, and only then", async () => {
-    await page.viewport(1280, 800);
-    checklist();
-    await userEvent.click(await screen.findByRole("button", { name: `Assign people to ${TITLE}` }));
-    const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-    await waitFor(() => expect(within(dialog).queryAllByRole("option")).toHaveLength(4));
-    await settled(dialog);
-    expectNobodyLit(dialog);
-    const ben = within(dialog).getAllByRole("option")[1]!;
-    await userEvent.hover(ben);
-    await waitFor(() => expect(getComputedStyle(ben).backgroundColor).not.toBe("rgba(0, 0, 0, 0)"));
-    expect(document.activeElement).toBe(dialog);
-  });
 
   for (const viewport of VIEWPORTS) {
     for (const theme of THEMES) {
-      it(`both popovers, painted as they open — ${viewport.name}px, ${theme}`, async () => {
+      it(`is painted as it opens — ${viewport.name}px, ${theme}`, async () => {
         await page.viewport(viewport.width, viewport.height);
         document.documentElement.dataset.theme = theme;
-        checklist();
-        await userEvent.click(
-          await screen.findByRole("button", { name: new RegExp(`time for ${TITLE}`) }),
-        );
-        let dialog = await screen.findByRole("dialog", { name: "Set task time" });
+        await userEvent.click(await openedTask());
+        const dialog = await timeDialog();
         await waitFor(() =>
           expect((within(dialog).getByLabelText("Date") as HTMLInputElement).value).not.toBe(""),
         );
@@ -341,16 +204,6 @@ describe("a row's popover opens with nothing focused or highlighted", () => {
           ).toBeLessThanOrEqual(edge + 0.5);
         }
         await page.screenshot({ path: shot(`open-time-${viewport.name}-${theme}`) });
-        await userEvent.keyboard("{Escape}");
-        await waitFor(() => expect(dialog.isConnected).toBe(false));
-
-        await userEvent.click(assignTrigger());
-        dialog = await screen.findByRole("dialog", { name: "Assign people" });
-        await waitFor(() => expect(within(dialog).queryAllByRole("option")).toHaveLength(4));
-        await settled(dialog);
-        expectPanelFocused(dialog);
-        expectNobodyLit(dialog);
-        await page.screenshot({ path: shot(`open-assign-${viewport.name}-${theme}`) });
       });
     }
   }
@@ -384,10 +237,10 @@ describe("the droplet, caught mid-flight", () => {
 
   it("shrinks from the size it reached when closed while growing, and grows from there when opened again while closing", async () => {
     await page.viewport(1280, 800);
+    const trigger = await openedTask();
     document.documentElement.style.setProperty("--motion-scale", "20");
-    checklist();
-    await userEvent.click(await screen.findByRole("button", { name: `Assign people to ${TITLE}` }));
-    const dialog = await screen.findByRole("dialog", { name: "Assign people" });
+    await userEvent.click(trigger);
+    const dialog = await timeDialog();
 
     await waitFor(() => expect(painted(dialog).scale).toBeGreaterThan(0.65), { interval: 16 });
     const caught = painted(dialog).scale;
@@ -405,7 +258,7 @@ describe("the droplet, caught mid-flight", () => {
     expect(radii.at(0)!).toBeGreaterThan(10.5);
 
     const before = painted(dialog).scale;
-    await userEvent.click(assignTrigger());
+    await userEvent.click(timeTrigger());
     const reopening = await scales(dialog, 300);
     expect(dialog.getAttribute("data-open")).toBe("");
     expect(Math.min(...reopening)).toBeGreaterThanOrEqual(before - 0.05);
@@ -414,10 +267,9 @@ describe("the droplet, caught mid-flight", () => {
 
   it("hangs from the trigger's start where its end would push it off the window, and grows from that corner", async () => {
     await page.viewport(1280, 800);
-    checklist();
-    const trigger = await screen.findByRole("button", { name: new RegExp(`time for ${TITLE}`) });
+    const trigger = await openedTask("300px");
     await userEvent.click(trigger);
-    const dialog = await screen.findByRole("dialog", { name: "Set task time" });
+    const dialog = await timeDialog();
     await settled(dialog);
     const box = dialog.getBoundingClientRect();
     const at = trigger.getBoundingClientRect();
@@ -436,11 +288,8 @@ describe("the droplet, caught mid-flight", () => {
         ? json({ task: { ...TASKS[0], status: "done", completedAt: 3 } })
         : answer(url, init),
     );
-    checklist();
-    await userEvent.click(
-      await screen.findByRole("button", { name: new RegExp(`time for ${TITLE}`) }),
-    );
-    const dialog = await screen.findByRole("dialog", { name: "Set task time" });
+    await userEvent.click(await openedTask());
+    const dialog = await timeDialog();
     await settled(dialog);
     const box = screen.getByRole("checkbox", { name: TITLE });
     await userEvent.click(box);
@@ -458,10 +307,8 @@ describe("the droplet, caught mid-flight", () => {
     );
     expect(patches()).toBe(1);
 
-    await userEvent.click(
-      await screen.findByRole("button", { name: new RegExp(`time for ${TITLE}`) }),
-    );
-    const again = await screen.findByRole("dialog", { name: "Set task time" });
+    await userEvent.click(timeTrigger());
+    const again = await timeDialog();
     await settled(again);
     const field = screen.getByLabelText("Task");
     await userEvent.click(field);
@@ -472,11 +319,10 @@ describe("the droplet, caught mid-flight", () => {
 
   it("leaves by shrinking towards 60% and fading, drawn until its exit has run", async () => {
     await page.viewport(1280, 800);
+    const trigger = await openedTask();
     document.documentElement.style.setProperty("--motion-scale", "5");
-    checklist();
-    await userEvent.click(assignTrigger());
-    const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-    await waitFor(() => expect(within(dialog).queryAllByRole("option")).toHaveLength(4));
+    await userEvent.click(trigger);
+    const dialog = await timeDialog();
     await settled(dialog);
     expect(painted(dialog)).toEqual({ scale: 1, opacity: 1 });
 
@@ -497,10 +343,9 @@ describe("the droplet, caught mid-flight", () => {
 
   it("grows at full speed with no jump and no wobble, its corners squaring as it grows", async () => {
     await page.viewport(1280, 800);
-    checklist();
-    const trigger = await screen.findByRole("button", { name: `Assign people to ${TITLE}` });
+    const trigger = await openedTask();
     trigger.click();
-    const dialog = await screen.findByRole("dialog", { name: "Assign people" });
+    const dialog = await timeDialog();
     const frames: { scale: number; radius: number }[] = [];
     while (frames.length < 40) {
       await frame();
@@ -510,7 +355,7 @@ describe("the droplet, caught mid-flight", () => {
     const growth = frames.map((f, i) => (i === 0 ? 0 : f.scale - frames[i - 1]!.scale));
     expect(growth.every((g) => g >= -0.0005)).toBe(true);
     expect(Math.max(...frames.map((f) => f.scale))).toBeLessThanOrEqual(1);
-    expect(Math.max(...growth) * dialog.offsetWidth).toBeLessThanOrEqual(62);
+    expect(Math.max(...growth)).toBeLessThanOrEqual(62 / 288);
     const round = 0.5 * dialog.offsetWidth;
     for (const f of frames) {
       const squared = (round - f.radius) / (round - 10);
@@ -521,10 +366,9 @@ describe("the droplet, caught mid-flight", () => {
 
   it("is whole on its first frame when the keyboard opened it, and grows again for a click", async () => {
     await page.viewport(1280, 800);
-    checklist();
-    (await screen.findByRole("button", { name: `Assign people to ${TITLE}` })).focus();
+    (await openedTask()).focus();
     await userEvent.keyboard("{Enter}");
-    const dialog = await screen.findByRole("dialog", { name: "Assign people" });
+    const dialog = await timeDialog();
     expect(dialog.hasAttribute("data-instant")).toBe(true);
     expect(painted(dialog)).toEqual({ scale: 1, opacity: 1 });
     expect(radiusPx(dialog)).toBe(10);
@@ -533,8 +377,8 @@ describe("the droplet, caught mid-flight", () => {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(dialog.isConnected).toBe(false));
 
-    await userEvent.click(screen.getByRole("button", { name: `Assign people to ${TITLE}` }));
-    const again = await screen.findByRole("dialog", { name: "Assign people" });
+    await userEvent.click(timeTrigger());
+    const again = await timeDialog();
     expect(again.hasAttribute("data-instant")).toBe(false);
     expect(painted(again).scale).toBeLessThan(1);
   });
@@ -542,9 +386,8 @@ describe("the droplet, caught mid-flight", () => {
   it("simply appears and goes for a reader who asked for no motion", async () => {
     await page.viewport(1280, 800);
     await commands.emulateMedia({ reducedMotion: "reduce" });
-    checklist();
-    await userEvent.click(await screen.findByRole("button", { name: `Assign people to ${TITLE}` }));
-    const dialog = await screen.findByRole("dialog", { name: "Assign people" });
+    await userEvent.click(await openedTask());
+    const dialog = await timeDialog();
     expect(painted(dialog)).toEqual({ scale: 1, opacity: 1 });
     const moving = dialog
       .getAnimations()
@@ -556,16 +399,25 @@ describe("the droplet, caught mid-flight", () => {
   });
 });
 
+describe("the time popover's pace follows the input", () => {
+  it("opens in 200ms with a mouse", async () => {
+    await page.viewport(1280, 800);
+    expect(matchMedia("(pointer: fine)").matches).toBe(true);
+    expect(await timeOpeningMs(authFetch)).toBeLessThanOrEqual(200);
+  });
+});
+
 describe("a task the organiser adds", () => {
   it("fades in where it lands, opacity alone, while the rows read before it arrive at once", async () => {
     await page.viewport(1280, 800);
     checklist();
-    await screen.findByTestId("tasks-12m");
-    for (const li of screen.getByTestId("tasks-12m").querySelectorAll("li")) {
+    for (const li of (await screen.findByTestId("tasks-undated")).querySelectorAll("li")) {
       expect(getComputedStyle(li).animationName).toBe("none");
     }
-    await userEvent.fill(screen.getByLabelText("Task"), "Book the photographer");
     await userEvent.click(screen.getByRole("button", { name: "Add task" }));
+    const form = screen.getByRole("form", { name: "Add a task" });
+    await userEvent.fill(within(form).getByLabelText("Task"), "Book the photographer");
+    await userEvent.click(within(form).getByRole("button", { name: "Add task" }));
     const added = (await screen.findByRole("checkbox", { name: "Book the photographer" })).closest(
       "li",
     )!;

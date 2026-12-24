@@ -679,6 +679,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
         seatOf={seatOf}
         viewerHostId={viewerHostId()}
         holders={holdersOf(task().id)}
+        holdersBusy={holderWrites.busy(task().id)}
         onToggleHolder={(hostId) => {
           haptic("commit");
           holderWrites.toggle(task().id, hostId);

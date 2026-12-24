@@ -78,6 +78,7 @@ function api(routes: { hosts?: Answer; tasks?: Answer; patch?: Answer } = {}) {
       return json({ task: { ...stored, ...JSON.parse(String(init.body)) } });
     }
     if (path.endsWith("/hosts")) return (routes.hosts ?? hostsAnswer)(init);
+    if (/\/(settings|events)$/.test(path)) return json({}, 500);
     if (path.endsWith("/tasks") && routes.tasks) return routes.tasks(init);
     throw new Error(`unexpected ${init?.method ?? "GET"} ${path}`);
   });
@@ -99,16 +100,15 @@ function checklist(task: Partial<TaskRow> = {}, canEdit = true) {
   return { tasksChanged: () => setChanged((n) => n + 1) };
 }
 
-const trigger = () => screen.getByRole("button", { name: /notes (to|for) Book/ });
-const panel = () => screen.findByRole("dialog", { name: "Task notes" });
+const rowButton = () => screen.getByRole("button", { name: /^Book/ });
 const box = () => screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Notes" });
-const closed = () =>
-  waitFor(() => expect(trigger().getAttribute("aria-expanded")).not.toBe("true"));
+const said = () => screen.getByRole("textbox", { name: "Notes" }).parentElement!.textContent;
 
 async function open() {
-  trigger().focus();
-  fireEvent.click(trigger());
+  await screen.findByRole("button", { name: /^Book/ });
+  fireEvent.click(rowButton());
   const field = await box();
+  await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
   field.focus();
   return field;
 }
@@ -133,7 +133,7 @@ const listed = () =>
   within(people()!)
     .getAllByRole("option")
     .map((el) => el.querySelector("[data-name]")?.textContent);
-const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
+const leave = (field: HTMLTextAreaElement) => field.blur();
 
 beforeEach(() => {
   __resetWeddingScope();
@@ -164,14 +164,11 @@ describe("picking a co-host", () => {
     expect(field.value).toBe("Keys are with @sam ");
     expect(field.selectionStart).toBe(field.value.length);
     expect(people()).toBeNull();
-    expect((await panel()).textContent).toContain("Mentions Sam Lee");
+    expect(said()).toContain("Mentions Sam Lee");
 
-    save();
+    leave(field);
     await waitFor(() => expect(sent()).toEqual([{ notes: "Keys are with @[whost_sam]" }]));
-    await closed();
-    expect(screen.getByText("Sam Lee").closest("li")).toBe(
-      screen.getByRole("checkbox", { name: "Book venue" }).closest("li"),
-    );
+    expect(rowButton().closest("li")!.textContent).toContain("Keys are with Sam Lee");
   });
 
   it("picks nobody on the keys that build a character while the list is open", async () => {
@@ -208,7 +205,7 @@ describe("the list by the keys and the caret", () => {
     type(field, "ana");
     fireEvent.keyDown(field, { key: "Enter" });
     flush();
-    expect((await panel()).textContent).toContain("Mentions Ana Okafor (you).");
+    expect(said()).toContain("Mentions Ana Okafor (you).");
   });
 
   it("goes to the last person on an ArrowUp, then up one at a time", async () => {
@@ -246,8 +243,11 @@ describe("a reader who cannot edit", () => {
   it("reads the notes, and is offered no editor", async () => {
     api();
     checklist({ notes: "Ask @[whost_sam]" }, false);
-    expect((await screen.findByText("Sam Lee")).closest("li")!.textContent).toContain("Ask");
-    expect(screen.queryByRole("button", { name: /notes (to|for) Book/ })).toBeNull();
+    const li = (await screen.findByText("Sam Lee")).closest("li")!;
+    expect(li.textContent).toContain("Ask Sam Lee");
+    fireEvent.click(rowButton());
+    expect(screen.getByText("Notes", { selector: "dt" })).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 });
 
@@ -256,14 +256,13 @@ describe("the seats the draft is named from", () => {
     let answer: (res: Response) => void = () => {};
     api({ hosts: () => new Promise<Response>((resolve) => (answer = resolve)) });
     checklist({ notes: "Ask @[whost_sam]" });
-    fireEvent.click(trigger());
-    await panel();
+    fireEvent.click(await screen.findByRole("button", { name: "Book venue" }));
+    await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).not.toBeNull());
     expect(screen.queryByRole("textbox", { name: "Notes" })).toBeNull();
-    save();
-    expect(sent()).toEqual([]);
 
     answer(hostsAnswer());
     expect((await box()).value).toBe("Ask @sam");
+    expect(sent()).toEqual([]);
   });
 
   it("keeps every mention through a save when they cannot be read, and says nobody can be picked", async () => {
@@ -271,12 +270,12 @@ describe("the seats the draft is named from", () => {
     checklist({ notes: "Ask @[whost_sam], then @[whost_jo]" });
     const field = await open();
     expect(field.value).toBe("Ask @co-host 1, then @co-host 2");
-    expect((await panel()).textContent).toContain("Couldn't load your co-hosts");
+    expect(screen.getByText(/^Couldn't load your co-hosts/)).toBeTruthy();
     caretToEnd(field);
     type(field, " @s");
     expect(people()).toBeNull();
 
-    save();
+    leave(field);
     await waitFor(() =>
       expect(sent()).toEqual([{ notes: "Ask @[whost_sam], then @[whost_jo] @s" }]),
     );
@@ -298,7 +297,7 @@ describe("a row that changes under an open editor", () => {
 
     const tick = screen.getByRole<HTMLInputElement>("checkbox", { name: "Book the hall" });
     expect(tick.checked).toBe(true);
-    expect(tick.closest("li")!.textContent).toContain("2099-01-02");
+    expect(tick.closest("li")!.textContent).toContain("Done");
     expect(field.isConnected).toBe(true);
     expect(document.activeElement).toBe(field);
     expect(field.value).toBe("Call first thing");
@@ -328,14 +327,14 @@ describe("a row that changes under an open editor", () => {
 
     const again = await open();
     expect(again.value).toBe("Call first thing @sam ");
-    save();
+    leave(again);
     await waitFor(() => expect(sent()).toEqual([{ notes: "Call first thing @[whost_sam]" }]));
   });
 
   it("sends done for a tick and open for the untick after it", async () => {
     api();
     checklist();
-    const tick = screen.getByRole("checkbox", { name: "Book venue" });
+    const tick = await screen.findByRole("checkbox", { name: "Book venue" });
     fireEvent.click(tick);
     await waitFor(() => expect(sent()).toEqual([{ status: "done" }]));
     await waitFor(() => expect(peekCachedTasks("wed_1")![0]!.status).toBe("done"));
@@ -344,47 +343,49 @@ describe("a row that changes under an open editor", () => {
   });
 });
 
-describe("leaving the editor", () => {
-  it.each<[string, () => void | Promise<void>]>([
-    ["Escape", () => void fireEvent.keyDown(document.activeElement!, { key: "Escape" })],
-    ["Cancel", () => void fireEvent.click(screen.getByRole("button", { name: "Cancel" }))],
-    [
-      "a press outside",
-      () => {
-        fireEvent.pointerDown(document.body, { pointerId: 1, button: 0 });
-        fireEvent.pointerUp(document.body, { pointerId: 1, button: 0 });
-        fireEvent.click(document.body);
-      },
-    ],
-  ])("%s sends nothing and hands the focus back to the trigger", async (_, leave) => {
+describe("leaving the field", () => {
+  it("sends the words, trimmed, and shows them on the row", async () => {
+    api();
+    checklist();
+    const field = await open();
+    type(field, "Ring the bell ");
+    expect(sent()).toEqual([]);
+    leave(field);
+    await waitFor(() => expect(sent()).toEqual([{ notes: "Ring the bell" }]));
+    expect(rowButton().closest("li")!.textContent).toContain("Ring the bell");
+    expect(rowButton().getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("sends nothing when nobody typed, or the words are the stored ones again", async () => {
     api();
     checklist({ notes: "Call first" });
     const field = await open();
-    type(field, "Now ");
-    await leave();
-    await closed();
-    await waitFor(() => expect(document.activeElement).toBe(trigger()));
-    expect(sent()).toEqual([]);
+    leave(field);
+    field.focus();
+    caretToEnd(field);
+    type(field, "x");
+    field.setSelectionRange(field.value.length - 1, field.value.length);
+    type(field, "");
+    expect(field.value).toBe("Call first");
+    leave(field);
+    field.focus();
+    caretToEnd(field);
+    type(field, " thing");
+    leave(field);
+    await waitFor(() => expect(sent()).toEqual([{ notes: "Call first thing" }]));
   });
 
-  it("keeps the words after an Escape, and lets them go on Cancel", async () => {
-    api();
+  it("keeps words that were refused, there on the next opening", async () => {
+    api({ patch: () => new Response(null, { status: 500 }), tasks: () => json({}, 500) });
     checklist({ notes: "Call first" });
     const field = await open();
     caretToEnd(field);
     type(field, " thing");
-    fireEvent.keyDown(field, { key: "Escape" });
-    await closed();
-
-    const kept = await open();
-    expect(kept.value).toBe("Call first thing");
-    expect((await panel()).textContent).toContain("You have unsaved changes.");
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    await closed();
-
-    expect((await open()).value).toBe("Call first");
-    expect((await panel()).textContent).not.toContain("You have unsaved changes.");
-    expect(sent()).toEqual([]);
+    leave(field);
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Couldn't save those changes. Try again.",
+    );
+    expect(field.value).toBe("Call first thing");
   });
 
   it("closes the list alone on an Escape while it is open", async () => {
@@ -396,64 +397,38 @@ describe("leaving the editor", () => {
     fireEvent.keyDown(field, { key: "Escape" });
     flush();
     expect(people()).toBeNull();
-    expect(trigger().getAttribute("aria-expanded")).toBe("true");
+    expect(rowButton().getAttribute("aria-expanded")).toBe("true");
     expect(document.activeElement).toBe(field);
     expect(field.value).toBe("@s");
   });
 });
 
 describe("saving", () => {
-  it("closes onto its trigger, on the row it was opened from", async () => {
-    api();
-    checklist();
-    const from = trigger();
-    const field = await open();
-    type(field, "Ring the bell");
-    save();
-    await closed();
-    expect(sent()).toEqual([{ notes: "Ring the bell" }]);
-    await waitFor(() => expect(document.activeElement).toBe(from));
-    expect(from.isConnected).toBe(true);
-    expect(from.closest("li")!.textContent).toContain("Ring the bell");
-  });
-
-  it("stays open with the draft, and says so, when the save fails", async () => {
-    api({ patch: () => new Response(null, { status: 500 }) });
-    checklist();
-    const field = await open();
-    type(field, "Ring the bell");
-    save();
-    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't save the notes.");
-    expect(field.isConnected).toBe(true);
-    expect(field.value).toBe("Ring the bell");
-    expect(trigger().getAttribute("aria-expanded")).toBe("true");
-  });
-
   it("lets the list be read again once the save has ended", async () => {
     api({
       tasks: () => json({ tasks: [row({ title: "Book the hall" })], viewerHostId: "whost_ana" }),
     });
     const { tasksChanged } = checklist();
-    type(await open(), "Ring the bell");
-    save();
-    await closed();
+    const field = await open();
+    type(field, "Ring the bell");
+    leave(field);
+    await waitFor(() => expect(sent()).toHaveLength(1));
     tasksChanged();
     expect(await screen.findByRole("checkbox", { name: "Book the hall" })).toBeTruthy();
   });
 
-  it("sends one save when the form is sent twice", async () => {
+  it("sends one save when the field is left twice while it is out", async () => {
     let answer: (res: Response) => void = () => {};
     api({ patch: () => new Promise<Response>((resolve) => (answer = resolve)) });
     checklist();
-    type(await open(), "Ring the bell");
-    const form = screen.getByRole("button", { name: "Save" }).closest("form")!;
-    fireEvent.submit(form);
-    flush();
-    fireEvent.submit(form);
-    flush();
+    const field = await open();
+    type(field, "Ring the bell");
+    leave(field);
+    field.focus();
+    leave(field);
     expect(sent()).toHaveLength(1);
     answer(json({ task: row({ notes: "Ring the bell" }) }));
-    await closed();
+    await waitFor(() => expect(peekCachedTasks("wed_1")![0]!.notes).toBe("Ring the bell"));
     expect(sent()).toHaveLength(1);
   });
 
@@ -463,19 +438,11 @@ describe("saving", () => {
   ])("goes to sign in when the save %s", async (_, patch) => {
     api({ patch });
     checklist();
-    type(await open(), "Ring the bell");
-    save();
+    const field = await open();
+    type(field, "Ring the bell");
+    leave(field);
     await waitFor(() => expect(redirectSpy).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("sends nothing when nothing changed", async () => {
-    api();
-    checklist({ notes: "Call first" });
-    await open();
-    save();
-    await closed();
-    expect(sent()).toEqual([]);
   });
 
   it("stores no notes when they are emptied", async () => {
@@ -484,15 +451,16 @@ describe("saving", () => {
     const field = await open();
     field.setSelectionRange(0, field.value.length);
     type(field, " ");
-    save();
+    leave(field);
     await waitFor(() => expect(sent()).toEqual([{ notes: null }]));
   });
 
   it("saves notes of exactly 2000 characters", async () => {
     api();
     checklist();
-    type(await open(), "x".repeat(2000));
-    save();
+    const field = await open();
+    type(field, "x".repeat(2000));
+    leave(field);
     await waitFor(() => expect(sent()).toEqual([{ notes: "x".repeat(2000) }]));
   });
 
@@ -504,7 +472,7 @@ describe("saving", () => {
     caretToEnd(field);
     type(field, " and then");
     expect(field.value.length).toBeLessThan(2000);
-    save();
+    leave(field);
     expect((await screen.findByRole("alert")).textContent).toMatch(/too long/);
     expect(sent()).toEqual([]);
     expect(field.isConnected).toBe(true);

@@ -51,11 +51,6 @@ const ORNAMENT: readonly { file: string; line: string; why: string }[] = [
     why: "a guest's drag grip, a graphic at 3:1 beside the name",
   },
   {
-    file: "cire/host/src/components/TaskHolders.tsx",
-    line: 'class="text-text-faint size-3.5 shrink-0"',
-    why: "the magnifier inside the holder search field",
-  },
-  {
     file: "cire/host/src/components/WeddingSwitcher.tsx",
     line: 'class="text-text-faint group-hover:text-gold-mark text-ui-xs transition-ui-colors shrink-0',
     why: "the switcher's hidden ▾ beside the wedding's name",

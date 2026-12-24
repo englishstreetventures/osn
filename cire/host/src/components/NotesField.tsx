@@ -37,6 +37,7 @@ import PersonOption, { createLitRow, NOBODY, showOption } from "./PersonOption";
 
 const LIST_GAP = 4;
 const LIST_MARGIN = 10;
+const LIST_BORDERS = 2;
 
 /**
  * A task's notes, written in its details by an owner or editor and saved as
@@ -150,7 +151,8 @@ export default function NotesField(props: {
       const at = field?.getBoundingClientRect() ?? new DOMRect();
       const screenTop = window.visualViewport?.offsetTop ?? 0;
       const screenEnd = screenTop + (window.visualViewport?.height ?? window.innerHeight);
-      const room = Math.max(at.top - screenTop, screenEnd - at.bottom) - LIST_GAP - LIST_MARGIN;
+      const room =
+        Math.max(at.top - screenTop, screenEnd - at.bottom) - LIST_GAP - LIST_MARGIN - LIST_BORDERS;
       // WARNING: UI SDK lays a popup over its anchor when neither side fits it, so cap the list here, before it is measured.
       list?.style.setProperty("--list-room", `${Math.max(room, 0)}px`);
       return at;

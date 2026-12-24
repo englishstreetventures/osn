@@ -45,6 +45,8 @@ interface TaskDetailsProps {
   viewerHostId: string | null;
   /** Who holds the task, picks still on their way included. */
   holders: readonly Holder[];
+  /** A pick is still on its way. */
+  holdersBusy: boolean;
   onToggleHolder: (hostId: string) => void;
   events: readonly EventRow[] | null;
   eventsFailed: boolean;
@@ -71,7 +73,7 @@ export default function ChecklistTask(props: TaskDetailsProps) {
     const title = typed.trim().replaceAll(/\s*\n\s*/g, " ");
     const refused =
       titleRefusal(title, "A task needs a title.") ??
-      (title === props.task.title ? null : await props.onSave({ title }));
+      (title === props.task.title.trim() ? null : await props.onSave({ title }));
     refusals.say("title", refused);
     if (refused === null && typedTitle() === typed) setTypedTitle(null);
   };
@@ -125,7 +127,7 @@ export default function ChecklistTask(props: TaskDetailsProps) {
             }
           >
             {(seats) => (
-              <div class="flex flex-wrap gap-2">
+              <div class="flex flex-wrap gap-2" aria-busy={props.holdersBusy ? "true" : undefined}>
                 <For each={seats()} keyed={(seat) => seat.hostId}>
                   {(seat) => (
                     <Button

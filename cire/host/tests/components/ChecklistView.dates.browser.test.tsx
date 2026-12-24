@@ -300,6 +300,19 @@ describe.each([
     await waitFor(() => expect(patches()).toEqual([{ dueAt: "2098-03-20" }]));
   });
 
+  it("sends no title in hand, and the whole one once the field is left", async () => {
+    await start();
+    await userEvent.click(field("Task"));
+    await userEvent.keyboard(" soon");
+    await cross();
+    expect(server.writes()).toEqual([]);
+    expect(focusedName()).toBe("Task");
+    const typed = field("Task").value;
+    expect(typed).toContain(" soon");
+    await userEvent.click(field("Notes"));
+    await waitFor(() => expect(patches()).toEqual([{ title: typed }]));
+  });
+
   it("sends no note in hand, and keeps the place in it", async () => {
     await start();
     await userEvent.click(field("Notes"));

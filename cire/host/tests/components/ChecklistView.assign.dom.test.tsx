@@ -29,6 +29,7 @@ import {
   setFreshHosts,
 } from "../../src/lib/hosts-store";
 import {
+  peekCachedTasks,
   __resetTasksCache,
   dropTasks,
   setCachedTasks,
@@ -110,6 +111,7 @@ function api(routes: { hosts?: Route; tasks?: Route; holder?: HolderRoute }) {
     }
     if (path.endsWith("/hosts") && routes.hosts) return routes.hosts(init);
     if (path.endsWith("/tasks") && routes.tasks) return routes.tasks(init);
+    if (path.endsWith("/settings") || path.endsWith("/events")) return json({}, 500);
     throw new Error(`unexpected ${init?.method ?? "GET"} ${path}`);
   });
 }
@@ -146,7 +148,8 @@ const sent = () =>
     return holder ? [`${(init as RequestInit).method} ${holder[1]} ${holder[2]}`] : [];
   });
 
-const rowOf = (title: string) => screen.getByRole("checkbox", { name: title }).closest("li")!;
+const taskButton = (title: string) => screen.getByRole("button", { name: title });
+const rowOf = (title: string) => taskButton(title).closest("li")!;
 const heldBy = (title: string) => within(rowOf(title)).queryByText(/^Held by/)?.textContent ?? null;
 const heldLine = (names: string[]) =>
   `Held by ${new Intl.ListFormat("en-AU", { type: "conjunction" }).format(names)}`;
@@ -155,35 +158,22 @@ const faces = (title: string) =>
 const more = (title: string) => rowOf(title).querySelector("[data-more]")?.textContent ?? null;
 const face = (title: string, hostId: string) =>
   rowOf(title).querySelector<HTMLElement>(`[data-holder="${hostId}"]`)!;
-const assignButton = (title: string) =>
-  screen.getByRole("button", { name: `Assign people to ${title}` });
+const details = () => screen.queryByRole("group", { name: "Who" });
 
-async function openPopover(title: string) {
-  fireEvent.click(assignButton(title));
-  const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-  const listbox = within(dialog).getByRole("listbox", { name: "Co-hosts" });
-  await waitFor(() => expect(within(listbox).queryAllByRole("option").length).toBeGreaterThan(0));
-  return { dialog, listbox };
+async function openTask(title: string) {
+  fireEvent.click(await screen.findByRole("button", { name: title }));
+  await waitFor(() => expect(people().length).toBeGreaterThan(0));
 }
 
-const option = (listbox: HTMLElement, name: string) =>
-  within(listbox).getByRole("option", { name: new RegExp(`^${name}`) });
-const activeName = (box: HTMLElement, listbox: HTMLElement) => {
-  const id = box.getAttribute("aria-activedescendant");
-  return id
-    ? listbox.querySelector(`[id="${id}"]`)?.querySelector("[data-name]")?.textContent
-    : null;
-};
-const listed = (listbox: HTMLElement) =>
-  within(listbox)
-    .queryAllByRole("option")
-    .map((o) => o.querySelector("[data-name]")?.textContent);
-
-const ticked = (listbox: HTMLElement) =>
-  within(listbox)
-    .getAllByRole("option")
-    .filter((o) => o.getAttribute("aria-selected") === "true")
-    .map((o) => o.querySelector("[data-name]")?.textContent);
+const people = () => [...(details()?.querySelectorAll<HTMLElement>("[aria-pressed]") ?? [])];
+const person = (name: string) =>
+  within(details()!).getByRole("button", { name: new RegExp(`^${name}`) });
+const named = (button: HTMLElement) => button.querySelector("bdi")!.textContent;
+const holding = () =>
+  people()
+    .filter((button) => button.getAttribute("aria-pressed") === "true")
+    .map(named);
+const settled = () => waitFor(() => expect(details()!.querySelector("[aria-busy]")).toBeNull());
 
 afterEach(() => {
   cleanup();
@@ -293,31 +283,6 @@ describe("who holds a task", () => {
     expect(more("Carry the rings")).toBeNull();
   });
 
-  it("gives an owner or editor the + as the last layer of every row, held or not, open or done", async () => {
-    setCachedTasks("wed_1", [
-      row({ id: "a", title: "Book venue" }),
-      row({ id: "b", title: "Pick a date", status: "done", completedAt: 2, sortOrder: 1 }),
-      row({
-        id: "c",
-        title: "Carry the rings",
-        assigneeHostIds: ["whost_sam", "whost_jo"],
-        sortOrder: 2,
-      }),
-    ]);
-    api({ hosts: hostsAnswer([SAM, JO]) });
-    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    await waitFor(() => expect(heldBy("Carry the rings")).toBe("Held by Sam Lee and @jo"));
-
-    expect(
-      ["Book venue", "Pick a date", "Carry the rings"].map((title) =>
-        assignButton(title).lastElementChild?.hasAttribute("data-assign-plus"),
-      ),
-    ).toEqual([true, true, true]);
-    expect(assignButton("Book venue").querySelectorAll("[data-holder]")).toHaveLength(0);
-    expect(assignButton("Carry the rings").querySelectorAll("[data-holder]")).toHaveLength(2);
-    expect(screen.queryByRole("img", { name: "Nobody assigned yet" })).not.toBeInTheDocument();
-  });
-
   it("shows a viewer an empty circle only on an open task nobody holds, and no way to assign", async () => {
     setCachedTasks("wed_1", [
       row({ id: "a", title: "Book venue" }),
@@ -327,15 +292,16 @@ describe("who holds a task", () => {
     api({ hosts: hostsAnswer([SAM, JO]) });
     render(() => <ChecklistView weddingId="wed_1" canEdit={false} />);
     await waitFor(() => expect(heldBy("Carry the rings")).toBe("Held by @jo"));
+    fireEvent.click(screen.getByRole("button", { name: /^Done/ }));
 
     const empty = within(rowOf("Book venue")).getByRole("img", { name: "Nobody assigned yet" });
-    expect(empty).not.toHaveAttribute("data-assign-plus");
     expect(empty.querySelector("svg")).toBeNull();
     expect(within(rowOf("Pick a date")).queryByRole("img")).not.toBeInTheDocument();
     expect(faces("Pick a date")).toEqual([]);
     expect(within(rowOf("Carry the rings")).queryByRole("img")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Assign people/ })).not.toBeInTheDocument();
-    expect(document.querySelector("[data-assign-plus]")).toBeNull();
+    fireEvent.click(taskButton("Book venue"));
+    expect(screen.getByText("Nobody yet", { selector: "dd" })).toBeVisible();
+    expect(details()).toBeNull();
   });
 
   it("leaves a seat that has gone off the stack", async () => {
@@ -355,14 +321,14 @@ describe("who holds a task", () => {
     ).toBeVisible();
   });
 
-  it("asks for nobody's names while no task is held, until the popover opens", async () => {
+  it("asks for nobody's names while no task is held, until a task opens", async () => {
     setCachedTasks("wed_1", [row({ id: "a", title: "Book venue" })]);
     api({ hosts: hostsAnswer([SAM, JO]) });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
     await screen.findByText("Book venue");
-    expect(authFetchMock).not.toHaveBeenCalled();
+    expect(calls("/hosts")).toHaveLength(0);
 
-    await openPopover("Book venue");
+    await openTask("Book venue");
     expect(calls("/hosts")).toHaveLength(1);
   });
 });
@@ -414,13 +380,13 @@ describe("a checklist from the API before holders", () => {
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
     await screen.findByText("Book venue");
 
-    fireEvent.input(screen.getByPlaceholderText("Book the venue"), {
-      target: { value: "Send invites" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /add task/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Add task" }));
+    const form = screen.getByRole("form", { name: "Add a task" });
+    fireEvent.input(within(form).getByLabelText("Task"), { target: { value: "Send invites" } });
+    fireEvent.submit(form);
 
-    expect(await screen.findByText("Send invites")).toBeInTheDocument();
-    expect(assignButton("Send invites").querySelectorAll("[data-holder]")).toHaveLength(0);
+    expect(await screen.findByRole("button", { name: "Send invites" })).toBeInTheDocument();
+    expect(faces("Send invites")).toEqual([]);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(calls("/tasks")).toHaveLength(0);
   });
@@ -445,8 +411,10 @@ describe("a checklist from the API before holders", () => {
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Book venue" }));
 
-    expect(await screen.findByRole("checkbox", { name: "Book the venue" })).toBeChecked();
-    expect(heldBy("Book the venue")).toBe("Held by @jo");
+    await waitFor(() => expect(calls("/tasks/a", "PATCH")).toHaveLength(1));
+    await waitFor(() => expect(peekCachedTasks("wed_1")![0]!.completedAt).toBe(2));
+    expect(screen.getByRole("checkbox", { name: "Book venue" })).toBeChecked();
+    expect(heldBy("Book venue")).toBe("Held by @jo");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(calls("/tasks")).toHaveLength(0);
   });
@@ -505,8 +473,8 @@ describe("a holder's face", () => {
   });
 });
 
-describe("the popover", () => {
-  it("puts a person on and takes them off at once, and stays open over the same trigger", async () => {
+describe("the people in a task's details", () => {
+  it("puts a person on and takes them off at once, and the task stays open", async () => {
     setCachedTasks("wed_1", [
       row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_sam"] }),
       row({ id: "b", title: "Carry the rings", timeframeBucket: "day_of", sortOrder: 1 }),
@@ -529,17 +497,13 @@ describe("the popover", () => {
     });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
     await waitFor(() => expect(heldBy("Book venue")).toBe("Held by Sam Lee"));
-    const trigger = assignButton("Carry the rings");
-
-    const { dialog, listbox } = await openPopover("Carry the rings");
-    expect(listbox).toHaveAttribute("aria-multiselectable", "true");
-    expect(ticked(listbox)).toEqual([]);
-    expect(option(listbox, "Sam Lee")).toHaveTextContent("Owner");
-    expect(option(listbox, "@jo")).toHaveTextContent("Helper");
+    await openTask("Carry the rings");
+    const jo = person("@jo");
+    expect(holding()).toEqual([]);
 
     const hostReads = calls("/hosts").length;
-    fireEvent.click(option(listbox, "@jo"));
-    expect(ticked(listbox)).toEqual(["@jo"]);
+    fireEvent.click(person("@jo"));
+    expect(holding()).toEqual(["@jo"]);
     expect(haptic).toHaveBeenLastCalledWith("commit");
     expect(faces("Carry the rings")).toContain("whost_jo");
     await waitFor(() => expect(writes).toHaveLength(1));
@@ -551,41 +515,18 @@ describe("the popover", () => {
     await waitFor(() => expect(faces("Carry the rings")).toEqual(["whost_kim", "whost_jo"]));
     expect(faces("Book venue")).toEqual(["whost_sam"]);
 
-    fireEvent.click(option(listbox, "@jo"));
-    expect(ticked(listbox)).toEqual(["Kim Park"]);
+    fireEvent.click(person("@jo"));
+    expect(holding()).toEqual(["Kim Park"]);
     await waitFor(() => expect(writes.map((w) => w.method)).toEqual(["PUT", "DELETE"]));
     expect(writes[1]).toEqual({ method: "DELETE", taskId: "b", hostId: "whost_jo" });
     await waitFor(() => expect(faces("Carry the rings")).toEqual(["whost_kim"]));
 
     expect(calls("/hosts")).toHaveLength(hostReads);
-    expect(dialog).toBeInTheDocument();
-    expect(screen.getByRole("dialog", { name: "Assign people" })).toBe(dialog);
-    expect(assignButton("Carry the rings")).toBe(trigger);
-    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(person("@jo")).toBe(jo);
+    expect(taskButton("Carry the rings")).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("ticks a person's circle while they hold the task, and clears it when they do not", async () => {
-    setCachedTasks("wed_1", [
-      row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_sam"] }),
-    ]);
-    api({ hosts: hostsAnswer([SAM, JO]), holder: () => stored(["whost_sam", "whost_jo"]) });
-    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    const { listbox } = await openPopover("Book venue");
-
-    const circle = (name: string) => option(listbox, name).querySelector("[data-toggle]")!;
-    expect(option(listbox, "Sam Lee")).toHaveAttribute("aria-selected", "true");
-    expect(circle("Sam Lee")).toHaveAttribute("data-on");
-    expect(circle("Sam Lee").querySelector("[data-tick]")).not.toBeNull();
-    expect(option(listbox, "@jo")).toHaveAttribute("aria-selected", "false");
-    expect(circle("@jo")).not.toHaveAttribute("data-on");
-    expect(circle("@jo").querySelector("[data-tick]")).toBeNull();
-
-    fireEvent.click(option(listbox, "@jo"));
-    expect(circle("@jo")).toHaveAttribute("data-on");
-    expect(circle("@jo").querySelector("[data-tick]")).not.toBeNull();
-  });
-
-  it("offers a seat whose role this portal does not know as a helper, and puts them on", async () => {
+  it("offers a seat whose role this portal does not know, and puts them on", async () => {
     setCachedTasks("wed_1", [row({ id: "a", title: "Book venue" })]);
     const PAT = { hostId: "whost_pat", osnProfileId: "usr_pat", handle: "pat", role: "planner" };
     api({
@@ -593,10 +534,9 @@ describe("the popover", () => {
       holder: () => stored(["whost_pat"]),
     });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    const { listbox } = await openPopover("Book venue");
+    await openTask("Book venue");
 
-    expect(option(listbox, "@pat")).toHaveTextContent("Helper");
-    fireEvent.click(option(listbox, "@pat"));
+    fireEvent.click(person("@pat"));
     await waitFor(() => expect(sent()).toEqual(["PUT a whost_pat"]));
     await waitFor(() => expect(heldBy("Book venue")).toBe("Held by @pat"));
   });
@@ -609,72 +549,11 @@ describe("the popover", () => {
     });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
     await screen.findByText("Book venue");
-    const { listbox } = await openPopover("Book venue");
+    await openTask("Book venue");
 
-    const names = within(listbox)
-      .getAllByRole("option")
-      .map((o) => o.querySelector("[data-name]")?.textContent);
-    expect(names).toEqual(["@jo", "Sam Lee", "usr_anon"]);
-    expect(option(listbox, "@jo")).toHaveTextContent("You · Helper");
-    expect(option(listbox, "Sam Lee")).not.toHaveTextContent("You");
-  });
-
-  it("offers no search for five people, and a search over names and handles for six", async () => {
-    setCachedTasks("wed_1", [row({ id: "a", title: "Book venue" })]);
-    const five = [SAM, JO, ANON, KIM, ROBIN];
-    let seats = five;
-    api({ hosts: () => hostsAnswer(seats)() });
-    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-
-    let { dialog, listbox } = await openPopover("Book venue");
-    expect(within(listbox).getAllByRole("option")).toHaveLength(5);
-    expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
-    expect(within(dialog).queryByText(/^Nobody matches/)).not.toBeInTheDocument();
-    expect(listbox).toHaveAttribute("tabindex", "0");
-    fireEvent.keyDown(listbox, { key: "Escape" });
-    await waitFor(() => expect(dialog).not.toBeInTheDocument());
-
-    seats = [...five, ALEX];
-    setFreshHosts("wed_1", seats);
-    ({ dialog, listbox } = await openPopover("Book venue"));
-    let search = within(dialog).getByRole("combobox", { name: "Search people" });
-    expect(within(listbox).getAllByRole("option")).toHaveLength(6);
-    expect(search).toHaveAttribute("spellcheck", "false");
-    expect(within(dialog).queryByText(/^Nobody matches/)).not.toBeInTheDocument();
-    expect(listbox).toHaveAttribute("tabindex", "-1");
-
-    fireEvent.input(search, { target: { value: "  @KIMMY " } });
-    expect(listed(listbox)).toEqual(["Kim Park"]);
-    fireEvent.input(search, { target: { value: "hart" } });
-    expect(
-      within(listbox)
-        .getAllByRole("option")
-        .map((o) => o.querySelector("[data-name]")?.textContent),
-    ).toEqual(["Robin Hart"]);
-    fireEvent.input(search, { target: { value: "KIMMY" } });
-    expect(
-      within(listbox)
-        .getAllByRole("option")
-        .map((o) => o.querySelector("[data-name]")?.textContent),
-    ).toEqual(["Kim Park"]);
-    fireEvent.input(search, { target: { value: "kimmy" } });
-    expect(listed(listbox)).toEqual(["Kim Park"]);
-    setFreshHosts("wed_1", five);
-    await waitFor(() => expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument());
-    expect(listed(listbox)).toHaveLength(5);
-    setFreshHosts("wed_1", seats);
-    search = await within(dialog).findByRole("combobox", { name: "Search people" });
-
-    fireEvent.input(search, { target: { value: "jo@" } });
-    expect(within(dialog).getByText("Nobody matches “jo@”.")).toBeVisible();
-
-    fireEvent.input(search, { target: { value: "zz" } });
-    expect(within(listbox).queryAllByRole("option")).toHaveLength(0);
-    expect(within(dialog).getByText("Nobody matches “zz”.")).toBeVisible();
-    expect(search).not.toHaveAttribute("aria-activedescendant");
-    fireEvent.keyDown(search, { key: "ArrowDown" });
-    fireEvent.keyDown(search, { key: "Enter" });
-    expect(sent()).toEqual([]);
+    expect(people().map(named)).toEqual(["@jo", "Sam Lee", "usr_anon"]);
+    expect(person("@jo")).toHaveAccessibleName("@jo (you)");
+    expect(person("Sam Lee")).toHaveAccessibleName("Sam Lee");
   });
 
   it("takes a person back at once and reads the seats and tasks again when they are no longer on the wedding", async () => {
@@ -687,23 +566,23 @@ describe("the popover", () => {
       tasks: reread.route,
     });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    const { listbox } = await openPopover("Book venue");
+    await openTask("Book venue");
     const hostReadsBefore = calls("/hosts").length;
 
-    fireEvent.click(option(listbox, "@jo"));
+    fireEvent.click(person("@jo"));
 
     await waitFor(() =>
       expect(toastError).toHaveBeenCalledWith(
         "That person is no longer on this wedding. Pick someone else.",
       ),
     );
-    expect(ticked(listbox)).toEqual([]);
+    expect(holding()).toEqual([]);
     expect(faces("Book venue")).toEqual([]);
     expect(calls("/tasks")).toHaveLength(1);
     await waitFor(() => expect(calls("/hosts").length).toBeGreaterThan(hostReadsBefore));
     reread.answer(json({ tasks: [row({ id: "a", title: "Book venue" })] }));
 
-    fireEvent.click(option(listbox, "Sam Lee"));
+    fireEvent.click(person("Sam Lee"));
     await waitFor(() => expect(heldBy("Book venue")).toBe("Held by Sam Lee"));
     expect(toastError).toHaveBeenCalledTimes(1);
   });
@@ -718,14 +597,14 @@ describe("the popover", () => {
       tasks: reread.route,
     });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    const { listbox } = await openPopover("Book venue");
+    await openTask("Book venue");
 
-    fireEvent.click(option(listbox, "@jo"));
+    fireEvent.click(person("@jo"));
 
     await waitFor(() =>
       expect(toastError).toHaveBeenCalledWith("Couldn't change who holds that task."),
     );
-    expect(ticked(listbox)).toEqual(["Sam Lee"]);
+    expect(holding()).toEqual(["Sam Lee"]);
     expect(faces("Book venue")).toEqual(["whost_sam"]);
     expect(calls("/tasks")).toHaveLength(1);
     expect(haptic).toHaveBeenLastCalledWith("reject");
@@ -743,13 +622,13 @@ describe("the popover", () => {
       tasks: () => json({ tasks: [row({ id: "a", title: "Book venue" })] }),
     });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    const { listbox } = await openPopover("Book venue");
+    await openTask("Book venue");
 
-    fireEvent.click(option(listbox, "@jo"));
+    fireEvent.click(person("@jo"));
     await waitFor(() =>
       expect(toastError).toHaveBeenCalledWith("Couldn't change who holds that task."),
     );
-    expect(ticked(listbox)).toEqual([]);
+    expect(holding()).toEqual([]);
     expect(redirectSpy).not.toHaveBeenCalled();
   });
 
@@ -765,20 +644,16 @@ describe("the popover", () => {
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
     await screen.findByText("Book venue");
 
-    fireEvent.click(assignButton("Book venue"));
-    let dialog = await screen.findByRole("dialog", { name: "Assign people" });
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "Couldn't load your co-hosts",
-    );
-    expect(within(dialog).queryAllByRole("option")).toHaveLength(0);
-    expect(within(dialog).getByRole("status").textContent).toBe("");
+    fireEvent.click(taskButton("Book venue"));
+    expect(await screen.findByText(/^Couldn't load your co-hosts/)).toBeVisible();
+    expect(details()).toBeNull();
 
-    fireEvent.keyDown(within(dialog).getByRole("listbox"), { key: "Escape" });
-    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    fireEvent.click(taskButton("Book venue"));
+    await waitFor(() => expect(screen.queryByText(/^Couldn't load your co-hosts/)).toBeNull());
     expect(reads).toBe(1);
-    ({ dialog } = await openPopover("Book venue"));
+    await openTask("Book venue");
     expect(reads).toBe(2);
-    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Couldn't load your co-hosts/)).toBeNull();
   });
 
   it("drops the notice when the co-host panel hands over the people", async () => {
@@ -786,13 +661,12 @@ describe("the popover", () => {
     api({ hosts: () => json({ error: "Internal error" }, 500) });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
     await screen.findByText("Book venue");
-    fireEvent.click(assignButton("Book venue"));
-    const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-    await within(dialog).findByRole("alert");
+    fireEvent.click(taskButton("Book venue"));
+    await screen.findByText(/^Couldn't load your co-hosts/);
 
     setFreshHosts("wed_1", [SAM, JO]);
-    await within(dialog).findAllByRole("option");
-    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    await waitFor(() => expect(people().map(named)).toEqual(["Sam Lee", "@jo"]));
+    expect(screen.queryByText(/^Couldn't load your co-hosts/)).toBeNull();
   });
 
   it("says it is looking, not that it failed, while it asks again for the people", async () => {
@@ -807,78 +681,20 @@ describe("the popover", () => {
     });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
     await screen.findByText("Book venue");
-    fireEvent.click(assignButton("Book venue"));
-    let dialog = await screen.findByRole("dialog", { name: "Assign people" });
-    await within(dialog).findByRole("alert");
-    fireEvent.keyDown(within(dialog).getByRole("listbox"), { key: "Escape" });
-    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    fireEvent.click(taskButton("Book venue"));
+    await screen.findByText(/^Couldn't load your co-hosts/);
+    fireEvent.click(taskButton("Book venue"));
 
-    fireEvent.click(assignButton("Book venue"));
-    dialog = await screen.findByRole("dialog", { name: "Assign people" });
+    fireEvent.click(taskButton("Book venue"));
     await waitFor(() => expect(reads).toBe(2));
-    expect(within(dialog).getByText("Finding your co-hosts…")).toBeVisible();
-    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(details()!).getByRole("status")).toHaveTextContent("Finding your co-hosts…");
+    expect(screen.queryByText(/^Couldn't load your co-hosts/)).toBeNull();
     retry.answer(hostsAnswer([SAM, JO])());
-    await within(dialog).findAllByRole("option");
+    await waitFor(() => expect(people()).toHaveLength(2));
   });
 });
 
-describe("what the popover says about its list", () => {
-  const notOptions = (listbox: HTMLElement) =>
-    [...listbox.children].filter((el) => el.getAttribute("role") !== "option");
-
-  it("says it is looking for the people, politely and outside the list", async () => {
-    setCachedTasks("wed_1", [row({ id: "a", title: "Book venue" })]);
-    const seats = held();
-    api({ hosts: seats.route });
-    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    await screen.findByText("Book venue");
-    fireEvent.click(assignButton("Book venue"));
-    const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-    const listbox = within(dialog).getByRole("listbox", { name: "Co-hosts" });
-
-    const status = within(dialog).getByRole("status");
-    expect(status).toHaveTextContent("Finding your co-hosts…");
-    expect(status).toBeVisible();
-    expect(listbox.contains(status)).toBe(false);
-    expect(notOptions(listbox)).toEqual([]);
-
-    seats.answer(hostsAnswer([SAM, JO])());
-    await within(listbox).findAllByRole("option");
-    expect(status.textContent).toBe("");
-    expect(notOptions(listbox)).toEqual([]);
-  });
-
-  it("says how many people a search matches, and when it matches nobody", async () => {
-    setCachedTasks("wed_1", [row({ id: "a", title: "Book venue" })]);
-    api({ hosts: hostsAnswer([SAM, JO, ANON, KIM, ROBIN, ALEX]) });
-    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    const { dialog, listbox } = await openPopover("Book venue");
-    const status = within(dialog).getByRole("status");
-    const search = within(dialog).getByRole("combobox", { name: "Search people" });
-    expect(status.textContent).toBe("");
-    fireEvent.input(search, { target: { value: "   " } });
-    expect(listed(listbox)).toHaveLength(6);
-    expect(status.textContent).toBe("");
-
-    fireEvent.input(search, { target: { value: "o" } });
-    expect(listed(listbox)).toHaveLength(4);
-    expect(status).toHaveTextContent("4 people match");
-    fireEvent.input(search, { target: { value: "kim" } });
-    expect(status).toHaveTextContent("1 person matches");
-    fireEvent.input(search, { target: { value: "zz" } });
-    expect(status).toHaveTextContent("Nobody matches “zz”.");
-    expect(listbox.contains(status)).toBe(false);
-    expect(notOptions(listbox)).toEqual([]);
-  });
-});
-
-describe("reading the people for the popover", () => {
-  const close = async (dialog: HTMLElement) => {
-    fireEvent.keyDown(within(dialog).getByRole("listbox"), { key: "Escape" });
-    await waitFor(() => expect(dialog).not.toBeInTheDocument());
-  };
-
+describe("reading the people for a task's details", () => {
   it("reads them on the first opening, and answers every later opening from that read", async () => {
     setCachedTasks("wed_1", [
       row({ id: "a", title: "Book venue" }),
@@ -889,13 +705,12 @@ describe("reading the people for the popover", () => {
     await screen.findByText("Book venue");
     expect(calls("/hosts")).toHaveLength(0);
 
-    let { dialog } = await openPopover("Book venue");
+    await openTask("Book venue");
     expect(calls("/hosts")).toHaveLength(1);
-    await close(dialog);
-    ({ dialog } = await openPopover("Book venue"));
-    await close(dialog);
-    const { listbox } = await openPopover("Carry the rings");
-    expect(option(listbox, "@jo")).toBeTruthy();
+    fireEvent.click(taskButton("Book venue"));
+    await openTask("Book venue");
+    await openTask("Carry the rings");
+    expect(person("@jo")).toBeTruthy();
     expect(calls("/hosts")).toHaveLength(1);
   });
 
@@ -909,11 +724,11 @@ describe("reading the people for the popover", () => {
     await waitFor(() => expect(heldBy("Book venue")).toBe("Held by Sam Lee"));
     expect(calls("/hosts")).toHaveLength(0);
 
-    const { dialog, listbox } = await openPopover("Book venue");
+    await openTask("Book venue");
     expect(calls("/hosts")).toHaveLength(1);
-    await waitFor(() => expect(option(listbox, "@jo")).toBeTruthy());
-    await close(dialog);
-    await openPopover("Book venue");
+    await waitFor(() => expect(person("@jo")).toBeTruthy());
+    fireEvent.click(taskButton("Book venue"));
+    await openTask("Book venue");
     expect(calls("/hosts")).toHaveLength(1);
   });
 
@@ -926,176 +741,13 @@ describe("reading the people for the popover", () => {
     await waitFor(() => expect(heldBy("Book venue")).toBe("Held by Sam Lee"));
     expect(calls("/hosts")).toHaveLength(1);
 
-    await openPopover("Book venue");
+    await openTask("Book venue");
     expect(calls("/hosts")).toHaveLength(1);
   });
 });
 
-describe("the popover from the keyboard", () => {
-  it("moves through five people on the list itself, and toggles with Space and Enter", async () => {
-    setCachedTasks("wed_1", [row({ id: "a", title: "Book venue" })]);
-    api({
-      hosts: hostsAnswer([SAM, JO, ANON, KIM, ROBIN]),
-      holder: ({ method, hostId }) => stored(method === "PUT" ? [hostId] : []),
-    });
-    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    const { dialog, listbox } = await openPopover("Book venue");
-    await waitFor(() => expect(document.activeElement).toBe(dialog));
-
-    expect(listbox.id).not.toBe("");
-    expect(fireEvent.keyDown(dialog, { key: "ArrowDown" })).toBe(false);
-    expect(document.activeElement).toBe(listbox);
-    expect(activeName(listbox, listbox)).toBe("Sam Lee");
-    expect(fireEvent.keyDown(listbox, { key: "ArrowDown" })).toBe(false);
-    expect(activeName(listbox, listbox)).toBe("@jo");
-    expect(fireEvent.keyDown(listbox, { key: "ArrowUp" })).toBe(false);
-    expect(activeName(listbox, listbox)).toBe("Sam Lee");
-    expect(fireEvent.keyDown(listbox, { key: "End" })).toBe(false);
-    expect(fireEvent.keyDown(listbox, { key: "Home" })).toBe(false);
-    fireEvent.keyDown(listbox, { key: "End" });
-    expect(activeName(listbox, listbox)).toBe("Robin Hart");
-    fireEvent.keyDown(listbox, { key: "ArrowDown" });
-    expect(activeName(listbox, listbox)).toBe("Sam Lee");
-    fireEvent.keyDown(listbox, { key: "ArrowUp" });
-    expect(activeName(listbox, listbox)).toBe("Robin Hart");
-    fireEvent.keyDown(listbox, { key: "Home" });
-    fireEvent.keyDown(listbox, { key: "ArrowDown" });
-    expect(activeName(listbox, listbox)).toBe("@jo");
-
-    expect(fireEvent.keyDown(listbox, { key: " " })).toBe(false);
-    expect(ticked(listbox)).toEqual(["@jo"]);
-    await waitFor(() => expect(sent()).toEqual(["PUT a whost_jo"]));
-    expect(fireEvent.keyDown(listbox, { key: "Enter" })).toBe(false);
-    expect(ticked(listbox)).toEqual([]);
-    await waitFor(() => expect(sent()).toEqual(["PUT a whost_jo", "DELETE a whost_jo"]));
-  });
-
-  it("follows the pointer and the click with the highlight, so a key goes on from there", async () => {
-    setCachedTasks("wed_1", [row({ id: "a", title: "Book venue" })]);
-    api({
-      hosts: hostsAnswer([SAM, JO, ANON]),
-      holder: ({ method, hostId }) => stored(method === "PUT" ? [hostId] : []),
-    });
-    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    const { listbox } = await openPopover("Book venue");
-
-    fireEvent.pointerMove(option(listbox, "usr_anon"));
-    expect(activeName(listbox, listbox)).toBe("usr_anon");
-    expect(fireEvent.mouseDown(option(listbox, "@jo"))).toBe(false);
-    fireEvent.click(option(listbox, "@jo"));
-    expect(activeName(listbox, listbox)).toBe("@jo");
-    await waitFor(() => expect(sent()).toEqual(["PUT a whost_jo"]));
-    fireEvent.keyDown(listbox, { key: "Enter" });
-    await waitFor(() => expect(sent()).toEqual(["PUT a whost_jo", "DELETE a whost_jo"]));
-  });
-
-  it("keeps the highlight on the list when the people re-read are fewer", async () => {
-    setCachedTasks("wed_1", [row({ id: "a", title: "Book venue" })]);
-    api({ hosts: hostsAnswer([SAM, JO, ANON, KIM, ROBIN]) });
-    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    const { listbox } = await openPopover("Book venue");
-    fireEvent.keyDown(listbox, { key: "End" });
-    expect(activeName(listbox, listbox)).toBe("Robin Hart");
-
-    setFreshHosts("wed_1", [SAM, JO, ANON, KIM]);
-    await waitFor(() => expect(listed(listbox)).toHaveLength(4));
-    expect(activeName(listbox, listbox)).toBe("Kim Park");
-  });
-
-  it("moves into the search for six people; Enter toggles and a space is typed", async () => {
-    setCachedTasks("wed_1", [row({ id: "a", title: "Book venue" })]);
-    api({
-      hosts: hostsAnswer([SAM, JO, ANON, KIM, ROBIN, ALEX]),
-      holder: ({ hostId }) => stored([hostId]),
-    });
-    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    const { dialog, listbox } = await openPopover("Book venue");
-    const search = within(dialog).getByRole("combobox", { name: "Search people" });
-    await waitFor(() => expect(document.activeElement).toBe(dialog));
-    expect(search).toHaveAttribute("aria-controls", listbox.id);
-    expect(search).not.toHaveAttribute("aria-activedescendant");
-
-    expect(fireEvent.keyDown(dialog, { key: "Tab" })).toBe(false);
-    expect(document.activeElement).toBe(search);
-    expect(search).not.toHaveAttribute("aria-activedescendant");
-    fireEvent.keyDown(search, { key: "ArrowDown" });
-    expect(activeName(search, listbox)).toBe("Sam Lee");
-    fireEvent.keyDown(search, { key: "ArrowDown" });
-    expect(activeName(search, listbox)).toBe("@jo");
-    const space = fireEvent.keyDown(search, { key: " " });
-    expect(space).toBe(true);
-    expect(sent()).toEqual([]);
-    fireEvent.keyDown(search, { key: "Enter" });
-    expect(ticked(listbox)).toEqual(["@jo"]);
-    await waitFor(() => expect(sent()).toEqual(["PUT a whost_jo"]));
-
-    fireEvent.keyDown(search, { key: "ArrowDown" });
-    expect(activeName(search, listbox)).toBe("usr_anon");
-    fireEvent.input(search, { target: { value: "o" } });
-    expect(activeName(search, listbox)).toBe(listed(listbox)[0]);
-    fireEvent.input(search, { target: { value: "moore" } });
-    expect(activeName(search, listbox)).toBe("Alex Moore");
-    fireEvent.input(search, { target: { value: "  " } });
-    expect(search).not.toHaveAttribute("aria-activedescendant");
-  });
-
-  it("moves into the search when the people arriving after the list took the focus bring one", async () => {
-    setCachedTasks("wed_1", [row({ id: "a", title: "Book venue" })]);
-    const seats = held();
-    api({ hosts: seats.route });
-    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    await screen.findByText("Book venue");
-    fireEvent.click(assignButton("Book venue"));
-    const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-    const listbox = within(dialog).getByRole("listbox", { name: "Co-hosts" });
-    await waitFor(() => expect(document.activeElement).toBe(dialog));
-    fireEvent.keyDown(dialog, { key: "Tab" });
-    expect(document.activeElement).toBe(listbox);
-    expect(within(dialog).getByText("Finding your co-hosts…")).toBeVisible();
-
-    seats.answer(hostsAnswer([SAM, JO, ANON, KIM, ROBIN, ALEX])());
-    const search = await within(dialog).findByRole("combobox", { name: "Search people" });
-    await waitFor(() => expect(document.activeElement).toBe(search));
-    expect(within(dialog).queryByText("Finding your co-hosts…")).not.toBeInTheDocument();
-  });
-
-  it.each([
-    ["Escape", { key: "Escape" }],
-    ["Tab", { key: "Tab" }],
-    ["Shift+Tab", { key: "Tab", shiftKey: true }],
-  ])("closes on %s from the list and gives the focus back to the trigger", async (_, key) => {
-    setCachedTasks("wed_1", [row({ id: "a", title: "Book venue" })]);
-    api({ hosts: hostsAnswer([SAM, JO]) });
-    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    const { dialog, listbox } = await openPopover("Book venue");
-    await waitFor(() => expect(document.activeElement).toBe(dialog));
-    fireEvent.keyDown(dialog, { key: "Tab" });
-    fireEvent.keyUp(listbox, { key: "Tab" });
-    expect(document.activeElement).toBe(listbox);
-
-    fireEvent.keyDown(listbox, key);
-    await waitFor(() => expect(dialog).not.toBeInTheDocument());
-    await waitFor(() => expect(document.activeElement).toBe(assignButton("Book venue")));
-  });
-
-  it.each([
-    ["Escape", { key: "Escape" }],
-    ["Shift+Tab", { key: "Tab", shiftKey: true }],
-  ])("closes on %s from the panel and gives the focus back to the trigger", async (_, key) => {
-    setCachedTasks("wed_1", [row({ id: "a", title: "Book venue" })]);
-    api({ hosts: hostsAnswer([SAM, JO]) });
-    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    const { dialog } = await openPopover("Book venue");
-    await waitFor(() => expect(document.activeElement).toBe(dialog));
-
-    fireEvent.keyDown(dialog, key);
-    await waitFor(() => expect(dialog).not.toBeInTheDocument());
-    await waitFor(() => expect(document.activeElement).toBe(assignButton("Book venue")));
-  });
-});
-
 describe("people picked while a write is out", () => {
-  async function popoverWithHeldWrites({
+  async function openWithHeldWrites({
     tasks,
     holders = [],
   }: { tasks?: Route; holders?: string[] } = {}) {
@@ -1104,98 +756,96 @@ describe("people picked while a write is out", () => {
     api({ hosts: hostsAnswer([SAM, JO]), holder: writes.route, tasks });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
     await screen.findByText("Book venue");
-    const { listbox } = await openPopover("Book venue");
-    return { listbox, writes };
+    await openTask("Book venue");
+    return writes;
   }
 
-  it("keeps every person usable while a write is out, and says the list is busy", async () => {
-    const { listbox, writes } = await popoverWithHeldWrites();
+  it("keeps every person usable while a write is out, and says they are busy", async () => {
+    const writes = await openWithHeldWrites();
 
-    fireEvent.click(option(listbox, "@jo"));
-    expect(listbox).toHaveAttribute("aria-busy", "true");
-    for (const o of within(listbox).getAllByRole("option")) {
-      expect(o).not.toHaveAttribute("aria-disabled");
-    }
+    fireEvent.click(person("@jo"));
+    expect(details()!.querySelector("[aria-busy=true]")).not.toBeNull();
+    for (const button of people()) expect(button).toBeEnabled();
 
     writes.answer(0, stored(["whost_jo"]));
-    await waitFor(() => expect(listbox).not.toHaveAttribute("aria-busy"));
+    await settled();
   });
 
   it("writes a person's later pick once their write is back", async () => {
-    const { listbox, writes } = await popoverWithHeldWrites();
+    const writes = await openWithHeldWrites();
 
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "@jo"));
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("@jo"));
     expect(sent()).toEqual(["PUT a whost_jo"]);
 
     writes.answer(0, stored(["whost_jo"]));
     await waitFor(() => expect(sent()).toEqual(["PUT a whost_jo", "DELETE a whost_jo"]));
     writes.answer(1, stored([]));
-    await waitFor(() => expect(listbox).not.toHaveAttribute("aria-busy"));
-    expect(ticked(listbox)).toEqual([]);
+    await settled();
+    expect(holding()).toEqual([]);
     expect(faces("Book venue")).toEqual([]);
   });
 
   it("writes picks of different people at once, without waiting for each other", async () => {
-    const { listbox } = await popoverWithHeldWrites();
+    await openWithHeldWrites();
 
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "Sam Lee"));
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("Sam Lee"));
     expect(sent()).toEqual(["PUT a whost_jo", "PUT a whost_sam"]);
-    expect(ticked(listbox)).toEqual(["Sam Lee", "@jo"]);
+    expect(holding()).toEqual(["Sam Lee", "@jo"]);
   });
 
   it("sends nothing more when a person's picks cancel out while their write is out", async () => {
-    const { listbox, writes } = await popoverWithHeldWrites();
+    const writes = await openWithHeldWrites();
 
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "@jo"));
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("@jo"));
     writes.answer(0, stored(["whost_jo"]));
-    await waitFor(() => expect(listbox).not.toHaveAttribute("aria-busy"));
+    await settled();
     expect(sent()).toEqual(["PUT a whost_jo"]);
-    expect(ticked(listbox)).toEqual(["@jo"]);
+    expect(holding()).toEqual(["@jo"]);
   });
 
   it("keeps showing the latest pick when the earlier write answers", async () => {
-    const { listbox, writes } = await popoverWithHeldWrites();
+    const writes = await openWithHeldWrites();
 
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "@jo"));
-    expect(ticked(listbox)).toEqual([]);
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("@jo"));
+    expect(holding()).toEqual([]);
 
     writes.answer(0, stored(["whost_jo"]));
     await waitFor(() => expect(sent()).toHaveLength(2));
-    expect(ticked(listbox)).toEqual([]);
+    expect(holding()).toEqual([]);
     expect(faces("Book venue")).toEqual([]);
     writes.answer(1, stored([]));
-    await waitFor(() => expect(listbox).not.toHaveAttribute("aria-busy"));
-    expect(ticked(listbox)).toEqual([]);
+    await settled();
+    expect(holding()).toEqual([]);
   });
 
   it("lets the later pick decide when a write it replaced is refused", async () => {
-    const { listbox, writes } = await popoverWithHeldWrites();
+    const writes = await openWithHeldWrites();
 
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "@jo"));
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("@jo"));
     writes.answer(0, json({ error: "Internal error" }, 500));
-    await waitFor(() => expect(listbox).not.toHaveAttribute("aria-busy"));
+    await settled();
 
     expect(toastError).not.toHaveBeenCalled();
-    expect(ticked(listbox)).toEqual([]);
+    expect(holding()).toEqual([]);
     expect(sent()).toEqual(["PUT a whost_jo"]);
     expect(calls("/tasks")).toHaveLength(0);
     setCachedTasks("wed_1", [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_jo"] })]);
     flush();
-    expect(ticked(listbox)).toEqual(["@jo"]);
+    expect(holding()).toEqual(["@jo"]);
   });
 
   it("puts back what the server last said when the last write of a run fails", async () => {
     const reread = held();
-    const { listbox, writes } = await popoverWithHeldWrites({ tasks: reread.route });
+    const writes = await openWithHeldWrites({ tasks: reread.route });
 
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "@jo"));
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("@jo"));
     writes.answer(0, stored(["whost_jo"]));
     await waitFor(() => expect(sent()).toHaveLength(2));
     writes.answer(1, json({ error: "Internal error" }, 500));
@@ -1203,7 +853,7 @@ describe("people picked while a write is out", () => {
     await waitFor(() =>
       expect(toastError).toHaveBeenCalledWith("Couldn't change who holds that task."),
     );
-    expect(ticked(listbox)).toEqual(["@jo"]);
+    expect(holding()).toEqual(["@jo"]);
     expect(faces("Book venue")).toEqual(["whost_jo"]);
     reread.answer(
       json({ tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_jo"] })] }),
@@ -1212,19 +862,19 @@ describe("people picked while a write is out", () => {
 
   it("takes back each refused person, and only them", async () => {
     const reread = held();
-    const { listbox, writes } = await popoverWithHeldWrites({
+    const writes = await openWithHeldWrites({
       tasks: reread.route,
       holders: ["whost_sam"],
     });
 
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "Sam Lee"));
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("Sam Lee"));
     expect(sent()).toEqual(["PUT a whost_jo", "DELETE a whost_sam"]);
     writes.answer(0, json({ error: "Internal error" }, 500));
     writes.answer(1, json({ error: "Internal error" }, 500));
 
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(2));
-    expect(ticked(listbox)).toEqual(["Sam Lee"]);
+    expect(holding()).toEqual(["Sam Lee"]);
     expect(faces("Book venue")).toEqual(["whost_sam"]);
     reread.answer(
       json({ tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_sam"] })] }),
@@ -1233,15 +883,15 @@ describe("people picked while a write is out", () => {
 
   it("keeps a person stored while another is refused", async () => {
     const reread = held();
-    const { listbox, writes } = await popoverWithHeldWrites({ tasks: reread.route });
+    const writes = await openWithHeldWrites({ tasks: reread.route });
 
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "Sam Lee"));
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("Sam Lee"));
     writes.answer(0, stored(["whost_jo"]));
     writes.answer(1, json({ error: "Internal error" }, 500));
 
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
-    expect(ticked(listbox)).toEqual(["@jo"]);
+    expect(holding()).toEqual(["@jo"]);
     expect(faces("Book venue")).toEqual(["whost_jo"]);
     reread.answer(
       json({ tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_jo"] })] }),
@@ -1249,44 +899,44 @@ describe("people picked while a write is out", () => {
   });
 
   it("keeps both people when their answers come back in the other order", async () => {
-    const { listbox, writes } = await popoverWithHeldWrites();
+    const writes = await openWithHeldWrites();
 
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "Sam Lee"));
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("Sam Lee"));
     writes.answer(1, stored(["whost_jo", "whost_sam"]));
     await waitFor(() => expect(calls("/assignees/whost_sam", "PUT")).toHaveLength(1));
     writes.answer(0, stored(["whost_jo"]));
-    await waitFor(() => expect(listbox).not.toHaveAttribute("aria-busy"));
+    await settled();
 
     expect(faces("Book venue")).toEqual(["whost_jo", "whost_sam"]);
-    expect(ticked(listbox)).toEqual(["Sam Lee", "@jo"]);
+    expect(holding()).toEqual(["Sam Lee", "@jo"]);
   });
 
   it("keeps both people when the first answer already names the second", async () => {
-    const { listbox, writes } = await popoverWithHeldWrites();
+    const writes = await openWithHeldWrites();
 
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "Sam Lee"));
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("Sam Lee"));
     writes.answer(0, stored(["whost_sam", "whost_jo"]));
     await waitFor(() => expect(calls("/assignees/whost_jo", "PUT")).toHaveLength(1));
     writes.answer(1, stored(["whost_sam"]));
-    await waitFor(() => expect(listbox).not.toHaveAttribute("aria-busy"));
+    await settled();
 
     expect(faces("Book venue")).toEqual(["whost_sam", "whost_jo"]);
   });
 
   it("takes a person off for good when that answer flew beside another", async () => {
-    const { listbox, writes } = await popoverWithHeldWrites({ holders: ["whost_sam"] });
+    const writes = await openWithHeldWrites({ holders: ["whost_sam"] });
 
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "Sam Lee"));
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("Sam Lee"));
     expect(sent()).toEqual(["PUT a whost_jo", "DELETE a whost_sam"]);
     writes.answer(1, stored([]));
     writes.answer(0, stored(["whost_jo"]));
-    await waitFor(() => expect(listbox).not.toHaveAttribute("aria-busy"));
+    await settled();
 
     expect(faces("Book venue")).toEqual(["whost_jo"]);
-    expect(ticked(listbox)).toEqual(["@jo"]);
+    expect(holding()).toEqual(["@jo"]);
   });
 
   it("takes only its own person from an answer that flew beside another", async () => {
@@ -1296,23 +946,23 @@ describe("people picked while a write is out", () => {
     const writes = heldEach();
     api({ hosts: hostsAnswer([SAM, JO, KIM, ROBIN]), holder: writes.route });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    const { listbox } = await openPopover("Book venue");
+    await openTask("Book venue");
 
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "Kim Park"));
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("Kim Park"));
     writes.answer(0, stored(["whost_sam", "whost_robin", "whost_jo"]));
     await waitFor(() => expect(calls("/assignees/whost_jo", "PUT")).toHaveLength(1));
     writes.answer(1, stored(["whost_sam", "whost_robin", "whost_jo", "whost_kim"]));
-    await waitFor(() => expect(listbox).not.toHaveAttribute("aria-busy"));
+    await settled();
 
     expect(faces("Book venue")).toEqual(["whost_sam", "whost_jo", "whost_kim"]);
   });
 
   it("says nothing when the task goes while its writes are out", async () => {
-    const { listbox, writes } = await popoverWithHeldWrites();
+    const writes = await openWithHeldWrites();
 
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "Sam Lee"));
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("Sam Lee"));
     setCachedTasks("wed_1", []);
     writes.answer(0, stored(["whost_jo"]));
     writes.answer(1, stored(["whost_jo", "whost_sam"]));
@@ -1321,9 +971,9 @@ describe("people picked while a write is out", () => {
   });
 
   it("says nothing when the checklist is put away while a write is out", async () => {
-    const { listbox, writes } = await popoverWithHeldWrites();
+    const writes = await openWithHeldWrites();
 
-    fireEvent.click(option(listbox, "@jo"));
+    fireEvent.click(person("@jo"));
     dropTasks("wed_1");
     writes.answer(0, stored(["whost_jo"]));
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -1335,49 +985,49 @@ describe("people picked while a write is out", () => {
     const writes = heldEach();
     api({ hosts: hostsAnswer([SAM, JO, KIM, ALEX]), holder: writes.route });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    const { listbox } = await openPopover("Book venue");
+    await openTask("Book venue");
 
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "Kim Park"));
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("Kim Park"));
     writes.answer(0, stored(["whost_jo"]));
     await waitFor(() => expect(faces("Book venue")).toEqual(["whost_jo", "whost_kim"]));
     await new Promise((resolve) => setTimeout(resolve, 0));
-    fireEvent.click(option(listbox, "Alex Moore"));
+    fireEvent.click(person("Alex Moore"));
     expect(sent()).toEqual(["PUT a whost_jo", "PUT a whost_kim", "PUT a whost_alex"]);
     writes.answer(1, stored(["whost_jo", "whost_alex", "whost_kim"]));
     await waitFor(() => expect(calls("/assignees/whost_kim", "PUT")).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 0));
     writes.answer(2, stored(["whost_jo", "whost_alex"]));
-    await waitFor(() => expect(listbox).not.toHaveAttribute("aria-busy"));
+    await settled();
 
     expect(faces("Book venue")).toEqual(["whost_jo", "whost_alex", "whost_kim"]);
-    expect(ticked(listbox)).toEqual(["@jo", "Kim Park", "Alex Moore"]);
+    expect(holding()).toEqual(["@jo", "Kim Park", "Alex Moore"]);
   });
 
   it("reads the seats again on a 422 for a write since picked back, and says nothing", async () => {
-    const { listbox, writes } = await popoverWithHeldWrites();
+    const writes = await openWithHeldWrites();
     const hostReadsBefore = calls("/hosts").length;
 
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "@jo"));
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("@jo"));
     writes.answer(0, json({ error: "assignee_not_in_wedding" }, 422));
 
     await waitFor(() => expect(calls("/hosts").length).toBe(hostReadsBefore + 1));
-    await waitFor(() => expect(listbox).not.toHaveAttribute("aria-busy"));
+    await settled();
     expect(toastError).not.toHaveBeenCalled();
     expect(sent()).toEqual(["PUT a whost_jo"]);
-    expect(ticked(listbox)).toEqual([]);
+    expect(holding()).toEqual([]);
   });
 
   it("takes a later answer whole when its write flew alone", async () => {
-    const { listbox, writes } = await popoverWithHeldWrites();
+    const writes = await openWithHeldWrites();
 
-    fireEvent.click(option(listbox, "@jo"));
+    fireEvent.click(person("@jo"));
     writes.answer(0, stored(["whost_jo"]));
-    await waitFor(() => expect(listbox).not.toHaveAttribute("aria-busy"));
-    fireEvent.click(option(listbox, "Sam Lee"));
+    await settled();
+    fireEvent.click(person("Sam Lee"));
     writes.answer(1, stored(["whost_sam"]));
-    await waitFor(() => expect(listbox).not.toHaveAttribute("aria-busy"));
+    await settled();
 
     expect(faces("Book venue")).toEqual(["whost_sam"]);
   });
@@ -1394,30 +1044,30 @@ describe("people picked while a write is out", () => {
         writes.answer(0, Promise.reject(new Error("AuthExpiredError"))),
     ],
   ])("sends nothing more once a write %s", async (_, signOut) => {
-    const { listbox, writes } = await popoverWithHeldWrites();
+    const writes = await openWithHeldWrites();
 
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "@jo"));
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("@jo"));
     signOut(writes);
     await waitFor(() => expect(redirectSpy).toHaveBeenCalled());
-    await waitFor(() => expect(listbox).not.toHaveAttribute("aria-busy"));
-    fireEvent.click(option(listbox, "Sam Lee"));
+    await settled();
+    fireEvent.click(person("Sam Lee"));
     expect(sent()).toEqual(["PUT a whost_jo"]);
     expect(toastError).not.toHaveBeenCalled();
   });
 
   it("puts back what a finished write stored when a later pick fails", async () => {
     const reread = held();
-    const { listbox, writes } = await popoverWithHeldWrites({ tasks: reread.route });
+    const writes = await openWithHeldWrites({ tasks: reread.route });
 
-    fireEvent.click(option(listbox, "@jo"));
+    fireEvent.click(person("@jo"));
     writes.answer(0, stored(["whost_jo"]));
-    await waitFor(() => expect(listbox).not.toHaveAttribute("aria-busy"));
-    fireEvent.click(option(listbox, "@jo"));
+    await settled();
+    fireEvent.click(person("@jo"));
     writes.answer(1, json({ error: "Internal error" }, 500));
 
     await waitFor(() => expect(toastError).toHaveBeenCalled());
-    expect(ticked(listbox)).toEqual(["@jo"]);
+    expect(holding()).toEqual(["@jo"]);
     expect(faces("Book venue")).toEqual(["whost_jo"]);
     reread.answer(
       json({ tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_jo"] })] }),
@@ -1427,7 +1077,7 @@ describe("people picked while a write is out", () => {
   it("puts back what a re-read found when a later pick fails", async () => {
     let reads = 0;
     const later = held();
-    const { listbox, writes } = await popoverWithHeldWrites({
+    const writes = await openWithHeldWrites({
       tasks: (init) => {
         reads += 1;
         return reads === 1
@@ -1436,15 +1086,15 @@ describe("people picked while a write is out", () => {
       },
     });
 
-    fireEvent.click(option(listbox, "@jo"));
+    fireEvent.click(person("@jo"));
     writes.answer(0, json({ error: "Internal error" }, 500));
     await waitFor(() => expect(faces("Book venue")).toEqual(["whost_sam"]));
 
-    fireEvent.click(option(listbox, "@jo"));
+    fireEvent.click(person("@jo"));
     writes.answer(1, json({ error: "Internal error" }, 500));
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(2));
     expect(faces("Book venue")).toEqual(["whost_sam"]);
-    expect(ticked(listbox)).toEqual(["Sam Lee"]);
+    expect(holding()).toEqual(["Sam Lee"]);
     expect(reads).toBe(2);
     later.answer(
       json({ tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_sam"] })] }),
@@ -1453,7 +1103,7 @@ describe("people picked while a write is out", () => {
 
   it("keeps a pick still out on screen when the tasks are read again, and reads once it lands", async () => {
     let joStored = false;
-    const { listbox, writes } = await popoverWithHeldWrites({
+    const writes = await openWithHeldWrites({
       tasks: () =>
         json({
           tasks: [
@@ -1462,16 +1112,16 @@ describe("people picked while a write is out", () => {
         }),
     });
 
-    fireEvent.click(option(listbox, "@jo"));
-    fireEvent.click(option(listbox, "Sam Lee"));
+    fireEvent.click(person("@jo"));
+    fireEvent.click(person("Sam Lee"));
     writes.answer(1, json({ error: "Internal error" }, 500));
     await waitFor(() => expect(calls("/tasks")).toHaveLength(1));
     await waitFor(() => expect(toastError).toHaveBeenCalled());
-    expect(ticked(listbox)).toEqual(["@jo"]);
+    expect(holding()).toEqual(["@jo"]);
     expect(faces("Book venue")).toEqual(["whost_jo"]);
     joStored = true;
     writes.answer(0, stored(["whost_jo"]));
-    await waitFor(() => expect(listbox).not.toHaveAttribute("aria-busy"));
+    await settled();
     await waitFor(() => expect(calls("/tasks")).toHaveLength(2));
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(faces("Book venue")).toEqual(["whost_jo"]);
@@ -1492,9 +1142,9 @@ describe("a signed-out organiser", () => {
     setCachedTasks("wed_1", [row({ id: "a", title: "Book venue" })]);
     api({ hosts: hostsAnswer([SAM, JO]), holder: () => new Response(null, { status: 401 }) });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    const { listbox } = await openPopover("Book venue");
+    await openTask("Book venue");
 
-    fireEvent.click(option(listbox, "@jo"));
+    fireEvent.click(person("@jo"));
     await waitFor(() => expect(redirectSpy).toHaveBeenCalledTimes(1));
     expect(toastError).not.toHaveBeenCalled();
   });
@@ -1507,10 +1157,8 @@ describe("a signed-out organiser", () => {
       },
     });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    await screen.findByText("Book venue");
-    fireEvent.click(assignButton("Book venue"));
-    const dialog = await screen.findByRole("dialog", { name: "Assign people" });
+    fireEvent.click(await screen.findByRole("button", { name: "Book venue" }));
     await waitFor(() => expect(redirectSpy).toHaveBeenCalled());
-    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Couldn't load your co-hosts/)).toBeNull();
   });
 });
