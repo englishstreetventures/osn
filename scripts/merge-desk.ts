@@ -22,7 +22,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -4538,6 +4538,12 @@ function plist(bun: string, path: string): string {
 
 const domain = () => `gui/${process.getuid?.()}`;
 
+function launchctl(...args: readonly string[]): Output {
+  if (home !== userInfo().homedir && Bun.which("launchctl") === "/bin/launchctl")
+    throw new Error("a rehearsal may not touch this Mac's launchd: put a stand-in on PATH");
+  return run(["launchctl", ...args]);
+}
+
 function install(): void {
   const main = run([
     "gh",
@@ -4567,18 +4573,19 @@ function install(): void {
     }
     Bun.sleepSync(1000);
   }
-  run(["launchctl", "bootout", `${domain()}/${LABEL}`]);
+  launchctl("bootout", `${domain()}/${LABEL}`);
   writeFileSync(join(desk, "bunfig.toml"), "");
   writeFileSync(installed, main.out);
   if (existsSync(statePath)) saveState({ ...loadState(), versionAt: 0, outdated: false });
   writeFileSync(plistPath, plist(tools[0] ?? "", path));
   rmSync(lockPath, { force: true });
-  must(["launchctl", "bootstrap", domain(), plistPath]);
+  const loaded = launchctl("bootstrap", domain(), plistPath);
+  if (!loaded.ok) throw new Error(`launchctl bootstrap: ${loaded.err}`);
   say(`installed main's copy at ${installed}; it runs every 2 minutes with PATH ${path}`);
 }
 
 function uninstall(): void {
-  run(["launchctl", "bootout", `${domain()}/${LABEL}`]);
+  launchctl("bootout", `${domain()}/${LABEL}`);
   rmSync(plistPath, { force: true });
   rmSync(boardPath, { force: true });
   say("uninstalled");

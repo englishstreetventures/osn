@@ -652,6 +652,8 @@ describe.concurrent("the board", () => {
   test("D12 uninstall takes it away", async () => {
     const d = await offered();
     await d.run(["uninstall"]);
+    expect(d.launchctl()).toHaveLength(1);
+    expect(d.launchctl()[0]).toStartWith("bootout ");
     expect(existsSync(join(d.app, "board.json"))).toBe(false);
   });
 

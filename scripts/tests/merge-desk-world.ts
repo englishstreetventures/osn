@@ -148,6 +148,9 @@ beforeAll(() => {
     );
   }
   writeFileSync(join(bin, "osascript"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  writeFileSync(join(bin, "launchctl"), '#!/bin/sh\necho "$@" >> "$STUBS/launchctl.log"\n', {
+    mode: 0o755,
+  });
   const work = join(template, "work");
   git(template, "init", "-q", "-b", "main", work);
   for (const name of FILES) writeFileSync(join(work, name), "1\n2\n3\n");
@@ -416,6 +419,7 @@ export async function desk() {
     },
     end: (id: string) => rmSync(join(home, ".claude/sessions", `${id}.json`)),
     looked: () => lines("looked.log"),
+    launchctl: () => lines("launchctl.log"),
     sent: () => lines("sent.log"),
     wakes: (): string[][] =>
       lines("claude.log")
