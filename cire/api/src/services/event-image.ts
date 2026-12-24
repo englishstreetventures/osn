@@ -168,10 +168,10 @@ export const eventImageService = {
    * Save (or clear, with `crop: null`) the crop rectangle for an event's image.
    * Authorises the event belongs to `weddingId` — an event from another wedding
    * is rejected (`EventNotFound`) and never written. The rectangle has already
-   * passed the bounds validation at the route boundary (`ImageCropBody`). Events
-   * have no `updated_at`; the served bytes are unchanged under the CSS-render
-   * path and the crop rides in the no-store claim/list JSON, so no cache bump is
-   * needed here.
+   * passed the bounds validation at the route boundary (`ImageCropBody`). The
+   * write stamps the event's `updated_at`; the served bytes are unchanged under
+   * the CSS-render path and the crop rides in the no-store claim/list JSON, so
+   * no image cache has to be bumped.
    */
   setCrop(
     weddingId: string,

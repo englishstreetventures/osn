@@ -281,7 +281,7 @@ export const guestEmailService = {
               weddingId: seat.weddingId,
               guestId: seat.guestId,
               replacementHash: emailHash,
-              now: now,
+              now,
             }),
             db
               .update(guests)
@@ -345,7 +345,7 @@ export const guestEmailService = {
             suppressCurrentStatement(db, {
               weddingId: seat.weddingId,
               guestId: seat.guestId,
-              now: now,
+              now,
             }),
             db
               .update(guests)
