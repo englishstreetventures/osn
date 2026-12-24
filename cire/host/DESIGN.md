@@ -1706,18 +1706,28 @@ opened from the scrolled rail scrolls nothing and lines up with its row.
 
 ### The rail's wedding card
 
-Off the Overview, a card stands above the rail's first row: the days to the
-next event and its name, and how many invitations are answered, as a bar and its
+A card stands above the rail's first row. Off the Overview it gives the days to
+the next event and its name, and how many invitations are answered, as a bar and its
 count (englishstreetventures/osn#2939). It counts by the Overview's rule (§3, The
 Overview counts to whatever comes next), so the two always agree; with no event
 ahead it shows the wedding's month and no number. It names no wedding and shows no
 photo: the top bar's switcher already does. Each choice, and what it was
 weighed against:
 
-- **Hidden on the Overview**, whose briefing says all three.
+- **On the Overview the same card greets the host**: "Welcome back," in
+  `text-ui-sm`, `--text-muted`; their display name in `text-ui-md`, `--text`,
+  on a line of its own; and the day, "Thursday 24 December", in `text-ui-xs`,
+  `--text-muted`. The briefing beside it already gives the countdown and the
+  replies (the owner's choice, englishstreetventures/osn#3129). The name is
+  whole, never a first name cut out of it, and ends in an ellipsis where it
+  does not fit; it takes `dir="auto"`. A host with no display name is greeted
+  by their handle, "@priya", and one with neither by "Welcome back" alone, with no
+  comma. It waits on no read, so it draws with the rail, and the shell's day
+  clock turns the date over at midnight. Collapsed, the tile is the day over
+  the month, "24" in the mono face over "Dec", with the rest in its tooltip.
 - **Its room is held from the first paint, at one height.** The room is 100px,
-  a 92px card and the 8px under it, on every module but the Overview, whatever
-  the wedding holds, so no row moves when the reads land. While they are out
+  a 92px card and the 8px under it, on every module, whatever the wedding
+  holds, so no row moves when the reads land or the module changes. While they are out
   the room is blank: no spinner, no outline. The card draws once, when the
   settings, the replies and the events have each answered or failed, and fades
   in where it stands (`rail-card-arrive`, `--dur-base`, `--ease-out`); drawn a
@@ -1733,13 +1743,9 @@ weighed against:
   that. With no countdown and no replies the room
   stays blank. With nobody invited the bar and its count are left out and the
   rest sits in the middle of the card.
-- **The rows glide, never jump, between the Overview and the rest.** The room
-  opens and closes on `--dur-base` with `--ease-out`, as the panel's height
-  moves beside it (§1), and a second move part way turns it round from where
-  it is. The card goes at once and the room closes behind it, as a view that
-  is replaced does. Holding the room on the Overview too would move nothing,
-  and leave a blank 100px at the top of the page a host lands on. Under
-  reduced motion the rows land at once.
+- **Between the Overview and the rest the box holds still** and only its words
+  change, the new ones fading in with `rail-card-arrive`. No row moves, open or
+  collapsed: a host reaches for a row as the page changes.
 - **It scrolls with the rows**, inside the rail's scrolling box and above the
   box the sliding pill is measured in. Fixed above the rows it would take
   three of ten from a 657px window for good; in the box it goes with the first
@@ -1791,7 +1797,8 @@ weighed against:
   tiles; the Overview is one tap away.
 
 `ModuleSidebar.card.browser.test.tsx` checks the ink, the fit on the narrow
-rail, the tile, the held room, the glide, the mark on its row at 1280×800 and
+rail, the tile, the held room, the rows still on every frame of a move to and
+from the Overview, the greeting, the mark on its row at 1280×800 and
 1280×600, the focus ring, both tooltips by pointer, keyboard and tap, the
 tooltip's place beside the card and under the tabs at 1280×800, 1280×600 and
 1440×900, a pointer moved onto it and resting there, and its

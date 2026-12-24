@@ -146,6 +146,9 @@ interface ModuleShellProps {
   weddingId: string;
   weddingName: string;
   weddingSlug: string;
+  /** What the rail's card calls the signed-in host on the Overview: their
+   *  display name, else their handle. Absent, it greets them by no name. */
+  hostName?: string;
   /** The signed-in organiser's role here. The host panel asks it what they may
    *  grant; everything else reads the two flags below, which come from it. */
   callerRole: WeddingRole;
@@ -613,6 +616,7 @@ export default function ModuleShell(props: ModuleShellProps) {
           canManage={props.canManage}
           counts={counts()}
           card={card()}
+          welcome={{ name: props.hostName, now: today() }}
           setMonthLink={props.canManage ? settingsLink("wedding") : undefined}
           onSelect={props.onModule}
         />

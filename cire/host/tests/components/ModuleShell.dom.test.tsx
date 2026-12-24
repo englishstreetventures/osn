@@ -460,6 +460,7 @@ function renderShell(opts: {
       weddingId="wed_1"
       weddingName="R & V"
       weddingSlug="r-and-v"
+      hostName="Priya Raman"
       callerRole={
         opts.role ??
         ((opts.canManage ?? true) ? "owner" : (opts.canEdit ?? true) ? "editor" : "viewer")
@@ -634,6 +635,23 @@ describe("ModuleShell", () => {
       }
       expect([readsOf("/settings"), readsOf("/rsvps"), readsOf("/events")]).toEqual([1, 1, 1]);
       expect(card()).toContain("12 days to go");
+    });
+
+    it("greets the host on the Overview, and turns its date over at midnight", async () => {
+      vi.useFakeTimers({
+        now: new Date(2026, 11, 24, 23, 59),
+        toFake: ["Date", "Temporal", "setTimeout", "clearTimeout"],
+        shouldAdvanceTime: true,
+      });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      renderShell({ module: "overview" });
+      const welcome = () => within(rail()).getByRole("group", { name: "Welcome" }).textContent;
+      expect(welcome()).toBe("Welcome back,Priya RamanThursday 24 December");
+      vi.advanceTimersByTime(66_000);
+      flush();
+      expect(welcome()).toBe("Welcome back,Priya RamanFriday 25 December");
     });
 
     it("sends nothing on a move once the settings are a minute old", async () => {
