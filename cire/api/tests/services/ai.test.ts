@@ -1,11 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
-import { Effect } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 
 import type { AiBinding } from "../../src/lib/ai-worker";
 import { CIRE_METRICS } from "../../src/metrics";
 import { runCire } from "../../src/observability";
-import { AI_CALL_TIMEOUT_MS, type AiRefused, createAiClient } from "../../src/services/ai";
+import { type AiRefused, createAiClient } from "../../src/services/ai";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { counterValue } from "../test-helpers/metrics-harness";
@@ -51,6 +52,8 @@ const refusedWith = (method: Method, reason: AiRefused["reason"]) => ({
   reason,
   callId: method === "run" ? expect.stringMatching(UUID) : null,
 });
+
+const flushed = Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
 
 const outcomes = (method: Method, outcome: string) =>
   counterValue(CIRE_METRICS.aiCalls, { method, outcome });
@@ -173,9 +176,36 @@ describe("createAiClient", () => {
     expect(logs + JSON.stringify(spans)).not.toContain(input.callId);
   });
 
-  it("waits longer than the 25 seconds the Worker gives the model, and stops at 30", () => {
-    expect(AI_CALL_TIMEOUT_MS).toBe(30_000);
-  });
+  it.each(["run", "whoPays"] as const)(
+    "with no limit passed in, %s waits past the 25 seconds the Worker gives the model and gives up at 30",
+    async (method) => {
+      await captureLogs(() =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            const asked = yield* Deferred.make<void>();
+            const ai = worker(() => {
+              Deferred.doneUnsafe(asked, Effect.void);
+              return new Promise(() => {});
+            });
+            const client = createAiClient(ai.binding);
+            const answer: Effect.Effect<unknown, AiRefused> =
+              method === "run" ? client.run(ASK) : client.whoPays(WHO);
+            const waiting = yield* Effect.forkChild(Effect.flip(answer));
+            yield* Deferred.await(asked);
+
+            yield* TestClock.adjust("29999 millis");
+            yield* flushed;
+            expect(waiting.pollUnsafe()).toBeUndefined();
+
+            yield* TestClock.adjust("1 millis");
+            yield* flushed;
+            expect(waiting.pollUnsafe()).toBeDefined();
+            expect((yield* Fiber.join(waiting)).reason).toBe("unavailable");
+          }).pipe(Effect.provide(TestClock.layer())),
+        ),
+      );
+    },
+  );
 
   it("opens cire.ai.run with the outcome and no id, group or text", async () => {
     const spans = await captureSpans(() =>

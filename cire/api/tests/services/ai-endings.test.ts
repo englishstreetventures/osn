@@ -6,7 +6,8 @@ import { registrySettings, weddingHosts, weddings, weddingUpgradePurchases } fro
 import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import { createRateLimiter } from "@shared/rate-limit";
 import { and, eq, sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 
 import { createApp } from "../../src/app";
 import type { AppOptions } from "../../src/app";
@@ -579,6 +580,37 @@ describe("drainAiEndings", () => {
     });
     expect(rowsOf(db)).toEqual([{ weddingId: "w_left", profileId: P, failedAt: NOW_MS }]);
     expect(logs).toContain('"reason":"timed_out"');
+  });
+
+  it("gives a call 10 seconds where no limit is passed in", async () => {
+    const db = createDb(":memory:");
+    queue(db, "w_left", P);
+    const flushed = Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
+    await captureLogs(() =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const asked = yield* Deferred.make<void>();
+          const silent = {
+            endLoans: () => {
+              Deferred.doneUnsafe(asked, Effect.void);
+              return new Promise(() => {});
+            },
+          } as unknown as AiEndingBinding;
+          const pass = yield* Effect.forkChild(drainAiEndings(silent, { nowMs: NOW_MS }));
+          yield* Deferred.await(asked);
+
+          yield* TestClock.adjust("9999 millis");
+          yield* flushed;
+          expect(pass.pollUnsafe()).toBeUndefined();
+
+          yield* TestClock.adjust("1 millis");
+          yield* flushed;
+          expect(pass.pollUnsafe()).toBeDefined();
+          expect(yield* Fiber.join(pass)).toEqual({ called: 1, cleared: 0, kept: 1 });
+        }).pipe(Effect.provide(TestClock.layer()), Effect.provideService(DbService, db)),
+      ),
+    );
+    expect(rowsOf(db)).toEqual([{ weddingId: "w_left", profileId: P, failedAt: NOW_MS }]);
   });
 
   it("logs one line a pass: the oldest row's reason and age, and how many wait, those it did not read included", async () => {
