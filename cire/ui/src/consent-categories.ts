@@ -61,7 +61,7 @@ export const CATEGORY_META = {
     id: "visits",
     title: "Visit counts",
     summary:
-      "Counts visits with Cloudflare Web Analytics, to see which pages are used and how fast they load. It loads from Cloudflare's servers, which see your IP address and browser. On unless you switch it off.",
+      "Counts visits with Cloudflare Web Analytics, to see which pages are used and how fast they load. Cloudflare sees your IP address and browser.",
     required: false,
     defaultGranted: true,
   },

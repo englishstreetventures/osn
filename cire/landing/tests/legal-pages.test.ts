@@ -75,11 +75,14 @@ describe("legal pages", () => {
 
   it("says where visits are counted, and that the portals and this site count none", () => {
     expect(flat(privacy)).toMatch(
-      /Invitations count visits with Cloudflare Web Analytics, which sets no cookies and which each guest can switch off/,
+      /We count visits to invitations with Cloudflare Web Analytics\. It sets no cookies, and each guest can switch it off\./,
     );
-    expect(flat(hosts)).toMatch(/Your invitation counts visits, your own included/);
+    expect(flat(hosts)).toMatch(/We do count visits to your invitation, your own included/);
     for (const page of [privacy, hosts, vendors].map(flat)) {
-      expect(page).toMatch(/no third-party analytics or advertising trackers (in|on) /);
+      expect(page).toMatch(/We run no advertising trackers[.,]/);
+      expect(page).toMatch(
+        /no third-party analytics on this site(,| or in) the (organiser|vendor) portal/,
+      );
     }
   });
 

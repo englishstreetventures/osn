@@ -107,7 +107,7 @@ export const CONSENT_VENDORS: readonly ConsentVendor[] = [
     name: "Your privacy choices",
     category: "necessary",
     purpose:
-      "Remembers the choices you make here, so we don't ask again on every visit. Storing this is what lets us honour a refusal.",
+      "Remembers the choices you make here, so we don't ask again on every visit. Storing this is what lets us honour a refusal. If you switch visit counts off, a second cookie keeps that for up to 400 days.",
     origins: [],
     enforcement: "always",
     privacyUrl: null,
