@@ -339,7 +339,7 @@ only for a sealed page, so no other guest downloads `three`. `cire/invites`'s
 `build` runs `scripts/guard-no-scene-in-server.sh` after the bundle-size guard
 and fails if `WebGLRenderer` appears anywhere in `dist/server`.
 
-The scene chunk is **144,341 bytes** gzip (567,693 raw). What the Worker weighs,
+The scene chunk is **144,340 bytes** gzip (567,692 raw). What the Worker weighs,
 and its budget, are in [[bundle-size-guards]].
 
 _Measured 2026-12-24 — `bun run --cwd cire/invites build`, then `bun run scripts/guard-first-load.ts cire/invites`, which prints the chunk's gzip size; `wc -c` on `dist/client/_astro/scene.*.js` for the raw one_

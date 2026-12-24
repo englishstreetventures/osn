@@ -76,10 +76,10 @@ const OPENING_SHOTS: readonly {
     ],
   },
   {
-    at: 1450,
+    at: 1350,
     phase: "fill",
     sights: [
-      { name: "the emptied envelope is lined", x: 200, y: 600, looks: isLining },
+      { name: "the emptied envelope is lined", x: 200, y: 580, looks: isLining },
       { name: "it has sunk below the card", x: 72, y: 744, looks: isPaper },
     ],
   },

@@ -117,7 +117,7 @@ export function sinking(air: Air, t: number): Stance {
 const WHIP = 1.5;
 const FIRST_LANDS_S = 0.58;
 const LAST_LANDS_S = 1.05;
-const LAST_WIDENS_S = 0.72;
+const LAST_WIDENS_S = 0.64;
 const CORNER_FIRST_S = 0.07;
 
 /** How far the card has been pulled up out of the pocket, `t` seconds after it starts to leave. */
@@ -147,7 +147,7 @@ export function sticking(air: Air, envelope: Stance, t: number) {
   const mouth = layout.height / 2;
   const slack = mouth - layout.cardTopY;
   const pull = pulled(layout, t);
-  const bow = Math.min(W, H) * 0.3;
+  const bow = Math.min(W, H) * 0.15;
   const coast = H * 0.16;
   return (u: number, v: number, out: Vector3) => {
     const x = u - 0.5;
@@ -158,7 +158,7 @@ export function sticking(air: Air, envelope: Stance, t: number) {
     const leaves = SLIDE_S * (below / (layout.cardHeight + slack)) ** (1 / WHIP);
     const lands = lerp(LAST_LANDS_S, FIRST_LANDS_S, v) + CORNER_FIRST_S * x;
     const gone = clamp01((t - leaves) / (lands - leaves));
-    const there = smooth(gone / 0.9) ** 1.35;
+    const there = smooth(gone / 0.9) ** 0.8;
     const wide = smooth((t - leaves) / (lerp(LAST_WIDENS_S, FIRST_LANDS_S, v) - leaves));
     out.set(
       lerp(ex + seat.x, x * W, wide),

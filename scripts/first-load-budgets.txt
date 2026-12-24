@@ -19,10 +19,10 @@
 # (englishstreetventures/osn#2786). Never raise them: make the page smaller.
 #
 # premium-invite is measured: 270556 on 2026-12-24 (atelier; classic 269511), of
-# which 144341 is the envelope's 3D scene, plus about 7900. That is under half
+# which 144340 is the envelope's 3D scene, plus about 7900. That is under half
 # of the ~21.3 KB an animation library adds, so one cannot arrive unseen. The basic
 # row has more room than that (about 24.7 KB), so this row is what catches one.
-# Its first paint is measured too: 14926 (atelier; classic 14554), rounded up.
+# Its first paint is measured too: 14925 (atelier; classic 14554), rounded up.
 cire/invites  basic-invite    first-load   fail  150000
 cire/invites  basic-invite    first-paint  fail  14000
 cire/invites  premium-invite  first-load   fail  278500
