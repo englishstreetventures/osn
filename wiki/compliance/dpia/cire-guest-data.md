@@ -12,7 +12,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[cire-plus-ones]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # DPIA — Cire guest data (special-category dietary)
@@ -227,11 +227,13 @@ final sign-off now turns only on the residual retention gaps below.
   emailed at it, usually within minutes: that it is saved, the wedding's name
   under the same rule, the invitation page and the stop link, and nothing of
   the guest or their household, since a mistyped address may be a stranger's.
-  An email that cannot go at once waits up to 72 hours under a row that names
-  the guest and holds no address (`guest_mail_waiting`). One mailbox gets at
+  An email that cannot go at once waits under a row that names the guest and
+  holds no address (`guest_mail_waiting`), which the first hourly run after 72
+  hours deletes, later while a restore's stop stands. One mailbox gets at
   most 5 guest emails a day from every wedding together, at most 3 of them
   from guests' own saves and at most 2 from one host profile; one profile's
-  sends, and one wedding's guests' saves, mail at most 1,000 a day each. The
+  sends, and one wedding's guests' saves, mail at most 1,000 a day each
+  ([[cire-guest-comms#The day's limits]] has every limit). The
   counts keep a keyed tag of the mailbox, never the address. Hosts see that an
   address was unsubscribed, and no more. A seat linked to a Musubi account is mailed at the account's address
   instead, only when the guest linked after the link box told them so (the

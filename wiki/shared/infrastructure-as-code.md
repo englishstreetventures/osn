@@ -17,7 +17,7 @@ related:
   - "[[database-environments]]"
   - "[[osn-and-musubi]]"
   - "[[ai-worker]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Infrastructure as code (Alchemy)
@@ -407,7 +407,7 @@ Forbidden today: `DEV_LOGIN_SECRET` on osn-api production, `RESEND_API_URL` on o
 
 ### GitHub Environment secrets
 
-On dev each value lives in the `dev` Environment secret **of the same name**. A name two Workers hold on one tier must hold one value on both: on dev it is one GitHub secret, so the next deploy of each stack gives both Workers its one value; on production each Worker holds its own copy, set on both together. `SHARED_SECRET_VALUES` lists each such pair on purpose, and a test fails on a shared name it does not list. It holds `INTERNAL_SERVICE_SECRET` on both tiers, shared by osn-api and zap-api, because zap-api registers its ARC key at osn-api with it, `CIRE_INTERNAL_REVOKE_SECRET` on both tiers, shared by osn-api and cire-api, because cire-api compares what osn-api presents with its own, and `OSN_ARC_KID_SECRET` on both tiers, shared by osn-api, zap-api and cire-api, because the apps check a MAC osn-api keys with it on its ARC key ids ([[production-deploy#5.11 The ARC key-id secret 🔑]]). On dev a shared value reaches each Worker only through its own stack's deploy, so a change to one takes a deploy of both stacks.
+On dev each value lives in the `dev` Environment secret **of the same name**. A name two Workers hold on one tier must hold one value on both: on dev it is one GitHub secret, so the next deploy of each stack gives both Workers its one value; on production each Worker holds its own copy, set on both together. `SHARED_SECRET_VALUES` lists each such pair on purpose, and a test fails on a shared name it does not list. It holds `INTERNAL_SERVICE_SECRET` on both tiers, shared by osn-api and zap-api, because zap-api registers its ARC key at osn-api with it, `CIRE_INTERNAL_REVOKE_SECRET` on both tiers, shared by osn-api and cire-api, because cire-api compares what osn-api presents with its own, `RESEND_API_KEY` on both tiers, shared by osn-api and cire-api, because both send through one Resend account, and `OSN_ARC_KID_SECRET` on both tiers, shared by osn-api, zap-api and cire-api, because the apps check a MAC osn-api keys with it on its ARC key ids ([[production-deploy#5.11 The ARC key-id secret 🔑]]). On dev a shared value reaches each Worker only through its own stack's deploy, so a change to one takes a deploy of both stacks.
 
 The `production` Environment holds no Worker secret for a stack to upload. It keeps only values a workflow reads: `INTERNAL_SERVICE_SECRET`, which osn-api's smoke check and the `register-cire-arc` action of [`production-operator.yml`](../../.github/workflows/production-operator.yml) send and which must equal the Worker's (`ENVIRONMENT_WORKER_SECRETS`, which `secrets:check-github` requires), and the TOTP key values [`set-osn-api-secret.yml`](../../.github/workflows/set-osn-api-secret.yml) reads. Dev values are made for the dev account (englishstreetventures/osn#1538); [[dev-environment#4. Bootstrapping the dev account]] lists them.
 

@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # DSAR Runbook
@@ -527,8 +527,9 @@ owners, each with an `owner` seat. Two consequences:
   was asked to confirm after an unsubscribe, and when last). The guest's
   `guest_comms_log` rows are found by their `guest_id`: which wedding emails went, were skipped or failed, and when; no
   address is kept there. A `guest_mail_waiting` row, found the same way, says
-  that the email after their own save has not gone yet; it lasts 72 hours at
-  most. How many guest emails the mailbox had that day sits in
+  that the email after their own save has not gone yet; the first hourly run
+  after 72 hours deletes it, later while a restore's stop stands. How many guest
+  emails the mailbox had that day sits in
   `owner_notice_budget` under a keyed tag of it (`guest-mail-to:` and
   `guest-mail-saves-to:`, and with a host's profile id, a wedding or a
   household before it `guest-mail-by:`, `guest-mail-wedding-to:` and
