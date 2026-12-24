@@ -4,7 +4,7 @@
 "@tools/e2e": patch
 ---
 
-The invitation's gift band and the gift page read less, and sooner.
+What the invitation's gift band and the gift page read, and when.
 
 - `GET /api/invite/:slug/registry/summary` gives a signed-in household the gift list's headline, message, intro and at most four picture names, with no item rows. The invitation's gift band reads it in place of the whole list.
 - The gift page sends its list request, and the household's in a browser that has claimed, from the document head, beside the page's script download. The page takes each answer once; every later read goes to the network.
