@@ -641,6 +641,28 @@ describe("a save naming one half of the deadline while another save moves it", (
     expect(pairOf(db)).toEqual(now);
   });
 
+  it.each([
+    [
+      "date",
+      { rsvpDeadline: "2027-03-01", rsvpDeadlineTimezone: "Australia/Sydney" },
+      { rsvpDeadlineTimezone: "Europe/London" },
+      { rsvpDeadline: "2027-03-01", rsvpDeadlineTimezone: "Europe/London" },
+    ],
+    [
+      "zone",
+      { rsvpDeadline: "2027-02-20", rsvpDeadlineTimezone: "Asia/Kolkata" },
+      { rsvpDeadline: "2027-04-01" },
+      { rsvpDeadline: "2027-04-01", rsvpDeadlineTimezone: "Asia/Kolkata" },
+    ],
+  ])("stores a currency sent with it, though the %s moved", async (_half, to, sent, stored) => {
+    const { app, db } = buildApp();
+    movedMeanwhile(db, to);
+    const res = await req(app, "PUT", SETTINGS_PATH, OWNER, { ...sent, currency: "USD" });
+    expect(res.status).toBe(200);
+    expect(pairOf(db)).toEqual(stored);
+    expect(getWedding(db).currency).toBe("USD");
+  });
+
   it("gives up without writing when the deadline moves again under the second try", async () => {
     const { app, db } = buildApp();
     db.update(weddings).set(SYDNEY).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID)).run();
@@ -711,6 +733,19 @@ describe("the wedding's currency while money gifts are on", () => {
     expect(res.status).toBe(409);
     expect((await res.json()) as unknown).toEqual({ error: "currency_locked_by_cash_gifts" });
     expect(getWedding(db).currency).toBe("AUD");
+  });
+
+  it("names the currency as the reason when half a deadline comes with it and nothing moved", async () => {
+    const { app, db } = buildApp();
+    cashGiftsOn(db, "AUD");
+    const res = await req(app, "PUT", SETTINGS_PATH, OWNER, {
+      currency: "USD",
+      rsvpDeadline: "2099-02-20",
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()) as unknown).toEqual({ error: "currency_locked_by_cash_gifts" });
+    const { currency, rsvpDeadline } = getWedding(db);
+    expect({ currency, rsvpDeadline }).toEqual({ currency: "AUD", rsvpDeadline: null });
   });
 
   it("refuses the same through an organiser session cookie, and 401s a dead one", async () => {
