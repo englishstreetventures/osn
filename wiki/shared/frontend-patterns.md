@@ -351,8 +351,8 @@ stalled or throwing step can never leave them invisible.
 
 One frame is invisible to jsdom **and** to the browser tier's assertions-after-the-
 fact — catch it by sampling `getComputedStyle` per `requestAnimationFrame` in a
-real browser, as `cire/invites` `tests/designs/UnlockReveal.browser.test.ts`
-does for both packs' reveal.
+real browser, as `cire/invites` `tests/frames/UnlockReveal.browser.test.ts`
+does for every pack's reveal.
 
 ### Anything a choreography animates must be in the DOM before it runs
 
@@ -1231,8 +1231,8 @@ still, pass data the page's route already fetched down as props and fetch
 nothing. `cire/invites/src/components/invite-retry.ts` is the worked example
 ([[cire-invite-builder#Guest rendering (SSR)]]).
 
-The unit tier cannot see any of this: its happy-dom projects compile Solid for
-the browser. `@cire/invites` has an `ssr` Vitest project for it
+The unit tier cannot see any of this: its happy-dom and jsdom projects compile
+Solid for the browser. `@cire/invites` has an `ssr` Vitest project for it
 (`*.ssr.test.tsx`, see [[testing-patterns]] and [[cire-development#Tests]]),
 which renders an island through Astro's own Solid renderer and can assert that
 no fetch ran.

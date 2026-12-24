@@ -48,10 +48,10 @@ const executablePath = process.env.VITEST_BROWSER_EXECUTABLE_PATH;
  *
  * A real browser costs roughly an order of magnitude more to start than jsdom
  * and needs a downloaded Chromium. Keeping the fast tier fast is the point:
- * `bun run test` — and therefore CI's default path — runs the
- * `unit*` projects and `ssr` only. The browser tier is opt-in through `bun run test:browser`, with its own
- * CI step that installs the browser first, mirroring how `test:d1` is already
- * split out.
+ * `bun run test` — and therefore CI's default path — runs the `unit*` projects
+ * and `ssr` only. The browser tier is opt-in through `bun run test:browser`,
+ * with its own CI step that installs the browser first, mirroring how `test:d1`
+ * is already split out.
  *
  * ## Why an `ssr` project
  *

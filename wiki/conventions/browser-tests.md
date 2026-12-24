@@ -111,6 +111,7 @@ browser test proves the outcome. `RsvpPanel.test.tsx` and
 
 `cire/invites/vitest.config.ts`, `cire/host/vitest.config.ts` and
 `cire/vendor/vitest.config.ts` each define a `unit` and a `browser` project, and
+a `unit-node` for `*.node.test.*` files ([[testing-patterns#Test environments]]).
 `cire/invites` adds `ssr` and `unit-hydrate`:
 
 - **`unit`** — jsdom, `exclude`s `**/*.browser.test.{ts,tsx}` (and, in

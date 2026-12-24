@@ -387,11 +387,13 @@ This section is about the packages on Vitest. A test file's name sets its Vitest
 | `*.dom.test.ts(x)` | `happy-dom` | `unit-dom` |
 | `*.jsdom.test.ts(x)` | `jsdom` | `unit-jsdom` |
 | `*.node.test.ts(x)` | `node`, in a package whose default is a DOM | `unit-node` |
+| `*.ssr.test.ts(x)` | `node`, with Solid's server build (`cire/invites` only) | `ssr` |
 | `*.hydrate.test.ts(x)` | `jsdom`, over HTML the server compile rendered (`cire/invites` only) | `unit-hydrate` |
 | `*.browser.test.ts(x)` | real Chromium | `browser` |
 
-Each package's `vitest.config.ts` declares the projects its files need, and every
-`unit*` project excludes the other suffixes, so a file lands in exactly one.
+Each package's `vitest.config.ts` declares the projects its files need. The one
+that takes plain `*.test.*` files excludes the suffixes the others include, so a
+file lands in exactly one.
 Package scripts that filter projects use `--project 'unit*'`, so a new `unit-…`
 project runs without a script change. Check where a file lands with
 `bunx --bun vitest list --json`.
@@ -419,14 +421,17 @@ Astro's own renderer, and provides the HTML, render id and props. The test puts
 them in an `<astro-island>` and starts it with Astro's own
 `@astrojs/solid-js/client.js`.
 [`InviteHeader.hydrate.test.tsx`](../../cire/invites/tests/frames/InviteHeader.hydrate.test.tsx)
-is the worked example. Three rules:
+is the worked example. Four rules:
 
 - Give the server render only what the Worker knows. A store forced on in both
   halves makes them agree, and the test then passes with the mount gate gone.
-- Assert that the nodes found before the start are still the ones on the page.
-  Without `_$HY` ready, `hydrate()` draws the island afresh, which hides every
-  fault this tier looks for.
-- Assert attributes, text and node identity here. Hydration needs no CSS or
+- Find the nodes before the start, and assert on those same nodes after it. An
+  island drawn afresh leaves them detached and unchanged, so the test fails.
+- Run the provided head script before the first start: without it `hydrate()`
+  throws. Start islands through Astro's client, not `hydrate()` directly: once
+  one pass has ended, `_$HY.done` is true and a bare `hydrate()` draws the next
+  island afresh, which hides every fault this tier looks for.
+- Assert attributes and text here. Hydration needs no CSS or
   layout, so jsdom is enough; a claim about paint belongs in `browser`.
 
 `--project 'unit*'` selects it, so `bun run --cwd cire/invites test` and CI's
@@ -1131,9 +1136,9 @@ Raising the first test's `waitFor` budget instead covers that test alone: run
 another with `-t` and it pays the load inside its own one-second wait. A module
 the file replaces with `vi.mock` loads the mock and needs no warming.
 
-`cire/invites/tests/designs/gala/InvitePage.test.tsx` and its classic twin warm
+`cire/invites/tests/frames/gala/InvitePage.test.tsx` and its classic twin warm
 `EventCard` and each pack's `FaqSection` this way, and
-`cire/invites/tests/designs/InvitePage.browser.test.tsx` warms `FaqSection` for
+`cire/invites/tests/frames/InvitePage.browser.test.tsx` warms `FaqSection` for
 its Chromium tests. [[browser-tests]] covers that tier. Without the warm-up, a
 1.5 s transform failed both packs' first FAQ test in every run; with it, every
 run passed.

@@ -42,7 +42,9 @@ const isHidden = (title: HTMLElement) => ({
 it.each(Object.keys(HEADERS) as FrameId[])(
   "%s: a returning household's title turns to the welcome when the served hero hydrates",
   async (frame) => {
-    const { html, renderId, props } = served[frame];
+    const header = served[frame];
+    if ("error" in header) throw new Error(`the server render failed: ${header.error}`);
+    const { html, renderId, props } = header;
     const island = document.createElement("astro-island");
     island.setAttribute("ssr", "");
     island.dataset.solidRenderId = renderId;
@@ -61,7 +63,5 @@ it.each(Object.keys(HEADERS) as FrameId[])(
       expect(isHidden(welcome)).toEqual({ invisible: false, ariaHidden: null }),
     );
     expect(isHidden(firstVisit)).toEqual({ invisible: true, ariaHidden: "true" });
-    expect(within(island).getByText(WELCOME_BACK)).toBe(welcome);
-    expect(within(island).getByText(HERO_FALLBACK_TITLE)).toBe(firstVisit);
   },
 );

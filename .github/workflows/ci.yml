@@ -669,9 +669,9 @@ jobs:
           key: ${{ runner.os }}-turbo-cire-api-${{ github.sha }}
 
   # `@cire/invites`' unit tests: its `test` script's `unit*` and `ssr` Vitest
-  # projects. On a runner of their own, Vitest's workers get every
-  # core, so the RsvpPanel tests stay well inside the 5000 ms default they ran
-  # past in Build & Test. Its `browser` project runs in the `browser` job's
+  # projects. On a runner of their own, Vitest's workers get every core, so the
+  # RsvpPanel tests stay well inside the 5000 ms default they ran past in
+  # Build & Test. Its `browser` project runs in the `browser` job's
   # `cire-invites` leg. No workspace package it depends on has a build step,
   # so, like the job above, it needs no Build.
   cire-invites-tests:
