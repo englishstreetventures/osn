@@ -516,7 +516,7 @@ describe("drainAiEndings", () => {
     const db = twoRows();
     const ai = worker();
     const before = [await endings("group", "ended"), await endings("loans", "ended")];
-    expect(await drain(db, ai.binding)).toEqual({ called: 2, cleared: 2, kept: 0 });
+    expect(await drain(db, ai.binding)).toEqual({ called: 2, cleared: 2, waiting: 0 });
     expect(ai.calls).toEqual([BOTH]);
     expect(rowsOf(db)).toEqual([]);
     expect([await endings("group", "ended"), await endings("loans", "ended")]).toEqual(
@@ -535,34 +535,51 @@ describe("drainAiEndings", () => {
     expect(logs).toBe("");
   });
 
-  const failures: ReadonlyArray<readonly [string, () => unknown, string, string]> = [
-    ["throws", () => Promise.reject(new Error(`${P} is bad`)), "failed", "threw"],
-    ["answers nothing", () => null, "failed", "answer_outside_contract"],
-    ["answers ok as a string", () => ({ ok: "true" }), "failed", "answer_outside_contract"],
+  const failures: ReadonlyArray<readonly [string, () => unknown, string, string, number]> = [
+    ["throws", () => Promise.reject(new Error(`${P} is bad`)), "failed", "threw", 1],
+    ["answers nothing", () => null, "failed", "answer_outside_contract", 1],
+    ["answers ok as a string", () => ({ ok: "true" }), "failed", "answer_outside_contract", 1],
     [
       "answers an error in free text",
       () => ({ ok: false, error: `No such ${P}` }),
       "failed",
       "answer_outside_contract",
+      1,
     ],
-    ["refuses", () => ({ ok: false, error: "bad_request" }), "refused", "bad_request"],
-    ["is unavailable", () => ({ ok: false, error: "unavailable" }), "unavailable", "unavailable"],
+    [
+      "refuses",
+      () => ({ ok: false, error: "bad_request" }),
+      "refused",
+      "bad_request",
+      ENDING_PASSES,
+    ],
+    [
+      "is unavailable",
+      () => ({ ok: false, error: "unavailable" }),
+      "unavailable",
+      "unavailable",
+      1,
+    ],
   ];
 
   it.each(failures)(
     "keeps both rows when the Worker %s, and the next run sends them again",
-    async (_label, answer, outcome, reason) => {
+    async (_label, answer, outcome, reason, passes) => {
       const db = twoRows();
       const before = [await endings("group", outcome), await endings("loans", outcome)];
       const logs = await captureLogs(async () => {
-        expect(await drain(db, worker(answer).binding)).toEqual({ called: 2, cleared: 0, kept: 2 });
+        expect(await drain(db, worker(answer).binding)).toEqual({
+          called: 2 * passes,
+          cleared: 0,
+          waiting: 2,
+        });
       });
       expect(rowsOf(db)).toEqual([
         { weddingId: "w_left", profileId: P, failedAt: NOW_MS },
         { weddingId: "w_purged", profileId: "", failedAt: NOW_MS },
       ]);
       expect([await endings("group", outcome), await endings("loans", outcome)]).toEqual(
-        before.map((n) => n + 1),
+        before.map((n) => n + passes),
       );
       expect(logs).toContain("ERROR");
       expect(logs).toContain("Musubi AI ending failed");
@@ -587,7 +604,7 @@ describe("drainAiEndings", () => {
       expect(await drain(db, silent, { timeoutMs: 20 })).toEqual({
         called: 1,
         cleared: 0,
-        kept: 1,
+        waiting: 1,
       });
     });
     expect(rowsOf(db)).toEqual([{ weddingId: "w_left", profileId: P, failedAt: NOW_MS }]);
@@ -618,7 +635,7 @@ describe("drainAiEndings", () => {
           yield* TestClock.adjust("1 millis");
           yield* flushed;
           expect(pass.pollUnsafe()).toBeDefined();
-          expect(yield* Fiber.join(pass)).toEqual({ called: 1, cleared: 0, kept: 1 });
+          expect(yield* Fiber.join(pass)).toEqual({ called: 1, cleared: 0, waiting: 1 });
         }).pipe(Effect.provide(TestClock.layer()), Effect.provideService(DbService, db)),
       ),
     );
@@ -630,7 +647,7 @@ describe("drainAiEndings", () => {
     queueMany(db, "w", ENDINGS_PER_PASS + 3);
     const ai = worker(() => ({ ok: false, error: "unavailable" }));
     const logs = await captureLogs(async () => {
-      expect(await drain(db, ai.binding)).toMatchObject({ cleared: 0, kept: 205 });
+      expect(await drain(db, ai.binding)).toMatchObject({ cleared: 0, waiting: 205 });
     });
     expect(logs.match(/Musubi AI ending failed/g)).toHaveLength(1);
     expect(logs).toContain(
@@ -642,7 +659,7 @@ describe("drainAiEndings", () => {
     const db = twoRows();
     const before = await endings("loans", "unavailable");
     const logs = await captureLogs(async () => {
-      expect(await drain(db, null)).toEqual({ called: 0, cleared: 0, kept: 2 });
+      expect(await drain(db, null)).toEqual({ called: 0, cleared: 0, waiting: 2 });
     });
     expect(rowsOf(db).map(({ failedAt }) => failedAt)).toEqual([null, null]);
     expect(logs).toContain("ERROR");
@@ -658,7 +675,7 @@ describe("drainAiEndings", () => {
     queueMany(db, "w_second", 206);
     const ai = worker();
     const statements = recordStatements(db);
-    expect(await drain(db, ai.binding)).toEqual({ called: 412, cleared: 412, kept: 0 });
+    expect(await drain(db, ai.binding)).toEqual({ called: 412, cleared: 412, waiting: 0 });
     expect(ai.calls.map(sizeOf)).toEqual([200, 200, 12]);
     expect(new Set(ai.calls.flatMap(({ loans }) => loans.map(({ group }) => group))).size).toBe(
       412,
@@ -675,7 +692,7 @@ describe("drainAiEndings", () => {
     );
     const statements = recordStatements(db);
     await captureLogs(async () => {
-      expect(await drain(db, ai.binding)).toEqual({ called: 1_000, cleared: 500, kept: 510 });
+      expect(await drain(db, ai.binding)).toEqual({ called: 1_000, cleared: 500, waiting: 510 });
     });
     expect({ passes: ENDING_PASSES, rows: ENDINGS_PER_PASS }).toEqual({ passes: 5, rows: 200 });
     expect(ai.calls).toHaveLength(15);
@@ -689,26 +706,54 @@ describe("drainAiEndings", () => {
     queueMany(db, "w", 411);
     const ai = worker(refusing("w_bad"));
     await captureLogs(async () => {
-      expect(await drain(db, ai.binding)).toMatchObject({ cleared: 398, kept: 14 });
+      expect(await drain(db, ai.binding)).toMatchObject({ cleared: 398, waiting: 14 });
       expect(await drain(db, ai.binding, { nowMs: NOW_MS + DAY_MS })).toMatchObject({
         cleared: 13,
-        kept: 1,
+        waiting: 1,
       });
     });
     expect(rowsOf(db)).toEqual([{ weddingId: "w_bad", profileId: P, failedAt: NOW_MS + DAY_MS }]);
   });
 
-  it("two bad ids do not hold the rest for ever", async () => {
+  it("two bad ids among 200, one in each half of the first pass, leave themselves alone within 12 runs", async () => {
     const db = createDb(":memory:");
-    const bad = ["w0", "w199"];
-    queueMany(db, "w", 200);
-    const ai = worker(refusing(...bad));
+    queueMany(db, "w", ENDINGS_PER_PASS);
+    const bad: string[] = [];
+    const ai = worker((asked, call) => {
+      if (call === 1) return { ok: false, error: "bad_request" };
+      if (call <= 3) bad.push(...asked.loans.slice(0, 1).map(({ group }) => group));
+      return refusing(...bad)(asked);
+    });
     await captureLogs(async () => {
-      for (let day = 0; day < 200 && queued(db).length > bad.length; day += 1) {
+      await drain(db, ai.binding);
+      expect(ai.calls).toHaveLength(15);
+      for (let day = 1; day < 12 && queued(db).length > bad.length; day += 1) {
         await drain(db, ai.binding, { nowMs: NOW_MS + day * DAY_MS });
       }
     });
-    expect(queued(db).map(([id]) => id)).toEqual(bad);
+    expect(bad).toHaveLength(2);
+    expect(queued(db).map(([id]) => id)).toEqual(bad.toSorted());
+  });
+
+  it.each([
+    ["the first half does not answer and the second is refused", 2],
+    ["the first half is refused and the second does not answer", 3],
+  ])("goes on when %s, and logs the refusal", async (_what, silent) => {
+    const db = createDb(":memory:");
+    queueMany(db, "w", 10);
+    const ai = worker((_asked, call) => {
+      if (call === silent) return new Promise(() => {});
+      return call <= 3 ? { ok: false, error: "bad_request" } : { ok: true };
+    });
+    const logs = await captureLogs(async () => {
+      expect(await drain(db, ai.binding, { timeoutMs: 20 })).toEqual({
+        called: 20,
+        cleared: 10,
+        waiting: 0,
+      });
+    });
+    expect(ai.calls.map(sizeOf)).toEqual([10, 5, 5, 10]);
+    expect(logs).toContain('{"outcome":"refused","reason":"bad_request","waiting":10');
   });
 
   it.each([
@@ -719,15 +764,15 @@ describe("drainAiEndings", () => {
       0,
     ],
     ["stops after a pass the Worker could not take at all", "unavailable", 3, 412],
-  ] as const)("%s", async (_what, error, calls, kept) => {
+  ] as const)("%s", async (_what, error, calls, left) => {
     const db = createDb(":memory:");
     queueMany(db, "w", 412);
     const ai = worker((_asked, call) => (call <= 3 ? { ok: false, error } : { ok: true }));
     await captureLogs(async () => {
-      expect(await drain(db, ai.binding)).toMatchObject({ cleared: 412 - kept, kept });
+      expect(await drain(db, ai.binding)).toMatchObject({ cleared: 412 - left, waiting: left });
     });
     expect(ai.calls).toHaveLength(calls);
-    expect(rowsOf(db)).toHaveLength(kept);
+    expect(rowsOf(db)).toHaveLength(left);
   });
 
   it("sends the two halves of a pass that failed at the same time, each row in one of them", async () => {
@@ -743,7 +788,7 @@ describe("drainAiEndings", () => {
       await both;
       return { ok: true };
     });
-    expect(await drain(db, ai.binding)).toEqual({ called: 5, cleared: 5, kept: 0 });
+    expect(await drain(db, ai.binding)).toEqual({ called: 5, cleared: 5, waiting: 0 });
     expect(ai.calls.map(sizeOf)).toEqual([5, 3, 2]);
     const halves = ai.calls.slice(1).flatMap(({ loans }) => loans.map(({ group }) => group));
     expect(halves.toSorted()).toEqual(["w0", "w1", "w2", "w3", "w4"]);
@@ -783,7 +828,7 @@ describe("drainAiEndings", () => {
     queue(db, "w_back0", P);
     queue(db, "w_gone", "");
     const ai = worker();
-    expect(await drain(db, ai.binding)).toEqual({ called: 2, cleared: 2, kept: 0 });
+    expect(await drain(db, ai.binding)).toEqual({ called: 2, cleared: 2, waiting: 0 });
     expect(ai.calls).toEqual([{ loans: [{ group: "w_back0", profile: P }], groups: ["w_gone"] }]);
     expect(rowsOf(db)).toHaveLength(ENDINGS_PER_PASS);
   });
@@ -817,7 +862,7 @@ describe("drainAiEndings", () => {
     const ai = worker(() => ({ ok: false, error: "bad_request" }));
     await captureLogs(async () => {
       const only = { weddingId: "w_left", profileId: P };
-      expect(await drain(db, ai.binding, { only })).toEqual({ called: 1, cleared: 0, kept: 1 });
+      expect(await drain(db, ai.binding, { only })).toEqual({ called: 1, cleared: 0, waiting: 1 });
     });
     expect(ai.calls).toHaveLength(1);
   });
@@ -826,10 +871,24 @@ describe("drainAiEndings", () => {
     const db = twoRows();
     db.run(sql`DROP TABLE ai_endings`);
     const logs = await captureLogs(async () => {
-      expect(await drain(db, worker().binding)).toEqual({ called: 0, cleared: 0, kept: 0 });
+      expect(await drain(db, worker().binding)).toEqual({ called: 0, cleared: 0, waiting: 0 });
     });
     expect(logs).toContain("Musubi AI ending drain failed");
     expect(logs).not.toContain("wedding_id");
+  });
+
+  it("a database that fails in a later pass leaves the count of what the first one cleared", async () => {
+    const db = createDb(":memory:");
+    queueMany(db, "w", ENDINGS_PER_PASS + 5);
+    const ai = worker((_asked, call) => {
+      if (call === 2) db.run(sql`DROP TABLE ai_endings`);
+      return { ok: true };
+    });
+    const logs = await captureLogs(async () => {
+      expect(await drain(db, ai.binding)).toEqual({ called: 200, cleared: 200, waiting: 5 });
+    });
+    expect(ai.calls.map(sizeOf)).toEqual([200, 5]);
+    expect(logs).toContain("Musubi AI ending drain failed");
   });
 
   it("opens a span a run and a span a call, and puts no id on either", async () => {

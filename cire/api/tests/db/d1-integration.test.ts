@@ -8003,7 +8003,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
     expect(await run(drainAiEndings(firstHalvesAlone, { nowMs: failedAtMs }))).toEqual({
       called: 7,
       cleared: 3,
-      kept: 1,
+      waiting: 1,
     });
     expect(calls.map((asked) => asked.length)).toEqual([4, 2, 2, 2, 1, 1, 1]);
     expect(calls[0]?.toSorted()).toEqual(rows.map(([w, p]) => `${w} ${p}`));
@@ -8014,7 +8014,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
     expect(await run(drainAiEndings(worker(() => true)))).toEqual({
       called: 1,
       cleared: 1,
-      kept: 0,
+      waiting: 0,
     });
     expect(calls).toEqual([[`${left?.[0]} ${left?.[1]}`]]);
     expect(await queued()).toEqual([]);
