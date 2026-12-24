@@ -879,7 +879,11 @@ describe("the deletion record of a wedding's delete and restore", () => {
     expect(weddingRow(db)?.deletedAt).toBeNull();
   });
 
-  function racing(db: TestDb, profileId: string) {
+  const seatRemoved = (db: TestDb, profileId: string) => () => {
+    db.delete(weddingHosts).where(eq(weddingHosts.osnProfileId, profileId)).run();
+  };
+
+  function racing(meanwhile: () => void) {
     const memory = memoryDeletionRecordStore();
     let writes = 0;
     const store: DeletionRecordStore = {
@@ -888,7 +892,7 @@ describe("the deletion record of a wedding's delete and restore", () => {
           Effect.tap(() =>
             Effect.sync(() => {
               writes += 1;
-              db.delete(weddingHosts).where(eq(weddingHosts.osnProfileId, profileId)).run();
+              meanwhile();
             }),
           ),
         ),
@@ -900,7 +904,7 @@ describe("the deletion record of a wedding's delete and restore", () => {
 
   it("keeps no record of a delete the guarded write refuses after the record was written", async () => {
     const built = buildApp(1000);
-    const race = racing(built.db, CREATOR);
+    const race = racing(seatRemoved(built.db, CREATOR));
     const { app } = buildAppOn(built.db, race.store);
     const res = await del(app, CREATOR);
     expect(res.status).toBe(403);
@@ -909,10 +913,45 @@ describe("the deletion record of a wedding's delete and restore", () => {
     expect(weddingRow(built.db)?.deletedAt).toBeNull();
   });
 
+  it.each([
+    [
+      "a change starts applying",
+      "change_in_progress",
+      (db: TestDb) => {
+        db.update(weddings)
+          .set({
+            changeClaim: "tok",
+            changeClaimedAt: Temporal.Now.instant().epochMilliseconds,
+          })
+          .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+          .run();
+      },
+    ],
+    [
+      "an upgrade checkout opens",
+      "purchase_in_flight",
+      (db: TestDb) =>
+        purchase(db, { checkoutSessionId: "cs_race", createdAt: Temporal.Now.instant() }),
+    ],
+  ] as const)(
+    "refuses a delete, and keeps no record of it, when %s after the read",
+    async (_what, error, meanwhile) => {
+      const built = buildApp(1000);
+      const race = racing(() => meanwhile(built.db));
+      const { app } = buildAppOn(built.db, race.store);
+      const res = await del(app, CREATOR);
+      expect(res.status).toBe(409);
+      expect(await jsonBody(res)).toEqual({ error });
+      expect(race.writes()).toBe(1);
+      expect(race.records()).toEqual([]);
+      expect(weddingRow(built.db)?.deletedAt).toBeNull();
+    },
+  );
+
   it("keeps no record of a restore the guarded write refuses after the record was written", async () => {
     const built = buildApp(1000);
     await del(built.app, CREATOR);
-    const race = racing(built.db, SECOND);
+    const race = racing(seatRemoved(built.db, SECOND));
     const { app } = buildAppOn(built.db, race.store);
     const res = await restore(app, SECOND);
     expect(res.status).toBe(403);
@@ -969,7 +1008,7 @@ describe("the deletion record of a wedding's delete and restore", () => {
 
   it("writes no record at all for a delete its read refuses", async () => {
     const built = buildApp(1000);
-    const race = racing(built.db, "usr_nobody");
+    const race = racing(seatRemoved(built.db, "usr_nobody"));
     const { app } = buildAppOn(built.db, race.store);
     expect((await del(app, CREATOR, { confirmSlug: "not-the-slug" })).status).toBe(400);
     expect(race.writes()).toBe(0);
@@ -979,7 +1018,7 @@ describe("the deletion record of a wedding's delete and restore", () => {
     const built = buildApp(1000);
     await del(built.app, CREATOR);
     backdateDeletion(built.db, RESTORE_WINDOW_S / (24 * 60 * 60) + 1);
-    const race = racing(built.db, "usr_nobody");
+    const race = racing(seatRemoved(built.db, "usr_nobody"));
     const { app } = buildAppOn(built.db, race.store);
     expect((await restore(app, SECOND)).status).toBe(409);
     expect(race.writes()).toBe(0);
