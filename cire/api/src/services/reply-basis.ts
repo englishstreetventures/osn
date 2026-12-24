@@ -159,8 +159,8 @@ export function replyAsRead(facts: ReplyFacts, reply: SavedReply, named: boolean
  * The statement that refuses a batch when a part of `asRead` does not hold of
  * what is stored now, or null when there is none to test. It inserts a row with
  * NULL in the NOT NULL `rsvps.dietary` (`isReplyChangedRefusal`), and no row at
- * all while every part holds. It must be the batch's first: D1 rolls a refused
- * batch back whole, but bun:sqlite runs the statements one by one.
+ * all while every part holds. It must be the batch's first: it tests the rows as
+ * they stood before the batch's own writes.
  */
 export function refuseIfMoved(
   db: Db,

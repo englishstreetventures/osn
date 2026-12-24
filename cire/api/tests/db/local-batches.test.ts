@@ -9,8 +9,8 @@ import {
   commitBatchResults,
   commitGroupedBatchesReturning,
   driverErrorText,
-} from "../src/db/index";
-import { createDb, seedDb, type TestDb } from "../src/db/setup";
+} from "../../src/db/index";
+import { createDb, seedDb, type TestDb } from "../../src/db/setup";
 
 let db: TestDb;
 let bo: typeof guests.$inferSelect;

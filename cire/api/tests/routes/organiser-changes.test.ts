@@ -5196,7 +5196,7 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     expect(publishes).toEqual([]);
   });
 
-  it("tells the tabs after an apply that failed part way through the schedule", async () => {
+  it("tells the tabs after an apply whose schedule write failed", async () => {
     const { db, app, publishes } = await linkedWedding();
     const preview = await previewDropping(app);
     const failure = failStatements(db, (text) => text.startsWith('delete from "events"'));

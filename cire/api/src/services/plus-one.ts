@@ -152,8 +152,8 @@ function guestExists(db: Db, where: SQL | undefined): SQL {
  *  3. The `plus_one_added` change row, written only when the row statement 1
  *     inserts is there — so a skipped insert logs nothing.
  *
- * Exported for the tests that drive the skipped paths directly: on bun:sqlite a
- * batch is one synchronous transaction, so a real race cannot be staged there.
+ * Exported for the tests that drive the skipped paths directly: they build the
+ * statements and run them without the read that would refuse first.
  */
 export function buildCreatePlusOne(
   db: Db,
