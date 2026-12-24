@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 
 interface Baked {
   weave: string;
+  grain: string;
   folds: string;
   light: Record<string, string>;
   loose: Record<string, { piece: string; shadow: string; wide: number; shadowWide: number }[]>;
@@ -42,6 +43,7 @@ await Promise.all(old.map((name) => rm(join(pictures, name))));
 const round = (wide: number) => Math.round(wide * 100) / 100;
 const files = new Map([
   ["weave", baked.weave],
+  ["grain", baked.grain],
   ["folds", baked.folds],
   ...Object.entries(baked.light).map(([kind, url]) => [`light-${kind}`, url] as const),
 ]);
@@ -51,8 +53,8 @@ const rows = Object.entries(baked.loose).map(([scatter, pieces]) => {
     files.set(file, piece);
     files.set(`${file}-shade`, shadow);
   });
-  const widths = pieces.map(({ wide, shadowWide }) => [round(wide), round(shadowWide)]);
-  return `  ${JSON.stringify(scatter)}: ${JSON.stringify(widths).replaceAll(",", ", ")}`;
+  const widths = pieces.map(({ wide, shadowWide }) => `    [${round(wide)}, ${round(shadowWide)}]`);
+  return `  ${JSON.stringify(scatter)}: [\n${widths.join(",\n")}\n  ]`;
 });
 
 const sizes = await Promise.all(
