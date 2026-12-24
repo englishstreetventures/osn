@@ -409,7 +409,7 @@ function Payments(props: {
               />
             )}
           </Field>
-          <Field label="Due" class="w-36">
+          <Field label={optionalLabel("Due")} class="w-36">
             {(field) => (
               <Input
                 {...field}

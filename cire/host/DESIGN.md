@@ -217,7 +217,7 @@ card, a dialog's title and an empty state's, the name of a wedding, an event or 
 household, and an account's initial. The invite preview draws the couple's own
 faces. A portal is read as data — guest tables, budget columns, RSVP counts — so
 the working face is a grotesque with real tabular numerals, not the invite's
-stationery serif. A small caps label that heads a group is `Eyebrow`, in the
+stationery serif. The Budget's amounts are the exception (§7). A small caps label that heads a group is `Eyebrow`, in the
 working face. This is a deliberate divergence from `cire/invites` and
 `cire/landing`, which are Cormorant + Lato throughout; the portal has no Lato.
 
@@ -2732,6 +2732,13 @@ what is due next, and where it goes
 - **Cormorant names what the side column holds**, the open item or Payments due.
   The list ("Where it goes"), its services and an item's Payments are headed in
   the working face, medium: they label rows.
+- **Amounts are in the face's ordinary figures, not its tabular ones** (the
+  owner's choice, 2026-12-24, from both rendered). The tabular figures widen the
+  comma and the point, so "A$18,300" reads "A$18 , 300", and since cents show only
+  where there are some, the digits would not line up by place anyway.
+- **An open row is marked by the tint alone** (the owner's choice, 2026-12-24,
+  over the tint and edge of Seating's picked guest). The column beside it is
+  headed with the item's name.
 - **A figure waits rather than being wrong.** Whether a quote is agreed hangs on
   its vendor, so the three amounts are bars until the vendors are read.
 

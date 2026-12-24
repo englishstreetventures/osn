@@ -156,10 +156,10 @@ describe.each(both)("the page changing width, %s", (_, from, to) => {
     await start();
     await userEvent.fill(field("Payment"), "Bond");
     await userEvent.fill(field("Amount"), "350.50");
-    await userEvent.fill(field("Due"), "2027-05-01");
+    await userEvent.fill(field("Due (optional)"), "2027-05-01");
     await cross();
-    expect(focusedName()).toBe("Due");
-    expect([field("Payment").value, field("Amount").value, field("Due").value]).toEqual([
+    expect(focusedName()).toBe("Due (optional)");
+    expect([field("Payment").value, field("Amount").value, field("Due (optional)").value]).toEqual([
       "Bond",
       "350.50",
       "2027-05-01",

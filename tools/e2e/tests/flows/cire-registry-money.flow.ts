@@ -934,7 +934,7 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
   const paid = await flow.step("schedule a deposit and mark it paid", async () => {
     await side.getByLabel("Payment", { exact: true }).fill("Deposit");
     await side.getByLabel("Amount", { exact: true }).fill("500");
-    await side.getByLabel("Due", { exact: true }).fill("2026-10-15");
+    await side.getByLabel("Due (optional)", { exact: true }).fill("2026-10-15");
     const created = page.waitForResponse(
       (r) => r.request().method() === "POST" && /\/budget\/items\/[^/]+\/payments$/.test(r.url()),
     );
