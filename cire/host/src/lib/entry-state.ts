@@ -34,6 +34,14 @@ export function openedOverSetup(): string[] {
   return Array.isArray(opened) ? opened : [];
 }
 
+/** Forgets both, on an entry come to with no setup running: they are counted from
+ *  the page it was opened over, and only while that is up. */
+export function forgetSetupBelow(): void {
+  const { setupBelow: below, openedOverSetup: opened, ...rest } = entryState();
+  if (below === undefined && opened === undefined) return;
+  history.replaceState(Object.keys(rest).length > 0 ? rest : null, "");
+}
+
 const isAtSetup = (): boolean => {
   const at = parseRoute(window.location.hash);
   return at.view === "weddings" && at.setup !== undefined;
@@ -72,8 +80,7 @@ export function dropReturn(): void {
 export function stateFor(mode: "push" | "replace", depth?: number): EntryState | null {
   const below = setupBelow();
   if (mode === "push" && depth === undefined) {
-    if (isAtSetup()) return { setupBelow: setupDepth() + 1 };
-    if (below === 0) return null;
+    if (below === 0) return isAtSetup() ? { setupBelow: setupDepth() + 1 } : null;
     return { setupBelow: below + 1, openedOverSetup: [...openedOverSetup(), window.location.hash] };
   }
   const held = mode === "replace" ? heldReturn() : null;

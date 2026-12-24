@@ -431,7 +431,8 @@ function Dashboard(props: {
     const hash = serializeRoute(next);
     if (window.location.hash === hash) return;
     const url = `${window.location.pathname}${window.location.search}${hash}`;
-    const state = stateFor(mode, setupDepth);
+    const isPlain = mode === "push" && setupDepth === undefined && !setup.isUp();
+    const state = isPlain ? null : stateFor(mode, setupDepth);
     if (mode === "push") history.pushState(state, "", url);
     else history.replaceState(state, "", url);
   }

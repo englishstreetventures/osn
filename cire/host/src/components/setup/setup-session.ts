@@ -3,7 +3,7 @@ import { toast } from "@shared/toast";
 import { type Accessor, createEffect, flush, onCleanup, onSettled, untrack } from "solid-js";
 
 import { apiUrl, isAuthExpired, navigateTo, redirectToLogin, weddingPath } from "../../lib/api";
-import { setupDepth } from "../../lib/entry-state";
+import { setupBelow, setupDepth } from "../../lib/entry-state";
 import { addHostError, readRefusalBody } from "../../lib/host-refusals";
 import { invalidateHosts, invalidateHostsPanel } from "../../lib/hosts-store";
 import { watchPurchase } from "../../lib/purchase-outcome";
@@ -176,6 +176,9 @@ export interface SetupSession {
   readProfile: () => Promise<void>;
   catalogue: Accessor<Catalogue | "reading" | "failed">;
   plan: Accessor<PlanState>;
+  /** Why the last press on the plan page was refused, until the next: what the page
+   *  shows may have changed while that press was out, and with it the page's own. */
+  planRefusal: Accessor<string | null>;
   /** The handle of the other owner, once there is one. */
   partner: Accessor<string | null>;
   readPartner: () => Promise<void>;
@@ -310,11 +313,8 @@ export function createSetupSession(
     );
   };
   const [planPressed, setPlanPressed] = createSharedSignal<PlanState | null>(null);
+  const [planRefusal, setPlanRefusal] = createSharedSignal<string | null>(null);
   const plan = () => planPressed() ?? planNow();
-  function answerPlan(state: PlanState): void {
-    if (frame() === "open") setPlanPressed(null);
-    setPlanAnswer(state);
-  }
 
   const giveBackPage = holdPage();
 
@@ -400,6 +400,7 @@ export function createSetupSession(
     for (const [answer, { landed }] of attempts) if (landed) attempts.delete(answer);
     setLive({});
     setPlanPressed(null);
+    setPlanRefusal(null);
     setVisit({ page, key: visit().key + 1 });
   }
 
@@ -425,7 +426,7 @@ export function createSetupSession(
       else show(asked);
       return;
     }
-    if (here || (released && weddingId === id())) return;
+    if (here || (released && (weddingId === id() || setupBelow() > 0))) return;
     if (props.weddings.some((one) => one.id === id())) {
       props.go({ weddingId: id(), page: visit().page }, "push", 0);
       return;
@@ -586,6 +587,7 @@ export function createSetupSession(
   async function finish(work?: Work): Promise<Pressed> {
     const weddingId = id()!;
     if (visit().page === "plan") setPlanPressed(plan());
+    setPlanRefusal(null);
     setFrame("sealing");
     props.mountBeneath();
     void wave.load();
@@ -603,6 +605,8 @@ export function createSetupSession(
     envelope.open();
     setFrame("open");
     const { page } = visit();
+    setPlanPressed(null);
+    if (page === "plan") setPlanRefusal(refused(failed).message);
     if (props.asked !== page) props.go({ weddingId, page }, "replace", setupDepth());
     return refused(failed);
   }
@@ -724,7 +728,7 @@ export function createSetupSession(
   }
 
   function showHeld(held: PaidTier, by: "payment" | "code" | null): void {
-    answerPlan({ kind: "held", tier: held, by });
+    setPlanAnswer({ kind: "held", tier: held, by });
     void props.raiseTier(id()!, held);
   }
 
@@ -740,7 +744,7 @@ export function createSetupSession(
         if (stopped.signal.aborted) break;
       }
       const held = await tierNow();
-      if (held !== null && frame() === "open") {
+      if (held !== null) {
         showHeld(held, "payment");
         landed = true;
         break;
@@ -749,11 +753,12 @@ export function createSetupSession(
     // oxlint-enable no-await-in-loop
     watching = false;
     if (landed || stopped.signal.aborted || plan().kind !== "cards") return;
-    answerPlan({ kind: "cards", note: "unconfirmed" });
+    setPlanAnswer({ kind: "cards", note: "unconfirmed" });
   }
 
   async function checkout(bought: PaidTier): Promise<{ away: boolean; message: string | null }> {
     const from = visit();
+    setPlanRefusal(null);
     try {
       const { url } = await startUpgrade(authFetch, id()!, bought, "setup");
       if (!stillAt(from)) {
@@ -778,22 +783,22 @@ export function createSetupSession(
   }
 
   async function confirmPayment({ weddingId, purchaseId }: UpgradeReturn): Promise<void> {
-    if (purchaseId === null) return void answerPlan({ kind: "cards", note: "cancelled" });
-    answerPlan({ kind: "checking" });
+    if (purchaseId === null) return void setPlanAnswer({ kind: "cards", note: "cancelled" });
+    setPlanAnswer({ kind: "checking" });
     const ended = await watchPurchase(authFetch, weddingId, purchaseId, stopped.signal).catch(
       () => null,
     );
     if (ended === null || stopped.signal.aborted) return;
-    if (ended.outcome === "pending") return void answerPlan({ kind: "pending" });
+    if (ended.outcome === "pending") return void setPlanAnswer({ kind: "pending" });
     if (ended.outcome !== "paid") {
-      return void answerPlan({ kind: "cards", note: ended.outcome });
+      return void setPlanAnswer({ kind: "cards", note: ended.outcome });
     }
     if (ended.tier) return showHeld(ended.tier, "payment");
     await props.raiseTier(weddingId, null);
     if (stopped.signal.aborted) return;
     flush();
     const held = tier();
-    answerPlan(
+    setPlanAnswer(
       isPaidTier(held) ? { kind: "held", tier: held, by: "payment" } : { kind: "pending" },
     );
   }
@@ -851,6 +856,7 @@ export function createSetupSession(
     readProfile,
     catalogue,
     plan,
+    planRefusal,
     partner,
     readPartner,
     drafts,
@@ -875,6 +881,9 @@ export function createSetupSession(
     leave,
     addPartner,
     checkout,
-    redeemed: (to: PaidTier) => showHeld(to, "code"),
+    redeemed: (to: PaidTier) => {
+      setPlanRefusal(null);
+      showHeld(to, "code");
+    },
   };
 }

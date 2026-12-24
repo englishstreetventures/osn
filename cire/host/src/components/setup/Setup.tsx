@@ -35,7 +35,7 @@ const PAGES = {
 const FIRST_VISIT = 1;
 
 const FIELD = "input, select, textarea";
-const CHANGES = /^(?:.|Arrow\w+|Home|End|Page\w+|Enter|Escape|Backspace|Delete)$/u;
+const CHANGES = /^(?:.|Arrow\w+|Home|End|Page\w+|Enter|Escape|F4|Backspace|Delete)$/u;
 
 const isChord = ({ key, ctrlKey, metaKey }: KeyboardEvent) =>
   key.length === 1 && (ctrlKey || metaKey);

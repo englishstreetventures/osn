@@ -121,7 +121,7 @@ function Done(
           </ul>
         )}
       </Show>
-      <Foot error={save.error()}>
+      <Foot error={save.error() ?? props.session.planRefusal()}>
         <GoOn busy={save.busy() !== null} label="Open your dashboard" />
       </Foot>
     </form>
@@ -357,7 +357,7 @@ function Cards(props: SetupPageProps & { note: Extract<PlanState, { kind: "cards
         {(wedding) => <UnlockCodeDialog weddingId={wedding().id} onRedeemed={session.redeemed} />}
       </Show>
       <Foot
-        error={save.error()}
+        error={save.error() ?? session.planRefusal()}
         note={
           <Show when={picked() !== "ivory"}>
             <p class={LINE_CLASS}>

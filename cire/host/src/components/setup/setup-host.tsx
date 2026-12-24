@@ -20,6 +20,7 @@ import {
 } from "../../lib/dashboard-route";
 import {
   dropReturn,
+  forgetSetupBelow,
   heldReturn,
   holdReturn,
   openedOverSetup,
@@ -97,7 +98,8 @@ function SetupNotLoaded(props: { onShown: () => void }) {
  * the browser has just come to, before its address is read.
  *
  * `held` is true until its frame hides: what is beneath is inert, and ⌘K does
- * nothing. The last wave runs on after that, and setup is there until it ends.
+ * nothing. The last wave runs on after that, and setup is there, and `isUp`, until
+ * it ends.
  * `showsBeneath` is whether the page beneath is drawn: always but while setup is
  * on its way in, or open over a wedding before its last page.
  * `setChrome` takes the element that holds all setup covers. The frame is drawn
@@ -183,7 +185,8 @@ export function createSetupHost(host: SetupHost) {
 
   function exit(weddingId: string, depth: number): void {
     const at = host.route();
-    const opened = asked() === undefined ? [...openedOverSetup(), serializeRoute(at)] : [];
+    const isElsewhere = asked() === undefined || setupBelow() > 0;
+    const opened = isElsewhere ? [...openedOverSetup(), serializeRoute(at)] : [];
     const over = opened.length > 0 ? setupBelow() : depth;
     if (opened.length === 0) host.setRoute(overviewRoute(weddingId), "replace");
     if (over === 0) return;
@@ -194,6 +197,7 @@ export function createSetupHost(host: SetupHost) {
   function arrived(at: DashboardRoute): void {
     const left = leaving;
     leaving = null;
+    if (!isUp) forgetSetupBelow();
     const found = heldReturn();
     if (found) take(found, at);
     if (left === null || at.view !== "weddings" || at.setup === undefined) return;
@@ -217,6 +221,7 @@ export function createSetupHost(host: SetupHost) {
   }
 
   onSettled(() => {
+    forgetSetupBelow();
     const read = readUpgradeReturn(window.location.search, setupCheckout());
     forgetSetupCheckout();
     if (read) holdReturn(read);
@@ -266,6 +271,7 @@ export function createSetupHost(host: SetupHost) {
     showsBeneath: () =>
       asked() === undefined || beneath() || (held() && host.route().weddingId === null),
     arrived,
+    isUp: () => isUp,
     setChrome: (el: HTMLElement) => {
       chrome = el;
     },
