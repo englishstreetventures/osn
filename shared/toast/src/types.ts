@@ -48,9 +48,12 @@ export interface ToastOptions {
   /**
    * Override the live-region politeness. Defaults to `assertive` for `error`
    * and `polite` for everything else: an error interrupts because the thing
-   * the user just did did not happen, a confirmation does not.
+   * the user just did did not happen, a confirmation does not. `off` is for a
+   * toast whose message the page says aloud somewhere else: it is painted and
+   * can be read, and is not announced. Use it with any tone but `error`, which
+   * keeps `role="alert"` whatever this says.
    */
-  politeness?: "polite" | "assertive";
+  politeness?: "polite" | "assertive" | "off";
 }
 
 export interface Toast extends ToastOptions {
@@ -95,8 +98,8 @@ export interface ToasterProps {
    * the toast is seen and nothing more: its close button does not respond and
    * assistive technology does not announce it. Only a descendant of the dialog
    * escapes that, and a container mounted once at the page root cannot be one.
-   * A toast raised over a modal therefore has to be a confirmation the dialog
-   * itself also states, never the only place something is said.
+   * A toast raised over a modal therefore has to be a confirmation stated
+   * somewhere else too, never the only place something is said.
    */
   topLayer?: boolean;
 }

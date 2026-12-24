@@ -13,7 +13,7 @@ related:
   - "[[cire-invite-designs]]"
   - "[[dpia/cire-guest-data]]"
   - "[[retention]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 # Cire RSVP questions and meal choices
 
@@ -305,7 +305,7 @@ After every save the form compares the replies and answers that came back with w
 | The couple changed a question (409 `question_changed`) | The same, with the new questions under the open form |
 | An answer no longer fits (422 `answer_invalid`) | The same. If nothing left alone has moved, it asks for a reload |
 | The save's outcome is not known: no response within 30 seconds, a 5xx, or a 200 that does not hold the replies sent | Reads the invite once. If everything sent is on file, the save counts as landed. If not, it keeps what was typed and says the save did not go through. If that read fails as well, a 200 counts as landed and the rest do not. It never sends the save again by itself |
-| The sheet was closed during a save | The save goes on, and the page takes its replies and answers |
+| The sheet was closed during a save | The save goes on, and the page takes its replies and answers. A toast says how it ended, in the words the open form would use, and a landed one is said aloud as any other is ([[rsvp-dwell-and-saved-announcement]]). A household that has signed out meanwhile is shown and told nothing |
 | A save brought answers that do not fit the questions the page has | Reads the invite again, once for each such answer |
 
 The re-read goes through the session the page already holds (`createInviteSync` in `claim-session.ts`), so it spends no claim.

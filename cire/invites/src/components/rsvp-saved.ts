@@ -13,12 +13,13 @@ export const SAVED_DWELL_MS = 600;
 /**
  * The floor under {@link savedDwellMs} — the shortest the confirmed state is
  * ever held, applied when the request alone outran the budget above. Sized by
- * the sheet's `role="status"` announcement rather than by the "Saved" label
- * swap, which would be legible in half the time.
+ * the "Saved" label, which a guest has to have time to read. The spoken
+ * confirmation does not depend on it: the page says it after the sheet has
+ * closed (`RsvpSavedStatus`).
  *
- * @see wiki/decisions/rsvp-dwell-as-budget-with-announcement-floor.md
+ * @see wiki/decisions/rsvp-dwell-and-saved-announcement.md
  */
-export const SAVED_DWELL_MIN_MS = 500;
+export const SAVED_DWELL_MIN_MS = 300;
 
 /**
  * How long to hold the confirmed state, given how long the submit itself took.
