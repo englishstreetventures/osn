@@ -80,21 +80,29 @@ describe("CommandPalette", () => {
 
   it("omits every module the wedding's tier does not include", () => {
     mount();
-    for (const label of ["Checklist", "Budget", "Vendors", "Registry"]) {
+    for (const label of ["Checklist", "Run sheet", "Budget", "Seating", "Registry"]) {
       expect(screen.queryByText(label), `${label} row`).toBeNull();
     }
   });
 
-  it("offers the Gold modules on Gold, and Vendors only on Crimson", () => {
+  it("offers the Gold modules on Gold, and Vendors on every plan", () => {
     mount({ wedding: { ...RUTH, tier: "gold" } });
     for (const label of ["Checklist", "Budget", "Registry"]) {
       expect(screen.getByText(label)).toBeTruthy();
     }
-    expect(screen.queryByText("Vendors")).toBeNull();
     cleanup();
 
-    mount({ wedding: { ...RUTH, tier: "crimson" } });
-    expect(screen.getByText("Vendors")).toBeTruthy();
+    for (const tier of ["ivory", "gold", "crimson"] as const) {
+      mount({ wedding: { ...RUTH, tier } });
+      expect(screen.getByText("Vendors"), `Vendors on ${tier}`).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it("asks for Vendors by its module alone, so the page picks the view it opens on", () => {
+    const { onModule } = mount();
+    fireEvent.click(screen.getByText("Vendors"));
+    expect(onModule).toHaveBeenCalledWith("vendors");
   });
 
   it("reads the tier from the legacy keys when the API sent none", () => {

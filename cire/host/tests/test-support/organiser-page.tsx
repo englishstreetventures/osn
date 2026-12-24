@@ -6,6 +6,7 @@ import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
 import ModuleShell from "../../src/components/ModuleShell";
 import TopBar from "../../src/components/TopBar";
 import type { Module } from "../../src/lib/dashboard-route";
+import type { Tier } from "../../src/lib/tiers";
 import { isReplyPath, replyReadOf, type RsvpList } from "./reply-read";
 import { NO_BUDGET } from "./vendor-budget-server";
 
@@ -97,6 +98,8 @@ export interface PageOptions {
   canManage?: boolean;
   pageEvent?: string;
   onPageEvent?: (eventId: string) => void;
+  /** The wedding's plan; Crimson when left out. */
+  tier?: Tier;
 }
 
 const WEDDING: WeddingSummary = {
@@ -127,12 +130,14 @@ export interface OrganiserPage {
   sub: () => string;
   setModule: (module: Module) => void;
   setSub: (sub: string) => void;
+  setTier: (tier: Tier) => void;
 }
 
 /** Draw the page. Returns the route, its setters and the unmount. */
 export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
   const [module, setModule] = createSignal<Module>(opts.module);
   const [sub, setSub] = createSignal(opts.sub);
+  const [tier, setTier] = createSignal<Tier>(opts.tier ?? "crimson");
   const [pageEvent, setPageEvent] = createSignal(opts.pageEvent);
   const wedding: WeddingSummary =
     opts.canManage === false ? { ...WEDDING, role: "editor" } : WEDDING;
@@ -171,7 +176,7 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
               setPageEvent(id);
               opts.onPageEvent?.(id);
             }}
-            tier="crimson"
+            tier={tier()}
             entitlements={[]}
             guestCap={1000}
           />
@@ -186,5 +191,6 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
     sub,
     setModule: (next) => setModule(next),
     setSub: (next) => setSub(next),
+    setTier: (next) => setTier(next),
   };
 }

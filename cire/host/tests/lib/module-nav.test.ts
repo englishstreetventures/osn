@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import { MODULES, type Module } from "../../src/lib/dashboard-route";
-import { isModuleLocked, MODULE_NAV, MODULE_SECTIONS, moduleDef } from "../../src/lib/module-nav";
+import {
+  isModuleLocked,
+  MODULE_NAV,
+  MODULE_SECTIONS,
+  moduleDef,
+  VENDOR_LIST_LOCK,
+  vendorListOpen,
+  vendorsOpensOn,
+} from "../../src/lib/module-nav";
 import { TIERS } from "../../src/lib/tiers";
 
 const PAID_TIERS = TIERS.filter((tier) => tier !== "ivory");
@@ -28,7 +36,7 @@ describe("MODULE_NAV", () => {
     expect(new Set(icons).size).toBe(MODULE_NAV.length);
   });
 
-  it("gates the Gold modules and the Crimson module, and nothing else", () => {
+  it("gates the Gold modules, and nothing else", () => {
     const gated = Object.fromEntries(
       MODULE_NAV.filter((mod) => mod.lock !== undefined).map((mod) => [mod.id, mod.lock!.tier]),
     );
@@ -38,7 +46,6 @@ describe("MODULE_NAV", () => {
       budget: "gold",
       registry: "gold",
       seating: "gold",
-      vendors: "crimson",
     });
   });
 
@@ -58,24 +65,19 @@ describe("MODULE_NAV", () => {
 
 describe("isModuleLocked", () => {
   it("locks every gated module on Ivory", () => {
-    for (const id of [
-      "checklist",
-      "run-sheet",
-      "budget",
-      "registry",
-      "seating",
-      "vendors",
-    ] as const) {
+    for (const id of ["checklist", "run-sheet", "budget", "registry", "seating"] as const) {
       expect(isModuleLocked(id, "ivory"), `${id} on Ivory`).toBe(true);
     }
   });
 
-  it("opens the Gold modules on Gold and keeps Vendors locked", () => {
-    expect(isModuleLocked("checklist", "gold")).toBe(false);
-    expect(isModuleLocked("run-sheet", "gold")).toBe(false);
-    expect(isModuleLocked("budget", "gold")).toBe(false);
-    expect(isModuleLocked("registry", "gold")).toBe(false);
-    expect(isModuleLocked("vendors", "gold")).toBe(true);
+  it("opens every module on Gold", () => {
+    for (const mod of MODULE_NAV) {
+      expect(isModuleLocked(mod.id, "gold"), `${mod.id} on Gold`).toBe(false);
+    }
+  });
+
+  it.each(TIERS)("opens Vendors on %s: the list inside it is what a plan opens", (tier) => {
+    expect(isModuleLocked("vendors", tier)).toBe(false);
   });
 
   it("opens everything on Crimson, because a higher tier includes the lower", () => {
@@ -97,5 +99,27 @@ describe("isModuleLocked", () => {
     const unknown = "gifts-received" as Module;
     expect(moduleDef(unknown)).toBe(MODULE_NAV[0]);
     expect(isModuleLocked(unknown, "ivory")).toBe(false);
+  });
+});
+
+describe("the vendor list", () => {
+  it("opens on Crimson alone", () => {
+    expect(TIERS.filter((tier) => vendorListOpen(tier))).toEqual(["crimson"]);
+    expect(VENDOR_LIST_LOCK.tier).toBe("crimson");
+  });
+
+  it("says what the plan adds, in the words of the locked card", () => {
+    expect(VENDOR_LIST_LOCK.title).toBe("My vendors");
+    expect(VENDOR_LIST_LOCK.blurb).toBe(
+      "Keep the vendors you're considering in one list, with their quotes, and link them to your budget.",
+    );
+  });
+
+  it("opens the module on Browse until the plan includes the list", () => {
+    expect(TIERS.map((tier) => vendorsOpensOn(tier))).toEqual(["browse", "browse", "index"]);
+  });
+
+  it("names both things the module does", () => {
+    expect(moduleDef("vendors").hint).toBe("Find vendors and talk to them");
   });
 });

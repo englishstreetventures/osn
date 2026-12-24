@@ -1,10 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   EnquiryApiError,
   enquiryErrorMessage,
   fetchEnquiries,
   fetchMessages,
+  moveEnquiry,
   openEnquiry,
   postEnquiryToBudget,
   replyEnquiry,
@@ -200,6 +201,78 @@ describe("postEnquiryToBudget", () => {
     const [url, init] = authFetch.mock.calls[0]!;
     expect(String(url)).toMatch(/\/weddings\/wed_1\/enquiries\/enq_1\/add-to-budget$/);
     expect(init!.method).toBe("POST");
+  });
+});
+
+describe("moveEnquiry", () => {
+  const enquiry = { id: "enq_1", routing: "thread", zapChatId: "chat_1" };
+
+  it("asks for the move with no message, and returns the enquiry as it is now", async () => {
+    const authFetch = vi.fn().mockResolvedValue(jsonRes({ enquiry, created: false }, 201));
+    expect(await moveEnquiry(authFetch, "wed_1", "enq_1")).toEqual(enquiry);
+    const [url, init] = authFetch.mock.calls[0]!;
+    expect(String(url)).toMatch(/\/weddings\/wed_1\/enquiries\/enq_1\/move$/);
+    expect(init).toEqual({ method: "POST" });
+  });
+
+  it("rejects with the API's code when the wedding has no such enquiry", async () => {
+    const authFetch = vi.fn().mockResolvedValue(jsonRes({ error: "enquiry_not_found" }, 404));
+    await expect(moveEnquiry(authFetch, "wed_1", "enq_1")).rejects.toMatchObject({
+      code: "enquiry_not_found",
+      status: 404,
+    });
+  });
+});
+
+describe("a send refused until later", () => {
+  const input = {
+    directoryVendorId: "dv_1",
+    category: "florals",
+    message: "Hello",
+    vendorName: "Blue Roses",
+    repliesByEmailShown: false,
+  };
+  const refusal = async (body: object, status: number) => {
+    const authFetch = vi.fn().mockResolvedValue(jsonRes(body, status));
+    return openEnquiry(authFetch, "wed_1", input).catch((err: unknown) => err);
+  };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 25, 9, 0, 0));
+  });
+  afterEach(() => vi.useRealTimers());
+  const at = (day: number, hour: number, minute: number) =>
+    new Date(2026, 11, day, hour, minute).toISOString();
+
+  it.each([
+    [
+      { error: "enquiry_limit", limit: 20, nextAt: at(25, 16, 20) },
+      429,
+      "You've sent 20 enquiries in the last 24 hours. You can send the next one today at 4:20 pm.",
+    ],
+    [
+      { error: "enquired_recently", nextAt: at(26, 9, 5) },
+      409,
+      "It's too soon to write to this vendor again. You can send your enquiry tomorrow at 9:05 am.",
+    ],
+    [{ error: "enquiry_limit", limit: 20 }, 429, "You've sent 20 enquiries in the last 24 hours."],
+    [{ error: "enquired_recently" }, 409, "It's too soon to write to this vendor again."],
+    [
+      { error: "enquired_recently", nextAt: 1_798_000_000 },
+      409,
+      "It's too soon to write to this vendor again.",
+    ],
+  ])("says so, and when the next can go: %o", async (body, status, words) => {
+    expect(enquiryErrorMessage(await refusal(body, status))).toBe(words);
+  });
+
+  it("carries the instant the API gave", async () => {
+    const nextAt = at(25, 16, 20);
+    expect(await refusal({ error: "enquiry_limit", limit: 20, nextAt }, 429)).toMatchObject({
+      code: "enquiry_limit",
+      nextAt,
+    });
+    expect(await refusal({ error: "enquiry_limit" }, 429)).toMatchObject({ nextAt: null });
   });
 });
 

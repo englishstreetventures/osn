@@ -146,6 +146,8 @@ vi.mock("../../src/components/ModuleShell", async () => {
           <button onClick={() => props.onPageEvent?.("evt_2")}>pick-event</button>
           <button onClick={() => props.onModule("invite", "codes")}>go-invite-codes</button>
           <button onClick={() => props.onModule("guests", "codes")}>go-guests-codes</button>
+          <button onClick={() => props.onModule("vendors")}>go-vendors</button>
+          <button onClick={() => props.onModule("vendors", "index")}>go-vendors-list</button>
           <button
             onClick={() =>
               void authFetch(`https://api.test/api/organiser/weddings/${props.weddingId}/vendors`)
@@ -1078,6 +1080,26 @@ describe("OrganiserApp Dashboard", () => {
     fireEvent.click(screen.getByRole("button", { name: /All weddings/i }));
     expect(screen.getByTestId("wedding-list")).toBeTruthy();
     expect(window.location.hash).toBe("#/weddings");
+  });
+
+  it.each([
+    ["ivory", "#/w/wed_a/vendors/browse"],
+    ["gold", "#/w/wed_a/vendors/browse"],
+    ["crimson", "#/w/wed_a/vendors"],
+  ])("opens Vendors on %s at %s, and its list where the list is asked for", async (tier, hash) => {
+    authFetchMock.mockResolvedValue(
+      listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob", tier }]),
+    );
+    render(() => <OrganiserApp />);
+    await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
+    fireEvent.click(screen.getByText("select-first"));
+
+    fireEvent.click(screen.getByText("go-vendors"));
+    expect(window.location.hash).toBe(hash);
+
+    fireEvent.click(screen.getByText("go-vendors-list"));
+    expect(window.location.hash).toBe("#/w/wed_a/vendors");
+    expect(shell().getAttribute("data-sub")).toBe("index");
   });
 
   it("moves to another module's sub in one history entry, never through its default sub", async () => {
