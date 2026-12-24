@@ -782,7 +782,11 @@ export default function QuestionsView(props: QuestionsViewProps) {
           when={events() !== null}
           fallback={
             <Show when={!eventsFailed()}>
-              <span data-bar-divider aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
+              <span
+                data-bar-divider
+                aria-hidden="true"
+                class="bg-border h-5 w-px shrink-0 @max-[20rem]/frame:hidden"
+              />
               <Skeleton standsFor="pill" class="mr-auto h-7 w-56 max-w-full min-w-0" />
             </Show>
           }

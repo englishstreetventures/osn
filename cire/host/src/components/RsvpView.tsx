@@ -35,6 +35,7 @@ import { afterPaint } from "../lib/after-paint";
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { goneWords, lostWords, type RemovalKind, unheardWords } from "../lib/record-reply";
 import { createReplyEditor, type Landed, type ReplyEditor } from "../lib/reply-editor";
+import { isNarrowFrame, rootScale, scaledGuess } from "../lib/root-font";
 import {
   fetchRsvpChangeRows,
   isRsvpChangeRows,
@@ -283,8 +284,10 @@ const BLOCK_STACK = "calc(var(--chrome-h) + var(--bar-h, 0px))";
 const REPLY_GUESS = {
   table: { fixed: 39, perPart: 14 },
   blocks: { fixed: 18, perPart: 24 },
+  narrowBlocks: { fixed: 67, perPart: 24 },
 } as const;
-const blockDietaryChars = (width: number) => Math.max(20, (width - 150) / 6.5);
+const blockDietaryChars = (width: number, scale: number) =>
+  Math.max(20, (width / scale - 150) / 6.5);
 const EDITOR_GUESS = 395;
 
 interface ReplyItem {
@@ -882,7 +885,7 @@ export default function RsvpView(props: RsvpViewProps) {
     <Field
       label={`Search ${section().event.name} guests`}
       labelHidden
-      class={compact() ? "min-w-0 flex-1" : "w-72 shrink-0"}
+      class={compact() ? "min-w-0 flex-1 @max-[20rem]/frame:basis-full" : "w-72 shrink-0"}
     >
       {(field) => (
         <FilterSearch
@@ -922,10 +925,10 @@ export default function RsvpView(props: RsvpViewProps) {
       }
     >
       <div class="flex w-full min-w-0 flex-col gap-2">
-        <div class="flex min-w-0 items-center gap-2">
+        <div class="flex min-w-0 items-center gap-2 @max-[20rem]/frame:flex-wrap">
           {searchBox(section)}
           <FilterSelect
-            class="max-w-34 min-w-0"
+            class="max-w-34 min-w-0 @max-[20rem]/frame:max-w-none @max-[20rem]/frame:flex-1 @max-[20rem]/frame:basis-24"
             aria-label="Sort guests"
             value={`${sort().key}:${sort().direction}`}
             onChange={(e) => {
@@ -1036,7 +1039,11 @@ export default function RsvpView(props: RsvpViewProps) {
         fallback={
           <>
             <ViewBar slot="end">
-              <span data-bar-divider aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
+              <span
+                data-bar-divider
+                aria-hidden="true"
+                class="bg-border h-5 w-px shrink-0 @max-[20rem]/frame:hidden"
+              />
               <Skeleton standsFor="pill" class="mr-auto h-7 w-56 max-w-full min-w-0" />
             </ViewBar>
             <ViewBar slot="row2">
@@ -1182,7 +1189,9 @@ export default function RsvpView(props: RsvpViewProps) {
   function WindowedReplies(p: { section: () => RsvpSection; layout: "table" | "blocks" }) {
     const table = p.layout === "table";
     const panel = untrack(() => viewBar?.panelWidth()) ?? window.innerWidth;
-    const dietaryChars = blockDietaryChars(panel);
+    const scale = rootScale();
+    const blocks = isNarrowFrame() ? REPLY_GUESS.narrowBlocks : REPLY_GUESS.blocks;
+    const dietaryChars = blockDietaryChars(panel, scale);
     let kept = new Map<string, ReplyItem>();
     const items = createMemo((): readonly ReplyItem[] => {
       const eventId = p.section().event.id;
@@ -1223,8 +1232,8 @@ export default function RsvpView(props: RsvpViewProps) {
       parts: (item) =>
         item.kind === "editor" ? 0 : replyParts(item.row, table ? null : dietaryChars),
       layout: () => p.layout,
-      guess: (name) => (name === "blocks" ? REPLY_GUESS.blocks : REPLY_GUESS.table),
-      guessItem: (item) => (item.kind === "editor" ? EDITOR_GUESS : undefined),
+      guess: (name) => scaledGuess(name === "blocks" ? blocks : REPLY_GUESS.table, scale),
+      guessItem: (item) => (item.kind === "editor" ? EDITOR_GUESS * scale : undefined),
       pins: () => {
         const keys: string[] = [];
         const target = edit()?.opened;
@@ -1485,9 +1494,11 @@ export default function RsvpView(props: RsvpViewProps) {
         aria-posinset={at ? (at.index() ?? 0) + 1 : undefined}
         class="border-border/40 flex flex-col gap-2 border-b px-3 py-3 last:border-b-0"
       >
-        <div class="flex items-start gap-3">
-          <div class="flex w-17 shrink-0 justify-center pt-0.5">{statusMark(row, true)}</div>
-          <div class="font-body text-ui-base min-w-0 flex-1">
+        <div class="flex items-start gap-3 @max-[20rem]/frame:flex-wrap @max-[20rem]/frame:items-center">
+          <div class="flex w-17 shrink-0 justify-center pt-0.5 @max-[20rem]/frame:order-1 @max-[20rem]/frame:w-auto">
+            {statusMark(row, true)}
+          </div>
+          <div class="font-body text-ui-base min-w-0 flex-1 @max-[20rem]/frame:basis-full @max-[20rem]/frame:[&_.truncate]:wrap-anywhere @max-[20rem]/frame:[&_.truncate]:whitespace-normal">
             {nameLine(row)}
             <span class="font-body text-text-muted text-ui-xs mt-0.5 block truncate">
               {row.familyName}
@@ -1508,7 +1519,9 @@ export default function RsvpView(props: RsvpViewProps) {
             </Show>
           </div>
           <Show when={props.canEdit}>
-            <div class="-my-1 shrink-0">{replyButton(event, row)}</div>
+            <div class="-my-1 shrink-0 @max-[20rem]/frame:order-2 @max-[20rem]/frame:my-0 @max-[20rem]/frame:ml-auto">
+              {replyButton(event, row)}
+            </div>
           </Show>
         </div>
         <Show when={props.canEdit && isEditing(event.id, row.guestId)}>

@@ -408,7 +408,7 @@ function Payments(props: {
               />
             )}
           </Field>
-          <Field label="Amount" class="w-28" errors={refusals.at("amount")}>
+          <Field label="Amount" class="w-28 max-w-full" errors={refusals.at("amount")}>
             {(field) => (
               <Input
                 {...field}
@@ -421,7 +421,7 @@ function Payments(props: {
               />
             )}
           </Field>
-          <Field label={optionalLabel("Due")} class="w-36">
+          <Field label={optionalLabel("Due")} class="w-36 max-w-full">
             {(field) => (
               <Input
                 {...field}

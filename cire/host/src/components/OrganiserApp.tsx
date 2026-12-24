@@ -141,6 +141,7 @@ function WeddingDashboard(props: {
   sub: () => string;
   pageEvent: () => string | undefined;
   onModule: (module: Module, sub?: string) => void;
+  onSearch: () => void;
   onSub: (sub: string) => void;
   onPageEvent: (eventId: string) => void;
   onWeddingUpdated: (patch: { displayName: string; slug: string }) => void;
@@ -181,6 +182,7 @@ function WeddingDashboard(props: {
           module={props.module()}
           sub={props.sub()}
           onModule={props.onModule}
+          onSearch={props.onSearch}
           onSub={props.onSub}
           pageEvent={props.pageEvent()}
           onPageEvent={props.onPageEvent}
@@ -945,6 +947,7 @@ function Dashboard(props: {
                                       : undefined;
                                   }}
                                   onModule={selectModule}
+                                  onSearch={() => setPalette(true)}
                                   onSub={selectSub}
                                   onPageEvent={selectPageEvent}
                                   onWeddingUpdated={(patch) =>

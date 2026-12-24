@@ -516,7 +516,7 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
                   Clear time
                 </Button>
               </Show>
-              <div class="ms-auto flex items-center gap-3">
+              <div class="ms-auto flex items-center gap-3 max-[20rem]:flex-wrap">
                 <Button variant="subtle" onClick={() => setOpen(false)}>
                   Cancel
                 </Button>

@@ -57,6 +57,7 @@ import {
   Lock,
   PanelLeftClose,
   PanelLeftOpen,
+  Search,
 } from "./icons";
 import LockedExport from "./LockedExport";
 import ModuleIcon from "./ModuleIcon";
@@ -91,11 +92,18 @@ const tabIdle = "text-text-muted hover:text-text";
 const tabActive = "text-gold-ink font-semibold";
 
 const tabMark =
-  "grid h-7 w-12 place-items-center rounded-full transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
+  "grid h-7 w-full max-w-12 place-items-center rounded-full transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
+
+const tabWord =
+  "max-w-full truncate max-[20rem]:overflow-visible max-[20rem]:text-[min(var(--text-ui-xs),5vw)]";
 
 const menuTile =
   "font-body text-ui-xs tracking-ui-normal relative flex w-full flex-col items-center justify-center gap-2 " +
   "rounded-ui-field border px-2 py-4 text-center transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
+
+const menuRow =
+  "font-body text-ui-sm flex w-full items-center gap-3 rounded-ui-field border px-3 py-3 text-left " +
+  "transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
 
 const menuTileIdle = "border-border bg-surface-raised text-text hover:border-border-strong";
 
@@ -967,6 +975,9 @@ export default function ModuleSidebar(props: {
   /** The modules this seat may open, when it may not open them all. */
   only?: readonly Module[];
   onSelect: (module: Module) => void;
+  /** Opens the search palette. Given, the phone's More menu starts with a
+   *  Search row in a window narrower than 20rem, where the top bar draws none. */
+  onSearch?: () => void;
 }) {
   const [settled, setSettled] = createSignal(false);
   onSettled(() => {
@@ -1350,7 +1361,7 @@ export default function ModuleSidebar(props: {
             class="border-border bg-bg/95 fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur-md"
           >
             <ul
-              class={`mx-auto grid h-(--tabbar-h) max-w-lg px-1 ${props.only ? "auto-cols-fr grid-flow-col" : "grid-cols-5"}`}
+              class={`mx-auto grid h-(--tabbar-h) max-w-lg px-1 ${props.only ? "auto-cols-fr grid-flow-col" : "grid-cols-[repeat(5,minmax(min-content,1fr))]"}`}
             >
               <For each={phoneTabs()}>
                 {(id) => {
@@ -1367,7 +1378,7 @@ export default function ModuleSidebar(props: {
                         <span class={`${tabMark} ${isActive() ? "bg-gold/10" : ""}`}>
                           <ModuleIcon icon={mod.icon} />
                         </span>
-                        <span class="max-w-full truncate">{mod.label}</span>
+                        <span class={tabWord}>{mod.label}</span>
                       </button>
                     </li>
                   );
@@ -1387,7 +1398,7 @@ export default function ModuleSidebar(props: {
                     <span class={`${tabMark} ${inMenu() ? "bg-gold/10" : ""}`}>
                       <ModuleIcon icon={inMenu() ? current().icon : LayoutGrid} />
                     </span>
-                    <span aria-hidden="true" class="max-w-full truncate">
+                    <span aria-hidden="true" class={tabWord}>
                       {moreWord()}
                     </span>
                   </button>
@@ -1405,6 +1416,21 @@ export default function ModuleSidebar(props: {
                           aria-label="All wedding modules"
                           class="flex flex-col gap-4 px-4 pt-3 pb-5"
                         >
+                          <Show when={props.onSearch}>
+                            {(search) => (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSheetOpen(false);
+                                  search()();
+                                }}
+                                class={`${menuRow} ${menuTileIdle} min-[20rem]:hidden`}
+                              >
+                                <ModuleIcon icon={Search} class="text-gold-dim" />
+                                Search
+                              </button>
+                            )}
+                          </Show>
                           <For each={SHEET_GROUPS}>
                             {(group) => {
                               const headId = createUniqueId();
@@ -1419,7 +1445,7 @@ export default function ModuleSidebar(props: {
                                   </Show>
                                   <ul
                                     aria-labelledby={group.section.heading ? headId : undefined}
-                                    class="grid grid-cols-4 gap-2"
+                                    class="grid grid-cols-4 gap-2 max-[20rem]:grid-cols-2"
                                   >
                                     <For each={group.modules}>{(mod) => sheetTile(mod)}</For>
                                   </ul>

@@ -647,7 +647,7 @@ export default function VendorsView(props: VendorsViewProps) {
                       }}
                     >
                       <div class="flex flex-wrap items-center gap-3">
-                        <span class="text-text text-ui-base min-w-40 flex-1 font-medium wrap-anywhere">
+                        <span class="text-text text-ui-base min-w-40 flex-1 font-medium wrap-anywhere max-[20rem]:min-w-[min(100%,10rem)]">
                           {v().name}
                         </span>
                         <Chip treatment="tag">{categoryLabel(v().category)}</Chip>
@@ -869,7 +869,7 @@ export default function VendorsView(props: VendorsViewProps) {
                                         />
                                       )}
                                     </Field>
-                                    <div class="flex items-end gap-2">
+                                    <div class="flex items-end gap-2 max-[20rem]:flex-wrap">
                                       <Button
                                         type="submit"
                                         variant="primary"

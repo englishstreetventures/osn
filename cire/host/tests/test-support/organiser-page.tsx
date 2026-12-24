@@ -97,6 +97,8 @@ export interface PageOptions {
   canManage?: boolean;
   pageEvent?: string;
   onPageEvent?: (eventId: string) => void;
+  /** Opens the search palette, from the top bar and the phone's More menu. */
+  onSearch?: () => void;
 }
 
 const WEDDING: WeddingSummary = {
@@ -149,7 +151,7 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
           onSecurity={() => {}}
           onRemoveData={() => {}}
           onSignOut={() => {}}
-          onOpenPalette={() => {}}
+          onOpenPalette={() => opts.onSearch?.()}
         />
         <main class="page-frame @container/page flex flex-col gap-8 py-8 @2xl/frame:py-10">
           <ModuleShell
@@ -166,6 +168,7 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
               setSub(nextSub ?? "");
             }}
             onSub={setSub}
+            onSearch={() => opts.onSearch?.()}
             pageEvent={pageEvent()}
             onPageEvent={(id) => {
               setPageEvent(id);

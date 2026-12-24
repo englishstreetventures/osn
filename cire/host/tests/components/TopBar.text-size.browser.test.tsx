@@ -1,14 +1,16 @@
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cdp, page } from "vitest/browser";
+import { page } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch: vi.fn() }) }));
 
 import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
-import { SectionCard } from "../../src/components/invite/fields";
 import TopBar from "../../src/components/TopBar";
+import { setBrowserText } from "../test-support/browser-text";
+import { lettersOf, lettersShown, pastTheScreen } from "../test-support/cut-text";
+import { useFallbackFonts } from "../test-support/fonts";
 
 const SESSION = {
   osnProfileId: "usr_1",
@@ -19,73 +21,115 @@ const SESSION = {
   expiresAt: "2099-01-01T00:00:00Z",
 };
 
-const RUTH: WeddingSummary = {
+const wedding = (displayName: string): WeddingSummary => ({
   id: "wed_1",
-  slug: "ruth-and-vik",
-  displayName: "Ruth & Vik",
+  slug: "a-wedding",
+  displayName,
   role: "owner",
   entitlements: [],
   guestCap: 100,
-};
+});
 
-const PHONE = 390;
-
-const setBrowserText = async (px: number) => {
-  await cdp().send("Page.setFontSizes", { fontSizes: { standard: px } });
-  await expect.poll(() => getComputedStyle(document.documentElement).fontSize).toBe(`${px}px`);
-};
+const SHORT = wedding("Rosa & Viktor");
+const LONG = wedding("Rosamund & Viktor Ashworth-Beaumont");
+const SEARCH = "Search and jump to";
+const WORDMARK = "Cire — all weddings";
+const PREVIEW = /Preview/;
+const ACCOUNT = "Account menu";
 
 afterEach(async () => {
   cleanup();
+  document.documentElement.removeAttribute("style");
   await setBrowserText(16);
 });
 
-describe("on a 390 px phone, at the reader's text size", () => {
-  it.each([16, 20, 32])("the top bar keeps every control on the screen at %i px", async (text) => {
-    await page.viewport(PHONE, 800);
-    await setBrowserText(text);
-    render(() => (
-      <div class="@container/frame">
-        <TopBar
-          session={SESSION}
-          wedding={RUTH}
-          weddings={[RUTH]}
-          sectionLabel="All weddings"
-          onWedding={() => {}}
-          onAll={() => {}}
-          onSecurity={() => {}}
-          onRemoveData={() => {}}
-          onSignOut={() => {}}
-          onOpenPalette={() => {}}
-        />
-      </div>
-    ));
-    const buttons = screen.getAllByRole("button");
-    expect(buttons).toHaveLength(5);
-    for (const button of buttons) {
-      const box = button.getBoundingClientRect();
-      const name = button.getAttribute("aria-label") ?? button.textContent;
-      expect(box.left, `${name} starts on the screen`).toBeGreaterThanOrEqual(0);
-      expect(box.right, `${name} ends on the screen`).toBeLessThanOrEqual(PHONE);
-    }
+async function mount(width: number, text: number, current: WeddingSummary | null) {
+  await page.viewport(width, 800);
+  await setBrowserText(text);
+  useFallbackFonts();
+  render(() => (
+    <div class="@container/frame">
+      <TopBar
+        session={SESSION}
+        wedding={current}
+        weddings={[SHORT, LONG]}
+        sectionLabel="All weddings"
+        onWedding={() => {}}
+        onAll={() => {}}
+        onSecurity={() => {}}
+        onRemoveData={() => {}}
+        onSignOut={() => {}}
+        onOpenPalette={() => {}}
+      />
+    </div>
+  ));
+  await document.fonts.ready;
+}
+
+const drawn = (name: string | RegExp) =>
+  screen.queryAllByRole("button", { name }).some((el) => el.checkVisibility());
+const switcher = () => screen.getByRole("button", { name: /switch wedding/ });
+const nameOf = () => switcher().querySelector("span")!;
+
+function overlaps(): string[] {
+  const boxes = screen
+    .getAllByRole("button")
+    .map(
+      (el) =>
+        [el.getAttribute("aria-label") ?? el.textContent, el.getBoundingClientRect()] as const,
+    )
+    .filter(([, box]) => box.width > 0)
+    .toSorted(([, a], [, b]) => a.left - b.left);
+  return boxes.flatMap(([name, box], i) => {
+    const next = boxes[i + 1];
+    return next && box.right > next[1].left + 0.5 ? [`${name} over ${next[0]}`] : [];
+  });
+}
+
+const EVERY = [390, 320].flatMap((width) =>
+  [16, 20, 24, 32].map((text) => ({ width, text, rem: width / text })),
+);
+
+describe("the top bar on a phone, at the reader's text size", () => {
+  it.each(EVERY)(
+    "at $width px wide and $text px text, each control is on the screen and clear of the next",
+    async ({ width, text, rem }) => {
+      await mount(width, text, SHORT);
+      expect(pastTheScreen(document)).toEqual([]);
+      expect(overlaps()).toEqual([]);
+      expect(drawn(ACCOUNT)).toBe(true);
+      expect(drawn(PREVIEW)).toBe(true);
+      expect(drawn(SEARCH), "Search gives its room to the name under 20rem").toBe(rem >= 20);
+      expect(drawn(WORDMARK), "the wordmark gives its room to the name under 12rem").toBe(
+        rem >= 12,
+      );
+    },
+  );
+
+  it.each(EVERY.filter(({ rem }) => rem < 20))(
+    "at $width px wide and $text px text, the wedding's name is readable",
+    async ({ width, text }) => {
+      await mount(width, text, SHORT);
+      expect(lettersShown(nameOf())).toBe(lettersOf(SHORT.displayName));
+      cleanup();
+      await mount(width, text, LONG);
+      expect(lettersShown(nameOf()).length).toBeGreaterThanOrEqual(8);
+      const bar = document.querySelector("header")!.getBoundingClientRect();
+      const name = nameOf().getBoundingClientRect();
+      expect(name.top).toBeGreaterThanOrEqual(bar.top);
+      expect(name.bottom).toBeLessThanOrEqual(bar.bottom);
+    },
+  );
+
+  it("names the open wedding in the switcher's accessible name", async () => {
+    await mount(390, 16, LONG);
+    expect(switcher().getAttribute("aria-label")).toBe(`${LONG.displayName}, switch wedding`);
   });
 
-  it.each([20, 32])("a section card is as wide as its column at %i px", async (text) => {
-    await page.viewport(PHONE, 800);
-    await setBrowserText(text);
-    render(() => (
-      <div class="@container/frame">
-        <div data-testid="column" class="flex w-65 flex-col">
-          <SectionCard id="hero" legend="Hero">
-            <div style={{ width: "100%", overflow: "hidden" }}>
-              <div style={{ width: "20rem" }}>Live preview</div>
-            </div>
-          </SectionCard>
-        </div>
-      </div>
-    ));
-    const column = screen.getByTestId("column").getBoundingClientRect();
-    const card = screen.getByRole("group", { name: "Hero" }).getBoundingClientRect();
-    expect(card.right).toBeLessThanOrEqual(column.right);
+  it("keeps Search in the bar where no wedding is open to preview", async () => {
+    await mount(390, 32, null);
+    expect(drawn(SEARCH)).toBe(true);
+    expect(pastTheScreen(document)).toEqual([]);
+    expect(overlaps()).toEqual([]);
   });
 });

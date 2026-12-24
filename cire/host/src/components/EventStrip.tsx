@@ -19,7 +19,11 @@ interface EventStripProps {
 export default function EventStrip(props: EventStripProps) {
   return (
     <>
-      <span data-bar-divider aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
+      <span
+        data-bar-divider
+        aria-hidden="true"
+        class="bg-border h-5 w-px shrink-0 @max-[20rem]/frame:hidden"
+      />
       <SegmentedTabs
         items={props.items}
         value={props.value}

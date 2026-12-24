@@ -215,7 +215,7 @@ export function LineChoice(props: {
           </Notice>
         )}
       </Show>
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 max-[20rem]:flex-wrap">
         <Button
           type="submit"
           variant={props.second ? "outline" : "primary"}

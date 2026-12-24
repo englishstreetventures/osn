@@ -8,3 +8,18 @@ export function rootFontPx(): number {
   const size = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
   return Number.isFinite(size) && size > 0 ? size : 16;
 }
+
+/** The root size over the 16px a guessed height was measured at. */
+export function rootScale(): number {
+  return rootFontPx() / 16;
+}
+
+/** A guessed row size, measured at 16px a rem, at `scale` times that. */
+export function scaledGuess(guess: { fixed: number; perPart: number }, scale: number) {
+  return { fixed: guess.fixed * scale, perPart: guess.perPart * scale };
+}
+
+/** True in a window narrower than 20rem, where the narrow-frame rules hold. */
+export function isNarrowFrame(): boolean {
+  return typeof window !== "undefined" && window.innerWidth < 20 * rootFontPx();
+}

@@ -90,7 +90,7 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
                       },
                     ]}
                   >
-                    <span class="text-text text-ui-base min-w-40 flex-1 font-medium wrap-anywhere">
+                    <span class="text-text text-ui-base min-w-40 flex-1 font-medium wrap-anywhere max-[20rem]:min-w-[min(100%,10rem)]">
                       {item.vendorName}
                     </span>
 

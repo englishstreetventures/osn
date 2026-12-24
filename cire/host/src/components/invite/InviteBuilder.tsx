@@ -757,7 +757,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
         </DropdownMenuTrigger>
         <DropdownMenuContent
           variant="accent"
-          class="max-h-[min(28rem,70vh)] min-w-56 overflow-y-auto"
+          class="max-h-[min(28rem,70vh)] min-w-[min(14rem,100vw-1rem)] overflow-y-auto"
         >
           <DropdownMenuRadioGroup
             value={props.view}
@@ -1548,7 +1548,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
 
               <div
                 ref={saveBar}
-                class="border-border bg-bg/90 rounded-b-ui-lg sticky bottom-0 z-10 -mx-6 -mb-6 flex flex-col gap-3 border-t px-6 py-4 backdrop-blur"
+                class="border-border bg-bg/90 rounded-b-ui-lg sticky bottom-(--foot-h) z-10 -mx-6 -mb-6 flex flex-col gap-3 border-t px-6 py-4 backdrop-blur @max-[20rem]/frame:static @max-[20rem]/frame:-mx-4 @max-[20rem]/frame:-mb-4 @max-[20rem]/frame:px-4"
               >
                 <Show when={error()}>
                   <Notice tone="danger" alert>

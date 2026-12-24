@@ -1,0 +1,169 @@
+import { cleanup, screen, within } from "@tools/solid-testing";
+import { flush } from "solid-js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
+
+import "../../src/styles/global.css";
+
+const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
+vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
+vi.mock("../../src/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/api")>()),
+  apiUrl: (path: string) => `https://api.test${path}`,
+  isAuthExpired: () => false,
+  redirectToLogin: () => {},
+}));
+vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/rsvp-changes")>()),
+  fetchRsvpChangeRows: async () => null,
+  markRsvpChangesSeen: async () => {},
+}));
+
+import { __resetEventsCache } from "../../src/lib/events-store";
+import { __resetGuestsCache } from "../../src/lib/guests-store";
+import { __resetHouseholdsCache } from "../../src/lib/households-store";
+import { setBrowserText } from "../test-support/browser-text";
+import { lettersOf, lettersShown, pastTheScreen } from "../test-support/cut-text";
+import { useFallbackFonts } from "../test-support/fonts";
+import { FULL } from "../test-support/guests-stack";
+import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
+import { resetViewCaches } from "../test-support/view-caches";
+
+afterEach(async () => {
+  cleanup();
+  authFetch.mockReset();
+  resetViewCaches();
+  __resetGuestsCache();
+  __resetEventsCache();
+  __resetHouseholdsCache();
+  window.scrollTo(0, 0);
+  document.documentElement.removeAttribute("style");
+  await setBrowserText(16);
+});
+
+const NARROW = [
+  { width: 390, text: 20 },
+  { width: 390, text: 24 },
+  { width: 390, text: 32 },
+  { width: 320, text: 32 },
+];
+
+async function open(width: number, text: number, sub: string, onSearch = () => {}) {
+  await page.viewport(width, 844);
+  await setBrowserText(text);
+  useFallbackFonts();
+  routeFetch(authFetch, FULL);
+  const view = renderOrganiserPage({ module: "guests", sub, onSearch });
+  await document.fonts.ready;
+  return view;
+}
+
+const viewBar = () => document.querySelector<HTMLElement>("[data-view-bar]")!;
+const barRoom = () =>
+  getComputedStyle(viewBar().querySelector("*")!).getPropertyValue("--bar-h").trim();
+
+async function replies(): Promise<HTMLElement[]> {
+  return vi.waitFor(() => {
+    const rows = [...document.querySelectorAll<HTMLElement>("li[data-row-key]")];
+    if (rows.length < 3) throw new Error("no replies drawn yet");
+    return rows;
+  });
+}
+
+describe("the Guests page on a phone, at the reader's text size", () => {
+  it.each([{ width: 390, text: 16 }, { width: 320, text: 16 }, ...NARROW])(
+    "at $width px wide and $text px text, the tab bar shows each word whole, side by side",
+    async ({ width, text }) => {
+      await open(width, text, "list");
+      const more = screen.getByRole("button", { name: /open wedding navigation/ });
+      const list = more.closest("ul")!;
+      const tabs = [...list.querySelectorAll("button")].map((tab) => tab.getBoundingClientRect());
+      expect(tabs).toHaveLength(5);
+      const words = [...list.querySelectorAll<HTMLElement>("button > span:last-of-type")];
+      const boxes = words.map((word) => {
+        const range = document.createRange();
+        range.selectNodeContents(word);
+        return range.getBoundingClientRect();
+      });
+      boxes.forEach((box, i) => {
+        const word = words[i]!.textContent;
+        expect(lettersShown(words[i]!), `${word} is whole`).toBe(lettersOf(word));
+        expect(box.left, `${word} starts after the one before`).toBeGreaterThanOrEqual(
+          i === 0 ? 0 : boxes[i - 1]!.right,
+        );
+      });
+      expect(boxes.at(-1)!.right).toBeLessThanOrEqual(width);
+    },
+  );
+
+  it("sticks the view bar under the top bar at 16 px text", async () => {
+    await open(390, 16, "rsvps");
+    await replies();
+    expect(getComputedStyle(viewBar()).position).toBe("sticky");
+    await expect.poll(() => parseFloat(barRoom())).toBeGreaterThan(40);
+  });
+
+  it.each(NARROW)(
+    "at $width px wide and $text px text, the view bar scrolls away and leaves no room for itself",
+    async ({ width, text }) => {
+      await open(width, text, "rsvps");
+      await replies();
+      expect(getComputedStyle(viewBar()).position).toBe("static");
+      await expect.poll(barRoom).toBe("0px");
+      expect(pastTheScreen(viewBar())).toEqual([]);
+      const search = within(viewBar()).getByRole("searchbox").getBoundingClientRect();
+      expect(search.width).toBeGreaterThan(viewBar().getBoundingClientRect().width * 0.9);
+    },
+  );
+
+  it.each(NARROW)(
+    "at $width px wide and $text px text, a reply shows its guest's whole name and its Edit button",
+    async ({ width, text }) => {
+      await open(width, text, "rsvps");
+      for (const row of (await replies()).slice(0, 6)) {
+        const name = row.querySelector<HTMLElement>("[data-name]")!;
+        expect(lettersShown(name)).toBe(lettersOf(name.textContent));
+        const edit = within(row).getByRole("button", { name: /^Edit reply for/ });
+        expect(edit.getBoundingClientRect().right).toBeLessThanOrEqual(width);
+      }
+    },
+  );
+
+  it.each(NARROW)(
+    "at $width px wide and $text px text, a household's name is whole and its bar scrolls with it",
+    async ({ width, text }) => {
+      await open(width, text, "list");
+      const bars = await vi.waitFor(() => {
+        const found = [...document.querySelectorAll<HTMLElement>("[data-household-bar]")];
+        if (found.length < 3) throw new Error("no households drawn yet");
+        return found;
+      });
+      for (const bar of bars.slice(0, 5)) {
+        expect(getComputedStyle(bar).position).toBe("static");
+        const name = bar.querySelector<HTMLElement>("span[id]")!;
+        expect(lettersShown(name)).toBe(lettersOf(name.textContent));
+        expect(pastTheScreen(bar)).toEqual([]);
+      }
+    },
+  );
+
+  it("opens Search from the More menu where the top bar has no room for it", async () => {
+    const onSearch = vi.fn();
+    await open(390, 24, "list", onSearch);
+    screen.getByRole("button", { name: /open wedding navigation/ }).click();
+    flush();
+    const row = await screen.findByRole("button", { name: "Search" });
+    expect(row.checkVisibility()).toBe(true);
+    row.click();
+    flush();
+    expect(onSearch).toHaveBeenCalledOnce();
+  });
+
+  it("leaves Search to the top bar at 16 px text", async () => {
+    await open(390, 16, "list");
+    screen.getByRole("button", { name: /open wedding navigation/ }).click();
+    flush();
+    await screen.findByRole("navigation", { name: "All wedding modules" });
+    expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
+  });
+});

@@ -893,7 +893,7 @@ export default function SeatingView(props: SeatingViewProps) {
                 <FilterSelect
                   {...field}
                   onChange={(e) => setEventId(e.currentTarget.value)}
-                  class="min-w-56"
+                  class="min-w-56 max-[20rem]:min-w-[min(100%,14rem)]"
                 >
                   <For each={sortedEvents()}>
                     {(event) => (
@@ -948,7 +948,7 @@ export default function SeatingView(props: SeatingViewProps) {
                           ref={planPicker}
                           value={current().planId ?? current().plans[0]?.id ?? ""}
                           onChange={(e) => openPlan(e.currentTarget.value)}
-                          class="min-w-56"
+                          class="min-w-56 max-[20rem]:min-w-[min(100%,14rem)]"
                         >
                           <For each={current().plans}>
                             {(plan) => (
@@ -1510,7 +1510,7 @@ function Place(props: {
           <Eyebrow as="h3" id={headingId} tone="muted">
             {props.title}
           </Eyebrow>
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 @max-[20rem]/frame:flex-wrap">
             <Show when={props.table}>
               {(table) => (
                 <span class="font-body text-text-muted text-ui-sm" data-numeric>
@@ -1839,7 +1839,10 @@ function GuestMenu(props: {
             >
               {action()}
             </DropdownMenuTrigger>
-            <DropdownMenuContent variant="accent" class="max-h-80 min-w-56 overflow-y-auto">
+            <DropdownMenuContent
+              variant="accent"
+              class="max-h-80 min-w-[min(14rem,100vw-1rem)] overflow-y-auto"
+            >
               <Show when={props.onPick && !props.guest.withdrawn}>
                 <DropdownMenuItem onSelect={() => props.onPick?.()}>
                   Choose a chair on the floor

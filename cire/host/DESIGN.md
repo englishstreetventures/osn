@@ -1544,6 +1544,7 @@ above the stats or beside them. Named containers: `@container/frame`, `/page`,
 `/shell`, `/panel`, `/builder`, `/card`, `/enquiries`, `/run-sheet`. There are **no viewport
 media queries in the shell**. Each surface measures the box it was actually
 given, so a 600px-wide panel behaves like a phone even on a 2560px monitor.
+One exception, for enlarged text, is below (§The narrow frame).
 
 **Intrinsic values** decide _scale_, through two utilities:
 
@@ -1623,6 +1624,53 @@ heads are 14pt, over events at 13pt, and the line under its name closes up to
   page where it fits. `SeatingView.browser.test.tsx` checks it under print
   media.
 - **The run sheet** is a table a day, below (§The run sheet on paper).
+
+### The narrow frame: enlarged text on a phone
+
+The type, the spacing and the containers are in rem, and the root is the
+browser's own text size, so a reader who enlarges text gets fewer rems across
+the same screen. **One step covers it: a frame narrower than 20rem.** No phone
+meets it at the default 16px (a 320px screen is 20rem exactly, a 390px one
+24.4rem). A 390px screen is under it from 20px text, and a 320px one from
+anything above 16px. Inside it nothing a host reads or presses may leave the
+screen, be cut to a letter or two, or lie under something else. The rules:
+
+- **How it is asked.** Inside the frame, `@max-[20rem]/frame:`. Where a part
+  has no frame above it, because it is portalled to `<body>` (a dialog, a menu,
+  a save bar) or comes from `@cire/ui`, the same step asks the window:
+  `max-[20rem]:`. That is the one viewport query the shell takes, and the two
+  agree, since the frame is the window's width. Script asks `isNarrowFrame()`
+  (`src/lib/root-font.ts`).
+- **A row wraps; a word does not get cut.** A row of controls takes
+  `flex-wrap`, a button's label wraps inside a button that grows
+  (`@cire/ui`'s `Button`), a field is never wider than its column, and a name
+  that ends in "…" at the default size takes a second line. A least width in
+  rem is capped by its box: `min-w-56 max-[20rem]:min-w-[min(100%,14rem)]`.
+- **Gutters close** to half a rem (`page-frame`), and a card's padding to 1rem.
+- **The top bar keeps Preview and gives up Search** (the owner's choice,
+  2026-12-24) while a wedding is open; the More menu then starts with a Search
+  row that opens the same palette. The divider goes too, and under 12rem (a
+  320px screen at 32px text) the wordmark: the switcher beside it lists "All
+  weddings". What they free is the wedding's name, on up to two lines at
+  `text-ui-sm`. **At least eight letters of it show**, on a 390 or 320px screen
+  at up to 32px text, and a name as long as "Rosa & Viktor" shows whole.
+- **A tall bar scrolls with the page.** The view bar, a household's bar and the
+  invite builder's save bar are `static` here: stuck, they would hold most of the
+  screen. A layer that does not stick covers nothing, so it writes `0px` for
+  its height (`--bar-h`, `--save-bar-h`; `sticks()` in
+  `src/lib/scroll-to-results.ts`). The two editors' save bars stay fixed, take
+  40% of the screen at most and scroll inside themselves, Save first.
+- **A reply's guest has the row's first line alone**, on a phone: the status
+  and Edit stand under the name.
+- **A guessed row height scales with the root** (`scaledGuess`), so a long list's
+  scrollbar is near true before its rows are measured.
+- **The tab bar's words shrink before they are cut**, to 5% of the screen's width
+  at most, and each tab is at least as wide as its word.
+
+`TopBar.text-size`, `ModuleShell.text-size`, `ViewBar.text-size`,
+`invite/SectionCard.text-size` and `InviteBuilder.save-bar`
+(`tests/components/*.browser.test.tsx`) hold these in Chromium at 390 and
+320px, with the browser's text at 16, 20, 24 and 32px.
 
 ### The rail's sections and footer
 
@@ -2067,7 +2115,8 @@ was weighed against:
   height plus the safe-area inset under it (0 otherwise). The inset is 0
   today: `index.astro`'s viewport meta has no `viewport-fit=cover`, so the
   browser keeps the page clear of the home indicator itself. The Guests and Events
-  editors' save bars, the invite builder's narrow preview and the toasts sit at
+  editors' save bars, the invite builder's save bar (the owner's choice,
+  2026-12-24) and narrow preview, and the toasts sit at
   `bottom: var(--foot-h)`; the shell pads its own foot by the same amount, so a
   view's last row scrolls clear of it.
 - **Sentence case.** The bar's words show as written, as the rail's rows and
@@ -4162,15 +4211,15 @@ as its `scroll-margin-top`, so the browser never leaves focus under a layer. A
 switch adds a rem: its focusable input sits inside its label, below the
 track's top edge.
 
-The same holds at the foot. The invite builder's save bar sticks to the bottom
-of the window and the events and guests editors' unsaved-changes bar is fixed
-there, so each writes its measured height as `--save-bar-h` on a box round
+The same holds at the foot. The invite builder's save bar sticks to the foot
+of the window, on the phone's tab bar where there is one, and the events and
+guests editors' unsaved-changes bar is fixed there, so each writes its measured height as `--save-bar-h` on a box round
 its rows: the builder's form, and each editor's list, which the bar names
-because it is portalled to `<body>` (`trackSaveBarHeight`,
+because it is portalled to `<body>` (`saveBarHeight`,
 `src/lib/save-bar.ts`). A `ResizeObserver` rewrites it when an error row joins
 the bar or the line wraps, and it goes with the bar. A control that takes focus
 in the builder's section cards or an editor's list carries
-`scroll-margin-bottom: calc(var(--save-bar-h, 0px) + 0.5rem)`
+`scroll-margin-bottom: calc(var(--foot-h, 0px) + var(--save-bar-h, 0px) + 0.5rem)`
 (`CLEAR_OF_SAVE_BAR`): a browser counts a control behind the bar as in view,
 and without the margin Tab would leave focus under it. The bars' own buttons,
 the builder's tab row, the drawers, the editors' preview modals and the

@@ -69,6 +69,7 @@ import {
   type OrganiserHouseholdRow,
 } from "../lib/households-store";
 import { capacityMessage, type ImportErrorBody } from "../lib/import-errors";
+import { rootScale, scaledGuess } from "../lib/root-font";
 import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../lib/save-bar";
 import { chromeFoot } from "../lib/scroll-to-results";
 import { haptic } from "../lib/touch-feedback";
@@ -587,12 +588,14 @@ export default function GuestsEditor(props: {
   }
 
   function WindowedCards() {
+    const scale = rootScale();
     const windowed = createWindowList<DraftFamily>({
       items: () => store.draft.families,
       key: cardKey,
       parts: (family) => family.guests.length,
       layout: () => (compact() ? "compact" : "wide"),
-      guess: (name) => (name === "compact" ? CARD_GUESS.compact : CARD_GUESS.wide),
+      guess: (name) =>
+        scaledGuess(name === "compact" ? CARD_GUESS.compact : CARD_GUESS.wide, scale),
       pins: () => {
         const head = shownHead()?.key;
         return head ? [head] : [];
@@ -945,7 +948,7 @@ export default function GuestsEditor(props: {
             <Portal>
               <div
                 ref={saveBar}
-                class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur"
+                class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur max-[20rem]:max-h-[40svh] max-[20rem]:overflow-y-auto max-[20rem]:overscroll-contain"
               >
                 <div class="page-frame flex flex-wrap items-center justify-between gap-3 py-3">
                   <span class="font-body text-text-muted text-ui-sm">
@@ -998,6 +1001,7 @@ export default function GuestsEditor(props: {
                       Discard changes
                     </Button>
                     <Button
+                      class="max-[20rem]:order-first"
                       variant="primary"
                       size="sm"
                       onClick={() => void handleSave()}
