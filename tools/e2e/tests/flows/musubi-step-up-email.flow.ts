@@ -267,10 +267,12 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     await reloadTab();
     await expect(waitHeading).toBeVisible();
   });
+  const numberAfterReload = await waitingScreenNumber(page);
+  expect.soft(numberAfterReload, "the number on the reloaded wait").toBe(change.pairingCode);
   flow.check(
     "the wait is back, with the request's number",
-    change.pairingCode,
-    await waitingScreenNumber(page),
+    true,
+    numberAfterReload === change.pairingCode,
   );
 
   const changeLink = await linkFor(NEW_EMAIL);
