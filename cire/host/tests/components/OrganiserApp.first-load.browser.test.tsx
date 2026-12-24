@@ -1,6 +1,6 @@
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { commands, userEvent } from "vitest/browser";
+import { userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -18,9 +18,6 @@ vi.mock("../../src/components/WeddingList", () => ({
 }));
 
 import OrganiserApp from "../../src/components/OrganiserApp";
-
-const CHECKING = "Checking session…";
-const LOADING = "Loading weddings…";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -68,106 +65,33 @@ beforeEach(() => {
   });
 });
 
-afterEach(async () => {
+afterEach(() => {
   cleanup();
-  await commands.emulateMedia({ reducedMotion: "no-preference" });
   redirect.mockReset();
   history.replaceState(null, "", window.location.pathname + window.location.search);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-const visibilityOf = (words: string) => getComputedStyle(screen.getByText(words)).visibility;
-
-const holdsOver = (words: string) =>
-  document
-    .getAnimations()
-    .filter(
-      (animation) =>
-        animation instanceof CSSAnimation &&
-        animation.animationName === "late-line" &&
-        (animation.effect as KeyframeEffect).target?.contains(screen.getByText(words)),
-    );
-
-function skipPastHold(words: string): void {
-  const holds = holdsOver(words);
-  expect(holds).toHaveLength(1);
-  holds[0]!.currentTime = 2_100;
-}
-
 const painted = () =>
   new Promise<void>((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
   );
 
+const inDashboard = () => screen.findByRole("button", { name: /account menu/i });
 const listShown = () => screen.findByTestId("wedding-list");
 
 describe("the portal's first load", () => {
-  it("asks for the weddings beside the session, once, and shows neither line", async () => {
+  it("asks for the weddings beside the session, once", async () => {
     render(() => <OrganiserApp />);
     await waitFor(() => expect([sessions.length, lists.length]).toEqual([1, 1]));
-    expect(visibilityOf(CHECKING)).toBe("hidden");
 
     sessions[0]!.answer(signedIn());
-    await screen.findByText(LOADING);
-    expect(visibilityOf(LOADING)).toBe("hidden");
+    await inDashboard();
 
     lists[0]!.answer(emptyList());
     await listShown();
     expect(lists).toHaveLength(1);
-  });
-
-  for (const reducedMotion of ["no-preference", "reduce"] as const) {
-    it(`says what a slow load is waiting for, motion ${reducedMotion}`, async () => {
-      await commands.emulateMedia({ reducedMotion });
-      render(() => <OrganiserApp />);
-      expect(visibilityOf(CHECKING)).toBe("hidden");
-      skipPastHold(CHECKING);
-      await expect.poll(() => visibilityOf(CHECKING)).toBe("visible");
-
-      sessions[0]!.answer(signedIn());
-      await screen.findByText(LOADING);
-      expect(visibilityOf(LOADING)).toBe("hidden");
-      skipPastHold(LOADING);
-      await expect.poll(() => visibilityOf(LOADING)).toBe("visible");
-    });
-  }
-
-  it("holds a line for two seconds and no longer", async () => {
-    render(() => <OrganiserApp />);
-    const [hold] = holdsOver(CHECKING);
-    hold!.currentTime = 1_900;
-    await expect.poll(() => visibilityOf(CHECKING)).toBe("hidden");
-    hold!.currentTime = 2_010;
-    await expect.poll(() => visibilityOf(CHECKING)).toBe("visible");
-  });
-
-  it("does not start the hold again for someone who leaves the list and comes back to it", async () => {
-    const now = performance.now.bind(performance);
-    let later = 0;
-    vi.spyOn(performance, "now").mockImplementation(() => now() + later);
-    history.replaceState(null, "", "#/security");
-    render(() => <OrganiserApp />);
-    sessions[0]!.answer(signedIn());
-    await screen.findByRole("button", { name: /account menu/i });
-    expect(screen.queryByText(LOADING)).toBeNull();
-
-    later = 5_000;
-    history.replaceState(null, "", "#/weddings");
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
-    await screen.findByText(LOADING);
-    await expect.poll(() => visibilityOf(LOADING)).toBe("visible");
-  });
-
-  it("counts the session's wait towards the weddings line, so no blank falls between them", async () => {
-    const now = performance.now.bind(performance);
-    let later = 0;
-    vi.spyOn(performance, "now").mockImplementation(() => now() + later);
-    render(() => <OrganiserApp />);
-    later = 5_000;
-    sessions[0]!.answer(signedIn());
-    await screen.findByText(LOADING);
-    await expect.poll(() => visibilityOf(LOADING)).toBe("visible");
   });
 
   it("shows an outage at once, drops the read sent with it, and reads again on a retry", async () => {
@@ -202,7 +126,7 @@ describe("the portal's first load", () => {
   it("asks once when the session ends between the two answers", async () => {
     render(() => <OrganiserApp />);
     sessions[0]!.answer(signedIn());
-    await screen.findByText(LOADING);
+    await inDashboard();
     lists[0]!.answer(new Response(null, { status: 401 }));
     await waitFor(() => expect(redirect).toHaveBeenCalled());
     await painted();
@@ -238,7 +162,7 @@ describe("the portal's first load", () => {
       await painted();
       expect(redirect).toHaveBeenCalledTimes(1);
       expect(screen.queryByTestId("wedding-list")).toBeNull();
-      expect(screen.queryByText(LOADING)).toBeNull();
+      expect(screen.queryByRole("button", { name: /account menu/i })).toBeNull();
     });
   }
 });
