@@ -404,8 +404,8 @@ describe("Overview", () => {
       tasks: [],
     });
     render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
-    await waitFor(() => expect(screen.getByText("Checklist")).toBeTruthy());
-    expect(screen.getByText("Budget")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /^Checklist/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Budget/ })).toBeTruthy();
     expect(screen.queryByText(/Coming soon/i)).toBeNull();
     await waitFor(() => expect(screen.getByText(/No tasks yet/i)).toBeTruthy());
   });
@@ -424,7 +424,7 @@ describe("Overview", () => {
       ],
     });
     render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
-    const vendorsCard = (await screen.findByText("Vendors")).closest("button")!;
+    const vendorsCard = await screen.findByRole("button", { name: /^Vendors/ });
     await waitFor(() =>
       expect(vendorsCard.textContent!.replace(/\s+/g, " ").trim()).toMatch(/3 vendors tracked/i),
     );

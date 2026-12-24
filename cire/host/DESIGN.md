@@ -261,9 +261,13 @@ same facts as sentences: "135 days to Ceremony", "Ceremony is tomorrow",
 owner's "Set the month" link, or "Couldn't load your wedding month. Refresh to
 try again." Its figures are the working face at `text-ui-lg`, light, in
 `--gold-ink`; the words `text-ui-sm`, `--text-muted`; "160 of 240 replied" is
-`text-ui-xs` and opens the replies, with the bar beside it, except on a phone held
-sideways, where there is no room for one. An event's name is the one thing that
-is cut short: the count, "tomorrow" and the replies always show whole.
+`text-ui-xs` and opens the replies. The bar stands beside it where 48px is left
+for one, and never on a phone held sideways. An event's name is the one thing that
+is cut short: the count, "tomorrow" and the replies always show whole. From 28rem
+of strip a hairline parts the facts, and none starts a line. The name asks for
+12rem there; where the rest does not fit beside that, the replies take a second
+line, except on a phone held sideways, where the name gives way and the strip
+stays one line (`Overview.window.browser.test.tsx`).
 
 **An event's name reads from its own side.** A couple writes it, so it takes
 `dir="auto"` wherever the Overview or the rail's card draws it: a name in Arabic
@@ -509,7 +513,9 @@ Four views draw their first load with them: the RSVP replies (the legend and thr
   wedding list is one tile and the dashed one; Security and "Your Cire data"
   are the three blocks alone. A visually hidden status names the wait. The
   rail's counts, plan pills and wedding card are not known yet and are left
-  out, the card's room held. Nor are the seat and the plan, so two addresses
+  out, the card's room held. The Overview's cards beside What's next wait for the
+  plan, which decides how many there are and so where each stands: they are drawn
+  hollow once the weddings answer. Nor is the seat known, so two addresses
   draw a page that does not come: a helper's, whose rail holds the run sheet
   alone, and a module the plan locks, which lands on the Overview.
   `tests/components/OrganiserApp.outline.browser.test.tsx` holds the panel,
@@ -1620,12 +1626,12 @@ keeps 28px, since it stands beside form fields that do not grow. A search box or
 select in a bar keeps round ends: its corner is half its height at every step.
 The role badge in the top bar keeps 0.72rem, since nobody presses it and the name
 beside it does not grow. The box round the sidebar's toggle is a strip, 0.5rem
-above and below it, and the hairline, as the view bar's is, so the two hairlines
-are one line across the page at every step.
+above and below it, and the hairline, as the view bar's is, so at the top of the
+page, over a bar of one row, the two hairlines are one line at every step.
 
 **The Overview in a small window** (the owner: "the overview shouldn't take the
-entire viewport"). Under 56rem of panel the briefing is a strip at most 80px
-tall, the agenda and the module cards draw closer (14px sides, 10px above and
+entire viewport"). Under 56rem of panel the briefing is a strip of two lines at
+most, about 80px, the agenda and the module cards draw closer (14px sides, 10px above and
 below), and three late items show before any scroll on a folded phone. Under
 30rem of panel, and on a phone held sideways, "Later" folds to a button, "4 more
 later", when a more urgent group stands above it; pressing it shows the rows and

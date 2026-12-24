@@ -159,6 +159,40 @@ function HollowCard(props: ParentProps) {
   );
 }
 
+const sampleTasks = () => (
+  <>
+    <p class="text-text text-ui-base">
+      <span class="text-ui-lg font-semibold">12</span> <span>open tasks</span>
+    </p>
+    <p class="text-ui-sm">8 of 20 done</p>
+    <Meter value={0} max={1} label="" />
+  </>
+);
+
+const sampleVendors = () => (
+  <p class="text-text text-ui-base">
+    <span class="text-ui-lg font-semibold">8</span> <span>vendors tracked</span>
+  </p>
+);
+
+const sampleBudget = () => (
+  <>
+    <p class="text-text text-ui-base">
+      <span class="text-ui-lg font-semibold">$12,400</span> <span>of $30,000</span>
+    </p>
+    <Meter value={0} max={1} label="" />
+  </>
+);
+
+const SAMPLE_CARDS = [
+  { module: "checklist", body: sampleTasks },
+  { module: "vendors", body: sampleVendors },
+  { module: "budget", body: sampleBudget },
+] as const;
+
+const FACT = "-ml-px border-l border-transparent pl-4 @md/brief:border-border @md/brief:pr-4";
+const FIRST_FACT = "min-w-0 grow @md/brief:max-w-max @md/brief:grow-99 @md/brief:basis-48";
+
 const cardFailed = (what: string) => (
   <p class="text-text-muted text-ui-sm">{`Couldn't load your ${what}. Open it to try again.`}</p>
 );
@@ -413,7 +447,7 @@ function overviewParts(props: Pick<OverviewProps, "canManage" | "setMonthLink" |
   );
 
   const countdownLine = (counted: () => WeddingCountdown | null) => {
-    const line = "flex min-w-0 grow items-baseline @md/brief:grow-0";
+    const line = `${FACT} ${FIRST_FACT} flex items-baseline`;
     const fixed = "shrink-0 whitespace-pre";
     const name = (text: string) => (
       <span dir="auto" class="min-w-0 truncate text-left">
@@ -423,7 +457,9 @@ function overviewParts(props: Pick<OverviewProps, "canManage" | "setMonthLink" |
     return (
       <Switch
         fallback={
-          <p class="text-error min-w-0">Couldn't load your wedding month. Refresh to try again.</p>
+          <p class={`${FACT} ${FIRST_FACT} text-error`}>
+            Couldn't load your wedding month. Refresh to try again.
+          </p>
         }
       >
         <Match when={eventOf(counted())}>
@@ -461,7 +497,7 @@ function overviewParts(props: Pick<OverviewProps, "canManage" | "setMonthLink" |
           )}
         </Match>
         <Match when={counted()?.kind === "none"}>
-          <p class="flex grow flex-wrap items-center gap-x-3 @md/brief:grow-0">
+          <p class={`${FACT} flex grow flex-wrap items-center gap-x-3 @md/brief:grow-0`}>
             <span class="shrink-0">No wedding month yet</span>
             <Show when={props.setMonthLink}>
               {(to) => (
@@ -491,18 +527,18 @@ function overviewParts(props: Pick<OverviewProps, "canManage" | "setMonthLink" |
     return (
       <div
         data-overview-strip=""
-        class={`${cardBoxClass({ tone: "accent" })} font-body text-text-muted text-ui-sm leading-ui-tight snug:flex hidden flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2 @md/brief:py-1.5 ${
-          counted()?.kind === "none" ? "" : "@md/brief:flex-nowrap"
+        class={`${cardBoxClass({ tone: "accent" })} font-body text-text-muted text-ui-sm leading-ui-tight snug:flex hidden flex-wrap items-center gap-y-1.5 overflow-clip py-2 pr-4 @md/brief:py-1.5 @md/brief:pr-0 ${
+          counted()?.kind === "none" ? "" : "short:flex-nowrap"
         }`}
       >
         {countdownLine(counted)}
         <Show when={replies()}>
           {(r) => (
             <>
-              <p class="border-border shrink-0 @md/brief:border-l @md/brief:pl-4">
+              <p class={`${FACT} shrink-0`}>
                 <span class={COUNT}>{r().attending}</span> attending
               </p>
-              <div class="border-border short:grow-0 short:basis-auto flex min-w-0 grow basis-32 items-center gap-3 @md/brief:border-l @md/brief:pl-4">
+              <div class={`${FACT} short:grow-0 flex min-w-min grow items-center`}>
                 <Button
                   variant="subtle"
                   size="sm"
@@ -513,8 +549,14 @@ function overviewParts(props: Pick<OverviewProps, "canManage" | "setMonthLink" |
                 >
                   {r().responded} of {r().invited} replied
                 </Button>
-                <span class="short:hidden flex min-w-0 grow">
-                  <Meter value={r().responded} max={r().invited} label="RSVP responses" />
+                <span class="short:hidden flex h-1.5 w-0 grow flex-wrap overflow-hidden">
+                  <span class="h-full" />
+                  <Meter
+                    value={r().responded}
+                    max={r().invited}
+                    label="RSVP responses"
+                    class="ml-3 w-auto grow basis-12"
+                  />
                 </span>
               </div>
             </>
@@ -601,8 +643,10 @@ function overviewParts(props: Pick<OverviewProps, "canManage" | "setMonthLink" |
 
 /** The Overview's own layout, filled from typed samples, for a
  *  `SkeletonOutline` to draw hollow: here while its reads are out, and in
- *  `PortalOutline` before the wedding is known. */
-export function OverviewSample() {
+ *  `PortalOutline` before the wedding is known. The plan decides which module
+ *  cards there are, and they decide where the side column stands, so without a
+ *  `tier` it draws neither. */
+export function OverviewSample(props: { tier?: Tier }) {
   const { briefing, whatsNext, byEvent, guestsCard } = overviewParts({
     canManage: false,
     onNavigate: () => {},
@@ -617,16 +661,32 @@ export function OverviewSample() {
         () => SAMPLE_AGENDA,
         () => SAMPLE_NOW,
       )}
-      <div class="overview-rest">
-        <div class="overview-side">
-          {byEvent(() => SAMPLE_RSVPS)}
-          {guestsCard(
-            () => SAMPLE_COUNTS.households,
-            () => SAMPLE_COUNTS.events,
-            () => SAMPLE_COUNTS.estimate,
-          )}
-        </div>
-      </div>
+      <Show when={props.tier}>
+        {(tier) => (
+          <div class="overview-rest">
+            <div class="overview-modules empty:hidden">
+              <For each={SAMPLE_CARDS}>
+                {(card) => (
+                  <Show when={!isModuleLocked(card.module, tier())}>
+                    <div class={cardLinkClass}>
+                      <Eyebrow>{moduleDef(card.module).label}</Eyebrow>
+                      {card.body()}
+                    </div>
+                  </Show>
+                )}
+              </For>
+            </div>
+            <div class="overview-side">
+              {byEvent(() => SAMPLE_RSVPS)}
+              {guestsCard(
+                () => SAMPLE_COUNTS.households,
+                () => SAMPLE_COUNTS.events,
+                () => SAMPLE_COUNTS.estimate,
+              )}
+            </div>
+          </div>
+        )}
+      </Show>
     </div>
   );
 }
@@ -779,7 +839,7 @@ export default function Overview(props: OverviewProps) {
     <div class="flex flex-col gap-8" aria-busy={settled() ? undefined : "true"}>
       <Show when={!settled()}>
         <SkeletonOutline>
-          <OverviewSample />
+          <OverviewSample tier={props.tier} />
         </SkeletonOutline>
       </Show>
 
@@ -815,14 +875,7 @@ export default function Overview(props: OverviewProps) {
                       when={taskCounts(props.weddingId)}
                       fallback={
                         <Show when={reading()} fallback={cardFailed("tasks")}>
-                          <HollowCard>
-                            <p class="text-text text-ui-base">
-                              <span class="text-ui-lg font-semibold">12</span>{" "}
-                              <span>open tasks</span>
-                            </p>
-                            <p class="text-ui-sm">8 of 20 done</p>
-                            <Meter value={0} max={1} label="" />
-                          </HollowCard>
+                          <HollowCard>{sampleTasks()}</HollowCard>
                         </Show>
                       }
                     >
@@ -858,12 +911,7 @@ export default function Overview(props: OverviewProps) {
                       when={vendorCountValue() !== null}
                       fallback={
                         <Show when={reading()} fallback={cardFailed("vendors")}>
-                          <HollowCard>
-                            <p class="text-text text-ui-base">
-                              <span class="text-ui-lg font-semibold">8</span>{" "}
-                              <span>vendors tracked</span>
-                            </p>
-                          </HollowCard>
+                          <HollowCard>{sampleVendors()}</HollowCard>
                         </Show>
                       }
                     >
@@ -895,13 +943,7 @@ export default function Overview(props: OverviewProps) {
                       when={spentSoFarMemo() !== null}
                       fallback={
                         <Show when={reading() && !budgetFailed()} fallback={cardFailed("budget")}>
-                          <HollowCard>
-                            <p class="text-text text-ui-base">
-                              <span class="text-ui-lg font-semibold">$12,400</span>{" "}
-                              <span>of $30,000</span>
-                            </p>
-                            <Meter value={0} max={1} label="" />
-                          </HollowCard>
+                          <HollowCard>{sampleBudget()}</HollowCard>
                         </Show>
                       }
                     >

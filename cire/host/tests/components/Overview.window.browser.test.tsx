@@ -80,6 +80,8 @@ interface Wedding {
   events?: readonly unknown[];
   month?: string | null;
   replies?: boolean;
+  counts?: { invited: number; attending: number; responded: number };
+  repliesAfter?: Promise<void>;
   settingsFail?: boolean;
 }
 
@@ -109,6 +111,7 @@ function route(wedding: Wedding = {}) {
       });
     }
     if (path.endsWith("/rsvps")) {
+      await wedding.repliesAfter;
       if (wedding.replies === false) return json({ events: [] });
       return json({
         events: [
@@ -121,6 +124,7 @@ function route(wedding: Wedding = {}) {
             maybe: 8,
             responded: 160,
             noResponse: 80,
+            ...wedding.counts,
           },
         ],
       });
@@ -415,36 +419,126 @@ describe("what gives way in the strip", () => {
     expect(within(strip()).queryByText("Set the month")).toBeNull();
   });
 
-  it("stays two lines at most in every state and window", async () => {
-    const states: readonly Wedding[] = [
-      {},
-      { events: [event("ev_1", LONG_NAME, 135)] },
-      { events: [event("ev_1", LONG_NAME, 1)] },
-      { events: [], month: "2099-09" },
-      { events: [], month: null },
+  it("shows the whole of a short name wherever the replies can take a second line", async () => {
+    await open(382, 580);
+    const name = await within(strip()).findByText("Ceremony");
+    for (const width of [320, 382, 490, 500, 560, 600, 669, 951]) {
+      await page.viewport(width, 800);
+      await expect.poll(() => name.clientWidth, { message: `${width}px` }).toBeGreaterThan(0);
+      expect(name.scrollWidth, `${width}px`).toBeLessThanOrEqual(name.clientWidth);
+    }
+  });
+
+  const MANY = { invited: 5000, attending: 1000, responded: 1000 } as const;
+  const named = (name: string, days: number): Wedding => ({ events: [event("ev_1", name, days)] });
+  for (const [state, says, wedding] of [
+    ["a short name", "135 days to Ceremony", {}],
+    [
+      "a name of 28 letters",
+      "days to Ceremony at the river chapel",
+      named("Ceremony at the river chapel", 135),
+    ],
+    ["a long name", `135 days to ${LONG_NAME}`, named(LONG_NAME, 135)],
+    ["a long name tomorrow", `${LONG_NAME} is tomorrow`, named(LONG_NAME, 1)],
+    [
+      "four-figure counts",
+      "1000 of 5000 replied",
+      { ...named("Ceremony and tea too", 135), counts: MANY },
+    ],
+    ["four-figure counts, far off", "1234 days to", { ...named(LONG_NAME, 1234), counts: MANY }],
+    ["a month", "Wedding month: September 2099", { events: [], month: "2099-09" }],
+    ["no month", "No wedding month yet", { events: [], month: null }],
+    [
+      "settings that failed",
+      "Couldn't load your wedding month",
       { events: [], settingsFail: true },
-    ];
-    for (const wedding of states) {
+    ],
+  ] as const satisfies readonly (readonly [string, string, Wedding])[]) {
+    it(`shows every fact whole on two lines at most: ${state}`, async () => {
       await open(382, 580, wedding);
       await expect.poll(stripWords).toContain("replied");
+      expect(stripWords()).toContain(says);
       for (const [width, height] of [
         [320, 640],
         [360, 740],
         [382, 580],
+        [490, 800],
+        [500, 800],
+        [560, 800],
         [594, 368],
+        [600, 900],
         [669, 867],
+        [700, 900],
         [951, 585],
       ] as const) {
         await page.viewport(width, height);
-        await expect.poll(() => strip().offsetHeight).toBeGreaterThan(0);
-        const words = `${stripWords()} at ${width}px`;
-        expect(strip().offsetHeight, `${words}`).toBeLessThanOrEqual(80);
-        expect(strip().scrollWidth, `${words}`).toBeLessThanOrEqual(strip().clientWidth);
+        await expect.poll(() => strip().getBoundingClientRect().height).toBeGreaterThan(0);
+        const at = `${state}, ${width}px`;
+        const box = strip().getBoundingClientRect();
+        expect.soft(box.height, `${at}: its height`).toBeLessThanOrEqual(81);
+        const whole = [
+          within(strip()).getByRole("button", { name: /replied/ }),
+          within(strip()).getByText(/^\d+$/, { selector: "p.shrink-0 > span" }).parentElement!,
+          ...strip().querySelectorAll<HTMLElement>("p > .shrink-0, p.text-error"),
+        ];
+        for (const fact of whole) {
+          const words = document.createRange();
+          words.selectNodeContents(fact);
+          const { left, right } = words.getBoundingClientRect();
+          expect.soft(right, `${at}: ${fact.textContent}`).toBeLessThanOrEqual(box.right - 8);
+          expect.soft(left, `${at}: ${fact.textContent}`).toBeGreaterThanOrEqual(box.left + 8);
+          expect.soft(fact.scrollWidth, `${at}: cut`).toBeLessThanOrEqual(fact.clientWidth + 1);
+        }
+        const name = strip().querySelector<HTMLElement>("p > [dir=auto]");
+        const room = Math.min(name?.scrollWidth ?? 0, 56);
+        expect.soft(name?.clientWidth ?? 0, `${at}: the name`).toBeGreaterThanOrEqual(room);
+        const meter = within(strip()).getByRole("progressbar", { hidden: true });
+        const seen =
+          meter.checkVisibility() && whatClips(meter, meter.getBoundingClientRect()).length === 0;
+        expect.soft(seen ? meter.offsetWidth : 48, `${at}: the bar`).toBeGreaterThanOrEqual(48);
       }
-      cleanup();
-      resetViewCaches();
-    }
-  });
+    });
+  }
+});
+
+describe("the outline of the Overview", () => {
+  for (const [width, height] of [
+    [951, 585],
+    [1280, 800],
+    [1440, 900],
+    [1920, 1080],
+  ] as const) {
+    it(`stands every card where it lands, ${width} by ${height}`, async () => {
+      let answer = () => {};
+      const repliesAfter = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      await page.viewport(width, height);
+      route({ ...LATE.tasks, repliesAfter });
+      renderOrganiserPage({ module: "overview", sub: "" });
+      const parts = [".overview-brief", ".overview-agenda", ".overview-modules", ".overview-side"];
+      const places = (hollow: boolean) =>
+        vi.waitFor(() =>
+          parts.map((part) => {
+            const at = [...document.querySelectorAll(part)].find(
+              (el) => (el.closest("[data-skeleton-outline]") !== null) === hollow,
+            );
+            if (!at) throw new Error(`no ${part}`);
+            const { left, top, width: wide } = at.getBoundingClientRect();
+            return { part, left, top, wide };
+          }),
+        );
+      await document.fonts.ready;
+      const outline = await places(true);
+      answer();
+      const loaded = await places(false);
+      for (const [i, { part, left, top, wide }] of loaded.entries()) {
+        expect.soft(outline[i]!.left, `${part} left`).toBeCloseTo(left, 0);
+        expect.soft(outline[i]!.wide, `${part} width`).toBeCloseTo(wide, 0);
+        expect.soft(Math.abs(outline[i]!.top - top), `${part} top`).toBeLessThan(16);
+      }
+    });
+  }
 });
 
 const moduleCard = async (name: RegExp) => {

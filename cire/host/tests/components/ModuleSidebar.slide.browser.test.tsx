@@ -1,4 +1,5 @@
 import { cleanup, screen } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -89,12 +90,12 @@ function stand(split: string) {
 }
 
 describe("the page beside a rail that slides", () => {
-  for (const [module, width, lastStep] of [
-    ["overview", 951, 16],
-    ["overview", 1000, 16],
-    ["budget", 1100, Number.POSITIVE_INFINITY],
+  for (const [module, width, ends, lastStep] of [
+    ["overview", 951, "one short step to the fold", 16],
+    ["overview", 1000, "one short step to the fold", 16],
+    ["budget", 1100, "the step to the wide page's columns", 160],
   ] as const) {
-    it(`follows the rail on every frame, its side column in one direction: ${module}, ${width}px`, async () => {
+    it(`follows the rail all the way, its side column in one direction: ${module}, ${width}px`, async () => {
       localStorage.setItem(RAIL_PREFERENCE_KEY, "expanded");
       serve();
       await page.viewport(width, 700);
@@ -108,15 +109,22 @@ describe("the page beside a rail that slides", () => {
       expect(before.rail).toBeGreaterThan(200);
 
       screen.getByRole("button", { name: "Collapse sidebar" }).click();
-      const frames = [];
-      do {
-        await nextFrame();
-        frames.push(stand(SPLIT[module]));
-      } while (rail().hasAttribute("data-sliding") && frames.length < 200);
+      flush();
+      const slide = document.getAnimations().filter((part) => part instanceof CSSTransition);
+      for (const part of slide) part.pause();
+      expect(rail().hasAttribute("data-sliding")).toBe(true);
+      const long = Math.max(
+        ...slide.map((part) => Number(part.effect!.getComputedTiming().endTime)),
+      );
+      const frames = Array.from({ length: 12 }, (_, step) => {
+        for (const part of slide) part.currentTime = (long * step) / 12;
+        return stand(SPLIT[module]);
+      });
+      for (const part of slide) part.finish();
+      await expect.poll(() => rail().hasAttribute("data-sliding")).toBe(false);
       await nextFrame();
       frames.push(stand(SPLIT[module]));
 
-      expect(frames.length).toBeGreaterThan(5);
       expect(frames.at(-1)!.rail).toBeCloseTo(28 + 42, 0);
       for (const at of [before, ...frames]) expect(at.panel - at.rail).toBeCloseTo(32, 0);
 
@@ -124,8 +132,8 @@ describe("the page beside a rail that slides", () => {
       expect(sliding.length).toBeGreaterThan(2);
       const back = sliding.slice(1).map((at, i) => at.side - sliding[i]!.side);
       expect(Math.max(...back), "the side column never turns back").toBeLessThan(0.75);
-      const settles = frames.at(-1)!.side - sliding.at(-1)!.side;
-      expect(settles, "and takes one short step to the fold at the end").toBeLessThan(lastStep);
+      const settles = Math.abs(frames.at(-1)!.side - sliding.at(-1)!.side);
+      expect(settles, `${ends}`).toBeLessThan(lastStep);
     });
   }
 

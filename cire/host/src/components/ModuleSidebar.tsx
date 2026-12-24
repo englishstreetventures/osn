@@ -1303,9 +1303,12 @@ export default function ModuleSidebar(props: {
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver((entries) => {
       setFitting(true);
-      fitWindow();
-      flush();
-      setFitting(false);
+      try {
+        fitWindow();
+        flush();
+      } finally {
+        setFitting(false);
+      }
       const box = entries.find((entry) => entry.target === narrowProbe)?.contentRect;
       if (!box) return;
       const shown = box.width > 0 || box.height > 0;

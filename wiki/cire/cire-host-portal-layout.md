@@ -100,7 +100,8 @@ The browser tier pins both rules: `cire/host/tests/styles/scroll-gutter.browser.
   `splitsAtFold` in `shell-layout.tsx` names them (the Overview and Budget), and
   `ModuleShell` and `PortalOutline` put `data-splits-at-fold` on the row. **A page
   that takes `bench` or finds the middle of the window goes on that list**; off
-  it the value is 0px, and its columns part to the left of the fold. On a
+  it the value is 0px, and its columns part to the right of the fold, so the left
+  one crosses it. On a
   collapse the host presses for it changes once the
   slide is over (`data-sliding`), so a side column does not step while the page
   beside it is still growing.
@@ -418,7 +419,8 @@ sits on a descendant.
   card in two halves (`2fr 3fr`, a hairline between), the countdown and the RSVP
   totals; the RSVP half is its own `replies` container, so its four figures run two
   to a row until `@md/replies` and four after. Under `snug` a strip takes its
-  place, which stands on one line from `@md/brief`. The agenda card is its own
+  place: one row that wraps to two where its facts do not fit, and always one on a
+  phone held sideways, except where it offers "Set the month". The agenda card is its own
   `agenda` container and splits its rows in two at `@3xl/agenda`. The areas are a
   named utility rather than arbitrary classes, which Tailwind does not extract from
   a quoted template.
