@@ -21,6 +21,7 @@ import {
   untrack,
 } from "solid-js";
 
+import { createAgentTools } from "../lib/agent-tools";
 import { apiUrl, isAuthExpired, redirectToLogin, signOutToLogin } from "../lib/api";
 import { reloadOnRestore } from "../lib/bfcache";
 import { createCommandShortcut } from "../lib/command-shortcut";
@@ -563,6 +564,11 @@ function Dashboard(props: {
     return weddings()?.find((w) => w.id === r.weddingId) ?? null;
   };
 
+  const closeAgentTools = createAgentTools({
+    wedding: selected,
+    authFetch: watchedAuth.authFetch,
+  });
+
   const [membersChanged, setMembersChanged] = createSignal(0);
   const [tasksChanged, setTasksChanged] = createSignal(0);
   const seatsChanged = (
@@ -787,6 +793,7 @@ function Dashboard(props: {
   }
 
   async function signOut() {
+    closeAgentTools();
     await signOutToLogin(logout);
   }
 
