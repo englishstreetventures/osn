@@ -27,7 +27,7 @@ export const AUTHORIZE_TITLES = {
   signIn: "Sign in · Musubi",
   signUp: "Create your account · Musubi",
   account: "Choose an account · Musubi",
-  picker: "Choose a profile · Musubi",
+  chooser: "Choose a profile · Musubi",
   consent: "Review access · Musubi",
   deletion: "Your account is set to be deleted · Musubi",
   ended: "Request ended · Musubi",
