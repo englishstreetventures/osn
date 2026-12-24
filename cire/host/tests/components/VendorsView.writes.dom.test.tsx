@@ -326,6 +326,9 @@ describe("a vendor's writes", () => {
     await waitFor(() => expect(reads()).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: `List ${FLORIST.name} in directory` }));
     held.writes = [];
+    fireEvent.input(screen.getByLabelText(/vendor email/i), {
+      target: { value: "jo@florist.test" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "List + invite" }));
     await waitFor(() => expect(held.writes).toHaveLength(1));
     held.writes[0]!(Response.json({ directoryVendorId: "dv_1", invited: true }));
