@@ -306,6 +306,15 @@ describe("after a first listing", () => {
     expect(againButton()).toHaveFocus();
   });
 
+  it("asks for an address before it lists a vendor that has none", async () => {
+    mount([{ ...UNLISTED, email: null }]);
+    fireEvent.click(listButton()!);
+    press("List + invite");
+    await settled();
+    expect(sent()).toEqual([]);
+    expect(address().validity.valueMissing).toBe(true);
+  });
+
   it("says in the form when the listing fails", async () => {
     await listFirst({ error: "Internal error" }, 500);
     expect(screen.getByRole("alert")).toHaveTextContent(

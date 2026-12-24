@@ -485,9 +485,7 @@ export default function VendorsView(props: VendorsViewProps) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(
-            kind === "list"
-              ? { name: v.name, email: email || null, categories: [v.category] }
-              : { email },
+            kind === "list" ? { name: v.name, email, categories: [v.category] } : { email },
           ),
         },
       );
@@ -800,7 +798,7 @@ export default function VendorsView(props: VendorsViewProps) {
                                           {...field}
                                           size="form-compact"
                                           type="email"
-                                          required={inviteOf(v().id)?.kind === "again"}
+                                          required
                                           aria-describedby={
                                             inviteOf(v().id)?.kind === "again"
                                               ? `invite-note-${v().id}`
