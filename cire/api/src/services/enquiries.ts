@@ -363,6 +363,11 @@ export const HANDOFF_CLAIM_MS = 15 * 60 * 1000;
 export const handoffClaimUntil = (now: Temporal.Instant): Temporal.Instant =>
   claimEnd(now, HANDOFF_CLAIM_MS);
 
+type HandoffEnquiry = Pick<
+  EnquiryRow,
+  "id" | "createdBy" | "pendingBody" | "handoffChatId" | "handoffUntil"
+>;
+
 interface OpenEnquiryInput {
   weddingId: string;
   weddingName: string;
@@ -569,11 +574,13 @@ const threadUrl = (base: string, enquiryId: string): string =>
  * calls this, so no two writers provision a chat for one enquiry: the daily
  * sweep (`claimReviewService.sweep`) after its claim, for listings an operator
  * has confirmed, and a re-open whose flip to a thread took the claim. Both the
- * record and the failure path release it.
+ * record and the failure path release it. The failure path writes only while
+ * the claim is still the one the caller passes in `handoffUntil`: a slow
+ * attempt can outlive its claim, and the row is then another writer's.
  */
 export function flushBufferedEnquiry(
   zap: ZapChatClient,
-  enq: Pick<EnquiryRow, "id" | "createdBy" | "pendingBody" | "handoffChatId">,
+  enq: HandoffEnquiry,
   vendorProfileId: string,
 ): Effect.Effect<boolean, never, DbService> {
   return Effect.suspend(() => flushOnce(zap, enq, vendorProfileId));
@@ -581,7 +588,7 @@ export function flushBufferedEnquiry(
 
 function flushOnce(
   zap: ZapChatClient,
-  enq: Pick<EnquiryRow, "id" | "createdBy" | "pendingBody" | "handoffChatId">,
+  enq: HandoffEnquiry,
   vendorProfileId: string,
 ): Effect.Effect<boolean, never, DbService> {
   let chatId: string | null = enq.handoffChatId;
@@ -648,10 +655,18 @@ function flushOnce(
             .update(vendorEnquiries)
             .set({
               updatedAt: Temporal.Now.instant(),
-              handoffChatId: sql`CASE WHEN ${vendorEnquiries.zapChatId} IS NULL THEN ${kept} ELSE NULL END`,
+              handoffChatId: kept,
               handoffUntil: null,
             })
-            .where(eq(vendorEnquiries.id, enq.id))
+            .where(
+              and(
+                eq(vendorEnquiries.id, enq.id),
+                isNull(vendorEnquiries.zapChatId),
+                enq.handoffUntil
+                  ? eq(vendorEnquiries.handoffUntil, enq.handoffUntil)
+                  : isNull(vendorEnquiries.handoffUntil),
+              ),
+            )
             .run(),
         ).pipe(Effect.catchDefect(() => Effect.void));
         return false;
@@ -755,13 +770,14 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       if (!takesThreads(yield* gateFor(listing))) return toDto(row);
 
       const db = yield* DbService;
+      const handoffUntil = claimant && zap ? handoffClaimUntil(now) : null;
       const flipped = yield* dbQuery(() =>
         db
           .update(vendorEnquiries)
           .set({
             routing: "thread",
             emailDueAt: null,
-            handoffUntil: claimant && zap ? handoffClaimUntil(now) : null,
+            handoffUntil,
             updatedAt: now,
           })
           .where(
@@ -777,7 +793,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       );
       if (rowsChanged(flipped) === 1) {
         yield* Effect.sync(() => metricEnquiryRouting(claimant ? "thread" : "buffered", "reopen"));
-        if (claimant && zap) yield* flushBufferedEnquiry(zap, row, claimant);
+        if (claimant && zap) yield* flushBufferedEnquiry(zap, { ...row, handoffUntil }, claimant);
       }
       const [current] = yield* dbQuery(() =>
         db.select().from(vendorEnquiries).where(eq(vendorEnquiries.id, row.id)).all(),
