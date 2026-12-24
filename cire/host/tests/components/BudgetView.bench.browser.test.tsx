@@ -1,5 +1,6 @@
 import { resetToasts } from "@shared/toast";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
@@ -76,7 +77,10 @@ const NARROW = 700;
 const twoFrames = () =>
   new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 
+const [panelWidth, setPanelWidth] = createSignal(WIDE);
+
 async function resize(width: number) {
+  setPanelWidth(width);
   await page.viewport(width, 900);
   await twoFrames();
   await twoFrames();
@@ -85,9 +89,11 @@ async function resize(width: number) {
 async function show(width: number, canEdit = true) {
   await resize(width);
   render(() => (
-    <PanelShell>
-      <BudgetView weddingId={WEDDING} canEdit={canEdit} canManage={canEdit} vendorsOpen />
-    </PanelShell>
+    <div style={{ width: `${panelWidth()}px` }}>
+      <PanelShell>
+        <BudgetView weddingId={WEDDING} canEdit={canEdit} canManage={canEdit} vendorsOpen />
+      </PanelShell>
+    </div>
   ));
   await screen.findByRole("button", { name: "Hall hire" });
   await twoFrames();

@@ -245,7 +245,7 @@ describe("the budget's form fields", () => {
               "final price": screen.getByRole("spinbutton", { name: "Final price" }),
               payment,
               amount: screen.getByRole("spinbutton", { name: "Amount" }),
-              due: screen.getByLabelText("Due"),
+              due: screen.getByLabelText("Due (optional)"),
               "price per head": perHead,
             },
             { "Add payment": screen.getByRole("button", { name: "Add payment" }) },

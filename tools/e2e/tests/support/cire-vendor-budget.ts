@@ -214,7 +214,7 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   const pickVendor = async (label: string) => {
     await openLine(FURTHER_LINE);
     const form = side.getByRole("form", { name: `Vendor for ${FURTHER_LINE}`, exact: true });
-    await form.getByLabel("Vendor", { exact: true }).selectOption({ label });
+    await form.getByRole("combobox", { name: "Vendor", exact: true }).selectOption({ label });
     await form.getByRole("button", { name: "Save", exact: true }).click();
     await expect(form.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
   };
@@ -253,14 +253,17 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
     const status = (await answered).status();
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/budget`);
     await openLine(quoted.name);
-    const vendorField = side.getByRole("form", { name: `Vendor for ${quoted.name}`, exact: true });
-    return { status, named: (await vendorField.textContent()) ?? "" };
+    const choice = side
+      .getByRole("form", { name: `Vendor for ${quoted.name}`, exact: true })
+      .getByRole("combobox", { name: "Vendor", exact: true });
+    await expect(choice).toHaveValue("");
+    return { status, offered: (await choice.locator("option").allTextContents()).join(", ") };
   });
   flow.check("cire-api deletes the vendor", 200, removed.status);
   flow.check(
-    "the line names no vendor, and there is none left to name",
-    true,
-    removed.named.startsWith("No vendors yet"),
+    "the line names nobody, and offers only the vendor who is left",
+    `No vendor, ${CIRE_ORGANISER.enquiries.open.name}`,
+    removed.offered,
   );
   flow.check(
     "both lines stay, with nobody",
