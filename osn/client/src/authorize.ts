@@ -11,7 +11,8 @@ import type { PublicProfile } from "./tokens";
  *  1. `getContext(requestId)` — who is asking, for what, whether this
  *     browser already holds a session, and whether that account's deletion
  *     is pending.
- *  2. `submitDecision({ requestId, profileId, approved })` — the answer.
+ *  2. `submitDecision({ requestId, profileId, approved, consentShown })` — the
+ *     answer.
  *     Success returns an opaque `redirectTo` to assign verbatim.
  *  3. `decline(requestId)` — a refusal with no profile and no session, which
  *     the consent screen's Cancel sends from every screen. The same opaque
@@ -64,6 +65,7 @@ export type AuthorizeErrorCode =
   | "unauthorized"
   | "invalid_client"
   | "access_denied"
+  | "consent_required"
   | "rate_limited"
   | "unknown";
 
@@ -118,12 +120,30 @@ export interface AuthorizeContext {
    * Only one alone is a default choice.
    */
   linkedProfileIds: string[];
+  /** The account's main profile; null when signed out, or when it is not in `profiles`. */
+  mainProfileId: string | null;
+  /**
+   * Whether the person must choose a profile before anything is answered.
+   * True when the server does not say.
+   */
+  chooseProfile: boolean;
+  /**
+   * The profiles an approval may name with no consent screen shown. Empty when
+   * the server does not say.
+   */
+  readyProfileIds: string[];
 }
 
 export interface AuthorizeDecisionInput {
   requestId: string;
   profileId: string;
   approved: boolean;
+  /**
+   * False when the person approved with no consent screen in front of them. The
+   * server answers `consent_required`, and keeps the request, unless the
+   * profile is one of `readyProfileIds`. Absent means true.
+   */
+  consentShown?: boolean;
 }
 
 export interface AuthorizeClient {
@@ -165,6 +185,7 @@ const KNOWN_CODES: AuthorizeErrorCode[] = [
   "unauthorized",
   "invalid_client",
   "access_denied",
+  "consent_required",
 ];
 
 const toError = (status: number, body: ErrorBody): AuthorizeError => {
@@ -248,6 +269,9 @@ export function createAuthorizeClient(config: AuthorizeClientConfig): AuthorizeC
       pendingDeletion: json.pendingDeletion === true,
       profiles: Array.isArray(json.profiles) ? json.profiles : [],
       linkedProfileIds: Array.isArray(json.linkedProfileIds) ? json.linkedProfileIds : [],
+      mainProfileId: json.mainProfileId ?? null,
+      chooseProfile: json.chooseProfile !== false,
+      readyProfileIds: Array.isArray(json.readyProfileIds) ? json.readyProfileIds : [],
     };
   };
 

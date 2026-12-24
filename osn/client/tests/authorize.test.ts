@@ -145,6 +145,16 @@ describe("createAuthorizeClient", () => {
       expect(context.profiles).toEqual([]);
       expect(context.linkedProfileIds).toEqual([]);
     });
+
+    it("asks for a choice and a consent when the server does not say what it needs", async () => {
+      stubFetch(() => jsonResponse(sampleContext));
+
+      const context = await client.getContext(requestId);
+
+      expect(context.chooseProfile).toBe(true);
+      expect(context.readyProfileIds).toEqual([]);
+      expect(context.mainProfileId).toBeNull();
+    });
   });
 
   describe("submitDecision", () => {
@@ -233,6 +243,23 @@ describe("createAuthorizeClient", () => {
 
       expect(err).toBeInstanceOf(AuthorizeError);
       expect(err.code).toBe("unknown");
+    });
+
+    it("names consent_required as itself: neither terminal nor a sign-in", async () => {
+      stubFetch(() =>
+        jsonResponse(
+          { error: "consent_required", error_description: "This app needs your consent first" },
+          { status: 400 },
+        ),
+      );
+
+      const err = (await client
+        .submitDecision({ requestId, profileId: "usr_1", approved: true, consentShown: false })
+        .catch((e: unknown) => e)) as AuthorizeError;
+
+      expect(err.code).toBe("consent_required");
+      expect(err.terminal).toBe(false);
+      expect(err.needsSignIn).toBe(false);
     });
 
     it("names access_denied as itself: neither terminal nor a sign-in", async () => {
