@@ -18,6 +18,7 @@ import { weddingTier } from "../middleware/wedding-tier";
 import { runCire } from "../observability";
 import { EnquiryDetailsBody } from "../schemas/enquiry-details";
 import { MAX_ENQUIRY_BODY_BYTES, MessageText, ReplyBody } from "../schemas/enquiry-message";
+import { CategoryKey } from "../schemas/vendors";
 import { type createDirectoryService, directoryVendorColumns } from "../services/directory";
 import { type createEnquiryService, type EnquiryRow, routesByEmail } from "../services/enquiries";
 import { offerDetails } from "../services/enquiry-details";
@@ -33,7 +34,7 @@ const manualParse = { parse: () => ({}) };
 
 const OpenBody = Schema.Struct({
   directoryVendorId: Schema.String.check(Schema.isMinLength(1)),
-  category: Schema.String.check(Schema.isMinLength(1)),
+  category: CategoryKey,
   message: MessageText,
   repliesByEmailShown: Schema.optional(Schema.Boolean),
   details: Schema.optionalKey(EnquiryDetailsBody),
@@ -146,7 +147,9 @@ const loadEnquiryInWedding = (
  *
  * A message is at most `MAX_MESSAGE_LENGTH` characters, which is all Zap takes;
  * a longer one is a 400, and a body past `MAX_ENQUIRY_BODY_BYTES` a 413:
- * nothing is written or sent.
+ * nothing is written or sent. A send's `category` is one of the service
+ * categories, held by the listing or not, since a couple may file a vendor under
+ * another; anything else is a 400.
  *
  * A send answers 201 with `created`: false when the wedding had already
  * written to this vendor, so the message in the request went nowhere. An
