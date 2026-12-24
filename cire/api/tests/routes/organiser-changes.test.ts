@@ -5150,7 +5150,7 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     expect(publishes).toEqual([]);
   });
 
-  it("tells the tabs after a revert that failed part way, and nobody about a revert it refuses", async () => {
+  it("tells the tabs after a revert whose write failed, and nobody about a revert it refuses", async () => {
     const { db, app, publishes } = await linkedWedding();
     const preview = await previewDropping(app);
     expect(
