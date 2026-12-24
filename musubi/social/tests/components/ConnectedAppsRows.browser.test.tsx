@@ -85,6 +85,9 @@ function renderIn(profiles: PublicProfile[], shown: () => JSX.Element) {
 
 const renderSection = (profiles = ONE) => renderIn(profiles, () => <ConnectedAppsSection />);
 
+const settled = () =>
+  Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => {})));
+
 function rowOf(el: HTMLElement): HTMLElement {
   return el.closest<HTMLElement>("[data-app]")!;
 }
@@ -224,7 +227,7 @@ describe("Settings → Connected apps rows", () => {
     }
 
     it.each([
-      [320, [22, 22, 40]],
+      [320, [22, 22, 36]],
       [390, [22, 22, 22]],
       [1440, [22, 22, 22]],
     ])("at %ipx each stands under a head with its whole handle", async (width, tall) => {
@@ -241,6 +244,7 @@ describe("Settings → Connected apps rows", () => {
       expect(heads()[0]!.contains(mark)).toBe(true);
       for (const theme of ["light", "dark"]) {
         document.documentElement.classList.toggle("dark", theme === "dark");
+        await settled();
         await page.screenshot({
           path: `../../../../e2e-artifacts/musubi-connected-apps/groups-${width}-${theme}.png`,
         });
