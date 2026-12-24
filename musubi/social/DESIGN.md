@@ -190,7 +190,7 @@ rest at 3:1 and unwaived (§Choices).
 
   | Utility | Size / line-height | Role |
   | --- | --- | --- |
-  | `text-display` | 24 / 30 | page titles (`h1`) in the shell, `/authorize`'s client name (the `h1` on every screen that decides: sign-in, account, picker, consent, and the deletion window), large avatar initials, a number the person carries to another screen (`CheckEmailView`'s, and the numbers `ConfirmLinkPage` offers to pick from, in tabular figures; larger than the heading above them on purpose) |
+  | `text-display` | 24 / 30 | page titles (`h1`) in the shell, `/authorize`'s client name (the `h1` on every screen that decides: sign-in, account, chooser, consent, and the deletion window), large avatar initials, a number the person carries to another screen (`CheckEmailView`'s, and the numbers `ConfirmLinkPage` offers to pick from, in tabular figures; larger than the heading above them on purpose) |
   | `text-title`   | 14 / 20 | person & org names, section headers, default Button labels; card and dialog titles at the size and 500, on their own leading (Dialog and card titles, below); the `h1` of a bare route whose page is one card (`/authorize`'s dead end and its load-error card; the emailed-link confirm page; `/recovery/disown`) |
   | `text-body`    | 13 / 18 | nav, tabs, `size="sm"` Button labels, body copy, subtitles |
   | `text-meta`    | 12 / 16 | handles, timestamps, captions, helper text |
@@ -199,7 +199,7 @@ rest at 3:1 and unwaived (§Choices).
   it stands for them in a row or a card, is `text-title` at 500: the
   organisations list, the roster, search results (the page and the rail's
   panel), Settings' profile card, and `/authorize`'s account screen, profile
-  picker and consent screen. The handle under it is `text-meta` in
+  chooser and consent screen, and the headings over Settings' connected apps. The handle under it is `text-meta` in
   `text-muted-foreground`. A heading that opens a section inside a page
   ("Members", "Signed in as", `/search`'s "People" and "Organisations") takes
   the same step and weight, in `text-foreground`. A shell page's `h1` is
@@ -338,7 +338,9 @@ written in sentence case, on the pill corner. Uses today: the roster's role
 raw value), "Member" on an organisation the searcher belongs to (`/search`
 and the rail's results panel, `SearchResultRows.tsx`), `/authorize`'s
 "Third-party app", "Main profile" on the account's main profile and "Active"
-on the profile in use in Settings' profiles (`ProfilesSection.tsx`), and "This
+on the profile in use in Settings' profiles (`ProfilesSection.tsx`), "Main
+profile" on the main one's heading in Settings → Connected apps
+(`ProfileApps.tsx`), and "This
 device" on the current device's row in Settings → Security's session list
 (`@osn/auth-ui`'s `SessionsView`, which draws it as this tag in
 place of a Sign out, the owner's D20 A).
@@ -363,6 +365,14 @@ place of a Sign out, the owner's D20 A).
   `text-meta` in `text-muted-foreground`: a chip's 22px stands taller than the
   row's 20px line, and its edge and padding take 18px from a name and a handle
   that have about 90px between them (§Layout, The account menu).
+- **Nor in a row of `/authorize`.** The main profile's row in the chooser and
+  on consent says "Main profile" in the same plain words, on the handle's
+  line, 8px after it (`ProfileIdentity`). A chip there would make the row
+  taller than the others, and beside Change at 320px it would leave the name
+  no room. The words are never cut: a long handle gives way to them and ends
+  in an ellipsis, since the name and the avatar still tell the rows apart. On
+  a profile with no display name they stand alone on that line. They come last
+  in the row, so they end the radio's name ("Ada Lovelace @ada Main profile").
 
 ## Icons
 
@@ -777,15 +787,16 @@ its three motions that are not a colour or opacity change.
   the agreement line's "Terms of Service" and "Privacy Notice".
   `/verify/:requestId` sets the product name above its card, `gap-6` apart.
 - **`/authorize`'s screens are one layout.** Every screen that decides —
-  sign-in, account, picker, consent — leads with the app's client card (its
+  sign-in, account, chooser, consent — leads with the app's client card (its
   name the `h1`, §Typography), then, 24px down, the screen's own heading and
   what it asks (an `AuthHeader` `h2` and a `text-meta` line in the secondary
-  ink on the account screen and the picker; the scope cards and the chosen
+  ink on the chooser; the heading "Signed in as" alone on the account screen; the scope cards and the chosen
   profile's row on consent; the sign-in panel), then its one notice slot and
   its actions. The notice slot is an inline `Notice` with `alert`, directly
   above the actions and 16px from them (on the sign-in screen, above the
   panel): `info` for guidance ("Please sign in again to continue.", "You
-  signed in as a different account — check this before continuing.", and on
+  signed in as a different account — check this before continuing.", "This
+  app needs your OK first." on the consent screen osn-api asked for, and on
   the way to another account "Sign in with the account you want to use."),
   `danger` for a failure, the copy map's sentence, which takes the slot over
   any guidance. No guidance is drawn outside the slot. The actions are one
@@ -800,23 +811,26 @@ its three motions that are not a colour or opacity change.
   that way out disabled while it sends or waits, which a page button could not
   follow. It is hidden while a recovery session is held, which leaving would
   lose, and on the way to another account, whose way out is Back. While its
-  decline is out the panel is `inert`. The account screen
-  and the picker choose a profile with `ProfileChoice` (§Choices), and leave
-  only on Continue: an arrow key moves a radio as it chooses it. The picker
+  decline is out the panel is `inert`. The chooser
+  picks a profile with `ProfileChoice` (§Choices), and leaves
+  only on Continue: an arrow key moves a radio as it chooses it. It
   starts on the profile already in force (the one chosen before Change, or
-  the one the app knows); with neither, no radio is checked and Continue is
-  disabled until the person picks. An account
-  of one profile shows it in the same bordered row with no radio, since one
-  is not a choice. On consent, the chosen profile's row carries Change
-  (`secondary`, `sm`, `max-md:h-10`) when there are several, and Allow is
-  offered only while that row is on screen.
+  the one the app is on for); with neither, on the main profile for one of
+  our own apps, and for any other app on none, with Continue disabled until
+  the person picks. The account screen shows an account's one profile in the
+  same bordered row with no radio, since one is not a choice. Continue on
+  either answers the app at once where nothing needs saying first, busy as
+  "Continuing…" with the radios and the other actions disabled, and leads to
+  consent where something does, and always after Change. On consent, the
+  chosen profile's row carries Change (`secondary`, `sm`, `max-md:h-10`) when
+  there are several, and Allow is offered only while that row is on screen.
   Each screen names its tab ("<title> · Musubi"): "Checking this request",
   "Could not load this request", "Sign in" (or "Create your account" while
   the panel shows sign-up), "Choose an account", "Choose a profile", "Review
   access", "Your account is set to be deleted", "Taking you back", "Request
   ended". No title names the app: the app chose those words, and the `h1`
-  carries them. The E2E flows `musubi-authorize`, `musubi-passkey` and
-  `musubi-account-deletion` read each screen's title they reach, and every
+  carries them. The E2E flows `musubi-authorize`, `musubi-passkey`,
+  `cire-helper-scope` and `musubi-account-deletion` read each screen's title they reach, and every
   screen they reach is shot at 320, 768 and 1440px in both schemes
   (`screenshots/musubi-surfaces/authorize-*`).
   `tests/pages/AuthorizeScreens.browser.test.tsx` holds each screen's slot,
@@ -1362,8 +1376,7 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   below `md`, a row with Hand over, unless an offer stands, but for one row
   of 56px, the owner's own), a Discover card 114px and
   126px, a connected app 70px and 74px, 110px and 126px with its app's
-  removal link (§Links), 86px at both with its profile's handle, and 126px
-  and 138px with both; an organisation card is 74px at both; Settings'
+  removal link (§Links); an organisation card is 74px at both; Settings'
   profiles stand one row for the profile in use while the list loads, 70px and
   82px, with both tags on it (an account of one profile has no other row),
   with `aria-busy` on the list. Settings'
@@ -1417,10 +1430,16 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   placeholders as that page last landed, one when nothing is known; the
   count goes with the session that saw it
   (`tests/components/PlaceholderRows.browser.test.tsx`). Connected apps'
-  rows differ in height, since a row with its app's removal link or its
-  profile's handle is taller, so the cache keeps each row's kind with the count and each placeholder
+  rows differ in height, since a row with its app's removal link is taller,
+  so the cache keeps each row's kind with the count and each placeholder
   takes its own row's height, in order (`AppRowsLoading`), in the section and
-  in the fallback Settings draws while the section's code loads. The session
+  in the fallback Settings draws while the section's code loads. For an
+  account with several profiles the placeholder is each profile's own heading
+  (§Links, Connected apps) over one plain row's block: the profiles are known
+  before their apps are, so what is known is drawn and does not move. The page
+  can still move once, on the first visit, by the number of apps under each.
+  Rows wait for the profiles as well as for the list, so none is drawn under
+  no one and then moved. The session
   list keeps its rows' kinds the same way: this device's row ends in its tag,
   22px below `md` where the others' Sign out is 40px, so its placeholder is
   the shorter one (`RowPlaceholder`'s `tagged`), and the first when nothing
@@ -1629,25 +1648,42 @@ apart by its underline or by standing alone at 500.
   Revoke, §Responsive layout), and only on a row whose app has a name. Its words are cut short with an ellipsis rather than wrapped
   (`max-w-full`, the label `truncate`), so a long registered name (up to 64
   characters) keeps the row at one height.
-  An app two profiles have on has a row for each, and the handle is all that
-  tells them apart, so it is never cut: "@handle" on a line of its own under
-  the app's name, `text-meta` in `text-muted-foreground`, breaking anywhere,
-  over the access line, which is cut short instead ("Access: identity,
-  profile", the names `src/lib/scopes.ts` gives each scope). An app with one
-  row names no profile. The line stands empty while the account's profiles
-  load, and reads "Another of your profiles" when they loaded without that
-  one, or did not load. A handle that takes two lines makes its row 16px
-  taller than its placeholder. Revoke keeps its one word; its accessible name
-  adds the app and, where the app has two rows, the profile: "Revoke Kite for
-  @mira_studio", "Revoking Kite for @mira_studio…" while busy, "Revoke Kite
-  for another of your profiles" with no handle to name. A revoke that fails
-  names the same two over the list.
+  A Connected apps row names its app and what it can see, shortened on a
+  narrow screen ("Access: identity, profile", the names `src/lib/scopes.ts`
+  gives each scope), and never a profile. An account with several profiles
+  gets a group for each (`ProfileApps.tsx`), in the account's order with the
+  main one first: an `h3` over its rows, 12px apart, the rows 8px apart and
+  the groups 24px, the deletion flow's rhythm (§Layout). The heading is one
+  line where it fits: the display name at `text-title` and 500, cut short at
+  the card's width; the handle 8px after it, `text-meta` in the secondary ink,
+  breaking anywhere and never cut, since it alone tells two profiles of one
+  name apart; and on the main one the outline tag "Main profile" (§Chips), the
+  mark Settings' Profile tab uses. With no display name the handle takes the
+  name's type. Every heading is at least 22px tall, the tag's height, so one
+  with the tag and one without start their rows at the same distance. No
+  avatar: the cards under it carry the apps' logos, and a second column of
+  pictures would compete with them. A profile with no app on says "No apps
+  yet." in `text-body` and the secondary ink; the dashed empty note
+  (§Empty states and failed loads) stands alone, with no headings, when no
+  profile has one. Apps whose profile the account's list lacks, or all of
+  them when that list failed to load, come last under "Another of your
+  profiles". An account whose apps are all one profile's, with no other
+  profile listed, gets its rows and no heading.
+  Revoke keeps its one word; its accessible name adds the app and, where the
+  groups have headings, the profile: "Revoke Kite for @mira_studio",
+  "Revoking Kite for @mira_studio…" while busy, "Revoke Kite for another of
+  your profiles" with no handle to name. A revoke that fails names the same
+  two over the list. One that lands takes the pressed button away with its
+  row, so focus, if the button still held it, goes to the group's heading, or
+  to the empty note when that was the last app, or else to the list. None of
+  the three draws a focus mark, since Tab never reaches them (§Layout, the
+  deletion flow's step headings).
   `tests/components/ConnectedAppsRows.browser.test.tsx` holds the rows'
   heights at 390 and 1440px, the link's place, a 64-character name at 320px,
-  the links the page refuses, and an app of three profiles, one with a
-  30-character handle: each handle whole at 320, 390 and 1440px, with a logo
-  and without, with text at twice its size, and beside "Revoking…"; the line
-  held while the profiles load; and the placeholders at their rows' heights.
+  the links the page refuses, and three profiles' groups, one with a
+  30-character handle: each handle whole at 320, 390 and 1440px, with text at
+  twice its size, and beside "Revoking…"; the spacing; and the placeholder at
+  the place and height of what lands, for one profile and for two.
 - **A way back, or to a flow, in a button's look** is an `<A>` wearing that
   button's `buttonVariants`, since it goes to another address: Settings →
   Account's "Delete account…" (`ghostDanger`, `sm`, as the organisation
@@ -1833,7 +1869,7 @@ everything" (`DeleteAccountPage.tsx`); `@osn/auth-ui`'s "I've saved these
 codes" box; and `ProfileChoice` (below).
 
 **Choosing a profile** is `ProfileChoice` (`src/components/ProfileChoice.tsx`),
-on `/authorize`'s account screen and its picker: `RadioGroup` at `size="sm"`,
+on `/authorize`'s chooser: `RadioGroup` at `size="sm"`,
 named by `aria-label` ("Profiles"), each profile a radio in a bordered row
 whose edge turns ink when it is the one chosen (the owner's D3 A, [#2034's
 first comment](https://github.com/englishstreetventures/osn/issues/2034#issuecomment-6680062893),
@@ -1843,7 +1879,8 @@ handle's 16px, inside the padding and the hairline), with the hover and press
 wash; the chosen row's edge is
 `--foreground`. Its words are the profile's avatar (36px, hidden from a
 screen reader), its name at `text-title` and 500, and its handle under it at
-`text-meta` in the secondary ink when it has a display name. The circle keeps
+`text-meta` in the secondary ink when it has a display name; the account's
+main one says "Main profile" after it (§Chips). The circle keeps
 the shared rule: on the name's line, 8px from the avatar, not centred on it.
 The frame is the app's own around the shared radio, which owns its look
 (`shadcn/no-restyle` refuses a border or padding on it): the radio's label
@@ -1853,7 +1890,21 @@ radio's hidden input. The ink edge follows the value the part is given, not
 `:has(:checked)`, which Firefox before 121 lacks.
 `tests/components/ProfileChoice.browser.test.tsx` holds the roles, a press in
 a row's padding, the arrow keys, the edges and the corner, at 390 and 1440px
-in both schemes.
+in both schemes, and the main profile's row as tall as the others with a
+30-character handle at 320px.
+
+**"Add another profile"** stands under the rows when the app is on for two or
+more of the profiles and not for all: only the ones it is on for are listed,
+the main one first. It is `secondary`, `sm`, `max-md:h-10`, 12px under the
+last row at its start edge, so it reads as the list's own and not as one of
+the screen's actions, which run the column's width. Pressed, it puts the other
+profiles under the rows already there and goes, chooses nothing, and gives
+focus to the first one added, since the button that held it is gone. The rows
+arrive at once, with no fade (§Motion): focus is on one of them, and a focus
+mark never waits. The caption under the list then adds "Picking one it doesn't
+know adds another.", which it says only while there is one to pick.
+`tests/pages/AuthorizeScreens.browser.test.tsx` holds it before and after, at
+390 and 1440px in both schemes.
 
 ## Auth surfaces
 

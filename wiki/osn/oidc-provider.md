@@ -9,7 +9,7 @@ related:
   - "[[rate-limiting]]"
   - "[[cire-auth]]"
   - "[[musubi-identity-migration]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-25
 ---
 
 # OIDC provider
@@ -54,7 +54,7 @@ sequenceDiagram
     IdP-->>B: 302 to the consent screen (?request=oar_…&reason=…)
     B->>IdP: GET /authorize/context?request=oar_…
     IdP-->>B: client, scopes, the account's profiles
-    B->>IdP: POST /authorize/decision {requestId, profileId, approved}
+    B->>IdP: POST /authorize/decision {requestId, profileId, approved, consentShown}
     IdP-->>B: {redirectTo: …?code=cod_…&state=…}
   else already signed in and linked
     IdP-->>B: 302 straight back with ?code=cod_…&state=…
@@ -69,8 +69,8 @@ sequenceDiagram
 | Endpoint | Who calls it | Notes |
 |---|---|---|
 | `GET /authorize` | The browser, top-level | Authorization code flow. No TypeBox query schema — a 422 would break the RFC error contract |
-| `GET /authorize/context` | The consent screen | Describes the parked request: client, scopes, the signed-in account's profiles, `linkedProfileIds` (every profile the app is on for, the main one first; empty when signed out or while a deletion is pending), and `pendingDeletion`, true while that account's deletion is pending ([[#An account whose deletion is pending]]). Requires the binding cookie — without it the id reads as unknown (404) |
-| `POST /authorize/decision` | The consent screen's Allow | Approve or refuse (`approved`). Returns `{redirectTo}` as JSON, not a 302, so `fetch` does not follow it. Requires the binding cookie; `400 login_required` means "re-authenticate, then retry the same request id"; `400 access_denied` refuses an approval from an account whose deletion is pending and leaves the request alive |
+| `GET /authorize/context` | The consent screen | Describes the parked request: client, scopes, the signed-in account's profiles, `linkedProfileIds` (every profile the app is on for, the main one first; empty when signed out or while a deletion is pending), `mainProfileId` (null when signed out), `chooseProfile` and `readyProfileIds` ([[#Answering without a consent screen]]), and `pendingDeletion`, true while that account's deletion is pending ([[#An account whose deletion is pending]]). Requires the binding cookie — without it the id reads as unknown (404) |
+| `POST /authorize/decision` | The consent screen's Allow; Continue on its chooser and account screen | Approve or refuse (`approved`), and say whether a consent screen was shown (`consentShown`; left out, it reads as shown). Returns `{redirectTo}` as JSON, not a 302, so `fetch` does not follow it. Requires the binding cookie; `400 login_required` means "re-authenticate, then retry the same request id"; `400 consent_required` refuses an answer sent with `consentShown: false` for a profile that needs a consent screen, and leaves the request alive; `400 access_denied` refuses an approval from an account whose deletion is pending and leaves the request alive |
 | `POST /authorize/decline` | The consent screen's every Cancel, signed in or out; the deletion screen's Back | Refuse only. Body `{requestId}`; returns `{redirectTo}` carrying `error=access_denied` to the registered redirect URI. Requires the binding cookie and never reads the session cookie. Unknown, expired, answered and wrong-browser ids all get `400 invalid_request` |
 | `POST /oidc/token` | The client's server | Code for tokens. Exempt from the origin guard — there is no browser here |
 | `GET /oidc/connections` | The account owner (Bearer access token) | The apps that are on, one entry for each profile and app: client id/name/logo, the profile, scope (`""` when no `/authorize` turned the app on), granted-at, and the app's own remove-my-data screen (`manageDataUrl`) when it passes [[#Manage-your-data link]], null otherwise. An app that is off is not listed, so Revoke takes the link away with the row. A first-party app with no registered client (an enrolment in Zap or Pulse) is not listed either |
@@ -92,7 +92,7 @@ Everything is `cache-control: no-store`. `GET /authorize` also sends `Referrer-P
 
 **A profile the account does not own is not a profile.** `completeAuthorization` re-checks ownership before it turns the app on.
 
-**A person signs in to Cire as their main profile.** `MAIN_PROFILE_APPS` in [`services/auth/constants.ts`](../../osn/api/src/services/auth/constants.ts) holds the apps no other profile can have on. A client is held to it when its app key is there, or when its client id is `CIRE_OIDC_CLIENT_ID`, which covers a row seeded with no `app`. `isMainProfileOnly` answers it in four places: the account read behind `/authorize`, the decision (another profile is refused as unknown), the context (which lists the main profile alone, so Musubi's page draws no picker) and the exchange.
+**A person signs in to Cire as their main profile.** `MAIN_PROFILE_APPS` in [`services/auth/constants.ts`](../../osn/api/src/services/auth/constants.ts) holds the apps no other profile can have on. A client is held to it when its app key is there, or when its client id is `CIRE_OIDC_CLIENT_ID`, which covers a row seeded with no `app`. `isMainProfileOnly` answers it in four places: the account read behind `/authorize`, the decision (another profile is refused as unknown), the context (which lists the main profile alone, so Musubi's page has nothing to choose) and the exchange.
 
 **Pairwise subjects.** `sub` is `pw_` + base64url of `HMAC-SHA256(salt, sectorIdentifier + "|" + profileId)`. Two clients holding tokens for the same person see two unrelated ids, so they cannot join their records on user id. Derived from the **profile**, not the account — switching profiles gives the client a different subject, which is the point.
 
@@ -158,6 +158,30 @@ With a live session and no `prompt`, the answer goes by how many of the account'
 | two or more | `reason=select_account` (`account_selection_required`) | the same |
 
 For Cire the account is read as if the main profile were its only one, so a signed-in person gets a code with no screen. The table's rows are the cases of `osn/api/tests/services/auth/oidc-profile-apps.test.ts`.
+
+### Answering without a consent screen
+
+A parked request also keeps whether the app's `prompt` asked for an account
+(`select_account`) and whether it asked for a consent (`consent`). A request
+parked with neither recorded reads as both asked. From those, the client and
+the account's profiles, `authorizeNeeds` (`osn/api/src/services/auth/oidc.ts`)
+works out the two context fields the consent screen follows:
+
+- **`chooseProfile`** — true for an account of several profiles when the app is
+  on for none or for two or more, or when the app asked for an account or a
+  consent.
+- **`readyProfileIds`** — the profiles the decision takes with no consent
+  screen: none when the app asked for a consent; else every listed profile for
+  a first-party client; else, for a third-party one, those it is on for with
+  the scopes asked already covered.
+
+Both are empty or false when signed out and while a deletion is pending. The
+decision does not trust them: sent `consentShown: false`, it reads the account
+again and refuses with `consent_required` unless the profile is ready then, so
+an app turned off after the page loaded is not turned back on unseen. On that
+path a third-party client's row is left as it is; a first-party one turns the
+app on for the profile chosen, as a sign-in with no screen does. Tests:
+`osn/api/tests/routes/oidc-authorize-needs.test.ts`.
 
 ## Data
 

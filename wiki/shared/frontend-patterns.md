@@ -1289,7 +1289,9 @@ reads them again behind them; a first load draws as many placeholders as that
 page last landed, one when nothing is known. A page whose rows differ in height
 passes `pageQuery` a `rowKinds` reader too, and its placeholder draws each row's
 kind in order (`placeholderKinds`): Settings' Connected apps, whose row with an
-app's removal link is taller.
+app's removal link is taller. For an account with several profiles that
+placeholder draws each profile's heading over one block instead, since the
+profiles are known before their apps.
 
 - **Scope.** Entries belong to the session object `AuthProvider` holds. One
   session object stands for one account and one active profile: signing in,
