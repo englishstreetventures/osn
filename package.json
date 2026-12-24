@@ -1,12 +1,14 @@
 {
   "name": "osn",
   "private": true,
-  "license": "UNLICENSED",
+  "type": "module",
   "author": "English Street Ventures Pty Ltd",
+  "license": "UNLICENSED",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/englishstreetventures/osn.git"
   },
+  "packageManager": "bun@1.5.0",
   "workspaces": [
     "cire/*",
     "musubi/*",
@@ -25,7 +27,6 @@
     "tools/metrics",
     "tools/solid-testing"
   ],
-  "type": "module",
   "scripts": {
     "build": "turbo build",
     "dev": "turbo dev",
@@ -103,19 +104,18 @@
     "seroval": "~1.8.6",
     "sharp": "^0.35.5",
     "shell-quote": "^1.11.0",
-    "smol-toml": "^1.7.1",
-    "source-map-js": "^1.2.2",
     "svgo": "^4.1.0",
     "tinypool": "^2.1.2",
     "typebox": "1.4.8",
-    "undici": "^8.12.2",
     "valibot": "^1.4.2",
+    "smol-toml": "^1.7.1",
+    "source-map-js": "^1.2.2",
+    "undici": "^8.12.2",
     "workerd": "1.20261117.1",
     "ws": "^8.23.0",
     "yaml": "^2.9.0",
     "zod": "^4.6.6"
   },
-  "packageManager": "bun@1.5.0",
   "patchedDependencies": {
     "drizzle-orm@1.0.0-rc.6": "patches/drizzle-orm@1.0.0-rc.6.patch",
     "@alchemy.run/cloudflare@2.0.0-beta.85": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.85.patch",

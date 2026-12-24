@@ -7929,7 +7929,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
     expect(settings?.connector).toBe(holder);
   });
 
-  it("on D1, each place that takes a seat or a wedding queues it for the Musubi AI Worker in its own batch, and a pass empties the queue", async () => {
+  it("on D1, a replayed seat removal, an account erasure and the purge each queue for the Musubi AI Worker in their own batch, and a pass empties the queue", async () => {
     const leaver = "usr_d1_ai_leaver";
     const other = "usr_d1_ai_other";
     const owned = "wed_d1_ai_owned";
