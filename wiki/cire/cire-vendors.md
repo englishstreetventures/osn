@@ -79,7 +79,7 @@ Claim tokens. Minting one records the target email and the SHA-256 hash of a 256
 | `token_hash` | SHA-256 hash of the raw token, unique (the raw token is never stored) |
 | `email` | Address the claim was sent to (sole-trader PII) |
 | `created_at` | Timestamp |
-| `expires_at` | 7 days after minting, or 1970-01-01T00:00:00Z once an organiser has sent the invite to another address |
+| `expires_at` | 7 days after minting, or 1970-01-01T00:00:00Z once an organiser has changed the address the invite goes to |
 | `consumed_at` | Null until consumed; a token is live while this is null and `expires_at` is in the future |
 
 ---
@@ -153,7 +153,7 @@ The claim page's preview (`GET /api/vendor/claims/:token`) returns 404 for a tok
 
 The write also refuses while one of the listing's links was used in the last 60 seconds. `consumeClaim` spends a link in one round trip and records the claim in the next, and an invite between the two would send a link that is already dead, and change the address the operator reads as evidence.
 
-**What it writes**, in one batch (`directoryService.inviteAgain`), each statement carrying the whole rule:
+**What it writes**, in one batch (`directoryService.inviteAgain`), each statement carrying the rule above, and the first and last the daily limit too:
 
 1. The listing takes the typed address, and the vendor's current name from the CRM row, which the email greets. The CRM row's own `email` stays as it was.
 2. Links sent to another address, compared without case, expire at once: `expires_at` becomes 1970-01-01T00:00:00Z, so a claim that read the clock before the invite is refused too. A link that had already lapsed is left as it was. `consumed_at` stays null, since that column means a vendor used the link. Links to the same address keep working until they lapse, so a second send that fails loses nothing, and two co-hosts who send at once both send a link that works. A claim spends all of them.
@@ -166,9 +166,11 @@ The email goes out after the batch commits.
 | 404 `vendor_not_found` | The wedding has no such vendor |
 | 409 `vendor_not_listed` | The vendor has no listing |
 | 409 `vendor_not_invitable` | The rule above refuses it. The answer never says which part |
-| 429 `invite_limit` | The listing holds 5 links made in the last 24 hours, the first one included (`MAX_INVITES_A_DAY`) |
+| 429 `invite_limit` | The listing holds 5 links made in the last 24 hours, the first one included (`MAX_INVITES_A_DAY`). With `addressChanged: true` when the listing took the address all the same |
 
-A refusal writes nothing and sends nothing. The count is of the listing's `vendor_claims` rows, so a link whose email did not send counts, and one the daily sweep has deleted does not. A failed answer can follow an email that arrived, so a failed send is counted like any other.
+A 404 or a 409 writes nothing, and no refusal sends anything. **At the daily limit a wrong address can still be corrected:** when the typed address is not the listing's, compared without case, the listing takes it and links sent to any other expire, but no new link is stored and no email goes. The 429 then carries `addressChanged: true`, and the invite can go to the new address once the limit lets it. The same address writes nothing.
+
+The count is of the listing's `vendor_claims` rows, so a link whose email did not send counts, and one the daily sweep has deleted does not. A failed answer can follow an email that arrived, so a failed send is counted like any other.
 
 `GET …/vendors` carries `inviteEmail` on each vendor: the listing's address while the invite may go again, else null. It leaves out the 60 seconds and the daily count, and no other route answers it.
 

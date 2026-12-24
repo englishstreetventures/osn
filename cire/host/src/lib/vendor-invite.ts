@@ -21,11 +21,27 @@ export interface InvitePanel {
 
 const refused = (words: string): InviteRefusal => ({ words, tone: "danger" });
 
+const LIMIT_WORDS =
+  "This vendor has had five invites in 24 hours, counting any that did not send. Try again later.";
+
+/** A refusal as cire-api answers it. */
+export interface RefusalAnswer {
+  readonly error?: string;
+  /** Past the daily limit, whether the listing took the new address all the same. */
+  readonly addressChanged?: boolean;
+}
+
 /** Why cire-api turned a listing or an invite down, or `status` 0 for no answer at all. */
-export function inviteRefusal(kind: InviteKind, status: number, code?: string): InviteRefusal {
-  if (code === "invite_limit")
+export function inviteRefusal(
+  kind: InviteKind,
+  status: number,
+  { error, addressChanged }: RefusalAnswer = {},
+): InviteRefusal {
+  if (error === "invite_limit")
     return refused(
-      "This vendor has had five invites in 24 hours, counting any that did not send. Try again later.",
+      addressChanged
+        ? `${LIMIT_WORDS} The link sent to the old address has stopped working.`
+        : LIMIT_WORDS,
     );
   if (status === 429) return refused("Too many tries for now. Wait a minute, then try again.");
   if (status === 404) return refused(editRefusal(status, "vendor"));

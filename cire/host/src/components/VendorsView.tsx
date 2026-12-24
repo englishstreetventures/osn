@@ -51,6 +51,7 @@ import {
   inviteRefusal,
   inviteSent,
   notSent,
+  type RefusalAnswer,
   sendLabel,
 } from "../lib/vendor-invite";
 import { holdInvite, inVendorTurn, isInviteOut } from "../lib/vendor-turns";
@@ -524,8 +525,10 @@ export default function VendorsView(props: VendorsViewProps) {
       );
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) {
-        const { error: code } = (await res.json().catch(() => ({}))) as { error?: string };
-        refuseInvite(inviteRefusal(kind, res.status, code));
+        const answer = (await res.json().catch(() => ({}))) as RefusalAnswer;
+        if (answer.addressChanged)
+          landVendors((vs) => vs.map((x) => (x.id === v.id ? { ...x, inviteEmail: email } : x)));
+        refuseInvite(inviteRefusal(kind, res.status, answer));
         if (res.status === 409) void followListing();
         return;
       }

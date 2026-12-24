@@ -57,10 +57,12 @@ const vendorNotInvitable = (set: { status?: number | string }) =>
     return { error: "vendor_not_invitable" };
   });
 
-const inviteLimit = (set: { status?: number | string }) =>
+const inviteLimit = (set: { status?: number | string }, addressChanged: boolean) =>
   Effect.sync(() => {
     set.status = 429;
-    return { error: "invite_limit" };
+    return addressChanged
+      ? { error: "invite_limit", addressChanged: true }
+      : { error: "invite_limit" };
   });
 
 const internal = (set: { status?: number | string }) =>
@@ -139,10 +141,14 @@ export const createVendorReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  * invite sends a new claim link for a listing this wedding's organisers made
  * and nobody has claimed, to the address in the body, which becomes the
  * listing's. Links sent to another address stop working; links to the same
- * address keep working. It refuses with nothing written or sent: 409
- * `vendor_not_listed` for a vendor with no listing, 409 `vendor_not_invitable`
- * for any other listing, and 429 `invite_limit` when the listing holds five
- * links made in the last 24 hours, the first included. It answers `{ invited }`.
+ * address keep working. It answers `{ invited }`, and refuses with nothing
+ * written or sent: 409 `vendor_not_listed` for a vendor with no listing, and 409
+ * `vendor_not_invitable` for any other listing.
+ *
+ * When the listing holds five links made in the last 24 hours, the first
+ * included, invite answers 429 `invite_limit`: no link is made and nothing is
+ * sent. An address that is not the listing's still becomes the listing's and
+ * stops links sent to any other, and the answer adds `addressChanged: true`.
  *
  * The list-in-directory and invite handlers send the claim link by email only,
  * via `sendClaimInviteEmail` (error channel is `never`), to the address in the
@@ -337,7 +343,9 @@ export const createVendorWriteRoutes = (
                 Effect.catchTag("VendorNotInWedding", () => vendorNotFound(set)),
                 Effect.catchTag("VendorNotListed", () => vendorNotListed(set)),
                 Effect.catchTag("VendorNotInvitable", () => vendorNotInvitable(set)),
-                Effect.catchTag("VendorInviteLimitReached", () => inviteLimit(set)),
+                Effect.catchTag("VendorInviteLimitReached", ({ addressChanged }) =>
+                  inviteLimit(set, addressChanged),
+                ),
                 Effect.catchDefect(() => internal(set)),
               ),
             );

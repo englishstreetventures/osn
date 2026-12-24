@@ -54,8 +54,14 @@ export class VendorNotListed extends Data.TaggedError("VendorNotListed") {}
  */
 export class VendorNotInvitable extends Data.TaggedError("VendorNotInvitable") {}
 
-/** The listing holds `MAX_INVITES_A_DAY` claim links made in the last 24 hours. 429-class. */
-export class VendorInviteLimitReached extends Data.TaggedError("VendorInviteLimitReached") {}
+/**
+ * The listing holds `MAX_INVITES_A_DAY` claim links made in the last 24 hours.
+ * `addressChanged` says whether the listing took the address asked for, which
+ * stops the links sent to the old one. 429-class.
+ */
+export class VendorInviteLimitReached extends Data.TaggedError("VendorInviteLimitReached")<{
+  readonly addressChanged: boolean;
+}> {}
 
 /**
  * The org's listing is a redeemed claim still waiting for an operator; the
@@ -518,14 +524,16 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           .select({ n: count() })
           .from(vendorClaims)
           .where(and(ofListing, gt(vendorClaims.createdAt, ago(DAY_MS))));
-        const sendable = and(inWedding, takesInvite, sql`${invitesToday} < ${MAX_INVITES_A_DAY}`);
-        const listingId = db
-          .select({ id: directoryVendors.id })
-          .from(vendors)
-          .innerJoin(directoryVendors, linkedListing)
-          .where(sendable);
+        const correctable = and(inWedding, takesInvite);
+        const sendable = and(correctable, sql`${invitesToday} < ${MAX_INVITES_A_DAY}`);
+        const listingIn = (state: typeof sendable) =>
+          db
+            .select({ id: directoryVendors.id })
+            .from(vendors)
+            .innerJoin(directoryVendors, linkedListing)
+            .where(state);
 
-        const [[sent], , , [vendor]] = (yield* dbQuery(() =>
+        const [[sent], [corrected], , , [vendor]] = (yield* dbQuery(() =>
           commitBatchResults(db, [
             db
               .update(directoryVendors)
@@ -534,14 +542,24 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                 email,
                 updatedAt: now,
               })
-              .where(inArray(directoryVendors.id, listingId))
+              .where(inArray(directoryVendors.id, listingIn(sendable)))
               .returning({ name: directoryVendors.name }),
+            db
+              .update(directoryVendors)
+              .set({ email, updatedAt: now })
+              .where(
+                and(
+                  inArray(directoryVendors.id, listingIn(correctable)),
+                  sql`lower(${directoryVendors.email}) IS NOT lower(${email})`,
+                ),
+              )
+              .returning({ id: directoryVendors.id }),
             db
               .update(vendorClaims)
               .set({ expiresAt: epochSecondsToInstant(0) })
               .where(
                 and(
-                  inArray(vendorClaims.directoryVendorId, listingId),
+                  inArray(vendorClaims.directoryVendorId, listingIn(correctable)),
                   isNull(vendorClaims.consumedAt),
                   gt(vendorClaims.expiresAt, lapsed),
                   sql`lower(${vendorClaims.email}) <> lower(${email})`,
@@ -572,6 +590,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           ]),
         )) as [
           { name: string }[],
+          { id: string }[],
           unknown,
           unknown,
           { directoryVendorId: string | null; takesInvite: number | null }[],
@@ -580,7 +599,9 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           if (!vendor) return yield* Effect.fail(new VendorNotInWedding());
           if (vendor.directoryVendorId === null) return yield* Effect.fail(new VendorNotListed());
           return yield* Effect.fail(
-            vendor.takesInvite ? new VendorInviteLimitReached() : new VendorNotInvitable(),
+            vendor.takesInvite
+              ? new VendorInviteLimitReached({ addressChanged: corrected !== undefined })
+              : new VendorNotInvitable(),
           );
         }
 

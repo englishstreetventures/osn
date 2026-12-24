@@ -2827,7 +2827,10 @@ link sent to the old one stops working."
 - **One place for what went wrong.** An `sm` `Notice` above the address says
   whatever stopped it, in words, with the form still open and filled. It is
   `danger`, but for a listing that was made and whose email did not send, which
-  is `warn`. After that one, or for a vendor a co-host has just listed, the
+  is `warn`. When the day's invites are used up and the address was changed, the
+  notice adds "The link sent to the old address has stopped working.", and the
+  panel opens on the new address from then on. After a listing whose email did
+  not send, or for a vendor a co-host has just listed, the
   button turns to "Send invite", so one press sends the invite alone.
 - **What went right** takes the form's place: one line that names the address,
   and "Done", which takes the focus the form's button held. Focus the organiser
