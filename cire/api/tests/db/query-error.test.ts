@@ -7,7 +7,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { Cause, Effect, Exit } from "effect";
-import { Miniflare } from "miniflare";
+import { Miniflare, type RemoteProxyConnectionString } from "miniflare";
 
 import {
   createSessionRoutedClient,
@@ -205,6 +205,58 @@ describe("a D1 error past bind", () => {
     ).catch(() => {});
     expect(batched).toHaveLength(2);
     expect(batched.every((statement) => statement === real)).toBe(true);
+  });
+});
+
+describe("an answer from D1 that is not JSON, in workerd", () => {
+  let mf: Miniflare;
+  let answers: ReturnType<typeof Bun.serve>;
+
+  beforeAll(() => {
+    answers = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () => new Response(`[{"name":"${NAME}"`),
+    });
+    mf = new Miniflare({
+      modules: true,
+      script: "export default { fetch() { return new Response('ok'); } };",
+      d1Databases: {
+        DB: {
+          id: "cire-test-unreadable",
+          remoteProxyConnectionString: answers.url as RemoteProxyConnectionString,
+        },
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await mf?.dispose();
+    await answers?.stop(true);
+  });
+
+  const failureOf = async (client: (d1: D1Database) => D1QueryClient, batched: boolean) => {
+    const d1 = await mf.getD1Database("DB");
+    return runInD1Session(d1, async () => {
+      const statement = client(d1).prepare("select name from people").bind();
+      return batched ? client(d1).batch([statement]) : statement.all();
+    }).then(
+      () => new Error("the read did not fail"),
+      (error: Error) => error,
+    );
+  };
+
+  it.each([
+    ["statement", false],
+    ["batch", true],
+  ])("is quoted by the runtime, and by no error of a %s here", async (_, batched) => {
+    const runtimes = await failureOf((d1) => d1, batched);
+    expect(runtimes.message).toStartWith("D1_ERROR: Failed to parse body as JSON");
+    expect(runtimes.message).toContain(NAME);
+
+    const ours = await failureOf((d1) => createSessionRoutedClient(d1, "fetch"), batched);
+    expect(ours.message).toBe("D1_ERROR: Failed to parse body as JSON");
+    for (const text of renderings(ours)) expect(text).not.toContain(NAME);
   });
 });
 

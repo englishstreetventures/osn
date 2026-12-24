@@ -1182,10 +1182,9 @@ describe("D1 session routing at the entry points", () => {
     expect(logs).toContain(`scheduled ${count} failed`);
   });
 
-  const failedSweepLines = (logs: string) => logs.match(/ERROR[^\n]*scheduled [^\n]* failed/g);
   const failedSweeps = (logs: string) =>
-    [...logs.matchAll(/ERROR[^\n]*scheduled ([^\n]*) failed\n([^\n]*)/g)].map(
-      ([, name, fields]) => [name, (JSON.parse(fields!) as { reason: string }).reason],
+    [...logs.matchAll(/ERROR[^\n]*scheduled ([^\n]*) failed(?:\n(\{[^\n]*))?/g)].map(
+      ([, name, fields]) => [name, (JSON.parse(fields ?? "{}") as { reason?: string }).reason],
     );
 
   it("names a sweep whose read dies in one line at error, fails that sweep's promise, and runs every other sweep", async () => {
@@ -1194,9 +1193,6 @@ describe("D1 session routing at the entry points", () => {
     const logs = await captureLogs(async () => {
       ran = await runCron({}, undefined, DAILY_CRON, cohortRead);
     });
-    expect(failedSweepLines(logs)).toEqual([
-      expect.stringContaining("scheduled guest-data retention sweep failed"),
-    ]);
     expect(failedSweeps(logs)).toEqual([
       ["guest-data retention sweep", expect.stringContaining("Failed query: select")],
     ]);
@@ -1529,7 +1525,7 @@ describe("D1 session routing at the entry points", () => {
       );
       expect(statements).toHaveLength(2);
       expect(statements[0]).toMatch(
-        /^select "events_r2_key" from "imports" order by rowid desc limit \?$/,
+        /^select "events_r2_key" from "imports" where "imports"\."status" <> \? order by rowid limit \?$/,
       );
       expect(statements[1]).toStartWith("WITH listed(r2_key)");
     } finally {

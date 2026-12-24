@@ -38,8 +38,9 @@ const currentSession = new AsyncLocalStorage<D1QueryClient>();
  * batch through this client before calling `batch`, so the statements are
  * already counted and counting the batch too would count N as N+1.
  *
- * Every D1 handle cire-api builds goes through here, so its statements and
- * batches also carry the errors of {@link withPlainErrors}.
+ * Every D1 handle cire-api builds goes through here, so its statements also
+ * carry the errors of {@link withPlainErrors}, and its batches those of
+ * {@link plainBatch}.
  */
 export function createSessionRoutedClient(
   fallback: D1QueryClient,

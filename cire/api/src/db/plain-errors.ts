@@ -38,7 +38,7 @@ class PlainErrorStatement implements D1PreparedStatement {
   }
 
   static real(statement: D1PreparedStatement): D1PreparedStatement {
-    return #statement in statement ? statement.#statement : statement;
+    return (statement as PlainErrorStatement).#statement;
   }
 
   bind(...values: unknown[]): D1PreparedStatement {
@@ -85,8 +85,9 @@ export const withPlainErrors = (statement: D1PreparedStatement): D1PreparedState
   new PlainErrorStatement(statement);
 
 /**
- * `client.batch` of D1's own statements behind {@link withPlainErrors}, which
- * fails as they do.
+ * `client.batch` of D1's own statements behind `statements`, each of which came
+ * from {@link withPlainErrors}. An answer that is not JSON fails as it does
+ * there.
  */
 export const plainBatch = <T>(
   client: Pick<D1Database, "batch">,
