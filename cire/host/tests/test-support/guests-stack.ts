@@ -348,8 +348,13 @@ export async function accessibilityTree(): Promise<AXNode[]> {
   return nodes;
 }
 
+/** Hold the panel to `target` px. The window has to have room for it. */
 export async function panelTo(target: number) {
   const main = document.querySelector<HTMLElement>("main")!;
   main.style.setProperty("--shell-measure", `${target}px`);
   await frames(3);
+  const panel = rect(document.querySelector('[class*="@container/panel"]')!).width;
+  if (Math.abs(panel - target) > 0.5) {
+    throw new Error(`the panel is ${panel}px wide, not the ${target}px asked for`);
+  }
 }

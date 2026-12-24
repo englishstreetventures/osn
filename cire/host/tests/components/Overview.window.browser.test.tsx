@@ -74,6 +74,7 @@ const event = (id: string, name: string, days: number) => ({
 });
 
 interface Wedding {
+  canManage?: boolean;
   tasks?: readonly unknown[];
   payments?: readonly unknown[];
   events?: readonly unknown[];
@@ -153,6 +154,10 @@ function route(wedding: Wedding = {}) {
 }
 
 const strip = () => document.querySelector<HTMLElement>("[data-overview-strip]")!;
+const bodyParts = () =>
+  [...document.querySelector(".overview-body")!.children].flatMap((el) =>
+    getComputedStyle(el).display === "contents" ? [...el.children] : [el],
+  );
 const stripWords = () => strip().textContent!.replaceAll(/\s+/g, " ").trim();
 const footOfPage = () =>
   document.querySelector("nav[data-tab-bar]")?.getBoundingClientRect().top ?? innerHeight;
@@ -160,7 +165,7 @@ const footOfPage = () =>
 async function open(width: number, height: number, wedding?: Wedding) {
   await page.viewport(width, height);
   route(wedding);
-  renderOrganiserPage({ module: "overview", sub: "" });
+  renderOrganiserPage({ module: "overview", sub: "", canManage: wedding?.canManage });
   await vi.waitFor(() => {
     const brief = document.querySelector(".overview-brief");
     if (!brief || brief.closest("[data-skeleton-outline]")) throw new Error("still the outline");
@@ -269,7 +274,7 @@ describe("the summary strip", () => {
 
   it("offers an owner the month setting", async () => {
     await open(382, 580, { events: [], month: null });
-    await userEvent.click(await screen.findByRole("button", { name: "Set the month" }));
+    await userEvent.click(await screen.findByRole("link", { name: "Set the month" }));
     await expect
       .poll(() => screen.queryByRole("heading", { level: 2, name: "Settings" }))
       .not.toBeNull();
@@ -296,7 +301,7 @@ describe("an unfolded phone", () => {
       await screen.findByRole("list", { name: "Overdue" });
       await page.screenshot({ path: `${SHOTS}/overview-${width}x${height}.png` });
       const middle = document.documentElement.clientWidth / 2;
-      const boxes = [...document.querySelector(".overview-body")!.children]
+      const boxes = bodyParts()
         .filter((el) => !el.matches(".overview-brief") || width === 951)
         .map((el) => el.getBoundingClientRect())
         .filter((box) => box.width > 1);
@@ -317,4 +322,211 @@ it("starts every card of a column on one line on an unfolded phone", async () =>
       .getBoundingClientRect().left;
   expect(left("Attending by event")).toBeCloseTo(left("Checklist"), 1);
   expect(left("Guests & events")).toBeCloseTo(left("Checklist"), 1);
+});
+
+function wordsBox(el: HTMLElement, words: string) {
+  const text = el.firstChild!;
+  const from = text.textContent!.indexOf(words);
+  const range = document.createRange();
+  range.setStart(text, from);
+  range.setEnd(text, from + words.length);
+  return range.getBoundingClientRect();
+}
+
+function whatClips(el: HTMLElement, box: DOMRect): string[] {
+  const cut: string[] = [];
+  for (let up = el.parentElement; up; up = up.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(up);
+    if (overflowX === "visible" && overflowY === "visible") continue;
+    const at = up.getBoundingClientRect();
+    if (up === document.documentElement || up === document.body) continue;
+    if (box.left < at.left || box.right > at.right || box.top < at.top || box.bottom > at.bottom) {
+      cut.push(up.className);
+    }
+  }
+  return cut;
+}
+
+const LONG_NAME = "Ceremony and blessing at the old boathouse by the river bend";
+
+describe("what gives way in the strip", () => {
+  it("shows the whole of a short name on a folded phone held sideways", async () => {
+    await open(594, 368);
+    const name = await within(strip()).findByText("Ceremony");
+    expect(name.offsetWidth).toBeGreaterThan(0);
+    expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+    expect(stripWords()).toContain("160 of 240 replied");
+  });
+
+  for (const [width, height] of [
+    [320, 640],
+    [382, 580],
+    [594, 368],
+    [951, 585],
+  ] as const) {
+    it(`cuts a long name and never the day, ${width} by ${height}`, async () => {
+      await open(width, height, { events: [event("ev_1", LONG_NAME, 1)] });
+      const day = await within(strip()).findByText("tomorrow");
+      const at = day.getBoundingClientRect();
+      const box = strip().getBoundingClientRect();
+      expect(at.width).toBeGreaterThan(40);
+      expect(at.right).toBeLessThanOrEqual(box.right);
+      expect(whatClips(day, at)).toEqual([]);
+      const name = within(strip()).getByText(LONG_NAME);
+      expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+      expect(name.clientWidth).toBeGreaterThan(40);
+    });
+  }
+
+  it("keeps the first word of a name written from right to left", async () => {
+    const arabic = "حفل الاستقبال الكبير في القاعة الملكية على ضفاف النهر الجميل";
+    await open(382, 580, { events: [event("ev_1", arabic, 135)] });
+    const name = await within(strip()).findByText(arabic);
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    const first = wordsBox(name, "حفل");
+    const box = name.getBoundingClientRect();
+    expect(first.width).toBeGreaterThan(0);
+    expect(first.right).toBeLessThanOrEqual(box.right + 0.5);
+    expect(first.left).toBeGreaterThanOrEqual(box.left);
+  });
+
+  it("shows the whole way to the month, focus ring and all, beside the replies", async () => {
+    for (const [width, height] of [
+      [382, 580],
+      [594, 368],
+    ] as const) {
+      await open(width, height, { events: [], month: null });
+      const way = await within(strip()).findByRole("link", { name: "Set the month" });
+      expect(stripWords()).toContain("160 of 240 replied");
+      way.focus();
+      const at = way.getBoundingClientRect();
+      const ring = new DOMRect(at.x - 4, at.y - 4, at.width + 8, at.height + 8);
+      expect(way.scrollWidth).toBeLessThanOrEqual(way.clientWidth);
+      expect(whatClips(way, ring), `the ring at ${width}px`).toEqual([]);
+      cleanup();
+      resetViewCaches();
+    }
+  });
+
+  it("does not offer a co-host the month setting", async () => {
+    await open(382, 580, { events: [], month: null, canManage: false });
+    await expect.poll(stripWords).toContain("No wedding month yet");
+    expect(strip().offsetHeight).toBeGreaterThan(0);
+    expect(within(strip()).queryByText("Set the month")).toBeNull();
+  });
+
+  it("stays two lines at most in every state and window", async () => {
+    const states: readonly Wedding[] = [
+      {},
+      { events: [event("ev_1", LONG_NAME, 135)] },
+      { events: [event("ev_1", LONG_NAME, 1)] },
+      { events: [], month: "2099-09" },
+      { events: [], month: null },
+      { events: [], settingsFail: true },
+    ];
+    for (const wedding of states) {
+      await open(382, 580, wedding);
+      await expect.poll(stripWords).toContain("replied");
+      for (const [width, height] of [
+        [320, 640],
+        [360, 740],
+        [382, 580],
+        [594, 368],
+        [669, 867],
+        [951, 585],
+      ] as const) {
+        await page.viewport(width, height);
+        await expect.poll(() => strip().offsetHeight).toBeGreaterThan(0);
+        const words = `${stripWords()} at ${width}px`;
+        expect(strip().offsetHeight, `${words}`).toBeLessThanOrEqual(80);
+        expect(strip().scrollWidth, `${words}`).toBeLessThanOrEqual(strip().clientWidth);
+      }
+      cleanup();
+      resetViewCaches();
+    }
+  });
+});
+
+const moduleCard = async (name: RegExp) => {
+  const cards = await vi.waitFor(() => {
+    const at = document.querySelector<HTMLElement>(".overview-modules");
+    if (!at) throw new Error("no module cards yet");
+    return at;
+  });
+  return within(cards).findByRole("button", { name });
+};
+
+describe("the order of the Overview", () => {
+  for (const [width, height] of [
+    [382, 580],
+    [594, 368],
+    [951, 585],
+    [1280, 800],
+    [1920, 1080],
+  ] as const) {
+    it(`takes the Tab key down each column, never up, ${width} by ${height}`, async () => {
+      await open(width, height, LATE.tasks);
+      await screen.findByRole("list", { name: "Overdue" });
+      await moduleCard(/^Budget/);
+      const body = document.querySelector<HTMLElement>(".overview-body")!;
+      body.tabIndex = -1;
+      body.focus({ preventScroll: true });
+      const stops: { name: string; box: DOMRect }[] = [];
+      for (;;) {
+        await userEvent.keyboard("{Tab}");
+        const at = document.activeElement as HTMLElement;
+        if (!body.contains(at) || at === body) break;
+        const box = at.getBoundingClientRect();
+        stops.push({
+          name: at.textContent!.trim().slice(0, 24),
+          box: new DOMRect(box.x + scrollX, box.y + scrollY, box.width, box.height),
+        });
+      }
+      expect(stops.length).toBeGreaterThan(6);
+      const upward = stops.flatMap((stop, i) =>
+        stops
+          .slice(0, i)
+          .filter(
+            (before) =>
+              before.box.left < stop.box.right &&
+              before.box.right > stop.box.left &&
+              before.box.top > stop.box.top + 1,
+          )
+          .map((before) => `${stop.name} stands above ${before.name}`),
+      );
+      expect(upward).toEqual([]);
+    });
+  }
+
+  it("leaves one gap between the cards beside the agenda on a laptop", async () => {
+    await open(1280, 900);
+    await moduleCard(/^Budget/);
+    const cards = [...document.querySelectorAll(".overview-modules > *, .overview-side > *")].map(
+      (el) => el.getBoundingClientRect(),
+    );
+    expect(cards.length).toBeGreaterThanOrEqual(5);
+    const gaps = cards.slice(1).map((box, i) => Math.round(box.top - cards[i]!.bottom));
+    expect(gaps).toEqual(gaps.map(() => 16));
+  });
+
+  it("fills the row under the module cards at half a tablet's width", async () => {
+    for (const width of [340, 382, 490, 500, 519, 669, 951]) {
+      await open(width, 900);
+      const cards = [
+        await moduleCard(/^Checklist/),
+        await moduleCard(/^Vendors/),
+        await moduleCard(/^Budget/),
+      ];
+      const boxes = cards.map((card) => card.getBoundingClientRect());
+      expect(boxes).toHaveLength(3);
+      const [first, second, last] = boxes as [DOMRect, DOMRect, DOMRect];
+      const twoAcross = Math.abs(first.top - second.top) < 1;
+      const row = { left: first.left, right: twoAcross ? second.right : first.right };
+      expect(second.width, `at ${width}px`).toBeCloseTo(first.width, 0);
+      expect(last.left, `the last card's start at ${width}px`).toBeCloseTo(row.left, 0);
+      expect(last.right, `the last card's end at ${width}px`).toBeCloseTo(row.right, 0);
+      cleanup();
+      resetViewCaches();
+    }
+  });
 });

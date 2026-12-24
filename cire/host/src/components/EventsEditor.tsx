@@ -560,7 +560,7 @@ export default function EventsEditor(props: { weddingId: string }) {
 
       <Show when={store.loaded() && store.dirty()}>
         {(_shown) => {
-          const saveBar = saveBarHeight(() => rowsBox);
+          const saveBar = saveBarHeight(() => rowsBox, { column: true });
           return (
             <Portal>
               <div

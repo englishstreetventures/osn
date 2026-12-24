@@ -28,6 +28,16 @@ const SIZES = [
   ["phone on its side", 594, 368],
 ] as const;
 
+const WITH_CHOICES = [
+  ...SIZES.flatMap(([size, width, height]) =>
+    ([null, "collapsed", "expanded"] as const).map(
+      (chosen) => [size, width, height, chosen] as const,
+    ),
+  ),
+  ["a pixel under 72rem of shell", 1207, 900, null],
+  ["72rem of shell", 1208, 900, null],
+] as const;
+
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
 
@@ -254,50 +264,50 @@ describe("the portal's outline", () => {
     await screen.findAllByText("Amy & Jo");
   });
 
-  for (const [size, width, height] of SIZES) {
-    for (const rail of ["open", "collapsed"] as const) {
-      it(`stands where the Overview lands, ${size}, rail ${rail}`, async () => {
-        await page.viewport(width, height);
-        if (rail === "collapsed") localStorage.setItem("cire.host.rail", "collapsed");
-        open(OVERVIEW);
-        await document.fonts.ready;
-        const sampleRail = () => document.querySelector("[data-rail-sample]");
-        const parts = () => ({
-          panel: panelTop(late()),
-          card: box(late()?.querySelector(".overview-agenda")),
-        });
-        const first = parts();
-        const railBox = box(sampleRail());
-        const bootBar = box(document.getElementById("boot-chrome"));
-        const rows = [...sampleRail()!.querySelectorAll("svg")].map(box);
-
-        answerSession();
-        await inDashboard();
-        await document.fonts.ready;
-        expect(box(document.querySelector("header"))[3]).toBe(bootBar[3]);
-        const second = parts();
-        expectSamePlace("panel, session answered", first.panel, second.panel);
-        expectSamePlace("agenda, session answered", first.card, second.card);
-
-        answerWeddings();
-        const real = await waitFor(() => {
-          const el = document.querySelector("[data-rail]");
-          expect(el).not.toBeNull();
-          return el!;
-        });
-        await document.fonts.ready;
-        expectSamePlace("panel", first.panel, panelTop(document.querySelector("main")));
-        expectSamePlace("agenda", first.card, box(document.querySelector(".overview-agenda")));
-        expectSamePlace("rail", railBox, box(real));
-        const landed = [...real.querySelectorAll("[data-rail-label]")].map((label) =>
-          box(label.parentElement!.querySelector("svg")),
-        );
-        expect(rows.length - 1).toBe(landed.length);
-        landed.forEach((row, i) => expectSamePlace(`rail row ${i}`, rows[i + 1]!, row));
-        expect(late()).toBeNull();
+  for (const [size, width, height, chosen] of WITH_CHOICES) {
+    it(`stands where the Overview lands, ${size}, ${chosen ?? "no choice made"}`, async () => {
+      await page.viewport(width, height);
+      if (chosen) localStorage.setItem("cire.host.rail", chosen);
+      open(OVERVIEW);
+      await document.fonts.ready;
+      const sampleRail = () => document.querySelector("[data-rail-sample]");
+      const parts = () => ({
+        panel: panelTop(late()),
+        card: box(late()?.querySelector(".overview-agenda")),
       });
-    }
+      const first = parts();
+      const railBox = box(sampleRail());
+      const bootBar = box(document.getElementById("boot-chrome"));
+      const rows = [...sampleRail()!.querySelectorAll("svg")].map(box);
 
+      answerSession();
+      await inDashboard();
+      await document.fonts.ready;
+      expect(box(document.querySelector("header"))[3]).toBe(bootBar[3]);
+      const second = parts();
+      expectSamePlace("panel, session answered", first.panel, second.panel);
+      expectSamePlace("agenda, session answered", first.card, second.card);
+
+      answerWeddings();
+      const real = await waitFor(() => {
+        const el = document.querySelector("[data-rail]");
+        expect(el).not.toBeNull();
+        return el!;
+      });
+      await document.fonts.ready;
+      expectSamePlace("panel", first.panel, panelTop(document.querySelector("main")));
+      expectSamePlace("agenda", first.card, box(document.querySelector(".overview-agenda")));
+      expectSamePlace("rail", railBox, box(real));
+      const landed = [...real.querySelectorAll("[data-rail-label]")].map((label) =>
+        box(label.parentElement!.querySelector("svg")),
+      );
+      expect(rows.length - 1).toBe(landed.length);
+      landed.forEach((row, i) => expectSamePlace(`rail row ${i}`, rows[i + 1]!, row));
+      expect(late()).toBeNull();
+    });
+  }
+
+  for (const [size, width, height] of SIZES) {
     it(`stands where the list lands, ${size}`, async () => {
       await page.viewport(width, height);
       open("#/weddings");

@@ -455,15 +455,17 @@ describe("the rail's wedding card", () => {
     return panel;
   };
 
-  it("draws the toggle's rule level with the rule under the sub-tabs", async () => {
-    await page.viewport(1280, 800);
-    mount();
-    await drawn();
-    await still();
-    const underToggle = box(document.querySelector("[data-rail] > div")!).bottom;
-    const underTabs = box(document.querySelector("[data-view-bar]")!).bottom;
-    expect(Math.abs(underToggle - underTabs)).toBeLessThan(0.5);
-  });
+  for (const width of [1280, 1440, 1920, 2560]) {
+    it(`draws the toggle's rule level with the rule under the sub-tabs, ${width}px`, async () => {
+      await page.viewport(width, 800);
+      mount();
+      await drawn();
+      await still();
+      const underToggle = box(document.querySelector("[data-rail] > div")!).bottom;
+      const underTabs = box(document.querySelector("[data-view-bar]")!).bottom;
+      expect(Math.abs(underToggle - underTabs)).toBeLessThan(0.5);
+    });
+  }
 
   it("gives a cut name whole, with its day, beside the card and clear of the toggle", async () => {
     await page.viewport(1280, 800);

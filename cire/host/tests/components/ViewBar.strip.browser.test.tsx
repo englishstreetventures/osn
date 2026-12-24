@@ -104,3 +104,60 @@ describe("the strips step up with the frame", () => {
     expect(height(screen.getByRole("button", { name: "Add a payment" }))).toBe(28);
   });
 });
+
+describe("what stands beside the strips", () => {
+  const sizes = [
+    { from: 1400, field: 13.12, corner: 14, row: 13.12, icon: 18, air: 8, button: 36 },
+    { from: 1440, field: 13.12, corner: 16, row: 13.12, icon: 18, air: 8, button: 36 },
+    { from: 1840, field: 14.08, corner: 18, row: 14.08, icon: 19, air: 9, button: 36 },
+    { from: 2480, field: 15.04, corner: 20, row: 15.04, icon: 20, air: 10, button: 40 },
+  ] as const;
+
+  it("steps the fields, the sidebar's rows and the top bar's buttons, and leaves the badge", async () => {
+    await page.viewport(2600, 900);
+    const shown = renderOrganiserPage({ module: "guests", sub: "rsvps" });
+    const frame = shown.container.firstElementChild as HTMLElement;
+    const search = await screen.findByRole("searchbox");
+    await document.fonts.ready;
+    const px = (el: Element, property: "fontSize" | "borderTopLeftRadius" | "paddingTop") =>
+      Number.parseFloat(getComputedStyle(el)[property]);
+    for (const step of sizes) {
+      frame.style.width = `${step.from}px`;
+      await expect
+        .poll(() => px(search, "borderTopLeftRadius"), { message: `corner at ${step.from}` })
+        .toBeCloseTo(step.corner, 1);
+      expect(px(search, "fontSize"), `field at ${step.from}`).toBeCloseTo(step.field, 1);
+      const row = document.querySelector("[data-rail] [aria-current=page]")!;
+      expect(px(row, "fontSize"), `row at ${step.from}`).toBeCloseTo(step.row, 1);
+      expect(px(row, "paddingTop"), `row at ${step.from}`).toBeCloseTo(step.air, 1);
+      expect(row.querySelector("svg")!.getBoundingClientRect().width).toBeCloseTo(step.icon, 1);
+      const jump = screen.getByRole("button", { name: "Search and jump to" });
+      expect(height(jump), `top bar button at ${step.from}`).toBe(step.button);
+      const badge = document.querySelector("header [data-badge-tip] *:not(:has(*))")!;
+      expect(px(badge, "fontSize"), `badge at ${step.from}`).toBeCloseTo(11.52, 1);
+    }
+  });
+
+  for (const [width, windowHeight] of [
+    [382, 580],
+    [594, 368],
+  ] as const) {
+    it(`keeps room for a focus ring over a stuck bar, ${width} by ${windowHeight}`, async () => {
+      await page.viewport(width, windowHeight);
+      renderOrganiserPage({ module: "guests", sub: "rsvps" });
+      const views = await screen.findByRole("tablist", { name: "Views" });
+      await document.fonts.ready;
+      const panel = document.querySelector<HTMLElement>('[class*="@container/panel"]')!;
+      const atRest = views.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+      expect(atRest, "nothing moves at rest").toBeCloseTo(0, 0);
+      panel.style.minHeight = "3000px";
+      window.scrollTo(0, 400);
+      await expect.poll(() => window.scrollY).toBe(400);
+      const over = Math.max(0, document.querySelector("header")!.getBoundingClientRect().bottom);
+      const air = views.getBoundingClientRect().top - over;
+      expect(air).toBeGreaterThanOrEqual(4);
+      expect(air).toBeLessThan(8);
+      window.scrollTo(0, 0);
+    });
+  }
+});

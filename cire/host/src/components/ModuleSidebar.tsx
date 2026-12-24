@@ -108,6 +108,9 @@ const railBox =
   "@2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start " +
   "short:sticky short:top-2 short:flex short:max-h-[calc(100svh-var(--top-bar-h)-1.25rem)] short:self-start";
 
+const railToggleBox =
+  "border-border short:hidden mb-2 flex h-[calc(var(--strip-h)+1rem+1px)] shrink-0 items-center border-b";
+
 const railRowText = "py-(--rail-row-py) text-(length:--rail-text)";
 
 const SCROLL_FADE_PX = 24;
@@ -918,7 +921,7 @@ export function RailSample() {
       data-rail-auto={choice === null ? "" : undefined}
       class={railBox}
     >
-      <div class="border-border short:hidden mb-2 shrink-0 border-b pb-2.5">
+      <div class={railToggleBox}>
         <div class="flex w-fit items-center px-3 py-2">
           <ModuleIcon icon={choice === "collapsed" ? PanelLeftOpen : PanelLeftClose} />
         </div>
@@ -1046,6 +1049,7 @@ export default function ModuleSidebar(props: {
   const collapsed = () => short() || (choice() === null ? cramped() : choice() === "collapsed");
   const [moved, setMoved] = createSignal(false);
   const [sliding, setSliding] = createSignal(false);
+  const [fitting, setFitting] = createSignal(false);
   const [cardOpen, setCardOpen] = createSignal(false);
   const railTips = () => collapsed() && !cardOpen();
   const navId = createUniqueId();
@@ -1137,7 +1141,7 @@ export default function ModuleSidebar(props: {
         <Show when={!collapsed() && count()}>
           {(c) => (
             <span class={`ml-auto flex shrink-0 ${moved() ? "rail-label" : ""}`}>
-              <RailCount text={c().shown} arrive={settled() && !sliding()} />
+              <RailCount text={c().shown} arrive={settled() && !sliding() && !fitting()} />
             </span>
           )}
         </Show>
@@ -1298,7 +1302,10 @@ export default function ModuleSidebar(props: {
     if (!narrowProbe || !crampedProbe || !shortProbe) return;
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver((entries) => {
+      setFitting(true);
       fitWindow();
+      flush();
+      setFitting(false);
       const box = entries.find((entry) => entry.target === narrowProbe)?.contentRect;
       if (!box) return;
       const shown = box.width > 0 || box.height > 0;
@@ -1321,7 +1328,7 @@ export default function ModuleSidebar(props: {
           sliding() ? "transition-[width] duration-(--dur-base) ease-(--ease-in-out)" : ""
         }`}
       >
-        <div class="border-border short:hidden mb-2 shrink-0 border-b pb-2.5">
+        <div class={railToggleBox}>
           <RailTip
             enabled={!cardOpen()}
             label={collapsed() ? "Expand sidebar" : "Collapse sidebar"}

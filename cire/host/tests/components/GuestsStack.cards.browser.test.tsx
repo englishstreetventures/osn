@@ -414,6 +414,44 @@ describe("the editor's cards draw near the screen", () => {
     });
   }
 
+  const columnOf = (bar: HTMLElement) => {
+    const panel = rect(document.querySelector('[class*="@container/panel"]')!);
+    const words = rect(within(bar).getByText(/You have unsaved changes\.|before saving\./));
+    const last = rect(within(bar).getByRole("button", { name: "Save changes" }));
+    return {
+      panel: [Math.round(panel.left), Math.round(panel.right)],
+      bar: [Math.round(words.left), Math.round(last.right)],
+    };
+  };
+
+  it("at 2200: the save bar follows the panel when the sidebar moves it without resizing it", async () => {
+    await page.viewport(2200, 900);
+    render({ module: "guests", sub: "edit" });
+    await loaded("edit");
+    setField(cards()[0]!.querySelector<HTMLInputElement>("input[aria-label='Nickname']")!, "Bee");
+    const bar = await barUp();
+    const open = columnOf(bar);
+    expect(open.bar, "beside an open sidebar").toEqual(open.panel);
+    await userEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    await expect.poll(() => rect(document.querySelector("[data-rail]")!).width).toBeLessThan(50);
+    await whenStill();
+    const collapsed = columnOf(bar);
+    expect(collapsed.bar, "beside the icons").toEqual(collapsed.panel);
+    expect(open.panel[0]! - collapsed.panel[0]!).toBeGreaterThan(50);
+    localStorage.clear();
+  });
+
+  it("at 1920: the events editor's save bar stands in the panel's column too", async () => {
+    await page.viewport(1920, 900);
+    render({ module: "events", sub: "edit" });
+    const add = await screen.findByRole("button", { name: /^Add (an )?event/ });
+    await userEvent.click(add);
+    const bar = await barUp();
+    await whenStill();
+    const stands = columnOf(bar);
+    expect(stands.bar).toEqual(stands.panel);
+  });
+
   it("at 1280×400: Fix 1 error on the last guest of a tall card shows that guest, not the card's top", async () => {
     await page.viewport(1280, 400);
     render({ module: "guests", sub: "edit" });

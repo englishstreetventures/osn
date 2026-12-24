@@ -18,32 +18,43 @@ export const CLEAR_OF_SAVE_BAR =
  * grows. Make it where the bar is made, in the branch that draws it, so the
  * observer and the property end with the bar.
  *
- * On the bar it writes how far in from each edge that box stands
- * (`--save-bar-start`, `--save-bar-end`), so a bar as wide as the window holds
- * its words and buttons over the rows they save (`save-bar-column` in
- * `global.css`). The rail is watched too: on some widths collapsing it moves
- * the page without resizing it.
+ * With `column`, a bar as wide as the window also learns how far in from each
+ * edge that box stands (`--save-bar-start`, `--save-bar-end`), so it holds its
+ * words and buttons over the rows they save (`save-bar-column` in
+ * `global.css`). The box and the rail are watched for it: on some widths
+ * collapsing the rail moves the page without resizing it.
  */
 export function saveBarHeight(
   target: (bar: HTMLElement) => HTMLElement,
+  options: { column?: boolean } = {},
 ): (bar: HTMLElement) => void {
   let stop: (() => void) | undefined;
   onCleanup(() => stop?.());
   return (bar) => {
     const box = target(bar);
+    const last = new Map<string, string>();
+    const set = (el: HTMLElement, property: string, px: number) => {
+      const value = `${px}px`;
+      if (last.get(property) === value) return;
+      last.set(property, value);
+      el.style.setProperty(property, value);
+    };
     const write = () => {
       const at = bar.getBoundingClientRect();
-      const rows = box.getBoundingClientRect();
-      box.style.setProperty("--save-bar-h", `${at.height}px`);
-      bar.style.setProperty("--save-bar-start", `${Math.max(0, rows.left - at.left)}px`);
-      bar.style.setProperty("--save-bar-end", `${Math.max(0, at.right - rows.right)}px`);
+      const rows = options.column ? box.getBoundingClientRect() : undefined;
+      set(box, "--save-bar-h", at.height);
+      if (!rows) return;
+      set(bar, "--save-bar-start", Math.max(0, rows.left - at.left));
+      set(bar, "--save-bar-end", Math.max(0, at.right - rows.right));
     };
     queueMicrotask(write);
     const observer = new ResizeObserver(write);
-    const rail = document.querySelector("[data-rail]");
-    if (rail) observer.observe(rail);
-    observer.observe(box);
     observer.observe(bar, { box: "border-box" });
+    if (options.column) {
+      const rail = document.querySelector("[data-rail]");
+      if (rail) observer.observe(rail);
+      observer.observe(box);
+    }
     stop = () => {
       observer.disconnect();
       box.style.removeProperty("--save-bar-h");

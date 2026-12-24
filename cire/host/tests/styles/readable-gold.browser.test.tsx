@@ -217,6 +217,61 @@ for (const theme of THEMES) {
       ]).toEqual([theme, []]);
     });
 
+    it("reads the overview strip's day, counts, way to the month and failure", async () => {
+      document.documentElement.dataset.theme = theme;
+      await page.viewport(390, 800);
+      const replies = {
+        events: [
+          {
+            id: "e1",
+            name: "Ceremony",
+            invited: 10,
+            attending: 6,
+            declined: 2,
+            maybe: 1,
+            responded: 9,
+            noResponse: 1,
+          },
+        ],
+      };
+      const settings = { wedding: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null } };
+      const guests = [{ guestId: "g", familyId: "fam_a", familyName: "Al", firstName: "Al" }];
+      const strip = async (words: string | RegExp) => {
+        const found = await vi.waitFor(() => {
+          const at = [...document.querySelectorAll<HTMLElement>("[data-overview-strip]")].find(
+            (el) => el.closest("[data-skeleton-outline]") === null,
+          );
+          if (!at) throw new Error("no strip yet");
+          return within(at).getByText(words);
+        });
+        expect(found.getBoundingClientRect().height).toBeGreaterThan(0);
+        return found;
+      };
+      routeFetch(authFetch, {
+        events: [{ id: "e1", name: "Ceremony", startAt: todayAtNoon() }],
+        guests,
+        rsvps: replies,
+        settings,
+      });
+      const { unmount } = renderOrganiserPage({ module: "overview", sub: "" });
+      const drawn = {
+        today: await strip("today"),
+        event: await strip("Ceremony"),
+        attending: await strip("6"),
+        replied: await strip(/of 10 replied/),
+      };
+      expect([theme, unreadable(drawn)]).toEqual([theme, []]);
+      unmount();
+      __resetEventsCache();
+      routeFetch(authFetch, { events: [], guests, rsvps: replies, settings });
+      renderOrganiserPage({ module: "overview", sub: "" });
+      const month = {
+        "no month": await strip("No wedding month yet"),
+        "set the month": await strip("Set the month"),
+      };
+      expect([theme, unreadable(month)]).toEqual([theme, []]);
+    });
+
     it("reads the getting-started count and a step's number", async () => {
       document.documentElement.dataset.theme = theme;
       routes.value = {

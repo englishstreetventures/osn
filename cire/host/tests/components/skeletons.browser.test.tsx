@@ -363,7 +363,11 @@ const HOLLOW: Record<string, Hollow> = {
 };
 HOLLOW["questions, phone"] = { ...HOLLOW.questions!, width: 390 };
 HOLLOW["households, narrow"] = { ...HOLLOW.households!, width: 900, barCount: false };
-HOLLOW["overview, phone"] = { ...HOLLOW.overview!, width: 390 };
+HOLLOW["overview, phone"] = {
+  ...HOLLOW.overview!,
+  width: 390,
+  stack: (root) => root.querySelector("[data-overview-strip]"),
+};
 HOLLOW["households, phone"] = {
   ...HOLLOW.households!,
   width: 390,
@@ -508,6 +512,7 @@ describe("loading placeholders", () => {
             lines.length === linesLoading.length &&
             lines.every(
               (line, i) =>
+                line.height > 0 &&
                 Math.abs(line.top - linesLoading[i]!.top) <= 2 &&
                 Math.abs(line.height - linesLoading[i]!.height) <= 2,
             ),

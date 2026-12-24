@@ -695,6 +695,37 @@ describe("the collapsed rail at desktop width", () => {
     await expect.poll(() => width(rail())).toBe(EXPANDED);
   });
 
+  it("fades nothing when the window opens or collapses it, even after a press", async () => {
+    await page.viewport(1280, 800);
+    await ready(renderPage());
+    await slide(COLLAPSED);
+    await slide(EXPANDED);
+    const arriving = () =>
+      [...rail().querySelectorAll("*")].flatMap((el) =>
+        el
+          .getAnimations()
+          .map((animation) => (animation as CSSAnimation).animationName)
+          .filter((name) => name !== undefined && name !== ""),
+      );
+    await expect.poll(arriving).toEqual([]);
+    const seen = new Set<string>();
+    const watch = (event: AnimationEvent) => {
+      if (rail().contains(event.target as Node)) seen.add(event.animationName);
+    };
+    document.addEventListener("animationstart", watch, true);
+    try {
+      await page.viewport(1100, 800);
+      await expect.poll(() => width(rail())).toBe(COLLAPSED);
+      await page.viewport(1300, 800);
+      await expect.poll(() => width(rail())).toBe(EXPANDED);
+      await nextFrame();
+      await nextFrame();
+      expect([...seen]).toEqual([]);
+    } finally {
+      document.removeEventListener("animationstart", watch, true);
+    }
+  });
+
   it("shows labels on a wedding with no locked module", async () => {
     await page.viewport(1280, 800);
     await ready(renderPage(12, "crimson"));

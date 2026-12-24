@@ -219,3 +219,73 @@ describe("the wedding card's room in a phone's landscape window", () => {
     expect(room()).toBe(108);
   });
 });
+
+describe("the open module's row in a short rail", () => {
+  const inScroller = () => {
+    const box = document.querySelector("[data-rail-scroll]")!.getBoundingClientRect();
+    const row = rail().querySelector("[aria-current=page]")!.getBoundingClientRect();
+    return row.height > 0 && row.top >= box.top - 0.5 && row.bottom <= box.bottom + 0.5;
+  };
+
+  for (const module of ["guests", "seating", "invite", "registry"] as const) {
+    it(`is scrolled into view: ${module}`, async () => {
+      await open(594, 368, module);
+      await expect.poll(railWidth).toBe(ICONS);
+      await expect.poll(inScroller).toBe(true);
+    });
+  }
+
+  it("is scrolled into view when the module changes", async () => {
+    const shown = await open(594, 368, "overview");
+    await expect.poll(inScroller).toBe(true);
+    shown.setModule("registry");
+    await expect
+      .poll(() => rail().querySelector("[aria-current=page]")?.textContent)
+      .toContain("Registry");
+    await expect.poll(inScroller).toBe(true);
+  });
+});
+
+describe("either side of the short window's lines", () => {
+  const toggle = () => screen.queryByRole("button", { name: /^(Expand|Collapse) sidebar$/ });
+
+  for (const [width, height] of [
+    [844, 390],
+    [932, 430],
+    [932, 447],
+  ] as const) {
+    it(`is a phone held sideways at ${width} by ${height}`, async () => {
+      localStorage.setItem(RAIL_PREFERENCE_KEY, "expanded");
+      await open(width, height, "settings");
+      await expect.poll(railWidth).toBe(ICONS);
+      expect(toggle()).toBeNull();
+      expect(document.querySelector("header")!.getBoundingClientRect().height).toBeCloseTo(49, 0);
+      expect(rail().getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight);
+      await expect.poll(() => document.querySelector("nav[data-tab-bar]")).toBeNull();
+    });
+  }
+
+  it("is not one a pixel taller, at 932 by 448", async () => {
+    await open(932, 448, "settings");
+    await expect.poll(railWidth).toBe(ICONS);
+    expect(toggle()).not.toBeNull();
+    expect(document.querySelector("header")!.getBoundingClientRect().height).toBeCloseTo(65, 0);
+  });
+});
+
+describe("the wedding card on an unfolded phone", () => {
+  it("is there, unseen, and the Tab key passes it by", async () => {
+    await open(951, 585, "overview");
+    await expect.poll(railWidth).toBe(ICONS);
+    const card = await vi.waitFor(() => {
+      const el = document.querySelector<HTMLElement>("[data-rail-card]");
+      if (!el) throw new Error("no card");
+      return el;
+    });
+    expect(card.offsetHeight).toBe(0);
+    screen.getByRole("button", { name: "Expand sidebar" }).focus();
+    await userEvent.keyboard("{Tab}");
+    expect(document.activeElement?.textContent).toContain("Overview");
+    expect(document.activeElement?.closest("nav")).not.toBeNull();
+  });
+});

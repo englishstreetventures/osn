@@ -7,11 +7,11 @@
  * screen in front of the organiser, not about the wedding on it. A second tab
  * picks a change up the next time it loads; nothing listens for `storage`.
  *
- * Storage is best-effort, and every failure reads as no choice made. A page with no storage throws a `TypeError` on the call;
- * private-mode Safari throws on `setItem`; a browser with site data blocked
- * throws on reaching `localStorage` at all. Each access sits inside a `try`,
- * which catches all three, rather than behind a `typeof` guard, which stops
- * only the first.
+ * Storage is best-effort, and every failure reads as no choice made. A page
+ * with no storage throws a `TypeError` on the call; private-mode Safari throws
+ * on `setItem`; a browser with site data blocked throws on reaching
+ * `localStorage` at all. Each access sits inside a `try`, which catches all
+ * three, rather than behind a `typeof` guard, which stops only the first.
  */
 
 export const RAIL_PREFERENCE_KEY = "cire.host.rail";
