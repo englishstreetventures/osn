@@ -389,6 +389,15 @@ it("shows the month chosen, and the one focused, in a contrast theme", async () 
   expect(getComputedStyle(chosen, "::after").outlineStyle).toBe("solid");
 });
 
+it("keeps the picture's own colours in a contrast theme, and runs it out into the page", async () => {
+  onTestFinished(() => commands.emulateMedia({ forcedColors: "none" }));
+  await commands.emulateMedia({ forcedColors: "active" });
+  open("month", { country: "GB", weddingMonth: `${YEAR}-06` });
+  await question("When is it?");
+  expect(getComputedStyle(part("sc-scene")).forcedColorAdjust).toBe("none");
+  expect(getComputedStyle(frame()).getPropertyValue("--page")).toBe("Canvas");
+});
+
 const keyboardOver = () => {
   const seen = Object.assign(new EventTarget(), {
     height: innerHeight,
@@ -448,6 +457,9 @@ describe("a window with little height", () => {
     const bottom =
       getComputedStyle(foot).position === "sticky" ? height - box(foot).height : height;
     expect(bottom - top).toBeGreaterThanOrEqual(120);
+    const veil = getComputedStyle(part("sc-head"), "::before");
+    expect(parseFloat(veil.height)).toBeLessThanOrEqual(box(part("sc-stage")).height);
+    expect(veil.maskImage).toMatch(/^linear-gradient\(.* 55%, rgba\(0, 0, 0, 0\)\)$/);
     budget.focus();
     expect(box(budget).top).toBeGreaterThanOrEqual(top);
     expect(box(budget).bottom).toBeLessThanOrEqual(bottom);

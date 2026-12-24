@@ -256,8 +256,11 @@
   height: var(--band);
 }
 
+/* It covers the words whole and is gone by the strip's foot, so no edge of it crosses the card. */
 [data-setup][data-tight] .sc-head::before {
   inset: 0;
+  height: var(--band);
+  mask-image: linear-gradient(#000 55%, transparent);
 }
 
 [data-setup][data-tight] .sc-ask {
@@ -1492,6 +1495,17 @@
 }
 
 @media (forced-colors: active) {
+  /* A picture keeps its own colours, as a photograph does: a system ground behind each word would cut the card up. */
+  .sc-scene {
+    forced-color-adjust: none;
+  }
+
+  /* Its edges run out into the page, which is the system's here. */
+  [data-setup]:is([data-hue], :not([data-hue])),
+  .sc-scene .sc-glow[data-month] {
+    --page: Canvas;
+  }
+
   .sc-mo[data-chosen] {
     outline: 3px solid Highlight;
   }

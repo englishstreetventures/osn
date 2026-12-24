@@ -3333,7 +3333,9 @@ leaves the plain cloth.
   row of capitals.
 - **Its own colours.** The paper, the wax, the cloths and the shade are literal
   colours, as the paper sheet's are (§5): they are things, not parts of the
-  interface. Each has a light and a dark form.
+  interface. Each has a light and a dark form, which a contrast theme keeps, as
+  it keeps a photograph's; there the picture's edges run out into the system's
+  own ground.
 - **Contrast.** Every word over the picture is held at 4.5:1 in both themes, in the
   light of every month a test opens. The foil "&" between the names is the one
   exception, at 3.2 to 3.7 on the card: it is ornament, 3:1 its floor, and the
