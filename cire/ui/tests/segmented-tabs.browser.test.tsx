@@ -406,4 +406,20 @@ describe("a strip that scrolls", () => {
     expect(width("Five")).toBeLessThanOrEqual(width("Four"));
     expect(width("Narrow")).toBeLessThan(width("Five"));
   });
+
+  it("shows the start of a choice wider than its strip", async () => {
+    render(() => <Strip scroll width="80px" initial="story" />);
+    await settle();
+    const tab = screen.getByRole("tab", { name: "Our story" });
+    const start = () => {
+      const strip = tab.closest("[role=tablist]")!.parentElement!.getBoundingClientRect();
+      const box = tab.getBoundingClientRect();
+      expect(box.width).toBeGreaterThan(strip.width - 8);
+      return Math.round(box.left - strip.left);
+    };
+    expect(start()).toBe(4);
+    screen.getByRole("tab", { name: "Welcome" }).focus({ preventScroll: true });
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(start()).toBe(4);
+  });
 });

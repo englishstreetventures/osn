@@ -67,7 +67,8 @@ import { createSlidingPill } from "./lib/sliding-pill";
  *
  * `scroll` keeps the strip on one row and lets it scroll sideways inside its
  * box, with room for the focus ring and no scrollbar; the chosen choice, and
- * one the arrows reach, are scrolled into the strip, never the page.
+ * one the arrows reach, are scrolled into the strip, never the page. A choice
+ * wider than the strip shows its start.
  *
  * `class` is for the strip's place in its row only: `shrink-0`, `mr-auto`,
  * `max-w-full`, `min-w-0`, and with `scroll`, `flex`, where the strip's line box
@@ -153,7 +154,7 @@ export default function SegmentedTabs<V extends string>(props: SegmentedTabsProp
     if (!props.scroll || !scroller || !el) return;
     const view = scroller.getBoundingClientRect();
     const box = el.getBoundingClientRect();
-    if (box.left < view.left + REVEAL_INSET) {
+    if (box.left < view.left + REVEAL_INSET || box.width > view.width - 2 * REVEAL_INSET) {
       scroller.scrollLeft -= view.left + REVEAL_INSET - box.left;
     } else if (box.right > view.right - REVEAL_INSET) {
       scroller.scrollLeft += box.right - (view.right - REVEAL_INSET);
