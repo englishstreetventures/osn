@@ -507,14 +507,14 @@ Neither request's CPU time is measured: read the `cpuTime` of `POST /upgrade/ses
 
 | One send | D1 calls | Statements, counted singly | Rows read | Rows written | CPU, median | CPU, most |
 |---|---|---|---|---|---|---|
-| 100 asked to confirm | 3 | 7 | 7,304 | 1,703 | 7 ms | 45 ms |
-| 200 asked to confirm | 4 | 12 | 14,612 | 3,404 | 12 ms | 14 ms |
-| 1,000 asked to confirm | 12 | 52 | 73,080 | 17,012 | 50 ms | 64 ms |
-| 100 mailed | 3 | 6 | 4,304 | 1,103 | 4 ms | 7 ms |
-| 200 mailed | 4 | 10 | 8,610 | 2,204 | 8 ms | 17 ms |
-| 1,000 mailed | 12 | 42 | 43,060 | 11,012 | 39 ms | 48 ms |
+| 100 asked to confirm | 3 | 7 | 7,404 | 1,703 | 10 ms | 25 ms |
+| 200 asked to confirm | 4 | 12 | 14,812 | 3,404 | 12 ms | 14 ms |
+| 1,000 asked to confirm | 12 | 52 | 74,081 | 17,012 | 51 ms | 59 ms |
+| 100 mailed | 3 | 6 | 4,404 | 1,103 | 5 ms | 8 ms |
+| 200 mailed | 4 | 10 | 8,810 | 2,204 | 8 ms | 17 ms |
+| 1,000 mailed | 12 | 42 | 44,060 | 11,012 | 37 ms | 39 ms |
 
-*Measured 2026-12-24 — `bun cire/api/tests/workerd/guest-comms-send.measure.ts`, on workerd with a stubbed Resend (Apple M2 Pro, 7 runs a row, compatibility date as cire-api's). CPU is the Worker's own, from a V8 profile, without D1's SQLite, which runs in the same process here and not on Cloudflare; a gap between samples is counted as waiting, so a short stall reads as a wait. Cloudflare's machines are not this one: read the figures as a scale, not a bill. The calls for 1,000 are also pinned by "D1 asks 1,000 unsubscribed addresses in 12 D1 calls and 10 keyed batches" in `cire/api/tests/db/d1-integration.test.ts` (`bun run --cwd cire/api test:d1`).*
+*Measured 2026-12-25 — `bun cire/api/tests/workerd/guest-comms-send.measure.ts`, on workerd with a stubbed Resend (Apple M2 Pro, 7 runs a row, compatibility date as cire-api's). CPU is the Worker's own, from a V8 profile, without D1's SQLite, which runs in the same process here and not on Cloudflare; a gap between samples is counted as waiting, so a short stall reads as a wait. Cloudflare's machines are not this one: read the figures as a scale, not a bill. The calls for 1,000 are also pinned by "D1 asks 1,000 unsubscribed addresses in 12 D1 calls and 10 keyed batches" in `cire/api/tests/db/d1-integration.test.ts` (`bun run --cwd cire/api test:d1`).*
 
 - **CPU is what stops it on dev.** Workers Free allows 10 ms an invocation ([limits](https://developers.cloudflare.com/workers/platform/limits/), re-verify): a send of 1,000 takes four to five times that, and the first send in a fresh isolate passes it at 100. A caller on dev passes `households` in slices, one request each, of 100 addresses or fewer.
 - **Rows written** count each index entry: 11 for an address mailed (a log row, its key and two indexes, the settle, and the day's two counts for the mailbox, each with its key and an index) and 17 for one asked (one log row and the ask's row with its key more). The first notice or email on a later day deletes those counts. With delivery off a send still writes its log, 4 and 8. Dev's 100,000 rows a day, shared by every database on the account, is 5 sends of 1,000 asks, 9 of 1,000 emails, or 12 of asks with delivery off, so a route that calls `send` needs a limiter that counts sends with delivery off too.
