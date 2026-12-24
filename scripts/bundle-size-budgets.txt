@@ -312,7 +312,10 @@ cire/invites   worker  238213 15900   # measured shared 238613, atelier 14375, g
 # registers three read-only WebMCP tools, picks and narrows their answers and words what they say. It adds no dependency;
 # webmcp-types is types alone. The line before it held 692778 B. Measured with main at 87021d49e, which was not built on
 # its own, so main's own changes since that line are in the 4069 B too. The threshold is the measured total.
-cire/host      static  696847   # measured 696847
+# cire/host is then raised by 2845 B (englishstreetventures/osn#3126, 2026-12-24). That branch adds 296 B of it: an
+# enquiry's messages drawn hollow while they are read. Its base, main at 4eea6abd7, measured 699396 B on this machine,
+# 2549 B over the line above. The threshold is the measured total.
+cire/host      static  699692   # measured 699692
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -362,10 +365,10 @@ cire/host      static  696847   # measured 696847
 # cire/vendor is then raised by 1139 B for the same details (englishstreetventures/osn#3024, 2026-12-24): the box on
 # an enquiry, the line in the inbox row, and the module that words them. It adds no dependency. Its base, main at
 # 152100791, measured the line above on this machine. The threshold is the measured total.
-# cire/vendor is then raised by 2047 B (englishstreetventures/osn#3126, 2026-12-24). That branch adds 1911 B of it:
+# cire/vendor is then raised by 2016 B (englishstreetventures/osn#3126, 2026-12-24). That branch adds 1880 B of it:
 # the hollow messages, with SkeletonOutline's script and classes, which this portal did not draw before. It adds no
-# dependency. Its base, main at 8e1303c8f, measured 220112 B on this machine. The threshold is the measured total.
-cire/vendor    static  222023   # measured 222023
+# dependency. Its base, main at 4eea6abd7, measured 220112 B on this machine. The threshold is the measured total.
+cire/vendor    static  221992   # measured 221992
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
