@@ -9,15 +9,17 @@ vi.mock("@shared/toast", () => ({ toast: { success, error: failure } }));
 
 import EnquireDialog from "../../src/components/EnquireDialog";
 import { __resetEnquiriesCache } from "../../src/lib/enquiries-store";
-import { nextSendWords } from "../../src/lib/next-send";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { enquiryRow } from "../test-support/vendor-budget-server";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-const nextAt = new Date(Date.now() + 3 * 3_600_000).toISOString();
-const later = nextSendWords(nextAt, Date.now());
-const LIMIT = `You've sent 20 enquiries in the last 24 hours. You can send the next one ${later}.`;
-const RECENT = `It's too soon to write to this vendor again. You can send your enquiry ${later}.`;
+const NOW = new Date(2027, 1, 3, 10, 0);
+const nextAt = new Date(2027, 1, 3, 13, 0).toISOString();
+const LIMIT =
+  "You've sent 20 enquiries in the last 24 hours. You can send the next one today at 1:00 pm.";
+const RECENT =
+  "It's too soon to write to this vendor again. You can send your enquiry today at 1:00 pm.";
+const BY_EMAIL = "This vendor replies by email and will receive your email address.";
 const limited = () => json({ error: "enquiry_limit", limit: 20, nextAt }, 429);
 const recent = () => json({ error: "enquired_recently", nextAt }, 409);
 const accepted = () => json({ enquiry: enquiryRow(), created: true }, 201);
@@ -26,6 +28,7 @@ let sends: (() => Response | Promise<Response>)[];
 let byEmail = false;
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: NOW });
   sends = [];
   byEmail = false;
   authFetch.mockImplementation(async (url: string) => {
@@ -40,6 +43,7 @@ afterEach(() => {
   __resetEnquiriesCache();
   __resetVendorsCache();
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 
 const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Your message" });
@@ -106,11 +110,33 @@ describe("an enquiry refused until later", () => {
     byEmail = true;
     sends = [recent];
     open();
-    await screen.findByText(/replies by email/);
+    const standing = await screen.findByText(BY_EMAIL);
+    fireEvent.click(sendButton());
+    const refusal = await screen.findByRole("alert");
+    expect(refusal.textContent).toBe(RECENT);
+    expect(standing.isConnected).toBe(true);
+    expect(standing.textContent).toBe(BY_EMAIL);
+    const described = box()
+      .getAttribute("aria-describedby")!
+      .split(" ")
+      .map((id) => document.getElementById(id));
+    for (const said of [standing, refusal]) {
+      expect(described.some((el) => el?.contains(said))).toBe(true);
+    }
+  });
+
+  it("asks for no second send in the email line while the next one must wait", async () => {
+    sends = [() => json({ error: "replies_by_email" }, 409), limited];
+    open();
     fireEvent.click(sendButton());
     expect((await screen.findByRole("alert")).textContent).toBe(
-      `${RECENT} This vendor replies by email and will receive your email address.`,
+      `${BY_EMAIL} Send again to go ahead.`,
     );
+    fireEvent.click(sendButton());
+    const refusal = await screen.findByText(LIMIT);
+    expect(screen.getAllByRole("alert")).toEqual([refusal]);
+    expect(screen.getByText(BY_EMAIL)).toBeTruthy();
+    expect(screen.queryByText(/Send again/)).toBeNull();
   });
 
   it("says it in a toast once the dialog is gone", async () => {
@@ -134,6 +160,27 @@ describe("an enquiry refused until later", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
     answer(limited());
     await waitFor(() => expect(failure).toHaveBeenCalledWith(LIMIT));
+  });
+});
+
+describe("a send that moves an earlier email enquiry", () => {
+  it.each([
+    ["has opened", "chat_1", "Your enquiry is now a conversation in Cire"],
+    [
+      "is still to open",
+      null,
+      "Your enquiry moves to a conversation in Cire, usually within a day",
+    ],
+  ])("says so when the conversation %s", async (_label, zapChatId, words) => {
+    authFetch.mockImplementation(async (url: string) =>
+      url.endsWith("/reach")
+        ? json({ listing: {}, sharing: { enquired: "can_move", events: [] } })
+        : json({ enquiry: enquiryRow({ zapChatId, emailed: true }), created: false }, 201),
+    );
+    open();
+    await screen.findByText(/isn't sent/);
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(success).toHaveBeenCalledWith(words));
   });
 });
 

@@ -263,6 +263,43 @@ describe("EnquiryThread", () => {
     });
   });
 
+  describe("a first message emailed to a vendor whose conversation has not opened", () => {
+    const EMAILED = "We've emailed your message to Blue Roses.";
+    const kept = [msg({ id: "pending", body: "Are you free in March?" })];
+    const moved = enquiry({ zapChatId: null, quotedMinor: null, emailed: true });
+    const line = () => screen.queryByText(/We've emailed/);
+    const box = () => screen.queryByPlaceholderText(/write a reply/i);
+
+    it("says the vendor has it by email and when the couple can write again, in place of the reply box", () => {
+      render(() => <EnquiryThread {...base} enquiry={moved} messages={kept} />);
+      expect(line()?.textContent).toBe(
+        `${EMAILED} You can write again here once the conversation opens, usually within a day.`,
+      );
+      expect(screen.queryByText(/hasn't reached/)).not.toBeInTheDocument();
+      expect(box()).not.toBeInTheDocument();
+      expect(
+        screen.getByText("Are you free in March?").closest("[data-message-id]"),
+      ).not.toHaveTextContent(/not delivered yet/);
+    });
+
+    it("tells a co-host who can only look that it was emailed, and nothing about writing", () => {
+      render(() => <EnquiryThread {...base} enquiry={moved} messages={kept} canEdit={false} />);
+      expect(line()?.textContent).toBe(EMAILED);
+    });
+
+    it("gives way to the reply box once the conversation opens", () => {
+      render(() => (
+        <EnquiryThread
+          {...base}
+          enquiry={{ ...moved, zapChatId: "chat_1" }}
+          messages={[msg({ id: "msg_1" })]}
+        />
+      ));
+      expect(box()).toBeInTheDocument();
+      expect(line()).not.toBeInTheDocument();
+    });
+  });
+
   describe("an enquiry sent by email", () => {
     const stored = [msg({ id: "pending", body: "Are you free in March?" })];
     const emailed = (o: Partial<EnquiryListItem>) =>

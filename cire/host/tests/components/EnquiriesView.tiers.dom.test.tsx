@@ -15,7 +15,13 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 
 import EnquiriesView from "../../src/components/EnquiriesView";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
+import { __resetDirectoryCache, hasLeftWedding } from "../../src/lib/directory-store";
 import { __resetEnquiriesCache, type EnquiryListItem } from "../../src/lib/enquiries-store";
+import {
+  __resetVendorsCache,
+  hasCachedVendors,
+  setCachedVendors,
+} from "../../src/lib/vendors-store";
 import { enquiryRow, NO_BUDGET } from "../test-support/vendor-budget-server";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -45,6 +51,7 @@ beforeEach(() => {
     if (pathname.endsWith("/reach")) return reach();
     if (pathname.endsWith("/move")) return move();
     if (pathname.endsWith("/budget")) return json(NO_BUDGET);
+    if (pathname.endsWith("/vendors")) return json({ vendors: [] });
     if (pathname.endsWith("/messages")) return json({ messages: [], ended: false });
     if (pathname.endsWith("/enquiries")) return json({ enquiries: rows, nextCursor: null });
     throw new Error(`unexpected ${init?.method ?? "GET"} ${pathname}`);
@@ -54,7 +61,9 @@ afterEach(() => {
   cleanup();
   resetToasts();
   __resetBudgetCache();
+  __resetDirectoryCache();
   __resetEnquiriesCache();
+  __resetVendorsCache();
   vi.clearAllMocks();
 });
 
@@ -186,6 +195,32 @@ describe("the move of an email enquiry to a conversation", () => {
     expect(await row()).toBeTruthy();
   });
 
+  it.each([
+    [true, /^We've emailed your message to Rosewood Barn\./],
+    [false, /^Your message hasn't reached Rosewood Barn yet\./],
+  ])(
+    "says that the conversation is still to open when it is, emailed: %s",
+    async (emailed, note) => {
+      const waiting = { ...MOVED, zapChatId: null, emailed };
+      rows = [{ ...BY_EMAIL, emailed }];
+      move = () => {
+        rows = [waiting];
+        return json({ enquiry: waiting, created: false }, 201);
+      };
+      show();
+      await openThread();
+      const button = await moveButton();
+      button.focus();
+      fireEvent.click(button);
+      expect(await screen.findByText(note)).toBeTruthy();
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(toasts().map((t) => t.message)).toEqual([
+        "Your enquiry moves to a conversation in Cire, usually within a day",
+      ]);
+      await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    },
+  );
+
   it("sends one move however often it is pressed, and keeps focus on the button", async () => {
     let answer: (res: Response) => void = () => {};
     move = () => new Promise((resolve) => (answer = resolve));
@@ -218,6 +253,61 @@ describe("the move of an email enquiry to a conversation", () => {
     expect(document.activeElement).not.toBe(document.body);
     expect(toasts()).toEqual([]);
   });
+
+  it("announces that nothing changed as it lands, and not when the thread is opened again", async () => {
+    move = () => json({ enquiry: BY_EMAIL, created: false }, 201);
+    show();
+    await openThread();
+    fireEvent.click(await moveButton());
+    expect((await screen.findByRole("alert")).textContent).toBe(UNCHANGED);
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(screen.queryByText(UNCHANGED)).toBeNull());
+    await openThread();
+    expect(await screen.findByText(UNCHANGED)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not announce that nothing changed when it landed on another thread", async () => {
+    let answer: (res: Response) => void = () => {};
+    move = () => new Promise((resolve) => (answer = resolve));
+    rows = [
+      { ...BY_EMAIL, lastMessageAt: 2 },
+      enquiryRow({ id: "enq_2", vendorName: "Quiet Quartet", zapChatId: "chat_2" }),
+    ];
+    show();
+    await openThread();
+    fireEvent.click(await moveButton());
+    await openThread(/Quiet Quartet/);
+    answer(json({ enquiry: BY_EMAIL, created: false }, 201));
+    await settle();
+    await openThread();
+    expect(await screen.findByText(UNCHANGED)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    ["and reads no vendors on a plan without the list", true, 0],
+    ["and reads the vendors again on Crimson", false, 1],
+  ])(
+    "takes the listing out of the wedding when it has no such enquiry, %s",
+    async (_label, listLocked, reads) => {
+      setCachedVendors("wed_1", []);
+      move = () => {
+        rows = [];
+        return json({ error: "enquiry_not_found" }, 404);
+      };
+      show({ listLocked });
+      await openThread();
+      const button = await moveButton();
+      expect(hasLeftWedding("wed_1", "dv_1")).toBe(false);
+      fireEvent.click(button);
+      expect(await screen.findByText("No enquiries yet")).toBeTruthy();
+      expect(hasLeftWedding("wed_1", "dv_1")).toBe(true);
+      await settle();
+      expect(asked("/vendors")).toHaveLength(reads);
+      expect(hasCachedVendors("wed_1")).toBe(!listLocked);
+    },
+  );
 
   it("reads the list again when the wedding has no such enquiry, and the thread goes", async () => {
     move = () => {

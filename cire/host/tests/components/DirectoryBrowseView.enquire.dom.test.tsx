@@ -127,6 +127,28 @@ describe("Browse on a plan without the vendor list", () => {
     expect(asked().filter((path) => path.endsWith("/directory"))).toHaveLength(1);
   });
 
+  it.each([
+    ["the wedding has sent its 20 for the day", { error: "enquiry_limit", limit: 20 }, 429],
+    ["the wedding wrote to this vendor within the day", { error: "enquired_recently" }, 409],
+  ])("still offers Enquire after a refused send, when %s", async (_label, body, status) => {
+    const nextAt = new Date(Date.now() + 3 * 3_600_000).toISOString();
+    sent = () => json({ ...body, nextAt }, status);
+    show();
+    const acme = await openListing();
+    fireEvent.click(acme.getByRole("button", { name: "Enquire with Acme Venue" }));
+    const composer = within(await screen.findByRole("dialog", { name: "Enquire with Acme Venue" }));
+    fireEvent.input(composer.getByRole("textbox", { name: "Your message" }), {
+      target: { value: "Are you free in March?" },
+    });
+    fireEvent.click(composer.getByRole("button", { name: "Send" }));
+    await composer.findByRole("alert");
+    fireEvent.click(composer.getByRole("button", { name: "Cancel" }));
+    for (const place of [acme, await card()]) {
+      expect(place.getByRole("button", { name: "Enquire with Acme Venue" })).toBeTruthy();
+      expect(place.queryByText("Enquired")).toBeNull();
+    }
+  });
+
   it("reads no vendor list and no budget through a whole enquiry", async () => {
     show();
     fireEvent.click((await card()).getByRole("button", { name: "Enquire with Acme Venue" }));

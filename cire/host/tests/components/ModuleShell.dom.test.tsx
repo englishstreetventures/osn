@@ -1322,7 +1322,9 @@ describe("ModuleShell", () => {
       let respond = down;
       answerSettings(() => respond());
       const { setSub } = renderShell({ module: "vendors", sub: "index", tier: "crimson" });
-      expect(await screen.findByText(UNAVAILABLE)).toBeTruthy();
+      expect((await screen.findByText(UNAVAILABLE)).textContent).toMatch(
+        /so quotes can't be shown or added\. Refresh to try again\.$/,
+      );
       expect(currencyOf("vendors")).toBe("unknown");
 
       setSub("browse");
@@ -1393,7 +1395,7 @@ describe("ModuleShell", () => {
       });
     }
 
-    it("sells Crimson from the card, coming back to Vendors", async () => {
+    it("opens the offer of Crimson from the card, with the card's own words", async () => {
       renderShell({ module: "vendors", sub: "index", tier: "gold" });
       fireEvent.click(upgrade()!);
       const dialog = await screen.findByRole("dialog", { name: "Upgrade: Crimson" });
@@ -1413,7 +1415,11 @@ describe("ModuleShell", () => {
         String(input).endsWith("/settings") ? new Response("{}", { status: 500 }) : rest(input),
       );
       const { setSub } = renderShell({ module: "vendors", sub: "enquiries", tier: "ivory" });
-      expect(await screen.findByText(/Couldn't load your wedding's currency/)).toBeTruthy();
+      expect(
+        await screen.findByText(
+          "Couldn't load your wedding's currency, so quotes can't be shown. Refresh to try again.",
+        ),
+      ).toBeTruthy();
       setSub("index");
       expect(screen.queryByText(/Couldn't load your wedding's currency/)).toBeNull();
     });

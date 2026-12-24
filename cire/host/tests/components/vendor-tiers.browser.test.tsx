@@ -164,9 +164,9 @@ const onScreen = (el: Element) => {
   const { top, bottom, left, right } = el.getBoundingClientRect();
   const scroller = el.closest("dialog")?.getBoundingClientRect();
   return (
-    top >= (scroller?.top ?? 0) &&
+    top >= Math.max(0, scroller?.top ?? 0) &&
     left >= 0 &&
-    bottom <= (scroller?.bottom ?? innerHeight) &&
+    bottom <= Math.min(innerHeight, scroller?.bottom ?? innerHeight) &&
     right <= innerWidth
   );
 };
@@ -276,6 +276,35 @@ describe.each(LOOKS)("vendors on Ivory, $viewport.name $theme", (look) => {
   });
 });
 
+describe("a refusal from a vendor who replies by email", () => {
+  it.each(LOOKS)("shows over Send with the email line, $viewport.name $theme", async (look) => {
+    const rest = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.endsWith("/reach")
+        ? json({ listing: { repliesByEmail: true, canReceive: true } })
+        : rest(url, init),
+    );
+    const nextAt = new Date(Date.now() + 5 * 3_600_000).toISOString();
+    send = () => json({ error: "enquired_recently", nextAt }, 409);
+    await open(look);
+    const barn = await card("Rosewood Barn");
+    await userEvent.click(barn.getByRole("button", { name: "Enquire with Rosewood Barn" }));
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Enquire with Rosewood Barn" }),
+    );
+    const standing = await dialog.findByText(/^This vendor replies by email/);
+    await userEvent.fill(dialog.getByRole("textbox", { name: "Your message" }), MESSAGE);
+    const button = dialog.getByRole("button", { name: "Send" });
+    await userEvent.click(button);
+    const alert = await dialog.findByRole("alert");
+    await waitFor(() => expect(document.activeElement).toBe(button));
+    expect([alert, button].map(onScreen)).toEqual([true, true]);
+    expect(standing.getBoundingClientRect().bottom).toBeLessThan(alert.getBoundingClientRect().top);
+    expectRead(standing, alert);
+    await picture("refusal-by-email", look);
+  });
+});
+
 describe("the keyboard and the page around the vendors", () => {
   it("draws the locked list's words as the rail's locked card draws its own", async () => {
     await open(DESKTOP, { sub: "index" });
@@ -353,5 +382,28 @@ describe("the keyboard and the page around the vendors", () => {
     shown.setTier("crimson");
     await waitFor(() => expect(screen.queryByText("Included with Crimson")).toBeNull());
     expect(document.activeElement).toBe(screen.getByRole("tabpanel"));
+  });
+
+  it("puts the card in the list's place when the plan falls, with focus still in the panel", async () => {
+    const shown = await open(DESKTOP, { sub: "index", tier: "crimson" });
+    (await screen.findByRole("button", { name: "Add vendor" })).focus();
+    shown.setTier("gold");
+    expect(await screen.findByText("Included with Crimson")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tabpanel")));
+  });
+
+  it("takes no focus when the plan changes and none was in the panel", async () => {
+    const shown = await open(DESKTOP, { sub: "index", tier: "crimson" });
+    await screen.findByRole("button", { name: "Add vendor" });
+    expect(document.activeElement).toBe(document.body);
+    shown.setTier("gold");
+    expect(await screen.findByText("Included with Crimson")).toBeTruthy();
+    await settle();
+    expect(document.activeElement).toBe(document.body);
+    const settings = screen.getByRole("button", { name: "Settings" });
+    settings.focus();
+    shown.setTier("crimson");
+    await waitFor(() => expect(screen.queryByText("Included with Crimson")).toBeNull());
+    expect(document.activeElement).toBe(settings);
   });
 });
