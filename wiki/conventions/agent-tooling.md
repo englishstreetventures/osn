@@ -220,7 +220,7 @@ The list also names the `HANDOFF-*.md` and `ORCHESTRATE*.md` files in `main/` th
 
 The desk has something to tell a session after a merge, after red CI and when the line moves. It works out afresh on every pass what is true and who should hear it.
 
-- **A live session is offered the message.** The desk puts it on `board.json` in its own folder, and the `merge-desk` mod in that session ([[#Mods]]) submits it. The process goes on, and an attached terminal stays open. The desk knows it was heard when the session's transcript holds that message from that plugin. A message that no longer holds leaves the board, and a session gets one a pass.
+- **A live session is offered the message.** The desk puts it on `board.json` in its own folder, and the `merge-desk` mod in that session ([[#Mods]]) submits it. The process goes on, and an attached terminal stays open. The desk knows it was heard when the session's transcript holds that message from that plugin. A message that has stopped being true leaves the board, and a session gets one a pass.
 - **One that hears nothing for two passes, about 4 minutes, is stopped and resumed** under the same id with the message, because resuming a live session starts a copy. So a session without the mod is told too, only later. One that somebody watches is never stopped: the message is offered again every half hour.
 - **One whose process has ended is resumed at once.**
 - **Never told:** a session that is working, was stopped, failed, waits on the owner, or has no job record, which is one the owner opened in a terminal.
