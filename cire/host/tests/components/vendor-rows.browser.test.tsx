@@ -32,6 +32,7 @@ const VENDOR = {
   sortOrder: 0,
   createdAt: AT,
   updatedAt: AT,
+  inviteEmail: `${NAME}@example.com`,
 } as VendorRow;
 
 const ENQUIRY: EnquiryListItem = {

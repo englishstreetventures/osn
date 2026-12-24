@@ -36,6 +36,7 @@ import {
 import { haptic } from "../lib/touch-feedback";
 import { deleteWithUndo, isReturning, returned } from "../lib/undo-delete";
 import { linesByVendor, linkableLines, saidOfAdd } from "../lib/vendor-budget";
+import { type InvitePanel, inviteRefusal, notSent } from "../lib/vendor-invite";
 import {
   detailsOf,
   type VendorChanges,
@@ -114,11 +115,8 @@ export default function VendorsView(props: VendorsViewProps) {
 
   const [enquireVendor, setEnquireVendor] = createSignal<VendorRow | null>(null);
 
-  const [listingId, setListingId] = createSignal<string | null>(null);
-  const [listEmail, setListEmail] = createSignal("");
-  const [listCategories, setListCategories] = createSignal<string[]>([]);
-  const [invite, setInvite] = createSignal<{ email: string; sent: boolean } | null>(null);
-  const [listingLoading, setListingLoading] = createSignal(false);
+  const [inviting, setInviting] = createSignal<InvitePanel | null>(null);
+  const [invitesOut, setInvitesOut] = createSignal<ReadonlySet<string>>(new Set());
 
   const budget = createMemo(budgetAccessor(props.weddingId));
   const linesOf = createMemo(() => linesByVendor(budget()));
@@ -351,7 +349,9 @@ export default function VendorsView(props: VendorsViewProps) {
       }
       if (!res.ok) return { refused: editRefusal(res.status, "vendor") };
       const { vendor: updated } = (await res.json()) as { vendor: VendorRow };
-      landVendors((vs) => vs.map((x) => (x.id === updated.id ? asChosen(updated) : x)));
+      landVendors((vs) =>
+        vs.map((x) => (x.id === updated.id ? asChosen({ ...x, ...updated }) : x)),
+      );
       landVendorOnEnquiry(props.weddingId, updated);
       if (patch.category !== undefined && booked()?.vendorId === vendorId) {
         setBooked(null);
@@ -442,59 +442,86 @@ export default function VendorsView(props: VendorsViewProps) {
     );
   };
 
-  const openListing = (v: VendorRow) => {
-    setListingId(v.id);
-    setListEmail(v.email ?? "");
-    setListCategories([v.category]);
-    setInvite(null);
+  const inviteOf = (vendorId: string) => {
+    const open = inviting();
+    return open?.vendorId === vendorId ? open : null;
   };
 
-  const listingLink = (vendorId: string) =>
-    document.querySelector<HTMLElement>(`[data-listing-key="${CSS.escape(vendorId)}"]`);
+  const openInvite = (v: VendorRow) =>
+    setInviting({
+      vendorId: v.id,
+      kind: v.directoryVendorId ? "again" : "list",
+      address: (v.directoryVendorId ? v.inviteEmail : v.email) ?? "",
+      refusal: null,
+      sent: null,
+    });
 
-  const closeListing = () => {
-    const link = listingLink(listingId() ?? "");
-    setListingId(null);
-    setListEmail("");
-    setListCategories([]);
-    setInvite(null);
-    setListingLoading(false);
+  const closeInvite = () => {
+    const vendorId = inviting()?.vendorId ?? "";
+    setInviting(null);
     flush();
-    link?.focus({ preventScroll: true });
+    const opener =
+      document.querySelector<HTMLElement>(`[data-listing-key="${CSS.escape(vendorId)}"]`) ??
+      document.querySelector<HTMLElement>(`[data-edit-key="${CSS.escape(vendorKey(vendorId))}"]`);
+    opener?.focus({ preventScroll: true });
   };
 
-  const submitListing = async (e: Event, v: VendorRow) => {
+  const sendInvite = async (e: Event, v: VendorRow) => {
     e.preventDefault();
-    setListingLoading(true);
-    setError(null);
-    try {
+    const asked = inviteOf(v.id);
+    if (!asked || invitesOut().has(v.id)) return;
+    const { kind } = asked;
+    const email = asked.address.trim();
+    const tell = (change: Partial<InvitePanel>) =>
+      setInviting((open) => (open?.vendorId === v.id ? { ...open, ...change } : open));
+    const refuseInvite = (refusal: string) => {
+      if (inviteOf(v.id)) haptic("reject");
+      tell({ refusal });
+    };
+    const send = async () => {
       const res = await authFetch(
-        apiUrl(
-          weddingPath(props.weddingId, `/vendors/${encodeURIComponent(v.id)}/list-in-directory`),
-        ),
+        `${vendorUrl(v.id)}/${kind === "list" ? "list-in-directory" : "invite"}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: v.name,
-            email: listEmail().trim() || null,
-            categories: listCategories(),
-          }),
+          body: JSON.stringify(
+            kind === "list"
+              ? { name: v.name, email: email || null, categories: [v.category] }
+              : { email },
+          ),
         },
       );
       if (res.status === 401) return redirectToLogin();
-      if (!res.ok) throw new Error(`list ${res.status}`);
-      const data = (await res.json()) as { directoryVendorId?: string; invited: boolean };
-      const { directoryVendorId } = data;
-      if (directoryVendorId)
-        landVendors((vs) => vs.map((x) => (x.id === v.id ? { ...x, directoryVendorId } : x)));
-      setInvite({ email: listEmail().trim(), sent: data.invited === true });
+      if (!res.ok) {
+        const { error: code } = (await res.json().catch(() => ({}))) as { error?: string };
+        refuseInvite(inviteRefusal(kind, res.status, code));
+        if (res.status === 409) void reload();
+        return;
+      }
+      const { invited, ...listed } = (await res.json()) as {
+        directoryVendorId?: string;
+        invited: boolean;
+      };
+      landVendors((vs) =>
+        vs.map((x) => (x.id === v.id ? { ...x, ...listed, inviteEmail: email } : x)),
+      );
+      if (!invited) {
+        tell({ kind: "again" });
+        return refuseInvite(notSent(kind, email));
+      }
       haptic("commit");
-    } catch {
-      haptic("reject");
-      setError("Couldn't list that vendor in the directory.");
+      tell({ sent: { kind, to: email } });
+    };
+
+    tell({ refusal: null });
+    setInvitesOut((out) => new Set(out).add(v.id));
+    try {
+      await inTurn(v.id, send);
+    } catch (err) {
+      if (isAuthExpired(err)) redirectToLogin();
+      else refuseInvite(inviteRefusal(kind, 0));
     } finally {
-      setListingLoading(false);
+      setInvitesOut((out) => new Set([...out].filter((id) => id !== v.id)));
     }
   };
 
@@ -642,18 +669,22 @@ export default function VendorsView(props: VendorsViewProps) {
                                 Budget
                               </Button>
                             </Show>
-                            <Button
-                              variant="link"
-                              type="button"
-                              aria-label={`List ${v().name} in directory`}
-                              aria-expanded={listingId() === v().id ? "true" : "false"}
-                              data-listing-key={v().id}
-                              onClick={() =>
-                                listingId() === v().id ? closeListing() : openListing(v())
-                              }
-                            >
-                              List in directory
-                            </Button>
+                            <Show when={!v().directoryVendorId || v().inviteEmail}>
+                              <Button
+                                variant="link"
+                                type="button"
+                                aria-label={
+                                  v().directoryVendorId
+                                    ? `Send invite again to ${v().name}`
+                                    : `List ${v().name} in directory`
+                                }
+                                aria-expanded={inviteOf(v().id) ? "true" : "false"}
+                                data-listing-key={v().id}
+                                onClick={() => (inviteOf(v().id) ? closeInvite() : openInvite(v()))}
+                              >
+                                {v().directoryVendorId ? "Send invite again" : "List in directory"}
+                              </Button>
+                            </Show>
                             <Show when={v().directoryVendorId}>
                               <Button
                                 variant="link"
@@ -746,24 +777,40 @@ export default function VendorsView(props: VendorsViewProps) {
                           </Reveal>
                         </Show>
 
-                        <Reveal when={listingId() === v().id}>
+                        <Reveal when={inviteOf(v().id) !== null}>
                           <div class="pt-2">
                             <div class="border-border/60 ml-2 flex flex-col gap-3 border-l pl-3">
                               <Show
-                                when={invite()}
+                                when={inviteOf(v().id)?.sent}
                                 fallback={
                                   <form
-                                    onSubmit={(e) => submitListing(e, v())}
+                                    onSubmit={(e) => sendInvite(e, v())}
                                     class="flex flex-wrap items-end gap-3"
                                   >
+                                    <Show when={inviteOf(v().id)?.refusal}>
+                                      {(refusal) => (
+                                        <Notice tone="warn" alert class="w-full wrap-anywhere">
+                                          {refusal()}
+                                        </Notice>
+                                      )}
+                                    </Show>
                                     <Field label="Vendor email (for claim invite)" class="w-56">
                                       {(field) => (
                                         <Input
                                           {...field}
                                           size="form-compact"
                                           type="email"
-                                          value={listEmail()}
-                                          onInput={(e) => setListEmail(e.currentTarget.value)}
+                                          required={inviteOf(v().id)?.kind === "again"}
+                                          aria-describedby={
+                                            inviteOf(v().id)?.kind === "again"
+                                              ? `invite-note-${v().id}`
+                                              : undefined
+                                          }
+                                          value={inviteOf(v().id)?.address ?? ""}
+                                          onInput={(e) => {
+                                            const address = e.currentTarget.value;
+                                            setInviting((open) => open && { ...open, address });
+                                          }}
                                           placeholder="vendor@example.com"
                                         />
                                       )}
@@ -773,41 +820,51 @@ export default function VendorsView(props: VendorsViewProps) {
                                         type="submit"
                                         variant="primary"
                                         size="form"
-                                        disabled={listingLoading()}
+                                        aria-disabled={
+                                          invitesOut().has(v().id) ? "true" : undefined
+                                        }
                                       >
-                                        {listingLoading() ? "Listing…" : "List + invite"}
+                                        {inviteOf(v().id)?.kind === "again"
+                                          ? invitesOut().has(v().id)
+                                            ? "Sending…"
+                                            : "Send invite"
+                                          : invitesOut().has(v().id)
+                                            ? "Listing…"
+                                            : "List + invite"}
                                       </Button>
-                                      <Button variant="quiet" size="form" onClick={closeListing}>
+                                      <Button variant="quiet" size="form" onClick={closeInvite}>
                                         Cancel
                                       </Button>
                                     </div>
+                                    <Show when={inviteOf(v().id)?.kind === "again"}>
+                                      <p
+                                        id={`invite-note-${v().id}`}
+                                        class="text-text-muted text-ui-sm w-full"
+                                      >
+                                        If you change the address, the link sent to the old one
+                                        stops working.
+                                      </p>
+                                    </Show>
                                   </form>
                                 }
                               >
-                                <div class="flex flex-col gap-2">
-                                  <Show
-                                    when={invite()?.sent}
-                                    fallback={
-                                      <Notice tone="warn" alert>
-                                        Listed, but the claim invite to {invite()?.email} did not
-                                        send.
-                                      </Notice>
-                                    }
-                                  >
-                                    <output class="text-text text-ui-sm block">
-                                      Listed! We emailed {v().name} a link to claim it at{" "}
-                                      {invite()?.email}.
+                                {(sent) => (
+                                  <div class="flex flex-col gap-2">
+                                    <output class="text-text text-ui-sm block wrap-anywhere">
+                                      {sent().kind === "list"
+                                        ? `Listed! We emailed ${v().name} a link to claim it at ${sent().to}.`
+                                        : `We emailed ${v().name} a new link to claim their listing at ${sent().to}.`}
                                     </output>
-                                  </Show>
-                                  <Button
-                                    variant="quiet"
-                                    size="sm"
-                                    class="self-start"
-                                    onClick={closeListing}
-                                  >
-                                    Done
-                                  </Button>
-                                </div>
+                                    <Button
+                                      variant="quiet"
+                                      size="sm"
+                                      class="self-start"
+                                      onClick={closeInvite}
+                                    >
+                                      Done
+                                    </Button>
+                                  </div>
+                                )}
                               </Show>
                             </div>
                           </div>

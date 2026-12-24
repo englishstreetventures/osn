@@ -23,6 +23,9 @@ export interface VendorRow {
   sortOrder: number;
   createdAt: number;
   updatedAt: number;
+  /** Where the vendor's claim invite last went, while it can be sent again; else null.
+   *  In the list alone: no write answers it, so a write's answer goes over the row it changed. */
+  inviteEmail?: string | null;
 }
 
 interface CacheEntry {

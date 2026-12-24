@@ -3,13 +3,15 @@ import type { Page } from "@playwright/test";
 import { CIRE_ORGANISER, DB_FILES, ORIGINS } from "../../src/config";
 import { YEN_CHAT } from "../../src/zap";
 import { shoot } from "./cire-fund-gift";
-import { expect, queryOne, type Flow } from "./fixtures";
+import { expect, mailFor, queryOne, type Flow } from "./fixtures";
 
 const { undated: yen, listing } = CIRE_ORGANISER.availability;
 const FLOW = "cire-registry-money";
 const QUOTE_URL = `${ORIGINS.cireApi}/api/vendor/enquiries/${yen.enquiryId}/quote`;
 const VENDORS_URL = `${ORIGINS.cireApi}/api/organiser/weddings/${yen.weddingId}/vendors`;
 const BY_HAND = "Kyoto Lanterns";
+const FIRST_ADDRESS = "lantern@kyoto.e2e.test";
+const RIGHT_ADDRESS = "lanterns@kyoto.e2e.test";
 const UNDO_WINDOW_MS = 5_000;
 
 const storedQuotes = (): string =>
@@ -34,7 +36,87 @@ const byHand = (): string =>
     BY_HAND,
   )?.held ?? "none";
 
+const listingHeld = (): string =>
+  queryOne<{ held: string }>(
+    DB_FILES.cire,
+    `SELECT d.listed || ' ' || d.email AS held
+       FROM directory_vendors d JOIN vendors v ON v.directory_vendor_id = d.id
+      WHERE v.wedding_id = ? AND v.name = ?`,
+    yen.weddingId,
+    BY_HAND,
+  )?.held ?? "none";
+
+const linksHeld = (): string =>
+  queryOne<{ held: string }>(
+    DB_FILES.cire,
+    `SELECT group_concat(link, ', ') AS held FROM (
+       SELECT c.email || CASE WHEN c.expires_at - c.created_at = 604800 THEN ' for 7 days' ELSE ' stopped' END AS link
+         FROM vendor_claims c JOIN vendors v ON v.directory_vendor_id = c.directory_vendor_id
+        WHERE v.wedding_id = ? AND v.name = ?
+        ORDER BY c.email)`,
+    yen.weddingId,
+    BY_HAND,
+  )?.held ?? "none";
+
 const vendorUrl = (id: string): string => `${VENDORS_URL}/${encodeURIComponent(id)}`;
+
+async function vendorInviteSteps(flow: Flow, couple: Page, id: string): Promise<void> {
+  const opener = (name: string) => couple.getByRole("button", { name, exact: true });
+  const address = couple.getByLabel("Vendor email (for claim invite)", { exact: true });
+  const sendTo = async (path: string, email: string, submit: string): Promise<number> => {
+    await address.fill(email);
+    const answered = couple.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url() === `${vendorUrl(id)}/${path}`,
+    );
+    await opener(submit).click();
+    return (await answered).status();
+  };
+
+  const listed = await flow.step("My vendors: list a vendor, at a wrong address", async () => {
+    await opener(`List ${BY_HAND} in directory`).click();
+    await expect(address).toHaveValue("");
+    await expect(address).toBeInViewport({ ratio: 1 });
+    await shoot(couple, FLOW, "host-vendor-list.png");
+    const status = await sendTo("list-in-directory", FIRST_ADDRESS, "List + invite");
+    await expect(couple.getByText(`Listed! We emailed ${BY_HAND} a link`)).toBeVisible();
+    await opener("Done").click();
+    return status;
+  });
+  flow.check("cire-api lists the vendor", 200, listed);
+  flow.check("the listing waits, unclaimed", `draft ${FIRST_ADDRESS}`, listingHeld());
+  flow.check("one link went out", `${FIRST_ADDRESS} for 7 days`, linksHeld());
+
+  const again = await flow.step("My vendors: send the invite again, to the right one", async () => {
+    await expect(opener(`Send invite again to ${BY_HAND}`)).toBeFocused();
+    await opener(`Send invite again to ${BY_HAND}`).click();
+    await expect(address).toHaveValue(FIRST_ADDRESS);
+    await address.fill(RIGHT_ADDRESS);
+    for (const colorScheme of ["dark", "light"] as const) {
+      await couple.emulateMedia({ colorScheme });
+      await expect(couple.locator("html")).toHaveAttribute("data-theme", colorScheme);
+      await shoot(couple, FLOW, `host-vendor-invite-again-${colorScheme}.png`);
+    }
+    const status = await sendTo("invite", RIGHT_ADDRESS, "Send invite");
+    await expect(couple.getByText(`We emailed ${BY_HAND} a new link`)).toBeVisible();
+    await shoot(couple, FLOW, "host-vendor-invite-sent.png");
+    await opener("Done").click();
+    return status;
+  });
+  flow.check("cire-api sends the invite", 200, again);
+  flow.check("the listing holds the new address", `draft ${RIGHT_ADDRESS}`, listingHeld());
+  flow.check(
+    "the wrong address's link has stopped, the right one's works",
+    `${FIRST_ADDRESS} stopped, ${RIGHT_ADDRESS} for 7 days`,
+    linksHeld(),
+  );
+  const invites = await flow.step(
+    "mail: the right address has its claim link",
+    async () =>
+      (await mailFor(RIGHT_ADDRESS)).filter((message) => message.text.includes("/claim/?token="))
+        .length,
+  );
+  flow.check("one invite reached it", 1, invites);
+}
 
 async function vendorEditSteps(flow: Flow, page: Page): Promise<void> {
   const couple = await flow.newPage(page.context());
@@ -94,6 +176,8 @@ async function vendorEditSteps(flow: Flow, page: Page): Promise<void> {
   flow.check("a cleared field is sent as null", '{"phone":null}', cleared);
   flow.check("the phone number is gone", "42000 - Sixty paper lanterns.", byHand());
 
+  await vendorInviteSteps(flow, couple, id);
+
   const remove = couple.getByRole("button", { name: `Delete ${listing.name}`, exact: true });
   const undone = await flow.step("My vendors: delete a vendor and take it back", async () => {
     await remove.click();
@@ -137,7 +221,8 @@ async function vendorEditSteps(flow: Flow, page: Page): Promise<void> {
  * A vendor quotes a wedding that keeps its money in yen, which has no smaller
  * unit, and the couple read the same figure; then they add a vendor of their
  * own with a quote, on a page that never opened the Budget, change that
- * vendor's details, and delete the one who quoted. Signed in already, as the
+ * vendor's details, list it in the directory, send its invite again to another
+ * address, and delete the one who quoted. Signed in already, as the
  * vendor portal takes the host portal's session.
  */
 export async function vendorQuoteSteps(flow: Flow, page: Page): Promise<void> {
