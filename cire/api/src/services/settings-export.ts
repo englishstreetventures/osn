@@ -132,8 +132,7 @@ export function inviteCsvOf(
  * The wedding's own settings and the invite's words, for the whole-wedding
  * archive (`services/wedding-archive.ts`). Two files are one row each, so they
  * print as `Field,Value` pairs a person can read down; the questions print one
- * row each. Every text cell goes through `serialiseCsv`'s
- * formula guard.
+ * row each. Every text cell goes through `serialiseCsv`'s formula guard.
  */
 export const settingsExportService = {
   /** The wedding's settings: what the Settings page shows, and when it began. */

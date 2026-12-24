@@ -143,10 +143,13 @@ describe("an editor save holds an event's links to http(s)", () => {
   });
 
   it("lets a guest-list save through, since it writes no event", async () => {
-    const { event, preview, save, stored } = build();
+    const { send, event, preview, save, stored } = build();
     await save([event({})]);
     const res = await preview([event({ mapsUrl: SCRIPT }, { id: stored()[0]!.id })], "guests");
     expect(res.status).toBe(200);
+    const { changeId } = (await res.json()) as { changeId: string };
+    expect((await send("POST", "/changes/apply", { changeId })).status).toBe(200);
+    expect(stored()).toMatchObject([{ mapsUrl: null, pinterestUrl: null }]);
   });
 
   it("refuses at apply a stored draft that holds one", async () => {

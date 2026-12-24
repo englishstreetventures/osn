@@ -604,6 +604,22 @@ function guestsLeftWithNoEvent(
   });
 }
 
+function invitationsTo(eventIds: readonly string[]): Effect.Effect<number, never, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    const [row] = yield* dbQuery(() =>
+      db
+        .select({ n: sql<number>`count(*)`.mapWith(Number) })
+        .from(guestEvents)
+        .innerJoin(guests, eq(guests.id, guestEvents.guestId))
+        .innerJoin(families, eq(families.id, guests.familyId))
+        .where(and(ne(families.kind, "host"), inArray(guestEvents.eventId, jsonEachIn(eventIds))))
+        .all(),
+    );
+    return row?.n ?? 0;
+  });
+}
+
 const NO_EVENT_NAMES_SHOWN = 5;
 
 function noEventWarning(uninvited: readonly GuestName[]): string | null {
@@ -1087,9 +1103,12 @@ export function diffAgainstDb(
     }
 
     const removedGuestIds = new Set(guestRemoves.map((g) => g.id));
+    let invitationRemoves = 0;
     for (const link of existingLinks) {
-      if (removedGuestIds.has(link.guestId)) continue;
-      if (removedEventIds.has(link.eventId)) continue;
+      if (removedGuestIds.has(link.guestId) || removedEventIds.has(link.eventId)) {
+        invitationRemoves += 1;
+        continue;
+      }
       const key = `${link.guestId}::${link.eventId}`;
       if (!desiredLinks.has(key)) {
         eventLinkRemoves.push({ guestId: link.guestId, eventId: link.eventId });
@@ -1143,7 +1162,7 @@ export function diffAgainstDb(
             return familyId === undefined ? [] : [{ familyId, eventId }];
           })
         : null;
-      const [rsvpRows, loss, lostAnswers] = yield* Effect.all(
+      const [rsvpRows, loss, lostAnswers, eventLinks] = yield* Effect.all(
         [
           guestsBeingLost.length > 0
             ? dbQuery(() =>
@@ -1165,9 +1184,13 @@ export function diffAgainstDb(
             links: eventLinkRemoves,
             stillInvited,
           }),
+          !manageGuests && eventRemoves.length > 0
+            ? invitationsTo(eventRemoves.map((e) => e.id))
+            : Effect.succeed(0),
         ],
         { concurrency: "unbounded" },
       );
+      invitationRemoves += eventLinks;
       const lostFirst = new Map(guestsBeingLost.map((g) => [g.id, g.firstName]));
       for (const r of rsvpRows) {
         const firstName = lostFirst.get(r.guestId) ?? "(unknown)";
@@ -1234,6 +1257,7 @@ export function diffAgainstDb(
       emailAttestationDigest,
       warnings,
       linkedTasks: linkedTasks.length > 0 ? linkedTasks : undefined,
+      invitationRemoves: (options.warnings ?? true) ? invitationRemoves : undefined,
       derivedCap,
     };
   }).pipe(Effect.withSpan("cire.import.diff"));

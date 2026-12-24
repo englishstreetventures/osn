@@ -1,13 +1,13 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, events, families } from "@cire/db";
+import { BOOTSTRAP_WEDDING_ID, events, families, weddings } from "@cire/db";
 import { eq } from "drizzle-orm";
 
 import { buildEventsTemplateCsv } from "../../../host/src/lib/import-templates";
 import { createApp } from "../../src/app";
 import { createDb, seedBootstrapWedding } from "../../src/db/setup";
 import { createR2Stub } from "../../src/services/r2-imports";
-import { appRequest } from "../test-helpers";
+import { appRequest, beforeStatement } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -209,6 +209,72 @@ describe("an upload that deletes events", () => {
     expect(clears).toBeNull();
     expect((await post("apply", { changeId })).status).toBe(200);
     expect(db.select().from(events).all()).toHaveLength(3);
+  });
+});
+
+describe("an upload applied as another change lands", () => {
+  const ONE_EVENT = EVENT_ROWS.slice(0, 2).join("\n");
+
+  it.each([
+    ["showed nothing to confirm", EVENTS_CSV, null],
+    ["showed counts", ONE_EVENT, { events: 1, households: 0 }],
+  ])("is told the wedding moved when its preview %s", async (_, eventsCsv, counts) => {
+    const { db, post, preview } = await seeded();
+    const { changeId, clears } = await preview({ eventsCsv });
+    expect(clears).toEqual(counts);
+    beforeStatement(db, / from "events" /, () => {
+      const existing = db.select().from(events).where(eq(events.name, "Reception")).get()!;
+      db.insert(events)
+        .values({ ...existing, id: "evt_theirs", slug: "sangeet", name: "Sangeet" })
+        .run();
+      const { rev } = db.select({ rev: weddings.changeRev }).from(weddings).get()!;
+      db.update(weddings)
+        .set({ changeRev: rev + 1 })
+        .run();
+    });
+
+    const res = await post("apply", { changeId, ...(clears && { confirmClears: clears }) });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: "State changed — re-preview",
+      reason: "head_moved",
+      baseRevision: "1",
+      currentRevision: "2",
+    });
+    expect(db.select().from(events).all()).toHaveLength(3);
+  });
+});
+
+describe("the invitations a preview counts", () => {
+  const invitations = async (body: object) => {
+    const { preview } = await seeded();
+    const { invitationRemoves, plan } = (await preview(body)) as unknown as {
+      invitationRemoves: number;
+      plan: { eventLinkRemoves: unknown[] };
+    };
+    return [invitationRemoves, plan.eventLinkRemoves.length];
+  };
+
+  it("are those of a deleted event, a deleted household and a removed guest", async () => {
+    expect(await invitations({ eventsCsv: EVENT_ROWS.slice(0, 2).join("\n") })).toEqual([3, 0]);
+    expect(await invitations({ guestsCsv: ONE_LEFT })).toEqual([2, 0]);
+  });
+
+  it("count one invitation once when its event and its guest both go", async () => {
+    expect(
+      await invitations({
+        eventsCsv: EVENT_ROWS.slice(0, 2).join("\n"),
+        guestsCsv: [
+          "Family ID,Family Name,Guest First Name,Guest Last Name,Mehndi",
+          "1,Testfamily,Ada,Testfamily,yes",
+        ].join("\n"),
+      }),
+    ).toEqual([3, 0]);
+  });
+
+  it("leave out one a kept guest loses, which the plan already lists", async () => {
+    const uninvited = GUESTS_CSV.replace("Ada,Testfamily,yes,yes", "Ada,Testfamily,yes,no");
+    expect(await invitations({ guestsCsv: uninvited })).toEqual([0, 1]);
   });
 });
 

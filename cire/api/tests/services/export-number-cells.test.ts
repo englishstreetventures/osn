@@ -121,6 +121,63 @@ describe("a stored number below zero prints as a number, beside text that keeps 
     expect(csv).toContain("'=Pan");
   });
 
+  it("keeps the quote on text that is itself a plain number, in every text column", async () => {
+    const db = build();
+    db.insert(families)
+      .values({ id: "fam_1", weddingId: W, publicId: "AAAA-1", familyName: "Rowe", ...stamps })
+      .run();
+    db.insert(registryContributions)
+      .values({
+        id: "rcon_1",
+        weddingId: W,
+        familyId: "fam_1",
+        status: "succeeded",
+        amountMinor: 100,
+        currency: "AUD",
+        message: "-5",
+        ...instants,
+      })
+      .run();
+    db.insert(registryItems)
+      .values({ id: "ritem_1", weddingId: W, title: "-6", description: "-7", ...instants })
+      .run();
+    db.insert(vendors)
+      .values({
+        id: "ven_1",
+        weddingId: W,
+        name: "-8",
+        category: "florist",
+        phone: "-9",
+        notes: "-10.5",
+        ...stamps,
+      })
+      .run();
+    db.insert(budgetItems)
+      .values({ id: "bi_1", weddingId: W, category: "florist", name: "-11", ...instants })
+      .run();
+    db.insert(payments)
+      .values({
+        id: "pay_1",
+        budgetItemId: "bi_1",
+        label: "-12",
+        amountMinor: 100,
+        createdAt: instantOf(now),
+      })
+      .run();
+
+    expect(pick(await run(db, giftExportService.giftsCsv(W)), ["Note"])).toEqual([{ Note: "'-5" }]);
+    expect(pick(await run(db, registryExportService.itemsCsv(W)), ["Gift", "Description"])).toEqual(
+      [{ Gift: "'-6", Description: "'-7" }],
+    );
+    expect(
+      pick(await run(db, vendorExportService.vendorsCsv(W)), ["Vendor", "Phone", "Notes"]),
+    ).toEqual([{ Vendor: "'-8", Phone: "'-9", Notes: "'-10.5" }]);
+    expect(pick(await run(db, planningExportService.budgetCsv(W)), ["Item", "Payment"])).toEqual([
+      { Item: "'-11", Payment: "" },
+      { Item: "'-11", Payment: "'-12" },
+    ]);
+  });
+
   it("guards an exchange rate that is not a number", async () => {
     const db = build();
     db.insert(families)

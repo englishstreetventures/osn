@@ -439,6 +439,12 @@ export const ImportPlan = Schema.Struct({
    *  none, or none has a task linked to it. */
   linkedTasks: Schema.optional(Schema.Array(LinkedTask)),
   /**
+   * How many invitations the preview's removed events, households and guests
+   * take with them. `eventLinkRemoves` lists none of these: it holds only the
+   * invitations a kept guest loses to a kept event. Absent on apply.
+   */
+  invitationRemoves: Schema.optional(Schema.Number),
+  /**
    * The wedding's guest-capacity ceiling, when `diffAgainstDb`'s preview
    * warning already read it from the wedding's tier — lets `applyImport`'s
    * check before the write skip reading the same row again in the SAME

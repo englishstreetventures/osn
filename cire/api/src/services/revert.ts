@@ -414,7 +414,7 @@ export function revertImport(
 
     const claim = yield* claimChanges(weddingId, String(found.head));
     const markReverted = [
-      commitClaimStatement(db, claim),
+      commitClaimStatement(db, claim, { id: current.id, status: "applied" }),
       db
         .update(imports)
         .set({ status: "reverted", revertedAt: Date.now() })

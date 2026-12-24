@@ -181,6 +181,18 @@ describe("a revert to a wedding that was empty", () => {
     expect(counts(db)).toEqual(EMPTY);
   });
 
+  it("brings back an event dropped before there was a guest", async () => {
+    const { db, post, change } = build();
+    await change({ eventsCsv: EVENTS_CSV });
+    const dropped = await change(
+      { eventsCsv: EVENTS_CSV.split("\n").slice(0, 2).join("\n") },
+      { confirmClears: { events: 1, households: 0 } },
+    );
+    expect(counts(db)).toEqual({ ...EMPTY, events: 1 });
+    expect((await post("revert", { changeId: dropped })).status).toBe(200);
+    expect(counts(db)).toEqual({ ...EMPTY, events: 2 });
+  });
+
   it("replays an earlier upload that was stored with a header alone", async () => {
     const { db, r2, post, change } = build();
     const earlier = await change({ eventsCsv: EVENTS_CSV, guestsCsv: GUESTS_CSV });
