@@ -14,7 +14,7 @@ import { CIRE_METRICS } from "../../src/metrics";
 import { hashGuestEmail } from "../../src/services/email-suppression";
 import { guestCommsService } from "../../src/services/guest-comms";
 import { guestEmailService } from "../../src/services/guest-email";
-import { dueQuery } from "../../src/services/guest-mail-waiting";
+import { dueQuery, takeStatement } from "../../src/services/guest-mail-waiting";
 import {
   createSavedAddressMail,
   type SavedAddressMailOptions,
@@ -427,6 +427,7 @@ describe("an own-save email that did not go", () => {
   it("Q3d drops an email nobody answered for 23 hours after its first try", async () => {
     const db = guestMailDb();
     await save(db, fakeKeyedEmail(() => "hang").layer, emptySeat(db), ADA);
+    expect((await drained(db, later(23 * HOUR - MINUTE), tooFast)).to).toEqual([ADA]);
     expect((await drained(db, later(23 * HOUR))).to).toEqual([]);
     expect(waiting(db)).toEqual([]);
   });
@@ -494,6 +495,23 @@ describe("an own-save email that did not go", () => {
           })
           .where(eq(guests.id, ada))
           .run();
+      },
+    ],
+    [
+      "a hosts' undo put back another address, which its guest then saves past the day's count",
+      async (db, ada) => {
+        db.update(guests)
+          .set({
+            email: BO,
+            emailHash: await hashGuestEmail(WEDDING, BO),
+            emailSource: "guest",
+            emailConsentAt: dateOf(later(-HOUR)),
+          })
+          .where(eq(guests.id, ada))
+          .run();
+        spend(db, `guest-saves:${seatOf(db, ada).familyId}`, 10);
+        const { layer } = fakeKeyedEmail();
+        expect(await save(db, layer, ada, BO, later(MINUTE))).toBeUndefined();
       },
     ],
     [
@@ -658,6 +676,39 @@ describe("an own-save email that did not go", () => {
       "wed_c.0@example.test",
       "wed_b.0@example.test",
     ]);
+  });
+
+  it("Q7g takes one from each of two weddings with several waiting", async () => {
+    const db = guestMailDb();
+    const { layer } = fakeKeyedEmail(() => tooFast);
+    let minutes = 0;
+    for (const [weddingId, emails] of [
+      ["wed_a", 2],
+      ["wed_b", 3],
+    ] as const) {
+      insertWedding(db, { id: weddingId, slug: weddingId, displayName: weddingId });
+      for (let n = 0; n < emails; n += 1) {
+        const guestId = emptySeat(db, household(db, weddingId));
+        const address = `${weddingId}.${n}@example.test`;
+        await save(db, layer, guestId, address, later(minutes * MINUTE), {}, weddingId);
+        minutes += 1;
+      }
+    }
+    expect((await drained(db, later(2 * HOUR))).to).toEqual([
+      "wed_a.0@example.test",
+      "wed_b.0@example.test",
+    ]);
+  });
+
+  it("Q7h a second run holding an email the first has put off to the next day does not take it", async () => {
+    const db = guestMailDb();
+    await save(db, fakeKeyedEmail(() => "hang").layer, emptySeat(db), ADA);
+    const { calls, layer } = fakeKeyedEmail(() => quotaSpent);
+    const [due] = await dueQuery(db, later(HOUR));
+    await drain(db, layer, later(HOUR));
+    expect(calls).toHaveLength(1);
+    expect(waiting(db)[0]?.attempts).toBe(due!.attempts);
+    expect(await takeStatement(db, due!, "again", later(HOUR))).toEqual([]);
   });
 
   it("Q7e finds what is due by its index, and reads no whole table", () => {

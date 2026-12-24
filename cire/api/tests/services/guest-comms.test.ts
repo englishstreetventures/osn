@@ -1472,7 +1472,7 @@ describe("guestCommsService.send — the same email twice", () => {
       if (call === 0) await send(db, inner.layer);
       return acceptAll(inputs);
     });
-    const result = await send(db, outer.layer);
+    const result = await send(db, outer.layer, request(), { timeout: "10 seconds" });
     const everyone = [...sentTo(outer.calls), ...sentTo(inner.calls)];
     expect(everyone).toHaveLength(150);
     expect(new Set(everyone).size).toBe(150);

@@ -430,8 +430,13 @@ describe("guest email limits — a guest's own save", () => {
     const ada = await seat(db, household(db), ADA);
     await unsubscribed(db, ADA);
     const { calls, layer } = fakeKeyedEmail();
-    for (const at of [0, 23 * HOUR, DAY]) {
+    for (const [at, sent] of [
+      [0, 1],
+      [DAY - 1000, 1],
+      [DAY, 2],
+    ] as const) {
       await send(db, layer, seatSend(ada), { now: later(at) });
+      expect(calls).toHaveLength(sent);
     }
     expect(calls.map((call) => call.inputs.map((i) => i.template))).toEqual([
       ["guest-address-confirmation"],

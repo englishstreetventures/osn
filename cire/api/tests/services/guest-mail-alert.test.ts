@@ -32,6 +32,7 @@ import {
   seat,
   spend,
   TODAY,
+  unsubscribed,
   WEDDING,
 } from "../test-helpers/guest-mail";
 import { counterValue } from "../test-helpers/metrics-harness";
@@ -293,6 +294,27 @@ describe("the operator's alert that guest email is failing", () => {
     const logs = await captureLogs(() => mailOnce(db, answer, channel));
     expect(got).toEqual([]);
     expect(logs).not.toContain(LINE);
+  });
+
+  it("N1b comes for an email that could not be built, which is dropped", async () => {
+    const db = guestMailDb();
+    const { got, channel } = operator();
+    const keys = await LINKS.keys();
+    const links = { ...LINKS, keys: () => Promise.resolve({ ...keys, mailbox: keys.confirm }) };
+    const logs = await captureLogs(() => mailOnce(db, went, channel, NOW, { links }));
+    expect(got).toHaveLength(1);
+    expect(logs).toContain('"reason":"refused"');
+    expect(db.select().from(guestMailWaiting).all()).toEqual([]);
+  });
+
+  it("N1c comes for a request to confirm that nobody answered", async () => {
+    const db = guestMailDb();
+    const { got, channel } = operator();
+    await unsubscribed(db, `guest${sequence + 1}@example.test`);
+    const logs = await captureLogs(() => mailOnce(db, "hang", channel));
+    expect(got).toHaveLength(1);
+    expect(logs).toContain('"reason":"no_answer"');
+    expect(db.select().from(guestMailWaiting).all()).toEqual([]);
   });
 
   it("N5b does not come for a limit or a restore's stop", async () => {

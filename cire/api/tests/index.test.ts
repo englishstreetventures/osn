@@ -1217,17 +1217,23 @@ describe("D1 session routing at the entry points", () => {
 
   const AT_FIVE = "2026-12-15T05:30:00Z";
   const readsUnsentAlerts = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
-    probe.sessionQueries.flat().filter((q) => /^select .*from "owner_notice_budget"/i.test(q));
+    probe.sessionQueries.flat().filter((q) => /^update "owner_notice_budget"/i.test(q));
 
-  it("leaves the waiting guest emails alone and says why where the pages' origin is not set up", async () => {
-    let ran: Awaited<ReturnType<typeof runCron>> | undefined;
-    const logs = await captureLogs(async () => {
-      ran = await runCron({ WEB_ORIGIN: "" }, undefined, HOURLY_CRON, undefined, AT_FIVE);
-    });
-    expect(ran!.probe.sessionQueries.flat()).toEqual([]);
-    expect(logs).toContain("scheduled guest email run skipped");
-    expect(logs).toContain("ERROR");
-  });
+  it.each([
+    ["is not set up", ""],
+    ["is not https", "http://app.example.com"],
+  ])(
+    "leaves the waiting guest emails alone and says why where the pages' origin %s",
+    async (_, WEB_ORIGIN) => {
+      let ran: Awaited<ReturnType<typeof runCron>> | undefined;
+      const logs = await captureLogs(async () => {
+        ran = await runCron({ WEB_ORIGIN }, undefined, HOURLY_CRON, undefined, AT_FIVE);
+      });
+      expect(ran!.probe.sessionQueries.flat()).toEqual([]);
+      expect(logs).toContain("scheduled guest email run skipped");
+      expect(logs).toContain("ERROR");
+    },
+  );
 
   it("holds the waiting guest emails back on a deployed tier whose restore stop it cannot read", async () => {
     let ran: Awaited<ReturnType<typeof runCron>> | undefined;
