@@ -19,7 +19,7 @@ related:
   - "[[metrics]]"
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # The billing Worker
