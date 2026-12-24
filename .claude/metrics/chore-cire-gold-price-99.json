@@ -1,0 +1,192 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "chore/cire-gold-price-99",
+    "base_sha": "7e67f0c82db37be231a8f62da674dd42574a7c07",
+    "head_sha": "62607eec9709bf96579ebc94e06327c15e0bbe7c",
+    "generated_at": "2026-12-24T17:56:59.937Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 3130,
+    "type": null,
+    "labels": [
+      "product:cire",
+      "complexity:2"
+    ]
+  },
+  "complexity": {
+    "declared": 2,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-24T05:09:22.550Z",
+    "last_ts": "2026-12-24T17:56:30.661Z",
+    "span_seconds": 46028,
+    "active_seconds": 2687,
+    "compactions": 1
+  },
+  "spend": {
+    "usd_equivalent": 6.980824299999999,
+    "tokens": {
+      "input": 129,
+      "output": 57435,
+      "thinking": 17633,
+      "cache_write_5m": 186364,
+      "cache_write_1h": 449953,
+      "cache_read": 12151080
+    },
+    "by_model": {
+      "claude-opus-5-6": {
+        "tokens": {
+          "input": 67,
+          "output": 26978,
+          "thinking": 4201,
+          "cache_write_5m": 0,
+          "cache_write_1h": 449953,
+          "cache_read": 8556603
+        },
+        "usd_equivalent": 5.850772599999999,
+        "messages": 35
+      },
+      "claude-sonnet-5-6": {
+        "tokens": {
+          "input": 62,
+          "output": 30457,
+          "thinking": 13432,
+          "cache_write_5m": 186364,
+          "cache_write_1h": 0,
+          "cache_read": 3594477
+        },
+        "usd_equivalent": 1.1300517,
+        "messages": 29
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 67,
+          "output": 26978,
+          "thinking": 4201,
+          "cache_write_5m": 0,
+          "cache_write_1h": 449953,
+          "cache_read": 8556603
+        },
+        "usd_equivalent": 5.850772599999999,
+        "messages": 35
+      },
+      "subagent": {
+        "tokens": {
+          "input": 62,
+          "output": 30457,
+          "thinking": 13432,
+          "cache_write_5m": 186364,
+          "cache_write_1h": 0,
+          "cache_read": 3594477
+        },
+        "usd_equivalent": 1.1300517,
+        "messages": 29
+      }
+    },
+    "effort": {
+      "medium": 35,
+      "high": 29
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 3,
+      "test": 7,
+      "docs": 5,
+      "config": 1,
+      "source": 4
+    },
+    "loc": {
+      "generated": {
+        "added": 20,
+        "deleted": 0
+      },
+      "test": {
+        "added": 48,
+        "deleted": 15
+      },
+      "docs": {
+        "added": 22,
+        "deleted": 17
+      },
+      "config": {
+        "added": 3,
+        "deleted": 0
+      },
+      "source": {
+        "added": 17,
+        "deleted": 13
+      }
+    },
+    "packages": [
+      "cire/api",
+      "cire/billing",
+      "cire/host",
+      "cire/landing",
+      "tools/e2e",
+      "tools/local-billing"
+    ],
+    "touches_migration": false,
+    "commits": 3
+  },
+  "interaction": {
+    "user_turns": 3,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": 609841,
+    "sessions_with_observed_edit": 1,
+    "tool_calls": {
+      "Bash": 87,
+      "Skill": 4,
+      "Read": 3,
+      "TaskStop": 2,
+      "Edit": 2,
+      "EnterWorktree": 1,
+      "ToolSearch": 1,
+      "Agent": 1,
+      "SubagentHandback": 1,
+      "Write": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 1
+    },
+    "skills": {
+      "write-wiki": 1,
+      "review-tests": 1,
+      "review-docs": 1,
+      "review-security": 1
+    },
+    "subagents": {
+      "reviewer-light": 1
+    },
+    "requests": {
+      "main": 35,
+      "subagent": 29,
+      "with_tools": 57,
+      "with_one_tool": 26,
+      "context_median": 183321,
+      "context_p90": 350951
+    }
+  },
+  "review": {
+    "reports": 2,
+    "findings": 6,
+    "located": 5,
+    "acted_on": 5,
+    "paired": 5,
+    "acted_on_paired": 5,
+    "control_changed": 0,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}
