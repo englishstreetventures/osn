@@ -120,9 +120,9 @@ export function dueGroups(payments: readonly PaymentRow[], nowMs: number): DueGr
     .filter((payment) => payment.paidAt === null)
     .map((payment) => ({ payment, days: daysTo(payment.dueAt, nowMs) ?? Infinity }))
     .toSorted((a, b) => (a.days === b.days ? 0 : a.days - b.days));
-  return DUE_GROUPS.map((group) => {
-    const rows = dated.filter((row) => groupOf(row.days) === group.key).map((row) => row.payment);
-    return { ...group, payments: rows, sum: paymentTotals(rows).total };
+  return DUE_GROUPS.map(({ key, label }) => {
+    const rows = dated.filter((row) => groupOf(row.days) === key).map((row) => row.payment);
+    return { key, label, payments: rows, sum: paymentTotals(rows).total };
   }).filter((group) => group.payments.length > 0);
 }
 
