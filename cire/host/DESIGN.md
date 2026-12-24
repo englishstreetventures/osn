@@ -1662,7 +1662,8 @@ was weighed against:
   `proseLinkClass`'s `accent` tone: `--gold-ink`, underlined at rest, so the
   underline and not only its colour tells it from the plan's words beside it
   (WCAG 1.4.1). It is named "Upgrade to the Gold plan" (or Crimson); it opens
-  the same `UpgradeDialog` a locked row's card opens, for the next plan up,
+  the same `UpgradeDialog` a locked row's card opens, for the next plan up —
+  Gold by the rows it opens, Crimson by what it adds, since it opens no row —
   and Stripe brings the host back to the module that was open. A co-host sees
   the plan's name alone, and a locked row's card gives a co-host its
   explanation with no "Upgrade to <Tier>" button, on the rail and in the
@@ -1837,10 +1838,11 @@ A row's right edge says what the row holds before it is opened
 against:
 
 - **A locked row names its plan.** On the expanded rail a pill at the row's
-  right says which plan opens it: "Gold", or "Crimson" on Vendors
-  (`TIER_LABEL`). It is a badge, so it is `@shared/ui`'s `Chip` in small caps,
+  right says which plan opens it, "Gold" on all five (`TIER_LABEL`). Vendors
+  is no locked row on any plan; what Crimson adds is inside it (§Vendors on a
+  plan without the list). It is a badge, so it is `@shared/ui`'s `Chip` in small caps,
   outlined, `neutral` (§3, the badges, and §7 `Chip`): gold stays the mark of
-  the open module, and six gold pills on an Ivory rail would outshout it. Its
+  the open module, and five gold pills on an Ivory rail would outshout it. Its
   word is not in the row's name, which already says "— locked. Included with
   Gold."; the dwell card and the upgrade behave as before. The pill would make
   the row 1.6px taller than its label's line, so it sits in `-my-0.5` and
@@ -1857,8 +1859,9 @@ against:
   Overview's RSVP meter), once anyone is invited, "0/120" included (the
   owner's choice, englishstreetventures/osn#2941);
   Checklist the open tasks due within 14 days, overdue ones included
-  ("6 due"); Vendors the ones not booked or declined ("3 to book"). Checklist
-  and Vendors show nothing at zero; a locked row never shows a count. The
+  ("6 due"); Vendors the ones not booked or declined ("3 to book"), on Crimson
+  alone, the plan with a list to count. Checklist and Vendors show nothing at
+  zero; a locked row never shows a count. The
   count stays muted on the open row: the gold-ink name is the mark, the count
   a fact. The name truncates before the count does.
 - **The count is in the row's name**: "Guests, 84 of 120 replied",
@@ -2197,6 +2200,36 @@ brightness, so for a grey or near-black swatch it is one flat band and the
 thumb shows no hue; the full spectrum says which hue the thumb sits on at any
 colour. The square's thumb sits on the chosen colour's exact point.
 
+### Vendors on a plan without the list
+
+Vendors is open on every plan. Below Crimson it opens on Browse, from the rail,
+the phone's menu and the command palette alike, and its three views are the same
+three tabs, so an address means one place whatever the plan.
+
+- **"My vendors" shows the rail's locked card, standing in the page**
+  (`LockedVendorList`): a `Card` at `md` padding, no wider than `max-w-md`, at
+  the panel's top left, never a dialog and never a blurred copy of the list. The
+  words are the dwell card's own parts (`LockWords`): the accent `Eyebrow`
+  "Included with Crimson", the title in the display face, one sentence in
+  `--text-muted`, and for an owner a `quiet` `sm` "Upgrade to Crimson" that opens
+  `UpgradeDialog`. The title is an `h3` here, since the page's outline reads it.
+  A co-host sees the words and no button. When the plan rises while focus is on
+  the card, the panel that now holds the list takes it.
+- **Browse offers Enquire where it offers "Add to wedding" on Crimson**
+  (`ListingEnquiry`), as the card's one `primary` button, `sm` on the card and
+  `md` in the listing's dialog. A listing the wedding has written to shows a
+  `neutral` `Chip`, "Enquired", and a `link`, "See your enquiry", to Enquiries,
+  whose heading takes the focus. The chip is neutral because the listing does
+  not know whether the enquiry is open, quoted or closed. A listing that is on
+  the stored list but was never written to still offers Enquire. A co-host who
+  can only look sees "Enquired" and the link, and no Enquire.
+- **A quote in a thread shows its figure and no "Add to budget"**, and nothing
+  about the budget is read or said.
+
+`vendor-tiers.browser.test.tsx` measures the words' contrast, the places and the
+focus, and shoots the card, Browse, the listing's dialog, a refused send and the
+move at 390px and 1280px in both themes.
+
 ### An enquiry thread
 
 `MessageThread` (`cire/ui/src/message-thread.tsx`) is the thread between a
@@ -2291,6 +2324,19 @@ choice):
   [cire-vendor-billing](../../wiki/cire/cire-vendor-billing.md) §What the
   couple sees; they hold the vendor's name, so they wrap anywhere, as the
   thread header's name does.
+- **An email enquiry can move to a conversation** once its vendor takes
+  enquiries in Cire. A second `info` `Notice` at `sm`, under the first
+  (`EnquiryMove`), says "Rosewood Barn now takes enquiries in Cire." and ends
+  in one `primary` `sm` button, "Move to a conversation", its `action`, on a
+  line of its own as the co-host limit's upgrade is. While
+  it stands, the note above keeps to what was sent and drops its advice on how
+  the vendor answers. It is on every plan, for an owner or editor, on an open
+  enquiry. The button reads "Moving…" while the move is out and stays
+  focusable (`aria-disabled`). After it, a toast says the enquiry is now a
+  conversation and the reply box takes the focus the button held; or the same
+  notice says "Nothing changed: this vendor still replies by email." as an
+  `alert`, and takes the focus itself. An enquiry the wedding no longer has
+  closes, a toast says so, and focus goes to the list.
 - **A first message still waiting for its vendor** has an `info` `Notice` at
   `sm` in place of the reply box, never `alert`: "Your message hasn't reached
   Rosewood Barn yet. You can write again once it has." Where the message went
@@ -2315,7 +2361,13 @@ choice):
   in its `aria-describedby`. After a refused send the same notice takes `alert`
   and no toast repeats it: a vendor that now replies by email and events that
   changed add "Send again to go ahead.", and an enquiry a co-host sent first
-  points to Enquiries and keeps the couple's words in the box. A vendor that
+  points to Enquiries and keeps the couple's words in the box. A send that must
+  wait says why and when the next can go, on the reader's own clock and rounded
+  up to the minute: "You've sent 20 enquiries in the last 24 hours. You can send
+  the next one today at 4:20 pm.", "It's too soon to write to this vendor again.
+  You can send your enquiry tomorrow at 9:05 am." It stays `info`: nothing broke.
+  The words stay in the box, Send stays on and holds the focus, and the dialog
+  scrolls so that the notice and Send both show. A vendor that
   can't take an enquiry turns off the box and Send, and the notice says why.
 - **A vendor the couple has already written to takes no details.** Where
   nothing would change, the box and Send are off and the notice points to

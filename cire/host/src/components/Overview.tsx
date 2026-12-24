@@ -29,7 +29,7 @@ import {
   hasCachedGuests,
   type OrganiserGuestRow,
 } from "../lib/guests-store";
-import { isModuleLocked, moduleDef } from "../lib/module-nav";
+import { isModuleLocked, moduleDef, vendorListOpen } from "../lib/module-nav";
 import { formatMinor } from "../lib/money";
 import { type AgendaItem, buildAgenda, groupAgenda, toLocalDateKey } from "../lib/overview-agenda";
 import { fetchRsvpChanges, type RsvpChanges } from "../lib/rsvp-changes";
@@ -479,7 +479,7 @@ export default function Overview(props: OverviewProps) {
 
   const checklistLocked = () => isModuleLocked("checklist", props.tier);
   const budgetLocked = () => isModuleLocked("budget", props.tier);
-  const vendorsLocked = () => isModuleLocked("vendors", props.tier);
+  const vendorsLocked = () => !vendorListOpen(props.tier);
 
   const rsvpChanges = rsvpChangesAccessor(props.weddingId);
   const setRsvpChanges = (next: RsvpChanges) => setCachedRsvpChanges(props.weddingId, next);

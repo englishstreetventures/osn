@@ -7,15 +7,23 @@ import type {
   EnquiryMessage,
   EnquiryPage,
 } from "./enquiries-store";
+import { nextSendWords } from "./next-send";
 
 type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 const base = (weddingId: string) => weddingPath(weddingId, "/enquiries");
 
+/**
+ * The API refused. A send that must wait carries `nextAt`, the ISO instant the
+ * next one can go, and `limit`, how many the wedding may send in 24 hours;
+ * each is `null` where the API did not say.
+ */
 export class EnquiryApiError extends Error {
   constructor(
     public code: string,
     public status: number,
+    public nextAt: string | null = null,
+    public limit: number | null = null,
   ) {
     super(code);
     this.name = "EnquiryApiError";
@@ -24,8 +32,17 @@ export class EnquiryApiError extends Error {
 
 async function ensureOk(res: Response): Promise<void> {
   if (res.ok) return;
-  const body = (await res.json().catch(() => null)) as { error?: string } | null;
-  throw new EnquiryApiError(body?.error ?? `http_${res.status}`, res.status);
+  const body = (await res.json().catch(() => null)) as {
+    error?: string;
+    nextAt?: unknown;
+    limit?: unknown;
+  } | null;
+  throw new EnquiryApiError(
+    body?.error ?? `http_${res.status}`,
+    res.status,
+    typeof body?.nextAt === "string" ? body.nextAt : null,
+    typeof body?.limit === "number" ? body.limit : null,
+  );
 }
 
 /**
@@ -180,6 +197,26 @@ export async function openEnquiry(
   };
 }
 
+/** An enquiry as a move left it. Its vendor's name and category are not in the answer. */
+export type MovedEnquiry = Omit<EnquiryListItem, "vendorName" | "category">;
+
+/**
+ * Move an email enquiry to a conversation, with the message it was sent with.
+ * It comes back as `email` still when its vendor does not take enquiries in
+ * Cire after all.
+ */
+export async function moveEnquiry(
+  authFetch: AuthFetch,
+  weddingId: string,
+  enquiryId: string,
+): Promise<MovedEnquiry> {
+  const res = await authFetch(apiUrl(`${base(weddingId)}/${encodeURIComponent(enquiryId)}/move`), {
+    method: "POST",
+  });
+  await ensureOk(res);
+  return ((await res.json()) as { enquiry: MovedEnquiry }).enquiry;
+}
+
 /** Send a reply. A reply sent again under the `key` it failed with is stored once. */
 export async function replyEnquiry(
   authFetch: AuthFetch,
@@ -226,7 +263,31 @@ export const endedConversation = (err: unknown): boolean =>
 export const awaitingVendor = (err: unknown): boolean =>
   err instanceof EnquiryApiError && err.code === "awaiting_vendor";
 
+/** Whether the API answered that the wedding has no such enquiry. */
+export const enquiryIsGone = (err: unknown): boolean =>
+  err instanceof EnquiryApiError && err.code === "enquiry_not_found";
+
+/**
+ * Why a send must wait, and when the next can go in the reader's own zone.
+ * `null` when the API refused for another reason, or did not refuse.
+ */
+export function waitToSend(err: unknown): string | null {
+  if (!(err instanceof EnquiryApiError)) return null;
+  const when = err.nextAt === null ? null : nextSendWords(err.nextAt, Date.now());
+  if (err.code === "enquiry_limit") {
+    const why = `You've sent ${err.limit ?? 20} enquiries in the last 24 hours.`;
+    return when ? `${why} You can send the next one ${when}.` : why;
+  }
+  if (err.code === "enquired_recently") {
+    const why = "It's too soon to write to this vendor again.";
+    return when ? `${why} You can send your enquiry ${when}.` : why;
+  }
+  return null;
+}
+
 export function enquiryErrorMessage(err: unknown): string {
+  const wait = waitToSend(err);
+  if (wait !== null) return wait;
   const code = err instanceof EnquiryApiError ? err.code : "";
   if (code === "vendor_chat_unavailable")
     return "Messaging is temporarily unavailable. Please try again shortly.";

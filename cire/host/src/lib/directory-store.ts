@@ -41,6 +41,12 @@ export interface BrowseListing {
   phone: string | null;
   inWedding: boolean;
   /**
+   * Whether the wedding has written to this listing's vendor, and still has
+   * them. Optional because the portal can deploy before the API that sends it;
+   * absent reads as not written to.
+   */
+  enquired?: boolean;
+  /**
    * The couple's events on days this vendor has marked, by day. Optional
    * because the portal can deploy before the API that sends it; absent, the
    * listing shows nothing of its calendar.
@@ -74,8 +80,24 @@ const placeOf = (weddingId: string, listingId: string) => `${weddingId}:${listin
 export const hasLeftWedding = (weddingId: string, listingId: string): boolean =>
   left().has(placeOf(weddingId, listingId));
 
+const [sent, setSent] = createSharedSignal<ReadonlyMap<string, symbol>>(new Map());
+
 /** The wedding now has this listing's vendor. */
 export function markDirectoryListingAdded(weddingId: string, listingId: string): void {
+  landOnListing(weddingId, listingId, { inWedding: true });
+}
+
+/** The wedding has written to this listing's vendor, and so has them. */
+export function markDirectoryListingEnquired(weddingId: string, listingId: string): void {
+  setSent((places) => new Map(places).set(placeOf(weddingId, listingId), Symbol()));
+  landOnListing(weddingId, listingId, { inWedding: true, enquired: true });
+}
+
+function landOnListing(
+  weddingId: string,
+  listingId: string,
+  now: Partial<Pick<BrowseListing, "inWedding" | "enquired">>,
+): void {
   setLeft((places) => {
     const rest = new Map(places);
     rest.delete(placeOf(weddingId, listingId));
@@ -85,9 +107,7 @@ export function markDirectoryListingAdded(weddingId: string, listingId: string):
   if (!page) return;
   cache.setCached(weddingId, {
     ...page,
-    listings: page.listings.map((l) =>
-      l.id === listingId ? Object.assign({}, l, { inWedding: true }) : l,
-    ),
+    listings: page.listings.map((l) => (l.id === listingId ? Object.assign({}, l, now) : l)),
   });
 }
 
@@ -96,7 +116,14 @@ export const invalidateDirectoryPage = (weddingId: string) => cache.invalidate(w
 
 /** A vendor left the wedding, and with it its listing, when it has one. */
 export function markDirectoryListingLeft(weddingId: string, listingId: string | null): void {
-  if (listingId) setLeft((places) => new Map(places).set(placeOf(weddingId, listingId), Symbol()));
+  if (listingId) {
+    setLeft((places) => new Map(places).set(placeOf(weddingId, listingId), Symbol()));
+    setSent((places) => {
+      const rest = new Map(places);
+      rest.delete(placeOf(weddingId, listingId));
+      return rest;
+    });
+  }
   invalidateDirectoryPage(weddingId);
 }
 
@@ -105,12 +132,14 @@ export function markDirectoryListingLeft(weddingId: string, listingId: string | 
  * brings, and keep what comes back. A read made after a vendor left knows of
  * it, and of a co-host who has added the listing again since, so it is
  * believed. One that was out when the vendor left is not: that listing comes
- * back as out of the wedding, so no copy of it outlives the mark.
+ * back as out of the wedding, so no copy of it outlives the mark. Nor is one
+ * that was out when an enquiry was sent: its listing comes back as written to.
  */
 export function beginDirectoryRead(
   weddingId: string,
 ): (listings: BrowseListing[]) => BrowseListing[] {
   const before = untrack(left);
+  const sentBefore = untrack(sent);
   return (listings) => {
     const brought = new Set(listings.map(({ id }) => placeOf(weddingId, id)));
     const marks = untrack(left);
@@ -118,9 +147,14 @@ export function beginDirectoryRead(
     setLeft(
       (places) => new Map([...places].filter(([place]) => !brought.has(place) || leftSince(place))),
     );
-    return listings.map((l) =>
-      l.inWedding && leftSince(placeOf(weddingId, l.id)) ? { ...l, inWedding: false } : l,
-    );
+    const written = untrack(sent);
+    return listings.map((l) => {
+      const place = placeOf(weddingId, l.id);
+      if (leftSince(place)) return { ...l, inWedding: false, enquired: false };
+      if (written.has(place) && written.get(place) !== sentBefore.get(place))
+        return { ...l, inWedding: true, enquired: true };
+      return l;
+    });
   };
 }
 
@@ -130,5 +164,6 @@ export const dropDirectoryPage = (weddingId: string) => cache.drop(weddingId);
 /** Test-only. */
 export const __resetDirectoryCache = () => {
   setLeft(new Map<string, symbol>());
+  setSent(new Map<string, symbol>());
   cache.reset();
 };

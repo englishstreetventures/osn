@@ -28,7 +28,7 @@ import {
 import { createDayClock } from "../lib/day-clock";
 import { ensureEvents, eventsAccessor, eventsFailedAccessor } from "../lib/events-store";
 import type { InAppLink } from "../lib/link-click";
-import { isModuleLocked, moduleDef } from "../lib/module-nav";
+import { isModuleLocked, moduleDef, vendorListOpen } from "../lib/module-nav";
 import { railCard } from "../lib/rail-card";
 import { railCounts } from "../lib/rail-counts";
 import {
@@ -77,6 +77,7 @@ import {
   UsersRound,
 } from "./icons";
 import InviteMessageLinks, { type InviteMessagePlace } from "./InviteMessageLinks";
+import LockedVendorList from "./LockedVendorList";
 import ModuleSidebar, { BESIDE_RAIL } from "./ModuleSidebar";
 import Overview from "./Overview";
 import PanelLoading from "./PanelLoading";
@@ -341,7 +342,7 @@ export default function ModuleShell(props: ModuleShellProps) {
       if (!isModuleLocked("checklist", tier)) {
         ensureTasks(props.weddingId, authFetch).catch(onReadError);
       }
-      if (!isModuleLocked("vendors", tier)) {
+      if (vendorListOpen(tier)) {
         ensureVendors(props.weddingId, authFetch).catch(onReadError);
       }
     },
@@ -419,6 +420,8 @@ export default function ModuleShell(props: ModuleShellProps) {
       onOpen: () => openPlace(to),
     };
   }
+
+  const listLocked = () => !vendorListOpen(props.tier);
 
   const moneyGiftsLink = (): InAppLink | undefined =>
     isModuleLocked("registry", props.tier)
@@ -728,19 +731,29 @@ export default function ModuleShell(props: ModuleShellProps) {
                     weddingId={props.weddingId}
                     canEdit={props.canEdit}
                     canManage={props.canManage}
-                    vendorsOpen={!isModuleLocked("vendors", props.tier)}
+                    vendorsOpen={vendorListOpen(props.tier)}
                   />
                 </Show>
 
                 <Show when={module() === "vendors"}>
-                  <Show when={active() !== "browse" && settingsFailed() && settings() == null}>
+                  <Show
+                    when={
+                      active() !== "browse" &&
+                      !(active() === "index" && listLocked()) &&
+                      settingsFailed() &&
+                      settings() == null
+                    }
+                  >
                     <Notice tone="danger" alert class="mb-6">
                       Couldn't load your wedding's currency, so quotes can't be shown or added.
                       Refresh to try again.
                     </Notice>
                   </Show>
+                  <Show when={active() === "index" && listLocked()}>
+                    <LockedVendorList weddingId={props.weddingId} canManage={props.canManage} />
+                  </Show>
                   <Loading fallback={<PanelLoading />}>
-                    <Show when={active() === "index"}>
+                    <Show when={active() === "index" && !listLocked()}>
                       <VendorsView
                         weddingId={props.weddingId}
                         currency={settings()?.currency ?? null}
@@ -749,13 +762,22 @@ export default function ModuleShell(props: ModuleShellProps) {
                       />
                     </Show>
                     <Show when={active() === "browse"}>
-                      <DirectoryBrowseView weddingId={props.weddingId} canEdit={props.canEdit} />
+                      <DirectoryBrowseView
+                        weddingId={props.weddingId}
+                        canEdit={props.canEdit}
+                        enquiriesLink={
+                          listLocked()
+                            ? placeLink({ module: "vendors", sub: "enquiries" })
+                            : undefined
+                        }
+                      />
                     </Show>
                     <Show when={active() === "enquiries"}>
                       <EnquiriesView
                         weddingId={props.weddingId}
                         currency={settings()?.currency ?? null}
                         canEdit={props.canEdit}
+                        listLocked={listLocked()}
                       />
                     </Show>
                   </Loading>

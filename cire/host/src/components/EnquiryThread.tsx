@@ -12,11 +12,13 @@ import { createSignal, Show } from "solid-js";
 import type { BudgetItemRow } from "../lib/budget-store";
 import { awaitingVendor, CONVERSATION_ENDED, endedConversation } from "../lib/enquiries-api";
 import type { EnquiryListItem, EnquiryMessage } from "../lib/enquiries-store";
+import type { EnquiryMoveState } from "../lib/enquiry-move";
 import type { LineAction } from "../lib/line-panel";
 import { formatMinor } from "../lib/money";
 import { categoryLabel } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
 import { type LinkableLines, OLDER_LINE_WORDS } from "../lib/vendor-budget";
+import EnquiryMove from "./EnquiryMove";
 import { LineChoice } from "./VendorBudget";
 
 interface EnquiryThreadProps {
@@ -47,13 +49,21 @@ interface EnquiryThreadProps {
   onLinkLine: (line: BudgetItemRow) => void;
   onNewLine: () => void;
   onCancelChoice: () => void;
+  /** The plan has no vendor list, so a quote has no way to the budget. */
+  listLocked?: boolean;
+  /** Where the enquiry stands with its move to a conversation, if anywhere. */
+  move?: EnquiryMoveState | null;
+  onMove?: () => void;
 }
 
-function emailNote(enquiry: EnquiryListItem, ownProfileId: string): string {
+function emailNote(enquiry: EnquiryListItem, ownProfileId: string, movable: boolean): string {
   const vendor = enquiry.vendorName;
-  if (enquiry.emailFailed) return `We couldn't email ${vendor}. Try contacting them another way.`;
+  if (enquiry.emailFailed) {
+    return `We couldn't email ${vendor}.${movable ? "" : " Try contacting them another way."}`;
+  }
   if (!enquiry.emailed) return `Sending to ${vendor} by email.`;
   if (!enquiry.emailCarriesAddress) {
+    if (movable) return `Sent to ${vendor} by email.`;
     return `Sent to ${vendor} by email. They can reply once they subscribe to Cire Vendor Pro.`;
   }
   return enquiry.createdBy === ownProfileId
@@ -63,6 +73,8 @@ function emailNote(enquiry: EnquiryListItem, ownProfileId: string): string {
 
 export default function EnquiryThread(props: EnquiryThreadProps) {
   const byEmail = () => props.enquiry.routing === "email";
+  const move = () => (props.canEdit && byEmail() ? (props.move ?? null) : null);
+  const movable = () => move() === "offered" || move() === "moving";
   const waiting = () =>
     !byEmail() &&
     !props.ended &&
@@ -107,7 +119,7 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
   }
 
   return (
-    <div class="flex flex-col gap-4">
+    <div class="flex flex-col gap-4" data-enquiry-thread>
       <div class="flex items-center gap-3">
         <Button variant="link" type="button" onClick={props.onBack} aria-label="Back">
           ← Back
@@ -140,7 +152,7 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
             <Show
               when={props.inBudget}
               fallback={
-                <Show when={props.canEdit && props.choice === null}>
+                <Show when={props.canEdit && !props.listLocked && props.choice === null}>
                   <Button
                     variant="primary"
                     size="sm"
@@ -202,8 +214,20 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
 
       <Show when={byEmail()}>
         <Notice tone={props.enquiry.emailFailed ? "warn" : "info"} size="sm">
-          <span class="wrap-anywhere">{emailNote(props.enquiry, props.ownProfileId)}</span>
+          <span class="wrap-anywhere">
+            {emailNote(props.enquiry, props.ownProfileId, movable())}
+          </span>
         </Notice>
+      </Show>
+
+      <Show when={move()}>
+        {(state) => (
+          <EnquiryMove
+            vendorName={props.enquiry.vendorName}
+            state={state()}
+            onMove={() => props.onMove?.()}
+          />
+        )}
       </Show>
     </div>
   );

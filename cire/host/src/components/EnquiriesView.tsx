@@ -8,6 +8,7 @@ import { budgetAccessor, type BudgetItemRow, ensureBudget } from "../lib/budget-
 import { addLine, budgetWriter, linkLine } from "../lib/budget-writes";
 import {
   endedConversation,
+  EnquiryApiError,
   enquiryErrorMessage,
   fetchEnquiries,
   fetchMessages,
@@ -20,10 +21,13 @@ import {
   ensureEnquiriesLoaded,
   type EnquiryListItem,
   type EnquiryMessage,
+  invalidateEnquiries,
   loadMoreEnquiries,
   upsertCachedEnquiry,
 } from "../lib/enquiries-store";
+import { createEnquiryMove } from "../lib/enquiry-move";
 import { createLinePanel, type LineAction } from "../lib/line-panel";
+import { haptic } from "../lib/touch-feedback";
 import { inBudgetText, linesByVendor, linkableLines, saidOfAdd } from "../lib/vendor-budget";
 import { needsSignIn } from "../lib/wedding-read";
 import { isWeddingClosed } from "../lib/wedding-scope";
@@ -36,6 +40,8 @@ interface EnquiriesViewProps {
   /** The wedding's currency; `null` until it is read. */
   currency: string | null;
   canEdit: boolean;
+  /** The plan has no vendor list, so no budget to read a quote into. */
+  listLocked?: boolean;
 }
 
 export default function EnquiriesView(props: EnquiriesViewProps) {
@@ -49,12 +55,12 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     );
     if (!landed && !isWeddingClosed(weddingId)) await readInbox(weddingId);
   };
-  onSettled(() => {
+  const loadInbox = () =>
     readInbox(props.weddingId).catch((err: unknown) => {
       if (isAuthExpired(err)) redirectToLogin();
       else setReadFailed(true);
     });
-  });
+  onSettled(() => void loadInbox());
 
   const read = createMemo(enquiriesAccessor(props.weddingId));
   const enquiries = () => read() ?? [];
@@ -157,13 +163,19 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
   const budget = createMemo(readBudget);
   const linesOf = createMemo(() => linesByVendor(budget()));
   const inBudget = (enquiry: EnquiryListItem) =>
-    props.currency === null ? null : inBudgetText(linesOf()(enquiry.vendorId), props.currency);
+    props.listLocked || props.currency === null
+      ? null
+      : inBudgetText(linesOf()(enquiry.vendorId), props.currency);
   const writer = untrack(() => budgetWriter(props.weddingId, authFetch));
-  onSettled(() => {
-    ensureBudget(props.weddingId, authFetch).catch((err) => {
-      if (needsSignIn(err)) redirectToLogin();
-    });
-  });
+  createEffect(
+    () => !props.listLocked,
+    (listOpen) => {
+      if (!listOpen) return;
+      ensureBudget(props.weddingId, authFetch).catch((err) => {
+        if (needsSignIn(err)) redirectToLogin();
+      });
+    },
+  );
   const addButton = () => document.querySelector<HTMLElement>("[data-add-to-budget]");
   const choice = createLinePanel(addButton);
 
@@ -245,10 +257,56 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     await addNewLine(enquiry, "add");
   };
 
+  let inbox: HTMLDivElement | undefined;
+  const inThread = (selector: string) =>
+    document.querySelector<HTMLElement>(`[data-enquiry-thread] ${selector}`);
+  const focusIfLost = (find: () => HTMLElement | null) => {
+    flush();
+    if (document.activeElement === document.body) find()?.focus();
+  };
+  const enquiryMove = untrack(() =>
+    createEnquiryMove({
+      weddingId: props.weddingId,
+      authFetch,
+      enquiry: () => (props.canEdit ? selectedEnquiry() : null),
+      onMoved: (from, now) => {
+        haptic("commit");
+        upsertCachedEnquiry(props.weddingId, { ...from, ...now });
+        toast.success("Your enquiry is now a conversation in Cire");
+        if (selectedId() !== from.id) return;
+        void readThread(from.id);
+        focusIfLost(() => inThread("textarea") ?? inThread("button"));
+      },
+      onUnchanged: (enquiry) => {
+        haptic("reject");
+        if (selectedId() === enquiry.id) focusIfLost(() => inThread("[data-enquiry-move]"));
+      },
+      onGone: (enquiry) => {
+        haptic("reject");
+        toast.error(`Your enquiry with ${enquiry.vendorName} is no longer in this wedding.`);
+        invalidateEnquiries(props.weddingId);
+        void loadInbox();
+        if (selectedId() !== enquiry.id) return;
+        open(null);
+        focusIfLost(() => inbox ?? null);
+      },
+      onFailed: (error) => {
+        const signedOut = error instanceof EnquiryApiError && error.status === 401;
+        if (signedOut || isAuthExpired(error)) return redirectToLogin();
+        haptic("reject");
+        toast.error(enquiryErrorMessage(error));
+      },
+    }),
+  );
+
   return (
     <div class="@container/enquiries flex flex-col gap-4">
       <div class="flex flex-col gap-4 @3xl/enquiries:grid @3xl/enquiries:grid-cols-[minmax(20rem,28rem)_minmax(0,1fr)] @3xl/enquiries:items-start">
-        <div class={{ "@max-3xl/enquiries:hidden": selectedId() !== null }}>
+        <div
+          ref={inbox}
+          tabindex="-1"
+          class={["outline-none", { "@max-3xl/enquiries:hidden": selectedId() !== null }]}
+        >
           <Show
             when={read() !== null}
             fallback={
@@ -263,6 +321,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
               items={enquiries()}
               currency={props.currency}
               canEdit={props.canEdit}
+              listLocked={props.listLocked}
               selectedId={selectedId()}
               onOpen={open}
               hasMore={hasMore()}
@@ -295,7 +354,9 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
               ended={endedFor(enquiryId)}
               inBudget={inBudget(selectedEnquiry()!)}
               choice={
-                choice.isOpen(enquiryId) && inBudget(selectedEnquiry()!) === null
+                !props.listLocked &&
+                choice.isOpen(enquiryId) &&
+                inBudget(selectedEnquiry()!) === null
                   ? linkableLines(budget(), selectedEnquiry()!.category)
                   : null
               }
@@ -306,6 +367,9 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
               onLinkLine={(line) => void linkToLine(selectedEnquiry()!, line)}
               onNewLine={() => void addNewLine(selectedEnquiry()!, "choose")}
               onCancelChoice={choice.close}
+              listLocked={props.listLocked}
+              move={enquiryMove.state(enquiryId)}
+              onMove={() => void enquiryMove.move(selectedEnquiry()!)}
             />
           )}
         </Show>

@@ -28,11 +28,13 @@ import {
   freshDirectoryPage,
   hasLeftWedding,
   markDirectoryListingAdded,
+  markDirectoryListingEnquired,
   refuseDirectoryPage,
   setFreshDirectoryPage,
 } from "../lib/directory-store";
 import { formatDay } from "../lib/event-display";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
+import type { InAppLink } from "../lib/link-click";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
 import { readVendors, settleVendorDelete } from "../lib/vendor-writes";
@@ -41,6 +43,7 @@ import EnquireDialog from "./EnquireDialog";
 import { FilterSearch, FilterSelect } from "./FilterField";
 import { Globe } from "./icons";
 import { InstagramMark, LINK_PILL_ROW, LinkPill } from "./LinkPill";
+import ListingEnquiry from "./ListingEnquiry";
 import PanelLoading from "./PanelLoading";
 
 const loadListingAvailability = () => import("./ListingAvailability");
@@ -75,6 +78,9 @@ function CardEvents(props: { events: readonly EventAvailability[] }) {
 interface DirectoryBrowseViewProps {
   weddingId: string;
   canEdit?: boolean;
+  /** Given while the plan has no vendor list: a listing then offers Enquire in
+   *  place of "Add to wedding", and this opens what was sent. */
+  enquiriesLink?: InAppLink;
 }
 
 const PAGE_SIZE = 24;
@@ -224,11 +230,24 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
   const inWedding = (listing: BrowseListing) =>
     listing.inWedding && !hasLeftWedding(props.weddingId, listing.id);
 
+  const enquired = (listing: BrowseListing) =>
+    listing.enquired === true && !hasLeftWedding(props.weddingId, listing.id);
+
+  const landOnListing = (id: string, now: Partial<BrowseListing>) => {
+    setListings((prev) => prev.map((l) => (l.id === id ? { ...l, ...now } : l)));
+    setModalListing((ml) => (ml?.id === id ? { ...ml, ...now } : ml));
+  };
+
   const markInWedding = (id: string) => {
     addedHere.add(id);
     markDirectoryListingAdded(props.weddingId, id);
-    setListings((prev) => prev.map((l) => (l.id === id ? { ...l, inWedding: true } : l)));
-    setModalListing((ml) => (ml?.id === id ? { ...ml, inWedding: true } : ml));
+    landOnListing(id, { inWedding: true });
+  };
+
+  const markEnquired = (id: string) => {
+    markInWedding(id);
+    markDirectoryListingEnquired(props.weddingId, id);
+    landOnListing(id, { enquired: true });
   };
 
   let closeListing: HTMLButtonElement | undefined;
@@ -434,7 +453,20 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                     View
                   </Button>
 
-                  <Show when={props.canEdit}>
+                  <Show when={props.enquiriesLink}>
+                    {(link) => (
+                      <ListingEnquiry
+                        name={item.name}
+                        enquired={enquired(item)}
+                        canEdit={props.canEdit ?? false}
+                        size="sm"
+                        enquiriesLink={link()}
+                        onEnquire={() => setEnquireListing(item)}
+                      />
+                    )}
+                  </Show>
+
+                  <Show when={props.canEdit && !props.enquiriesLink}>
                     <Show
                       when={!inWedding(item)}
                       fallback={
@@ -624,7 +656,19 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                       </Show>
                     </div>
 
-                    <Show when={props.canEdit}>
+                    <Show when={props.enquiriesLink}>
+                      {(link) => (
+                        <ListingEnquiry
+                          name={ml().name}
+                          enquired={enquired(ml())}
+                          canEdit={props.canEdit ?? false}
+                          enquiriesLink={link()}
+                          onEnquire={() => setEnquireListing(ml())}
+                        />
+                      )}
+                    </Show>
+
+                    <Show when={props.canEdit && !props.enquiriesLink}>
                       <Show
                         when={!inWedding(ml())}
                         fallback={
@@ -720,7 +764,8 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
             directoryVendorId={listing().id}
             category={listing().categories[0] ?? "other"}
             vendorName={listing().name}
-            onInWedding={markInWedding}
+            listLocked={props.enquiriesLink !== undefined}
+            onInWedding={markEnquired}
             onClose={() => closeEnquiry(listing().id)}
           />
         )}

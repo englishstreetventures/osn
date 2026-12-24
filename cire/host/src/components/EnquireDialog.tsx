@@ -6,7 +6,7 @@ import { Field } from "@shared/ui/ui/field";
 import { Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { createEffect, createMemo, createSignal, createUniqueId, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, flush, Show } from "solid-js";
 
 import { redirectToLogin } from "../lib/api";
 import { isVendorDeleted } from "../lib/deleted-vendors";
@@ -17,6 +17,7 @@ import {
   type EnquirySharing,
   fetchEnquiryReach,
   openEnquiry,
+  waitToSend,
 } from "../lib/enquiries-api";
 import { invalidateEnquiries, upsertCachedEnquiry } from "../lib/enquiries-store";
 import {
@@ -46,6 +47,8 @@ interface EnquireDialogProps {
   directoryVendorId: string;
   category: string;
   vendorName: string;
+  /** The plan has no vendor list, so nothing here reads one. */
+  listLocked?: boolean;
   /** The wedding has this vendor: the enquiry was sent, or an earlier one was found. */
   onInWedding?: (directoryVendorId: string) => void;
   onClose: () => void;
@@ -61,8 +64,10 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   const [checkFirst, setCheckFirst] = createSignal<"events" | "unread" | "details" | null>(null);
   const [foundSent, setFoundSent] = createSignal(false);
   const [areaRefused, setAreaRefused] = createSignal(false);
+  const [mustWait, setMustWait] = createSignal<string | null>(null);
   let areaBox: HTMLInputElement | undefined;
   let cancelButton: HTMLButtonElement | undefined;
+  let sendButton: HTMLButtonElement | undefined;
   let visit = { open: false };
   createEffect(
     () => [props.open, props.weddingId, props.directoryVendorId] as const,
@@ -73,6 +78,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       setCheckFirst(null);
       setFoundSent(false);
       setAreaRefused(false);
+      setMustWait(null);
       setSending(false);
       const here = { open };
       visit = here;
@@ -103,7 +109,10 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   const sharing = () => (enquired() === null && canReceive() ? told() : undefined);
   const noticeId = createUniqueId();
 
+  const byEmailLine = "This vendor replies by email and will receive your email address.";
   const notice = (): string | null => {
+    const wait = mustWait();
+    if (wait !== null) return repliesByEmail() ? `${wait} ${byEmailLine}` : wait;
     if (enquired() === "stands") {
       return "You've already enquired with this vendor. Find it under Enquiries.";
     }
@@ -122,7 +131,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
     }
     if (checkFirst() === "details") lines.push("You can now choose what this vendor will get.");
     if (repliesByEmail()) {
-      lines.push("This vendor replies by email and will receive your email address.");
+      lines.push(byEmailLine);
     }
     if (checkFirst() || refusedForEmail()) lines.push("Send again to go ahead.");
     return lines.length > 0 ? lines.join(" ") : null;
@@ -171,7 +180,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         (vendor) => vendor.directoryVendorId === directoryVendorId,
       );
       if (!listed) invalidateVendors(weddingId);
-      readVendors(weddingId, authFetch);
+      if (!props.listLocked) readVendors(weddingId, authFetch);
       onInWedding?.(directoryVendorId);
     };
     const sayFound = () => {
@@ -192,6 +201,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
 
     setSending(true);
     setCheckFirst(null);
+    setMustWait(null);
     try {
       await settleVendorDelete(weddingId, directoryVendorId);
       const read = () => (here.open ? reach() : atPress);
@@ -247,12 +257,21 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         } else if (code === "area_names_place") {
           setAreaRefused(true);
           areaBox?.focus();
+        } else if (waitToSend(err) !== null) {
+          setMustWait(waitToSend(err));
         } else {
           toast.error(enquiryErrorMessage(err));
         }
       }
     } finally {
-      if (here.open) setSending(false);
+      if (here.open) {
+        setSending(false);
+        flush();
+        if (mustWait() !== null) {
+          if (document.activeElement === document.body) sendButton?.focus();
+          sendButton?.scrollIntoView({ block: "nearest" });
+        }
+      }
     }
   };
 
@@ -319,7 +338,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
             tone="info"
             size="sm"
             id={noticeId}
-            alert={refusedForEmail() || checkFirst() !== null || foundSent()}
+            alert={refusedForEmail() || checkFirst() !== null || foundSent() || mustWait() !== null}
           >
             {line()}
           </Notice>
@@ -330,6 +349,9 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         <Button
           variant="primary"
           size="sm"
+          ref={(el: HTMLButtonElement) => {
+            sendButton = el;
+          }}
           disabled={
             sending() ||
             message().trim() === "" ||

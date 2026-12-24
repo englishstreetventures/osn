@@ -134,12 +134,7 @@ export const MODULE_NAV: ModuleDef[] = [
     section: "planning",
     label: "Vendors",
     icon: Store,
-    hint: "Track and book your suppliers",
-    lock: {
-      tier: "crimson",
-      title: "Vendors & directory",
-      blurb: "Browse trusted wedding vendors and manage your shortlist in one place.",
-    },
+    hint: "Find vendors and talk to them",
   },
   {
     id: "guests",
@@ -204,3 +199,20 @@ export function isModuleLocked(id: Module, tier: Tier): boolean {
   const { lock } = moduleDef(id);
   return lock !== undefined && !tierAtLeast(tier, lock.tier);
 }
+
+/** What a plan adds inside Vendors, a module every plan opens: the couple's
+ *  own list. The API's gate on the list and on its budget links names the same
+ *  tier. */
+export const VENDOR_LIST_LOCK: ModuleLock = {
+  tier: "crimson",
+  title: "My vendors",
+  blurb:
+    "Keep the vendors you're considering in one list, with their quotes, and link them to your budget.",
+};
+
+/** Whether this wedding's plan has the vendor list, and so its budget links. */
+export const vendorListOpen = (tier: Tier): boolean => tierAtLeast(tier, VENDOR_LIST_LOCK.tier);
+
+/** The view Vendors opens on: the couple's list, or Browse on a plan without it. */
+export const vendorsOpensOn = (tier: Tier): "index" | "browse" =>
+  vendorListOpen(tier) ? "index" : "browse";

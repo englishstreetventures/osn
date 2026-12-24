@@ -29,6 +29,8 @@ interface EnquiryInboxProps {
   currency: string | null;
   /** Whether this host can ask a vendor; the empty list says who can. */
   canEdit: boolean;
+  /** The plan has no vendor list, so an enquiry starts from Browse alone. */
+  listLocked?: boolean;
   onOpen: (id: string) => void;
   /** The open enquiry, when the view is showing the inbox and the thread side
    *  by side — the row needs to say which conversation is on screen. Absent on
@@ -65,7 +67,7 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
             title="No enquiries yet"
             description={
               props.canEdit
-                ? "Ask a vendor from My vendors or Browse, and the conversation lands here."
+                ? `Ask a vendor from ${props.listLocked ? "" : "My vendors or "}Browse, and the conversation lands here.`
                 : "The wedding's owners and editors ask vendors, and the conversations land here."
             }
           />
