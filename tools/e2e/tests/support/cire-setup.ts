@@ -6,6 +6,7 @@ import type { Page } from "@playwright/test";
 import { productPrice } from "../../src/billing";
 import { DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { expect, onSuiteClock, queryOne, type Flow } from "./fixtures";
+import { everyCallAnswered } from "./request-log";
 
 /** Where a sign-in from a landing-page link with the couple's names ends. */
 export const SETUP_ARRIVAL = "/#/weddings/new";
@@ -302,15 +303,7 @@ export async function setUpWedding(flow: Flow, page: Page): Promise<void> {
     await expect(
       page.getByRole("heading", { level: 2, name: "Overview", exact: true }),
     ).toBeFocused();
-    await expect
-      .poll(() =>
-        page.evaluate(() =>
-          (Reflect.get(globalThis, "__e2eApiCalls") as { settled: boolean }[]).every(
-            (call) => call.settled,
-          ),
-        ),
-      )
-      .toBe(true);
+    await everyCallAnswered(page);
     await shot("7-dashboard");
     return {
       status,

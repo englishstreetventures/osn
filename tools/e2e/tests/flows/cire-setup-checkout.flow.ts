@@ -12,6 +12,7 @@ import {
 } from "../../src/config";
 import { nextCheckout, routeCheckout } from "../support/cire-upgrade";
 import { expect, onSuiteClock, queryOne, suiteNow, test, writeRow } from "../support/fixtures";
+import { everyCallAnswered, logApiCalls } from "../support/request-log";
 
 const COUPLE = { first: "Noor", second: "Kit", title: "Noor & Kit" } as const;
 const PARTNER = CIRE_REMOVAL_PERSON.keeper;
@@ -81,9 +82,15 @@ test("cire-setup-checkout", async ({ page, context, flow }) => {
   const at = (name: string) =>
     expect(setup.getByRole("heading", { level: 1, name, exact: true })).toBeFocused();
   const overview = page.getByRole("heading", { level: 2, name: "Overview", exact: true });
+  const answered = async (read: string) => {
+    const line = `GET cire-api /api/organiser/weddings/:id/${read} 200`;
+    await expect.poll(() => flow.saw(line), { message: `never read ${read}` }).toBe(true);
+    await everyCallAnswered(page);
+  };
   const pageOf = () => new URL(page.url()).hash.split("/").slice(3).join("/");
 
   await flow.step("hold an organiser session", async () => {
+    await logApiCalls(page, ORIGINS.cireApi);
     holdOrganiserSession();
     await context.addCookies([
       {
@@ -114,6 +121,11 @@ test("cire-setup-checkout", async ({ page, context, flow }) => {
       name: `${COUPLE.second}’s Musubi handle`,
       exact: true,
     });
+    const connections = page.waitForResponse(
+      (res) => new URL(res.url()).pathname === "/api/organiser/handle-search",
+    );
+    await handle.focus();
+    await connections;
     await handle.fill(PARTNER.handle);
     await handle.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Confirm adding an owner", exact: true });
@@ -142,6 +154,7 @@ test("cire-setup-checkout", async ({ page, context, flow }) => {
     await expect(setup).toHaveCount(0);
     await expect(overview).toBeVisible();
     await expect(page.getByRole("link", { name: "Finish setting up", exact: true })).toBeVisible();
+    await answered("invite");
     await shot("2-finish-later");
   });
   flow.check("setup waits at the size page", "ivory, size, open", stateOf(weddingId));
@@ -191,10 +204,16 @@ test("cire-setup-checkout", async ({ page, context, flow }) => {
     const sessionId = await buyGold();
     const { successUrl } = await checkoutReturns(sessionId);
     await payCheckout(sessionId);
+    await expect
+      .poll(() => rowOf(weddingId)?.tier, {
+        message: "cire-api never granted Gold",
+        timeout: SETTLE_WAIT_MS,
+      })
+      .toBe("gold");
     await page.goto(successUrl);
     await expect(
       setup.getByRole("heading", { level: 1, name: "Your wedding is on Gold", exact: true }),
-    ).toBeVisible({ timeout: SETTLE_WAIT_MS });
+    ).toBeFocused();
     await shot("4-paid");
     return {
       carried: parametersOf(successUrl),
@@ -216,6 +235,8 @@ test("cire-setup-checkout", async ({ page, context, flow }) => {
     await expect(page).toHaveURL(`${ORIGINS.cireHost}/#/w/${weddingId}`, { timeout: WAVE_WAIT_MS });
     await expect(setup).toHaveCount(0, { timeout: WAVE_WAIT_MS });
     await expect(overview).toBeFocused();
+    await answered("budget");
+    await answered("tasks");
     await shot("5-dashboard");
   });
   flow.check("setup is finished", "gold, plan, finished", stateOf(weddingId));
