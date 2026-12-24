@@ -1421,22 +1421,6 @@
   }
 }
 
-/* The tick landing in a person's circle as they go on a task. */
-@keyframes tick-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.4);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@utility tick-pop {
-  animation: tick-pop var(--dur-base) var(--ease-spring);
-}
-
 /* ── A menu or picker opening: menu-pop ─────────────────────────────────────
  * The plain popovers — the date and colour pickers, the rail's locked-module
  * card and the RSVP key, `@shared/ui`'s `Popover` with `motion="menu-pop"` —

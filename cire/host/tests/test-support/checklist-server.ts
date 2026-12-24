@@ -37,7 +37,14 @@ export const seat = (name: string, over: Partial<HostSeat> = {}): HostSeat => ({
 });
 
 export const eventRow = (id: string, name: string, startAt: string): EventRow =>
-  ({ id, name, startAt, endAt: null, timezone: "Australia/Sydney", sortOrder: 0 }) as EventRow;
+  ({
+    id,
+    name,
+    startAt,
+    endAt: null,
+    timezone: "Australia/Sydney",
+    sortOrder: 0,
+  }) as unknown as EventRow;
 
 export interface SentRequest {
   method: string;

@@ -1,0 +1,91 @@
+import { For, Show } from "solid-js";
+
+import { type MonthAhead, monthWords } from "../lib/checklist-groups";
+import { dayWords, dueWords } from "../lib/due-dates";
+import type { EventRow } from "../lib/events-store";
+import type { TaskRow } from "../lib/tasks-store";
+import { SidePanel } from "./Bench";
+
+const LINE = "grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-start gap-2 py-3 text-left";
+
+/**
+ * The months up to the wedding: a square for each task, the events, and how
+ * much is left to do. A month leads to its tasks in the list beside it.
+ */
+export default function ChecklistRun(props: {
+  months: readonly MonthAhead<EventRow>[];
+  done: number;
+  total: number;
+  nowMs: number;
+  /** The month has tasks in the list to go to. */
+  leads: (month: MonthAhead<EventRow>) => boolean;
+  onLead: (month: MonthAhead<EventRow>) => void;
+}) {
+  return (
+    <SidePanel
+      title="The run to the wedding"
+      sub={props.total > 0 ? `${props.done} of ${props.total} tasks done` : undefined}
+    >
+      <ul>
+        <For each={props.months} keyed={(month) => month.key}>
+          {(month) => (
+            <li class="border-border/60 border-t first:border-t-0">
+              <Show
+                when={props.leads(month())}
+                fallback={
+                  <div class={LINE}>
+                    <Month month={month()} nowMs={props.nowMs} />
+                  </div>
+                }
+              >
+                <button
+                  type="button"
+                  onClick={() => props.onLead(month())}
+                  class={`${LINE} hover:bg-surface/60 transition-ui-colors -mx-2 w-[calc(100%+1rem)] cursor-pointer rounded-sm px-2 duration-(--dur-fast)`}
+                >
+                  <Month month={month()} nowMs={props.nowMs} />
+                </button>
+              </Show>
+            </li>
+          )}
+        </For>
+      </ul>
+    </SidePanel>
+  );
+}
+
+function Month(props: { month: MonthAhead<EventRow>; nowMs: number }) {
+  return (
+    <>
+      <span class="text-text text-ui-base leading-none">
+        {monthWords(props.month.key, props.nowMs)}
+      </span>
+      <span class="flex min-w-0 flex-col gap-2">
+        <Show when={props.month.tasks.length > 0}>
+          <span aria-hidden="true" class="flex flex-wrap gap-1">
+            <For each={props.month.tasks} keyed={(task) => task.id}>
+              {(task) => (
+                <span class={["rounded-hair size-3.5 border", look(task(), props.nowMs)]} />
+              )}
+            </For>
+          </span>
+        </Show>
+        <For each={props.month.events} keyed={(event) => event.id}>
+          {(event) => (
+            <span class="text-gold-ink text-ui-sm leading-none wrap-anywhere">
+              <bdi>{event().name}</bdi>, {dayWords(event().startAt.slice(0, 10))}
+            </span>
+          )}
+        </For>
+      </span>
+      <span class="text-text-muted text-ui-sm leading-none tabular-nums">
+        {props.month.open} to do
+      </span>
+    </>
+  );
+}
+
+function look(task: TaskRow, nowMs: number): string {
+  if (task.status === "done") return "border-gold-mark bg-gold-mark";
+  return dueWords(task.dueAt, nowMs).late ? "border-error bg-error/25" : "border-border-strong";
+}

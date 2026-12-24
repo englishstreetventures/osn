@@ -203,7 +203,6 @@ describe("the checklist is a Gold module", () => {
       ["GET", base, VIEWER],
       ["GET", base, OWNER],
       ["POST", base, EDITOR, CREATE],
-      ["PATCH", `${base}/reorder`, EDITOR, { order: [] }],
       ["PATCH", `${base}/tsk_x`, EDITOR, { title: "x" }],
       ["PUT", `${base}/tsk_x/assignees/whost_helper`, EDITOR],
       ["DELETE", `${base}/tsk_x/assignees/whost_helper`, EDITOR],
@@ -1214,18 +1213,6 @@ describe("task writes publish tasks-changed", () => {
     expect(publishes).toStrictEqual([changed(), changed()]);
   });
 
-  it("after a reorder", async () => {
-    const { app, publishes } = buildWithHub();
-    const first = await newTask(app, "One");
-    const second = await newTask(app, "Two");
-    const res = await req(app, "PATCH", `${base}/reorder`, EDITOR, {
-      timeframeBucket: "12m",
-      orderedIds: [second, first],
-    });
-    expect(res.status).toBe(200);
-    expect(publishes).toStrictEqual([changed(), changed(), changed()]);
-  });
-
   it("after the starter adds tasks, and not when it adds none", async () => {
     const { app, publishes } = buildWithHub();
     const key = CHECKLIST_TEMPLATES.starter[0]!.key;
@@ -1261,7 +1248,6 @@ describe("task writes publish tasks-changed", () => {
       ["PATCH", `${base}/tsk_nope`, EDITOR, { status: "done" }, 404],
       ["PATCH", `${base}/${id}`, VIEWER, { status: "done" }, 403],
       ["DELETE", `${base}/tsk_nope`, EDITOR, undefined, 404],
-      ["PATCH", `${base}/reorder`, EDITOR, { timeframeBucket: "nope", orderedIds: [id] }, 400],
       ["POST", `${base}/templates/starter`, EDITOR, { items: ["no-such-item"] }, 400],
       ["POST", `${base}/templates/nope`, EDITOR, { items: [] }, 404],
       ["PUT", holderPath(id, OTHER_SEAT), EDITOR, undefined, 422],
@@ -1300,33 +1286,7 @@ describe("task writes publish tasks-changed", () => {
     const id = await newTask(app);
     publishes.length = 0;
     expect((await req(app, "PATCH", `${base}/${id}`, EDITOR, {})).status).toBe(200);
-    const reorder = { timeframeBucket: "12m", orderedIds: [] };
-    expect((await req(app, "PATCH", `${base}/reorder`, EDITOR, reorder)).status).toBe(200);
     expect(publishes).toStrictEqual([]);
-  });
-
-  it("not for a reorder that moves nothing", async () => {
-    const { app, publishes } = buildWithHub();
-    const first = await newTask(app, "One");
-    const second = await newTask(app, "Two");
-    const other = await req(app, "POST", "/api/organiser/weddings/wed_other/tasks", "usr_bob", {
-      ...CREATE,
-      title: "Theirs",
-    });
-    expect(other.status).toBe(200);
-    const theirs = ((await other.json()) as { task: { id: string } }).task.id;
-    const reorder = (timeframeBucket: string, orderedIds: string[]) =>
-      req(app, "PATCH", `${base}/reorder`, EDITOR, { timeframeBucket, orderedIds });
-    expect((await reorder("12m", [second, first])).status).toBe(200);
-    publishes.length = 0;
-
-    expect((await reorder("12m", [second, first])).status).toBe(200);
-    expect((await reorder("12m", [theirs])).status).toBe(200);
-    expect((await reorder("6m", [first, second])).status).toBe(200);
-    expect(publishes).toStrictEqual([]);
-
-    expect((await reorder("12m", [first, second])).status).toBe(200);
-    expect(publishes).toStrictEqual([changed()]);
   });
 
   it("not for a write past the organiser's limit, which is refused 429", async () => {

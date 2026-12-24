@@ -2270,38 +2270,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it(
-    "tasks.reorder commits its per-row updates over the D1 batch path",
-    async () => {
-      const created: string[] = [];
-      for (const title of ["first", "second", "third"]) {
-        const dto = await run(
-          tasksService.create({
-            weddingId: BOOTSTRAP_WEDDING_ID,
-            title,
-            timeframeBucket: "12m",
-            notes: null,
-            dueAt: null,
-          }),
-        );
-        created.push(dto.id);
-      }
-
-      const reversed = created.toReversed();
-      const moved = await run(tasksService.reorder(BOOTSTRAP_WEDDING_ID, "12m", reversed));
-
-      const rows = await db
-        .select({ id: tasks.id })
-        .from(tasks)
-        .where(eq(tasks.weddingId, BOOTSTRAP_WEDDING_ID))
-        .orderBy(asc(tasks.sortOrder));
-      expect(rows.map((r) => r.id)).toEqual(reversed);
-      expect(moved).toBeGreaterThan(0);
-      expect(await run(tasksService.reorder(BOOTSTRAP_WEDDING_ID, "12m", reversed))).toBe(0);
-    },
-    MF_TIMEOUT_MS,
-  );
-
-  it(
     "gift export reads both tables in one union and prints every cell in place",
     async () => {
       const at = (minutes: number) => new Date(Date.UTC(2026, 7, 20, 10, minutes, 0));

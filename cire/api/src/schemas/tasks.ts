@@ -67,18 +67,11 @@ export const UpdateTaskBody = Schema.Struct({
   notes: Schema.optional(Schema.NullOr(Notes)),
   dueAt: Schema.optional(Schema.NullOr(DueAt)),
   status: Schema.optional(Status),
-  sortOrder: Schema.optional(Schema.Number),
   runTime: Schema.optional(Schema.NullOr(RunTimePatch)),
 });
 export type UpdateTaskBody = Schema.Schema.Type<typeof UpdateTaskBody>;
 
 export const AssigneeHostId = Schema.NonEmptyString.check(Schema.isMaxLength(64));
-
-export const ReorderTasksBody = Schema.Struct({
-  timeframeBucket: TimeframeBucketSchema,
-  orderedIds: Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(500)),
-});
-export type ReorderTasksBody = Schema.Schema.Type<typeof ReorderTasksBody>;
 
 const TemplateItemKeys = Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(64))).check(
   Schema.isMaxLength(100),

@@ -65,6 +65,7 @@ afterEach(() => {
   vi.useRealTimers();
   resetToasts();
   cleanup();
+  document.body.replaceChildren();
 });
 
 const WIDE = 1100;

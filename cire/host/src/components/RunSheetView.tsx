@@ -528,19 +528,7 @@ function TaskRow(props: TaskRowProps) {
         </Show>
       </div>
       <div class="run-sheet-holders">
-        <TaskHolders
-          title={props.task.title}
-          open={!done()}
-          holders={holders()}
-          canAssign={false}
-          seats={null}
-          seatsFailed={false}
-          viewerHostId={props.viewerHostId}
-          holds={() => false}
-          busy={false}
-          onOpen={() => {}}
-          onToggle={() => {}}
-        />
+        <TaskHolders open={!done()} holders={holders()} />
       </div>
     </li>
   );

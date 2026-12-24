@@ -144,6 +144,7 @@ const toMonth = async (due: HTMLInputElement) => {
   probe.remove();
   due.focus();
   if (!monthFirst) await userEvent.keyboard("{ArrowRight}");
+  return monthFirst;
 };
 
 describe("ticking with the keyboard", () => {
@@ -212,8 +213,8 @@ describe("a date typed part by part", () => {
 
   it("sends one write, as the field is left", async () => {
     await openCake(WIDE);
-    await toMonth(field("Due"));
-    await userEvent.keyboard("0315");
+    const monthFirst = await toMonth(field("Due"));
+    await userEvent.keyboard(monthFirst ? "0315" : "03{ArrowLeft}{ArrowLeft}15");
     await twoFrames();
     expect(server.writes()).toEqual([]);
     expect(inList("2098-06")).toEqual(["Order the cake"]);

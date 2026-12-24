@@ -92,11 +92,15 @@ const pickHeading = () => document.querySelector<HTMLElement>("[data-pick-headin
  * The state behind a {@link Bench}: one open row, and the two elements that move
  * between its places. Call it as the page is set up.
  *
+ * `leaving` is told which row is about to close, before it does, where the row
+ * has to be in the list afterwards: focus goes back to it, or its details stood
+ * under it. A page that keeps rows folded away opens the fold it is in.
+ *
  * Crossing from one layout to the other blurs the field in hand first, with its
  * `change` held back, so half an amount is never sent. Focus and the cursor are
  * put back after, and the `change` is sent when the field is really left.
  */
-export function createPick(): PickState {
+export function createPick(options: { leaving?: (id: string) => void } = {}): PickState {
   const roomy = createPane();
   const details = createHolder();
   const resting = createHolder();
@@ -123,6 +127,7 @@ export function createPick(): PickState {
 
   const close = () => {
     const from = untrack(id);
+    if (from !== null) options.leaving?.(from);
     open(null);
     if (from !== null) rowButton(from)?.focus({ preventScroll: true });
   };
@@ -133,7 +138,9 @@ export function createPick(): PickState {
     details,
     resting,
     toggle: (next, click) => {
-      if (untrack(id) === next) return close();
+      const from = untrack(id);
+      if (from === next) return close();
+      if (from !== null && !untrack(pane)) options.leaving?.(from);
       open(next);
       if (click.detail === 0) pickHeading()?.focus();
     },
@@ -177,7 +184,7 @@ export function SidePanel(props: {
             data-pick-heading={props.onClose ? "" : undefined}
             tabindex="-1"
             dir="auto"
-            class="font-display text-text text-ui-lg leading-ui-tight rounded-ui-sm text-left font-light"
+            class="font-display text-text text-ui-lg leading-ui-tight rounded-ui-sm text-left font-light wrap-anywhere"
           >
             {props.title}
           </h3>
@@ -265,6 +272,10 @@ export function PickRow(props: {
   id: string;
   pick: PickState;
   name: string;
+  /** The name is crossed out: what the row stands for is done. */
+  struck?: boolean;
+  /** A control before the name, such as a checkbox. */
+  lead?: JSX.Element;
   /** The row's name in `undo-delete`, for a row that can be deleted. */
   undoKey?: string;
   /** A line under the name. */
@@ -286,6 +297,9 @@ export function PickRow(props: {
           open() ? "bg-brand-wash" : "hover:bg-surface/60",
         ]}
       >
+        <Show when={props.lead}>
+          <span class="relative z-1 flex">{props.lead}</span>
+        </Show>
         <div class="min-w-0 flex-1">
           <button
             type="button"
@@ -294,7 +308,10 @@ export function PickRow(props: {
             aria-expanded={open() ? "true" : "false"}
             dir="auto"
             onClick={(e) => props.pick.toggle(props.id, e)}
-            class="text-text text-ui-base leading-ui-snug focus-visible:after:outline-focus cursor-pointer text-left wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2"
+            class={[
+              "text-ui-base leading-ui-snug focus-visible:after:outline-focus cursor-pointer text-left wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2",
+              props.struck ? "text-text-muted line-through" : "text-text",
+            ]}
           >
             {props.name}
           </button>

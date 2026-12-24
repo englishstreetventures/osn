@@ -27,7 +27,7 @@ import { haptic } from "../lib/touch-feedback";
 import { monthOf } from "../lib/wedding-month";
 import LateIn from "./LateIn";
 
-const STARTER_CLASS = `${cardClass({ padding: "sm" })} items-start`;
+const STARTER_CLASS = `${cardClass({ padding: "sm" })} order-last w-full items-start`;
 
 interface ChecklistStarterProps {
   weddingId: string;
@@ -249,7 +249,7 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
         <Show
           when={props.taskCount === 0}
           fallback={
-            <Button variant="quiet" size="sm" class="self-end" onClick={() => void show()}>
+            <Button variant="quiet" size="form" onClick={() => void show()}>
               Starter checklist
             </Button>
           }

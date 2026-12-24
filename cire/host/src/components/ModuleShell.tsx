@@ -120,6 +120,8 @@ interface PanelLoaders {
   readonly [key: `${Module}:${string}`]: (() => Promise<PanelModule>) | undefined;
 }
 
+const SIDE_COLUMN: ReadonlySet<Module> = new Set(["budget", "checklist"]);
+
 const PANEL_LOADERS: PanelLoaders = {
   "events:edit": loadEventsEditor,
   "guests:edit": loadGuestsEditor,
@@ -613,7 +615,7 @@ export default function ModuleShell(props: ModuleShellProps) {
 
   return (
     <div ref={shellEl} class="@container/shell">
-      <div class={[BESIDE_RAIL, { "shell-half": module() === "budget" }]}>
+      <div class={[BESIDE_RAIL, { "shell-half": SIDE_COLUMN.has(module()) }]}>
         <ModuleSidebar
           active={module()}
           weddingId={props.weddingId}
