@@ -321,7 +321,7 @@ A thread answers `{ messages, ended }`, with at most the last 50 messages. Each 
 - **`mine`** is true on what the reader wrote, from either side.
 - **`senderName`** says who wrote a vendor's message: their Musubi display name, or `@handle` without one, looked up as the thread is read. It is null on every message of the couple's, when Zap gave no side, on a vendor's own messages, when the name does not arrive within 2 seconds, and in the answer to a reply. cire-api remembers a name, or that osn-api knows no such profile, for five minutes; it never remembers a lookup that failed.
 - **`quotedMinor`**, beside the messages in the vendor's thread alone, is the price the enquiry holds, or null. It is read before Zap is asked for the messages, so a price stored in between can only make a quote be refused, never overwrite.
-- **`ended`** is true when Zap no longer has the chat, as after the erasure of its only member ([[zap#Account deletion]]). The thread then answers 200 with no messages, and a reply or a quote 409 `conversation_ended`.
+- **`ended`** is true when the chat has gone from Zap, as after the erasure of its only member ([[zap#Account deletion]]). The thread then answers 200 with no messages, and a reply or a quote 409 `conversation_ended`.
 
 A vendor's read asks osn-api for the reader's role and Zap for the messages at once. The role is judged first: without one the answer is 404 `enquiry_not_found`, whatever Zap said.
 
