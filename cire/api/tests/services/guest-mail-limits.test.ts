@@ -65,6 +65,22 @@ describe("guest email limits — a host's sends", () => {
     expect(told).toEqual([{ guestId: last, kind: "save_the_date", result: "sent", reason: null }]);
   });
 
+  it("L1b the limits count every `+tag` of an address as one mailbox at any domain; an unsubscribe of one stops that one", async () => {
+    const db = guestMailDb();
+    const home = household(db);
+    for (let n = 0; n < 4; n += 1) await seat(db, home, `vic+${n}@icloud.com`);
+    await unsubscribed(db, "vic+0@icloud.com");
+    const { mailbox } = await counterKeys("vic@icloud.com");
+    spend(db, mailbox, 3);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer, hostSend());
+    expect(calls.flatMap((call) => call.inputs.map((i) => [i.to, i.template]))).toEqual([
+      ["vic+0@icloud.com", "guest-address-confirmation"],
+      ["vic+1@icloud.com", "guest-address-saved"],
+    ]);
+    expect(spent(db, mailbox)).toBe(5);
+  });
+
   it("L2 one host mails one mailbox twice a UTC day; another host still may", async () => {
     const db = guestMailDb();
     await seat(db, household(db), ADA);
