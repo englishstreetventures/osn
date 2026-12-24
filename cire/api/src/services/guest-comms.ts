@@ -107,9 +107,10 @@ export interface SeatSend extends GuestMailing {
   readonly sendId: string;
   /**
    * An earlier try under `sendId` may have gone (`guest_mail_waiting.unsure_since`,
-   * set in the batch that counted that try). The email then counts on no limit
-   * again and goes under the same name; a request to confirm in its place is
-   * another email, and does neither.
+   * set in the batch that counted that try). An email to the seat's own address
+   * then counts on no limit again and goes under the same name. A request to
+   * confirm in its place, and one to a linked account, whose address may have
+   * changed since, is another email, and does neither.
    */
   readonly again: boolean;
 }
@@ -371,6 +372,9 @@ const placesOf = (batch: readonly Deliverable[]): ReadonlyMap<Deliverable, numbe
   return new Map([...asked, ...others].map((p, i) => [p, i + 1]));
 };
 
+const isSameEmail = (request: GuestCommsRequest, plan: Deliverable | undefined): boolean =>
+  "again" in request && request.again && plan?.kind === "mail" && !plan.via;
+
 interface Message {
   readonly row: LogRow;
   readonly input?: SendEmailInput;
@@ -401,8 +405,7 @@ async function writeMessages(
   const seat = plan.kind === "mail" ? plan.row : plan.asks;
   if (seat === null) return held;
   const { guestId, familyId, hostAdded, weddingSlug } = seat;
-  const repeat = "again" in request && request.again && plan.kind === "mail";
-  const tag = repeat ? undefined : await mailboxTag(keys.mailbox, to);
+  const tag = isSameEmail(request, plan) ? undefined : await mailboxTag(keys.mailbox, to);
   const account = osnAccountId === null ? undefined : { osnAccountId, email: to };
   const link: GuestLinkTarget = { weddingId, guestId, emailHash, osnAccountId, sentAt: now };
   const frame = {
@@ -519,7 +522,7 @@ const deliver = (
     const db = yield* DbService;
     const { request } = writer;
     const { kind } = request;
-    const named = "sendId" in request && !(request.again && plans[0]?.kind === "hold");
+    const named = "sendId" in request && (!request.again || isSameEmail(request, plans[0]));
     const sendId = named ? request.sendId : crypto.randomUUID();
     const firstTry = "sendId" in request && !request.again ? request : null;
     const ownMail = (r: LogRow) => r.kind === kind && r.to?.tag !== undefined;

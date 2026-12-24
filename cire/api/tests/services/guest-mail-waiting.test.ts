@@ -402,7 +402,7 @@ describe("an own-save email that did not go", () => {
   });
 
   it.each([ADA, BO])(
-    "Q3j a linked guest's second save, of %s, leaves the email nobody answered to its retry, under its key",
+    "Q3j a linked guest's second save, of %s, leaves the email nobody answered to its retry, a new one to the account",
     async (second) => {
       const db = guestMailDb();
       const ada = emptySeat(db);
@@ -412,14 +412,35 @@ describe("an own-save email that did not go", () => {
       const { calls, layer } = fakeKeyedEmail();
       await save(db, layer, ada, second, later(5 * MINUTE));
       expect(calls).toEqual([]);
-      expect(await drained(db, later(HOUR))).toEqual({
-        to: [EVE],
-        keys: [first.calls[0]!.idempotencyKey],
-      });
-      expect(spent(db, (await counterKeys(EVE)).mailbox)).toBe(1);
+      const { to, keys } = await drained(db, later(HOUR));
+      expect(to).toEqual([EVE]);
+      expect(keys).not.toContain(first.calls[0]!.idempotencyKey);
+      expect(spent(db, (await counterKeys(EVE)).mailbox)).toBe(2);
       expect(waiting(db)).toEqual([]);
     },
   );
+
+  it("Q3k an email whose account changed its address after an unanswered try is a new one: its own key, counted, and held at a limit", async () => {
+    for (const [before, goes] of [
+      [0, [BO]],
+      [5, []],
+    ] as const) {
+      const db = guestMailDb();
+      const ada = emptySeat(db);
+      linked(db, ada, later(-HOUR));
+      const first = fakeKeyedEmail(() => "hang");
+      await save(db, first.layer, ada, ADA);
+      expect(sentTo(first.calls)[0]).toBe(EVE);
+      db.update(guestAccountLinks).set({ accountEmail: BO }).run();
+      const { mailbox } = await counterKeys(BO);
+      spend(db, mailbox, before);
+      const { to, keys } = await drained(db, later(HOUR));
+      expect(to).toEqual([...goes]);
+      expect(keys).not.toContain(first.calls[0]!.idempotencyKey);
+      expect(spent(db, mailbox)).toBe(before + goes.length);
+      expect(waiting(db)).toEqual([]);
+    }
+  });
 
   const REFUSED_LOG = /^insert into "guest_comms_log"/i;
   const EVE = "eve@example.test";

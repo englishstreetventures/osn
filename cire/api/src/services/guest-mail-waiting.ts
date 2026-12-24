@@ -45,12 +45,12 @@ const waitingAs = ({ guestId, sendId }: WaitingEmail): SQL =>
 const unsureTryAt = (account: SQL): SQL =>
   sql`exists (select 1 from ${guestCommsLog} left join ${guestAccountLinks} on ${guestAccountLinks.guestId} = ${guestCommsLog.guestId} and ${guestAccountLinks.accountEmail} is not null where ${guestCommsLog.guestId} = ${guestMailWaiting.guestId} and ${guestCommsLog.kind} = ${guestMailWaiting.kind} and ${guestCommsLog.createdAt} = ${guestMailWaiting.unsureSince} and ${guestCommsLog.result} = 'unknown' and ${account})`;
 
-const linkedBeforeIt = sql`(${guestCommsLog.viaAccount} = 1 and ${guestAccountLinks.linkedAt} < ${guestCommsLog.createdAt})`;
+const unsureAtItsAccount = unsureTryAt(
+  sql`${guestCommsLog.viaAccount} = 1 and ${guestAccountLinks.linkedAt} < ${guestCommsLog.createdAt}`,
+);
 
-const unsureAtItsAccount = unsureTryAt(linkedBeforeIt);
-
-const unsureWhereItGoesNow = unsureTryAt(
-  sql`(${linkedBeforeIt} or (${guestCommsLog.viaAccount} = 0 and ${guestAccountLinks.id} is null))`,
+const unsureAtOwnAddress = unsureTryAt(
+  sql`${guestCommsLog.viaAccount} = 0 and ${guestAccountLinks.id} is null`,
 );
 
 /**
@@ -121,8 +121,7 @@ const savesWithin = (key: string, day: string, most: number): SQL =>
  * {@link HOUSEHOLD_SAVES_PER_DAY} addresses that day, and this one at most
  * {@link HOUSEHOLD_SAVES_PER_ADDRESS_PER_DAY} times or `asksToConfirm`, whose
  * email has a spacing of its own. Answers a row where it did. An email that
- * went to the seat's linked account and nobody answered stays, for its retry under
- * its own key. Run it after {@link countSaveStatement}. It is written before
+ * went to the seat's linked account and nobody answered stays, for its retry. Run it after {@link countSaveStatement}. It is written before
  * anything is sent, so a Worker cut off then leaves the email to the hourly run.
  */
 export const awaitMailStatement = (
@@ -214,8 +213,10 @@ export type DueEmail = Awaited<ReturnType<typeof dueQuery>>[number];
 /**
  * Take `due` for a try at `now`, unless another run has, or the guest has saved
  * again. The next try is due 2, 4, 8, 16 and 32 hours after this one. Where an
- * earlier try may have gone, and to where this one would go, it keeps its send's
- * id and `unsureSince`; any other is a new email, `sendId`, which counts.
+ * earlier try may have gone to the seat's own address, and this one would too, it
+ * keeps its send's id and `unsureSince`: a save of another address drops the email.
+ * Any other is a new email, `sendId`, which counts. So is each to a linked account,
+ * whose address may have changed since, and no record here says that it has not.
  */
 export const takeStatement = (db: Db, due: DueEmail, sendId: string, now: Temporal.Instant) =>
   db
@@ -223,8 +224,8 @@ export const takeStatement = (db: Db, due: DueEmail, sendId: string, now: Tempor
     .set({
       attempts: due.attempts + 1,
       nextAt: now.add({ hours: 2 ** (due.attempts + 1) }),
-      sendId: sql`case when ${unsureWhereItGoesNow} then ${guestMailWaiting.sendId} else ${sendId} end`,
-      unsureSince: sql`case when ${unsureWhereItGoesNow} then ${guestMailWaiting.unsureSince} end`,
+      sendId: sql`case when ${unsureAtOwnAddress} then ${guestMailWaiting.sendId} else ${sendId} end`,
+      unsureSince: sql`case when ${unsureAtOwnAddress} then ${guestMailWaiting.unsureSince} end`,
     })
     .where(
       and(

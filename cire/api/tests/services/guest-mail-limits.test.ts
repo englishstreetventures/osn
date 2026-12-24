@@ -649,6 +649,21 @@ describe("guest email limits — a guest's own save", () => {
     expect(spent(db, (await counterKeys(ADA)).mailbox)).toBe(1);
   });
 
+  it("S4f a repeated try that goes to the seat's account goes under its own key, and is counted and held to the mailbox's limit", async () => {
+    const db = guestMailDb();
+    const { calls, layer } = fakeKeyedEmail();
+    const ada = await linkedSeat(db);
+    const { mailbox } = await counterKeys("account@example.test");
+    const request = seatSend(ada, { again: true });
+    await send(db, layer, request);
+    expect(sentTo(calls)).toEqual(["account@example.test"]);
+    expect(calls[0]!.idempotencyKey).not.toContain(request.sendId);
+    expect(spent(db, mailbox)).toBe(1);
+    spend(db, mailbox, 5);
+    await send(db, layer, request, { now: later(HOUR) });
+    expect(calls).toHaveLength(1);
+  });
+
   it("S4c a host's send still waits 7 days after a request, and so does a save by a seat linked to an unsubscribed account address", async () => {
     const db = guestMailDb();
     await seat(db, household(db), ADA);
