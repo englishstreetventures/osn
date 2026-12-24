@@ -1,5 +1,12 @@
 # @osn/pulse
 
+## 0.26.30
+
+### Patch Changes
+
+- Updated dependencies [4e8dda3]
+  - @shared/toast@0.4.4
+
 ## 0.26.29
 
 ### Patch Changes

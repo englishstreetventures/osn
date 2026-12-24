@@ -1,5 +1,11 @@
 # @tools/lab
 
+## 0.4.48
+
+### Patch Changes
+
+- @osn/auth-ui@7.8.24
+
 ## 0.4.47
 
 ### Patch Changes

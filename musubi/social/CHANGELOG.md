@@ -1,5 +1,13 @@
 # @osn/social
 
+## 0.39.1
+
+### Patch Changes
+
+- Updated dependencies [4e8dda3]
+  - @shared/toast@0.4.4
+  - @osn/auth-ui@7.8.24
+
 ## 0.39.0
 
 ### Minor Changes

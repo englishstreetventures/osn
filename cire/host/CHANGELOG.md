@@ -1,5 +1,12 @@
 # @cire/host
 
+## 0.92.1
+
+### Patch Changes
+
+- Updated dependencies [4e8dda3]
+  - @shared/toast@0.4.4
+
 ## 0.92.0
 
 ### Minor Changes
