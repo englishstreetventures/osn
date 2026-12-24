@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 # Cire invite builder
 
@@ -1062,8 +1062,13 @@ there is no build-time `PUBLIC_WEDDING_SLUG`:
   or missing ⇒ classic). An
   unknown slug (API 404) returns a real **404** with a tasteful `NotFoundDocument`;
   a transient API error renders the invite shell with built-in defaults (no false
-  404). The `?code=<host code>` auto-claim deep-link rides on either route
-  (LoginSection reads it client-side, unchanged).
+  404). A slug holding a `.` is the same 404 with no call to cire-api, on this
+  route and the query routes: no wedding slug holds one, and the file paths that
+  browsers and bots probe for (`/sitemap.xml`, `/wp-login.php`) do. Every other
+  slug is asked. The check stops at `.` because `weddings.slug` has no constraint
+  on its characters, and the claim answer falls back to a wedding id, which holds
+  `_`, where it has no slug. The `?code=<host code>` auto-claim deep-link rides
+  on either route (LoginSection reads it client-side, unchanged).
 - **`/`** (`cire/invites/src/pages/index.astro`) — the bare domain. **302-redirects
   off-origin to the marketing site** (`PUBLIC_MARKETING_URL`, defaulting to the
   apex `https://cireweddings.com`), through `marketingRedirect` in
@@ -1114,19 +1119,23 @@ and without a hero photo, the gala pack and the gift page as four crawlers, and
 writes what each saw to `e2e-artifacts/cire-invite-edges/link-preview.json`.
 
 `public/robots.txt` lets every crawler fetch every path, so crawlers reach the
-header. It and `public/favicon.ico` are static files, so the asset layer answers
-`/robots.txt` and `/favicon.ico` and neither path reaches the `[slug]` route.
+header. It, `public/favicon.ico`, `public/apple-touch-icon.png` and
+`public/apple-touch-icon-precomposed.png` are static files, so the asset layer
+answers their paths and none reaches the `[slug]` route. Safari asks for the two
+touch icons on its own, as when a guest adds the page to the home screen.
 `tests/public/static-assets.node.test.ts` fails if `robots.txt` gains a rule, if
-either of those two files goes, if `link-preview.png` stops being a PNG of the
+one of those files goes, if the two touch icons differ or are not an opaque,
+square-cornered 180px PNG, if `link-preview.png` stops being a PNG of the
 size its tags state or grows past 300 KB, or if `wrangler.jsonc` makes the Worker run ahead of static
 assets. `bun run --cwd cire/invites favicon` draws `@cire/ui`'s
 `brand/monogram.svg` in gold on the page's ground and writes it to
 `public/favicon.svg` here and in `cire/landing`, `cire/host` and `cire/vendor`,
-then to `public/favicon.ico` here at 16, 32 and 48px. Run it after any change to
-that drawing and commit all five files; the build does not run it.
+then to `public/favicon.ico` here at 16, 32 and 48px, and to both touch icons at
+180px with square corners, since iOS rounds them itself. Run it after any change
+to that drawing and commit all seven files; the build does not run it.
 `static-assets.node.test.ts` fails when the SVG here is stale, a
 `favicon.node.test.ts` in each of the other three when theirs is, and
-`tests/public/favicon.browser.test.ts` when the `.ico` is.
+`tests/public/favicon.browser.test.ts` when the `.ico` or the touch icon is.
 
 **History (changed 2026-08-02).** `/` used to resolve a "primary wedding" via a
 public `GET /api/primary-wedding` and redirect to `/<slug>` — returning the sole

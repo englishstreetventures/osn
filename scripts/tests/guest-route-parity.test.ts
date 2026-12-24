@@ -27,6 +27,7 @@ import {
   blockedReason,
   startRelay,
   uncoveredRoutes,
+  UNKNOWN_SLUG,
   UNKNOWN_SLUG_PROBES,
   unreadAssetsIgnoreLines,
   type FetchLike,
@@ -104,7 +105,14 @@ describe("routes and probes", () => {
 
   test("PF2: every file the guest site serves from public/ has a probe at its served path", () => {
     const probes = probePaths(tree({}), PUBLIC);
-    const served = ["_headers", "favicon.ico", "favicon.svg", "robots.txt"];
+    const served = [
+      "_headers",
+      "apple-touch-icon.png",
+      "apple-touch-icon-precomposed.png",
+      "favicon.ico",
+      "favicon.svg",
+      "robots.txt",
+    ];
     for (const file of served) expect(probes).toContain(`/${file}`);
   });
 
@@ -432,7 +440,9 @@ describe("refusals", () => {
       if (served.has(probe)) return false;
       const its = asking.find((one) => one.route === routeFor(probe, routes));
       if (its === undefined) return false;
-      return !its.byQuery || (new URL(probe, OWN).searchParams.get("slug") ?? "") !== "";
+      const url = new URL(probe, OWN);
+      const slug = its.byQuery ? (url.searchParams.get("slug") ?? "") : url.pathname.split("/")[1]!;
+      return slug !== "" && !slug.includes(".");
     };
     const askingProbes = probePaths(tree({}), PUBLIC).filter(asks);
     expect(askingProbes.filter((probe) => SEEDED_PROBES.includes(probe))).toEqual([
@@ -459,17 +469,13 @@ describe("refusals", () => {
       ...extra,
     });
     expect(
-      relayRefusals([
-        call("/cire-wedding", 200),
-        call("/wrangler.json", 404),
-        call("/privacy/", 500),
-      ]),
+      relayRefusals([call("/cire-wedding", 200), call("/_headers", 404), call("/privacy/", 500)]),
     ).toEqual([]);
     const refusals = relayRefusals([
       call("/cire-wedding", 500),
-      call("/wrangler.json", 200),
+      call("/_headers", 200),
       call("/cire-wedding/registry", 403, { blocked: "Cloudflare answered 403 (cf-mitigated)" }),
-      call("/.dev.vars", undefined, { error: "Unable to connect" }),
+      call(`/${UNKNOWN_SLUG}`, undefined, { error: "Unable to connect" }),
     ]);
     expect(refusals).toHaveLength(4);
     expect(refusals[0]).toContain("/cire-wedding: cire-api answered the Wrangler side 500");

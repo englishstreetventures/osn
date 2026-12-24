@@ -53,7 +53,7 @@ function readIco(bytes: Buffer): IcoImage[] {
   return images;
 }
 
-function pngPixel(png: Buffer, x: number, y: number): string {
+function pngRows(png: Buffer): { rows: Buffer[]; channels: number } {
   const width = png.readUInt32BE(16);
   const bitDepth = png[24];
   const colourType = png[25];
@@ -69,7 +69,7 @@ function pngPixel(png: Buffer, x: number, y: number): string {
   const raw = inflateSync(Buffer.concat(idat));
   const stride = width * channels;
   const rows: Buffer[] = [];
-  for (let row = 0; row <= y; row += 1) {
+  for (let row = 0; row < png.readUInt32BE(20); row += 1) {
     const start = row * (stride + 1);
     const filter = raw[start];
     const line = Buffer.from(raw.subarray(start + 1, start + 1 + stride));
@@ -93,6 +93,11 @@ function pngPixel(png: Buffer, x: number, y: number): string {
     }
     rows.push(line);
   }
+  return { rows, channels };
+}
+
+function pngPixel(png: Buffer, x: number, y: number): string {
+  const { rows, channels } = pngRows(png);
   const at = x * channels;
   return `#${[0, 1, 2].map((i) => rows[y][at + i].toString(16).padStart(2, "0")).join("")}`;
 }
@@ -185,6 +190,44 @@ describe("public/favicon.ico", () => {
   });
 });
 
+describe.each(["apple-touch-icon.png", "apple-touch-icon-precomposed.png"])("public/%s", (name) => {
+  const read = () => readFileSync(join(publicDir, name));
+
+  it("is a 180 px PNG", () => {
+    const png = read();
+    expect(png.subarray(0, 8).equals(PNG_SIGNATURE)).toBe(true);
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([180, 180]);
+  });
+
+  it("has no transparent pixel", () => {
+    const { rows, channels } = pngRows(read());
+    const clear = rows.flatMap((row) =>
+      channels === 4 ? [...row].filter((value, i) => i % 4 === 3 && value !== 255) : [],
+    );
+    expect(clear).toHaveLength(0);
+  });
+
+  it("is square to its corners in the colour favicon.svg fills", () => {
+    const ground = svgGround(readFileSync(join(publicDir, "favicon.svg"), "utf8"));
+    const png = read();
+    const corners = [
+      [0, 0],
+      [179, 0],
+      [0, 179],
+      [179, 179],
+    ].map(([x, y]) => pngPixel(png, x!, y!));
+    expect(corners).toEqual([ground, ground, ground, ground]);
+  });
+});
+
+describe("public/apple-touch-icon-precomposed.png", () => {
+  it("is the same image as apple-touch-icon.png", () => {
+    const icon = readFileSync(join(publicDir, "apple-touch-icon.png"));
+    const precomposed = readFileSync(join(publicDir, "apple-touch-icon-precomposed.png"));
+    expect(precomposed.equals(icon)).toBe(true);
+  });
+});
+
 describe("public/link-preview.png", () => {
   const png = readFileSync(join(publicDir, LINK_PREVIEW_IMAGE_PATH));
 
@@ -213,7 +256,7 @@ describe("the asset layer answers before the Worker", () => {
   it("public/ has no .assetsignore that could leave either file out of the upload", () => {
     expect(
       existsSync(join(publicDir, ".assetsignore")),
-      "a public/.assetsignore must not list robots.txt or favicon.ico; check it, then change this test",
+      "a public/.assetsignore must not list robots.txt or an icon; check it, then change this test",
     ).toBe(false);
   });
 });

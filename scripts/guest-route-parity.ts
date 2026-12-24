@@ -45,18 +45,13 @@ export const SEEDED_PROBES: readonly string[] = [
 ];
 
 /**
- * The probes the slug route answers with a slug no wedding has: the unknown
- * slug, and the files the upload leaves out — `public/_headers`, which the
- * asset layer reads and never serves, and what `.assetsignore` keeps out —
- * which fall through to the route. In probe order.
+ * The probes the slug route asks cire-api about with a slug no wedding has: the
+ * unknown slug, and `public/_headers`, which the asset layer reads and never
+ * serves, so it falls through to the route. In probe order. What
+ * `.assetsignore` keeps out also reaches the route, but each of those names
+ * holds a `.`, which the route answers without asking cire-api.
  */
-export const UNKNOWN_SLUG_PROBES: readonly string[] = [
-  `/${UNKNOWN_SLUG}`,
-  "/_headers",
-  "/wrangler.json",
-  "/.dev.vars",
-  "/.assetsignore",
-];
+export const UNKNOWN_SLUG_PROBES: readonly string[] = [`/${UNKNOWN_SLUG}`, "/_headers"];
 
 /**
  * What cire-api answers each probe's page when the seed is in place: the
