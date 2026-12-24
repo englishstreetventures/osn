@@ -1,5 +1,13 @@
 # @cire/invites
 
+## 0.45.1
+
+### Patch Changes
+
+- 898bfd8: The guest site serves `/apple-touch-icon.png` and
+  `/apple-touch-icon-precomposed.png` as static files cached for a day, and answers
+  a slug holding a `.` with its not-found page without calling cire-api.
+
 ## 0.45.0
 
 ### Minor Changes
