@@ -1934,7 +1934,8 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   });
   const picker = page.getByRole("heading", { name: "Choose a profile", exact: true });
   const radios = page.getByRole("radio");
-  const radioOf = (handle: string) => page.getByRole("radio", { name: new RegExp(`@${handle}$`) });
+  const radioOf = (handle: string) =>
+    page.getByRole("radio", { name: new RegExp(`@${handle}( Main profile)?$`) });
   const radiosChecked = async () =>
     (
       await radios.evaluateAll((all) =>
