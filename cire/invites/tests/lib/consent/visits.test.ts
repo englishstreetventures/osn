@@ -1,3 +1,4 @@
+import type { APIContext, APIRoute } from "astro";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -37,6 +38,8 @@ import {
 } from "../../../src/lib/consent/store";
 import { resetConsentForTest, seedConsentForTest } from "../../test-support/consent";
 import { onSecureOriginWithJar } from "../../test-support/secure-origin";
+
+const ROUTES = import.meta.glob<Record<string, APIRoute>>("../../../src/pages/**/*.ts");
 
 const fetchSpy = vi.fn<typeof fetch>();
 
@@ -252,6 +255,16 @@ describe("keeping a refusal", () => {
     });
   });
 
+  it("asks at an address whose route answers with the marker", async () => {
+    hydrateConsent();
+    rejectAllConsent();
+    const [path, init] = fetchSpy.mock.calls[0]!;
+    const url = new URL(String(path), window.location.origin);
+    const route = await ROUTES[`../../../src/pages${url.pathname}.ts`]?.();
+    const answer = await route?.[init!.method!]?.({ url } as APIContext);
+    expect(answer?.headers.getSetCookie().join()).toContain(`${VISITS_OFF_COOKIE_NAME}=1`);
+  });
+
   it("asks for no marker on a yes", () => {
     hydrateConsent();
     acceptAllConsent();
@@ -453,6 +466,15 @@ describe("switching counting off with the script in the page", () => {
     expect(sending()).toBe(false);
     expect(isCategoryGranted("visits")).toBe(false);
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("goes on when a page comes back and the guest's yes still stands", () => {
+    seedConsentForTest({ visits: true });
+    hydrateConsent();
+    const script = running();
+    refreshConsentFromDocument();
+    expect(sending()).toBe(true);
+    expect(script.hasAttribute("data-cf-beacon")).toBe(true);
   });
 
   it("stops it, and asks again, when a page comes back and its decision has gone", () => {
