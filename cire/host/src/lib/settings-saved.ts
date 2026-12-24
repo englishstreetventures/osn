@@ -12,7 +12,7 @@ import { invalidateTasks } from "./tasks-store";
 export function settingsSaved(
   weddingId: string,
   saved: WeddingSettings,
-  sent: Partial<Pick<WeddingSettings, "weddingMonth">>,
+  sent: Partial<WeddingSettings>,
 ): void {
   setFreshSettings(weddingId, saved);
   if ("weddingMonth" in sent) invalidateTasks(weddingId);
