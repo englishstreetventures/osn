@@ -67,13 +67,6 @@ interface Asked {
   readonly households: readonly string[] | "all";
 }
 
-interface HouseholdRow {
-  readonly familyId: string;
-  readonly withdrawn: number;
-  readonly codeChangedAtS: number | null;
-  readonly sentAtS: number | null;
-}
-
 const householdsQuery = (db: Db, { weddingId, kind, households }: Asked) => {
   const scope: SQL[] = [
     eq(families.weddingId, weddingId),
@@ -146,7 +139,7 @@ export function previewCounts(
     const seatsOf = Map.groupBy(seats, (s) => s.row.familyId);
     const counts = { own: 0, linked: 0, no_address: 0 };
     const skipped = { suppressed: 0, withdrawn: 0, unconfirmed: 0, same_address: 0, repeat: 0 };
-    const said = (rows as readonly HouseholdRow[]).map((row): PreviewedHousehold => {
+    const said = rows.map((row): PreviewedHousehold => {
       const { familyId, codeChangedAtS, sentAtS } = row;
       const codeReplaced =
         kind === "invite_live" &&

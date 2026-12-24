@@ -414,10 +414,11 @@ export function readSeats(
 
 /**
  * Decide what a send at `now` does with each seat {@link readSeats} finds, a
- * linked account's address read only where the send could deliver. An address that is unsubscribed gets
- * one thing, a request to confirm, and only when it was given to the seat, or the
- * account linked, after that: giving it again is what asks for the emails. Whether
- * its mailbox may be asked yet is for the send's own claim to say.
+ * linked account's address read only where the send could deliver. An address that
+ * is unsubscribed gets one thing, a request to confirm, and only when it was given
+ * to the seat, or the account linked, after that: giving it again is what asks for
+ * the emails. Whether its mailbox may be asked yet is for the send's own claim to
+ * say.
  *
  * For the one seat whose guest has just saved an address, that address is mailed
  * however lately it was: the guest asked for it. A linked account's is not.
