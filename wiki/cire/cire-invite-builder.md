@@ -1683,15 +1683,10 @@ samples use inline style, because they resolve their values from `@cire/theme`
 
 ### The fallbacks are single-sourced too
 
-`typographyVars` has always been the one place a **set** option resolves to a
-value. The **un-set** state — the pack's own base look, written as each `var()`
-fallback — used to be a literal retyped at every call site, ~30 references
-across the two packs, the guest `global.css` and the previews, with nothing
-checking they agreed. A pack changing its base heading weight would have left
-every organiser preview misrepresenting "Default": the bug above, one level
-down.
-
-`@cire/theme` now names them once — `TYPOGRAPHY_FALLBACKS`, with
+`typographyVars` is the one place a **set** option resolves to a value. The
+**un-set** state is the pack's own base look, written as each `var()` fallback,
+and a consumer whose fallback differs shows "Default" wrongly. `@cire/theme`
+names the fallbacks once, as `TYPOGRAPHY_FALLBACKS`, with
 `typographyVar("headingWeight")` → `var(--invite-heading-weight, 300)` and
 `headingSizeCss(base)` → `calc(<base> * var(--invite-heading-scale, 1))`, so a
 pack keeps its own responsive curve and only the multiplier is shared.
@@ -1700,14 +1695,18 @@ pack keeps its own responsive curve and only the multiplier is shared.
 
 **Who can consume them, and who cannot.** The organiser's preview samples build
 their declarations at runtime, so they call the helpers and hold no literal.
-The guest packs CANNOT: their declarations are Tailwind arbitrary-property
-classes, and Tailwind generates CSS by scanning source **text** — an
-interpolated class name produces no rule at all. The same applies to the
-previews' class-based body pair. Those references stay literal by necessity and
-are held to the canonical values by `cire/theme/tests/typography-fallbacks.test.ts`,
-which scans both packages and fails on a fallback that disagrees, a reference
-that omits its fallback (a bare `var()` renders at the CSS initial weight, not
-the pack's 300), or a variable no consumer references any more.
+The guest site CANNOT: Tailwind generates CSS by scanning source **text**, so an
+interpolated name produces no rule at all. Its stylesheet,
+[global.css](../../cire/invites/src/styles/global.css), holds the literals: the
+heading size, weight and slant once each, in the `invite-heading-*` utility, and
+the body pair in the page's own rule. A frame gives a heading its size as
+`invite-heading-[clamp(2rem,5vw,3rem)]`, which also caps it at 15% of the
+screen's width. The organiser's class-based body previews hold their literals in
+the class. `cire/theme/tests/typography-fallbacks.test.ts` holds every literal to
+the canonical value. It fails on a fallback that disagrees, a reference that
+omits its fallback (a bare `var()` renders at the CSS initial weight, not the
+pack's 300), a variable no consumer references, or a frame whose headings do not
+use the utility.
 
 > **Testing note.** Resolving a value through a helper makes Solid treat that
 > style object as computed, and it then applies those declarations via
