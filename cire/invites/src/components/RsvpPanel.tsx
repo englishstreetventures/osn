@@ -117,6 +117,13 @@ export interface RsvpPanelProps {
    */
   onBusyChange?: (busy: boolean) => void;
   /**
+   * A save landed with the form still up, the host preview's included: the
+   * event's name, for the page to say aloud once the sheet has closed
+   * (`RsvpSavedStatus`). It is the one spoken confirmation: the toast raised
+   * with it is silent, and the sheet has no live region of its own for it.
+   */
+  onSaved?: (eventName: string) => void;
+  /**
    * A save landed: the household's replies, and its answers (unproven), as they
    * now stand for every event, with the members the page had when Save was
    * pressed. Called too when the sheet has closed meanwhile, which does not stop
@@ -476,7 +483,8 @@ export function RsvpPanel(props: RsvpPanelProps) {
 
   function enterSavedState(celebrate: boolean, requestMs: number) {
     setSaved(true);
-    toast.success(`Your RSVP for ${props.event.name} has been recorded.`);
+    toast.success(`Your RSVP for ${props.event.name} has been recorded.`, { politeness: "off" });
+    props.onSaved?.(props.event.name);
     dwellTimer = setTimeout(() => {
       dwellTimer = undefined;
       if (celebrate) props.onConfirmed?.();
@@ -892,14 +900,6 @@ export function RsvpPanel(props: RsvpPanelProps) {
             }
           />
         </Show>
-
-        <p
-          class="sr-only"
-          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the same live region as the notices above; `<output>` would make this one line form-associated where they are not.
-          role="status"
-        >
-          {saved() ? `Your RSVP for ${props.event.name} has been saved.` : ""}
-        </p>
 
         <Show when={blockedByMember() && !props.closed}>
           <p class="text-text-muted text-ui-sm" id="rsvp-member-required">

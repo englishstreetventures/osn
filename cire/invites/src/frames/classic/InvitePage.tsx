@@ -41,6 +41,7 @@ import { prefetchOnIdle } from "../../components/prefetch-idle";
 import { formatDeadlineDay, RSVP_NOTICE_ID } from "../../components/rsvp-deadline";
 import { hasAnyHouseholdReply, hasHouseholdResponded } from "../../components/rsvp-responded";
 import { RsvpDeadlineNotice } from "../../components/RsvpDeadlineNotice";
+import { createRsvpSavedStatus, RsvpSavedStatus } from "../../components/RsvpSavedStatus";
 import type { ClaimResult, EventSummary } from "../../components/types";
 import { Z_CLASS } from "../../lib/z-index";
 import { LOGIN_PANEL } from "./login-panel";
@@ -128,6 +129,8 @@ export default function InvitePage(props: InvitePageProps) {
     result: claimResult,
     onRead: setClaimResult,
   });
+
+  const savedStatus = createRsvpSavedStatus({ sheet, household: claimResult });
 
   const siteUrl = () =>
     props.siteUrl ?? (typeof window !== "undefined" ? window.location.origin : "");
@@ -348,6 +351,7 @@ export default function InvitePage(props: InvitePageProps) {
               closedOn={rsvpDeadline() ? formatDeadlineDay(rsvpDeadline()!) : undefined}
               themeVars={detailsVars()}
               onClose={() => setSheet(null)}
+              onSaved={savedStatus.saved}
               onSubmitted={invite.takeSaved}
               onReread={invite.reread}
               takeTurn={invite.takeTurn}
@@ -362,6 +366,7 @@ export default function InvitePage(props: InvitePageProps) {
           </Loading>
         )}
       </Show>
+      <RsvpSavedStatus words={savedStatus.words()} />
       <Toaster
         position="top-center"
         topLayer

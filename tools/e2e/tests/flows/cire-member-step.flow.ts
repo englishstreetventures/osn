@@ -4,6 +4,7 @@ import type { Request, Route } from "@playwright/test";
 
 import { CIRE_HOUSEHOLD, CIRE_RSVP_CLOSED_ISO, DB_FILES, ORIGINS } from "../../src/config";
 import { cireGuestLink } from "../support/cire-guest-link";
+import { rsvpSaid } from "../support/cire-rsvp-form";
 import { expect, onSuiteClock, queryOne, test } from "../support/fixtures";
 
 const RECEPTION_ID = "9f7a2c14-1b3d-4e5f-8a01-000000000004";
@@ -70,7 +71,7 @@ test("cire-member-step", async ({ page, context, flow }) => {
     await attending.nth(0).click();
     await attending.nth(1).click();
     await sheet.getByRole("button", { name: "Save" }).click();
-    await expect(sheet.getByRole("button", { name: "Saved" })).toBeVisible();
+    await rsvpSaid(page, "Reception");
     await expect(sheet).toBeHidden();
   });
 
@@ -126,7 +127,7 @@ test("cire-member-step", async ({ page, context, flow }) => {
     await reception.click();
     await sheet.getByRole("button", { name: "Not attending", exact: true }).first().click();
     await sheet.getByRole("button", { name: "Save" }).click();
-    await expect(sheet.getByRole("button", { name: "Saved" })).toBeVisible();
+    await rsvpSaid(page, "Reception");
     await expect(sheet).toBeHidden();
   });
 
