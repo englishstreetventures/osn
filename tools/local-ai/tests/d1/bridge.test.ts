@@ -5,10 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { AiAccountCalls, CireAiCalls } from "@musubi/ai/contract";
+import { DEV_APPS } from "@shared/dev-urls";
 
 import { localAiBinding as cireBinding } from "../../../../cire/api/src/lib/local-ai";
 import { localAiBinding as osnBinding } from "../../../../osn/api/src/lib/local-ai";
 import { type Bridge, startBridge } from "../../src/bridge";
+import { readConfig } from "../../src/config";
 import { PROBE_REPLY } from "../../src/outbound";
 import { type LocalAi, startLocalAi } from "../../src/runner";
 import { writeResult } from "./support/results";
@@ -273,6 +275,12 @@ test("a second start on the same folder keeps the database and applies no migrat
 });
 
 describe("the command", () => {
+  test("listens where dev-env says it does when nothing else names a port", () => {
+    expect(readConfig({}).port).toBe(DEV_APPS["@tools/local-ai"].port);
+    expect(readConfig({ PORT: "4123" }).port).toBe(4123);
+    expect(readConfig({ PORT: "4123", AI_LOCAL_PORT: "0" }).port).toBe(0);
+  });
+
   const spawn = (env: Record<string, string>) =>
     Bun.spawn(["bun", "--no-env-file", "src/main.ts"], {
       cwd: join(import.meta.dir, "../.."),
