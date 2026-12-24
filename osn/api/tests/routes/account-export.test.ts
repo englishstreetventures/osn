@@ -8,7 +8,11 @@ import { describe, it, expect, beforeAll, vi } from "vitest";
 
 import { _resetOutboundKeyForTests } from "../../src/lib/outbound-arc";
 import { createAccountExportRoutes } from "../../src/routes/account-export";
-import { exportLines, type ExportDownstream } from "../../src/services/account-export";
+import {
+  exportLines,
+  type AiExportBinding,
+  type ExportDownstream,
+} from "../../src/services/account-export";
 import { createAuthService } from "../../src/services/auth";
 import { NO_DELETION_APPS, type DeletionAppsConfig } from "../../src/services/deletion-apps";
 import { createOrganisationService } from "../../src/services/organisation";
@@ -63,6 +67,7 @@ function makeApp(
   opts: {
     exportLimiter?: RateLimiterBackend;
     apps?: DeletionAppsConfig;
+    ai?: AiExportBinding;
   } = {},
 ) {
   return createAccountExportRoutes(
@@ -75,6 +80,7 @@ function makeApp(
     { trustedProxyCount: 1 },
     undefined,
     opts.apps ?? NO_DELETION_APPS,
+    opts.ai ?? null,
   );
 }
 
@@ -425,6 +431,30 @@ describe("GET /account/export — bundle", () => {
     expect(owned[0]).not.toHaveProperty("clientSecretHash");
     expect(owned[0]).not.toHaveProperty("accountId");
     expect(text).not.toContain("deadbeef");
+  });
+
+  it("asks the Musubi AI Worker for the account's profiles", async () => {
+    const layer = createTestLayer();
+    const { auth, profile, accessToken } = await seed(layer);
+    const asked: unknown[] = [];
+    const ai: AiExportBinding = {
+      exportRows: async (input) => {
+        asked.push(input);
+        return { ok: false, error: "unavailable" };
+      },
+    };
+    const res = await makeApp(layer, { ai }).handle(
+      new Request("http://localhost/account/export", {
+        headers: {
+          ...IP_HEADERS,
+          Authorization: `Bearer ${accessToken}`,
+          "x-step-up-token": await mintStepUp(auth, profile.accountId, layer),
+        },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('{"degraded":"musubi_ai","reason":"refused"}\n');
+    expect(asked).toEqual([{ wallet: null, profiles: [profile.id], after: null }]);
   });
 
   it("emits a degraded line when a downstream bridge fails", async () => {
