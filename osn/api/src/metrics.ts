@@ -130,6 +130,7 @@ export const OSN_METRICS = {
   orgMemberOps: "osn.org.member.operations",
   orgInviteEmailSkipped: "osn.org.invite.email_skipped",
   orgBillingForgets: "osn.org.billing.forgets",
+  aiForgets: "osn.ai.forgets",
   profileSwitchAttempts: "osn.auth.profile_switch.attempts",
   profileCrudOps: "osn.profile.crud.operations",
   profileCrudDuration: "osn.profile.crud.duration",
@@ -1356,6 +1357,17 @@ export type OrgBillingForgetOutcome =
   | "failed"
   | "not_configured";
 type OrgBillingForgetAttrs = { outcome: OrgBillingForgetOutcome };
+
+/** What a queued Musubi AI forget names. */
+export type AiForgetKind = "wallet" | "profile";
+
+/**
+ * How one queued Musubi AI forget came out: the Worker forgot it, refused it,
+ * was not there to (it answered `unavailable`, or none is bound), or the call
+ * failed (threw, timed out or answered outside the contract).
+ */
+export type AiForgetOutcome = "forgotten" | "refused" | "unavailable" | "failed";
+type AiForgetAttrs = { kind: AiForgetKind; outcome: AiForgetOutcome };
 type DeletionOrganisationAttrs = { outcome: DeletionOrganisationOutcome };
 type AppEnrollmentJoinedAttrs = { app: AppEnrollmentApp };
 type AppEnrollmentLeftAttrs = { app: AppEnrollmentApp; result: Result };
@@ -1450,6 +1462,12 @@ const orgBillingForgets = createCounter<OrgBillingForgetAttrs>({
   unit: "{organisation}",
 });
 
+const aiForgets = createCounter<AiForgetAttrs>({
+  name: OSN_METRICS.aiForgets,
+  description: "Queued Musubi AI forgets of deleted wallets and profiles, by kind and outcome",
+  unit: "{forget}",
+});
+
 const appEnrollmentJoined = createCounter<AppEnrollmentJoinedAttrs>({
   name: OSN_METRICS.appEnrollmentJoined,
   description: "App enrollment rows created (lazy provisioning on first authenticated app call)",
@@ -1541,6 +1559,12 @@ export const metricAccountDeletionOrganisation = (
 
 export const metricOrgBillingForgets = (outcome: OrgBillingForgetOutcome, count: number): void =>
   orgBillingForgets.add(count, { outcome });
+
+export const metricAiForgets = (
+  kind: AiForgetKind,
+  outcome: AiForgetOutcome,
+  count: number,
+): void => aiForgets.add(count, { kind, outcome });
 
 export const metricAppEnrollmentJoined = (app: AppEnrollmentApp): void =>
   appEnrollmentJoined.inc({ app });

@@ -127,6 +127,7 @@ export function startBunServer(
           maxJobs === "invalid" ? DELETION_SWEEP_DEFAULT_MAX_JOBS : maxJobs,
           notices,
           built.deps.organisationBilling,
+          { binding: built.deps.ai, expected: built.deps.aiExpected },
         ),
       )
       .catch(() => undefined)

@@ -22,8 +22,15 @@ export type AiAccountAnswer =
   | { readonly ok: true }
   | { readonly ok: false; readonly error: string };
 
+/** The wallets and the profiles one `forget` names: at most 200 of each. */
+export interface AiForgetInput {
+  readonly wallets: readonly string[];
+  readonly profiles: readonly string[];
+}
+
 /** The Musubi AI Worker's `AiAccount`, as osn-api calls it over the binding. */
 export interface AiAccountBinding {
+  forget(input: AiForgetInput): Promise<AiAccountAnswer>;
   tidy(): Promise<AiAccountAnswer>;
   health(): Promise<AiAccountAnswer>;
 }
@@ -40,6 +47,7 @@ export interface Env {
   DELETION_RECORDS?: R2Bucket;
   BILLING?: OrganisationBillingBinding;
   AI?: AiAccountBinding;
+  AI_EXPECTED?: string;
   RL_AUTH_IP_5_60?: WorkersRateLimitBinding;
   RL_AUTH_IP_10_60?: WorkersRateLimitBinding;
   RL_AUTH_IP_20_60?: WorkersRateLimitBinding;

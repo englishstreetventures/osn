@@ -344,11 +344,11 @@ describe("the cron's Musubi AI forget, on D1", () => {
         .bind(nowSec - 1),
     ]);
 
-    spies.push(
-      spyOn(globalThis, "fetch").mockImplementation(
-        (async () => new Response("down", { status: 500 })) as unknown as typeof fetch,
-      ),
-    );
+    const answered = async (url: unknown): Promise<Response> =>
+      String(url instanceof Request ? url.url : url).startsWith("https://zap.")
+        ? Response.json({ kept: [] })
+        : new Response("down", { status: 500 });
+    spies.push(spyOn(globalThis, "fetch").mockImplementation(answered as unknown as typeof fetch));
     let queries = 0;
     const originals = new WeakMap<object, object>();
     const counting = <T extends object>(target: T): T => {
@@ -409,7 +409,7 @@ describe("the cron's Musubi AI forget, on D1", () => {
       handleHolds: 500,
       invites: 0,
     });
-    expect(queries).toBeGreaterThan(40);
+    expect(queries).toBeGreaterThan(47);
     expect(queries).toBeLessThanOrEqual(D1_QUERIES_A_RUN);
   });
 });

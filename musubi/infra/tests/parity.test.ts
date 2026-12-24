@@ -54,6 +54,8 @@ const wrangler = Bun.TOML.parse(
 
 const DEV_ONLY: Readonly<Record<string, string>> = {
   AI: "the musubi stack declares the Musubi AI Worker on dev alone",
+  AI_EXPECTED:
+    "true wherever osn-api binds the Musubi AI Worker (aiExpected in services/ai-forgets.ts); on production a deleted profile is queued for no Worker",
   DEV_LOGIN_RETURN_ORIGINS: "dev-login targets exist only off production",
   DEV_LOGIN_SECRET: "dev login is refused on production",
 };

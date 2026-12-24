@@ -34,7 +34,11 @@ const capturing = () => {
 
 const HEALTHY = { ok: true, on: false, keyed: false };
 
-async function appWith(over: Partial<BuildParts>, vars: Partial<EnvVars> = {}) {
+type Parts = Omit<Partial<BuildParts>, "ai"> & {
+  readonly ai?: Pick<AiAccountBinding, "health"> | null;
+};
+
+async function appWith({ ai, ...over }: Parts, vars: Partial<EnvVars> = {}) {
   const built = await buildAppDeps(
     { OSN_ENV: "local", TRUSTED_PROXY_COUNT: "1", INTERNAL_SERVICE_SECRET: SECRET, ...vars },
     {
@@ -43,6 +47,7 @@ async function appWith(over: Partial<BuildParts>, vars: Partial<EnvVars> = {}) {
       observabilityLayer: osnLoggerLayer,
       includeObservabilityPlugin: false,
       ...over,
+      ai: ai as AiAccountBinding | null | undefined,
     },
   );
   return createApp(built.deps);

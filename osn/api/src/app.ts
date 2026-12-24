@@ -21,7 +21,7 @@ import { createDeletionReplayRoutes } from "./routes/deletion-replay";
 import { createDisplayNameSweepRoutes } from "./routes/display-name-sweep";
 import { createGraphRoutes } from "./routes/graph";
 import { createInternalGraphRoutes } from "./routes/graph-internal";
-import { createAiHealthRoutes, type AiHealthProbe } from "./routes/health-ai";
+import { createAiHealthRoutes } from "./routes/health-ai";
 import { createCoordinationHealthRoutes } from "./routes/health-coordination";
 import { createInternalAccountRoutes } from "./routes/internal-account";
 import { createOrganisationRoutes } from "./routes/organisation";
@@ -33,6 +33,7 @@ import { frontendOrigin } from "./services/auth/helpers";
 import type { CireOrganiserRevokeConfig } from "./services/cire-organiser-revoke";
 import type { DeletionAppsConfig } from "./services/deletion-apps";
 import type { OrganisationBillingConfig } from "./services/organisation-billing";
+import type { AiAccountBinding } from "./worker-app";
 
 /**
  * Everything the Elysia composition below references. Built once at boot (Bun
@@ -137,7 +138,9 @@ export interface AppDeps {
   /** Per-IP limiter in front of it and of `GET /health/ai`: native where the Worker has the binding. */
   healthProbeLimiter: CoordinationStores["healthProbeLimiter"];
   /** The Musubi AI Worker `GET /health/ai` asks; null where none is bound, which it answers 503. */
-  ai: AiHealthProbe | null;
+  ai: AiAccountBinding | null;
+  /** Whether that Worker is expected here (`aiExpected`), so a deleted profile is queued for it. */
+  aiExpected: boolean;
   /**
    * Client-IP trust policy. Derived from `TRUSTED_PROXY_COUNT`. Threaded
    * into the auth + profile route factories so per-IP rate-limit keying + the
@@ -263,6 +266,7 @@ export function createApp(deps: AppDeps) {
     healthProbe,
     healthProbeLimiter,
     ai,
+    aiExpected,
     clientIpConfig,
     internalServiceSecret,
     changeNoticeSecret,
@@ -470,6 +474,7 @@ export function createApp(deps: AppDeps) {
           bucket: deletionRecordBucket,
           authConfig: sharedAuthConfig,
           cireOrganiserRevoke,
+          aiExpected,
         },
         DbLive,
         observabilityLayer,

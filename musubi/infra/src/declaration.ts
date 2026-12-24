@@ -466,6 +466,7 @@ export function musubiDeclaration(input: {
         OSN_EMAIL_FROM: notAHost("Musubi (dev) <dev@musubi.social>"),
         CIRE_OIDC_CLIENT_ID: "cid_cire",
         ...deletionAppVars(hosts),
+        AI_EXPECTED: "true",
       },
       bindings: {
         DB: { kind: "d1" },

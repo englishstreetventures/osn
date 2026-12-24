@@ -65,6 +65,7 @@ import {
   withAccountDeletion,
 } from "../metrics";
 import { heldProfiles } from "./account-export";
+import { queueProfileForgets, queueWalletForget } from "./ai-forgets";
 import { leaveApp } from "./app-enrollments";
 import {
   appTarget,
@@ -1526,6 +1527,12 @@ const sendHardDeleteNotices = (
     );
   }).pipe(Effect.withSpan("account.deletion.notify"));
 
+/** What a hard delete does beyond this database's own rows. */
+export interface HardDeleteOptions {
+  /** Whether the Musubi AI Worker is expected here (`aiExpected`), so the account's profiles are queued for it. */
+  readonly aiExpected?: boolean;
+}
+
 /**
  * Single sweeper pass. Hard-deletes, at most `batchSize` of them, every
  * account whose deletion_jobs row has crossed `hard_delete_at` AND whose every
@@ -1542,7 +1549,11 @@ const sendHardDeleteNotices = (
  * each account is processed in its own batch, after its own claim.
  */
 export const runHardDeleteSweep = (
-  opts: { batchSize?: number; now?: Temporal.Instant; notices?: DeletionNotices } = {},
+  opts: {
+    batchSize?: number;
+    now?: Temporal.Instant;
+    notices?: DeletionNotices;
+  } & HardDeleteOptions = {},
 ): Effect.Effect<{ purged: number }, AccountErasureDbError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -1582,7 +1593,7 @@ export const runHardDeleteSweep = (
         });
         break;
       }
-      const outcome = yield* hardDeleteWithOutcome(row, at).pipe(
+      const outcome = yield* hardDeleteWithOutcome(row, at, opts).pipe(
         Effect.map((done) => ({ failed: false, done: done.result, notice: done })),
         Effect.catchCause((cause) =>
           recordHardDeleteFailure(row.accountId, at, cause).pipe(
@@ -1633,6 +1644,10 @@ export const runHardDeleteSweep = (
  * in the same batch (`services/organisation-billing.ts`). The account's own
  * other profiles are never chosen.
  *
+ * The same batch queues the Musubi AI Worker's forget of the account's wallet
+ * and, where the Worker is expected, of its profiles
+ * (`services/ai-forgets.ts`).
+ *
  * Neither audit table has a foreign key to `accounts` (each outlives its
  * parent by design), so the surviving rows stay queryable by accountId. The
  * `users.handle` was redacted to `deleted_<id>` at soft-delete time, so the
@@ -1642,14 +1657,16 @@ export const runHardDeleteSweep = (
 export const hardDeleteAccount = (
   job: Pick<DeletionJob, "accountId" | "purgeStartedAt" | "choices">,
   at: Temporal.Instant,
+  options: HardDeleteOptions = {},
 ): Effect.Effect<HardDeleteResult, AccountErasureDbError | ErasureChoicesError, Db> =>
-  hardDeleteWithOutcome(job, at).pipe(Effect.map((outcome) => outcome.result));
+  hardDeleteWithOutcome(job, at, options).pipe(Effect.map((outcome) => outcome.result));
 
 const successorAccount = alias(accounts, "successor_account");
 
 const hardDeleteWithOutcome = (
   job: Pick<DeletionJob, "accountId" | "purgeStartedAt" | "choices">,
   at: Temporal.Instant,
+  options: HardDeleteOptions,
 ): Effect.Effect<HardDeleteOutcome, AccountErasureDbError | ErasureChoicesError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -1763,6 +1780,12 @@ const hardDeleteWithOutcome = (
       oauthCodes: db
         .delete(oauthAuthorizationCodes)
         .where(eq(oauthAuthorizationCodes.accountId, accountId)),
+      queueWalletForget: queueWalletForget(db, accountId, at),
+      queueProfileForgets: queueProfileForgets(
+        db,
+        options.aiExpected === true ? eq(users.accountId, accountId) : sql`0`,
+        at,
+      ),
       users: db.delete(users).where(eq(users.accountId, accountId)),
       sessions: db.delete(sessions).where(eq(sessions.accountId, accountId)),
       rotatedSessions: db.delete(rotatedSessions).where(eq(rotatedSessions.accountId, accountId)),

@@ -16,6 +16,7 @@ import { USER_TIERS } from "./lib/native-rate-limiters";
 import { publishOutboundKeyInBackground } from "./lib/outbound-arc";
 import { osnLoggerLayer, runOsn } from "./observability";
 import * as accountErasure from "./services/account-erasure";
+import { aiExpected, drainAiForgets } from "./services/ai-forgets";
 import { tidyAi } from "./services/ai-tidy";
 import { frontendOrigin, setRuntimeTier } from "./services/auth/helpers";
 import { runExpiredAuthCodeSweep } from "./services/auth/oidc";
@@ -290,24 +291,27 @@ export const handler: OsnWorkerHandler = {
         stop
           ? undefined
           : runOsn(
-              accountErasure.runHardDeleteSweep({ batchSize: maxJobs, notices }).pipe(
-                Effect.catch((err) =>
-                  Effect.logError("scheduled hard-delete sweep failed", { reason: String(err) }),
+              accountErasure
+                .runHardDeleteSweep({ batchSize: maxJobs, notices, aiExpected: aiExpected(env) })
+                .pipe(
+                  Effect.catch((err) =>
+                    Effect.logError("scheduled hard-delete sweep failed", { reason: String(err) }),
+                  ),
+                  Effect.andThen(
+                    Effect.gen(function* () {
+                      if (billingPasses === "invalid") {
+                        yield* Effect.logWarning(
+                          "OSN_BILLING_FORGET_MAX_PASSES is not a whole number from 1 to 3; draining one pass",
+                        );
+                      }
+                      return yield* drainOrganisationBillingQueue(billing, {
+                        maxPasses: billingPasses === "invalid" ? 1 : billingPasses,
+                      });
+                    }),
+                  ),
+                  Effect.andThen(drainAiForgets(env.AI ?? null)),
+                  Effect.provide(hardDeleteLayer),
                 ),
-                Effect.andThen(
-                  Effect.gen(function* () {
-                    if (billingPasses === "invalid") {
-                      yield* Effect.logWarning(
-                        "OSN_BILLING_FORGET_MAX_PASSES is not a whole number from 1 to 3; draining one pass",
-                      );
-                    }
-                    return yield* drainOrganisationBillingQueue(billing, {
-                      maxPasses: billingPasses === "invalid" ? 1 : billingPasses,
-                    });
-                  }),
-                ),
-                Effect.provide(hardDeleteLayer),
-              ),
             ),
       ),
     );
