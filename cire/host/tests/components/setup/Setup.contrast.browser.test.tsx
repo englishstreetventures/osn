@@ -141,7 +141,7 @@ it.each(THEMES)(
         ground.style.transition = "none";
         const page = getComputedStyle(ground).backgroundColor;
         const { backgroundColor, accentColor } = getComputedStyle(card);
-        const ratio = contrastRatio(paint(accentColor), paint(page, backgroundColor));
+        const ratio = contrastRatio(paint(accentColor), paint(page, backgroundColor)) ?? 0;
         if (ratio < WCAG_UI_MIN) faint.push(`${year} ${month}: ${ratio.toFixed(2)}`);
       }
     }
