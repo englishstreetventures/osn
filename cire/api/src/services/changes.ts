@@ -496,9 +496,10 @@ export function underClaim<A, E, R>(
 }
 
 /**
- * How many rows an editor save removes from each half of the wedding it leaves
- * EMPTY. Both counts are 0 for a half the save still populates, does not
- * manage, or that was already empty.
+ * The removals an apply must confirm, by half. For an editor save, how many
+ * rows it removes from each half of the wedding it leaves EMPTY: 0 for a half
+ * the save still populates, does not manage, or that was already empty. For an
+ * upload, how many households it removes, and 0 events.
  */
 export interface ClearedHalves {
   readonly events: number;
@@ -526,4 +527,20 @@ export function clearedHalves(
   return eventsRemoved > 0 || householdsRemoved > 0
     ? { events: eventsRemoved, households: householdsRemoved }
     : null;
+}
+
+/**
+ * What the preview returns as `clears` and apply holds `confirmClears` to:
+ * an editor save's {@link clearedHalves}, or the households an upload deletes,
+ * whether or not any are left. `null` when there is nothing to confirm.
+ */
+export function removalsToConfirm(
+  kind: "import" | "editor",
+  desired: DesiredState,
+  plan: Pick<ImportPlan, "eventRemoves" | "familyRemoves">,
+  scope: ChangeScope,
+): ClearedHalves | null {
+  if (kind === "editor") return clearedHalves(desired, plan, scope);
+  const households = plan.familyRemoves.length;
+  return households > 0 ? { events: 0, households } : null;
 }

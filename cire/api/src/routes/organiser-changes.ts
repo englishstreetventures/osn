@@ -15,7 +15,6 @@ import { ApplyBody, ChangeScope, DesiredState, RevertBody } from "../schemas/imp
 import type { ImportPlan, ParsedFamily } from "../schemas/import";
 import {
   claimChanges,
-  clearedHalves,
   commitClaimStatement,
   committedRevision,
   createSourceFor,
@@ -23,6 +22,7 @@ import {
   decodeChangeBody,
   headRevision,
   refuseUnlessMoved,
+  removalsToConfirm,
   PREVIEW_EXPIRES_AFTER_MS,
   underClaim,
 } from "../services/changes";
@@ -118,6 +118,11 @@ function planWithoutEmails(
 function emailModeFor(kind: "import" | "editor"): EmailMode {
   return kind === "editor" ? "editor" : "upload";
 }
+
+const UNCONFIRMED_REMOVALS = {
+  editor: "This save removes every event or household — confirm it from the preview",
+  import: "This upload deletes households. Reload the page, then confirm it from the preview.",
+} as const;
 
 const manualParse = { parse: () => ({}) };
 
@@ -231,12 +236,13 @@ function desiredStateFromRow(
  *    if it moved since preview (optimistic concurrency — a co-host applied in
  *    between), then 409s `preview_expired` for a preview at least
  *    `PREVIEW_EXPIRES_AFTER_MS` old. Re-diffs against live state (TOCTOU); an
- *    editor save that empties a half of the wedding needs `confirmClears` to
- *    match. Takes the wedding's change claim at the preview's head (409 when
- *    another change holds it or the head moved), checkpoints the before-image
- *    (E3; 409 `preview_expired` again if the preview reached that age
- *    meanwhile), applies, prunes. Returns `{summary, revision}`, `revision`
- *    being the head after this change.
+ *    editor save that empties a half of the wedding, or an upload that deletes
+ *    a household, needs `confirmClears` to match the preview's `clears`. Takes
+ *    the wedding's change claim at the preview's head (409 when another change
+ *    holds it or the head moved), checkpoints the before-image (E3; 409
+ *    `preview_expired` again if the preview reached that age meanwhile),
+ *    applies, prunes. Returns `{summary, revision}`, `revision` being the head
+ *    after this change.
  *  - `revert` — `{changeId}`. Before-image restore (E3).
  *  - `list` — paginated change history (imports + editor saves).
  *
@@ -387,10 +393,7 @@ export const createOrganiserChangeRoutes = (
                 changeId,
                 baseRevision,
                 scope: decoded.scope,
-                clears:
-                  decoded.kind === "editor"
-                    ? clearedHalves(decoded.desiredState, plan, decoded.scope)
-                    : null,
+                clears: removalsToConfirm(decoded.kind, decoded.desiredState, plan, decoded.scope),
                 plan: {
                   ...planWithoutEmails(plan),
                   eventCreates: [...plan.eventCreates],
@@ -570,33 +573,35 @@ export const createOrganiserChangeRoutes = (
                 };
               }
 
-              if (row.kind === "editor") {
-                const clears = clearedHalves(desired, plan, scope);
-                if (clears !== null) {
-                  const attributes = {
-                    clearsEvents: clears.events > 0,
-                    clearsHouseholds: clears.households > 0,
+              const clears =
+                removalsToConfirm(row.kind, desired, plan, scope) ??
+                (row.kind === "import" && confirmClears !== undefined
+                  ? { events: 0, households: 0 }
+                  : null);
+              if (clears !== null) {
+                const attributes = {
+                  changeKind: row.kind,
+                  clearsEvents: clears.events > 0,
+                  clearsHouseholds: clears.households > 0,
+                };
+                if (confirmClears === undefined) {
+                  yield* Effect.logWarning("change refused: clear not confirmed", attributes);
+                  set.status = 400;
+                  return {
+                    error: UNCONFIRMED_REMOVALS[row.kind],
+                    reason: "unconfirmed_clear",
                   };
-                  if (confirmClears === undefined) {
-                    yield* Effect.logWarning("change refused: clear not confirmed", attributes);
-                    set.status = 400;
-                    return {
-                      error:
-                        "This save removes every event or household — confirm it from the preview",
-                      reason: "unconfirmed_clear",
-                    };
-                  }
-                  if (
-                    confirmClears.events !== clears.events ||
-                    confirmClears.households !== clears.households
-                  ) {
-                    yield* Effect.logWarning(
-                      "change refused: clear changed since preview",
-                      attributes,
-                    );
-                    set.status = 409;
-                    return { error: "State changed — re-preview" };
-                  }
+                }
+                if (
+                  confirmClears.events !== clears.events ||
+                  confirmClears.households !== clears.households
+                ) {
+                  yield* Effect.logWarning(
+                    "change refused: clear changed since preview",
+                    attributes,
+                  );
+                  set.status = 409;
+                  return { error: "State changed — re-preview" };
                 }
               }
 

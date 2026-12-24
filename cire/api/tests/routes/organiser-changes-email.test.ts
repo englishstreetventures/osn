@@ -790,13 +790,17 @@ describe("more of what a change must not do to an address", () => {
         createdAt: new Date(),
       })
       .run();
-    await change(app, {
-      guestsCsv: [
-        "Family ID,Family Name,Guest First Name,Guest Last Name,Guest Email,Mehndi,Reception",
-        "1,Testfamily,Ada,Testfamily,,yes,yes",
-      ].join("\n"),
-      removeManual: true,
-    });
+    await change(
+      app,
+      {
+        guestsCsv: [
+          "Family ID,Family Name,Guest First Name,Guest Last Name,Guest Email,Mehndi,Reception",
+          "1,Testfamily,Ada,Testfamily,,yes,yes",
+        ].join("\n"),
+        removeManual: true,
+      },
+      { confirmClears: { events: 0, households: 1 } },
+    );
     expect(db.select().from(guests).where(eq(guests.firstName, "Bo")).all()).toHaveLength(0);
     expect(db.select({ guestId: emailSuppressions.guestId }).from(emailSuppressions).all()).toEqual(
       [{ guestId: null }],
@@ -1490,7 +1494,11 @@ describe("an address unsubscribed from the wedding", () => {
       "sheets that drop her household and bring it back",
       async (app) => {
         const all = guestsCsv(FIRST, "").split("\n");
-        await change(app, { guestsCsv: [all[0], all[2]].join("\n") });
+        await change(
+          app,
+          { guestsCsv: [all[0], all[2]].join("\n") },
+          { confirmClears: { events: 0, households: 1 } },
+        );
         await change(app, { guestsCsv: all.join("\n") });
       },
       true,

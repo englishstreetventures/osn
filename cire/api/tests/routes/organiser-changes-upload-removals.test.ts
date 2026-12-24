@@ -1,0 +1,158 @@
+import { beforeAll, describe, expect, it } from "bun:test";
+
+import { BOOTSTRAP_WEDDING_ID, events, families } from "@cire/db";
+import { eq } from "drizzle-orm";
+
+import { createApp } from "../../src/app";
+import { createDb, seedBootstrapWedding } from "../../src/db/setup";
+import { createR2Stub } from "../../src/services/r2-imports";
+import { appRequest } from "../test-helpers";
+import { captureLogs } from "../test-helpers/capture-logs";
+import { makeOsnTestAuth } from "../test-helpers/osn-token";
+import type { OsnTestAuth } from "../test-helpers/osn-token";
+
+const CHANGES = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/changes`;
+const EVENT_ROWS = [
+  "Event Name,Start,Timezone",
+  "Mehndi,2026-09-18T16:00,Australia/Sydney",
+  "Reception,2026-09-20T16:00,Australia/Sydney",
+] as const;
+const GUEST_ROWS = [
+  "Family ID,Family Name,Guest First Name,Guest Last Name,Mehndi,Reception",
+  "1,Testfamily,Ada,Testfamily,yes,yes",
+  "2,Sampleton,Bo,Sampleton,no,yes",
+  "3,Rowe,Cy,Rowe,no,yes",
+] as const;
+const EVENTS_CSV = EVENT_ROWS.join("\n");
+const GUESTS_CSV = GUEST_ROWS.join("\n");
+const ONE_LEFT = GUEST_ROWS.slice(0, 2).join("\n");
+
+interface Counts {
+  events: number;
+  households: number;
+}
+
+let auth: OsnTestAuth;
+let bearer: string;
+
+beforeAll(async () => {
+  auth = await makeOsnTestAuth();
+  bearer = await auth.sign("usr_dev_bootstrap_owner");
+});
+
+async function seeded() {
+  const db = createDb(":memory:");
+  seedBootstrapWedding(db);
+  const app = createApp(db, { r2: createR2Stub(), osnTestKey: auth.key });
+  const post = (op: string, body: object) =>
+    appRequest(app, `${CHANGES}/${op}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${bearer}` },
+      body: JSON.stringify(body),
+    });
+  const preview = async (body: object) => {
+    const res = await post("preview", body);
+    expect(res.status).toBe(200);
+    return (await res.json()) as { changeId: string; clears: Counts | null };
+  };
+  const { changeId, clears } = await preview({ eventsCsv: EVENTS_CSV, guestsCsv: GUESTS_CSV });
+  expect(clears).toBeNull();
+  expect((await post("apply", { changeId })).status).toBe(200);
+  const names = () =>
+    db
+      .select({ name: families.familyName })
+      .from(families)
+      .all()
+      .map((f) => f.name)
+      .toSorted();
+  return { db, post, preview, names };
+}
+
+const ALL = ["Rowe", "Sampleton", "Testfamily"];
+
+describe("an upload that deletes households", () => {
+  it("applies only with the preview's count sent back", async () => {
+    const { post, preview, names } = await seeded();
+    const { changeId, clears } = await preview({ guestsCsv: ONE_LEFT });
+    expect(clears).toEqual({ events: 0, households: 2 });
+
+    const bare = await post("apply", { changeId });
+    expect(bare.status).toBe(400);
+    expect(await bare.json()).toEqual({
+      error: "This upload deletes households. Reload the page, then confirm it from the preview.",
+      reason: "unconfirmed_clear",
+    });
+
+    for (const confirmClears of [
+      { events: 0, households: 1 },
+      { events: 0, households: 3 },
+      { events: 1, households: 2 },
+      { events: 0, households: 0 },
+    ]) {
+      const wrong = await post("apply", { changeId, confirmClears });
+      expect(wrong.status).toBe(409);
+      expect(await wrong.json()).toEqual({ error: "State changed — re-preview" });
+    }
+    expect(names()).toEqual(ALL);
+
+    expect((await post("apply", { changeId, confirmClears: clears })).status).toBe(200);
+    expect(names()).toEqual(["Testfamily"]);
+  });
+
+  it("asks for one household, and for both sheets at once", async () => {
+    const { preview } = await seeded();
+    const one = { guestsCsv: GUEST_ROWS.slice(0, 3).join("\n") };
+    expect((await preview(one)).clears).toEqual({ events: 0, households: 1 });
+    expect((await preview({ ...one, eventsCsv: EVENTS_CSV })).clears).toEqual({
+      events: 0,
+      households: 1,
+    });
+  });
+
+  it("counts a household added by hand only when the upload removes those too", async () => {
+    const { db, preview } = await seeded();
+    db.update(families).set({ source: "manual" }).where(eq(families.familyName, "Rowe")).run();
+    expect((await preview({ guestsCsv: ONE_LEFT })).clears).toEqual({ events: 0, households: 1 });
+    expect((await preview({ guestsCsv: ONE_LEFT, removeManual: true })).clears).toEqual({
+      events: 0,
+      households: 2,
+    });
+  });
+
+  it("logs the refusal with the door it came through and no household's name", async () => {
+    const { post, preview } = await seeded();
+    const { changeId } = await preview({ guestsCsv: ONE_LEFT });
+    const logs = await captureLogs(() => post("apply", { changeId }));
+    expect(logs).toContain("change refused: clear not confirmed");
+    expect(logs).toMatch(/changeKind\W+import/);
+    expect(logs).not.toContain("Sampleton");
+  });
+});
+
+describe("an upload that deletes no household", () => {
+  it("applies without being asked", async () => {
+    const { post, preview, names } = await seeded();
+    const { changeId, clears } = await preview({ guestsCsv: GUESTS_CSV });
+    expect(clears).toBeNull();
+    expect((await post("apply", { changeId })).status).toBe(200);
+    expect(names()).toEqual(ALL);
+  });
+
+  it("refuses counts that name a deletion the plan does not hold", async () => {
+    const { post, preview } = await seeded();
+    const { changeId } = await preview({ guestsCsv: GUESTS_CSV });
+    const wrong = await post("apply", { changeId, confirmClears: { events: 0, households: 1 } });
+    expect(wrong.status).toBe(409);
+    const none = await post("apply", { changeId, confirmClears: { events: 0, households: 0 } });
+    expect(none.status).toBe(200);
+  });
+
+  it("is an events sheet, whichever events it deletes", async () => {
+    const { db, post, preview, names } = await seeded();
+    const { changeId, clears } = await preview({ eventsCsv: EVENT_ROWS.slice(0, 2).join("\n") });
+    expect(clears).toBeNull();
+    expect((await post("apply", { changeId })).status).toBe(200);
+    expect(db.select().from(events).all()).toHaveLength(1);
+    expect(names()).toEqual(ALL);
+  });
+});

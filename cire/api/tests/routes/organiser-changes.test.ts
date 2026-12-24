@@ -2276,7 +2276,10 @@ describe("a change's warnings are read for its preview only", () => {
     ]);
     expect(warningReads()).toBe(4);
 
-    const applied = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: body.changeId });
+    const applied = await ownerPost(app, `${CHANGES_BASE}/apply`, {
+      changeId: body.changeId,
+      confirmClears: { events: 0, households: 1 },
+    });
     expect(applied.status).toBe(200);
     expect(db.select().from(guests).where(eq(guests.firstName, "Bo")).get()).toBeUndefined();
     expect(warningReads()).toBe(4);
@@ -3365,7 +3368,7 @@ describe("POST /changes/apply — an editor save that empties a half must be con
     }
   });
 
-  it("does not apply to a spreadsheet upload", async () => {
+  it("asks nothing of a spreadsheet upload that removes nothing", async () => {
     const { app } = buildApp();
     const res = await ownerPost(app, `${CHANGES_BASE}/preview`, {
       eventsCsv: EVENTS_CSV,
@@ -4984,7 +4987,11 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
       guestsCsv,
     });
     const { changeId } = (await preview.json()) as { changeId: string };
-    expect((await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId })).status).toBe(402);
+    const res = await ownerPost(app, `${CHANGES_BASE}/apply`, {
+      changeId,
+      confirmClears: { events: 0, households: 2 },
+    });
+    expect(res.status).toBe(402);
     expect(publishes).toEqual([]);
   });
 

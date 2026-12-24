@@ -99,10 +99,14 @@ function reconcileToSnapshot(
     const scope: ChangeScope = !hasEvents ? "guests" : !hasGuests ? "events" : "both";
 
     const desiredEvents = hasEvents
-      ? yield* parseEventsCsv(eventsCsv).pipe(Effect.mapError(parseFailed("events")))
+      ? yield* parseEventsCsv(eventsCsv, { allowNoRows: true }).pipe(
+          Effect.mapError(parseFailed("events")),
+        )
       : yield* currentEventsAsParsed(weddingId);
     const desiredFamilies = hasGuests
-      ? yield* parseGuestsCsv(guestsCsv, desiredEvents).pipe(Effect.mapError(parseFailed("guests")))
+      ? yield* parseGuestsCsv(guestsCsv, desiredEvents, { allowNoRows: true }).pipe(
+          Effect.mapError(parseFailed("guests")),
+        )
       : [];
 
     const plan = yield* diffAgainstDb(desiredEvents, desiredFamilies, weddingId, {

@@ -474,9 +474,10 @@ type PreviewBody = Schema.Schema.Type<typeof PreviewBody>;
 
 /**
  * `confirmClears` echoes the preview's `clears` for an editor save that empties
- * a half of the wedding (see `clearedHalves` in `services/changes.ts`). Apply
- * refuses such a save without it, so a whole-list removal only happens from a
- * client that showed the organiser the count.
+ * a half of the wedding, or an upload that deletes a household (see
+ * `removalsToConfirm` in `services/changes.ts`). Apply refuses such a change
+ * without it, so the removal only happens from a client that showed the
+ * organiser the count.
  */
 export const ApplyBody = Schema.Struct({
   changeId: Schema.String,
