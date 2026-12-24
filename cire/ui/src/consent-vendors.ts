@@ -21,10 +21,12 @@ import type { ConsentCategory } from "./consent-categories";
  * be a lie told in a compliance-shaped voice, so each vendor states plainly
  * whether consent is enforced for it:
  *
- *  - `"gated"` — the browser makes NO request to this vendor until the guest
- *    grants its category. Pinterest and Google Maps are both gated: their
- *    components mount inside the click-opened details sheet, so nothing is in
- *    the server-rendered HTML and a client-side gate is genuinely sufficient.
+ *  - `"gated"` — the browser makes NO request to this vendor while its category
+ *    is off. Pinterest and Google Maps start off, and their components mount
+ *    inside the click-opened details sheet. Cloudflare Web Analytics starts on
+ *    (`defaultGranted`) and the page adds its script only after reading the
+ *    guest's choice. None of the three is in the server-rendered HTML, so a
+ *    client-side gate is genuinely sufficient.
  *  - `"always"` — loads on every visit regardless of the guest's choice. Used
  *    for first-party necessities (the session cookie, the consent record
  *    itself) and Turnstile, which the claim form cannot function without.
@@ -45,7 +47,8 @@ import type { ConsentCategory } from "./consent-categories";
  * whether the unmount stops everything the vendor started.
  *
  *  - `true` — the vendor's code runs in the invite page's own JavaScript realm,
- *    like Pinterest's `pinit_main.js`, a `<script>` in the top document. The
+ *    like Pinterest's `pinit_main.js` and Cloudflare Web Analytics'
+ *    `beacon.min.js`, each a `<script>` in the top document. The
  *    globals, listeners and timers it set up outlive the unmount, and only a
  *    reload stops them.
  *  - `false` — the vendor runs only inside its own iframe, like the Google Maps
@@ -157,6 +160,17 @@ export const CONSENT_VENDORS: readonly ConsentVendor[] = [
     runsInPage: true,
     privacyUrl: "https://policy.pinterest.com/privacy-policy",
     transfer: "Pinterest, Inc. (US)",
+  },
+  {
+    id: "cloudflare-web-analytics",
+    name: "Cloudflare Web Analytics",
+    category: "visits",
+    purpose: "Counts visits, to see which pages are used and how fast they load.",
+    origins: ["https://static.cloudflareinsights.com", "https://cloudflareinsights.com"],
+    enforcement: "gated",
+    runsInPage: true,
+    privacyUrl: "https://www.cloudflare.com/privacypolicy/",
+    transfer: "Cloudflare, Inc. (US)",
   },
 ] as const;
 

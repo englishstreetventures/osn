@@ -2,7 +2,15 @@ import { CONSENT_CATEGORIES, type ConsentCategory } from "@cire/ui/consent-categ
 import { vendorById } from "@cire/ui/consent-vendors";
 
 import { createSharedSignal } from "../shared-signal";
-import { readConsentFromDocument, writeConsentToDocumentAndVerify } from "./cookie";
+import {
+  clearVisitsOffMarker,
+  hasVisitsOffMarker,
+  mayHaveAnsweredBefore,
+  readConsentFromDocument,
+  storedAnswerRefusesVisitCount,
+  VISITS_OFF_PATH,
+  writeConsentToDocumentAndVerify,
+} from "./cookie";
 import {
   allGrants,
   type ConsentGrants,
@@ -13,9 +21,11 @@ import {
   normaliseGrants,
   preDecisionGrants,
 } from "./record";
+import { stopVisitCount } from "./visit-count";
 
 const [record, setRecord] = createSharedSignal<ConsentRecord | null>(null);
 const [hydrated, setHydrated] = createSharedSignal(false);
+const [answerUnreadable, setAnswerUnreadable] = createSharedSignal(false);
 const [preferencesOpen, setPreferencesOpen] = createSharedSignal(false);
 
 const LEGACY_PINTEREST_KEY = "cire:pinterest-consent";
@@ -26,6 +36,23 @@ function clearLegacyPinterestConsent(): void {
   } catch {}
 }
 
+function keepVisitCountOff(): void {
+  void fetch(VISITS_OFF_PATH, { method: "POST", keepalive: true }).catch(() => {});
+}
+
+function readStoredAnswer(): void {
+  const answered = record() !== null;
+  const stored = readConsentFromDocument();
+  setRecord(stored);
+  setAnswerUnreadable(stored === null && (answered || mayHaveAnsweredBefore()));
+
+  if (!hasVisitsOffMarker()) {
+    if (storedAnswerRefusesVisitCount()) keepVisitCountOff();
+  } else if (stored?.grants.visits) {
+    clearVisitsOffMarker();
+  }
+}
+
 /**
  * Read the persisted decision into the store. Idempotent and safe to call from
  * every island that needs consent, so a gate works on a page whose prompt
@@ -34,7 +61,7 @@ function clearLegacyPinterestConsent(): void {
 export function hydrateConsent(): void {
   if (hydrated()) return;
   clearLegacyPinterestConsent();
-  setRecord(readConsentFromDocument());
+  readStoredAnswer();
   setHydrated(true);
 }
 
@@ -49,12 +76,29 @@ export function hydrateConsent(): void {
  * category whose in-page vendor code already ran, the page reloads (see
  * {@link saveConsent}). The cookie is already written, so there is no write
  * to verify first.
+ *
+ * A decision that has gone from the browser since is not a withdrawal: the
+ * guest is asked again, and the visit count stops without a reload, because a
+ * reloaded page would find nothing stored and count.
  */
 export function refreshConsentFromDocument(): void {
   if (!hydrated()) return;
-  const previous = currentGrants();
-  setRecord(readConsentFromDocument());
-  if (revokeNeedsReload(previous, currentGrants())) reloadPage();
+  const previous = record();
+  readStoredAnswer();
+  const next = currentGrants();
+  if (!next.visits) stopVisitCount();
+  if (!previous) return;
+  const revocable = record() ? previous.grants : { ...previous.grants, visits: false };
+  if (revokeNeedsReload(revocable, next)) reloadPage();
+}
+
+/**
+ * Stop the visit count if the guest has switched it off in another tab. Changes
+ * nothing else and never reloads: this page may hold a half-typed reply.
+ */
+export function stopVisitCountIfRefusedElsewhere(): void {
+  const stored = readConsentFromDocument();
+  if (stored ? !stored.grants.visits : hasVisitsOffMarker()) stopVisitCount();
 }
 
 /** The stored decision, or `null` if the guest hasn't made one. */
@@ -67,15 +111,16 @@ export const consentHydrated = hydrated;
  * Is `category` granted right now?
  *
  * Before hydration this is the FLOOR (required only) — not the pre-decision
- * defaults. Today the two agree, but a category whose default is on would
- * apply to an undecided guest, and we do not know whether this guest is one
- * until the cookie has been read: they may have refused. Holding at the floor
- * for that one tick is what stops a refusal being briefly ignored on every
- * page load. After hydration, a `null` record resolves through `isGranted` to
- * {@link preDecisionGrants}.
+ * defaults. The visit count applies to an undecided guest, and we do not know
+ * whether this guest is one until the cookie has been read: they may have
+ * refused. Holding at the floor for that one tick is what stops a refusal being
+ * briefly ignored on every page load. After hydration, a `null` record resolves
+ * through `isGranted` to {@link preDecisionGrants} — unless the browser holds a
+ * sign of an earlier answer that cannot be used, which keeps the floor until
+ * the guest answers again.
  */
 export function isCategoryGranted(category: ConsentCategory): boolean {
-  if (!hydrated()) return defaultGrants()[category];
+  if (!hydrated() || answerUnreadable()) return defaultGrants()[category];
   return isGranted(record(), category);
 }
 
@@ -165,15 +210,31 @@ export function noteGatedContentLoaded(category: ConsentCategory, vendorId: stri
  *     the guest would watch the page reload believing they had just refused,
  *     and land back on the pre-decision defaults with no record of having
  *     tried.
+ *
+ * A guest's FIRST answer never reloads. Only the visit count can have run
+ * before it, and `stopVisitCount` stops that in place. A reload there would
+ * make refusing slower than accepting, and would lose an invitation code filled
+ * in from the link.
+ *
+ * With the visit count off, the server is asked for the marker that outlives
+ * this record; with it on, that marker is deleted.
  */
 export function saveConsent(grants: ConsentGrants): void {
-  const previous = currentGrants();
+  const previous = record();
   const next = makeConsentRecord(normaliseGrants(grants), new Date());
   const written = writeConsentToDocumentAndVerify(next);
   setRecord(next);
+  setAnswerUnreadable(false);
   setPreferencesOpen(false);
 
-  if (written && revokeNeedsReload(previous, next.grants)) {
+  if (next.grants.visits) {
+    clearVisitsOffMarker();
+  } else {
+    stopVisitCount();
+    keepVisitCountOff();
+  }
+
+  if (written && previous && revokeNeedsReload(previous.grants, next.grants)) {
     reloadPage();
   }
 }
@@ -184,7 +245,7 @@ export function acceptAllConsent(): void {
 }
 
 /**
- * "Reject all" — required categories only, both switches off. Note this
+ * "Reject all" — required categories only, every switch off. Note this
  * still writes a record: refusing is a decision, and persisting it is what
  * stops us asking again. A prompt that reappeared after a refusal would be
  * nagging the guest into consent, which is the behaviour the "refusing is as
@@ -201,32 +262,57 @@ export function rejectAllConsent(): void {
  * Seeding an undecided guest's dialog from {@link preDecisionGrants} rather
  * than the floor is what makes the toggles TRUE — they show what is actually
  * in effect right now, which is the only reading of a checkbox that isn't
- * misleading: both switches off until the guest allows them.
+ * misleading: Pinterest and Google Maps off until the guest allows them, the
+ * visit count on until the guest switches it off.
  */
 export function currentGrants(): ConsentGrants {
-  return record()?.grants ?? preDecisionGrants();
+  return record()?.grants ?? (answerUnreadable() ? defaultGrants() : preDecisionGrants());
+}
+
+function latestGrants(): ConsentGrants {
+  const stored = readConsentFromDocument();
+  if (stored) return stored.grants;
+  const current = currentGrants();
+  return { ...current, visits: current.visits && !hasVisitsOffMarker() };
 }
 
 /**
- * Grant a single category, leaving the others as they are. This is what the
- * in-place "Allow" button on a blocked embed calls.
+ * Save the preferences sheet: what it shows, and `touched`, the switches the
+ * guest moved. Another tab may have answered while the sheet was open, so a
+ * switch the guest did not move is saved on only if the stored choice is on
+ * too. Neither a refusal made elsewhere nor an "off" the guest was looking at
+ * becomes a yes.
+ */
+export function saveShownConsent(shown: ConsentGrants, touched: readonly ConsentCategory[]): void {
+  const latest = latestGrants();
+  const grants = { ...shown };
+  for (const category of CONSENT_CATEGORIES) {
+    if (!touched.includes(category)) grants[category] = shown[category] && latest[category];
+  }
+  saveConsent(grants);
+}
+
+/**
+ * Grant a single category, leaving the others as they are stored, which another
+ * tab may have changed. This is what the in-place "Allow" button on a blocked
+ * embed calls.
  *
  * It grants the switch the preferences sheet shows — one per third party — so
  * a permission given from a placeholder is always one the guest can see and
  * withdraw there, and the placeholder's button names that switch.
  */
 export function grantCategory(category: ConsentCategory): void {
-  saveConsent({ ...currentGrants(), [category]: true });
+  saveConsent({ ...latestGrants(), [category]: true });
 }
 
 /**
- * Switch a single category off, leaving the others as they are: the way back
- * out of {@link grantCategory} from the same place, so content allowed in one
- * press is withdrawn in one press too. It is an ordinary save, so a withdrawal
+ * Switch a single category off, leaving the others as they are stored: the way
+ * back out of {@link grantCategory} from the same place, so content allowed in
+ * one press is withdrawn in one press too. It is an ordinary save, so a withdrawal
  * after in-page vendor code ran reloads the page (see {@link saveConsent}).
  */
 export function withdrawCategory(category: ConsentCategory): void {
-  saveConsent({ ...currentGrants(), [category]: false });
+  saveConsent({ ...latestGrants(), [category]: false });
 }
 
 const [dialogHostId, setDialogHostId] = createSharedSignal<number | null>(null);
@@ -277,6 +363,7 @@ export function claimConsentDialogHost(): ConsentDialogHostClaim {
 export function resetConsentStoreForTest(): void {
   setRecord(null);
   setHydrated(false);
+  setAnswerUnreadable(false);
   setPreferencesOpen(false);
   setDialogHostId(null);
   reloadPage = noopReloadPageForTest;

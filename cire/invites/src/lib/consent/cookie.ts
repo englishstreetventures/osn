@@ -1,4 +1,9 @@
-import { type ConsentRecord, decodeConsentRecord, encodeConsentRecord } from "./record";
+import {
+  type ConsentRecord,
+  decodeConsentRecord,
+  encodeConsentRecord,
+  refusesVisitCount,
+} from "./record";
 
 /**
  * Cookie transport for the consent record.
@@ -54,6 +59,28 @@ export const PREFIXED_CONSENT_COOKIE_NAME = `__Host-${CONSENT_COOKIE_NAME}`;
  * the policy-version check in `decodeConsentRecord`.
  */
 export const CONSENT_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 182;
+
+/**
+ * The off marker: a second cookie that says only "do not count this browser's
+ * visits". Counting is on for a guest who has never answered, so a refusal must
+ * outlive the record that holds it. The record lapses after six months, and
+ * Safari keeps a cookie written by a page for seven days at most.
+ *
+ * The server sets it ({@link VISITS_OFF_PATH}), because the seven-day limit does
+ * not apply to a cookie set by a response. The page reads it, and deletes it
+ * when the guest switches counting on. It speaks only when there is no usable
+ * record: a usable record is always the newer decision.
+ */
+export const VISITS_OFF_COOKIE_NAME = "cire_visits_off";
+
+/** The marker's name on a secure origin, for the reason {@link PREFIXED_CONSENT_COOKIE_NAME} gives. */
+export const PREFIXED_VISITS_OFF_COOKIE_NAME = `__Host-${VISITS_OFF_COOKIE_NAME}`;
+
+/** Where the page asks the server to set the marker. */
+export const VISITS_OFF_PATH = "/cire/visits-off";
+
+/** 400 days: the longest a browser keeps any cookie. */
+export const VISITS_OFF_MAX_AGE_SECONDS = 60 * 60 * 24 * 400;
 
 function consentCookieName(secure: boolean): string {
   return secure ? PREFIXED_CONSENT_COOKIE_NAME : CONSENT_COOKIE_NAME;
@@ -170,4 +197,51 @@ export function writeConsentToDocumentAndVerify(record: ConsentRecord): boolean 
   writeConsentToDocument(record);
   const readBack = readConsentFromDocument();
   return readBack !== null && encodeConsentRecord(readBack) === encodeConsentRecord(record);
+}
+
+function visitsOffCookieName(secure: boolean): string {
+  return secure ? PREFIXED_VISITS_OFF_COOKIE_NAME : VISITS_OFF_COOKIE_NAME;
+}
+
+/**
+ * The `Set-Cookie` values that set the off marker. The `__Host-` form always:
+ * the Worker may see http behind a proxy that serves the page over https. The
+ * bare form as well when the request is http, where a browser may refuse the
+ * other.
+ */
+export function serialiseVisitsOffCookies(secure: boolean): string[] {
+  const attributes = `Path=/; Max-Age=${VISITS_OFF_MAX_AGE_SECONDS}; SameSite=Lax`;
+  const prefixed = `${PREFIXED_VISITS_OFF_COOKIE_NAME}=1; ${attributes}; Secure`;
+  return secure ? [prefixed] : [prefixed, `${VISITS_OFF_COOKIE_NAME}=1; ${attributes}`];
+}
+
+/** Is the off marker in this browser? */
+export function hasVisitsOffMarker(): boolean {
+  return readNamedCookie(document.cookie, visitsOffCookieName(isSecureContext())) !== null;
+}
+
+/** Delete the off marker. A browser ignores the `__Host-` name without `Secure` and `Path=/`. */
+export function clearVisitsOffMarker(): void {
+  const secure = isSecureContext();
+  try {
+    document.cookie = `${visitsOffCookieName(secure)}=; Path=/; Max-Age=0${secure ? "; Secure" : ""}`;
+  } catch {}
+}
+
+/**
+ * Has this browser any sign of an earlier answer, usable or not? A consent
+ * cookie under either name counts, so a record the page cannot use is not taken
+ * for "never asked"; so does the off marker. A browser that keeps no cookies
+ * counts too: nobody can tell what its guest answered before.
+ */
+export function mayHaveAnsweredBefore(): boolean {
+  if (!navigator.cookieEnabled || hasVisitsOffMarker()) return true;
+  return [CONSENT_COOKIE_NAME, PREFIXED_CONSENT_COOKIE_NAME].some(
+    (name) => readNamedCookie(document.cookie, name) !== null,
+  );
+}
+
+/** Does the stored answer, usable or not, refuse the visit count? See `refusesVisitCount`. */
+export function storedAnswerRefusesVisitCount(): boolean {
+  return refusesVisitCount(readConsentCookieValue(document.cookie, isSecureContext()));
 }

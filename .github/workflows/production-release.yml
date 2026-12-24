@@ -351,6 +351,11 @@ jobs:
           # *.cireweddings.com). Present ⇒ real Embed iframe; absent ⇒ CSS-card
           # fallback.
           PUBLIC_GOOGLE_MAPS_EMBED_KEY: ${{ vars.PUBLIC_GOOGLE_MAPS_EMBED_KEY }}
+          # Cloudflare Web Analytics site token (public). Present ⇒ the site
+          # counts visits until a guest switches it off; absent ⇒ no script.
+          # A repository Variable, since this job has no Environment. The dev
+          # build must not name it, or dev visits land in production's count.
+          PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN: ${{ vars.PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN }}
           # The commit this release is built from. The footer prints its first
           # seven characters as the version, so a report from a phone says
           # which build it was. A `PUBLIC_*` var is in turbo's build hash, so
@@ -1097,7 +1102,6 @@ jobs:
       - name: Record the production deploy
         run: echo "musubi-landing deployed and passed its smoke check in this run's musubi stack job."
 
-
   # ═══ cire stack, production: cire-api with its database and buckets, the guest site, the billing Worker with its database, and the organiser portal, the vendor portal and the marketing site ═══
   stack-cire-production:
     name: Alchemy cire stack — production
@@ -1474,7 +1478,6 @@ jobs:
     steps:
       - name: Record the production deploy
         run: echo "cire-landing deployed and passed its smoke check in this run's cire stack job."
-
 
   # ═══ zap stack, production: zap-api with its database ═══
   stack-zap-production:

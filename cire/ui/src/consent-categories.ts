@@ -2,7 +2,7 @@
  * Every category, in the order the preferences sheet lists the switches.
  * `necessary` is first and is never shown as a switch.
  */
-export const CONSENT_CATEGORIES = ["necessary", "pinterest", "maps"] as const;
+export const CONSENT_CATEGORIES = ["necessary", "pinterest", "maps", "visits"] as const;
 
 export type ConsentCategory = (typeof CONSENT_CATEGORIES)[number];
 
@@ -18,13 +18,16 @@ export interface ConsentCategoryMeta {
    */
   readonly required: boolean;
   /**
-   * Does this category apply to a guest who has NOT yet made a decision? See
-   * the module doc. Only the required category does.
+   * Does this category apply to a guest who has NOT yet made a decision? The
+   * required category does, and so does the visit count, which runs until the
+   * guest switches it off. A third party that shows content does not.
    *
    * Note this governs only the no-decision state. It has no bearing on what
    * "Reject all" writes (required categories only, always) or on what applies
    * before the stored decision has been read (also required only, so a guest
-   * who refused never gets one load before their cookie is parsed).
+   * who refused never gets one load before their cookie is parsed), or on a
+   * guest whose stored decision cannot be used (required only until they
+   * answer again).
    */
   readonly defaultGranted: boolean;
 }
@@ -53,6 +56,14 @@ export const CATEGORY_META = {
       "Shows an interactive map of each venue inside an event's details. It loads from Google's servers, which see your IP address and browser.",
     required: false,
     defaultGranted: false,
+  },
+  visits: {
+    id: "visits",
+    title: "Visit counts",
+    summary:
+      "Counts visits with Cloudflare Web Analytics, to see which pages are used and how fast they load. It loads from Cloudflare's servers, which see your IP address and browser. On unless you switch it off.",
+    required: false,
+    defaultGranted: true,
   },
 } satisfies Record<ConsentCategory, ConsentCategoryMeta>;
 

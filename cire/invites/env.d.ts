@@ -17,6 +17,13 @@ interface ImportMetaEnv {
    */
   readonly PUBLIC_TURNSTILE_SITEKEY?: string;
   /**
+   * Cloudflare Web Analytics site token (public — it is in the page of every
+   * visitor who is counted). Set, the site counts visits until a guest switches
+   * it off; unset/blank ⇒ no script and no request. Only the production release
+   * sets it. Baked in at build time by Vite.
+   */
+  readonly PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN?: string;
+  /**
    * The commit this build was made from (`github.sha`), set by the deploy
    * workflows. The footer prints its first seven characters as the build's
    * version; unset ⇒ "local". Baked in at build time, and in turbo's

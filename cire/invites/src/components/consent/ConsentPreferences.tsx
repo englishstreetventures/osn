@@ -7,15 +7,15 @@ import type { JSX } from "@solidjs/web";
 import { createSignal, createUniqueId, For, Show } from "solid-js";
 
 import type { ConsentGrants } from "../../lib/consent/record";
-import { closeConsentPreferences, currentGrants, saveConsent } from "../../lib/consent/store";
+import { closeConsentPreferences, currentGrants, saveShownConsent } from "../../lib/consent/store";
 
 const SWITCHES = CATEGORY_LIST.filter((category) => !category.required);
 
 /**
- * The "Choose" sheet — one switch per third party that needs consent (the
- * Pinterest moodboard, the Google venue map) and Save. Nothing else: what the
- * site stores to work at all is necessary, needs no switch, and is described
- * in the privacy notice.
+ * The "Choose" sheet — one switch per third party the guest can refuse (the
+ * Pinterest moodboard, the Google venue map, the visit count) and Save. Nothing
+ * else: what the site stores to work at all is necessary, needs no switch, and
+ * is described in the privacy notice.
  *
  * Switches are seeded from the guest's stored decision and edited LOCALLY
  * until they press Save. Writing each flip straight through to the cookie
@@ -29,8 +29,10 @@ export function ConsentPreferences() {
 
   const [draft, setDraft] = createSignal<ConsentGrants>({ ...currentGrants() });
   const [open, setOpen] = createSignal(true);
+  const touched = new Set<ConsentCategory>();
 
   function toggle(category: ConsentCategory, next: boolean) {
+    touched.add(category);
     setDraft((current) => ({ ...current, [category]: next }));
   }
 
@@ -72,7 +74,7 @@ export function ConsentPreferences() {
       </div>
 
       <div class="border-border/70 mt-6 flex justify-end border-t pt-5">
-        <Button variant="primary" size="sm" onClick={() => saveConsent(draft())}>
+        <Button variant="primary" size="sm" onClick={() => saveShownConsent(draft(), [...touched])}>
           Save choices
         </Button>
       </div>

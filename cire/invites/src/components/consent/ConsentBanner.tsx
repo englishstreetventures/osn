@@ -11,9 +11,11 @@ import {
   openConsentPreferences,
   refreshConsentFromDocument,
   rejectAllConsent,
+  stopVisitCountIfRefusedElsewhere,
 } from "../../lib/consent/store";
 import { Z_CLASS } from "../../lib/z-index";
 import { ConsentPreferences } from "./ConsentPreferences";
+import { VisitCount } from "./VisitCount";
 
 interface ConsentBannerProps {
   /**
@@ -28,10 +30,11 @@ interface ConsentBannerProps {
 }
 
 /**
- * The site-wide consent surface: the first-layer prompt plus the preferences
- * dialog it opens. Mounted once per document shell (each design's
- * `Document.astro`, the gift registry, the 404 page, and the legal layout) as
- * a `client:idle` island, so it costs the invite's first paint nothing.
+ * The site-wide consent surface: the first-layer prompt, the preferences
+ * dialog it opens, and the visit count, which the prompt and the dialog
+ * govern. Mounted once per document shell (each design's `Document.astro`, the
+ * gift registry, the 404 page, and the legal layout) as a `client:idle` island,
+ * so it costs the invite's first paint nothing.
  *
  * ## Two forms of one prompt
  *
@@ -49,25 +52,33 @@ interface ConsentBannerProps {
  * to their invite. The trade is that a first-time guest sees it appear a tick
  * after paint rather than in the server-rendered HTML — acceptable, because
  * nothing third-party loads in that tick either: gates sit at the
- * required-only floor until the same hydration completes.
+ * required-only floor until the same hydration completes. The visit count
+ * mounts after the island has, so it waits for the stored choice too.
  *
  * A page the browser brings back from its back/forward cache reads the cookie
  * again, because the guest may have answered on the page they are coming back
  * from — the privacy notice, most likely, which the prompt links to.
+ *
+ * A page about to be hidden or left reads the cookie as well, and only stops
+ * the visit count: Cloudflare's script sends its timings then, and the guest
+ * may have switched it off in another tab. The listener is added before the
+ * script is, so it runs first.
  *
  * ## The prompt says what is off, and what turns it on
  *
  * Third-party content waits for the guest's yes (see
  * `cire/ui/src/consent-categories.ts`): nothing of Google's or Pinterest's loads before
  * an answer. The copy names the two companies and what they would see, says
- * the content stays off until allowed, and names the answer that allows it.
+ * the content stays off until allowed, and names the answer that allows it. The
+ * visit count is the other way round, so the copy says that visits are counted
+ * and names the answer that stops it.
  *
  * ## The three actions
  *
  * "Accept all", "Reject all" and "Choose", in that order, and all three drawn
  * by one component in one style: same size, same weight, same row. No answer
  * is highlighted, so refusing is exactly as easy and as visible as accepting.
- * "Choose" opens a small sheet with the two switches and Save.
+ * "Choose" opens a small sheet with the three switches and Save.
  */
 export function ConsentBanner(props: ConsentBannerProps) {
   onSettled(() => {
@@ -78,7 +89,13 @@ export function ConsentBanner(props: ConsentBannerProps) {
       if (event.persisted) refreshConsentFromDocument();
     };
     window.addEventListener("pageshow", onPageShow);
-    return () => window.removeEventListener("pageshow", onPageShow);
+    document.addEventListener("visibilitychange", stopVisitCountIfRefusedElsewhere);
+    window.addEventListener("pagehide", stopVisitCountIfRefusedElsewhere);
+    return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      document.removeEventListener("visibilitychange", stopVisitCountIfRefusedElsewhere);
+      window.removeEventListener("pagehide", stopVisitCountIfRefusedElsewhere);
+    };
   });
   const host = claimConsentDialogHost();
   onCleanup(host.release);
@@ -93,6 +110,10 @@ export function ConsentBanner(props: ConsentBannerProps) {
 
   return (
     <>
+      <Show when={mounted()}>
+        <VisitCount />
+      </Show>
+
       <Show when={prompting() && asBanner()}>
         <BannerPanel />
       </Show>
@@ -178,8 +199,9 @@ function PromptCopy(props: { id?: string }) {
     <p id={props.id} class="font-body text-text-muted text-ui-sm leading-ui-normal">
       We use a little storage to keep you signed in to your invite. Some parts — the venue map and
       the Pinterest moodboard — load from Google and Pinterest, who can see your IP address and
-      browser, so they stay off until you allow them. “Accept all” turns them on; you can change
-      this any time from the footer.{" "}
+      browser, so they stay off until you allow them. “Accept all” turns them on. We count visits
+      with Cloudflare Web Analytics unless you switch it off, which “Reject all” does. You can
+      change this any time from the footer.{" "}
       <a href="/privacy/" class={proseLinkClass()}>
         Privacy notice
       </a>
