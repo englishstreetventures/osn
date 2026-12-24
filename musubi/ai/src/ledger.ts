@@ -52,7 +52,8 @@ interface Asking extends Payable {
   readonly at: number;
 }
 
-const dayOf = (at: number): number => Math.floor(at / DAY_MS);
+/** The UTC day that holds `at`, counted from 1970-01-01. */
+export const dayOf = (at: number): number => Math.floor(at / DAY_MS);
 
 const monthStartOf = (at: number): number =>
   Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO("UTC").with({ day: 1 }).startOfDay()

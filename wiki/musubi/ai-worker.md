@@ -24,7 +24,7 @@ related:
   - "[[access-control]]"
   - "[[production-deploy]]"
   - "[[overview]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # The Musubi AI Worker
@@ -49,7 +49,7 @@ A caller's rights come from the class it binds, so the two classes share no base
 | Class | For | Methods |
 |---|---|---|
 | `CireAi` | cire-api, which does not bind it yet | `run`, `whoPays`, `setIncluded`, `endLoans`, `forgetGroup` |
-| `AiAccount` | osn-api, as `AI` | `openWallet`, `approve`, `lend`, `changeLimit`, `endPermission`, `usage`, `forgetWallet`, `forgetProfile`, `tidy`, `health` |
+| `AiAccount` | osn-api, as `AI` | `openWallet`, `approve`, `lend`, `changeLimit`, `endPermission`, `usage`, `exportRows`, `forget`, `tidy`, `health` |
 
 `addFunds` and `removeFunds` are functions in [`src/accounts.ts`](../../musubi/ai/src/accounts.ts), on neither class: nothing sells a plan or credits yet.
 
@@ -146,11 +146,13 @@ The day's and the free limits are kept totals, in `day_spend` and `free_use`, ch
 | A lender ends a loan, or an approval | `endPermission` | The next call cannot use it; one already running finishes and is charged |
 | A lender leaves a group, or every loan to it ends | `endLoans`, with or without `profile` | The same |
 | A group is deleted | `forgetGroup` | Its included AI goes and its loans end. Its id is cleared from `permissions` and `calls`. What it spent still counts for its owner |
-| A profile is deleted | `forgetProfile` | Its permissions end and its `free_use` goes. Its id is cleared from `permissions`, `funds` and `calls`. A free group it owned gets no included AI until `setIncluded` names another owner |
-| An account is deleted | `forgetWallet` | The wallet goes, with its funds, their changes and its permissions |
+| A profile is deleted | `forget`, with it in `profiles` | Its permissions end and its `free_use` goes. Its id is cleared from `permissions`, `funds` and `calls`. A free group it owned gets no included AI until `setIncluded` names another owner |
+| An account is deleted | `forget`, with its wallet in `wallets` and its profiles in `profiles` | The wallet goes, with its funds, their changes and its permissions. Each profile goes as in the row above |
 | 90 days pass | `tidy` | A call loses its profile, group, free owner and permission. It keeps its `call_id`, its amounts and its `fund_id` |
 
-No service calls the three `forget` methods yet. The phase that first opens a wallet or includes AI has to wire each to its deletion ([[account-deletion]]). Before the first wallet opens, the account export has to include a person's Musubi AI rows too ([[dsar#Art. 15 — Right of access]]).
+`forget` takes up to 200 wallets and 200 profiles, at least one id in all, and does it in one batch: one id that does not decode refuses the whole call and changes nothing.
+
+No service calls `forget` or `forgetGroup` yet. The phase that first opens a wallet or includes AI has to wire each to the deletions it answers ([[account-deletion]]). Before the first wallet opens, the account export has to include a person's Musubi AI rows too ([[dsar#Art. 15 — Right of access]]).
 
 **A call keeps its fund's id,** because the balance is summed by it. So an old call can be traced to a wallet through the fund, until the wallet is deleted, or to a wedding until the wedding is. After that nothing links them, as long as callers keep to random call ids: every fund's id is random, and the purchase it came from is only in `fund_changes`, which goes with the wallet.
 

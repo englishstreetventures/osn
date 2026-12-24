@@ -166,9 +166,91 @@ export type UsageAnswer =
     }
   | Refused;
 
-export interface ForgetProfileInput {
-  readonly profile: string;
+/** At most 200 ids of each kind, and at least one in all. One that does not decode refuses them all. */
+export interface ForgetInput {
+  readonly wallets: readonly string[];
+  readonly profiles: readonly string[];
 }
+
+/** Where a page of calls ended. */
+export interface ExportCursor {
+  readonly at: number;
+  readonly row: number;
+}
+
+/** One person's wallet, or null when they have none, and 1 to 100 profiles of theirs. `after` is null for the first page. */
+export interface ExportRowsInput {
+  readonly wallet: string | null;
+  readonly profiles: readonly string[];
+  readonly after: ExportCursor | null;
+}
+
+/** A fund of the wallet, or a group's included AI that counts as one of the profiles'. */
+export interface ExportedFund {
+  readonly kind: "plan" | "credits" | "included";
+  readonly group: string | null;
+  readonly amount: number;
+  readonly startsAt: number | null;
+  readonly endsAt: number | null;
+  readonly createdAt: number;
+}
+
+/** An addition to one of the wallet's funds, or, below zero, a removal. */
+export interface ExportedChange {
+  readonly source: string;
+  readonly amount: number;
+  readonly createdAt: number;
+}
+
+/** The free AI one profile's groups have spent in total. */
+export interface ExportedFreeUse {
+  readonly product: Product;
+  readonly profile: string;
+  readonly spent: number;
+}
+
+/**
+ * A call one of the profiles ran, or one their money or free limit paid for.
+ * `model`, `charged` and the tokens are null where another wallet's loan paid.
+ * A call somebody else ran, or whose runner the Worker has cleared, gives only
+ * who paid, its cost and its UTC `day`, counted from 1970-01-01.
+ */
+export type ExportedCall =
+  | {
+      readonly ranBy: "you";
+      readonly feature: string;
+      readonly model: string | null;
+      readonly paidBy: PaidBy;
+      readonly group: string | null;
+      readonly charged: number | null;
+      readonly inputTokens: number | null;
+      readonly outputTokens: number | null;
+      readonly outcome: string;
+      readonly at: number;
+    }
+  | {
+      readonly ranBy: "someone_else" | "no_longer_known";
+      readonly paidBy: PaidBy;
+      readonly charged: number;
+      readonly day: number;
+    };
+
+/**
+ * One page: at most 2,000 calls, the oldest first, and `next` to send as
+ * `after`, null on the last page. Everything but the calls is on the first
+ * page alone.
+ */
+export type ExportRowsAnswer =
+  | {
+      readonly ok: true;
+      readonly funds: readonly ExportedFund[];
+      readonly changes: readonly ExportedChange[];
+      readonly permissions: readonly PermissionUsage[];
+      readonly freeUse: readonly ExportedFreeUse[];
+      readonly calls: readonly ExportedCall[];
+      readonly next: ExportCursor | null;
+    }
+  | Refused;
 
 /** `on` is the flag, with every limit well formed and a key; `keyed` is the key alone. */
 export type HealthAnswer =
@@ -183,8 +265,8 @@ export interface AiAccountCalls {
   changeLimit(input: ChangeLimitInput): Promise<Done>;
   endPermission(input: EndPermissionInput): Promise<Done>;
   usage(input: WalletInput): Promise<UsageAnswer>;
-  forgetWallet(input: WalletInput): Promise<Done>;
-  forgetProfile(input: ForgetProfileInput): Promise<Done>;
+  exportRows(input: ExportRowsInput): Promise<ExportRowsAnswer>;
+  forget(input: ForgetInput): Promise<Done>;
   tidy(): Promise<Done>;
   health(): Promise<HealthAnswer>;
 }

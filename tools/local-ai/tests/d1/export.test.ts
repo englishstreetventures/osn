@@ -254,7 +254,7 @@ test("a call the person ran on another's loan gives no model, cost or token coun
     await s.backdate("call_auto_1", now() - DAY);
     await s.given("a call on their own loan", s.runAnswered({ group: "group_mine" }));
 
-    const call = { ranBy: "you", feature: "probe", paidBy: "shared", outcome: "ok" };
+    const call = { ranBy: "you", feature: "probe", paidBy: "shared", outcome: "ok" } as const;
     const lent = {
       ...call,
       model: null,

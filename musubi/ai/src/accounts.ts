@@ -1,4 +1,4 @@
-import type { Db } from "@shared/db-utils";
+import { jsonEachIn, type Db } from "@shared/db-utils";
 import { epochMilliseconds } from "@shared/temporal/now";
 import {
   and,
@@ -14,7 +14,7 @@ import {
 } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
-import { answering, decoding, Id, refused } from "./answer";
+import { answering, decoding, Id, refused, WholeNumber } from "./answer";
 import {
   PRODUCTS,
   type AddFundsInput,
@@ -25,7 +25,7 @@ import {
   type EndLoansInput,
   type EndPermissionInput,
   type ForgetGroupInput,
-  type ForgetProfileInput,
+  type ForgetInput,
   type FundsAnswer,
   type FundUsage,
   type HealthAnswer,
@@ -57,11 +57,11 @@ const LAST_CALLS = 100;
 
 const AHEAD_AT_MOST_MS = 60_000;
 
+const FORGOTTEN_AT_ONCE = 200;
+
 const OK = { ok: true } as const;
 
 type Answered<A> = Effect.Effect<A, StorageFailed>;
-
-const WholeNumber = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
 
 const Change = Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0));
 
@@ -106,7 +106,13 @@ const EndPermission = Schema.Struct({
   permission: Id,
 }) satisfies Schema.Codec<EndPermissionInput>;
 
-const ForgetProfile = Schema.Struct({ profile: Id }) satisfies Schema.Codec<ForgetProfileInput>;
+const Forgotten = Schema.Array(Id).check(Schema.isMaxLength(FORGOTTEN_AT_ONCE));
+
+const Forget = Schema.Struct({ wallets: Forgotten, profiles: Forgotten }).check(
+  Schema.makeFilter((gone) =>
+    gone.wallets.length + gone.profiles.length > 0 ? undefined : "a forget names at least one id",
+  ),
+) satisfies Schema.Codec<ForgetInput>;
 
 const Credits = Schema.Struct({
   wallet: Id,
@@ -130,7 +136,8 @@ const PlanPeriod = Schema.Struct({
   ),
 );
 
-const AddFunds = Schema.Union([Credits, PlanPeriod]) satisfies Schema.Codec<AddFundsInput>;
+/** What {@link addFunds} takes, checked. */
+export const AddFunds = Schema.Union([Credits, PlanPeriod]) satisfies Schema.Codec<AddFundsInput>;
 
 const RemoveFunds = Schema.Struct({
   fund: Id,
@@ -309,7 +316,17 @@ export const endPermission = (db: Db, input: EndPermissionInput): Answered<Done>
     ]).pipe(Effect.map(([, found]) => (found.length === 0 ? refused("bad_request") : OK)));
   });
 
-type PermissionRow = Omit<PermissionUsage, "loan"> & { readonly loan: 0 | 1 };
+/** A row of {@link permissionsOf}. */
+export type PermissionRow = Omit<PermissionUsage, "loan"> & { readonly loan: 0 | 1 };
+
+/** Every permission of a wallet, live or ended, with what it has paid and holds in the UTC month of `at`. */
+export const permissionsOf = (wallet: string | null, at: number): SQL =>
+  sql`SELECT p.id, p.product, p.loan, p.profile_id AS "profile", p.group_id AS "group", p.monthly_limit AS "monthlyLimit", ${usedThisMonth(at)} AS "used", p.ended_at AS "endedAt"
+    FROM permissions p WHERE p.wallet_id = ${wallet} ORDER BY p.created_at, p.rowid`;
+
+/** The permissions a caller is answered, from the rows of {@link permissionsOf}. */
+export const permissionUses = (rows: readonly PermissionRow[]): readonly PermissionUsage[] =>
+  rows.map((row) => ({ ...row, loan: row.loan === 1 }));
 
 /** What a wallet holds: its funds with what is left, its permissions with this month's use, its last 100 calls. */
 export const usage = (db: Db, input: WalletInput): Answered<UsageAnswer> =>
@@ -319,8 +336,7 @@ export const usage = (db: Db, input: WalletInput): Answered<UsageAnswer> =>
       db.select({ id: wallets.id }).from(wallets).where(eq(wallets.id, wallet)),
       sql`SELECT f.id, f.kind, f.amount - ${spentFromFund(at)} AS "left", f.starts_at AS "startsAt", f.ends_at AS "endsAt"
         FROM funds f WHERE f.wallet_id = ${wallet} ORDER BY f.created_at, f.rowid`,
-      sql`SELECT p.id, p.product, p.loan, p.profile_id AS "profile", p.group_id AS "group", p.monthly_limit AS "monthlyLimit", ${usedThisMonth(at)} AS "used", p.ended_at AS "endedAt"
-        FROM permissions p WHERE p.wallet_id = ${wallet} ORDER BY p.created_at, p.rowid`,
+      permissionsOf(wallet, at),
       sql`SELECT c.permission_id AS "permission", c.profile_id AS "profile", c.charged, c.created_at AS "at"
         FROM calls c WHERE c.fund_id IN (SELECT f.id FROM funds f WHERE f.wallet_id = ${wallet})
         ORDER BY c.created_at DESC, c.rowid DESC LIMIT ${LAST_CALLS}`,
@@ -331,39 +347,41 @@ export const usage = (db: Db, input: WalletInput): Answered<UsageAnswer> =>
           : ({
               ok: true,
               funds: held,
-              permissions: permitted.map((row) => ({ ...row, loan: row.loan === 1 })),
+              permissions: permissionUses(permitted),
               calls: made,
             } as const),
       ),
     );
   });
 
-/** Removes a deleted account's wallet, and with it its funds, their changes and its permissions. */
-export const forgetWallet = (db: Db, input: WalletInput): Answered<Done> =>
-  decoding(Wallet, input, ({ wallet }) =>
-    write(db, [db.delete(wallets).where(eq(wallets.id, wallet))]),
-  );
-
-/** Ends a deleted profile's permissions, removes its free use, and clears its id everywhere. */
-export const forgetProfile = (db: Db, input: ForgetProfileInput): Answered<Done> =>
-  decoding(ForgetProfile, input, ({ profile }) =>
-    write(db, [
+/**
+ * Forgets deleted accounts and profiles, all of them in one batch. A wallet
+ * goes with its funds, their changes and its permissions. A profile's
+ * permissions end, its free use goes, and its id is cleared everywhere.
+ */
+export const forget = (db: Db, input: ForgetInput): Answered<Done> =>
+  decoding(Forget, input, ({ wallets: closed, profiles }) => {
+    const gone = jsonEachIn(profiles);
+    return write(db, [
+      db.delete(wallets).where(inArray(wallets.id, jsonEachIn(closed))),
       db
         .update(permissions)
         .set({ endedAt: epochMilliseconds() })
-        .where(and(eq(permissions.profileId, profile), isNull(permissions.endedAt))),
+        .where(and(inArray(permissions.profileId, gone), isNull(permissions.endedAt))),
       db
         .update(permissions)
         .set({ profileId: null, groupId: null })
-        .where(eq(permissions.profileId, profile)),
-      db.update(funds).set({ ownerProfile: null }).where(eq(funds.ownerProfile, profile)),
-      db.update(calls).set({ profileId: null }).where(eq(calls.profileId, profile)),
-      db.update(calls).set({ freeOwner: null }).where(eq(calls.freeOwner, profile)),
+        .where(inArray(permissions.profileId, gone)),
+      db.update(funds).set({ ownerProfile: null }).where(inArray(funds.ownerProfile, gone)),
+      db.update(calls).set({ profileId: null }).where(inArray(calls.profileId, gone)),
+      db.update(calls).set({ freeOwner: null }).where(inArray(calls.freeOwner, gone)),
       ...PRODUCTS.map((product) =>
-        db.delete(freeUse).where(and(eq(freeUse.product, product), eq(freeUse.profileId, profile))),
+        db
+          .delete(freeUse)
+          .where(and(eq(freeUse.product, product), inArray(freeUse.profileId, gone))),
       ),
-    ]),
-  );
+    ]);
+  });
 
 // WARNING: never clear an open call's ids; its settle and its expiry both find the free limit to give back to by `free_owner`.
 const clearOldIds = (db: Db, before: number): Answered<number> =>
@@ -449,6 +467,34 @@ const fundOf = ([changed]: readonly Changed[]): FundsAnswer =>
   changed === undefined ? refused("bad_request") : { ok: true, fund: changed.fund };
 
 /**
+ * The four statements that add funds, for one batch. `id` is the fund's if the
+ * addition makes one, and `at` when. The last one's row is `{ fund }`, and it
+ * has none when the addition is refused.
+ */
+export const addFundsStatements = (
+  { wallet, kind, amount, source, startsAt, endsAt }: AddFundsInput,
+  { id, at }: { readonly id: string; readonly at: number },
+): readonly [SQL, SQL, SQL, SQL] => {
+  const its =
+    kind === "plan" ? sql`f.id = ${id}` : sql`f.wallet_id = ${wallet} AND f.kind = 'credits'`;
+  return [
+    sql`INSERT INTO funds (id, kind, wallet_id, amount, starts_at, ends_at, free, created_at)
+      SELECT ${id}, ${kind}, w.id, 0, ${startsAt}, ${endsAt}, 0, ${at} FROM wallets w
+      WHERE w.id = ${wallet} AND NOT EXISTS (SELECT 1 FROM fund_changes s WHERE s.source = ${source})
+      ON CONFLICT DO NOTHING`,
+    sql`INSERT INTO fund_changes (source, fund_id, amount, created_at)
+      SELECT ${source}, f.id, ${amount}, ${at} FROM funds f WHERE ${its} ON CONFLICT DO NOTHING`,
+    resum(source),
+    sql`SELECT f.id AS fund FROM funds f JOIN fund_changes s ON s.fund_id = f.id
+      WHERE s.source = ${source} AND s.amount = ${amount} AND f.wallet_id = ${wallet} AND f.kind = ${kind}
+        AND f.starts_at IS ${startsAt} AND f.ends_at IS ${endsAt}`,
+  ];
+};
+
+/** A random id for a fund not made yet. */
+export const newFundId = (kind: AddFundsInput["kind"]): string => `${kind}_${crypto.randomUUID()}`;
+
+/**
  * Adds a plan period or credits to a wallet, once for each `source`. On
  * neither entrypoint. Refused for a wallet that is not open, and for a
  * `source` already used for anything but this same addition, dates included.
@@ -456,26 +502,13 @@ const fundOf = ([changed]: readonly Changed[]): FundsAnswer =>
 export const addFunds = (db: Db, input: AddFundsInput): Effect.Effect<FundsAnswer> =>
   answering(
     "addFunds",
-    decoding(AddFunds, input, ({ wallet, kind, amount, source, startsAt, endsAt }) =>
-      Effect.gen(function* () {
-        const at = epochMilliseconds();
-        const id = `${kind}_${crypto.randomUUID()}`;
-        const its =
-          kind === "plan" ? sql`f.id = ${id}` : sql`f.wallet_id = ${wallet} AND f.kind = 'credits'`;
-        const [, , , changed] = yield* batch<[never, never, never, Changed]>(db, [
-          sql`INSERT INTO funds (id, kind, wallet_id, amount, starts_at, ends_at, free, created_at)
-            SELECT ${id}, ${kind}, w.id, 0, ${startsAt}, ${endsAt}, 0, ${at} FROM wallets w
-            WHERE w.id = ${wallet} AND NOT EXISTS (SELECT 1 FROM fund_changes s WHERE s.source = ${source})
-            ON CONFLICT DO NOTHING`,
-          sql`INSERT INTO fund_changes (source, fund_id, amount, created_at)
-            SELECT ${source}, f.id, ${amount}, ${at} FROM funds f WHERE ${its} ON CONFLICT DO NOTHING`,
-          resum(source),
-          sql`SELECT f.id AS fund FROM funds f JOIN fund_changes s ON s.fund_id = f.id
-            WHERE s.source = ${source} AND s.amount = ${amount} AND f.wallet_id = ${wallet} AND f.kind = ${kind}
-              AND f.starts_at IS ${startsAt} AND f.ends_at IS ${endsAt}`,
-        ]);
-        return fundOf(changed);
-      }),
+    decoding(AddFunds, input, (addition) =>
+      Effect.suspend(() =>
+        batch<[never, never, never, Changed]>(
+          db,
+          addFundsStatements(addition, { id: newFundId(addition.kind), at: epochMilliseconds() }),
+        ),
+      ).pipe(Effect.map(([, , , changed]) => fundOf(changed))),
     ),
   );
 

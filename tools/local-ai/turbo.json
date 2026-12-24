@@ -15,6 +15,7 @@
         "!**/*.md",
         "$TURBO_ROOT$/musubi/ai/src/**",
         "$TURBO_ROOT$/musubi/ai/migrations/**",
+        "$TURBO_ROOT$/musubi/ai/scripts/**",
         "$TURBO_ROOT$/musubi/ai/package.json",
         "$TURBO_ROOT$/musubi/infra/src/**",
         "$TURBO_ROOT$/musubi/infra/package.json",

@@ -11,6 +11,9 @@ export const refused = (error: AiError): Refused => ({ ok: false, error });
 /** An id a caller sends: a wallet, profile, group, permission, fund, call or purchase. */
 export const Id = Schema.NonEmptyString.check(Schema.isMaxLength(256));
 
+/** An amount, a limit or a time a caller sends: whole, and not below zero. */
+export const WholeNumber = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+
 /**
  * Decodes `input` for `body`, and refuses with `bad_request` when it does not
  * decode. A key the schema does not name is ignored, unless `options` refuse it.
