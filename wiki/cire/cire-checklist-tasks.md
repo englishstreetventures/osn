@@ -244,8 +244,9 @@ that person, with a second request, and the add form says who it goes to.
 wedding can read the same. Where a person is chosen (the strip, a task's Who, the
 add form's "Goes to") such a pair show their handles too (`sharedNames` in
 [`hosts-store.ts`](../../cire/host/src/lib/hosts-store.ts), which ignores case,
-spacing and characters nobody sees). Who and "Goes to" mark a helper as "(helper)",
-since a task put on one is theirs to read on the run sheet ([[cire-run-sheet]]).
+spacing and characters nobody sees). Who and "Goes to" give a helper's handle
+whatever their name, and mark them "(helper)", since a task put on one is theirs
+to read on the run sheet ([[cire-run-sheet]]).
 
 **The months ahead.** While nothing is open the side column lists this month, the
 wedding's, and each month that holds a task or an event (`ChecklistRun.tsx`,

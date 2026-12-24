@@ -329,7 +329,10 @@ export default function ChecklistView(props: ChecklistViewProps) {
     return [
       { value: EVERYONE, label: "Everyone" },
       ...(me === null ? [] : [{ value: me, label: "Mine" }]),
-      ...people.map((seat) => ({ value: seat.hostId, label: fullName(seat) })),
+      ...people.map((seat) => ({
+        value: seat.hostId,
+        label: shared().has(seat.hostId) ? fullName(seat) : seatName(seat),
+      })),
       { value: NOBODY, label: "Nobody yet" },
     ];
   });

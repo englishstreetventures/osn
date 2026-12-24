@@ -225,6 +225,10 @@ describe("sharedNames", () => {
     ["capitals", "KIM park"],
     ["spacing", " Kim  Park "],
     ["a character nobody sees", "Kim\u200B Park"],
+    ["a joiner nobody sees", "Kim\u034F Park"],
+    ["a variation mark", "Kim\uFE0F Park"],
+    ["a blank that is no space", "Kim\u2800Park"],
+    ["a blank that is a letter", "Kim\u3164Park"],
     ["letters of another width", "\uFF2Bim Park"],
   ])("is not fooled by %s", (_, copy) => {
     expect(shared("Kim Park", copy)).toEqual(["whost_0", "whost_1"]);

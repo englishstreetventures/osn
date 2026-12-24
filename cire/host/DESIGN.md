@@ -2336,10 +2336,10 @@ later stack of people:
 
 The stack is not a control. Who holds a task is chosen in its details, from a
 row of names (`Button`'s `toggle`), one press each: every person on the
-wedding, the reader first and marked "(you)", a helper marked "(helper)", pressed
-when they hold it. Two people whose names read the same show their handles too,
-on a second line when the first is full; a long name is cut, a handle never. A
-press shows at once and is saved on its own; while one is out the row says
+wedding, the reader first and marked "(you)", pressed when they hold it. A helper
+shows their handle and "(helper)", and two people whose names read the same show
+their handles, on a second line when the first is full; a long name is cut, a
+handle never. A press shows at once and is saved on its own; while one is out the row says
 `aria-busy` and stays usable.
 
 ### A list inside a form: the event drawer's run of show

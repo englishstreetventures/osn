@@ -569,6 +569,33 @@ describe("the people in a task's details", () => {
     );
   });
 
+  it("gives a helper's handle whatever their name looks like", async () => {
+    const LOOKALIKE: HostSeat = {
+      ...KIM,
+      hostId: "whost_like",
+      handle: "kim_2",
+      displayName: "K\u0456m Park",
+      role: "helper",
+    };
+    api({
+      hosts: hostsAnswer([KIM, LOOKALIKE]),
+      tasks: () =>
+        json({ tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_like"] })] }),
+    });
+    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
+    await screen.findByText("Book venue");
+    await openTask("Book venue");
+    expect(people().map((button) => button.textContent.replaceAll(/\s+/g, ""))).toEqual([
+      "KimPark",
+      "K\u0456mPark@kim_2(helper)",
+    ]);
+    fireEvent.click(screen.getByRole("radio", { name: /^K\u0456m/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add task", expanded: false }));
+    expect(await screen.findByText(/^Goes to/)).toHaveTextContent(
+      "Goes to K\u0456m Park @kim_2 (helper)",
+    );
+  });
+
   it("says who a new task goes to while the list is one person's", async () => {
     api({
       hosts: hostsAnswer([SAM, JO]),

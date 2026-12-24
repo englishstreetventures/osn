@@ -32,15 +32,13 @@ export function seatName(seat: SeatFace): string {
   return seat.osnProfileId ?? "";
 }
 
+const UNSEEN = /[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 const asRead = (name: string) =>
-  name
-    .normalize("NFKC")
-    .replaceAll(/[\p{C}\p{Z}]/gu, "")
-    .toLowerCase();
+  name.replaceAll(UNSEEN, "").normalize("NFKC").replaceAll(UNSEEN, "").toLowerCase();
 
 /** The seats, by id, whose name reads the same as another seat's on the
- *  wedding. A person picks their own name, so where one is chosen these say
- *  their handle too, which no two people share. */
+ *  wedding. Case, spacing and characters nobody sees are left out of it; a
+ *  letter of another alphabet that looks the same is not caught. */
 export function sharedNames(seats: readonly HostSeat[]): ReadonlySet<string> {
   const first = new Map<string, string>();
   const shared = new Set<string>();
@@ -53,10 +51,13 @@ export function sharedNames(seats: readonly HostSeat[]): ReadonlySet<string> {
   return shared;
 }
 
-/** The handle that tells a seat from another of the same name, or `null` when
- *  its name does. */
-export function tellingHandle(seat: SeatFace, shared: ReadonlySet<string>): string | null {
-  return shared.has(seat.hostId) && seat.displayName && seat.handle ? `@${seat.handle}` : null;
+/** The handle to show after a seat's name where a person is chosen, or `null`
+ *  when the name does alone. A person picks their own name and no two share a
+ *  handle, so one is shown for a shared name, and always for a helper, who
+ *  reads what is put on them. */
+export function tellingHandle(seat: HostSeat, shared: ReadonlySet<string>): string | null {
+  const tells = seat.role === "helper" || shared.has(seat.hostId);
+  return tells && seat.displayName && seat.handle ? `@${seat.handle}` : null;
 }
 
 interface CacheEntry {
