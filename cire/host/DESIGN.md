@@ -2435,12 +2435,12 @@ It is read-only for every role. The decisions it settles:
 - **A helper's seat** has the portal's rail with one tab in it, Run sheet, lit
   as the open page (the owner's choice: "run sheet should have its own sidebar
   tab"). Where the page is under 42rem wide the bottom bar stands in for the
-  rail, as it does everywhere, and holds the same one tab in its middle; that
-  half is a default the owner has not ruled on. The rail keeps its collapse
-  button. Neither draws what a helper has no use for: group heads, the wedding
-  card, the plan, Settings, More. The tab is never locked: below Gold the page
-  says so itself, above. Pressing it does nothing but clear the note that only
-  an owner can download the wedding.
+  rail, as it does everywhere, and holds the same one tab in its middle (the
+  owner's choice too: "the one tab bar at the bottom is ok"). The rail keeps its
+  collapse button. Neither draws what a helper has no use for: group heads, the
+  wedding card, the plan, Settings, More. The tab is never locked: below Gold
+  the page says so itself, above. Pressing it does nothing but clear the note
+  that only an owner can download the wedding.
 - **The clock never moves the focus.** "Coming up" is re-read on a timer set
   for the next flag change and when the tab becomes visible; nothing else
   changes on screen when it fires.
