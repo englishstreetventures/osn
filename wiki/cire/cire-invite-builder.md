@@ -785,11 +785,10 @@ organiser preview — resolves each key to a fixed CSS value and emits
 `--invite-heading-scale/-weight/-style` + `--invite-body-weight/-style` only
 when set, so nothing new crosses the CSS-injection gate (the payload never
 reaches a style; only the closed map's values do). Consumption: the packs'
-hero-title + section-heading elements carry
-`[font-weight:var(--invite-heading-weight,300)]`
-`[font-style:var(--invite-heading-style,normal)]` and wrap their size clamps in
-`calc(clamp(…)*var(--invite-heading-scale,1))` (fallbacks = the former literals,
-so an unset option renders pixel-identical); the body pair is applied by
+hero-title + section-heading elements take their size, weight and slant from one
+class, `invite-heading-[clamp(…)]` (`global.css`): the clamp, or 15% of the
+screen's width where that is less, times `var(--invite-heading-scale,1)`, with
+the packs' own weight and style as the fallbacks; the body pair is applied by
 `global.css`'s `body` rule and cascades by inheritance, with headings pinning
 their own weight/style so an italic body never drags the headings along. Modal
 titles and event-card names deliberately keep the pack look. The weight

@@ -18,7 +18,7 @@ export function FaqSection(props: {
         <Eyebrow class="mb-3">{FAQ_EYEBROW}</Eyebrow>
         <h2
           id={FAQ_HEADING_ID}
-          class="font-display text-text leading-ui-none mb-8 text-[calc(min(clamp(2rem,5vw,3rem),15vw)*var(--invite-heading-scale,1))] [font-weight:var(--invite-heading-weight,300)] [font-style:var(--invite-heading-style,normal)]"
+          class="font-display text-text leading-ui-none invite-heading-[clamp(2rem,5vw,3rem)] mb-8"
         >
           {FAQ_HEADING}
         </h2>

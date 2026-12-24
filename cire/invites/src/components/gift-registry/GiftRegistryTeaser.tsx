@@ -51,7 +51,7 @@ export function GiftRegistryTeaser(props: GiftRegistryTeaserProps) {
     >
       <div class="md:max-w-ui-xl max-w-column-lg mx-auto text-center">
         <Eyebrow class="mb-3">{eyebrow()}</Eyebrow>
-        <h2 class="font-display text-text leading-ui-none mb-5 text-[calc(min(clamp(2rem,5vw,3rem),15vw)*var(--invite-heading-scale,1))] [font-weight:var(--invite-heading-weight,300)] break-words [font-style:var(--invite-heading-style,normal)]">
+        <h2 class="font-display text-text leading-ui-none invite-heading-[clamp(2rem,5vw,3rem)] mb-5 break-words">
           {heading()}
         </h2>
 

@@ -249,7 +249,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
-| cire/invites | worker | shared 239413 B; largest frame 14436 B | shared 239013 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
+| cire/invites | worker | shared 239342 B; largest frame 14307 B | shared 238942 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
 | cire/host | static | 735506 B | 735506 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, the import's preview, the Checklist by due date, and text that follows the browser's own size — see below, and the budgets file for what came between)* |
 | cire/vendor | static | 219027 B | 219027 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency, the sign-out request that outlives its page and the details a couple sends with an enquiry, then text that follows the browser's own size — see below, and the budgets file for what came between)* |
 | cire/landing | static | 75156 B | 75156 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks, `main`'s own changes since, the enquiry details' classes and text that follows the browser's own size — see below, and the budgets file for what came between)* |
@@ -1384,7 +1384,7 @@ is its total less 300 B a frame, plus 500 B.
 | App | Base | Branch | Change |
 |---|---|---|---|
 | cire/host | 731872 B | 735506 B | +3634 B |
-| cire/invites, shared | 239123 B | 239413 B | +290 B |
+| cire/invites, shared | 239123 B | 239342 B | +219 B |
 | cire/vendor | 218409 B | 219027 B | +618 B |
 | cire/landing | 74514 B | 75156 B | +642 B |
 
@@ -1546,17 +1546,17 @@ tell a frame from a library that slipped in.
 
 | Part | Gzip |
 |---|---:|
-| shared by every frame | 239413 B |
-| atelier | 14436 B |
-| gala | 13963 B |
-| classic | 13754 B |
-| the whole Worker, 51 files | 281566 B |
-| its source maps | 1101548 B |
+| shared by every frame | 239342 B |
+| atelier | 14307 B |
+| gala | 13827 B |
+| classic | 13629 B |
+| the whole Worker, 51 files | 281105 B |
+| its source maps | 1100111 B |
 
 The shared line is that reading, less 300 B a frame, plus 500 B; the frame line
 is the largest frame on 2026-12-23, 14465 B, plus 10%, rounded down to 100 B. A copy of classic added as
 a fourth frame put 297 B into the shared code. A frame uploads about 35 KB with
-its maps, and 1762614 B of the 3 MiB is left.
+its maps, and 1764512 B of the 3 MiB is left.
 
 Splitting the frames costs the total about 6 KB: chunks compress apart, and each
 names the shared chunks it imports.
@@ -1628,17 +1628,17 @@ A **premium invite** is one whose wedding has an envelope. Its opening plays the
 3D scene before the page can be used, so the guard adds that chunk though the
 page imports it lazily. Its first-load limit was set about 9.5 KB over the
 measured size, under half of what an animation library adds, and now has about
-12.2 KB of room. It is the row that catches such a library: the basic limit has about 24.9 KB of room. Raise it only
+11.8 KB of room. It is the row that catches such a library: the basic limit has about 24.5 KB of room. Raise it only
 for a change to the envelope or the invite that was measured. Its first paint is
 over 14 KB, because the envelope's inline style and script add about 1.1 KB, and
 its row is the measured size rounded up.
 
 | Page | First load | First paint |
 |---|---:|---:|
-| basic invite, classic / gala / atelier | 124118 / 124430 / 125125 B | 13468 / 13601 / 13852 B |
-| premium invite, classic / gala / atelier | 271791 / 272101 / 272821 B | 14544 / 14665 / 14917 B |
+| basic invite, classic / gala / atelier | 124510 / 124870 / 125543 B | 13481 / 13612 / 13881 B |
+| premium invite, classic / gala / atelier | 272182 / 272538 / 273234 B | 14546 / 14666 / 14931 B |
 
-*Measured 2026-12-24 — `bun run --cwd cire/invites build`, then `bun run
+*Measured 2026-12-25 — `bun run --cwd cire/invites build`, then `bun run
 scripts/guard-first-load.ts cire/invites`*
 
 cire/host's `/` is the one page of the other apps over 150 KB, at 358896 bytes.

@@ -190,12 +190,12 @@ export default function InviteHeader(props: InviteHeaderProps) {
                 fallback={
                   <HeroFallbackTitle
                     align="center"
-                    class="font-display text-gold leading-ui-none max-w-full pb-1 text-center text-[calc(min(clamp(2.5rem,8vw,5.5rem),15vw)*var(--invite-heading-scale,1))] [font-weight:var(--invite-heading-weight,300)] break-words [font-style:var(--invite-heading-style,normal)] select-none"
+                    class="font-display text-gold leading-ui-none invite-heading-[clamp(2.5rem,8vw,5.5rem)] max-w-full pb-1 text-center break-words select-none"
                   />
                 }
               >
                 {(title) => (
-                  <span class="font-display text-gold leading-ui-none max-w-full pb-1 text-center text-[calc(min(clamp(3rem,10vw,7rem),15vw)*var(--invite-heading-scale,1))] [font-weight:var(--invite-heading-weight,300)] break-words [font-style:var(--invite-heading-style,normal)] select-none">
+                  <span class="font-display text-gold leading-ui-none invite-heading-[clamp(3rem,10vw,7rem)] max-w-full pb-1 text-center break-words select-none">
                     {title()}
                   </span>
                 )}
@@ -257,7 +257,7 @@ export default function InviteHeader(props: InviteHeaderProps) {
             </Show>
             <div>
               <Eyebrow class="mb-3">{story()?.eyebrow ?? "Our Story"}</Eyebrow>
-              <h2 class="font-display text-text leading-ui-none mb-5 text-[calc(min(clamp(2rem,5vw,3rem),15vw)*var(--invite-heading-scale,1))] [font-weight:var(--invite-heading-weight,300)] [font-style:var(--invite-heading-style,normal)]">
+              <h2 class="font-display text-text leading-ui-none invite-heading-[clamp(2rem,5vw,3rem)] mb-5">
                 {story()?.heading ?? "How It All Began"}
               </h2>
               <div class="max-w-column-md mx-auto group-data-[has-image=true]/story:md:mx-0">

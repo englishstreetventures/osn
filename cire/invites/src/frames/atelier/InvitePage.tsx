@@ -247,7 +247,7 @@ export default function InvitePage(props: InvitePageProps) {
                 <Eyebrow>{detailsEyebrow()}</Eyebrow>
                 <span class="bg-border h-px w-8 shrink-0" aria-hidden="true" />
               </div>
-              <h2 class="font-display text-text leading-ui-none mb-5 text-[calc(min(clamp(2rem,5vw,3rem),15vw)*var(--invite-heading-scale,1))] [font-weight:var(--invite-heading-weight,300)] [font-style:var(--invite-heading-style,normal)]">
+              <h2 class="font-display text-text leading-ui-none invite-heading-[clamp(2rem,5vw,3rem)] mb-5">
                 {detailsHeading()}
               </h2>
               <div class="mb-10 flex flex-col items-center gap-1.5" aria-hidden="true">

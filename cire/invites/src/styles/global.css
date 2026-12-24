@@ -478,6 +478,17 @@
   animation: ui-enter var(--dur-base) var(--ease-out);
 }
 
+/* A display heading in the invite's own scale, weight and slant, as in
+   `invite-heading-[clamp(2rem,5vw,3rem)]`: the size it is given, or 15% of the
+   screen's width where that is less, which no screen of 320px or more reaches
+   at the browser's default text size. One class, because the first screen's
+   HTML carries it by name and by rule. */
+@utility invite-heading-* {
+  font-size: calc(min(--value([*]), 15vw) * var(--invite-heading-scale, 1));
+  font-weight: var(--invite-heading-weight, 300);
+  font-style: var(--invite-heading-style, normal);
+}
+
 /* Fades a control's colours but never its outline, so a focus ring lands at once. */
 @utility transition-ui-colors {
   transition-property: color, background-color, border-color, text-decoration-color;
