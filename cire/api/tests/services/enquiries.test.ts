@@ -4025,6 +4025,34 @@ describe("enquiryService.open: when its vendor was emailed", () => {
     expect(emailAtOf(db, UNCLAIMED_VENDOR_ID)).toBe(instantAt(0).toString());
   });
 
+  it.each([
+    [CLAIMED_VENDOR_ID, "the email about an opened chat"],
+    [UNCLAIMED_VENDOR_ID, "the email about an enquiry to a listing nobody owns"],
+  ])("says that nobody answered for the email, and which it was, to %s", async (to, email) => {
+    atHour(0);
+    const db = db0();
+    const mail = mailing(db, { outcomes: ["unknown"] });
+    const logs = await captureLogs(() =>
+      run(db, mail.svc.open(openInput({ directoryVendorId: to }))),
+    );
+    expect(errorLines(logs)).toHaveLength(1);
+    expect(errorLines(logs)[0]).toContain(`nobody answered for ${email}`);
+    expect(errorLines(logs)[0]).toContain(enquiryRows(db)[0]!.id);
+  });
+
+  it("says why a refusal could not be recorded", async () => {
+    atHour(0);
+    const db = db0();
+    failStatements(db, (sql) => sql.startsWith('update "vendor_enquiry_sends"'));
+    const mail = mailing(db, { subscribed: false, outcomes: ["refused"] });
+    const logs = await captureLogs(() => run(db, mail.svc.open(openInput())));
+    expect(errorLines(logs)).toHaveLength(1);
+    expect(errorLines(logs)[0]).toContain(
+      "a refused email still holds its listing's next one back",
+    );
+    expect(errorLines(logs)[0]).toContain("DrizzleQueryError");
+  });
+
   it("still opens the enquiry, with one error line, when a refusal cannot be recorded", async () => {
     atHour(0);
     const db = db0();

@@ -2153,6 +2153,31 @@ describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
     }
   });
 
+  it("names the enquiry whose email died as its chat opened, and why", async () => {
+    const { db, id } = waiting(-40, null);
+    atHour(0);
+    const dying = { sent: [], sendEmail: () => Effect.die(new Error("template broke")) };
+    const logs = await captureLogs(() => runs(true, dying).daily(db));
+    expect(lines(logs)).toHaveLength(1);
+    expect(lines(logs)[0]).toContain(id);
+    expect(lines(logs)[0]).toContain("template broke");
+  });
+
+  it("does not give up an email the mail service took on its last try, when that cannot be stored", async () => {
+    const { db, id } = waiting(-40, null);
+    owe(db);
+    db.update(vendorEnquiries).set({ emailAttempts: 4 }).run();
+    atHour(0);
+    const broken = failStatements(db, (text) =>
+      /^update "vendor_enquiries" set .*"emailed_at" = COALESCE/.test(text),
+    );
+    const mail = mailbox();
+    await captureLogs(() => runs(false, mail).daily(db));
+    expect(broken.failed()).toBe(1);
+    expect(mail.sent).toHaveLength(1);
+    expect(enquiry(db, id)).toMatchObject({ emailAttempts: 5, emailFailedAt: null });
+  });
+
   it("reads the waiting enquiries in order from their partial index, and each record by its key", async () => {
     const { db } = waiting(-40, null);
     const recorded = recordStatements(db);
