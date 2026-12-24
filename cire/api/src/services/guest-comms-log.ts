@@ -82,6 +82,13 @@ export interface LogRow extends Outcome {
   readonly kind: GuestMailKind;
   readonly via: boolean;
   readonly to?: Destination;
+  /**
+   * Which place in the host's day a host's row takes, from 1 in its batch: one its
+   * email is held from as well, where the host is not told so.
+   */
+  readonly place?: number;
+  /** An ask whose seat's own row takes the place, and which goes only with it. */
+  readonly rides?: true;
 }
 
 /** A row under a new id. `to` is what an `unknown` row, one about to be mailed, is checked against. */
@@ -95,7 +102,7 @@ export type Sender =
   | { readonly kind: "host"; readonly osnProfileId: string }
   | { readonly kind: "own_save" };
 
-/** The send a statement belongs to. `claimId` names one batch of it. */
+/** The send a statement belongs to. */
 export interface SendContext {
   readonly weddingId: string;
   readonly sender: Sender;
@@ -114,6 +121,8 @@ const FIELD = {
   osnAccountId: sql`json_extract(value, '$[8]')`,
   accountEmail: sql`json_extract(value, '$[9]')`,
   tag: sql`json_extract(value, '$[10]')`,
+  place: sql`json_extract(value, '$[11]')`,
+  rides: sql`json_extract(value, '$[12]')`,
 } as const;
 
 const payloadOf = (rows: readonly LogRow[]): string =>
@@ -130,6 +139,8 @@ const payloadOf = (rows: readonly LogRow[]): string =>
       to?.account?.osnAccountId ?? null,
       to?.account?.email ?? null,
       to?.tag ?? null,
+      r.place ?? null,
+      r.rides ? 1 : 0,
     ]),
   );
 
@@ -207,8 +218,24 @@ const senderLeft = (send: SendContext): SQL => {
 };
 
 const asksOf = (rows: readonly LogRow[]): LogRow[] => rows.filter((r) => r.to?.asks !== undefined);
-const countedOf = (rows: readonly LogRow[]): LogRow[] =>
-  rows.filter((r) => r.to?.tag !== undefined);
+const mailedOf = (rows: readonly LogRow[]): LogRow[] => rows.filter((r) => r.to?.tag !== undefined);
+const placedOf = (rows: readonly LogRow[]): LogRow[] =>
+  rows.filter((r) => r.place !== undefined && !r.rides);
+
+const HIDDEN_REASONS: readonly LogRow["reason"][] = [DROPPED.mailbox_limit, HELD_UNSHOWN];
+const literal = (reason: string): SQL => sql.raw(`'${reason}'`);
+
+const takesPlace = (row: { place: SQL; rides: SQL; via: SQL; result: SQL; reason: SQL }): SQL =>
+  sql`(${row.place} is not null and ${row.rides} = 0 and (${row.result} = 'unknown' or ${row.reason} in (${literal(DROPPED.mailbox_limit)}, ${literal(HELD_UNSHOWN)}) or (${row.via} = 1 and ${row.reason} is not ${literal(DROPPED.sender_limit)})))`;
+
+/**
+ * Whether `row`, as {@link insertLogStatement} wrote it, holds a place in its host's
+ * day with no email of its own going. The host is not told so.
+ */
+export const heldInPlace = ({ place, result, reason, via }: Omit<LogRow, "id">): boolean =>
+  place !== undefined &&
+  result === "skipped" &&
+  (HIDDEN_REASONS.includes(reason) || (via && reason !== DROPPED.sender_limit));
 
 const askBlocked = ({ sender, now }: SendContext): SQL => {
   const spacing =
@@ -228,11 +255,18 @@ const askBlocked = ({ sender, now }: SendContext): SQL => {
  * the address since, and no other send took the same guest and kind
  * ({@link mailedRecently}). Otherwise it is written `skipped`, with why: a stop
  * the hosts are not told of ({@link shownByAddress}) is `account_stopped`. Of the
- * rows left that carry a mailbox's tag, those past what the mailbox, the sender
- * and the mailbox, or the sender have left of the day are written `skipped`
- * too, requests to confirm keeping their place first. An ask's row is written only where
- * {@link claimAsksStatements} claimed the ask for `claimId`. A row whose guest
- * is gone is not written. Mail only the rows answered as `unknown`.
+ * rows left that carry a mailbox's tag, those past what the mailbox, or the sender
+ * and the mailbox, have left of the day are written `skipped` too, requests to
+ * confirm keeping their place first, and so are those past what the sender has.
+ *
+ * A host's rows take the places left of the host's day in the order of
+ * {@link LogRow.place}, one held for a reason the host is not told as one that goes,
+ * and `sender_limit` comes before any such reason: so neither a row's answer nor the
+ * next one's says that it was held.
+ *
+ * An ask's row is written only where {@link claimAsksStatements} claimed the ask for
+ * `claimId`. A row whose guest is gone is not written. Mail only the rows answered
+ * as `unknown`.
  */
 export function insertLogStatement(
   db: Db,
@@ -246,8 +280,16 @@ export function insertLogStatement(
   const askFirst = sql`${FIELD.mailbox} is null, at`;
   const placed = sql`select at, value, refusal, ${going} as going, row_number() over (partition by ${going}, ${FIELD.tag} order by ${askFirst}) as place from judged`;
   const held = sql`select at, value, going, coalesce(refusal, case when going and ${FIELD.mailbox} is null and place > min(${mailboxLeft(send)}, ${pairLeft(send)}) then ${DROPPED.mailbox_limit} end) as refusal from placed`;
-  const ranked = sql`select value, refusal, going, row_number() over (partition by going and refusal is null order by ${askFirst}) as place from held`;
-  const ended = sql`select value, coalesce(refusal, case when going and ${FIELD.mailbox} is null and place > ${senderLeft(send)} then ${DROPPED.sender_limit} end) as refusal from ranked`;
+  const host = send.sender.kind === "host";
+  const takes = host
+    ? takesPlace({
+        ...FIELD,
+        result: sql`case when refusal is null then ${FIELD.result} end`,
+        reason: sql`coalesce(refusal, ${FIELD.reason})`,
+      })
+    : sql`(going and refusal is null)`;
+  const ranked = sql`select value, refusal, ${takes} as takes, row_number() over (partition by ${takes} order by ${host ? FIELD.place : askFirst}) as place from held`;
+  const ended = sql`select value, case when takes and ${FIELD.mailbox} is null and place > ${senderLeft(send)} then ${DROPPED.sender_limit} else refusal end as refusal from ranked`;
   // WARNING: an insert builder, never db.run(sql), which bun:sqlite runs at once, outside the batch.
   return db
     .insert(guestCommsLog)
@@ -288,7 +330,8 @@ export const earlierAskQuery = (db: Db, weddingId: string, hash: string) =>
  * ({@link GUEST_MAIL_PER_SENDER_AND_MAILBOX_PER_DAY}). None for no mailbox.
  *
  * An unsubscribe no older than the send, which its confirmation link could not
- * lift, claims none.
+ * lift, claims none. A host's seat claims one only within the places left of the
+ * host's day, as {@link insertLogStatement} gives them out.
  */
 export function claimAsksStatements(
   db: Db,
@@ -299,12 +342,15 @@ export function claimAsksStatements(
   const asks = asksOf(rows);
   if (asks.length === 0) return [];
   const nowS = toEpochSeconds(send.now);
-  const pair = send.sender.kind === "host" ? sql`${pairLeft(send)} > 0` : sql`true`;
+  const host = send.sender.kind === "host";
+  const left = senderLeft(send);
+  const within = host ? sql`${pairLeft(send)} > 0 and ${FIELD.place} <= ${left}` : sql`true`;
+  const most = host ? sql`` : sql` limit max(${left}, 0)`;
   return [
     db
       .insert(emailConfirmationAsks)
       .select(
-        sql`select ${send.weddingId}, ${FIELD.mailbox}, ${claimId}, ${nowS}, 1 from json_each(${payloadOf(asks)}) where ${destinationStands} and ${mayAsk(send.weddingId, nowS)} and not exists (select 1 from ${emailConfirmationAsks} where ${emailConfirmationAsks.weddingId} = ${send.weddingId} and ${emailConfirmationAsks.mailboxHash} = ${FIELD.mailbox} and ${askBlocked(send)}) and ${mailboxLeft(send)} > 0 and ${pair} limit max(${senderLeft(send)}, 0)`,
+        sql`select ${send.weddingId}, ${FIELD.mailbox}, ${claimId}, ${nowS}, 1 from json_each(${payloadOf(asks)}) where ${destinationStands} and ${mayAsk(send.weddingId, nowS)} and not exists (select 1 from ${emailConfirmationAsks} where ${emailConfirmationAsks.weddingId} = ${send.weddingId} and ${emailConfirmationAsks.mailboxHash} = ${FIELD.mailbox} and ${askBlocked(send)}) and ${mailboxLeft(send)} > 0 and ${within}${most}`,
       )
       .onConflictDoUpdate({
         target: [emailConfirmationAsks.weddingId, emailConfirmationAsks.mailboxHash],
@@ -320,19 +366,24 @@ export function claimAsksStatements(
 /**
  * Count the emails of `rows` that {@link insertLogStatement} wrote as about to
  * go, for the day: each against the sender, the sender and the mailbox, and the
- * mailbox. A guest's own save counts on the wedding's creator and on the mailbox's
+ * mailbox. A host is counted by the places its rows take, those {@link heldInPlace}
+ * included. A guest's own save counts on the wedding's creator and on the mailbox's
  * own-save emails too, and its ask on no sender and mailbox. A past day's counts
- * go first ({@link dropPastCountsStatement}). None where no row carries a mailbox's tag.
+ * go first ({@link dropPastCountsStatement}). None where no row carries a mailbox's
+ * tag or a place.
  */
 export function countStatements(
   db: Db,
   send: SendContext,
   rows: readonly LogRow[],
 ): BatchItem<"sqlite">[] {
-  const counted = countedOf(rows);
+  const counted = rows.filter((r) => r.to?.tag !== undefined || r.place !== undefined);
   if (counted.length === 0) return [];
   const day = noticeBudgetDay(send.now);
   const host = send.sender.kind === "host";
+  const places = host
+    ? sql`select count(*) as n from logged where ${takesPlace({ place: sql`place`, rides: sql`rides`, via: sql`via`, result: sql`result`, reason: sql`reason` })}`
+    : sql`select count(*) as n from going`;
   const paired = host ? sql`true` : sql`not ask`;
   const ofSaves = host
     ? sql``
@@ -343,7 +394,7 @@ export function countStatements(
     db
       .insert(ownerNoticeBudget)
       .select(
-        sql`with going as materialized (select ${FIELD.tag} as tag, ${FIELD.mailbox} is not null as ask from json_each(${payloadOf(counted)}) cross join ${guestCommsLog} on ${guestCommsLog.id} = ${FIELD.id} and ${guestCommsLog.result} = 'unknown') select ${senderKey(send)}, ${day}, count(*) from going having count(*) > 0 union all select ${pairKey(send, "")} || tag, ${day}, count(*) from going where ${paired} group by tag union all ${ofSaves}select ${noticeBudgetKey.guestMailTo("")} || tag, ${day}, count(*) from going where true group by tag`,
+        sql`with logged as materialized (select ${FIELD.tag} as tag, ${FIELD.mailbox} is not null as ask, ${FIELD.place} as place, ${FIELD.rides} as rides, ${FIELD.via} as via, ${guestCommsLog.result} as result, ${guestCommsLog.reason} as reason from json_each(${payloadOf(counted)}) cross join ${guestCommsLog} on ${guestCommsLog.id} = ${FIELD.id}), going as materialized (select tag, ask from logged where result = 'unknown') select ${senderKey(send)}, ${day}, n from (${places}) where n > 0 union all select ${pairKey(send, "")} || tag, ${day}, count(*) from going where ${paired} group by tag union all ${ofSaves}select ${noticeBudgetKey.guestMailTo("")} || tag, ${day}, count(*) from going where true group by tag`,
       )
       .onConflictDoUpdate({
         target: [ownerNoticeBudget.key, ownerNoticeBudget.day],
@@ -356,7 +407,8 @@ export function countStatements(
  * Give back what {@link countStatements} counted for `rows`, which did not go,
  * and the asks `claimId` made among them: each such mailbox's count for the
  * wedding, and `earlierAsk` as the time it was last asked. An ask another send
- * has made since stays. None where no row was counted.
+ * has made since stays. `held` are rows {@link heldInPlace}, whose places alone go
+ * back with them. None where no row was counted.
  */
 export function releaseStatements(
   db: Db,
@@ -364,13 +416,15 @@ export function releaseStatements(
   claimId: string,
   rows: readonly LogRow[],
   earlierAsk: Temporal.Instant | null,
+  held: readonly LogRow[] = [],
 ): BatchItem<"sqlite">[] {
-  const counted = countedOf(rows);
-  if (counted.length === 0) return [];
+  const counted = mailedOf(rows);
+  if (counted.length + held.length === 0) return [];
   const asks = asksOf(counted).map((r) => r.to!.asks!);
   const host = send.sender.kind === "host";
   const day = noticeBudgetDay(send.now);
-  const counts = new Map([[senderKey(send), counted.length]]);
+  const places = host ? placedOf(counted).length + held.length : counted.length;
+  const counts = new Map([[senderKey(send), places]]);
   for (const { to } of counted) {
     const keys = [
       noticeBudgetKey.guestMailTo(to!.tag!),

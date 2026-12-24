@@ -39,6 +39,7 @@ import {
   countStatements,
   earlierAskQuery,
   type GuestCommsResult,
+  heldInPlace,
   insertLogStatement,
   type LogRow,
   logRow,
@@ -322,10 +323,23 @@ const stoppedBy = (answer: Answer): Outcome | null =>
       ? { result: "not_sent", reason: "send_stopped" }
       : null;
 
-type Deliverable = Exclude<Plan, { kind: "skip" }>;
+type Skip = Extract<Plan, { kind: "skip" }>;
+type Quiet = Skip & { readonly via: true };
+type Deliverable = Exclude<Plan, Skip> | Quiet;
 
-const heldRow = (plan: Extract<Plan, { kind: "hold" }>, kind: GuestCommsKind): LogRow =>
+const isQuiet = (plan: Skip): plan is Quiet =>
+  plan.via && (plan.reason === "suppressed" || plan.reason === "repeat");
+
+const skippedRow = ({ row, reason, via }: Skip, kind: GuestCommsKind, place?: number): LogRow =>
+  logRow({ guestId: row.guestId, kind, result: "skipped", reason, via, place });
+
+const heldRow = (
+  plan: Extract<Plan, { kind: "hold" }>,
+  kind: GuestCommsKind,
+  place?: number,
+): LogRow =>
   logRow({
+    place,
     guestId: plan.row.guestId,
     kind,
     result: "skipped",
@@ -339,6 +353,7 @@ const unsentRows = (
   outcome: Outcome,
 ): LogRow[] =>
   plans.flatMap((p) => {
+    if (p.kind === "skip") return [skippedRow(p, kind)];
     const unsent = (guestId: string, of: LogRow["kind"]) =>
       logRow({ guestId, kind: of, ...outcome, via: p.via });
     const ask =
@@ -347,6 +362,13 @@ const unsentRows = (
       ? [heldRow(p, kind), ...ask]
       : [unsent(p.row.guestId, kind), ...ask];
   });
+
+const placesOf = (batch: readonly Deliverable[]): ReadonlyMap<Deliverable, number> => {
+  const shown = (p: Deliverable) => p.kind === "hold" && p.shown;
+  const asked = batch.filter((p) => p.kind === "hold" && p.shown && p.asks !== null);
+  const others = batch.filter((p) => !shown(p));
+  return new Map([...asked, ...others].map((p, i) => [p, i + 1]));
+};
 
 interface Message {
   readonly row: LogRow;
@@ -364,12 +386,17 @@ interface Writer {
 async function writeMessages(
   { request, links, keys, weddingName, now }: Writer,
   plan: Deliverable,
+  place: number | undefined,
 ): Promise<readonly Message[]> {
   const { weddingId, kind } = request;
+  if (plan.kind === "skip") return [{ row: skippedRow(plan, kind, place) }];
   const { via } = plan;
   const { email: to, hash: emailHash, osnAccountId } = plan.to!;
-  const claim = { guestId: plan.row.guestId, kind, result: "unknown", reason: null, via } as const;
-  const held: Message[] = plan.kind === "mail" ? [] : [{ row: heldRow(plan, kind) }];
+  const { guestId: seatId } = plan.row;
+  const claim = { guestId: seatId, kind, result: "unknown", reason: null, via, place } as const;
+  const shown = plan.kind === "hold" && plan.shown;
+  const held: Message[] =
+    plan.kind === "mail" ? [] : [{ row: heldRow(plan, kind, shown ? undefined : place) }];
   const seat = plan.kind === "mail" ? plan.row : plan.asks;
   if (seat === null) return held;
   const { guestId, familyId, hostAdded, weddingSlug } = seat;
@@ -408,6 +435,7 @@ async function writeMessages(
         ...claim,
         guestId,
         kind: "address_confirmation",
+        rides: shown || place === undefined ? undefined : true,
         to: { emailHash, account, tag, asks: mailboxKey(emailHash) },
       }),
       input: {
@@ -420,25 +448,30 @@ async function writeMessages(
 }
 
 const MAILBOX_LIMIT = "mailbox_limit" satisfies GuestCommsSkipReason;
+const SENT: Outcome = { result: "sent", reason: null };
+
+const isHidden = ({ reason, via }: LogRow): boolean =>
+  !via && (reason === MAILBOX_LIMIT || reason === HELD_UNSHOWN);
+
+interface Delivered {
+  readonly rows: LogRow[];
+  readonly told: ReadonlyMap<string, Outcome>;
+  readonly trouble: GuestMailTrouble | null;
+}
 
 const toldToHosts = (
   kind: GuestCommsKind,
   plans: readonly Plan[],
-  rows: readonly LogRow[],
+  { rows, told }: Pick<Delivered, "rows" | "told">,
 ): GuestCommsAddressOutcome[] => {
-  const ofKind = (of: LogRow["kind"]) =>
-    new Map(rows.flatMap((r) => (r.kind === of ? [[r.guestId, r] as const] : [])));
-  const ended = ofKind(kind);
-  const asked = ofKind("address_confirmation");
+  const ended = new Map(rows.flatMap((r) => (r.kind === kind ? [[r.guestId, r] as const] : [])));
   return plans.map((p) => {
     const seat = { guestId: p.row.guestId, kind };
     if (p.via) return { ...seat, result: "linked_account", reason: null };
     if (p.kind === "skip") return { ...seat, result: "skipped", reason: p.reason };
-    const { result, reason } = ended.get(p.row.guestId)!;
-    if (reason === MAILBOX_LIMIT) return { ...seat, result: "sent", reason: null };
-    if (reason !== HELD_UNSHOWN) return { ...seat, result, reason };
-    const ask = asked.get(p.row.guestId) ?? { result: "sent", reason: null };
-    return { ...seat, result: ask.result, reason: ask.reason };
+    const row = ended.get(p.row.guestId)!;
+    const { result, reason } = isHidden(row) ? (told.get(p.row.guestId) ?? SENT) : row;
+    return { ...seat, result, reason };
   });
 };
 
@@ -480,11 +513,7 @@ const deliver = (
   opening: readonly LogRow[],
   before: readonly BatchItem<"sqlite">[],
   restoreStopped: Effect.Effect<boolean>,
-): Effect.Effect<
-  { readonly rows: LogRow[]; readonly trouble: GuestMailTrouble | null },
-  GuestCommsWriteError,
-  DbService
-> =>
+): Effect.Effect<Delivered, GuestCommsWriteError, DbService> =>
   Effect.gen(function* () {
     const db = yield* DbService;
     const { request } = writer;
@@ -495,6 +524,7 @@ const deliver = (
     const ownMail = (r: LogRow) => r.kind === kind && r.to?.tag !== undefined;
     let trouble: GuestMailTrouble | null = null;
     const ended: LogRow[] = [...opening];
+    const told = new Map<string, Outcome>();
     let settling: BatchItem<"sqlite">[] = [...before];
     let resting: LogRow[] = [...opening];
     for (let n = 0; n * RESEND_BATCH < plans.length; n += 1) {
@@ -512,8 +542,9 @@ const deliver = (
         );
         break;
       }
+      const places = send.sender.kind === "host" ? placesOf(batch) : undefined;
       const written = yield* Effect.tryPromise(() =>
-        Promise.all(batch.map((p) => writeMessages(writer, p))),
+        Promise.all(batch.map((p) => writeMessages(writer, p, places?.get(p)))),
       ).pipe(Effect.option);
       if (Option.isNone(written)) {
         const rows = [
@@ -560,15 +591,20 @@ const deliver = (
           : [];
       const kept = new Map((answers[first.length] as WrittenRow[]).map((r) => [r.id, r]));
       const going: Message[] = [];
+      const held: LogRow[] = [];
       for (const m of messages) {
         const row = kept.get(m.row.id);
         if (row?.result === "unknown") going.push(m);
         else if (m.row.to?.asks === undefined) {
-          const reason = row?.reason === "suppressed" ? "changed" : (row?.reason ?? "changed");
-          ended.push({ ...m.row, result: "skipped", reason });
+          const stopped = m.row.result === "unknown" && row?.reason === "suppressed";
+          const reason = stopped ? "changed" : (row?.reason ?? "changed");
+          held.push({ ...m.row, result: "skipped", reason });
         }
       }
-      if (going.length === 0) continue;
+      if (going.length === 0) {
+        ended.push(...held);
+        continue;
+      }
 
       const inputs = going.map((m) => m.input!);
       const attempt = () =>
@@ -585,11 +621,25 @@ const deliver = (
 
       const outcomes = going.map((_, i) => outcomeAt(answer, i));
       const settled = going.map((m, i) => Object.assign({}, m.row, outcomes[i]));
-      ended.push(...settled);
       const unsent = settled.filter(didNotGo);
+      const ofBatch = outcomeAt(answer, -1);
+      const askOf = new Map(
+        settled.flatMap((r) => (r.to?.asks === undefined ? [] : [[r.place, r] as const])),
+      );
+      const seats = held.map((row): LogRow => {
+        if (!isHidden(row)) return row;
+        const itsAsk = askOf.get(row.place);
+        const { result, reason } = itsAsk ?? ofBatch;
+        told.set(row.guestId, { result, reason });
+        return itsAsk === undefined && didNotGo(ofBatch) ? { ...row, result, reason } : row;
+      });
+      const givenBack = held.filter(
+        (r) => heldInPlace(r) && didNotGo(askOf.get(r.place) ?? ofBatch),
+      );
+      ended.push(...seats, ...settled);
       settling = [
-        ...settleStatements(db, settled),
-        ...releaseStatements(db, send, claimId, unsent, asked?.requestedAt ?? null),
+        ...settleStatements(db, [...settled, ...seats.filter((r, i) => r !== held[i])]),
+        ...releaseStatements(db, send, claimId, unsent, asked?.requestedAt ?? null, givenBack),
         ...(firstTry !== null && unsent.some(ownMail)
           ? [notGoneStatement(db, firstTry, send.now)]
           : []),
@@ -617,7 +667,7 @@ const deliver = (
         : [...settling, insertLogStatement(db, send, sendId, resting)],
       "log",
     );
-    return { rows: ended, trouble };
+    return { rows: ended, told, trouble };
   });
 
 export const guestCommsService = {
@@ -719,26 +769,24 @@ export const guestCommsService = {
       const skips: LogRow[] = [];
       const pending: Deliverable[] = [];
       for (const p of plans) {
-        if (p.kind === "skip") {
-          const { guestId } = p.row;
-          skips.push(logRow({ guestId, kind, result: "skipped", reason: p.reason, via: p.via }));
-        } else pending.push(p);
+        if (p.kind !== "skip" || (sender.kind === "host" && isQuiet(p))) pending.push(p);
+        else skips.push(skippedRow(p, kind));
       }
 
       const { links } = options;
       const { sendKeyedBatch } = email;
-      let rows: LogRow[];
-      let trouble: GuestMailTrouble | null = null;
+      let delivered: Delivered;
       if (links === null || sendKeyedBatch === undefined) {
-        rows = [
+        const rows = [
           ...skips,
           ...unsentRows(pending, kind, { result: "not_sent", reason: "delivery_off" }),
         ];
         const logged = rows.length > 0 ? [insertLogStatement(db, send, "", rows)] : [];
         yield* write(db, [...renew, ...logged], "log");
+        delivered = { rows, told: new Map(), trouble: null };
       } else {
         const keys = yield* Effect.promise(() => links.keys());
-        ({ rows, trouble } = yield* deliver(
+        delivered = yield* deliver(
           send,
           { request, links, keys, weddingName, now },
           sendKeyedBatch,
@@ -747,9 +795,10 @@ export const guestCommsService = {
           skips,
           renew,
           restoreStopped,
-        ));
+        );
       }
 
+      const { rows, trouble } = delivered;
       recordMetrics(rows);
       const counts = { kind, ...countsOf(rows) };
       yield* delivery.state === "off"
@@ -763,7 +812,13 @@ export const guestCommsService = {
         result,
         reason,
       }));
-      return { delivery, outcomes: toldToHosts(kind, plans, rows), noAddress, logged, trouble };
+      return {
+        delivery,
+        outcomes: toldToHosts(kind, plans, delivered),
+        noAddress,
+        logged,
+        trouble,
+      };
     }).pipe(
       Effect.tapErrorTag("GuestCommsWriteError", (error) =>
         Effect.logError("guest comms: a write failed — send stopped").pipe(

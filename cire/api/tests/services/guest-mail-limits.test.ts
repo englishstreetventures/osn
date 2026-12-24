@@ -1,15 +1,21 @@
 import { describe, expect, it } from "bun:test";
 
-import { guests, weddingHosts } from "@cire/db";
+import { emailSuppressions, guests, weddingHosts } from "@cire/db";
 import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import { EmailError } from "@shared/email";
 import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import type { TestDb } from "../../src/db/setup";
+import { hashGuestEmail, mailboxKey } from "../../src/services/email-suppression";
 import { GuestCommsPaused } from "../../src/services/guest-comms";
 import { beforeStatement } from "../test-helpers";
-import { fakeKeyedEmail, type KeyedAnswer, unkeyedEmail } from "../test-helpers/fake-keyed-email";
+import {
+  acceptAll,
+  fakeKeyedEmail,
+  type KeyedAnswer,
+  unkeyedEmail,
+} from "../test-helpers/fake-keyed-email";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import {
   askedAt,
@@ -181,15 +187,22 @@ describe("guest email limits — a host's sends", () => {
     expect([spent(db, mailbox), spent(db, host)]).toEqual([5, 1000]);
   });
 
-  it("L7b an email over its mailbox's limit takes no place in the host's 1,000", async () => {
-    const db = guestMailDb();
-    await seat(db, household(db), ADA);
-    await seat(db, household(db), BO);
-    spend(db, (await counterKeys(ADA)).mailbox, 5);
-    spend(db, (await counterKeys(ADA)).host, 999);
-    const { calls, layer } = fakeKeyedEmail();
-    await send(db, layer, hostSend());
-    expect(sentTo(calls)).toEqual([BO]);
+  it("L7b an email over its mailbox's limit takes a place in the host's 1,000, in seat order", async () => {
+    for (const [before, goes] of [
+      [998, [BO]],
+      [999, []],
+    ] as const) {
+      const db = guestMailDb();
+      await seat(db, household(db), ADA);
+      await seat(db, household(db), BO);
+      const { host, mailbox } = await counterKeys(ADA);
+      spend(db, mailbox, 5);
+      spend(db, host, before);
+      const { calls, layer } = fakeKeyedEmail();
+      await send(db, layer, hostSend());
+      expect(sentTo(calls)).toEqual([...goes]);
+      expect([spent(db, host), spent(db, mailbox)]).toEqual([1000, 5]);
+    }
   });
 
   it("L8 a send that cannot deliver counts nothing", async () => {
@@ -233,6 +246,159 @@ describe("guest email limits — a host's sends", () => {
     expect(seen[1]).toEqual(seen[0]!);
     expect(seen[0]!.first).toEqual([{ result: "sent", reason: null }]);
     expect(seen[0]!.second).toEqual([{ result: "skipped", reason: "repeat" }]);
+  });
+
+  const CY = "cy@example.test";
+  const accountStop = async (db: TestDb, at: Temporal.Instant) =>
+    void db
+      .insert(emailSuppressions)
+      .values({
+        id: crypto.randomUUID(),
+        weddingId: WEDDING,
+        emailHash: mailboxKey(await hashGuestEmail(WEDDING, ADA)),
+        guestId: null,
+        reason: "account_stopped",
+        createdAt: at,
+      })
+      .run();
+  const atItsLimit = async (db: TestDb) => spend(db, (await counterKeys(ADA)).mailbox, 5);
+  const link = (db: TestDb, guestId: string, stopped: boolean) =>
+    insertGuestAccountLink(db, {
+      guestId,
+      osnAccountId: "acc_ada",
+      osnProfileId: "usr_ada",
+      accountEmail: stopped ? null : ADA,
+      mailStoppedAt: stopped ? dateOf(later(-HOUR)) : null,
+      linkedAt: dateOf(later(-DAY)),
+    });
+
+  type Held = readonly [string, (db: TestDb, guestId: string) => Promise<unknown> | unknown];
+  const OWN: readonly Held[] = [
+    ["ordinary", () => {}],
+    ["at its limit", atItsLimit],
+    ["stopped by its account since it was given", (db) => accountStop(db, later(1000))],
+    ["stopped by its account before it was given", (db) => accountStop(db, later(-HOUR))],
+  ];
+  const LINKED: readonly Held[] = [
+    ["ordinary", (db, id) => link(db, id, false)],
+    ["stopped from an email to somebody else", (db, id) => link(db, id, true)],
+    [
+      "at its limit",
+      async (db, id) => {
+        link(db, id, false);
+        await atItsLimit(db);
+      },
+    ],
+    [
+      "unsubscribed",
+      async (db, id) => {
+        link(db, id, false);
+        await unsubscribed(db, ADA);
+      },
+    ],
+  ];
+
+  async function toldOf([, hold]: Held, answer: KeyedAnswer | undefined, before: number) {
+    const db = guestMailDb();
+    const ids: string[] = [];
+    for (const email of [BO, "ada.seat@example.test", CY]) {
+      ids.push(await seat(db, household(db), email));
+    }
+    const [, held] = ids;
+    db.update(guests)
+      .set({ email: ADA, emailHash: await hashGuestEmail(WEDDING, ADA) })
+      .where(eq(guests.id, held!))
+      .run();
+    await hold(db, held!);
+    const { host } = await counterKeys(ADA);
+    spend(db, host, before);
+    const told = async (at: Temporal.Instant) => {
+      const { layer } = fakeKeyedEmail((_, inputs) => answer ?? acceptAll(inputs));
+      const { outcomes, noAddress } = await send(db, layer, hostSend(), { now: at });
+      const said = outcomes.map(({ guestId, result, reason }) => [
+        ids.indexOf(guestId),
+        result,
+        reason,
+      ]);
+      return { said, noAddress, spent: spent(db, host) };
+    };
+    const first = await told(NOW);
+    const { layer } = fakeKeyedEmail();
+    const between = await preview(db, layer, hostSend(), { now: later(MINUTE) });
+    return { first, between, second: await told(later(MINUTE)) };
+  }
+
+  it.each<[string, KeyedAnswer | undefined, number, string]>([
+    ["with room in the day", undefined, 0, "sent/"],
+    ["with 2 places left", undefined, 998, "sent/"],
+    ["with 1 place left", undefined, 999, "skipped/sender_limit"],
+    ["with none left", undefined, 1000, "skipped/sender_limit"],
+    ["while Resend is over its limit", rateLimited, 0, "not_sent/rate_limited"],
+    ["while Resend refuses the call", refused, 0, "failed/dispatch_failed"],
+    ["while Resend does not answer", "hang", 0, "unknown/timeout"],
+  ])(
+    "L11b %s, a host is told the same of an address however it is held",
+    async (_, answer, before, expected) => {
+      const [ordinary, ...others] = OWN;
+      const as = await toldOf(ordinary!, answer, before);
+      const [, result, reason] = as.first.said[1]!;
+      expect(`${result}/${reason ?? ""}`).toBe(expected);
+      for (const held of others) {
+        expect({ of: held[0], ...(await toldOf(held, answer, before)) }).toEqual({
+          of: held[0],
+          ...as,
+        });
+      }
+    },
+  );
+
+  it("L11e a host is told the same of an address Resend refuses, whether its email or its request to confirm went", async () => {
+    const third = { accepted: 2, refused: 1, refusedIndexes: [1] };
+    const [ordinary, , , asked] = OWN;
+    const as = await toldOf(ordinary!, third, 0);
+    expect(as.first).toMatchObject({ spent: 2 });
+    expect(as.first.said[1]).toEqual([1, "failed", "refused"]);
+    expect((await toldOf(asked!, third, 0)).first).toEqual(as.first);
+  });
+
+  it.each<[string, KeyedAnswer | undefined, number]>([
+    ["with room in the day", undefined, 0],
+    ["with 2 places left", undefined, 998],
+    ["with none left", undefined, 1000],
+    ["while Resend is over its limit", rateLimited, 0],
+    ["while Resend does not answer", "hang", 0],
+  ])(
+    "L11c %s, a host is told the same of a linked seat whatever became of its account's address",
+    async (_, answer, before) => {
+      const [ordinary, ...others] = LINKED;
+      const as = await toldOf(ordinary!, answer, before);
+      expect(as.first.said[1]).toEqual([1, "linked_account", null]);
+      for (const held of others) {
+        expect({ of: held[0], ...(await toldOf(held, answer, before)) }).toEqual({
+          of: held[0],
+          ...as,
+        });
+      }
+    },
+  );
+
+  it("L11d a request to confirm takes the place of its seat, and is not made past the 1,000", async () => {
+    for (const [before, asks] of [
+      [999, 1],
+      [1000, 0],
+    ] as const) {
+      const db = guestMailDb();
+      const ada = await seat(db, household(db), ADA);
+      await unsubscribed(db, ADA);
+      const { host } = await counterKeys(ADA);
+      spend(db, host, before);
+      const { calls, layer } = fakeKeyedEmail();
+      const { outcomes } = await send(db, layer, hostSend());
+      expect(calls).toHaveLength(asks);
+      expect((await askOf(db, ADA))?.requests).toBe(asks === 1 ? 1 : undefined);
+      expect(outcomes.map((o) => o.reason)).toEqual(["unconfirmed"]);
+      expect(logOf(db, ada)).toContain("save_the_date skipped/unconfirmed");
+    }
   });
 });
 
