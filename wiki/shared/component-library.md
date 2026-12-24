@@ -2805,6 +2805,11 @@ field over the accent menu's panel and rows. The host portal's country field
   field in the document.
 - **It says each choice aloud** in a polite live region of its own, the same
   row chosen again included. UI SDK says how many rows are left.
+- **A row is 44px tall** in a window 40rem wide or less or under a coarse
+  pointer, and in a contrast theme the lit row has an outline.
+- **It takes listed values only, and searches at once.** A field that also takes
+  what no row holds, or that asks the network, is not it: the host portal's
+  handle search (`cire/host/src/components/HandleSearch.tsx`) draws its own list.
 - **Import it from a lazy chunk** where the page's first load is watched. The
   portal's Settings does ([[#Adding a new component]]).
 
@@ -2820,7 +2825,8 @@ it, and `scripts/tests/deploy-surface-map.test.ts` fails if that filter drops it
 
 | Export | What it is | Fallbacks |
 |---|---|---|
-| `@cire/waves/gilded` — `GildedWave` | Ours. Takes a frame the caller positions and owns its `hidden`. A change of `revealed` runs a same-document View Transition: the frame's picture is held and cut by a feathered circle on the wave's front (`--cire-gilded-mask`, rules scoped to `:root.cire-gilded`), and a WebGL 2 canvas draws the gold band, its crest, the colour left on the frame's edges and the dust. Front, mask and gold come from one function of progress (`src/gilded/wave.ts`). It never pictures the page. With `fromBehind` the gold gathers round the source's outline and leaves as one fold of cloth, the source whole above it, as setup's last press does; `prepare` makes either kind's canvas and shader ready while the page is idle. `onSwap` comes in the turn the frame shows or hides: as a wave or a fade in starts, and as a fade out ends; `onHandover` comes when the new side is live, later in the run; `onFinish` when the gold is gone | no WebGL 2, or shaders that will not build: the transition alone. No View Transitions, or reduced motion: an opacity fade on `--dur-slow` |
+| `@cire/waves/gilded` — `GildedWave` | Ours. Takes a frame the caller positions and owns its `hidden`. A change of `revealed` runs a same-document View Transition: the frame's picture is held and cut by a feathered circle on the wave's front (`--cire-gilded-mask`, rules scoped to `:root.cire-gilded`), and a WebGL 2 canvas draws the gold band, its crest, the colour left on the frame's edges and the dust. Front, mask and gold come from one function of progress (`src/gilded/wave.ts`). It never pictures the page. With `fromBehind` set to the cloth (below) the gold gathers round the source's outline and leaves as one fold of cloth, the source whole above it, as setup's last press does; `prepare` makes either kind's canvas and shader ready while the page is idle. `onSwap` comes in the turn the frame shows or hides: as a wave or a fade in starts, and as a fade out ends; `onHandover` comes when the new side is live, later in the run; `onFinish` when the gold is gone | no WebGL 2, or shaders that will not build: the transition alone. No View Transitions, or reduced motion: an opacity fade on `--dur-slow` |
+| `@cire/waves/cloth` — `CLOTH` | The second kind of Gilded wave, handed to `GildedWave` as `fromBehind`: its path, its shader and its dust. An entry of its own, so a caller that only wants the band, as the invite preview does, loads none of it (`cire/waves/tests/hooks.test.ts`) | as `GildedWave` |
 | `@cire/waves/distortion` — `DistortionWave` | A Solid port of the React wrapper of Jakub Antalik's Distortion Waves round its core, vendored unedited in `cire/waves/vendor/` (MIT). Upstream's defaults: it pictures the element for its lens, takes the first picture at idle, uses the type's own palette. No `overlay` slot; the handle carries `reset`, the element and the controller. The MIT notice ships in the bundle as `DistortionWave.licence`, since a minified Vite 8 build keeps no comment | reduced motion or no WebGL 2: the controller's 300 ms crossfade. A controller call that throws: the crossfade from then on |
 
 Both are dynamic imports in the builder, so neither is in the portal's first
