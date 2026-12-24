@@ -200,12 +200,18 @@ describe("legal pages", () => {
     );
   });
 
+  it("the overview says what the cookies are for", () => {
+    expect(flat(privacy)).toContain(
+      "use only the cookies the service needs to work and to keep out automated programs.</li>",
+    );
+  });
+
   it.each([
     ["hosts'", hosts, "organisers and guests"],
     ["vendors'", vendors, "organisers, vendors and guests"],
   ])("the %s notice says what its cookies are for", (_name, page, people) => {
     expect(section(page, "Cookies")).toContain(
-      `<p> We use only the cookies the service needs to work and to keep out automated programs (such as session cookies for signed-in ${people}). No advertising or cross-site tracking cookies. </p>`,
+      `<p> We use only the cookies the service needs to work (such as session cookies for signed-in ${people}) and to keep out automated programs. No advertising or cross-site tracking cookies. </p>`,
     );
   });
 
