@@ -2278,8 +2278,11 @@ const aiEndings = createCounter<{ kind: AiEndingKind; outcome: AiEndingOutcome }
   unit: "{ending}",
 });
 
-export const metricAiEnding = (kind: AiEndingKind, outcome: AiEndingOutcome): void =>
-  aiEndings.inc({ kind, outcome });
+export const metricAiEndings = (
+  kind: AiEndingKind,
+  outcome: AiEndingOutcome,
+  count: number,
+): void => aiEndings.add(count, { kind, outcome });
 
 /**
  * Where an enquiry went: `thread` (a conversation now), `buffered` (a thread

@@ -6,8 +6,7 @@ const CIRE_METHODS = {
   run: true,
   whoPays: true,
   setIncluded: true,
-  endLoans: true,
-  forgetGroup: true,
+  endAccess: true,
 } as const satisfies Record<keyof CireAiCalls, true>;
 
 const ACCOUNT_METHODS = {

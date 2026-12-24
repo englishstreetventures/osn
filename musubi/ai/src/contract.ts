@@ -74,14 +74,19 @@ export interface SetIncludedInput {
   readonly asOf?: number;
 }
 
-/** With a profile, that lender's loans to the group; without one, all of them. */
-export interface EndLoansInput {
+/** One lender's loan to one group. */
+export interface GroupLoan {
   readonly group: string;
-  readonly profile?: string;
+  readonly profile: string;
 }
 
-export interface ForgetGroupInput {
-  readonly group: string;
+/**
+ * The loans to end, and the deleted groups to forget. At most 200 of each, and
+ * at least one in all. One that does not decode refuses them all.
+ */
+export interface EndAccessInput {
+  readonly loans: readonly GroupLoan[];
+  readonly groups: readonly string[];
 }
 
 /** What `CireAi` answers cire-api. */
@@ -89,8 +94,7 @@ export interface CireAiCalls {
   run(input: RunInput): Promise<RunAnswer>;
   whoPays(input: WhoPaysInput): Promise<WhoPaysAnswer>;
   setIncluded(input: SetIncludedInput): Promise<Done>;
-  endLoans(input: EndLoansInput): Promise<Done>;
-  forgetGroup(input: ForgetGroupInput): Promise<Done>;
+  endAccess(input: EndAccessInput): Promise<Done>;
 }
 
 export interface WalletInput {

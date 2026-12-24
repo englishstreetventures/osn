@@ -1,9 +1,9 @@
 import { Duration, Effect, Schema } from "effect";
 
-/** Whose loans for one wedding end. */
-export interface AiEndLoansInput {
-  readonly group: string;
-  readonly profile: string;
+/** Whose loan to which wedding ends, and which purged weddings are forgotten: at most 200 of each, and one in all. */
+export interface AiEndAccessInput {
+  readonly loans: readonly { readonly group: string; readonly profile: string }[];
+  readonly groups: readonly string[];
 }
 
 /** What `CireAi` answers each call that has nothing to report, untyped at run time like every RPC answer. */
@@ -40,8 +40,7 @@ export type AiWhoPaysAnswer = { readonly ok: true; readonly paidBy: string } | A
 export interface AiBinding {
   run(input: AiRunInput): Promise<AiRunAnswer>;
   whoPays(input: AiWhoPaysInput): Promise<AiWhoPaysAnswer>;
-  endLoans(input: AiEndLoansInput): Promise<AiAnswer>;
-  forgetGroup(input: { readonly group: string }): Promise<AiAnswer>;
+  endAccess(input: AiEndAccessInput): Promise<AiAnswer>;
 }
 
 /** How this tier reaches the Musubi AI Worker, and whether it should. */

@@ -12,10 +12,9 @@ import {
   type ApproveInput,
   type ChangeLimitInput,
   type CireAiCalls,
-  type EndLoansInput,
+  type EndAccessInput,
   type EndPermissionInput,
   type ExportRowsInput,
-  type ForgetGroupInput,
   type ForgetInput,
   type LendInput,
   type Refused,
@@ -74,12 +73,8 @@ export class CireAi extends WorkerEntrypoint<Env> implements CireAiCalls {
     return answer(this.env, this.ctx, "setIncluded", (db) => accounts.setIncluded(db, CIRE, input));
   }
 
-  endLoans(input: EndLoansInput) {
-    return answer(this.env, this.ctx, "endLoans", (db) => accounts.endLoans(db, CIRE, input));
-  }
-
-  forgetGroup(input: ForgetGroupInput) {
-    return answer(this.env, this.ctx, "forgetGroup", (db) => accounts.forgetGroup(db, CIRE, input));
+  endAccess(input: EndAccessInput) {
+    return answer(this.env, this.ctx, "endAccess", (db) => accounts.endAccess(db, CIRE, input));
   }
 }
 

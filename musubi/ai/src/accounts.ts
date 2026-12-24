@@ -22,9 +22,8 @@ import {
   type CallUsage,
   type ChangeLimitInput,
   type Done,
-  type EndLoansInput,
+  type EndAccessInput,
   type EndPermissionInput,
-  type ForgetGroupInput,
   type ForgetInput,
   type FundsAnswer,
   type FundUsage,
@@ -57,7 +56,7 @@ const LAST_CALLS = 100;
 
 const AHEAD_AT_MOST_MS = 60_000;
 
-const FORGOTTEN_AT_ONCE = 200;
+const NAMED_AT_ONCE = 200;
 
 const OK = { ok: true } as const;
 
@@ -73,13 +72,18 @@ const SetIncluded = Schema.Struct({
   asOf: Schema.optionalKey(WholeNumber),
 }) satisfies Schema.Codec<SetIncludedInput>;
 
-// WARNING: refuse an undefined profile and an unknown key; read as no profile, either ends every loan to the group.
-const EndLoans = Schema.Struct({
-  group: Id,
-  profile: Schema.optionalKey(Id),
-}) satisfies Schema.Codec<EndLoansInput>;
+const Ids = Schema.Array(Id).check(Schema.isMaxLength(NAMED_AT_ONCE));
 
-const ForgetGroup = Schema.Struct({ group: Id }) satisfies Schema.Codec<ForgetGroupInput>;
+const EndAccess = Schema.Struct({
+  loans: Schema.Array(Schema.Struct({ group: Id, profile: Id })).check(
+    Schema.isMaxLength(NAMED_AT_ONCE),
+  ),
+  groups: Ids,
+}).check(
+  Schema.makeFilter(({ loans, groups }) =>
+    loans.length + groups.length > 0 ? undefined : "a call names at least one loan or group",
+  ),
+) satisfies Schema.Codec<EndAccessInput>;
 
 const Wallet = Schema.Struct({ wallet: Id }) satisfies Schema.Codec<WalletInput>;
 
@@ -106,9 +110,7 @@ const EndPermission = Schema.Struct({
   permission: Id,
 }) satisfies Schema.Codec<EndPermissionInput>;
 
-const ForgetIds = Schema.Array(Id).check(Schema.isMaxLength(FORGOTTEN_AT_ONCE));
-
-const Forget = Schema.Struct({ wallets: ForgetIds, profiles: ForgetIds }).check(
+const Forget = Schema.Struct({ wallets: Ids, profiles: Ids }).check(
   Schema.makeFilter((gone) =>
     gone.wallets.length + gone.profiles.length > 0 ? undefined : "a forget names at least one id",
   ),
@@ -188,52 +190,48 @@ export const setIncluded = (db: Db, product: Product, input: SetIncludedInput): 
     ]);
   });
 
-/** Ends the loans to a group: one lender's, or all of them. */
-export const endLoans = (db: Db, product: Product, input: EndLoansInput): Answered<Done> =>
-  decoding(
-    EndLoans,
-    input,
-    ({ group, profile }) =>
-      write(db, [
-        db
-          .update(permissions)
-          .set({ endedAt: epochMilliseconds() })
-          .where(
-            and(
-              eq(permissions.product, product),
-              eq(permissions.groupId, group),
-              sql`${permissions.loan} = 1`,
-              isNull(permissions.endedAt),
-              profile === undefined ? undefined : eq(permissions.profileId, profile),
-            ),
-          ),
-      ]),
-    { onExcessProperty: "error" },
-  );
-
-/** Removes a deleted group's included AI, ends its loans, and clears its id everywhere. */
-export const forgetGroup = (db: Db, product: Product, input: ForgetGroupInput): Answered<Done> =>
-  decoding(ForgetGroup, input, ({ group }) => {
-    const loansToIt = and(eq(permissions.product, product), eq(permissions.groupId, group));
+/**
+ * Ends each loan named, and forgets each deleted group: its included AI goes,
+ * the loans to it end, and its id is cleared everywhere. All in one batch, on
+ * the product's own rows alone.
+ */
+export const endAccess = (db: Db, product: Product, input: EndAccessInput): Answered<Done> =>
+  decoding(EndAccess, input, ({ loans, groups }) => {
+    const at = epochMilliseconds();
+    const gone = jsonEachIn(groups);
+    const pairs = JSON.stringify(loans.map(({ group, profile }) => [group, profile]));
+    const loansToGone = and(eq(permissions.product, product), inArray(permissions.groupId, gone));
+    // WARNING: keep the `+` on the product of `calls`; without it SQLite finds them by product and reads every call of it.
     return write(db, [
+      db
+        .update(permissions)
+        .set({ endedAt: at })
+        .where(
+          and(
+            eq(permissions.product, product),
+            sql`(${permissions.groupId}, ${permissions.profileId}) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(${pairs}))`,
+            sql`${permissions.loan} = 1`,
+            isNull(permissions.endedAt),
+          ),
+        ),
       db
         .delete(funds)
         .where(
           and(
             sql`${funds.kind} = 'included'`,
             eq(funds.product, product),
-            eq(funds.groupId, group),
+            inArray(funds.groupId, gone),
           ),
         ),
       db
         .update(permissions)
-        .set({ endedAt: epochMilliseconds() })
-        .where(and(loansToIt, isNull(permissions.endedAt))),
-      db.update(permissions).set({ profileId: null, groupId: null }).where(loansToIt),
+        .set({ endedAt: at })
+        .where(and(loansToGone, isNull(permissions.endedAt))),
+      db.update(permissions).set({ profileId: null, groupId: null }).where(loansToGone),
       db
         .update(calls)
         .set({ groupId: null })
-        .where(and(eq(calls.product, product), eq(calls.groupId, group))),
+        .where(and(sql`+${calls.product} = ${product}`, inArray(calls.groupId, gone))),
     ]);
   });
 

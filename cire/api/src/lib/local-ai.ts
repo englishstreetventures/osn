@@ -28,7 +28,6 @@ export function localAiBinding(env: {
   return {
     run: (input) => call("run", input),
     whoPays: (input) => call("whoPays", input),
-    endLoans: (input) => call("endLoans", input),
-    forgetGroup: (input) => call("forgetGroup", input),
+    endAccess: (input) => call("endAccess", input),
   };
 }

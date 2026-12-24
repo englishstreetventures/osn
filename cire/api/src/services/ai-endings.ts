@@ -1,18 +1,23 @@
 import { aiEndings, weddingHosts, weddings } from "@cire/db";
-import { and, asc, eq, ne, notExists, or, sql, type SQL } from "drizzle-orm";
-import { Effect } from "effect";
+import { and, eq, ne, notExists, or, sql, type SQL } from "drizzle-orm";
+import { type Cause, Effect } from "effect";
 
 import { bound, commitBatch, type Db, DbService } from "../db";
 import { AiDone, askAi, type AiBinding } from "../lib/ai-worker";
-import { type AiEndingKind, type AiEndingOutcome, metricAiEnding } from "../metrics";
+import { type AiEndingOutcome, metricAiEndings } from "../metrics";
 
-/** The two calls that end access, as cire-api makes them over the binding. */
-export type AiEndingBinding = Pick<AiBinding, "endLoans" | "forgetGroup">;
+/** The Worker's `endAccess`, as cire-api calls it over the binding. */
+export type AiEndingBinding = Pick<AiBinding, "endAccess">;
 
-/** Rows one pass sends: one call to the Worker each. */
-export const ENDINGS_PER_PASS = 20;
+/** Rows one pass reads and sends in one call: as many as the Worker takes. */
+export const ENDINGS_PER_PASS = 200;
 
-const CALLS_AT_ONCE = 4;
+/**
+ * Passes one run makes at most. A pass is 3 statements and 3 calls to the
+ * Worker at most, so a run is 15 and 15, in an invocation where the hand-back
+ * may spend 20 of the 50 statements, and that may start 32 Workers with its own.
+ */
+export const ENDING_PASSES = 5;
 
 const ENDING_TIMEOUT_MS = 10_000;
 
@@ -79,32 +84,40 @@ interface Failure {
 }
 
 interface Sent {
-  readonly row: Queued;
+  readonly rows: readonly Queued[];
   readonly failure: Failure | null;
 }
 
-/** What one pass did: rows it sent, rows the Worker answered `ok: true`, and rows it left. */
+/**
+ * What one run did: rows it sent, counted again in each pass that sent them,
+ * rows the Worker answered `ok: true`, and rows still due at the end.
+ */
 export interface DrainResult {
   readonly called: number;
   readonly cleared: number;
   readonly kept: number;
 }
 
+interface Pass extends DrainResult {
+  readonly goOn: boolean;
+}
+
 const NOTHING: DrainResult = { called: 0, cleared: 0, kept: 0 };
 
 const NOT_BOUND: Failure = { outcome: "unavailable", reason: "not_bound" };
 
-const kindOf = (row: Queued): AiEndingKind => (row.profileId === WHOLE_WEDDING ? "group" : "loans");
+const isGroup = (row: Queued): boolean => row.profileId === WHOLE_WEDDING;
 
-const send = (ai: AiEndingBinding, row: Queued, timeoutMs: number): Effect.Effect<Sent> =>
-  askAi(
-    () =>
-      kindOf(row) === "group"
-        ? ai.forgetGroup({ group: row.weddingId })
-        : ai.endLoans({ group: row.weddingId, profile: row.profileId }),
-    AiDone,
-    timeoutMs,
-  ).pipe(
+const send = (
+  ai: AiEndingBinding,
+  rows: readonly Queued[],
+  timeoutMs: number,
+): Effect.Effect<Sent> => {
+  const loans = rows
+    .filter((row) => !isGroup(row))
+    .map((row) => ({ group: row.weddingId, profile: row.profileId }));
+  const groups = rows.filter(isGroup).map((row) => row.weddingId);
+  return askAi(() => ai.endAccess({ loans, groups }), AiDone, timeoutMs).pipe(
     Effect.map((answer): Failure | null =>
       answer.ok
         ? null
@@ -115,32 +128,58 @@ const send = (ai: AiEndingBinding, row: Queued, timeoutMs: number): Effect.Effec
     ),
     Effect.catch((reason) => Effect.succeed<Failure>({ outcome: "failed", reason })),
     Effect.tap((failure) =>
-      Effect.annotateCurrentSpan({ kind: kindOf(row), outcome: failure?.outcome ?? "ended" }),
+      Effect.annotateCurrentSpan({
+        loans: loans.length,
+        groups: groups.length,
+        outcome: failure?.outcome ?? "ended",
+      }),
     ),
-    Effect.map((failure) => ({ row, failure })),
+    Effect.map((failure) => ({ rows, failure })),
     Effect.withSpan("cire.ai.ending"),
   );
+};
 
-const count = ({ row, failure }: Sent): void =>
-  metricAiEnding(kindOf(row), failure?.outcome ?? "ended");
+const sendAll = (
+  ai: AiEndingBinding,
+  rows: readonly Queued[],
+  timeoutMs: number,
+): Effect.Effect<readonly Sent[]> =>
+  Effect.gen(function* () {
+    const whole = yield* send(ai, rows, timeoutMs);
+    if (whole.failure === null || rows.length === 1) return [whole];
+    const middle = Math.ceil(rows.length / 2);
+    return yield* Effect.all(
+      [send(ai, rows.slice(0, middle), timeoutMs), send(ai, rows.slice(middle), timeoutMs)],
+      { concurrency: 2 },
+    );
+  });
+
+const count = ({ rows, failure }: Sent): void => {
+  const groups = rows.filter(isGroup).length;
+  const outcome = failure?.outcome ?? "ended";
+  if (groups > 0) metricAiEndings("group", outcome, groups);
+  if (rows.length > groups) metricAiEndings("loans", outcome, rows.length - groups);
+};
 
 const logFailure = (
   { outcome, reason }: Failure,
-  oldest: number,
+  rows: readonly Queued[],
   waiting: number,
   nowMs: number,
-): Effect.Effect<void> =>
-  Effect.logError("Musubi AI ending failed", {
+): Effect.Effect<void> => {
+  const oldest = Math.min(...rows.map((row) => row.queuedAt));
+  return Effect.logError("Musubi AI ending failed", {
     outcome,
     reason,
     waiting,
     age_hours: Math.max(0, Math.floor((nowMs - oldest) / HOUR_MS)),
   });
+};
 
 const stillQueued = (rows: readonly Queued[]): SQL =>
   sql`(${aiEndings.weddingId}, ${aiEndings.profileId}, ${aiEndings.queuedAt}) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]') FROM json_each(${JSON.stringify(rows.map((row) => [row.weddingId, row.profileId, row.queuedAt]))}))`;
 
-/** How one pass runs. */
+/** How a run goes. */
 export interface DrainOptions {
   /** Unix milliseconds. */
   readonly nowMs?: number;
@@ -150,27 +189,13 @@ export interface DrainOptions {
   readonly only?: { readonly weddingId: string; readonly profileId: string };
 }
 
-/**
- * One pass over the queue: at most {@link ENDINGS_PER_PASS} rows, one that
- * failed behind every one queued before it did, a whole wedding's row only
- * once the wedding is gone. A person's loans end though they sit there again:
- * they lend anew. It makes one call a row, {@link CALLS_AT_ONCE} at once.
- * Then, in one batch, it deletes the rows the Worker answered `ok: true` and
- * stamps `failed_at` on the rest, each only while its `queued_at` is the one
- * read, so a row queued again during the call waits for the next pass. With no
- * binding it sends nothing and keeps every row. Never fails: a pass that keeps
- * rows logs one error, with the oldest one's reason, how many wait in all and
- * no id.
- */
-export const drainAiEndings = (
+const drainOnce = (
   ai: AiEndingBinding | null,
-  options: DrainOptions = {},
-): Effect.Effect<DrainResult, never, DbService> =>
+  { nowMs, timeoutMs = ENDING_TIMEOUT_MS, only }: DrainOptions & { readonly nowMs: number },
+): Effect.Effect<Pass, Cause.UnknownError, DbService> =>
   Effect.gen(function* () {
     const db = yield* DbService;
-    const nowMs = options.nowMs ?? Date.now();
     const q = aiEndings;
-    const { only } = options;
     const rows = yield* Effect.tryPromise(() =>
       Promise.resolve(
         db
@@ -195,51 +220,76 @@ export const drainAiEndings = (
               ),
             ),
           )
-          .orderBy(
-            sql`COALESCE(${q.failedAt}, ${q.queuedAt})`,
-            asc(q.queuedAt),
-            asc(q.weddingId),
-            asc(q.profileId),
-          )
+          .orderBy(sql`COALESCE(${q.failedAt}, ${q.queuedAt})`, sql`random()`)
           .limit(ENDINGS_PER_PASS)
           .all(),
       ),
     );
     const waiting = rows[0]?.waiting;
-    if (waiting === undefined) return NOTHING;
+    if (waiting === undefined) return { ...NOTHING, goOn: false };
 
-    const sent: readonly Sent[] =
-      ai === null
-        ? rows.map((row) => ({ row, failure: NOT_BOUND }))
-        : yield* Effect.forEach(
-            rows,
-            (row) => send(ai, row, options.timeoutMs ?? ENDING_TIMEOUT_MS),
-            {
-              concurrency: CALLS_AT_ONCE,
-            },
-          );
-    sent.forEach(count);
-    const cleared = sent.flatMap(({ row, failure }) => (failure === null ? [row] : []));
-    const kept = sent.flatMap(({ row, failure }) => (failure === null ? [] : [{ row, failure }]));
-    const [oldest] = kept.toSorted((a, b) => a.row.queuedAt - b.row.queuedAt);
-    if (oldest) {
-      yield* logFailure(oldest.failure, oldest.row.queuedAt, waiting - cleared.length, nowMs);
+    if (ai === null) {
+      count({ rows, failure: NOT_BOUND });
+      yield* logFailure(NOT_BOUND, rows, waiting, nowMs);
+      return { called: 0, cleared: 0, kept: waiting, goOn: false };
     }
-    if (ai === null) return { called: 0, cleared: 0, kept: kept.length };
+
+    const sent = yield* sendAll(ai, rows, timeoutMs);
+    sent.forEach(count);
+    const cleared = sent.flatMap((part) => (part.failure === null ? part.rows : []));
+    const failed = sent.flatMap((part) => (part.failure === null ? [] : part.rows));
+    const failure = sent.find((part) => part.failure !== null)?.failure;
+    const kept = waiting - cleared.length;
+    if (failure) yield* logFailure(failure, failed, kept, nowMs);
     yield* Effect.tryPromise(() =>
       commitBatch(db, [
         ...(cleared.length > 0 ? [db.delete(q).where(stillQueued(cleared))] : []),
-        ...(kept.length > 0
-          ? [
-              db
-                .update(q)
-                .set({ failedAt: nowMs })
-                .where(stillQueued(kept.map(({ row }) => row))),
-            ]
+        ...(failed.length > 0
+          ? [db.update(q).set({ failedAt: nowMs }).where(stillQueued(failed))]
           : []),
       ]),
     );
-    return { called: rows.length, cleared: cleared.length, kept: kept.length };
+    const refusedOnly = failure?.outcome === "refused" && waiting > rows.length;
+    return {
+      called: rows.length,
+      cleared: cleared.length,
+      kept,
+      goOn: kept > 0 && (cleared.length > 0 || refusedOnly),
+    };
+  });
+
+/**
+ * One run over the queue: at most {@link ENDING_PASSES} passes of
+ * {@link ENDINGS_PER_PASS} rows, a whole wedding's row only once the wedding
+ * is gone. A person's loans end though they sit there again: they lend anew.
+ *
+ * A pass reads the rows that failed behind every one queued before they did,
+ * and those of one time in a random order. It sends them in one call. When
+ * that fails it sends the two halves once each, at the same time, so one row
+ * the Worker refuses holds back half as many each pass, and two of them do not
+ * fall in opposite halves every time. Then, in one batch, it deletes the rows
+ * the Worker answered `ok: true` and stamps `failed_at` on the rest, each only
+ * while its `queued_at` is the one read, so a row queued again during the call
+ * waits for a later one.
+ *
+ * The run stops when no row is left, and after a pass that cleared none,
+ * unless the Worker refused it and other rows wait. With no binding it sends
+ * nothing and keeps every row. Never fails: a pass that keeps rows logs one
+ * error, with how many wait in all and no id.
+ */
+export const drainAiEndings = (
+  ai: AiEndingBinding | null,
+  options: DrainOptions = {},
+): Effect.Effect<DrainResult, never, DbService> =>
+  Effect.gen(function* () {
+    const nowMs = options.nowMs ?? Date.now();
+    let total = NOTHING;
+    for (let pass = 0; pass < ENDING_PASSES; pass += 1) {
+      const { called, cleared, kept, goOn } = yield* drainOnce(ai, { ...options, nowMs });
+      total = { called: total.called + called, cleared: total.cleared + cleared, kept };
+      if (!goOn) break;
+    }
+    return total;
   }).pipe(
     Effect.catch((error) =>
       Effect.logError("Musubi AI ending drain failed", { error: error._tag }).pipe(

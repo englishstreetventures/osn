@@ -38,7 +38,7 @@ export interface AiProbeRouteOptions extends AiProbeConfig {
 const underLimit = async (limiter: RateLimiterBackend, ip: string): Promise<boolean> => {
   if (isUnresolvedIp(ip)) return false;
   try {
-    return await limiter.check(ip);
+    return await limiter.check(`ai-probe:${ip}`);
   } catch {
     return false;
   }
