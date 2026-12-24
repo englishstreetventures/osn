@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.90.1
+
+### Patch Changes
+
+- 75c5a55: Tests: the checks that a skeleton stays unseen for its first 300ms run on a stopped clock, so a slow machine cannot use up part of the hold.
+
 ## 0.90.0
 
 ### Minor Changes
