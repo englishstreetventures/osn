@@ -469,20 +469,15 @@ describe("the vendor sees what was chosen and nothing else", () => {
     },
   );
 
-  it("mails an unclaimed listing and its forwarding address the same details", async () => {
+  it("mails an unclaimed listing the details, at its own address", async () => {
     const s = setup();
     expect((await s.send({ events: [PICKED.ceremony], area: "Bowral" }, UNCLAIMED)).status).toBe(
       201,
     );
     const mails = s.mail.recorded();
-    expect(mails.map((m) => m.to).toSorted()).toEqual([
-      "leads@vendor.test",
-      "unclaimed@vendor.test",
-    ]);
-    for (const m of mails) {
-      expect(m.text).toContain("Event: Garden Ceremony on Sat, 6 Mar 2027\nArea: Bowral");
-      expect(m.text).not.toContain("Guests");
-    }
+    expect(mails.map((m) => m.to)).toEqual(["unclaimed@vendor.test"]);
+    expect(mails[0]!.text).toContain("Event: Garden Ceremony on Sat, 6 Mar 2027\nArea: Bowral");
+    expect(mails[0]!.text).not.toContain("Guests");
   });
 
   it("keeps what was sent when the event is renamed, moved and deleted", async () => {

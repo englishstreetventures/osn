@@ -72,7 +72,7 @@ async function sweepOne(row: Partial<typeof vendorEnquiries.$inferInsert>) {
             answered: true,
             emails: new Map(ids.map((id) => [id, "sam@couple.test"])),
           }),
-          sendEmail: (msg) => Effect.sync(() => (sent.push(msg), true)),
+          sendEmail: (msg) => Effect.sync(() => (sent.push(msg), "taken")),
         },
       })
       .pipe(Effect.provideService(DbService, db)),

@@ -43,6 +43,7 @@ import {
   vendorAvailability,
   vendorClaims,
   vendorEnquiries,
+  vendorEnquirySends,
   vendors,
   weddingFaqs,
   platformSales,
@@ -124,6 +125,7 @@ import {
   seatStopKey,
 } from "../../src/services/email-suppression";
 import { createEnquiryService, listingEnquiriesQuery } from "../../src/services/enquiries";
+import { checkEnquiryLimit } from "../../src/services/enquiry-limit";
 import { giftExportService } from "../../src/services/gift-export";
 import { guestCommsService } from "../../src/services/guest-comms";
 import { guestEmailService } from "../../src/services/guest-email";
@@ -7164,7 +7166,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   describe("enquiry inboxes over D1", () => {
     const inboxes = createEnquiryService({
       zap: null,
-      sendEmail: () => Effect.succeed(true),
+      sendEmail: () => Effect.succeed("taken"),
       vendorPortalOrigin: "https://vendor.test",
       organiserOrigin: "https://host.test",
     });
@@ -7252,7 +7254,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
           },
           listC2bMessages: async () => ({ messages: [] }),
         },
-        sendEmail: () => Effect.succeed(true),
+        sendEmail: () => Effect.succeed("taken"),
         vendorPortalOrigin: "https://vendor.test",
         organiserOrigin: "https://host.test",
       });
@@ -7360,7 +7362,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
             sendEmail: (msg) =>
               Effect.sync(() => {
                 emailed.push(msg);
-                return true;
+                return "taken";
               }),
           },
         }),
@@ -7394,6 +7396,176 @@ describe("cire/api over real D1 (Miniflare)", () => {
         },
         { ...delivered, id: "enq_untold", emailedAt: null },
       ]);
+    });
+
+    const listed = async (id: string, ownerOrgId: string | null) => {
+      const now = new Date();
+      await db.insert(directoryVendors).values({
+        id,
+        ownerOrgId,
+        name: `Listing ${id}`,
+        email: `${id}@vendor.test`,
+        listed: "live",
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
+      });
+    };
+
+    const opening = (directoryVendorId: string, details?: { guestCount: number }) => ({
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      weddingName: "Alex & Sam",
+      directoryVendorId,
+      category: "florist",
+      message: "Are you free on our date?",
+      details,
+      createdBy: "usr_test",
+      listing: {
+        id: directoryVendorId,
+        ownerOrgId: null,
+        reviewOrgId: null,
+        email: `${directoryVendorId}@vendor.test`,
+        name: `Listing ${directoryVendorId}`,
+        phone: null,
+        claimedByProfileId: null,
+        leadForwardEmail: null,
+        listed: "live" as const,
+      },
+      stored: null,
+      claimUrl: "https://claim.test/abc",
+      repliesByEmailShown: true,
+    });
+
+    const sendsOf = (weddingId: string) =>
+      db.select().from(vendorEnquirySends).where(eq(vendorEnquirySends.weddingId, weddingId));
+
+    const takeRecordsAgain = () => d1.prepare("DROP TRIGGER IF EXISTS record_refused").run();
+    const refuseRecordsOf = async (directoryVendorId: string) => {
+      await takeRecordsAgain();
+      await d1
+        .prepare(
+          `CREATE TRIGGER record_refused BEFORE INSERT ON vendor_enquiry_sends WHEN new.directory_vendor_id = '${directoryVendorId}' BEGIN SELECT RAISE(ABORT, 'record refused'); END`,
+        )
+        .run();
+    };
+
+    it("opens one of two enquiries sent at once when 19 were opened in the last 24 hours", async () => {
+      await db.delete(vendorEnquirySends);
+      const now = Temporal.Now.instant();
+      await db.insert(vendorEnquirySends).values(
+        Array.from({ length: 19 }, (_, n) => ({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          directoryVendorId: `dv_sent_${n}`,
+          openedAt: now.subtract({ hours: 1 }),
+        })),
+      );
+      const listings = ["dv_race_a", "dv_race_b"];
+      for (const id of listings) await listed(id, null);
+      const mailed: string[] = [];
+      const svc = createEnquiryService({
+        zap: null,
+        sendEmail: (msg) => Effect.sync(() => (mailed.push(msg.to), "taken")),
+        vendorPortalOrigin: "https://vendor.test",
+        organiserOrigin: "https://host.test",
+      });
+      for (const id of listings) {
+        await run(checkEnquiryLimit(BOOTSTRAP_WEDDING_ID, id, Temporal.Now.instant()));
+      }
+      const answers = await Promise.all(
+        listings.map((id, n) =>
+          run(
+            svc.open(opening(id, n === 0 ? { guestCount: 120 } : undefined)).pipe(
+              Effect.map(({ created }) => (created ? "opened" : "stood")),
+              Effect.catchTag("EnquiryRefused", ({ reason }) => Effect.succeed(reason)),
+            ),
+          ),
+        ),
+      );
+      expect(answers.toSorted()).toEqual(["limit", "opened"]);
+      const stored = await db
+        .select({ directoryVendorId: vendorEnquiries.directoryVendorId })
+        .from(vendorEnquiries)
+        .where(inArray(vendorEnquiries.directoryVendorId, jsonEachIn(listings)));
+      expect(stored).toEqual([{ directoryVendorId: listings[answers.indexOf("opened")]! }]);
+      expect(await sendsOf(BOOTSTRAP_WEDDING_ID)).toHaveLength(20);
+      expect(mailed).toEqual([`${stored[0]!.directoryVendorId}@vendor.test`]);
+    });
+
+    it("stores no enquiry whose record cannot be written, and opens it when the couple tries again", async () => {
+      await db.delete(vendorEnquirySends);
+      await listed("dv_record", null);
+      await refuseRecordsOf("dv_record");
+      const enquiries = () =>
+        db.select().from(vendorEnquiries).where(eq(vendorEnquiries.directoryVendorId, "dv_record"));
+      const failed = await Effect.runPromiseExit(
+        inboxes.open(opening("dv_record")).pipe(Effect.provideService(DbService, db)),
+      );
+      expect(Exit.isFailure(failed) && Cause.hasDies(failed.cause)).toBe(true);
+      expect(await enquiries()).toEqual([]);
+      expect(await sendsOf(BOOTSTRAP_WEDDING_ID)).toEqual([]);
+
+      await takeRecordsAgain();
+      expect((await run(inboxes.open(opening("dv_record")))).created).toBe(true);
+      const [row] = await enquiries();
+      expect(await sendsOf(BOOTSTRAP_WEDDING_ID)).toEqual([
+        {
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          directoryVendorId: "dv_record",
+          openedAt: row!.createdAt,
+          emailAt: row!.createdAt,
+        },
+      ]);
+    });
+
+    it("stores no chat whose email cannot be recorded, and the next run uses that chat and emails once", async () => {
+      await listed("dv_chat", "org_chat");
+      await enquiry("enq_chat", "dv_chat", "wed_enq_chat", 100);
+      await db
+        .update(vendorEnquiries)
+        .set({ pendingBody: "Are you free on our date?" })
+        .where(eq(vendorEnquiries.id, "enq_chat"));
+      const zap = fakeZapChats();
+      const mailed: string[] = [];
+      const daily = () =>
+        run(
+          claimReviewService.sweep(zap.client, {
+            resolveDisplays: everyoneHasAProfile,
+            vendorMail: {
+              enquiriesUrl: "https://vendor.test/#/enquiries",
+              sendEmail: (msg) => Effect.sync(() => (mailed.push(msg.to), "taken")),
+            },
+          }),
+        );
+      const stored = async () => {
+        const [row] = await db
+          .select()
+          .from(vendorEnquiries)
+          .where(eq(vendorEnquiries.id, "enq_chat"));
+        return row!;
+      };
+
+      await refuseRecordsOf("dv_chat");
+      await daily();
+      const left = await stored();
+      expect(left).toMatchObject({
+        zapChatId: null,
+        pendingBody: "Are you free on our date?",
+        handoffChatId: expect.any(String),
+      });
+      expect(await sendsOf("wed_enq_chat")).toEqual([]);
+      expect(mailed).toEqual([]);
+
+      await takeRecordsAgain();
+      await db
+        .update(vendorEnquiries)
+        .set({ handoffUntil: null })
+        .where(eq(vendorEnquiries.id, "enq_chat"));
+      await daily();
+      expect(await stored()).toMatchObject({ zapChatId: left.handoffChatId, pendingBody: null });
+      expect(zap.provisions).toHaveLength(1);
+      const [record] = await sendsOf("wed_enq_chat");
+      expect(record!.openedAt).toEqual(left.createdAt);
+      expect(record!.emailAt).not.toBeNull();
+      expect(mailed).toEqual(["dv_chat@vendor.test"]);
     });
 
     it(

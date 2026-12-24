@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterEach, beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 
 import {
   BOOTSTRAP_WEDDING_ID,
@@ -9,6 +9,7 @@ import {
   guests,
   vendorClaims,
   vendorEnquiries,
+  vendorEnquirySends,
   vendors,
   weddingHosts,
 } from "@cire/db";
@@ -725,12 +726,23 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
     });
   });
 
+  const failing = (error: ConstructorParameters<typeof EmailError>[0]) => () =>
+    Effect.fail(new EmailError(error));
+
   it.each([
-    ["refuses it", () => Effect.fail(new EmailError({ reason: "api_unreachable" }))],
-    ["dies sending it", () => Effect.die(new Error("transport crashed"))],
+    ["cannot be reached", failing({ reason: "api_unreachable" }), true],
+    ["cannot be reached, with a status", failing({ reason: "api_unreachable", status: 422 }), true],
+    ["fails with a 500", failing({ reason: "dispatch_failed", status: 500 }), true],
+    ["fails with a 503", failing({ reason: "dispatch_failed", status: 503 }), true],
+    ["fails with no status", failing({ reason: "dispatch_failed" }), true],
+    ["dies sending it", () => Effect.die(new Error("transport crashed")), true],
+    ["refuses it with a 499", failing({ reason: "dispatch_failed", status: 499 }), false],
+    ["refuses it with a 422", failing({ reason: "dispatch_failed", status: 422 }), false],
+    ["cannot render it", failing({ reason: "render_failed" }), false],
+    ["is over its rate limit", failing({ reason: "rate_limited" }), false],
   ] as const)(
     "answers 201 routed by email and keeps the email owed when the transport %s",
-    async (_label, send) => {
+    async (_label, send, holds) => {
       const { app, db } = buildApp({
         app: {
           billingBinding: fakeBillingBinding(vendorProAnswer(false)).binding,
@@ -748,6 +760,14 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
       const [row] = db.select().from(vendorEnquiries).all();
       expect(row).toMatchObject({ routing: "email", pendingBody: "Are you free on our date?" });
       expect(row!.emailDueAt).not.toBeNull();
+      expect(db.select().from(vendorEnquirySends).all()).toEqual([
+        {
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          directoryVendorId: DV_CLAIMED,
+          openedAt: row!.createdAt,
+          emailAt: holds ? row!.createdAt : null,
+        },
+      ]);
     },
   );
 
@@ -1735,5 +1755,364 @@ describe("Crimson tier gate", () => {
       });
     expect((await open()).status).toBe(402);
     expect((await open()).status).toBe(402);
+  });
+});
+
+describe("20 new enquiries in 24 hours, and one to a listing", () => {
+  const BEGINS = Date.parse("2027-03-01T04:00:00Z");
+  const instantAt = (minutes: number) =>
+    Temporal.Instant.fromEpochMilliseconds(BEGINS + minutes * 60_000);
+  const atMinute = (minutes: number) => setSystemTime(new Date(BEGINS + minutes * 60_000));
+  const DAY = 24 * 60;
+  const VIEWER = "usr_viewer_limit";
+  const COUPLE_EMAIL = "owner@couple.test";
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  function build(subscribed = true) {
+    atMinute(0);
+    const billing = fakeBillingBinding(vendorProAnswer(subscribed));
+    const lookups: string[][] = [];
+    const built = buildApp({
+      app: {
+        billingBinding: billing.binding,
+        vendorBillingEnforced: true,
+        organiserEmailLookup: async (ids) => {
+          lookups.push([...ids]);
+          return { answered: true, emails: new Map(ids.map((id) => [id, COUPLE_EMAIL])) };
+        },
+      },
+    });
+    built.db
+      .insert(weddingHosts)
+      .values({
+        id: "whost_limit_viewer",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        osnProfileId: VIEWER,
+        addedByOsnProfileId: BOOTSTRAP_OWNER,
+        role: "viewer",
+        createdAt: new Date(),
+      })
+      .run();
+    return { ...built, billing, lookups };
+  }
+  type Built = ReturnType<typeof build>;
+
+  const record = (
+    { db }: Built,
+    directoryVendorId: string,
+    openedAt: Temporal.Instant,
+    emailAt: Temporal.Instant | null = null,
+  ) =>
+    db
+      .insert(vendorEnquirySends)
+      .values({ weddingId: BOOTSTRAP_WEDDING_ID, directoryVendorId, openedAt, emailAt })
+      .run();
+  const recordTwenty = (built: Built, minutes: number) => {
+    for (let n = 0; n < 20; n++) record(built, `dv_sent_${n}`, instantAt(minutes));
+  };
+
+  const send = (
+    { app }: Built,
+    body: Record<string, unknown> = {},
+    profileId: string = BOOTSTRAP_OWNER,
+  ) =>
+    req(app, enquiriesPath, {
+      method: "POST",
+      profileId,
+      body: JSON.stringify({
+        directoryVendorId: DV_UNCLAIMED,
+        category: "florals",
+        message: "Are you free on our date?",
+        repliesByEmailShown: true,
+        ...body,
+      }),
+    });
+
+  const everythingIn = ({ db, email, fakeZap, billing, lookups }: Built) => ({
+    vendors: db.select().from(vendors).all(),
+    claims: db.select().from(vendorClaims).all(),
+    enquiries: db.select().from(vendorEnquiries).all(),
+    sends: db.select().from(vendorEnquirySends).all(),
+    emails: email.recorded().length,
+    chats: [...fakeZap.calls],
+    billing: [...billing.calls],
+    lookups: [...lookups],
+  });
+
+  it.each([DV_UNCLAIMED, DV_CLAIMED])(
+    "refuses a 21st new enquiry, to %s, 429 enquiry_limit, changing, sending and asking nothing",
+    async (directoryVendorId) => {
+      const built = build(false);
+      recordTwenty(built, -60);
+      const before = everythingIn(built);
+      const counted = await counterValue(CIRE_METRICS.enquiryRefused, { reason: "limit" });
+      let res: Response | undefined;
+      const logs = await captureLogs(async () => {
+        const spans = await captureSpans(async () => {
+          res = await send(built, { directoryVendorId });
+        });
+        expect(spans.flatMap((span) => span.attributes.refused ?? [])).toEqual(["enquiry_limit"]);
+      });
+      expect(res!.status).toBe(429);
+      expect(res!.headers.get("retry-after")).toBe(String(23 * 60 * 60));
+      expect(await jsonBody(res!)).toEqual({
+        error: "enquiry_limit",
+        limit: 20,
+        nextAt: "2027-03-02T03:00:00Z",
+      });
+      expect(everythingIn(built)).toEqual(before);
+      expect(await counterValue(CIRE_METRICS.enquiryRefused, { reason: "limit" })).toBe(
+        counted + 1,
+      );
+      expect(logs).not.toMatch(/WARN|ERROR/);
+    },
+  );
+
+  it.each([DV_UNCLAIMED, DV_CLAIMED])(
+    "refuses a listing written to in the last 24 hours, %s, 409 enquired_recently, changing, sending and asking nothing",
+    async (directoryVendorId) => {
+      const built = build(false);
+      record(built, directoryVendorId, instantAt(-90), instantAt(-30));
+      const before = everythingIn(built);
+      const counted = await counterValue(CIRE_METRICS.enquiryRefused, { reason: "recent" });
+      let res: Response | undefined;
+      const spans = await captureSpans(async () => {
+        res = await send(built, { directoryVendorId });
+      });
+      expect(spans.flatMap((span) => span.attributes.refused ?? [])).toEqual(["enquired_recently"]);
+      expect(res!.status).toBe(409);
+      expect(res!.headers.get("retry-after")).toBeNull();
+      expect(await jsonBody(res!)).toEqual({
+        error: "enquired_recently",
+        nextAt: "2027-03-02T03:30:00Z",
+      });
+      expect(everythingIn(built)).toEqual(before);
+      expect(await counterValue(CIRE_METRICS.enquiryRefused, { reason: "recent" })).toBe(
+        counted + 1,
+      );
+    },
+  );
+
+  it("says how long to wait in whole seconds, never fewer than one, and takes the enquiry then", async () => {
+    const built = build();
+    recordTwenty(built, 0);
+    setSystemTime(new Date(BEGINS + DAY * 60_000 - 1_500));
+    expect((await send(built)).headers.get("retry-after")).toBe("2");
+    setSystemTime(new Date(BEGINS + DAY * 60_000 - 1));
+    const refused = await send(built);
+    expect([refused.status, refused.headers.get("retry-after")]).toEqual([429, "1"]);
+    atMinute(DAY);
+    expect((await send(built)).status).toBe(201);
+  });
+
+  it("refuses the enquiry another one of the 20 overtook the same way", async () => {
+    const built = build();
+    for (let n = 0; n < 19; n++) record(built, `dv_sent_${n}`, instantAt(-60));
+    beforeStatement(built.db, /^insert into "vendor_enquiries"/, () => {
+      record(built, "dv_overtook", instantAt(0));
+    });
+    const counted = await counterValue(CIRE_METRICS.enquiryRefused, { reason: "limit" });
+    let res: Response | undefined;
+    const spans = await captureSpans(async () => {
+      res = await send(built);
+    });
+    expect(res!.status).toBe(429);
+    expect(await jsonBody(res!)).toMatchObject({ error: "enquiry_limit", limit: 20 });
+    expect(spans.find((span) => span.name === "cire.enquiries.open")?.attributes.refused).toBe(
+      "enquiry_limit",
+    );
+    expect(await counterValue(CIRE_METRICS.enquiryRefused, { reason: "limit" })).toBe(counted + 1);
+    expect(built.db.select().from(vendorEnquiries).all()).toEqual([]);
+    expect(built.email.recorded()).toEqual([]);
+  });
+
+  it("answers for an enquiry already stored as below the limit: 201 with created false, or 409 already_enquired with details", async () => {
+    const built = build();
+    const first = await jsonBody(await send(built));
+    recordTwenty(built, 0);
+    const before = everythingIn(built);
+    const counted = await counterValue(CIRE_METRICS.enquiryRefused, { reason: "limit" });
+    const again = await send(built);
+    expect(again.status).toBe(201);
+    expect(await jsonBody(again)).toEqual({
+      ...(first as Record<string, never>),
+      created: false,
+    });
+    const withDetails = await send(built, { details: { guestCount: 120 } });
+    expect(withDetails.status).toBe(409);
+    expect(await jsonBody(withDetails)).toEqual({ error: "already_enquired" });
+    expect(everythingIn(built)).toEqual({ ...before, claims: expect.any(Array) });
+    expect(await counterValue(CIRE_METRICS.enquiryRefused, { reason: "limit" })).toBe(counted);
+  });
+
+  it("answers 404 for a listing that is not live, and 400 for a body it cannot read, at the limit too", async () => {
+    const built = build();
+    recordTwenty(built, -60);
+    built.db.update(directoryVendors).set({ listed: "draft" }).run();
+    expect((await send(built)).status).toBe(404);
+    expect((await send(built, { directoryVendorId: "dv_missing" })).status).toBe(404);
+    expect((await send(built, { message: 7 })).status).toBe(400);
+  });
+
+  it("refuses at the limit before it reads the details", async () => {
+    const built = build();
+    recordTwenty(built, -60);
+    const res = await send(built, {
+      details: { events: [{ id: "evt_missing", date: "2027-01-01" }] },
+    });
+    expect(res.status).toBe(429);
+  });
+
+  it("answers someone who can only view the wedding 403 read_only_role, at the limit too", async () => {
+    const built = build();
+    recordTwenty(built, -60);
+    const before = everythingIn(built);
+    const res = await send(built, {}, VIEWER);
+    expect(res.status).toBe(403);
+    expect(await jsonBody(res)).toEqual({ error: "read_only_role" });
+    expect(everythingIn(built)).toEqual(before);
+  });
+
+  it("answers 500 when the enquiry's record cannot be written", async () => {
+    const built = build();
+    built.db.run(
+      `CREATE TRIGGER sends_refused BEFORE INSERT ON vendor_enquiry_sends BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+    );
+    const res = await send(built);
+    expect(res.status).toBe(500);
+    expect(await jsonBody(res)).toEqual({ error: "Internal error" });
+    expect(built.email.recorded()).toEqual([]);
+  });
+
+  describe("POST /enquiries/:id/move", () => {
+    const move = (
+      app: Built["app"],
+      id: string,
+      init: RequestInit & { profileId?: string } = { profileId: BOOTSTRAP_OWNER },
+    ) => req(app, `${enquiriesPath}/${id}/move`, { method: "POST", ...init });
+
+    async function emailed(subscribed: boolean, limiter?: ReturnType<typeof createRateLimiter>) {
+      const built = build(false);
+      expect((await send(built, { directoryVendorId: DV_CLAIMED })).status).toBe(201);
+      const [row] = built.db.select().from(vendorEnquiries).all();
+      expect(row!.routing).toBe("email");
+      expect(row!.emailedAt?.toString()).toBe(instantAt(0).toString());
+      const later = fakeBillingBinding(vendorProAnswer(subscribed));
+      const app = createApp(built.db, {
+        osnTestKey: auth.key,
+        enquiryZapClient: built.fakeZap.client,
+        enquiryEmailLayer: built.email.layer,
+        billingBinding: later.binding,
+        vendorBillingEnforced: true,
+        enquiryLimiter: limiter ?? createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
+      });
+      return { ...built, app, billing: later, id: row!.id, row: row! };
+    }
+
+    it("moves an enquiry that went by email to a thread once its vendor subscribes, spending none of the 20", async () => {
+      const built = await emailed(true);
+      recordTwenty(built, 0);
+      const sends = built.db.select().from(vendorEnquirySends).all();
+      atMinute(5);
+      const res = await move(built.app, built.id);
+      expect(res.status).toBe(201);
+      expect(await jsonBody(res)).toMatchObject({
+        enquiry: { id: built.id, routing: "thread", emailed: true, status: "open" },
+        created: false,
+      });
+      expect(built.fakeZap.posted.map((message) => message.body)).toEqual([
+        "Are you free on our date?",
+      ]);
+      expect(built.db.select().from(vendorEnquirySends).all()).toEqual(sends);
+      expect(built.email.recorded()).toHaveLength(1);
+      expect(built.db.select().from(vendorEnquiries).all()).toHaveLength(1);
+    });
+
+    it("answers as a second send does", async () => {
+      const built = await emailed(true);
+      const moved = await jsonBody(await move(built.app, built.id));
+      const sent = await jsonBody(await send(built, { directoryVendorId: DV_CLAIMED }));
+      expect(moved).toEqual(sent);
+    });
+
+    it("takes no message: what a body holds goes nowhere", async () => {
+      const built = await emailed(true);
+      const res = await move(built.app, built.id, {
+        profileId: BOOTSTRAP_OWNER,
+        body: JSON.stringify({ message: "Another question", directoryVendorId: DV_OTHER }),
+      });
+      expect(res.status).toBe(201);
+      expect(built.fakeZap.posted.map((message) => message.body)).toEqual([
+        "Are you free on our date?",
+      ]);
+      expect(built.db.select().from(vendorEnquiries).all()).toHaveLength(1);
+    });
+
+    it("changes nothing for an enquiry whose vendor does not subscribe", async () => {
+      const built = await emailed(false);
+      atMinute(5);
+      const res = await move(built.app, built.id);
+      expect(res.status).toBe(201);
+      expect(await jsonBody(res)).toMatchObject({
+        enquiry: { id: built.id, routing: "email" },
+        created: false,
+      });
+      expect(built.db.select().from(vendorEnquiries).all()).toEqual([built.row]);
+      expect(built.fakeZap.calls).toEqual([]);
+      expect(built.email.recorded()).toHaveLength(1);
+    });
+
+    it.each<[string, (built: Awaited<ReturnType<typeof emailed>>) => string]>([
+      ["that never was", () => "enq_never"],
+      [
+        "that is gone",
+        ({ db, id }) => {
+          db.delete(vendorEnquiries).run();
+          return id;
+        },
+      ],
+      [
+        "of another wedding",
+        ({ db, id }) => {
+          db.update(vendorEnquiries).set({ weddingId: OTHER_WEDDING_ID }).run();
+          return id;
+        },
+      ],
+    ])("answers 404 for an enquiry %s, changing and asking nothing", async (_, change) => {
+      const built = await emailed(true);
+      const id = change(built);
+      const before = everythingIn(built);
+      const res = await move(built.app, id);
+      expect(res.status).toBe(404);
+      expect(await jsonBody(res)).toEqual({ error: "enquiry_not_found" });
+      expect(everythingIn(built)).toEqual(before);
+    });
+
+    it.each([
+      ["someone who can only view the wedding", { profileId: VIEWER }, 403],
+      ["a stranger", { profileId: OTHER_OWNER }, 403],
+      ["no token", {}, 401],
+    ] as const)("refuses %s, changing and asking nothing", async (_, init, status) => {
+      const built = await emailed(true);
+      const before = everythingIn(built);
+      expect((await move(built.app, built.id, init)).status).toBe(status);
+      expect(everythingIn(built)).toEqual(before);
+    });
+
+    it("spends the same per-user budget as a send", async () => {
+      const built = await emailed(true, createRateLimiter({ maxRequests: 1, windowMs: 60_000 }));
+      expect((await send(built, { directoryVendorId: DV_CLAIMED })).status).toBe(201);
+      expect((await move(built.app, built.id)).status).toBe(429);
+    });
+
+    it("answers 500 when the enquiry cannot be read", async () => {
+      const built = await emailed(true);
+      built.db.run("DROP TABLE vendor_enquiry_sends");
+      const res = await move(built.app, built.id);
+      expect(res.status).toBe(500);
+      expect(await jsonBody(res)).toEqual({ error: "Internal error" });
+    });
   });
 });

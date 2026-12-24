@@ -1,6 +1,13 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
 
-import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } from "@cire/db";
+import {
+  directoryVendors,
+  vendorEnquiries,
+  vendorEnquirySends,
+  vendors,
+  weddingHosts,
+  weddings,
+} from "@cire/db";
 import { epochSecondsToInstant } from "@cire/db/instant";
 import type { SendEmailInput } from "@shared/email";
 import { Temporal } from "@shared/temporal";
@@ -19,12 +26,13 @@ import {
   owedEmailsQuery,
   type PendingClaimsSummary,
 } from "../../src/services/claim-review";
+import type { EmailOutcome } from "../../src/services/enquiries";
 import type {
   OsnOrganiserEmailLookup,
   OsnProfileDisplayResolver,
 } from "../../src/services/osn-bridge";
 import { MAX_MESSAGE_LENGTH, type ZapChatClient } from "../../src/services/zap-bridge";
-import { beforeStatement, recordStatements } from "../test-helpers";
+import { beforeStatement, failStatements, recordStatements } from "../test-helpers";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { fakeZapChats } from "../test-helpers/fake-zap";
@@ -317,7 +325,7 @@ describe("claimReviewService.sweep", () => {
         resolveDisplays: displays(handles),
         vendorMail: {
           enquiriesUrl: VENDOR_LINK,
-          sendEmail: (msg) => Effect.sync(() => (mailed.push(msg), true)),
+          sendEmail: (msg) => Effect.sync(() => (mailed.push(msg), "taken")),
         },
       });
 
@@ -442,9 +450,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       return { answered: true, emails: new Map(ids.map((id) => [id, COUPLE_EMAIL])) };
     };
     const sendEmail = (msg: SendEmailInput) =>
-      Effect.sync(() => {
+      Effect.sync((): EmailOutcome => {
         (refuses ? refused : sent).push(msg);
-        return !refuses;
+        return refuses ? "refused" : "taken";
       });
     return { emailOnly: { lookup, sendEmail }, sent, refused, asked };
   }
@@ -980,9 +988,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const refusing = {
       lookup: delivery().emailOnly.lookup,
       sendEmail: (msg: SendEmailInput) =>
-        Effect.sync(() => {
+        Effect.sync((): EmailOutcome => {
           sent.push(msg.to);
-          return msg.to === "dv_ok@vendor.test";
+          return msg.to === "dv_ok@vendor.test" ? "taken" : "refused";
         }),
     };
     for (const id of failing) {
@@ -1283,9 +1291,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       sendEmail: (msg: SendEmailInput) =>
         (msg.data as { message: string }).message === "body dv_free 0"
           ? Effect.die(new Error("template broke"))
-          : Effect.sync(() => {
+          : Effect.sync((): EmailOutcome => {
               sent.push(msg);
-              return true;
+              return "taken";
             }),
     };
 
@@ -1305,18 +1313,26 @@ describe("claimReviewService.sweep: the vendor gate", () => {
 
   it.each([
     {
-      run: "one accepted conversion and nothing owed: the thread claim and the clear",
+      run: "one accepted conversion and nothing owed: the thread claim, its record and the clear",
       owes: false,
       refuses: false,
-      updates: 2,
+      writes: [
+        'update "vendor_enquiries"',
+        'insert into "vendor_enquiry_sends"',
+        'update "vendor_enquiries"',
+      ],
     },
     {
-      run: "one owed email refused before its last try: the owed claim alone",
+      run: "one owed email refused before its last try: the owed claim, its record and its end",
       owes: true,
       refuses: true,
-      updates: 1,
+      writes: [
+        'update "vendor_enquiries"',
+        'insert into "vendor_enquiry_sends"',
+        'update "vendor_enquiry_sends"',
+      ],
     },
-  ])("writes only what the run needs, $run", async ({ owes, refuses, updates }) => {
+  ])("writes only what the run needs, $run", async ({ owes, refuses, writes }) => {
     const db = db0();
     listing(db, "dv_free", VENDOR, null);
     const [id] = buffer(db, "dv_free", 1);
@@ -1328,8 +1344,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: mail.emailOnly });
     });
     expect([...mail.sent, ...mail.refused]).toHaveLength(1);
-    const writes = recorded.filter((r) => r.sql.startsWith('update "vendor_enquiries"'));
-    expect(writes).toHaveLength(updates);
+    expect(
+      recorded.flatMap((r) => /^(?:insert into|update|delete from) "\w+"/.exec(r.sql)?.[0] ?? []),
+    ).toEqual([...writes]);
     expect(logs).not.toContain(ENDED_LINE);
   });
 });
@@ -1427,7 +1444,7 @@ describe("claimReviewService.sweep: telling the vendor", () => {
   };
 
   function vendorMail(
-    send: (msg: SendEmailInput) => Effect.Effect<boolean> = () => Effect.succeed(true),
+    send: (msg: SendEmailInput) => Effect.Effect<EmailOutcome> = () => Effect.succeed("taken"),
   ) {
     const sent: SendEmailInput[] = [];
     return {
@@ -1683,7 +1700,7 @@ describe("claimReviewService.sweep: telling the vendor", () => {
     const db = db0();
     owned(db, "dv_owned");
     const [id] = buffer(db, "dv_owned", 1);
-    const mail = vendorMail(() => Effect.succeed(false));
+    const mail = vendorMail(() => Effect.succeed("refused"));
     const daily = () => sweepWith(db, fakeZap().client, { vendorMail: mail.vendorMail });
 
     let handedOff = -1;
@@ -1709,7 +1726,7 @@ describe("claimReviewService.sweep: telling the vendor", () => {
     const mail = vendorMail((msg) =>
       msg.to === "dv_a@vendor.test"
         ? Effect.die(new Error("template broke"))
-        : Effect.succeed(true),
+        : Effect.succeed("taken"),
     );
 
     let handedOff = -1;
@@ -1719,5 +1736,430 @@ describe("claimReviewService.sweep: telling the vendor", () => {
     expect(handedOff).toBe(2);
     expect(mail.sent.map((m) => m.to).toSorted()).toEqual(["dv_a@vendor.test", "dv_b@vendor.test"]);
     expect(logs.split("\n").filter((line) => line.includes("ERROR"))).toHaveLength(1);
+  });
+});
+
+describe("claimReviewService.sweep: one email to a listing in 24 hours", () => {
+  const BEGINS = Date.parse("2027-03-01T04:00:00Z");
+  const atHour = (hours: number) => setSystemTime(new Date(BEGINS + hours * 3_600_000));
+  const instantAt = (hours: number) =>
+    Temporal.Instant.fromEpochMilliseconds(BEGINS + hours * 3_600_000);
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  const LISTING = "dv_flowers";
+  const lines = (logs: string) => logs.split("\n").filter((line) => /WARN|ERROR/.test(line));
+
+  function waiting(openedAt: number, emailAt: number | null | "no record") {
+    atHour(openedAt);
+    const db = db0();
+    listing(db, LISTING, VENDOR, null);
+    const [id] = buffer(db, LISTING, 1);
+    if (emailAt !== "no record") {
+      db.insert(vendorEnquirySends)
+        .values({
+          weddingId: enquiry(db, id!).weddingId,
+          directoryVendorId: LISTING,
+          openedAt: instantAt(openedAt),
+          emailAt: emailAt === null ? null : instantAt(emailAt),
+        })
+        .run();
+    }
+    return { db, id: id! };
+  }
+
+  const owe = (db: TestDb) =>
+    db
+      .update(vendorEnquiries)
+      .set({ routing: "email", emailDueAt: Temporal.Now.instant(), emailAttempts: 1 })
+      .run();
+
+  const records = (db: TestDb) =>
+    db
+      .select()
+      .from(vendorEnquirySends)
+      .all()
+      .map((row) => [row.directoryVendorId, row.openedAt.toString(), row.emailAt?.toString()]);
+  const emailAt = (db: TestDb) =>
+    db.select().from(vendorEnquirySends).get()?.emailAt?.toString() ?? null;
+
+  function mailbox(outcome: (to: string) => EmailOutcome = () => "taken") {
+    const sent: string[] = [];
+    const sendEmail = (msg: SendEmailInput) =>
+      Effect.sync((): EmailOutcome => {
+        sent.push((msg.data as { message: string }).message);
+        return outcome(msg.to);
+      });
+    return { sent, sendEmail };
+  }
+
+  function runs(subscribed: boolean, mail: ReturnType<typeof mailbox>, zap = fakeZapChats()) {
+    const billing = fakeBillingBinding({
+      check: async () =>
+        subscribed
+          ? { ok: true, allowed: true, reason: "subscription", status: "active", until: null }
+          : { ok: true, allowed: false, reason: "none", status: null, until: null },
+    });
+    const daily = (db: TestDb, client: ZapChatClient = zap.client) =>
+      sweepWith(db, client, {
+        gate: {
+          billing: createBillingClient(billing.binding, "https://id.musubi.test"),
+          enforced: true,
+        },
+        vendorMail: { enquiriesUrl: VENDOR_LINK, sendEmail: mail.sendEmail },
+        emailOnly: {
+          lookup: async () => ({ answered: true, emails: new Map() }),
+          sendEmail: mail.sendEmail,
+        },
+      });
+    return { daily, zap, calls: billing.calls };
+  }
+
+  const PATHS = [
+    { path: "a chat it opens", subscribed: true, owed: false },
+    { path: "a thread it turns into an email", subscribed: false, owed: false },
+    { path: "an email still owed", subscribed: false, owed: true },
+  ] as const;
+
+  it.each(PATHS)("records the email about $path before it leaves", async ({ subscribed, owed }) => {
+    const { db } = waiting(-60, "no record");
+    if (owed) owe(db);
+    atHour(0);
+    const held: Array<string | null> = [];
+    const mail = mailbox(() => {
+      held.push(emailAt(db));
+      return "taken";
+    });
+    await runs(subscribed, mail).daily(db);
+    expect(mail.sent).toEqual([`body ${LISTING} 0`]);
+    expect(held).toEqual([instantAt(0).toString()]);
+    expect(records(db)).toEqual([[LISTING, instantAt(-60).toString(), instantAt(0).toString()]]);
+  });
+
+  it.each(PATHS)(
+    "takes none of the 20 for a late email about $path, with the record still there",
+    async ({ subscribed, owed }) => {
+      const { db } = waiting(-60, null);
+      if (owed) owe(db);
+      atHour(0);
+      await runs(subscribed, mailbox()).daily(db);
+      expect(records(db)).toEqual([[LISTING, instantAt(-60).toString(), instantAt(0).toString()]]);
+    },
+  );
+
+  it.each(PATHS)(
+    "sends and records nothing about $path once the enquiry is gone",
+    async ({ subscribed, owed }) => {
+      const { db } = waiting(-60, "no record");
+      if (owed) owe(db);
+      atHour(0);
+      beforeStatement(db, /^update "vendor_enquiries"/, () => {
+        db.delete(vendorEnquiries).run();
+      });
+      const mail = mailbox();
+      const { daily, zap } = runs(subscribed, mail);
+      await daily(db);
+      expect(mail.sent).toEqual([]);
+      expect(zap.calls).toEqual([]);
+      expect(records(db)).toEqual([]);
+    },
+  );
+
+  it.each(PATHS)(
+    "leaves an enquiry waiting while an email of the last 24 hours holds, and then sends one: $path",
+    async ({ subscribed, owed }) => {
+      const { db, id } = waiting(0, 0);
+      if (owed) owe(db);
+      const mail = mailbox();
+      const { daily, zap, calls } = runs(subscribed, mail);
+      const before = enquiry(db, id);
+      for (const hours of [3, 23.999]) {
+        atHour(hours);
+        // eslint-disable-next-line no-await-in-loop
+        const logs = await captureLogs(() => daily(db));
+        expect(lines(logs)).toEqual([]);
+        expect(enquiry(db, id)).toEqual(before);
+      }
+      expect(mail.sent).toEqual([]);
+      expect(zap.calls).toEqual([]);
+      expect(calls).toEqual([]);
+
+      atHour(24);
+      await daily(db);
+      await daily(db);
+      expect(mail.sent).toEqual([`body ${LISTING} 0`]);
+      expect(enquiry(db, id)).toMatchObject(
+        subscribed
+          ? { routing: "thread", zapChatId: "chat_1" }
+          : { routing: "email", zapChatId: null, emailDueAt: null },
+      );
+      expect(enquiry(db, id).emailedAt?.toString()).toBe(
+        subscribed ? undefined : instantAt(24).toString(),
+      );
+      expect(emailAt(db)).toBe(instantAt(24).toString());
+    },
+  );
+
+  it("leaves an email that nobody answered for to the run after the next, when the next is 24 hours after the last began", async () => {
+    const { db } = waiting(-1, null);
+    const mail = mailbox(() => "unknown");
+    atHour(0);
+    const { daily } = runs(false, mail);
+    await sweepWith(db, null, {
+      gate: {
+        billing: createBillingClient(
+          fakeBillingBinding({
+            check: async () => {
+              setSystemTime(new Date(BEGINS + 7_000));
+              return { ok: true, allowed: false, reason: "none", status: null, until: null };
+            },
+          }).binding,
+          "https://id.musubi.test",
+        ),
+        enforced: true,
+      },
+      emailOnly: {
+        lookup: async () => ({ answered: true, emails: new Map() }),
+        sendEmail: mail.sendEmail,
+      },
+    });
+    expect(mail.sent).toHaveLength(1);
+    expect(emailAt(db)).toBe(instantAt(0).add({ seconds: 7 }).toString());
+    atHour(24);
+    await daily(db);
+    expect(mail.sent).toHaveLength(1);
+    atHour(48);
+    await daily(db);
+    expect(mail.sent).toHaveLength(2);
+  });
+
+  it("delivers an enquiry whose vendor already has its email, however recent, with no second email and no new record", async () => {
+    const { db, id } = waiting(0, 0);
+    db.update(vendorEnquiries)
+      .set({ emailedAt: instantAt(0) })
+      .run();
+    atHour(1);
+    const mail = mailbox();
+    await runs(true, mail).daily(db);
+    expect(enquiry(db, id).zapChatId).toBe("chat_1");
+    expect(mail.sent).toEqual([]);
+    expect(emailAt(db)).toBe(instantAt(0).toString());
+  });
+
+  it("is not held back by an email to another wedding's enquiry", async () => {
+    const { db, id } = waiting(0, null);
+    insertWedding(db, { id: "wed_second", slug: "wed-second", displayName: "Jo & Lee" });
+    db.insert(vendorEnquirySends)
+      .values({
+        weddingId: "wed_second",
+        directoryVendorId: LISTING,
+        openedAt: instantAt(0),
+        emailAt: instantAt(0),
+      })
+      .run();
+    atHour(1);
+    await runs(true, mailbox()).daily(db);
+    expect(enquiry(db, id).zapChatId).toBe("chat_1");
+  });
+
+  it.each([null, -30])(
+    "records nothing when Zap refuses the chat, last emailed %p; the next run delivers it and emails",
+    async (last) => {
+      const { db, id } = waiting(-40, last);
+      atHour(0);
+      const mail = mailbox();
+      const { daily, zap } = runs(true, mail);
+      await captureLogs(() =>
+        daily(db, {
+          ...zap.client,
+          provisionC2bChat: () => Promise.reject(new Error("zap-api returned 503")),
+        }),
+      );
+      expect(emailAt(db)).toBe(last === null ? null : instantAt(last).toString());
+      expect(mail.sent).toEqual([]);
+      atHour(1);
+      await daily(db);
+      expect(enquiry(db, id).zapChatId).toBe("chat_1");
+      expect(mail.sent).toHaveLength(1);
+      expect(emailAt(db)).toBe(instantAt(1).toString());
+    },
+  );
+
+  it("records nothing when the chat cannot be stored; the next run uses that chat and emails once", async () => {
+    const { db, id } = waiting(-40, null);
+    atHour(0);
+    const broken = failStatements(db, (text) =>
+      text.startsWith('update "vendor_enquiries" set "zap_chat_id"'),
+    );
+    const mail = mailbox();
+    const { daily, zap } = runs(true, mail);
+    await captureLogs(() => daily(db));
+    expect(broken.failed()).toBe(1);
+    broken.restore();
+    expect(enquiry(db, id)).toMatchObject({ zapChatId: null, handoffChatId: "chat_1" });
+    expect(emailAt(db)).toBeNull();
+    expect(mail.sent).toEqual([]);
+    atHour(1);
+    await daily(db);
+    expect(zap.provisions).toHaveLength(1);
+    expect(mail.sent).toHaveLength(1);
+  });
+
+  it.each<[string, (db: TestDb) => void, boolean]>([
+    [
+      "the listing has no address",
+      (db) => void db.update(directoryVendors).set({ email: null }).run(),
+      true,
+    ],
+    [
+      "the listing's address is blank",
+      (db) => void db.update(directoryVendors).set({ email: "" }).run(),
+      true,
+    ],
+    ["no vendor email is wired", () => {}, false],
+  ])("records nothing for a chat it opens when %s", async (_, change, wired) => {
+    const { db, id } = waiting(-40, null);
+    change(db);
+    atHour(0);
+    const mail = mailbox();
+    await sweepWith(
+      db,
+      fakeZapChats().client,
+      wired ? { vendorMail: { enquiriesUrl: VENDOR_LINK, sendEmail: mail.sendEmail } } : {},
+    );
+    expect(enquiry(db, id).zapChatId).toBe("chat_1");
+    expect(emailAt(db)).toBeNull();
+    expect(mail.sent).toEqual([]);
+  });
+
+  it.each(PATHS.filter((path) => !path.subscribed))(
+    "tries an email the mail service refused again on the next run: $path",
+    async ({ owed }) => {
+      const { db } = waiting(-40, null);
+      if (owed) owe(db);
+      atHour(0);
+      let answer: EmailOutcome = "refused";
+      const mail = mailbox(() => answer);
+      const { daily } = runs(false, mail);
+      await daily(db);
+      expect(emailAt(db)).toBeNull();
+      answer = "taken";
+      atHour(1);
+      await daily(db);
+      expect(mail.sent).toHaveLength(2);
+      expect(emailAt(db)).toBe(instantAt(1).toString());
+    },
+  );
+
+  it("clears the refused emails of a run in one statement, whichever way they went, and keeps the rest", async () => {
+    atHour(-40);
+    const db = db0();
+    const listings = ["dv_chat_no", "dv_chat_yes", "dv_mail_no", "dv_mail_yes", "dv_mail_lost"];
+    for (const id of listings) {
+      listing(db, id, VENDOR, null);
+      buffer(db, id, 1);
+    }
+    atHour(0);
+    const mail = mailbox((to) =>
+      to.includes("_no@") ? "refused" : to.includes("_lost@") ? "unknown" : "taken",
+    );
+    const recorded = recordStatements(db);
+    const swept = await sweepWith(db, fakeZapChats().client, {
+      gate: {
+        billing: createBillingClient(
+          fakeBillingBinding({
+            check: async (ref) =>
+              ref.includes("dv_chat")
+                ? { ok: true, allowed: true, reason: "subscription", status: "active", until: null }
+                : { ok: true, allowed: false, reason: "none", status: null, until: null },
+          }).binding,
+          "https://id.musubi.test",
+        ),
+        enforced: true,
+      },
+      vendorMail: { enquiriesUrl: VENDOR_LINK, sendEmail: mail.sendEmail },
+      emailOnly: {
+        lookup: async () => ({ answered: true, emails: new Map() }),
+        sendEmail: mail.sendEmail,
+      },
+    });
+    expect(swept.handedOff).toBe(2);
+    expect(mail.sent).toHaveLength(5);
+    expect(recorded.filter((r) => r.sql.startsWith('update "vendor_enquiry_sends"'))).toHaveLength(
+      1,
+    );
+    expect(
+      records(db)
+        .filter(([, , at]) => at === undefined)
+        .map(([id]) => id)
+        .toSorted(),
+    ).toEqual(["dv_chat_no", "dv_mail_no"]);
+  });
+
+  it("clears a refused email with no vendor chat wired too", async () => {
+    const { db } = waiting(-40, null);
+    atHour(0);
+    const mail = mailbox(() => "refused");
+    await sweepWith(db, null, {
+      gate: {
+        billing: createBillingClient(
+          fakeBillingBinding({
+            check: async () => ({
+              ok: true,
+              allowed: false,
+              reason: "none",
+              status: null,
+              until: null,
+            }),
+          }).binding,
+          "https://id.musubi.test",
+        ),
+        enforced: true,
+      },
+      emailOnly: {
+        lookup: async () => ({ answered: true, emails: new Map() }),
+        sendEmail: mail.sendEmail,
+      },
+    });
+    expect(mail.sent).toHaveLength(1);
+    expect(emailAt(db)).toBeNull();
+  });
+
+  it("holds the next email back when one dies on its way, on either path", async () => {
+    for (const subscribed of [true, false]) {
+      const { db } = waiting(-40, null);
+      atHour(0);
+      const dying = {
+        sent: [],
+        sendEmail: () => Effect.die(new Error("template broke")),
+      };
+      // eslint-disable-next-line no-await-in-loop
+      await captureLogs(() => runs(subscribed, dying).daily(db));
+      expect(emailAt(db)).toBe(instantAt(0).toString());
+    }
+  });
+
+  it("reads the waiting enquiries in order from their partial index, and each record by its key", async () => {
+    const { db } = waiting(-40, null);
+    const recorded = recordStatements(db);
+    await sweep(db, null);
+    const read = recorded.find((r) => /^select .*'thread'/.test(r.sql));
+    const plan = (
+      db.$client
+        .query(`EXPLAIN QUERY PLAN ${read!.sql}`)
+        .all(...(read!.params as never[])) as Array<{
+        detail: string;
+      }>
+    )
+      .map((row) => row.detail)
+      .join("\n");
+    expect(read!.sql).toContain('"vendor_enquiry_sends"');
+    expect(plan).toMatch(/vendor_enquiries USING INDEX vendor_enquiries_buffered_idx/);
+    expect(plan).toMatch(
+      /SEARCH vendor_enquiry_sends USING INDEX sqlite_autoindex_vendor_enquiry_sends_1 \(wedding_id=\? AND directory_vendor_id=\?\)/,
+    );
+    expect(plan).not.toMatch(/SCAN vendor_enquir(y_send|ie)s\b(?! USING INDEX)/);
+    expect(plan).not.toMatch(/TEMP B-TREE/);
   });
 });
