@@ -35,8 +35,8 @@ const OWN_SAVE_ASK_SPACING_S = 24 * 60 * 60;
 /**
  * Guest emails one sender mails in a UTC day, requests to confirm included: a
  * host's OSN profile over all its weddings; or, for guests' own saves, the
- * wedding, and each of its owners' OSN profiles over all the weddings they own,
- * counted apart from what the profile sends as a host.
+ * wedding, and the OSN profile that created it over all the weddings it created
+ * and still owns, counted apart from what the profile sends as a host.
  */
 export const GUEST_MAIL_PER_SENDER_PER_DAY = 1000;
 
@@ -89,7 +89,7 @@ export const logRow = (row: Omit<LogRow, "id">): LogRow => ({
   id: `gcl_${crypto.randomUUID()}`,
 });
 
-/** Whom a send's emails count against: a host's OSN profile, or the wedding and its owners for a guest's own save. */
+/** Whom a send's emails count against: a host's OSN profile, or the wedding and its creator for a guest's own save. */
 export type Sender =
   | { readonly kind: "host"; readonly osnProfileId: string }
   | { readonly kind: "own_save" };
@@ -187,8 +187,8 @@ const pairKey = ({ sender, weddingId }: SendContext, tag: string): string =>
     ? noticeBudgetKey.guestMailBy(sender.osnProfileId, tag)
     : noticeBudgetKey.guestMailWeddingTo(weddingId, tag);
 
-const ownerKeys = ({ weddingId }: SendContext): SQL =>
-  sql`(select ${noticeBudgetKey.guestMailSaves("")} || ${weddingHosts.osnProfileId} from ${weddingHosts} where ${weddingHosts.weddingId} = ${weddingId} and ${weddingHosts.role} = 'owner')`;
+const creatorKeys = ({ weddingId }: SendContext): SQL =>
+  sql`(select ${noticeBudgetKey.guestMailSaves("")} || ${weddingHosts.osnProfileId} as key from ${weddingHosts} where ${weddingHosts.weddingId} = ${weddingId} and ${weddingHosts.role} = 'owner' and ${weddingHosts.addedByOsnProfileId} = ${weddingHosts.osnProfileId})`;
 
 const mailboxLeft = (send: SendContext): SQL => {
   const left = sql`${GUEST_MAIL_PER_MAILBOX_PER_DAY} - ${spentToday(send, sql`${noticeBudgetKey.guestMailTo("")} || ${FIELD.tag}`)}`;
@@ -202,7 +202,7 @@ const senderLeft = (send: SendContext): SQL => {
   const left = sql`${GUEST_MAIL_PER_SENDER_PER_DAY} - ${spentToday(send, sql`${senderKey(send)}`)}`;
   return send.sender.kind === "host"
     ? left
-    : sql`min(${left}, ${GUEST_MAIL_PER_SENDER_PER_DAY} - coalesce((select max(${ownerNoticeBudget.sent}) from ${ownerNoticeBudget} where ${ownerNoticeBudget.key} in ${ownerKeys(send)} and ${ownerNoticeBudget.day} = ${noticeBudgetDay(send.now)}), 0))`;
+    : sql`min(${left}, ${GUEST_MAIL_PER_SENDER_PER_DAY} - coalesce((select max(${ownerNoticeBudget.sent}) from ${ownerNoticeBudget} where ${ownerNoticeBudget.key} in ${creatorKeys(send)} and ${ownerNoticeBudget.day} = ${noticeBudgetDay(send.now)}), 0))`;
 };
 
 const asksOf = (rows: readonly LogRow[]): LogRow[] => rows.filter((r) => r.to?.asks !== undefined);
@@ -319,7 +319,7 @@ export function claimAsksStatements(
 /**
  * Count the emails of `rows` that {@link insertLogStatement} wrote as about to
  * go, for the day: each against the sender, the sender and the mailbox, and the
- * mailbox. A guest's own save counts on the wedding's owners and on the mailbox's
+ * mailbox. A guest's own save counts on the wedding's creator and on the mailbox's
  * own-save emails too, and its ask on no sender and mailbox. A past day's counts
  * go first. None where no row carries a mailbox's tag.
  */
@@ -335,7 +335,7 @@ export function countStatements(
   const paired = host ? sql`true` : sql`not ask`;
   const ofSaves = host
     ? sql``
-    : sql`select owner.key, ${day}, (select count(*) from going) from (select ${noticeBudgetKey.guestMailSaves("")} || ${weddingHosts.osnProfileId} as key from ${weddingHosts} where ${weddingHosts.weddingId} = ${send.weddingId} and ${weddingHosts.role} = 'owner') owner where exists (select 1 from going) union all select ${noticeBudgetKey.guestMailSavesTo("")} || tag, ${day}, count(*) from going group by tag union all `;
+    : sql`select creator.key, ${day}, (select count(*) from going) from ${creatorKeys(send)} creator where exists (select 1 from going) union all select ${noticeBudgetKey.guestMailSavesTo("")} || tag, ${day}, count(*) from going group by tag union all `;
   return [
     db.delete(ownerNoticeBudget).where(lt(ownerNoticeBudget.day, day)),
     // WARNING: `cross join` keeps SQLite from reading the whole log for each of these.
@@ -416,7 +416,10 @@ export function releaseStatements(
             .update(ownerNoticeBudget)
             .set({ sent: sql`max(${ownerNoticeBudget.sent} - ${counted.length}, 0)` })
             .where(
-              and(inArray(ownerNoticeBudget.key, ownerKeys(send)), eq(ownerNoticeBudget.day, day)),
+              and(
+                inArray(ownerNoticeBudget.key, creatorKeys(send)),
+                eq(ownerNoticeBudget.day, day),
+              ),
             ),
         ]),
   ];

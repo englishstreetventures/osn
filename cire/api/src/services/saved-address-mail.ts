@@ -15,6 +15,7 @@ import {
   type GuestCommsLinks,
   type GuestCommsSendOptions,
   type GuestCommsSendResult,
+  type GuestCommsSkipReason,
   type GuestMessage,
   guestCommsDelivery,
   guestCommsService,
@@ -66,16 +67,19 @@ const invitationUrl = (webOrigin: string, slug: string): string | null =>
     ? null
     : `${webOrigin.replace(/\/+$/, "")}/cire/invite?slug=${encodeURIComponent(slug)}`;
 
-type End = "settled" | "kept" | "unsure";
+const SENDER_LIMIT = "sender_limit" satisfies GuestCommsSkipReason;
 
-const endOf = ({ logged }: GuestCommsSendResult): End => {
+type End = "settled" | "kept" | "next_day" | "unsure";
+
+const endOf = ({ logged, trouble }: GuestCommsSendResult): End => {
   if (logged.some((r) => r.result === "unknown" && r.kind !== "address_confirmation")) {
     return "unsure";
   }
   const mayGo = logged.some(
     (r) => r.result === "not_sent" || (r.result === "failed" && r.reason === "dispatch_failed"),
   );
-  return mayGo ? "kept" : "settled";
+  if (mayGo) return trouble === "daily_quota" ? "next_day" : "kept";
+  return logged.some((r) => r.reason === SENDER_LIMIT) ? "next_day" : "settled";
 };
 
 /**
@@ -95,7 +99,7 @@ const endOf = ({ logged }: GuestCommsSendResult): End => {
  *   answered.
  * - `drain`: the hourly run. It tells the operator what an alert could not,
  *   drops the emails too old to send, and tries the longest due, stopping at the
- *   first that does not go. While a restore's stop stands it does nothing.
+ *   first that Resend does not take. While a restore's stop stands it does nothing.
  *
  * @see wiki/cire/cire-guest-comms.md
  */
@@ -149,14 +153,14 @@ export function createSavedAddressMail(options: SavedAddressMailOptions) {
         yield* Effect.sync(() => metricGuestMailWaiting(went ? "sent" : "dropped"));
       } else {
         yield* Effect.sync(() => metricGuestMailWaiting("kept"));
-        if (end === "kept" && trouble === "daily_quota") {
+        if (end === "next_day") {
           yield* write(waitForNextDayStatement(db, mail, attempts, now));
         }
       }
       if (trouble !== null) {
         yield* alertGuestMailFailing(alert, trouble, now, alertTimeout);
       }
-      return end === "settled";
+      return end === "settled" || logged.some((r) => r.reason === SENDER_LIMIT);
     });
 
   const contained = (what: string, work: Effect.Effect<void, never, DbService>) =>

@@ -33,7 +33,7 @@ export const noticeBudgetKey = {
   /** Guest emails the guests' own saves sent one mailbox for one wedding, by its `mailboxTag`. */
   guestMailWeddingTo: (weddingId: string, mailboxTag: string): string =>
     `guest-mail-wedding-to:${weddingId}:${mailboxTag}`,
-  /** Guest emails the guests' own saves sent for the weddings one OSN profile owns. */
+  /** Guest emails the guests' own saves sent for the weddings one OSN profile created and owns. */
   guestMailSaves: (osnProfileId: string): string =>
     `${PROFILE_PREFIXES.guestMailSaves}${osnProfileId}`,
   /** Guest emails the guests' own saves sent one mailbox, for any wedding, by its `mailboxTag`. */

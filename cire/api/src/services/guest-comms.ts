@@ -94,7 +94,7 @@ export interface HostSend extends GuestMailing {
 /**
  * The email one guest's own save sends, to that seat alone and only while the
  * seat holds the address that save gave. No host sent it, so it counts against
- * the wedding and its owners.
+ * the wedding and its creator.
  */
 export interface SeatSend extends GuestMailing {
   readonly guestId: string;

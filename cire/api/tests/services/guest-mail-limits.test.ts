@@ -1,10 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import { guests } from "@cire/db";
+import { guests, weddingHosts } from "@cire/db";
 import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import { EmailError } from "@shared/email";
 import { eq } from "drizzle-orm";
 
+import type { TestDb } from "../../src/db/setup";
 import { GuestCommsPaused } from "../../src/services/guest-comms";
 import { beforeStatement } from "../test-helpers";
 import { fakeKeyedEmail, type KeyedAnswer, unkeyedEmail } from "../test-helpers/fake-keyed-email";
@@ -31,7 +32,7 @@ import {
   unsubscribed,
   WEDDING,
 } from "../test-helpers/guest-mail";
-import { insertWedding } from "../test-helpers/wedding";
+import { insertWedding, ownerSeat } from "../test-helpers/wedding";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -238,26 +239,55 @@ describe("guest email limits — a guest's own save", () => {
     ]).toEqual([1000, 1, 1, 0, 0]);
   });
 
-  it("L12 counts on each owner of the wedding over all their weddings, apart from a host's sends, and the 1,001st is held", async () => {
-    const db = guestMailDb([HOST, "usr_second"]);
-    insertWedding(db, { id: "wed_b", slug: "b", displayName: "B", owners: ["usr_second"] });
-    insertWedding(db, { id: "wed_c", slug: "c", displayName: "C", owners: [HOST] });
+  const ownerAddedBy = (db: TestDb, weddingId: string, osnProfileId: string, by: string) =>
+    db
+      .insert(weddingHosts)
+      .values({ ...ownerSeat(weddingId, osnProfileId), addedByOsnProfileId: by })
+      .run();
+
+  it("L12 counts on the owner who created the wedding over all the weddings they created, apart from their sends as a host, and the 1,001st is held", async () => {
+    const db = guestMailDb([HOST]);
+    insertWedding(db, { id: "wed_b", slug: "b", displayName: "B", owners: [HOST] });
     const ada = await seat(db, household(db), ADA);
     const bo = await seat(db, household(db, "wed_b"), BO, { weddingId: "wed_b" });
-    const cy = await seat(db, household(db, "wed_c"), "cy@example.test", { weddingId: "wed_c" });
-    const first = await counterKeys(ADA);
-    const second = await counterKeys(ADA, "usr_second");
-    spend(db, second.owner, 999);
+    const { owner, host } = await counterKeys(ADA);
+    spend(db, owner, 999);
     const { calls, layer } = fakeKeyedEmail();
     await send(db, layer, seatSend(ada));
     await send(db, layer, seatSend(bo, { weddingId: "wed_b" }));
-    await send(db, layer, seatSend(cy, { weddingId: "wed_c" }));
-    expect(sentTo(calls)).toEqual([ADA, "cy@example.test"]);
+    expect(sentTo(calls)).toEqual([ADA]);
     expect(logOf(db, bo)).toEqual(["address_saved skipped/sender_limit"]);
-    expect([spent(db, first.owner), spent(db, second.owner)]).toEqual([2, 1000]);
-    expect([spent(db, first.host), spent(db, second.host)]).toEqual([0, 0]);
-    await send(db, layer, hostSend({ hostOsnProfileId: "usr_second" }));
-    expect(calls).toHaveLength(3);
+    expect([spent(db, owner), spent(db, host)]).toEqual([1000, 0]);
+    await send(db, layer, hostSend());
+    expect(calls).toHaveLength(2);
+  });
+
+  it("L12b neither counts on an owner someone else added nor is held by what that owner's own weddings sent", async () => {
+    const db = guestMailDb([HOST]);
+    ownerAddedBy(db, WEDDING, "usr_added", HOST);
+    const ada = await seat(db, household(db), ADA);
+    const { owner: added } = await counterKeys(ADA, "usr_added");
+    spend(db, added, 1000);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer, seatSend(ada));
+    expect(sentTo(calls)).toEqual([ADA]);
+    expect(spent(db, added)).toBe(1000);
+    await send(db, fakeKeyedEmail(() => refused).layer, seatSend(ada), { now: later(MINUTE) });
+    expect(spent(db, added)).toBe(1000);
+  });
+
+  it("L12c counts on the wedding alone once its creator is no longer an owner", async () => {
+    const db = guestMailDb([HOST]);
+    ownerAddedBy(db, WEDDING, "usr_added", HOST);
+    db.update(weddingHosts)
+      .set({ role: "viewer" })
+      .where(eq(weddingHosts.osnProfileId, HOST))
+      .run();
+    const ada = await seat(db, household(db), ADA);
+    const { owner, wedding } = await counterKeys(ADA);
+    const { owner: added } = await counterKeys(ADA, "usr_added");
+    await send(db, fakeKeyedEmail().layer, seatSend(ada));
+    expect([owner, added, wedding].map((key) => spent(db, key))).toEqual([0, 0, 1]);
   });
 
   it("L13 one mailbox gets 3 a UTC day over every wedding, which leaves 2 for hosts, and hosts' emails leave its own 3 while the 5 last", async () => {
@@ -306,20 +336,14 @@ describe("guest email limits — a guest's own save", () => {
     ["refused", refused, 0],
     ["not answered", "hang", 1],
   ])(
-    "L14 an email %s gives back what it counted on the owners and the mailbox's 3",
+    "L14 an email %s gives back what it counted on the wedding's creator and the mailbox's 3",
     async (_, answer, kept) => {
       const db = guestMailDb([HOST, "usr_second"]);
       const ada = await seat(db, household(db), ADA);
       const { owner, saves, wedding } = await counterKeys(ADA);
-      const { owner: second } = await counterKeys(ADA, "usr_second");
       spend(db, owner, 7);
       await send(db, fakeKeyedEmail(() => answer).layer, seatSend(ada));
-      expect([owner, second, saves, wedding].map((key) => spent(db, key))).toEqual([
-        7 + kept,
-        kept,
-        kept,
-        kept,
-      ]);
+      expect([owner, saves, wedding].map((key) => spent(db, key))).toEqual([7 + kept, kept, kept]);
     },
   );
 

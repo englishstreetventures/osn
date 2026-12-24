@@ -214,8 +214,9 @@ export const settleWaitingStatement = (db: Db, email: WaitingEmail) =>
   db.delete(guestMailWaiting).where(waitingAs(email));
 
 /**
- * Leave `email` until midnight UTC, the day's quota being spent. The try that
- * found it so is not among the `attempts` made.
+ * Leave `email` until midnight UTC, the provider's quota or the sender's limit
+ * for the day being spent. The try that found it so is not among the `attempts`
+ * made.
  */
 export const waitForNextDayStatement = (
   db: Db,

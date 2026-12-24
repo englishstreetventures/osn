@@ -8366,7 +8366,9 @@ describe("a guest's own save over real D1 (Miniflare)", () => {
       .insert(weddings)
       .values({ id: weddingId, slug: weddingId, displayName: "Ama & Jonah", ...stamps });
     await db.insert(weddingHosts).values(ownerSeat(weddingId, "usr_own_a"));
-    await db.insert(weddingHosts).values(ownerSeat(weddingId, "usr_own_b"));
+    await db
+      .insert(weddingHosts)
+      .values({ ...ownerSeat(weddingId, "usr_own_b"), addedByOsnProfileId: "usr_own_a" });
     await db
       .insert(families)
       .values({ id: "fam_own", weddingId, publicId: "OWN", familyName: "Own", ...stamps });
@@ -8433,11 +8435,10 @@ describe("a guest's own save over real D1 (Miniflare)", () => {
     expect(own.map(({ key }) => key.replace(/[0-9a-f]{64}$/, "TAG")).toSorted()).toEqual([
       "guest-mail-saves-to:TAG",
       "guest-mail-saves:usr_own_a",
-      "guest-mail-saves:usr_own_b",
       `guest-mail-wedding-to:${weddingId}:TAG`,
       `guest-mail-wedding:${weddingId}`,
     ]);
-    expect(own.map(({ sent }) => sent)).toEqual([1, 1, 1, 1, 1]);
+    expect(own.map(({ sent }) => sent)).toEqual([1, 1, 1, 1]);
     expect(await save()).toBeDefined();
     expect(await save()).toBeUndefined();
     await db.delete(weddings).where(eq(weddings.id, weddingId));

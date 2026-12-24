@@ -496,6 +496,37 @@ describe("an own-save email that did not go", () => {
     expect(waiting(db)[0]).toMatchObject({ nextAt: new Date("2026-12-16T02:00:00Z") });
   });
 
+  it("Q8c an email held by the 1,000 of the day waits for the next UTC day, costs no try, and holds up no other", async () => {
+    const db = guestMailDb();
+    const { layer } = fakeKeyedEmail(() => tooFast);
+    const ada = emptySeat(db);
+    await save(db, layer, ada, ADA);
+    await save(db, layer, emptySeat(db), BO, later(MINUTE));
+    const { wedding } = await counterKeys(ADA);
+    spend(db, wedding, 1000);
+    expect((await drained(db, later(2 * HOUR))).to).toEqual([]);
+    const midnight = new Date("2026-12-16T00:00:00Z");
+    expect(logOf(db, ada)).toContain("address_saved skipped/sender_limit");
+    expect(waiting(db)).toMatchObject([
+      { nextAt: midnight, attempts: 0, unsureSince: null },
+      { nextAt: midnight, attempts: 0, unsureSince: null },
+    ]);
+    expect((await drained(db, midnight)).to).toEqual([ADA, BO]);
+    expect(spent(db, wedding, "2026-12-16")).toBe(2);
+  });
+
+  it("Q8d a first try the 1,000 of the day held waits too, and is dropped at 72 hours", async () => {
+    const db = guestMailDb();
+    const { wedding } = await counterKeys(ADA);
+    spend(db, wedding, 1000);
+    const { calls, layer } = fakeKeyedEmail();
+    await save(db, layer, emptySeat(db), ADA);
+    expect(calls).toEqual([]);
+    expect(waiting(db)).toMatchObject([{ nextAt: new Date("2026-12-16T00:00:00Z") }]);
+    expect((await drained(db, later(72 * HOUR))).to).toEqual([]);
+    expect(waiting(db)).toEqual([]);
+  });
+
   it("Q9 keeps the waiting email when its guest saves the same address past the day's count, and drops it for another address", async () => {
     const db = guestMailDb();
     const ada = emptySeat(db);
