@@ -19,6 +19,8 @@ const MIGRATIONS = new URL("../../migrations/", import.meta.url);
 const LONG_LIVED = new URL("../../migrations-archive/long-lived/", import.meta.url);
 const SEED = new URL("../../seed/dev-seed.sql", import.meta.url);
 
+const REDATE_TITLE = "-- Dates moved on from an earlier seed";
+
 function migrate(db: Database, files: readonly string[], dir: URL = MIGRATIONS): void {
   for (const file of files) {
     for (const statement of migrationStatements(readFileSync(new URL(file, dir), "utf8"))) {
@@ -29,12 +31,15 @@ function migrate(db: Database, files: readonly string[], dir: URL = MIGRATIONS):
 
 function withWeddingDate(seed: string): string {
   const column = "  wedding_month, guest_count_estimate,";
-  const value = "  '2026-11', 560,";
+  const value = "  '2027-11', 560,";
   expect(seed).toContain(column);
   expect(seed).toContain(value);
+  const redate = seed.indexOf(REDATE_TITLE);
+  expect(redate, "dev-seed.sql has no redate section").toBeGreaterThan(0);
   return seed
+    .slice(0, redate)
     .replace(column, "  wedding_date, guest_count_estimate,")
-    .replace(value, "  '2026-11-25', 560,");
+    .replace(value, "  '2027-11-24', 560,");
 }
 
 function seededDatabase(): Database {
@@ -68,6 +73,115 @@ describe("dev-seed.sql against the migrated schema", () => {
       >("SELECT tier, tier_source, tier_granted_by FROM weddings WHERE id = ?")
       .get(BOOTSTRAP_WEDDING_ID);
     expect(row).toEqual({ tier: "crimson", tier_source: "comp", tier_granted_by: "dev-seed" });
+  });
+});
+
+describe("dev-seed.sql over the dates the last seed wrote", () => {
+  const LAST_YEAR = [
+    ["catholic", "2026-10-31T10:00:00+11:00", "2026-10-31T13:00:00+11:00"],
+    ["kitchen-tea", "2026-11-20T16:00:00+11:00", "2026-11-20T18:00:00+11:00"],
+    ["mehendi", "2026-11-22T18:00:00+11:00", "2026-11-22T23:00:00+11:00"],
+    ["hindu", "2026-11-25T09:00:00+11:00", "2026-11-25T12:00:00+11:00"],
+    ["reception", "2026-11-28T18:00:00+11:00", "2026-11-28T23:00:00+11:00"],
+  ] as const;
+  const LAST_TASKS = [
+    [6, "2026-08-30"],
+    [9, "2026-09-15"],
+    [11, "2026-10-25"],
+    [13, "2026-11-11"],
+    [14, "2026-11-10"],
+    [15, "2026-11-20"],
+  ] as const;
+  const LAST_PAYMENTS = [
+    [2, "2026-10-25"],
+    [4, "2026-11-10"],
+    [9, "2026-11-20"],
+  ] as const;
+  const id = (prefix: string, n: number) =>
+    `${prefix}-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+  function lastYearDatabase(): Database {
+    const db = seededDatabase();
+    db.exec(
+      `UPDATE weddings SET wedding_month = '2026-11', rsvp_deadline = '2026-10-25' WHERE id = '${BOOTSTRAP_WEDDING_ID}';
+       UPDATE wedding_invite_customisations SET hero_subtitle = '25 November 2026 · Sydney' WHERE wedding_id = '${BOOTSTRAP_WEDDING_ID}';`,
+    );
+    for (const [slug, start, end] of LAST_YEAR) {
+      db.query("UPDATE events SET start_at = ?, end_at = ? WHERE slug = ?").run(start, end, slug);
+    }
+    for (const [n, due] of LAST_TASKS) {
+      db.query("UPDATE tasks SET due_at = ? WHERE id = ?").run(due, id("tsk_f7d3b1e0", n));
+    }
+    for (const [n, due] of LAST_PAYMENTS) {
+      db.query("UPDATE payments SET due_at = ? WHERE id = ?").run(due, id("pay_e2a1c0d4", n));
+    }
+    return db;
+  }
+
+  const datesOf = (db: Database) => ({
+    wedding: db
+      .query("SELECT wedding_month, rsvp_deadline FROM weddings WHERE id = ?")
+      .get(BOOTSTRAP_WEDDING_ID),
+    subtitle: db.query("SELECT hero_subtitle FROM wedding_invite_customisations").get(),
+    events: db.query("SELECT slug, start_at, end_at FROM events ORDER BY start_at").values(),
+    tasks: db.query("SELECT id, due_at FROM tasks WHERE due_at IS NOT NULL ORDER BY id").values(),
+    payments: db
+      .query("SELECT id, due_at FROM payments WHERE due_at IS NOT NULL ORDER BY id")
+      .values(),
+  });
+
+  const THIS_YEAR = {
+    wedding: { wedding_month: "2027-11", rsvp_deadline: "2027-10-24" },
+    subtitle: { hero_subtitle: "24 November 2027 · Sydney" },
+    events: [
+      ["catholic", "2027-10-30T10:00:00+11:00", "2027-10-30T13:00:00+11:00"],
+      ["kitchen-tea", "2027-11-19T16:00:00+11:00", "2027-11-19T18:00:00+11:00"],
+      ["mehendi", "2027-11-21T18:00:00+11:00", "2027-11-21T23:00:00+11:00"],
+      ["hindu", "2027-11-24T09:00:00+11:00", "2027-11-24T12:00:00+11:00"],
+      ["reception", "2027-11-27T18:00:00+11:00", "2027-11-27T23:00:00+11:00"],
+    ],
+    tasks: [
+      [id("tsk_f7d3b1e0", 6), "2027-08-29"],
+      [id("tsk_f7d3b1e0", 9), "2027-09-14"],
+      [id("tsk_f7d3b1e0", 11), "2027-10-24"],
+      [id("tsk_f7d3b1e0", 13), "2027-11-10"],
+      [id("tsk_f7d3b1e0", 14), "2027-11-09"],
+      [id("tsk_f7d3b1e0", 15), "2027-11-19"],
+    ],
+    payments: [
+      [id("pay_e2a1c0d4", 2), "2027-10-24"],
+      [id("pay_e2a1c0d4", 4), "2027-11-09"],
+      [id("pay_e2a1c0d4", 9), "2027-11-19"],
+    ],
+  };
+
+  it("moves every date to this year's, as a fresh database has them", () => {
+    const db = lastYearDatabase();
+    db.exec(readFileSync(SEED, "utf8"));
+    expect(datesOf(db)).toEqual(THIS_YEAR);
+    expect(datesOf(seededDatabase())).toEqual(THIS_YEAR);
+  });
+
+  it("leaves a date a tester changed, and moves the rest", () => {
+    const db = lastYearDatabase();
+    db.exec(
+      `UPDATE weddings SET rsvp_deadline = '2026-12-31';
+       UPDATE wedding_invite_customisations SET hero_subtitle = 'Soon';
+       UPDATE events SET end_at = '2026-11-28T23:30:00+11:00' WHERE slug = 'reception';
+       UPDATE tasks SET due_at = NULL WHERE id = '${id("tsk_f7d3b1e0", 6)}';
+       UPDATE payments SET due_at = '2026-12-01' WHERE id = '${id("pay_e2a1c0d4", 2)}';`,
+    );
+    db.exec(readFileSync(SEED, "utf8"));
+    expect(datesOf(db)).toEqual({
+      wedding: { wedding_month: "2027-11", rsvp_deadline: "2026-12-31" },
+      subtitle: { hero_subtitle: "Soon" },
+      events: [
+        ["reception", "2026-11-28T18:00:00+11:00", "2026-11-28T23:30:00+11:00"],
+        ...THIS_YEAR.events.slice(0, 4),
+      ],
+      tasks: THIS_YEAR.tasks.slice(1),
+      payments: [[id("pay_e2a1c0d4", 2), "2026-12-01"], ...THIS_YEAR.payments.slice(1)],
+    });
   });
 });
 

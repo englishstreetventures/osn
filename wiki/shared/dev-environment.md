@@ -11,7 +11,7 @@ related:
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
   - "[[ai-worker]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # Dev environment (cire + OSN identity)
@@ -389,6 +389,22 @@ a list, a search and a dashboard count all have enough rows to be honest. **No
 real guest's details are copied into dev** — the synthetic names, codes and
 dietary notes are invented and deterministic. The seed is `INSERT OR IGNORE`,
 so it never overwrites a row a tester changed.
+
+**Moving the sample wedding on.** Its dates are fixed, so once they pass, guests
+can no longer reply on dev. The seed's last section moves the dates of rows
+already in a database: each `UPDATE` matches the value the seed wrote before, so
+a date a tester changed stays. To move the wedding again:
+
+1. Add `REDATE_DAYS` (`seed/data/redate.ts`) to every date in `wedding.ts`,
+   `events.ts`, `tasks.ts` and `budget.ts`. It is 364, which keeps each weekday.
+   With any other shift, change it to match.
+2. Copy `heroSubtitle` in `customisations.ts` to `PREVIOUS_HERO_SUBTITLE`, then
+   write the new date in it.
+3. Move the dates in `cire/db/tests/seed/seed-applies.test.ts` and run
+   `seed:generate`. The next deploy to dev imports the file.
+
+A dev database that missed one move is not caught up by the next: it holds
+neither the old value nor the new.
 
 `cire/db/seed/dev-seed.sql` is generated: after editing anything under
 `cire/db/seed/data/`, run `bun run --cwd cire/db seed:generate` and commit the
