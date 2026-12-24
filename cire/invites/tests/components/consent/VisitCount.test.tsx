@@ -171,6 +171,10 @@ describe("the visit count", () => {
     ["the invite by its old address, encoded in the path", "/ana-ben%3Fcode=ANA-1234"],
     ["the invite by its old address, as another part", "/ana-ben/ana-1234"],
     ["any page, as the path", "/ANA-1234"],
+    ["the privacy notice, as a part after it", "/privacy/ana-1234"],
+    ["the privacy notice, as a part before it", "/ana-1234/privacy"],
+    ["the invite, as a part before it", "/ana-1234/cire/invite?slug=ana-ben"],
+    ["the gift list, as a part after it", "/cire/registry/ana-1234?slug=ana-ben"],
     ["any page, as the fragment", "/ana-ben#ana-1234"],
     ["any page, under a name every object has", "/cire/invite?constructor=ana-1234"],
   ])("adds no script on %s opened with a code in its address", (_page, address) => {
@@ -197,6 +201,15 @@ describe("the visit count", () => {
     Object.defineProperty(performance, "getEntriesByType", {
       configurable: true,
       value: () => [{ name: opened }],
+    });
+    render(() => <ConsentBanner />);
+    expect(scripts()).toEqual([]);
+  });
+
+  it("adds none on a page opened at an address with a password and no user name", () => {
+    Object.defineProperty(performance, "getEntriesByType", {
+      configurable: true,
+      value: () => [{ name: `${SITE.replace("://", "://:ana-1234@")}/ana-ben` }],
     });
     render(() => <ConsentBanner />);
     expect(scripts()).toEqual([]);
@@ -328,6 +341,18 @@ describe("the visit count", () => {
       writeConsentToDocument(makeConsentRecord(defaultGrants(), new Date()));
       hide(event);
       expect(running()).toBe(false);
+    },
+  );
+
+  it.each(["visibilitychange", "pagehide"] as const)(
+    "is left alone at %s once the banner has left the page",
+    (event) => {
+      render(() => <ConsentBanner />);
+      Reflect.set(window, "__cfBeacon", { token: TOKEN });
+      writeConsentToDocument(makeConsentRecord(defaultGrants(), new Date()));
+      cleanup();
+      hide(event);
+      expect(running()).toBe(true);
     },
   );
 

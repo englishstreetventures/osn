@@ -295,6 +295,20 @@ describe("refreshConsentFromDocument", () => {
     expect(needsConsentDecision()).toBe(true);
   });
 
+  it("reloads when the stored decision has gone after the Pinterest board ran", () => {
+    const reload = vi.fn();
+    seedConsentForTest({ pinterest: true, visits: true });
+    hydrateConsent();
+    noteGatedContentLoaded("pinterest", "pinterest");
+    setReloadPageForTest(reload);
+
+    resetConsentCookieOnly();
+    refreshConsentFromDocument();
+
+    expect(isCategoryGranted("pinterest")).toBe(false);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it("does nothing before the first hydration, which still holds the floor", () => {
     writeConsentToDocument(makeConsentRecord(allGrants(), new Date()));
     refreshConsentFromDocument();

@@ -29,6 +29,7 @@ import {
   noteGatedContentLoaded,
   refreshConsentFromDocument,
   rejectAllConsent,
+  resetConsentStoreForTest,
   saveConsent,
   saveShownConsent,
   setReloadPageForTest,
@@ -186,6 +187,18 @@ describe("counting visits, by what the browser holds", () => {
     });
   });
 
+  it.each([
+    { holds: "no grants", grants: undefined },
+    { holds: "a word for its grants", grants: "all" },
+    { holds: "a number for its grants", grants: 1 },
+  ])("is off, and keeps no refusal, for a current record with $holds", ({ grants }) => {
+    hold(stored({ grants }, {}));
+    hydrateConsent();
+    expect(isCategoryGranted("visits")).toBe(false);
+    expect(currentGrants()).toEqual(defaultGrants());
+    expect(markerSent()).toBe(0);
+  });
+
   it("is on, and asks, for a guest who holds only the moodboard's old `localStorage` answer", () => {
     localStorage.setItem("cire:pinterest-consent", "granted");
     hydrateConsent();
@@ -275,6 +288,20 @@ describe("keeping a refusal", () => {
     const marker = `${VISITS_OFF_COOKIE_NAME}=1; Path=/`;
     resetConsentForTest();
     document.cookie = marker;
+    hydrateConsent();
+    expect(isCategoryGranted("visits")).toBe(false);
+  });
+
+  it.each([
+    ["beside the refusal, once that has lapsed", () => seedConsentForTest({ visits: false })],
+    ["on its own", () => {}],
+  ])("holds on the page after one that found the marker %s", (_where, seed) => {
+    seed();
+    markOff();
+    hydrateConsent();
+
+    forgetRecord();
+    resetConsentStoreForTest();
     hydrateConsent();
     expect(isCategoryGranted("visits")).toBe(false);
   });

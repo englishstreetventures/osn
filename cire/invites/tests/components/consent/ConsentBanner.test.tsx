@@ -13,7 +13,7 @@ import {
   encodeConsentRecord,
   makeConsentRecord,
 } from "../../../src/lib/consent/record";
-import { consentPreferencesOpen } from "../../../src/lib/consent/store";
+import { consentPreferencesOpen, consentRecord } from "../../../src/lib/consent/store";
 import { resetConsentForTest, seedConsentForTest } from "../../test-support/consent";
 import { onSecureOriginWithJar } from "../../test-support/secure-origin";
 
@@ -205,6 +205,16 @@ describe("ConsentBanner as a dialog (every invite page)", () => {
     window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false }));
 
     expect(prompt()).not.toBeNull();
+  });
+
+  it("does not re-read the cookie on a restored page once it has left the page", () => {
+    render(() => <ConsentBanner />);
+    cleanup();
+    writeConsentToDocument(makeConsentRecord(defaultGrants(), new Date()));
+
+    fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+
+    expect(consentRecord()).toBeNull();
   });
 });
 
