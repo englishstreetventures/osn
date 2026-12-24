@@ -1276,6 +1276,27 @@ describe("D1 session routing at the entry points", () => {
       expect(await waiting()).toEqual(["wed_cron_gone"]);
     });
 
+    it("sends no second pass once sweep/stop is put during the first", async () => {
+      await DB.exec(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200) INSERT INTO ai_endings (wedding_id, profile_id, queued_at) SELECT 'wed_cron_more_' || i, '', 2 FROM n",
+      );
+      const bucket = memoryDeletionRecordBucket();
+      const calls: number[] = [];
+      const ai = {
+        endAccess: async ({ groups }: { groups: readonly string[] }) => {
+          calls.push(groups.length);
+          await bucket.put(SWEEP_STOP_KEY, "restore");
+          return { ok: true };
+        },
+      };
+      const logs = await captureLogs(() =>
+        runCron({ ...EXPECTED, AI: ai, DELETION_RECORDS: bucket }, undefined, HAND_BACK_CRON),
+      );
+      expect(calls).toEqual([200]);
+      expect(await waiting()).toHaveLength(1);
+      expect(logs).toContain("deletion sweeps stopped");
+    });
+
     describe.each([
       ["expected", EXPECTED, "wed_cron_ai_on", ["wed_cron_ai_on", "wed_cron_gone"]],
       ["not expected", {}, "wed_cron_ai_off", ["wed_cron_gone"]],
