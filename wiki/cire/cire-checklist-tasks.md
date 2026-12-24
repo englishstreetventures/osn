@@ -20,7 +20,7 @@ Phase 1 planning module ([[cire-platform-plan]] §4.1). Organisers keep a
 freeform list of tasks per wedding, which the portal sorts by due date: what is
 overdue, the next 30 days, what has no date, then a closed line per later month
 ([[#The page]]). A task has a due date, or a lead-time **bucket** (12 months
-out → day-of) that says roughly when. A couple can also seed the list from the
+out to day-of) that says roughly when. A couple can also seed the list from the
 **starter checklist**, whose due dates follow the wedding's month and events
 ([[#Starter checklist]]), and hand any task to as many people seated on the
 wedding as they like ([[#Assignees]]).
