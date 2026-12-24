@@ -30,7 +30,16 @@ interface Output {
 
 function run(command: string, args: readonly string[]): Output {
   const result = process.getBuiltinModule("node:child_process").spawnSync(command, [...args], {
-    env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" },
+    env: {
+      ...process.env,
+      GIT_NO_LAZY_FETCH: "1",
+      GIT_NO_REPLACE_OBJECTS: "1",
+      GIT_CONFIG_COUNT: "2",
+      GIT_CONFIG_KEY_0: "core.fsmonitor",
+      GIT_CONFIG_VALUE_0: "false",
+      GIT_CONFIG_KEY_1: "core.hooksPath",
+      GIT_CONFIG_VALUE_1: "/dev/null",
+    },
     maxBuffer: 32 * 1024 * 1024,
     timeout: 60_000,
   });
@@ -96,6 +105,7 @@ function install(): void {
       fs.writeFileSync(path, text);
     }
     fs.writeFileSync(join(root, version, "bunfig.toml"), "");
+    fs.writeFileSync(join(root, version, "tsconfig.json"), "{}\n");
     fs.writeFileSync(join(root, version, "commit"), `${commit}\n`);
     fs.symlinkSync(version, link);
     fs.renameSync(link, current);

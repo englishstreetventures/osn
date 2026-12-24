@@ -20,7 +20,7 @@
 
 root="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 pinned="$(tr -d '[:space:]' <"$root/.bun-version" 2>/dev/null)"
-[ -n "$pinned" ] || exit 0
+[ ! -L "$root/.bun-version" ] && [[ "$pinned" =~ ^[0-9][0-9A-Za-z.+-]{0,40}$ ]] || exit 0
 
 if ! running="$(bun --version 2>/dev/null)"; then
   echo "Bun is not on PATH. This repository pins Bun $pinned (.bun-version); no script or test here runs without it. The setup-osn skill covers installing it."

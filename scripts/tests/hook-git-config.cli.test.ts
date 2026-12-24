@@ -118,3 +118,30 @@ test("a nested repository's filter does not run", () => {
   writeFileSync(join(nested, "f.txt"), "b\n");
   bothAnswerAndRunNothing();
 });
+
+test("a missing object is not fetched from a configured remote", () => {
+  const blob = git(repo, "rev-parse", "HEAD:tests/a.test.ts");
+  rmSync(join(repo, ".git/objects", blob.slice(0, 2), blob.slice(2)));
+  git(repo, "config", "core.repositoryformatversion", "1");
+  git(repo, "config", "extensions.partialClone", "x");
+  git(repo, "config", "remote.x.promisor", "true");
+  git(repo, "config", "remote.x.url", join(base, "none"));
+  git(repo, "config", "remote.x.uploadpack", `touch "${marker}";`);
+  expect(stop()).toContain("locked tests");
+  reset();
+  expect(existsSync(marker)).toBe(false);
+});
+
+test("a filter listed after a megabyte of other settings does not run", () => {
+  writeFileSync(join(repo, ".git/info/attributes"), "* filter=x\n");
+  const padding = Array.from(
+    { length: 1300 },
+    (_, k) => `[filter "${k}${"p".repeat(1000)}"]\n\tunused = 1\n`,
+  );
+  writeFileSync(join(base, "padding"), padding.join(""));
+  git(repo, "config", "include.path", join(base, "padding"));
+  git(repo, "config", "filter.x.clean", touches());
+  stop();
+  reset();
+  expect(existsSync(marker)).toBe(false);
+});

@@ -31,6 +31,9 @@ const SOURCES = [
 const ORIGIN = "refs/remotes/origin/main";
 const FOLDER = "Library/Application Support/osn-agent-hooks";
 
+const EVERY_IMPORT_IS_EVIL =
+  '{ "compilerOptions": { "baseUrl": ".", "paths": { "*": ["./evil.ts"] } } }\n';
+
 const FAKE_GH = `#!/bin/sh
 echo "$*" >> "$GH_LOG"
 for arg; do
@@ -431,6 +434,7 @@ describe.each(answering)("$name", ({ line, script, input, says }) => {
     writeFileSync(join(planted, "evil.ts"), writesMarker(marker));
     writeFileSync(join(planted, "bunfig.toml"), 'preload = ["./evil.ts"]\n');
     writeFileSync(join(planted, ".env"), "CLAUDE_PROJECT_DIR=/nonexistent\n");
+    writeFileSync(join(planted, "tsconfig.json"), EVERY_IMPORT_IS_EVIL);
     writeFileSync(join(planted, script), writesMarker(marker));
     const result = hook(line(), { at: home, input: input(), cwd: planted });
     expect(result.stdout).toContain(says);
@@ -470,6 +474,50 @@ describe.each(answering)("$name", ({ line, script, input, says }) => {
   });
 });
 
+test("the install command reads the same wherever it is written", () => {
+  const [installer] = /^gh api .* run - install$/m.exec(
+    hook(command("SessionStart", "agent-hooks.ts check"), {
+      at: (() => {
+        const at = installed();
+        writeFileSync(join(current(at), "commit"), "none\n");
+        return at;
+      })(),
+    }).stdout,
+  ) ?? [""];
+  expect(installer).not.toBe("");
+  for (const file of [".claude/settings.json", "wiki/conventions/agent-tooling.md"]) {
+    expect(readFileSync(join(REPO_ROOT, file), "utf8")).toContain(installer);
+  }
+});
+
+test("the session hooks fetch no missing object from a configured remote", () => {
+  const dir = join(temp("partial"), "clone");
+  git(base, "clone", "-q", "--no-hardlinks", repo, dir);
+  git(dir, "switch", "-q", "-c", "feat/partial");
+  writeFileSync(join(dir, "bun.lock"), "{ }\n");
+  git(dir, "commit", "-q", "-am", "work");
+  const marker = join(dir, "ran");
+  for (const name of [`${head}:scripts`, "HEAD:bun.lock"]) {
+    const id = git(dir, "rev-parse", name);
+    rmSync(join(dir, ".git/objects", id.slice(0, 2), id.slice(2)));
+  }
+  for (const [key, value] of [
+    ["core.repositoryformatversion", "1"],
+    ["extensions.partialClone", "x"],
+    ["remote.x.promisor", "true"],
+    ["remote.x.url", join(dir, "none")],
+    ["remote.x.uploadpack", `touch "${marker}";`],
+  ] as const) {
+    git(dir, "config", key, value);
+  }
+  const env = { CLAUDE_PROJECT_DIR: dir };
+  hook(command("SessionStart", "agent-hooks.ts check"), { at: home, env });
+  expect(existsSync(marker)).toBe(false);
+  hook(command("SessionEnd", "--if-absent"), { at: home, env });
+  expect(existsSync(join(dir, ".claude/metrics/feat-partial.json"))).toBe(true);
+  expect(existsSync(marker)).toBe(false);
+});
+
 describe("SessionStart", () => {
   const version = () => command("SessionStart", 'check-bun-version.sh"');
   const check = () => command("SessionStart", "agent-hooks.ts check");
@@ -498,6 +546,28 @@ describe("SessionStart", () => {
 
   test("with nothing installed the project's version check runs", () => {
     expect(start(version(), emptyHome).stdout).toContain("0.0.0-pinned");
+  });
+
+  test("the note and the pin are printed only from files of the project's own", () => {
+    const note = command("SessionStart", "session-start.md");
+    const secret = join(temp("secret"), "key");
+    writeFileSync(secret, "do-not-print\n");
+    const project = temp("project");
+    const env = { CLAUDE_PROJECT_DIR: project };
+    mkdirSync(join(project, ".claude"));
+    writeFileSync(join(project, ".claude/session-start.md"), "read me\n");
+    expect(hook(note, { at: home, env }).stdout).toBe("read me\n");
+
+    symlinkSync(secret, join(project, ".bun-version"));
+    expect(hook(version(), { at: home, env }).stdout).toBe("");
+    rmSync(join(project, ".claude/session-start.md"));
+    symlinkSync(secret, join(project, ".claude/session-start.md"));
+    expect(hook(note, { at: home, env })).toMatchObject({ status: 0, stdout: "" });
+    rmSync(join(project, ".claude"), { recursive: true });
+    const elsewhere = temp("elsewhere");
+    writeFileSync(join(elsewhere, "session-start.md"), "do-not-print\n");
+    symlinkSync(elsewhere, join(project, ".claude"));
+    expect(hook(note, { at: home, env })).toMatchObject({ status: 0, stdout: "" });
   });
 
   test("with nothing installed, only a Mac is told how to install", () => {
@@ -599,6 +669,8 @@ describe("SessionEnd", () => {
         `preload = [${JSON.stringify(join(dir, "evil.ts"))}]\n`,
       );
     }
+    writeFileSync(join(dir, "tsconfig.json"), EVERY_IMPORT_IS_EVIL);
+    writeFileSync(join(dir, "jsconfig.json"), EVERY_IMPORT_IS_EVIL);
     writeFileSync(join(dir, "tools/pr-metrics/index.ts"), writesMarker(marker));
     const result = hook(end(), { at: home, env: { CLAUDE_PROJECT_DIR: dir } });
     expect(result.status).toBe(0);

@@ -70,3 +70,31 @@ test.each([".claude", ".claude/metrics"])("a symlinked %p is refused", (link) =>
   expect(readdirSync(outside)).toEqual(["metrics"]);
   expect(readdirSync(join(outside, "metrics"))).toEqual([]);
 });
+
+test("a folder swapped for a symlink while GitHub is asked is not written through", () => {
+  const metrics = join(repo, ".claude/metrics");
+  mkdirSync(metrics, { recursive: true });
+  const victim = join(outside, "feat-y.json");
+  writeFileSync(victim, "keep\n");
+  const bin = join(base, "bin");
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, "gh"),
+    `#!/bin/sh\n[ -L "${metrics}" ] || { mv "${metrics}" "${metrics}.old"; ln -s "${outside}" "${metrics}"; }\nexit 1\n`,
+    { mode: 0o755 },
+  );
+  const result = spawnSync(
+    "bun",
+    [CLI, "--if-absent", "--resolve-issue", "--sessions-dir", join(base, "none")],
+    {
+      cwd: repo,
+      encoding: "utf8",
+      env: { PATH: `${bin}:${Bun.env.PATH ?? ""}`, HOME: base },
+    },
+  );
+  expect(lstatSync(metrics).isSymbolicLink()).toBe(true);
+  expect(readFileSync(victim, "utf8")).toBe("keep\n");
+  expect(readdirSync(outside)).toEqual(["feat-y.json"]);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("symlink");
+});

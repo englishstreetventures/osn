@@ -1227,26 +1227,17 @@ export function decide(input: HookInput, io: GuardIo, projectDir: string): strin
 
 const fs = () => process.getBuiltinModule("node:fs");
 
-function quietGit(dir: string): NodeJS.ProcessEnv {
-  const listed = process
-    .getBuiltinModule("node:child_process")
-    .spawnSync(
-      "git",
-      ["-C", dir, "config", "--null", "--name-only", "--get-regexp", "^filter[.]"],
-      {
-        encoding: "utf8",
-        timeout: 5000,
-      },
-    );
-  const settings = [
-    ["core.fsmonitor", "false"],
-    ["core.hooksPath", "/dev/null"],
-    ...(listed.stdout ?? "")
-      .split("\0")
-      .filter((key) => /[.](?:clean|smudge|process|required)$/.test(key))
-      .map((key) => [key, key.endsWith(".required") ? "false" : ""]),
-  ];
-  const env: NodeJS.ProcessEnv = { ...process.env, GIT_CONFIG_COUNT: String(settings.length) };
+const QUIET: readonly (readonly [string, string])[] = [
+  ["core.fsmonitor", "false"],
+  ["core.hooksPath", "/dev/null"],
+];
+
+function gitEnv(settings: readonly (readonly [string, string])[]): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    GIT_NO_LAZY_FETCH: "1",
+    GIT_CONFIG_COUNT: String(settings.length),
+  };
   settings.forEach(([key, value], at) => {
     env[`GIT_CONFIG_KEY_${at}`] = key;
     env[`GIT_CONFIG_VALUE_${at}`] = value;
@@ -1254,7 +1245,25 @@ function quietGit(dir: string): NodeJS.ProcessEnv {
   return env;
 }
 
-function git(dir: string, args: readonly string[], env = process.env): string | null {
+function withoutFilters(dir: string): NodeJS.ProcessEnv | null {
+  const keys = "^filter[.].*[.](clean|smudge|process|required)$";
+  const listed = process
+    .getBuiltinModule("node:child_process")
+    .spawnSync("git", ["-C", dir, "config", "--null", "--name-only", "--get-regexp", keys], {
+      encoding: "utf8",
+      env: gitEnv(QUIET),
+      maxBuffer: 32 * 1024 * 1024,
+      timeout: 5000,
+    });
+  if (listed.error !== undefined || (listed.status !== 0 && listed.status !== 1)) return null;
+  const filters = listed.stdout
+    .split("\0")
+    .filter((key) => key !== "")
+    .map((key): [string, string] => [key, key.endsWith(".required") ? "false" : ""]);
+  return gitEnv([...QUIET, ...filters]);
+}
+
+function git(dir: string, args: readonly string[], env = gitEnv(QUIET)): string | null {
   const result = process
     .getBuiltinModule("node:child_process")
     .spawnSync("git", ["--no-optional-locks", "-C", dir, ...args], {
@@ -1276,6 +1285,8 @@ export const realIo: GuardIo = {
   },
   exists: (path) => fs().existsSync(path),
   changes: (dir, untracked) => {
+    const env = withoutFilters(dir);
+    if (env === null) return null;
     const status = git(
       dir,
       [
@@ -1286,7 +1297,7 @@ export const realIo: GuardIo = {
         "--ignore-submodules=all",
         untracked ? "--untracked-files=normal" : "--untracked-files=no",
       ],
-      quietGit(dir),
+      env,
     );
     return status === null ? null : status !== "";
   },

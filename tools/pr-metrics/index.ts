@@ -1422,15 +1422,24 @@ function symlinkedFolder(root: string): string | null {
   return null;
 }
 
-function writeCard(path: string, text: string): void {
+function writeCard(folder: string, name: string, text: string, expected: string | null): void {
   const fs = process.getBuiltinModule("node:fs");
-  const temporary = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  const from = process.cwd();
+  const temporary = `${name}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  fs.mkdirSync(folder, { recursive: true });
+  process.chdir(folder);
   try {
+    if (expected !== null && process.cwd() !== expected) {
+      process.stderr.write(`❌ pr-metrics: ${folder} is a symlink. Nothing was written.\n`);
+      process.exit(1);
+    }
     fs.writeFileSync(temporary, text, { flag: "wx" });
-    fs.renameSync(temporary, path);
+    fs.renameSync(temporary, name);
   } catch (error) {
     fs.rmSync(temporary, { force: true });
     throw error;
+  } finally {
+    process.chdir(from);
   }
 }
 
@@ -3355,8 +3364,16 @@ if (import.meta.main) {
   }
 
   if (existing === null || !sameApartFromGeneratedAt(existing, card)) {
-    require("node:fs").mkdirSync(outDir, { recursive: true });
-    writeCard(outPath, `${JSON.stringify(card, null, 2)}\n`);
+    const expected =
+      flag("out-dir") === null
+        ? `${process.getBuiltinModule("node:fs").realpathSync(root)}/.claude/metrics`
+        : null;
+    writeCard(
+      outDir,
+      outPath.slice(outDir.length + 1),
+      `${JSON.stringify(card, null, 2)}\n`,
+      expected,
+    );
   }
 
   if (records.length === 0) {

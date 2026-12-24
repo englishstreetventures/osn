@@ -31,7 +31,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cat \"${CLAUDE_PROJECT_DIR:-.}/.claude/session-start.md\" 2>/dev/null || true",
+            "command": "{ p=$(cd \"${CLAUDE_PROJECT_DIR:-.}\" && pwd -P) && cd -P \"$p/.claude\" && [ \"$(pwd -P)\" = \"$p/.claude\" ] && [ ! -L session-start.md ] && cat session-start.md; } 2>/dev/null || true",
             "timeout": 5
           },
           {
@@ -41,7 +41,7 @@
           },
           {
             "type": "command",
-            "command": "p=\"${CLAUDE_PROJECT_DIR:-.}\"; h=~/\"Library/Application Support/osn-agent-hooks\"; i=\"Only the owner installs, in their own terminal; an agent must not: gh api -H 'Accept: application/vnd.github.raw' 'repos/englishstreetventures/osn/contents/scripts/agent-hooks.ts?ref=refs/heads/main' | bun --no-env-file --no-install --config=/dev/null run - install\"; if [ -d \"$h\" ]; then m=; for f in agent-guard.ts stop-check.ts check-bun-version.sh agent-hooks.ts pr-metrics/index.ts pr-metrics/format.ts bunfig.toml commit; do [ -f \"$h/current/$f\" ] || m=\"$m $f\"; done; if [ -n \"$m\" ]; then echo \"The installed copy of the agent hooks lacks$m, so those hooks do nothing. $i\"; else p=$(cd \"$p\" && pwd) && cd -P \"$h/current\" && BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file --no-install --config=bunfig.toml agent-hooks.ts check \"$p\"; fi; elif [ \"$(uname)\" = Darwin ]; then echo \"The agent hooks have no installed copy on this Mac, so they run from this repository's git refs. $i\"; fi 2>/dev/null || true",
+            "command": "p=\"${CLAUDE_PROJECT_DIR:-.}\"; h=~/\"Library/Application Support/osn-agent-hooks\"; i=\"Only the owner installs, in their own terminal; an agent must not: gh api -H 'Accept: application/vnd.github.raw' 'repos/englishstreetventures/osn/contents/scripts/agent-hooks.ts?ref=refs/heads/main' | bun --no-env-file --no-install --config=/dev/null run - install\"; if [ -d \"$h\" ]; then m=; for f in agent-guard.ts stop-check.ts check-bun-version.sh agent-hooks.ts pr-metrics/index.ts pr-metrics/format.ts bunfig.toml tsconfig.json commit; do [ -f \"$h/current/$f\" ] || m=\"$m $f\"; done; if [ -n \"$m\" ]; then echo \"The installed copy of the agent hooks lacks$m, so those hooks do nothing. $i\"; else p=$(cd \"$p\" && pwd) && cd -P \"$h/current\" && BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file --no-install --config=bunfig.toml agent-hooks.ts check \"$p\"; fi; elif [ \"$(uname)\" = Darwin ]; then echo \"The agent hooks have no installed copy on this Mac, so they run from this repository's git refs. $i\"; fi 2>/dev/null || true",
             "timeout": 5
           }
         ]
@@ -53,7 +53,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "h=~/\"Library/Application Support/osn-agent-hooks\"; if [ -z \"$AGENT_GUARD_REF\" ] && [ -d \"$h\" ]; then cd -P \"$h/current\" 2>/dev/null && BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file --no-install --config=bunfig.toml agent-guard.ts || cat >/dev/null; exit 0; fi; r=\"${AGENT_GUARD_REF:-refs/remotes/origin/main}\"; p=\"${CLAUDE_PROJECT_DIR:-.}\"; d=$(mktemp -d) || { cat >/dev/null; exit 0; }; trap 'rm -rf \"$d\"' EXIT; GIT_NO_REPLACE_OBJECTS=1 git -C \"$p\" cat-file blob \"${r}:scripts/agent-guard.ts\" > \"$d/g.ts\" 2>/dev/null && : > \"$d/empty.toml\" && cd \"$d\" && bun --no-env-file --no-install --config=\"$d/empty.toml\" \"$d/g.ts\" || { cat >/dev/null; true; }",
+            "command": "h=~/\"Library/Application Support/osn-agent-hooks\"; if [ -z \"$AGENT_GUARD_REF\" ] && [ -d \"$h\" ]; then cd -P \"$h/current\" 2>/dev/null && BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file --no-install --config=bunfig.toml agent-guard.ts || cat >/dev/null; exit 0; fi; r=\"${AGENT_GUARD_REF:-refs/remotes/origin/main}\"; p=\"${CLAUDE_PROJECT_DIR:-.}\"; d=$(mktemp -d) || { cat >/dev/null; exit 0; }; trap 'rm -rf \"$d\"' EXIT; GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1 git -C \"$p\" cat-file blob \"${r}:scripts/agent-guard.ts\" > \"$d/g.ts\" 2>/dev/null && : > \"$d/empty.toml\" && cd \"$d\" && bun --no-env-file --no-install --config=\"$d/empty.toml\" \"$d/g.ts\" || { cat >/dev/null; true; }",
             "timeout": 10
           }
         ]
@@ -63,7 +63,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "h=~/\"Library/Application Support/osn-agent-hooks\"; if [ -z \"$AGENT_GUARD_REF\" ] && [ -d \"$h\" ]; then cd -P \"$h/current\" 2>/dev/null && BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file --no-install --config=bunfig.toml agent-guard.ts || cat >/dev/null; exit 0; fi; r=\"${AGENT_GUARD_REF:-refs/remotes/origin/main}\"; p=\"${CLAUDE_PROJECT_DIR:-.}\"; d=$(mktemp -d) || { cat >/dev/null; exit 0; }; trap 'rm -rf \"$d\"' EXIT; GIT_NO_REPLACE_OBJECTS=1 git -C \"$p\" cat-file blob \"${r}:scripts/agent-guard.ts\" > \"$d/g.ts\" 2>/dev/null && : > \"$d/empty.toml\" && cd \"$d\" && bun --no-env-file --no-install --config=\"$d/empty.toml\" \"$d/g.ts\" || { cat >/dev/null; true; }",
+            "command": "h=~/\"Library/Application Support/osn-agent-hooks\"; if [ -z \"$AGENT_GUARD_REF\" ] && [ -d \"$h\" ]; then cd -P \"$h/current\" 2>/dev/null && BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file --no-install --config=bunfig.toml agent-guard.ts || cat >/dev/null; exit 0; fi; r=\"${AGENT_GUARD_REF:-refs/remotes/origin/main}\"; p=\"${CLAUDE_PROJECT_DIR:-.}\"; d=$(mktemp -d) || { cat >/dev/null; exit 0; }; trap 'rm -rf \"$d\"' EXIT; GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1 git -C \"$p\" cat-file blob \"${r}:scripts/agent-guard.ts\" > \"$d/g.ts\" 2>/dev/null && : > \"$d/empty.toml\" && cd \"$d\" && bun --no-env-file --no-install --config=\"$d/empty.toml\" \"$d/g.ts\" || { cat >/dev/null; true; }",
             "timeout": 10
           }
         ]
@@ -73,7 +73,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "h=~/\"Library/Application Support/osn-agent-hooks\"; if [ -z \"$AGENT_GUARD_REF\" ] && [ -d \"$h\" ]; then cd -P \"$h/current\" 2>/dev/null && BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file --no-install --config=bunfig.toml agent-guard.ts || cat >/dev/null; exit 0; fi; r=\"${AGENT_GUARD_REF:-refs/remotes/origin/main}\"; p=\"${CLAUDE_PROJECT_DIR:-.}\"; d=$(mktemp -d) || { cat >/dev/null; exit 0; }; trap 'rm -rf \"$d\"' EXIT; GIT_NO_REPLACE_OBJECTS=1 git -C \"$p\" cat-file blob \"${r}:scripts/agent-guard.ts\" > \"$d/g.ts\" 2>/dev/null && : > \"$d/empty.toml\" && cd \"$d\" && bun --no-env-file --no-install --config=\"$d/empty.toml\" \"$d/g.ts\" || { cat >/dev/null; true; }",
+            "command": "h=~/\"Library/Application Support/osn-agent-hooks\"; if [ -z \"$AGENT_GUARD_REF\" ] && [ -d \"$h\" ]; then cd -P \"$h/current\" 2>/dev/null && BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file --no-install --config=bunfig.toml agent-guard.ts || cat >/dev/null; exit 0; fi; r=\"${AGENT_GUARD_REF:-refs/remotes/origin/main}\"; p=\"${CLAUDE_PROJECT_DIR:-.}\"; d=$(mktemp -d) || { cat >/dev/null; exit 0; }; trap 'rm -rf \"$d\"' EXIT; GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1 git -C \"$p\" cat-file blob \"${r}:scripts/agent-guard.ts\" > \"$d/g.ts\" 2>/dev/null && : > \"$d/empty.toml\" && cd \"$d\" && bun --no-env-file --no-install --config=\"$d/empty.toml\" \"$d/g.ts\" || { cat >/dev/null; true; }",
             "timeout": 10
           }
         ]
@@ -83,7 +83,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "h=~/\"Library/Application Support/osn-agent-hooks\"; if [ -z \"$AGENT_GUARD_REF\" ] && [ -d \"$h\" ]; then cd -P \"$h/current\" 2>/dev/null && BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file --no-install --config=bunfig.toml agent-guard.ts || cat >/dev/null; exit 0; fi; r=\"${AGENT_GUARD_REF:-refs/remotes/origin/main}\"; p=\"${CLAUDE_PROJECT_DIR:-.}\"; d=$(mktemp -d) || { cat >/dev/null; exit 0; }; trap 'rm -rf \"$d\"' EXIT; GIT_NO_REPLACE_OBJECTS=1 git -C \"$p\" cat-file blob \"${r}:scripts/agent-guard.ts\" > \"$d/g.ts\" 2>/dev/null && : > \"$d/empty.toml\" && cd \"$d\" && bun --no-env-file --no-install --config=\"$d/empty.toml\" \"$d/g.ts\" || { cat >/dev/null; true; }",
+            "command": "h=~/\"Library/Application Support/osn-agent-hooks\"; if [ -z \"$AGENT_GUARD_REF\" ] && [ -d \"$h\" ]; then cd -P \"$h/current\" 2>/dev/null && BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file --no-install --config=bunfig.toml agent-guard.ts || cat >/dev/null; exit 0; fi; r=\"${AGENT_GUARD_REF:-refs/remotes/origin/main}\"; p=\"${CLAUDE_PROJECT_DIR:-.}\"; d=$(mktemp -d) || { cat >/dev/null; exit 0; }; trap 'rm -rf \"$d\"' EXIT; GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1 git -C \"$p\" cat-file blob \"${r}:scripts/agent-guard.ts\" > \"$d/g.ts\" 2>/dev/null && : > \"$d/empty.toml\" && cd \"$d\" && bun --no-env-file --no-install --config=\"$d/empty.toml\" \"$d/g.ts\" || { cat >/dev/null; true; }",
             "timeout": 10
           }
         ]
@@ -95,7 +95,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "h=~/\"Library/Application Support/osn-agent-hooks\"; cd \"${CLAUDE_PROJECT_DIR:-.}\" && if [ -d \"$h\" ]; then BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file --no-install --config=\"$h/current/bunfig.toml\" \"$h/current/pr-metrics/index.ts\" --if-absent --resolve-issue; else bun run --cwd tools/pr-metrics card -- --if-absent --resolve-issue; fi >/dev/null 2>&1 || true",
+            "command": "h=~/\"Library/Application Support/osn-agent-hooks\"; cd \"${CLAUDE_PROJECT_DIR:-.}\" && if [ -d \"$h\" ]; then GIT_NO_LAZY_FETCH=1 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file --no-install --config=\"$h/current/bunfig.toml\" --tsconfig-override=\"$h/current/tsconfig.json\" \"$h/current/pr-metrics/index.ts\" --if-absent --resolve-issue; else bun run --cwd tools/pr-metrics card -- --if-absent --resolve-issue; fi >/dev/null 2>&1 || true",
             "timeout": 60
           }
         ]
@@ -106,7 +106,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "h=~/\"Library/Application Support/osn-agent-hooks\"; if [ -z \"$AGENT_GUARD_REF\" ] && [ -d \"$h\" ]; then cd -P \"$h/current\" 2>/dev/null && BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file --no-install --config=bunfig.toml stop-check.ts || cat >/dev/null; exit 0; fi; r=\"${AGENT_GUARD_REF:-refs/remotes/origin/main}\"; p=\"${CLAUDE_PROJECT_DIR:-.}\"; d=$(mktemp -d) || { cat >/dev/null; exit 0; }; trap 'rm -rf \"$d\"' EXIT; GIT_NO_REPLACE_OBJECTS=1 git -C \"$p\" cat-file blob \"${r}:scripts/stop-check.ts\" > \"$d/s.ts\" 2>/dev/null && : > \"$d/empty.toml\" && cd \"$d\" && bun --no-env-file --no-install --config=\"$d/empty.toml\" \"$d/s.ts\" || { cat >/dev/null; true; }",
+            "command": "h=~/\"Library/Application Support/osn-agent-hooks\"; if [ -z \"$AGENT_GUARD_REF\" ] && [ -d \"$h\" ]; then cd -P \"$h/current\" 2>/dev/null && BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file --no-install --config=bunfig.toml stop-check.ts || cat >/dev/null; exit 0; fi; r=\"${AGENT_GUARD_REF:-refs/remotes/origin/main}\"; p=\"${CLAUDE_PROJECT_DIR:-.}\"; d=$(mktemp -d) || { cat >/dev/null; exit 0; }; trap 'rm -rf \"$d\"' EXIT; GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1 git -C \"$p\" cat-file blob \"${r}:scripts/stop-check.ts\" > \"$d/s.ts\" 2>/dev/null && : > \"$d/empty.toml\" && cd \"$d\" && bun --no-env-file --no-install --config=\"$d/empty.toml\" \"$d/s.ts\" || { cat >/dev/null; true; }",
             "timeout": 300
           }
         ]
@@ -117,7 +117,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "h=~/\"Library/Application Support/osn-agent-hooks\"; if [ -z \"$AGENT_GUARD_REF\" ] && [ -d \"$h\" ]; then cd -P \"$h/current\" 2>/dev/null && BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file --no-install --config=bunfig.toml stop-check.ts || cat >/dev/null; exit 0; fi; r=\"${AGENT_GUARD_REF:-refs/remotes/origin/main}\"; p=\"${CLAUDE_PROJECT_DIR:-.}\"; d=$(mktemp -d) || { cat >/dev/null; exit 0; }; trap 'rm -rf \"$d\"' EXIT; GIT_NO_REPLACE_OBJECTS=1 git -C \"$p\" cat-file blob \"${r}:scripts/stop-check.ts\" > \"$d/s.ts\" 2>/dev/null && : > \"$d/empty.toml\" && cd \"$d\" && bun --no-env-file --no-install --config=\"$d/empty.toml\" \"$d/s.ts\" || { cat >/dev/null; true; }",
+            "command": "h=~/\"Library/Application Support/osn-agent-hooks\"; if [ -z \"$AGENT_GUARD_REF\" ] && [ -d \"$h\" ]; then cd -P \"$h/current\" 2>/dev/null && BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file --no-install --config=bunfig.toml stop-check.ts || cat >/dev/null; exit 0; fi; r=\"${AGENT_GUARD_REF:-refs/remotes/origin/main}\"; p=\"${CLAUDE_PROJECT_DIR:-.}\"; d=$(mktemp -d) || { cat >/dev/null; exit 0; }; trap 'rm -rf \"$d\"' EXIT; GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1 git -C \"$p\" cat-file blob \"${r}:scripts/stop-check.ts\" > \"$d/s.ts\" 2>/dev/null && : > \"$d/empty.toml\" && cd \"$d\" && bun --no-env-file --no-install --config=\"$d/empty.toml\" \"$d/s.ts\" || { cat >/dev/null; true; }",
             "timeout": 300
           }
         ]
