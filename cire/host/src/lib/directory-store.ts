@@ -147,11 +147,11 @@ export function beginDirectoryRead(
     setLeft(
       (places) => new Map([...places].filter(([place]) => !brought.has(place) || leftSince(place))),
     );
-    const written = untrack(sent);
+    const sentNow = untrack(sent);
     return listings.map((l) => {
       const place = placeOf(weddingId, l.id);
       if (leftSince(place)) return { ...l, inWedding: false, enquired: false };
-      if (written.has(place) && written.get(place) !== sentBefore.get(place))
+      if (sentNow.has(place) && sentNow.get(place) !== sentBefore.get(place))
         return { ...l, inWedding: true, enquired: true };
       return l;
     });

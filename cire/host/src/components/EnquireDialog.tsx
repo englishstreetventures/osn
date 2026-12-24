@@ -16,6 +16,7 @@ import {
   type EnquiryReach,
   type EnquirySharing,
   fetchEnquiryReach,
+  movedWords,
   openEnquiry,
   waitToSend,
 } from "../lib/enquiries-api";
@@ -53,6 +54,8 @@ interface EnquireDialogProps {
   onInWedding?: (directoryVendorId: string) => void;
   onClose: () => void;
 }
+
+const BY_EMAIL_LINE = "This vendor replies by email and will receive your email address.";
 
 export default function EnquireDialog(props: EnquireDialogProps) {
   const { authFetch } = useAuth();
@@ -109,10 +112,9 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   const sharing = () => (enquired() === null && canReceive() ? told() : undefined);
   const noticeId = createUniqueId();
 
-  const byEmailLine = "This vendor replies by email and will receive your email address.";
+  const waitId = createUniqueId();
+
   const notice = (): string | null => {
-    const wait = mustWait();
-    if (wait !== null) return repliesByEmail() ? `${wait} ${byEmailLine}` : wait;
     if (enquired() === "stands") {
       return "You've already enquired with this vendor. Find it under Enquiries.";
     }
@@ -131,7 +133,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
     }
     if (checkFirst() === "details") lines.push("You can now choose what this vendor will get.");
     if (repliesByEmail()) {
-      lines.push(byEmailLine);
+      lines.push(BY_EMAIL_LINE);
     }
     if (checkFirst() || refusedForEmail()) lines.push("Send again to go ahead.");
     return lines.length > 0 ? lines.join(" ") : null;
@@ -235,7 +237,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         toast.error("Nothing was sent: this vendor still replies by email.");
       } else {
         haptic("commit");
-        toast.success(moving ? "Your enquiry is now a conversation in Cire" : "Enquiry sent");
+        toast.success(moving ? movedWords(item) : "Enquiry sent");
       }
       if (!here.open) return;
       setMessage("");
@@ -259,6 +261,10 @@ export default function EnquireDialog(props: EnquireDialogProps) {
           areaBox?.focus();
         } else if (waitToSend(err) !== null) {
           setMustWait(waitToSend(err));
+          if (refusedForEmail()) {
+            setReach((now) => Object.assign({ canReceive: true }, now, { repliesByEmail: true }));
+            setRefusedForEmail(false);
+          }
         } else {
           toast.error(enquiryErrorMessage(err));
         }
@@ -295,7 +301,11 @@ export default function EnquireDialog(props: EnquireDialogProps) {
           <Textarea
             {...field}
             aria-describedby={
-              [notice() ? noticeId : undefined, field["aria-describedby"]]
+              [
+                notice() ? noticeId : undefined,
+                mustWait() ? waitId : undefined,
+                field["aria-describedby"],
+              ]
                 .filter(Boolean)
                 .join(" ") || undefined
             }
@@ -338,8 +348,16 @@ export default function EnquireDialog(props: EnquireDialogProps) {
             tone="info"
             size="sm"
             id={noticeId}
-            alert={refusedForEmail() || checkFirst() !== null || foundSent() || mustWait() !== null}
+            alert={refusedForEmail() || checkFirst() !== null || foundSent()}
           >
+            {line()}
+          </Notice>
+        )}
+      </Show>
+
+      <Show when={mustWait()}>
+        {(line) => (
+          <Notice tone="info" size="sm" id={waitId} alert>
             {line()}
           </Notice>
         )}

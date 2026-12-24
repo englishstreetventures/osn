@@ -29,6 +29,7 @@ import { createDayClock } from "../lib/day-clock";
 import { ensureEvents, eventsAccessor, eventsFailedAccessor } from "../lib/events-store";
 import type { InAppLink } from "../lib/link-click";
 import { isModuleLocked, moduleDef, vendorListOpen } from "../lib/module-nav";
+import { keepFocusThrough } from "../lib/panel-focus";
 import { railCard } from "../lib/rail-card";
 import { railCounts } from "../lib/rail-counts";
 import {
@@ -422,6 +423,11 @@ export default function ModuleShell(props: ModuleShellProps) {
   }
 
   const listLocked = () => !vendorListOpen(props.tier);
+  keepFocusThrough(
+    listLocked,
+    () => panelEl,
+    () => frameEl,
+  );
 
   const moneyGiftsLink = (): InAppLink | undefined =>
     isModuleLocked("registry", props.tier)
@@ -745,8 +751,8 @@ export default function ModuleShell(props: ModuleShellProps) {
                     }
                   >
                     <Notice tone="danger" alert class="mb-6">
-                      Couldn't load your wedding's currency, so quotes can't be shown or added.
-                      Refresh to try again.
+                      Couldn't load your wedding's currency, so quotes can't be shown
+                      {listLocked() ? "" : " or added"}. Refresh to try again.
                     </Notice>
                   </Show>
                   <Show when={active() === "index" && listLocked()}>

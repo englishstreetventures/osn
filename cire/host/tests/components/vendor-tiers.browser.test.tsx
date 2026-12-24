@@ -61,8 +61,10 @@ const BY_EMAIL = enquiryRow({
 
 let send: () => Response;
 let move: () => Response;
+let firstMessageId: string;
 
 beforeEach(() => {
+  firstMessageId = "a";
   const root = document.documentElement;
   root.style.setProperty("--font-ui", 'system-ui, -apple-system, "Segoe UI", sans-serif');
   root.style.setProperty("--font-flair", '"Iowan Old Style", Palatino, Georgia, serif');
@@ -94,7 +96,7 @@ beforeEach(() => {
       return json({
         messages: [
           {
-            id: "a",
+            id: firstMessageId,
             side: "couple",
             mine: true,
             senderName: null,
@@ -139,8 +141,15 @@ const settle = () =>
       )
       .map((a) => a.finished.catch(() => undefined)),
   );
-async function picture(state: string, { viewport, theme }: Look) {
+const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+const atRest = async () => {
+  await frame();
+  await frame();
+  await waitFor(() => expect(screen.getByRole("tabpanel", { hidden: true }).style.height).toBe(""));
   await settle();
+};
+async function picture(state: string, { viewport, theme }: Look) {
+  await atRest();
   const root = document.documentElement;
   expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
   await page.screenshot({
@@ -267,12 +276,30 @@ describe.each(LOOKS)("vendors on Ivory, $viewport.name $theme", (look) => {
     await userEvent.click(await screen.findByRole("button", { name: /^Rosewood Barn/ }));
     const button = await screen.findByRole("button", { name: "Move to a conversation" });
     expectRead(button, screen.getByText("Rosewood Barn now takes enquiries in Cire."));
-    button.scrollIntoView({ block: "center" });
+    await atRest();
+    expect(onScreen(button)).toBe(true);
     await picture("move-offer", look);
     await userEvent.click(button);
     const reply = await screen.findByRole("textbox");
     await waitFor(() => expect(document.activeElement).toBe(reply));
     await picture("moved", look);
+  });
+
+  it("says the vendor has the message when the conversation is still to open", async () => {
+    const waiting = { ...BY_EMAIL, routing: "thread", zapChatId: null };
+    move = () => json({ enquiry: waiting, created: false }, 201);
+    firstMessageId = "pending";
+    await open(look, { sub: "enquiries" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Rosewood Barn/ }));
+    const button = await screen.findByRole("button", { name: "Move to a conversation" });
+    await atRest();
+    await userEvent.click(button);
+    const note = await screen.findByText(/^We've emailed your message to Rosewood Barn\./);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    expectRead(note);
+    expect(onScreen(note)).toBe(true);
+    await picture("moved-waiting", look);
   });
 });
 

@@ -80,18 +80,20 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
     !props.ended &&
     props.enquiry.zapChatId === null &&
     props.messages.every((m) => m.id === "pending");
+  const wentByEmail = () => props.enquiry.emailedUnclaimed || props.enquiry.emailed;
   const [refusedAsWaiting, setRefusedAsWaiting] = createSignal(false);
   const waitingNote = () => {
     const { vendorName, emailedUnclaimed } = props.enquiry;
-    const [waits, writeAgain] = emailedUnclaimed
+    const [waits, writeAgain] = wentByEmail()
       ? [
           `We've emailed your message to ${vendorName}.`,
-          "You can write again here once they join Cire.",
+          emailedUnclaimed
+            ? "You can write again here once they join Cire."
+            : "You can write again here once the conversation opens, usually within a day.",
         ]
       : [`Your message hasn't reached ${vendorName} yet.`, "You can write again once it has."];
     return props.canEdit ? `${waits} ${writeAgain}` : waits;
   };
-  const wentByEmail = () => props.enquiry.emailedUnclaimed || (byEmail() && props.enquiry.emailed);
   const messages = () =>
     props.messages.map((m): MessageThreadItem => ({
       id: m.id,

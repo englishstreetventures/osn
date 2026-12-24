@@ -2213,16 +2213,18 @@ three tabs, so an address means one place whatever the plan.
   "Included with Crimson", the title in the display face, one sentence in
   `--text-muted`, and for an owner a `quiet` `sm` "Upgrade to Crimson" that opens
   `UpgradeDialog`. The title is an `h3` here, since the page's outline reads it.
-  A co-host sees the words and no button. When the plan rises while focus is on
-  the card, the panel that now holds the list takes it.
+  A co-host sees the words and no button. When the plan rises or falls and takes
+  away what held the focus, the panel takes it (`keepFocusThrough`), and focus
+  that was elsewhere stays there. An open composer goes with the list.
 - **Browse offers Enquire where it offers "Add to wedding" on Crimson**
   (`ListingEnquiry`), as the card's one `primary` button, `sm` on the card and
   `md` in the listing's dialog. A listing the wedding has written to shows a
-  `neutral` `Chip`, "Enquired", and a `link`, "See your enquiry", to Enquiries,
-  whose heading takes the focus. The chip is neutral because the listing does
-  not know whether the enquiry is open, quoted or closed. A listing that is on
-  the stored list but was never written to still offers Enquire. A co-host who
-  can only look sees "Enquired" and the link, and no Enquire.
+  `neutral` `Chip`, "Enquired", and a `link`, "See your enquiry", to Enquiries;
+  the module's heading, "Vendors", takes the focus. The chip is neutral because
+  the listing does not know whether the enquiry is open, quoted or closed. A
+  listing that is on the stored list but was never written to still offers
+  Enquire. A co-host who can only look sees "Enquired" and the link, and no
+  Enquire.
 - **A quote in a thread shows its figure and no "Add to budget"**, and nothing
   about the budget is read or said.
 
@@ -2333,27 +2335,33 @@ choice):
   the vendor answers. It is on every plan, for an owner or editor, on an open
   enquiry. The button reads "Moving…" while the move is out and stays
   focusable (`aria-disabled`). After it, a toast says the enquiry is now a
-  conversation and the reply box takes the focus the button held; or the same
-  notice says "Nothing changed: this vendor still replies by email." as an
-  `alert`, and takes the focus itself. An enquiry the wedding no longer has
-  closes, a toast says so, and focus goes to the list.
+  conversation and the reply box takes the focus the button held. Where the
+  conversation is still to open, the toast says "Your enquiry moves to a
+  conversation in Cire, usually within a day" and the waiting note below stands
+  in the box's place. Or the same notice says "Nothing changed: this vendor
+  still replies by email.", as an `alert` only as the answer lands on the open
+  thread, and takes the focus itself. An enquiry the wedding no longer has
+  closes, a toast says so, focus goes to the list, and Browse offers Enquire on
+  its listing again.
 - **A first message still waiting for its vendor** has an `info` `Notice` at
   `sm` in place of the reply box, never `alert`: "Your message hasn't reached
   Rosewood Barn yet. You can write again once it has." Where the message went
   by email to a listing nobody has claimed (`emailedUnclaimed`), it reads
   "We've emailed your message to Rosewood Barn. You can write again here once
-  they join Cire." instead, and the message is not called undelivered. A
-  co-host who can only look sees the first sentence alone. The box is back once
-  the conversation opens. When a send finds out that the vendor is still to get the first
-  message, the same notice is an `alert` under the box, with no toast, and the
-  box keeps the words.
+  they join Cire." instead. Where the message went by email and its
+  conversation is still to open, as after a move, the second sentence is "You
+  can write again here once the conversation opens, usually within a day."
+  Neither message is called undelivered. A co-host who can only look sees the
+  first sentence alone. The box is back once the conversation opens. When a send
+  finds out that the vendor is still to get the first message, the same notice
+  is an `alert` under the box, with no toast, and the box keeps the words.
 - **A conversation that has ended** has no messages, no reply box and no "No
   messages yet". An `info` `Notice` at `sm` stands in their place and says why;
   the couple's adds that the vendor's contact details are still on the listing.
   When a send finds out that it has ended, that notice is an `alert` with no
   toast beside it, and it takes the focus the box held.
 - **The composer says how a vendor replies before the couple sends.**
-  `EnquireDialog` draws at most one `Notice` at `sm`, `info`, directly above
+  `EnquireDialog` draws one `Notice` at `sm`, `info`, directly above
   Send and Cancel: the read that decides it answers after the dialog opens, and
   a line there moves only the buttons, never the box being typed in. "This
   vendor replies by email and will receive your email address." names the
@@ -2362,10 +2370,11 @@ choice):
   and no toast repeats it: a vendor that now replies by email and events that
   changed add "Send again to go ahead.", and an enquiry a co-host sent first
   points to Enquiries and keeps the couple's words in the box. A send that must
-  wait says why and when the next can go, on the reader's own clock and rounded
-  up to the minute: "You've sent 20 enquiries in the last 24 hours. You can send
+  wait has a `Notice` of its own under that one, there only while the refusal
+  stands, so it is announced and the email line stays as it was. It says why and
+  when the next can go, on the reader's own clock and rounded up to the minute: "You've sent 20 enquiries in the last 24 hours. You can send
   the next one today at 4:20 pm.", "It's too soon to write to this vendor again.
-  You can send your enquiry tomorrow at 9:05 am." It stays `info`: nothing broke.
+  You can send your enquiry tomorrow at 9:05 am." It is `info`: nothing broke.
   The words stay in the box, Send stays on and holds the focus, and the dialog
   scrolls so that the notice and Send both show. A vendor that
   can't take an enquiry turns off the box and Send, and the notice says why.

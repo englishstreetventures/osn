@@ -217,6 +217,12 @@ export async function moveEnquiry(
   return ((await res.json()) as { enquiry: MovedEnquiry }).enquiry;
 }
 
+/** What a move that worked tells the couple: that they can talk now, or that it opens later. */
+export const movedWords = (enquiry: Pick<EnquiryListItem, "zapChatId">): string =>
+  enquiry.zapChatId
+    ? "Your enquiry is now a conversation in Cire"
+    : "Your enquiry moves to a conversation in Cire, usually within a day";
+
 /** Send a reply. A reply sent again under the `key` it failed with is stored once. */
 export async function replyEnquiry(
   authFetch: AuthFetch,

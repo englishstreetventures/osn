@@ -233,7 +233,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
   const enquired = (listing: BrowseListing) =>
     listing.enquired === true && !hasLeftWedding(props.weddingId, listing.id);
 
-  const landOnListing = (id: string, now: Partial<BrowseListing>) => {
+  const redrawListing = (id: string, now: Partial<BrowseListing>) => {
     setListings((prev) => prev.map((l) => (l.id === id ? { ...l, ...now } : l)));
     setModalListing((ml) => (ml?.id === id ? { ...ml, ...now } : ml));
   };
@@ -241,13 +241,13 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
   const markInWedding = (id: string) => {
     addedHere.add(id);
     markDirectoryListingAdded(props.weddingId, id);
-    landOnListing(id, { inWedding: true });
+    redrawListing(id, { inWedding: true });
   };
 
   const markEnquired = (id: string) => {
-    markInWedding(id);
+    addedHere.add(id);
     markDirectoryListingEnquired(props.weddingId, id);
-    landOnListing(id, { enquired: true });
+    redrawListing(id, { inWedding: true, enquired: true });
   };
 
   let closeListing: HTMLButtonElement | undefined;

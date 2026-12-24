@@ -133,8 +133,8 @@ describe("an enquiry refused until later", () => {
       `${BY_EMAIL} Send again to go ahead.`,
     );
     fireEvent.click(sendButton());
-    const refusal = await screen.findByText(LIMIT);
-    expect(screen.getAllByRole("alert")).toEqual([refusal]);
+    await screen.findByText(LIMIT);
+    expect(screen.getAllByRole("alert").map((said) => said.textContent)).toEqual([LIMIT]);
     expect(screen.getByText(BY_EMAIL)).toBeTruthy();
     expect(screen.queryByText(/Send again/)).toBeNull();
   });

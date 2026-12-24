@@ -1,4 +1,4 @@
-import { createEffect, createSignal } from "solid-js";
+import { createEffect, createSignal, untrack } from "solid-js";
 
 import { enquiryIsGone, fetchEnquiryReach, type MovedEnquiry, moveEnquiry } from "./enquiries-api";
 import type { EnquiryListItem } from "./enquiries-store";
@@ -8,8 +8,9 @@ type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
 /**
  * Where an email enquiry stands with its move to a conversation: it can move,
  * the move is out, or the move found that the vendor still replies by email.
+ * That answer is `just_unchanged` while the thread it landed on stays open.
  */
-export type EnquiryMoveState = "offered" | "moving" | "unchanged";
+export type EnquiryMoveState = "offered" | "moving" | "just_unchanged" | "unchanged";
 
 interface EnquiryMoveOptions {
   weddingId: string;
@@ -60,6 +61,18 @@ export function createEnquiryMove(options: EnquiryMoveOptions) {
     },
   );
 
+  let openId: string | null = null;
+  createEffect(
+    () => options.enquiry()?.id ?? null,
+    (id) => {
+      const left = openId;
+      openId = id;
+      if (left !== null && left !== id && untrack(states).get(left) === "just_unchanged") {
+        set(left, "unchanged");
+      }
+    },
+  );
+
   return {
     state: (id: string): EnquiryMoveState | null => states().get(id) ?? null,
     async move(enquiry: EnquiryListItem): Promise<void> {
@@ -68,7 +81,7 @@ export function createEnquiryMove(options: EnquiryMoveOptions) {
       try {
         const now = await moveEnquiry(options.authFetch, options.weddingId, enquiry.id);
         const moved = now.routing === "thread";
-        set(enquiry.id, moved ? null : "unchanged");
+        set(enquiry.id, moved ? null : openId === enquiry.id ? "just_unchanged" : "unchanged");
         if (moved) options.onMoved(enquiry, now);
         else options.onUnchanged(enquiry);
       } catch (error) {

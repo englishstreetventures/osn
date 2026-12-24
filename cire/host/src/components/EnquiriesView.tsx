@@ -6,12 +6,14 @@ import { createEffect, createMemo, createSignal, flush, onSettled, Show, untrack
 import { isAuthExpired, redirectToLogin } from "../lib/api";
 import { budgetAccessor, type BudgetItemRow, ensureBudget } from "../lib/budget-store";
 import { addLine, budgetWriter, linkLine } from "../lib/budget-writes";
+import { markDirectoryListingLeft } from "../lib/directory-store";
 import {
   endedConversation,
   EnquiryApiError,
   enquiryErrorMessage,
   fetchEnquiries,
   fetchMessages,
+  movedWords,
   postEnquiryToBudget,
   replyEnquiry,
 } from "../lib/enquiries-api";
@@ -29,6 +31,8 @@ import { createEnquiryMove } from "../lib/enquiry-move";
 import { createLinePanel, type LineAction } from "../lib/line-panel";
 import { haptic } from "../lib/touch-feedback";
 import { inBudgetText, linesByVendor, linkableLines, saidOfAdd } from "../lib/vendor-budget";
+import { readVendors } from "../lib/vendor-writes";
+import { invalidateVendors } from "../lib/vendors-store";
 import { needsSignIn } from "../lib/wedding-read";
 import { isWeddingClosed } from "../lib/wedding-scope";
 import EnquiryInbox from "./EnquiryInbox";
@@ -272,7 +276,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
       onMoved: (from, now) => {
         haptic("commit");
         upsertCachedEnquiry(props.weddingId, { ...from, ...now });
-        toast.success("Your enquiry is now a conversation in Cire");
+        toast.success(movedWords(now));
         if (selectedId() !== from.id) return;
         void readThread(from.id);
         focusIfLost(() => inThread("textarea") ?? inThread("button"));
@@ -284,6 +288,9 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
       onGone: (enquiry) => {
         haptic("reject");
         toast.error(`Your enquiry with ${enquiry.vendorName} is no longer in this wedding.`);
+        markDirectoryListingLeft(props.weddingId, enquiry.directoryVendorId);
+        invalidateVendors(props.weddingId);
+        if (!props.listLocked) readVendors(props.weddingId, authFetch);
         invalidateEnquiries(props.weddingId);
         void loadInbox();
         if (selectedId() !== enquiry.id) return;
