@@ -91,6 +91,26 @@ describe("e2e-with-retry.sh", () => {
     expect(output).not.toContain("::error::");
   });
 
+  test("the warning names the flows that failed, each once, forty at most, on one line", async () => {
+    const at = dir();
+    const flows = [
+      "✘ tests/flows/a.flow.ts:1:1 › 100% `x` $(id) ::error::z",
+      ...Array.from({ length: 44 }, (_, i) => `✘ tests/flows/b.flow.ts:${i}:1 › flow ${i}`),
+    ];
+    writeFileSync(join(at, "flows"), `${[...flows, flows[0]].join("\n")}\n`);
+    const command = `if [ -e ran ]; then exit 0; fi; touch ran; mkdir e2e-artifacts; cp flows e2e-artifacts/failed-flows.txt; exit 1`;
+    const { output, summary } = await attempt(at, ["2", "10", "bash", "-c", command]);
+    const flagged = output.split("\n").filter((line) => line.startsWith("::warning::E2E "));
+    expect(flagged, output).toHaveLength(1);
+    const lines = (flagged[0] ?? "").split("%0A");
+    expect(lines[0]).toContain("the first 40 of 45:");
+    expect(lines.slice(1)).toEqual([
+      "✘ tests/flows/a.flow.ts:1:1 › 100%25 `x` $(id) ::error::z",
+      ...flows.slice(1, 40),
+    ]);
+    expect(summary).toContain(flows[0] ?? "");
+  });
+
   test("a suite that fails on every run fails the step with the last run's status, and keeps every run's artifacts", async () => {
     const at = dir();
     const { exitCode, output, summary } = await attempt(at, ["2", "10", ...suite(at, [3, 4])]);
