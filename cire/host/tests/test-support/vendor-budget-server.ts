@@ -205,7 +205,8 @@ export function createVendorBudgetServer() {
       return json({ payment: added });
     }
     if (method === "PATCH") {
-      Object.assign(held!, { paidAt: body["paid"] ? 9 : null });
+      if (!held) return json({ error: "payment_not_found" }, 404);
+      Object.assign(held, { paidAt: body["paid"] ? 9 : null });
       return json({ payment: held });
     }
     state.payments = state.payments.filter((p) => p.id !== id);
