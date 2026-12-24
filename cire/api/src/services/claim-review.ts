@@ -16,9 +16,10 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { Data, Effect } from "effect";
 
-import { type Db, DbService, dbQuery, outerColumn } from "../db";
+import { commitBatchResults, type Db, DbService, dbQuery, outerColumn } from "../db";
 import { weddingIsLive } from "../db/live-wedding";
 import { metricEnquiryRouting, metricVendorClaimReview } from "../metrics";
 import {
@@ -29,6 +30,7 @@ import {
   emailOpenedChat,
   type EmailOnlyDelivery,
   emailOnlyEnquiry,
+  type EmailOutcome,
   type EnquiryGate,
   flushBufferedEnquiry,
   handoffClaimUntil,
@@ -41,6 +43,7 @@ import {
   withinEmailTime,
 } from "./enquiries";
 import { type DetailColumns, storedDetails } from "./enquiry-details";
+import { lateEmailRecord, mayEmail, type RecordedEmail, releaseRefused } from "./enquiry-limit";
 import type { OsnProfileDisplayResolver } from "./osn-bridge";
 import type { ZapChatClient } from "./zap-bridge";
 
@@ -119,7 +122,8 @@ const liveWedding = and(eq(weddings.id, vendorEnquiries.weddingId), weddingIsLiv
 
 /**
  * The open email enquiries whose email is still owed and due by `now`, least
- * recently tried first, on live weddings. Reads `vendor_enquiries_email_due_idx`
+ * recently tried first, on live weddings, to listings not emailed for that
+ * wedding in the last 24 hours. Reads `vendor_enquiries_email_due_idx`
  * in order.
  */
 export const owedEmailsQuery = (db: Db, now: Temporal.Instant, limit: number) =>
@@ -135,7 +139,13 @@ export const owedEmailsQuery = (db: Db, now: Temporal.Instant, limit: number) =>
     .from(vendorEnquiries)
     .innerJoin(directoryVendors, eq(directoryVendors.id, vendorEnquiries.directoryVendorId))
     .innerJoin(weddings, liveWedding)
-    .where(and(lte(vendorEnquiries.emailDueAt, now), sql`${vendorEnquiries.status} = 'open'`))
+    .where(
+      and(
+        lte(vendorEnquiries.emailDueAt, now),
+        sql`${vendorEnquiries.status} = 'open'`,
+        mayEmail(now),
+      ),
+    )
     .orderBy(asc(vendorEnquiries.updatedAt), asc(vendorEnquiries.id))
     .limit(limit);
 
@@ -157,15 +167,26 @@ const folded = <A>(write: () => A | Promise<A>, fallback: A): Effect.Effect<A, n
     ),
   );
 
+interface SentAsEmail {
+  readonly accepted: number;
+  readonly refused: readonly RecordedEmail[];
+}
+
 const sendAsEmail = (
   free: readonly DueEnquiry[],
   owed: readonly OwedEnquiry[],
   delivery: EmailOnlyDelivery | undefined,
-): Effect.Effect<number, never, DbService> =>
+): Effect.Effect<SentAsEmail, never, DbService> =>
   Effect.gen(function* () {
     const db = yield* DbService;
     const now = Temporal.Now.instant();
     const claimUntil = emailClaimUntil(now);
+    const recordOfClaimed = (sends: readonly Sendable[]) =>
+      lateEmailRecord(
+        db,
+        sql`${inArray(vendorEnquiries.id, jsonEachIn(sends.map((s) => s.row.id)))} AND ${eq(vendorEnquiries.emailDueAt, claimUntil)}`,
+        now,
+      );
 
     const unsendable = owed.filter((row) => !row.vendorEmail || row.pendingBody === null);
     const owedLeft = owed.filter((row) => !unsendable.includes(row));
@@ -199,62 +220,55 @@ const sendAsEmail = (
       }
     }
 
-    const claimedThreads =
-      threads.length > 0
-        ? yield* folded(
-            () =>
-              db
-                .update(vendorEnquiries)
-                .set({
-                  routing: "email",
-                  emailDueAt: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN ${toEpochSeconds(claimUntil)} END`,
-                  emailCarriesAddress: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN 0 ELSE ${vendorEnquiries.emailCarriesAddress} END`,
-                  emailAttempts: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN 1 ELSE ${vendorEnquiries.emailAttempts} END`,
-                  emailFailedAt: null,
-                  handoffUntil: null,
-                  updatedAt: now,
-                })
-                .where(
-                  and(
-                    inArray(vendorEnquiries.id, jsonEachIn(threads.map((s) => s.row.id))),
-                    eq(vendorEnquiries.status, "open"),
-                    eq(vendorEnquiries.routing, "thread"),
-                    isNull(vendorEnquiries.zapChatId),
-                    or(
-                      isNull(vendorEnquiries.handoffUntil),
-                      lte(vendorEnquiries.handoffUntil, now),
-                    ),
-                  ),
-                )
-                .returning({ id: vendorEnquiries.id, emailedAt: vendorEnquiries.emailedAt })
-                .all(),
-            [],
+    const claimed = <Row>(claim: BatchItem<"sqlite">, sends: readonly Sendable[]) =>
+      sends.length > 0
+        ? folded(() => commitBatchResults(db, [claim, recordOfClaimed(sends)]), []).pipe(
+            Effect.map(([rows]) => (rows ?? []) as readonly Row[]),
           )
-        : [];
-    const claimedOwed =
-      owedSends.length > 0
-        ? yield* folded(
-            () =>
-              db
-                .update(vendorEnquiries)
-                .set({
-                  emailDueAt: claimUntil,
-                  emailAttempts: sql`${vendorEnquiries.emailAttempts} + 1`,
-                  updatedAt: now,
-                })
-                .where(
-                  and(
-                    inArray(vendorEnquiries.id, jsonEachIn(owedSends.map((s) => s.row.id))),
-                    eq(vendorEnquiries.status, "open"),
-                    eq(vendorEnquiries.routing, "email"),
-                    lte(vendorEnquiries.emailDueAt, now),
-                  ),
-                )
-                .returning({ id: vendorEnquiries.id, emailAttempts: vendorEnquiries.emailAttempts })
-                .all(),
-            [],
-          )
-        : [];
+        : Effect.succeed([]);
+    const claimedThreads = yield* claimed<{ id: string; emailedAt: Temporal.Instant | null }>(
+      db
+        .update(vendorEnquiries)
+        .set({
+          routing: "email",
+          emailDueAt: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN ${toEpochSeconds(claimUntil)} END`,
+          emailCarriesAddress: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN 0 ELSE ${vendorEnquiries.emailCarriesAddress} END`,
+          emailAttempts: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN 1 ELSE ${vendorEnquiries.emailAttempts} END`,
+          emailFailedAt: null,
+          handoffUntil: null,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            inArray(vendorEnquiries.id, jsonEachIn(threads.map((s) => s.row.id))),
+            eq(vendorEnquiries.status, "open"),
+            eq(vendorEnquiries.routing, "thread"),
+            isNull(vendorEnquiries.zapChatId),
+            or(isNull(vendorEnquiries.handoffUntil), lte(vendorEnquiries.handoffUntil, now)),
+          ),
+        )
+        .returning({ id: vendorEnquiries.id, emailedAt: vendorEnquiries.emailedAt }),
+      threads,
+    );
+    const claimedOwed = yield* claimed<{ id: string; emailAttempts: number }>(
+      db
+        .update(vendorEnquiries)
+        .set({
+          emailDueAt: claimUntil,
+          emailAttempts: sql`${vendorEnquiries.emailAttempts} + 1`,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            inArray(vendorEnquiries.id, jsonEachIn(owedSends.map((s) => s.row.id))),
+            eq(vendorEnquiries.status, "open"),
+            eq(vendorEnquiries.routing, "email"),
+            lte(vendorEnquiries.emailDueAt, now),
+          ),
+        )
+        .returning({ id: vendorEnquiries.id, emailAttempts: vendorEnquiries.emailAttempts }),
+      owedSends,
+    );
     if (claimedThreads.length > 0) {
       yield* Effect.sync(() => {
         for (const _ of claimedThreads) metricEnquiryRouting("email", "handoff");
@@ -290,14 +304,14 @@ const sendAsEmail = (
                   Effect.catchDefect((cause) =>
                     Effect.logError("cire.claimReview: an enquiry could not be sent as an email", {
                       reason: String(cause),
-                    }).pipe(Effect.as(false)),
+                    }).pipe(Effect.as<EmailOutcome>("unknown")),
                   ),
-                  Effect.map((accepted) => ({ id: s.row.id, accepted })),
+                  Effect.map((outcome) => ({ id: s.row.id, outcome })),
                 ),
             { concurrency: 5 },
           )
         : [];
-    const accepted = outcomes.filter((o) => o.accepted).map((o) => o.id);
+    const accepted = outcomes.filter((o) => o.outcome === "taken").map((o) => o.id);
     const withoutAddress = sends.filter((s) => s.coupleEmail === null).map((s) => s.row.id);
 
     if (accepted.length > 0) {
@@ -322,7 +336,7 @@ const sendAsEmail = (
     }
 
     const lastTries = outcomes
-      .filter((o) => !o.accepted && (attemptsOf.get(o.id) ?? 0) >= EMAIL_ATTEMPTS)
+      .filter((o) => o.outcome !== "taken" && (attemptsOf.get(o.id) ?? 0) >= EMAIL_ATTEMPTS)
       .map((o) => o.id);
     const unsendableIds = unsendable.map((row) => row.id);
     if (unsendableIds.length + lastTries.length > 0) {
@@ -394,7 +408,12 @@ const sendAsEmail = (
       );
     }
 
-    return accepted.length;
+    return {
+      accepted: accepted.length,
+      refused: outcomes
+        .filter((o) => o.outcome === "refused")
+        .map((o) => ({ enquiryId: o.id, emailAt: now })),
+    };
   }).pipe(Effect.withSpan("cire.claimReview.sendAsEmail"));
 
 interface ClaimedHandoff {
@@ -404,27 +423,47 @@ interface ClaimedHandoff {
   readonly emailedAt: Temporal.Instant | null;
 }
 
-const emailHandedOff = (
+const handOff = (
+  zap: ZapChatClient,
   row: DueEnquiry,
-  claim: ClaimedHandoff,
+  { held, handoffUntil }: { held: ClaimedHandoff; handoffUntil: Temporal.Instant },
   mail: VendorMail | undefined,
-): Effect.Effect<void> =>
-  mail && row.vendorEmail && claim.pendingBody !== null && claim.emailedAt === null
-    ? emailOpenedChat(mail.sendEmail, row.id, {
-        to: row.vendorEmail,
-        vendorName: row.vendorName,
-        weddingName: row.weddingName,
-        message: asZapMessage(claim.pendingBody),
-        details: storedDetails(row),
-        enquiriesUrl: mail.enquiriesUrl,
-      }).pipe(
-        Effect.catchDefect((cause) =>
-          Effect.logError("cire.claimReview: a vendor could not be told of an enquiry").pipe(
-            Effect.annotateLogs({ enquiryId: row.id, reason: String(cause) }),
-          ),
+): Effect.Effect<{ delivered: boolean; refused: RecordedEmail | null }, never, DbService> =>
+  Effect.gen(function* () {
+    const { pendingBody, handoffChatId, emailedAt } = held;
+    const to = mail && emailedAt === null ? row.vendorEmail : null;
+    const handedOff = yield* flushBufferedEnquiry(zap, {
+      id: row.id,
+      createdBy: row.createdBy,
+      pendingBody,
+      handoffChatId,
+      handoffUntil,
+      weddingName: row.weddingName,
+      willEmail: Boolean(to),
+    });
+    if (!handedOff?.emailAt || !mail || !to || pendingBody === null) {
+      return { delivered: handedOff !== null, refused: null };
+    }
+    const outcome = yield* emailOpenedChat(mail.sendEmail, row.id, {
+      to,
+      vendorName: row.vendorName,
+      weddingName: row.weddingName,
+      message: asZapMessage(pendingBody),
+      details: storedDetails(row),
+      enquiriesUrl: mail.enquiriesUrl,
+    }).pipe(
+      Effect.catchDefect((cause) =>
+        Effect.logError("cire.claimReview: a vendor could not be told of an enquiry").pipe(
+          Effect.annotateLogs({ enquiryId: row.id, reason: String(cause) }),
+          Effect.as<EmailOutcome>("unknown"),
         ),
-      )
-    : Effect.void;
+      ),
+    );
+    return {
+      delivered: true,
+      refused: outcome === "refused" ? { enquiryId: row.id, emailAt: handedOff.emailAt } : null,
+    };
+  });
 
 const withAProfile = (
   resolve: OsnProfileDisplayResolver | undefined,
@@ -540,6 +579,7 @@ export const claimReviewService = {
                   isNull(vendorEnquiries.zapChatId),
                   isNotNull(vendorEnquiries.pendingBody),
                   isNotNull(directoryVendors.ownerOrgId),
+                  or(isNotNull(vendorEnquiries.emailedAt), mayEmail(now)),
                 ),
               )
               .orderBy(asc(vendorEnquiries.updatedAt), asc(vendorEnquiries.id))
@@ -607,7 +647,10 @@ export const claimReviewService = {
         );
       }
 
-      const emailed = free.length + owed.length > 0 ? yield* sendAsEmail(free, owed, emailOnly) : 0;
+      const { accepted: emailed, refused } =
+        free.length + owed.length > 0
+          ? yield* sendAsEmail(free, owed, emailOnly)
+          : { accepted: 0, refused: [] };
 
       if (!zap) {
         if (threads.length > 0) {
@@ -618,6 +661,7 @@ export const claimReviewService = {
             },
           );
         }
+        yield* releaseRefused(refused);
         return { handedOff: 0, pending };
       }
 
@@ -625,27 +669,20 @@ export const claimReviewService = {
       const claimed =
         deliverable.length > 0 ? yield* claimHandoffs(deliverable.map((row) => row.id)) : null;
       const mine = deliverable.flatMap((row) => {
-        const claim = claimed?.held.get(row.id);
-        return claim ? [{ row, claim }] : [];
+        const held = claimed?.held.get(row.id);
+        return claimed && held
+          ? [{ row, claim: { held, handoffUntil: claimed.handoffUntil } }]
+          : [];
       });
       const outcomes = yield* Effect.all(
-        mine.map(({ row, claim }) =>
-          flushBufferedEnquiry(zap, {
-            id: row.id,
-            createdBy: row.createdBy,
-            pendingBody: claim.pendingBody,
-            handoffChatId: claim.handoffChatId,
-            handoffUntil: claimed?.handoffUntil ?? null,
-            weddingName: row.weddingName,
-          }).pipe(
-            Effect.tap((delivered) =>
-              delivered ? emailHandedOff(row, claim, vendorMail) : Effect.void,
-            ),
-          ),
-        ),
+        mine.map(({ row, claim }) => handOff(zap, row, claim, vendorMail)),
         { concurrency: 5 },
       );
-      const handedOff = outcomes.filter(Boolean).length;
+      yield* releaseRefused([
+        ...refused,
+        ...outcomes.flatMap((outcome) => (outcome.refused ? [outcome.refused] : [])),
+      ]);
+      const handedOff = outcomes.filter((outcome) => outcome.delivered).length;
       const failed = outcomes.length - handedOff;
       yield* Effect.sync(() => {
         if (handedOff > 0) metricVendorClaimReview("handed_off", handedOff);

@@ -137,6 +137,7 @@ export const CIRE_METRICS = {
   billingCalls: "cire.billing.call.count",
   enquiryRouting: "cire.enquiry.routing.count",
   enquiryDisclosureRefused: "cire.enquiry.disclosure_refused.count",
+  enquiryRefused: "cire.enquiry.refused.count",
   enquiryDetails: "cire.enquiry.details.count",
 } as const;
 
@@ -2276,6 +2277,19 @@ const enquiryDisclosureRefused = createCounter<Record<string, never>>({
 });
 
 export const metricEnquiryDisclosureRefused = (): void => enquiryDisclosureRefused.inc({});
+
+/** Why a new enquiry may not open yet: the wedding's daily limit, or a listing it wrote to in the last 24 hours. */
+export type EnquiryRefusedReason = "limit" | "recent";
+
+const enquiryRefused = createCounter<{ reason: EnquiryRefusedReason }>({
+  name: CIRE_METRICS.enquiryRefused,
+  description:
+    "New enquiries refused by the daily limit or because the listing was just written to",
+  unit: "{enquiry}",
+});
+
+export const metricEnquiryRefused = (reason: EnquiryRefusedReason): void =>
+  enquiryRefused.inc({ reason });
 
 /** A kind of detail a couple sent with an enquiry: which, never what it said. */
 export type EnquiryDetailKind = "event" | "event_name" | "area" | "guests";

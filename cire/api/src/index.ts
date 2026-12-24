@@ -31,7 +31,7 @@ import {
   type ClaimReviewSweepOptions,
   type PendingClaimsSummary,
 } from "./services/claim-review";
-import { vendorEnquiriesUrl } from "./services/enquiries";
+import { type EmailOutcome, emailOutcomeOf, vendorEnquiriesUrl } from "./services/enquiries";
 import { maintenanceSweeps } from "./services/maintenance-sweeps";
 import { organiserSessionService } from "./services/organiser-session";
 import {
@@ -319,15 +319,15 @@ const handler: ExportedHandler<Env> = {
     if (alertOperator) sweepOptions.alertOperator = alertOperator;
     if (resendConfig) {
       const transport = makeResendEmailLive(resendConfig);
-      const sendEmail = (msg: SendEmailInput) =>
+      const sendEmail = (msg: SendEmailInput): Effect.Effect<EmailOutcome> =>
         EmailService.pipe(
           Effect.flatMap((email) => email.send(msg)),
-          Effect.as(true),
+          Effect.as<EmailOutcome>("taken"),
           Effect.provide(transport),
           Effect.catch((error) =>
             Effect.logWarning("cire.claimReview: an enquiry email was not sent", {
               reason: error.reason,
-            }).pipe(Effect.as(false)),
+            }).pipe(Effect.as(emailOutcomeOf(error))),
           ),
         );
       const { vendorPortalOrigin = DEFAULT_VENDOR_PORTAL_ORIGIN } = siteOriginOptions(

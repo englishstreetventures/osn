@@ -93,6 +93,19 @@ export interface DirectoryVendorRow {
   listed: string;
 }
 
+/** The columns of {@link DirectoryVendorRow}. */
+export const directoryVendorColumns = {
+  id: directoryVendors.id,
+  ownerOrgId: directoryVendors.ownerOrgId,
+  reviewOrgId: directoryVendors.reviewOrgId,
+  email: directoryVendors.email,
+  name: directoryVendors.name,
+  phone: directoryVendors.phone,
+  claimedByProfileId: directoryVendors.claimedByProfileId,
+  leadForwardEmail: directoryVendors.leadForwardEmail,
+  listed: directoryVendors.listed,
+};
+
 /** A listing as the enquiry composer's read uses it, live or not. */
 export interface ListingReach {
   id: string;
