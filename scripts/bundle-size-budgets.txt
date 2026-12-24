@@ -320,7 +320,12 @@ cire/invites   worker  238213 15900   # measured shared 238613, atelier 14375, g
 # and the hollow question the reply form waits with, measured together on the merge: 717552 B.
 # cire/host is then measured again with main's agent tools (englishstreetventures/osn#2209, 2026-12-24) merged in:
 # 720092 B. The threshold is the measured total.
-cire/host      static  720092   # measured 720092
+# cire/host is then raised by 80314 B for setting a wedding up and the wave that ends it (englishstreetventures/osn#1306,
+# 2026-12-24): six pages of questions and the scene beside them, 46685 B, the country field with UI SDK's combobox and the
+# country and currency lists, 28661 B, and the second kind of Gilded wave, 2744 B, all in lazy chunks; the rest is what
+# opens them. It adds no dependency. Its base, main at 30b19ddb0, measured 720076 B on this machine. The threshold is
+# the measured total.
+cire/host      static  800406   # measured 800406
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -370,7 +375,10 @@ cire/host      static  720092   # measured 720092
 # cire/vendor is then raised by 1139 B for the same details (englishstreetventures/osn#3024, 2026-12-24): the box on
 # an enquiry, the line in the inbox row, and the module that words them. It adds no dependency. Its base, main at
 # 152100791, measured the line above on this machine. The threshold is the measured total.
-cire/vendor    static  219976   # measured 219976
+# cire/vendor is then raised by 195 B (englishstreetventures/osn#1306, 2026-12-24). That branch adds 104 B of it: the
+# classes of @cire/ui's Combobox, which its stylesheet scans and it does not draw. Its base, main at 30b19ddb0, measured
+# 220067 B on this machine, 91 B over the line above from main's own changes since. The threshold is the measured total.
+cire/vendor    static  220171   # measured 220171
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
@@ -402,7 +410,9 @@ cire/vendor    static  219976   # measured 219976
 # cire/landing is then raised by 80 B for the same details (englishstreetventures/osn#3024, 2026-12-24): it draws none
 # of them, but its stylesheet scans @cire/ui, whose box brings new classes. Its base, main at 152100791, measured the
 # line above on this machine. The threshold is the measured total.
-cire/landing   static  75364    # measured 75364
+# cire/landing is then raised by 94 B (englishstreetventures/osn#1306, 2026-12-24). That branch adds 90 B of it: classes
+# of @cire/ui's Combobox, as above. Its base, main at 30b19ddb0, measured 75368 B on this machine. The threshold is the measured total.
+cire/landing   static  75458    # measured 75458
 # musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
 # client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
 # +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.
