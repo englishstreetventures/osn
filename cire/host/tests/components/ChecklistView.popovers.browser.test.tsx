@@ -372,6 +372,7 @@ describe("the droplet, caught mid-flight", () => {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(dialog.isConnected).toBe(false));
 
+    document.documentElement.style.setProperty("--motion-scale", "20");
     await userEvent.click(timeTrigger());
     const again = await timeDialog();
     expect(again.hasAttribute("data-instant")).toBe(false);
