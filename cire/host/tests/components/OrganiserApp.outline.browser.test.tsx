@@ -296,6 +296,7 @@ describe("the portal's outline", () => {
       it(`is pictured, ${size}, ${colorScheme}`, async () => {
         await page.viewport(width, height);
         await commands.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+        stopClock();
         for (const [name, hash] of [
           ["overview", OVERVIEW],
           ["vendors", "#/w/wed_1/vendors"],

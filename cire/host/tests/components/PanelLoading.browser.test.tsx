@@ -137,7 +137,7 @@ describe("a panel on its way", () => {
     await openBudgetAtRest();
     go(at("/run-sheet"));
     const chunk = await waiting();
-    expect(holdLeft(chunk)).toBeGreaterThan(0);
+    expect(holdLeft(chunk)).toBe(0.3);
     pass(5_000);
     runSheetChunk.land();
     await waitFor(() => expect(chunk.isConnected).toBe(false), { timeout: 10_000 });
@@ -174,7 +174,7 @@ describe("a panel on its way", () => {
         () => {
           const skeleton = busyPanel()?.querySelector(".late-in");
           if (!skeleton) throw new Error("the panel shows no skeleton");
-          return opacityAcrossHold(skeleton);
+          return skeleton.getAnimations().length > 0 ? opacityAcrossHold(skeleton) : "not held";
         },
         { timeout: 10_000 },
       );
@@ -207,7 +207,7 @@ describe("a panel on its way", () => {
     await screen.findByText("Nothing is timed for the day yet.");
     await frame();
     go(at("/seating"));
-    expect(holdLeft(await waiting())).toBeGreaterThan(0.2);
+    expect(holdLeft(await waiting())).toBe(0.3);
   });
 
   it("draws the seating chart's own columns while the chart is read", async () => {

@@ -1,9 +1,11 @@
 import { vi } from "vitest";
 
 /**
- * Stop `performance.now()`, the clock a skeleton's 300ms hold is counted on, so
- * a slow machine cannot use up part of the hold. The returned function moves it
- * on. Call it before anything is drawn; `vi.restoreAllMocks()` starts it again.
+ * Stop `performance.now()`, which says how much of a skeleton's 300ms hold has
+ * already gone when it is drawn, so a slow machine cannot use any of it up. The
+ * hold itself runs on the animation's own timeline: `pauseHolds` stops that. The
+ * returned function moves the clock on. Call it before anything is drawn;
+ * `vi.restoreAllMocks()` starts it again.
  */
 export function stopClock(): (ms: number) => void {
   let now = performance.now();
@@ -14,8 +16,9 @@ export function stopClock(): (ms: number) => void {
 }
 
 /**
- * Keep every `late-in` animation paused at its start, so the hold cannot run out
- * before a test reads it. The returned function lets them run again.
+ * Keep every `late-in` animation drawn from now on paused at its start, so the
+ * hold cannot run out before a test reads it. The returned function lets them
+ * run again.
  */
 export function pauseHolds(): () => void {
   const style = document.createElement("style");
@@ -35,7 +38,9 @@ export function holdOf(skeleton: Element): Animation {
 
 /**
  * A skeleton's opacity 250ms and 310ms into its hold, read in one go so nothing
- * can replace the skeleton between the two. Throws when it is not held.
+ * can replace the skeleton between the two. For a wait that has only begun, on a
+ * stopped clock. It leaves the hold over, so call it once a skeleton. Throws when
+ * the skeleton is not held.
  */
 export function opacityAcrossHold(skeleton: Element): [string, string] {
   const hold = holdOf(skeleton);
