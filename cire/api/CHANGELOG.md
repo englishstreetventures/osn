@@ -1,5 +1,11 @@
 # @cire/api
 
+## 0.94.3
+
+### Patch Changes
+
+- 2bcbc84: On bun:sqlite (the local server and the fast tests) a batch now runs as one transaction, as it does on D1: no other request's write lands between its statements, and a statement that fails undoes the ones before it. D1 batches are unchanged.
+
 ## 0.94.2
 
 ### Patch Changes
