@@ -238,7 +238,7 @@ export default function HandleSearch(props: HandleSearchProps) {
               {...field}
               ref={input}
               size="form"
-              name="osnHandle"
+              name="musubiHandle"
               value={props.value}
               maxlength={64}
               placeholder="alice"

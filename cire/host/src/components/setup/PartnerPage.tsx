@@ -49,7 +49,7 @@ export default function PartnerPage(props: SetupPageProps) {
     const typed = handle().trim().replace(/^@+/, "");
     if (typed === "") {
       setWrong("Enter a Musubi handle, like @alice.");
-      focusField(event.currentTarget, "osnHandle");
+      focusField(event.currentTarget, "musubiHandle");
       return;
     }
     setAsking(typed);
