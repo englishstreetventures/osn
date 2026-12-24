@@ -220,7 +220,7 @@ async function main(args: Args): Promise<void> {
 
     const file = join(migrationsDir, migrationFileName(args.now ?? new Date(), args.name));
     if (existsSync(file)) fail(`${basename(file)} already exists; wait a second and run again`);
-    writeFileSync(file, sql);
+    writeFileSync(file, sql, { flag: "wx" });
     process.stdout.write(`${relative(root, file)}\n`);
   } finally {
     rmSync(work, { recursive: true, force: true });
