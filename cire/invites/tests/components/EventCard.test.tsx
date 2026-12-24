@@ -5,6 +5,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { EventCard } from "../../src/components/EventCard";
 import { HOLD_MS, TICK_DELAY_MS, TOTAL_DURATION_MS } from "../../src/components/rsvp-responded";
 import type { EventSummary } from "../../src/components/types";
+import { readAspectRatio, readBackgroundSize } from "../test-support/crop-styles";
 
 function respondButton(container: HTMLElement) {
   return [...container.querySelectorAll("button")].find(
@@ -156,7 +157,7 @@ describe("EventCard", () => {
     expect(container.querySelector("img:not([data-image-probe])")).toBeNull();
     const region = container.querySelector('[role="img"]') as HTMLElement;
     expect(region).not.toBeNull();
-    expect(region.style.backgroundSize.replace(/\.0+%/g, "%")).toBe("200%");
+    expect(readBackgroundSize(region.style.backgroundSize)).toEqual({ width: 200, height: "auto" });
     expect(region.style.backgroundPosition.replace(/\.0+%/g, "%")).toBe("50% 50%");
     expect(region.className).toContain("md:order-2");
   });
@@ -171,7 +172,7 @@ describe("EventCard", () => {
     ));
     const region = container.querySelector('[role="img"]') as HTMLElement;
     expect(region).not.toBeNull();
-    expect(Number.parseFloat(region.style.aspectRatio)).toBeCloseTo(2);
+    expect(readAspectRatio(region.style.aspectRatio).ratio).toBeCloseTo(2, 4);
   });
 
   it("falls back to the default 4:3 box for a legacy crop without source dims", () => {
@@ -183,7 +184,7 @@ describe("EventCard", () => {
       <EventCard event={cropped} apiUrl="https://api.test" onRespond={noop} onDetails={noop} />
     ));
     const region = container.querySelector('[role="img"]') as HTMLElement;
-    expect(Number.parseFloat(region.style.aspectRatio)).toBeCloseTo(4 / 3);
+    expect(readAspectRatio(region.style.aspectRatio).ratio).toBeCloseTo(4 / 3, 4);
   });
 
   it("falls back to the plain <img> when the crop is the identity (full frame)", () => {

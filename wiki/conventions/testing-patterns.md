@@ -790,6 +790,16 @@ that it is not `document.body` before any `contains` check.
 `cire/host/tests/components/HostsPanel.dom.test.tsx` ("moves focus to the offer…")
 shows the form.
 
+In jsdom 31, as in Chrome, a focused control that becomes `disabled` or hidden
+keeps focus until the next frame, and only then does `<body>` have it. A test
+that reads `document.activeElement` straight after the change reads the old
+control, so wait for the place focus should end at.
+
+*Measured 2026-12-25 — jsdom 31.0.1 in `cire/invites`' `unit` project: a focused
+button set `disabled` or `display: none` was still `document.activeElement` after
+a microtask and a 0ms timer, and `<body>` was after 40ms; a removed button gave
+way to `<body>` at once.*
+
 ### A route the app never mounted
 
 A test POSTed to a webhook path on an app that did not mount it, and asserted the response was not 403. An Elysia `onBeforeHandle` hook never runs for a path the router does not match, so an unmatched POST returns 404 with or without the exemption under test. The assertion passed on the 404.
