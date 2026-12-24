@@ -2,6 +2,7 @@
 "@cire/host": patch
 "@cire/invites": patch
 "@cire/landing": patch
+"@cire/theme": patch
 "@cire/ui": patch
 "@cire/vendor": patch
 "@tools/e2e": patch
