@@ -35,7 +35,7 @@ import ChangeHistory from "./ChangeHistory";
 import {
   type ApplyChangeBody,
   type ClearedHalves,
-  HouseholdDeletionCheck,
+  DeletionCheck,
   type LinkedTaskPreview,
   LinkedTasksChoice,
   PlanCounts,
@@ -189,7 +189,7 @@ export default function ImportPanel(props: {
     setAttested(false);
     setDeletionConfirmed(false);
   });
-  const householdsDeleted = () => preview()?.clears?.households ?? 0;
+  const needsDeletionCheck = () => Boolean(preview()?.clears);
   const needsAttestation = () => (preview()?.emailAttestations ?? 0) > 0;
 
   async function handlePreview(e: Event) {
@@ -433,13 +433,15 @@ export default function ImportPanel(props: {
                 disabled={busy()}
               />
             </Show>
-            <Show when={householdsDeleted() > 0}>
-              <HouseholdDeletionCheck
-                count={householdsDeleted()}
-                checked={deletionConfirmed()}
-                onChange={setDeletionConfirmed}
-                disabled={busy()}
-              />
+            <Show when={p().clears}>
+              {(clears) => (
+                <DeletionCheck
+                  clears={clears()}
+                  checked={deletionConfirmed()}
+                  onChange={setDeletionConfirmed}
+                  disabled={busy()}
+                />
+              )}
             </Show>
             <Button
               variant="primary"
@@ -448,7 +450,7 @@ export default function ImportPanel(props: {
               disabled={
                 busy() ||
                 (needsAttestation() && !attested()) ||
-                (householdsDeleted() > 0 && !deletionConfirmed())
+                (needsDeletionCheck() && !deletionConfirmed())
               }
             >
               {busy() ? "Applying…" : "Apply import"}

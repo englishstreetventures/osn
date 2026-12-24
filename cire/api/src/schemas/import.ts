@@ -474,7 +474,7 @@ type PreviewBody = Schema.Schema.Type<typeof PreviewBody>;
 
 /**
  * `confirmClears` echoes the preview's `clears` for an editor save that empties
- * a half of the wedding, or an upload that deletes a household (see
+ * a half of the wedding, or an upload that deletes an event or a household (see
  * `removalsToConfirm` in `services/changes.ts`). Apply refuses such a change
  * without it, so the removal only happens from a client that showed the
  * organiser the count.

@@ -2310,8 +2310,10 @@ describe("a change's warnings are read for its preview only", () => {
       expect(res.status).toBe(200);
       return (await res.json()) as { changeId: string; warnings: string[] };
     };
-    const apply = async (changeId: string) =>
-      expect((await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId })).status).toBe(200);
+    const apply = async (changeId: string, confirmClears?: object) =>
+      expect(
+        (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId, confirmClears })).status,
+      ).toBe(200);
     await apply((await preview(EVENTS_CSV, withCy)).changeId);
 
     const guest = (name: string) =>
@@ -2454,7 +2456,7 @@ describe("a change's warnings are read for its preview only", () => {
     expect(ofAnswers(withoutMehndi.warnings)).toEqual([
       "This change deletes 1 answer to your RSVP questions. Reverting it does not bring them back.",
     ]);
-    await apply(withoutMehndi.changeId);
+    await apply(withoutMehndi.changeId, { events: 1, households: 0 });
     expect(new Set(answers())).toEqual(
       new Set([`rq_song ${bo.id}`, `rq_bus ${bo.familyId}`, theirs]),
     );
@@ -4814,6 +4816,7 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
   }
 
   const WITHOUT_RECEPTION = EVENTS_CSV.split("\n").slice(0, 2).join("\n");
+  const confirmClears = { events: 1, households: 0 };
 
   async function previewDropping(app: ReturnType<typeof buildApp>["app"]) {
     const res = await ownerPost(app, `${CHANGES_BASE}/preview`, { eventsCsv: WITHOUT_RECEPTION });
@@ -4862,6 +4865,7 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     const preview = await previewDropping(app);
     const res = await ownerPost(app, `${CHANGES_BASE}/apply`, {
       changeId: preview.changeId,
+      confirmClears,
       removeLinkedTasks: ["tsk_cake"],
     });
     expect(res.status).toBe(200);
@@ -4880,11 +4884,12 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     });
   });
 
-  it("keeps every linked task for an apply that names none, as an older portal sends", async () => {
+  it("keeps every linked task for an apply that names none", async () => {
     const { db, app } = await linkedWedding();
     const preview = await previewDropping(app);
     expect(
-      (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId })).status,
+      (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId, confirmClears }))
+        .status,
     ).toBe(200);
     for (const id of ["tsk_cake", "tsk_toast"]) {
       expect(task(db, id), id).toMatchObject({ eventId: null, runTimezone: "Australia/Sydney" });
@@ -4911,6 +4916,7 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     ]) {
       const res = await ownerPost(app, `${CHANGES_BASE}/apply`, {
         changeId: preview.changeId,
+        confirmClears,
         removeLinkedTasks,
       });
       expect(res.status).toBe(400);
@@ -4924,7 +4930,8 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     const preview = await previewDropping(app);
     expect(publishes).toEqual([]);
     expect(
-      (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId })).status,
+      (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId, confirmClears }))
+        .status,
     ).toBe(200);
     const topic = `cire:wedding:${BOOTSTRAP_WEDDING_ID}`;
     expect(publishes).toEqual([{ name: topic, kind: "tasks-changed" }]);
@@ -4999,7 +5006,8 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     const { db, app, publishes } = await linkedWedding();
     const preview = await previewDropping(app);
     expect(
-      (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId })).status,
+      (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId, confirmClears }))
+        .status,
     ).toBe(200);
     publishes.length = 0;
 
@@ -5044,7 +5052,10 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     const { db, app, publishes } = await linkedWedding();
     const preview = await previewDropping(app);
     const failure = failStatements(db, (text) => text.startsWith('delete from "events"'));
-    const res = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId });
+    const res = await ownerPost(app, `${CHANGES_BASE}/apply`, {
+      changeId: preview.changeId,
+      confirmClears,
+    });
     failure.restore();
     expect(res.status).toBe(500);
     expect(publishes.map((p) => p.kind)).toEqual(["tasks-changed"]);
@@ -5055,7 +5066,8 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     failHub();
     const preview = await previewDropping(app);
     expect(
-      (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId })).status,
+      (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId, confirmClears }))
+        .status,
     ).toBe(200);
     expect(db.select().from(events).where(eq(events.name, "Reception")).get()).toBeUndefined();
   });
@@ -5067,6 +5079,7 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
       (
         await ownerPost(app, `${CHANGES_BASE}/apply`, {
           changeId: preview.changeId,
+          confirmClears,
           removeLinkedTasks: ["tsk_cake"],
         })
       ).status,

@@ -122,7 +122,8 @@ function emailModeFor(kind: "import" | "editor"): EmailMode {
 
 const UNCONFIRMED_REMOVALS = {
   editor: "This save removes every event or household — confirm it from the preview",
-  import: "This upload deletes households. Reload the page, then confirm it from the preview.",
+  import:
+    "This upload deletes events or households. Reload the page, then confirm it from the preview.",
 } as const;
 
 const manualParse = { parse: () => ({}) };

@@ -121,6 +121,48 @@ describe("ImportPanel, for a sheet that deletes households", () => {
   });
 });
 
+describe("ImportPanel, for a sheet that deletes events", () => {
+  const clearing = (events: number, households: number) =>
+    previewOf(households, { clears: { events, households } });
+  const says = () => document.body.textContent;
+
+  it("names the number and waits for the tick, then sends the counts it showed", async () => {
+    await preview(clearing(2, 0));
+    expect(says()).toContain("This deletes 2 events, with their invitations and RSVPs.");
+    expect(says()).not.toMatch(/deletes \d+ household/);
+    expect([tick("Delete 2 events").checked, apply().disabled]).toEqual([false, true]);
+
+    fireEvent.click(tick("Delete 2 events"));
+    await waitFor(() => expect(apply().disabled).toBe(false));
+    expect(await appliedBody()).toEqual({
+      changeId: "chg_1",
+      confirmClears: { events: 2, households: 0 },
+    });
+  });
+
+  it("speaks of one event as one", async () => {
+    await preview(clearing(1, 0));
+    expect(says()).toContain("This deletes 1 event, with its invitations and RSVPs.");
+    expect(tick("Delete 1 event").checked).toBe(false);
+  });
+
+  it("asks once for events and households together", async () => {
+    await preview(clearing(1, 3));
+    expect(says()).toContain("This deletes 1 event, with its invitations and RSVPs.");
+    expect(says()).toContain(
+      "This deletes 3 households, with their guests, RSVPs and invite codes.",
+    );
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    expect(apply().disabled).toBe(true);
+    fireEvent.click(tick("Delete 1 event and 3 households"));
+    await waitFor(() => expect(apply().disabled).toBe(false));
+    expect(await appliedBody()).toEqual({
+      changeId: "chg_1",
+      confirmClears: { events: 1, households: 3 },
+    });
+  });
+});
+
 describe("ImportPanel, for a sheet that deletes no household", () => {
   it.each([
     ["says none", previewOf(0)],

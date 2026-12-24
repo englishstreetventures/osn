@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { BOOTSTRAP_WEDDING_ID, events, families } from "@cire/db";
 import { eq } from "drizzle-orm";
 
+import { buildEventsTemplateCsv } from "../../../host/src/lib/import-templates";
 import { createApp } from "../../src/app";
 import { createDb, seedBootstrapWedding } from "../../src/db/setup";
 import { createR2Stub } from "../../src/services/r2-imports";
@@ -79,7 +80,8 @@ describe("an upload that deletes households", () => {
     const bare = await post("apply", { changeId });
     expect(bare.status).toBe(400);
     expect(await bare.json()).toEqual({
-      error: "This upload deletes households. Reload the page, then confirm it from the preview.",
+      error:
+        "This upload deletes events or households. Reload the page, then confirm it from the preview.",
       reason: "unconfirmed_clear",
     });
 
@@ -129,6 +131,87 @@ describe("an upload that deletes households", () => {
   });
 });
 
+describe("an upload that deletes events", () => {
+  const ONE_EVENT = EVENT_ROWS.slice(0, 2).join("\n");
+
+  it("applies only with the preview's count sent back", async () => {
+    const { db, post, preview, names } = await seeded();
+    const { changeId, clears } = await preview({ eventsCsv: ONE_EVENT });
+    expect(clears).toEqual({ events: 1, households: 0 });
+
+    const bare = await post("apply", { changeId });
+    expect(bare.status).toBe(400);
+    expect(await bare.json()).toEqual({
+      error:
+        "This upload deletes events or households. Reload the page, then confirm it from the preview.",
+      reason: "unconfirmed_clear",
+    });
+    for (const confirmClears of [
+      { events: 0, households: 0 },
+      { events: 2, households: 0 },
+      { events: 1, households: 1 },
+    ]) {
+      const wrong = await post("apply", { changeId, confirmClears });
+      expect(wrong.status).toBe(409);
+      expect(await wrong.json()).toEqual({ error: "State changed — re-preview" });
+    }
+    expect(db.select().from(events).all()).toHaveLength(2);
+
+    expect((await post("apply", { changeId, confirmClears: clears })).status).toBe(200);
+    expect(
+      db
+        .select()
+        .from(events)
+        .all()
+        .map((e) => e.name),
+    ).toEqual(["Mehndi"]);
+    expect(names()).toEqual(ALL);
+  });
+
+  it("counts every event the unedited template leaves out", async () => {
+    const { preview } = await seeded();
+    const template = buildEventsTemplateCsv();
+    expect((await preview({ eventsCsv: template })).clears).toEqual({ events: 1, households: 0 });
+    const neither = template.replace("\r\nReception,", "\r\nParty,");
+    expect((await preview({ eventsCsv: neither })).clears).toEqual({ events: 2, households: 0 });
+  });
+
+  it("counts events and households together when both sheets delete some", async () => {
+    const { db, post, preview, names } = await seeded();
+    const { changeId, clears } = await preview({
+      eventsCsv: ONE_EVENT,
+      guestsCsv: [
+        "Family ID,Family Name,Guest First Name,Guest Last Name,Mehndi",
+        "1,Testfamily,Ada,Testfamily,yes",
+      ].join("\n"),
+    });
+    expect(clears).toEqual({ events: 1, households: 2 });
+    for (const confirmClears of [
+      { events: 1, households: 0 },
+      { events: 0, households: 2 },
+    ]) {
+      expect((await post("apply", { changeId, confirmClears })).status).toBe(409);
+    }
+    expect((await post("apply", { changeId, confirmClears: clears })).status).toBe(200);
+    expect(db.select().from(events).all()).toHaveLength(1);
+    expect(names()).toEqual(["Testfamily"]);
+  });
+
+  it("asks nothing when the sheet adds an event and changes another", async () => {
+    const { db, post, preview } = await seeded();
+    const { changeId, clears } = await preview({
+      eventsCsv: [
+        ...EVENT_ROWS.slice(0, 2),
+        "Reception,2026-09-20T18:00,Australia/Sydney",
+        "Brunch,2026-09-21T10:00,Australia/Sydney",
+      ].join("\n"),
+    });
+    expect(clears).toBeNull();
+    expect((await post("apply", { changeId })).status).toBe(200);
+    expect(db.select().from(events).all()).toHaveLength(3);
+  });
+});
+
 describe("an upload that deletes no household", () => {
   it("applies without being asked", async () => {
     const { post, preview, names } = await seeded();
@@ -145,15 +228,6 @@ describe("an upload that deletes no household", () => {
     expect(wrong.status).toBe(409);
     const none = await post("apply", { changeId, confirmClears: { events: 0, households: 0 } });
     expect(none.status).toBe(200);
-  });
-
-  it("is an events sheet, whichever events it deletes", async () => {
-    const { db, post, preview, names } = await seeded();
-    const { changeId, clears } = await preview({ eventsCsv: EVENT_ROWS.slice(0, 2).join("\n") });
-    expect(clears).toBeNull();
-    expect((await post("apply", { changeId })).status).toBe(200);
-    expect(db.select().from(events).all()).toHaveLength(1);
-    expect(names()).toEqual(ALL);
   });
 });
 

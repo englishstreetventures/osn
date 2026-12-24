@@ -230,29 +230,44 @@ export function LinkedTasksChoice(props: {
 }
 
 /**
- * The households a spreadsheet deletes, and the tick its import waits for.
- * Controlled, and never ticked for the organiser.
+ * The events and households a spreadsheet deletes, and the one tick its import
+ * waits for. Controlled, and never ticked for the organiser.
  */
-export function HouseholdDeletionCheck(props: {
-  count: number;
+export function DeletionCheck(props: {
+  clears: ClearedHalves;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
 }) {
-  const noun = () => `${props.count} ${props.count === 1 ? "household" : "households"}`;
+  const events = () => props.clears.events;
+  const households = () => props.clears.households;
+  const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+  const its = (n: number) => (n === 1 ? "its" : "their");
+  const deleted = () =>
+    [
+      events() > 0 ? count(events(), "event") : null,
+      households() > 0 ? count(households(), "household") : null,
+    ]
+      .filter((part) => part !== null)
+      .join(" and ");
   return (
     <Notice tone="warn">
       <div class="flex flex-col gap-2">
-        <p>
-          {`This deletes ${noun()}, with ${props.count === 1 ? "its" : "their"} guests, RSVPs and invite codes.`}
-        </p>
+        <Show when={events() > 0}>
+          <p>{`This deletes ${count(events(), "event")}, with ${its(events())} invitations and RSVPs.`}</p>
+        </Show>
+        <Show when={households() > 0}>
+          <p>
+            {`This deletes ${count(households(), "household")}, with ${its(households())} guests, RSVPs and invite codes.`}
+          </p>
+        </Show>
         <Checkbox
           box="native"
           size="sm"
           checked={props.checked}
           onChange={props.onChange}
           disabled={props.disabled}
-          label={`Delete ${noun()}`}
+          label={`Delete ${deleted()}`}
         />
       </div>
     </Notice>

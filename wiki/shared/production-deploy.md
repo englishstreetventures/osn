@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-23
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -1762,9 +1762,8 @@ The cire stack job (`stack-cire-production`) deploys cire-api and the organiser 
 in one Alchemy run, in no set order, and naming either surface in `surfaces` asks for
 the whole stack. So no release ships one without the other: every cire release deploys
 whatever `main` holds for both. When a change alters the contract between them so that a
-pairing breaks — the plan tiers ([[cire-entitlements]]) are one case, the
-confirmation of an upload that deletes households ([[cire-guest-event-editor]] §3.2)
-another — ship it in **two pull requests and two releases, host first**:
+pairing breaks — the plan tiers ([[cire-entitlements]]) are the case that exists —
+ship it in **two pull requests and two releases, host first**:
 
 1. Run the pre-flight queries below, before approving anything.
 2. Merge the portal side alone: the portal change that reads both shapes. Let dev
