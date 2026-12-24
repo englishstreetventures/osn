@@ -133,7 +133,7 @@ function eventsBlock(): string {
   });
 
   return section(
-    `Events (${rows.length}) — Oct–Nov 2027, Sydney`,
+    `Events (${rows.length}) — Sydney`,
     `-- All events/families are scoped to the sample wedding above (\`${bootstrapWedding.id}\`).
 -- The wedding_id column is NOT NULL with an FK, so the seed supplies it
 -- explicitly.

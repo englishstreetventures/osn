@@ -1,10 +1,6 @@
 import { Temporal } from "@shared/temporal";
 
-/**
- * Days between the dates the seed wrote before and the ones it writes now. A
- * whole number of weeks, so each event keeps its weekday.
- */
-export const REDATE_DAYS = 364;
+const REDATE_DAYS = 364;
 
 /** The hero subtitle the seed wrote before: free text, so nothing derives it. */
 export const PREVIOUS_HERO_SUBTITLE = "25 November 2026 · Sydney";

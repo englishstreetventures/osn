@@ -77,14 +77,14 @@ describe("dev-seed.sql against the migrated schema", () => {
 });
 
 describe("dev-seed.sql over the dates the last seed wrote", () => {
-  const LAST_YEAR = [
+  const PREVIOUS_EVENTS = [
     ["catholic", "2026-10-31T10:00:00+11:00", "2026-10-31T13:00:00+11:00"],
     ["kitchen-tea", "2026-11-20T16:00:00+11:00", "2026-11-20T18:00:00+11:00"],
     ["mehendi", "2026-11-22T18:00:00+11:00", "2026-11-22T23:00:00+11:00"],
     ["hindu", "2026-11-25T09:00:00+11:00", "2026-11-25T12:00:00+11:00"],
     ["reception", "2026-11-28T18:00:00+11:00", "2026-11-28T23:00:00+11:00"],
   ] as const;
-  const LAST_TASKS = [
+  const PREVIOUS_TASKS = [
     [6, "2026-08-30"],
     [9, "2026-09-15"],
     [11, "2026-10-25"],
@@ -92,7 +92,7 @@ describe("dev-seed.sql over the dates the last seed wrote", () => {
     [14, "2026-11-10"],
     [15, "2026-11-20"],
   ] as const;
-  const LAST_PAYMENTS = [
+  const PREVIOUS_PAYMENTS = [
     [2, "2026-10-25"],
     [4, "2026-11-10"],
     [9, "2026-11-20"],
@@ -100,19 +100,19 @@ describe("dev-seed.sql over the dates the last seed wrote", () => {
   const id = (prefix: string, n: number) =>
     `${prefix}-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-  function lastYearDatabase(): Database {
+  function previousDatabase(): Database {
     const db = seededDatabase();
     db.exec(
       `UPDATE weddings SET wedding_month = '2026-11', rsvp_deadline = '2026-10-25' WHERE id = '${BOOTSTRAP_WEDDING_ID}';
        UPDATE wedding_invite_customisations SET hero_subtitle = '25 November 2026 · Sydney' WHERE wedding_id = '${BOOTSTRAP_WEDDING_ID}';`,
     );
-    for (const [slug, start, end] of LAST_YEAR) {
+    for (const [slug, start, end] of PREVIOUS_EVENTS) {
       db.query("UPDATE events SET start_at = ?, end_at = ? WHERE slug = ?").run(start, end, slug);
     }
-    for (const [n, due] of LAST_TASKS) {
+    for (const [n, due] of PREVIOUS_TASKS) {
       db.query("UPDATE tasks SET due_at = ? WHERE id = ?").run(due, id("tsk_f7d3b1e0", n));
     }
-    for (const [n, due] of LAST_PAYMENTS) {
+    for (const [n, due] of PREVIOUS_PAYMENTS) {
       db.query("UPDATE payments SET due_at = ? WHERE id = ?").run(due, id("pay_e2a1c0d4", n));
     }
     return db;
@@ -130,7 +130,7 @@ describe("dev-seed.sql over the dates the last seed wrote", () => {
       .values(),
   });
 
-  const THIS_YEAR = {
+  const MOVED = {
     wedding: { wedding_month: "2027-11", rsvp_deadline: "2027-10-24" },
     subtitle: { hero_subtitle: "24 November 2027 · Sydney" },
     events: [
@@ -155,15 +155,32 @@ describe("dev-seed.sql over the dates the last seed wrote", () => {
     ],
   };
 
-  it("moves every date to this year's, as a fresh database has them", () => {
-    const db = lastYearDatabase();
+  it("moves every date on, to what a fresh database has", () => {
+    const db = previousDatabase();
     db.exec(readFileSync(SEED, "utf8"));
-    expect(datesOf(db)).toEqual(THIS_YEAR);
-    expect(datesOf(seededDatabase())).toEqual(THIS_YEAR);
+    expect(datesOf(db)).toEqual(MOVED);
+    expect(datesOf(seededDatabase())).toEqual(MOVED);
+  });
+
+  it("leaves a month and an event start a tester changed", () => {
+    const db = previousDatabase();
+    db.exec(
+      `UPDATE weddings SET wedding_month = '2026-12';
+       UPDATE events SET start_at = '2026-11-28T17:00:00+11:00' WHERE slug = 'reception';`,
+    );
+    db.exec(readFileSync(SEED, "utf8"));
+    expect(datesOf(db)).toEqual({
+      ...MOVED,
+      wedding: { ...MOVED.wedding, wedding_month: "2026-12" },
+      events: [
+        ["reception", "2026-11-28T17:00:00+11:00", "2026-11-28T23:00:00+11:00"],
+        ...MOVED.events.slice(0, 4),
+      ],
+    });
   });
 
   it("leaves a date a tester changed, and moves the rest", () => {
-    const db = lastYearDatabase();
+    const db = previousDatabase();
     db.exec(
       `UPDATE weddings SET rsvp_deadline = '2026-12-31';
        UPDATE wedding_invite_customisations SET hero_subtitle = 'Soon';
@@ -177,10 +194,10 @@ describe("dev-seed.sql over the dates the last seed wrote", () => {
       subtitle: { hero_subtitle: "Soon" },
       events: [
         ["reception", "2026-11-28T18:00:00+11:00", "2026-11-28T23:30:00+11:00"],
-        ...THIS_YEAR.events.slice(0, 4),
+        ...MOVED.events.slice(0, 4),
       ],
-      tasks: THIS_YEAR.tasks.slice(1),
-      payments: [[id("pay_e2a1c0d4", 2), "2026-12-01"], ...THIS_YEAR.payments.slice(1)],
+      tasks: MOVED.tasks.slice(1),
+      payments: [[id("pay_e2a1c0d4", 2), "2026-12-01"], ...MOVED.payments.slice(1)],
     });
   });
 });

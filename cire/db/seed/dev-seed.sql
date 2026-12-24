@@ -51,7 +51,7 @@ INSERT OR IGNORE INTO weddings (
 );
 
 -- ────────────────────────────────────────────────────────────────────────────
--- Events (5) — Oct–Nov 2027, Sydney
+-- Events (5) — Sydney
 -- ────────────────────────────────────────────────────────────────────────────
 
 -- All events/families are scoped to the sample wedding above (`wed_bootstrap`).
