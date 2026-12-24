@@ -30,7 +30,7 @@ describe("lazySheets", () => {
   const read = (path: string) => readFile(join(dist, path), "utf8");
 
   async function build(...names: string[]): Promise<void> {
-    const done = lazySheets(names).hooks["astro:build:done"];
+    const done = lazySheets(...names).hooks["astro:build:done"];
     await done?.({ dir: pathToFileURL(`${dist}/`) } as HookParameters<"astro:build:done">);
   }
 

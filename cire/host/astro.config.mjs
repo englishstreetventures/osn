@@ -12,7 +12,7 @@ export default defineConfig({
   compressHTML: true,
   output: "static",
   outDir: process.env.CIRE_HOST_OUT_DIR ?? "./dist",
-  integrations: [solidJs(), tierHeaders(), lazySheets(["Setup"])],
+  integrations: [solidJs(), tierHeaders(), lazySheets("Setup")],
 
   fonts: [
     {

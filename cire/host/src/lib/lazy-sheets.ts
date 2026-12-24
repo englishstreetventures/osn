@@ -15,7 +15,7 @@ const linkOf = (chunk: string) =>
  * then changed its name, and when no script names it, since nothing would then
  * fetch it.
  */
-export default function lazySheets(chunks: readonly string[]): AstroIntegration {
+export default function lazySheets(...chunks: readonly string[]): AstroIntegration {
   return {
     name: "cire-host-lazy-sheets",
     hooks: {
