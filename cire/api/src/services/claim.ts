@@ -360,6 +360,7 @@ function buildInvite(family: FamilyRow): Effect.Effect<
               dietary: rsvps.dietary,
               dietaryPresets: rsvps.dietaryPresets,
               dietaryConsentVersion: rsvps.dietaryConsentVersion,
+              hostAttestedVersion: rsvps.hostAttestedVersion,
               consentSource: rsvps.consentSource,
               submittedByGuestId: rsvps.submittedByGuestId,
               submittedByFirstName: submitter.firstName,
@@ -490,6 +491,7 @@ function buildInvite(family: FamilyRow): Effect.Effect<
       rsvps: rsvpRows.map(
         ({
           dietaryConsentVersion,
+          hostAttestedVersion,
           consentSource,
           submittedByGuestId,
           submittedByFirstName,
@@ -504,6 +506,7 @@ function buildInvite(family: FamilyRow): Effect.Effect<
           consentCurrent: isConsentCurrent({
             version: dietaryConsentVersion,
             source: consentSource,
+            hostVersion: hostAttestedVersion,
             isPlusOne: (memberMap.get(row.guestId)?.plusOneOf ?? null) !== null,
           }),
         }),

@@ -1,7 +1,7 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { screen, within } from "@tools/solid-testing";
 import { flush } from "solid-js";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -478,47 +478,58 @@ describe("the editor's cards draw near the screen", () => {
     );
   });
 
-  it("at 1280×400: holds the page still as a card under the stack gains and loses a guest", async () => {
-    await page.viewport(1280, 400);
-    render({ module: "guests", sub: "edit" });
-    await loaded("edit");
-    const h = HOUSEHOLDS_300.findIndex(
-      (x, i) =>
-        i >= 100 &&
-        x.guestCount >= 3 &&
-        GUESTS_300.some((g) => g.familyId === x.familyId && g.emailSource === "guest"),
-    );
-    let host = await bringCard(h, 0);
-    const addGuest = () => within(host).getByRole("button", { name: "Add guest" });
-    window.scrollTo(0, scrollY + rect(addGuest()).bottom - (innerHeight - 40));
-    await whenStill();
-    host = cardFor(h)!;
-    expectPass("grow: the card's top is under the stack", rect(host).top < editLine(host) - 1);
-    const lastRow = () => [...host.querySelectorAll("tbody > tr")].at(-1)!;
-    for (const step of ["add", "remove"] as const) {
-      const y = scrollY;
-      const top = rect(host).top;
-      const end = rect(lastRow()).bottom;
-      if (step === "add") addGuest().click();
-      else within(host).getByRole("button", { name: "Remove guest" }).click();
-      flush();
-      const moved: string[] = [];
-      for (let i = 0; i < 13; i += 1) {
-        const blank = [
-          ...host.querySelectorAll<HTMLInputElement>("input[aria-label='First name']"),
-        ].find((f) => f.value === "");
-        const rowTop = blank ? rect(blank.closest("tr")!).top - end : 0;
-        moved.push(`${scrollY - y}/${rect(host).top - top}/${Math.round(rowTop)}`);
-        if (i < 12) await frames(1);
-      }
-      expectPass(
-        `grow ${step}: the page and the card hold still, and a new row starts where the last ended`,
-        moved.every((m) => m === "0/0/0"),
-        `household ${h}; page/card/new row per frame: ${moved.join(", ")}`,
+  it.each([
+    ["with", "auto"],
+    ["without", "none"],
+  ])(
+    "at 1280×400, %s the browser's scroll anchoring: holds a card under the stack still as it gains and loses a guest",
+    async (_how, anchoring) => {
+      await page.viewport(1280, 400);
+      const style = document.head.appendChild(document.createElement("style"));
+      onTestFinished(() => style.remove());
+      if (anchoring === "none") style.textContent = "* { overflow-anchor: none !important; }";
+      render({ module: "guests", sub: "edit" });
+      await loaded("edit");
+      const h = HOUSEHOLDS_300.findIndex(
+        (x, i) =>
+          i >= 100 &&
+          x.guestCount >= 3 &&
+          GUESTS_300.some((g) => g.familyId === x.familyId && g.emailSource === "guest"),
       );
+      let host = await bringCard(h, 0);
+      const addGuest = () => within(host).getByRole("button", { name: "Add guest" });
+      window.scrollTo(0, scrollY + rect(addGuest()).bottom - (innerHeight - 40));
       await whenStill();
-    }
-  });
+      host = cardFor(h)!;
+      expectPass("grow: the card's top is under the stack", rect(host).top < editLine(host) - 1);
+      const lastRow = () => [...host.querySelectorAll("tbody > tr")].at(-1)!;
+      for (const step of ["add", "remove"] as const) {
+        const y = scrollY;
+        const top = rect(host).top;
+        const end = rect(lastRow()).bottom;
+        if (step === "add") addGuest().click();
+        else within(host).getByRole("button", { name: "Remove guest" }).click();
+        flush();
+        const moved: string[] = [];
+        for (let i = 0; i < 13; i += 1) {
+          const blank = [
+            ...host.querySelectorAll<HTMLInputElement>("input[aria-label='First name']"),
+          ].find((f) => f.value === "");
+          const rowTop = blank ? rect(blank.closest("tr")!).top - end : 0;
+          const line = document.querySelector("[data-no-event-count]")!;
+          const room = step === "add" ? rect(line.nextElementSibling!).top - rect(line).top : 0;
+          moved.push(`${scrollY - y - room}/${rect(host).top - top}/${Math.round(rowTop)}`);
+          if (i < 12) await frames(1);
+        }
+        expectPass(
+          `grow ${step}: the page scrolls by the count line's room alone, the card holds still, and a new row starts where the last ended`,
+          moved.every((m) => m === "0/0/0"),
+          `household ${h}; page/card/new row per frame: ${moved.join(", ")}`,
+        );
+        await whenStill();
+      }
+    },
+  );
 
   for (const how of ["Undo", "Discard changes"] as const) {
     it(`at 1280: holds the card at the stack's foot when ${how} puts back a household far above`, async () => {

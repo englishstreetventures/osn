@@ -104,7 +104,7 @@ CI runs the suite in two jobs, each on a runner of its own, one flow against Str
 | `E2E Stripe test mode` ([`e2e-stripe-test-mode.yml`](../../.github/workflows/e2e-stripe-test-mode.yml)) | `bun run test:e2e:stripe` once, after a preflight; skips, successfully, while its Environment holds neither value, and fails when it holds the account without the key ([[#A gift against Stripe's test mode]]) | Daily at 04:41 UTC, and by hand; never on a pull request, a push or a merge-queue group. Not a required check | `e2e-stripe-test-mode-artifacts`, when the preflight said run |
 | `E2E perf` ([`e2e-perf.yml`](../../.github/workflows/e2e-perf.yml)) | `bun run test:e2e:perf` once, with `PERF_GATE=0`: timings recorded, never gated ([[#Timing the Guests views]]) | Daily at 05:43 UTC, and by hand; never on a pull request, a push or a merge-queue group. Not a required check | `e2e-perf-artifacts`: all of `e2e-artifacts/`, `perf/timings.json` and the median traces with it |
 
-**The retry is the whole run, never one flow.** Each run boots the stack afresh, on newly seeded databases with empty in-memory rate-limit windows. The flows spend small windows that last the whole run — five osn-api sign-up begins a minute from the suite's one address, ten link confirms, five step-up email begins, ten profile lists, three recovery links an account a day — and seeded state a flow can use once, so a flow retried inside the run it failed in can fail again for that alone. Playwright's own `retries` stay at 0 (`tools/e2e/playwright.config.ts`). A pass on the second run is still a flake: the job passes, but shows a warning annotation and a line in its summary naming the failed run, and uploads that run's traces, screenshots and logs as `e2e-artifacts-attempt-1`. Read them before calling the change done.
+**The retry is the whole run, never one flow.** Each run boots the stack afresh, on newly seeded databases with empty in-memory rate-limit windows. The flows spend small windows that last the whole run — five osn-api sign-up begins a minute from the suite's one address, ten link confirms, five step-up email begins, ten profile lists, three recovery links an account a day — and seeded state a flow can use once, so a flow retried inside the run it failed in can fail again for that alone. Playwright's own `retries` stay at 0 (`tools/e2e/playwright.config.ts`). A pass on the second run is still a flake: the job passes, but shows a warning annotation and a line in its summary naming the failed run and the flows that failed in it (from `failed-flows.txt`, which the suite's reporter writes), and uploads that run's traces, screenshots and logs as `e2e-artifacts-attempt-1`. Read them before calling the change done.
 
 **A pull request runs the suite once.** Only the flows it adds or edits run again, three times, in a job of their own ([[#Changed tests run several times]]). The determinism job runs it twice, so it stays off pull requests and pushes. The cost: a flow that starts recording a value that differs between runs, through a change under `tools/e2e` or a page that starts doing something on a timer, is found by the next daily run, or by a person who runs `bun run test:e2e:repro`, not by the pull request that adds it. That is why a flow records only facts every run reproduces ([[#Reading the artifact]]), and why whoever adds or changes a flow reads its record for such values before the pull request opens ([[#Adding a flow]], step 9).
 
@@ -867,6 +867,18 @@ against a 200 ms budget (`tests/lib/seating-floor.test.ts`, G14).
 
 *Measured 2026-12-18 — `bunx --bun vitest run --project unit tests/lib/seating-floor.test.ts -t G14` in `cire/host`, and the dry run of `test:mutation --base feat/cire-seating-floor-view`.*
 
+**A Solid component's markup can fail the dry run.** Stryker wraps each mutated
+expression in a switch, and a conditional, logical or equality mutant inside
+JSX changes what Solid 2 compiles there: the unmutated component throws
+`[PRIMITIVE_IN_FORBIDDEN_SCOPE]` or draws an empty list, so `--changed` stops
+before its first mutant. Name the lines above the component's `return` with
+`--mutate 'src/components/QuestionForm.tsx:17-118'`, where every mutator works,
+and leave the markup to the browser tests and the flows.
+
+*Measured 2026-12-16 — `bun run --cwd cire/host test:mutation --dry-run` over
+five changed components, first with those mutators and the literal ones left
+out, then with each of the three let back in.*
+
 Run a long one in the background: the agent shell's foreground limit is ten
 minutes, and an interrupted run only wastes the time already spent. The report
 is printed as it finishes and written to `reports/mutation/mutation.html` in
@@ -1621,7 +1633,8 @@ browser leg fails, [`test-with-retry.sh`](../../scripts/test-with-retry.sh) runs
 tier once more. It does so on every event: pull request, merge queue and push
 to `main`. The `E2E` job, which runs on pull requests only, does the same
 through [`e2e-with-retry.sh`](../../scripts/e2e-with-retry.sh)
-([[#The end-to-end suite]]). When both runs fail, the merge desk decides
+([[#The end-to-end suite]]). When the second run passes, the merge desk counts
+a flake for each test the job's warning names. When both runs fail, it decides
 whether the job runs again and whether the test counts as a flake
 ([[agent-tooling#Red CI]]).
 

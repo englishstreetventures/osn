@@ -75,7 +75,7 @@ function build(deletionRecords: DeletionRecordStore) {
   }
   const app = createApp(db, {
     osnTestKey: auth.key,
-    digestStopSecret: SECRET,
+    derivedKeySecret: SECRET,
     digestStopLimiter: unlimited(),
     claimLimiter: unlimited(),
     claimSessionLimiter: unlimited(),

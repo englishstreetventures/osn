@@ -39,7 +39,7 @@ function build(options: { secret?: string | null; maxRequests?: number } = {}) {
   }
   const app = createApp(db, {
     allowedOrigins: ["https://cireweddings.test"],
-    digestStopSecret: options.secret === undefined ? SECRET : options.secret,
+    derivedKeySecret: options.secret === undefined ? SECRET : options.secret,
     digestStopLimiter: createRateLimiter({
       maxRequests: options.maxRequests ?? 1_000,
       windowMs: 60_000,

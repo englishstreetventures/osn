@@ -175,13 +175,7 @@ function LineVendor(props: { vendors: VendorRow[] | null }) {
       vendors={props.vendors}
       vendorsFailed={false}
       linkedTo={null}
-      picked={null}
-      onPick={() => {}}
-      busy={false}
-      saving={false}
-      refusal={null}
-      onSave={() => {}}
-      onCancel={() => {}}
+      onSave={async () => null}
     />
   );
 }

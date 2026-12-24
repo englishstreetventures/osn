@@ -433,8 +433,8 @@ function renderShell(opts: {
   refuseModule?: boolean;
   role?: WeddingRole;
   onLeftWedding?: () => void;
-  rsvpEvent?: string;
-  onRsvpEvent?: (eventId: string) => void;
+  pageEvent?: string;
+  onPageEvent?: (eventId: string) => void;
 }) {
   const [module, setModule] = createSignal<Module>(opts.module ?? "overview");
   const [sub, setSub] = createSignal(opts.sub ?? "index");
@@ -460,6 +460,7 @@ function renderShell(opts: {
       weddingId="wed_1"
       weddingName="R & V"
       weddingSlug="r-and-v"
+      hostName="Priya Raman"
       callerRole={
         opts.role ??
         ((opts.canManage ?? true) ? "owner" : (opts.canEdit ?? true) ? "editor" : "viewer")
@@ -474,8 +475,8 @@ function renderShell(opts: {
       entitlements={opts.entitlements ?? []}
       guestCap={opts.guestCap ?? 100}
       onLeftWedding={opts.onLeftWedding}
-      rsvpEvent={opts.rsvpEvent}
-      onRsvpEvent={opts.onRsvpEvent}
+      pageEvent={opts.pageEvent}
+      onPageEvent={opts.onPageEvent}
     />
   ));
   return {
@@ -634,6 +635,23 @@ describe("ModuleShell", () => {
       }
       expect([readsOf("/settings"), readsOf("/rsvps"), readsOf("/events")]).toEqual([1, 1, 1]);
       expect(card()).toContain("12 days to go");
+    });
+
+    it("greets the host on the Overview, and turns its date over at midnight", async () => {
+      vi.useFakeTimers({
+        now: new Date(2026, 11, 24, 23, 59),
+        toFake: ["Date", "Temporal", "setTimeout", "clearTimeout"],
+        shouldAdvanceTime: true,
+      });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      renderShell({ module: "overview" });
+      const welcome = () => within(rail()).getByRole("group", { name: "Welcome" }).textContent;
+      expect(welcome()).toBe("Welcome back,Priya RamanThursday 24 December");
+      vi.advanceTimersByTime(66_000);
+      flush();
+      expect(welcome()).toBe("Welcome back,Priya RamanFriday 25 December");
     });
 
     it("sends nothing on a move once the settings are a minute old", async () => {
@@ -884,7 +902,7 @@ describe("ModuleShell", () => {
       expect(setMonth()).toBeNull();
     });
 
-    it("shows on every module but the Overview", async () => {
+    it("counts down on every module but the Overview", async () => {
       const { setModule } = renderShell({ tier: "crimson", module: "events", sub: "list" });
       await waitFor(() => expect(card()).toContain("12 days to go"));
       const without = MODULE_NAV.map(({ id }) => id).filter((id) => {
@@ -1244,11 +1262,11 @@ describe("ModuleShell", () => {
     });
 
     it("hands the RSVP view the event from the address, and reports the one picked", () => {
-      const onRsvpEvent = vi.fn();
-      renderShell({ module: "guests", sub: "rsvps", rsvpEvent: "evt_2", onRsvpEvent });
+      const onPageEvent = vi.fn();
+      renderShell({ module: "guests", sub: "rsvps", pageEvent: "evt_2", onPageEvent });
       expect(screen.getByTestId("rsvps").dataset.event).toBe("evt_2");
       fireEvent.click(screen.getByRole("button", { name: "rsvp-pick-event" }));
-      expect(onRsvpEvent).toHaveBeenCalledWith("evt_9");
+      expect(onPageEvent).toHaveBeenCalledWith("evt_9");
     });
   });
 
@@ -1609,6 +1627,7 @@ describe("ModuleShell", () => {
         ["Households", "-1"],
         ["Edit", "0"],
         ["RSVPs", "-1"],
+        ["Questions", "-1"],
       ]);
     });
 
@@ -1634,21 +1653,21 @@ describe("ModuleShell", () => {
     it("wraps at both ends", () => {
       renderShell({ module: "guests", sub: "list" });
       const list = tabs();
-      const [households, , rsvps] = list;
+      const [households, , , questions] = list;
       households!.focus();
       fireEvent.keyDown(households!, { key: "ArrowLeft" });
-      expect(document.activeElement).toBe(rsvps);
-      fireEvent.keyDown(rsvps!, { key: "ArrowRight" });
+      expect(document.activeElement).toBe(questions);
+      fireEvent.keyDown(questions!, { key: "ArrowRight" });
       expect(document.activeElement).toBe(households);
     });
 
     it("jumps to the ends with Home and End", () => {
       renderShell({ module: "guests", sub: "edit" });
-      const [households, edit, rsvps] = tabs();
+      const [households, edit, , questions] = tabs();
       edit!.focus();
       fireEvent.keyDown(edit!, { key: "End" });
-      expect(document.activeElement).toBe(rsvps);
-      fireEvent.keyDown(rsvps!, { key: "Home" });
+      expect(document.activeElement).toBe(questions);
+      fireEvent.keyDown(questions!, { key: "Home" });
       expect(document.activeElement).toBe(households);
     });
 

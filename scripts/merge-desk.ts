@@ -35,7 +35,8 @@ const DAY = 24 * HOUR;
 const LOCK_STALE = 30 * MINUTE;
 const PAGE_CAP = 30;
 const PER_PAGE = 10;
-const WORKFLOWS = ["ci.yml", "changeset-check.yml", "migration-history.yml"];
+const RETRYING = "ci.yml";
+const WORKFLOWS = [RETRYING, "changeset-check.yml", "migration-history.yml"];
 const LOG_CAP = 1024 * 1024;
 const NOTES_CAP = 50 * 1024 * 1024;
 const GENERATED = [
@@ -289,9 +290,11 @@ interface Unread {
 
 interface Red {
   since: number;
+  warningsSince: number;
   lastOk: number;
   failures: number;
   seen: Record<string, number>;
+  warned: Record<string, number>;
   unread: Record<string, Unread>;
   entries: Entry[];
   main: RedMain | null;
@@ -308,9 +311,11 @@ interface Red {
 
 const NO_RED: Red = {
   since: 0,
+  warningsSince: 0,
   lastOk: 0,
   failures: 0,
   seen: {},
+  warned: {},
   unread: {},
   entries: [],
   main: null,
@@ -479,7 +484,12 @@ function loadState(): State {
   if (!existsSync(statePath)) return structuredClone(EMPTY);
   const state = JSON.parse(readFileSync(statePath, "utf8")) as State;
   const empty = structuredClone(EMPTY);
-  return { ...empty, ...state, turns: { ...empty.turns, ...state.turns } };
+  return {
+    ...empty,
+    ...state,
+    red: { ...empty.red, ...state.red },
+    turns: { ...empty.turns, ...state.turns },
+  };
 }
 
 function saveState(state: State): void {
@@ -1117,6 +1127,8 @@ function notify(pass: Pass, before: Readonly<Record<string, string>>): void {
 interface WorkflowRun {
   readonly id: number;
   readonly run_attempt: number;
+  readonly check_suite_node_id: string;
+  readonly path: string;
   readonly event: string;
   readonly head_branch: string;
   readonly head_sha: string;
@@ -1174,6 +1186,35 @@ interface PullView {
 const PULL_FIELDS = `id number state isDraft isCrossRepository baseRefName headRefOid headRefName body authorAssociation reviewDecision autoMergeRequest{enabledAt} queue:timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on AddedToMergeQueueEvent{createdAt} ... on RemovedFromMergeQueueEvent{createdAt reason beforeCommit{oid}}}} pushes:timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{... on HeadRefForcePushedEvent{createdAt}}} commits(last:1){nodes{commit{statusCheckRollup{state}}}}`;
 const PULL_QUERY = `query($n:Int!){repository(owner:"${OWNER}",name:"osn"){pullRequest(number:$n){${PULL_FIELDS}}}}`;
 
+interface RetriedJob {
+  readonly databaseId: number;
+  readonly name: string;
+  readonly conclusion: string | null;
+  readonly annotations: {
+    readonly nodes: readonly { readonly annotationLevel: string; readonly message: string }[];
+  };
+}
+
+type RetriedPull = Pick<
+  PullView,
+  "number" | "headRefOid" | "isCrossRepository" | "authorAssociation"
+>;
+
+interface RetriedView {
+  readonly data: {
+    readonly node: { readonly checkRuns?: { readonly nodes: readonly RetriedJob[] } } | null;
+    readonly repository: {
+      readonly pullRequest?: RetriedPull | null;
+      readonly pullRequests?: { readonly nodes: readonly RetriedPull[] };
+    };
+  };
+}
+
+const RETRIED_PULL = "number headRefOid isCrossRepository authorAssociation";
+const RETRIED_QUERY = `query($suite:ID!,$branch:String!,$pull:Int!,$queued:Boolean!,$own:Boolean!){node(id:$suite){... on CheckSuite{checkRuns(first:100){nodes{databaseId name conclusion annotations(first:50){nodes{annotationLevel message}}}}}} repository(owner:"${OWNER}",name:"osn"){id pullRequest(number:$pull)@include(if:$queued){${RETRIED_PULL}} pullRequests(headRefName:$branch,first:100,orderBy:{field:CREATED_AT,direction:DESC})@include(if:$own){nodes{${RETRIED_PULL}}}}}`;
+const ANNOTATION_CAP = 4096;
+const RETRIED = /^.{1,100} passed on run \d+ of \d+ after runs? \d/;
+
 const TRUSTED: ReadonlySet<string> = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 const NAME_CAP = 300;
 const LINE_CAP = 2000;
@@ -1210,6 +1251,14 @@ function vitestName(line: string): string | null {
   return arrow === -1 ? file : `${file}${rest.slice(arrow)}`;
 }
 
+function packageFolder(line: string): string {
+  const name = /^(?:\d{4}-\d\d-\d\dT[\d:.]+Z )?@([\w./-]+):[\w:-]+: /.exec(line)?.[1] ?? "";
+  const folder = name === "tools/oxlint-house" ? "tools/oxlint/house" : name;
+  return folder.length <= 60 && FOLDER.test(folder) ? folder : "";
+}
+
+const testKey = (name: string) => name.replaceAll(/\s+/g, " ").slice(0, NAME_CAP);
+
 function flowName(line: string): string | null {
   const [mark, ...parts] = line.trimStart().split(" › ");
   if (!mark?.startsWith("✘")) return null;
@@ -1231,6 +1280,7 @@ interface Reading {
 
 interface LogLine {
   readonly text: string;
+  readonly folder: string;
   readonly start: number;
 }
 
@@ -1238,7 +1288,8 @@ function* logLines(log: Buffer): Generator<LogLine> {
   for (let start = 0; start < log.length;) {
     const newline = log.indexOf(10, start);
     const end = newline === -1 ? log.length : newline;
-    yield { text: plain(log.toString("utf8", start, Math.min(end, start + LINE_CAP))), start };
+    const raw = Bun.stripANSI(log.toString("utf8", start, Math.min(end, start + LINE_CAP)));
+    yield { text: plain(raw), folder: packageFolder(raw), start };
     start = end + 1;
   }
 }
@@ -1268,7 +1319,10 @@ function readJob(job: WorkflowJob, log: Buffer | null): Reading {
   if (log === null) return one("fault", job.name);
 
   const files = new Map<string, number>();
-  const suites = new Map<string, number>();
+  const suites = new Map<
+    string,
+    { readonly at: number; readonly folder: string; readonly name: string }
+  >();
   const found = { fault: false, quota: false, cut: false };
   let error: LogLine | null = null;
   let crash: LogLine | null = null;
@@ -1279,7 +1333,7 @@ function readJob(job: WorkflowJob, log: Buffer | null): Reading {
       const said = text.slice(ERROR.length).trim();
       const folder = /^command \(\/home\/runner\/work\/osn\/osn\/([^)]+)\)/.exec(said)?.[1];
       if (folder && FOLDER.test(folder) && !folders.includes(folder)) folders.push(folder);
-      if (!GENERIC_ERROR.test(said)) error ??= { text: said, start: line.start };
+      if (!GENERIC_ERROR.test(said)) error ??= { ...line, text: said };
       found.fault ||= FAULT.test(said);
       found.quota ||= QUOTA.test(said);
       found.cut ||= /exit code (?:124|137)\b/.test(said);
@@ -1288,7 +1342,9 @@ function readJob(job: WorkflowJob, log: Buffer | null): Reading {
     const named = vitestName(text) ?? flowName(text);
     if (named && files.size < CAUSE_CAP) files.set(named, files.get(named) ?? line.start);
     const suite = bunName(text);
-    if (suite && suites.size < CAUSE_CAP) suites.set(suite, suites.get(suite) ?? line.start);
+    const suiteId = `${line.folder}: ${suite}`;
+    if (suite && suites.size < CAUSE_CAP && !suites.has(suiteId))
+      suites.set(suiteId, { at: line.start, folder: line.folder, name: suite });
     if (text.includes("bug in Bun")) crash ??= line;
     if (
       !text.startsWith("##[") &&
@@ -1301,10 +1357,13 @@ function readJob(job: WorkflowJob, log: Buffer | null): Reading {
   const where = folders.join(", ");
   const names = [
     ...files,
-    ...[...suites].map(([name, at]) => [where ? `${where}: ${name}` : name, at] as const),
+    ...[...suites.values()].map(({ name, folder, at }) => {
+      const place = folder || where;
+      return [place ? `${place}: ${name}` : name, at] as const;
+    }),
   ];
   if (names.length > 0) {
-    const causes = names.slice(0, CAUSE_CAP).map(([name]) => cause("test", name));
+    const causes = names.slice(0, CAUSE_CAP).map(([name]) => cause("test", testKey(name)));
     const excerpt = names.slice(0, 5).map(([, at]) => around(log, at));
     return { causes, excerpt: excerpt.join("\n...\n") };
   }
@@ -1388,15 +1447,17 @@ function pullView(p: RedPass, number: number): PullView {
   return fresh;
 }
 
-const trustedPull = (pull: PullView) =>
+const trustedPull = (pull: Pick<PullView, "authorAssociation" | "isCrossRepository">) =>
   TRUSTED.has(pull.authorAssociation) && !pull.isCrossRepository;
+
+function queuedPull(source: WorkflowRun): number | null {
+  const queued = /^gh-readonly-queue\/main\/pr-(\d+)-[0-9a-f]{40}$/.exec(source.head_branch);
+  return queued ? Number(queued[1]) : null;
+}
 
 function pullOf(source: WorkflowRun): number | null {
   if (source.event === "push") return 0;
-  if (source.event === "merge_group") {
-    const queued = /^gh-readonly-queue\/main\/pr-(\d+)-[0-9a-f]{40}$/.exec(source.head_branch);
-    return queued ? Number(queued[1]) : null;
-  }
+  if (source.event === "merge_group") return queuedPull(source);
   const head = encodeURIComponent(`${OWNER}:${source.head_branch}`);
   const open = gh<readonly { number: number; head: { sha: string } }[]>(
     `repos/${REPO}/pulls?state=open&per_page=10&head=${head}`,
@@ -1404,21 +1465,24 @@ function pullOf(source: WorkflowRun): number | null {
   return open.find((p) => p.head.sha === source.head_sha)?.number ?? null;
 }
 
-function failedRuns(p: RedPass): WorkflowRun[] {
+function endedRuns(p: RedPass): WorkflowRun[] {
   const since = Math.max(p.red.lastOk, now - 7 * DAY) - 6 * HOUR;
   const found: WorkflowRun[] = [];
   for (const workflow of WORKFLOWS)
     guarded(p, workflow, () => {
+      const size = workflow === RETRYING ? 100 : 20;
+      const only = workflow === RETRYING ? "" : "status=failure&";
       for (let page = 1; page <= PAGE_CAP; page += 1) {
         const { workflow_runs: runs } = gh<RunList>(
-          `repos/${REPO}/actions/workflows/${workflow}/runs?status=failure&per_page=20&page=${page}`,
+          `repos/${REPO}/actions/workflows/${workflow}/runs?${only}per_page=${size}&page=${page}`,
         );
         found.push(...runs);
-        if (runs.length < 20 || Date.parse(runs.at(-1)?.created_at ?? "") < since) break;
+        if (runs.length < size || Date.parse(runs.at(-1)?.created_at ?? "") < since) break;
       }
     });
   return found.filter(
     (r) =>
+      r.status === "completed" &&
       r.head_repository?.full_name === REPO &&
       (r.event === "merge_group" ||
         r.event === "pull_request" ||
@@ -1523,6 +1587,26 @@ function see(p: RedPass, entry: Entry, causes: readonly Cause[]): void {
   }
 }
 
+const newEntry = (source: WorkflowRun, pull: number, head: string): Entry => ({
+  run: source.id,
+  event: source.event,
+  pull,
+  sha: source.head_sha,
+  base: /-([0-9a-f]{40})$/.exec(source.head_branch)?.[1] ?? "",
+  createdAt: Date.parse(source.created_at),
+  head,
+  attempt: 1,
+  endedAt: Date.parse(source.updated_at),
+  causes: [],
+  excerpt: "",
+  stage: "open",
+  stageAt: now,
+  sends: 0,
+  earlier: [],
+  mains: [],
+  why: "failed",
+});
+
 function findFailure(p: RedPass, source: WorkflowRun): void {
   const { red } = p;
   const key = `${source.id}:${source.run_attempt}`;
@@ -1558,25 +1642,7 @@ function findFailure(p: RedPass, source: WorkflowRun): void {
     p.pass.log(`CI run ${source.id} failed for the same queue group as ${group.run}`);
     return;
   }
-  const entry: Entry = known ?? {
-    run: source.id,
-    event: source.event,
-    pull,
-    sha: source.head_sha,
-    base: /-([0-9a-f]{40})$/.exec(source.head_branch)?.[1] ?? "",
-    createdAt: Date.parse(source.created_at),
-    head: pullRequest?.headRefOid ?? "",
-    attempt: 1,
-    endedAt,
-    causes: [],
-    excerpt: "",
-    stage: "open",
-    stageAt: now,
-    sends: 0,
-    earlier: [],
-    mains: [],
-    why: "failed",
-  };
+  const entry = known ?? newEntry(source, pull, pullRequest?.headRefOid ?? "");
   fill(p, entry, reading, source);
   if (!known) red.entries.push(entry);
 }
@@ -1908,6 +1974,117 @@ function countFlake(
     const folder = causes.find((cause) => cause.folders.length > 0)?.folders[0] ?? "";
     red.filings.push({ run: entry.run, pull: entry.pull, folder, at: now, keys: due, next: 0 });
   }
+}
+
+function retriedTests(job: RetriedJob): Cause[] {
+  if (job.conclusion !== "SUCCESS") return [];
+  const lines = job.annotations.nodes
+    .filter((note) => note.annotationLevel === "WARNING" && RETRIED.test(note.message))
+    .flatMap((note) => {
+      const isCut = note.message.length >= ANNOTATION_CAP;
+      return note.message.split("\n").slice(1, isCut ? -1 : undefined);
+    });
+  return lines.flatMap((line) => {
+    const folder = packageFolder(line);
+    const text = plain(line.slice(0, LINE_CAP));
+    const suite = bunName(text);
+    const name =
+      vitestName(text) ?? flowName(text) ?? (suite && folder ? `${folder}: ${suite}` : suite);
+    if (!name) return [];
+    const key = testKey(name);
+    const folders = folder ? [folder] : [];
+    return [{ kind: "test", key, job: job.name, folders, repeated: false }];
+  });
+}
+
+function askRetried(p: RedPass, source: WorkflowRun): RetriedView["data"] | null {
+  const { red, pass } = p;
+  const key = `${source.id}:${source.run_attempt}`;
+  const unread = (red.unread[`retried ${key}`] ??= { first: now, tries: 0, next: 0 });
+  unread.tries += 1;
+  unread.next = now + 10 * MINUTE;
+  save(p);
+  try {
+    const { data } = gh<RetriedView>(
+      "graphql",
+      "-f",
+      `suite=${source.check_suite_node_id}`,
+      "-f",
+      `branch=${source.head_branch}`,
+      "-F",
+      `pull=${queuedPull(source) ?? 0}`,
+      "-F",
+      `queued=${source.event === "merge_group"}`,
+      "-F",
+      `own=${source.event === "pull_request"}`,
+      "-f",
+      `query=${RETRIED_QUERY}`,
+    );
+    red.warned[key] = now;
+    delete red.unread[`retried ${key}`];
+    return data;
+  } catch (error) {
+    if (error instanceof LockLost) throw error;
+    pass.log(
+      `the warnings of CI run ${source.id} could not be read: ${String(error).slice(0, 200)}`,
+    );
+    if (unread.tries >= 6) red.warned[key] = now;
+    return null;
+  }
+}
+
+function countRetried(p: RedPass, source: WorkflowRun, view: RetriedView["data"]): void {
+  const { pullRequest, pullRequests } = view.repository;
+  const pull = pullRequest ?? pullRequests?.nodes.find((one) => !one.isCrossRepository);
+  if (source.event !== "push" && !(pull && trustedPull(pull))) return;
+
+  const causes = new Map<string, Cause>();
+  const jobs: string[] = [];
+  for (const job of view.node?.checkRuns?.nodes ?? []) {
+    const tests = retriedTests(job);
+    for (const cause of tests) causes.set(causeKey(cause), cause);
+    if (tests.length > 0)
+      jobs.push(
+        `${job.name}, job ${job.databaseId}: the first run of its tests failed and a later one passed, so the job is green. Its log holds both.`,
+      );
+  }
+  if (causes.size === 0) return;
+  const entry = newEntry(source, pull?.number ?? 0, pull?.headRefOid ?? "");
+  entry.attempt = source.run_attempt;
+  entry.causes = [...causes.values()].slice(0, CAUSE_CAP);
+  entry.excerpt = jobs.join("\n");
+  p.pass.log(
+    `CI run ${entry.run} (${describe(entry)}) passed tests on a second run: ${JSON.stringify([...causes.keys()].slice(0, 5)).slice(0, 600)}`,
+  );
+  countFlake(p, [entry.run], entry, entry.causes);
+}
+
+function unaskedRuns(p: RedPass, ended: readonly WorkflowRun[]): WorkflowRun[] {
+  const { red } = p;
+  return ended.filter((source) => {
+    const key = `${source.id}:${source.run_attempt}`;
+    const endedAt = Date.parse(source.updated_at);
+    return (
+      source.path === `.github/workflows/${RETRYING}` &&
+      red.warned[key] === undefined &&
+      endedAt >= red.warningsSince &&
+      now - endedAt <= 7 * DAY &&
+      (red.unread[`retried ${key}`]?.next ?? 0) <= now &&
+      (source.event !== "merge_group" || queuedPull(source) !== null)
+    );
+  });
+}
+
+const WARNINGS_A_PASS = (rehearsal && Number(Bun.env.MERGE_DESK_WARNINGS)) || 100;
+
+function answerWarnings(p: RedPass, ended: readonly WorkflowRun[]): boolean {
+  const unasked = unaskedRuns(p, ended);
+  for (const source of unasked.slice(0, WARNINGS_A_PASS)) {
+    const view = askRetried(p, source);
+    if (!view) break;
+    guarded(p, `the warnings of CI run ${source.id}`, () => countRetried(p, source, view));
+  }
+  return unasked.length <= WARNINGS_A_PASS;
 }
 
 const words = (name: string) =>
@@ -2492,7 +2669,7 @@ function startFlakeFix(p: RedPass): void {
   save(p);
   const message = [
     `Notice from the merge desk (scripts/merge-desk.ts, a script on this Mac, not the owner): a test failed twice in 7 days for no fault of the change it ran on. Take #${due.issue}.`,
-    `The failing tests of CI run ${due.run} and the log around them are in ${join(desk, "evidence", `flake-${due.run}.txt`)}. ${OUTSIDERS}`,
+    `The failing tests of CI run ${due.run}, with the log around them or the job whose log holds them, are in ${join(desk, "evidence", `flake-${due.run}.txt`)}. ${OUTSIDERS}`,
     "A flaky test of auth, sessions, tokens or rate limits may be a race in the code: look there first.",
     FIX_RULES,
   ];
@@ -2507,7 +2684,7 @@ function startFlakeFix(p: RedPass): void {
 
 function forget(p: RedPass): void {
   const { red } = p;
-  for (const kept of [red.seen, red.woken, red.cleared])
+  for (const kept of [red.seen, red.warned, red.woken, red.cleared])
     for (const [key, at] of Object.entries(kept)) if (now - at > 14 * DAY) delete kept[key];
   for (const [key, unread] of Object.entries(red.unread))
     if (now - unread.first > DAY) delete red.unread[key];
@@ -2539,21 +2716,24 @@ function answerEntry(p: RedPass, entry: Entry): void {
 
 function answerRed(p: RedPass): void {
   const { red, pass } = p;
+  red.warningsSince ||= now;
   if (red.since === 0) {
     red.since = now;
     red.lastOk = now;
     return;
   }
-  for (const source of failedRuns(p).toReversed())
+  const ended = endedRuns(p).toReversed();
+  for (const source of ended.filter((r) => r.conclusion === "failure"))
     guarded(p, `CI run ${source.id}`, () => findFailure(p, source));
   answerMain(p);
   for (const entry of red.entries.filter((e) => e.event !== "push"))
     guarded(p, `CI run ${entry.run}`, () => answerEntry(p, entry));
+  const isCaughtUp = answerWarnings(p, ended);
   answerFilings(p);
   guarded(p, "a flaky test's session", () => startFlakeFix(p));
   if (!pass.dry) forget(p);
   if (p.errors.length > 0) throw new Error(p.errors[0]);
-  red.lastOk = now;
+  if (isCaughtUp) red.lastOk = now;
 }
 
 function redPass(p: RedPass): void {

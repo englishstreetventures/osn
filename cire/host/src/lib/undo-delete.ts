@@ -15,8 +15,9 @@ const UNDO_TOAST_CLASS = "undo-toast";
 
 export interface UndoableDelete {
   /**
-   * The row's name in this helper, unique across lists: `task:<id>`, say. The
-   * row's ✕ carries it as `data-undo-key`, so Undo can hand focus back to it.
+   * The row's name in this helper, unique across lists: `task:<id>`, say. A
+   * control in the row carries it as `data-undo-key`, so Undo can hand focus
+   * back to it: the ✕, or the row's own button where the row opens.
    */
   key: string;
   /** What the toast says while Undo is offered: `Deleted “Book the venue”`. */

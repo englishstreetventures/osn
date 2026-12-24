@@ -1138,7 +1138,7 @@ export function diffAgainstDb(
         ? [...desiredLinks].flatMap((link) => {
             const [guestId = "", eventId = ""] = link.split("::");
             const familyId = familyOfGuest.get(guestId);
-            return familyId === undefined ? [] : [{ familyId, eventId }];
+            return familyId === undefined ? [] : [{ guestId, familyId, eventId }];
           })
         : null;
       const [rsvpRows, loss, lostAnswers] = yield* Effect.all(

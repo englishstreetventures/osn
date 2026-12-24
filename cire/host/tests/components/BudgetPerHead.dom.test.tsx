@@ -223,22 +223,26 @@ describe("PerHeadPanel", () => {
     expect(screen.getByLabelText("Only these events")).toBeDisabled();
   });
 
-  it("reads and writes the price in the currency's own minor unit", () => {
+  it.each([
+    { currency: "JPY", stored: 5_000, shown: 5_000, typed: "50000", minor: 50_000 },
+    { currency: "AUD", stored: 5_050, shown: 50.5, typed: "12.34", minor: 1_234 },
+    { currency: "KWD", stored: 5_050, shown: 5.05, typed: "1.234", minor: 1_234 },
+  ])("reads and writes the price in $currency's own minor unit", (money) => {
     const onSave = vi.fn();
     render(() => (
       <PerHeadPanel
-        item={line({ unitPriceMinor: 5_000 })}
+        item={line({ unitPriceMinor: money.stored })}
         events={EVENTS}
-        currency="JPY"
+        currency={money.currency}
         onSave={onSave}
         onUseFixed={() => {}}
         onCancel={() => {}}
       />
     ));
     const price = screen.getByLabelText(/Price per head/);
-    expect(price).toHaveValue(5_000);
-    fireEvent.input(price, { target: { value: "6000" } });
+    expect(price).toHaveValue(money.shown);
+    fireEvent.input(price, { target: { value: money.typed } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(onSave).toHaveBeenCalledWith({ unitPriceMinor: 6_000 });
+    expect(onSave).toHaveBeenCalledWith({ unitPriceMinor: money.minor });
   });
 });

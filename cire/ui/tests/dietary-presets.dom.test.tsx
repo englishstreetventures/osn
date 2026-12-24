@@ -174,7 +174,7 @@ describe("a key this build does not know", () => {
 });
 
 describe("the layout the caller asks for", () => {
-  function parts(wrap?: boolean | "md") {
+  function parts(wrap?: boolean) {
     render(() => (
       <DietaryPresets value={["vegan", "a_future_key"]} onChange={() => {}} wrap={wrap} />
     ));
@@ -207,28 +207,6 @@ describe("the layout the caller asks for", () => {
       expect(band).toEqual(expect.arrayContaining(["flex-col", "items-start"]));
     for (const row of rows) expect(row).toContain("flex-wrap");
     expect(all.filter((c) => c.startsWith("md:"))).toEqual([]);
-  });
-
-  it('scrolls below `md:` and wraps from it with `wrap="md"`', () => {
-    const { track, bands, rows } = parts("md");
-    expect(track).toEqual(expect.arrayContaining(["overflow-x-auto", "snap-x"]));
-    expect(track).not.toContain("flex-col");
-    expect(track).toEqual(
-      expect.arrayContaining([
-        "md:flex-col",
-        "md:overflow-x-visible",
-        "md:snap-none",
-        "md:m-0",
-        "md:p-0",
-      ]),
-    );
-    for (const band of bands) {
-      expect(band).toEqual(expect.arrayContaining(["md:flex-col", "md:items-start"]));
-    }
-    for (const row of rows) {
-      expect(row).toContain("md:flex-wrap");
-      expect(row).not.toContain("flex-wrap");
-    }
   });
 });
 

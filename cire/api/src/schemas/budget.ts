@@ -78,12 +78,6 @@ export type LinkVendorBody = Schema.Schema.Type<typeof LinkVendorBody>;
 export const AddVendorLineBody = Schema.Struct({ name: Schema.optional(Name) });
 export type AddVendorLineBody = Schema.Schema.Type<typeof AddVendorLineBody>;
 
-export const ReorderBudgetItemsBody = Schema.Struct({
-  category: CategorySchema,
-  orderedIds: Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(500)),
-});
-export type ReorderBudgetItemsBody = Schema.Schema.Type<typeof ReorderBudgetItemsBody>;
-
 export const CreatePaymentBody = Schema.Struct({
   label: Label,
   amountMinor: Minor,

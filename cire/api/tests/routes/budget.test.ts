@@ -241,7 +241,6 @@ describe("budget is a Gold module", () => {
       ["GET", base, VIEWER],
       ["GET", base, OWNER],
       ["POST", `${base}/items`, EDITOR, ITEM],
-      ["PATCH", `${base}/items/reorder`, EDITOR, { order: [] }],
       ["PATCH", `${base}/items/bud_x`, EDITOR, { name: "x" }],
       ["DELETE", `${base}/items/bud_x`, EDITOR],
       ["POST", `${base}/items/bud_x/payments`, EDITOR, { label: "x", amountMinor: 1 }],

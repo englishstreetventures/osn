@@ -653,7 +653,42 @@ describe("rsvpExportService.buildView (in-dashboard read-only view)", () => {
           statusRecordedByHost: true,
         });
         expect(rowFor(hindu.id).statusRecordedByHost).toBe(false);
-        expect(JSON.stringify(view)).not.toContain("usr_cohost");
+        db.update(rsvps)
+          .set({ hostAttestedVersion: "organiser-1", hostAttestedByOsnProfileId: "usr_attester" })
+          .where(eq(rsvps.eventId, hindu.id))
+          .run();
+        const attested = yield* rsvpExportService.buildView(BOOTSTRAP_WEDDING_ID);
+        expect(
+          attested.events
+            .flatMap((e) => e.guests)
+            .filter((g) => g.guestId === ada.id)
+            .map((g) => g.consentSource)
+            .toSorted(),
+        ).toEqual(["guest", "organiser_attested"]);
+        expect(JSON.stringify([view, attested])).not.toMatch(/usr_cohost|usr_attester/);
+      }),
+    ),
+  );
+
+  it(
+    "leaves a declined reply's dietary needs out of the view, and shows a yes's and a maybe's",
+    withDb(
+      Effect.gen(function* () {
+        const db = yield* DbService;
+        const ada = yield* guestByName(db, "Ada");
+        const catholic = yield* eventBySlug(db, "catholic");
+        rsvp(db, ada.id, catholic.id, "declined", "No nuts", "guest", ["nuts"]);
+        for (const [status, dietary, dietaryPresets] of [
+          ["declined", "", []],
+          ["attending", "No nuts", ["nuts"]],
+          ["maybe", "No nuts", ["nuts"]],
+        ] as const) {
+          db.update(rsvps).set({ status }).run();
+          const view = yield* rsvpExportService.buildView(BOOTSTRAP_WEDDING_ID);
+          expect(view.events.flatMap((e) => e.guests)).toEqual([
+            expect.objectContaining({ status, dietary, dietaryPresets: [...dietaryPresets] }),
+          ]);
+        }
       }),
     ),
   );
@@ -1011,6 +1046,15 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
     const data = await run(rsvpExportService.build(BOOTSTRAP_WEDDING_ID));
     expect(data.rows.find((r) => r.firstName === "Sam")?.recordedBy).toBe("organiser");
     expect(recordedByCell(toCsv(data), "Sam")).toBe("Organiser");
+
+    db.update(rsvps).set({ consentSource: "inviter_attested" }).run();
+    const recordedBy = async () =>
+      (await run(rsvpExportService.build(BOOTSTRAP_WEDDING_ID))).rows.find(
+        (r) => r.firstName === "Sam",
+      )?.recordedBy;
+    expect(await recordedBy()).toBe("household_host_status");
+    db.update(rsvps).set({ hostAttestedVersion: "organiser-plus-one-1" }).run();
+    expect(await recordedBy()).toBe("organiser");
   });
 
   it("names no inviter outside the plus-one's own household", async () => {
