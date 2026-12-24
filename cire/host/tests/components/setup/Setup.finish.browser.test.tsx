@@ -62,6 +62,7 @@ vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 
 import type { OnboardingStep } from "../../../src/components/setup/setup-pages";
 import { openedOverSetup, setupBelow, setupDepth } from "../../../src/lib/entry-state";
+import { endWave } from "../../test-support/end-wave";
 import { BOTH_PLANS, FakeApi, held, inSetup, json, wedding } from "../../test-support/setup-api";
 import {
   button,
@@ -133,8 +134,9 @@ const midWave = () =>
     { timeout: 4_000 },
   );
 
-async function atOverview() {
+async function atOverview(goes: "at once" | "in its own time" = "at once") {
   await setupHasHidden(SEALED_MS);
+  if (goes === "at once") endWave();
   await waitFor(() => expect(hash()).toBe("#/w/wed_a"), { timeout: 4_000 });
   await waitFor(() => expect(setup()).toBeNull(), { timeout: 4_000 });
   expect(chrome().inert).toBe(false);
@@ -336,7 +338,7 @@ describe("the last press", () => {
     expect(button("Finish later").getAttribute("aria-disabled")).toBe("true");
     expect(document.querySelector("dialog[open]")).toBeNull();
     saved.answer(json({ setup: null }));
-    await atOverview();
+    await atOverview("in its own time");
     expect(api.count("PUT", /onboarding/)).toBe(1);
     expect(transitions()).toBe(1);
   });
@@ -975,6 +977,8 @@ describe("Back around the wave", () => {
     await undecided();
     const back = stepped();
     await press(GO);
+    await setupHasHidden(SEALED_MS);
+    endWave();
     await back;
     await waitFor(() => expect(hash()).toBe("#/w/wed_a"));
     expect(setup()).not.toBeNull();

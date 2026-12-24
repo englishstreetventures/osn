@@ -3515,8 +3515,9 @@ link under the words where both do not fit.
 #### What holds it
 
 `Setup.browser.test.tsx` holds the layout, the cards and the touch sizes;
-`Setup.pictures.browser.test.tsx` that nothing is cut off, with a picture of every
-page; `Setup.contrast.browser.test.tsx` the words and the radio;
+`Setup.pictures.browser.test.tsx` that nothing is cut off, and with
+`VITE_SETUP_PICTURES=1` it draws every page;
+`Setup.contrast.browser.test.tsx` the words and the radio;
 `Setup.scene.browser.test.tsx` and `Setup.scene-loading.browser.test.tsx` the desk;
 `Setup.finish.browser.test.tsx` the last press; `MonthPage.dom.test.tsx` the months
 offered; `scene/seasons.test.ts` the season table. `@cire/ui`'s

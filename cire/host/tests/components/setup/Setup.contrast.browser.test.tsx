@@ -2,7 +2,7 @@ import { contrastRatio, WCAG_UI_MIN } from "@cire/theme";
 import { cardClass } from "@cire/ui/card";
 import { cleanup, screen } from "@tools/solid-testing";
 import { flush } from "solid-js";
-import { afterEach, beforeAll, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import "../../../src/styles/global.css";
@@ -20,6 +20,7 @@ vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 import { rowsOfYears, yearOf } from "../../../src/components/setup/scene/calendar";
 import { lightsOf, lightVars } from "../../../src/components/setup/scene/seasons";
 import { setThemePreference } from "../../../src/lib/preferences";
+import { readCloth, type SceneWatch, watchScene } from "../../test-support/scene-rest";
 import { BOTH_PLANS, inSetup, profile } from "../../test-support/setup-api";
 import { openPortal, question, resetPortal } from "../../test-support/setup-portal";
 import { wordsOverPictures } from "../../test-support/words-over-pictures";
@@ -31,58 +32,73 @@ const WINDOWS = [
   [1280, 900],
 ] as const;
 const THEMES = ["light", "dark"] as const;
+type Theme = (typeof THEMES)[number];
 const FOIL = ".sc-mono";
 const floorOf = (text: string) => (text === "&" ? 3 : 4.5);
 
+let scene: SceneWatch;
+
 beforeAll(async () => {
   await import("../../../src/components/setup/Setup");
+  await readCloth();
+});
+
+beforeEach(() => {
+  scene = watchScene();
 });
 
 afterEach(() => {
   cleanup();
   resetPortal();
+  vi.restoreAllMocks();
   setThemePreference("system");
   delete document.documentElement.dataset.theme;
 });
 
-const PLANS_PAGE = "the plans";
-const SHOWN = [["January", "April"], ["July", "October"], [PLANS_PAGE]];
+const put = (theme: Theme) => {
+  setThemePreference(theme);
+  flush();
+};
 
 const cases = PLACES.flatMap((country) =>
-  THEMES.flatMap((theme) =>
-    WINDOWS.flatMap((size) => SHOWN.map((shown) => ({ country, theme, size, shown }))),
-  ),
+  WINDOWS.flatMap((size) => [
+    { country, size, page: "month", heading: "When is it?", shown: ["January", "April"] },
+    { country, size, page: "month", heading: "When is it?", shown: ["July", "October"] },
+    { country, size, page: "plan", heading: "Which plan suits you?", shown: ["Crimson"] },
+  ]),
 );
 
 it.each(cases)(
-  "keeps every word and tile at 4.5 or better, and the card’s gold ampersand at 3: $country, $theme, $size, $shown",
-  async ({ country, theme, size: [width, height], shown }) => {
+  "keeps every word and tile at 4.5 or better, and the card’s gold ampersand at 3: $country, $size, $shown in both themes",
+  async ({ country, size: [width, height], page: name, heading, shown }) => {
     await page.viewport(width, height);
-    setThemePreference(theme);
-    flush();
-    const saved = { country, guestCountEstimate: 140, budgetTotalMinor: 4_000_000 };
-    const hasMonths = !shown.includes(PLANS_PAGE);
-    openPortal(`/#/w/wed_a/setup/${hasMonths ? "month" : "plan"}`, {
+    put("light");
+    openPortal(`/#/w/wed_a/setup/${name}`, {
       weddings: [inSetup("plan")],
       upgrades: BOTH_PLANS,
-      profile: profile({ ...saved, weddingMonth: `${YEAR}-01` }),
+      profile: profile({
+        country,
+        guestCountEstimate: 140,
+        budgetTotalMinor: 4_000_000,
+        weddingMonth: `${YEAR}-01`,
+      }),
     });
-    await question(hasMonths ? "When is it?" : "Which plan suits you?");
+    await question(heading);
     const faint: string[] = [];
-    const measure = async (where: string) => {
-      const words = await wordsOverPictures({ leaveOut: FOIL });
-      expect(words.length).toBeGreaterThan(5);
-      for (const { text, ratio } of words) {
-        if (ratio < floorOf(text)) faint.push(`${where}: "${text}" ${ratio.toFixed(2)}`);
+    for (const one of shown) {
+      // oxlint-disable-next-line no-await-in-loop
+      const radio = await screen.findByRole("radio", { name: new RegExp(one) });
+      // oxlint-disable-next-line no-await-in-loop
+      if (name === "month") await userEvent.click(radio.closest("label")!);
+      for (const theme of THEMES) {
+        put(theme);
+        // oxlint-disable-next-line no-await-in-loop
+        const words = await wordsOverPictures(scene, { leaveOut: FOIL });
+        expect(words.length).toBeGreaterThan(5);
+        for (const { text, ratio } of words) {
+          if (ratio < floorOf(text)) faint.push(`${one}, ${theme}: "${text}" ${ratio.toFixed(2)}`);
+        }
       }
-    };
-    for (const name of shown) {
-      // oxlint-disable-next-line no-await-in-loop
-      const radio = await screen.findByRole("radio", { name: hasMonths ? name : /Crimson/ });
-      // oxlint-disable-next-line no-await-in-loop
-      if (hasMonths) await userEvent.click(radio.closest("label")!);
-      // oxlint-disable-next-line no-await-in-loop
-      await measure(name);
     }
     expect(faint).toEqual([]);
   },
@@ -92,15 +108,14 @@ it.each(THEMES)(
   "keeps the bar at 4.5 or better over the strip a keyboard leaves: %s",
   async (theme) => {
     await page.viewport(360, 430);
-    setThemePreference(theme);
-    flush();
+    put(theme);
     openPortal("/#/w/wed_a/setup/size", {
       weddings: [inSetup("plan")],
       profile: profile({ country: "GB", weddingMonth: `${YEAR}-07`, guestCountEstimate: 140 }),
     });
     await question("How big, and how much?");
     await vi.waitFor(() => expect(document.querySelector(".sc-count, .sc-mail")).toBeTruthy());
-    const words = await wordsOverPictures({ leaveOut: FOIL });
+    const words = await wordsOverPictures(scene, { leaveOut: FOIL });
     const bar = words.filter(({ text }) => /Back|Finish later/.test(text));
     expect(bar.map(({ text }) => text)).toEqual(["Back", "Finish later"]);
     expect(bar.filter(({ ratio }) => ratio < 4.5)).toEqual([]);

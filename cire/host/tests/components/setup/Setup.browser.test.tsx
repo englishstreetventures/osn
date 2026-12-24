@@ -19,6 +19,7 @@ vi.mock("@shared/toast", async () => {
 });
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 
+import { endWave } from "../../test-support/end-wave";
 import { eyebrowOver } from "../../test-support/eyebrow-over";
 import {
   BOTH_PLANS,
@@ -87,6 +88,7 @@ async function focused(words: string) {
 
 async function pageGivenBack() {
   await setupHasHidden(SEALED_MS);
+  endWave();
   expect(chrome().inert).toBe(false);
   expect(locked()).toBe(false);
   expect(document.title).toBe(TITLE);

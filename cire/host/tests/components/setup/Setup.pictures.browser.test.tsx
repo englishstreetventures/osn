@@ -20,9 +20,15 @@ vi.mock("../../../src/lib/timezones", async (importOriginal) => ({
 }));
 
 import { setThemePreference } from "../../../src/lib/preferences";
-import { pictureEach } from "../../test-support/picture-each";
+import { pictureEach, type Theme } from "../../test-support/picture-each";
 import { BOTH_PLANS, held, inSetup, json, profile } from "../../test-support/setup-api";
-import { button, openPortal, question, resetPortal } from "../../test-support/setup-portal";
+import {
+  button,
+  openPortal,
+  painted,
+  question,
+  resetPortal,
+} from "../../test-support/setup-portal";
 import { visibleWaitingWords } from "../../test-support/waiting-words";
 
 const YEAR = new Date().getFullYear() + 1;
@@ -247,19 +253,31 @@ const STATES: Record<string, () => Promise<unknown>> = {
   },
 };
 
-describe("setup, drawn at both widths in both themes", () => {
+const isDrawn = import.meta.env.VITE_SETUP_PICTURES === "1";
+const WINDOWS = [
+  [390, 844],
+  [1280, 800],
+] as const;
+
+const setTheme = (theme: Theme) => {
+  setThemePreference(theme);
+  flush();
+};
+
+describe("setup, at both widths", () => {
   it.each(Object.keys(STATES))("%s fits, with its way on in sight", async (name) => {
     await STATES[name]!();
-    await pictureEach(name, {
-      dir: "../../../../../test-artifacts/setup-pages",
-      setTheme: (theme) => {
-        setThemePreference(theme);
-        flush();
-        const foot = document.querySelector("[data-setup-foot]")?.getBoundingClientRect();
-        expect(setup().scrollWidth, `${name}, ${theme}`).toBeLessThanOrEqual(setup().clientWidth);
-        expect(foot?.bottom ?? 0, `${name}, ${theme}`).toBeLessThanOrEqual(window.innerHeight);
-      },
-    });
+    for (const [width, height] of WINDOWS) {
+      // oxlint-disable-next-line no-await-in-loop
+      await page.viewport(width, height);
+      // oxlint-disable-next-line no-await-in-loop
+      await painted();
+      const foot = document.querySelector("[data-setup-foot]")?.getBoundingClientRect();
+      expect(setup().scrollWidth, `${name}, ${width}`).toBeLessThanOrEqual(setup().clientWidth);
+      expect(foot?.bottom ?? 0, `${name}, ${width}`).toBeLessThanOrEqual(window.innerHeight);
+    }
     expect(button(/^(Finish later|Not now)$/)).toBeTruthy();
+    if (isDrawn)
+      await pictureEach(name, { dir: "../../../../../test-artifacts/setup-pages", setTheme });
   });
 });

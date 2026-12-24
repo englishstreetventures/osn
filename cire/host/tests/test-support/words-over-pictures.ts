@@ -1,5 +1,7 @@
 import { page } from "vitest/browser";
 
+import type { SceneWatch } from "./scene-rest";
+
 /** A run of text on the page, and how it reads over what is really behind it. */
 export interface Word {
   text: string;
@@ -36,17 +38,6 @@ const frames = (n: number): Promise<void> =>
     next(n);
   });
 
-async function atRest(): Promise<void> {
-  await document.fonts.ready;
-  for (let i = 0; i < 3; i += 1) {
-    // oxlint-disable-next-line no-await-in-loop
-    await frames(12);
-    for (const run of document.getAnimations()) {
-      if (run.effect?.getComputedTiming().iterations !== Infinity) run.finish();
-    }
-  }
-}
-
 function placed(root: HTMLElement, leaveOut: string): Placed[] {
   const probe = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true })!;
   const stage = root.querySelector(".sc-stage")!.getBoundingClientRect();
@@ -81,11 +72,14 @@ function placed(root: HTMLElement, leaveOut: string): Placed[] {
   return words;
 }
 
-/** Every word setup shows, once nothing moves, against the pixels under it. Words
+/** Every word setup shows, once `scene` is at rest, against the pixels under it. Words
  *  inside `leaveOut`, words cut off by the window or kept for a screen reader, and
  *  controls that are off are not counted. */
-export async function wordsOverPictures({ leaveOut }: { leaveOut: string }): Promise<Word[]> {
-  await atRest();
+export async function wordsOverPictures(
+  scene: SceneWatch,
+  { leaveOut }: { leaveOut: string },
+): Promise<Word[]> {
+  await scene.atRest();
   const root = document.querySelector<HTMLElement>("[data-setup]")!;
   const words = placed(root, leaveOut);
   const hide = document.createElement("style");
