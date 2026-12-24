@@ -7,12 +7,14 @@ import { placeName } from "../lib/place-names";
 import { placeCalled, searchPlaces } from "../lib/place-words";
 import { COUNTRY_UNKNOWN_WORDS } from "../lib/settings-refusals";
 
-const offered = (typed: string) =>
-  searchPlaces(typed).map((place) => ({
-    value: place.code,
-    label: place.name,
-    detail: currencyOf(place.code) ?? undefined,
-  }));
+const options = new Map(
+  searchPlaces("").map((place) => [
+    place,
+    { value: place.code, label: place.name, detail: currencyOf(place.code) ?? undefined },
+  ]),
+);
+
+const offered = (typed: string) => searchPlaces(typed).map((place) => options.get(place)!);
 
 export interface CountryFieldProps {
   label: JSX.Element;

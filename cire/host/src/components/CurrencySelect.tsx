@@ -6,9 +6,15 @@ import { createMemo, For, Show } from "solid-js";
 import { currencyLabel, currencyName } from "../lib/place-names";
 
 const printable = new Set(Intl.supportedValuesOf("currency"));
-const LISTED = CURRENCY_CODES.filter((code) => printable.has(code));
+const inEnglish = new Intl.Collator("en");
 
-const byName = (a: string, b: string) => currencyName(a).localeCompare(currencyName(b), "en");
+const byName = (codes: readonly string[]): string[] =>
+  codes
+    .map((code) => ({ code, name: currencyName(code) }))
+    .toSorted((a, b) => inEnglish.compare(a.name, b.name))
+    .map(({ code }) => code);
+
+const LISTED = byName(CURRENCY_CODES.filter((code) => printable.has(code)));
 
 interface CurrencySelectProps {
   /** What `Field` gives its control. */
@@ -28,9 +34,10 @@ export default function CurrencySelect(props: CurrencySelectProps) {
     const code = props.country === null ? null : currencyOf(props.country);
     return code !== null && printable.has(code) ? code : null;
   };
-  const others = createMemo(() =>
-    [...new Set([...LISTED, props.saved])].filter((code) => code !== own()).toSorted(byName),
-  );
+  const others = createMemo(() => {
+    const all = LISTED.includes(props.saved) ? LISTED : byName([...LISTED, props.saved]);
+    return all.filter((code) => code !== own());
+  });
   const option = (code: string) => (
     <option value={code} selected={code === props.value}>
       {currencyLabel(code)}

@@ -67,8 +67,8 @@ export interface Place {
 const PLACES = COUNTRY_CODES.map((code) => {
   const name = placeName(code);
   const others = [name, ...(OTHER_NAMES.get(code) ?? [])].map(plain).flatMap(bothSaints);
-  return { code, name, own: plain(name), others };
-}).toSorted((a, b) => a.name.localeCompare(b.name, "en"));
+  return { place: { code, name }, own: plain(name), others };
+}).toSorted((a, b) => a.place.name.localeCompare(b.place.name, "en"));
 
 function rank({ own, others }: { own: string; others: readonly string[] }, typed: string): number {
   if (others.includes(typed)) return 5;
@@ -83,22 +83,23 @@ function rank({ own, others }: { own: string; others: readonly string[] }, typed
  * country goes by ("UK"), then names that start with it, then a later word that
  * does, then letters inside a name. Case, accents, periods and hyphens do not
  * matter, nor does "the" in front, and "Saint" is "St".
- * Every country, by name, while nothing is typed.
+ * Every country, by name, while nothing is typed. A country is the same object
+ * each time.
  */
 export function searchPlaces(typed: string): readonly Place[] {
   const query = plain(typed);
-  return PLACES.map((place) => ({ place, score: rank(place, query) }))
+  return PLACES.map((one) => ({ place: one.place, score: rank(one, query) }))
     .filter(({ score }) => score > 0)
     .toSorted((a, b) => b.score - a.score)
-    .map(({ place: { code, name } }) => ({ code, name }));
+    .map(({ place }) => place);
 }
 
 /** The country a typed text is a whole name of ("UK", "the Netherlands"), or
  *  null when it is part of one, or of none, or could be two. */
 export function placeCalled(typed: string): string | null {
   const query = plain(typed);
-  const called = PLACES.filter((place) => place.others.includes(query));
-  return called.length === 1 ? called[0]!.code : null;
+  const called = PLACES.filter(({ others }) => others.includes(query));
+  return called.length === 1 ? called[0]!.place.code : null;
 }
 
 /** "Australian dollars (AUD)", or the code alone for money this browser cannot name. */

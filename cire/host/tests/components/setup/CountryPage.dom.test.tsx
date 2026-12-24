@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from "@tools/solid-testing";
+import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const place = vi.hoisted(() => ({ zone: "Australia/Sydney" }));
@@ -75,6 +75,15 @@ describe("the country page", () => {
     await open();
     await pick("New Zealand");
     expect(screen.queryByText(/We guessed/)).toBeNull();
+  });
+
+  it("keeps the rows that still match as more is typed", async () => {
+    await open();
+    fireEvent.input(country(), { target: { value: "austr" } });
+    const first = await screen.findByRole("option", { name: /^Australia/ });
+    fireEvent.input(country(), { target: { value: "austra" } });
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+    expect(screen.getByRole("option")).toBe(first);
   });
 
   it("saves the guessed money and no country when it is skipped the first time", async () => {
