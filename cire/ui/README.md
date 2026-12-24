@@ -53,10 +53,10 @@ The two share the words `row` and `card` but not the default or the corner
 of a row; `wiki/shared/component-library.md` §`Skeleton` sets them side by
 side.
 
-`src/brand/` holds the brand's three SVG drawings, the monogram, its lettering
-and the small mark the favicons draw, and its own README, with the steps for
-replacing them. `Wordmark` draws the first two in the portals' top bars and
-cire/landing's nav draws them itself.
+`src/brand/` holds the brand's two SVG drawings, the monogram and its lettering,
+and its own README, with the steps for replacing them. `Wordmark` draws both in
+the portals' top bars, cire/landing's nav draws them itself, and every Cire
+favicon draws the monogram.
 
 ## It is written against the token contract
 

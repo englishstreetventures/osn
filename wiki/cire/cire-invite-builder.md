@@ -1119,11 +1119,13 @@ header. It and `public/favicon.ico` are static files, so the asset layer answers
 either of those two files goes, if `link-preview.png` stops being a PNG of the
 size its tags state or grows past 300 KB, or if `wrangler.jsonc` makes the Worker run ahead of static
 assets. `bun run --cwd cire/invites favicon` draws `@cire/ui`'s
-`brand/monogram-small.svg` in gold on the page's ground and writes it to
-`public/favicon.svg` here and in `cire/landing`, then to `public/favicon.ico` at
-16, 32 and 48px. Run it after any change to that drawing and commit all three
-files; the build does not run it. `static-assets.node.test.ts` fails when the SVG
-is stale, and `tests/public/favicon.browser.test.ts` when the `.ico` is.
+`brand/monogram.svg` in gold on the page's ground and writes it to
+`public/favicon.svg` here and in `cire/landing`, `cire/host` and `cire/vendor`,
+then to `public/favicon.ico` here at 16, 32 and 48px. Run it after any change to
+that drawing and commit all five files; the build does not run it.
+`static-assets.node.test.ts` fails when the SVG here is stale, a
+`favicon.node.test.ts` in each of the other three when theirs is, and
+`tests/public/favicon.browser.test.ts` when the `.ico` is.
 
 **History (changed 2026-08-02).** `/` used to resolve a "primary wedding" via a
 public `GET /api/primary-wedding` and redirect to `/<slug>` — returning the sole

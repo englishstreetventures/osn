@@ -188,7 +188,7 @@ cire/ui/src/
 ├── lib/theme.ts            ← createPreferences: a portal's theme and haptics switch, under its own keys
 ├── lib/theme-boot.ts       ← themeBootScript: the inline script that sets the theme before first paint
 ├── lib/haptics.ts          ← createHaptics: touch feedback by event name, limited to a portal's names
-├── brand/                  ← the brand's three SVG drawings, and how to replace them (README.md)
+├── brand/                  ← the brand's two SVG drawings, and how to replace them (README.md)
 └── wordmark.tsx            ← Wordmark: the portals' way home, the brand's marks; WordmarkPlaceholder, its still copy
 
 cire/waves/                 ← the invite builder's two preview waves (see §cire's waves)
@@ -2543,14 +2543,12 @@ share one box string and one marks component, so the swap moves nothing. An SVG
 counts as a first contentful paint and never as a largest one, so the island's
 own text is the page's LCP.
 
-**The artwork** is three SVG files in `cire/ui/src/brand/`, and nowhere else:
-`monogram.svg`, `lockup.svg` (the lettering, as outlines) and
-`monogram-small.svg`, the C, with its two left-hand scrolls, and the W, which
-the favicons draw because the crest and the right-hand scroll blur at 16px. They
-are traced from the brand sheet and stand in until the owner's vector files
-arrive. To put those in, save them over the same names and run
-`bun run --cwd cire/invites favicon`, which draws every favicon again; no
-component changes, since each sets a height and takes the width from the
+**The artwork** is two SVG files in `cire/ui/src/brand/`, and nowhere else:
+`monogram.svg`, which every Cire favicon draws whole as well, and `lockup.svg`
+(the lettering, as outlines). They are traced from the brand sheet and stand in
+until the owner's vector files arrive. To put those in, save them over the same
+names and run `bun run --cwd cire/invites favicon`, which draws every favicon
+again; no component changes, since each sets a height and takes the width from the
 drawing. `cire/ui/src/brand/README.md` holds the steps, and
 `cire/ui/tests/brand.node.test.ts` refuses a file that is not a plain
 `currentColor` drawing: it matches the whole text against the few tags and

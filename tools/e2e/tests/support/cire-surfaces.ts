@@ -200,6 +200,27 @@ export async function loginSurfaces(flow: Flow, page: Page): Promise<void> {
   await page.emulateMedia({ colorScheme: "light" });
 }
 
+export async function portalFavicons(flow: Flow, page: Page): Promise<void> {
+  for (const [portal, origin] of [
+    ["host", ORIGINS.cireHost],
+    ["vendor", ORIGINS.cireVendor],
+  ] as const) {
+    const served = await flow.step(`surfaces: fetch the ${portal} portal's favicon`, async () => {
+      const html = await (await page.request.get(`${origin}/login`)).text();
+      const link = /<link\b[^>]*\brel="icon"[^>]*>/.exec(html)?.[0] ?? "";
+      const href = /\bhref="([^"]+)"/.exec(link)?.[1];
+      if (!href) return "no icon link";
+      const icon = await page.request.get(new URL(href, origin).href);
+      return `${href} ${icon.status()} ${icon.headers()["content-type"]?.split(";")[0]}`;
+    });
+    flow.check(
+      `${portal} portal: the tab's icon is served as a drawing`,
+      "/favicon.svg 200 image/svg+xml",
+      served,
+    );
+  }
+}
+
 /**
  * The host top bar's first frame and the island's: the boot bar's copy of the
  * marks and the real ones land in the same place, so the swap moves nothing.
