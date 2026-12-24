@@ -257,11 +257,11 @@ describe("cire-api's bundle settling the local billing Worker's purchases off th
     await post(`__local/stripe/sessions/${session}/complete`);
     expect(await settle("grant", reference, "paid")).toEqual({
       cire: {
-        row: [{ status: "succeeded", amount_minor: 7900, currency: "AUD" }],
+        row: [{ status: "succeeded", amount_minor: 9900, currency: "AUD" }],
         wedding: [
           { tier: "gold", tier_source: "purchase", tier_granted_by: "stripe:upg_settle_grant" },
         ],
-        sale: [{ entitlement: "gold", amount_minor: 7900, currency: "AUD" }],
+        sale: [{ entitlement: "gold", amount_minor: 9900, currency: "AUD" }],
         refund: [],
       },
       worker: { status: "completed", acknowledgedStatus: "paid" },
@@ -275,7 +275,7 @@ describe("cire-api's bundle settling the local billing Worker's purchases off th
     await post(`__local/stripe/sessions/${session}/complete`);
     const record = {
       entitlement: "gold",
-      amount_minor: 7900,
+      amount_minor: 9900,
       currency: "AUD",
       reason: "already_held",
       billing_shape: "billing_worker",
@@ -420,7 +420,7 @@ describe("cire-api's bundle selling an upgrade through the local billing Worker"
       status: 200,
       body: {
         upgrades: [
-          { tier: "gold", amountMinor: 7900, currency: "AUD" },
+          { tier: "gold", amountMinor: 9900, currency: "AUD" },
           { tier: "crimson", amountMinor: 14900, currency: "AUD" },
         ],
       },
