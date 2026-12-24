@@ -46,7 +46,11 @@ import { haptic } from "../lib/touch-feedback";
  * editor already holds and never measures the layout: they are worked out from
  * the image's natural size and transform matrix, and recomputed whenever the
  * image pans or zooms (its `transform` event) and when the window resizes.
- * Once cropperjs has sized and centred the image we seed the saved crop's box
+ * cropperjs centres the image as it loads, by a distance it measures on screen
+ * and applies inside the dialog. While the dialog is still scaling open that
+ * distance comes up short, so `centreImage` sets the image's place again from
+ * the stage's laid-out size, which no scale changes.
+ * Once the image is sized and centred we seed the saved crop's box
  * (and its preset), or — with no saved crop — fit the box over the displayed
  * image, because v2's `initial-coverage` covers the canvas, not the image.
  * Save derives the crop rectangle from the live geometry — the displayed
@@ -192,7 +196,18 @@ export default function ImageCropModal(props: ImageCropModalProps) {
       imageBounds = imageBoxFor(img.$image, matrix) ?? imageBounds;
     };
 
+    const centreImage = () => {
+      const stage = cropper?.getCropperCanvas();
+      if (!stage) return;
+      const { naturalWidth, naturalHeight } = img.$image;
+      const [a, b, c, d] = img.$getTransform();
+      const x = (stage.clientWidth - naturalWidth) / 2;
+      const y = (stage.clientHeight - naturalHeight) / 2;
+      img.$setTransform(a, b, c, d, x, y);
+    };
+
     const openSelection = () => {
+      centreImage();
       refreshImageBounds();
       if (props.initialCrop) {
         seedInitialCrop();
@@ -301,11 +316,11 @@ export default function ImageCropModal(props: ImageCropModalProps) {
       class="flex max-h-[90vh] w-full max-w-2xl flex-col gap-4 overflow-auto"
     >
       <header class="flex flex-col gap-1">
-        <h3 class="font-display text-text text-ui-lg font-light">Choose what guests see</h3>
+        <h3 class="font-display text-text text-ui-lg font-light">Frame the image</h3>
         <p class="font-body text-text-muted text-ui-sm">
           Drag to pan, drag a corner to zoom, and pick a shape below. The invite shows this frame,
-          never stretched. Guests who open the image itself still see all of it, so upload an edited
-          copy if something must not be seen.
+          never stretched. Anyone who opens the image itself still sees all of it, so upload an
+          edited copy if something must not be seen.
         </p>
       </header>
 
@@ -336,7 +351,7 @@ export default function ImageCropModal(props: ImageCropModalProps) {
         </div>
       </div>
 
-      <div class="bg-surface rounded-ui-field h-[55vh] overflow-hidden">
+      <div class="bg-surface rounded-ui-field h-[55vh] min-h-25 overflow-hidden">
         <img
           ref={imgEl}
           src={props.imageUrl}

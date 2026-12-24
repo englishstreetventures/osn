@@ -26,24 +26,24 @@ afterEach(() => {
   for (const el of document.querySelectorAll("[data-held-image]")) el.remove();
 });
 
-async function fixtureUrl(): Promise<string> {
+async function fixtureUrl(width = 800, height = 400): Promise<string> {
   const canvas = document.createElement("canvas");
-  canvas.width = 800;
-  canvas.height = 400;
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = "#c9a27e";
-  ctx.fillRect(0, 0, 400, 400);
+  ctx.fillRect(0, 0, width / 2, height);
   ctx.fillStyle = "#3d5a73";
-  ctx.fillRect(400, 0, 400, 400);
+  ctx.fillRect(width / 2, 0, width / 2, height);
   ctx.strokeStyle = "#ffffff";
   ctx.beginPath();
-  for (let x = 100; x < 800; x += 100) {
+  for (let x = 100; x < width; x += 100) {
     ctx.moveTo(x, 0);
-    ctx.lineTo(x, 400);
+    ctx.lineTo(x, height);
   }
-  for (let y = 100; y < 400; y += 100) {
+  for (let y = 100; y < height; y += 100) {
     ctx.moveTo(0, y);
-    ctx.lineTo(800, y);
+    ctx.lineTo(width, y);
   }
   ctx.stroke();
   const blob = await new Promise<Blob>((resolve, reject) =>
@@ -222,7 +222,7 @@ describe("ImageCropModal in Chromium", () => {
         .textContent?.replace(/\s+/g, " ")
         .trim(),
     ).toBe(
-      "Drag to pan, drag a corner to zoom, and pick a shape below. The invite shows this frame, never stretched. Guests who open the image itself still see all of it, so upload an edited copy if something must not be seen.",
+      "Drag to pan, drag a corner to zoom, and pick a shape below. The invite shows this frame, never stretched. Anyone who opens the image itself still sees all of it, so upload an edited copy if something must not be seen.",
     );
   });
 
@@ -248,6 +248,53 @@ describe("ImageCropModal in Chromium", () => {
       await setBrowserText(16);
     }
   });
+
+  it.each(
+    [
+      [390, 844],
+      [320, 700],
+      [844, 390],
+      [1280, 900],
+    ].flatMap(([width, height]) =>
+      (
+        [
+          ["wide", 1600, 900],
+          ["square", 1200, 1200],
+          ["tall", 900, 1600],
+        ] as const
+      ).map(([shape, natW, natH]) => ({ width: width!, height: height!, shape, natW, natH })),
+    ),
+  )(
+    "opens a $shape image whole and centred at $width px when it loads as the dialog scales open",
+    async ({ width, height, shape, natW, natH }) => {
+      await page.viewport(width, height);
+      const { dialog } = open(await fixtureUrl(natW, natH));
+      const running = entryAnimations(dialog);
+      expect(running.length).toBeGreaterThan(0);
+      for (const animation of running) {
+        animation.pause();
+        animation.currentTime = 0;
+      }
+      await boxOpened();
+      expect(drawnScale(dialog)).toBeLessThan(0.99);
+      for (const animation of running) animation.finish();
+      expect(drawnScale(dialog)).toBeCloseTo(1, 3);
+      await page.screenshot({ path: `${ARTIFACTS}/opened-${width}-${shape}.png` });
+
+      const stage = document.querySelector("cropper-canvas")!.parentElement!;
+      const frame = stage.getBoundingClientRect();
+      const img = imageRect();
+      expect(img.left).toBeGreaterThanOrEqual(frame.left - EDGE);
+      expect(img.right).toBeLessThanOrEqual(frame.right + EDGE);
+      expect(img.top).toBeGreaterThanOrEqual(frame.top - EDGE);
+      expect(img.bottom).toBeLessThanOrEqual(frame.bottom + EDGE);
+      expect(Math.abs(midX(img) - midX(frame))).toBeLessThanOrEqual(EDGE);
+      expect(Math.abs(img.top + img.bottom - frame.top - frame.bottom) / 2).toBeLessThanOrEqual(
+        EDGE,
+      );
+      expect(Math.max(img.width / frame.width, img.height / frame.height)).toBeCloseTo(1, 2);
+    },
+  );
 
   it("reads no layout while the box is dragged, refused moves included", async () => {
     await page.viewport(1280, 900);

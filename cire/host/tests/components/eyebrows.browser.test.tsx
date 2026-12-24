@@ -150,7 +150,7 @@ describe("a view's heading stands without an eyebrow", () => {
         onClose={() => {}}
       />
     ));
-    const heading = await screen.findByRole("heading", { name: "Choose what guests see" });
+    const heading = await screen.findByRole("heading", { name: "Frame the image" });
     expect(eyebrowOver(heading)).toBe("");
     await pictureEach("crop-dialog");
   });
