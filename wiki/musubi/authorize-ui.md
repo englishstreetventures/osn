@@ -27,7 +27,8 @@ enforced server-side as well, with test coverage in
 and talks to the provider through `createAuthorizeClient` in
 `osn/client/src/authorize.ts`. Tests: `musubi/social/tests/components/AuthorizePage.dom.test.tsx`,
 `musubi/social/tests/pages/AuthorizeChooser.dom.test.tsx` (the chooser and the
-account screen) and `osn/client/tests/authorize.test.ts`.
+account screen), `musubi/social/tests/pages/AuthorizeScreens.browser.test.tsx`
+(real presses on consent) and `osn/client/tests/authorize.test.ts`.
 
 **Deployed 2026-07-26**, on `me.cireweddings.com` at first. **Moved to the
 `musubi.social` apex 2026-07-27** with the rest of identity — see
@@ -171,7 +172,8 @@ keeps its place and its address stays off the request for the page.
      more on, those alone, the main one first, then **Add another profile**,
      which puts the rest under them, chooses nothing and moves focus to the
      first one added. There is no such button when none is left, and the rest
-     show from the start when the choice in force is one of them.
+     show from the start when the choice in force is one of them. A row once
+     listed stays listed as the choice moves.
    - **Ticked to start:** the choice in force, when Change reopens the
      chooser; else the one profile the app is on for; else, with none on, the
      main one for a first-party app and none for a third-party one. With two
@@ -216,7 +218,14 @@ keeps its place and its address stays off the request for the page.
      only while that row is on screen, so the profile it posts is the one the
      person sees.
    - Buttons: **Allow** (primary) over **Cancel** (secondary), and under them
-     "You can undo this later in your Musubi settings." Allow reads
+     "You can undo this later in your Musubi settings." Where Continue led
+     here, the two take a mouse or a finger once consent has been on screen
+     for a moment (`CONSENT_READ_MS`, 500 ms), so the second press of a double
+     click on Continue answers nothing. Until then the actions are
+     `pointer-events-none`: they look as they always do, a key and a screen
+     reader's press work at once, and a test's own click waits for them by
+     itself. As the page's first screen, after a sign-in or after a keep,
+     consent takes a press at once. Allow reads
      "Allowing…" while its decision is out. Cancel declines — the relying
      party gets `access_denied`; it must NOT just close the tab, or the
      request lingers for its TTL.
@@ -254,7 +263,8 @@ keeps its place and its address stays off the request for the page.
    back…" while it leaves) and **Sign out**. Back declines; too late to
    keep, it offers Back and Sign out. A keep (or a status read that finds
    nothing pending) renews the session and reads the context again, which
-   leads to consent (state 6) for the same request; expired by then, state 8
+   leads to the chooser (state 5) where the context says to choose and to
+   consent (state 6) otherwise, for the same request; expired by then, state 8
    says the account is back. Sign out, or the session ending, reads the
    context again, which offers sign-in (state 3). If the island's code fails
    to load, the card shows its heading, the failed-load line and Back to
@@ -328,16 +338,32 @@ link: no "Go to Musubi" and no Terms and Privacy foot.
   request id. The held answer keeps its profile, its `consentShown` and the
   screen it came from, so a replay that fails leaves the person on that
   screen. Only `invalid_request` and `invalid_client` are terminal.
-- The replay is **reconciled first**. A re-authentication can land on a
-  different account, so the page compares the profile set before and after:
-  same set, replay the held answer; different set, drop it, start afresh and
-  say so. Otherwise one person's "Allow" could be spent by whoever signed in
-  second. Starting afresh is one function (`startAfresh`): it clears the
-  choice, the tick, the profiles revealed, a chooser opened by Change, a
-  confirmed account and a consent osn-api asked for. A sign-in as another
-  account, the end of a deletion-screen session and Back from the sign-in
-  panel all call it. A context read that fails after a sign-in drops the
-  answer too, without a word about accounts, since the page cannot tell.
+- **Every read of the context after the first is reconciled first**, in one
+  place (`reread`). The browser's session can become another account's at any
+  read: through a sign-in here, or one in another tab. So the page compares
+  the context it had with the one that lands. A profile belongs to one
+  account, so one in common means the same account, with a profile added or
+  deleted since; none in common means another. The last context that landed is
+  what it compares with, also after a read that failed. Another account
+  starts the page afresh, so nothing one person chose or confirmed stands for
+  the next, and the notice slot says "You signed in as a different account —
+  check this before continuing." It says so only while someone is signed in
+  with no deletion pending, and not after a sign-in with no answer held, where
+  the person chose the account.
+- Starting afresh is one function (`startAfresh`): it clears the choice, the
+  tick, the profiles revealed, a chooser opened by Change, a confirmed account
+  and a consent osn-api asked for. Another account, the end of a
+  deletion-screen session and Back from the sign-in panel all call it.
+- The held answer is replayed only for the same account, while it still lists
+  the answer's profile. Otherwise one person's "Allow" could be spent by
+  whoever signed in second. A context read that fails after a sign-in drops
+  the answer too, without a word about accounts, since the page cannot tell.
+- **A sign-in can land after Back**: `<SignIn>` cannot recall a ceremony that
+  is out. The session is the new account's by then, so the page reads the
+  context again and reconciles it as above. While an answer is out it leaves
+  that answer to finish.
+- **The notice belongs to one screen.** Change clears it, as Continue, Use
+  another account and Back do.
 - **Signing in again is capped.** After `login_required` the page signs in
   again at most `MAX_REAUTH_ATTEMPTS` (2) times (`AuthorizePage.tsx`), then
   ends the flow. A relying party with a tiny `max_age` can make every replay

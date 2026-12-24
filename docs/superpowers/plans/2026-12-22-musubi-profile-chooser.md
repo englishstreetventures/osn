@@ -203,7 +203,19 @@ Isolated tests, one per row, written and seen to fail before the code. New files
 | `consentShown: false`, third-party and ready, the profile deleted before the code's insert | 400 `invalid_request`, no code |
 | `consentShown` absent | as today: on, and a code |
 
+In `osn/api/tests/routes/oidc.test.ts`, after the reviews:
+
+| Trigger | Expected |
+|---|---|
+| `approved: false, consentShown: false`, third-party, off | the `access_denied` redirect; the request spent |
+| `approved: true, consentShown: false`, the client disabled since the context was read | 401 `invalid_client` |
+| `consentShown: false`, third-party, on and covered | the consent count does not move |
+
 **`osn/client/tests/authorize.test.ts`**: the three defaults when an older server omits the fields; `consent_required` maps to its code, not terminal, no sign-in.
+
+| Trigger | Expected |
+|---|---|
+| a server that sends the three fields with values other than their defaults | `getContext` hands back those values |
 
 **`musubi/social/tests/pages/AuthorizeChooser.dom.test.tsx`** (new, locked)
 
@@ -230,6 +242,31 @@ Isolated tests, one per row, written and seen to fail before the code. New files
 | Use another account from the chooser, then Back | sign-in panel, then the chooser on fresh context |
 | Cire, `select_account` | "Signed in as", one row, no radio; Continue posts the decision |
 
+**`musubi/social/tests/components/AuthorizePage.dom.test.tsx`** (existing file), after the reviews. "Another account" is a context none of whose profiles the last one listed: a profile belongs to one account, so one in common means the account is the same, with a profile added or deleted since.
+
+| Trigger | Expected |
+|---|---|
+| account screen, a profile that is not ready, Continue | consent, nothing sent; Allow then posts `consentShown: true` |
+| account screen, Continue, Allow answered `access_denied`, the read after it fails, another account signs in elsewhere, Try again | "Signed in as" for the second account, with the "different account" notice |
+| the same with several profiles, the rest revealed before | the second account's other profiles hidden behind "Add another profile" |
+| Try again finds the same account with one profile more | the choice kept, no notice |
+| Use another account, Back, then that sign-in lands as another account | its chooser afresh, with the notice; nothing sent |
+| the same, landing while Continue's answer is out | no second read; the answer goes on |
+| Use another account, signed in as another account | no notice: the person chose it |
+| `consent_required`, then Change | the chooser with no alert |
+| a failed Allow, then Change | the chooser with no alert |
+| a held answer, then a sign-in whose context reads signed out | the sign-in panel with no alert |
+| a held answer whose profile is gone from the same account after the sign-in | nothing sent, the chooser afresh, no notice |
+| `consent_required`, the new context signed out | the sign-in panel with no alert |
+| `consent_required`, another account's context, Use another account, Back | that account's chooser with no alert; and, signed in to the first account again, Use another account and Back: its chooser, not consent for the profile refused before |
+| `login_required` on Continue, the replay answered `consent_required` | consent for the same profile; Allow posts `consentShown: true` |
+| `login_required` on Continue, the sign-in lands as an account of two profiles, the app on for one | consent, no chooser |
+| the app on for the first and third of three profiles, the second revealed | listed first, third, second |
+| all three listed and the third ticked, the app turned on for a second one meanwhile, then another row ticked | all three stay listed |
+| one profile, consent | no "Main profile" |
+| a failed Cancel on the chooser, then Continue with a profile that is not ready | consent with no alert |
+| three profiles, two on, an answer out | "Add another profile" disabled |
+
 **`musubi/social/tests/components/ConnectedAppsSection.dom.test.tsx`** (existing file)
 
 | Trigger | Expected |
@@ -243,6 +280,15 @@ Isolated tests, one per row, written and seen to fail before the code. New files
 | revoke one of two apps of an account with one profile | focus on the list's container |
 | the person moves focus while the revoke is out | focus stays where they put it |
 | revoke the only app of all; the only app of an account with one profile; the last row of "Another of your profiles" | focus on the empty note; the empty note; the list's container |
+
+**`musubi/social/tests/components/ConnectedAppsRevoke.dom.test.tsx`** (new, locked), after the reviews
+
+| Trigger | Expected |
+|---|---|
+| two revokes out, the first row pressed again | two calls, both rows "Revoking…" |
+| the first of the two lands | the second row still "Revoking…", and a press on it sends nothing |
+| a revoke takes the headings away while focus is on another row's Revoke | focus on that row's new Revoke |
+| after that, that row revoked with focus moved elsewhere | focus stays where the person put it |
 
 **Tests that change.** Edits go in before the lock commit. Every mock of the context gains the three new fields: the page tests mock `authorizeClient` itself, so `@osn/client`'s defaults never reach them.
 
@@ -264,6 +310,18 @@ Isolated tests, one per row, written and seen to fail before the code. New files
 
 **Browser tests**, for layout alone: `AuthorizeScreens.browser.test.tsx` gains the chooser with three profiles, two on, before and after the reveal, at 390 and 1440px in both schemes, and keeps its measures of the slot, actions and rows; `ProfileChoice.browser.test.tsx` holds the marked row's height and a 30 character handle at 320px; `ConnectedAppsRows.browser.test.tsx` holds the groups at 320, 390 and 1440px and that placeholder and landed heights match for one profile, and for two profiles with one plain app each.
 
+After the reviews:
+
+| Trigger | Expected |
+|---|---|
+| Continue, then a second mouse press or a second tap at the same point, with Allow under it | nothing sent; consent stays |
+| Continue, then Enter on Allow at once | the answer is sent |
+| Continue, then a press on Allow once consent has been on screen for a moment | the answer is sent |
+| consent as the first screen of the page | Allow takes a press at once |
+| a chooser row under the pointer | the row's wash is the siblings' half step, and the avatar's circle differs from it |
+| a heading with a 64-character name, no space, over a 30-character handle and the mark, at 320 and 390px | the name ends in an ellipsis inside the heading, the handle whole, the mark inside, the rows 12px under it, nothing scrolls sideways |
+| the two-profile placeholder | "Main profile" on the main one's heading alone |
+
 ## End to end
 
 No new sign-in and no new flow. Artifacts: `results.json`, the trace, `screenshots/musubi-surfaces/authorize-*`, and a new `screenshots/musubi-connected-apps/pulse-under-second.png` from step 2. The browser tests write their own `e2e-artifacts/musubi-connected-apps/`.
@@ -273,7 +331,7 @@ No new sign-in and no new flow. Artifacts: `results.json`, the trace, `screensho
 1. The section at l.1300 ("open Pulse's sign-in with two profiles and Pulse off for both") now reaches the chooser with the main profile ticked. Pick the **second** profile and Continue; the code comes back with no Allow. Check the database: Pulse on for the second alone.
 2. Settings → Connected apps: Pulse is in the second profile's group and not in the main one's. Shoot the list. The revoke that follows names the second profile and ends on the empty note, which holds focus. Mend the placeholder check at l.1389 so that it finds the list it counts in.
 3. The Pulse web section at l.1935: the chooser starts "true false" with Continue live. The arrow-key checks stay. Choose the second, hold the decision, check "Continuing…" and a disabled Cancel, release, and land on Pulse. Check the database again.
-4. The third-party section: none ticked, Continue disabled; pick the main profile, consent, Change, the second profile, back to consent, Allow with "Allowing…" held; the callback is fulfilled by a route, as at l.1300. `authorizeThirdPartySurfaces` runs there; `authorizeVerifiedSurfaces` moves to the chooser, which shows the same mark and name.
+4. The third-party section: none ticked, Continue disabled; pick the main profile, consent, Change, the second profile, back to consent, Allow with "Allowing…" held; the callback is fulfilled by a route, as at l.1300. Check the database: the third party is on for the second alone. `authorizeThirdPartySurfaces` runs there; `authorizeVerifiedSurfaces` moves to the chooser, which shows the same mark and name.
 
 This proves the issue's Done when: a second profile chosen for Pulse, on for it alone, and listed under it. Step 2 reuses the Settings visit the flow already makes, so profiles are listed no more often: the flow's limit of eight stands.
 

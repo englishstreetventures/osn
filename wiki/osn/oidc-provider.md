@@ -177,11 +177,14 @@ works out the two context fields the consent screen follows:
 
 Both are empty or false when signed out and while a deletion is pending. The
 decision does not trust them: sent `consentShown: false`, it reads the account
-again and refuses with `consent_required` unless the profile is ready then, so
-an app turned off after the page loaded is not turned back on unseen. On that
-path a third-party client's row is left as it is; a first-party one turns the
-app on for the profile chosen, as a sign-in with no screen does. Tests:
-`osn/api/tests/routes/oidc-authorize-needs.test.ts`.
+again and refuses with `consent_required` unless the profile is ready then. So
+a third-party app turned off after the page loaded is not turned back on with
+no consent shown, and on that path its row is left as it is. A first-party
+app that asked for no consent needs none: Continue turns it on for the
+profile chosen, also when it was turned off meanwhile, as a sign-in with no
+screen does. Tests:
+`osn/api/tests/routes/oidc-authorize-needs.test.ts` and, for a refusal, a
+disabled client and the consent count, `oidc.test.ts` beside it.
 
 ## Data
 

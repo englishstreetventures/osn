@@ -199,11 +199,12 @@ rest at 3:1 and unwaived (§Choices).
   it stands for them in a row or a card, is `text-title` at 500: the
   organisations list, the roster, search results (the page and the rail's
   panel), Settings' profile card, and `/authorize`'s account screen, profile
-  chooser and consent screen, and the headings over Settings' connected apps. The handle under it is `text-meta` in
-  `text-muted-foreground`. A heading that opens a section inside a page
-  ("Members", "Signed in as", `/search`'s "People" and "Organisations") takes
-  the same step and weight, in `text-foreground`. A shell page's `h1` is
-  `text-display` (§Layout). `/authorize`, which has no shell, leads with the
+  chooser and consent screen, and the headings over Settings' connected apps.
+  The handle under it is `text-meta` in `text-muted-foreground`. A heading that
+  opens a section inside a page ("Members", "Signed in as", `/search`'s
+  "People" and "Organisations") takes the same step and weight, in
+  `text-foreground`. A shell page's `h1` is `text-display` (§Layout).
+  `/authorize`, which has no shell, leads with the
   app's name on its client card at `text-display` and 500, so the app the
   reader is signing in to is the screen's first word ([the owner's
   call](https://github.com/englishstreetventures/osn/issues/2034#issuecomment-6680062893), 2026-11-06), breaking anywhere since the app chose the words; the screen's own heading under it
@@ -790,16 +791,17 @@ its three motions that are not a colour or opacity change.
   sign-in, account, chooser, consent — leads with the app's client card (its
   name the `h1`, §Typography), then, 24px down, the screen's own heading and
   what it asks (an `AuthHeader` `h2` and a `text-meta` line in the secondary
-  ink on the chooser; the heading "Signed in as" alone on the account screen; the scope cards and the chosen
-  profile's row on consent; the sign-in panel), then its one notice slot and
-  its actions. The notice slot is an inline `Notice` with `alert`, directly
-  above the actions and 16px from them (on the sign-in screen, above the
-  panel): `info` for guidance ("Please sign in again to continue.", "You
-  signed in as a different account — check this before continuing.", "This
-  app needs your OK first." on the consent screen osn-api asked for, and on
-  the way to another account "Sign in with the account you want to use."),
-  `danger` for a failure, the copy map's sentence, which takes the slot over
-  any guidance. No guidance is drawn outside the slot. The actions are one
+  ink on the chooser; the heading "Signed in as" alone on the account screen;
+  the scope cards and the chosen profile's row on consent; the sign-in panel),
+  then its one notice slot and its actions. The notice slot is an inline
+  `Notice` with `alert`, directly above the actions and 16px from them (on the
+  sign-in screen, above the panel): `info` for guidance ("Please sign in again
+  to continue.", "You signed in as a different account — check this before
+  continuing.", "This app needs your OK first." on the consent screen osn-api
+  asked for, and on the way to another account "Sign in with the account you
+  want to use."), `danger` for a failure, the copy map's sentence, which takes
+  the slot over any guidance. No guidance is drawn outside the slot. The
+  actions are one
   column as wide as the page's, 24px under what they act on and 8px apart,
   each `size="lg"` with `max-md:h-11`: the screen's one next step first
   (Continue, Allow), then any other way on ("Use another account",
@@ -824,6 +826,10 @@ its three motions that are not a colour or opacity change.
   consent where something does, and always after Change. On consent, the
   chosen profile's row carries Change (`secondary`, `sm`, `max-md:h-10`) when
   there are several, and Allow is offered only while that row is on screen.
+  Where Continue led to consent, its actions take a mouse or a finger once
+  consent has been on screen for half a second, so a press meant for Continue
+  is not read as an answer. Nothing is dimmed for it, and a key or a screen
+  reader's press works from the first frame.
   Each screen names its tab ("<title> · Musubi"): "Checking this request",
   "Could not load this request", "Sign in" (or "Create your account" while
   the panel shows sign-up), "Choose an account", "Choose a profile", "Review
@@ -1672,18 +1678,21 @@ apart by its underline or by standing alone at 500.
   Revoke keeps its one word; its accessible name adds the app and, where the
   groups have headings, the profile: "Revoke Kite for @mira_studio",
   "Revoking Kite for @mira_studio…" while busy, "Revoke Kite for another of
-  your profiles" with no handle to name. A revoke that fails names the same
+  your profiles" with no handle to name. Each row is busy with its own revoke
+  alone, so several can be out at once. A revoke that fails names the same
   two over the list. One that lands takes the pressed button away with its
   row, so focus, if the button still held it, goes to the group's heading, or
-  to the empty note when that was the last app, or else to the list. None of
-  the three draws a focus mark, since Tab never reaches them (§Layout, the
+  to the empty note when that was the last app, or else to the list. When the
+  headings go with it, focus on another row's Revoke stays on that Revoke. None
+  of the three draws a focus mark, since Tab never reaches them (§Layout, the
   deletion flow's step headings).
   `tests/components/ConnectedAppsRows.browser.test.tsx` holds the rows'
   heights at 390 and 1440px, the link's place, a 64-character name at 320px,
-  the links the page refuses, and three profiles' groups, one with a
-  30-character handle: each handle whole at 320, 390 and 1440px, with text at
-  twice its size, and beside "Revoking…"; the spacing; and the placeholder at
-  the place and height of what lands, for one profile and for two.
+  the links the page refuses, a heading's 64-character name at 320 and 390px,
+  and three profiles' groups, one with a 30-character handle: each handle whole
+  at 320, 390 and 1440px, with text at twice its size, and beside "Revoking…";
+  the spacing; and the placeholder at the place and height of what lands, for
+  one profile and for two.
 - **A way back, or to a flow, in a button's look** is an `<A>` wearing that
   button's `buttonVariants`, since it goes to another address: Settings →
   Account's "Delete account…" (`ghostDanger`, `sm`, as the organisation
@@ -1875,13 +1884,15 @@ whose edge turns ink when it is the one chosen (the owner's D3 A, [#2034's
 first comment](https://github.com/englishstreetventures/osn/issues/2034#issuecomment-6680062893),
 2026-11-06). The row is a hairline `border` on the 8px corner, padded 12px by
 10px, 8px apart, 58px tall (the 36px avatar, or the name's 20px line over the
-handle's 16px, inside the padding and the hairline), with the hover and press
-wash; the chosen row's edge is
-`--foreground`. Its words are the profile's avatar (36px, hidden from a
-screen reader), its name at `text-title` and 500, and its handle under it at
-`text-meta` in the secondary ink when it has a display name; the account's
-main one says "Main profile" after it (§Chips). The circle keeps
-the shared rule: on the name's line, 8px from the avatar, not centred on it.
+handle's 16px, inside the padding and the hairline). Under the pointer and
+while pressed it washes at `bg-muted/50`, as the people rows on `/connections`
+and `/search` do: the avatar's own circle is `--muted`, and at the full step it
+would vanish into the row. The chosen row's edge is `--foreground`. Its words
+are the profile's avatar (36px, hidden from a screen reader), its name at
+`text-title` and 500, and its handle under it at `text-meta` in the secondary
+ink when it has a display name; the account's main one says "Main profile"
+after it (§Chips). The circle keeps the shared rule: on the name's line, 8px
+from the avatar, not centred on it.
 The frame is the app's own around the shared radio, which owns its look
 (`shadcn/no-restyle` refuses a border or padding on it): the radio's label
 stretches over the frame (`after:absolute after:inset-0`), so a press
@@ -1891,7 +1902,8 @@ radio's hidden input. The ink edge follows the value the part is given, not
 `tests/components/ProfileChoice.browser.test.tsx` holds the roles, a press in
 a row's padding, the arrow keys, the edges and the corner, at 390 and 1440px
 in both schemes, and the main profile's row as tall as the others with a
-30-character handle at 320px.
+30-character handle at 320px; and the wash under the pointer, apart from the
+avatar's circle in both schemes.
 
 **"Add another profile"** stands under the rows when the app is on for two or
 more of the profiles and not for all: only the ones it is on for are listed,
@@ -1901,8 +1913,11 @@ the screen's actions, which run the column's width. Pressed, it puts the other
 profiles under the rows already there and goes, chooses nothing, and gives
 focus to the first one added, since the button that held it is gone. The rows
 arrive at once, with no fade (§Motion): focus is on one of them, and a focus
-mark never waits. The caption under the list then adds "Picking one it doesn't
-know adds another.", which it says only while there is one to pick.
+mark never waits. The page is centred on the screen (§Layout), so it centres
+again on its new height: the rows already there move up, by half of what was
+added while the column still fits the screen. The caption under the list then
+adds "Picking one it doesn't know adds another.", which it says only while
+there is one to pick.
 `tests/pages/AuthorizeScreens.browser.test.tsx` holds it before and after, at
 390 and 1440px in both schemes.
 
