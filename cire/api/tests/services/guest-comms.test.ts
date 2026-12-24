@@ -1527,6 +1527,27 @@ describe("guestCommsService.send — the same email twice", () => {
     expect(isConfirmation(calls[1]!.inputs[0]!)).toBe(true);
   });
 
+  it("F27e logs a linked seat with no address as skipped, not as limited, when Resend stops the send before its batch", async () => {
+    const db = freshDb();
+    await many(db, 100);
+    const home = household(db);
+    const ada = await seat(db, home, "ada@example.test");
+    const linked = await seat(db, home, null);
+    insertGuestAccountLink(db, {
+      guestId: linked,
+      osnAccountId: "acc_ada",
+      osnProfileId: "usr_ada",
+      accountEmail: null,
+      linkedAt: new Date(NOW.getTime() - DAY_MS),
+    });
+    const { layer } = fakeKeyedEmail(() => new EmailError({ reason: "rate_limited", status: 429 }));
+    await send(db, layer);
+    expect(logFor(db, ada)).toMatchObject([{ result: "not_sent", reason: "rate_limited" }]);
+    expect(logFor(db, linked)).toMatchObject([
+      { result: "skipped", reason: "suppressed", via: true },
+    ]);
+  });
+
   it.each([
     ["refused", new EmailError({ reason: "dispatch_failed", status: 422 }), 2],
     ["rate limited", new EmailError({ reason: "rate_limited", status: 429 }), 2],

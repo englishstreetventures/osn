@@ -358,6 +358,18 @@ async function told(
   return seen;
 }
 
+it("marks no household for another kind of email, which holds no code, and still counts it as sent to", async () => {
+  const db = guestMailDb();
+  const home = household(db);
+  await seat(db, home, ADA);
+  const dates = hostSend({ kind: "save_the_date" });
+  const { layer } = fakeKeyedEmail();
+  await send(db, layer, dates);
+  await replaceCode(db, home, later(MINUTE));
+  const seen = await preview(db, layer, dates, { now: later(2 * MINUTE) });
+  expect(seen).toMatchObject({ skipped: { repeat: 1 }, households: [one(home, "skipped")] });
+});
+
 describe("guestCommsService.preview — what a host cannot learn from it", () => {
   const HELD: readonly World[] = [
     ["ordinary", () => {}],
@@ -508,6 +520,13 @@ describe("guestCommsService.preview — what a host cannot learn from it", () =>
     ["one of its own that is unsubscribed", (db) => unsubscribed(db, ADA)],
     ["one of its own that opted out", (db) => optOut(db, ADA)],
     ["one of its own that another guest has too", (db, home) => seat(db, home, ADA)],
+    [
+      "one of its own that two other guests stopped openly",
+      async (db, home) => {
+        await seatStop(db, await seat(db, home, ADA, { givenAt: later(-DAY) }), ADA);
+        await seatStop(db, await seat(db, home, ADA, { givenAt: later(-DAY) }), ADA);
+      },
+    ],
   ];
 
   for (const [with_, own] of OWN) {
