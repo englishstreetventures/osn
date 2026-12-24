@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.90.3
+
+### Patch Changes
+
+- 15a6fb5: The type check reads jest-dom's matcher types before any test file, so a browser test may sort anywhere without a reference line of its own.
+
 ## 0.90.2
 
 ### Patch Changes
