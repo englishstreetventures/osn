@@ -51,7 +51,11 @@ const sent = (method: string) =>
     .filter(([, init]) => init?.method === method)
     .map(([, init]) => (init.body ? JSON.parse(init.body) : null));
 const reads = () => authFetch.mock.calls.filter(([, init]) => init?.method === undefined);
-const hold = (queue: Answer[]) => new Promise<Response>((resolve) => queue.push(resolve));
+const hold = (queue: Answer[], signal?: AbortSignal | null) =>
+  new Promise<Response>((resolve, reject) => {
+    queue.push(resolve);
+    signal?.addEventListener("abort", () => reject(signal.reason));
+  });
 
 beforeEach(() => {
   __resetVendorsCache();
@@ -77,7 +81,7 @@ beforeEach(() => {
   authFetch.mockImplementation(async (_url: string, init?: RequestInit) => {
     if (init?.method === undefined)
       return held.reads ? hold(held.reads) : Response.json({ vendors: [server] });
-    if (held.writes) return hold(held.writes);
+    if (held.writes) return hold(held.writes, init.signal);
     server = { ...server, ...JSON.parse(String(init.body)) };
     return Response.json({ vendor: server });
   });
@@ -481,5 +485,121 @@ describe("an invite past the daily limit", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await refuse({ addressChanged: true });
     expect(toasts().map((t) => t.message)).toEqual([`${FLORIST.name}: ${LIMIT} ${STOPPED}`]);
+  });
+});
+
+describe("a listing or an invite, and the row it changes", () => {
+  const LISTED: VendorRow = {
+    ...FLORIST,
+    directoryVendorId: "dv_1",
+    email: "crm@bower.test",
+    inviteEmail: "old@bower.test",
+  };
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  const open = (listed: boolean) =>
+    press(listed ? `Send invite again to ${FLORIST.name}` : `List in directory: ${FLORIST.name}`);
+  const writes = () =>
+    authFetch.mock.calls
+      .filter(([, init]) => init?.method !== undefined)
+      .map(([url]) => String(url).split("/vendors/")[1]);
+  const start = (row: VendorRow) => {
+    server = row;
+    held.writes = [];
+    setCachedVendors("wed_1", [row]);
+    mount();
+  };
+  const answer = async (index: number, body: object) => {
+    await waitFor(() => expect(held.writes!.length).toBeGreaterThan(index));
+    held.writes![index]!(Response.json(body));
+    await settled();
+  };
+
+  it.each([
+    [
+      false,
+      [`${FLORIST.name}: Listed, but the claim invite to crm@bower.test did not send. Try again.`],
+    ],
+    [true, []],
+  ])(
+    "sends the invite alone from a panel opened while another view's listing was out, invited %s",
+    async (invited, said) => {
+      start({ ...FLORIST, email: "crm@bower.test" });
+      open(false);
+      press("List + invite");
+      await waitFor(() => expect(writes()).toEqual(["ven_1/list-in-directory"]));
+      cleanup();
+      mount();
+      open(false);
+      expect(screen.getByRole("button", { name: "Listing…" })).toBeInTheDocument();
+
+      await answer(0, { directoryVendorId: "dv_1", invited });
+      expect(toasts().map((t) => t.message)).toEqual(said);
+
+      press("Send invite");
+      await waitFor(() => expect(writes()).toEqual(["ven_1/list-in-directory", "ven_1/invite"]));
+    },
+  );
+
+  describe("when no answer comes in time", () => {
+    let limits: { ms: number; end: () => void }[];
+    beforeEach(() => {
+      limits = [];
+      vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+        const limit = new AbortController();
+        limits.push({
+          ms,
+          end: () => limit.abort(new DOMException("The operation timed out.", "TimeoutError")),
+        });
+        return limit.signal;
+      });
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("says the invite may have gone, reads the list again, and lets the next write go", async () => {
+      start(LISTED);
+      open(true);
+      press("Send invite");
+      choose("contacted");
+      await waitFor(() => expect(writes()).toEqual(["ven_1/invite"]));
+      expect(limits.map(({ ms }) => ms)).toEqual([30_000]);
+      expect(reads()).toHaveLength(0);
+
+      limits[0]!.end();
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "No answer came, so the invite may have gone. Ask the vendor before you send another.",
+      );
+      await waitFor(() => expect(reads().length).toBeGreaterThan(0));
+      await waitFor(() => expect(writes()).toEqual(["ven_1/invite", "ven_1"]));
+      expect(screen.getByRole("button", { name: "Send invite" })).not.toHaveAttribute(
+        "aria-disabled",
+      );
+    });
+
+    it("moves on to the invite alone when the listing had been made", async () => {
+      start({ ...FLORIST, email: "crm@bower.test" });
+      open(false);
+      press("List + invite");
+      await waitFor(() => expect(limits).toHaveLength(1));
+      server = LISTED;
+
+      limits[0]!.end();
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "No answer came, so the vendor may be listed and the invite may have gone. Ask the vendor before you send another.",
+      );
+      expect(await screen.findByRole("button", { name: "Send invite" })).toBeInTheDocument();
+    });
+  });
+
+  it("reads the list once when an edit brings a listing while a read is out", async () => {
+    start({ ...FLORIST });
+    held.reads = [];
+    invalidateVendors("wed_1");
+    void ensureVendors("wed_1", authFetch);
+    await waitFor(() => expect(reads()).toHaveLength(1));
+    choose("contacted");
+    await answer(0, { vendor: { ...FLORIST, status: "contacted", directoryVendorId: "dv_1" } });
+    expect(reads()).toHaveLength(2);
   });
 });

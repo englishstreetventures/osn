@@ -46,10 +46,13 @@ import { haptic } from "../lib/touch-feedback";
 import { deleteWithUndo, isReturning, returned } from "../lib/undo-delete";
 import { linesByVendor, linkableLines, saidOfAdd } from "../lib/vendor-budget";
 import {
+  INVITE_TIMEOUT_MS,
   type InvitePanel,
+  inviteKind,
   type InviteRefusal,
   inviteRefusal,
   inviteSent,
+  noAnswer,
   notSent,
   type RefusalAnswer,
   sendLabel,
@@ -288,9 +291,9 @@ export default function VendorsView(props: VendorsViewProps) {
     if (cur) setCachedVendors(props.weddingId, fn(cur));
   };
 
-  const landVendors = (fn: (vs: VendorRow[]) => VendorRow[]) => {
+  const landVendors = (fn: (vs: VendorRow[]) => VendorRow[], readAgain = false) => {
     patchVendors(fn);
-    if (isReadingVendors(props.weddingId)) void reload();
+    if (readAgain || isReadingVendors(props.weddingId)) void reload();
   };
 
   const grouped = createMemo(() => {
@@ -371,10 +374,10 @@ export default function VendorsView(props: VendorsViewProps) {
       if (!res.ok) return { refused: editRefusal(res.status, "vendor") };
       const { vendor: updated } = (await res.json()) as { vendor: VendorRow };
       const before = peekCachedVendors(props.weddingId)?.find((x) => x.id === vendorId);
-      landVendors((vs) =>
-        vs.map((x) => (x.id === updated.id ? asChosen({ ...x, ...updated }) : x)),
+      landVendors(
+        (vs) => vs.map((x) => (x.id === updated.id ? asChosen({ ...x, ...updated }) : x)),
+        before !== undefined && before.directoryVendorId !== updated.directoryVendorId,
       );
-      if (before && before.directoryVendorId !== updated.directoryVendorId) void reload();
       landVendorOnEnquiry(props.weddingId, updated);
       if (patch.category !== undefined && booked()?.vendorId === vendorId) {
         setBooked(null);
@@ -470,12 +473,14 @@ export default function VendorsView(props: VendorsViewProps) {
     return open?.vendorId === vendorId ? open : null;
   };
 
+  const kindOf = (v: VendorRow) => inviteKind(inviteOf(v.id)?.opened ?? "list", v.inviteEmail);
+
   const openInvite = (v: VendorRow) => {
     const listed = v.directoryVendorId !== null;
     setInviteAddress((listed ? v.inviteEmail : v.email) ?? "");
     setInviting({
       vendorId: v.id,
-      kind: listed ? "again" : "list",
+      opened: listed ? "again" : "list",
       refusal: null,
       sent: null,
     });
@@ -493,10 +498,9 @@ export default function VendorsView(props: VendorsViewProps) {
 
   const sendInvite = async (e: Event, v: VendorRow) => {
     e.preventDefault();
-    const asked = inviteOf(v.id);
-    if (!asked || isInviteOut(v.id)) return;
+    if (!inviteOf(v.id) || isInviteOut(v.id)) return;
     const { weddingId } = props;
-    const { kind } = asked;
+    const kind = kindOf(v);
     const email = inviteAddress().trim();
     const row = () => peekCachedVendors(weddingId)?.find((x) => x.id === v.id) ?? v;
     const isOpen = () => up && inviteOf(v.id) !== null;
@@ -506,10 +510,6 @@ export default function VendorsView(props: VendorsViewProps) {
       haptic("reject");
       if (isOpen()) tell({ refusal });
       else toast.error(`${row().name}: ${refusal.words}`);
-    };
-    const followListing = async () => {
-      await reload();
-      if (row().inviteEmail) tell({ kind: "again" });
     };
     const send = async () => {
       const { name, category } = row();
@@ -521,6 +521,7 @@ export default function VendorsView(props: VendorsViewProps) {
           body: JSON.stringify(
             kind === "list" ? { name, email, categories: [category] } : { email },
           ),
+          signal: AbortSignal.timeout(INVITE_TIMEOUT_MS),
         },
       );
       if (res.status === 401) return redirectToLogin();
@@ -529,7 +530,7 @@ export default function VendorsView(props: VendorsViewProps) {
         if (answer.addressChanged)
           landVendors((vs) => vs.map((x) => (x.id === v.id ? { ...x, inviteEmail: email } : x)));
         refuseInvite(inviteRefusal(kind, res.status, answer));
-        if (res.status === 409) void followListing();
+        if (res.status === 409) void reload();
         return;
       }
       const { invited, ...listed } = (await res.json()) as {
@@ -539,10 +540,7 @@ export default function VendorsView(props: VendorsViewProps) {
       landVendors((vs) =>
         vs.map((x) => (x.id === v.id ? { ...x, ...listed, inviteEmail: email } : x)),
       );
-      if (!invited) {
-        tell({ kind: "again" });
-        return refuseInvite(notSent(kind, email));
-      }
+      if (!invited) return refuseInvite(notSent(kind, email));
       haptic("commit");
       if (!isOpen()) return;
       tell({ sent: inviteSent(kind, name, email) });
@@ -557,7 +555,10 @@ export default function VendorsView(props: VendorsViewProps) {
       await inVendorTurn(v.id, send);
     } catch (err) {
       if (isAuthExpired(err)) redirectToLogin();
-      else refuseInvite(inviteRefusal(kind, 0));
+      else if (err instanceof DOMException && err.name === "TimeoutError") {
+        refuseInvite(noAnswer(kind));
+        void reload();
+      } else refuseInvite(inviteRefusal(kind, 0));
     } finally {
       release();
     }
@@ -857,8 +858,7 @@ export default function VendorsView(props: VendorsViewProps) {
                                           aria-describedby={
                                             [
                                               field["aria-describedby"],
-                                              inviteOf(v().id)?.kind === "again" &&
-                                                `invite-note-${v().id}`,
+                                              kindOf(v()) === "again" && `invite-note-${v().id}`,
                                             ]
                                               .filter(Boolean)
                                               .join(" ") || undefined
@@ -876,16 +876,13 @@ export default function VendorsView(props: VendorsViewProps) {
                                         size="form"
                                         aria-disabled={isInviteOut(v().id) ? "true" : undefined}
                                       >
-                                        {sendLabel(
-                                          inviteOf(v().id)?.kind ?? "list",
-                                          isInviteOut(v().id),
-                                        )}
+                                        {sendLabel(kindOf(v()), isInviteOut(v().id))}
                                       </Button>
                                       <Button variant="quiet" size="form" onClick={closeInvite}>
                                         Cancel
                                       </Button>
                                     </div>
-                                    <Show when={inviteOf(v().id)?.kind === "again"}>
+                                    <Show when={kindOf(v()) === "again"}>
                                       <p
                                         id={`invite-note-${v().id}`}
                                         class="text-text-muted text-ui-sm w-full"

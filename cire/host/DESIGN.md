@@ -2818,20 +2818,21 @@ Budget and Enquire, and what it says follows the listing:
 - **Any other listing:** no button. The row does not say why.
 
 Both open the same panel through `Reveal`, set in by the row form's hairline: the
-address, which is required, then the gold button and Cancel beside it, 34px. To list, the address
-starts from the vendor's own and the button says "List + invite". To send again,
-it starts from the address last used, the button says "Send invite", and a line
-of `text-ui-sm` in `--text-muted` under them says "If you change the address, the
-link sent to the old one stops working."
+address, which is required, then the gold button and Cancel beside it, 34px. To
+list, the address starts from the vendor's own and the button says "List +
+invite". To send again, it starts from the address last used, the button says
+"Send invite", and a line of `text-ui-sm` in `--text-muted` under them says "If
+you change the address, the link sent to the old one stops working."
 
 - **One place for what went wrong.** An `sm` `Notice` above the address says
   whatever stopped it, in words, with the form still open and filled. It is
   `danger`, but for a listing that was made and whose email did not send, which
   is `warn`. When the day's invites are used up and the address was changed, the
   notice adds "The link sent to the old address has stopped working.", and the
-  panel opens on the new address from then on. After a listing whose email did
-  not send, or for a vendor a co-host has just listed, the
-  button turns to "Send invite", so one press sends the invite alone.
+  panel opens on the new address from then on. When no answer came, it says the
+  invite may have gone. The button follows the row: once the vendor is listed,
+  by this send, a co-host or another view, it turns to "Send invite", so one
+  press sends the invite alone.
 - **What went right** takes the form's place: one line that names the address,
   and "Done", which takes the focus the form's button held. Focus the organiser
   has moved elsewhere stays there. A long address breaks anywhere, here and in

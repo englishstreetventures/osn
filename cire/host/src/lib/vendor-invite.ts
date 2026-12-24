@@ -12,12 +12,20 @@ export interface InviteRefusal {
 /** The invite panel under a vendor's row. */
 export interface InvitePanel {
   readonly vendorId: string;
-  readonly kind: InviteKind;
+  /** What the panel opened to send. The form follows the row: {@link inviteKind}. */
+  readonly opened: InviteKind;
   /** What went wrong with the last send. */
   readonly refusal: InviteRefusal | null;
   /** What the panel says once an invite has gone, in place of the form. */
   readonly sent: string | null;
 }
+
+/** How long a listing or an invite may go unanswered before its vendor's next write goes. */
+export const INVITE_TIMEOUT_MS = 30_000;
+
+/** What the next press sends: the invite alone once the vendor's row has an address to send to. */
+export const inviteKind = (opened: InviteKind, inviteEmail?: string | null): InviteKind =>
+  inviteEmail ? "again" : opened;
 
 const refused = (words: string): InviteRefusal => ({ words, tone: "danger" });
 
@@ -57,6 +65,14 @@ export function inviteRefusal(
       : "Couldn't send that invite. Try again.",
   );
 }
+
+/** What the form says when no answer came in {@link INVITE_TIMEOUT_MS}: the send may have worked. */
+export const noAnswer = (kind: InviteKind): InviteRefusal =>
+  refused(
+    kind === "list"
+      ? "No answer came, so the vendor may be listed and the invite may have gone. Ask the vendor before you send another."
+      : "No answer came, so the invite may have gone. Ask the vendor before you send another.",
+  );
 
 /** What the form says when the server did its part and the email did not go: a warning where a listing was made. */
 export const notSent = (kind: InviteKind, to: string): InviteRefusal =>
