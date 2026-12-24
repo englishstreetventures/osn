@@ -414,8 +414,9 @@ export function countStatements(
  * Give back what {@link countStatements} counted for `rows`, which did not go,
  * and the asks `claimId` made among them: each such mailbox's count for the
  * wedding, and `earlierAsk` as the time it was last asked. An ask another send
- * has made since stays. `held` are rows {@link heldInPlace}, whose places alone go
- * back with them. None where no row was counted.
+ * has made since stays. `held` are rows {@link insertLogStatement} wrote and
+ * {@link heldInPlace}, whose places alone go back with them. None where no row was
+ * counted.
  */
 export function releaseStatements(
   db: Db,

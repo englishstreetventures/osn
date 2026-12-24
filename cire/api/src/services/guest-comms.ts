@@ -638,7 +638,7 @@ const deliver = (
         return itsAsk === undefined && didNotGo(ofBatch) ? { ...row, result, reason } : row;
       });
       const givenBack = held.filter(
-        (r) => heldInPlace(r) && didNotGo(askOf.get(r.place) ?? ofBatch),
+        (r) => kept.has(r.id) && heldInPlace(r) && didNotGo(askOf.get(r.place) ?? ofBatch),
       );
       ended.push(...seats, ...settled);
       settling = [

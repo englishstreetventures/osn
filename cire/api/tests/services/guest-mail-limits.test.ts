@@ -252,6 +252,22 @@ describe("guest email limits — a host's sends", () => {
     }
   });
 
+  it("L7c a batch that did not go gives back no place of a linked seat whose guest went before it was counted", async () => {
+    const db = guestMailDb();
+    const gone = await seat(db, household(db), CY);
+    link(db, gone, false);
+    await seat(db, household(db), BO);
+    const { host } = await counterKeys(BO);
+    spend(db, host, 10);
+    beforeStatement(db, /^insert into "guest_comms_log"/i, () => {
+      db.delete(guests).where(eq(guests.id, gone)).run();
+    });
+    const { calls, layer } = fakeKeyedEmail(() => refused);
+    await send(db, layer, hostSend());
+    expect(sentTo(calls)).toEqual([BO]);
+    expect(spent(db, host)).toBe(10);
+  });
+
   it("L8 a send that cannot deliver counts nothing", async () => {
     const db = guestMailDb();
     await seat(db, household(db), ADA);
