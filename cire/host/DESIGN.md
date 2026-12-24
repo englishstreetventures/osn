@@ -3451,8 +3451,8 @@ questions in the order guests are asked them.
   count and a sentence. For an editor each line ends in "Edit reply", a
   borderless word, which opens the reply's form under that line.
 - **The page knows only a name**, so the form is drawn hollow on a sample yes
-  (`ReplyFormSample`) while the reply is read. A read that fails is a `warn` `Notice` with "Try again" and
-  "Cancel".
+  (`ReplyFormSample`) while the reply is read. A read that fails is a `warn`
+  `Notice` with "Try again" and "Cancel".
 - **Sixty names, then "Show all 70".** The person whose form is open is drawn
   wherever they stand in the list.
 - **Search narrows names, never counts**, and opens each choice holding a match

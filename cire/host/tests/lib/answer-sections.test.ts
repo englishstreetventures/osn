@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { answerSections, matchesPerson } from "../../src/lib/answer-sections";
-import type { RsvpAnswersView as AnswersView, RsvpAnswerRow } from "../../src/lib/rsvp-answers-api";
+import type { RsvpAnswerRow, RsvpAnswersView } from "../../src/lib/rsvp-answers-api";
 import type { QuestionOption, RsvpQuestion } from "../../src/lib/rsvp-questions-api";
 
 const option = (id: string, over: Partial<QuestionOption> = {}): QuestionOption => ({
@@ -62,7 +62,7 @@ const MEAL = {
   needsReview: [{ ...PAT, optionId: "fish", label: "fish!" }],
   noChoice: [CY],
 };
-const view = (over: Partial<AnswersView> = {}): AnswersView => ({
+const view = (over: Partial<RsvpAnswersView> = {}): RsvpAnswersView => ({
   answers: [row("dinner", { optionId: "lamb" })],
   complete: true,
   meal: MEAL,

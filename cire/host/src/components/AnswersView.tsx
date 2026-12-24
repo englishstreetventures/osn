@@ -36,7 +36,13 @@ import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api"
 import { ensureEventsLoaded, type EventRow, eventsAccessor } from "../lib/events-store";
 import { claimFocus, type FocusClaim } from "../lib/focus-claim";
 import { HINT as HINT_LINE, TEXT_BUTTON, WORDS } from "../lib/question-look";
-import { goneWords, lostWords, type RemovalKind, unheardWords } from "../lib/record-reply";
+import {
+  goneWords,
+  lostWords,
+  NOT_ALLOWED,
+  type RemovalKind,
+  unheardWords,
+} from "../lib/record-reply";
 import { createReplyEditor, type Landed, type ReplyEditor } from "../lib/reply-editor";
 import { ANSWER_FILE_ROWS, readAnswers } from "../lib/rsvp-answers-api";
 import {
@@ -414,7 +420,13 @@ export default function AnswersView(props: AnswersViewProps) {
   createEffect(
     () => props.canEdit,
     (may) => {
-      if (!may) closeForm();
+      const open = untrack(edit);
+      if (may || !open) return;
+      toast.error(lostWords(untrack(open.editor.view).form, NOT_ALLOWED));
+      closeForm();
+      if (document.activeElement === document.body) {
+        root?.querySelector<HTMLElement>("[data-meal-heading]")?.focus();
+      }
     },
     { defer: true },
   );
@@ -426,7 +438,7 @@ export default function AnswersView(props: AnswersViewProps) {
   };
 
   let root: HTMLDivElement | undefined;
-  let panel: HTMLDivElement | undefined;
+  let results: HTMLDivElement | undefined;
 
   const isEditing = (person: AnswerPerson) => {
     const open = edit();
@@ -596,7 +608,9 @@ export default function AnswersView(props: AnswersViewProps) {
     const nobody = () =>
       choice().people.length > 0
         ? "Nobody here matches."
-        : "Too many answers to list these names here.";
+        : heldNow()?.complete === false
+          ? "Too many answers to list these names here."
+          : "These names are still changing.";
     return (
       <Show
         when={choice().count > 0}
@@ -817,7 +831,7 @@ export default function AnswersView(props: AnswersViewProps) {
     const meal = all.meal?.question ? [all.meal.question] : [];
     return [...meal, ...[...all.asked, ...all.retired].map(({ question }) => question)];
   });
-  const picked = () => (choices().some(({ id }) => id === only()) ? only() : "");
+  const picked = createMemo(() => (choices().some(({ id }) => id === only()) ? only() : ""));
   const isShown = (id: string | undefined) => picked() === "" || picked() === id;
   const narrowed = (all: readonly AnsweredQuestion[] | undefined) =>
     (all ?? []).filter(({ question }) => isShown(question.id));
@@ -903,6 +917,7 @@ export default function AnswersView(props: AnswersViewProps) {
     return new Set(found(everyone).map(({ key }) => key)).size;
   });
   const result = () => {
+    if (sections() === null) return "";
     const count = matching();
     if (count === 0) return "Nobody matches.";
     return count === 1 ? "1 match." : `${count} matches.`;
@@ -919,7 +934,7 @@ export default function AnswersView(props: AnswersViewProps) {
   createEffect(
     () => [settled(), picked(), eventId()] as const,
     () => {
-      if (panel?.isConnected) scrollToResults(panel, chromeFoot(panel));
+      if (results?.isConnected) scrollToResults(results, chromeFoot(results));
     },
     { defer: true },
   );
@@ -932,7 +947,7 @@ export default function AnswersView(props: AnswersViewProps) {
         title="Answers"
         hideTitle
         description={
-          searching() ? (
+          searching() && sections() !== null ? (
             <>
               <span>Counts are for everyone.</span> <span>{result()}</span>
             </>
@@ -1006,7 +1021,11 @@ export default function AnswersView(props: AnswersViewProps) {
         />
       </Show>
 
-      <div class="flex flex-col gap-6 empty:hidden" aria-busy={loading() ? "true" : undefined}>
+      <div
+        ref={(el) => (results = el)}
+        class="flex flex-col gap-6 empty:hidden"
+        aria-busy={loading() ? "true" : undefined}
+      >
         <Show when={loading()}>
           <SkeletonOutline>
             {mealSection(
@@ -1018,7 +1037,6 @@ export default function AnswersView(props: AnswersViewProps) {
 
         <Show when={eventId() !== undefined && !loading()}>
           <div
-            ref={(el) => (panel = el)}
             role="tabpanel"
             id={panelId}
             aria-labelledby={tabId(eventId() ?? "")}

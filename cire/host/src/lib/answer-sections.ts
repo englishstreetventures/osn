@@ -1,4 +1,4 @@
-import type { RsvpAnswersView, MealGuest, RsvpAnswerRow } from "./rsvp-answers-api";
+import type { MealGuest, RsvpAnswerRow, RsvpAnswersView } from "./rsvp-answers-api";
 import { termsMatcher } from "./rsvp-filter";
 import type { RsvpQuestion } from "./rsvp-questions-api";
 

@@ -349,7 +349,7 @@ Guests → Answers (`cire/host/src/components/AnswersView.tsx`), at `#/w/<weddin
 - **An editor of a Gold wedding opens a waiting guest's reply in place**, from "Edit reply". The person keeps their place in the list until the form closes, whatever a newer read says, and the counts are read again after a save. The saved reply is folded into the replies the portal shares (`applySavedReply`), which are read again only when it cannot be. The form closes when the host may no longer edit.
 - **The search matches names and households and never changes a count.**
 - **An owner downloads the three files below from one menu.** It says that a file holds every event, and that the first two stop at 4,000 rows.
-- Coming back to the tab reads the event again once the last read is old enough (`REPLIES_FOCUS_FRESH_MS`). A 403 or 404 takes every answer off the screen and drops the shared replies, and no read already out may put one back. When the portal drops them first, or a reply is refused with 403, the page reads the event again.
+- Coming back to the tab reads the event again once the last read is old enough (`REPLIES_FOCUS_FRESH_MS`). A 403 or 404 takes every answer off the screen and drops the shared replies, and no read already out may put one back; `event_not_found` clears that event alone. When the portal drops them first, or a reply is refused with 403 or a 404 that names no guest or event, the page reads the event again.
 
 ### The files
 

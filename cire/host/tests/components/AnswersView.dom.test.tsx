@@ -444,6 +444,80 @@ describe("the Answers page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("You can no longer see");
   });
 
+  it.each([
+    [403, "a read"],
+    [404, "a read"],
+    [403, "a save"],
+    [404, "a save"],
+  ])("checks its own access when %i refuses %s of a reply", async (status, what) => {
+    const refusal = () => json({ error: "wedding_not_found" }, status);
+    let refused = false;
+    const refuse = () => {
+      refused = true;
+      return refusal();
+    };
+    serve({
+      view: () => (refused ? refusal() : viewOf(WITH_ADA)),
+      reply: () => (what === "a read" ? refuse() : json(readOf(BO))),
+      put: refuse,
+    });
+    show();
+    await noChoice();
+    press("Edit reply for Bo Hale");
+    if (what === "a save") {
+      const group = await form("Bo Hale");
+      fireEvent.click(await within(group).findByRole("radio", { name: "Lamb" }));
+      fireEvent.click(within(group).getByRole("checkbox"));
+      fireEvent.click(within(group).getByRole("button", { name: "Save reply" }));
+    }
+    await waitFor(() => expect(screen.queryByText(/Hale/)).toBeNull());
+    expect(await screen.findByRole("alert")).toHaveTextContent("You can no longer see");
+  });
+
+  it("says so when a form closes because the host may no longer edit, and keeps focus", async () => {
+    serve({ view: () => viewOf(NOBODY) });
+    const [canEdit, setCanEdit] = createSignal(true);
+    show({
+      get canEdit() {
+        return canEdit();
+      },
+    });
+    await openOn("Bo Hale");
+    (await dietary()).focus();
+    setCanEdit(false);
+    flush();
+    expect(toastError).toHaveBeenCalledWith(
+      "Bo Hale's reply was not saved. You don't have permission to record RSVPs.",
+    );
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Dinner?" })).toHaveFocus());
+  });
+
+  it("gives no search result for an event it has not read, or could not", async () => {
+    const slow = deferred<Response>();
+    serve({ view: (event) => (event === "evt_1" ? slow.promise : viewOf(NOBODY)) });
+    show();
+    await noChoice();
+    fireEvent.input(screen.getByRole("searchbox"), { target: { value: "bo" } });
+    expect(await screen.findByText("1 match.", { selector: "span" })).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Ceremony" }));
+    await waitFor(() => expect(count("/rsvp-answers?evt_1")).toBe(1));
+    expect(screen.queryByText("Nobody matches.")).toBeNull();
+    slow.resolve(json({}, 500));
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.queryByText("Nobody matches.")).toBeNull();
+  });
+
+  it.each([
+    [true, "These names are still changing."],
+    [false, "Too many answers to list these names here."],
+  ])("says why a counted dish has no names, the list whole: %s", async (complete, words) => {
+    serve({ view: () => ({ ...viewOf(WITH_ADA), answers: [], complete }) });
+    show();
+    await noChoice();
+    fireEvent.click(screen.getByText("Lamb", { selector: "summary *" }));
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
   it("closes an open form for good once the host may no longer edit", async () => {
     serve({ view: () => viewOf(NOBODY) });
     const [canEdit, setCanEdit] = createSignal(true);

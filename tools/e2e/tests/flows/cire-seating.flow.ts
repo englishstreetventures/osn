@@ -2029,11 +2029,13 @@ async function answersPageSteps(flow: Flow, page: Page, archived: string): Promi
     await page.getByRole("tab", { name: party.name }).click();
     await page.getByRole("button", { name: "Go to Questions" }).click();
     await expect(page).toHaveURL(new RegExp(`/guests/questions/${party.id}$`));
+    const chosen = page.getByRole("tab", { name: party.name });
+    const landed = (await chosen.getAttribute("aria-selected")) === "true";
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/guests/answers/${eventId}`);
     await expect(edit).toBeVisible();
-    return "the Questions page of that event";
+    return landed;
   });
-  flow.check("Go to Questions opens", "the Questions page of that event", asked);
+  flow.check("Go to Questions opens that event's Questions", true, asked);
 
   const list = await flow.step("download the catering list from the menu", async () => {
     await page.getByRole("button", { name: "Download", exact: true }).click();

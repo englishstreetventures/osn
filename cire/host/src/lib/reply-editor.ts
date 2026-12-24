@@ -73,7 +73,8 @@ export interface Landed {
 
 /**
  * One open reply form: its drafts, its read and its save. The view that opens
- * it holds it, not the component that draws it, so a form outlives its row being redrawn.
+ * it holds it, not the component that draws it, so a form outlives its row being
+ * redrawn.
  */
 export interface ReplyEditor {
   opened: OpenedRow;
@@ -96,7 +97,7 @@ interface EditorOptions {
   onSignedOut: () => void;
   /** The guest, the event or the invitation is no longer there. */
   onGone: () => void;
-  /** The API said no to this seat: it may have lost the wedding. */
+  /** The API said no to this seat, or knows no such wedding: it may have lost it. */
   onRefused?: () => void;
   /** The read names another person than the row the form was opened on. */
   onRenamed: () => void;
@@ -114,6 +115,8 @@ const FAILED: Got = { failure: { text: null, retry: true } };
 
 const bodyOf = async (res: Response): Promise<ReplyBody | null> =>
   (await res.json().catch(() => null)) as ReplyBody | null;
+
+const isSeatRefused = (status: number) => status === 403 || status === 404;
 
 /** Open a form on a row, and start its read. */
 export function createReplyEditor(options: EditorOptions): ReplyEditor {
@@ -150,10 +153,8 @@ export function createReplyEditor(options: EditorOptions): ReplyEditor {
       const body = await bodyOf(res);
       if (res.ok && isReplyRead(body)) return { read: body };
       if (isGone(body)) return "gone";
-      if (res.status === 403) {
-        options.onRefused?.();
-        return { failure: { text: NOT_ALLOWED, retry: false } };
-      }
+      if (isSeatRefused(res.status)) options.onRefused?.();
+      if (res.status === 403) return { failure: { text: NOT_ALLOWED, retry: false } };
       return res.status === 429 ? { failure: { text: TOO_MANY, retry: true } } : FAILED;
     } catch (err) {
       return isAuthExpired(err) ? "signedOut" : FAILED;
@@ -230,6 +231,7 @@ export function createReplyEditor(options: EditorOptions): ReplyEditor {
 
   async function refused(res: Response, sent: SaveBody): Promise<Landed | null> {
     const refusal = refusalOf(res.status, await bodyOf(res));
+    if (refusal.kind !== "gone" && isSeatRefused(res.status)) options.onRefused?.();
     switch (refusal.kind) {
       case "gone":
         options.onGone();
@@ -268,7 +270,6 @@ export function createReplyEditor(options: EditorOptions): ReplyEditor {
       options.onSignedOut();
       return null;
     }
-    if (res.status === 403) options.onRefused?.();
     if (!res.ok) return refused(res, sent);
     const rsvp = (await bodyOf(res))?.rsvp;
     return { saved: isSavedReply(rsvp) ? rsvp : null };

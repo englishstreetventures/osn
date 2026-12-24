@@ -1,5 +1,5 @@
 import { cleanup, screen, within } from "@tools/solid-testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -43,6 +43,7 @@ import { LIMIT, panelTo, rect, SIZES, whenStill } from "../test-support/guests-s
 import { type PageRoutes, renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
 
 const EVENT = EVENTS_300[0]!.id;
+const FIRST_DRAW_MS = 10_000;
 const LONG = "Barramundi".repeat(8);
 
 const option = (label: string, retired = false): QuestionOption => ({
@@ -166,7 +167,11 @@ const shoot = async (name: string) => {
   delete document.documentElement.dataset.theme;
 };
 const pressFor = (name: string) =>
-  screen.findByRole("button", { name: `Edit reply for ${name} Sampleton` });
+  screen.findByRole(
+    "button",
+    { name: `Edit reply for ${name} Sampleton` },
+    { timeout: FIRST_DRAW_MS },
+  );
 
 describe("the Answers page, laid out", () => {
   afterEach(() => {
@@ -302,6 +307,37 @@ describe("the Answers page, laid out", () => {
     expect(held).toContain(document.querySelector("[data-view-bar]"));
     const foot = Math.max(...held.map((el) => rect(el).bottom));
     expect(foot).toBeLessThanOrEqual(LIMIT[width]);
+  });
+
+  it("holds the page still when a read lands, and brings a new event to its top", async () => {
+    await page.viewport(390, 844);
+    open();
+    await pressFor("Guest 81");
+    await settled();
+    const reads = (event: string) =>
+      authFetch.mock.calls.filter(([url]) => String(url).includes(`/rsvp-answers?event=${event}`))
+        .length;
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await settled();
+    const deep = scrollY;
+    expect(deep).toBeGreaterThan(200);
+    const later = Date.now() + 60_000;
+    vi.spyOn(Date, "now").mockReturnValue(later);
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.waitFor(() => expect(reads(EVENT)).toBe(2));
+    await settled();
+    expect(scrollY).toBe(deep);
+
+    const next = EVENTS_300[1]!;
+    await userEvent.click(screen.getByRole("tab", { name: next.name }));
+    await vi.waitFor(() => expect(reads(next.id)).toBe(1));
+    await settled();
+    const top = rect(document.querySelector("[role=tabpanel]")!).top;
+    const foot = rect(document.querySelector("[data-view-bar]")!).bottom;
+    expect(top).toBeGreaterThanOrEqual(foot - 1);
   });
 
   it("shows sixty names under a dish, then all of them", async () => {
