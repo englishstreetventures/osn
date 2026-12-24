@@ -3,6 +3,7 @@ import {
   type BudgetItemRow,
   isLineHidden,
   landBudget,
+  type PaymentRow,
   peekCachedBudget,
   rereadBudget,
 } from "./budget-store";
@@ -84,6 +85,7 @@ export interface LinePatch {
   quotedMinor?: number | null;
   actualMinor?: number | null;
   perHead?: { unitPriceMinor: number; eventIds?: string[] | null } | null;
+  notes?: string | null;
 }
 
 const ESTIMATE_FIELDS = ["estimateMinor", "unitPriceMinor", "eventIds", "headcount"] as const;
@@ -145,6 +147,48 @@ export const patchLine = (
     () => writer.authFetch(lineUrl(writer.weddingId, itemId), jsonInit("PATCH", patch)),
     { failed },
   );
+
+const inPaymentTurn = createWriteQueue();
+
+const newestMark = new Map<string, symbol>();
+
+/**
+ * Say whether a payment has been paid. Writes to one payment go one at a time,
+ * and only the last answer is folded in: "Mark paid" and its Undo can both be
+ * on their way, and the payment ends as the later press left it.
+ */
+export async function markPayment(
+  writer: BudgetWriter,
+  { id, budgetItemId }: Pick<PaymentRow, "id" | "budgetItemId">,
+  paid: boolean,
+): Promise<LineResult<{ payment: PaymentRow }>> {
+  const mine = Symbol(id);
+  newestMark.set(id, mine);
+  const result = await inPaymentTurn(id, () =>
+    send<{ payment: PaymentRow }>(
+      writer,
+      () =>
+        writer.authFetch(
+          `${lineUrl(writer.weddingId, budgetItemId)}/payments/${encodeURIComponent(id)}`,
+          jsonInit("PATCH", { paid }),
+        ),
+      {
+        failed: "Couldn't update that payment.",
+        payment_not_found: "That payment is no longer in the budget.",
+      },
+    ),
+  );
+  if (newestMark.get(id) !== mine) return result;
+  newestMark.delete(id);
+  if (!result.ok) return result;
+  const { payment } = result.answer;
+  landBudget(
+    writer.weddingId,
+    (s) => ({ ...s, payments: s.payments.map((p) => (p.id === id ? payment : p)) }),
+    writer.reread,
+  );
+  return result;
+}
 
 interface LinkOut {
   confirmed?: string | null;

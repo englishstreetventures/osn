@@ -51,7 +51,7 @@ const PAYLOAD = {
       guests: [
         reply("g1", "Ada", { submittedBy: { guestId: "g1", firstName: "Ada", viaLink: true } }),
         reply("g2", "Bo", { consentSource: "organiser_attested" }),
-        reply("g3", "Cleo", { statusRecordedByHost: true }),
+        reply("g3", "Cleo", { statusRecordedByHost: true, dietary: "No nuts" }),
         reply("g4", "Dev", {
           consentSource: "inviter_attested",
           plusOneOf: "g3",

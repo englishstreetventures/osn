@@ -1,5 +1,8 @@
 import { ownerNoticeBudget } from "@cire/db";
+import type { Temporal } from "@shared/temporal";
 import { type SQL, sql } from "drizzle-orm";
+
+import { utcDay } from "./calendar-day";
 
 const PROFILE_PREFIXES = { actor: "actor:", asks: "asks:" } as const;
 const ASKS_BY_PREFIX = "asks-by:";
@@ -24,7 +27,7 @@ export const noticeBudgetKey = {
 } as const;
 
 /** The UTC day `owner_notice_budget` counts `at` in. */
-export const noticeBudgetDay = (at: Date): string => at.toISOString().slice(0, 10);
+export const noticeBudgetDay = (at: Temporal.Instant): string => utcDay(at);
 
 const asksByHost = (osnProfileId: SQL): SQL =>
   sql`(${ownerNoticeBudget.key} > ${ASKS_BY_PREFIX} || ${osnProfileId} || ':' and ${ownerNoticeBudget.key} < ${ASKS_BY_PREFIX} || ${osnProfileId} || ';')`;

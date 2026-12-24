@@ -205,7 +205,8 @@ export function createVendorBudgetServer() {
       return json({ payment: added });
     }
     if (method === "PATCH") {
-      Object.assign(held!, { paidAt: body["paid"] ? 9 : null });
+      if (!held) return json({ error: "payment_not_found" }, 404);
+      Object.assign(held, { paidAt: body["paid"] ? 9 : null });
       return json({ payment: held });
     }
     state.payments = state.payments.filter((p) => p.id !== id);
@@ -248,12 +249,6 @@ export function createVendorBudgetServer() {
     if (method === "PUT" && path.endsWith("/vendor"))
       return linkLine(path.split("/")[3]!, patch as { vendorId: string | null; from: string });
     if (path.includes("/payments")) return payment(method, path, patch);
-    if (method === "PATCH" && path === "/budget/items/reorder") {
-      const order = patch["orderedIds"] as string[];
-      for (const item of state.items)
-        if (order.includes(item.id)) item.sortOrder = order.indexOf(item.id);
-      return json({ ok: true });
-    }
     if (method === "PUT" && path === "/budget/total") {
       state.budgetTotalMinor = patch["budgetTotalMinor"] as number | null;
       return json({ ok: true });

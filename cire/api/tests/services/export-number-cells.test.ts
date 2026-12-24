@@ -149,7 +149,7 @@ describe("a stored number below zero prints as a number, beside text that keeps 
         category: "florist",
         phone: "-9",
         notes: "-10.5",
-        ...stamps,
+        ...instants,
       })
       .run();
     db.insert(budgetItems)
@@ -247,7 +247,7 @@ describe("a stored number below zero prints as a number, beside text that keeps 
         category: "florist",
         quotedMinor: -1_250,
         phone: "+61400000000",
-        ...stamps,
+        ...instants,
       })
       .run();
     db.insert(registryItems)

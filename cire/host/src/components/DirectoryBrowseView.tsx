@@ -1,7 +1,6 @@
 import AvailabilityMark from "@cire/ui/availability-mark";
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
-import Loading from "@cire/ui/loading";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Chip } from "@shared/ui/ui/chip";
 import { Field } from "@shared/ui/ui/field";
@@ -42,6 +41,7 @@ import EnquireDialog from "./EnquireDialog";
 import { FilterSearch, FilterSelect } from "./FilterField";
 import { Globe } from "./icons";
 import { InstagramMark, LINK_PILL_ROW, LinkPill } from "./LinkPill";
+import PanelLoading from "./PanelLoading";
 
 const loadListingAvailability = () => import("./ListingAvailability");
 const ListingAvailability = lazy(loadListingAvailability);
@@ -377,7 +377,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
       </Show>
 
       <Show when={loading() && listings().length === 0}>
-        <Loading label="Loading vendors…" />
+        <PanelLoading says="Loading vendors…" />
       </Show>
 
       <Show when={!loading() && listings().length === 0 && !error()}>

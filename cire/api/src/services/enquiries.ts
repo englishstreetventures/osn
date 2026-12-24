@@ -1,14 +1,16 @@
 import { directoryVendors, vendorEnquiries, vendors, weddings } from "@cire/db";
+import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
 import { detailRows, type EnquiryDetails } from "@cire/dietary/enquiry-details";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { EmailTemplateData, SendEmailInput } from "@shared/email";
 import type { EnquiryNewEmailOnlyData, EnquiryNewThreadData } from "@shared/email/templates";
+import { Temporal } from "@shared/temporal";
 import { and, desc, eq, exists, inArray, isNull, lte, ne, or, type SQL, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect, type Types } from "effect";
 
 import { commitBatchResults, type Db, DbService, dbQuery } from "../db";
-import { epochSeconds, weddingIsLive } from "../db/live-wedding";
+import { weddingIsLive } from "../db/live-wedding";
 import {
   encodeEnquiryCursor,
   type EnquiryCursor,
@@ -72,7 +74,7 @@ type OpenError =
   | CoupleEmailMissing
   | EmailNotDisclosed;
 
-/** The `vendor_enquiries` row as Drizzle returns it (timestamps are `Date`). */
+/** The `vendor_enquiries` row as Drizzle returns it (times are `Temporal.Instant`). */
 export interface EnquiryRow extends WrittenDetailColumns {
   id: string;
   weddingId: string;
@@ -85,23 +87,23 @@ export interface EnquiryRow extends WrittenDetailColumns {
   /** `thread`: a conversation in Cire, or one waiting for its vendor. `email`: sent as an email. */
   routing: EnquiryRouting;
   /** An email enquiry whose email is still owed: when it may next be tried. Null once sent, and on a thread. */
-  emailDueAt: Date | null;
+  emailDueAt: Temporal.Instant | null;
   /** Whether its email carries the couple's address and reply-to: only one routed to email as the couple sent it. */
   emailCarriesAddress: boolean;
   /** When the transport first accepted its email. Written once. */
-  emailedAt: Date | null;
+  emailedAt: Temporal.Instant | null;
   /** Sends of its email tried. */
   emailAttempts: number;
   /** When the sweep stopped trying an email it could not send. */
-  emailFailedAt: Date | null;
+  emailFailedAt: Temporal.Instant | null;
   /** A hand-off to Zap in flight until this time. */
-  handoffUntil: Date | null;
+  handoffUntil: Temporal.Instant | null;
   status: "open" | "quoted" | "closed";
   createdBy: string;
   quotedMinor: number | null;
-  lastMessageAt: Date;
-  createdAt: Date;
-  updatedAt: Date;
+  lastMessageAt: Temporal.Instant;
+  createdAt: Temporal.Instant;
+  updatedAt: Temporal.Instant;
 }
 
 /** How an enquiry reaches its vendor. */
@@ -196,9 +198,9 @@ const toDto = (r: EnquiryDtoSource): EnquiryDto => {
     status: r.status,
     createdBy: r.createdBy,
     quotedMinor: r.quotedMinor,
-    lastMessageAt: r.lastMessageAt.getTime(),
-    createdAt: r.createdAt.getTime(),
-    updatedAt: r.updatedAt.getTime(),
+    lastMessageAt: r.lastMessageAt.epochMilliseconds,
+    createdAt: r.createdAt.epochMilliseconds,
+    updatedAt: r.updatedAt.epochMilliseconds,
   };
   const details = storedDetails(r);
   if (details) dto.details = details;
@@ -336,11 +338,12 @@ export interface EmailOnlyDelivery {
  */
 export const EMAIL_CLAIM_MS = 15 * 60 * 1000;
 
-const claimEnd = (now: Date, ms: number): Date =>
-  new Date(Math.ceil((now.getTime() + ms) / 1000) * 1000);
+const claimEnd = (now: Temporal.Instant, ms: number): Temporal.Instant =>
+  epochSecondsToInstant(Math.ceil((now.epochMilliseconds + ms) / 1000));
 
 /** The end of an email claim taken at `now`. */
-export const emailClaimUntil = (now: Date): Date => claimEnd(now, EMAIL_CLAIM_MS);
+export const emailClaimUntil = (now: Temporal.Instant): Temporal.Instant =>
+  claimEnd(now, EMAIL_CLAIM_MS);
 
 /**
  * Sends of one email tried before the sweep gives it up: the open's, and four
@@ -357,7 +360,13 @@ export const EMAIL_ATTEMPTS = 5;
 export const HANDOFF_CLAIM_MS = 15 * 60 * 1000;
 
 /** The end of a hand-off claim taken at `now`. */
-export const handoffClaimUntil = (now: Date): Date => claimEnd(now, HANDOFF_CLAIM_MS);
+export const handoffClaimUntil = (now: Temporal.Instant): Temporal.Instant =>
+  claimEnd(now, HANDOFF_CLAIM_MS);
+
+type HandoffEnquiry = Pick<
+  EnquiryRow,
+  "id" | "createdBy" | "pendingBody" | "handoffChatId" | "handoffUntil"
+>;
 
 interface OpenEnquiryInput {
   weddingId: string;
@@ -406,15 +415,16 @@ const afterCursor = (after: EnquiryCursor | null): SQL | undefined =>
     : sql`(${vendorEnquiries.lastMessageAt}, ${vendorEnquiries.id}) < (${after.lastMessageAt}, ${after.id})`;
 
 const byNewestFirst = (
-  a: { lastMessageAt: Date; id: string },
-  b: { lastMessageAt: Date; id: string },
+  a: { lastMessageAt: Temporal.Instant; id: string },
+  b: { lastMessageAt: Temporal.Instant; id: string },
 ): number =>
-  b.lastMessageAt.getTime() - a.lastMessageAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+  b.lastMessageAt.epochMilliseconds - a.lastMessageAt.epochMilliseconds ||
+  (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 
 function toPage<R, T>(
   rows: readonly R[],
   limit: number,
-  keyOf: (row: R) => { lastMessageAt: Date; id: string },
+  keyOf: (row: R) => { lastMessageAt: Temporal.Instant; id: string },
   toItem: (row: R) => T,
 ): EnquiryPage<T> {
   const kept = rows.slice(0, limit);
@@ -564,11 +574,13 @@ const threadUrl = (base: string, enquiryId: string): string =>
  * calls this, so no two writers provision a chat for one enquiry: the daily
  * sweep (`claimReviewService.sweep`) after its claim, for listings an operator
  * has confirmed, and a re-open whose flip to a thread took the claim. Both the
- * record and the failure path release it.
+ * record and the failure path release it. The failure path writes only while
+ * the claim is still the one the caller passes in `handoffUntil`: a slow
+ * attempt can outlive its claim, and the row is then another writer's.
  */
 export function flushBufferedEnquiry(
   zap: ZapChatClient,
-  enq: Pick<EnquiryRow, "id" | "createdBy" | "pendingBody" | "handoffChatId">,
+  enq: HandoffEnquiry,
   vendorProfileId: string,
 ): Effect.Effect<boolean, never, DbService> {
   return Effect.suspend(() => flushOnce(zap, enq, vendorProfileId));
@@ -576,7 +588,7 @@ export function flushBufferedEnquiry(
 
 function flushOnce(
   zap: ZapChatClient,
-  enq: Pick<EnquiryRow, "id" | "createdBy" | "pendingBody" | "handoffChatId">,
+  enq: HandoffEnquiry,
   vendorProfileId: string,
 ): Effect.Effect<boolean, never, DbService> {
   let chatId: string | null = enq.handoffChatId;
@@ -607,7 +619,7 @@ function flushOnce(
         zap.sendC2bMessage(deliverTo, { senderProfileId: enq.createdBy, body }),
       );
     }
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const result = yield* dbQuery(() =>
       db
         .update(vendorEnquiries)
@@ -642,11 +654,19 @@ function flushOnce(
           db
             .update(vendorEnquiries)
             .set({
-              updatedAt: new Date(),
-              handoffChatId: sql`CASE WHEN ${vendorEnquiries.zapChatId} IS NULL THEN ${kept} ELSE NULL END`,
+              updatedAt: Temporal.Now.instant(),
+              handoffChatId: kept,
               handoffUntil: null,
             })
-            .where(eq(vendorEnquiries.id, enq.id))
+            .where(
+              and(
+                eq(vendorEnquiries.id, enq.id),
+                isNull(vendorEnquiries.zapChatId),
+                enq.handoffUntil
+                  ? eq(vendorEnquiries.handoffUntil, enq.handoffUntil)
+                  : isNull(vendorEnquiries.handoffUntil),
+              ),
+            )
             .run(),
         ).pipe(Effect.catchDefect(() => Effect.void));
         return false;
@@ -728,11 +748,11 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       return row as EnquiryRow | undefined;
     });
 
-  const couldMove = (row: EnquiryRow, claimant: string | null, now: Date): boolean =>
+  const couldMove = (row: EnquiryRow, claimant: string | null, now: Temporal.Instant): boolean =>
     row.routing === "email" &&
     row.status === "open" &&
     row.zapChatId === null &&
-    !(row.emailDueAt !== null && row.emailDueAt > now) &&
+    !(row.emailDueAt !== null && row.emailDueAt.epochMilliseconds > now.epochMilliseconds) &&
     !(claimant && !deps.zap);
 
   const takesThreads = (gate: VendorGateAnswer): boolean =>
@@ -743,20 +763,21 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
     listing: DirectoryVendorRow,
   ): Effect.Effect<EnquiryDto, never, DbService> =>
     Effect.gen(function* () {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const claimant = listing.claimedByProfileId;
       const zap = deps.zap;
       if (!couldMove(row, claimant, now)) return toDto(row);
       if (!takesThreads(yield* gateFor(listing))) return toDto(row);
 
       const db = yield* DbService;
+      const handoffUntil = claimant && zap ? handoffClaimUntil(now) : null;
       const flipped = yield* dbQuery(() =>
         db
           .update(vendorEnquiries)
           .set({
             routing: "thread",
             emailDueAt: null,
-            handoffUntil: claimant && zap ? handoffClaimUntil(now) : null,
+            handoffUntil,
             updatedAt: now,
           })
           .where(
@@ -772,7 +793,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       );
       if (rowsChanged(flipped) === 1) {
         yield* Effect.sync(() => metricEnquiryRouting(claimant ? "thread" : "buffered", "reopen"));
-        if (claimant && zap) yield* flushBufferedEnquiry(zap, row, claimant);
+        if (claimant && zap) yield* flushBufferedEnquiry(zap, { ...row, handoffUntil }, claimant);
       }
       const [current] = yield* dbQuery(() =>
         db.select().from(vendorEnquiries).where(eq(vendorEnquiries.id, row.id)).all(),
@@ -835,7 +856,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         listing,
         input.category,
       );
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const claimUntil = emailClaimUntil(now);
       const row: EnquiryRow = {
         id: `enq_${crypto.randomUUID()}`,
@@ -880,7 +901,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           .update(vendorEnquiries)
           .set({
             emailDueAt: null,
-            emailedAt: sql`COALESCE(${vendorEnquiries.emailedAt}, ${epochSeconds(now)})`,
+            emailedAt: sql`COALESCE(${vendorEnquiries.emailedAt}, ${toEpochSeconds(now)})`,
           })
           .where(and(eq(vendorEnquiries.id, row.id), eq(vendorEnquiries.emailDueAt, claimUntil)))
           .returning({ emailedAt: vendorEnquiries.emailedAt })
@@ -904,7 +925,8 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       listing: Pick<ListingReach, "claimedByProfileId">,
       gate: VendorGateAnswer,
     ): "stands" | "can_move" {
-      return couldMove(row, listing.claimedByProfileId, new Date()) && takesThreads(gate)
+      return couldMove(row, listing.claimedByProfileId, Temporal.Now.instant()) &&
+        takesThreads(gate)
         ? "can_move"
         : "stands";
     },
@@ -993,7 +1015,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           pendingBody = input.message;
         }
 
-        const now = new Date();
+        const now = Temporal.Now.instant();
         const row: EnquiryRow = {
           id: `enq_${crypto.randomUUID()}`,
           weddingId: input.weddingId,
@@ -1150,7 +1172,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
               id: "pending",
               senderProfileId: enquiry.createdBy,
               body: enquiry.pendingBody,
-              createdAt: enquiry.createdAt.getTime(),
+              createdAt: enquiry.createdAt.epochMilliseconds,
             },
           ];
         }
@@ -1174,7 +1196,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           }),
         );
 
-        const now = new Date();
+        const now = Temporal.Now.instant();
         yield* dbQuery(() =>
           db
             .update(vendorEnquiries)
@@ -1216,7 +1238,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         const zap = deps.zap;
         const chatId = enquiry.zapChatId;
 
-        const now = new Date();
+        const now = Temporal.Now.instant();
         const canBeQuoted = and(
           eq(vendorEnquiries.id, enquiry.id),
           ne(vendorEnquiries.status, "closed"),

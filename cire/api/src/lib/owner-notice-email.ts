@@ -2,6 +2,7 @@ import { ownerNoticeBudget, weddingHosts, weddings } from "@cire/db";
 import { EmailError, EmailService } from "@shared/email";
 import type { EmailTemplateData, SendEmailInput } from "@shared/email";
 import { LEGAL_ENTITY } from "@shared/legal";
+import { Temporal } from "@shared/temporal";
 import { and, eq, lt, sql } from "drizzle-orm";
 import { Cause, Effect, type Layer } from "effect";
 
@@ -192,7 +193,7 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
   const spend = (keys: readonly string[], wanted: number, now: Date) =>
     Effect.gen(function* () {
       const db = yield* DbService;
-      const day = noticeBudgetDay(now);
+      const day = noticeBudgetDay(Temporal.Instant.fromEpochMilliseconds(now.getTime()));
       const results = yield* Effect.tryPromise(() =>
         commitBatchResults(db, [
           db.delete(ownerNoticeBudget).where(lt(ownerNoticeBudget.day, day)),

@@ -20,8 +20,13 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
-import { GUEST_RSVP_CONSENT } from "@cire/dietary";
+import {
+  GUEST_DIETARY_CONSENT,
+  GUEST_RSVP_CONSENT,
+  ORGANISER_RSVP_ATTESTATION,
+} from "@cire/dietary";
 import type { HubNamespace } from "@shared/realtime/server";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -46,6 +51,7 @@ import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
 
 let auth: OsnTestAuth;
@@ -2169,7 +2175,9 @@ describe("a change's warnings are read for its preview only", () => {
   const isWarningRead = (sql: string) =>
     sql.includes("char(31)") ||
     /^select .* from "rsvps" where "rsvps"\."guest_id" in/.test(sql) ||
-    /^select .*count\(.*"rsvp_household_answers"/.test(sql);
+    /^select .* from (\(select .* from )?"rsvp_questions" inner join "rsvp_household_answers"/.test(
+      sql,
+    );
 
   it("warns of the RSVP, the seat and the answers a removal loses, and reads none of them to apply or revert it", async () => {
     const { app, db } = buildApp();
@@ -2272,7 +2280,7 @@ describe("a change's warnings are read for its preview only", () => {
     expect(body.warnings.filter((w) => /RSVP|seating chart/.test(w))).toEqual([
       expect.stringMatching(/^Removing guest Bo would lose their RSVP: status=attending/),
       "This change clears 1 seat from the seating chart. Reverting it does not bring them back.",
-      "This change deletes 2 answers to your RSVP questions. Reverting it does not bring them back.",
+      "This change deletes 3 answers to your RSVP questions. Reverting it does not bring them back.",
     ]);
     expect(warningReads()).toBe(4);
 
@@ -2282,6 +2290,7 @@ describe("a change's warnings are read for its preview only", () => {
     });
     expect(applied.status).toBe(200);
     expect(db.select().from(guests).where(eq(guests.firstName, "Bo")).get()).toBeUndefined();
+    expect(db.select().from(rsvpHouseholdAnswers).all()).toEqual([]);
     expect(warningReads()).toBe(4);
     const reverted = await ownerPost(app, `${CHANGES_BASE}/revert`, { changeId: body.changeId });
     expect(reverted.status).toBe(200);
@@ -2300,6 +2309,18 @@ describe("a change's warnings are read for its preview only", () => {
     const quiet = (await unchanged.json()) as { warnings: string[] };
     expect(quiet.warnings.filter((w) => /RSVP|seating chart/.test(w))).toEqual([]);
     expect(warningReads()).toBe(4);
+
+    const from = recorded.length;
+    const scheduleOnly = await ownerPost(app, `${CHANGES_BASE}/preview`, {
+      eventsCsv: EVENTS_CSV.split("\n")
+        .filter((line) => !line.includes("Reception"))
+        .join("\n"),
+    });
+    expect(scheduleOnly.status).toBe(200);
+    const heldReads = recorded
+      .slice(from)
+      .filter((r) => r.sql.includes('inner join "rsvp_household_answers"'));
+    expect(heldReads.map((r) => /"guests"|"rsvps"/.test(r.sql))).toEqual([false]);
   });
 
   it("warns of the answers an un-invite, a removed event and a removed guest lose, and deletes those and no others", async () => {
@@ -2470,6 +2491,131 @@ describe("a change's warnings are read for its preview only", () => {
     expect(answers()).toEqual([theirs]);
   });
 
+  it("counts the household answers a change deletes because only noes, or no consent, are left behind them", async () => {
+    const guestsCsv = (cy: string, bo = "2,Sampleton,Bo,Sampleton,no,yes") =>
+      [GUESTS_CSV.split("\n")[0], "1,Testfamily,Ada,Testfamily,yes,yes", bo, cy]
+        .filter((line) => line !== "")
+        .join("\n");
+    const cyComes = "2,Sampleton,Cy,Sampleton,no,yes";
+    const without = "";
+    const consent = {
+      dietaryConsentAt: Temporal.Now.instant(),
+      dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+    };
+    const cases = [
+      { bo: consent, cy: { ...consent, status: "declined" as const }, lost: 1 },
+      { bo: consent, cy: { status: "attending" as const }, lost: 1 },
+      { bo: consent, cy: null, lost: 1 },
+      { bo: consent, cy: { ...consent, status: "maybe" as const }, lost: 0 },
+      { bo: {}, cy: { ...consent, status: "attending" as const }, lost: 0 },
+      {
+        bo: consent,
+        cy: {
+          dietaryConsentVersion: GUEST_DIETARY_CONSENT.version,
+          hostAttestedVersion: ORGANISER_RSVP_ATTESTATION.version,
+          status: "attending" as const,
+        },
+        lost: 0,
+      },
+      {
+        bo: consent,
+        cy: { ...consent, status: "declined" as const },
+        plusOne: "maybe" as const,
+        lost: 1,
+      },
+      {
+        bo: consent,
+        cy: { ...consent, status: "declined" as const },
+        plusOne: "attending" as const,
+        lost: 0,
+      },
+    ];
+    for (const { bo, cy, plusOne, lost } of cases) {
+      const { app, db } = buildApp();
+      const preview = async (sheet: string) => {
+        const res = await ownerPost(app, `${CHANGES_BASE}/preview`, {
+          eventsCsv: EVENTS_CSV,
+          guestsCsv: sheet,
+        });
+        expect(res.status).toBe(200);
+        return (await res.json()) as { changeId: string; warnings: string[] };
+      };
+      const apply = async (changeId: string) =>
+        expect((await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId })).status).toBe(200);
+      await apply((await preview(guestsCsv(cyComes))).changeId);
+
+      const guest = (name: string) =>
+        db.select().from(guests).where(eq(guests.firstName, name)).get()!;
+      const reception = db.select().from(events).where(eq(events.name, "Reception")).get()!.id;
+      const now = Temporal.Now.instant();
+      db.insert(rsvpQuestions)
+        .values({
+          id: "rq_bus",
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          eventId: reception,
+          kind: "yes_no",
+          scope: "household",
+          prompt: "?",
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      db.insert(rsvps)
+        .values({
+          id: "rsvp_bo",
+          guestId: guest("Bo").id,
+          eventId: reception,
+          status: "attending",
+          createdAt: now,
+          ...bo,
+        })
+        .run();
+      if (cy !== null) {
+        db.insert(rsvps)
+          .values({
+            id: "rsvp_cy",
+            guestId: guest("Cy").id,
+            eventId: reception,
+            createdAt: now,
+            ...cy,
+          })
+          .run();
+      }
+      if (plusOne !== undefined) {
+        db.insert(rsvps)
+          .values({
+            id: "rsvp_sam",
+            guestId: seedPlusOne(db, guest("Cy").id, { firstName: "Sam" }),
+            eventId: reception,
+            createdAt: now,
+            status: plusOne,
+          })
+          .run();
+      }
+      db.insert(rsvpHouseholdAnswers)
+        .values({
+          questionId: "rq_bus",
+          eventId: reception,
+          familyId: guest("Bo").familyId,
+          boolValue: true,
+          answeredBy: "household",
+          updatedAt: now,
+        })
+        .run();
+
+      const withoutBo = await preview(guestsCsv(cyComes, without));
+      expect(withoutBo.warnings.filter((w) => w.includes("RSVP questions"))).toEqual(
+        lost === 0
+          ? []
+          : [
+              "This change deletes 1 answer to your RSVP questions. Reverting it does not bring them back.",
+            ],
+      );
+      await apply(withoutBo.changeId);
+      expect(db.select().from(rsvpHouseholdAnswers).all()).toHaveLength(1 - lost);
+    }
+  });
+
   it("finishes what an earlier un-invite left, whatever the change: the household's answer and the consent it stood on", async () => {
     const { app, db } = buildApp();
     const change = async (guestsCsv: string, eventsCsv = EVENTS_CSV) => {
@@ -2619,7 +2765,9 @@ describe("a change's warnings are read for its preview only", () => {
       )
       .run();
 
-    expect(await change(household("no"))).toEqual([]);
+    expect(await change(household("no"))).toEqual([
+      "This change deletes 1 answer to your RSVP questions. Reverting it does not bring them back.",
+    ]);
 
     expect(
       db
@@ -2983,7 +3131,7 @@ describe("GET /changes/head", () => {
             displayName: "Owner",
             avatarUrl: null,
           },
-          new Date(),
+          Temporal.Now.instant(),
         )
         .pipe(Effect.provideService(DbService, db)),
     );
@@ -4023,7 +4171,7 @@ describe("authn — the organiser session cookie on /changes", () => {
     expect(db.select().from(imports).all()).toHaveLength(1);
 
     db.update(organiserSessions)
-      .set({ expiresAt: new Date(Date.now() - 60_000) })
+      .set({ expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60_000) })
       .where(eq(organiserSessions.osnProfileId, "usr_dev_bootstrap_owner"))
       .run();
 

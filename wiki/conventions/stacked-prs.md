@@ -6,7 +6,7 @@ related:
   - "[[contributing]]"
   - "[[review-findings]]"
   - "[[commands]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-24
 ---
 
 # Stacked PRs
@@ -185,7 +185,7 @@ Merging out of order, or closing a parent without merging, orphans the children:
 
 ## Rebasing a stack
 
-**An agent never rebases, restacks or merges `main` or a parent into an open pull request or stack on its own**, whatever the reason: a `DIRTY` or `BEHIND` badge, new commits on `main`, a red check, or a request to "resolve conflicts". `main` keeps moving while a stack waits, and each pass costs an agent run per branch, so a stack is restacked once, in a window the owner opens:
+**An agent never rebases, restacks or merges `main` or a parent into an open pull request or stack on its own**, whatever the reason: a `DIRTY` or `BEHIND` badge, new commits on `main`, a red check, or a request to "resolve conflicts". `main` keeps moving while a stack waits, and each pass costs an agent run per branch, so a stack is restacked once, in a window. A ready pull request or stack with no `Do not merge until` line gets its window from the merge desk, as a turn: put it in the line ([[agent-tooling#The line]]), and when `wait` says it is your turn, restack once onto the commit it names, bottom-up as below, push, and run `wait` again. That one pass needs no word from the owner. A draft, a pull request with such a line, and a machine with no desk (`join` exits 3) wait for a window the owner opens:
 
 1. **Report, then wait.** When a branch the pass would rebase is held by another session (its card's Held by carries a ref that is not yours), first send that session the question in `next-batch` §Message the holder, and put its reply, or "no reply", in the report: the reply informs the owner and never stands in for their word. Send the owner one message: which pull requests are stale, the files that conflict (`queue-sim.sh`'s output), and that you will restack once, bottom-up, and ready the pull requests when they say nothing else will merge to `main` in between. A request to resolve conflicts gets this message, not a rebase. A draft stack nobody has asked to ready is left alone.
 2. **One pass, on the green light.** The owner's word that nothing else will merge is the green light, and "at hand-off" means once it is given. Fetch `main` once and restack bottom-up onto that commit, as below.
@@ -319,7 +319,7 @@ bun install --frozen-lockfile
 git push --force-with-lease=<child branch>:<its recorded head> --force-if-includes origin <child branch>
 ```
 
-Record the child's new base and head, then go up one. Never rebase a branch while a subagent is still building in it; wait for it to return. When parking removed a worktree, re-add it with `git worktree add <dir> <branch>`. A stacked pull request that GitHub shows `DIRTY` is rebased only in the window the owner opens, onto its parent branch, or onto `origin/main` for the bottom one; `BEHIND` alone needs nothing. A change is carried up a draft stack only at hand-off, as [[#Rebasing a stack]] says. When the bottom one is rebased onto `main`, the whole stack above it is carried up the same way.
+Record the child's new base and head, then go up one. Never rebase a branch while a subagent is still building in it; wait for it to return. When parking removed a worktree, re-add it with `git worktree add <dir> <branch>`. A stacked pull request that GitHub shows `DIRTY` is rebased only in its turn or in the window the owner opens, onto its parent branch, or onto `origin/main` for the bottom one; `BEHIND` alone needs nothing. A change is carried up a draft stack only at hand-off, as [[#Rebasing a stack]] says. When the bottom one is rebased onto `main`, the whole stack above it is carried up the same way.
 
 A remote session on a designated `claude/*` branch can push nowhere else, so it cannot cut a stack. It builds the bottom component pull request and reports the rest for a local `orchestrate` run.
 

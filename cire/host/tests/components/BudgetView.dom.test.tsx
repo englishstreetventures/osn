@@ -32,6 +32,15 @@ const snap = (over: Partial<BudgetSnapshot>): BudgetSnapshot => ({
   ...over,
 });
 
+const press = async (name: string) => fireEvent.click(await screen.findByRole("button", { name }));
+const openItem = press;
+const openAddForm = async () => {
+  await press("Add item");
+  return screen.getByRole("textbox", { name: "Item" });
+};
+const openTotal = () => press("Change the total");
+const perHeadToggle = () => screen.getByRole("button", { name: /per head$/ });
+
 afterEach(() => {
   resetToasts();
   cleanup();
@@ -45,33 +54,7 @@ beforeEach(() => {
 });
 
 describe("BudgetView", () => {
-  it("groups items under their category headings with a subtotal", async () => {
-    setCachedBudget(
-      "wed_1",
-      snap({
-        items: [
-          {
-            id: "a",
-            weddingId: "wed_1",
-            category: "venue",
-            name: "Reception venue",
-            estimateMinor: 1200000,
-            quotedMinor: null,
-            actualMinor: null,
-            notes: null,
-            sortOrder: 0,
-            createdAt: 1,
-            updatedAt: 1,
-          },
-        ],
-      }),
-    );
-    render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    expect(await screen.findByText("Reception venue")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Venue" })).toBeInTheDocument();
-  });
-
-  it("totals each category on its own, and shows no section for an empty one", async () => {
+  it("totals each service on its own, and shows no section for an empty one", async () => {
     const item = (id: string, category: "venue" | "catering", estimateMinor: number) => ({
       id,
       weddingId: "wed_1",
@@ -87,19 +70,25 @@ describe("BudgetView", () => {
     });
     setCachedBudget(
       "wed_1",
-      snap({ items: [item("a", "venue", 120_000), item("b", "catering", 30_000)] }),
+      snap({
+        items: [
+          item("a", "venue", 120_000),
+          item("c", "venue", 50_000),
+          item("b", "catering", 30_000),
+        ],
+      }),
     );
     authFetch.mockReturnValue(new Promise(() => {}));
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
     await screen.findByText("Item a");
 
-    const venue = screen.getByRole("heading", { name: "Venue" }).closest("section")!;
     const catering = screen.getByRole("heading", { name: "Catering" }).closest("section")!;
-    expect(venue).toHaveTextContent(/est \S*1,200\.00 · spent \S*0\.00/);
-    expect(catering).toHaveTextContent(/est \S*300\.00 · spent \S*0\.00/);
+    expect(screen.getByTestId("budget-sum-venue")).toHaveTextContent(/^\S*1,700$/);
+    expect(catering).toHaveTextContent(/\S*300estimate$/);
     expect(screen.queryByRole("heading", { name: "Photography" })).not.toBeInTheDocument();
 
-    fireEvent.click(within(catering as HTMLElement).getByRole("button", { name: "Delete item" }));
+    await openItem("Item b");
+    fireEvent.click(within(catering).getByRole("button", { name: "Delete item" }));
     await waitFor(() =>
       expect(screen.queryByRole("heading", { name: "Catering" })).not.toBeInTheDocument(),
     );
@@ -110,6 +99,8 @@ describe("BudgetView", () => {
     setCachedBudget("wed_1", snap({ items: [] }));
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
     expect(await screen.findByText("No budget items yet")).toBeInTheDocument();
+    expect(screen.getByText("No total set")).toBeInTheDocument();
+    expect(screen.queryByTestId("budget-bar")).toBeNull();
   });
 
   it("hides the add-item form for a viewer (read-only)", async () => {
@@ -138,7 +129,7 @@ describe("BudgetView", () => {
     expect(screen.queryByRole("button", { name: /add item/i })).not.toBeInTheDocument();
   });
 
-  it("keeps each category's rows and reorder controls inside their own section", async () => {
+  it("keeps each service's rows in their own section, in their stored order", async () => {
     const item = (
       id: string,
       category: BudgetSnapshot["items"][number]["category"],
@@ -161,34 +152,22 @@ describe("BudgetView", () => {
       "wed_1",
       snap({
         items: [
+          item("d", "catering", "Cake", 4),
           item("a", "venue", "Reception venue", 0),
           item("b", "venue", "Ceremony hire", 1),
           item("c", "catering", "Caterer", 0),
-          item("d", "catering", "Cake", 1),
         ],
       }),
     );
-    authFetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
     await screen.findByText("Reception venue");
 
-    const sectionFor = (heading: string) =>
-      screen.getByRole("heading", { name: heading }).closest("section")!;
-    const venue = within(sectionFor("Venue"));
-    const catering = within(sectionFor("Catering"));
-
-    expect(venue.getByText("Ceremony hire")).toBeInTheDocument();
-    expect(venue.queryByText("Caterer")).not.toBeInTheDocument();
-    expect(catering.getByText("Caterer")).toBeInTheDocument();
-    expect(catering.queryByText("Reception venue")).not.toBeInTheDocument();
-
-    expect(venue.getByRole("button", { name: "Move Reception venue up" })).toBeDisabled();
-    expect(catering.getByRole("button", { name: "Move Cake down" })).toBeDisabled();
-    fireEvent.click(catering.getByRole("button", { name: "Move Cake up" }));
-    await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
-    const [url, init] = authFetch.mock.calls[0]!;
-    expect(String(url)).toMatch(/\/budget\/items\/reorder$/);
-    expect(JSON.parse(init.body)).toEqual({ category: "catering", orderedIds: ["d", "c"] });
+    const namesIn = (service: string) =>
+      within(screen.getByTestId(`budget-${service}`))
+        .getAllByRole("button")
+        .map((row) => row.getAttribute("data-pick"));
+    expect(namesIn("venue")).toEqual(["a", "b"]);
+    expect(namesIn("catering")).toEqual(["c", "d"]);
   });
 
   it("a refused reload after a failed mutation clears the rows and shows the refresh error", async () => {
@@ -218,9 +197,8 @@ describe("BudgetView", () => {
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
     await screen.findByText("Reception venue");
 
-    const nameInput = screen.getByPlaceholderText(/caterer, venue/i);
-    fireEvent.input(nameInput, { target: { value: "Cake" } });
-    fireEvent.click(screen.getByRole("button", { name: /add item/i }));
+    fireEvent.input(await openAddForm(), { target: { value: "Cake" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to budget" }));
 
     await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(2));
     await waitFor(() =>
@@ -269,9 +247,9 @@ describe("BudgetView — per-head lines", () => {
       }),
     );
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    await screen.findByText("Dinner");
-    expect(screen.queryByLabelText("Priced per head")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "per head" })).not.toBeInTheDocument();
+    await openItem("Dinner");
+    expect(screen.getByLabelText("Estimate")).toHaveValue(10);
+    expect(screen.queryByRole("button", { name: /per head/ })).not.toBeInTheDocument();
     expect(authFetch).not.toHaveBeenCalled();
   });
 
@@ -279,12 +257,12 @@ describe("BudgetView — per-head lines", () => {
     setCachedBudget("wed_1", snap({ items: [row()], events: EVENTS, rsvpsClosed: false }));
     authFetch.mockReturnValue(new Promise(() => {}));
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    await screen.findByText("Dinner");
+    await openItem("Dinner");
     expect(screen.getByTestId("per-head-summary")).toHaveTextContent(/120 expected/);
-    const section = screen.getByRole("heading", { name: "Catering" }).closest("section")!;
-    expect(section).toHaveTextContent(/est \S*6,000\.00 · spent \S*6,000\.00/);
-    expect(within(section as HTMLElement).getAllByRole("spinbutton")).toHaveLength(2);
-    expect(screen.getByText(/Spent so far/).parentElement).toHaveTextContent(/6,000\.00/);
+    expect(screen.queryByLabelText("Estimate")).not.toBeInTheDocument();
+    expect(screen.getByText("Estimate").parentElement).toHaveTextContent(/^Estimate\S*6,000$/);
+    expect(screen.getByLabelText("Quote")).toBeInTheDocument();
+    expect(screen.getByTestId("budget-estimated")).toHaveTextContent(/^\S*6,000$/);
   });
 
   it("refetches on open when the cached budget holds a per-head line", async () => {
@@ -299,6 +277,7 @@ describe("BudgetView — per-head lines", () => {
       ),
     );
     render(() => <BudgetView weddingId="wed_1" canEdit={false} canManage={false} />);
+    await openItem("Dinner");
     await waitFor(() =>
       expect(screen.getByTestId("per-head-summary")).toHaveTextContent(/130 expected/),
     );
@@ -323,8 +302,8 @@ describe("BudgetView — per-head lines", () => {
       }),
     );
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    await screen.findByText("Dinner");
-    fireEvent.click(screen.getByRole("button", { name: "per head" }));
+    await openItem("Dinner");
+    fireEvent.click(perHeadToggle());
     fireEvent.input(screen.getByLabelText(/Price per head \(AUD\)/), { target: { value: "20" } });
     fireEvent.click(screen.getByLabelText("Only these events"));
     fireEvent.click(screen.getByLabelText("Reception"));
@@ -351,9 +330,9 @@ describe("BudgetView — per-head lines", () => {
         json({ item: row({ unitPriceMinor: null, headcount: null, estimateMinor: 400_000 }) }),
       );
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    await screen.findByText("Dinner");
+    await openItem("Dinner");
     await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole("button", { name: "per head" }));
+    fireEvent.click(perHeadToggle());
     fireEvent.click(screen.getByRole("button", { name: "Use a fixed amount" }));
     await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(2));
     expect(JSON.parse(authFetch.mock.calls[1]![1].body)).toEqual({
@@ -363,31 +342,13 @@ describe("BudgetView — per-head lines", () => {
     await waitFor(() => expect(screen.queryByTestId("per-head-summary")).not.toBeInTheDocument());
   });
 
-  it("adds a per-head line with its price instead of an estimate", async () => {
-    setCachedBudget("wed_1", snap({ items: [], events: EVENTS }));
-    authFetch.mockResolvedValueOnce(json({ item: row() }));
-    render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    fireEvent.input(await screen.findByPlaceholderText(/caterer, venue/i), {
-      target: { value: "Dinner" },
-    });
-    fireEvent.click(screen.getByLabelText("Priced per head"));
-    fireEvent.input(screen.getByLabelText("Price per head"), { target: { value: "50" } });
-    fireEvent.submit(screen.getByRole("button", { name: /add item/i }).closest("form")!);
-    await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(authFetch.mock.calls[0]![1].body)).toEqual({
-      category: "venue",
-      name: "Dinner",
-      perHead: { unitPriceMinor: 5_000 },
-    });
-  });
-
   it("gives a viewer the summary but no per-head editor", async () => {
     setCachedBudget("wed_1", snap({ items: [row()], events: EVENTS }));
     authFetch.mockReturnValue(new Promise(() => {}));
     render(() => <BudgetView weddingId="wed_1" canEdit={false} canManage={false} />);
-    await screen.findByText("Dinner");
+    await openItem("Dinner");
     expect(screen.getByTestId("per-head-summary")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "per head" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /per head/ })).not.toBeInTheDocument();
   });
 
   it("keeps the panel open with an error when a per-head save is refused, and reloads", async () => {
@@ -399,14 +360,14 @@ describe("BudgetView — per-head lines", () => {
       )
       .mockResolvedValueOnce(json(snap({ items: [fixed], events: EVENTS })));
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    await screen.findByText("Dinner");
-    fireEvent.click(screen.getByRole("button", { name: "per head" }));
+    await openItem("Dinner");
+    fireEvent.click(perHeadToggle());
     fireEvent.input(screen.getByLabelText(/Price per head \(AUD\)/), { target: { value: "20" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(2));
     expect(String(authFetch.mock.calls[1]![0])).toMatch(/\/budget$/);
-    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't save the price per head.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save the price per head.");
     expect(screen.getByTestId("per-head-panel")).toBeInTheDocument();
   });
 
@@ -416,9 +377,9 @@ describe("BudgetView — per-head lines", () => {
       .mockResolvedValueOnce(json(snap({ items: [row()], events: EVENTS })))
       .mockResolvedValueOnce(new Response("", { status: 401 }));
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    await screen.findByText("Dinner");
+    await openItem("Dinner");
     await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole("button", { name: "per head" }));
+    fireEvent.click(perHeadToggle());
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(redirectToLoginMock).toHaveBeenCalled());
   });
@@ -433,30 +394,12 @@ describe("BudgetView — per-head lines", () => {
     expect(screen.queryByText("Dinner")).not.toBeInTheDocument();
   });
 
-  it("refuses a per-head line with no price and sends nothing", async () => {
-    setCachedBudget("wed_1", snap({ items: [], events: EVENTS }));
-    render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    fireEvent.input(await screen.findByPlaceholderText(/caterer, venue/i), {
-      target: { value: "Dinner" },
-    });
-    fireEvent.click(screen.getByLabelText("Priced per head"));
-    const form = screen.getByRole("button", { name: /add item/i }).closest("form")!;
-    for (const price of ["", "-5"]) {
-      fireEvent.input(screen.getByLabelText("Price per head"), { target: { value: price } });
-      fireEvent.submit(form);
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "A per-head line needs a price per head.",
-      );
-    }
-    expect(authFetch).not.toHaveBeenCalled();
-  });
-
   it("opens and closes the per-head panel from its toggle and from Cancel", async () => {
     setCachedBudget("wed_1", snap({ items: [row()], events: EVENTS }));
     authFetch.mockReturnValue(new Promise(() => {}));
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    await screen.findByText("Dinner");
-    const toggle = screen.getByRole("button", { name: "per head" });
+    await openItem("Dinner");
+    const toggle = perHeadToggle();
     fireEvent.click(toggle);
     expect(screen.getByTestId("per-head-panel")).toBeInTheDocument();
     expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -472,8 +415,8 @@ describe("BudgetView — per-head lines", () => {
     setCachedBudget("wed_1", snap({ items: [row()], events: EVENTS }));
     authFetch.mockReturnValue(new Promise(() => {}));
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    await screen.findByText("Dinner");
-    const toggle = screen.getByRole("button", { name: "per head" });
+    await openItem("Dinner");
+    const toggle = perHeadToggle();
     fireEvent.click(toggle);
     const cancel = screen.getByRole("button", { name: "Cancel" });
     cancel.focus();
@@ -482,43 +425,41 @@ describe("BudgetView — per-head lines", () => {
     expect(document.activeElement).toBe(toggle);
   });
 
-  it("puts focus on the rebuilt line's toggle when a save closes the panel", async () => {
+  it("puts focus on the toggle when a save closes the panel", async () => {
     const fixed = row({ unitPriceMinor: null, headcount: null, estimateMinor: 900 });
     setCachedBudget("wed_1", snap({ items: [fixed], events: EVENTS }));
     authFetch.mockResolvedValueOnce(
       json({ item: row({ unitPriceMinor: 2_000, headcount: { expected: 40, confirmed: 10 } }) }),
     );
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    await screen.findByText("Dinner");
-    const before = screen.getByRole("button", { name: "per head" });
-    fireEvent.click(before);
+    await openItem("Dinner");
+    fireEvent.click(perHeadToggle());
     fireEvent.input(screen.getByLabelText(/Price per head \(AUD\)/), { target: { value: "20" } });
     const save = screen.getByRole("button", { name: "Save" });
     save.focus();
     fireEvent.click(save);
 
     await waitFor(() => expect(screen.queryByTestId("per-head-panel")).not.toBeInTheDocument());
-    const after = screen.getByRole("button", { name: "per head" });
-    expect(after).not.toBe(before);
-    expect(document.activeElement).toBe(after);
+    expect(document.activeElement).toBe(perHeadToggle());
   });
 
   it("leaves focus where it went while a save was on its way", async () => {
     const fixed = row({ unitPriceMinor: null, headcount: null, estimateMinor: 900 });
-    setCachedBudget("wed_1", snap({ items: [fixed], events: EVENTS }));
+    const other = { ...fixed, id: "band", name: "Band" };
+    setCachedBudget("wed_1", snap({ items: [fixed, other], events: EVENTS }));
     let answer!: (res: Response) => void;
     authFetch.mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    await screen.findByText("Dinner");
-    fireEvent.click(screen.getByRole("button", { name: "per head" }));
+    await openItem("Dinner");
+    fireEvent.click(perHeadToggle());
     fireEvent.input(screen.getByLabelText(/Price per head \(AUD\)/), { target: { value: "20" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    const item = screen.getByRole("textbox", { name: "Item" });
-    item.focus();
+    const elsewhere = screen.getByRole("button", { name: "Band" });
+    elsewhere.focus();
 
     answer(json({ item: row({ unitPriceMinor: 2_000 }) }));
     await waitFor(() => expect(screen.queryByTestId("per-head-panel")).not.toBeInTheDocument());
-    expect(document.activeElement).toBe(item);
+    expect(document.activeElement).toBe(elsewhere);
   });
 });
 
@@ -552,9 +493,7 @@ describe("BudgetView — amounts in the wedding's currency", () => {
       setCachedBudget("wed_1", snap({ currency, items: [] }));
       authFetch.mockResolvedValueOnce(json({ item: line({ estimateMinor: minor }) }));
       render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-      fireEvent.input(await screen.findByPlaceholderText(/caterer, venue/i), {
-        target: { value: "Reception venue" },
-      });
+      fireEvent.input(await openAddForm(), { target: { value: "Reception venue" } });
       const estimate = screen.getByLabelText("Estimate (optional)");
       fireEvent.input(estimate, { target: { value: typed } });
       fireEvent.submit(formOf(estimate));
@@ -566,44 +505,23 @@ describe("BudgetView — amounts in the wedding's currency", () => {
       });
     });
 
-    it("adds a per-head line's price", async () => {
-      const events = [{ id: "evt_1", name: "Reception" }];
-      setCachedBudget("wed_1", snap({ currency, items: [], events }));
-      authFetch.mockResolvedValueOnce(
-        json({ item: line({ unitPriceMinor: minor, eventIds: null, headcount: null }) }),
-      );
-      render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-      fireEvent.input(await screen.findByPlaceholderText(/caterer, venue/i), {
-        target: { value: "Dinner" },
-      });
-      fireEvent.click(screen.getByLabelText("Priced per head"));
-      const price = screen.getByLabelText("Price per head");
-      fireEvent.input(price, { target: { value: typed } });
-      fireEvent.submit(formOf(price));
-      await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
-      expect(sentBody(0)).toEqual({
-        category: "venue",
-        name: "Dinner",
-        perHead: { unitPriceMinor: minor },
-      });
-    });
-
     it("shows each stored figure in its cell and saves what is typed there", async () => {
-      const stored = line({ estimateMinor: minor, quotedMinor: minor, actualMinor: minor });
+      const twice = 2 * minor;
+      const stored = line({ estimateMinor: twice, quotedMinor: twice, actualMinor: twice });
       setCachedBudget("wed_1", snap({ currency, items: [stored] }));
       authFetch.mockImplementation(async (_url: string, init: RequestInit) =>
         json({ item: { ...stored, ...JSON.parse(String(init.body)) } }),
       );
       render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-      await screen.findByText("Reception venue");
+      await openItem("Reception venue");
 
       const cells = [
-        ["Est", "estimateMinor"],
+        ["Estimate", "estimateMinor"],
         ["Quote", "quotedMinor"],
-        ["Actual", "actualMinor"],
+        ["Final price", "actualMinor"],
       ] as const;
       for (const [label] of cells) {
-        expect(screen.getByLabelText(label)).toHaveValue(Number(typed));
+        expect(screen.getByLabelText(label)).toHaveValue(2 * Number(typed));
       }
       for (const [k, [label, field]] of cells.entries()) {
         fireEvent.change(screen.getByLabelText(label), { target: { value: typed } });
@@ -628,14 +546,14 @@ describe("BudgetView — amounts in the wedding's currency", () => {
         }),
       );
       render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-      fireEvent.click(await screen.findByRole("button", { name: "payments (0)" }));
-      fireEvent.input(screen.getByLabelText("Payment label"), { target: { value: "Deposit" } });
+      await openItem("Reception venue");
+      fireEvent.input(screen.getByLabelText("Payment"), { target: { value: "Deposit" } });
       const amount = screen.getByLabelText("Amount");
       fireEvent.input(amount, { target: { value: typed } });
       fireEvent.submit(formOf(amount));
       await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
       expect(sentBody(0)).toEqual({ label: "Deposit", amountMinor: minor, dueAt: null });
-      expect(screen.getByLabelText("Payment label")).toHaveValue("");
+      expect(screen.getByLabelText("Payment")).toHaveValue("");
       expect(amount).toHaveValue(null);
     });
 
@@ -643,7 +561,7 @@ describe("BudgetView — amounts in the wedding's currency", () => {
       setCachedBudget("wed_1", snap({ currency, budgetTotalMinor: minor }));
       authFetch.mockResolvedValueOnce(json({}));
       render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-      fireEvent.click(await screen.findByRole("button", { name: "Edit budget" }));
+      await openTotal();
       const total = screen.getByLabelText(`Total budget (${currency})`);
       expect(total).toHaveValue(Number(typed));
       fireEvent.input(total, { target: { value: "" } });
@@ -670,7 +588,8 @@ describe("BudgetView — amounts in the wedding's currency", () => {
       const { unmount } = render(() => (
         <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />
       ));
-      fireEvent.change(await screen.findByLabelText("Quote"), { target: { value: typed } });
+      await openItem("Reception venue");
+      fireEvent.change(screen.getByLabelText("Quote"), { target: { value: typed } });
       await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
       expect(sentBody(0)).toEqual({ quotedMinor: minor });
       unmount();
@@ -683,11 +602,13 @@ describe("BudgetView — amounts in the wedding's currency", () => {
       snap({ currency: "KWD", items: [line({ estimateMinor: 1_234 })], budgetTotalMinor: 5_000 }),
     );
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Edit budget" }));
-    fireEvent.click(screen.getByRole("button", { name: "payments (0)" }));
-    const inputs = screen.getAllByRole("spinbutton");
-    expect(inputs).toHaveLength(6);
-    for (const input of inputs) expect(input).toHaveAttribute("step", "any");
+    await openTotal();
+    const amounts = () =>
+      screen.getAllByRole("spinbutton").map((input) => input.getAttribute("step"));
+    await press("Add item");
+    expect(amounts()).toEqual(["any", "any"]);
+    await openItem("Reception venue");
+    expect(amounts()).toEqual(["any", "any", "any", "any", "any"]);
   });
 
   describe("cleared and refused amounts", () => {
@@ -696,10 +617,11 @@ describe("BudgetView — amounts in the wedding's currency", () => {
       setCachedBudget("wed_1", snap({ items: [stored] }));
       authFetch.mockResolvedValueOnce(json({ item: { ...stored, quotedMinor: null } }));
       render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-      await screen.findByText("Reception venue");
+      await openItem("Reception venue");
 
-      fireEvent.change(screen.getByLabelText("Actual"), { target: { value: "-5" } });
-      expect(screen.getByRole("alert")).toHaveTextContent("Amounts must be positive.");
+      fireEvent.change(screen.getByLabelText("Quote"), { target: { value: "-5" } });
+      expect(screen.getByRole("alert")).toHaveTextContent("Enter an amount of zero or more.");
+      expect(screen.getByLabelText("Quote")).toHaveValue(-5);
       expect(authFetch).not.toHaveBeenCalled();
 
       fireEvent.change(screen.getByLabelText("Quote"), { target: { value: "" } });
@@ -711,12 +633,14 @@ describe("BudgetView — amounts in the wedding's currency", () => {
       setCachedBudget("wed_1", snap({ budgetTotalMinor: 500_000 }));
       authFetch.mockResolvedValueOnce(json({}));
       render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-      fireEvent.click(await screen.findByRole("button", { name: "Edit budget" }));
+      await openTotal();
       const total = screen.getByLabelText("Total budget (AUD)");
 
+      expect(total).toHaveValue(5000);
       fireEvent.input(total, { target: { value: "-1" } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
-      expect(screen.getByRole("alert")).toHaveTextContent("Budget must be a positive amount.");
+      expect(screen.getByRole("alert")).toHaveTextContent("Enter an amount of zero or more.");
+      expect(total).toHaveValue(-1);
       expect(authFetch).not.toHaveBeenCalled();
 
       fireEvent.input(total, { target: { value: "" } });
@@ -741,47 +665,45 @@ describe("BudgetView — amounts in the wedding's currency", () => {
       setCachedBudget("wed_1", snap({ budgetTotalMinor: 500_000 }));
       authFetch.mockResolvedValueOnce(json({}));
       render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-      fireEvent.click(await screen.findByRole("button", { name: "Edit budget" }));
+      await openTotal();
       fireEvent.input(screen.getByLabelText("Total budget (AUD)"), { target: { value: "7000" } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(settingsAccessor("wed_1")()?.budgetTotalMinor).toBe(700_000));
+      expect(screen.getByRole("button", { name: "Change the total" })).toHaveFocus();
     });
 
     it("closes the budget total on Cancel, keeping the saved one and sending nothing", async () => {
       setCachedBudget("wed_1", snap({ budgetTotalMinor: 500_000 }));
       render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-      fireEvent.click(await screen.findByRole("button", { name: "Edit budget" }));
+      await openTotal();
       fireEvent.input(screen.getByLabelText("Total budget (AUD)"), { target: { value: "1" } });
 
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
       expect(screen.queryByLabelText("Total budget (AUD)")).toBeNull();
-      expect(screen.getByRole("button", { name: "Edit budget" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Change the total" })).toHaveFocus();
+      expect(screen.getByTestId("budget-left").parentElement).toHaveTextContent(/5,000 left/);
       expect(authFetch).not.toHaveBeenCalled();
     });
 
     it("refuses a negative estimate and sends nothing", async () => {
       setCachedBudget("wed_1", snap({ items: [] }));
       render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-      fireEvent.input(await screen.findByPlaceholderText(/caterer, venue/i), {
-        target: { value: "Reception venue" },
-      });
+      fireEvent.input(await openAddForm(), { target: { value: "Reception venue" } });
       const estimate = screen.getByLabelText("Estimate (optional)");
       fireEvent.input(estimate, { target: { value: "-5" } });
       fireEvent.submit(formOf(estimate));
-      expect(screen.getByRole("alert")).toHaveTextContent("Estimate must be a positive amount.");
+      expect(screen.getByRole("alert")).toHaveTextContent("Enter an amount of zero or more.");
       expect(authFetch).not.toHaveBeenCalled();
     });
 
     it("refuses a payment with no amount, keeping what was typed", async () => {
       setCachedBudget("wed_1", snap({ items: [line()] }));
       render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-      fireEvent.click(await screen.findByRole("button", { name: "payments (0)" }));
-      const label = screen.getByLabelText("Payment label");
+      await openItem("Reception venue");
+      const label = screen.getByLabelText("Payment");
       fireEvent.input(label, { target: { value: "Deposit" } });
       fireEvent.submit(formOf(label));
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "A payment needs a label and a positive amount.",
-      );
+      expect(screen.getByRole("alert")).toHaveTextContent("Enter an amount.");
       expect(authFetch).not.toHaveBeenCalled();
       expect(label).toHaveValue("Deposit");
     });
@@ -792,28 +714,29 @@ describe("BudgetView — amounts in the wedding's currency", () => {
         snap({ currency: "JPY", budgetTotalMinor: 500_000, items: [line()] }),
       );
       render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-      await screen.findByText("Reception venue");
       const tooSmall = /Amounts between 0 and (¥|JPY ?)1 are not allowed\./;
 
-      fireEvent.change(screen.getByLabelText("Actual"), { target: { value: "0.4" } });
+      await openItem("Reception venue");
+      const price = screen.getByLabelText("Final price");
+      fireEvent.change(price, { target: { value: "0.4" } });
       expect(screen.getByRole("alert")).toHaveTextContent(tooSmall);
+      fireEvent.change(price, { target: { value: "" } });
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-      fireEvent.input(screen.getByPlaceholderText(/caterer, venue/i), {
-        target: { value: "Cake" },
-      });
-      const estimate = screen.getByLabelText("Estimate (optional)");
-      fireEvent.input(estimate, { target: { value: "0.4" } });
-      fireEvent.submit(formOf(estimate));
-      expect(screen.getByRole("alert")).toHaveTextContent(tooSmall);
-
-      fireEvent.click(screen.getByRole("button", { name: "payments (0)" }));
-      fireEvent.input(screen.getByLabelText("Payment label"), { target: { value: "Deposit" } });
+      fireEvent.input(screen.getByLabelText("Payment"), { target: { value: "Deposit" } });
       const amount = screen.getByLabelText("Amount");
       fireEvent.input(amount, { target: { value: "0.4" } });
       fireEvent.submit(formOf(amount));
       expect(screen.getByRole("alert")).toHaveTextContent(tooSmall);
 
-      fireEvent.click(screen.getByRole("button", { name: "Edit budget" }));
+      fireEvent.input(await openAddForm(), { target: { value: "Cake" } });
+      const estimate = screen.getByLabelText("Estimate (optional)");
+      fireEvent.input(estimate, { target: { value: "0.4" } });
+      fireEvent.submit(formOf(estimate));
+      expect(screen.getByRole("alert")).toHaveTextContent(tooSmall);
+
+      await press("Add item");
+      await openTotal();
       fireEvent.input(screen.getByLabelText("Total budget (JPY)"), { target: { value: "0.4" } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(screen.getByRole("alert")).toHaveTextContent(tooSmall);
@@ -826,35 +749,34 @@ describe("BudgetView — amounts in the wedding's currency", () => {
       setCachedBudget("wed_1", snap({ currency: "JPY", items: [stored] }));
       authFetch.mockResolvedValueOnce(json({ item: { ...stored, actualMinor: 0 } }));
       render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-      await screen.findByText("Reception venue");
-      fireEvent.change(screen.getByLabelText("Actual"), { target: { value: "0" } });
+      await openItem("Reception venue");
+      fireEvent.change(screen.getByLabelText("Final price"), { target: { value: "0" } });
       await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
       expect(sentBody(0)).toEqual({ actualMinor: 0 });
     });
 
-    it("asks for a label first when a payment has none and too small an amount", async () => {
+    it("says both when a payment has no name and too small an amount", async () => {
       setCachedBudget("wed_1", snap({ currency: "JPY", items: [line()] }));
       render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-      fireEvent.click(await screen.findByRole("button", { name: "payments (0)" }));
+      await openItem("Reception venue");
       const amount = screen.getByLabelText("Amount");
       fireEvent.input(amount, { target: { value: "0.4" } });
       fireEvent.submit(formOf(amount));
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "A payment needs a label and a positive amount.",
-      );
+      const said = screen.getAllByRole("alert").map((alert) => alert.textContent);
+      expect(said).toHaveLength(2);
+      expect(said[0]).toBe("Give it a name, such as Deposit.");
+      expect(said[1]).toMatch(/^Amounts between 0 and/);
       expect(authFetch).not.toHaveBeenCalled();
     });
 
     it("refuses a payment with no label, keeping the amount", async () => {
       setCachedBudget("wed_1", snap({ items: [line()] }));
       render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-      fireEvent.click(await screen.findByRole("button", { name: "payments (0)" }));
+      await openItem("Reception venue");
       const amount = screen.getByLabelText("Amount");
       fireEvent.input(amount, { target: { value: "100" } });
       fireEvent.submit(formOf(amount));
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "A payment needs a label and a positive amount.",
-      );
+      expect(screen.getByRole("alert")).toHaveTextContent("Give it a name, such as Deposit.");
       expect(authFetch).not.toHaveBeenCalled();
       expect(amount).toHaveValue(100);
     });
@@ -862,8 +784,8 @@ describe("BudgetView — amounts in the wedding's currency", () => {
 
   describe("a payment the server refuses", () => {
     const submitPayment = async () => {
-      fireEvent.click(await screen.findByRole("button", { name: "payments (0)" }));
-      fireEvent.input(screen.getByLabelText("Payment label"), { target: { value: "Deposit" } });
+      await openItem("Reception venue");
+      fireEvent.input(screen.getByLabelText("Payment"), { target: { value: "Deposit" } });
       const amount = screen.getByLabelText("Amount");
       fireEvent.input(amount, { target: { value: "100" } });
       fireEvent.submit(formOf(amount));
@@ -878,7 +800,9 @@ describe("BudgetView — amounts in the wedding's currency", () => {
       await submitPayment();
       await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(2));
       expect(String(authFetch.mock.calls[1]![0])).toMatch(/\/budget$/);
-      expect(screen.getByRole("alert")).toHaveTextContent("Couldn't add that payment.");
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't add that payment.");
+      expect(screen.getByLabelText("Payment")).toHaveValue("Deposit");
+      expect(screen.getByLabelText("Amount")).toHaveValue(100);
     });
 
     it("sends the organiser to sign in on a 401", async () => {
@@ -891,7 +815,66 @@ describe("BudgetView — amounts in the wedding's currency", () => {
   });
 });
 
-describe("BudgetView — a payment's paid box", () => {
+describe("BudgetView — a session that has ended", () => {
+  const item = {
+    id: "it",
+    weddingId: "wed_1",
+    category: "venue" as const,
+    name: "Reception venue",
+    estimateMinor: null,
+    quotedMinor: null,
+    actualMinor: null,
+    notes: null,
+    sortOrder: 0,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const deposit = {
+    id: "p1",
+    budgetItemId: "it",
+    label: "Deposit",
+    amountMinor: 50_000,
+    dueAt: null,
+    paidAt: null,
+    createdAt: 2,
+  };
+  const button = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+  it.each([
+    [
+      "adding an item",
+      async () => {
+        fireEvent.input(await openAddForm(), { target: { value: "Cake" } });
+        button("Add to budget");
+      },
+    ],
+    [
+      "deleting a payment",
+      async () => {
+        await openItem("Reception venue");
+        button("Delete payment: Deposit");
+      },
+    ],
+    [
+      "saving the total",
+      async () => {
+        await openTotal();
+        button("Save");
+      },
+    ],
+  ])("goes to sign-in from %s", async (_, write) => {
+    setCachedBudget("wed_1", snap({ items: [item], payments: [deposit], budgetTotalMinor: 1_000 }));
+    authFetch.mockResolvedValue(new Response("", { status: 401 }));
+    render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
+    await screen.findByRole("button", { name: "Reception venue" });
+    await write();
+    await waitFor(() => expect(redirectToLoginMock).toHaveBeenCalledTimes(1));
+    expect(authFetch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("BudgetView — deleting a payment", () => {
   const item = {
     id: "it",
     weddingId: "wed_1",
@@ -915,42 +898,32 @@ describe("BudgetView — a payment's paid box", () => {
     createdAt: 2,
   };
 
-  it("refuses the box to someone who may only read", async () => {
-    setCachedBudget("wed_1", snap({ items: [item], payments: [payment] }));
-    render(() => <BudgetView weddingId="wed_1" canEdit={false} canManage={false} />);
-    fireEvent.click(await screen.findByRole("button", { name: "payments (1)" }));
-    const box = screen.getByRole("checkbox", { name: "Deposit paid" });
-    expect(box).toBeDisabled();
-    fireEvent.click(box);
-    expect(authFetch).not.toHaveBeenCalled();
-  });
-
   it("moves focus on from a deleted payment to the next one, then to the label field", async () => {
     const balance = { ...payment, id: "p2", label: "Balance", createdAt: 3 };
     const final = { ...payment, id: "p3", label: "Final", createdAt: 4 };
     setCachedBudget("wed_1", snap({ items: [item], payments: [payment, balance, final] }));
     authFetch.mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    fireEvent.click(await screen.findByRole("button", { name: "payments (3)" }));
+    await openItem("Reception venue");
 
     const amount = screen.getByRole("spinbutton", { name: "Amount" });
     amount.focus();
-    let [cross] = screen.getAllByRole("button", { name: "Delete payment" });
+    let [cross] = screen.getAllByRole("button", { name: /^Delete payment/ });
     fireEvent.click(cross!);
     expect(screen.queryByRole("checkbox", { name: "Deposit paid" })).not.toBeInTheDocument();
     expect(document.activeElement).toBe(amount);
 
-    [cross] = screen.getAllByRole("button", { name: "Delete payment" });
+    [cross] = screen.getAllByRole("button", { name: /^Delete payment/ });
     cross!.focus();
     fireEvent.click(cross!);
     expect(screen.queryByRole("checkbox", { name: "Balance paid" })).not.toBeInTheDocument();
     expect(document.activeElement).toBe(screen.getByRole("checkbox", { name: "Final paid" }));
 
-    [cross] = screen.getAllByRole("button", { name: "Delete payment" });
+    [cross] = screen.getAllByRole("button", { name: /^Delete payment/ });
     cross!.focus();
     fireEvent.click(cross!);
-    expect(screen.queryByRole("button", { name: "Delete payment" })).not.toBeInTheDocument();
-    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Payment label" }));
+    expect(screen.queryByRole("button", { name: /^Delete payment/ })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Payment" }));
     await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(3));
   });
 });

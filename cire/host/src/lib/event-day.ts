@@ -28,6 +28,26 @@ export function formatEventDay(isoDate: string): string {
   }).format(date);
 }
 
+/** A day in words: "Thursday 24 December", and its two parts for the collapsed
+ *  rail's tile, "24" and "Dec". */
+export interface TodayWords {
+  full: string;
+  day: string;
+  month: string;
+}
+
+/** The local day `nowMs` falls on. */
+export function todayWords(nowMs: number): TodayWords {
+  const now = new Date(nowMs);
+  const words = (parts: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("en-AU", parts).format(now);
+  return {
+    full: words({ weekday: "long", day: "numeric", month: "long" }),
+    day: words({ day: "numeric" }),
+    month: words({ month: "long" }).slice(0, 3),
+  };
+}
+
 /** The days left in words: "142" and "days to go", "1" and "day to go", or
  *  "Today" with no unit. */
 export interface CountdownWords {

@@ -10,7 +10,7 @@ import "./aot-capture";
 import { createD1Db, DbService } from "./db";
 import { createSessionRoutedClient, runInD1Session } from "./db/d1-session";
 import { claimReviewAlertTarget, sendClaimReviewAlert } from "./lib/claim-review-email";
-import { HAND_BACK_CRON } from "./lib/crons";
+import { cronRunOf } from "./lib/crons";
 import { setExecutionCtx } from "./lib/execution-ctx";
 import { sendGiftSummaryEmails } from "./lib/gift-summary-email";
 import { organiserOriginFrom } from "./lib/organiser-origin";
@@ -189,7 +189,14 @@ const handler: ExportedHandler<Env> = {
     const runSweep = <Result>(body: () => Promise<Result>) =>
       ctx.waitUntil(runInD1Session(d1, body));
 
-    if (event.cron === HAND_BACK_CRON) {
+    const scheduledAt = Temporal.Instant.fromEpochMilliseconds(event.scheduledTime);
+    const cronRun = cronRunOf(event.cron, scheduledAt);
+    if (cronRun === "unknown") {
+      runSweep(() => runCire(Effect.logError("scheduled: a trigger this version does not know")));
+      return;
+    }
+    if (cronRun === "hourly") return;
+    if (cronRun === "hand_back") {
       const deauthorize = stripeConnectOAuthFromEnv(env).oauth?.deauthorize;
       const handBackStripe = createStripeClientFromEnv(env);
       if (deauthorize && handBackStripe) {
@@ -387,6 +394,16 @@ const handler: ExportedHandler<Env> = {
         rsvpChangeService.sweepExpired().pipe(
           Effect.catch((err) =>
             Effect.logError("scheduled rsvp change sweep failed", { reason: err.reason }),
+          ),
+          Effect.provide(dbLayer),
+        ),
+      ),
+    );
+    runSweep(() =>
+      runCire(
+        maintenanceSweeps.sweepDeclinedDietary().pipe(
+          Effect.catch((err) =>
+            Effect.logError("scheduled declined dietary sweep failed", { reason: err.reason }),
           ),
           Effect.provide(dbLayer),
         ),

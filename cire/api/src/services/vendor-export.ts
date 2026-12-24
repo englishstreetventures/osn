@@ -1,4 +1,5 @@
 import { VENDOR_STATUSES, vendors, weddings } from "@cire/db";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -89,7 +90,7 @@ export const vendorExportService = {
               : numberCell(minorToDecimal(row.quotedMinor, row.currency)),
             row.currency,
             row.notes ?? "",
-            row.createdAt.toISOString(),
+            epochMillisecondsToIso(row.createdAt.epochMilliseconds),
           ]),
       );
     }).pipe(Effect.withSpan("cire.vendor-export.vendorsCsv"));

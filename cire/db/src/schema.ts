@@ -223,7 +223,7 @@ export const emailSuppressions = sqliteTable(
     emailHash: text("email_hash").notNull(),
     guestId: text("guest_id").references(() => guests.id, { onDelete: "set null" }),
     reason: text("reason", { enum: SUPPRESSION_REASONS }).notNull(),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    createdAt: instant("created_at").notNull(),
   },
   (t) => [
     uniqueIndex("email_suppressions_seat_uniq").on(t.weddingId, t.emailHash, t.guestId),
@@ -272,7 +272,7 @@ export const guestCommsLog = sqliteTable(
     result: text("result", { enum: GUEST_MAIL_RESULTS }).notNull(),
     reason: text("reason"),
     viaAccount: integer("via_account", { mode: "boolean" }).notNull().default(false),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    createdAt: instant("created_at").notNull(),
   },
   (t) => [
     index("guest_comms_log_wedding_idx").on(t.weddingId, t.createdAt),
@@ -306,7 +306,7 @@ export const emailConfirmationAsks = sqliteTable(
       .references(() => weddings.id, { onDelete: "cascade" }),
     mailboxHash: text("mailbox_hash").notNull(),
     claimId: text("claim_id"),
-    requestedAt: integer("requested_at", { mode: "timestamp" }),
+    requestedAt: instant("requested_at"),
     requests: integer("requests").notNull().default(0),
   },
   (t) => [
@@ -509,9 +509,9 @@ export const directoryVendors = sqliteTable(
     claimedByProfileId: text("claimed_by_profile_id"),
     reviewOrgId: text("review_org_id"),
     reviewProfileId: text("review_profile_id"),
-    reviewRequestedAt: integer("review_requested_at", { mode: "timestamp" }),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    reviewRequestedAt: instant("review_requested_at"),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
   },
   (t) => [
     uniqueIndex("directory_vendors_owner_uniq").on(t.ownerOrgId),
@@ -585,8 +585,8 @@ export const vendors = sqliteTable(
     notes: text("notes"),
     quotedMinor: integer("quoted_minor"),
     sortOrder: integer("sort_order").notNull().default(0),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
   },
   (t) => [
     index("vendors_wedding_status_idx").on(t.weddingId, t.status, t.sortOrder),
@@ -616,14 +616,14 @@ export const vendorEnquiries = sqliteTable(
     routing: text("routing", { enum: ["thread", "email"] })
       .notNull()
       .default("thread"),
-    emailDueAt: integer("email_due_at", { mode: "timestamp" }),
+    emailDueAt: instant("email_due_at"),
     emailCarriesAddress: integer("email_carries_address", { mode: "boolean" })
       .notNull()
       .default(false),
-    emailedAt: integer("emailed_at", { mode: "timestamp" }),
+    emailedAt: instant("emailed_at"),
     emailAttempts: integer("email_attempts").notNull().default(0),
-    emailFailedAt: integer("email_failed_at", { mode: "timestamp" }),
-    handoffUntil: integer("handoff_until", { mode: "timestamp" }),
+    emailFailedAt: instant("email_failed_at"),
+    handoffUntil: instant("handoff_until"),
     /**
      * What the couple chose to send with the enquiry, as it was when they sent
      * it. A JSON list of `{ date, name? }`: no event id, so nothing here
@@ -642,9 +642,9 @@ export const vendorEnquiries = sqliteTable(
     sharedNamesConsentVersion: text("shared_names_consent_version"),
     createdBy: text("created_by").notNull(),
     quotedMinor: integer("quoted_minor"),
-    lastMessageAt: integer("last_message_at", { mode: "timestamp" }).notNull(),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    lastMessageAt: instant("last_message_at").notNull(),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
   },
   (t) => [
     uniqueIndex("vendor_enquiries_wedding_directory_uniq").on(t.weddingId, t.directoryVendorId),
@@ -681,9 +681,9 @@ export const vendorClaims = sqliteTable(
       .references(() => directoryVendors.id, { onDelete: "cascade" }),
     tokenHash: text("token_hash").notNull().unique(),
     email: text("email").notNull(),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
-    consumedAt: integer("consumed_at", { mode: "timestamp" }),
+    createdAt: instant("created_at").notNull(),
+    expiresAt: instant("expires_at").notNull(),
+    consumedAt: instant("consumed_at"),
   },
   (t) => [index("vendor_claims_vendor_idx").on(t.directoryVendorId)],
 );
@@ -960,6 +960,9 @@ export const rsvps = sqliteTable(
     submittedViaLink: integer("submitted_via_link", { mode: "boolean" }).notNull().default(false),
     recordedByOsnProfileId: text("recorded_by_osn_profile_id"),
     dietaryAttestedByOsnProfileId: text("dietary_attested_by_osn_profile_id"),
+    hostAttestedAt: instant("host_attested_at"),
+    hostAttestedVersion: text("host_attested_version"),
+    hostAttestedByOsnProfileId: text("host_attested_by_osn_profile_id"),
     createdAt: instant("created_at").notNull(),
   },
   (t) => [
@@ -989,11 +992,12 @@ export const RSVP_CHANGE_KINDS = [
 export type RsvpChangeKind = (typeof RSVP_CHANGE_KINDS)[number];
 
 /**
- * What an organiser's logged write was. `host_status_set` — a status-only save
- * (`PUT …/guests/:guestId/rsvps/:eventId` with no dietary field) set a reply's
- * status. A record of who wrote, kept apart from what organisers are told: no
- * reader of the household's changes reads these kinds. An organiser's full
- * reply, dietary answer included, is not logged.
+ * What an organiser's logged write was. `host_status_set` — a save
+ * (`PUT …/guests/:guestId/rsvps/:eventId`) that set a reply's status and gave no
+ * dietary answer: one with no dietary field, or any no, which deletes the answer
+ * held. A record of who wrote, kept apart from what organisers are told: no
+ * reader of the household's changes reads these kinds. An organiser's yes or
+ * maybe that gives a dietary answer is not logged.
  */
 export const RSVP_HOST_CHANGE_KINDS = ["host_status_set"] as const;
 
@@ -1091,8 +1095,8 @@ export const sessions = sqliteTable(
       .notNull()
       .references(() => families.id, { onDelete: "cascade" }),
     token: text("token").notNull().unique(),
-    expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    expiresAt: instant("expires_at").notNull(),
+    createdAt: instant("created_at").notNull(),
     memberGuestId: text("member_guest_id").references((): AnySQLiteColumn => guests.id, {
       onDelete: "set null",
     }),
@@ -1123,9 +1127,9 @@ export const organiserSessions = sqliteTable(
     handle: text("handle"),
     displayName: text("display_name"),
     avatarUrl: text("avatar_url"),
-    profileCheckedAt: integer("profile_checked_at", { mode: "timestamp" }),
-    expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    profileCheckedAt: instant("profile_checked_at"),
+    expiresAt: instant("expires_at").notNull(),
+    createdAt: instant("created_at").notNull(),
   },
   (t) => [
     index("organiser_sessions_profile_idx").on(t.osnProfileId),
@@ -1157,9 +1161,9 @@ export const guestAccountLinks = sqliteTable(
     osnProfileId: text("osn_profile_id").notNull(),
     accountEmail: text("account_email"),
     emailNoticeVersion: text("email_notice_version"),
-    mailStoppedAt: integer("mail_stopped_at", { mode: "timestamp" }),
-    linkedAt: integer("linked_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    mailStoppedAt: instant("mail_stopped_at"),
+    linkedAt: instant("linked_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
   },
   (t) => [
     uniqueIndex("guest_account_links_guest_uniq").on(t.guestId),
@@ -1756,8 +1760,7 @@ export const rsvpHouseholdAnswers = sqliteTable(
       columns: [t.questionId, t.optionId],
       foreignColumns: [rsvpQuestionOptions.questionId, rsvpQuestionOptions.id],
     }),
-    index("rsvp_household_answers_family_idx").on(t.familyId),
-    index("rsvp_household_answers_event_idx").on(t.eventId),
+    index("rsvp_household_answers_family_event_idx").on(t.familyId, t.eventId),
     check(
       "rsvp_household_answers_answered_by_ck",
       sql`answered_by in ('guest','household','organiser')`,

@@ -916,7 +916,7 @@ A new dev zone needs new dev tokens ([[dev-environment#What dev turns on that pr
 | Feature | Used by | Served from | Tokens lapse |
 |---|---|---|---|
 | `HTMLInCanvas` | the invite envelope ([[cire-envelope]]) | every guest-site SSR response | 2 Mar 2027, both |
-| `WebMCP` | the organiser portal's agent tools, once englishstreetventures/osn#2209 lands | every organiser-portal path | 30 Mar 2027, both |
+| `WebMCP` | the organiser portal's agent tools ([[cire-agent-tools]]) | every organiser-portal path | 30 Mar 2027, both |
 
 **The autofill event is not used.** Chrome's `autofill` event (`AutofillEvent`
 trial) fires at `document` just before the browser fills a field, with the

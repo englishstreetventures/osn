@@ -124,7 +124,7 @@ function seedOrganiserSession(db: Db, osnProfileId: string): Promise<string> {
           displayName: "Organiser",
           avatarUrl: null,
         },
-        new Date(),
+        Temporal.Now.instant(),
       )
       .pipe(
         Effect.provideService(DbService, db),
@@ -825,10 +825,22 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/regenerate-
     const now = new Date();
     const future = new Date(now.getTime() + 60_000);
     db.insert(sessions)
-      .values({ id: "s1", familyId: fam.id, token: "h1", expiresAt: future, createdAt: now })
+      .values({
+        id: "s1",
+        familyId: fam.id,
+        token: "h1",
+        expiresAt: instantOf(future),
+        createdAt: instantOf(now),
+      })
       .run();
     db.insert(sessions)
-      .values({ id: "s2", familyId: fam.id, token: "h2", expiresAt: future, createdAt: now })
+      .values({
+        id: "s2",
+        familyId: fam.id,
+        token: "h2",
+        expiresAt: instantOf(future),
+        createdAt: instantOf(now),
+      })
       .run();
     expect(db.select().from(sessions).where(eq(sessions.familyId, fam.id)).all()).toHaveLength(2);
 
@@ -1009,8 +1021,8 @@ describe("POST /api/organiser/weddings/:weddingId/remint (C3)", () => {
         id: "s_remint",
         familyId: fam.id,
         token: "h_remint",
-        expiresAt: new Date(now.getTime() + 60_000),
-        createdAt: now,
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(now.getTime() + 60_000),
+        createdAt: instantOf(now),
       })
       .run();
 

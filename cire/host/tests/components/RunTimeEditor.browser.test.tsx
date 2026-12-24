@@ -211,7 +211,7 @@ function wordsIn(root: Element): HTMLElement[] {
 async function openFor(title: string) {
   triggerFor(title).click();
   const dialog = await screen.findByRole("dialog", { name: "Set task time" });
-  await Promise.all(dialog.getAnimations({ subtree: true }).map((a) => a.finished));
+  await Promise.all(dialog.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {})));
   return dialog;
 }
 

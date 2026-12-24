@@ -1,5 +1,5 @@
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -11,6 +11,7 @@ vi.mock("../../src/lib/api", async () => ({
 }));
 
 import OrganiserApp from "../../src/components/OrganiserApp";
+import { holdOf, opacityAcrossHold, pauseHolds, stopClock } from "../test-support/late-in";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const WEDDING = {
@@ -91,14 +92,6 @@ const lateNow = () => {
   if (!el) throw new Error("no portal outline is drawn");
   return el;
 };
-const shown = () => getComputedStyle(lateNow()).opacity;
-const hold = () => {
-  const animation = lateNow()
-    .getAnimations()
-    .find((a) => a instanceof CSSAnimation && a.animationName === "late-in");
-  if (!animation) throw new Error("the outline is not held");
-  return animation;
-};
 const holdLeft = () => Number.parseFloat(getComputedStyle(lateNow()).animationDelay);
 const saysLoading = () => /checking session|loading/i.test(document.body.textContent ?? "");
 const inDashboard = () => screen.findByRole("button", { name: /account menu/i });
@@ -140,35 +133,29 @@ describe("the portal's outline", () => {
   for (const reducedMotion of ["no-preference", "reduce"] as const) {
     it(`stays unseen for 300ms, then shows, motion ${reducedMotion}`, async () => {
       await commands.emulateMedia({ reducedMotion });
+      stopClock();
+      onTestFinished(pauseHolds());
       open(OVERVIEW);
-      const held = hold();
-      held.currentTime = 250;
-      expect(shown()).toBe("0");
-      held.currentTime = 310;
-      await expect.poll(shown).toBe("1");
+      expect(opacityAcrossHold(lateNow())).toEqual(["0", "1"]);
     });
   }
 
   it("is drawn at once when the session has already taken longer than the hold", async () => {
-    const now = performance.now.bind(performance);
-    let later = 0;
-    vi.spyOn(performance, "now").mockImplementation(() => now() + later);
+    const pass = stopClock();
     open(OVERVIEW);
-    later = 5_000;
+    pass(5_000);
     answerSession();
     await inDashboard();
     expect(holdLeft()).toBeLessThanOrEqual(0);
   });
 
   it("does not hold again for someone who leaves the list and comes back to it", async () => {
-    const now = performance.now.bind(performance);
-    let later = 0;
-    vi.spyOn(performance, "now").mockImplementation(() => now() + later);
+    const pass = stopClock();
     open("#/security");
     answerSession();
     await inDashboard();
     expect(late()).toBeNull();
-    later = 5_000;
+    pass(5_000);
     history.replaceState(null, "", "#/weddings");
     window.dispatchEvent(new HashChangeEvent("hashchange"));
     await expect.poll(late).not.toBeNull();
@@ -309,14 +296,15 @@ describe("the portal's outline", () => {
       it(`is pictured, ${size}, ${colorScheme}`, async () => {
         await page.viewport(width, height);
         await commands.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+        stopClock();
         for (const [name, hash] of [
           ["overview", OVERVIEW],
           ["vendors", "#/w/wed_1/vendors"],
           ["list", "#/weddings"],
         ] as const) {
           open(hash);
-          hold().finish();
-          await expect.poll(shown).toBe("1");
+          holdOf(lateNow()).finish();
+          await expect.poll(() => getComputedStyle(lateNow()).opacity).toBe("1");
           await document.fonts.ready;
           await page.screenshot({
             element: document.querySelector("main")!,

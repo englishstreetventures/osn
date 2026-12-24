@@ -9,6 +9,7 @@ import { createDb, seedDb } from "../../src/db/setup";
 import { createBillingClient } from "../../src/services/billing";
 import { claimReviewService } from "../../src/services/claim-review";
 import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const HOUR_AGO = new Date(Date.now() - 3_600_000);
@@ -25,8 +26,8 @@ async function sweepOne(row: Partial<typeof vendorEnquiries.$inferInsert>) {
       name: "Bloom Co",
       email: "bloom@vendor.test",
       listed: "live",
-      createdAt: HOUR_AGO,
-      updatedAt: HOUR_AGO,
+      createdAt: instantOf(HOUR_AGO),
+      updatedAt: instantOf(HOUR_AGO),
     })
     .run();
   db.insert(vendors)
@@ -38,8 +39,8 @@ async function sweepOne(row: Partial<typeof vendorEnquiries.$inferInsert>) {
       category: "florist",
       status: "researching",
       sortOrder: 0,
-      createdAt: HOUR_AGO,
-      updatedAt: HOUR_AGO,
+      createdAt: instantOf(HOUR_AGO),
+      updatedAt: instantOf(HOUR_AGO),
     })
     .run();
   db.insert(vendorEnquiries)
@@ -51,9 +52,9 @@ async function sweepOne(row: Partial<typeof vendorEnquiries.$inferInsert>) {
       pendingBody: "Are you free?",
       status: "open",
       createdBy: "usr_c",
-      lastMessageAt: HOUR_AGO,
-      createdAt: HOUR_AGO,
-      updatedAt: HOUR_AGO,
+      lastMessageAt: instantOf(HOUR_AGO),
+      createdAt: instantOf(HOUR_AGO),
+      updatedAt: instantOf(HOUR_AGO),
       ...row,
     })
     .run();
@@ -82,7 +83,7 @@ async function sweepOne(row: Partial<typeof vendorEnquiries.$inferInsert>) {
 
 const OWED = {
   routing: "email",
-  emailDueAt: HOUR_AGO,
+  emailDueAt: instantOf(HOUR_AGO),
   emailCarriesAddress: true,
   emailAttempts: 1,
 } as const;

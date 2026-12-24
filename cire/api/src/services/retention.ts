@@ -316,7 +316,8 @@ export const retentionService = {
    * `RETENTION_AFTER_FINAL_EVENT_MS` before `now` (or, for one the sweep cannot
    * date or with no events, see Selection below), delete the personal data:
    * the wedding's `rsvps` (names + RSVP status + special-category dietary text +
-   * the Art. 9(2)(a) `dietaryConsentAt`/`dietaryConsentVersion` records),
+   * the Art. 9(2)(a) `dietaryConsentAt`/`dietaryConsentVersion` records and
+   * the hosts' `hostAttested*` ones beside them),
    * `guests`, and `families` rows, plus its `imports` bookkeeping rows. The
    * wedding/events shell is intentionally **kept** — it carries no guest PII and
    * deleting it would orphan the published invite + slug.

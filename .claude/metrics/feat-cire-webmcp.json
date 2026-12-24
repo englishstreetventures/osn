@@ -1,0 +1,185 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/cire-webmcp",
+    "base_sha": "9ef0e4c6e36ad525d988e883cd9fa537182f0ac4",
+    "head_sha": "88ea3d74e345ec3a2f562663aea3fb347a2c9b8b",
+    "generated_at": "2026-12-22T16:05:53.500Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2209,
+    "type": null,
+    "labels": [
+      "product:cire",
+      "complexity:3"
+    ]
+  },
+  "complexity": {
+    "declared": 3,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-22T14:05:46.343Z",
+    "last_ts": "2026-12-22T16:05:48.449Z",
+    "span_seconds": 7202,
+    "active_seconds": 5750,
+    "compactions": 2
+  },
+  "spend": {
+    "usd_equivalent": 33.02610260000001,
+    "tokens": {
+      "input": 426,
+      "output": 415305,
+      "thinking": 133694,
+      "cache_write_5m": 2130836,
+      "cache_write_1h": 599924,
+      "cache_read": 46323633
+    },
+    "by_model": {
+      "claude-opus-5-6": {
+        "tokens": {
+          "input": 426,
+          "output": 415305,
+          "thinking": 133694,
+          "cache_write_5m": 2130836,
+          "cache_write_1h": 599924,
+          "cache_read": 46323633
+        },
+        "usd_equivalent": 33.02610260000001,
+        "messages": 213
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 116,
+          "output": 79330,
+          "thinking": 19109,
+          "cache_write_5m": 0,
+          "cache_write_1h": 599924,
+          "cache_read": 14736061
+        },
+        "usd_equivalent": 9.333668200000005,
+        "messages": 61
+      },
+      "subagent": {
+        "tokens": {
+          "input": 310,
+          "output": 335975,
+          "thinking": 114585,
+          "cache_write_5m": 2130836,
+          "cache_write_1h": 0,
+          "cache_read": 31587572
+        },
+        "usd_equivalent": 23.692434399999996,
+        "messages": 152
+      }
+    },
+    "effort": {
+      "xhigh": 78,
+      "high": 135
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 10,
+      "docs": 8,
+      "config": 2,
+      "source": 5
+    },
+    "loc": {
+      "generated": {
+        "added": 8,
+        "deleted": 0
+      },
+      "test": {
+        "added": 1936,
+        "deleted": 2
+      },
+      "docs": {
+        "added": 197,
+        "deleted": 14
+      },
+      "config": {
+        "added": 47,
+        "deleted": 3
+      },
+      "source": {
+        "added": 408,
+        "deleted": 6
+      }
+    },
+    "packages": [
+      "cire/host"
+    ],
+    "touches_migration": false,
+    "commits": 15
+  },
+  "interaction": {
+    "user_turns": 2,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": 964726,
+    "sessions_with_observed_edit": 1,
+    "tool_calls": {
+      "Bash": 377,
+      "Skill": 15,
+      "SubagentHandback": 8,
+      "Agent": 6,
+      "Read": 4,
+      "Write": 3,
+      "SendMessage": 2,
+      "ListAgents": 1,
+      "ToolSearch": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 1
+    },
+    "skills": {
+      "orchestrate": 1,
+      "next-batch": 1,
+      "pick-agent": 1,
+      "new-feat": 1,
+      "stress-plan": 1,
+      "write-wiki": 1,
+      "prep-pr": 1,
+      "review-performance": 1,
+      "review-design": 1,
+      "review-security": 2,
+      "write-pr": 1,
+      "review-tests": 2,
+      "write-issue": 1
+    },
+    "subagents": {
+      "implementer": 1,
+      "attacker": 1,
+      "reviewer": 4
+    },
+    "requests": {
+      "main": 61,
+      "subagent": 152,
+      "with_tools": 205,
+      "with_one_tool": 104,
+      "context_median": 247542,
+      "context_p90": 347836
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 8,
+    "located": 1,
+    "acted_on": 0,
+    "paired": 1,
+    "acted_on_paired": 0,
+    "control_changed": 0,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}

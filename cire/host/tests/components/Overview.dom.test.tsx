@@ -428,7 +428,7 @@ describe("Overview", () => {
     await waitFor(() =>
       expect(vendorsCard.textContent!.replace(/\s+/g, " ").trim()).toMatch(/3 vendors tracked/i),
     );
-    expect(vendorsCard.textContent).not.toMatch(/Loading your vendors…/i);
+    expect(vendorsCard.querySelector("[data-skeleton-outline]")).toBeNull();
   });
 
   it("drops the Vendors card, and its fetch, when the module is locked", async () => {

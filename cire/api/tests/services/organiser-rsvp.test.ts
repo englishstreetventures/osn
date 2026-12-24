@@ -312,6 +312,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         at: rsvps.dietaryConsentAt,
         version: rsvps.dietaryConsentVersion,
         source: rsvps.consentSource,
+        hostVersion: rsvps.hostAttestedVersion,
       })
       .from(rsvps)
       .where(and(eq(rsvps.guestId, guestId), eq(rsvps.eventId, eventId)))
@@ -344,6 +345,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
       at: instantOf(consentAt),
       version: PLUS_ONE_RSVP_ATTESTATION.version,
       source: "inviter_attested",
+      hostVersion: null,
     });
     expect(result).toEqual({
       guestId: samId,
@@ -461,6 +463,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         at: null,
         version: null,
         source: "organiser_attested",
+        hostVersion: null,
       },
     ]);
   });
@@ -490,6 +493,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         at: null,
         version: null,
         source: "organiser_attested",
+        hostVersion: null,
       },
     ]);
   });
@@ -540,7 +544,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         weddingId: BOOTSTRAP_WEDDING_ID,
         guestId: adaId,
         eventId: hindu,
-        status: "declined",
+        status: "maybe",
         dietary: null,
         dietaryConsent: false,
         dietaryAttestation: "",
@@ -550,12 +554,13 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
 
     expect(storedRow(adaId, hindu)).toEqual([
       {
-        status: "declined",
+        status: "maybe",
         dietary: "Coeliac",
         presets: "",
         at: instantOf(consentAt),
         version: GUEST_RSVP_CONSENT.version,
         source: "guest",
+        hostVersion: null,
       },
     ]);
     const famId = db
@@ -570,7 +575,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
     );
   });
 
-  it("a dietary edit for a member stamps the organiser's attestation over the guest's own answer", async () => {
+  it("a dietary edit for a member stamps the organiser's attestation over a guest's answer that holds no record", async () => {
     const hindu = eventBySlug("hindu");
     db.insert(rsvps)
       .values({
@@ -606,7 +611,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
     expect(row?.version).toBe(dietaryConsentVersionFor("organiser_attested"));
   });
 
-  it("a dietary edit under the plus-one wording stores the answer, stamped with that wording's version", async () => {
+  it("a dietary edit under the plus-one wording stores the answer, and that wording's version beside the household's record", async () => {
     const { samId, hindu } = seedHouseholdReply();
 
     await run(
@@ -626,10 +631,13 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
     const [row] = storedRow(samId, hindu);
     expect(row?.presets).toBe("vegan");
     expect(row?.dietary).toBe("");
-    expect(row?.source).toBe("organiser_attested");
-    expect(row?.at).toBeInstanceOf(Temporal.Instant);
-    expect(row?.version).toBe(ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version);
-    expect(row?.version).toBe(dietaryConsentVersionFor("organiser_attested", true));
+    expect(row).toMatchObject({
+      source: "inviter_attested",
+      at: instantOf(consentAt),
+      version: PLUS_ONE_RSVP_ATTESTATION.version,
+    });
+    expect(row?.hostVersion).toBe(ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version);
+    expect(row?.hostVersion).toBe(dietaryConsentVersionFor("organiser_attested", true));
 
     const famId = db
       .select({ familyId: guests.familyId })
@@ -717,7 +725,7 @@ describe("organiserRsvpService.record — which organiser wrote, and who atteste
         weddingId: BOOTSTRAP_WEDDING_ID,
         guestId: adaId,
         eventId,
-        status: "declined",
+        status: "maybe",
         dietary,
         dietaryConsent: dietary !== null,
         dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
@@ -882,6 +890,7 @@ describe("organiserRsvpService.record — the change log", () => {
     eventId: string,
     dietary: { text: string; presets: [] } | null,
     actor = ORGANISER,
+    status: "maybe" | "declined" = "maybe",
   ) =>
     run(
       organiserRsvpService.record({
@@ -889,7 +898,7 @@ describe("organiserRsvpService.record — the change log", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         guestId,
         eventId,
-        status: "declined",
+        status,
         dietary,
         dietaryConsent: false,
         dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
@@ -953,9 +962,14 @@ describe("organiserRsvpService.record — the change log", () => {
     ]);
   });
 
-  it("logs nothing for a full reply, dietary answer included", async () => {
-    await save(adaId, eventBySlug("hindu"), { text: "", presets: [] });
+  it("logs nothing for a full reply, dietary answer included, unless it is a no", async () => {
+    const full = { text: "", presets: [] } as { text: string; presets: [] };
+    await save(adaId, eventBySlug("hindu"), full);
     expect(logged()).toEqual([]);
+    await save(adaId, eventBySlug("hindu"), full, ORGANISER, "declined");
+    expect(logged()).toMatchObject([
+      { guestId: adaId, kind: "host_status_set", actorGuestId: null, actorOsnProfileId: ORGANISER },
+    ]);
   });
 
   const refusedStatusSave = async (guestId: string, eventId: string) =>

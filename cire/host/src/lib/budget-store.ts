@@ -112,9 +112,31 @@ export function lineEstimate(item: BudgetItemRow, rsvpsClosed: boolean): number 
 
 /** The `actual ?? quoted ?? estimate ?? 0` spend rule — mirror of the server's
  *  computeRollup so an optimistic edit reflects instantly. A per-head line's
- *  computed amount is its estimate. */
+ *  computed amount is its estimate. The line's price alone: {@link lineCost}
+ *  also counts its payments. */
 export function itemSpend(item: BudgetItemRow, rsvpsClosed: boolean): number {
   return item.actualMinor ?? item.quotedMinor ?? lineEstimate(item, rsvpsClosed) ?? 0;
+}
+
+/** What a line comes to: its price, or its payments where they add up to more.
+ *  A payment nobody has priced is still money to find. */
+export function lineCost(
+  item: BudgetItemRow,
+  rsvpsClosed: boolean,
+  payments: readonly PaymentRow[],
+): number {
+  return Math.max(itemSpend(item, rsvpsClosed), paymentTotals(payments).total);
+}
+
+/** Each line's payments, by the line's id. A line with none has no entry. */
+export function paymentsByLine(payments: readonly PaymentRow[]): ReadonlyMap<string, PaymentRow[]> {
+  const byLine = new Map<string, PaymentRow[]>();
+  for (const payment of payments) {
+    const line = byLine.get(payment.budgetItemId);
+    if (line) line.push(payment);
+    else byLine.set(payment.budgetItemId, [payment]);
+  }
+  return byLine;
 }
 
 function visible(entry: CacheEntry): BudgetSnapshot | null {
@@ -189,12 +211,13 @@ const generationOf = (weddingId: string) => generation.get(weddingId) ?? 0;
 
 const stale = new Set<string>();
 
-/** Reactive spend-so-far for the Overview widget: `null` until first load. */
+/** What the whole budget comes to, by {@link lineCost}: `null` until first load. Reactive. */
 export function spentSoFar(weddingId: string): number | null {
   const snap = visible(entryFor(weddingId));
   if (snap == null) return null;
   const closed = snap.rsvpsClosed ?? false;
-  return snap.items.reduce((sum, it) => sum + itemSpend(it, closed), 0);
+  const payments = paymentsByLine(snap.payments);
+  return snap.items.reduce((sum, it) => sum + lineCost(it, closed, payments.get(it.id) ?? []), 0);
 }
 
 /** Unpaid payments, earliest `due_at` first (nulls last). Reactive; `[]` until
