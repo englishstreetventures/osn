@@ -1185,11 +1185,11 @@ describe("D1 session routing at the entry points", () => {
     30_000,
   );
 
-  it("runs no hand-back and no daily job at any other hour of the hourly trigger", async () => {
+  it("runs nothing at any other hour of the hourly trigger", async () => {
     const at = "2026-12-15T05:30:00Z";
-    const { probe, opened } = await runCron(HAND_BACK_ENV, undefined, HOURLY_CRON, undefined, at);
-    expect(readsRetiredAccounts(probe)).toEqual([]);
-    expect(opened).not.toContain("cire.maintenance.purgeDeletedWeddings");
+    const { pending, probe } = await runCron(HAND_BACK_ENV, undefined, HOURLY_CRON, undefined, at);
+    expect(pending).toEqual([]);
+    expect(probe.sessionQueries.flat()).toEqual([]);
   });
 
   it("runs nothing on a trigger this version does not know, and says so at error", async () => {

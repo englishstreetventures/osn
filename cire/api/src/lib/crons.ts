@@ -1,7 +1,9 @@
+import type { Temporal } from "@shared/temporal";
+
 /**
- * cire-api's cron triggers, as `wrangler.toml` and the cire stack declare
- * them: `tests/wrangler-config.test.ts` holds both of `wrangler.toml`'s lists
- * equal to these, and `cire/infra/tests/parity.test.ts` (K3, PA3) holds the
+ * cire-api's cron triggers. `wrangler.toml` and the cire stack declare
+ * {@link DAILY_CRON} and {@link HAND_BACK_CRON}: `tests/wrangler-config.test.ts`
+ * holds both of `wrangler.toml`'s lists equal to those two, and `cire/infra/tests/parity.test.ts` (K3, PA3) holds the
  * stack's lists equal to `wrangler.toml`'s production one. Cloudflare
  * hands `scheduled` the expression exactly as configured, character for
  * character, so `event.cron` tells them apart. An expression `scheduled` does
@@ -14,6 +16,8 @@
  *   alone (`maintenanceSweeps.handBackRetiredAccounts`), so its Stripe calls
  *   and queries spend an invocation of their own.
  * - {@link HOURLY_CRON}: the same at 04:30 UTC, and nothing at any other hour.
+ *   Not declared: the code knows it, so a rollback to this version from one that
+ *   declares it still runs the hand-back once a day and no daily job.
  */
 export const DAILY_CRON = "0 4 * * *";
 export const HAND_BACK_CRON = "30 4 * * *";
@@ -25,14 +29,14 @@ export type CronRun = "daily" | "hand_back" | "hourly" | "unknown";
 const HAND_BACK_HOUR = 4;
 
 /** What the trigger `cron`, scheduled for `at`, runs. */
-export const cronRunOf = (cron: string, at: Date): CronRun => {
+export const cronRunOf = (cron: string, at: Temporal.Instant): CronRun => {
   switch (cron) {
     case DAILY_CRON:
       return "daily";
     case HAND_BACK_CRON:
       return "hand_back";
     case HOURLY_CRON:
-      return at.getUTCHours() === HAND_BACK_HOUR ? "hand_back" : "hourly";
+      return at.toZonedDateTimeISO("UTC").hour === HAND_BACK_HOUR ? "hand_back" : "hourly";
     default:
       return "unknown";
   }
