@@ -536,6 +536,10 @@ export const consentRefusal = (form: ReplyForm): string =>
 export const goneWords = (eventName: string): string =>
   `This guest is no longer invited to ${eventName}.`;
 
+/** Said in place of a form that closed while its save was out, and was refused. */
+export const lostWords = (form: ReplyForm, why: string | null): string =>
+  `${guestName(form)}'s reply was not saved. ${why ?? "Open it and record it again."}`;
+
 export const QUESTIONS_MOVED =
   "The questions have changed since you opened this. Check the answers and save again.";
 export const SAVE_FAILED = "Could not save this RSVP. Please try again.";
@@ -626,7 +630,7 @@ export function movedWords(before: ReplyForm, read: ReplyRead): string {
   ) {
     parts.push("the dietary requirements");
   }
-  const { questions: before_, answers: wasHeld } = was ?? { questions: [], answers: [] };
+  const { questions: wasAsked, answers: wasHeld } = was ?? { questions: [], answers: [] };
   const held = [...wasHeld, ...read.answers];
   for (const id of new Set(held.map(({ questionId }) => questionId))) {
     const old = wasHeld.find((answer) => answer.questionId === id);
@@ -635,7 +639,7 @@ export function movedWords(before: ReplyForm, read: ReplyRead): string {
     const mine = !isPlusOne(before) || (old ?? now)?.guestId !== null;
     const value = (answer: HeldAnswer | undefined) => (answer ? storedValue(answer) : null);
     if (before.answers.has(id) || hid || !mine || sameValue(value(old), value(now))) continue;
-    const question = [...read.questions, ...before_].find((asked) => asked.id === id);
+    const question = [...read.questions, ...wasAsked].find((asked) => asked.id === id);
     parts.push(`the answer to ${quoted(question?.prompt ?? (now ?? old)?.prompt ?? "")}`);
   }
   if (parts.length === 0) {

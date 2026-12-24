@@ -515,6 +515,78 @@ describe("recording a reply with its answers", () => {
     expect(await meal()).toBeVisible();
   });
 
+  describe("a reply that lands once another guest's form is open", () => {
+    const openPat = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Edit reply for Pat Lee" }));
+      expect(await screen.findByText("Pat Lee", { selector: "form span" })).toBeVisible();
+      await screen.findByLabelText("A song?");
+      fireEvent.input(other(), { target: { value: "No nuts" } });
+      other().focus();
+    };
+    const patKept = () => {
+      expect(screen.getByText("Pat Lee", { selector: "form span" })).toBeVisible();
+      expect(other().value).toBe("No nuts");
+      expect(other()).toHaveFocus();
+    };
+    const PAT_READ = ok(read({ name: "Pat Lee", plusOne: true, questions: [SONG] }));
+
+    const saveAda = async (answer: Promise<Response>, ...reads: Answer[]) => {
+      serve({ reads: [ok(read()), PAT_READ, ...reads], saves: [() => answer] });
+      await open();
+      await meal();
+      choose("maybe");
+      save();
+      await waitFor(() => expect(puts).toHaveLength(1));
+      await openPat();
+    };
+
+    it("folds a save into its own row, and leaves the open form alone", async () => {
+      const slow = deferred<Response>();
+      await saveAda(slow.promise);
+      slow.resolve(json({ rsvp: { guestId: "g1", ...reply("maybe") } }));
+      await waitFor(() =>
+        expect(screen.getByText("Ada Sharma").closest("tr")).toHaveTextContent("Maybe"),
+      );
+      patKept();
+      expect(toastError).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [429, { error: "Too many requests" }, /^Ada Sharma's reply was not saved\. Too many req/],
+      [500, {}, /^Ada Sharma's reply was not saved\. Open it and record it again\.$/],
+      [
+        409,
+        { error: "removal_unconfirmed", removes: ["meal"] },
+        /^Ada Sharma's reply was not saved\. Open it and record it again\.$/,
+      ],
+      [
+        404,
+        { error: "guest_not_found" },
+        /^Ada Sharma's reply was not saved\. This guest is no longer invited to Reception\.$/,
+      ],
+    ])("says whose save was refused, and why: %i %o", async (status, body, words) => {
+      const slow = deferred<Response>();
+      await saveAda(slow.promise);
+      slow.resolve(json(body, status));
+      await waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      expect(toastError).toHaveBeenCalledWith(expect.stringMatching(words));
+      patKept();
+    });
+
+    it("says nothing of a read that finds the first guest gone", async () => {
+      const slow = deferred<Response>();
+      serve({ reads: [() => slow.promise, PAT_READ] });
+      await open();
+      await openPat();
+      slow.resolve(json({ error: "guest_not_found" }, 404));
+      await slow.promise;
+      await new Promise(requestAnimationFrame);
+      flush();
+      patKept();
+      expect(toastError).not.toHaveBeenCalled();
+    });
+  });
+
   it("says which answers are on file out of sight, whatever status is chosen", async () => {
     const maybe = read({ reply: reply("maybe"), hidden: ["meal"], answers: [BY_BUS] });
     serve({ reads: [ok(maybe)] });
@@ -533,7 +605,13 @@ describe("recording a reply with its answers", () => {
 
   it("says the household's answers go too when a maybe leaves nobody of it coming", async () => {
     serve({
-      list: () => view({ guests: [{ ...ADA, ...reply("attending") }] }),
+      list: () =>
+        view({
+          guests: [
+            { ...ADA, ...reply("attending") },
+            { ...PAT, familyCode: "LEE-WIDGET-CD4M8", ...reply("attending") },
+          ],
+        }),
       reads: [ok(read({ answers: [BEEF, BY_BUS] }))],
     });
     await open();

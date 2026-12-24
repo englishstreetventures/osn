@@ -33,7 +33,7 @@ import {
 
 import { afterPaint } from "../lib/after-paint";
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
-import { goneWords, type RemovalKind } from "../lib/record-reply";
+import { goneWords, lostWords, type RemovalKind } from "../lib/record-reply";
 import { createReplyEditor, type Landed, type ReplyEditor } from "../lib/reply-editor";
 import {
   fetchRsvpChangeRows,
@@ -614,10 +614,12 @@ export default function RsvpView(props: RsvpViewProps) {
       },
       onSignedOut: redirectToLogin,
       onGone: () => {
-        toast.error(goneWords(event.name));
+        const words = goneWords(event.name);
+        toast.error(openEditor === editor ? words : lostWords(editor.view().form, words));
         void closeAndReturn(editor, claimFocus(), reload);
       },
       onRenamed: () => void reload(),
+      onLost: (why) => toast.error(lostWords(editor.view().form, why)),
     });
     openEditor = editor;
     setEdit(editor);
@@ -634,10 +636,15 @@ export default function RsvpView(props: RsvpViewProps) {
   };
 
   const closeAndReturn = async (
-    { opened }: ReplyEditor,
+    editor: ReplyEditor,
     claim: FocusClaim,
     settle?: () => Promise<void>,
   ) => {
+    if (openEditor !== editor) {
+      claim.end();
+      return settle?.();
+    }
+    const { opened } = editor;
     const key = `${opened.eventId}/${opened.guestId}`;
     const position =
       selected()
@@ -1513,7 +1520,7 @@ export default function RsvpView(props: RsvpViewProps) {
     const editor = edit();
     if (!editor) return null;
     const { eventId, guestId } = editor.opened;
-    const othersComing = () => {
+    const othersComing = createMemo(() => {
       const rows = sections()
         .find((section) => section.event.id === eventId)
         ?.rows();
@@ -1524,7 +1531,7 @@ export default function RsvpView(props: RsvpViewProps) {
             row.familyCode === household && row.guestId !== guestId && row.status === "attending",
         ) ?? false
       );
-    };
+    });
     return (
       <RecordReplyForm
         editor={editor}

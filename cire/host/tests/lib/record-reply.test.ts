@@ -494,21 +494,6 @@ describe("answers out of the host's sight", () => {
 
 describe("a refused save", () => {
   it.each([
-    [
-      402,
-      "payment_required",
-      "Your plan no longer includes questions. You can clear answers, not add them.",
-    ],
-    [403, "read_only_role", "You don't have permission to record RSVPs."],
-    [409, "plus_one_changed", "This plus-one's name has changed. Reload the page and try again."],
-    [422, "dietary_attestation_outdated", "This page is out of date. Reload it and try again."],
-    [429, "Too many requests", "Too many requests. Wait a minute and try again."],
-    [500, "Internal error", "Could not save this RSVP. Please try again."],
-  ])("answers %i %s with its own words", (status, error, text) => {
-    expect(refusalOf(status, { error })).toEqual({ kind: "said", text });
-  });
-
-  it.each([
     [404, { error: "guest_not_found" }, { kind: "gone" }],
     [409, { error: "guest_not_invited_to_event" }, { kind: "gone" }],
     [409, { error: "question_changed" }, { kind: "questions" }],

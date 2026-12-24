@@ -2,7 +2,13 @@ import { AuthExpiredError, type AuthFetch } from "@shared/rp-auth";
 import { flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { AskedQuestion, OpenedRow, ReplyRead } from "../../src/lib/record-reply";
+import {
+  type AskedQuestion,
+  NOT_ALLOWED,
+  type OpenedRow,
+  QUESTIONS_MOVED,
+  type ReplyRead,
+} from "../../src/lib/record-reply";
 import {
   CONSENT_BOX,
   createReplyEditor,
@@ -44,7 +50,7 @@ const READ: ReplyRead = {
 type Answer = Response | Error | Promise<Response>;
 const json = (status: number, body: object) => new Response(JSON.stringify(body), { status });
 const refused = (status: number, error: string) => json(status, { error });
-const land = () => json(200, READ);
+const answered = () => json(200, READ);
 
 function open(...answers: Answer[]) {
   const sent: string[] = [];
@@ -58,7 +64,12 @@ function open(...answers: Answer[]) {
     if (answer instanceof Error) throw answer;
     return answer;
   };
-  const said = { onSignedOut: vi.fn(signedOut.resolve), onGone: vi.fn(), onRenamed: vi.fn() };
+  const said = {
+    onSignedOut: vi.fn(signedOut.resolve),
+    onGone: vi.fn(),
+    onRenamed: vi.fn(),
+    onLost: vi.fn(),
+  };
   const editor = createReplyEditor({
     weddingId: "wed_a",
     opened: ADA,
@@ -111,7 +122,7 @@ describe("a form's read", () => {
     expect(view(editor)).toMatchObject({ reading: true, unread: null });
     second.resolve(json(200, { ...READ, basis: "newer" }));
     await vi.advanceTimersByTimeAsync(0);
-    first.resolve(land());
+    first.resolve(answered());
     await vi.advanceTimersByTimeAsync(0);
     expect(view(editor)).toMatchObject({ reading: false, unread: null });
     expect(view(editor).form.read?.basis).toBe("newer");
@@ -120,7 +131,7 @@ describe("a form's read", () => {
 
 describe("a form's save", () => {
   const typed = async (...answers: Answer[]) => {
-    const made = open(land(), ...answers);
+    const made = open(answered(), ...answers);
     await settled(made.editor);
     made.editor.answer(SONG.id, "Waterloo");
     made.editor.tick(true);
@@ -181,7 +192,7 @@ describe("a form's save", () => {
     const { editor, writes } = open(slow.promise);
     const save = editor.save();
     editor.answer(SONG.id, "Waterloo");
-    slow.resolve(land());
+    slow.resolve(answered());
     expect(await save).toBeNull();
     expect(view(editor)).toMatchObject({ saving: false, error: { about: CONSENT_BOX } });
     expect(writes()).toEqual([]);
@@ -241,36 +252,58 @@ describe("a form's save", () => {
   });
 });
 
-describe("a closed form", () => {
-  it("does nothing with an answer that lands after it", async () => {
+describe("a form closed while its save is out", () => {
+  it("says a save was lost that had waited for the read, and never sends it", async () => {
     const reading = deferred<Response>();
-    const early = open(reading.promise);
-    const held = early.editor.save();
-    early.editor.close();
+    const { editor, said, writes } = open(reading.promise);
+    const save = editor.save();
+    editor.close();
     reading.resolve(refused(404, "guest_not_found"));
-    expect(await held).toBeNull();
-    expect(early.said.onGone).not.toHaveBeenCalled();
-    expect(early.writes()).toEqual([]);
-
-    const saving = deferred<Response>();
-    const late = open(land(), saving.promise);
-    await settled(late.editor);
-    const save = late.editor.save();
-    await late.put;
-    late.editor.close();
-    saving.resolve(refused(404, "guest_not_found"));
     expect(await save).toBeNull();
-    expect(late.said.onGone).not.toHaveBeenCalled();
+    expect(said.onLost).toHaveBeenCalledExactlyOnceWith(null);
+    expect(said.onGone).not.toHaveBeenCalled();
+    expect(writes()).toEqual([]);
+  });
 
-    const again = deferred<Response>();
-    const moved = open(land(), refused(409, "reply_changed"), again.promise);
-    await settled(moved.editor);
-    const retried = moved.editor.save();
-    await moved.put;
-    await new Promise((done) => setTimeout(done));
-    moved.editor.close();
-    again.resolve(refused(404, "guest_not_found"));
-    expect(await retried).toBeNull();
-    expect(moved.said.onGone).not.toHaveBeenCalled();
+  const closing = async (...answers: Response[]) => {
+    const saving = deferred<Response>();
+    const { editor, said, put } = open(answered(), saving.promise, ...answers.slice(1));
+    await settled(editor);
+    const save = editor.save();
+    await put;
+    editor.close();
+    saving.resolve(answers[0]!);
+    return { result: await save, said };
+  };
+
+  it.each([
+    ["the guest gone", [refused(404, "guest_not_found")]],
+    [
+      "the guest gone, by the read after it",
+      [refused(409, "reply_changed"), refused(404, "guest_not_found")],
+    ],
+  ])("says so when it finds %s", async (_what, answers) => {
+    const { result, said } = await closing(...answers);
+    expect(result).toBeNull();
+    expect(said.onGone).toHaveBeenCalledOnce();
+    expect(said.onLost).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["its own reason", [refused(403, "read_only_role")], NOT_ALLOWED],
+    ["no reason", [refused(500, "Internal error")], null],
+    ["a confirmation", [json(409, { error: "removal_unconfirmed", removes: ["meal"] })], null],
+    ["other questions", [refused(409, "question_changed"), answered()], QUESTIONS_MOVED],
+    ["a read that fails", [refused(409, "reply_changed"), refused(500, "Internal error")], null],
+  ])("says a save was lost when it is answered with %s", async (_what, answers, why) => {
+    const { result, said } = await closing(...answers);
+    expect(result).toBeNull();
+    expect(said.onLost).toHaveBeenCalledExactlyOnceWith(why);
+  });
+
+  it("counts a save as landed when the reply moved to just what it sent", async () => {
+    const { result, said } = await closing(refused(409, "reply_changed"), answered());
+    expect(result).toEqual({ saved: null });
+    expect(said.onLost).not.toHaveBeenCalled();
   });
 });

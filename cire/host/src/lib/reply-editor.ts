@@ -98,6 +98,9 @@ interface EditorOptions {
   onGone: () => void;
   /** The read names another person than the row the form was opened on. */
   onRenamed: () => void;
+  /** A save went nowhere after its form had closed, so no form can say so.
+   *  `why` is null where only opening the reply again would tell. */
+  onLost: (why: string | null) => void;
 }
 
 type Got = { read: ReplyRead } | { failure: ReadFailure } | "gone" | "signedOut";
@@ -185,7 +188,14 @@ export function createReplyEditor(options: EditorOptions): ReplyEditor {
     void takeLate(reading, receiveMine);
   }
 
+  function lose(why: string | null = null): null {
+    haptic("reject");
+    options.onLost(why);
+    return null;
+  }
+
   function refuse(text: string, about: string | null = null): null {
+    if (closed) return lose(text === SAVE_FAILED ? null : text);
     haptic("reject");
     put({ saving: false, error: { text, about } });
     return null;
@@ -203,7 +213,6 @@ export function createReplyEditor(options: EditorOptions): ReplyEditor {
   async function readAgain(then: (read: ReplyRead) => Landed | null): Promise<Landed | null> {
     attempt += 1;
     const got = await limited(fetchRead());
-    if (closed) return null;
     if (typeof got === "string") {
       receive(got);
       return null;
@@ -213,7 +222,6 @@ export function createReplyEditor(options: EditorOptions): ReplyEditor {
 
   async function refused(res: Response, sent: SaveBody): Promise<Landed | null> {
     const refusal = refusalOf(res.status, await bodyOf(res));
-    if (closed) return null;
     switch (refusal.kind) {
       case "gone":
         options.onGone();
@@ -223,6 +231,7 @@ export function createReplyEditor(options: EditorOptions): ReplyEditor {
       case "said":
         return refuse(refusal.text);
       case "unconfirmed":
+        if (closed) return lose();
         put({ saving: false, confirming: refusal.removes });
         return null;
       case "questions":
@@ -262,7 +271,7 @@ export function createReplyEditor(options: EditorOptions): ReplyEditor {
     if (early) return refuse(early.text, early.about);
     put({ saving: true, error: null, confirming: null });
     await opening;
-    if (closed) return null;
+    if (closed) return lose();
     const late = unfit();
     if (late) return refuse(late.text, late.about);
     const removes = removals(now.form);
