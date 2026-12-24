@@ -11,7 +11,6 @@ related:
   - "[[toast]]"
 last-reviewed: 2026-12-25
 ---
-
 # Vendors — directory, CRM, and email-verification claim
 
 > **Tier gate:** the Vendor CRM routes (`/api/organiser/weddings/:weddingId/vendors/*`), the Directory browse/add routes (`/api/organiser/weddings/:weddingId/directory/*`) and the couple's enquiry routes (`/api/organiser/weddings/:weddingId/enquiries/*`) all require the wedding to be on the **Crimson** plan tier (`weddingTier(db, "crimson")`). Requests from a wedding below it receive `402 { "error": "payment_required", "tier": "crimson" }`. The gate sits after the role check — see [[cire-entitlements]]. A host can buy Crimson from the portal, at an upgrade-from-Gold price when the wedding is on Gold; see [[cire-upgrades]].
@@ -28,20 +27,20 @@ The schema lives in [`cire/db/src/schema.ts`](../../cire/db/src/schema.ts).
 
 Global directory of vendors. One row per vendor business (not per wedding). A vendor creates their own from the portal, or an organiser seeds a draft one from a CRM row (see the claim flow below).
 
-| Column                                                      | Notes                                                                                                                                                                                                                                                                                                                                                                                         |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                                                        | `text PRIMARY KEY` — `dv_<uuid>`                                                                                                                                                                                                                                                                                                                                                              |
-| `owner_org_id`                                              | OSN org id (`org_*`) that owns the listing; null until claimed. Unique (`directory_vendors_owner_uniq`); any number of rows may be null                                                                                                                                                                                                                                                       |
-| `name`                                                      | Business display name                                                                                                                                                                                                                                                                                                                                                                         |
-| `description`                                               | Free-text bio                                                                                                                                                                                                                                                                                                                                                                                 |
-| `email`, `phone`                                            | Contact details (sole-trader PII — see compliance)                                                                                                                                                                                                                                                                                                                                            |
-| `website`, `instagram`, `location_text`                     | Optional public details                                                                                                                                                                                                                                                                                                                                                                       |
-| `price_band`, `price_min_minor`, `price_max_minor`          | Optional price guide                                                                                                                                                                                                                                                                                                                                                                          |
-| `listed`                                                    | `'draft'` (seeded, not browsable) or `'live'`; defaults to `'draft'`                                                                                                                                                                                                                                                                                                                          |
-| `lead_forward_email`                                        | A second address a new enquiry to an unclaimed listing is copied to. Nothing in cire-api or the portal writes it — `UpsertListingBody` has no such field — so it is null unless set by hand (englishstreetventures/osn#1622)                                                                                                                                                                  |
-| `claimed_by_profile_id`                                     | The OSN profile that claimed the listing. It records who claimed and decides nothing else: whether an enquiry opens a chat, and who may reply in it, go by `owner_org_id` ([[#Enquiry conversations]]). Null until an operator confirms the claim; only that confirm writes it, so a listing the vendor creates in the portal never has one. Deleting the claimant's Musubi account clears it |
-| `review_org_id`, `review_profile_id`, `review_requested_at` | A redeemed claim waiting for an operator: the org and profile that redeemed it, and when. Null when no claim waits. `review_org_id` is unique (`directory_vendors_review_org_uniq`), so an org holds at most one pending claim                                                                                                                                                                |
-| `created_at`, `updated_at`                                  | Timestamps (second precision)                                                                                                                                                                                                                                                                                                                                                                 |
+| Column | Notes |
+|---|---|
+| `id` | `text PRIMARY KEY` — `dv_<uuid>` |
+| `owner_org_id` | OSN org id (`org_*`) that owns the listing; null until claimed. Unique (`directory_vendors_owner_uniq`); any number of rows may be null |
+| `name` | Business display name |
+| `description` | Free-text bio |
+| `email`, `phone` | Contact details (sole-trader PII — see compliance) |
+| `website`, `instagram`, `location_text` | Optional public details |
+| `price_band`, `price_min_minor`, `price_max_minor` | Optional price guide |
+| `listed` | `'draft'` (seeded, not browsable) or `'live'`; defaults to `'draft'` |
+| `lead_forward_email` | A second address a new enquiry to an unclaimed listing is copied to. Nothing in cire-api or the portal writes it — `UpsertListingBody` has no such field — so it is null unless set by hand (englishstreetventures/osn#1622) |
+| `claimed_by_profile_id` | The OSN profile that claimed the listing. It records who claimed and decides nothing else: whether an enquiry opens a chat, and who may reply in it, go by `owner_org_id` ([[#Enquiry conversations]]). Null until an operator confirms the claim; only that confirm writes it, so a listing the vendor creates in the portal never has one. Deleting the claimant's Musubi account clears it |
+| `review_org_id`, `review_profile_id`, `review_requested_at` | A redeemed claim waiting for an operator: the org and profile that redeemed it, and when. Null when no claim waits. `review_org_id` is unique (`directory_vendors_review_org_uniq`), so an org holds at most one pending claim |
+| `created_at`, `updated_at` | Timestamps (second precision) |
 
 ### `directory_vendor_categories`
 
@@ -55,45 +54,45 @@ What a vendor says of each day: `(directory_vendor_id, date)` is the primary key
 
 Wedding-scoped vendor CRM rows. Each is an organiser's record of a vendor they are researching or have booked for **a specific wedding**. Linked to `directory_vendors` through `directory_vendor_id`, which is null for a vendor added by hand.
 
-| Column                           | Notes                                                                                                                                                                                                                                                                                                                                                                                                       |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                             | `text PRIMARY KEY` — `ven_<uuid>`                                                                                                                                                                                                                                                                                                                                                                           |
-| `wedding_id`                     | FK → `weddings.id`, cascades on delete                                                                                                                                                                                                                                                                                                                                                                      |
-| `directory_vendor_id`            | Nullable, no FK. At most one row per `(wedding_id, directory_vendor_id)` — the partial unique index `vendors_wedding_directory_uniq`                                                                                                                                                                                                                                                                        |
-| `name`                           | Organiser's label (may differ from the directory name)                                                                                                                                                                                                                                                                                                                                                      |
-| `category`                       | Service category                                                                                                                                                                                                                                                                                                                                                                                            |
-| `status`                         | `researching`, `contacted`, `quoted`, `booked` or `declined` (`VENDOR_STATUSES` in `cire/db/src/schema.ts`). The triggers `vendors_status_stage` and `vendors_status_stage_update` refuse any other value on insert and update                                                                                                                                                                              |
-| `contact_name`, `email`, `phone` | Contact details (sole-trader PII)                                                                                                                                                                                                                                                                                                                                                                           |
-| `notes`                          | Organiser free text                                                                                                                                                                                                                                                                                                                                                                                         |
-| `quoted_minor`                   | The vendor's quote, in minor units of `weddings.currency` ([[cire-budget#Money]]). Set by the organiser's add and edit forms, or by the vendor's quote on an enquiry ([[cire#Vendor enquiries (S4)]]); the last to write wins. The organiser's edit leaves the enquiry's own `quoted_minor` as the vendor sent it, and no write here touches a linked budget line's quote ([[cire-budget#A line's vendor]]) |
-| `sort_order`                     | Position within its `(wedding_id, status)` group; `vendors_wedding_status_idx (wedding_id, status, sort_order)` serves the board order and the "append to the end of the group" read                                                                                                                                                                                                                        |
-| `created_at`, `updated_at`       | Timestamps                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Column | Notes |
+|---|---|
+| `id` | `text PRIMARY KEY` — `ven_<uuid>` |
+| `wedding_id` | FK → `weddings.id`, cascades on delete |
+| `directory_vendor_id` | Nullable, no FK. At most one row per `(wedding_id, directory_vendor_id)` — the partial unique index `vendors_wedding_directory_uniq` |
+| `name` | Organiser's label (may differ from the directory name) |
+| `category` | Service category |
+| `status` | `researching`, `contacted`, `quoted`, `booked` or `declined` (`VENDOR_STATUSES` in `cire/db/src/schema.ts`). The triggers `vendors_status_stage` and `vendors_status_stage_update` refuse any other value on insert and update |
+| `contact_name`, `email`, `phone` | Contact details (sole-trader PII) |
+| `notes` | Organiser free text |
+| `quoted_minor` | The vendor's quote, in minor units of `weddings.currency` ([[cire-budget#Money]]). Set by the organiser's add and edit forms, or by the vendor's quote on an enquiry ([[cire#Vendor enquiries (S4)]]); the last to write wins. The organiser's edit leaves the enquiry's own `quoted_minor` as the vendor sent it, and no write here touches a linked budget line's quote ([[cire-budget#A line's vendor]]) |
+| `sort_order` | Position within its `(wedding_id, status)` group; `vendors_wedding_status_idx (wedding_id, status, sort_order)` serves the board order and the "append to the end of the group" read |
+| `created_at`, `updated_at` | Timestamps |
 
 ### `vendor_claims`
 
 Claim tokens. Minting one records the target email and the SHA-256 hash of a 256-bit token; the vendor consumes it through the portal, binding the listing to their OSN org.
 
-| Column                | Notes                                                                                                      |
-| --------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `id`                  | `text PRIMARY KEY` — `clm_<uuid>`                                                                          |
-| `directory_vendor_id` | FK → `directory_vendors.id`, cascades on delete                                                            |
-| `token_hash`          | SHA-256 hash of the raw token, unique (the raw token is never stored)                                      |
-| `email`               | Address the claim was sent to (sole-trader PII)                                                            |
-| `created_at`          | Timestamp                                                                                                  |
-| `expires_at`          | 7 days after minting, or 1970-01-01T00:00:00Z once an organiser has changed the address the invite goes to |
-| `consumed_at`         | Null until consumed; a token is live while this is null and `expires_at` is in the future                  |
+| Column | Notes |
+|---|---|
+| `id` | `text PRIMARY KEY` — `clm_<uuid>` |
+| `directory_vendor_id` | FK → `directory_vendors.id`, cascades on delete |
+| `token_hash` | SHA-256 hash of the raw token, unique (the raw token is never stored) |
+| `email` | Address the claim was sent to (sole-trader PII) |
+| `created_at` | Timestamp |
+| `expires_at` | 7 days after minting, or 1970-01-01T00:00:00Z once an organiser has changed the address the invite goes to |
+| `consumed_at` | Null until consumed; a token is live while this is null and `expires_at` is in the future |
 
 ---
 
 ## Three principals
 
-|                    | Guest                                   | Organiser                                                                   | Vendor                                                  |
-| ------------------ | --------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Credential         | Claim-code → `cire_session` cookie      | OSN sign-in via OIDC → `cire_org_session` cookie                            | Same `cire_org_session` cookie **+ OSN org membership** |
-| Token              | Opaque 256-bit session (hashed at rest) | Opaque 256-bit session (hashed at rest), row carries the `usr_*` profile id | Same session; org membership resolved over ARC          |
-| Routes gated       | `/api/rsvp`                             | `/api/organiser/*`                                                          | `/api/vendor/*`                                         |
-| Middleware         | `sessionAuth()`                         | `osnAuth()` + `weddingOwner/Editor/Member()`                                | `osnAuth()` + inline org-member check                   |
-| Source of identity | `families.public_id` claim code         | OSN account / profile                                                       | OSN account + OSN org (`org_*`)                         |
+| | Guest | Organiser | Vendor |
+|---|---|---|---|
+| Credential | Claim-code → `cire_session` cookie | OSN sign-in via OIDC → `cire_org_session` cookie | Same `cire_org_session` cookie **+ OSN org membership** |
+| Token | Opaque 256-bit session (hashed at rest) | Opaque 256-bit session (hashed at rest), row carries the `usr_*` profile id | Same session; org membership resolved over ARC |
+| Routes gated | `/api/rsvp` | `/api/organiser/*` | `/api/vendor/*` |
+| Middleware | `sessionAuth()` | `osnAuth()` + `weddingOwner/Editor/Member()` | `osnAuth()` + inline org-member check |
+| Source of identity | `families.public_id` claim code | OSN account / profile | OSN account + OSN org (`org_*`) |
 
 Guests and the guest cookie path are unchanged (see [[cire-auth]] §Guest path). Vendors are the third principal, and since 2026-07-27 they share the organiser credential: `osnAuth()` reads the `cire_org_session` cookie first and falls back to an `Authorization: Bearer` OSN access token for callers that are not this browser (`cire/api/src/middleware/osn-auth.ts`). Everything downstream still keys on the `usr_*` profile id, so the role gates and ARC bridges did not move.
 
@@ -103,11 +102,11 @@ Guests and the guest cookie path are unchanged (see [[cire-auth]] §Guest path).
 
 Each handler under `/api/vendor` that acts for an org checks the caller itself; no middleware does it for them. After `osnAuth()` has given the caller's profile id (401 without one), the handler asks `@osn/api` for that profile's role over ARC: `GET /organisations/internal/membership?orgId=&profileId=` (scope `org:read`), which has 5 seconds to answer. The org comes from the path, from the body for a claim, and from the listing's `owner_org_id` for an enquiry.
 
-| The caller                   | Is answered                                                                                                                                                                                                |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| an admin of the org          | everything                                                                                                                                                                                                 |
+| The caller | Is answered |
+|---|---|
+| an admin of the org | everything |
 | a member who is not an admin | the listing, the calendar, billing and the enquiries to read; the calendar to mark; replies and quotes to send. 403 `forbidden` on saving the listing, consuming a claim, checkout and the customer portal |
-| anyone else                  | 403 `not_org_member` on the listing, claim, availability and billing routes; 404 `enquiry_not_found` on an enquiry, so its id tells nothing                                                                |
+| anyone else | 403 `not_org_member` on the listing, claim, availability and billing routes; 404 `enquiry_not_found` on an enquiry, so its id tells nothing |
 
 While osn-api cannot be reached or does not answer in time, nobody can be shown to be a member, so every caller is answered as "anyone else", and nothing is written. `GET /api/vendor/orgs` and the enquiry inbox ask for the caller's whole list of orgs instead, and answer an empty list.
 
@@ -166,12 +165,12 @@ The write also refuses while one of the listing's links was used in the last 60 
 
 The email goes out after the batch commits.
 
-| Answer                     | When                                                                                                                                                                          |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 404 `vendor_not_found`     | The wedding has no such vendor                                                                                                                                                |
-| 409 `vendor_not_listed`    | The vendor has no listing                                                                                                                                                     |
-| 409 `vendor_not_invitable` | The rule above refuses it. The answer never says which part                                                                                                                   |
-| 429 `invite_limit`         | The listing holds 5 links made in the last 24 hours, the first one included (`MAX_INVITES_A_DAY`). With `addressChanged: true` when the listing took the address all the same |
+| Answer | When |
+|---|---|
+| 404 `vendor_not_found` | The wedding has no such vendor |
+| 409 `vendor_not_listed` | The vendor has no listing |
+| 409 `vendor_not_invitable` | The rule above refuses it. The answer never says which part |
+| 429 `invite_limit` | The listing holds 5 links made in the last 24 hours, the first one included (`MAX_INVITES_A_DAY`). With `addressChanged: true` when the listing took the address all the same |
 
 A 404 or a 409 writes nothing, and no refusal sends anything. **At the daily limit a wrong address can still be corrected:** when the typed address is not the listing's, compared without case, the listing takes it and links sent to any other expire, but no new link is stored and no email goes. The 429 then carries `addressChanged: true`, and the invite can go to the new address once the limit lets it. The same address writes nothing.
 
@@ -234,16 +233,16 @@ A failure after provisioning writes the new chat to `handoff_chat_id` in the sam
 
 Routes: `/api/organiser/weddings/:weddingId/vendors` — gated by `osnAuth()` + appropriate wedding gate.
 
-| Method   | Route                                  | Gate              | Description                                                                                                            |
-| -------- | -------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `GET`    | `/vendors`                             | `weddingMember()` | List every CRM entry, with `inviteEmail` on each                                                                       |
-| `POST`   | `/vendors`                             | `weddingEditor()` | Create CRM entry                                                                                                       |
-| `POST`   | `/vendors/reorder`                     | `weddingEditor()` | Set the order; the portal does not call it                                                                             |
-| `PATCH`  | `/vendors/:vendorId`                   | `weddingEditor()` | Change the fields the body names, `null` to clear one, and answer the whole row                                        |
-| `DELETE` | `/vendors/:vendorId`                   | `weddingEditor()` | Delete the entry, and its enquiry by cascade. Its budget lines stay, linked to nobody                                  |
-| `POST`   | `/vendors/:vendorId/budget-lines`      | `weddingEditor()` | Put the vendor in the budget: [[cire-budget#A line's vendor]]                                                          |
-| `POST`   | `/vendors/:vendorId/list-in-directory` | `weddingEditor()` | Seed a draft directory listing and email the vendor a claim link, once per vendor: 409 `vendor_has_listing` after that |
-| `POST`   | `/vendors/:vendorId/invite`            | `weddingEditor()` | Send that claim link again: [[#Sending the invite again]]                                                              |
+| Method | Route | Gate | Description |
+|---|---|---|---|
+| `GET` | `/vendors` | `weddingMember()` | List every CRM entry, with `inviteEmail` on each |
+| `POST` | `/vendors` | `weddingEditor()` | Create CRM entry |
+| `POST` | `/vendors/reorder` | `weddingEditor()` | Set the order; the portal does not call it |
+| `PATCH` | `/vendors/:vendorId` | `weddingEditor()` | Change the fields the body names, `null` to clear one, and answer the whole row |
+| `DELETE` | `/vendors/:vendorId` | `weddingEditor()` | Delete the entry, and its enquiry by cascade. Its budget lines stay, linked to nobody |
+| `POST` | `/vendors/:vendorId/budget-lines` | `weddingEditor()` | Put the vendor in the budget: [[cire-budget#A line's vendor]] |
+| `POST` | `/vendors/:vendorId/list-in-directory` | `weddingEditor()` | Seed a draft directory listing and email the vendor a claim link, once per vendor: 409 `vendor_has_listing` after that |
+| `POST` | `/vendors/:vendorId/invite` | `weddingEditor()` | Send that claim link again: [[#Sending the invite again]] |
 
 **Per organiser.** Past the role and tier gates, every route here but the `GET` spends `vendorWriteLimiter`, 120 requests a minute (`defaultVendorWriteLimiter` in [`app.ts`](../../cire/api/src/app.ts)). `list-in-directory` and `invite`, which send email, also spend one allowance of `vendorListingLimiter` between them, 10 a minute (`defaultVendorListingLimiter`). Past either, 429 with `retry-after: 60`. A request that answers 400, 404 or 409 counts. Each limit counts per OSN profile, in each isolate's memory. `invite` has a limit per listing too, counted in the database ([[#Sending the invite again]]).
 
@@ -272,15 +271,15 @@ Tests: `VendorsView.dom.test.tsx`, `VendorsView.edit.dom.test.tsx`, `VendorsView
 
 The claim and listing routes, `createVendorPortalRoutes` in [`vendor-portal.ts`](../../cire/api/src/routes/vendor-portal.ts). The enquiry inbox under `/api/vendor` is a separate instance, [`vendor-enquiries.ts`](../../cire/api/src/routes/vendor-enquiries.ts).
 
-| Method  | Route                                  | Gate                                        | Description                                                                                                                                   |
-| ------- | -------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`   | `/api/vendor/claims/:token`            | none                                        | Public claim preview; 404 when the token or its listing cannot be claimed                                                                     |
-| `POST`  | `/api/vendor/claims/:token/consume`    | `osnAuth`, then admin of the body's `orgId` | Consume a claim token; record a claim for that org that waits for an operator (409 `org_has_listing` if the org already owns or waits on one) |
-| `GET`   | `/api/vendor/orgs`                     | `osnAuth`                                   | The caller's OSN organisations, over ARC                                                                                                      |
-| `GET`   | `/api/vendor/orgs/:orgId/listing`      | `osnAuth`, then org membership (any role)   | Read the org's listing: `{ listing, canEdit }`, `canEdit` true for an admin                                                                   |
-| `PUT`   | `/api/vendor/orgs/:orgId/listing`      | `osnAuth`, then admin of the org            | Create or update the org's listing; 409 while a claim is held                                                                                 |
-| `GET`   | `/api/vendor/orgs/:orgId/availability` | `osnAuth`, then org membership (any role)   | The listing's calendar; `{ "availability": null }` with no listing                                                                            |
-| `PATCH` | `/api/vendor/orgs/:orgId/availability` | `osnAuth`, then org membership (any role)   | Mark or clear 1 to 200 days; 404 with no listing, 409 while a claim is held                                                                   |
+| Method | Route | Gate | Description |
+|---|---|---|---|
+| `GET` | `/api/vendor/claims/:token` | none | Public claim preview; 404 when the token or its listing cannot be claimed |
+| `POST` | `/api/vendor/claims/:token/consume` | `osnAuth`, then admin of the body's `orgId` | Consume a claim token; record a claim for that org that waits for an operator (409 `org_has_listing` if the org already owns or waits on one) |
+| `GET` | `/api/vendor/orgs` | `osnAuth` | The caller's OSN organisations, over ARC |
+| `GET` | `/api/vendor/orgs/:orgId/listing` | `osnAuth`, then org membership (any role) | Read the org's listing: `{ listing, canEdit }`, `canEdit` true for an admin |
+| `PUT` | `/api/vendor/orgs/:orgId/listing` | `osnAuth`, then admin of the org | Create or update the org's listing; 409 while a claim is held |
+| `GET` | `/api/vendor/orgs/:orgId/availability` | `osnAuth`, then org membership (any role) | The listing's calendar; `{ "availability": null }` with no listing |
+| `PATCH` | `/api/vendor/orgs/:orgId/availability` | `osnAuth`, then org membership (any role) | Mark or clear 1 to 200 days; 404 with no listing, 409 while a claim is held |
 
 **Every route here shares one per-IP limiter**, 20 requests a minute (`defaultVendorPortalLimiter` in [`app.ts`](../../cire/api/src/app.ts)), which answers 429 with `Retry-After: 60` before `osnAuth`, the org check and the handler run. A limited claim consume therefore spends no claim statement, makes no ARC call, and does not even read the `cire_org_session` cookie's session row or verify a bearer token. `tests/routes/vendor-portal.test.ts` pins both paths: none of the work runs on a limited bearer request or a limited cookie request.
 
@@ -329,10 +328,10 @@ No answer to a vendor carries a couple's profile id or a Zap chat's id.
 
 ### The emails
 
-| Email                                            | When it goes                                                                | To                                                 | Its link                            |
-| ------------------------------------------------ | --------------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------- |
-| A new enquiry, on a listing an organisation owns | once its message is in the chat: as it is sent, or after the daily hand-off | the listing's address                              | `/#/enquiries` on the vendor portal |
-| A new enquiry, on a listing nobody owns          | as it is sent                                                               | the listing's address and its `lead_forward_email` | the claim link                      |
+| Email | When it goes | To | Its link |
+|---|---|---|---|
+| A new enquiry, on a listing an organisation owns | once its message is in the chat: as it is sent, or after the daily hand-off | the listing's address | `/#/enquiries` on the vendor portal |
+| A new enquiry, on a listing nobody owns | as it is sent | the listing's address and its `lead_forward_email` | the claim link |
 
 Each is tried once, the two to an unowned listing together. One that is refused writes one error line with the enquiry's id and nothing of the message. So does one that takes more than 5 seconds, sent with the enquiry or by the daily run: nothing waits for it any longer, and a warning names its template. The replies and quotes that follow are not emailed: the service has templates for them, with links to `/#/enquiries` for the vendor and `/#/w/<weddingId>/vendors/enquiries` on the host portal for the couple, but no route gives it an address.
 
@@ -352,14 +351,14 @@ The vendor self-service portal (`vendor.cireweddings.com`) is a static Astro + S
 
 ### Screens (left-to-right user flow)
 
-| Screen               | Path                                        | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| -------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Sign-in              | `/login`                                    | `@cire/ui`'s `SignInCard`, the host portal's page but for the portal's name ("Cire · Vendor portal"). One button. `SignInPanel` calls `startSignIn` from `@shared/rp-auth` — a top-level navigation to cire-api's `/api/auth/oidc/start` — and the passkey ceremony happens on musubi's own origin. A second "Create account with musubi" button (`startCreateAccount`, the same call plus `prompt=create`) was removed 2026-08-06: only the issuer knows whether this person already has an account, its sign-in screen carries its own "No account yet? Create one", and asking here just made cire guess. On mount the panel also calls `resumeSession`, which asks `GET /api/auth/session` behind the rendered page and sends a vendor who still holds a cire session to the page they were bounced off (`?returnTo`, a same-origin path) or the dashboard — the button shows either way. After the press it reads "Connecting to musubi…", and a declined or failed sign-in comes back to this page with its notice |
-| Org picker           | `/` (authenticated, no listing)             | `OrgPicker` island — lists the vendor's existing OSN orgs; on pick, transitions to the listing editor. **The portal does NOT create organisations** — an org is an OSN account-level entity created in the OSN app. A vendor with no org sees an `EmptyState` and must create one in Musubi first, as their main profile, the one Cire signs them in as; its button opens Musubi's Organisations page, `PUBLIC_OSN_ACCOUNT_URL`/organisations, in a new tab.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Listing editor       | `/` (authenticated, listing found)          | `ListingEditor` island — loads the organisation's listing via `GET /api/vendor/orgs/:orgId/listing`; an admin of the organisation can change it, saved via `PUT` on the same path                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Availability         | `/#/orgs/<id>/availability` (authenticated) | `AvailabilityPanel`, between Listing and Billing in the organisation's strip: pick a status, press days or a weekday heading, and save them together. See [[#Availability]]                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Organisation billing | `/#/orgs/<id>/billing` (authenticated)      | `BillingPanel`, the open organisation's Billing view beside its listing, picked from a strip: Vendor Pro's state, its plans and "Manage billing", and where Stripe sends the vendor back. See [[cire-vendor-billing#What the vendor sees]]                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Claim landing        | `/claim/?token=<raw>`                       | `ClaimApp` island: takes the token out of the URL with `history.replaceState` as it mounts (**token-strip**) and shows the listing's name from `GET /api/vendor/claims/:token`. A signed-in vendor picks an organisation, which calls `POST /api/vendor/claims/:token/consume` with `{ orgId }`. Sign-in is a redirect to musubi and back, which unloads the page, so the token waits in `sessionStorage`. It goes when the claim lands, when the API answers `claim_invalid` or `claim_not_found`, and when the person signs out, and stays after any other failure, since the link may still work. When the name cannot be read, the page says so with "Try again"; only a 404 `claim_not_found`, or a visit with no token, reads as a dead link                                                                                                                                                                                                                                                                       |
+| Screen | Path | Description |
+|---|---|---|
+| Sign-in | `/login` | `@cire/ui`'s `SignInCard`, the host portal's page but for the portal's name ("Cire · Vendor portal"). One button. `SignInPanel` calls `startSignIn` from `@shared/rp-auth` — a top-level navigation to cire-api's `/api/auth/oidc/start` — and the passkey ceremony happens on musubi's own origin. A second "Create account with musubi" button (`startCreateAccount`, the same call plus `prompt=create`) was removed 2026-08-06: only the issuer knows whether this person already has an account, its sign-in screen carries its own "No account yet? Create one", and asking here just made cire guess. On mount the panel also calls `resumeSession`, which asks `GET /api/auth/session` behind the rendered page and sends a vendor who still holds a cire session to the page they were bounced off (`?returnTo`, a same-origin path) or the dashboard — the button shows either way. After the press it reads "Connecting to musubi…", and a declined or failed sign-in comes back to this page with its notice |
+| Org picker | `/` (authenticated, no listing) | `OrgPicker` island — lists the vendor's existing OSN orgs; on pick, transitions to the listing editor. **The portal does NOT create organisations** — an org is an OSN account-level entity created in the OSN app. A vendor with no org sees an `EmptyState` and must create one in Musubi first, as their main profile, the one Cire signs them in as; its button opens Musubi's Organisations page, `PUBLIC_OSN_ACCOUNT_URL`/organisations, in a new tab. |
+| Listing editor | `/` (authenticated, listing found) | `ListingEditor` island — loads the organisation's listing via `GET /api/vendor/orgs/:orgId/listing`; an admin of the organisation can change it, saved via `PUT` on the same path |
+| Availability | `/#/orgs/<id>/availability` (authenticated) | `AvailabilityPanel`, between Listing and Billing in the organisation's strip: pick a status, press days or a weekday heading, and save them together. See [[#Availability]] |
+| Organisation billing | `/#/orgs/<id>/billing` (authenticated) | `BillingPanel`, the open organisation's Billing view beside its listing, picked from a strip: Vendor Pro's state, its plans and "Manage billing", and where Stripe sends the vendor back. See [[cire-vendor-billing#What the vendor sees]] |
+| Claim landing | `/claim/?token=<raw>` | `ClaimApp` island: takes the token out of the URL with `history.replaceState` as it mounts (**token-strip**) and shows the listing's name from `GET /api/vendor/claims/:token`. A signed-in vendor picks an organisation, which calls `POST /api/vendor/claims/:token/consume` with `{ orgId }`. Sign-in is a redirect to musubi and back, which unloads the page, so the token waits in `sessionStorage`. It goes when the claim lands, when the API answers `claim_invalid` or `claim_not_found`, and when the person signs out, and stays after any other failure, since the link may still work. When the name cannot be read, the page says so with "Try again"; only a 404 `claim_not_found`, or a visit with no token, reads as a dead link |
 
 ### API surface
 
@@ -384,7 +383,7 @@ system itself lives in `cire/host/DESIGN.md`.
 
 **The profile menu loads late.** `TopBar.tsx` imports `ProfileMenu` with `lazy()`: the house menu's chunk, UI SDK's menu inside it, is about 54 KB gzip, and the island is `client:only`, so anything on its path holds back the first real frame. Until it loads, the top bar draws a stand-in avatar button; hovering or focusing it starts the load, and so does the first idle moment (`requestIdleCallback`, at most 3 seconds). A press on the stand-in loads the menu and opens it, through its handle so focus moves into it. The organiser portal loads its menu eagerly, since its top bar draws the wedding switcher, also a house menu, in its first frame. The menu that opens on load waits one frame (`ProfileMenu.tsx`): the open runs outside `onSettled`, where Solid 2 refuses to create reactive primitives.
 
-_Measured 2026-12-16 — `bun run --cwd cire/vendor build`, then `gzip -nc dist/_astro/dropdown-menu.*.js | wc -c` in `cire/vendor`: 54315 bytes._
+*Measured 2026-12-16 — `bun run --cwd cire/vendor build`, then `gzip -nc dist/_astro/dropdown-menu.*.js | wc -c` in `cire/vendor`: 54315 bytes.*
 
 The ramps are **copied, not imported** (a cross-package CSS import would make
 Tailwind scan the other package's source). `cire/vendor/tests/styles/tokens.test.ts`
@@ -433,12 +432,12 @@ Gate: `weddingMember()` (any role — owner, editor, or viewer can browse).
 
 Returns **live-only** (`listed = 'live'`) directory listings. Filters:
 
-| Query param        | Behaviour                                                                                |
-| ------------------ | ---------------------------------------------------------------------------------------- |
-| `category`         | Exact match against `directory_vendor_categories.category` (EXISTS subquery)             |
-| `q`                | Case-insensitive substring match on `name` + `description` (LIKE with escaped wildcards) |
-| `location`         | Case-insensitive substring match on `location_text`                                      |
-| `limit` / `offset` | Pagination (`limit` clamped 1..50 default 24; `offset` ≥0; `total` count returned)       |
+| Query param | Behaviour |
+|---|---|
+| `category` | Exact match against `directory_vendor_categories.category` (EXISTS subquery) |
+| `q` | Case-insensitive substring match on `name` + `description` (LIKE with escaped wildcards) |
+| `location` | Case-insensitive substring match on `location_text` |
+| `limit` / `offset` | Pagination (`limit` clamped 1..50 default 24; `offset` ≥0; `total` count returned) |
 
 Each listing in the response includes an `inWedding` boolean — `true` if a `vendors` CRM row already links this listing to the requesting wedding (i.e. it was already added via the `/add` endpoint below). The response includes organiser contact details (`email`, `phone`) from `directory_vendors`; they are displayed to the wedding's authenticated organisers.
 
