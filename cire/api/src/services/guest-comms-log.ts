@@ -330,7 +330,9 @@ export const earlierAskQuery = (db: Db, weddingId: string, hash: string) =>
  * day from every wedding together, {@link OWN_SAVE_MAIL_PER_MAILBOX_PER_DAY} of
  * them from guests' own saves where this is one, and the sender has emails left
  * that day, for anyone and, where it is a host, for this mailbox
- * ({@link GUEST_MAIL_PER_SENDER_AND_MAILBOX_PER_DAY}). None for no mailbox.
+ * ({@link GUEST_MAIL_PER_SENDER_AND_MAILBOX_PER_DAY}). The asks of `rows` that share
+ * a mailbox's tag count towards both of its limits together, in the order of
+ * {@link LogRow.place}. None for no mailbox.
  *
  * An unsubscribe no older than the send, which its confirmation link could not
  * lift, claims none. A host's seat claims one only within the places left of the
@@ -347,13 +349,15 @@ export function claimAsksStatements(
   const nowS = toEpochSeconds(send.now);
   const host = send.sender.kind === "host";
   const left = senderLeft(send);
-  const within = host ? sql`${pairLeft(send)} > 0 and ${FIELD.place} <= ${left}` : sql`true`;
+  const ofMailbox = host ? sql`min(${mailboxLeft(send)}, ${pairLeft(send)})` : mailboxLeft(send);
+  const within = host ? sql`${FIELD.place} <= ${left}` : sql`true`;
   const most = host ? sql`` : sql` limit max(${left}, 0)`;
+  const open = sql`select value, row_number() over (partition by ${FIELD.tag} order by ${FIELD.place}, key) as turn from json_each(${payloadOf(asks)}) where ${destinationStands} and ${mayAsk(send.weddingId, nowS)} and not exists (select 1 from ${emailConfirmationAsks} where ${emailConfirmationAsks.weddingId} = ${send.weddingId} and ${emailConfirmationAsks.mailboxHash} = ${FIELD.mailbox} and ${askBlocked(send)})`;
   return [
     db
       .insert(emailConfirmationAsks)
       .select(
-        sql`select ${send.weddingId}, ${FIELD.mailbox}, ${claimId}, ${nowS}, 1 from json_each(${payloadOf(asks)}) where ${destinationStands} and ${mayAsk(send.weddingId, nowS)} and not exists (select 1 from ${emailConfirmationAsks} where ${emailConfirmationAsks.weddingId} = ${send.weddingId} and ${emailConfirmationAsks.mailboxHash} = ${FIELD.mailbox} and ${askBlocked(send)}) and ${mailboxLeft(send)} > 0 and ${within}${most}`,
+        sql`select ${send.weddingId}, ${FIELD.mailbox}, ${claimId}, ${nowS}, 1 from (${open}) where turn <= ${ofMailbox} and ${within}${most}`,
       )
       .onConflictDoUpdate({
         target: [emailConfirmationAsks.weddingId, emailConfirmationAsks.mailboxHash],

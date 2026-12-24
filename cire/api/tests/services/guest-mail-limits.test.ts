@@ -87,6 +87,53 @@ describe("guest email limits — a host's sends", () => {
     expect(spent(db, mailbox)).toBe(5);
   });
 
+  it("L1c the requests to confirm of one batch stay together within what their mailbox, and the host for it, have left", async () => {
+    for (const [before, asks] of [
+      [0, 2],
+      [4, 1],
+      [5, 0],
+    ] as const) {
+      const db = guestMailDb();
+      const home = household(db);
+      for (let n = 0; n < 4; n += 1) {
+        await seat(db, home, `vic+${n}@icloud.com`);
+        await unsubscribed(db, `vic+${n}@icloud.com`);
+      }
+      await seat(db, home, BO);
+      await unsubscribed(db, BO);
+      const { mailbox, pair, host } = await counterKeys("vic@icloud.com");
+      spend(db, mailbox, before);
+      const { calls, layer } = fakeKeyedEmail();
+      await send(db, layer, hostSend());
+      const spellings = ["vic+0@icloud.com", "vic+1@icloud.com"].slice(0, asks);
+      expect(sentTo(calls)).toEqual([...spellings, BO]);
+      expect([spent(db, mailbox), spent(db, pair), spent(db, host)]).toEqual([
+        before + asks,
+        asks,
+        asks + 1,
+      ]);
+      const claimed = await Promise.all(
+        [0, 1, 2, 3].map(async (n) => (await askOf(db, `vic+${n}@icloud.com`)) !== undefined),
+      );
+      expect(claimed).toEqual([0, 1, 2, 3].map((n) => n < asks));
+    }
+  });
+
+  it("L1d the last request a mailbox has left goes to the seat the host's last place is for", async () => {
+    const db = guestMailDb();
+    const home = household(db);
+    await seat(db, home, "vic+0@icloud.com");
+    await accountStop(db, later(-HOUR), "vic+0@icloud.com");
+    await seat(db, home, "vic+1@icloud.com");
+    await unsubscribed(db, "vic+1@icloud.com");
+    const { mailbox, host } = await counterKeys("vic@icloud.com");
+    spend(db, mailbox, 4);
+    spend(db, host, 999);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer, hostSend());
+    expect(sentTo(calls)).toEqual(["vic+1@icloud.com"]);
+  });
+
   it("L2 one host mails one mailbox twice a UTC day; another host still may", async () => {
     const db = guestMailDb();
     await seat(db, household(db), ADA);
@@ -249,13 +296,13 @@ describe("guest email limits — a host's sends", () => {
   });
 
   const CY = "cy@example.test";
-  const accountStop = async (db: TestDb, at: Temporal.Instant) =>
+  const accountStop = async (db: TestDb, at: Temporal.Instant, email = ADA) =>
     void db
       .insert(emailSuppressions)
       .values({
         id: crypto.randomUUID(),
         weddingId: WEDDING,
-        emailHash: mailboxKey(await hashGuestEmail(WEDDING, ADA)),
+        emailHash: mailboxKey(await hashGuestEmail(WEDDING, email)),
         guestId: null,
         reason: "account_stopped",
         createdAt: at,
