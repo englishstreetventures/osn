@@ -1,5 +1,11 @@
 # @cire/api
 
+## 0.94.4
+
+### Patch Changes
+
+- 8c0e817: A crop save writes the crop and `updatedAt` only. An invite image upload answers the whole customisation, as the other invite writes do.
+
 ## 0.94.3
 
 ### Patch Changes
