@@ -485,6 +485,24 @@ describe("SettingsPanel", () => {
       expect(sent(1).currency).toBe("XTS");
     });
 
+    it.each([true, false])(
+      "draws a currency code the browser refuses, as it is, with canManage %s",
+      async (canManage) => {
+        authFetchMock.mockResolvedValueOnce(json({ wedding: { ...PROFILE, currency: "A$" } }));
+        render(() => (
+          <SettingsPanel
+            exportPage={EXPORT_PAGE}
+            weddingId="wed_1"
+            tier="gold"
+            canManage={canManage}
+          />
+        ));
+        const role = canManage ? "combobox" : "textbox";
+        const money = await screen.findByRole<HTMLInputElement>(role, { name: "Currency" });
+        await waitFor(() => expect(money.value).toBe("A$"));
+      },
+    );
+
     it("reads no country from an older API as none", async () => {
       const { country: _none, ...old } = PROFILE;
       await openAsOwner(old);

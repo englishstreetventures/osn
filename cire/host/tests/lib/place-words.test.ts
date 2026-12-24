@@ -121,6 +121,11 @@ describe("the words for a place and its money", () => {
     expect(currencyLabel("QQQ")).toBe("QQQ");
   });
 
+  it.each(["", "A$", "AUDX", "1A"])("shows a code the browser refuses, %j, as it is", (code) => {
+    expect(currencyLabel(code)).toBe(code);
+    expect(placeName(code)).toBe(code);
+  });
+
   it("names a currency with its code, and an unknown one by its code alone", () => {
     expect(currencyWords("AUD")).toBe("Australian dollars (AUD)");
     expect(currencyWords("ZZZ")).toBe("ZZZ");
