@@ -496,8 +496,9 @@ Four views draw their first load with them: the RSVP replies (the legend and thr
   **The whole portal draws hollow too** while the session and the weddings are
   read (`PortalOutline`): the rail's rows (`RailSample`) beside
   the Overview's own sample or, for another module, three card `Skeleton`s; the
-  wedding list is one tile and the dashed one; Security and "Your Cire data"
-  are the three blocks alone. A visually hidden status names the wait. The
+  wedding list is one tile and the dashed one; Security, "Your Cire data"
+  and setup's pages are the three blocks alone. A visually hidden status names
+  the wait. The
   rail's counts, plan pills and wedding card are not known yet and are left
   out, the card's room held. Nor are the seat and the plan, so two addresses
   draw a page that does not come: a helper's, whose rail holds the run sheet
@@ -509,8 +510,8 @@ Four views draw their first load with them: the RSVP replies (the legend and thr
   the short loading into a skeleton view as well"). `PanelLoading` stands for a
   module's panel while its chunk is fetched, and for a view that can draw
   nothing before its first read: the run sheet, Seating's event list, the
-  invite builder, Browse and Enquiries. It draws the three card `Skeleton`s the
-  portal's outline draws, whatever the module, so one takes the other's place
+  invite builder, Browse, Enquiries and setup's saved answers. It draws the
+  three card `Skeleton`s the portal's outline draws, whatever the module, so one takes the other's place
   without changing shape. A visually hidden `<output>` says what is loading,
   and beside it, never around it, the box of blocks carries `aria-busy` and
   holds 20rem, so the panel does not fall and rise again. Seating's chart draws a bar for the count line and card
@@ -523,7 +524,8 @@ Four views draw their first load with them: the RSVP replies (the legend and thr
   two of the weddings in "Your Cire data", three
   rows of the change history, a month in a vendor's calendar, the event field
   in the time editor, one question in the reply form, the notes field, the vendor field on a budget line, the
-  price in the upgrade dialog and the line that names who money gifts go to.
+  price in the upgrade dialog, the line that names who money gifts go to and
+  the two paid plans on setup's plan page.
   The assign popover draws two people the same way, and its words stay in the
   one status its search speaks through, out of sight while it waits. The
   Overview's three cards are hollow the same way under one status between them

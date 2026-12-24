@@ -18,6 +18,7 @@ import {
 import { BLOCK_CHOSEN, BLOCK_IDLE } from "../../lib/chosen-block";
 import { formatMinor, minorToInput } from "../../lib/money";
 import { type PaidTier, type Tier, TIER_LABEL } from "../../lib/tiers";
+import HollowWait from "../HollowWait";
 import UnlockCodeDialog from "../UnlockCodeDialog";
 import {
   createSave,
@@ -242,6 +243,26 @@ function PlanCard(props: PlanCardProps) {
   );
 }
 
+function PlansWait(props: { guests: number }) {
+  return (
+    <div data-setup-plan-wait>
+      <HollowWait says="Loading plans…">
+        <For each={PLANS.filter((plan) => plan.id !== "ivory")}>
+          {(plan) => (
+            <PlanCard
+              plan={plan}
+              price="$00"
+              guests={props.guests}
+              chosen={false}
+              onChoose={() => {}}
+            />
+          )}
+        </For>
+      </HollowWait>
+    </div>
+  );
+}
+
 function Cards(props: SetupPageProps & { note: Extract<PlanState, { kind: "cards" }>["note"] }) {
   const session = untrack(() => props.session);
   const save = createSave();
@@ -306,7 +327,7 @@ function Cards(props: SetupPageProps & { note: Extract<PlanState, { kind: "cards
               )}
             </For>
             <Show when={catalogue() === "reading"}>
-              <Loading label="Loading plans…" />
+              <PlansWait guests={guests()} />
             </Show>
           </div>
         </fieldset>

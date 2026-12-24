@@ -43,6 +43,12 @@
   gap: 0.75rem;
 }
 
+/* The plans still being read, in one box that waits. */
+[data-setup-plan-wait] :has(> [data-plan]) {
+  display: grid;
+  gap: 0.75rem;
+}
+
 [data-plan] {
   position: relative;
   display: grid;
@@ -102,6 +108,15 @@
 @container setup-plans (width >= 38rem) {
   [data-setup-plan-grid] {
     grid-template: auto auto auto 1fr / repeat(3, minmax(0, 1fr));
+    gap: 0 1rem;
+  }
+
+  /* Every box between the grid and its cards passes the grid on. */
+  [data-setup-plan-wait],
+  [data-setup-plan-wait] :has([data-plan]) {
+    display: grid;
+    grid-area: span 4 / span 2;
+    grid-template: subgrid / subgrid;
     gap: 0 1rem;
   }
 

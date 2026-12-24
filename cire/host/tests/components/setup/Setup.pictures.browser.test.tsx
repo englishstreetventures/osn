@@ -19,6 +19,7 @@ import { setThemePreference } from "../../../src/lib/preferences";
 import { pictureEach } from "../../test-support/picture-each";
 import { BOTH_PLANS, held, inSetup, json, profile } from "../../test-support/setup-api";
 import { button, openPortal, question, resetPortal } from "../../test-support/setup-portal";
+import { visibleWaitingWords } from "../../test-support/waiting-words";
 
 const YEAR = new Date().getFullYear() + 1;
 const WEDDING = { weddings: [inSetup("plan")], upgrades: BOTH_PLANS };
@@ -171,6 +172,7 @@ const STATES: Record<string, () => Promise<unknown>> = {
     const api = openPortal(wed("plan"), WEDDING);
     api.next("GET", /catalogue/, held().response);
     await screen.findByText("Loading plans…");
+    expect(visibleWaitingWords()).toEqual([]);
   },
   plan: async () => {
     openPortal(wed("plan"), WEDDING);
@@ -223,6 +225,14 @@ const STATES: Record<string, () => Promise<unknown>> = {
     await press("Use code");
     await question("Your wedding is on Gold");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  },
+  "answers-reading": async () => {
+    const api = openPortal(wed("country"), WEDDING);
+    api.next("GET", /settings/, held().response);
+    api.next("GET", /settings/, held().response);
+    await question("Where are you based?");
+    await within(setup()).findByText("Loading your answers…");
+    expect(visibleWaitingWords()).toEqual([]);
   },
   "answers-unread": async () => {
     const api = openPortal(wed("country"), WEDDING);

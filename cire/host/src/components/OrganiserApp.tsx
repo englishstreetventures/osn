@@ -1,5 +1,4 @@
 import { proseLinkClass } from "@cire/ui/button";
-import Loading from "@cire/ui/loading";
 import RequireAuth from "@cire/ui/require-auth";
 import { LEGAL_ENTITY } from "@shared/legal";
 import type { SignalKind } from "@shared/realtime";
@@ -888,7 +887,7 @@ function Dashboard(props: {
                   </Show>
 
                   <Show when={!loadError() && !setup.showsBeneath()}>
-                    <Loading label="Loading setup…" />
+                    <PanelLoading says="Opening setup…" />
                   </Show>
 
                   <Show when={!loadError() && setup.showsBeneath() && weddings()}>

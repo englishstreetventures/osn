@@ -1,5 +1,4 @@
 import Button from "@cire/ui/button";
-import Loading from "@cire/ui/loading";
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, onSettled, Show, untrack } from "solid-js";
@@ -7,6 +6,7 @@ import { createEffect, createSignal, onSettled, Show, untrack } from "solid-js";
 import type { WeddingSettings } from "../../lib/settings-store";
 import { haptic } from "../../lib/touch-feedback";
 import { whenNoModalOpen } from "../../lib/when-no-modal";
+import PanelLoading from "../PanelLoading";
 import type { Pressed, SetupSession } from "./setup-session";
 
 /** What every page of setup is given. */
@@ -159,7 +159,10 @@ export function Answers(
     <Show
       when={props.session.profile() !== null}
       fallback={
-        <Show when={props.session.unread()} fallback={<Loading label="Loading your answers…" />}>
+        <Show
+          when={props.session.unread()}
+          fallback={<PanelLoading says="Loading your answers…" />}
+        >
           <Notice
             tone="danger"
             alert

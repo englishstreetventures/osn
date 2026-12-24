@@ -40,6 +40,7 @@ import {
   SEALED_MS,
   setupHasHidden,
 } from "../../test-support/setup-portal";
+import { visibleWaitingWords } from "../../test-support/waiting-words";
 
 const TITLE = "Host portal — Cire";
 
@@ -449,6 +450,43 @@ describe("the plan cards", () => {
     expect(second!.top).toBeGreaterThan(first!.bottom);
     expect(third!.top).toBeGreaterThan(second!.bottom);
   });
+
+  it.each([
+    [1280, null],
+    [1280, 140],
+    [700, null],
+    [390, null],
+    [390, 140],
+  ])(
+    "are drawn hollow where they land at %i px while their prices are read, for %s guests",
+    async (width, guestCountEstimate) => {
+      await page.viewport(width, 900);
+      const api = at(wed("plan"), {
+        weddings: [inSetup("plan")],
+        upgrades: BOTH_PLANS,
+        profile: profile({ guestCountEstimate }),
+      });
+      const prices = held();
+      api.next("GET", /catalogue/, prices.response);
+      await focused("Which plan suits you?");
+      const places = () =>
+        [...document.querySelectorAll("[data-plan], [data-plan-holds]")].map((one) =>
+          one.getBoundingClientRect(),
+        );
+      await waitFor(() => expect(places()).toHaveLength(6));
+      const hollow = places();
+      expect(screen.getAllByRole("radio")).toHaveLength(1);
+      expect(visibleWaitingWords()).toEqual([]);
+      prices.answer(json({ tier: "ivory", upgrades: BOTH_PLANS }));
+      await screen.findByRole("radio", { name: /Crimson/ });
+      const landed = places();
+      for (const [index, box] of hollow.entries()) {
+        for (const side of ["top", "left", "width", "height"] as const) {
+          expect(Math.abs(box[side] - landed[index]![side]), `${index} ${side}`).toBeLessThan(2);
+        }
+      }
+    },
+  );
 
   it("are chosen by a press anywhere on them, and mark the choice in gold", async () => {
     await open(1280, 900);

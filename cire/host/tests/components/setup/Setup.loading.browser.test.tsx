@@ -26,6 +26,7 @@ vi.mock("../../../src/components/setup/load-setup", () => ({
 
 import { BOTH_PLANS, inSetup, said } from "../../test-support/setup-api";
 import { hash, openPortal, question, resetPortal } from "../../test-support/setup-portal";
+import { visibleWaitingWords } from "../../test-support/waiting-words";
 
 beforeAll(async () => {
   await import("../../../src/components/setup/Setup");
@@ -44,7 +45,8 @@ it("opens the wedding the address names once its code arrives, and a toast says 
     ],
     upgrades: BOTH_PLANS,
   });
-  await screen.findByText("Loading setup…");
+  await screen.findByText("Opening setup…");
+  expect(visibleWaitingWords()).toEqual([]);
   api.world.purchase.status = "succeeded";
   window.location.hash = "#/w/wed_b/setup/plan";
   await waitFor(() => expect(api.count("GET", /purchases\/upg_1/)).toBeGreaterThan(0));
