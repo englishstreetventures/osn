@@ -318,6 +318,10 @@ export const guestMailWaiting = sqliteTable(
   (t) => [
     primaryKey({ columns: [t.guestId, t.kind] }),
     index("guest_mail_waiting_next_idx").on(t.nextAt),
+    check(
+      "guest_mail_waiting_kind_ck",
+      sql`kind in ('address_confirmation','address_saved','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update')`,
+    ),
   ],
 );
 

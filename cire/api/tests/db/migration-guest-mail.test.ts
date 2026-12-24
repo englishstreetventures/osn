@@ -3,6 +3,8 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { GUEST_MAIL_KINDS } from "@cire/db";
+
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations");
@@ -42,6 +44,20 @@ const logRow = (db: Database, id: string, kind: string) =>
   db.exec(
     `INSERT INTO guest_comms_log (id, wedding_id, guest_id, kind, result, reason, via_account, created_at) VALUES ('${id}', 'wed_1', 'gst_1', '${kind}', 'skipped', 'repeat', 1, 7)`,
   );
+
+describe("the migration that makes the list of guest emails that wait", () => {
+  it("takes every kind of guest email, and no unknown one", () => {
+    const file = fileNamed("guest_mail_waiting");
+    const db = databaseBefore(file);
+    apply(db, file);
+    const wait = (kind: string) =>
+      db.exec(
+        `INSERT INTO guest_mail_waiting (guest_id, kind, saved_at, send_id, next_at, created_at) VALUES ('gst_1', '${kind}', 1, 's', 2, 1)`,
+      );
+    for (const kind of GUEST_MAIL_KINDS) wait(kind);
+    expect(() => wait("newsletter")).toThrow("guest_mail_waiting_kind_ck");
+  });
+});
 
 describe("the migration that lets the guest mail log take an address-saved email", () => {
   const file = fileNamed("guest_mail_address_saved");

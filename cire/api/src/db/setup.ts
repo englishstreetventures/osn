@@ -145,7 +145,8 @@ CREATE TABLE IF NOT EXISTS guest_mail_waiting (
   next_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
   unsure_since INTEGER,
-  PRIMARY KEY (guest_id, kind)
+  PRIMARY KEY (guest_id, kind),
+  CONSTRAINT guest_mail_waiting_kind_ck CHECK (kind in ('address_confirmation','address_saved','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update'))
 );
 CREATE INDEX IF NOT EXISTS guest_mail_waiting_next_idx ON guest_mail_waiting(next_at);
 
