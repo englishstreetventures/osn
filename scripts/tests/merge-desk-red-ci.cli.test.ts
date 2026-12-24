@@ -231,6 +231,7 @@ interface SessionOptions {
   readonly account?: string;
   readonly id?: string;
   readonly cwd?: string;
+  readonly live?: boolean;
 }
 
 interface Call {
@@ -429,6 +430,8 @@ async function desk() {
           children: [{ id: "1", kind: "pr", href: `https://github.com/${REPO}/pull/${o.opened}` }],
         }),
       );
+      const isLive = Boolean(o.live ?? (o.status || o.tasks || o.watched));
+      if (!isLive) return id;
       writeFileSync(
         join(account, "sessions", `${id}.json`),
         JSON.stringify({
@@ -492,6 +495,7 @@ async function desk() {
     stateAtSend: () => JSON.parse(read(join(stubs, "state-at-send.json"))),
     stateAtStart: () => JSON.parse(read(join(stubs, "state-at-start.json"))),
     state: () => JSON.parse(read(join(app, "state.json"))),
+    mail: (): unknown[] => JSON.parse(read(join(app, "board.json"))).mail,
     list: () => self.at(["status"]),
   };
   await self.at(["tick"]);
@@ -1016,12 +1020,15 @@ describe.concurrent("the queue", () => {
   test("the same test again, in a package it changes, wakes its session", async () => {
     const d = await desk();
     d.pull(1);
-    d.session({ opened: 1 });
+    d.session({ opened: 1, live: true });
     d.eject(1, [host()]);
     await d.tick();
     d.eject(1, [host()]);
     await d.tick();
     await d.tick(11 * MINUTE);
+    await d.tick();
+    expect(d.calls()).toEqual([]);
+    await d.tick();
     await d.tick(11 * MINUTE);
     expect(merges(d)).toHaveLength(1);
     expect(d.calls().map((c) => c.args.slice(0, 3))).toEqual([
@@ -1497,7 +1504,7 @@ describe.concurrent("waking", () => {
     ["waiting on the owner", { status: "waiting" }],
     ["open in a terminal", { watched: true }],
     ["with a task running", { tasks: 1 }],
-    ["not finished", { outcome: "blocked" }],
+    ["not finished", { outcome: "blocked", live: true }],
   ];
   for (const [name, options] of later)
     test(`a session ${name} is not woken, and is listed after a day`, async () => {
@@ -1505,7 +1512,12 @@ describe.concurrent("waking", () => {
       typed(d);
       d.session({ opened: 1, ...options });
       await d.tick(11 * MINUTE);
-      expect(d.calls()).toEqual([]);
+      expect(d.mail()).toHaveLength(options.watched ? 1 : 0);
+      for (let n = 0; n < 3; n += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- the passes follow one another
+        await d.tick();
+        expect(d.calls()).toEqual([]);
+      }
       expect(await d.list()).not.toContain("#1");
       await d.tick(25 * HOUR);
       expect(d.calls()).toEqual([]);
@@ -2361,10 +2373,12 @@ describe.concurrent("the pass", () => {
   test("a pass that lost the lock writes nothing over the winner", async () => {
     const d = await desk();
     const winner = JSON.stringify({ ...d.state(), won: true });
+    const board = readFileSync(join(d.app, "board.json"), "utf8");
     d.change((fix) => (fix.steal = winner));
     d.run("push", 0, [unit(), host()]);
     await d.tick();
     expect(readFileSync(join(d.app, "state.json"), "utf8")).toBe(winner);
+    expect(readFileSync(join(d.app, "board.json"), "utf8")).toBe(board);
     expect(d.sent()).toEqual([]);
   });
 
