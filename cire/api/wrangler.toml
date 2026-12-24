@@ -37,9 +37,11 @@ workers_dev = false
 # sweeps, guest-data retention, the wedding purge, the two R2 orphan
 # reconcilers and the rest, all in one invocation; add a job there. Daily 04:30
 # UTC runs only the hand-back of retired Standard Stripe accounts, whose Stripe
-# calls and queries need an invocation of their own.
+# calls and queries need an invocation of their own. At half past every other
+# hour the same trigger tries the guest emails that wait
+# (src/services/saved-address-mail.ts).
 [triggers]
-crons = ["0 4 * * *", "30 4 * * *"]
+crons = ["0 4 * * *", "30 * * * *"]
 
 # Cloudflare Workers Logs / invocations. `enabled = true` persists the Worker's
 # logs (and invocation records) in the dashboard under
@@ -114,7 +116,7 @@ ZAP_API_URL = "http://localhost:3002"
 # characters, held by cire-api alone: on production
 # `wrangler secret put CIRE_GUEST_LINK_SECRET`, on dev the `dev` Environment
 # secret the cire stack uploads; locally the Bun dev server uses a fixed local
-# key when unset. Optional on every deployed tier. Absent or shorter ⇒
+# key when unset. Required on dev, optional on production. Absent or shorter ⇒
 # the /api/guest-comms/* links answer 503 and no guest email is sent.
 #
 # OSN_ARC_KID_SECRET — the secret osn-api keys the MAC on its ARC key ids with
@@ -132,7 +134,11 @@ ZAP_API_URL = "http://localhost:3002"
 # committed var: this repo is public and the address is a person's. Locally put
 # it in `.dev.vars`; in a deployed tier `wrangler secret put CIRE_OPS_EMAIL`.
 # Absent (or no RESEND_API_KEY) ⇒ no reminder or alert; the cron's log lines
-# remain.
+# remain. The alert that guest email is failing goes to the same address
+# through Cloudflare instead (the OPS_EMAIL send_email binding), from
+# CIRE_OPS_EMAIL_FROM, since Resend is what has failed. That sender's domain
+# must be onboarded to Cloudflare Email Sending in the Worker's account
+# (wiki/shared/email.md); until then only the log line says so.
 #
 # CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS — comma-separated wedding ids whose
 # households get the household member step ("Who are you?", reply attribution,
@@ -451,7 +457,8 @@ ZAP_API_URL = "https://zap.cireweddings.com"
 # any release deploys cire-api:
 #   bunx wrangler secret put CIRE_OWNER_NOTICE_MARK_SECRET --env production
 # The guest email link key (see the top-level [vars] note). Optional; absent ⇒
-# no guest email is sent:
+# no guest email is sent. Guest email goes out once it and RESEND_API_KEY are
+# both set:
 #   bunx wrangler secret put CIRE_GUEST_LINK_SECRET --env production
 # Operator address for the daily vendor-claim reminder (secret, see the
 # top-level [vars] note). Absent ⇒ no reminder, only the cron's log line:
@@ -467,6 +474,9 @@ GROWTHBOOK_API_HOST = "https://cdn.growthbook.io"
 # GROWTHBOOK_CLIENT_KEY = "sdk-xxxxxxxx"
 # R2 orphan reconcilers on — see the top-level [vars] note.
 CIRE_R2_RECONCILE_DISABLED = "false"
+# The sender of the alert that guest email is failing: see CIRE_OPS_EMAIL in
+# the top-level [vars] note.
+CIRE_OPS_EMAIL_FROM = "hello@cireweddings.com"
 # No bootstrap-owner config is needed: every authenticated OSN user is a
 # first-class organiser who creates their own weddings via
 # POST /api/organiser/weddings, with per-wedding access scoped by
@@ -477,7 +487,13 @@ CIRE_R2_RECONCILE_DISABLED = "false"
 # the never-deployed top-level config and never run in production. Keep the
 # schedule in sync with the top-level block.
 [env.production.triggers]
-crons = ["0 4 * * *", "30 4 * * *"]
+crons = ["0 4 * * *", "30 * * * *"]
+
+# Cloudflare's email service, for the operator's alert that guest email is
+# failing. The binding refuses any other sender.
+[[env.production.send_email]]
+name = "OPS_EMAIL"
+allowed_sender_addresses = ["hello@cireweddings.com"]
 
 # Custom-domain route: serves cire-api on api.cireweddings.com. `custom_domain =
 # true` auto-provisions DNS + edge cert because the cireweddings.com zone is in

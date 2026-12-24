@@ -122,10 +122,17 @@ describe("secret inventory", () => {
     }
   });
 
-  test("SI2: cire-api production may hold the operator's alert address, and needs it on neither tier", () => {
-    expect(tierSecrets("cire-api", "production").optional).toContain("CIRE_OPS_EMAIL");
-    expect(tierSecrets("cire-api", "production").secrets).not.toContain("CIRE_OPS_EMAIL");
-    expect(tierSecrets("cire-api", "dev").secrets).not.toContain("CIRE_OPS_EMAIL");
+  test("SI2: cire-api may hold the operator's alert address on both tiers, and needs it on neither", () => {
+    for (const tier of TIERS) {
+      expect(tierSecrets("cire-api", tier).optional).toContain("CIRE_OPS_EMAIL");
+      expect(tierSecrets("cire-api", tier).secrets).not.toContain("CIRE_OPS_EMAIL");
+    }
+  });
+
+  test("cire-api needs the Resend key on dev; production deploys without it, and keeps it once set", () => {
+    expect(tierSecrets("cire-api", "dev").secrets).toContain("RESEND_API_KEY");
+    expect(tierSecrets("cire-api", "production").secrets).not.toContain("RESEND_API_KEY");
+    expect(tierSecrets("cire-api", "production").optional).toContain("RESEND_API_KEY");
   });
 
   test("a release refuses cire-api while an operator's erasure secret is left on it, which no tier needs", () => {
@@ -261,7 +268,7 @@ describe("secret inventory", () => {
     }
   });
 
-  test("cire-api keeps the guest link key on both tiers once set and needs it on neither, and no other Worker holds it", () => {
+  test("cire-api needs the guest link key on dev, keeps it on production once set, and no other Worker holds it", () => {
     const name = "CIRE_GUEST_LINK_SECRET";
     expect(reads("cire/api/src", name)).toBe(true);
     const entry = read("cire/api/src/worker-app.ts")
@@ -274,7 +281,7 @@ describe("secret inventory", () => {
         tier,
         optional: row.optional.includes(name),
         required: row.secrets.includes(name),
-      }).toEqual({ tier, optional: true, required: false });
+      }).toEqual({ tier, optional: tier === "production", required: tier === "dev" });
       for (const worker of ["osn-api", "zap-api", "cire-invites"] as const) {
         const other = tierSecrets(worker, tier);
         expect({

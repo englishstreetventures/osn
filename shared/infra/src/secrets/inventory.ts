@@ -153,16 +153,18 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         secrets: [
           "CIRE_API_ARC_KEY_ID",
           "CIRE_API_ARC_PRIVATE_KEY",
+          "CIRE_GUEST_LINK_SECRET",
           "CIRE_OIDC_CLIENT_SECRET",
           "CIRE_OWNER_NOTICE_MARK_SECRET",
           "OSN_ARC_KID_SECRET",
+          "RESEND_API_KEY",
           "STRIPE_SECRET_KEY",
           "STRIPE_WEBHOOK_SECRET",
         ],
         optional: [
-          "CIRE_GUEST_LINK_SECRET",
           "CIRE_INTERNAL_REVOKE_SECRET",
           "CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS",
+          "CIRE_OPS_EMAIL",
           "STRIPE_CONNECT_CLIENT_ID",
         ],
         forbidden: [
@@ -191,6 +193,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "CIRE_INTERNAL_REVOKE_SECRET",
           "CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS",
           "CIRE_OPS_EMAIL",
+          "RESEND_API_KEY",
         ],
         forbidden: [
           "BILLING_HTTP_URL",
@@ -268,6 +271,8 @@ export const SHARED_SECRET_VALUES: readonly {
     name: "OSN_ARC_KID_SECRET",
     workers: ["cire-api", "osn-api", "zap-api"],
   },
+  { tier: "dev", name: "RESEND_API_KEY", workers: ["cire-api", "osn-api"] },
+  { tier: "production", name: "RESEND_API_KEY", workers: ["cire-api", "osn-api"] },
 ];
 
 /**

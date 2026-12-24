@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { DAILY_CRON, HAND_BACK_CRON } from "../src/lib/crons";
+import { DAILY_CRON, HOURLY_CRON } from "../src/lib/crons";
 
 interface RateLimit {
   name: string;
@@ -58,6 +58,6 @@ describe("wrangler.toml — cron triggers", () => {
     ["the top level", config as unknown as { triggers?: { crons?: string[] } }],
     ["env.production", config.env.production as unknown as { triggers?: { crons?: string[] } }],
   ])("%s declares the daily run and the hand-back, as `scheduled` reads them", (_label, tier) => {
-    expect(crons(tier)).toEqual([DAILY_CRON, HAND_BACK_CRON]);
+    expect(crons(tier)).toEqual([DAILY_CRON, HOURLY_CRON]);
   });
 });

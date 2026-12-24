@@ -16,6 +16,7 @@ const RULE_ABIDING: Readonly<Record<string, string>> = {
   STRIPE_BILLING_WEBHOOK_SECRET: "whsec_value-of-STRIPE_BILLING_WEBHOOK_SECRET",
   DEV_LOGIN_SECRET: "value-of-DEV_LOGIN_SECRET-32-characters-or-more",
   INTERNAL_SERVICE_SECRET: "value-of-INTERNAL_SERVICE_SECRET-32-characters",
+  CIRE_GUEST_LINK_SECRET: "value-of-CIRE_GUEST_LINK_SECRET-32-characters",
   OSN_ARC_KID_SECRET: "value-of-OSN_ARC_KID_SECRET-32-characters-or-more",
 };
 
@@ -249,11 +250,13 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
     ).toBe("s3cr3t".padEnd(32, "x"));
   });
 
-  test("CIRE_GUEST_LINK_SECRET is optional for cire-api on dev, refused under 32 characters when set, and taken at 32", () => {
+  test("CIRE_GUEST_LINK_SECRET is refused unset or under 32 characters for cire-api on dev, and taken at 32", () => {
     const name = "CIRE_GUEST_LINK_SECRET";
     const unset: Record<string, string> = { ...envFor("cire-api", "dev") };
     delete unset[name];
-    expect(requireSecrets({ worker: "cire-api", stage: "dev", env: unset })[name]).toBeUndefined();
+    expect(
+      thrown(() => requireSecrets({ worker: "cire-api", stage: "dev", env: unset })),
+    ).toMatchObject({ missing: [name] });
     const short = "s3cr3t".padEnd(31, "x");
     const error = thrown(() =>
       requireSecrets({
@@ -267,7 +270,7 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
     expect((error as Error).message).not.toContain(short);
     const long = { ...envFor("cire-api", "dev"), [name]: "s3cr3t".padEnd(32, "x") };
     expect(
-      Redacted.value(requireSecrets({ worker: "cire-api", stage: "dev", env: long })[name]!),
+      Redacted.value(requireSecrets({ worker: "cire-api", stage: "dev", env: long })[name]),
     ).toBe("s3cr3t".padEnd(32, "x"));
   });
 

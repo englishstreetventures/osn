@@ -97,6 +97,11 @@ export function toBindings(
           ];
         case "images":
           return [name, Cloudflare.Images.Images(name)];
+        case "send-email":
+          return [
+            name,
+            Cloudflare.Email.SendEmail(name, { allowedSenderAddresses: [binding.from] }),
+          ];
         case "durable-object":
           return [name, Cloudflare.DurableObject(binding.className)];
         case "service": {
