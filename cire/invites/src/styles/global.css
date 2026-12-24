@@ -418,14 +418,14 @@
   --animate-panel-from-end: panel-from-end var(--dur-base) var(--ease-out);
 
   /* Content caps, in real pixels rather than on the spacing scale.
-     This app steps its root font-size 16px → 17px at 1024px (the `@media`
+     This app steps its root font-size up by 6.25% at 1024px (the `@media`
      block further down), so every rem grows at once on desktop. A cap written
      in rem grows with it; these must not, because each bounds a column
      against the viewport rather than against the text inside it — `max-w-135`
      and `max-w-column-lg` agree at 540px on a phone and differ by 34px on a
-     laptop. A measure that should track the type scale belongs on the
-     contract's `max-w-ui-*` instead, which is what the gift-registry columns
-     use. */
+     laptop, at a browser's default text size. A measure that should track the
+     type scale belongs on the contract's `max-w-ui-*` instead, which is what
+     the gift-registry columns use. */
   --container-column-2xs: 360px;
   --container-column-xs: 400px;
   --container-column-sm: 420px;
@@ -613,15 +613,17 @@
   html {
     /* The invite's whole type scale is written in rem — every `text-[0.82rem]`
        and every `clamp()` heading curve — so the root size is the one lever
-       that lifts all of it at once. On a laptop or larger the 16px base leaves
-       the body copy noticeably small against the generous column widths, so
-       give it one gentle step up. Rem-based Tailwind spacing rides along, which
-       is what keeps the lift from crowding the text.
+       that lifts all of it at once. It is a share of the browser's own text
+       size, so a guest who has chosen larger text gets it here. On a laptop or
+       larger that base, 16px by default, leaves the body copy noticeably small
+       against the generous column widths, so give it one gentle step up.
+       Rem-based Tailwind spacing rides along, which is what keeps the lift from
+       crowding the text.
 
        Breakpoints are unaffected: `rem` inside a media query resolves against
        the root element's INITIAL font size, not the declared one, so Tailwind's
        `md:` / `lg:` variants stay exactly where they were. */
-    font-size: 16px;
+    font-size: 100%;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     /* Paired with the same rule on <body>. `clip` rather than `hidden`: `hidden`
@@ -631,12 +633,12 @@
     overflow-x: clip;
   }
 
-  /* Desktop only — phones already fill their column at 16px, and the same step
-     there would cost line breaks, not gain readability. Stated in px rather
-     than rem so the query cannot chase the size it is setting. */
+  /* Desktop only — phones already fill their column, and the same step there
+     would cost line breaks, not gain readability. Stated in px rather than rem
+     so the query cannot chase the size it is setting. */
   @media (min-width: 1024px) {
     html {
-      font-size: 17px;
+      font-size: 106.25%;
     }
   }
 

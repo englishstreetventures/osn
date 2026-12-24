@@ -6,18 +6,18 @@ import { describe, expect, it } from "vitest";
 const CSS = readFileSync(join(import.meta.dirname, "../../src/styles/global.css"), "utf8");
 
 describe("root type scale", () => {
-  it("keeps the 16px base every rem in the invite is measured against", () => {
-    expect(CSS).toMatch(/html\s*\{[^}]*font-size:\s*16px/);
+  it("keeps the browser's own text size as the base every rem in the invite is measured against", () => {
+    expect(CSS).toMatch(/html\s*\{[^}]*font-size:\s*100%/);
   });
 
   it("steps the root size up on desktop", () => {
     const step = CSS.match(
-      /@media\s*\(min-width:\s*(\d+)px\)\s*\{\s*html\s*\{\s*font-size:\s*(\d+)px/,
+      /@media\s*\(min-width:\s*(\d+)px\)\s*\{\s*html\s*\{\s*font-size:\s*([\d.]+)%/,
     );
     expect(step).not.toBeNull();
     const [, breakpoint, size] = step!;
     expect(Number(breakpoint)).toBeGreaterThanOrEqual(1024);
-    expect(Number(size)).toBeGreaterThan(16);
+    expect(Number(size)).toBeGreaterThan(100);
   });
 
   it("states the desktop breakpoint in px, never rem", () => {

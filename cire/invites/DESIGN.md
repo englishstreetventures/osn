@@ -85,8 +85,10 @@ an already-loaded face or a system stack, so no choice adds a font download.
   once.
 - **Weights.** Cormorant loads 300, 400, 600 and 700; Lato 300, 400 and 700. A
   boxed label's medium weight draws Lato's 400.
-- **The root is 16px, and 17px from 1024px.** The type is in rem, so the one
-  step lifts it all at a desk.
+- **The root is the browser's text size, and 106.25% of it from 1024px**: 16px,
+  then 17px, unless the guest has chosen another size. The type is in rem, so
+  the one step lifts it all at a desk, and a guest's own size lifts it
+  everywhere.
 - **Shared components take the contract steps**, `--ui-text-xs` (0.72rem) to
   `--ui-text-2xl` (2.5rem), the same seven as the portals.
 - **The couple's typography options** — heading size, weight and style, body

@@ -129,7 +129,9 @@ segmented control in both portals is (host §7): one 28px track, a frosted
 highlight that glides on `--dur-slow`, its place on `--ease-glide` and its
 size on `--ease-out` (320ms on touch, 200ms at a desk; the owner's choice,
 host §4), sentence-case labels, the chosen one in readable gold at medium
-weight.
+weight. It scrolls sideways inside its place in the top bar when the two labels
+do not fit, as on a phone with its text at 200%, and the bar takes closer gaps
+and gutters in a frame under 15rem, so the account menu stays on the screen.
 
 Nor is the strip an ARIA `tablist` (`semantics="current"`). The tab pattern promises a panel that is a
 sibling of the strip plus roving arrow-key focus, and neither is true — these

@@ -64,11 +64,11 @@ export default function TopBar(props: {
 
   return (
     <header class="border-border bg-bg/95 sticky top-0 z-30 border-b backdrop-blur-md">
-      <div class="page-frame flex h-[calc(var(--chrome-h)-1px)] items-center gap-2">
+      <div class="page-frame flex h-[calc(var(--chrome-h)-1px)] items-center gap-2 @max-[15rem]/frame:gap-1 @max-[15rem]/frame:px-2">
         <Wordmark label="Cire — all weddings" onClick={() => props.onAll()} />
 
         <Show when={props.wedding || props.sectionLabel}>
-          <span aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
+          <span aria-hidden="true" class="bg-border h-5 w-px shrink-0 @max-[15rem]/frame:hidden" />
         </Show>
 
         <Show
@@ -102,7 +102,7 @@ export default function TopBar(props: {
           )}
         </Show>
 
-        <div class="ml-auto flex shrink-0 items-center gap-2">
+        <div class="ml-auto flex shrink-0 items-center gap-2 @max-[15rem]/frame:gap-1">
           <button
             type="button"
             aria-label="Search and jump to"

@@ -147,6 +147,39 @@ async function navRowFits(page: Page): Promise<boolean> {
   return lines === 1 && brand.x + brand.width < action.x && end <= page.viewportSize()!.width;
 }
 
+const BESIDE_THE_PAGE = ".sr-only, .vine-layer, [data-fan]:not([data-fan='centre']), script, style";
+
+async function browserTextSize(page: Page, px: number): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  await session.send("Page.setFontSizes", { fontSizes: { standard: px } });
+}
+
+async function pastTheScreen(page: Page): Promise<string[]> {
+  return page.evaluate(async (beside) => {
+    await document.fonts.ready;
+    const screen = document.documentElement.clientWidth;
+    const outside = (box: DOMRect) =>
+      box.width > 0 && box.height > 0 && (box.left < -0.5 || box.right > screen + 0.5);
+    const nameOf = (el: Element) => {
+      const place = el.closest("[data-step], [data-state], section, nav, footer");
+      const id = place?.getAttribute("data-step") ?? place?.getAttribute("data-state");
+      return `${id ?? place?.id ?? ""} ${el.localName}.${el.classList[0] ?? ""}`.trim();
+    };
+    const found = new Set<string>();
+    for (const el of document.querySelectorAll("body *")) {
+      if (el.closest(beside)) continue;
+      const text = document.createRange();
+      const words = [...el.childNodes].flatMap((node) => {
+        if (node.nodeType !== Node.TEXT_NODE) return [];
+        text.selectNodeContents(node);
+        return Array.from(text.getClientRects());
+      });
+      if ([el.getBoundingClientRect(), ...words].some(outside)) found.add(nameOf(el));
+    }
+    return [...found];
+  }, BESIDE_THE_PAGE);
+}
+
 async function readyForScreenshot(page: Page): Promise<void> {
   await page.evaluate(() => {
     for (const el of document.querySelectorAll("[data-reveal]"))
@@ -748,6 +781,31 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
         }),
     );
   });
+
+  await flow.step(
+    "read the page on a 320 px screen, at the browser's text size and twice it",
+    async () => {
+      await page.setViewportSize({ width: 320, height: 640 });
+      for (const [size, rootSize] of [
+        ["100%", 16],
+        ["200%", 32],
+      ] as const) {
+        await browserTextSize(page, rootSize);
+        await page.goto(HOME);
+        flow.check(
+          `at 320 px with the browser's text at ${size} the page's root size follows it`,
+          `${rootSize}px`,
+          await page.locator("html").evaluate((html) => getComputedStyle(html).fontSize),
+        );
+        flow.check(
+          `at 320 px with the browser's text at ${size} no element ends past the screen`,
+          "",
+          (await pastTheScreen(page)).join(", "),
+        );
+      }
+      await browserTextSize(page, 16);
+    },
+  );
 
   await flow.step("screenshot the page, each hero state and each journey tab", async () => {
     mkdirSync(SHOTS, { recursive: true });

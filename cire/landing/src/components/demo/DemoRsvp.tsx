@@ -70,7 +70,7 @@ export function DemoRsvp() {
         </Eyebrow>
       </div>
 
-      <div class="px-6 py-10 text-center md:px-10">
+      <div class="px-6 py-10 text-center max-[15rem]:px-2 md:px-10">
         <Eyebrow class="mb-3">Together with their families</Eyebrow>
         <h3 class="font-display text-text leading-ui-none mb-2 text-[clamp(2rem,6vw,2.75rem)] font-light italic">
           Amara &amp; Sam

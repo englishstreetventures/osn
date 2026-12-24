@@ -31,6 +31,7 @@ import type { InAppLink } from "../lib/link-click";
 import { isModuleLocked, moduleDef } from "../lib/module-nav";
 import { railCard } from "../lib/rail-card";
 import { railCounts } from "../lib/rail-counts";
+import { rootFontPx } from "../lib/root-font";
 import {
   ensureReplies,
   rsvpsAccessor,
@@ -250,7 +251,7 @@ const MODULE_SUB_TABS: ModuleSubTabs = {
   ],
 };
 
-const ICON_TABS_BELOW_PX = 36 * 16;
+const ICON_TABS_BELOW_REM = 36;
 
 const EVENTS_EDITORS: ReadonlySet<string> = new Set(["events:edit", "guests:edit"]);
 
@@ -460,7 +461,7 @@ export default function ModuleShell(props: ModuleShellProps) {
   });
   const iconTabs = () => {
     const width = panelWidth();
-    return width !== null && width < ICON_TABS_BELOW_PX;
+    return width !== null && width < ICON_TABS_BELOW_REM * rootFontPx();
   };
 
   const [endMount, setEndMount] = createSignal<HTMLElement | undefined>(undefined, {

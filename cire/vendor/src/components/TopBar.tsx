@@ -81,7 +81,7 @@ export default function TopBar(props: {
 
   return (
     <header class="border-border bg-bg/95 sticky top-0 z-30 border-b backdrop-blur-md">
-      <div class="page-frame flex h-14 items-center gap-2 @2xl/frame:h-16">
+      <div class="page-frame flex h-14 items-center gap-2 @max-[15rem]/frame:gap-1 @max-[15rem]/frame:px-2 @2xl/frame:h-16">
         <Wordmark label="Cire — your listings" onClick={() => props.onHome()} />
 
         <span aria-hidden="true" class="bg-border hidden h-5 w-px shrink-0 @md/frame:block" />

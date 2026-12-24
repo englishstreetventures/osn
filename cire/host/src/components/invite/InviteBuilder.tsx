@@ -47,6 +47,7 @@ import type { ImageCrop } from "../../lib/image-crop";
 import { faqState, footerState, heroState, storyState } from "../../lib/invite-emptiness";
 import { patchInviteFaqs, refuseInvite, setFreshInvite } from "../../lib/invite-store";
 import { CIRE_WEB_URL } from "../../lib/osn";
+import { rootFontPx } from "../../lib/root-font";
 import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../../lib/save-bar";
 import { haptic } from "../../lib/touch-feedback";
 import { registerUnsavedGuard } from "../../lib/unsaved-guard";
@@ -144,12 +145,6 @@ const PHONE_REM = 30;
 const SAME_ROW_REM = 58;
 
 type PreviewLayer = "unknown" | "narrow" | "wide";
-
-function rootFontPx(): number {
-  if (typeof document === "undefined") return 16;
-  const size = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-  return Number.isFinite(size) && size > 0 ? size : 16;
-}
 
 const CONTENT_SECTIONS = [
   { id: "invite-hero", label: "Hero" },

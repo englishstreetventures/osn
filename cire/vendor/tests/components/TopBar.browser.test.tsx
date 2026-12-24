@@ -6,6 +6,7 @@ import { page } from "vitest/browser";
 import "../../src/styles/global.css";
 
 import TopBar from "../../src/components/TopBar";
+import { setBrowserText } from "../test-support/browser-text";
 import { useFallbackFonts } from "../test-support/fonts";
 
 const SESSION = {
@@ -124,6 +125,27 @@ describe("the vendor top bar", () => {
       expect(trigger.getBoundingClientRect().right).toBeLessThanOrEqual(width);
     });
   }
+
+  it("keeps the account menu on a 390px screen, and both views in reach, at a 32px text size", async () => {
+    await page.viewport(390, 700);
+    await setBrowserText(32);
+    try {
+      await expect.poll(() => getComputedStyle(document.documentElement).fontSize).toBe("32px");
+      useFallbackFonts();
+      mountBar();
+      await document.fonts.ready;
+      const row = screen.getByRole("button", { name: "Cire — your listings" }).parentElement!;
+      expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+      const trigger = screen.getByRole("button", { name: "Account menu" }).getBoundingClientRect();
+      expect(trigger.right).toBeLessThanOrEqual(390);
+      const enquiries = screen.getByRole("button", { name: "Enquiries" });
+      enquiries.scrollIntoView({ inline: "nearest" });
+      expect(enquiries.getBoundingClientRect().right).toBeLessThanOrEqual(trigger.left);
+      expect(document.scrollingElement!.scrollLeft).toBe(0);
+    } finally {
+      await setBrowserText(16);
+    }
+  });
 });
 
 describe("the vendor top bar's words, over what scrolls beneath it", () => {

@@ -80,6 +80,15 @@ behind it).
   where scrollbars are classic they disagree by the root's scrollbar gutter. Accepted; do not assume
   `page-frame` is context-free.
 
+- **The portal follows the browser's text size.** `html` is `font-size: 100%`,
+  16px by default, and every named container's rem steps with it, so larger text
+  brings the narrow layouts sooner. Code that compares a measured width with a
+  layout's rem reads the root's size from `rootFontPx()` (`src/lib/root-font.ts`),
+  never 16. In a frame under 15rem, a phone with its text at 200%, the top
+  bar drops its divider and tightens its gaps and gutters, so the account menu
+  stays on the screen. In a frame under 24rem the invite editor's section cards
+  shrink to their column (`SectionCard`).
+
 100rem is a judgement, not a law: far enough that a widescreen gets the rail, a
 wide panel and the builder's live preview at once; short enough that a guest
 table row is still scannable in one sweep.

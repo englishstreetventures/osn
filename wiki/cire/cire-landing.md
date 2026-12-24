@@ -59,6 +59,21 @@ same media query itself. `html` sets `color-scheme: dark`, so the browser's own
 controls and scrollbars match the one dark palette, and `scroll-padding-top:
 5rem`, so an in-page link or a focused control lands below the fixed masthead.
 
+**The page follows the browser's text size.** `html` is `font-size: 100%`, 16px
+by default, and the sections' breakpoints are in rem, so a visitor with larger
+text gets the narrow layout on a wider screen instead of a squeezed wide one. Four rules
+hold the page inside a 320px screen at twice the default size:
+
+- a display heading takes the smaller of its own size and 15–16% of the screen's
+  width (`min(clamp(…), 16vw)`), which no screen of 320px or more reaches at the
+  default size;
+- a phone drawing is never wider than the screen less 3rem (`--phone-w`);
+- a query at `15rem` takes padding off the calls to action, the plans, the demo
+  and the journey's dashboard. No phone meets it at the default size: it is a
+  320 or 390px screen with its text at 200%;
+- rows of equal cells (the journey's frames, tables and tally) are
+  `auto-fit` grids whose cells drop to a new row.
+
 **Macrostructure: "The invitation is the page"** (owner, 2026-10-29). The first
 screen is a finished invitation, and the page sells the product by showing it
 from both sides: what a guest holds, and what the couple run it from. Display
@@ -163,7 +178,7 @@ hairline + blurred wash once scrolled (toggled by an `IntersectionObserver`
 sentinel, no per-frame scroll handler). The monogram is 2.75rem high and the
 lettering 1.625rem, 0.3125rem apart, the brand sheet's own spacing. Both show at
 every screen wider than 288px; a row of 15rem or less, as a phone with its text at
-200% has, draws the monogram alone, so the action stays on the screen. The drawings are `@cire/ui`'s brand files, set inline with
+200% has, draws the monogram alone and sets the action on closer lines, so the action stays on the screen. The drawings are `@cire/ui`'s brand files, set inline with
 `set:html` and `aria-hidden`; their link is named "Cire Weddings", the words they
 draw. The `cire-landing-home` flow holds the marks' heights and gold, and the
 row at 390 and 320px. `public/favicon.svg` is written by
@@ -198,6 +213,10 @@ move between them as between any radios.
   Inactive ones are `opacity: 0; visibility: hidden`; the change is a 0.45s
   opacity and 0.5rem rise, and `transition: none` under reduced motion.
 - **Chips are at least 44px tall**, and at 390px the four fit on one row.
+- **The journey's tabs wrap.** They stand on one row at 390px and on two at
+  320px, and take more rows as the text grows. A strip that scrolled would hide
+  the last tabs, and with no script the arrow keys could choose a tab that is out
+  of sight.
 
 ## Product views
 
@@ -249,9 +268,9 @@ the page.
 
 | Width | Middle phone | Neighbours | Outer pair |
 |---|---|---|---|
-| < 640px | 10rem × 20rem | scale 0.82, ±62%, leaning in 5°, opacity 0.55 | not drawn |
-| 640–1023px | 12.5rem wide | scale 0.84, ±66%, fanning out 5°, opacity 0.6 | scale 0.7, ±118%, 9°, opacity 0.35 |
-| ≥ 1024px | 13.5rem wide | scale 0.86, ±72%, 6° | scale 0.72, ±132%, 10° |
+| < 40rem | 10rem × 20rem, or the screen less 3rem | scale 0.82, ±62%, leaning in 5°, opacity 0.55 | not drawn |
+| 40–64rem | 12.5rem wide | scale 0.84, ±66%, fanning out 5°, opacity 0.6 | scale 0.7, ±118%, 9°, opacity 0.35 |
+| ≥ 64rem | 13.5rem wide | scale 0.86, ±72%, 6° | scale 0.72, ±132%, 10° |
 
 At 390 × 844 the primary call to action sits above the fold and the middle
 phone inside the screen; the flow checks both. The fan opens once on arrival
@@ -565,8 +584,9 @@ platform is a product decision, not a migration — see [[cire]].
   sending nothing; the journey tabs; the plans' prices and caps, and the FAQ
   giving each plan the same; the craft photo loading from the site's own
   origin, and having a pixel for each one drawn; the page with JavaScript off, once as it loads and once with each
-  stylesheet arriving last, and under reduced motion; and the layout
-  at 390 and 768 px. It never loads the portal, whose API calls would make
+  stylesheet arriving last, and under reduced motion; the layout
+  at 390 and 768 px; and, on a 320 px screen, that nothing ends past the screen's
+  edge at the browser's text size and at twice it. It never loads the portal, whose API calls would make
   `results.json` differ between runs: Enter in the claim field lands on a page
   the flow serves at the portal's address. The portal's half is
   `cire-checklist-starter`'s ([[cire-organiser#Arriving from the marketing site]]).

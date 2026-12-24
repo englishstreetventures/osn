@@ -144,7 +144,7 @@ const STATES = [
   .hero__title {
     margin: 0;
     color: var(--color-text);
-    font-size: clamp(2.6rem, 6.4vw, 4.4rem);
+    font-size: min(clamp(2.6rem, 6.4vw, 4.4rem), 16vw);
     line-height: 1.05;
     text-wrap: balance;
   }
@@ -166,7 +166,7 @@ const STATES = [
     margin-top: 1.75rem;
   }
 
-  @media (min-width: 640px) {
+  @media (min-width: 40rem) {
     .hero {
       padding-top: 6.5rem;
     }
@@ -220,7 +220,7 @@ const STATES = [
   }
 
   .fan {
-    --phone-w: 10rem;
+    --phone-w: min(10rem, 100vw - 3rem);
     position: relative;
     display: grid;
     justify-items: center;
@@ -262,7 +262,7 @@ const STATES = [
     z-index: 1;
   }
 
-  @media (min-width: 640px) {
+  @media (min-width: 40rem) {
     .fan {
       --phone-w: 12.5rem;
     }
@@ -298,7 +298,7 @@ const STATES = [
     }
   }
 
-  @media (min-width: 1024px) {
+  @media (min-width: 64rem) {
     .fan {
       --phone-w: 13.5rem;
     }
@@ -439,7 +439,7 @@ const STATES = [
     color: var(--color-text);
   }
 
-  @media (min-width: 640px) {
+  @media (min-width: 40rem) {
     .chip {
       padding: 0 1.15rem;
       font-size: 0.74rem;
