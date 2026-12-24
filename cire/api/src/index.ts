@@ -13,6 +13,7 @@ import { claimReviewAlertTarget, sendClaimReviewAlert } from "./lib/claim-review
 import { cronRunOf } from "./lib/crons";
 import { setExecutionCtx } from "./lib/execution-ctx";
 import { sendGiftSummaryEmails } from "./lib/gift-summary-email";
+import { guestLinkKeysFor } from "./lib/guest-comms-links";
 import { organiserOriginFrom } from "./lib/organiser-origin";
 import { createOwnerNotices } from "./lib/owner-notice-email";
 import { sendReconcileAlert, type OperatorReconcileAlert } from "./lib/reconcile-alert-email";
@@ -214,7 +215,7 @@ const handler: ExportedHandler<Env> = {
       }
       const { config } = resendEmailConfig(env, isDeployedTier(env));
       const mail = savedAddressMailFrom({
-        guestLinkSecret: env.CIRE_GUEST_LINK_SECRET,
+        linkKeys: guestLinkKeysFor(env.CIRE_GUEST_LINK_SECRET),
         apiOrigin: env.CIRE_API_ORIGIN,
         webOrigin,
         emailLayer: workerEmailLayer(config, isDeployedTier(env)),

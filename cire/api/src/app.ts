@@ -897,8 +897,9 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     organiserEmail: organiserEmailLookup,
   });
 
+  const linkKeys = guestLinkKeysFor(guestLinkSecret);
   const savedAddressMail = savedAddressMailFrom({
-    guestLinkSecret,
+    linkKeys,
     apiOrigin,
     webOrigin,
     emailLayer: guestEmailLayer ?? vendorEmailLayer,
@@ -1019,7 +1020,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     )
     .use(
       createGuestCommsLinkRoutes(db, {
-        keys: guestLinkKeysFor(guestLinkSecret),
+        keys: linkKeys,
         limiter: guestCommsLinkLimiter,
         deletionRecords,
       }),

@@ -4,7 +4,7 @@ import { Temporal } from "@shared/temporal";
 import { Cause, type Duration, Effect, Exit, type Layer, Option } from "effect";
 
 import { commitBatchResults, DbService, dbQuery } from "../db";
-import { guestLinkKeysFor, mailboxTag } from "../lib/guest-comms-links";
+import { mailboxTag } from "../lib/guest-comms-links";
 import {
   alertGuestMailFailing,
   type OpsAlertChannel,
@@ -250,21 +250,20 @@ export type SavedAddressMail = ReturnType<typeof createSavedAddressMail>;
 
 /** The service from a deployment's settings, for the app and the hourly run alike. */
 export const savedAddressMailFrom = ({
-  guestLinkSecret,
+  linkKeys,
   apiOrigin,
   webOrigin,
   ...rest
 }: Omit<SavedAddressMailOptions, "links"> & {
-  readonly guestLinkSecret: string | null | undefined;
+  readonly linkKeys: GuestCommsLinks["keys"] | null;
   readonly apiOrigin: string | undefined;
 }): SavedAddressMail => {
-  const keys = guestLinkKeysFor(guestLinkSecret ?? null);
   const links =
-    keys === null || !apiOrigin
+    linkKeys === null || !apiOrigin
       ? null
       : {
           apiOrigin: apiOrigin.replace(/\/+$/, ""),
-          keys,
+          keys: linkKeys,
           privacyNoticeUrl: `${webOrigin.replace(/\/+$/, "")}/privacy`,
         };
   return createSavedAddressMail({ ...rest, webOrigin, links });

@@ -6,8 +6,8 @@ import {
   guestAccountLinks,
   guestCommsLog,
   guests,
-  weddings,
   ownerNoticeBudget,
+  weddings,
 } from "@cire/db";
 import {
   type DeletionRecordStore,

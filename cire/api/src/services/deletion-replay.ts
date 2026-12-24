@@ -1316,7 +1316,7 @@ const signOutQuery = <A>(query: () => A | Promise<A>) =>
 
 const signIns = ne(sessionKind, "osr_");
 
-const signOut = (dryRun: boolean, clearAddresses: boolean) =>
+const signOut = (dryRun: boolean, call: "first" | "last") =>
   Effect.gen(function* () {
     const db = yield* DbService;
     if (dryRun) {
@@ -1334,7 +1334,7 @@ const signOut = (dryRun: boolean, clearAddresses: boolean) =>
     const statements: BatchItem<"sqlite">[] = [
       db.delete(organiserSessions).where(signIns),
       db.delete(householdSessions),
-      clearAddresses
+      call === "last"
         ? db
             .update(guestAccountLinks)
             .set({ accountEmail: null })
@@ -1345,12 +1345,12 @@ const signOut = (dryRun: boolean, clearAddresses: boolean) =>
     return {
       sessionsEnded: rowsChanged(results[0]),
       householdSessionsEnded: rowsChanged(results[1]),
-      accountEmailsCleared: clearAddresses ? rowsChanged(results[2]) : 0,
+      accountEmailsCleared: call === "last" ? rowsChanged(results[2]) : 0,
     };
   }).pipe(
     Effect.tap((counts) => Effect.annotateCurrentSpan({ ...counts })),
     Effect.withSpan("cire.deletion_replay.sign_out", {
-      attributes: { dry_run: dryRun, clear_addresses: clearAddresses },
+      attributes: { dry_run: dryRun, clear_addresses: call === "last" },
     }),
   );
 
@@ -1395,7 +1395,7 @@ const cireReplay = (
       Effect.gen(function* () {
         const stop = yield* readSweepStop(input.bucket);
         if (!dryRun && stop === null) return yield* Effect.fail(new SweepsNotStopped());
-        const signedOut = firstCall ? yield* signOut(dryRun, false) : NOT_SIGNED_OUT;
+        const signedOut = firstCall ? yield* signOut(dryRun, "first") : NOT_SIGNED_OUT;
         let holdsPlaced: number | null = null;
         if (firstCall || !dryRun) {
           holdsPlaced = yield* placeWeddingHolds(input.sinceMs, input.untilMs, dryRun);
@@ -1410,7 +1410,7 @@ const cireReplay = (
     after: ({ finished }) =>
       finished
         ? Effect.gen(function* () {
-            const signedOut = yield* signOut(false, true);
+            const signedOut = yield* signOut(false, "last");
             const holds = yield* writeHolds(input.bucket, input.nowMs);
             return { ...holds, signedOut };
           })

@@ -327,13 +327,14 @@ export const guestMailWaiting = sqliteTable(
 
 /**
  * The emails a wedding has sent one mailbox to ask whether an address it
- * unsubscribed may be emailed again, which bound the next: one every 7 days, 3
- * in all, until a guest saves an address of that mailbox or links an account
- * that has one. `mailbox_hash` is the hash an `unsubscribed` row of the mailbox has
+ * unsubscribed may be emailed again, which bound the next: one every
+ * 7 days, or 24 hours after a guest's own save of the address, 3 in all, until a
+ * guest saves an address of that mailbox or links an account that has one. `mailbox_hash` is the hash an `unsubscribed` row of the mailbox has
  * in `email_suppressions`, taken over the address's mailbox form (`guestMailbox`
  * in `@cire/guest-email`: no `+tag` at a few named providers, and no dots at
- * Gmail), so one mailbox is counted once however its address is spelled there. `claim_id` names the batch that made the
- * latest ask, so only that batch gives it back when the email did not go.
+ * Gmail), so one mailbox is counted once however its address is spelled there.
+ * `claim_id` names the batch that made the latest ask, so only that batch gives it
+ * back when the email did not go.
  */
 export const emailConfirmationAsks = sqliteTable(
   "email_confirmation_asks",

@@ -57,7 +57,7 @@ describe("wrangler.toml — cron triggers", () => {
   it.each([
     ["the top level", config as unknown as { triggers?: { crons?: string[] } }],
     ["env.production", config.env.production as unknown as { triggers?: { crons?: string[] } }],
-  ])("%s declares the daily run and the hand-back, as `scheduled` reads them", (_label, tier) => {
+  ])("%s declares the daily run and the hourly one, as `scheduled` reads them", (_label, tier) => {
     expect(crons(tier)).toEqual([DAILY_CRON, HOURLY_CRON]);
   });
 });
