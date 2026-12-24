@@ -8400,8 +8400,6 @@ describe("a guest's own save over real D1 (Miniflare)", () => {
         restoreStop: { bucket: undefined, deployed: false },
         alert: null,
       });
-    const runSave = <A, E>(effect: Effect.Effect<A, E, DbService>) =>
-      Effect.runPromise(effect.pipe(Effect.provideService(DbService, db)));
     const at = Temporal.Instant.from("2026-12-15T10:00:00Z");
     const limited = mailer(
       fakeKeyedEmail(
@@ -8414,8 +8412,8 @@ describe("a guest's own save over real D1 (Miniflare)", () => {
       ).layer,
     );
     const save = async () => {
-      const counting = await runSave(limited.counting(weddingId));
-      const { promised } = await runSave(
+      const counting = await run(limited.counting(weddingId));
+      const { promised } = await run(
         guestEmailService.setOwn(
           {
             guestId: "gst_own",
@@ -8432,12 +8430,12 @@ describe("a guest's own save over real D1 (Miniflare)", () => {
       return promised;
     };
     const first = await save();
-    await runSave(limited.send(first!, at));
+    await run(limited.send(first!, at));
     expect(await db.select().from(guestMailWaiting)).toMatchObject([
       { guestId: "gst_own", unsureSince: null },
     ]);
     const { calls, layer } = fakeKeyedEmail();
-    await runSave(mailer(layer).drain(at.add({ hours: 1 })));
+    await run(mailer(layer).drain(at.add({ hours: 1 })));
     expect(calls.map((c) => c.inputs.map((input) => input.to))).toEqual([["own@example.test"]]);
     expect(await db.select().from(guestMailWaiting)).toEqual([]);
     const counts = await db
