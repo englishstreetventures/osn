@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.47
+
+### Patch Changes
+
+- 890fe67: Start the invitation's hero photo at opacity 0, so nothing of it shows before it has loaded.
+
 ## 0.3.46
 
 ### Patch Changes

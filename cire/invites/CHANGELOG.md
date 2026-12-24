@@ -1,5 +1,11 @@
 # @cire/invites
 
+## 0.44.4
+
+### Patch Changes
+
+- 890fe67: Start the invitation's hero photo at opacity 0, so nothing of it shows before it has loaded.
+
 ## 0.44.3
 
 ### Patch Changes
