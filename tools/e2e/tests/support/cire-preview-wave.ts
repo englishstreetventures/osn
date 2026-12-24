@@ -64,6 +64,7 @@ async function houseRingInside(target: Locator): Promise<boolean> {
     return (
       el.matches(":focus-visible") &&
       style.outlineStyle === "solid" &&
+      style.outlineWidth === "2px" &&
       Number.parseFloat(style.outlineOffset) < 0
     );
   });

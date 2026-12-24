@@ -375,10 +375,12 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     await reloadTab();
     await expect(sheetWait).toBeVisible();
   });
+  const sheetNumberAfterReload = await waitingScreenNumber(page);
+  expect.soft(sheetNumberAfterReload, "the number on the reloaded step-up wait").toBe(sheetNumber);
   flow.check(
     "the step-up's wait is back, with its number",
     true,
-    (await waitingScreenNumber(page)) === sheetNumber,
+    sheetNumberAfterReload === sheetNumber,
   );
 
   await flow.step("phone: type the step-up's number", async () => {
