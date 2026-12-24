@@ -250,7 +250,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | shared 239550 B; largest frame 14412 B | shared 239150 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
-| cire/host | static | 736095 B | 736095 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, the import's preview, the Checklist by due date, text that follows the browser's own size, and the crop editor's text and the fit that follows its frame's size — see below, and the budgets file for what came between)* |
+| cire/host | static | 738375 B | 738375 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, the import's preview, the Checklist by due date, text that follows the browser's own size, and the crop editor's text and the fit that follows its frame's size, then the Answers page — see below, and the budgets file for what came between)* |
 | cire/vendor | static | 219027 B | 219027 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency, the sign-out request that outlives its page and the details a couple sends with an enquiry, then text that follows the browser's own size — see below, and the budgets file for what came between)* |
 | cire/landing | static | 75156 B | 75156 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks, `main`'s own changes since, the enquiry details' classes and text that follows the browser's own size — see below, and the budgets file for what came between)* |
 | musubi/landing | static | 35328 B | 35328 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
@@ -1324,6 +1324,19 @@ With the agent tools ([[cire-agent-tools]]) merged in, the total is 720092 B acr
 
 *Measured 2026-12-24 — `turbo build --filter=@cire/host --force`, on the merge of
 `main` at `4eea6abd7` with the Guests editor's scroll hold.*
+
+### The Answers page
+
+The page that shows what guests answered ([[cire-rsvp-questions#The page that shows them]])
+raises `cire/host` by 11891 B, from 726484 B to 738375 B across 152 files. The
+page is lazy, at 8193 B, and a visit that never opens it does not load it. The
+rest is its request and sections, the Download menu, and the reply form, now a
+chunk of its own because two pages open it. No dependency comes with it.
+
+*Measured 2026-12-25 — `bun run build` in `cire/host`, which ends with the
+guard's own total line, on `feat/cire-host-rsvp-answers` over `main` at
+`95e55b450`; the chunk with `gzip -6`. The increase is against the threshold
+before it; `main` was not built again.*
 
 ### The Budget's payments and details beside the list
 

@@ -186,9 +186,9 @@ Before any of these, a body that does not decode is 400, one over 256 KB is 413,
 
 ### The form a host records in
 
-It opens under the guest's row in the RSVPs table (`cire/host/src/components/RecordReplyForm.tsx`). What it shows and sends is decided in `cire/host/src/lib/record-reply.ts`, and `cire/host/src/lib/reply-editor.ts` reads and saves.
+It opens under the guest's row in the RSVPs table, or under their name on the Answers page ([[#The page that shows them]]) (`cire/host/src/components/RecordReplyForm.tsx`). What it shows and sends is decided in `cire/host/src/lib/record-reply.ts`, and `cire/host/src/lib/reply-editor.ts` reads and saves.
 
-- **It opens at once on the row's own reply, and the read follows.** A part the host has not touched takes what the read brings; a part they have touched keeps what they typed.
+- **From the table it opens at once on the row's own reply, and the read follows.** The Answers page holds no reply, so there the form is drawn once the read lands. A part the host has not touched takes what the read brings; a part they have touched keeps what they typed.
 - **Attending** shows the dietary needs, the guest's questions and, unless the guest is a plus-one, the household's. **Maybe** shows the dietary needs and no question, and says when the guest's own answers stay on file out of sight. **Declined** shows neither. On those two, a member's form still shows the household's answers the couple may see, in words, each with Clear.
 - **The organiser's one box** comes up when the save would store something new: an edited dietary need, or an answer given or changed. It always opens unticked, and a further new value unticks it. A clear needs no box.
 - **A save sends only what the host changed**, with the `basis` of the read.
@@ -340,6 +340,17 @@ The answers behind a maybe stay in the database, and the couple sees them again 
 | `needsReview` | Guests whose dish the couple has taken off the menu, by name |
 | `noChoice` | Guests who have not chosen, or whose reply holds no consent that covers answers, by name |
 
+### The page that shows them
+
+Guests → Answers (`cire/host/src/components/AnswersView.tsx`), at `#/w/<weddingId>/guests/answers/<eventId>`. An owner, editor or viewer reads it, at any tier. It takes its event from the same strip as RSVPs and Questions, and moving between the three keeps the event.
+
+- **The meal comes first**: each live dish with its count and who chose it, then who must choose again and who has not chosen. Together they add up to the guests coming. Every other question follows in the couple's order, and retired ones with an answer sit under "No longer asked".
+- **It reads the questions and the answers in two requests**, side by side. A change between the two leaves an answer to a question or a choice the other does not hold, so it reads both once more; when they still differ it shows what it has and says that answers are changing.
+- **An editor of a Gold wedding opens a waiting guest's reply in place**, from "Edit reply". The person keeps their place in the list until the form closes, whatever a newer read says, and the counts are read again after a save.
+- **The search matches names and households and never changes a count.**
+- **An owner downloads the three files below from one menu.** It says that a file holds every event, and that the first two stop at 4,000 rows.
+- Coming back to the tab reads the event again once the last read is old enough (`REPLIES_FOCUS_FRESH_MS`). A 403 or 404 takes every answer off the screen.
+
 ### The files
 
 Owners only, at any tier, so a couple who leaves Gold can still take their answers away. Each spends one of the shared ten exports a minute ([[cire-development#CSV exports]]) and is cut at 4,000 rows, with a log line when the cut bites.
@@ -396,6 +407,8 @@ Spans: `cire.rsvp_question.*` (one per write and the list), `cire.maintenance.sw
 | Its requests and the words of each refusal | `cire/host/src/lib/rsvp-questions-api.ts` |
 | Its lists, and the order of reads and writes | `cire/host/src/lib/question-lists.ts` |
 | The form a host records a reply in | `cire/host/src/components/RecordReplyForm.tsx`, `cire/host/src/lib/record-reply.ts`, `cire/host/src/lib/reply-editor.ts` |
+| The page that shows the answers | `cire/host/src/components/AnswersView.tsx`, with `AnswerReply.tsx` for the reply opened in it |
+| Its request, and how questions and answers become sections | `cire/host/src/lib/rsvp-answers-api.ts`, `cire/host/src/lib/answer-sections.ts` |
 | Catering files | `cire/api/src/services/catering-export.ts` |
 | Meal and dietary cells, guest order | `cire/api/src/services/meal-choices.ts` |
 | End-to-end proof | `tools/e2e/tests/flows/cire-seating.flow.ts`, which writes the questions on the portal's page, answers them on the invite as a guest, reads the answers as the couple, and records a meal and then a no for a guest as a host. It leaves its files in `e2e-artifacts/cire-rsvp-questions/` and its shots in `e2e-artifacts/screenshots/cire-rsvp-questions/` |

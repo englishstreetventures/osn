@@ -478,11 +478,12 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   household bars, the hairlines and every ground stay as they are, and still.
   The 4px corner is a step of its own, not a radius role: it belongs to a bar
   of letters, about 11–16px tall, and to nothing else.
-  Four views draw their first load with them: the RSVP replies (the legend and three replies, as
+  Five views draw their first load with them: the RSVP replies (the legend and three replies, as
   the table or the stacked list), the households (the head strip and three
-  households; on a phone the count line over them; at 1280px the count line
-  in the view bar too), the couple's questions (two rows, with the grip and the
-  actions of a page that may change them) and the overview (the briefing, the
+  households, with the count line over them, or in the view bar from a 61rem
+  panel), the couple's questions (two rows, with the grip and the
+  actions of a page that may change them), their answers (the meal, two dishes
+  and one name) and the overview (the briefing, the
   agenda and the cards beside it). Each renders its own markup from typed samples kept beside the view
   — never shown, since every word in an outline is transparent (the owner's
   call on #1955) — so the outline takes the loaded rows' layout at every
@@ -3428,10 +3429,39 @@ inside a row, so neither takes `Reveal` (§4). A row settles after a drag and fa
 both as §4 has them; a question that is added, retired or restored changes
 place at once, and a toast says so.
 
+### The couple's answers
+
+Guests → Answers (`AnswersView.tsx`) reads one event at a time: the meal first,
+because a caterer's count is what most couples come for, then the other
+questions in the order guests are asked them.
+
+- **A question** is its prompt as an `h3` in the display face at `md`, with a
+  muted line under it: "Meal choice · 73 coming", "12 people", "4 households".
+- **A choice** is a nested `Disclosure`: its words, and its count muted at the
+  right in tabular figures. Opened, it lists who chose it. A choice nobody made
+  is the same box with no chevron, its words on the same line as the others'.
+- **Who the meal waits on is never folded.** "Choose again" (their dish is off
+  the menu) and "No choice yet" are plain lists under the dishes, each with its
+  count and a sentence. For an editor each line ends in "Edit reply", a
+  borderless word, which opens the reply's form under that line.
+- **The page knows only a name**, so the form waits, as a hollow card, for the
+  reply to be read. A read that fails is a `warn` `Notice` with "Try again" and
+  "Cancel".
+- **Sixty names, then "Show all 70".** The person whose form is open is drawn
+  wherever they stand in the list.
+- **Search narrows names, never counts**, and opens each choice holding a match.
+  A choice with no match says "Nobody here matches."
+- **Downloads are one `Download` menu**, an icon alone on a phone. Each item says
+  what it holds and, where the file is cut, at how many rows.
+- **Retired questions** follow under "No longer asked", as on Questions.
+
+Nothing new moves here: a `Disclosure` opens as it does elsewhere (§4), and the
+form opens at once in its place, as the reply form does in the table.
+
 ### The form a reply is recorded in
 
-`RecordReplyForm.tsx`, under the guest's row in the RSVP table or inside their
-block on a phone. Its parts come in the order a host asks them on the phone:
+`RecordReplyForm.tsx`, under the guest's row in the RSVP table, inside their
+block on a phone, or under their line on the Answers page. Its parts come in the order a host asks them on the phone:
 status, dietary requirements, the guest's questions, the household's under a
 muted eyebrow, and then the one box for consent beside the button that saves.
 
@@ -4116,8 +4146,8 @@ muted `Eyebrow` (`as="h3"`), the ink of the card's own "Design" legend.
 
 ### A tab strip inside a view
 
-A view that shows one of several things at a time — the events of the RSVP and
-Questions pages (`EventStrip`), the invite builder's sections under Content —
+A view that shows one of several things at a time — the events of the RSVPs,
+Questions and Answers pages (`EventStrip`), the invite builder's sections under Content —
 picks it from a glass strip
 (`SegmentedTabs`, `tabs`) with the keys of the module's views: the arrows,
 Home and End move focus and Enter or Space chooses, because a panel that draws
@@ -4242,8 +4272,9 @@ and outside its animated frame. A `role="region"` named "<Module>
 controls" — one landmark, outside the module's tab panel, whose sub-tabs still
 control it. First row: the sub-tabs, icon and label, then whatever the open
 view lends the row (`<ViewBar slot="end">`); a second row draws only when a
-view fills it (`slot="row2"`). Below a 36rem panel the sub-tabs show their
-icons alone, their label each one's name and tooltip. The bar's height moves
+view fills it (`slot="row2"`). Below a 36rem panel, and below 50rem on Guests,
+whose five are 462px wide, the sub-tabs show their icons alone, their label each
+one's name and tooltip. The bar's height moves
 with the panel's, through `createAutoSize` on its own frame, so a change of
 view that adds or drops a row never jumps; a view that loads holds its rows'
 height with a placeholder the size of each (§4, Skeletons), so the bar is the
@@ -4254,22 +4285,27 @@ with one view has no bar.
 owner's download in the first row; the slim search, the reply filter and the
 reply key in the second; on a phone the search, the sort select, the key and
 the download in the second and the reply filter in a third.
-Households: the count and the search in the first row; below a 55rem panel the
+Households: the count and the search in the first row; below a 61rem panel the
 count stands over the list, whole, and the search has the bar to itself. Edit:
 the count of guests with no event, when there are any and the panel is at least
-61rem; Add household, an icon alone below 39rem; a divider; and the mode switch,
-icons alone below 51rem on Guests and 36rem on Events, whose bar holds nothing
-else. Those are the narrowest panels the words fit in beside the four sub-tabs:
-nothing in the bar may meet them, whatever the count. Below 19rem (a 320px
-window) the icons do not fit beside the sub-tabs' either, and take the second
+67rem; Add household, an icon alone below 39rem; a divider; and the mode switch,
+icons alone below 56rem on Guests and 36rem on Events, whose bar holds nothing
+else. Those are the narrowest panels the words fit in beside the five sub-tabs:
+nothing in the bar may meet them, whatever the count. Below 342px (a window
+under 382px) the icons do not fit beside the sub-tabs' either, and take the second
 row. `GuestsEditor.no-events.browser.test.tsx` checks each side of each width.
-A fifth sub-tab, or a longer word, sets every one of them again. The count and Add
+A sixth sub-tab, or a longer word, sets every one of them again. The count and Add
 household come first in the document as on screen, so Tab meets them where the
 eye does. The count is leftmost, so nothing else moves when it goes; choosing
 Spreadsheet import takes both away, and the right-aligned switch stays where it
 was rather than sliding over by their width.
 Questions: a divider and the event strip, in the first row, its tabs the events'
 names alone, with no count.
+Answers: the same divider and strip, and an owner's Download menu in the first
+row; the search and the choice of question in the second. Below 36rem the menu is
+an icon beside the search, and the choice of question has a third row.
+The strip keeps at least 8rem beside the five sub-tabs on all three pages, which
+is what `AnswersView.browser.test.tsx` checks at each width.
 "Showing n of m" and the tallies stay in the panel, under the bar.
 Measured with the third phone row, the phone RSVP stack is 185px of its 200.
 
@@ -4333,7 +4369,7 @@ ink, never `aria-invalid`, and Save stays open. The guest's first tick box is
 described by it, and the mark goes with the first tick.
 
 The count says how many there are and goes to the next: a `quiet` `sm` button
-in the bar from 61rem, holding the mark's circle and "12 with no event"; below
+in the bar from 67rem, holding the mark's circle and "12 with no event"; below
 that a sentence under the editor's heading with a "Show next" button beside it,
 since a bare number in the bar next to Add household's plus reads as a stepper.
 Each press takes focus to the first tick box of the next such guest in list

@@ -67,7 +67,7 @@ useGuestsStack("households-search", authFetch);
 
 describe("the count of guests and households", () => {
   it("is drawn whole, clear of the sub-tabs, at every width of the panel", async () => {
-    await page.viewport(1280, 800);
+    await page.viewport(1440, 900);
     render({ module: "guests", sub: "list" });
     await loaded("list");
     for (const rem of [62, 61, 50, 48, 47, 41]) {
@@ -304,7 +304,7 @@ describe("a long list draws near the screen", () => {
     ["above", Math.ceil],
   ] as const) {
     it(`keeps household 120 first under the stack as the panel crosses each line, from a fraction of a pixel ${side} the foot`, async () => {
-      await page.viewport(1280, 800);
+      await page.viewport(1440, 900);
       render({ module: "guests", sub: "list" });
       await loaded("list");
       const start = await bringHousehold(120, 0);

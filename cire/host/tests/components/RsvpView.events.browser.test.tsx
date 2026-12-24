@@ -323,21 +323,21 @@ describe("the RSVP page's event tabs", () => {
     const main = document.querySelector("main")!.getBoundingClientRect();
     expect(track.getBoundingClientRect().right).toBeLessThanOrEqual(main.right);
 
-    const inStrip = (tab: Element) => {
-      const t = tab.getBoundingClientRect();
+    const nameInStrip = (tab: Element) => {
+      const t = tab.querySelector("[data-label]")!.getBoundingClientRect();
       const s = track.getBoundingClientRect();
       return t.left >= s.left - 0.5 && t.right <= s.right + 0.5;
     };
     expect(track.scrollLeft).toBeGreaterThan(0);
-    expect(inStrip(eventTab("Farewell brunch"))).toBe(true);
+    expect(nameInStrip(eventTab("Farewell brunch"))).toBe(true);
     expect(window.scrollY).toBe(0);
 
     eventTab("Farewell brunch").focus({ preventScroll: true });
     await userEvent.keyboard("{Home}");
     expect(document.activeElement).toBe(eventTab("Welcome drinks"));
-    expect(inStrip(eventTab("Welcome drinks"))).toBe(true);
+    expect(nameInStrip(eventTab("Welcome drinks"))).toBe(true);
     await userEvent.keyboard("{End}");
-    expect(inStrip(eventTab("Airport transfers"))).toBe(true);
+    expect(nameInStrip(eventTab("Airport transfers"))).toBe(true);
     expect(window.scrollY).toBe(0);
 
     await page.screenshot({
@@ -357,8 +357,8 @@ describe("the RSVP page's event tabs", () => {
         right: r.left + track.clientLeft + track.clientWidth,
       };
     };
-    const inStrip = (tab: Element) => {
-      const t = tab.getBoundingClientRect();
+    const nameInStrip = (tab: Element) => {
+      const t = tab.querySelector("[data-label]")!.getBoundingClientRect();
       return t.left >= inner().left - 0.5 && t.right <= inner().right + 0.5;
     };
 
@@ -369,7 +369,7 @@ describe("the RSVP page's event tabs", () => {
     expect(track.scrollLeft).toBeLessThan(track.scrollWidth - track.clientWidth);
 
     const ceremony = eventTab("Ceremony");
-    expect(inStrip(ceremony)).toBe(true);
+    expect(nameInStrip(ceremony)).toBe(true);
     const before = track.scrollLeft;
     cocktails.focus({ preventScroll: true });
     await userEvent.keyboard("{ArrowLeft}");
@@ -378,9 +378,9 @@ describe("the RSVP page's event tabs", () => {
 
     await userEvent.keyboard("{ArrowRight}{ArrowRight}");
     expect(document.activeElement).toBe(eventTab("Reception"));
-    expect(inStrip(eventTab("Reception"))).toBe(true);
+    expect(nameInStrip(eventTab("Reception"))).toBe(true);
     await userEvent.keyboard("{ArrowRight}");
-    expect(inStrip(eventTab("After party"))).toBe(true);
+    expect(nameInStrip(eventTab("After party"))).toBe(true);
 
     window.scrollTo(0, 120);
     expect(window.scrollY).toBe(120);
