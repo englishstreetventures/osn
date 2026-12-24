@@ -28,6 +28,8 @@ const DESK = { width: 800, height: 500 };
 const FRAME_MS = 16;
 const OPENING_STEP_MS = 80;
 const TIMED_STEP_MS = 25;
+const ARRIVAL_MS = 2400;
+const LONG_STEP_MS = 800;
 
 type Colour = readonly [red: number, green: number, blue: number];
 interface Sight {
@@ -43,9 +45,9 @@ const isShaded = (colour: Colour) => Math.min(...colour) > 110 && Math.max(...co
 const isWax = ([red, green, blue]: Colour) => red > 60 && red > 2 * Math.max(green, blue);
 const isLining = (colour: Colour) => Math.min(...colour) > 30 && Math.max(...colour) < 110;
 
-const SEALED_SIGHTS: readonly Sight[] = [
-  { name: "the seal is red wax", x: 206, y: 363, looks: isWax },
-  { name: "the envelope is pale paper", x: 90, y: 500, looks: isPaper },
+const sealedSights = (height: number): readonly Sight[] => [
+  { name: "the seal is red wax", x: 206, y: Math.round(height * 0.436), looks: isWax },
+  { name: "the envelope is pale paper", x: 90, y: Math.round(height * 0.6), looks: isPaper },
 ];
 const OPENING_SHOTS: readonly {
   readonly at: number;
@@ -56,24 +58,24 @@ const OPENING_SHOTS: readonly {
     at: 700,
     phase: "flap",
     sights: [
-      { name: "the lifted flap shades the paper", x: 287, y: 325, looks: isShaded },
-      { name: "the paper beside it is lit", x: 90, y: 500, looks: isPaper },
+      { name: "the open flap is lined", x: 200, y: 288, looks: isLining },
+      { name: "the front of the pocket is lit", x: 88, y: 600, looks: isPaper },
     ],
   },
   {
     at: 1200,
     phase: "slide",
     sights: [
-      { name: "the flap stands open above the card", x: 206, y: 215, across: 4, looks: isPaper },
-      { name: "the open flap is lined", x: 206, y: 240, looks: isLining },
+      { name: "the pocket below the card is lined", x: 208, y: 472, looks: isLining },
+      { name: "the front of the pocket is lit", x: 72, y: 600, looks: isPaper },
     ],
   },
   {
     at: 1700,
     phase: "fill",
     sights: [
-      { name: "the pocket below the card is lined", x: 206, y: 690, looks: isLining },
-      { name: "the envelope has dropped below the card", x: 60, y: 760, looks: isPaper },
+      { name: "the emptied envelope is lined", x: 160, y: 536, looks: isLining },
+      { name: "it has sunk below the card", x: 72, y: 760, looks: isPaper },
     ],
   },
 ];
@@ -226,6 +228,38 @@ async function advance(page: Page, ms: number, stepMs = OPENING_STEP_MS): Promis
   }
 }
 
+async function driftFor(page: Page, longSteps: number): Promise<void> {
+  for (let i = 0; i < longSteps; i++) await advance(page, FRAME_MS + LONG_STEP_MS, LONG_STEP_MS);
+}
+
+async function sealCentre(page: Page): Promise<{ x: number; y: number }> {
+  const shot = await page.screenshot();
+  return page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    ctx.drawImage(bitmap, 0, 0);
+    const { data } = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+    let [count, x, y] = [0, 0, 0];
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i]! <= 60 || data[i]! <= 2 * Math.max(data[i + 1]!, data[i + 2]!)) continue;
+      count++;
+      x += (i / 4) % bitmap.width;
+      y += Math.floor(i / 4 / bitmap.width);
+    }
+    if (count === 0) throw new Error("no wax on the screen");
+    const scale = bitmap.width / innerWidth;
+    return { x: x / count / scale, y: y / count / scale };
+  }, shot.toString("base64"));
+}
+
+async function sealMoves(page: Page, wait: () => Promise<void>): Promise<boolean> {
+  const before = await sealCentre(page);
+  await wait();
+  const after = await sealCentre(page);
+  return Math.hypot(after.x - before.x, after.y - before.y) > 1;
+}
+
 async function captureLastFrame(page: Page): Promise<void> {
   await page.evaluate(() => {
     new MutationObserver((_records, observer) => {
@@ -349,6 +383,7 @@ async function playOpening(
   await captureLastFrame(page);
   await pauseClock(page);
   await alignToFrame(page);
+  await advance(page, ARRIVAL_MS, LONG_STEP_MS);
   if (input.how === "tap") await page.locator(`${OVERLAY} button`).tap();
   else await page.keyboard.press("Enter");
   await advance(page, input.midMs);
@@ -506,8 +541,6 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
         () => document.activeElement?.closest("[data-envelope-overlay]") !== null,
       ),
     );
-    const sealed = await page.screenshot({ path: resolve(SHOTS, "01-sealed.png") });
-    await checkSights(flow, page, { prefix: "sealed", shot: sealed, sights: SEALED_SIGHTS });
     await page.keyboard.press("Tab");
     flow.check(
       "Tab never lands on the page under the cover",
@@ -534,7 +567,12 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
   await flow.step("the prompt words appear when the guest waits", async () => {
     await expect(page.locator(`${OVERLAY}[data-prompt]`)).toBeAttached();
     await expect(page.getByRole("button", { name: "Open your invitation" })).toBeVisible();
-    await page.screenshot({ path: resolve(SHOTS, "02-prompt.png") });
+    const sealed = await page.screenshot({ path: resolve(SHOTS, "02-prompt.png") });
+    await checkSights(flow, page, {
+      prefix: "sealed",
+      shot: sealed,
+      sights: sealedSights(PHONE.viewport.height),
+    });
   });
 
   await flow.step(
@@ -582,7 +620,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       await checkSights(flow, page, {
         prefix: "split, at the new size",
         shot: resized,
-        sights: SEALED_SIGHTS,
+        sights: sealedSights(780),
       });
       await page.locator(`${OVERLAY} button`).tap();
       await advance(page, 750, TIMED_STEP_MS);
@@ -639,7 +677,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
   });
 
   await flow.step(
-    "replayed with no reload on a desk, three taps land it; turned part way, it lands at the new size",
+    "replayed with no reload on a desk, it floats, rests when frames are slow, and three taps land it; turned part way, it lands at the new size",
     async () => {
       const button = page.locator(`${OVERLAY} button`);
       const reopen = async () => {
@@ -650,7 +688,6 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
         await captureLastFrame(page);
         await pauseClock(page);
         await alignToFrame(page);
-        await button.tap();
       };
       const lands = async (name: string, afterMs: number) => {
         await advance(page, afterMs);
@@ -670,14 +707,27 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       };
 
       await reopen();
-      await advance(page, 700);
+      await advance(page, ARRIVAL_MS, LONG_STEP_MS);
+      flow.check(
+        "desk: the sealed envelope floats",
+        true,
+        await sealMoves(page, () => driftFor(page, 2)),
+      );
+      await advance(page, 4 * LONG_STEP_MS, LONG_STEP_MS);
+      flow.check(
+        "desk: after four slow frames it rests",
+        false,
+        await sealMoves(page, () => driftFor(page, 2)),
+      );
+      await button.tap();
+      await advance(page, 520);
       const shot = await page.screenshot({ path: resolve(SHOTS, "11-desk-flap.png") });
       await checkSights(flow, page, {
-        prefix: "desk, 700 ms in",
+        prefix: "desk, 520 ms in",
         shot,
         sights: [
-          { name: "the lifted flap shades the paper", x: 459, y: 234, looks: isShaded },
-          { name: "the paper beside it is lit", x: 244, y: 325, looks: isPaper },
+          { name: "the lifted flap shades the paper", x: 480, y: 240, looks: isShaded },
+          { name: "the paper beside it is lit", x: 260, y: 360, looks: isPaper },
         ],
       });
       await button.tap();
@@ -685,7 +735,8 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       await lands("desk, two more taps", 600);
 
       await reopen();
-      await advance(page, 1000);
+      await button.tap();
+      await advance(page, 900);
       await page.setViewportSize(PHONE.viewport);
       await bufferFits(page);
       flow.check(
@@ -978,17 +1029,27 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
         (await opened.page.locator(`${OVERLAY}[data-armed]`).count()) > 0,
       );
       await pauseClock(opened.page);
-      await opened.page.clock.runFor(4000);
+      await driftFor(opened.page, 6);
       flow.check(
-        "no prompt: not armed 4 s on",
+        "no prompt: the envelope comes to rest while it cannot be opened",
+        false,
+        await sealMoves(opened.page, () => driftFor(opened.page, 2)),
+      );
+      flow.check(
+        "no prompt: not armed 6.5 s on",
         false,
         (await opened.page.locator(`${OVERLAY}[data-armed]`).count()) > 0,
       );
-      await opened.page.clock.runFor(4000);
+      await driftFor(opened.page, 2);
       flow.check(
         "no prompt: armed after 8 s",
         true,
         (await opened.page.locator(`${OVERLAY}[data-armed]`).count()) > 0,
+      );
+      flow.check(
+        "no prompt: it floats again once armed",
+        true,
+        await sealMoves(opened.page, () => driftFor(opened.page, 3)),
       );
       await opened.context.close();
     },

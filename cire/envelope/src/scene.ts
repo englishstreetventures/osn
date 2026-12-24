@@ -1,4 +1,4 @@
-import { PCFShadowMap, PerspectiveCamera, Scene, WebGLRenderer } from "three";
+import { type Group, PCFShadowMap, PerspectiveCamera, Scene, WebGLRenderer } from "three";
 
 import { haptic } from "./haptics";
 import { cssVar, displayFont } from "./hero";
@@ -12,15 +12,26 @@ import {
   envelopeLayout,
   type EnvelopeModel,
 } from "./scene/envelope";
+import {
+  type Air,
+  ARRIVE_S,
+  blend,
+  flying,
+  grown,
+  hovering,
+  launched,
+  opening,
+  pocketHeight,
+  riding,
+  sinking,
+  type Stance,
+} from "./scene/flight";
 import { createLight } from "./scene/light";
 import { fitDistance, nextRate } from "./scene/math";
 import {
   BREAK_S,
   clamp01,
-  easeHand,
-  easeInOutCubic,
   FILL_S,
-  FLAP_MOVE_S,
   FLAP_S,
   LAND_WAIT_MS,
   lerp,
@@ -28,9 +39,11 @@ import {
   OPENING_DEADLINE_MS,
   type Phase,
   PROMPT_DELAY_MS,
-  SLIDE_MOVE_S,
+  RELEASE_S,
   SLIDE_S,
+  smooth,
   swell,
+  thrown,
 } from "./scene/timeline";
 import { buildSeal, type Seal } from "./seal";
 
@@ -55,8 +68,11 @@ const PHASE_S = {
   fill: FILL_S,
   done: 0,
 } satisfies Record<Phase, number>;
-const LEAN = -0.13;
-const LEAN_DROPPED = -0.3;
+const SLOW_FRAME_S = 0.07;
+const SLOW_FRAMES = 4;
+const LONGEST_WAIT_S = 1;
+const UNARMED_FLOAT_S = 3;
+const LIFT_S = 1.5;
 const isDevelopment = (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV === true;
 
 export interface EnvelopeSceneOptions {
@@ -82,9 +98,9 @@ export interface EnvelopeScene {
    * cannot be built.
    */
   readonly ready: Promise<void>;
-  /** Shows the overlay and gives its button focus. */
+  /** Shows the overlay, gives its button focus and brings the envelope in. It comes to rest if {@link arm} does not follow. */
   reveal(): void;
-  /** Lets taps open the envelope, and starts the idle prompt's timer. */
+  /** Lets taps open the envelope, keeps it floating until one does, and starts the idle prompt's timer. */
   arm(): void;
   /** Resolves on the final frame, the hero exactly. Rejects if the opening breaks. */
   readonly landed: Promise<void>;
@@ -127,6 +143,9 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
   let phase: Phase = "sealed";
   let phaseTime = 0;
   let rate = 1;
+  let aloft = 0;
+  let lift = 1;
+  let slowFrames = 0;
   let armed = false;
   let released = false;
   let fresh = true;
@@ -170,6 +189,7 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
 
   const buildPaper = () => {
     envelope?.group.removeFromParent();
+    envelope?.shade.removeFromParent();
     layout = envelopeLayout(viewport.width, viewport.height);
     envelope = buildEnvelope(
       layout,
@@ -187,7 +207,7 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     });
     seal.group.position.copy(envelope.flap.position);
     envelope.group.add(seal.group);
-    scene.add(envelope.group);
+    scene.add(envelope.group, envelope.shade);
   };
 
   const since = (start: Phase) => {
@@ -199,52 +219,76 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     return phase === "done" ? Number.POSITIVE_INFINITY : time;
   };
 
+  const hold = (group: Group, [x, y, z, pitch, yaw, roll]: Stance) => {
+    group.position.set(x, y, z);
+    group.rotation.set(pitch, yaw, roll);
+  };
+
   const pose = () => {
     if (!layout || !envelope || !seal || !cardPaper) return;
-    const { width: W, height: H } = viewport;
-    const lifted = clamp01(since("flap") / FLAP_MOVE_S);
-    const drawn = easeHand(since("slide") / SLIDE_MOVE_S);
-    const fill = easeInOutCubic(clamp01(since("fill") / FILL_S) ** 0.92);
-    const open = easeInOutCubic(lifted);
-    const pressed = phase === "breaking" ? swell(phaseTime, 0, 0.3) : 0;
+    const { width, height } = viewport;
+    const air: Air = { width, height, layout };
+    const done = phase === "done";
+    const time = since("breaking");
+    const launch = since("slide") / SLIDE_S;
+    const flown = done ? 1 : since("fill") / FILL_S;
+    const away = flown > 0;
 
-    const centre = lerp(lerp(layout.restY, layout.openY, open), layout.dropY, drawn);
-    const lean = lerp(LEAN, LEAN_DROPPED, drawn);
-    const { group } = envelope;
-    group.position.set(0, centre - H * 0.5 * fill, -7 * pressed - H * 0.12 * fill);
-    group.rotation.x = lean + 0.02 * pressed;
-    group.visible = phase !== "done";
+    const body = done
+      ? opening(air, RELEASE_S)
+      : away
+        ? sinking(air, flown * FILL_S)
+        : blend(
+            hovering(air, aloft, smooth(lift)),
+            opening(air, time),
+            smooth(time / (RELEASE_S * 0.36)),
+          );
+    hold(envelope.group, body);
+    envelope.group.visible = !done;
 
-    const inPocket = lerp(layout.cardRestY, layout.cardClearY, drawn);
+    const { shade } = envelope;
+    shade.visible = !done;
+    shade.position.set(body[0] + width * 0.03, body[1] - height * 0.045, body[2] - height * 0.09);
+    shade.rotation.z = body[5];
+    shade.material.opacity = 1 - smooth(flown * 2.2);
+
+    const lifted = done ? 0 : since("flap");
+    const inPocket = pocketHeight(layout, launch);
     const above = inPocket + layout.cardHeight / 2 - layout.height / 2;
-    const clearance = above > 0 ? Math.PI - Math.atan2(DEPTH.CARD * 0.6, above) : 0;
+    const clearance = !away && above > 0 ? Math.PI - Math.atan2(DEPTH.CARD * 0.6, above) : 0;
+    const rushed = Math.max(0, launch) * SLIDE_S;
     envelope.setFlap({
-      angle: Math.max(Math.PI * open, clearance),
-      curl: 0.55 * swell(lifted, 0, 0.42) - 0.95 * swell(lifted, 0.2, 0.92),
-      twist: 0.1 * swell(lifted, 0.05, 0.8),
+      angle: Math.max(
+        Math.PI * thrown(lifted) + 0.2 * smooth(launch) - 0.8 * smooth((flown - 0.3) / 0.6),
+        clearance,
+      ),
+      curl:
+        0.55 * swell(lifted, 0, 0.36) -
+        0.95 * swell(lifted, 0.14, 0.62) +
+        0.34 * Math.sin(8.5 * rushed) ** 2 * Math.exp(-2.6 * rushed),
+      twist: 0.12 * swell(lifted, 0.04, 0.6),
     });
-    envelope.setFill(1 - drawn);
+    envelope.setFill(1 - launched(launch));
 
-    const curl = 0.55 * swell(drawn, 0.05, 1.5) * (1 - fill);
-    const bump = Math.sin(Math.PI * fill);
-    const tilt = phase === "done" ? 0 : lean * (1 - fill) + 0.16 * bump;
-    const width = lerp(layout.cardWidth, W, fill);
-    const height = lerp(layout.cardHeight, H, fill);
-    const shown = Math.min(1, (height * W) / width / H);
+    hold(cardPaper.group, away ? flying(air, flown) : riding(air, body, launch));
+    const fill = grown(flown);
+    const cardWidth = lerp(layout.cardWidth, width, fill);
+    const cardHeight = lerp(layout.cardHeight, height, fill);
+    const shown = Math.min(1, (cardHeight * width) / cardWidth / height);
     cardPaper.texture.repeat.set(1, shown);
     cardPaper.texture.offset.set(0, (1 - shown) / 2);
-    const y = centre + Math.cos(lean) * inPocket - Math.sin(lean) * DEPTH.CARD;
-    const z = Math.sin(lean) * inPocket + Math.cos(lean) * DEPTH.CARD - 7 * pressed;
-    cardPaper.group.position.set(0, lerp(y, 0, fill), lerp(z, 0, fill) + H * 0.05 * bump);
-    cardPaper.group.rotation.x = tilt;
+    const airborne = done ? 0 : Math.max(0, launch - 0.25) * SLIDE_S;
+    const calm = done ? 0 : 1 - smooth(flown);
     cardPaper.pose({
-      width,
-      height,
-      edge: phase === "done" ? 0 : CARD_EDGE * (1 - fill),
-      curl: phase === "done" ? 0 : curl,
+      width: cardWidth,
+      height: cardHeight,
+      edge: CARD_EDGE * calm,
       from: layout.height / 2 - inPocket,
-      tilt,
-      light: phase === "done" ? 0 : 1 - clamp01(fill / 0.9) ** 2,
+      curl: calm * (-0.5 * swell(launch, 0.2, 2.1) + 0.6 * swell(flown, 0.1, 0.9)),
+      flutter: calm * cardHeight * 0.024 * smooth(airborne / 0.25),
+      beat: airborne * 1.9,
+      cup: cardWidth * 0.09 * swell(flown, -0.2, 0.85) * calm,
+      light: done ? 0 : 1 - clamp01(flown / 0.94) ** 3,
     });
   };
 
@@ -278,6 +322,15 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     if (next === "slide") refreshCard();
   };
 
+  const floatOn = (gap: number) => {
+    const dt = Math.min(LONGEST_WAIT_S, gap);
+    aloft += dt;
+    const rising = armed || aloft < UNARMED_FLOAT_S;
+    lift = clamp01(lift + (rising ? dt : -dt) / LIFT_S);
+    slowFrames = gap > SLOW_FRAME_S ? slowFrames + 1 : 0;
+    return aloft < ARRIVE_S || ((rising || lift > 0) && slowFrames < SLOW_FRAMES);
+  };
+
   const advance = (dt: number, now: number) => {
     seal?.update(dt);
     phaseTime += dt;
@@ -306,10 +359,12 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     loop = 0;
     if (disposed) return;
     try {
-      const dt = lastFrame < 0 ? 0 : Math.min(MAX_FRAME_S, (now - lastFrame) / 1000);
+      const gap = lastFrame < 0 ? 0 : (now - lastFrame) / 1000;
       lastFrame = now;
-      advance(dt * rate, now);
+      const floating = floatOn(gap);
+      if (phase !== "sealed") advance(Math.min(MAX_FRAME_S, gap) * rate, now);
       draw();
+      if (phase === "sealed" && !floating) return;
       if (phase === "done") {
         win.clearTimeout(deadline);
         resolveLanded();
@@ -319,6 +374,15 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     } catch (error) {
       rejectLanded(error);
     }
+  };
+
+  const play = () => {
+    if (loop) return;
+    lastFrame = -1;
+    slowFrames = 0;
+    if (drawRequest) win.cancelAnimationFrame(drawRequest);
+    drawRequest = 0;
+    loop = win.requestAnimationFrame(frame);
   };
 
   const start = () => {
@@ -335,9 +399,7 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
       await breaking;
       released = true;
     })();
-    if (drawRequest) win.cancelAnimationFrame(drawRequest);
-    drawRequest = 0;
-    loop = win.requestAnimationFrame(frame);
+    play();
   };
 
   button.addEventListener("click", () => {
@@ -454,6 +516,7 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     reveal() {
       overlay.dataset["state"] = "shown";
       button.focus({ preventScroll: true });
+      play();
     },
     arm() {
       if (armed || disposed) return;
@@ -461,6 +524,7 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
       overlay.dataset["armed"] = "";
       button.focus({ preventScroll: true });
       if (phase === "sealed") {
+        if (overlay.dataset["state"] === "shown") play();
         promptTimer = win.setTimeout(() => {
           if (phase === "sealed") overlay.dataset["prompt"] = "";
         }, PROMPT_DELAY_MS);

@@ -220,23 +220,18 @@ export function linerTextures(
   };
 }
 
-/** How much wider than the envelope its contact shadow is drawn. */
-export const CONTACT_SPREAD = 1.36;
+/** How much wider than the envelope its soft shadow is drawn. */
+export const SHADE_SPREAD = 1.5;
 
-/** The soft dark round the envelope where the table is close, on a sheet {@link CONTACT_SPREAD} times its size. */
-export function contactTexture(width: number, height: number): CanvasTexture {
-  const scale = 256 / (Math.max(width, height) * CONTACT_SPREAD);
+/** The soft dark an envelope in the air leaves behind it, on a sheet {@link SHADE_SPREAD} times its size. */
+export function shadeTexture(width: number, height: number): CanvasTexture {
+  const scale = 256 / (Math.max(width, height) * SHADE_SPREAD);
   const [w, h] = [width * scale, height * scale];
-  const ctx = surface(w * CONTACT_SPREAD, h * CONTACT_SPREAD);
+  const ctx = surface(w * SHADE_SPREAD, h * SHADE_SPREAD);
   const [x, y] = [(ctx.canvas.width - w) / 2, (ctx.canvas.height - h) / 2];
-  for (const [blur, alpha] of [
-    [10.5, 0.36],
-    [4, 0.3],
-  ] as const) {
-    ctx.filter = `blur(${blur}px)`;
-    ctx.fillStyle = `rgba(24,14,6,${alpha})`;
-    ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
-  }
+  ctx.filter = "blur(11px)";
+  ctx.fillStyle = "rgba(24,14,6,0.42)";
+  ctx.fillRect(x, y, w, h);
   const tex = texture(ctx.canvas, "colour");
   tex.minFilter = LinearFilter;
   tex.generateMipmaps = false;

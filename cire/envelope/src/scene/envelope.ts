@@ -10,7 +10,6 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
-  ShadowMaterial,
   type Texture,
   Vector2,
   type Vector3,
@@ -18,13 +17,13 @@ import {
 
 import { bendPaper } from "./bend";
 import {
-  CONTACT_SPREAD,
-  contactTexture,
   creaseTexture,
   type LinerColours,
   linerTextures,
   PAPER_TILE,
   paperTextures,
+  SHADE_SPREAD,
+  shadeTexture,
 } from "./paint";
 import {
   between,
@@ -39,7 +38,6 @@ import { clamp01, lerp } from "./timeline";
 
 /** How far each layer of paper lies in front of the envelope's back, in world units. */
 export const DEPTH = {
-  TABLE: -9,
   CARD: 3,
   SIDES: 6,
   BOTTOM: 8.5,
@@ -69,18 +67,17 @@ export interface EnvelopeLayout {
   readonly cardHeight: number;
   readonly cardRestY: number;
   readonly cardClearY: number;
-  /** The envelope's centre on screen: sealed, with the flap up, and dropped away from the card. */
+  /** The envelope's centre on screen: sealed, and with the flap up. */
   readonly restY: number;
   readonly openY: number;
-  readonly dropY: number;
 }
 
 /**
  * The envelope's size and positions for a viewport. Portrait screens get a
  * portrait envelope opening on its short edge, landscape ones a landscape
  * envelope; either way it takes a little over half the screen's height. It
- * sits near the middle while sealed and sinks as the flap comes up, so the
- * flap stays on screen; then it drops until the card is clear of it.
+ * hangs near the middle while sealed and sinks as the flap comes up, so the
+ * flap stays on screen and the card has room to fly.
  */
 export function envelopeLayout(viewportWidth: number, viewportHeight: number): EnvelopeLayout {
   const portrait = viewportHeight > viewportWidth;
@@ -113,14 +110,13 @@ export function envelopeLayout(viewportWidth: number, viewportHeight: number): E
     cardRestY: -height / 2 + cardHeight / 2 + height * 0.04,
     cardClearY: height / 2 + cardHeight / 2 - mouthDepth * 0.08,
     restY: viewportHeight * 0.01,
-    openY: -viewportHeight * 0.1,
-    dropY: -viewportHeight * 0.2 - height / 2,
+    openY: -viewportHeight * 0.17,
   };
 }
 
 /** How the flap stands: its angle at the fold, how much further it turns by its tip, and its twist. */
 export interface FlapPose {
-  /** 0 is sealed, π lies flat open. */
+  /** 0 is sealed, π lies flat open, and past π it hangs behind. */
   readonly angle: number;
   readonly curl: number;
   readonly twist: number;
@@ -131,6 +127,8 @@ export interface EnvelopeModel {
   readonly group: Group;
   /** A point on the flap under the seal, which bends with the paper. What rides the flap is attached here. */
   readonly flap: Group;
+  /** The soft shadow of the whole on whatever is behind it. The scene moves it. */
+  readonly shade: Mesh<PlaneGeometry, MeshBasicMaterial>;
   setFlap(pose: FlapPose): void;
   /** How full the pocket is, 1 with the card in it to 0 without. */
   setFill(full: number): void;
@@ -316,22 +314,14 @@ export function buildEnvelope(
   meshes.push(outer);
   group.add(outer);
 
-  const table = new Mesh(
-    new PlaneGeometry(width * 6, height * 5),
-    new ShadowMaterial({ color: 0x000000, opacity: 0.34, depthWrite: false }),
-  );
-  table.position.z = DEPTH.TABLE;
-  table.receiveShadow = true;
-  const contact = new Mesh(
-    new PlaneGeometry(width * CONTACT_SPREAD, height * CONTACT_SPREAD),
+  const shade = new Mesh(
+    new PlaneGeometry(width * SHADE_SPREAD, height * SHADE_SPREAD),
     new MeshBasicMaterial({
-      map: keep(contactTexture(width, height)),
+      map: keep(shadeTexture(width, height)),
       transparent: true,
       depthWrite: false,
     }),
   );
-  contact.position.set(width * 0.008, -height * 0.014, DEPTH.TABLE + 1);
-  group.add(table, contact);
 
   const flap = new Group();
   group.add(flap);
@@ -345,7 +335,7 @@ export function buildEnvelope(
     flapPose = next;
     const closed = 1 - clamp01(angle / 1.1);
     const lay = (s: number, u: number) => {
-      const bent = bendPaper(s, Math.min(Math.PI, angle + twist * (u - 0.5)), curl, supple);
+      const bent = bendPaper(s, angle + twist * (u - 0.5), curl, supple);
       const lift = closed * (DEPTH.FLAP * foldRise(s) + puff(u, top - s, 1));
       return {
         y: top - bent.along + Math.sin(bent.angle) * lift,
@@ -374,6 +364,7 @@ export function buildEnvelope(
   return {
     group,
     flap,
+    shade,
     setFlap,
     setFill(next) {
       if (next === full) return;
@@ -382,7 +373,7 @@ export function buildEnvelope(
       fillBottom(full);
     },
     dispose() {
-      for (const mesh of [...meshes, table, contact]) {
+      for (const mesh of [...meshes, shade]) {
         mesh.geometry.dispose();
         mesh.material.dispose();
       }

@@ -4,16 +4,22 @@ import {
   Group,
   Mesh,
   MeshBasicMaterial,
+  Quaternion,
   ShadowMaterial,
   type Texture,
+  Vector3,
 } from "three";
 
 import { bendPaper } from "./bend";
 import { KEY_DIRECTION } from "./light";
 import { CARD_PAPER } from "./paint";
 import { createSheet, evenStations } from "./sheet";
+import { smooth } from "./timeline";
 
-const ROWS = 36;
+const ROWS = 28;
+const COLUMNS = 10;
+const RIPPLES = 1.15;
+const SLANT = 0.9;
 const FILL_LIGHT = 0.5;
 const SHADOW = 0.36;
 const FACE_BRIGHTEST = 1.05;
@@ -28,33 +34,32 @@ export interface CardPose {
   /** How far its top has turned towards the viewer, in radians, above `from` (its own y). */
   readonly curl: number;
   readonly from: number;
-  /** The tilt of the card as a whole, for its light: the top towards the viewer is positive. */
-  readonly tilt: number;
+  /** How far a ripple moves the part of it that is free, in world units, and how far along the ripple is, in waves. */
+  readonly flutter: number;
+  readonly beat: number;
+  /** How far its sides stand forward of its middle, in world units. */
+  readonly cup: number;
   /** How much of the scene's light and shadow falls on it: 0 leaves the hero's own pixels. */
   readonly light: number;
 }
 
 export interface CardPaper {
+  /** Turn and move it before {@link pose}, which lights the card for the way it faces. */
   readonly group: Group;
   readonly texture: Texture;
   pose(pose: CardPose): void;
   dispose(): void;
 }
 
-function litAt(angle: number): number {
-  const facing = -Math.sin(angle) * KEY_DIRECTION.y + Math.cos(angle) * KEY_DIRECTION.z;
-  return FILL_LIGHT + ((1 - FILL_LIGHT) * Math.max(0, facing)) / KEY_DIRECTION.z;
-}
-
 /**
  * The card: a sheet that bends, showing the hero's texture. Its light is a
- * tint on each row of points and its shadows a second sheet over the first, so
+ * tint on each of its points and its shadows a second sheet over the first, so
  * with no light on it every texel reaches the screen as the browser drew it:
  * the texture is already in screen colour, and the material skips the output
  * conversion.
  */
 export function createCardPaper(texture: Texture): CardPaper {
-  const across = evenStations(2);
+  const across = evenStations(COLUMNS);
   const along = evenStations(ROWS);
   const build = () => {
     const sheet = createSheet(across, along, (u, v) => [u, v]);
@@ -87,7 +92,7 @@ export function createCardPaper(texture: Texture): CardPaper {
   const faceMesh = new Mesh(face.sheet.geometry, faceMaterial);
   const rimMesh = new Mesh(rim.sheet.geometry, rimMaterial);
   const shadowMesh = new Mesh(face.sheet.geometry, shadowMaterial);
-  rimMesh.position.z = -0.8;
+  rimMesh.position.z = -1.3;
   rimMesh.castShadow = true;
   shadowMesh.receiveShadow = true;
   shadowMesh.renderOrder = 1;
@@ -95,6 +100,9 @@ export function createCardPaper(texture: Texture): CardPaper {
     mesh.frustumCulled = false;
     group.add(mesh);
   }
+
+  const key = new Vector3();
+  const facing = new Quaternion();
 
   const lay = (
     { sheet, tint }: ReturnType<typeof build>,
@@ -104,20 +112,24 @@ export function createCardPaper(texture: Texture): CardPaper {
   ) => {
     const w = pose.width + 2 * edge;
     const h = pose.height + 2 * edge;
-    const place = (v: number) => {
-      const y = (v - 0.5) * h;
-      if (y <= pose.from || pose.curl === 0) return { along: y, out: 0, angle: 0 };
-      const bent = bendPaper(y - pose.from, 0, pose.curl, pose.height);
-      return { along: pose.from + bent.along, out: bent.out, angle: bent.angle };
-    };
     sheet.arrange((u, v, out) => {
-      const at = place(v);
-      out.set((u - 0.5) * w, at.along, at.out);
+      const x = (u - 0.5) * w;
+      const y = (v - 0.5) * h;
+      const clear = y - pose.from;
+      if (clear <= 0) return out.set(x, y, 0);
+      const free = smooth(clear / (pose.height * 0.45));
+      const waves = (y / pose.height) * RIPPLES + (x / pose.width) * SLANT - pose.beat;
+      const ripple = Math.sin(waves * Math.PI * 2);
+      const loose = free * (pose.flutter * ripple + pose.cup * ((2 * x) / pose.width) ** 2);
+      const bent = bendPaper(clear, 0, pose.curl, pose.height);
+      return out.set(x, pose.from + bent.along, bent.out + loose);
     });
-    for (let row = 0; row < along.length; row++) {
-      const facing = litAt(pose.tilt + place(along[row]!).angle);
-      const lit = 1 + pose.light * (Math.min(brightest, facing) - 1);
-      for (let c = 0; c < across.length; c++) tint.setXYZ(row * across.length + c, lit, lit, lit);
+    const normal = sheet.geometry.getAttribute("normal");
+    for (let i = 0; i < tint.count; i++) {
+      const towards = normal.getX(i) * key.x + normal.getY(i) * key.y + normal.getZ(i) * key.z;
+      const shone = FILL_LIGHT + ((1 - FILL_LIGHT) * Math.max(0, towards)) / KEY_DIRECTION.z;
+      const lit = 1 + pose.light * (Math.min(brightest, shone) - 1);
+      tint.setXYZ(i, lit, lit, lit);
     }
     tint.needsUpdate = true;
   };
@@ -126,6 +138,7 @@ export function createCardPaper(texture: Texture): CardPaper {
     group,
     texture,
     pose(pose) {
+      key.copy(KEY_DIRECTION).applyQuaternion(facing.copy(group.quaternion).invert());
       lay(face, pose, 0, FACE_BRIGHTEST);
       rimMesh.visible = pose.edge > 0.01;
       if (rimMesh.visible) lay(rim, pose, pose.edge, RIM_BRIGHTEST);
