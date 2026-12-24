@@ -49,7 +49,7 @@ const wrap = (bodyHtml: string): string =>
   `<!doctype html><html lang="en"><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px">${bodyHtml}</body></html>`;
 
 export function renderRsvpChangeDigest(data: RsvpChangeDigestData): RenderedEmail {
-  const subject = `RSVP changes for ${data.weddingName}`.replaceAll(/[\r\n]+/g, " ");
+  const subject = `RSVP changes for ${data.weddingName}`;
   const lines = LINES.flatMap(([kind, line]) => {
     const n = data.counts[kind] ?? 0;
     return n > 0 ? [line(n)] : [];
