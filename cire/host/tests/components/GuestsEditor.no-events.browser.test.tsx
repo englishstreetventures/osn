@@ -191,7 +191,7 @@ describe("a guest invited to no event, among 300 households", () => {
     await page.viewport(1440, 900);
     render({ module: "guests", sub: "edit" }, { ...FULL, guests: rows });
     await loaded("edit");
-    for (const rem of [68, 67, 61, 57, 56, 50, 45, 40, 39, 36, 342 / 16, 20]) {
+    for (const rem of [68, 67, 61, 57, 56, 50, 45, 40, 39, 36, 20, 19]) {
       for (const px of [rem * 16 + 1, rem * 16 - 1]) {
         await panelTo(px);
         await whenStill();

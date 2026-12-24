@@ -4304,8 +4304,8 @@ the count of guests with no event, when there are any and the panel is at least
 67rem; Add household, an icon alone below 39rem; a divider; and the mode switch,
 icons alone below 56rem on Guests and 36rem on Events, whose bar holds nothing
 else. Those are the narrowest panels the words fit in beside the five sub-tabs:
-nothing in the bar may meet them, whatever the count. Below 342px (a window
-under 382px) the icons do not fit beside the sub-tabs' either, and take the second
+nothing in the bar may meet them, whatever the count. Below 19rem (a 320px
+window) the icons do not fit beside the sub-tabs' either, and take the second
 row. `GuestsEditor.no-events.browser.test.tsx` checks each side of each width.
 A sixth sub-tab, or a longer word, sets every one of them again. The count and Add
 household come first in the document as on screen, so Tab meets them where the
