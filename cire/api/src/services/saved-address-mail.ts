@@ -1,7 +1,6 @@
 import { BOOTSTRAP_WEDDING_ID } from "@cire/db";
 import { EmailService, plainName } from "@shared/email";
 import { Temporal } from "@shared/temporal";
-import type { BatchItem } from "drizzle-orm/batch";
 import { Cause, type Duration, Effect, Exit, type Layer, Option } from "effect";
 
 import { commitBatchResults, DbService, dbQuery } from "../db";
@@ -29,6 +28,7 @@ import {
   settleWaitingStatement,
   takeStatement,
   waitForNextDayStatement,
+  waitsQuery,
 } from "./guest-mail-waiting";
 import { restoreStopState } from "./purge-stop";
 
@@ -130,12 +130,6 @@ export function createSavedAddressMail(options: SavedAddressMailOptions) {
     data: { invitationUrl: invitationUrl(webOrigin, wedding) },
   });
 
-  const write = (statement: BatchItem<"sqlite">) =>
-    Effect.gen(function* () {
-      const db = yield* DbService;
-      yield* Effect.promise(() => commitBatchResults(db, [statement]));
-    });
-
   const attempt = (
     mail: PromisedMail,
     { again, attempts, now }: { again: boolean; attempts: number; now: Temporal.Instant },
@@ -162,13 +156,17 @@ export function createSavedAddressMail(options: SavedAddressMailOptions) {
       const { logged, trouble } = exit.value;
       const end = endOf(exit.value);
       if (end === "settled") {
-        yield* write(settleWaitingStatement(db, mail));
+        const unseen = logged.length === 0;
+        yield* dbQuery(() => settleWaitingStatement(db, mail, unseen ? savedAt : undefined));
+        const stays = unseen && (yield* dbQuery(() => waitsQuery(db, mail))).length > 0;
         const went = logged.some((r) => r.result === "sent");
-        yield* Effect.sync(() => metricGuestMailWaiting(went ? "sent" : "dropped"));
+        yield* Effect.sync(() =>
+          metricGuestMailWaiting(stays ? "kept" : went ? "sent" : "dropped"),
+        );
       } else {
         yield* Effect.sync(() => metricGuestMailWaiting("kept"));
         if (end === "next_day") {
-          yield* write(waitForNextDayStatement(db, mail, attempts, now));
+          yield* dbQuery(() => waitForNextDayStatement(db, mail, attempts, now));
         }
       }
       if (trouble !== null) {
@@ -183,14 +181,13 @@ export function createSavedAddressMail(options: SavedAddressMailOptions) {
   const retry = (due: DueEmail, now: Temporal.Instant): Effect.Effect<boolean, never, DbService> =>
     Effect.gen(function* () {
       const db = yield* DbService;
-      const again = due.unsureSince !== null;
-      const sendId = again ? due.sendId : crypto.randomUUID();
-      const [taken] = yield* dbQuery(() => takeStatement(db, due, sendId, now));
+      const [taken] = yield* dbQuery(() => takeStatement(db, due, crypto.randomUUID(), now));
       if (taken === undefined) return true;
       const { guestId, weddingId, attempts } = due;
+      const { savedAt, sendId, unsureSince } = taken;
       return yield* attempt(
-        { guestId, weddingId, savedAt: taken.savedAt, sendId },
-        { again, attempts, now },
+        { guestId, weddingId, savedAt, sendId },
+        { again: unsureSince !== null, attempts, now },
       );
     });
 

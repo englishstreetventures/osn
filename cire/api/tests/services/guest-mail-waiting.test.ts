@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { families, guestMailWaiting, guests, weddings } from "@cire/db";
+import { families, guestAccountLinks, guestMailWaiting, guests, weddings } from "@cire/db";
 import { GUEST_EMAIL_CONSENT } from "@cire/guest-email";
 import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import { EmailError, type EmailService } from "@shared/email";
@@ -10,6 +10,7 @@ import { Effect, type Layer } from "effect";
 
 import { DbService } from "../../src/db";
 import type { TestDb } from "../../src/db/setup";
+import { CIRE_METRICS } from "../../src/metrics";
 import { hashGuestEmail } from "../../src/services/email-suppression";
 import { guestCommsService } from "../../src/services/guest-comms";
 import { guestEmailService } from "../../src/services/guest-email";
@@ -18,7 +19,7 @@ import {
   createSavedAddressMail,
   type SavedAddressMailOptions,
 } from "../../src/services/saved-address-mail";
-import { failStatements } from "../test-helpers";
+import { beforeStatement, failStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { bucketWith, replayed } from "../test-helpers/deletion-replay";
 import {
@@ -27,6 +28,7 @@ import {
   type KeyedAnswer,
   unkeyedEmail,
 } from "../test-helpers/fake-keyed-email";
+import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import {
   counterKeys,
   dateOf,
@@ -42,6 +44,7 @@ import {
   unsubscribed,
   WEDDING,
 } from "../test-helpers/guest-mail";
+import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
 const HOUR = 3_600_000;
@@ -147,6 +150,21 @@ const drain = (
 
 const waiting = (db: TestDb) => db.select().from(guestMailWaiting).all();
 
+async function countedAs() {
+  const outcomes = ["sent", "kept", "dropped", "expired"] as const;
+  const read = () =>
+    Promise.all(
+      outcomes.map((outcome) => counterValue(CIRE_METRICS.guestMailWaiting, { outcome })),
+    );
+  const from = await read();
+  return async () => {
+    const to = await read();
+    return Object.fromEntries(
+      outcomes.flatMap((outcome, i) => (to[i] === from[i] ? [] : [[outcome, to[i]! - from[i]!]])),
+    );
+  };
+}
+
 async function drained(db: TestDb, at: Temporal.Instant, answer?: KeyedAnswer) {
   const { calls, layer } = fakeKeyedEmail((_, inputs) => answer ?? acceptAll(inputs));
   await drain(db, layer, at);
@@ -173,23 +191,27 @@ describe("an own-save email that did not go", () => {
     expect([wedding, weddingPair, mailbox].map((key) => spent(db, key))).toEqual([1, 1, 1]);
   });
 
-  it.each<[string, KeyedAnswer, number]>([
-    ["the whole call refused", keyRevoked, 1],
-    ["sent", { accepted: 1, refused: 0, refusedIndexes: [] }, 0],
-    ["its address refused", { accepted: 0, refused: 1, refusedIndexes: [0] }, 0],
-  ])("Q2 %s leaves the row it should", async (_, answer, rows) => {
+  it.each<[string, KeyedAnswer, number, string]>([
+    ["the whole call refused", keyRevoked, 1, "kept"],
+    ["sent", { accepted: 1, refused: 0, refusedIndexes: [] }, 0, "sent"],
+    ["its address refused", { accepted: 0, refused: 1, refusedIndexes: [0] }, 0, "dropped"],
+  ])("Q2 %s leaves the row it should, and is counted", async (_, answer, rows, outcome) => {
     const db = guestMailDb();
+    const counted = await countedAs();
     await save(db, fakeKeyedEmail(() => answer).layer, emptySeat(db), ADA);
     expect(waiting(db)).toHaveLength(rows);
+    expect(await counted()).toEqual({ [outcome]: 1 });
   });
 
   it("Q2b an email over a limit does not wait", async () => {
     const db = guestMailDb();
     spend(db, (await counterKeys(ADA)).mailbox, 5);
     const { calls, layer } = fakeKeyedEmail();
+    const counted = await countedAs();
     await save(db, layer, emptySeat(db), ADA);
     expect(calls).toEqual([]);
     expect(waiting(db)).toEqual([]);
+    expect(await counted()).toEqual({ dropped: 1 });
   });
 
   it("Q2c waits out a restore, untouched, and goes once the stop is lifted", async () => {
@@ -319,7 +341,7 @@ describe("an own-save email that did not go", () => {
   it("Q3g an email that gave its counts back is counted again by its next try, though the write after them failed", async () => {
     const db = guestMailDb();
     const fault = failStatements(db, (text) =>
-      /^update "guest_mail_waiting" set .*"next_at"/i.test(text),
+      /^update "guest_mail_waiting" set "attempts"/i.test(text),
     );
     await save(db, fakeKeyedEmail(() => quotaSpent).layer, emptySeat(db), ADA);
     expect(fault.failed()).toBe(1);
@@ -338,6 +360,69 @@ describe("an own-save email that did not go", () => {
     expect(to).toEqual([ADA]);
     expect(keys[0]).not.toBe(first.calls[0]!.idempotencyKey);
   });
+
+  const EVE = "eve@example.test";
+  const linked = (db: TestDb, guestId: string, at: Temporal.Instant) =>
+    insertGuestAccountLink(db, {
+      guestId,
+      osnAccountId: "acc_eve",
+      osnProfileId: "usr_eve",
+      accountEmail: EVE,
+      linkedAt: dateOf(at),
+    });
+
+  it("Q3h an email whose seat was linked to an account after an unanswered try is a new one: its own key, counted, and held at a limit", async () => {
+    for (const [before, goes] of [
+      [0, [EVE]],
+      [5, []],
+    ] as const) {
+      const db = guestMailDb();
+      const ada = emptySeat(db);
+      const first = fakeKeyedEmail(() => "hang");
+      await save(db, first.layer, ada, ADA);
+      linked(db, ada, later(MINUTE));
+      const { mailbox } = await counterKeys(EVE);
+      spend(db, mailbox, before);
+      const { to, keys } = await drained(db, later(HOUR));
+      expect(to).toEqual([...goes]);
+      expect(keys).not.toContain(first.calls[0]!.idempotencyKey);
+      expect(spent(db, mailbox)).toBe(before + goes.length);
+    }
+  });
+
+  it("Q3i an email whose account was unlinked after an unanswered try is a new one to the seat's own address", async () => {
+    const db = guestMailDb();
+    const ada = emptySeat(db);
+    linked(db, ada, later(-HOUR));
+    const first = fakeKeyedEmail(() => "hang");
+    await save(db, first.layer, ada, ADA);
+    expect(sentTo(first.calls)[0]).toBe(EVE);
+    db.delete(guestAccountLinks).run();
+    const { to, keys } = await drained(db, later(HOUR));
+    expect(to).toEqual([ADA]);
+    expect(keys).not.toContain(first.calls[0]!.idempotencyKey);
+    expect(spent(db, (await counterKeys(ADA)).mailbox)).toBe(1);
+  });
+
+  it.each([ADA, BO])(
+    "Q3j a linked guest's second save, of %s, leaves the email nobody answered to its retry, under its key",
+    async (second) => {
+      const db = guestMailDb();
+      const ada = emptySeat(db);
+      linked(db, ada, later(-HOUR));
+      const first = fakeKeyedEmail(() => "hang");
+      await save(db, first.layer, ada, ADA);
+      const { calls, layer } = fakeKeyedEmail();
+      await save(db, layer, ada, second, later(5 * MINUTE));
+      expect(calls).toEqual([]);
+      expect(await drained(db, later(HOUR))).toEqual({
+        to: [EVE],
+        keys: [first.calls[0]!.idempotencyKey],
+      });
+      expect(spent(db, (await counterKeys(EVE)).mailbox)).toBe(1);
+      expect(waiting(db)).toEqual([]);
+    },
+  );
 
   it("Q3d drops an email nobody answered for 23 hours after its first try", async () => {
     const db = guestMailDb();
@@ -459,6 +544,70 @@ describe("an own-save email that did not go", () => {
     expect(keys).toEqual([cut.calls[0]!.idempotencyKey]);
   });
 
+  it.each<[string, KeyedAnswer]>([
+    ["sent", { accepted: 1, refused: 0, refusedIndexes: [] }],
+    ["refused", keyRevoked],
+    ["over the day's quota", quotaSpent],
+  ])(
+    "Q6b a first try that ends as %s after a second save changes nothing of the second's email",
+    async (_, answer) => {
+      const db = guestMailDb();
+      const ada = emptySeat(db);
+      let release: (answer: KeyedAnswer) => void = () => {};
+      const held = fakeKeyedEmail(() => new Promise<KeyedAnswer>((resolve) => (release = resolve)));
+      const first = save(db, held.layer, ada, ADA, NOW, { timeout: "1 hour" });
+      while (held.calls.length === 0) await new Promise((resolve) => setImmediate(resolve));
+      const second = fakeKeyedEmail(() => "hang");
+      await save(db, second.layer, ada, ADA, later(MINUTE));
+      const before = waiting(db);
+      expect(before).toHaveLength(1);
+      expect(before[0]?.unsureSince).toEqual(later(MINUTE));
+      release(answer);
+      await first;
+      expect(waiting(db)).toEqual(before);
+      expect(await drained(db, later(HOUR + MINUTE))).toEqual({
+        to: [ADA],
+        keys: [second.calls[0]!.idempotencyKey],
+      });
+    },
+  );
+
+  it("Q6c a first try that is counted after a second save marks nothing of the second's email", async () => {
+    const db = guestMailDb();
+    const ada = emptySeat(db);
+    const mail = mailer(fakeKeyedEmail(() => tooFast).layer);
+    const first = await store(db, mail, ada, ADA, NOW);
+    const second = await store(db, mail, ada, ADA, NOW);
+    const before = waiting(db);
+    await run(db, mailer(fakeKeyedEmail(() => "hang").layer).send(first.promised!, NOW));
+    expect(before).toMatchObject([{ sendId: second.promised!.sendId, unsureSince: null }]);
+    expect(waiting(db)).toEqual(before);
+  });
+
+  it("Q6d a new save's email starts over: its tries, its times and its key", async () => {
+    const db = guestMailDb();
+    const ada = emptySeat(db);
+    await save(db, fakeKeyedEmail(() => tooFast).layer, ada, ADA);
+    await drained(db, later(HOUR), "hang");
+    const [old] = waiting(db);
+    expect(old).toMatchObject({ attempts: 1, unsureSince: later(HOUR) });
+    const at = later(2 * HOUR + MINUTE);
+    const { promised } = await store(db, mailer(fakeKeyedEmail().layer), ada, ADA, at);
+    expect(promised?.sendId).not.toBe(old?.sendId);
+    expect(waiting(db)).toEqual([
+      {
+        guestId: ada,
+        kind: "address_saved",
+        savedAt: at,
+        sendId: promised!.sendId,
+        attempts: 0,
+        nextAt: at.add({ hours: 1 }),
+        createdAt: at,
+        unsureSince: null,
+      },
+    ]);
+  });
+
   const threeWaiting = async (db: TestDb) => {
     const { layer } = fakeKeyedEmail(() => tooFast);
     for (const [n, minutes] of [
@@ -564,12 +713,27 @@ describe("an own-save email that did not go", () => {
     }
     expect(tried).toEqual([1, 3, 7, 15, 31, 63]);
     expect(waiting(db)).toHaveLength(1);
+    const counted = await countedAs();
     const logs = await captureLogs(async () => {
       expect((await drained(db, later(72 * HOUR))).to).toEqual([]);
     });
+    expect(await counted()).toEqual({ expired: 1 });
     expect(waiting(db)).toEqual([]);
     expect(logs).toContain("WARN");
     expect(logs).toMatch(/"count":1/);
+  });
+
+  it("Q8e tries an email first left unanswered at its fifth try again, under its key, before the key is forgotten", async () => {
+    const db = guestMailDb();
+    await save(db, fakeKeyedEmail(() => tooFast).layer, emptySeat(db), ADA);
+    const calls: [hour: number, key: string][] = [];
+    for (let hour = 1; hour <= 54; hour += 1) {
+      const { keys } = await drained(db, later(hour * HOUR), hour < 31 ? tooFast : "hang");
+      for (const key of new Set(keys)) calls.push([hour, key]);
+    }
+    expect(calls.map(([hour]) => hour)).toEqual([1, 3, 7, 15, 31, 53]);
+    expect(calls[5]![1]).toBe(calls[4]![1]);
+    expect(waiting(db)).toEqual([]);
   });
 
   it("Q8b a spent day's quota waits for the next UTC day and costs no try", async () => {
@@ -637,6 +801,28 @@ describe("an own-save email that did not go", () => {
     await save(db, working, ada, "cy@example.test", later(3 * HOUR + MINUTE));
     expect(sentTo(calls)).toEqual(["cy@example.test"]);
     expect(waiting(db)).toEqual([]);
+  });
+
+  it("Q9c a save past the day's count that lands as a try begins leaves the email to the next run", async () => {
+    const db = guestMailDb();
+    const ada = emptySeat(db);
+    const mail = mailer(fakeKeyedEmail().layer);
+    const { promised } = await store(db, mail, ada, ADA, NOW);
+    beforeStatement(db, /^select .*"wedding_slug"|^select .*"display_name"/i, () => {
+      const saved = later(1000);
+      db.update(guests)
+        .set({ emailConsentAt: dateOf(saved) })
+        .where(eq(guests.id, ada))
+        .run();
+      db.update(guestMailWaiting).set({ savedAt: saved }).run();
+    });
+    const counted = await countedAs();
+    const { calls, layer } = fakeKeyedEmail();
+    await run(db, mailer(layer).send(promised!, NOW));
+    expect(calls).toEqual([]);
+    expect(waiting(db)).toHaveLength(1);
+    expect(await counted()).toEqual({ kept: 1 });
+    expect((await drained(db, later(HOUR))).to).toEqual([ADA]);
   });
 
   it("Q9b goes with the address its guest removes, at once", async () => {

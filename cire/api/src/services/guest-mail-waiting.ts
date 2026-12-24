@@ -1,5 +1,6 @@
 import {
   families,
+  guestAccountLinks,
   guestCommsLog,
   guestMailWaiting,
   guests,
@@ -8,7 +9,7 @@ import {
 } from "@cire/db";
 import { toEpochSeconds } from "@cire/db/instant";
 import { Temporal } from "@shared/temporal";
-import { and, asc, eq, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, lte, not, or, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
 import type { Db } from "../db";
@@ -21,6 +22,7 @@ export const WAITING_TRIES_PER_RUN = 2;
 
 const LIFE = { hours: 72 };
 const SAME_KEY_LIFE = { hours: 23 };
+const LAST_SAME_KEY_TRY = { hours: 22 };
 
 /** Own saves of one household that send an email in a UTC day, whatever came of the emails. */
 export const HOUSEHOLD_SAVES_PER_DAY = 10;
@@ -40,7 +42,23 @@ export interface WaitingEmail {
 const waitingAs = ({ guestId, sendId }: WaitingEmail): SQL =>
   and(waitingFor(guestId), eq(guestMailWaiting.sendId, sendId))!;
 
-/** Drop the email that waits for the seat, unless its guest saved that very address. For the batch that stores `address`, before it does. */
+const unsureTryAt = (account: SQL): SQL =>
+  sql`exists (select 1 from ${guestCommsLog} left join ${guestAccountLinks} on ${guestAccountLinks.guestId} = ${guestCommsLog.guestId} and ${guestAccountLinks.accountEmail} is not null where ${guestCommsLog.guestId} = ${guestMailWaiting.guestId} and ${guestCommsLog.kind} = ${guestMailWaiting.kind} and ${guestCommsLog.createdAt} = ${guestMailWaiting.unsureSince} and ${guestCommsLog.result} = 'unknown' and ${account})`;
+
+const linkedBeforeIt = sql`(${guestCommsLog.viaAccount} = 1 and ${guestAccountLinks.linkedAt} < ${guestCommsLog.createdAt})`;
+
+const unsureAtItsAccount = unsureTryAt(linkedBeforeIt);
+
+const unsureWhereItGoesNow = unsureTryAt(
+  sql`(${linkedBeforeIt} or (${guestCommsLog.viaAccount} = 0 and ${guestAccountLinks.id} is null))`,
+);
+
+/**
+ * Drop the email that waits for the seat, unless its guest saved that very
+ * address, or it went to the seat's linked account and nobody answered: that one
+ * goes to the account whatever address was typed. For the batch that stores
+ * `address`, before it does.
+ */
 export const dropOtherAddressStatement = (
   db: Db,
   guestId: string,
@@ -52,6 +70,7 @@ export const dropOtherAddressStatement = (
       and(
         waitingFor(guestId),
         sql`not exists (select 1 from ${guests} where ${guests.id} = ${guestId} and ${guests.email} = ${address} and ${guests.emailConsentAt} = ${guestMailWaiting.savedAt})`,
+        not(unsureAtItsAccount),
       ),
     );
 
@@ -101,9 +120,10 @@ const savesWithin = (key: string, day: string, most: number): SQL =>
  * the seat: only where the household has saved at most
  * {@link HOUSEHOLD_SAVES_PER_DAY} addresses that day, and this one at most
  * {@link HOUSEHOLD_SAVES_PER_ADDRESS_PER_DAY} times or `asksToConfirm`, whose
- * email has a spacing of its own. Answers a row where it did. Run it after
- * {@link countSaveStatement}. It is written before anything is sent, so a
- * Worker cut off then leaves the email to the hourly run.
+ * email has a spacing of its own. Answers a row where it did. An email that
+ * went to the seat's linked account and nobody answered stays, for its retry under
+ * its own key. Run it after {@link countSaveStatement}. It is written before
+ * anything is sent, so a Worker cut off then leaves the email to the hourly run.
  */
 export const awaitMailStatement = (
   db: Db,
@@ -129,6 +149,7 @@ export const awaitMailStatement = (
         createdAt: sql`excluded.created_at`,
         unsureSince: sql`excluded.unsure_since`,
       },
+      setWhere: not(unsureAtItsAccount),
     })
     .returning({ guestId: guestMailWaiting.guestId });
 };
@@ -191,9 +212,10 @@ export const dueQuery = (db: Db, now: Temporal.Instant) => {
 export type DueEmail = Awaited<ReturnType<typeof dueQuery>>[number];
 
 /**
- * Take `due` for a try at `now` under `sendId`, unless another run has, or the
- * guest has saved again. The next try is due 2, 4, 8, 16 and 32 hours after
- * this one.
+ * Take `due` for a try at `now`, unless another run has, or the guest has saved
+ * again. The next try is due 2, 4, 8, 16 and 32 hours after this one. Where an
+ * earlier try may have gone, and to where this one would go, it keeps its send's
+ * id and `unsureSince`; any other is a new email, `sendId`, which counts.
  */
 export const takeStatement = (db: Db, due: DueEmail, sendId: string, now: Temporal.Instant) =>
   db
@@ -201,7 +223,8 @@ export const takeStatement = (db: Db, due: DueEmail, sendId: string, now: Tempor
     .set({
       attempts: due.attempts + 1,
       nextAt: now.add({ hours: 2 ** (due.attempts + 1) }),
-      sendId,
+      sendId: sql`case when ${unsureWhereItGoesNow} then ${guestMailWaiting.sendId} else ${sendId} end`,
+      unsureSince: sql`case when ${unsureWhereItGoesNow} then ${guestMailWaiting.unsureSince} end`,
     })
     .where(
       and(
@@ -210,11 +233,16 @@ export const takeStatement = (db: Db, due: DueEmail, sendId: string, now: Tempor
         eq(guestMailWaiting.nextAt, due.nextAt),
       ),
     )
-    .returning({ savedAt: guestMailWaiting.savedAt });
+    .returning({
+      savedAt: guestMailWaiting.savedAt,
+      sendId: guestMailWaiting.sendId,
+      unsureSince: guestMailWaiting.unsureSince,
+    });
 
 /**
  * Mark that a try at `email` may have gone, if the log row `logId` says that it is
  * about to. For the batch that counts the email, so that one marked is one counted.
+ * The next try comes 22 hours on at the latest, while Resend still knows the key.
  */
 export const maybeGoneStatement = (
   db: Db,
@@ -224,7 +252,10 @@ export const maybeGoneStatement = (
 ) =>
   db
     .update(guestMailWaiting)
-    .set({ unsureSince: now })
+    .set({
+      unsureSince: now,
+      nextAt: sql`min(${guestMailWaiting.nextAt}, ${toEpochSeconds(now.add(LAST_SAME_KEY_TRY))})`,
+    })
     .where(
       and(
         waitingAs(email),
@@ -232,13 +263,38 @@ export const maybeGoneStatement = (
       ),
     );
 
-/** Mark that no try at `email` went. For the batch that gives its counts back, so that the next one counts. */
-export const notGoneStatement = (db: Db, email: WaitingEmail) =>
-  db.update(guestMailWaiting).set({ unsureSince: null }).where(waitingAs(email));
+/**
+ * Mark that no try at `email` went, the one at `now` included, and set its next
+ * try as if none had been unsure. For the batch that gives its counts back, so that
+ * the next one counts.
+ */
+export const notGoneStatement = (db: Db, email: WaitingEmail, now: Temporal.Instant) =>
+  db
+    .update(guestMailWaiting)
+    .set({
+      unsureSince: null,
+      nextAt: sql`${toEpochSeconds(now)} + 3600 * (1 << ${guestMailWaiting.attempts})`,
+    })
+    .where(waitingAs(email));
 
-/** Drop `email`: it went, or never will. */
-export const settleWaitingStatement = (db: Db, email: WaitingEmail) =>
-  db.delete(guestMailWaiting).where(waitingAs(email));
+/**
+ * Drop `email`: it went, or never will. Where the try found no seat that saved at
+ * `savedAt`, name that time: a later save may have kept the email since, and it
+ * then stays.
+ */
+export const settleWaitingStatement = (db: Db, email: WaitingEmail, savedAt?: Temporal.Instant) =>
+  db
+    .delete(guestMailWaiting)
+    .where(
+      and(
+        waitingAs(email),
+        savedAt === undefined ? undefined : eq(guestMailWaiting.savedAt, savedAt),
+      ),
+    );
+
+/** Whether `email` still waits: a row where it does. */
+export const waitsQuery = (db: Db, email: WaitingEmail) =>
+  db.select({ guestId: guestMailWaiting.guestId }).from(guestMailWaiting).where(waitingAs(email));
 
 /**
  * Leave `email` until midnight UTC, the provider's quota or the sender's limit

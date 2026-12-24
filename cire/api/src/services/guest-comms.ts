@@ -590,7 +590,9 @@ const deliver = (
       settling = [
         ...settleStatements(db, settled),
         ...releaseStatements(db, send, claimId, unsent, asked?.requestedAt ?? null),
-        ...(firstTry !== null && unsent.some(ownMail) ? [notGoneStatement(db, firstTry)] : []),
+        ...(firstTry !== null && unsent.some(ownMail)
+          ? [notGoneStatement(db, firstTry, send.now)]
+          : []),
       ];
       trouble = troubleOf(answer) ?? trouble;
       if (answer.kind === "refused") {
