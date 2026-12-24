@@ -9,7 +9,7 @@ import { Effect } from "effect";
 import { unionColumn } from "../db";
 import type { Db } from "../db";
 import { EffectDbService } from "../db/effect-handle";
-import { serialiseCsv } from "../lib/csv";
+import { numberCell, serialiseCsv } from "../lib/csv";
 import { minorToDecimal } from "../lib/money";
 import { giftNoteView } from "./registry";
 
@@ -198,18 +198,18 @@ export const giftExportService = {
           g.itemTitle ?? "",
           g.familyName,
           g.displayName ?? "",
-          g.quantity === null ? "" : String(g.quantity),
+          g.quantity === null ? "" : numberCell(String(g.quantity)),
           g.status,
           noteCell(g.note, g.noteHiddenAt),
           g.amountMinor === null || g.currency === null
             ? ""
-            : minorToDecimal(g.amountMinor, g.currency),
+            : numberCell(minorToDecimal(g.amountMinor, g.currency)),
           g.currency ?? "",
           g.primaryAmountMinor === null || g.primaryCurrency === null
             ? ""
-            : minorToDecimal(g.primaryAmountMinor, g.primaryCurrency),
+            : numberCell(minorToDecimal(g.primaryAmountMinor, g.primaryCurrency)),
           g.primaryCurrency ?? "",
-          g.fxRate ?? "",
+          g.fxRate === null ? "" : numberCell(g.fxRate),
           iso(g.thankedAt),
           iso(g.createdAt),
         ]);

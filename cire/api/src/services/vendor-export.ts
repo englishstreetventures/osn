@@ -3,7 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService, dbQuery } from "../db";
-import { serialiseCsv } from "../lib/csv";
+import { numberCell, serialiseCsv } from "../lib/csv";
 import { displayRank } from "../lib/display-rank";
 import { minorToDecimal } from "../lib/money";
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
@@ -84,7 +84,9 @@ export const vendorExportService = {
             row.contactName ?? "",
             row.email ?? "",
             row.phone ?? "",
-            row.quotedMinor === null ? "" : minorToDecimal(row.quotedMinor, row.currency),
+            row.quotedMinor === null
+              ? ""
+              : numberCell(minorToDecimal(row.quotedMinor, row.currency)),
             row.currency,
             row.notes ?? "",
             row.createdAt.toISOString(),
