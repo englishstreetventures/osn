@@ -14,7 +14,7 @@ related:
   - "[[cire-rsvp-deadline]]"
   - "[[component-library]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 # Cire invite frame selector
 
@@ -153,13 +153,16 @@ and the not-found page and the legal pages link `styles/page.css` there.
   unseen until it has loaded, then fades in, so no guest sees it half drawn. A
   script in the head starts that fade (`HERO_PHOTO_BOOT_SCRIPT` in
   `components/hero-boot.ts`), whether or not the header island is running yet
-  ([[cire-invite-builder#Guest rendering (SSR)]]). Chromium counts the photo as
-  the page's largest paint when the fade ends: for a photo that loaded at
-  526ms, 1248ms.
+  ([[cire-invite-builder#Guest rendering (SSR)]]). Chromium leaves a picture that
+  fills the window, as the hero photo does, out of Largest Contentful Paint, so
+  in all three designs the title is the element it counts.
 
-  *Measured 2026-12-24 — one `largest-contentful-paint` entry at 390x844 in
-  Playwright's Chromium 1248, on a page of the hero's shape served by a local
-  server that takes about 0.5s over the photo*
+  *Measured 2026-12-24 — every `largest-contentful-paint` entry until 3s after
+  the photo loaded, in Playwright's Chromium at 390x844 and 1280x800, on
+  `/cire/invite?slug=…&frame=…` from `bunx --bun astro build` served by
+  `wrangler dev -c dist/server/wrangler.json --local`, with a stub API that
+  held a 1600x1200 JPEG for 1.5s. All six pages gave one entry, the title's
+  `<span>`*
 - **A letter outside latin** in the couple's names paints in the fallback until
   `page.css` brings the latin-ext faces, and the title may rewrap once as they
   load.
@@ -838,7 +841,8 @@ trip in each pack, ending with focus on Event details).
 - **`handleSubmit` alone decides whether a save may run** (`RsvpPanel.tsx`). It refuses while a save is in flight and while the saved state holds, because `form.requestSubmit()` or a dispatched `submit` reaches it whatever the button's state, and a second POST would orphan the first `AbortController`.
 - **Save is `Button`'s `cta`**, so it looks and presses as the site's other form saves do. It dims to 40% while a save is in flight and while a member has yet to be chosen. "Saved" is the one locked `cta` at full strength, by a class at the call site (the lint rule against restyling a `Button` is off on that line, with the reason): it is a confirmation to read for its dwell.
 - **On success, `enterSavedState` registers the dwell timer before `onSubmitted` hands rows to the parent**, in the same batch. A parent that unmounts the sheet then cleans the timer up, instead of leaving it to call `onClose` on a disposed sheet.
-- **The dwell** (`rsvp-saved.ts`): `SAVED_DWELL_MS` is a budget counted from the click. `SAVED_DWELL_MIN_MS` is a floor sized so a screen reader finishes the spoken `role="status"` confirmation; do not lower it. A NaN or negative elapsed time is guarded, since `setTimeout` fires a NaN delay at once.
+- **The dwell** (`rsvp-saved.ts`): `SAVED_DWELL_MS` is a budget counted from the click. `SAVED_DWELL_MIN_MS` is a floor sized by the "Saved" label. A NaN or negative elapsed time is guarded, since `setTimeout` fires a NaN delay at once.
+- **A save is said aloud once, by the page, after the sheet closes** (`createRsvpSavedStatus.ts`, held by `RsvpSavedStatus.tsx`). Each frame's `InvitePage` mounts the live region at its root, beside the `<Toaster>`, and never conditionally. The sheet is modal, so nothing outside it can be announced while it is up: the page holds the words until no sheet is open. The toast is raised with `politeness: "off"`, so the save is not said twice ([[rsvp-dwell-and-saved-announcement]]).
 - **A focused control is locked with `aria-disabled` or `readonly`, never `disabled`.** Disabling a focused control drops focus to `<body>`, outside the `aria-modal` dialog, with no keyboard way back. While a save is in flight the form's fields are `readonly` and its radios, pills and box keep their look and refuse a change. Cancel / Close stays enabled once RSVPs close, because the deadline's focus rescue lands on it.
 - **The Respond button's celebration plays with the sheet's close**, so the guest sees it as the button is uncovered. It plays only for the save that makes the household's reply complete; the toast plays on every save.
 - **The consent box opens ticked only when every person it names has a stored, current record.** Its ticked state is one signal, never `given() || alreadyCovers()`: with that form a pre-ticked box cannot be unticked, and the request would carry a consent the guest withdrew (GDPR Art. 7(3)). The signal goes false when somebody without a current record joins the people named, and nothing but the guest sets it true again ([[cire-rsvp-questions#The one tick]]).

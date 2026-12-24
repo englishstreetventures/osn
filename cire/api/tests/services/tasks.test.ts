@@ -221,53 +221,6 @@ describe("tasksService", () => {
     expect(Exit.isSuccess(own)).toBe(true);
     expect(db.select().from(tasks).where(eq(tasks.id, created.value.id)).all().length).toBe(0);
   });
-
-  it("reorders ids within a bucket by array index", async () => {
-    const db = db0();
-    const ids: string[] = [];
-    for (const title of ["A", "B", "C"]) {
-      const r = await run(
-        db,
-        tasksService.create({
-          weddingId: BOOTSTRAP_WEDDING_ID,
-          title,
-          timeframeBucket: "3m",
-          notes: null,
-          dueAt: null,
-        }),
-      );
-      if (!Exit.isSuccess(r)) throw new Error("create failed");
-      ids.push(r.value.id);
-    }
-    await run(db, tasksService.reorder(BOOTSTRAP_WEDDING_ID, "3m", [ids[2]!, ids[0]!, ids[1]!]));
-    const list = await run(db, tasksService.list(BOOTSTRAP_WEDDING_ID));
-    if (!Exit.isSuccess(list)) throw new Error("list failed");
-    expect(list.value.map((t) => t.title)).toEqual(["C", "A", "B"]);
-  });
-
-  it("reorder is wedding-scoped: foreign ids under another wedding are a no-op (tenancy)", async () => {
-    const db = db0();
-    const ids: string[] = [];
-    for (const title of ["A", "B"]) {
-      const r = await run(
-        db,
-        tasksService.create({
-          weddingId: BOOTSTRAP_WEDDING_ID,
-          title,
-          timeframeBucket: "6m",
-          notes: null,
-          dueAt: null,
-        }),
-      );
-      if (!Exit.isSuccess(r)) throw new Error("create failed");
-      ids.push(r.value.id);
-    }
-    await run(db, tasksService.reorder(OTHER, "6m", [ids[1]!, ids[0]!]));
-    const list = await run(db, tasksService.list(BOOTSTRAP_WEDDING_ID));
-    if (!Exit.isSuccess(list)) throw new Error("list failed");
-    expect(list.value.map((t) => t.title)).toEqual(["A", "B"]);
-    expect(list.value.map((t) => t.sortOrder)).toEqual([0, 1]);
-  });
 });
 
 describe("tasksService.update — empty patch", () => {

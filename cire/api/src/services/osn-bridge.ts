@@ -8,11 +8,12 @@ const ARC_ORG_READ_SCOPE = "org:read";
 const ARC_ACCOUNT_EMAIL_SCOPE = "account:email-read";
 const ARC_STEP_UP_SCOPE = "step-up:verify";
 /**
- * How long a co-host call waits for osn-api before giving up: the add's handle
- * lookup and block check, and the autocomplete's two searches. Giving up
- * refuses the add (the organiser is asked to try again) or leaves that source
- * out of the suggestions, so the bound sits far above a normal answer; it
- * exists so a hung osn-api cannot hold the request open.
+ * How long a call waits for osn-api before giving up: a co-host add's handle
+ * lookup and block check, the autocomplete's two searches, and the two
+ * organisation lookups. Giving up refuses the add (the organiser is asked to
+ * try again), leaves that source out of the suggestions, or answers no role and
+ * no organisations, so the bound sits far above a normal answer; it exists so a
+ * hung osn-api cannot hold the request open.
  */
 export const OSN_LOOKUP_TIMEOUT_MS = 5_000;
 
@@ -159,7 +160,8 @@ export type OsnHandleResolution =
 
 /**
  * Resolves an OSN handle (`@alice` / `alice`) to its profile id (`usr_*`).
- * Returns `{ ok: false }` when osn-api reports no such handle; throws on any
+ * Returns `{ ok: false }` when osn-api reports no such handle, or one of a
+ * profile that is not its account's main one, which cannot open Cire; throws on any
  * transport/infra failure so the caller can distinguish "not found" from "osn
  * unavailable". osn-api owns handle normalisation (strips `@`, lowercases) —
  * cire passes the raw handle through.
@@ -175,7 +177,9 @@ export interface LookupTimeoutConfig {
 /**
  * Builds an {@link OsnHandleResolver} backed by a real ARC-authenticated call
  * to `GET /graph/internal/profile-by-handle`, signed with `graph:read`. Each
- * call is aborted, and throws, once `timeoutMs` passes.
+ * call is aborted, and throws, once `timeoutMs` passes. An answer that does not
+ * say whether the profile is the main one is taken for one that is: osn-api may
+ * be older than this Worker for a few minutes of a release.
  */
 export function createArcHandleResolver(
   config: ArcResolverConfig & LookupTimeoutConfig,
@@ -203,10 +207,15 @@ export function createArcHandleResolver(
       throw new Error(`osn-api GET /graph/internal/profile-by-handle returned ${res.status}`);
     }
 
-    const data = (await res.json()) as { profileId?: unknown; handle?: unknown };
+    const data = (await res.json()) as {
+      profileId?: unknown;
+      handle?: unknown;
+      isMain?: unknown;
+    };
     if (typeof data.profileId !== "string" || data.profileId.length === 0) {
       throw new Error("osn-api profile-by-handle response missing profileId");
     }
+    if (data.isMain === false) return { ok: false, reason: "profile_not_found" };
     return {
       ok: true,
       profileId: data.profileId,
@@ -367,11 +376,12 @@ function originsOf(url: string | undefined): string[] {
  * to showing the raw profile id rather than 500ing. This is the deliberate
  * difference from the handle/account resolvers (which throw so the add-host
  * flow can distinguish "not found" from "osn unavailable"): listing hosts must
- * never fail just because the display lookup is unavailable.
+ * never fail just because the display lookup is unavailable. `unanswered` is
+ * called when that is why an id is absent, which the map alone does not say.
  */
 export type OsnProfileDisplayResolver = (
   profileIds: readonly string[],
-  options?: { signal?: AbortSignal },
+  options?: { signal?: AbortSignal; unanswered?: () => void },
 ) => Promise<Map<string, OsnProfileDisplay>>;
 
 /**
@@ -390,8 +400,11 @@ export function createArcProfileDisplayResolver(
   const base = config.osnApiUrl.replace(/\/+$/, "");
 
   return async (profileIds, options) => {
-    const empty = new Map<string, OsnProfileDisplay>();
-    if (profileIds.length === 0) return empty;
+    if (profileIds.length === 0) return new Map();
+    const unanswered = () => {
+      options?.unanswered?.();
+      return new Map<string, OsnProfileDisplay>();
+    };
 
     try {
       const token = await signArcToken(config.arcPrivateKey, {
@@ -408,12 +421,12 @@ export function createArcProfileDisplayResolver(
         signal: options?.signal ?? AbortSignal.timeout(OSN_LOOKUP_TIMEOUT_MS),
       });
 
-      if (!res.ok) return empty;
+      if (!res.ok) return unanswered();
 
       const data = (await res.json()) as {
         profiles?: { id?: unknown; handle?: unknown; displayName?: unknown; avatarUrl?: unknown }[];
       };
-      if (!Array.isArray(data.profiles)) return empty;
+      if (!Array.isArray(data.profiles)) return unanswered();
 
       const map = new Map<string, OsnProfileDisplay>();
       for (const p of data.profiles) {
@@ -426,13 +439,13 @@ export function createArcProfileDisplayResolver(
       }
       return map;
     } catch {
-      return empty;
+      return unanswered();
     }
   };
 }
 
 export interface ProfileDisplayCacheOptions {
-  /** How long a resolved name and photo are reused. Default five minutes. */
+  /** How long an answer about a profile is reused. Default five minutes. */
   ttlMs?: number;
   /** Most profiles held at once; the oldest entry goes first. Default 500. */
   maxEntries?: number;
@@ -449,10 +462,11 @@ export interface ProfileDisplayCacheOptions {
  *
  * It holds what osn-api says a profile looks like and nothing else — no seat,
  * role, scope or wedding — and a caller asks it only for the people it has
- * already decided to show, so nothing it holds decides who sees what. Only a
- * profile osn-api named is kept: an unknown one, or a failed call, is asked
- * again next time, and a failure still reaches the caller. The cache lives as
- * long as the returned function — one Worker isolate when built with the app.
+ * already decided to show, so nothing it holds decides who sees what. That
+ * osn-api knows no such profile is kept as a name is; a call that failed, or
+ * that says it was `unanswered`, is made again next time, and both still reach
+ * the caller. The caller's `signal` goes to `resolve`. The cache lives as long
+ * as the returned function — one Worker isolate when built with the app.
  */
 export function cacheProfileDisplayResolver(
   resolve: OsnProfileDisplayResolver,
@@ -461,26 +475,35 @@ export function cacheProfileDisplayResolver(
   const ttlMs = options.ttlMs ?? 5 * 60_000;
   const maxEntries = options.maxEntries ?? 500;
   const now = options.now ?? Date.now;
-  const entries = new Map<string, { display: OsnProfileDisplay; expiresAt: number }>();
+  const entries = new Map<string, { display: OsnProfileDisplay | null; expiresAt: number }>();
 
-  return async (profileIds) => {
+  return async (profileIds, lookup) => {
     const answer = new Map<string, OsnProfileDisplay>();
     const missing: string[] = [];
     for (const id of profileIds) {
       const hit = entries.get(id);
-      if (hit && hit.expiresAt > now()) answer.set(id, hit.display);
-      else missing.push(id);
+      if (!hit || hit.expiresAt <= now()) missing.push(id);
+      else if (hit.display) answer.set(id, hit.display);
     }
     if (missing.length === 0) return answer;
-    const resolved = await resolve(missing);
-    for (const [id, display] of resolved) {
+    let answered = true;
+    const resolved = await resolve(missing, {
+      ...lookup,
+      unanswered: () => {
+        answered = false;
+        lookup?.unanswered?.();
+      },
+    });
+    const told = answered ? missing : missing.filter((id) => resolved.has(id));
+    for (const id of told) {
+      const display = resolved.get(id) ?? null;
       entries.delete(id);
       if (entries.size >= maxEntries) {
         const oldest = entries.keys().next();
         if (!oldest.done) entries.delete(oldest.value);
       }
       entries.set(id, { display, expiresAt: now() + ttlMs });
-      answer.set(id, display);
+      if (display) answer.set(id, display);
     }
     return answer;
   };
@@ -853,9 +876,10 @@ export interface OsnOrgSummary {
 
 /**
  * Lists the organisations a profile belongs to.
- * FAIL-SOFT: any transport/infra failure resolves to an EMPTY array — the
- * caller treats an absent org list as "no org memberships" rather than
- * propagating an error. Mirrors {@link createArcProfileDisplayResolver}.
+ * FAIL-SOFT: any transport/infra failure, or no answer within
+ * {@link OSN_LOOKUP_TIMEOUT_MS}, resolves to an EMPTY array — the caller treats
+ * an absent org list as "no org memberships" rather than propagating an error.
+ * Mirrors {@link createArcProfileDisplayResolver}.
  *
  * Returns whole summaries, not bare ids: the vendor portal renders the org name
  * in its picker, and the portal can no longer read osn-api itself (it holds a
@@ -921,7 +945,10 @@ export function createArcProfileOrgsResolver(config: ArcResolverConfig): OsnProf
 
       const res = await fetch(
         `${base}/organisations/internal/profile-orgs?profileId=${encodeURIComponent(profileId)}`,
-        { headers: { authorization: `ARC ${token}` } },
+        {
+          headers: { authorization: `ARC ${token}` },
+          signal: AbortSignal.timeout(OSN_LOOKUP_TIMEOUT_MS),
+        },
       );
 
       if (!res.ok) return [];
@@ -966,9 +993,9 @@ export async function createProfileOrgsResolverFromEnv(env: {
 
 /**
  * Resolves the role a profile holds in an organisation, or `null` when they
- * are not a member. FAIL-SOFT: any transport/infra failure returns `null` —
- * the caller treats a missing role as "not a member / access denied" rather
- * than propagating an error.
+ * are not a member. FAIL-SOFT: any transport/infra failure, or no answer within
+ * {@link OSN_LOOKUP_TIMEOUT_MS}, returns `null` — the caller treats a missing
+ * role as "not a member / access denied" rather than propagating an error.
  */
 export type OsnOrgMembershipResolver = (
   orgId: string,
@@ -996,7 +1023,10 @@ export function createArcOrgMembershipResolver(
 
       const res = await fetch(
         `${base}/organisations/internal/membership?orgId=${encodeURIComponent(orgId)}&profileId=${encodeURIComponent(profileId)}`,
-        { headers: { authorization: `ARC ${token}` } },
+        {
+          headers: { authorization: `ARC ${token}` },
+          signal: AbortSignal.timeout(OSN_LOOKUP_TIMEOUT_MS),
+        },
       );
 
       if (!res.ok) return null;

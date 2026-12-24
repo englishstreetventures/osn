@@ -5,6 +5,7 @@ import {
   DB_FILES,
   ORIGINS,
 } from "../../src/config";
+import { rsvpSaid } from "../support/cire-rsvp-form";
 import {
   expect,
   GIFT_LIST_MODULES,
@@ -16,7 +17,7 @@ import {
 
 const CATHOLIC_ID = "9f7a2c14-1b3d-4e5f-8a01-000000000001";
 
-const LIST_URL = `${ORIGINS.cireApi}/api/invite/${CIRE_GUEST.slug}/registry`;
+const SUMMARY_URL = `${ORIGINS.cireApi}/api/invite/${CIRE_GUEST.slug}/registry/summary`;
 
 test("cire-rsvp-after-deadline", async ({ page, context, flow }) => {
   const card = (name: string) =>
@@ -53,21 +54,23 @@ test("cire-rsvp-after-deadline", async ({ page, context, flow }) => {
   const second = await flow.step("open the invitation in a second tab, to its foot", async () => {
     const tab = await flow.newPage(context);
     const paths = guestSitePaths(tab);
-    const read = tab.waitForResponse((r) => r.url() === LIST_URL && r.request().method() === "GET");
+    const read = tab.waitForResponse(
+      (r) => r.url() === SUMMARY_URL && r.request().method() === "GET",
+    );
     await tab.goto(`${ORIGINS.cireInvites}/${CIRE_GUEST.slug}`);
     await expect(tab.getByText(CIRE_LATE_GUEST.guestName).first()).toBeVisible({
       timeout: 60_000,
     });
     await tab.keyboard.press("End");
-    return { tab, paths, list: (await read).status() };
+    return { tab, paths, summary: (await read).status() };
   });
-  flow.check("list read on an Ivory wedding", 404, second.list);
+  flow.check("gift band's read on an Ivory wedding", 404, second.summary);
 
   await flow.step("answer the Catholic ceremony while RSVPs are open", async () => {
     await catholic.getByRole("button", { name: "Respond" }).click();
     await page.getByRole("button", { name: "Attending", exact: true }).first().click();
     await page.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
+    await rsvpSaid(page, "Catholic Ceremony");
     await expect(catholic.getByRole("button", { name: "RSVP given" })).toBeVisible();
   });
 

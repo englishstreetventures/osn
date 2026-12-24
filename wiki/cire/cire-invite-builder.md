@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 # Cire invite builder
 
@@ -900,7 +900,8 @@ CSV-import `R2Bucket` is text-only and is **not** widened in place). Routes:
     `null` when there is none, when the id is not in the `@cire/envelope`
     catalog, or when the wedding may not use premium templates (every envelope
     is premium; [[cire-entitlements]]). That check is inside the read's one
-    statement.
+    statement. Of the gift section's copy it holds the eyebrow and heading; the
+    intro travels only in the signed-in gift reads ([[cire-registry#Guest surface (`@cire/invites`)]]).
   - `POST /api/invite/resolve` with `{ "slug": "…" }` → the same payload, for the
     guest site's fixed-path pages, so the outbound URL names no wedding. Its own
     instance (`createInviteResolveRoutes`), mounted before the CSRF origin guard
@@ -1046,7 +1047,7 @@ there is no build-time `PUBLIC_WEDDING_SLUG`:
 - **`/cire/invite?slug=<slug>`** (`cire/invites/src/pages/cire/invite.astro`) —
   the invitation route for newly generated links. It resolves the invite through
   `POST /api/invite/resolve`, keeping the slug in the request body. The query
-  string is redacted from production native traces. The `code` and `design`
+  string is redacted from production native traces. The `code` and `frame`
   query parameters work as on `/<slug>`, and it answers as `/<slug>` does: no
   slug or an unknown one is a 404, and an API error still renders the shell.
 - **`/cire/registry?slug=<slug>`** (`cire/invites/src/pages/cire/registry.astro`)
@@ -1056,13 +1057,17 @@ there is no build-time `PUBLIC_WEDDING_SLUG`:
 - **`/<slug>`** (`cire/invites/src/pages/[slug].astro`) — an existing per-wedding invite link. The
   route reads `slug` from the path, fetches `GET ${PUBLIC_API_URL}/api/invite/<slug>`
   **server-side per request** (`cache: "no-store"`), and renders the resolved
-  design pack's `src/frames/<pack>/Document.astro`, which mounts that pack's own
-  `InviteHeader` + `InvitePage` islands (`resolveDesignId` picks the pack; unknown
+  frame pack's `src/frames/<pack>/Document.astro`, which mounts that pack's own
+  `InviteHeader` + `InvitePage` islands (`resolveFrameId` picks the pack; unknown
   or missing ⇒ classic). An
   unknown slug (API 404) returns a real **404** with a tasteful `NotFoundDocument`;
   a transient API error renders the invite shell with built-in defaults (no false
-  404). The `?code=<host code>` auto-claim deep-link rides on either route
-  (LoginSection reads it client-side, unchanged).
+  404). A slug holding a `.` is the same 404 with no call to cire-api, on this
+  route and the query routes: no wedding slug holds one, and the file paths that
+  browsers and bots probe for (`/sitemap.xml`, `/wp-login.php`) do. Every other
+  slug is asked. The check stops at `.` because `weddings.slug` has no constraint
+  on its characters. The `?code=<host code>` auto-claim deep-link rides on either
+  route (LoginSection reads it client-side, unchanged).
 - **`/`** (`cire/invites/src/pages/index.astro`) — the bare domain. **302-redirects
   off-origin to the marketing site** (`PUBLIC_MARKETING_URL`, defaulting to the
   apex `https://cireweddings.com`), through `marketingRedirect` in
@@ -1113,19 +1118,25 @@ and without a hero photo, the gala pack and the gift page as four crawlers, and
 writes what each saw to `e2e-artifacts/cire-invite-edges/link-preview.json`.
 
 `public/robots.txt` lets every crawler fetch every path, so crawlers reach the
-header. It and `public/favicon.ico` are static files, so the asset layer answers
-`/robots.txt` and `/favicon.ico` and neither path reaches the `[slug]` route.
+header. It, `public/favicon.ico`, `public/apple-touch-icon.png` and
+`public/apple-touch-icon-precomposed.png` are static files, so the asset layer
+answers their paths and none reaches the `[slug]` route. Safari asks for the two
+touch icons on its own, as when a guest adds the page to the home screen.
+`public/_headers` caches the three icon files for one day, since a redrawn icon
+keeps its name, and `tests/lib/security-headers.test.ts` fails if a rule goes.
 `tests/public/static-assets.node.test.ts` fails if `robots.txt` gains a rule, if
-either of those two files goes, if `link-preview.png` stops being a PNG of the
+one of those files goes, if the two touch icons differ or are not an opaque,
+square-cornered 180px PNG, if `link-preview.png` stops being a PNG of the
 size its tags state or grows past 300 KB, or if `wrangler.jsonc` makes the Worker run ahead of static
 assets. `bun run --cwd cire/invites favicon` draws `@cire/ui`'s
 `brand/monogram.svg` in gold on the page's ground and writes it to
 `public/favicon.svg` here and in `cire/landing`, `cire/host` and `cire/vendor`,
-then to `public/favicon.ico` here at 16, 32 and 48px. Run it after any change to
-that drawing and commit all five files; the build does not run it.
+then to `public/favicon.ico` here at 16, 32 and 48px, and to both touch icons at
+180px with square corners, since iOS rounds them itself. Run it after any change
+to that drawing and commit all seven files; the build does not run it.
 `static-assets.node.test.ts` fails when the SVG here is stale, a
 `favicon.node.test.ts` in each of the other three when theirs is, and
-`tests/public/favicon.browser.test.ts` when the `.ico` is.
+`tests/public/favicon.browser.test.ts` when the `.ico` or the touch icon is.
 
 **History (changed 2026-08-02).** `/` used to resolve a "primary wedding" via a
 public `GET /api/primary-wedding` and redirect to `/<slug>` — returning the sole
@@ -1206,7 +1217,7 @@ design pack's islands call:
     contrast-check the title colour vs the image and auto-enable the panel — see
     [[decisions/deferred-decisions]].)
   - **Visible-or-gone load lifecycle (the "invisible hero" SSR fix)**: the backdrop
-    fades in on `load`. The hero section's `--hero-photo` is the one switch: 0.01 in
+    fades in on `load`. The hero section's `--hero-photo` is the one switch: 0 in
     the served HTML, 1 once the photo has loaded, and the opacity of the `<img>`
     (`heroImgFadeClass`) and of the crop layers. On a failed load (`onError` — e.g. a 404'd image) it
     **unmounts** so the base gradient shows through (replacing an `onLoad`-only gate
@@ -1224,7 +1235,7 @@ design pack's islands call:
        → marks it `loaded` immediately. `onLoad`/`onError` still cover the
        not-yet-loaded path.
     2. **Re-arm only on a real URL change.** The re-arm effect resets to
-       `pending` (opacity 0.01) **only when the resolved backdrop `src` actually
+       `pending` (opacity 0) **only when the resolved backdrop `src` actually
        changes** (a re-upload, or a new `heroDisplay.blur` — the served version is
        derived from the key *and* the blur, so changing either moves the url). New
        invite data can carry the **same** url (props Astro reconciles, a
@@ -1578,7 +1589,7 @@ legitimate reason is a guard that gets deleted), and
 catalog doesn't carry — via `Object.hasOwn`, because a bare lookup resolves
 PROTOTYPE keys, so `constructor`/`__proto__`/`toString` each returned something
 truthy, the `??` never fired, and every field read `undefined`: a fourth,
-unintended shape — the same fallback the guest registry's `resolveDesignId`
+unintended shape — the same fallback the guest registry's `resolveFrameId`
 makes, so the two can't disagree about what an unknown id renders as. The pane
 names the pack it is showing ("Gala design"), because the packs differ in
 layout rather than colour: unlabelled, a re-shaped preview reads as a rendering

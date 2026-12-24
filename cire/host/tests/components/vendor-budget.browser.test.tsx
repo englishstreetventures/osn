@@ -141,10 +141,14 @@ describe.each(THEMES)("a vendor's budget, in %s", (theme) => {
         <BudgetView weddingId={WEDDING} canEdit canManage vendorsOpen />
       </main>
     ));
-    await screen.findByTestId("line-vendor");
-    await press("Vendor for Hall hire");
+    await press("Flowers and arch");
     await screen.findByLabelText("Vendor");
+    await screen.findByTestId("quote-difference");
     await held("budget", theme, width, 1);
+    await press("Hall hire");
+    fireEvent.change(await screen.findByLabelText("Vendor"), { target: { value: "ven_2" } });
+    await screen.findByRole("button", { name: "Save" });
+    await held("budget-choice", theme, width, 0);
     cleanup();
 
     server.state.items = [lineRow({ name: "Table flowers" })];

@@ -8,7 +8,7 @@ related:
   - "[[osn-and-musubi]]"
   - "[[monorepo-structure]]"
   - "[[compliance/index]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-25
 ---
 
 # OSN Wiki
@@ -136,7 +136,7 @@ Weddings: guest site, organiser portal, vendor portal, API.
 - [[cire-plus-ones]] — a guest's plus-one: the organiser's permission, the household's naming, how the change pipeline treats them
 - [[cire-guest-comms]] — every email to a wedding's guests: who is mailed, unsubscribing and confirming, keyed sends and the comms log, the unsubscribe and confirm links, linked Musubi accounts
 - [[cire-rsvp-changes]] — the RSVP change log, the organisers' daily digest email and the "since your last visit" card and badges
-- [[cire-rsvp-questions]] — the couple's own RSVP questions and meal choices: the API contract, one consent tick, who reads an answer, the caterer's files
+- [[cire-rsvp-questions]] — the couple's own RSVP questions and meal choices: the API contract, the portal's page and reply form, one consent tick, who reads an answer, the caterer's files
 - [[cire-agent-tools]] — the organiser portal's three read-only WebMCP tools for an agent in the host's own browser: fields, lifetime, refusals
 - [[cire-rsvp-table]] — the host portal's RSVP page: one event at a time, the event in the address, search and chips, sorting
 - [[cire-vendors]] — vendor directory, CRM, and the email-verification claim
@@ -183,7 +183,7 @@ decided it — see [[decisions/README]] for what belongs here and what does not.
 - [[org-comember-fanout-batched-union]] — batched `UNION ALL` with a per-organisation `LIMIT`, over a global `LIMIT`, a window function or `json_each()`
 - [[post-rank-connection-recheck-over-d1-batch]] — a bounded re-check after ranking, over a `db.batch()` that would rest on undocumented D1 isolation
 - [[d1-migration-cost-budget-calibration]] — why the migration-cost guard prices a chain offline at 27 D1 rows per schema write
-- [[rsvp-dwell-as-budget-with-announcement-floor]] — the cire RSVP dwell is a budget spent from the click, floored by what VoiceOver needs to speak
+- [[rsvp-dwell-and-saved-announcement]] — the cire RSVP dwell is a budget spent from the click, floored by the "Saved" label; the page says the save aloud after the sheet closes
 - [[top-layer-over-z-index-stack]] — nothing in cire's stacking scale ranks against a sheet: the top layer, entered later, over a bigger number
 - [[closing-band-width-bound-over-height-clip]] — the closing band takes the crop's aspect, and its height bound is applied to the width so nothing is clipped
 - [[d1-session-first-primary]] — one D1 session per request, `first-primary` Worker-wide, over a per-route constraint

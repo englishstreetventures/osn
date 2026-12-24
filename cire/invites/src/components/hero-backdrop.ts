@@ -14,8 +14,7 @@ type HeroBackdropState = "pending" | "loaded" | "error";
 interface HeroBackdrop {
   state: Accessor<HeroBackdropState>;
   /**
-   * The hero section's `--hero-photo`: 1 once loaded, and 0.01 before, too faint
-   * to see (`DESIGN.md` §5).
+   * The hero section's `--hero-photo`: 1 once loaded, and 0 before (`DESIGN.md` §5).
    */
   opacity: Accessor<string>;
   /** Attach to the backdrop <img ref={…}> — powers the SSR already-loaded check. */
@@ -48,7 +47,7 @@ export function createHeroBackdrop(src: Accessor<string | null>): HeroBackdrop {
 
   return {
     state,
-    opacity: () => (state() === "loaded" ? "1" : "0.01"),
+    opacity: () => (state() === "loaded" ? "1" : "0"),
     setImgRef: (el) => {
       imgEl = el;
     },

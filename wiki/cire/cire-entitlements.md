@@ -18,7 +18,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 # Plan tiers — what a wedding has paid for
 
@@ -164,7 +164,7 @@ already validated it) degrades to the 402 rather than throwing.
 | Gold | `routes/seating.ts` | 4 | The seating chart's four groups: the read; making and deleting plans; choosing and renaming a plan; and every seat and table write with the room's layout ([[cire-seating]]) |
 | Gold | `routes/rsvp-questions.ts` | 1 | Every write to an RSVP question or option; the reads are open at any tier ([[cire-rsvp-questions]]) |
 | Crimson | `routes/budget.ts` | 1 | Linking a budget line to a vendor ([[cire-budget#A line's vendor]]) |
-| Crimson | `routes/vendors.ts` | 2 | The vendor CRM ([[cire-vendors]]), and putting a vendor in the budget |
+| Crimson | `routes/vendors.ts` | 3 | The vendor CRM ([[cire-vendors]]), putting a vendor in the budget, and listing a vendor in the directory or sending its invite again |
 | Crimson | `routes/vendor-directory.ts` | 2 | Directory browse and add |
 | Crimson | `routes/organiser-enquiries.ts` | 3 | The couple's side of enquiries |
 
@@ -197,6 +197,7 @@ gives an answer, and answers 402.
 | `GET …/budget.csv`, `GET …/tasks.csv` | The budget lines, payments and tasks the couple entered; they can take them away whatever tier the wedding is on ([[cire-budget]], [[cire-checklist-tasks]]) |
 | `GET …/seating.csv` | The seating plans the couple set out: each event's plan in use, or every plan with `?plans=all` (the archive's `seating-plans.csv`), the file the locked card offers; they can take them away whatever tier the wedding is on ([[cire-seating]]) |
 | `GET …/rsvp-questions`, `GET …/rsvp-answers`, `GET …/rsvp-answers.csv`, `GET …/catering.csv`, `GET …/catering-totals.csv` | What the couple asked and what their guests answered; a wedding that leaves Gold keeps both, and its owners can take them away ([[cire-rsvp-questions#Leaving Gold]]) |
+| `GET` and `PUT …/guests/:guestId/rsvps/:eventId` | One reply, as an organiser reads and records it. Below Gold the read offers no question and still shows the answers on file, and the save may clear one; giving one is the 402 above ([[cire-rsvp-questions#One reply, for an organiser]]) |
 | `GET …/module-rows` | How many rows `budget.csv`, `tasks.csv`, `gifts.csv` and `seating.csv?plans=all` would carry (`{ budgetLines, tasks, gifts, seats }`; `seats` counts a row for each seat in every plan, so a guest seated in two plans is two, and one for each table nobody sits at), so a locked card offers a download only when there is something in it |
 | `POST …/archive` | The whole wedding as one ZIP, the gift, budget, checklist, seating, vendor and registry rows included: how an owner takes the wedding away, at any tier, before deleting it or their account ([[cire-development#CSV exports]]). `cire/api/tests/routes/wedding-archive.test.ts` downloads it for an Ivory wedding |
 | `PUT …/settings` with `budgetTotalMinor` | A single number written by onboarding, not the budget module ([[cire-budget]]) |
@@ -400,6 +401,9 @@ predicate every surface uses: each `MODULE_NAV` entry with a `lock` names its
   could not be read. `LOCKED_EXPORTS` in `cire/host/src/lib/locked-exports.ts`
   maps each module to its file. Settings lists the same downloads for an owner
   in one place (`LockedModuleDownloads.tsx`). See [[cire-host-portal-layout]].
+- **Guests → Questions** is not a locked module: below Gold it opens, shows the
+  questions read only and offers an owner the upgrade
+  ([[cire-rsvp-questions#The page that writes them]]).
 - **Overview** shows no card for a locked module and makes no read for it:
   `/tasks`, `/budget` and `/vendors` answer 402 below their tier, and a refused
   tasks read would reject the whole snapshot and blank the guest and event

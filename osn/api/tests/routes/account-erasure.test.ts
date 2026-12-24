@@ -1,4 +1,4 @@
-import { accounts, deletionJobs, oauthConsents, users } from "@osn/db/schema";
+import { accounts, deletionJobs, profileApps, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import type { EmailService } from "@shared/email";
 import type { RateLimiterBackend } from "@shared/rate-limit";
@@ -1291,13 +1291,12 @@ describe("the apps' open actions", () => {
       Effect.gen(function* () {
         const { db } = yield* Db;
         yield* Effect.promise(() =>
-          db.insert(oauthConsents).values({
-            id: "ocs_cire",
-            accountId: p.profile.accountId,
-            clientId: "cid_cire",
+          db.insert(profileApps).values({
+            id: "pap_cire",
             profileId: p.profile.id,
+            app: "cire",
             scope: "openid profile",
-            grantedAt: 1_000,
+            enabledAt: 1_000,
           }),
         );
       }),

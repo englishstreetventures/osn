@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { EmailService, makeResendEmailLive } from "@shared/email";
+import { EmailService, makeResendEmailLive, type SendEmailInput } from "@shared/email";
 import { parseDeploymentEnvironment } from "@shared/observability/config";
 import { installWorkersTracing } from "@shared/observability/tracing";
 import { Temporal } from "@shared/temporal";
@@ -10,7 +10,7 @@ import "./aot-capture";
 import { createD1Db, DbService } from "./db";
 import { createSessionRoutedClient, runInD1Session } from "./db/d1-session";
 import { claimReviewAlertTarget, sendClaimReviewAlert } from "./lib/claim-review-email";
-import { HAND_BACK_CRON } from "./lib/crons";
+import { cronRunOf } from "./lib/crons";
 import { setExecutionCtx } from "./lib/execution-ctx";
 import { sendGiftSummaryEmails } from "./lib/gift-summary-email";
 import { organiserOriginFrom } from "./lib/organiser-origin";
@@ -18,7 +18,11 @@ import { createOwnerNotices } from "./lib/owner-notice-email";
 import { sendReconcileAlert, type OperatorReconcileAlert } from "./lib/reconcile-alert-email";
 import { resendEmailConfig } from "./lib/resend-email";
 import { setRunSecrets } from "./lib/run-secret";
-import { webOriginProblem } from "./lib/web-origin";
+import {
+  DEFAULT_VENDOR_PORTAL_ORIGIN,
+  siteOriginOptions,
+  webOriginProblem,
+} from "./lib/web-origin";
 import { runCire } from "./observability";
 import { assetReconcileService } from "./services/asset-reconcile";
 import { createBillingClient, createPurchaseClient, vendorBillingFlags } from "./services/billing";
@@ -27,10 +31,12 @@ import {
   type ClaimReviewSweepOptions,
   type PendingClaimsSummary,
 } from "./services/claim-review";
+import { vendorEnquiriesUrl } from "./services/enquiries";
 import { maintenanceSweeps } from "./services/maintenance-sweeps";
 import { organiserSessionService } from "./services/organiser-session";
 import {
   createOrganiserEmailLookupFromEnv,
+  createProfileDisplayResolverFromEnv,
   type OsnOrganiserEmailLookup,
 } from "./services/osn-bridge";
 import { purgeUnlessStopped } from "./services/purge-stop";
@@ -57,6 +63,7 @@ import {
   isDeployedTier,
   isUnnamedTier,
   logUnnamedTier,
+  originsOf,
   type BuiltWorker,
   type Env,
 } from "./worker-app";
@@ -189,7 +196,14 @@ const handler: ExportedHandler<Env> = {
     const runSweep = <Result>(body: () => Promise<Result>) =>
       ctx.waitUntil(runInD1Session(d1, body));
 
-    if (event.cron === HAND_BACK_CRON) {
+    const scheduledAt = Temporal.Instant.fromEpochMilliseconds(event.scheduledTime);
+    const cronRun = cronRunOf(event.cron, scheduledAt);
+    if (cronRun === "unknown") {
+      runSweep(() => runCire(Effect.logError("scheduled: a trigger this version does not know")));
+      return;
+    }
+    if (cronRun === "hourly") return;
+    if (cronRun === "hand_back") {
       const deauthorize = stripeConnectOAuthFromEnv(env).oauth?.deauthorize;
       const handBackStripe = createStripeClientFromEnv(env);
       if (deauthorize && handBackStripe) {
@@ -295,24 +309,36 @@ const handler: ExportedHandler<Env> = {
         billing: env.BILLING ? createBillingClient(env.BILLING, env.OSN_ISSUER_URL) : null,
         enforced: vendorBillingFlags(env).enforced,
       },
+      resolveDisplays:
+        (await createProfileDisplayResolverFromEnv({
+          osnApiUrl: env.OSN_API_URL,
+          arcPrivateKeyJwk: env.CIRE_API_ARC_PRIVATE_KEY,
+          arcKeyId: env.CIRE_API_ARC_KEY_ID,
+        })) ?? undefined,
     };
     if (alertOperator) sweepOptions.alertOperator = alertOperator;
-    if (organiserEmailLookup && resendConfig) {
+    if (resendConfig) {
       const transport = makeResendEmailLive(resendConfig);
-      sweepOptions.emailOnly = {
-        lookup: organiserEmailLookup,
-        sendEmail: (msg) =>
-          EmailService.pipe(
-            Effect.flatMap((email) => email.send(msg)),
-            Effect.as(true),
-            Effect.provide(transport),
-            Effect.catch((error) =>
-              Effect.logWarning("cire.claimReview: an email enquiry was not sent", {
-                reason: error.reason,
-              }).pipe(Effect.as(false)),
-            ),
+      const sendEmail = (msg: SendEmailInput) =>
+        EmailService.pipe(
+          Effect.flatMap((email) => email.send(msg)),
+          Effect.as(true),
+          Effect.provide(transport),
+          Effect.catch((error) =>
+            Effect.logWarning("cire.claimReview: an enquiry email was not sent", {
+              reason: error.reason,
+            }).pipe(Effect.as(false)),
           ),
+        );
+      const { vendorPortalOrigin = DEFAULT_VENDOR_PORTAL_ORIGIN } = siteOriginOptions(
+        originsOf(env),
+      );
+      sweepOptions.vendorMail = {
+        sendEmail,
+        enquiriesUrl: vendorEnquiriesUrl(vendorPortalOrigin),
       };
+      if (organiserEmailLookup)
+        sweepOptions.emailOnly = { lookup: organiserEmailLookup, sendEmail };
     }
     runSweep(() =>
       runCire(
@@ -387,6 +413,16 @@ const handler: ExportedHandler<Env> = {
         rsvpChangeService.sweepExpired().pipe(
           Effect.catch((err) =>
             Effect.logError("scheduled rsvp change sweep failed", { reason: err.reason }),
+          ),
+          Effect.provide(dbLayer),
+        ),
+      ),
+    );
+    runSweep(() =>
+      runCire(
+        maintenanceSweeps.sweepDeclinedDietary().pipe(
+          Effect.catch((err) =>
+            Effect.logError("scheduled declined dietary sweep failed", { reason: err.reason }),
           ),
           Effect.provide(dbLayer),
         ),

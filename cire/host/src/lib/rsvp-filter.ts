@@ -137,9 +137,17 @@ function plusOneLink(guest: PlusOneLink) {
   return { plusOneOf, plusOneOfName: plusOneOf === null ? null : (guest.plusOneOfName ?? null) };
 }
 
-/** Replies in the order the API gave them, then the guests who owe one. */
+const withoutDietaryOnANo = (guest: RsvpFilterGuest): RsvpFilterGuest =>
+  guest.status === "declined" ? { ...guest, dietary: "", dietaryPresets: [] } : guest;
+
+/**
+ * Replies in the order the API gave them, then the guests who owe one. A
+ * declined reply's row has no dietary requirements, whatever is on file: nobody
+ * is cooking for that guest, so the list neither shows nor finds them.
+ */
 export function mergeRows(event: RsvpFilterEvent): RsvpRow[] {
-  const replied: RsvpRow[] = event.guests.map((guest) => {
+  const replied: RsvpRow[] = event.guests.map((stored) => {
+    const guest = withoutDietaryOnANo(stored);
     const link = plusOneLink(guest);
     return {
       guestId: guest.guestId,

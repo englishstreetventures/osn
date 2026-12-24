@@ -27,7 +27,7 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-25
 ---
 
 # Frontend Patterns
@@ -140,6 +140,7 @@ The `reset` an `<Errored>` fallback receives reruns the computation that threw, 
 - **`Portal` inserts its children bare**, with no wrapper `div` of its own, and takes no `ref`. A mount that flattened that wrapper with `[&>div]:contents` flattens the view's own top-level `div` instead: `cire/host`'s `ViewBar` puts its controls in one wrapper `div` inside its `Portal`.
 - **The reconciler moves nodes with `moveBefore`** where the parent has it. Chromium keeps focus on a moved element and scrolls it into view, so a list that keeps a focused row drawn off screen moves the page to it ([[#A long list drawn near the screen keeps rows by key, and moves the page itself]]).
 - **A plain `ref` is set after a spread.** The compiler sets it after `spread()`, whose effect reads its attributes at once, so an attribute in the spread that reads the element sees it unset and tracks nothing. Pass such attributes as props, as `cire/host`'s `ClippedHead` does.
+- **A spread writes `value` again each time any prop in it changes**, the same value included, so what the reader has typed since is lost. `checked` and the other properties that hold state go the same way. `Field` hands its control its attributes as a spread, so a field whose `value` is a stored one loses its text when, say, its error arrives. Keep what is typed in a signal and give that as the `value`, as `cire/host`'s `BudgetLine` does for notes. A number field reads as empty while its text is half a number, so there leave `value` out and write the stored text from an effect on it, as the same file does for amounts.
 - **`true` is written as an empty attribute, and `false` removes it.** A bare `data-x` is `data-x=""`, where Solid 1 wrote `"true"`, and `aria-pressed={true}` is `aria-pressed=""`. Write ARIA states as the strings `"true"` and `"false"`.
 - **A write inside a computation, a component body or a cleanup throws** in the dev build (`REACTIVE_WRITE_IN_OWNED_SCOPE`); a signal written there on purpose takes `ownedWrite: true`, and module state written from anywhere uses `createSharedSignal`. `onCleanup` inside `onSettled` throws (`CLEANUP_IN_FORBIDDEN_SCOPE`): `onSettled` returns its cleanup instead.
 - **An effect is two functions**, `createEffect(compute, apply)`: the compute tracks, the apply acts and returns a cleanup or nothing. An arrow apply that returns the value of a call it makes (`(h) => props.onHoldChange?.(h)`) fails in the dev build with "effect callback returned an invalid cleanup value"; give it a block body.
@@ -610,6 +611,12 @@ computes to `hidden` (CSS Overflow 3 §3.1), so `overflow-x-clip` next to
 to `hidden` / `auto`. If a box must scroll on one axis, it is a scroll container,
 and the fix belongs at the cause rather than here.
 
+### Safari's Tab key passes over a scroll box that holds no control
+
+Chromium makes a box that scrolls a Tab stop when nothing inside it takes focus. Safari does not, so there a keyboard cannot reach the end of a long list of plain text. Give such a box `tabindex="0"` while it scrolls and holds no control, as the side column of `cire/host`'s `Bench` does; the lint exception and its reason sit on the line above it. The Chromium tier cannot see this fault.
+
+*Checked 2026-12-24 — Tab through a page with one plain scroll box, in Playwright's WebKit and Chromium*
+
 ### A panel that holds its own exit loses the focus hand-back
 
 A popover or menu that keeps itself on the page for its exit, outside UI SDK,
@@ -639,7 +646,7 @@ active reads that option as chosen. Where nothing should look picked on
 opening, focus the panel itself: `DialogContent` takes `initialFocus="content"`
 (`musubi/social`'s `AuthDialogs`). UI SDK's popover, and
 `@shared/ui`'s `Popover` over it, focuses the panel with
-`initialFocus="content"` on `PopoverContent` (`cire/host`'s droplet popovers,
+`initialFocus="content"` on `PopoverContent` (`cire/host`'s task time popover,
 `GuestsEditor`'s cut-short heads). Then
 route Tab and the list's keys from the panel into the list, or a non-modal
 panel that closes on Tab has no way in. The unit tier parses no stylesheet,

@@ -57,7 +57,7 @@ interface Flight {
 const pairKey = (taskId: string, hostId: string) => `${taskId}\n${hostId}`;
 
 /**
- * The queue behind the assign popover.
+ * The queue behind the people in a task's details.
  *
  * A pick shows at once: it is laid over the cached holders (`shown`) rather
  * than written into them, so the cache keeps what the server last said, a

@@ -1,3 +1,4 @@
+import { forgetClaimToken } from "./claim-token";
 import { CIRE_API_URL } from "./osn";
 
 export const apiUrl = (path: string) => `${CIRE_API_URL}${path}`;
@@ -33,10 +34,12 @@ let signingOut = false;
  * sign in on this device does not land on the last one's page. Signing out
  * clears the session before the request returns, which sets off the app's
  * own expired-session redirect; while a sign-out runs, that redirect carries
- * nothing either.
+ * nothing either. A claim link's token goes first, so it stays with the person
+ * who opened it.
  */
 export async function signOutToLogin(logout: () => Promise<void>): Promise<void> {
   signingOut = true;
+  forgetClaimToken();
   try {
     await logout();
   } finally {

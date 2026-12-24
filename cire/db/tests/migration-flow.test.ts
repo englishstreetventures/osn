@@ -10,9 +10,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { checkOrders } from "../../../scripts/check-migration-orders";
+import { migrationFileName } from "../../../scripts/db-generate";
 
 const CIRE_DB = join(import.meta.dir, "..");
 const REPO_ROOT = join(CIRE_DB, "..", "..");
@@ -38,7 +39,16 @@ function workspace(packageDir: string, copy: readonly string[], config: string) 
 
   const git = (...args: string[]): string => {
     const result = Bun.spawnSync(
-      ["git", "-c", "user.email=flow@test", "-c", "user.name=flow", ...args],
+      [
+        "git",
+        "-c",
+        "user.email=flow@test",
+        "-c",
+        "user.name=flow",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
       { cwd: repo, stdout: "pipe", stderr: "pipe" },
     );
     if (result.exitCode !== 0)
@@ -100,7 +110,11 @@ function addIndexTo(schemaPath: string, table: string, index: string): void {
   writeFileSync(schemaPath, `${schema.slice(0, at)}\n    ${index},${schema.slice(at)}`);
 }
 
-const sleepPastTheSecond = () => Bun.sleepSync(1_100);
+let clock = Date.parse("2099-01-01T00:00:00Z");
+const nextSecond = (): string => {
+  clock += 1_000;
+  return new Date(clock).toISOString().replace(".000Z", "Z");
+};
 
 beforeAll(() => {
   generateTmp = mkdtempSync(join(tmpdir(), "migration-flow-generate-"));
@@ -118,11 +132,13 @@ describe.skipIf(!FLOW)("db:generate on cire, parallel branches and the merge-que
   let cire: Workspace;
   const schema = () => join(cire.pkg, "src", "schema.ts");
   const migrations = () => join(cire.pkg, "migrations");
+  const generate = (name: string, extra: string[] = [], now = nextSecond()) =>
+    cire.generate(name, ["--now", now, ...extra]);
 
   const branch = (name: string, change: () => void): string => {
     cire.git("checkout", "-q", "-b", name, "main");
     change();
-    const made = cire.generate(name);
+    const made = generate(name);
     expect(made.exitCode).toBe(0);
     const files = cire.commit(name);
     expect(files).toHaveLength(1);
@@ -148,7 +164,6 @@ describe.skipIf(!FLOW)("db:generate on cire, parallel branches and the merge-que
       const earlier = branch("flow_wedding_note", () =>
         addToTable(schema(), "weddings", 'flowNote: text("flow_note"),'),
       );
-      sleepPastTheSecond();
       const later = branch("flow_family_note", () =>
         addToTable(schema(), "families", 'flowNote: text("flow_note"),'),
       );
@@ -159,7 +174,7 @@ describe.skipIf(!FLOW)("db:generate on cire, parallel branches and the merge-que
       expect(checkOrders(migrations(), [earlier])).toEqual({ ok: true });
 
       const before = readdirSync(migrations());
-      const settled = cire.generate("settled");
+      const settled = generate("settled");
       expect(settled.exitCode).toBe(1);
       expect(settled.output).toContain("no schema change");
       expect(readdirSync(migrations())).toEqual(before);
@@ -171,11 +186,9 @@ describe.skipIf(!FLOW)("db:generate on cire, parallel branches and the merge-que
   test(
     "two branches whose indexes share a name fail the check, though each table is its own",
     () => {
-      sleepPastTheSecond();
       const guests = branch("flow_idx_guests", () =>
         addIndexTo(schema(), "guests", 'index("flow_shared_idx").on(t.familyId)'),
       );
-      sleepPastTheSecond();
       const families = branch("flow_idx_families", () =>
         addIndexTo(schema(), "families", 'index("flow_shared_idx").on(t.weddingId)'),
       );
@@ -196,11 +209,9 @@ describe.skipIf(!FLOW)("db:generate on cire, parallel branches and the merge-que
   test(
     "two branches that add the same column fail the check, naming the file that cannot apply",
     () => {
-      sleepPastTheSecond();
       const asText = branch("flow_dup_text", () =>
         addToTable(schema(), "weddings", 'flowDup: text("flow_dup"),'),
       );
-      sleepPastTheSecond();
       const asNumber = branch("flow_dup_number", () =>
         addToTable(schema(), "weddings", 'flowDup: integer("flow_dup"),'),
       );
@@ -224,7 +235,7 @@ describe.skipIf(!FLOW)("db:generate on cire, parallel branches and the merge-que
         current.replace('flowNote: text("flow_note"),', 'flowRemark: text("flow_remark"),'),
       );
       const before = readdirSync(migrations());
-      const asked = cire.generate("flow_rename");
+      const asked = generate("flow_rename");
       expect(asked.exitCode).toBe(2);
       expect(asked.output).toContain("--hints");
       expect(readdirSync(migrations())).toEqual(before);
@@ -237,7 +248,7 @@ describe.skipIf(!FLOW)("db:generate on cire, parallel branches and the merge-que
           to: ["public", "weddings", "flow_remark"],
         },
       ]);
-      const settled = cire.generate("flow_rename", ["--hints", hints]);
+      const settled = generate("flow_rename", ["--hints", hints]);
       expect(settled.exitCode).toBe(0);
       const file = settled.output.trim().split("\n").at(-1)!;
       expect(readFileSync(join(cire.repo, file), "utf8")).toContain(
@@ -251,22 +262,27 @@ describe.skipIf(!FLOW)("db:generate on cire, parallel branches and the merge-que
   );
 
   test(
-    "a second migration on one branch starts from the commit holding the first",
+    "a second migration on one branch starts from the commit holding the first, and never overwrites it",
     () => {
       cire.git("checkout", "-q", "-b", "flow_two_steps", "main");
-      sleepPastTheSecond();
       addToTable(schema(), "weddings", 'flowStepOne: text("flow_step_one"),');
-      expect(cire.generate("flow_step_one").exitCode).toBe(0);
-      cire.commit("step one");
-      sleepPastTheSecond();
+      const stepOneNow = nextSecond();
+      expect(generate("flow_step_one", [], stepOneNow).exitCode).toBe(0);
+      const [first] = cire.commit("step one");
+      const path = join(migrations(), first!);
+      const committed = readFileSync(path, "utf8");
       addToTable(schema(), "weddings", 'flowStepTwo: text("flow_step_two"),');
-      const two = cire.generate("flow_step_two");
+      const again = generate("flow_step_one", [], stepOneNow);
+      expect(again.exitCode).toBe(1);
+      expect(again.output).toContain(`${first} already exists; run again with a later --now`);
+      expect(readFileSync(path, "utf8")).toBe(committed);
+      const two = generate("flow_step_two");
       expect(two.exitCode).toBe(0);
       const file = two.output.trim().split("\n").at(-1)!;
       expect(readFileSync(join(cire.repo, file), "utf8")).toBe(
         "ALTER TABLE `weddings` ADD `flow_step_two` text;",
       );
-      flow.twoSteps = { second: stable(file) };
+      flow.twoSteps = { second: stable(file), sameSecond: again.exitCode };
       cire.commit("step two");
     },
     SLOW,
@@ -275,13 +291,12 @@ describe.skipIf(!FLOW)("db:generate on cire, parallel branches and the merge-que
   test(
     "a schema change committed before generating is found with --from, and refused without it",
     () => {
-      sleepPastTheSecond();
       addToTable(schema(), "families", 'flowCommitted: text("flow_committed"),');
       cire.commit("schema first, migration forgotten");
-      const plain = cire.generate("flow_committed");
+      const plain = generate("flow_committed");
       expect(plain.exitCode).toBe(1);
       expect(plain.output).toContain("--from");
-      const fromBefore = cire.generate("flow_committed", ["--from", "HEAD~1"]);
+      const fromBefore = generate("flow_committed", ["--from", "HEAD~1"]);
       expect(fromBefore.exitCode).toBe(0);
       const file = fromBefore.output.trim().split("\n").at(-1)!;
       expect(readFileSync(join(cire.repo, file), "utf8")).toBe(
@@ -295,9 +310,8 @@ describe.skipIf(!FLOW)("db:generate on cire, parallel branches and the merge-que
   test(
     "an uncommitted migration in the directory stops the next one",
     () => {
-      sleepPastTheSecond();
       addToTable(schema(), "guests", 'flowStepThree: text("flow_step_three"),');
-      const refused = cire.generate("flow_step_three");
+      const refused = generate("flow_step_three");
       expect(refused.exitCode).toBe(1);
       expect(refused.output).toContain("commit the migration already in");
       flow.uncommitted = { exitCode: refused.exitCode };
@@ -325,9 +339,13 @@ describe.skipIf(!FLOW)("db:generate on a package reached through a symlink", () 
           "weddings",
           'flowLinked: text("flow_linked"),',
         );
+        const stampAt = (at: number) => migrationFileName(new Date(at), "flow_linked");
+        const before = stampAt(Date.now());
         const made = cire.generate("flow_linked", [], join(link, "cire", "db"));
         expect(made.exitCode).toBe(0);
         const file = made.output.trim().split("\n").at(-1)!;
+        expect(basename(file) >= before).toBe(true);
+        expect(basename(file) <= stampAt(Date.now())).toBe(true);
         expect(file).toMatch(/^cire\/db\/migrations\/\d{14}_flow_linked\.sql$/);
         expect(readFileSync(join(cire.repo, file), "utf8")).toBe(
           "ALTER TABLE `weddings` ADD `flow_linked` text;",

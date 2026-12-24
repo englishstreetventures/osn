@@ -4,6 +4,7 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
 import { CHECKLIST_TEMPLATES, isChecklistTemplateId } from "../lib/checklist-templates";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
@@ -16,7 +17,6 @@ import {
   ApplyTemplateBody,
   AssigneeHostId,
   CreateTaskBody,
-  ReorderTasksBody,
   UpdateTaskBody,
 } from "../schemas/tasks";
 import { createWeddingSignals, type WeddingSignals } from "../services/realtime";
@@ -25,6 +25,7 @@ import { tasksService } from "../services/tasks";
 import type { HolderWrite, HostNotInWedding, TaskNotInWedding } from "../services/tasks";
 
 const manualParse = { parse: () => ({}) };
+const MAX_TASK_BYTES = 32 * 1024;
 
 function answerHolderWrite(
   db: Db,
@@ -120,7 +121,6 @@ export const createTaskReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
  * Checklist tasks — WRITE surface (platform Phase 1, [[platform-plan]] §4.1):
  *
  *   POST   /api/organiser/weddings/:weddingId/tasks           (weddingEditor)
- *   PATCH  /api/organiser/weddings/:weddingId/tasks/reorder   (weddingEditor)
  *   GET    /api/organiser/weddings/:weddingId/tasks/templates/:templateId (weddingEditor)
  *   POST   /api/organiser/weddings/:weddingId/tasks/templates/:templateId (weddingEditor)
  *   PATCH  /api/organiser/weddings/:weddingId/tasks/:taskId   (weddingEditor)
@@ -149,16 +149,12 @@ export const createTaskReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
  *
  * Every write that changed the checklist then tells the wedding's open tabs
  * (`signals.tasksChanged`), after it commits: a create, an edit, a tick or
- * untick, a delete, a reorder that moved a task, a starter apply that added a
- * task, and a holder put on or taken off. A refused write, and one that
- * changed nothing, tells nobody.
+ * untick, a delete, a starter apply that added a task, and a holder put on or
+ * taken off. A refused write, and one that changed nothing, tells nobody.
  *
  * Each organiser's requests to this group, past both gates, spend `limiter`
  * (429 past it): a publish makes every open tab showing the tasks read them
  * again, so one seat's write rate is multiplied by the tabs listening.
- *
- * NOTE: `/tasks/reorder` is registered BEFORE `/tasks/:taskId` so the literal
- * wins over the param.
  */
 export const createTaskWriteRoutes = (
   db: Db,
@@ -178,10 +174,14 @@ export const createTaskWriteRoutes = (
             set.status = 500;
             return { error: "Internal error" };
           }
-          const raw: unknown = await request.json().catch(() => null);
+          const raw = await readBoundedJson(request, MAX_TASK_BYTES);
+          if (raw === null) {
+            set.status = 413;
+            return PAYLOAD_TOO_LARGE;
+          }
           return runCire(
             Effect.gen(function* () {
-              const body = yield* Schema.decodeUnknownEffect(CreateTaskBody)(raw);
+              const body = yield* Schema.decodeUnknownEffect(CreateTaskBody)(raw.value);
               const task = yield* tasksService.create({
                 weddingId,
                 title: body.title,
@@ -191,39 +191,6 @@ export const createTaskWriteRoutes = (
               });
               yield* signals.tasksChanged(weddingId, request);
               return { task };
-            }).pipe(
-              Effect.provideService(DbService, db),
-              Effect.catchTag("SchemaError", () =>
-                Effect.sync(() => {
-                  set.status = 400;
-                  return { error: "Missing or invalid fields" };
-                }),
-              ),
-              Effect.catchDefect(() =>
-                Effect.sync(() => {
-                  set.status = 500;
-                  return { error: "Internal error" };
-                }),
-              ),
-            ),
-          );
-        })
-        .patch("/tasks/reorder", manualParse, async ({ weddingId, request, set }) => {
-          if (!weddingId) {
-            set.status = 500;
-            return { error: "Internal error" };
-          }
-          const raw: unknown = await request.json().catch(() => null);
-          return runCire(
-            Effect.gen(function* () {
-              const body = yield* Schema.decodeUnknownEffect(ReorderTasksBody)(raw);
-              const moved = yield* tasksService.reorder(
-                weddingId,
-                body.timeframeBucket,
-                body.orderedIds,
-              );
-              if (moved > 0) yield* signals.tasksChanged(weddingId, request);
-              return { ok: true as const };
             }).pipe(
               Effect.provideService(DbService, db),
               Effect.catchTag("SchemaError", () =>
@@ -277,11 +244,15 @@ export const createTaskWriteRoutes = (
               set.status = 404;
               return { error: "template_not_found" };
             }
-            const raw: unknown = await request.json().catch(() => null);
+            const raw = await readBoundedJson(request, MAX_TASK_BYTES);
+            if (raw === null) {
+              set.status = 413;
+              return PAYLOAD_TOO_LARGE;
+            }
             const known = new Set(CHECKLIST_TEMPLATES[templateId].map((item) => item.key));
             return runCire(
               Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(ApplyTemplateBody)(raw);
+                const body = yield* Schema.decodeUnknownEffect(ApplyTemplateBody)(raw.value);
                 const undated = body.undated ?? [];
                 if (![...body.items, ...undated].every((key) => known.has(key))) {
                   set.status = 400;
@@ -318,10 +289,14 @@ export const createTaskWriteRoutes = (
             set.status = 500;
             return { error: "Internal error" };
           }
-          const raw: unknown = await request.json().catch(() => null);
+          const raw = await readBoundedJson(request, MAX_TASK_BYTES);
+          if (raw === null) {
+            set.status = 413;
+            return PAYLOAD_TOO_LARGE;
+          }
           return runCire(
             Effect.gen(function* () {
-              const body = yield* Schema.decodeUnknownEffect(UpdateTaskBody)(raw);
+              const body = yield* Schema.decodeUnknownEffect(UpdateTaskBody)(raw.value);
               const task = yield* tasksService.update({
                 weddingId,
                 taskId: params.taskId,

@@ -4,7 +4,7 @@ import type { SignalKind } from "@shared/realtime";
 import type { SignalEvent, SubscriptionOptions } from "@shared/realtime/client";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from "vitest";
 
 const authFetchMock = vi.fn();
 const logoutMock = vi.fn().mockResolvedValue(undefined);
@@ -108,10 +108,11 @@ vi.mock("../../src/components/ModuleShell", async () => {
       module: string;
       sub: string;
       tier: string;
+      hostName?: string;
       onModule: (m: string, sub?: string) => void;
       onSub: (s: string) => void;
-      rsvpEvent?: string;
-      onRsvpEvent?: (eventId: string) => void;
+      pageEvent?: string;
+      onPageEvent?: (eventId: string) => void;
       onWeddingUpdated?: (patch: { displayName: string; slug: string }) => void;
       onWeddingDeleted?: (restoreUntil: string) => void;
       onTierRaised?: (tier: "gold" | "crimson") => void;
@@ -131,15 +132,18 @@ vi.mock("../../src/components/ModuleShell", async () => {
           data-module={props.module}
           data-sub={props.sub}
           data-tier={props.tier}
+          data-host-name={props.hostName ?? ""}
           data-mount={String(mount)}
           data-members-changed={String(membersChanged())}
           data-tasks-changed={String(tasksChanged())}
-          data-rsvp-event={props.rsvpEvent ?? ""}
+          data-page-event={props.pageEvent ?? ""}
         >
           {props.weddingId}
           <button onClick={() => props.onModule("guests")}>go-guests</button>
           <button onClick={() => props.onSub("rsvps")}>go-rsvps</button>
-          <button onClick={() => props.onRsvpEvent?.("evt_2")}>pick-event</button>
+          <button onClick={() => props.onSub("questions")}>go-questions</button>
+          <button onClick={() => props.onSub("list")}>go-households</button>
+          <button onClick={() => props.onPageEvent?.("evt_2")}>pick-event</button>
           <button onClick={() => props.onModule("invite", "codes")}>go-invite-codes</button>
           <button onClick={() => props.onModule("guests", "codes")}>go-guests-codes</button>
           <button
@@ -434,6 +438,68 @@ describe("OrganiserApp Dashboard", () => {
       expect(redirectSpy).not.toHaveBeenCalled();
     });
 
+    it("offers a failed read again on Remove my Cire data, then links the weddings this profile holds", async () => {
+      history.replaceState(null, "", "/#/remove-data");
+      let up = false;
+      authFetchMock.mockImplementation(async (url: unknown) => {
+        const path = String(url).replace("https://api.test/api/organiser", "");
+        if (path === "/weddings") {
+          return up
+            ? listResponse([
+                { id: "wed_a", slug: "a", displayName: "Alice & Bob" },
+                { id: "wed_c", slug: "c", displayName: "Cleo & Dan" },
+              ])
+            : new Response(null, { status: 500 });
+        }
+        const body =
+          path === "/account/removal/preview"
+            ? {
+                weddings: [
+                  {
+                    weddingId: "wed_a",
+                    name: "Alice & Bob",
+                    role: "owner",
+                    soleOwner: true,
+                    deleted: false,
+                  },
+                  {
+                    weddingId: "wed_b",
+                    name: "Rosa & Viktor",
+                    role: "owner",
+                    soleOwner: true,
+                    deleted: false,
+                  },
+                ],
+                more: 0,
+                openActions: [
+                  { id: "cire:wedding:wed_a", weddingId: "wed_a" },
+                  { id: "cire:wedding:wed_b", weddingId: "wed_b" },
+                ],
+                confirmed: false,
+              }
+            : { weddings: [], more: 0, confirmed: false };
+        return new Response(JSON.stringify(body), {
+          headers: { "Content-Type": "application/json" },
+        });
+      });
+      render(() => <OrganiserApp />);
+      expect(await screen.findByText("Alice & Bob")).toBeTruthy();
+      expect(
+        await screen.findByText(/^Cire couldn't check which of these weddings you can open/),
+      ).toBeTruthy();
+      expect(screen.queryByText(/Another of your Musubi profiles/)).toBeNull();
+      expect(screen.queryByRole("link", { name: "Download wedding" })).toBeNull();
+
+      up = true;
+      const askedBefore = weddingsAsked();
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText(/^Another of your Musubi profiles owns this/)).toBeTruthy();
+      expect(screen.getAllByRole("link", { name: "Download wedding" })).toHaveLength(1);
+      expect(screen.queryByText(/^Cire couldn't check which/)).toBeNull();
+      expect(weddingsAsked()).toBe(askedBefore + 1);
+      history.replaceState(null, "", "/");
+    });
+
     it("draws the list and no banner when the read answers", async () => {
       answerWeddings(async () =>
         listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
@@ -443,6 +509,24 @@ describe("OrganiserApp Dashboard", () => {
       expect(banner()).toBeNull();
       expect(redirectSpy).not.toHaveBeenCalled();
     });
+  });
+
+  it.each([
+    ["the display name", { displayName: "Priya Raman", handle: "priya" }, "Priya Raman"],
+    ["the handle, with no display name", { displayName: null, handle: "priya" }, "@priya"],
+    ["nothing, with neither", { displayName: null, handle: null }, ""],
+  ])("greets the host by %s", async (_, names, greeted) => {
+    const signedIn = { osnProfileId: "usr_owner", email: "p@example.test", ...names };
+    sessionOverride = () => signedIn;
+    onTestFinished(() => {
+      sessionOverride = null;
+    });
+    authFetchMock.mockResolvedValue(
+      listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
+    );
+    render(() => <OrganiserApp />);
+    fireEvent.click(await screen.findByText("select-first"));
+    expect(screen.getByTestId("module-shell").getAttribute("data-host-name")).toBe(greeted);
   });
 
   it("opens the dashboard for a selected wedding", async () => {
@@ -878,7 +962,7 @@ describe("OrganiserApp Dashboard", () => {
     render(() => <OrganiserApp />);
 
     await waitFor(() => expect(screen.getByTestId("module-shell")).toBeTruthy());
-    expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("evt_2");
+    expect(screen.getByTestId("module-shell").getAttribute("data-page-event")).toBe("evt_2");
     expect(window.location.hash).toBe("#/w/wed_a/guests/rsvps/evt_2");
   });
 
@@ -892,7 +976,7 @@ describe("OrganiserApp Dashboard", () => {
 
     history.replaceState(null, "", "#/w/wed_a/guests/rsvps/evt_3");
     fireEvent(window, new HashChangeEvent("hashchange"));
-    expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("evt_3");
+    expect(screen.getByTestId("module-shell").getAttribute("data-page-event")).toBe("evt_3");
   });
 
   it("writes nothing for an event reported off the RSVP page", async () => {
@@ -906,7 +990,7 @@ describe("OrganiserApp Dashboard", () => {
 
     fireEvent.click(screen.getByText("pick-event"));
     expect(window.location.hash).toBe("#/w/wed_a/guests");
-    expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("");
+    expect(screen.getByTestId("module-shell").getAttribute("data-page-event")).toBe("");
   });
 
   it("writes a chosen RSVP event into the address without a new history entry", async () => {
@@ -922,13 +1006,30 @@ describe("OrganiserApp Dashboard", () => {
     const pushState = vi.spyOn(history, "pushState");
     fireEvent.click(screen.getByText("pick-event"));
     expect(window.location.hash).toBe("#/w/wed_a/guests/rsvps/evt_2");
-    expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("evt_2");
+    expect(screen.getByTestId("module-shell").getAttribute("data-page-event")).toBe("evt_2");
     expect(pushState).not.toHaveBeenCalled();
     pushState.mockRestore();
 
     fireEvent.click(screen.getByText("go-guests"));
     expect(window.location.hash).toBe("#/w/wed_a/guests");
-    expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("");
+    expect(screen.getByTestId("module-shell").getAttribute("data-page-event")).toBe("");
+  });
+
+  it("keeps the event between RSVPs and Questions, and drops it on another tab", async () => {
+    history.replaceState(null, "", "#/w/wed_a/guests/rsvps/evt_2");
+    authFetchMock.mockResolvedValue(
+      listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
+    );
+    render(() => <OrganiserApp />);
+    await waitFor(() => expect(screen.getByTestId("module-shell")).toBeTruthy());
+
+    fireEvent.click(screen.getByText("go-questions"));
+    expect(window.location.hash).toBe("#/w/wed_a/guests/questions/evt_2");
+    fireEvent.click(screen.getByText("pick-event"));
+    fireEvent.click(screen.getByText("go-rsvps"));
+    expect(window.location.hash).toBe("#/w/wed_a/guests/rsvps/evt_2");
+    fireEvent.click(screen.getByText("go-households"));
+    expect(window.location.hash).toBe("#/w/wed_a/guests");
   });
 
   it("aliases a pre-IA bookmark (#/weddings/:id/:tab) forward to the new module route", async () => {

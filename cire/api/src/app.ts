@@ -25,7 +25,9 @@ import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
 import { originGuard } from "./lib/origin-guard";
 import { createOwnerNotices } from "./lib/owner-notice-email";
 import type { OwnerNoticeMarkerStore } from "./lib/owner-notice-markers";
+import { rsvpBasisKeyFor } from "./lib/rsvp-basis";
 import type { RunSecret } from "./lib/run-secret";
+import { DEFAULT_VENDOR_PORTAL_ORIGIN } from "./lib/web-origin";
 import type { OsnAuthOptions } from "./middleware/osn-auth";
 import { runCireSync } from "./observability";
 import { createAccountLinkPostRoute, createAccountLinkRoutes } from "./routes/account-link";
@@ -161,6 +163,7 @@ const defaultGiftExportLimiter = createRateLimiter({ maxRequests: 3, windowMs: 6
 const defaultArchiveLimiter = createRateLimiter({ maxRequests: 10, windowMs: 86_400_000 });
 const defaultHostLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultOrganiserRsvpLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
+const defaultOrganiserRsvpReadLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultRsvpDigestLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultTaskWriteLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultRunSheetReadLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
@@ -178,7 +181,10 @@ const defaultVendorBillingLimiter = createRateLimiter({ maxRequests: 10, windowM
 const defaultCspReportLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultRealtimeFallbackLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultDirectoryLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
+const defaultVendorWriteLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
+const defaultVendorListingLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultEnquiryLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
+const defaultEnquiryReadLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultEnquiryReachLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultRegistryPreviewLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultRegistryImageLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
@@ -284,6 +290,8 @@ export interface AppOptions {
   accountRemovalLimiter?: RateLimiterBackend;
   /** Override the organiser recorded-RSVP rate limiter (useful for testing). */
   organiserRsvpLimiter?: RateLimiterBackend;
+  /** Override the limiter on reads of one reply to record (useful for testing). */
+  organiserRsvpReadLimiter?: RateLimiterBackend;
   /** Override the daily RSVP digest switch's rate limiter (useful for testing). */
   rsvpDigestLimiter?: RateLimiterBackend | undefined;
   /** Override the checklist write rate limiter (useful for testing). */
@@ -306,6 +314,10 @@ export interface AppOptions {
   vendorPortalLimiter?: RateLimiterBackend;
   /** Override the vendor directory browse per-user rate limiter (useful for testing). */
   directoryLimiter?: RateLimiterBackend;
+  /** Override the My vendors write rate limiter (useful for testing). */
+  vendorWriteLimiter?: RateLimiterBackend;
+  /** Override the rate limiter on listing a vendor and sending its invite again (useful for testing). */
+  vendorListingLimiter?: RateLimiterBackend;
   /** R2 bucket binding for the organiser import flow. */
   r2?: R2Bucket;
   /**
@@ -409,12 +421,14 @@ export interface AppOptions {
   /** Override the operator erasure's rate limiter (useful for testing). */
   operatorErasureLimiter?: RateLimiterBackend;
   /**
-   * The secret the digest's stop-link key is derived from — the OIDC client
-   * secret (`CIRE_OIDC_CLIENT_SECRET`, read in `index.ts`), under its own HKDF
-   * `info` (`lib/digest-stop.ts`). Absent ⇒ the stop route answers 503; the
-   * cron sends no link either, from the same value.
+   * The OIDC client secret (`CIRE_OIDC_CLIENT_SECRET`, read in `index.ts` and
+   * `local.ts`). Two keys are derived from it, each under its own HKDF `info`:
+   * the digest's stop-link key (`lib/digest-stop.ts`) and the key behind a
+   * reply's `basis` (`lib/rsvp-basis.ts`). Absent ⇒ the stop route and the read
+   * of one reply to record answer 503, and no save may delete what a guest
+   * gave; the cron sends no link either, from the same value.
    */
-  digestStopSecret?: string | null;
+  derivedKeySecret?: string | null;
   /** Override the digest stop-link rate limiter (useful for testing). */
   digestStopLimiter?: RateLimiterBackend;
   /**
@@ -535,9 +549,10 @@ export interface AppOptions {
   /**
    * Zap c2b chat client for the couple-side enquiry routes.
    * KEY-OPTIONAL: `null`/omitted ⇒ the ZAP_API_URL/ARC config is absent and the
-   * enquiry routes still mount, but open/reply against a claimed listing answer
-   * 503 (`ZapUnavailable`). Built once per isolate in `index.ts` via
-   * `createZapChatClientFromEnv`; tests inject an in-memory fake.
+   * enquiry routes still mount: a new enquiry waits for the daily run, and a
+   * thread's read, reply and quote answer 503 (`ZapUnavailable`). Built once
+   * per isolate in `index.ts` via `createZapChatClientFromEnv`; tests inject an
+   * in-memory fake.
    */
   enquiryZapClient?: ZapChatClient | null;
   /**
@@ -550,6 +565,8 @@ export interface AppOptions {
   enquiryEmailLayer?: Layer.Layer<EmailService>;
   /** Override the couple-side enquiry write rate limiter (useful for testing). */
   enquiryLimiter?: RateLimiterBackend;
+  /** Override the rate limiter of both portals' enquiry reads (useful for testing). */
+  enquiryReadLimiter?: RateLimiterBackend;
   /** Override the enquiry composer's listing-read rate limiter (useful for testing). */
   enquiryReachLimiter?: RateLimiterBackend;
   /** Override the registry link-preview rate limiter (useful for testing). */
@@ -702,7 +719,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   const {
     webOrigin = "http://localhost:4321",
     organiserOrigin = DEFAULT_ORGANISER_ORIGIN,
-    vendorPortalOrigin = "https://vendor.cireweddings.com",
+    vendorPortalOrigin = DEFAULT_VENDOR_PORTAL_ORIGIN,
     allowedOrigins,
     claimLimiter = defaultClaimLimiter,
     claimSessionLimiter = defaultClaimSessionLimiter,
@@ -720,6 +737,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     weddingLifecycleLimiter = defaultWeddingLifecycleLimiter,
     accountRemovalLimiter = defaultAccountRemovalLimiter,
     organiserRsvpLimiter = defaultOrganiserRsvpLimiter,
+    organiserRsvpReadLimiter = defaultOrganiserRsvpReadLimiter,
     rsvpDigestLimiter = defaultRsvpDigestLimiter,
     taskWriteLimiter = defaultTaskWriteLimiter,
     runSheetReadLimiter = defaultRunSheetReadLimiter,
@@ -731,6 +749,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     cspReportLimiter = defaultCspReportLimiter,
     vendorPortalLimiter = defaultVendorPortalLimiter,
     directoryLimiter = defaultDirectoryLimiter,
+    vendorWriteLimiter = defaultVendorWriteLimiter,
+    vendorListingLimiter = defaultVendorListingLimiter,
     billingBinding,
     vendorBillingCheckoutEnabled = false,
     vendorBillingEnforced = false,
@@ -752,7 +772,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     internalRevokeLimiter = defaultInternalRevokeLimiter,
     operatorErasureSecret = null,
     operatorErasureLimiter = defaultOperatorErasureLimiter,
-    digestStopSecret = null,
+    derivedKeySecret = null,
     digestStopLimiter = defaultDigestStopLimiter,
     guestLinkSecret = null,
     guestCommsLinkLimiter = defaultGuestCommsLinkLimiter,
@@ -773,6 +793,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     enquiryZapClient = null,
     enquiryEmailLayer: enquiryEmailLayerOption,
     enquiryLimiter = defaultEnquiryLimiter,
+    enquiryReadLimiter = defaultEnquiryReadLimiter,
     enquiryReachLimiter = defaultEnquiryReachLimiter,
     registryPreviewLimiter = defaultRegistryPreviewLimiter,
     registryImageLimiter = defaultRegistryImageLimiter,
@@ -843,7 +864,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   const vendorDirectoryService =
     directoryServiceOption ?? createDirectoryService({ vendorPortalOrigin });
   const vendorEmailLayer = emailLayerOption ?? makeLogEmailLive().layer;
-  const vendorOrgMembership = orgMembership ?? (() => Promise.resolve(null));
+  const resolveOrgRole = orgMembership ?? (() => Promise.resolve(null));
   const vendorProfileOrgs = profileOrgs ?? (() => Promise.resolve([]));
 
   const osnAuthOptions = organiserAuthOptions(db, options);
@@ -870,10 +891,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         }).pipe(Effect.as(false)),
       ),
     );
+  const cachedDisplays =
+    resolveOsnProfileDisplays && cacheProfileDisplayResolver(resolveOsnProfileDisplays);
   const enquiryService = createEnquiryService({
     zap: enquiryZapClient,
     sendEmail: enquirySendEmail,
-    threadBaseUrl: `${organiserOrigin.replace(/\/+$/, "")}/vendors/enquiries`,
+    vendorPortalOrigin,
+    organiserOrigin,
+    resolveDisplays: cachedDisplays,
+    resolveSenders: resolveOsnProfileDisplays,
     gate: { billing: billingClient, enforced: vendorBillingEnforced },
     organiserEmail: organiserEmailLookup,
   });
@@ -888,9 +914,6 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
           emailsPerDay: ownerNoticeEmailsPerDay,
         })
       : undefined;
-
-  const runSheetDisplays =
-    resolveOsnProfileDisplays && cacheProfileDisplayResolver(resolveOsnProfileDisplays);
 
   const accountLinking: AccountLinking = {
     flags,
@@ -984,7 +1007,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     )
     .use(
       createRsvpDigestStopRoutes(db, {
-        key: digestStopSecret ? digestStopKeyOnce(digestStopSecret) : null,
+        key: derivedKeySecret ? digestStopKeyOnce(derivedKeySecret) : null,
         limiter: digestStopLimiter,
         deletionRecords,
       }),
@@ -1112,7 +1135,14 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     )
     .use(createOrganiserChangeRoutes(db, r2, osnAuthOptions, weddingSignals))
     .use(createOrganiserSettingsRoutes(db, osnAuthOptions, weddingSignals))
-    .use(createOrganiserRsvpRoutes(db, osnAuthOptions, organiserRsvpLimiter))
+    .use(
+      createOrganiserRsvpRoutes(
+        db,
+        osnAuthOptions,
+        { read: organiserRsvpReadLimiter, write: organiserRsvpLimiter },
+        rsvpBasisKeyFor(derivedKeySecret),
+      ),
+    )
     .use(createOrganiserRsvpChangeReadRoutes(db, osnAuthOptions))
     .use(
       createOrganiserRsvpChangeWriteRoutes(db, osnAuthOptions, rsvpDigestLimiter, deletionRecords),
@@ -1125,7 +1155,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         db,
         osnAuthOptions,
         { read: runSheetReadLimiter, export: exportLimiter },
-        runSheetDisplays,
+        cachedDisplays,
       ),
     )
     .use(createBudgetReadRoutes(db, osnAuthOptions))
@@ -1184,6 +1214,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       createVendorWriteRoutes(db, osnAuthOptions, {
         directoryService: vendorDirectoryService,
         emailLayer: vendorEmailLayer,
+        limiter: vendorWriteLimiter,
+        inviteLimiter: vendorListingLimiter,
       }),
     )
     .use(createVendorDirectoryReadRoutes(db, osnAuthOptions, directoryLimiter))
@@ -1192,6 +1224,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       createOrganiserEnquiriesRoutes(db, osnAuthOptions, {
         enquiryService,
         limiter: enquiryLimiter,
+        readLimiter: enquiryReadLimiter,
         reachLimiter: enquiryReachLimiter,
         directoryService: vendorDirectoryService,
       }),
@@ -1223,7 +1256,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         db,
         {
           directoryService: vendorDirectoryService,
-          orgMembership: vendorOrgMembership,
+          orgMembership: resolveOrgRole,
           profileOrgs: vendorProfileOrgs,
         },
         osnAuthOptions,
@@ -1234,7 +1267,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       vendorBillingCheckoutEnabled && billingClient
         ? createVendorBillingRoutes(osnAuthOptions, {
             billing: billingClient,
-            orgMembership: vendorOrgMembership,
+            orgMembership: resolveOrgRole,
             vendorPortalOrigin,
             inrEnabled: vendorBillingInrEnabled,
             enforced: vendorBillingEnforced,
@@ -1245,9 +1278,10 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     .use(
       createVendorEnquiriesRoutes(db, osnAuthOptions, {
         enquiryService,
-        orgMembership: vendorOrgMembership,
+        orgMembership: resolveOrgRole,
         profileOrgs: vendorProfileOrgs,
         limiter: enquiryLimiter,
+        readLimiter: enquiryReadLimiter,
       }),
     )
     .use(createSeatingRoutes(db, osnAuthOptions, seatingPlanLimiter, seatingLayoutLimiter))

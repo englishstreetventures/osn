@@ -6,6 +6,8 @@ export const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 /** Everything a run writes. Wiped at the start of every run. */
 export const ARTIFACT_DIR = resolve(REPO_ROOT, "e2e-artifacts");
 export const RESULTS_FILE = resolve(ARTIFACT_DIR, "results.json");
+/** One line for each flow that failed; `scripts/e2e-with-retry.sh` reads it. */
+export const FAILED_FLOWS_FILE = resolve(ARTIFACT_DIR, "failed-flows.txt");
 export const SCREENSHOT_DIR = resolve(ARTIFACT_DIR, "screenshots");
 export const TRACE_DIR = resolve(ARTIFACT_DIR, "traces");
 export const LOG_DIR = resolve(ARTIFACT_DIR, "logs");
@@ -36,11 +38,14 @@ export const CIRE_RSVP_CLOSED_ISO = "2099-01-02T00:00:00.000Z";
  * The gift-list wedding cire-api adds when the stack sets `CIRE_E2E_REGISTRY=1`
  * (`seedE2eGiftList` in `cire/api/src/db/setup.ts`, which these values copy):
  * on Gold, with a published list, one household of one, and the wedding's host
- * preview household. The locked flow checks that none of `gifts`, `headline`
- * or `message` reaches a visitor without a claim; the claimed flow checks that
- * each of them reaches the household, so a value that drifts from the seed
- * fails that flow. `previewCode` is the host household's code, which "Preview
- * invite" opens the invitation with.
+ * preview household. The locked flow checks that none of `gifts`, `headline`,
+ * `message` or `intro` reaches a visitor without a claim; the claimed flow
+ * checks that each of them reaches the household, so a value that drifts from
+ * the seed fails that flow. `intro` is the gift section's own text in the
+ * invite's copy, which a guest reads in place of `message`: the claimed flow
+ * finds `message` in the signed-in answers and `intro` on the page.
+ * `previewCode` is the host household's code, which "Preview invite" opens the
+ * invitation with.
  *
  * `fund` is a cash fund on the same list, and the couple's settings take
  * money. The locked flow checks the fund absent without a claim. The claimed
@@ -60,6 +65,7 @@ export const CIRE_GIFT_LIST = {
   firstGiftId: "reg_e2e_gift_0001",
   headline: "Our gift list",
   message: "Your being there is the gift. This list is here if you would like it.",
+  intro: "We are saving for a trip to Japan.",
   fund: {
     id: "reg_e2e_gift_fund",
     title: "Honeymoon in Kyoto",
@@ -543,6 +549,14 @@ export const CIRE_ORGANISER = {
         "I agree to any dietary requirements, meal choices and answers above — for Ada and Bo — being stored for this wedding and shared with the couple, their caterers and the venue. I confirm that Pat agreed to this too. See our privacy notice (opens in a new tab).",
       guestConsent: "2026-12-15",
       plusOneConsent: "inviter-2026-12-15",
+      /** What the flow asks once the first two are retired, for a host to
+       *  record Cy's answer to over the phone. */
+      later: {
+        prompt: "What would you like for lunch?",
+        options: ["Roast chicken", "Garden risotto"],
+      },
+      cyDietary: "No shellfish",
+      hostConsent: "organiser-2026-12-15",
     },
   },
   /**
@@ -596,22 +610,29 @@ export const CIRE_ORGANISER = {
     },
   },
   /**
-   * On Crimson, with two live directory listings: `open`, not in the wedding,
-   * owned by the organisation that made it in the vendor portal with no vendor
-   * profile on it, so an enquiry to it waits on the listing and mints no claim
-   * link; and `quoted`, claimed, whose enquiry from this wedding the vendor has
-   * answered with a $4,800 quote. Its thread holds the vendor's one message
-   * (`SEEDED_CHAT` in `src/zap.ts`). `open`'s organisation holds `vendor_pro`
-   * from the start (`BILLING_ACTIVE_AT_BOOT`), so the enforced vendor gate
-   * still buffers its enquiry.
+   * On Crimson, with three live directory listings. `open`, not in the wedding,
+   * is owned by the organisation that made it in the vendor portal, with no
+   * vendor profile on it; that organisation holds `vendor_pro` from the start
+   * (`BILLING_ACTIVE_AT_BOOT`), so an enquiry to it opens a chat, and mints no
+   * claim link. Nobody owns `waiting`, so an enquiry to it waits on the listing
+   * and its address gets a claim link. `quoted` is claimed, and has answered
+   * this wedding's enquiry with a $4,800 quote: its thread holds the vendor's
+   * one message (`SEEDED_CHAT` in `src/zap.ts`).
    */
   enquiries: {
     weddingId: "wed_e2e_enquiries",
+    name: "Enquiries Wedding",
     open: {
       listingId: "dir_e2e_enq_florals",
       orgId: "org_e2e_willow_fern",
       name: "Willow & Fern Florals",
       category: "florals",
+    },
+    waiting: {
+      listingId: "dir_e2e_enq_cakes",
+      name: "Marigold Cakes",
+      category: "cake",
+      email: "marigold@e2e.test",
     },
     quoted: {
       listingId: "dir_e2e_enq_strings",
@@ -640,7 +661,6 @@ export const CIRE_ORGANISER = {
       name: "Lumen Photography",
       category: "photography",
       orgId: "org_e2e_lumen_photo",
-      claimantProfileId: "usr_e2e_lumen",
       email: "lumen@e2e.test",
     },
   },
@@ -709,6 +729,26 @@ export const CIRE_ORGANISER = {
 } as const;
 
 /**
+ * An organisation `cire-registry-money` writes to osn-api's database once the
+ * dev profile exists, with that profile as its admin, and takes away again when
+ * its steps end. It holds `vendor_pro` from the start
+ * (`BILLING_ACTIVE_AT_BOOT`), and `listing` is what the flow types into the
+ * vendor portal as the organisation's first listing.
+ */
+export const VENDOR_ORG = {
+  id: "org_e2e_long_table",
+  handle: "e2e_long_table",
+  name: "Long Table Org",
+  membershipId: "orgm_e2e_long_table",
+  listing: {
+    name: "Long Table Catering",
+    category: "catering",
+    categoryLabel: "Catering",
+    email: "longtable@e2e.test",
+  },
+} as const;
+
+/**
  * The customer reference the billing Worker knows an organisation by, as
  * cire-api and osn-api build it: the OSN issuer's origin, a colon, the
  * organisation id (`cire/api/src/services/billing.ts`,
@@ -721,13 +761,14 @@ export const billingRef = (orgId: string): string => `${ORIGINS.osnApi}:${orgId}
  * The organisations the launcher subscribes to `vendor_pro` at the billing
  * Worker before any flow runs (`src/billing.ts`); every other organisation does not, so while the stack
  * enforces the vendor gate (`VENDOR_BILLING_ENFORCED`), an enquiry to a
- * listing it owns goes by email. Willow & Fern holds it, so the enquiry the
- * registry-money flow sends it still waits on its listing; so does Lumen,
- * until the flow ends its subscription.
+ * listing it owns goes by email. Willow & Fern and `VENDOR_ORG` hold it, so an
+ * enquiry the registry-money flow sends either of them opens a chat; so does
+ * Lumen, until the flow ends its subscription.
  */
 export const BILLING_ACTIVE_AT_BOOT: readonly string[] = [
   billingRef(CIRE_ORGANISER.enquiries.open.orgId),
   billingRef(CIRE_ORGANISER.vendorBilling.listing.orgId),
+  billingRef(VENDOR_ORG.id),
 ];
 
 /**

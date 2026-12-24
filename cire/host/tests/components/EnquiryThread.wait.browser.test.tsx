@@ -43,6 +43,7 @@ const enquiry: EnquiryListItem = {
   emailCarriesAddress: false,
   emailed: false,
   emailFailed: false,
+  emailedUnclaimed: false,
   status: "open",
   createdBy: "p_me",
   quotedMinor: null,
@@ -99,7 +100,16 @@ describe("the couple's thread while its messages are read", () => {
       await open();
       answer(
         Response.json({
-          messages: [{ id: "m1", senderProfileId: "p_me", body: "Are you free?", createdAt: AT }],
+          messages: [
+            {
+              id: "m1",
+              side: "couple",
+              mine: true,
+              senderName: null,
+              body: "Are you free?",
+              createdAt: AT,
+            },
+          ],
         }),
       );
       await screen.findByText("Are you free?");

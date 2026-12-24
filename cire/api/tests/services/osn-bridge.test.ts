@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "bun:test";
+import { describe, it, expect, afterEach, spyOn } from "bun:test";
 
 import { generateArcKeyPair, exportKeyToJwk, importKeyFromJwk } from "@shared/crypto/jwk";
 
@@ -242,18 +242,50 @@ describe("cacheProfileDisplayResolver", () => {
     expect(inner.calls).toEqual([["usr_a"]]);
   });
 
-  it("keeps no profile osn-api did not name, and no failure", async () => {
+  it("remembers that osn-api knows no such profile until it expires", async () => {
+    let clock = 0;
     const inner = counting();
-    const resolve = cacheProfileDisplayResolver(inner.resolve);
+    const resolve = cacheProfileDisplayResolver(inner.resolve, { now: () => clock });
     expect(await resolve(["unknown"])).toEqual(new Map());
-    await resolve(["unknown"]);
-    expect(inner.calls).toEqual([["unknown"], ["unknown"]]);
+    clock = 5 * 60_000 - 1;
+    expect(await resolve(["unknown", "usr_a"])).toEqual(new Map([["usr_a", face("usr_a")]]));
+    clock = 5 * 60_000;
+    expect(await resolve(["unknown"])).toEqual(new Map());
+    expect(inner.calls).toEqual([["unknown"], ["usr_a"], ["unknown"]]);
+  });
+
+  it("keeps no failure, whether the lookup says so or throws", async () => {
+    let answers = false;
+    const calls: string[][] = [];
+    const resolve = cacheProfileDisplayResolver(async (ids, options) => {
+      calls.push([...ids]);
+      if (answers) return new Map(ids.map((id) => [id, face(id)]));
+      options?.unanswered?.();
+      return new Map();
+    });
+    expect(await resolve(["usr_a"])).toEqual(new Map());
+    answers = true;
+    expect(await resolve(["usr_a"])).toEqual(new Map([["usr_a", face("usr_a")]]));
+    expect(calls).toEqual([["usr_a"], ["usr_a"]]);
 
     const down = counting(() => Promise.reject(new Error("ECONNREFUSED")));
     const cachedDown = cacheProfileDisplayResolver(down.resolve);
     await expect(cachedDown(["usr_a"])).rejects.toThrow("ECONNREFUSED");
     await expect(cachedDown(["usr_a"])).rejects.toThrow("ECONNREFUSED");
     expect(down.calls).toEqual([["usr_a"], ["usr_a"]]);
+  });
+
+  it("hands the caller's signal to osn-api's lookup, and none when the caller has none", async () => {
+    const seen: (AbortSignal | undefined)[] = [];
+    const resolve = cacheProfileDisplayResolver(async (_ids, options) => {
+      seen.push(options?.signal);
+      return new Map();
+    });
+    const { signal } = new AbortController();
+    await resolve(["usr_a"], { signal });
+    await resolve(["usr_a"]);
+    expect(seen).toEqual([signal, undefined]);
+    expect(seen[0]).toBe(signal);
   });
 
   it("counts a profile looked up again after it expired as the newest", async () => {
@@ -396,6 +428,31 @@ describe("createArcHandleResolver", () => {
     await expect(resolve("alice")).rejects.toThrow(/missing profileId/);
   });
 
+  it.each([
+    ["the main profile", { isMain: true }, { ok: true, profileId: "usr_alice", handle: "alice" }],
+    [
+      "another profile of an account",
+      { isMain: false },
+      { ok: false, reason: "profile_not_found" },
+    ],
+    ["a profile osn does not say it of", {}, { ok: true, profileId: "usr_alice", handle: "alice" }],
+  ] as const)("resolves %s by whether it can open Cire", async (_, main, expected) => {
+    const { privateKey } = await testKeyMaterial();
+    globalThis.fetch = mockFetch(
+      async () =>
+        new Response(JSON.stringify({ profileId: "usr_alice", handle: "alice", ...main }), {
+          status: 200,
+        }),
+    );
+
+    const resolve = createArcHandleResolver({
+      osnApiUrl: "https://osn.example",
+      arcPrivateKey: privateKey,
+      arcKeyId: "kid-1",
+    });
+    expect(await resolve("alice")).toEqual(expected);
+  });
+
   it("echoes the requested handle when osn omits it from the response", async () => {
     const { privateKey } = await testKeyMaterial();
     globalThis.fetch = mockFetch(
@@ -440,6 +497,30 @@ function silentOsnApi(answer: unknown) {
         signal.addEventListener("abort", () => reject(signal.reason), { once: true });
       }),
   );
+}
+
+async function answerOnceStopped<A>(answer: unknown, lookUp: () => Promise<A>) {
+  const waits: number[] = [];
+  const bound = new AbortController();
+  const timeout = spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    waits.push(ms);
+    return bound.signal;
+  });
+  try {
+    const asked = Promise.withResolvers<void>();
+    const silent = silentOsnApi(answer);
+    globalThis.fetch = mockFetch((url, init) => {
+      const response = silent(url, init);
+      asked.resolve();
+      return response;
+    });
+    const result = lookUp();
+    await asked.promise;
+    bound.abort(new DOMException("The operation timed out.", "TimeoutError"));
+    return { result: await result, waits };
+  } finally {
+    timeout.mockRestore();
+  }
 }
 
 describe("createArcBlockCheck", () => {
@@ -978,6 +1059,20 @@ describe("createConnectionSearchResolverFromEnv", () => {
 });
 
 describe("createArcProfileOrgsResolver", () => {
+  it("FAIL-SOFT: returns [] once 5 seconds pass when osn-api never answers", async () => {
+    const { privateKey } = await testKeyMaterial();
+    const resolve = createArcProfileOrgsResolver({
+      osnApiUrl: "https://osn.example",
+      arcPrivateKey: privateKey,
+      arcKeyId: "kid-1",
+    });
+    const organisations = [{ id: "org_1", handle: "ok-events", name: "OK Events" }];
+    expect(await answerOnceStopped({ organisations }, () => resolve("usr_x"))).toEqual({
+      result: [],
+      waits: [5_000],
+    });
+  });
+
   it("signs an ARC token with org:read scope and returns org summaries", async () => {
     const { privateKey } = await testKeyMaterial();
     let seen: { url: string; auth: string | null } | undefined;
@@ -1063,6 +1158,19 @@ describe("createArcProfileOrgsResolver", () => {
 });
 
 describe("createArcOrgMembershipResolver", () => {
+  it("FAIL-SOFT: returns null once 5 seconds pass when osn-api never answers", async () => {
+    const { privateKey } = await testKeyMaterial();
+    const resolve = createArcOrgMembershipResolver({
+      osnApiUrl: "https://osn.example",
+      arcPrivateKey: privateKey,
+      arcKeyId: "kid-1",
+    });
+    expect(await answerOnceStopped({ role: "admin" }, () => resolve("org_1", "usr_x"))).toEqual({
+      result: null,
+      waits: [5_000],
+    });
+  });
+
   it("signs an ARC token with org:read scope and returns the role", async () => {
     const { privateKey } = await testKeyMaterial();
     let seen: { url: string; auth: string | null } | undefined;

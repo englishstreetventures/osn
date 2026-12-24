@@ -67,15 +67,15 @@ const rowsOf = (payload: Payload, index = 0) =>
 
 function renderPage(
   payload: Payload,
-  opts: { canEdit?: boolean; rsvpEvent?: string; onRsvpEvent?: (id: string) => void } = {},
+  opts: { canEdit?: boolean; pageEvent?: string; onPageEvent?: (id: string) => void } = {},
 ) {
   routeFetch(authFetch, { rsvps: payload });
   return renderOrganiserPage({
     module: "guests",
     sub: "rsvps",
     canEdit: opts.canEdit ?? true,
-    rsvpEvent: opts.rsvpEvent,
-    onRsvpEvent: opts.onRsvpEvent,
+    pageEvent: opts.pageEvent,
+    onPageEvent: opts.onPageEvent,
   });
 }
 
@@ -257,7 +257,7 @@ describe("the RSVP page's event tabs", () => {
     const tabNames = nodes
       .filter((node) => !node.ignored && node.role?.value === "tab")
       .map((node) => node.name?.value);
-    expect(tabNames.slice(3)).toEqual([
+    expect(tabNames.slice(4)).toEqual([
       `Ceremony, ${rowsOf(THREE, 0)} guests`,
       `Reception, ${rowsOf(THREE, 1)} guests, changed since you last looked`,
       `Farewell brunch, ${rowsOf(THREE, 2)} guests`,
@@ -268,7 +268,7 @@ describe("the RSVP page's event tabs", () => {
   it("moves focus with the arrows and chooses only on Enter or Space", async () => {
     await page.viewport(1280, 800);
     const chosen: string[] = [];
-    renderPage(THREE, { onRsvpEvent: (id) => chosen.push(id) });
+    renderPage(THREE, { onPageEvent: (id) => chosen.push(id) });
     await ready(rowsOf(THREE));
     const [ceremony, reception, brunch] = eventTabs();
 
@@ -315,7 +315,7 @@ describe("the RSVP page's event tabs", () => {
 
   it("scrolls a strip of many events sideways, by itself, without moving the page", async () => {
     await page.viewport(390, 844);
-    renderPage(TWELVE, { rsvpEvent: "evt_10" });
+    renderPage(TWELVE, { pageEvent: "evt_10" });
     await ready(rowsOf(TWELVE, 10));
 
     const track = scroller();
@@ -347,7 +347,7 @@ describe("the RSVP page's event tabs", () => {
 
   it("brings a tab mid-strip just into view, and leaves the strip alone for one in view", async () => {
     await page.viewport(600, 844);
-    renderPage(TWELVE, { rsvpEvent: "evt_5" });
+    renderPage(TWELVE, { pageEvent: "evt_5" });
     await ready(rowsOf(TWELVE, 5));
     const track = scroller();
     const inner = () => {

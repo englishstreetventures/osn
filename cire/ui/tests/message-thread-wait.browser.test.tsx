@@ -101,15 +101,26 @@ describe("a thread whose messages are on their way", () => {
       const gap = ([above, below]: Element[]) =>
         below!.getBoundingClientRect().top - above!.getBoundingClientRect().bottom;
       const apart = gap(bubbles);
+      const underTime = gap([outline()!.querySelector("p")!, bubbles[0]!]);
       expect(outline()!.querySelectorAll("[data-skeleton-run]")).toHaveLength(3);
       land({ messages: LANDED });
       expect(apart).toBeCloseTo(gap([...document.querySelectorAll("[data-message-id]")]), 1);
+      const time = document.querySelector("time")!.parentElement!;
+      expect(underTime).toBeCloseTo(gap([time, document.querySelector("[data-message-id]")!]), 1);
       for (const from of ["me", "them"] as const) {
         const real = document.querySelector(`[data-mine="${from === "me"}"] [data-message-fill]`)!;
         expect(hollow[from]).toEqual(look(real));
       }
     });
   }
+
+  it("starts from the reader's side when no opener is named", () => {
+    thread();
+    const [first, second] = [...outline()!.querySelectorAll("li")];
+    expect(first!.getBoundingClientRect().left).toBeGreaterThan(
+      second!.getBoundingClientRect().left,
+    );
+  });
 
   it("says it once, out of sight, and lets nothing hollow be read or reached", () => {
     thread();

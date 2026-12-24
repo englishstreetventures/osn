@@ -1,5 +1,80 @@
 # @cire/invites
 
+## 0.45.4
+
+### Patch Changes
+
+- 4e8dda3: The invite says "Your RSVP for … has been saved." from a live region at the root of the page, once no RSVP sheet is open, in all three frames. It says it for every save, one of the same reply included, and for a guest who closes the sheet before the save lands. A save that ends after its sheet has closed shows a toast: that it was saved, or why it was not. A household that has signed out meanwhile is shown and told nothing. The toast for a landed save is silent to a screen reader, so the save is said once, and it uses the same words. The "Saved" label holds for at least 300ms. `politeness` on a toast takes `"off"`, for a message the page says aloud somewhere else; an error toast keeps its alert role.
+- Updated dependencies [4e8dda3]
+  - @shared/toast@0.4.4
+
+## 0.45.3
+
+### Patch Changes
+
+- Updated dependencies [5d624f4]
+  - @cire/ui@0.14.0
+
+## 0.45.2
+
+### Patch Changes
+
+- Updated dependencies [8bdc74e]
+- Updated dependencies [8bdc74e]
+  - @cire/theme@0.3.19
+  - @shared/design-tokens@0.14.1
+  - @cire/ui@0.13.4
+  - @shared/ui@0.31.4
+
+## 0.45.1
+
+### Patch Changes
+
+- 898bfd8: The guest site serves `/apple-touch-icon.png` and
+  `/apple-touch-icon-precomposed.png` as static files cached for a day, and answers
+  a slug holding a `.` with its not-found page without calling cire-api.
+
+## 0.45.0
+
+### Minor Changes
+
+- 9f482fa: What the invitation's gift band and the gift page read, and when.
+
+  - `GET /api/invite/:slug/registry/summary` gives a signed-in household the gift list's headline, message, intro and at most four picture names, with no item rows. The invitation's gift band reads it in place of the whole list.
+  - The gift page sends its list request, and the household's in a browser that has claimed, from the document head, beside the page's script download. The page takes each answer once; every later read goes to the network.
+  - The gift page paints the list together with the household's reservations, address and Reserve controls. When that second read fails, it says so in its own words.
+  - One live region tells a screen reader that the list is opening, locked, closed or out of reach.
+  - A read that is still out when a guest signs out is dropped, on the invitation and on the gift page.
+  - A gift picture that fails to load leaves no frame in the invitation's gift band, and a long headline wraps inside a phone screen.
+  - The household's own reservations are read through the index on the household.
+  - The gift section's intro text (`registry_body`) reaches only guests who have entered their code: it travels as `intro` in the two signed-in gift reads. The public invite payload carries the section's eyebrow and heading.
+
+## 0.44.4
+
+### Patch Changes
+
+- 890fe67: Start the invitation's hero photo at opacity 0, so nothing of it shows before it has loaded.
+
+## 0.44.3
+
+### Patch Changes
+
+- 3f0b660: A reply of not coming now holds no dietary requirement, whoever records it. The API names what a host's reply would delete and refuses it until the host has confirmed each kind over the reply they were shown, and refuses any reply saved over one that has changed since it was opened. Hosts' forms can read one reply at a time: the event's questions, the answers they may see and the kinds they may not. A migration clears the dietary requirements, and the consent record nothing else stands on, from replies already declined. The guest privacy notice says so, and says that answers behind a maybe show again once the reply is a yes.
+
+  Hosts can write the couple's questions in the portal. Guests → Questions lists what each event asks, and an owner or editor of a Gold wedding adds, rewords, orders, retires and deletes the questions and their choices there. The form that records a reply asks them too: a host enters a guest's meal, answers and dietary requirements under one confirmation that the guest agreed, and is told what a no would delete before it is saved. The RSVPs table leaves out the dietary requirements of a guest who has declined, in its rows and its search.
+
+  The warning on a guest list or schedule change now counts every household answer the change deletes, those left with nobody coming or no consent behind them included. The landing page's demo RSVP wraps its dietary pills on a phone, as the real form does, and `DietaryPresets` takes `wrap` as a yes or no.
+
+  When a host adds dietary requirements, a meal or an answer to a reply that holds the guest's or household's own consent, both records are now kept: theirs stays as they made it, and the host's confirmation is stored beside it with its version, time and OSN profile id. The guest's or household's next tick covers everything and removes the host's. Until then their consent box opens unticked, and the couple sees the reply as entered by a host.
+
+  A host's no, or a plus-one's maybe, is refused when something it would delete arrives while it is being saved, whether or not the save names the reply it was made over. The API sends no dietary requirement for a declined reply, and a daily run clears any still stored. The Questions page says that a choice is taken, and beside a choice it counts only the answers the couple may read.
+
+  The buttons on Guests → Edit, and the count on Guests → Households, keep clear of the page's tabs at every window width.
+
+- Updated dependencies [3f0b660]
+  - @cire/ui@0.13.3
+  - @cire/dietary@0.3.1
+
 ## 0.44.2
 
 ### Patch Changes

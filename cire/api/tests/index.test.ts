@@ -15,7 +15,7 @@ import { D1_SESSION_CONSTRAINT } from "../src/db/d1-session";
 import { createD1Db } from "../src/db/index";
 import { DDL } from "../src/db/setup";
 import handler from "../src/index";
-import { DAILY_CRON, HAND_BACK_CRON } from "../src/lib/crons";
+import { DAILY_CRON, HAND_BACK_CRON, HOURLY_CRON } from "../src/lib/crons";
 import { CIRE_METRICS } from "../src/metrics";
 import type { BillingBinding } from "../src/services/billing";
 import * as osnBridge from "../src/services/osn-bridge";
@@ -995,6 +995,7 @@ describe("D1 session routing at the entry points", () => {
     onWaitUntil?: () => void,
     cron: string = DAILY_CRON,
     refuse?: RegExp,
+    at = "2026-12-15T04:30:00Z",
   ) => {
     const probe = probeD1(refuse);
     const env = {
@@ -1022,7 +1023,7 @@ describe("D1 session routing at the entry points", () => {
     } as unknown as ExecutionContext;
 
     await handler.scheduled!(
-      { cron, scheduledTime: Date.now(), noRetry: () => {} } as ScheduledController,
+      { cron, scheduledTime: Date.parse(at), noRetry: () => {} } as ScheduledController,
       env,
       cronCtx,
     );
@@ -1069,6 +1070,7 @@ describe("D1 session routing at the entry points", () => {
         "cire.assets.reconcileOrphans",
         "cire.claimReview.sweep",
         "cire.maintenance.purgeDeletedWeddings",
+        "cire.maintenance.sweepDeclinedDietary",
         "cire.maintenance.sweepExpiredVendorClaims",
         "cire.maintenance.sweepStalePreviews",
         "cire.organiserSession.sweepExpired",
@@ -1095,8 +1097,8 @@ describe("D1 session routing at the entry points", () => {
 
   it("gives each scheduled sweep its own session", async () => {
     const { pending, probe } = await runCron();
-    expect(pending).toHaveLength(13);
-    expect(probe.constraints).toEqual(Array.from({ length: 13 }, () => D1_SESSION_CONSTRAINT));
+    expect(pending).toHaveLength(14);
+    expect(probe.constraints).toEqual(Array.from({ length: 14 }, () => D1_SESSION_CONSTRAINT));
     expect(probe.bindingQueries).toEqual([]);
   }, 30_000);
 
@@ -1112,7 +1114,7 @@ describe("D1 session routing at the entry points", () => {
 
     for (const env of [{ STRIPE_SECRET_KEY: "sk_test_cron" }, {}]) {
       const { pending, probe } = await runCron(env);
-      expect(pending).toHaveLength(13);
+      expect(pending).toHaveLength(14);
       expect(reads(probe)).toHaveLength(0);
     }
   }, 60_000);
@@ -1163,23 +1165,50 @@ describe("D1 session routing at the entry points", () => {
     expect(logs).toContain(`scheduled ${count} failed`);
   });
 
-  it("runs the hand-back alone on its own trigger, where Stripe OAuth is set up", async () => {
-    const { pending, probe } = await runCron(
-      {
-        STRIPE_SECRET_KEY: "sk_test_cron",
-        STRIPE_CONNECT_CLIENT_ID: "ca_testcron",
-        CIRE_API_ORIGIN: "https://api.example.test",
-      },
-      undefined,
-      HAND_BACK_CRON,
+  const HAND_BACK_ENV = {
+    STRIPE_SECRET_KEY: "sk_test_cron",
+    STRIPE_CONNECT_CLIENT_ID: "ca_testcron",
+    CIRE_API_ORIGIN: "https://api.example.test",
+  };
+  const readsRetiredAccounts = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
+    probe.sessionQueries.filter((queries) =>
+      queries.some((q) => /from "registry_retired_accounts"/i.test(q)),
     );
-    expect(pending).toHaveLength(1);
-    expect(
-      probe.sessionQueries.filter((queries) =>
-        queries.some((q) => /from "registry_retired_accounts"/i.test(q)),
-      ),
-    ).toHaveLength(1);
-  }, 30_000);
+
+  it.each([HAND_BACK_CRON, HOURLY_CRON])(
+    "runs the hand-back alone at 04:30 on %s, where Stripe OAuth is set up",
+    async (cron) => {
+      const { pending, probe } = await runCron(HAND_BACK_ENV, undefined, cron);
+      expect(pending).toHaveLength(1);
+      expect(readsRetiredAccounts(probe)).toHaveLength(1);
+    },
+    30_000,
+  );
+
+  it.each(["2026-12-15T03:30:00Z", "2026-12-15T05:30:00Z"])(
+    "runs nothing on the hourly trigger at another hour, %s",
+    async (at) => {
+      const { pending, probe } = await runCron(
+        HAND_BACK_ENV,
+        undefined,
+        HOURLY_CRON,
+        undefined,
+        at,
+      );
+      expect(pending).toEqual([]);
+      expect(probe.sessionQueries.flat()).toEqual([]);
+    },
+  );
+
+  it("runs nothing on a trigger this version does not know, and says so at error", async () => {
+    let ran: Awaited<ReturnType<typeof runCron>> | undefined;
+    const logs = await captureLogs(async () => {
+      ran = await runCron(HAND_BACK_ENV, undefined, "15 * * * *");
+    });
+    expect(ran!.probe.sessionQueries.flat()).toEqual([]);
+    expect(logs).toContain("ERROR");
+    expect(logs).toContain("a trigger this version does not know");
+  });
 
   it("starts nothing on the hand-back trigger without Stripe OAuth", async () => {
     const { pending } = await runCron(
@@ -1216,7 +1245,7 @@ describe("D1 session routing at the entry points", () => {
     const logs = await captureLogs(async () => {
       stopped = await runCron({ DELETION_RECORDS: bucket });
     });
-    expect(stopped!.pending).toHaveLength(13);
+    expect(stopped!.pending).toHaveLength(14);
     expect(stopped!.opened).not.toContain("cire.maintenance.purgeDeletedWeddings");
     expect(stopped!.opened).toContain("cire.retention.sweepExpiredGuestData");
     expect(purgeQueries(stopped!.probe)).toHaveLength(0);
@@ -1310,7 +1339,7 @@ describe("D1 session routing at the entry points", () => {
         put: () => Promise.resolve(),
       };
       const { pending, probe } = await runCron({ SHEETS: sheets });
-      expect(pending).toHaveLength(13);
+      expect(pending).toHaveLength(14);
       const reconcile = probe.sessionQueries.filter((queries) =>
         queries.some((q) => q.startsWith("WITH listed(r2_key)")),
       );
@@ -1372,8 +1401,8 @@ describe("D1 session routing at the entry points", () => {
     const logs = await captureLogs(async () => {
       off = await runCron({ SHEETS: bucket, ASSETS: bucket, CIRE_R2_RECONCILE_DISABLED: "true" });
     });
-    expect(off?.pending).toHaveLength(11);
-    expect(off?.probe.constraints).toEqual(Array.from({ length: 11 }, () => D1_SESSION_CONSTRAINT));
+    expect(off?.pending).toHaveLength(12);
+    expect(off?.probe.constraints).toEqual(Array.from({ length: 12 }, () => D1_SESSION_CONSTRAINT));
     expect(listed).toBe(0);
     expect(logs).toContain("r2 reconcile disabled by CIRE_R2_RECONCILE_DISABLED");
 
@@ -1382,7 +1411,7 @@ describe("D1 session routing at the entry points", () => {
       ASSETS: bucket,
       CIRE_R2_RECONCILE_DISABLED: "false",
     });
-    expect(on.pending).toHaveLength(13);
+    expect(on.pending).toHaveLength(14);
     expect(listed).toBe(2);
   }, 30_000);
 
@@ -1411,7 +1440,7 @@ describe("D1 session routing at the entry points", () => {
       const { pending } = await runCron({ CIRE_R2_RECONCILE_DISABLED: "true", ...opsMail }, () =>
         events.push("handoff"),
       );
-      expect(pending).toHaveLength(11);
+      expect(pending).toHaveLength(12);
       expect(resend.sent).toEqual([
         expect.objectContaining({
           to: ["ops@example.test"],
@@ -1534,6 +1563,17 @@ describe("D1 session routing at the entry points", () => {
           Response.json({ emails: [{ profile_id: couple, email: `${id}@couple.example.test` }] }),
         );
       }
+      if (url === "https://osn.example.test/graph/internal/profile-displays") {
+        return Promise.resolve(Response.json({ profiles: [{ id: couple, handle: "couple" }] }));
+      }
+      if (url === "https://zap.example.test/internal/chats") {
+        return Promise.resolve(Response.json({ chatId: `chat_${id}` }, { status: 201 }));
+      }
+      if (url === `https://zap.example.test/internal/chats/chat_${id}/messages`) {
+        return Promise.resolve(
+          Response.json({ messageId: `msg_${id}`, createdAt: now.toISOString() }, { status: 201 }),
+        );
+      }
       if (url.startsWith("https://api.resend.com/")) {
         const body = JSON.parse(String(init?.body)) as unknown;
         for (const one of Array.isArray(body) ? body : [body]) {
@@ -1622,6 +1662,24 @@ describe("D1 session routing at the entry points", () => {
     expect(swept.row).toMatchObject({ routing: "thread", email_due_at: null });
   });
 
+  it("delivers a waiting enquiry in the daily run and emails its vendor, once osn-api says its sender has a profile", async () => {
+    const swept = await sweepGatedEnquiryThroughCron("cron_thread", {
+      ZAP_API_URL: "https://zap.example.test",
+      WEB_ORIGIN: "https://app.example.com,https://host.example.com,https://vendor.example.com",
+      ...(await osnArc()),
+    });
+    expect(swept.row).toMatchObject({
+      routing: "thread",
+      zap_chat_id: "chat_cron_thread",
+      pending_body: null,
+    });
+    expect(swept.toVendor).toHaveLength(1);
+    expect(swept.toVendor[0]?.text?.split("\n")).toContain(
+      "https://vendor.example.com/#/enquiries",
+    );
+    expect(swept.coupleLookedUp).toBe(false);
+  });
+
   it("leaves a free vendor's enquiry buffered without Resend, and still asks billing", async () => {
     const swept = await sweepGatedEnquiryThroughCron("gate_cron_no_mail", {
       VENDOR_BILLING_ENFORCED: "true",
@@ -1639,12 +1697,12 @@ describe("D1 session routing at the entry points", () => {
     const arc = { CIRE_API_ARC_PRIVATE_KEY: jwk, CIRE_API_ARC_KEY_ID: "kid_test" };
 
     const full = await runCron({ ...mail, ...arc });
-    expect(full.pending).toHaveLength(14);
-    expect(full.probe.constraints).toEqual(Array.from({ length: 14 }, () => D1_SESSION_CONSTRAINT));
+    expect(full.pending).toHaveLength(15);
+    expect(full.probe.constraints).toEqual(Array.from({ length: 15 }, () => D1_SESSION_CONSTRAINT));
     expect(full.probe.bindingQueries).toEqual([]);
 
-    expect((await runCron(mail)).pending).toHaveLength(13);
-    expect((await runCron({ ...arc, OSN_API_URL: mail.OSN_API_URL })).pending).toHaveLength(13);
+    expect((await runCron(mail)).pending).toHaveLength(14);
+    expect((await runCron({ ...arc, OSN_API_URL: mail.OSN_API_URL })).pending).toHaveLength(14);
   }, 30_000);
 
   const osnArc = async () => ({
@@ -1794,7 +1852,7 @@ describe("D1 session routing at the entry points", () => {
           WEB_ORIGIN: "http://localhost:4321",
         });
       });
-      expect(result?.pending).toHaveLength(13);
+      expect(result?.pending).toHaveLength(14);
       expect(logs).toContain("scheduled rsvp digest skipped: WEB_ORIGIN misconfigured");
     },
     30_000,
@@ -1820,8 +1878,8 @@ describe("D1 session routing at the entry points", () => {
           () => sink.log(handedOff),
         );
       });
-      expect(result?.pending).toHaveLength(13);
-      expect(logs.split(handedOff).length - 1).toBe(13);
+      expect(result?.pending).toHaveLength(14);
+      expect(logs.split(handedOff).length - 1).toBe(14);
       expect(logs.indexOf("email disabled: Resend misconfigured")).toBeGreaterThan(
         logs.lastIndexOf(handedOff),
       );
@@ -2613,7 +2671,11 @@ describe("co-host add at the Worker entry", () => {
   const PORTAL = "https://host.example.com";
   const OSN_API = "https://osn.example.test";
   const OWNER = "usr_add_owner";
-  const PROFILES: Record<string, string> = { blocker: "usr_add_blocker", friend: "usr_add_friend" };
+  const PROFILES: Record<string, string> = {
+    blocker: "usr_add_blocker",
+    friend: "usr_add_friend",
+    friend_work: "usr_add_friend_work",
+  };
 
   const freshBinding = (): D1Database =>
     new Proxy(DB_REALTIME, {
@@ -2623,14 +2685,20 @@ describe("co-host add at the Worker entry", () => {
       },
     });
 
-  it("builds the block check from env: a handle osn-api reports blocked is refused, another is seated", async () => {
+  async function open(weddingId: string) {
     const db = createD1Db(DB_REALTIME);
     const now = new Date();
     await db
       .insert(weddings)
-      .values({ id: "wed_add", slug: "add", displayName: "Add", createdAt: now, updatedAt: now })
+      .values({
+        id: weddingId,
+        slug: weddingId,
+        displayName: "Add",
+        createdAt: now,
+        updatedAt: now,
+      })
       .onConflictDoNothing();
-    await db.insert(weddingHosts).values(ownerSeat("wed_add", OWNER)).onConflictDoNothing();
+    await db.insert(weddingHosts).values(ownerSeat(weddingId, OWNER)).onConflictDoNothing();
     const token = await seedOrganiserSession(db, OWNER);
 
     const asked: string[] = [];
@@ -2643,7 +2711,9 @@ describe("co-host add at the Worker entry", () => {
         const handle = url.searchParams.get("handle")!.replace(/^@/, "");
         const profileId = PROFILES[handle];
         return Promise.resolve(
-          profileId ? Response.json({ profileId, handle }) : Response.json({}, { status: 404 }),
+          profileId
+            ? Response.json({ profileId, handle, isMain: handle !== "friend_work" })
+            : Response.json({}, { status: 404 }),
         );
       }
       if (url.pathname === "/graph/internal/either-blocked") {
@@ -2664,7 +2734,7 @@ describe("co-host add at the Worker entry", () => {
     } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1];
     const add = (handle: string) =>
       handler.fetch!(
-        new Request("https://api.example.com/api/organiser/weddings/wed_add/hosts", {
+        new Request(`https://api.example.com/api/organiser/weddings/${weddingId}/hosts`, {
           method: "POST",
           headers: {
             origin: PORTAL,
@@ -2677,24 +2747,48 @@ describe("co-host add at the Worker entry", () => {
         env,
         ctx,
       );
+    const seated = async () =>
+      (
+        await db
+          .select({ osnProfileId: weddingHosts.osnProfileId })
+          .from(weddingHosts)
+          .where(eq(weddingHosts.weddingId, weddingId))
+      )
+        .map((seat) => seat.osnProfileId)
+        .toSorted();
+    return { add, asked, seated, close: () => osnApi.mockRestore() };
+  }
 
+  it("builds the block check from env: a handle osn-api reports blocked is refused, another is seated", async () => {
+    const { add, asked, seated, close } = await open("wed_add_block");
     try {
       const refused = await add("blocker");
       expect(refused.status).toBe(404);
       expect(await jsonBody(refused)).toEqual({ error: "No OSN account with that handle" });
 
-      const seated = await add("friend");
-      expect(seated.status).toBe(201);
+      expect((await add("friend")).status).toBe(201);
     } finally {
-      osnApi.mockRestore();
+      close();
     }
 
     expect(asked).toEqual([`usr_add_blocker ${OWNER}`, `usr_add_friend ${OWNER}`]);
-    const seats = await db
-      .select({ osnProfileId: weddingHosts.osnProfileId })
-      .from(weddingHosts)
-      .where(eq(weddingHosts.weddingId, "wed_add"));
-    expect(seats.map((s) => s.osnProfileId).toSorted()).toEqual(["usr_add_friend", OWNER]);
+    expect(await seated()).toEqual(["usr_add_friend", OWNER]);
+  });
+
+  it("answers the handle of someone's other profile as one nobody holds, and seats nobody", async () => {
+    const { add, asked, seated, close } = await open("wed_add_other");
+    try {
+      const unknown = await add("nobody");
+      const other = await add("friend_work");
+      expect(other.status).toBe(404);
+      expect(other.status).toBe(unknown.status);
+      expect(await other.text()).toBe(await unknown.text());
+    } finally {
+      close();
+    }
+
+    expect(asked).toEqual([]);
+    expect(await seated()).toEqual([OWNER]);
   });
 });
 

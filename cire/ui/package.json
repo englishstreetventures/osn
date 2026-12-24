@@ -1,6 +1,6 @@
 {
   "name": "@cire/ui",
-  "version": "0.13.2",
+  "version": "0.14.0",
   "private": true,
   "license": "UNLICENSED",
   "author": "English Street Ventures Pty Ltd",
@@ -30,6 +30,7 @@
     "./late-in.css": "./src/late-in.css",
     "./legal-layout.astro": "./src/legal-layout.astro",
     "./lib/auto-size": "./src/lib/auto-size.ts",
+    "./lib/draft-key": "./src/lib/draft-key.ts",
     "./lib/glass": "./src/lib/glass.ts",
     "./lib/haptics": "./src/lib/haptics.ts",
     "./lib/one-wait": "./src/lib/one-wait.ts",

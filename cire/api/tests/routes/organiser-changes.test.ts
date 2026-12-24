@@ -20,7 +20,11 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
-import { GUEST_RSVP_CONSENT } from "@cire/dietary";
+import {
+  GUEST_DIETARY_CONSENT,
+  GUEST_RSVP_CONSENT,
+  ORGANISER_RSVP_ATTESTATION,
+} from "@cire/dietary";
 import type { HubNamespace } from "@shared/realtime/server";
 import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
@@ -47,6 +51,7 @@ import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
 
 let auth: OsnTestAuth;
@@ -2170,7 +2175,9 @@ describe("a change's warnings are read for its preview only", () => {
   const isWarningRead = (sql: string) =>
     sql.includes("char(31)") ||
     /^select .* from "rsvps" where "rsvps"\."guest_id" in/.test(sql) ||
-    /^select .*count\(.*"rsvp_household_answers"/.test(sql);
+    /^select .* from (\(select .* from )?"rsvp_questions" inner join "rsvp_household_answers"/.test(
+      sql,
+    );
 
   it("warns of the RSVP, the seat and the answers a removal loses, and reads none of them to apply or revert it", async () => {
     const { app, db } = buildApp();
@@ -2273,13 +2280,17 @@ describe("a change's warnings are read for its preview only", () => {
     expect(body.warnings.filter((w) => /RSVP|seating chart/.test(w))).toEqual([
       expect.stringMatching(/^Removing guest Bo would lose their RSVP: status=attending/),
       "This change clears 1 seat from the seating chart. Reverting it does not bring them back.",
-      "This change deletes 2 answers to your RSVP questions. Reverting it does not bring them back.",
+      "This change deletes 3 answers to your RSVP questions. Reverting it does not bring them back.",
     ]);
     expect(warningReads()).toBe(4);
 
-    const applied = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: body.changeId });
+    const applied = await ownerPost(app, `${CHANGES_BASE}/apply`, {
+      changeId: body.changeId,
+      confirmClears: { events: 0, households: 1 },
+    });
     expect(applied.status).toBe(200);
     expect(db.select().from(guests).where(eq(guests.firstName, "Bo")).get()).toBeUndefined();
+    expect(db.select().from(rsvpHouseholdAnswers).all()).toEqual([]);
     expect(warningReads()).toBe(4);
     const reverted = await ownerPost(app, `${CHANGES_BASE}/revert`, { changeId: body.changeId });
     expect(reverted.status).toBe(200);
@@ -2298,6 +2309,18 @@ describe("a change's warnings are read for its preview only", () => {
     const quiet = (await unchanged.json()) as { warnings: string[] };
     expect(quiet.warnings.filter((w) => /RSVP|seating chart/.test(w))).toEqual([]);
     expect(warningReads()).toBe(4);
+
+    const from = recorded.length;
+    const scheduleOnly = await ownerPost(app, `${CHANGES_BASE}/preview`, {
+      eventsCsv: EVENTS_CSV.split("\n")
+        .filter((line) => !line.includes("Reception"))
+        .join("\n"),
+    });
+    expect(scheduleOnly.status).toBe(200);
+    const heldReads = recorded
+      .slice(from)
+      .filter((r) => r.sql.includes('inner join "rsvp_household_answers"'));
+    expect(heldReads.map((r) => /"guests"|"rsvps"/.test(r.sql))).toEqual([false]);
   });
 
   it("warns of the answers an un-invite, a removed event and a removed guest lose, and deletes those and no others", async () => {
@@ -2308,8 +2331,10 @@ describe("a change's warnings are read for its preview only", () => {
       expect(res.status).toBe(200);
       return (await res.json()) as { changeId: string; warnings: string[] };
     };
-    const apply = async (changeId: string) =>
-      expect((await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId })).status).toBe(200);
+    const apply = async (changeId: string, confirmClears?: object) =>
+      expect(
+        (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId, confirmClears })).status,
+      ).toBe(200);
     await apply((await preview(EVENTS_CSV, withCy)).changeId);
 
     const guest = (name: string) =>
@@ -2452,7 +2477,7 @@ describe("a change's warnings are read for its preview only", () => {
     expect(ofAnswers(withoutMehndi.warnings)).toEqual([
       "This change deletes 1 answer to your RSVP questions. Reverting it does not bring them back.",
     ]);
-    await apply(withoutMehndi.changeId);
+    await apply(withoutMehndi.changeId, { events: 1, households: 0 });
     expect(new Set(answers())).toEqual(
       new Set([`rq_song ${bo.id}`, `rq_bus ${bo.familyId}`, theirs]),
     );
@@ -2464,6 +2489,131 @@ describe("a change's warnings are read for its preview only", () => {
     await apply(withoutBo.changeId);
     expect(guest("Cy").familyId).toBe(bo.familyId);
     expect(answers()).toEqual([theirs]);
+  });
+
+  it("counts the household answers a change deletes because only noes, or no consent, are left behind them", async () => {
+    const guestsCsv = (cy: string, bo = "2,Sampleton,Bo,Sampleton,no,yes") =>
+      [GUESTS_CSV.split("\n")[0], "1,Testfamily,Ada,Testfamily,yes,yes", bo, cy]
+        .filter((line) => line !== "")
+        .join("\n");
+    const cyComes = "2,Sampleton,Cy,Sampleton,no,yes";
+    const without = "";
+    const consent = {
+      dietaryConsentAt: Temporal.Now.instant(),
+      dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+    };
+    const cases = [
+      { bo: consent, cy: { ...consent, status: "declined" as const }, lost: 1 },
+      { bo: consent, cy: { status: "attending" as const }, lost: 1 },
+      { bo: consent, cy: null, lost: 1 },
+      { bo: consent, cy: { ...consent, status: "maybe" as const }, lost: 0 },
+      { bo: {}, cy: { ...consent, status: "attending" as const }, lost: 0 },
+      {
+        bo: consent,
+        cy: {
+          dietaryConsentVersion: GUEST_DIETARY_CONSENT.version,
+          hostAttestedVersion: ORGANISER_RSVP_ATTESTATION.version,
+          status: "attending" as const,
+        },
+        lost: 0,
+      },
+      {
+        bo: consent,
+        cy: { ...consent, status: "declined" as const },
+        plusOne: "maybe" as const,
+        lost: 1,
+      },
+      {
+        bo: consent,
+        cy: { ...consent, status: "declined" as const },
+        plusOne: "attending" as const,
+        lost: 0,
+      },
+    ];
+    for (const { bo, cy, plusOne, lost } of cases) {
+      const { app, db } = buildApp();
+      const preview = async (sheet: string) => {
+        const res = await ownerPost(app, `${CHANGES_BASE}/preview`, {
+          eventsCsv: EVENTS_CSV,
+          guestsCsv: sheet,
+        });
+        expect(res.status).toBe(200);
+        return (await res.json()) as { changeId: string; warnings: string[] };
+      };
+      const apply = async (changeId: string) =>
+        expect((await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId })).status).toBe(200);
+      await apply((await preview(guestsCsv(cyComes))).changeId);
+
+      const guest = (name: string) =>
+        db.select().from(guests).where(eq(guests.firstName, name)).get()!;
+      const reception = db.select().from(events).where(eq(events.name, "Reception")).get()!.id;
+      const now = Temporal.Now.instant();
+      db.insert(rsvpQuestions)
+        .values({
+          id: "rq_bus",
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          eventId: reception,
+          kind: "yes_no",
+          scope: "household",
+          prompt: "?",
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      db.insert(rsvps)
+        .values({
+          id: "rsvp_bo",
+          guestId: guest("Bo").id,
+          eventId: reception,
+          status: "attending",
+          createdAt: now,
+          ...bo,
+        })
+        .run();
+      if (cy !== null) {
+        db.insert(rsvps)
+          .values({
+            id: "rsvp_cy",
+            guestId: guest("Cy").id,
+            eventId: reception,
+            createdAt: now,
+            ...cy,
+          })
+          .run();
+      }
+      if (plusOne !== undefined) {
+        db.insert(rsvps)
+          .values({
+            id: "rsvp_sam",
+            guestId: seedPlusOne(db, guest("Cy").id, { firstName: "Sam" }),
+            eventId: reception,
+            createdAt: now,
+            status: plusOne,
+          })
+          .run();
+      }
+      db.insert(rsvpHouseholdAnswers)
+        .values({
+          questionId: "rq_bus",
+          eventId: reception,
+          familyId: guest("Bo").familyId,
+          boolValue: true,
+          answeredBy: "household",
+          updatedAt: now,
+        })
+        .run();
+
+      const withoutBo = await preview(guestsCsv(cyComes, without));
+      expect(withoutBo.warnings.filter((w) => w.includes("RSVP questions"))).toEqual(
+        lost === 0
+          ? []
+          : [
+              "This change deletes 1 answer to your RSVP questions. Reverting it does not bring them back.",
+            ],
+      );
+      await apply(withoutBo.changeId);
+      expect(db.select().from(rsvpHouseholdAnswers).all()).toHaveLength(1 - lost);
+    }
   });
 
   it("finishes what an earlier un-invite left, whatever the change: the household's answer and the consent it stood on", async () => {
@@ -2615,7 +2765,9 @@ describe("a change's warnings are read for its preview only", () => {
       )
       .run();
 
-    expect(await change(household("no"))).toEqual([]);
+    expect(await change(household("no"))).toEqual([
+      "This change deletes 1 answer to your RSVP questions. Reverting it does not bring them back.",
+    ]);
 
     expect(
       db
@@ -3366,7 +3518,7 @@ describe("POST /changes/apply — an editor save that empties a half must be con
     }
   });
 
-  it("does not apply to a spreadsheet upload", async () => {
+  it("asks nothing of a spreadsheet upload that removes nothing", async () => {
     const { app } = buildApp();
     const res = await ownerPost(app, `${CHANGES_BASE}/preview`, {
       eventsCsv: EVENTS_CSV,
@@ -4812,6 +4964,7 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
   }
 
   const WITHOUT_RECEPTION = EVENTS_CSV.split("\n").slice(0, 2).join("\n");
+  const confirmClears = { events: 1, households: 0 };
 
   async function previewDropping(app: ReturnType<typeof buildApp>["app"]) {
     const res = await ownerPost(app, `${CHANGES_BASE}/preview`, { eventsCsv: WITHOUT_RECEPTION });
@@ -4860,6 +5013,7 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     const preview = await previewDropping(app);
     const res = await ownerPost(app, `${CHANGES_BASE}/apply`, {
       changeId: preview.changeId,
+      confirmClears,
       removeLinkedTasks: ["tsk_cake"],
     });
     expect(res.status).toBe(200);
@@ -4878,11 +5032,12 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     });
   });
 
-  it("keeps every linked task for an apply that names none, as an older portal sends", async () => {
+  it("keeps every linked task for an apply that names none", async () => {
     const { db, app } = await linkedWedding();
     const preview = await previewDropping(app);
     expect(
-      (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId })).status,
+      (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId, confirmClears }))
+        .status,
     ).toBe(200);
     for (const id of ["tsk_cake", "tsk_toast"]) {
       expect(task(db, id), id).toMatchObject({ eventId: null, runTimezone: "Australia/Sydney" });
@@ -4909,6 +5064,7 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     ]) {
       const res = await ownerPost(app, `${CHANGES_BASE}/apply`, {
         changeId: preview.changeId,
+        confirmClears,
         removeLinkedTasks,
       });
       expect(res.status).toBe(400);
@@ -4922,7 +5078,8 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     const preview = await previewDropping(app);
     expect(publishes).toEqual([]);
     expect(
-      (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId })).status,
+      (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId, confirmClears }))
+        .status,
     ).toBe(200);
     const topic = `cire:wedding:${BOOTSTRAP_WEDDING_ID}`;
     expect(publishes).toEqual([{ name: topic, kind: "tasks-changed" }]);
@@ -4985,7 +5142,11 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
       guestsCsv,
     });
     const { changeId } = (await preview.json()) as { changeId: string };
-    expect((await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId })).status).toBe(402);
+    const res = await ownerPost(app, `${CHANGES_BASE}/apply`, {
+      changeId,
+      confirmClears: { events: 0, households: 2 },
+    });
+    expect(res.status).toBe(402);
     expect(publishes).toEqual([]);
   });
 
@@ -4993,7 +5154,8 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     const { db, app, publishes } = await linkedWedding();
     const preview = await previewDropping(app);
     expect(
-      (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId })).status,
+      (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId, confirmClears }))
+        .status,
     ).toBe(200);
     publishes.length = 0;
 
@@ -5038,7 +5200,10 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     const { db, app, publishes } = await linkedWedding();
     const preview = await previewDropping(app);
     const failure = failStatements(db, (text) => text.startsWith('delete from "events"'));
-    const res = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId });
+    const res = await ownerPost(app, `${CHANGES_BASE}/apply`, {
+      changeId: preview.changeId,
+      confirmClears,
+    });
     failure.restore();
     expect(res.status).toBe(500);
     expect(publishes.map((p) => p.kind)).toEqual(["tasks-changed"]);
@@ -5049,7 +5214,8 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     failHub();
     const preview = await previewDropping(app);
     expect(
-      (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId })).status,
+      (await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: preview.changeId, confirmClears }))
+        .status,
     ).toBe(200);
     expect(db.select().from(events).where(eq(events.name, "Reception")).get()).toBeUndefined();
   });
@@ -5061,6 +5227,7 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
       (
         await ownerPost(app, `${CHANGES_BASE}/apply`, {
           changeId: preview.changeId,
+          confirmClears,
           removeLinkedTasks: ["tsk_cake"],
         })
       ).status,

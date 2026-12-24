@@ -1,5 +1,4 @@
 import {
-  CIRE_OIDC,
   CIRE_ORGANISER,
   CLOCK_T0,
   DB_FILES,
@@ -267,10 +266,12 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     await reloadTab();
     await expect(waitHeading).toBeVisible();
   });
+  const numberAfterReload = await waitingScreenNumber(page);
+  expect.soft(numberAfterReload, "the number on the reloaded wait").toBe(change.pairingCode);
   flow.check(
     "the wait is back, with the request's number",
-    change.pairingCode,
-    await waitingScreenNumber(page),
+    true,
+    numberAfterReload === change.pairingCode,
   );
 
   const changeLink = await linkFor(NEW_EMAIL);
@@ -373,10 +374,12 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     await reloadTab();
     await expect(sheetWait).toBeVisible();
   });
+  const sheetNumberAfterReload = await waitingScreenNumber(page);
+  expect.soft(sheetNumberAfterReload, "the number on the reloaded step-up wait").toBe(sheetNumber);
   flow.check(
     "the step-up's wait is back, with its number",
     true,
-    (await waitingScreenNumber(page)) === sheetNumber,
+    sheetNumberAfterReload === sheetNumber,
   );
 
   await flow.step("phone: type the step-up's number", async () => {
@@ -510,11 +513,9 @@ function signInToCireInDb(): void {
   if (!seat) throw new Error("no guest household without a linked seat");
   writeRow(
     DB_FILES.osn,
-    `INSERT INTO oauth_consents (id, account_id, client_id, profile_id, scope, granted_at)
-     VALUES ('ocs_e2e_email_change', ?, ?, ?, 'openid profile email', ?)
-     ON CONFLICT (account_id, client_id) DO UPDATE SET revoked_at = NULL`,
-    DEV.accountId,
-    CIRE_OIDC.clientId,
+    `INSERT INTO profile_apps (id, profile_id, app, scope, enabled_at)
+     VALUES ('pap_e2e_email_change', ?, 'cire', 'openid profile email', ?)
+     ON CONFLICT (profile_id, app) DO UPDATE SET enabled_at = excluded.enabled_at, disabled_at = NULL`,
     DEV.profileId,
     now,
   );

@@ -444,7 +444,7 @@ type SessionSweptAttrs = { result: "ok" | "error" };
 
 type VendorClaimsSweptAttrs = { result: "ok" | "error" };
 
-/** What happened to a vendor claim held for operator review. */
+/** What happened to a vendor claim held for operator review, or to an enquiry the daily run delivers. */
 type VendorClaimReviewEvent =
   | "requested"
   | "handed_off"
@@ -513,9 +513,9 @@ type HostCodeEnsuredAttrs = { result: "ok" | "error" };
  *  `guest` (written through the invite — a guest's own reply, or one the
  *  household typed for their plus-one) vs `organiser` (phone/paper RSVP
  *  recorded on the guest's behalf). An organiser's write usually stamps
- *  `consent_source='organiser_attested'`; a status-only one over a reply holding
- *  dietary data keeps that reply's source (`guest` or `inviter_attested`) and
- *  still counts as `organiser`. */
+ *  `consent_source='organiser_attested'`; one that keeps the consent record of
+ *  the reply it is over keeps that reply's source (`guest` or
+ *  `inviter_attested`) and still counts as `organiser`. */
 export type RsvpWriter = "guest" | "organiser";
 type RsvpUpsertedAttrs = { status: RsvpStatus; source: RsvpWriter; result: "ok" | "error" };
 /** Why a guest RSVP submit was refused — bounded set, one label per gate on
@@ -1016,7 +1016,7 @@ const vendorClaimsSwept = createCounter<VendorClaimsSweptAttrs>({
 const vendorClaimReview = createCounter<VendorClaimReviewAttrs>({
   name: CIRE_METRICS.vendorClaimReview,
   description:
-    "Vendor claims held for operator review — redeemed (requested), confirmed and handed to the vendor (handed_off), a hand-off that failed, or the daily operator reminder sent (operator_alerted) or failed",
+    "Vendor claims held for operator review: redeemed (requested), the daily operator reminder sent (operator_alerted) or failed. And waiting enquiries: delivered to the vendor by the daily run (handed_off), or not (handoff_error)",
   unit: "{claim}",
 });
 

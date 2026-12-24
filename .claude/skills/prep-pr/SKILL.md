@@ -716,11 +716,14 @@ is pending or has failed, so read the checks; `draft`, `unstable`, `clean` and
 conflicting files and say the branch is not ready to merge. This step does not
 rebase, merge `main` or force-push on its own account, whatever the badge says
 (`AGENTS.md` §How work runs). `behind` alone needs nothing: the merge queue
-tests the pull request on top of `main`. For a conflict, tell the owner which
+tests the pull request on top of `main`. A ready pull request that conflicts
+goes in the merge desk's line (below), which gives it a turn to be restacked, as
+the rest of this paragraph describes, with no word from the owner. A draft, or a
+machine with no desk, waits for the owner: tell the owner which
 files conflict and that the branch will be rebased once, onto its base, when
 they say nothing else will merge to `main` in between; under `orchestrate`, the
-orchestrator sends that message (its `DIRTY` rule). Once the owner has given
-that green light, rebase once onto the base, `origin/main` for a bottom or
+orchestrator sends that message (its `DIRTY` rule). Once the desk has given the
+turn, or the owner that green light, rebase once onto the base, `origin/main` for a bottom or
 single pull request and its parent branch for a stacked one, never under a
 session still building a lower layer. Record the head before the fetch and push
 with the lease pinned to it,
@@ -739,8 +742,17 @@ Once the pull request is open, move each issue this branch's task claimed to In 
 
 ### A ready pull request is this session's until it merges
 
-**Queue it at once and watch its checks.** Once the merge check above finds no
-conflict, and this prints nothing, run `gh pr merge <n> --squash --auto`:
+**Put it in the merge desk's line at once.** When the command below prints
+nothing, run `bun scripts/merge-desk.ts join <n>`, conflict or not, and then
+`bun scripts/merge-desk.ts wait <n>` in the background. `wait` queues it when
+nothing is in its way, and ends when it is its turn to be restacked, when a check
+goes red and when it merges; do what it prints, then run the next `wait` it names
+(`wiki/conventions/agent-tooling.md` §The line). Fix a red check without being
+asked.
+
+When `join` exits 3 there is no desk: **queue it and watch its checks yourself.**
+Once the merge check above finds no conflict, and this prints nothing, run
+`gh pr merge <n> --squash --auto`:
 
 ```bash
 gh api repos/englishstreetventures/osn/pulls/<n> --jq .body | grep -iE '^[[:space:]>*-]*\*\*do not merge until'

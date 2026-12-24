@@ -58,7 +58,8 @@ export async function patchTask(
       : sent;
     const written = Object.fromEntries(fields.map((field) => [field, saved[field as "id"]]));
     const rows = peekCachedTasks(weddingId);
-    if (rows)
+    const shown = rows?.find((t) => t.id === saved.id);
+    if (rows && shown && fields.some((field) => shown[field as "id"] !== saved[field as "id"]))
       setCachedTasks(
         weddingId,
         rows.map((t) => (t.id === saved.id ? Object.assign({}, t, written) : t)),

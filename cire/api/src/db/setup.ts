@@ -213,7 +213,10 @@ CREATE TABLE IF NOT EXISTS rsvps (
   submitted_by_guest_id TEXT REFERENCES guests(id) ON DELETE SET NULL,
   submitted_via_link INTEGER NOT NULL DEFAULT 0,
   recorded_by_osn_profile_id TEXT,
-  dietary_attested_by_osn_profile_id TEXT
+  dietary_attested_by_osn_profile_id TEXT,
+  host_attested_at INTEGER,
+  host_attested_version TEXT,
+  host_attested_by_osn_profile_id TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS rsvps_guest_event_uniq ON rsvps(guest_id, event_id);
 CREATE INDEX IF NOT EXISTS rsvps_event_id_idx ON rsvps(event_id);
@@ -555,6 +558,7 @@ CREATE TABLE IF NOT EXISTS vendor_enquiries (
   shared_area TEXT,
   shared_guest_count INTEGER CONSTRAINT vendor_enquiries_guest_count_ck CHECK (shared_guest_count IS NULL OR shared_guest_count BETWEEN 1 AND 10000),
   shared_names_consent_version TEXT,
+  unclaimed_emailed_at INTEGER,
   CONSTRAINT vendor_enquiries_routing_ck CHECK (routing in ('thread','email')),
   CONSTRAINT vendor_enquiries_email_due_ck CHECK (email_due_at IS NULL OR routing = 'email'),
   CONSTRAINT vendor_enquiries_email_failed_ck CHECK (email_failed_at IS NULL OR (email_due_at IS NULL AND emailed_at IS NULL))
@@ -925,8 +929,7 @@ CREATE TABLE IF NOT EXISTS rsvp_household_answers (
   CONSTRAINT rsvp_household_answers_answered_by_ck CHECK (answered_by in ('guest','household','organiser')),
   CONSTRAINT rsvp_household_answers_one_value_ck CHECK ((option_id IS NOT NULL) + (text_value IS NOT NULL) + (bool_value IS NOT NULL) = 1)
 );
-CREATE INDEX IF NOT EXISTS rsvp_household_answers_family_idx ON rsvp_household_answers(family_id);
-CREATE INDEX IF NOT EXISTS rsvp_household_answers_event_idx ON rsvp_household_answers(event_id);
+CREATE INDEX IF NOT EXISTS rsvp_household_answers_family_event_idx ON rsvp_household_answers(family_id, event_id);
 CREATE TABLE IF NOT EXISTS wedding_replay_holds (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
   since INTEGER NOT NULL,
@@ -1505,6 +1508,13 @@ function seedE2eGiftList(db: TestDb): void {
         updatedAt: at,
       },
     ])
+    .run();
+  db.insert(schema.weddingInviteCustomisations)
+    .values({
+      weddingId,
+      registryBody: "We are saving for a trip to Japan.",
+      updatedAt: now,
+    })
     .run();
 }
 
@@ -2365,6 +2375,18 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
         updatedAt: at,
       },
       {
+        id: "dir_e2e_enq_cakes",
+        ownerOrgId: null,
+        claimedByProfileId: null,
+        name: "Marigold Cakes",
+        description: "Tiered cakes and dessert tables.",
+        email: "marigold@e2e.test",
+        locationText: "Sydney",
+        listed: "live",
+        createdAt: at,
+        updatedAt: at,
+      },
+      {
         id: "dir_e2e_enq_strings",
         ownerOrgId: "org_e2e_harbour_strings",
         claimedByProfileId: "usr_e2e_harbour",
@@ -2380,6 +2402,7 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
   db.insert(schema.directoryVendorCategories)
     .values([
       { directoryVendorId: "dir_e2e_enq_florals", category: "florals" },
+      { directoryVendorId: "dir_e2e_enq_cakes", category: "cake" },
       { directoryVendorId: "dir_e2e_enq_strings", category: "music_entertainment" },
     ])
     .run();
@@ -2536,7 +2559,7 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
     .values({
       id: "dir_e2e_bower_marquees",
       ownerOrgId: "org_dev_bootstrap",
-      claimedByProfileId: DEV_OWNER_PROFILE_ID,
+      claimedByProfileId: "usr_e2e_bower",
       name: "Bower Marquees",
       description: "Clear-roofed marquees for gardens and paddocks.",
       email: "bower@e2e.test",

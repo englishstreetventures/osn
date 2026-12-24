@@ -4,6 +4,7 @@ import { LEGAL_ENTITY } from "@shared/legal";
 import type { SignalKind } from "@shared/realtime";
 import type { SignalEvent } from "@shared/realtime/client";
 import { useTopic } from "@shared/realtime/solid";
+import type { RpSession } from "@shared/rp-auth";
 import { AuthContext, AuthProvider, useAuth } from "@shared/rp-auth/solid";
 import { toast, Toaster } from "@shared/toast";
 import { Notice } from "@shared/ui/ui/notice";
@@ -16,6 +17,7 @@ import {
   onCleanup,
   onSettled,
   type ParentProps,
+  refresh,
   type Setter,
   Show,
   untrack,
@@ -29,7 +31,7 @@ import {
   type DashboardRoute,
   DEFAULT_MODULE,
   defaultSub,
-  isRsvpPage,
+  isEventPage,
   isSubOf,
   LIST_ROUTE,
   type Module,
@@ -128,15 +130,19 @@ const WEDDINGS_PATH = "/api/organiser/weddings";
 
 type TakeFirstRead = () => Promise<Response | null> | null;
 
+const hostNameOf = (session: RpSession | null | undefined): string | undefined =>
+  session?.displayName || (session?.handle ? `@${session.handle}` : undefined);
+
 function WeddingDashboard(props: {
   weddingId: string;
   wedding: WeddingSummary;
+  hostName: string | undefined;
   module: () => Module;
   sub: () => string;
-  rsvpEvent: () => string | undefined;
+  pageEvent: () => string | undefined;
   onModule: (module: Module, sub?: string) => void;
   onSub: (sub: string) => void;
-  onRsvpEvent: (eventId: string) => void;
+  onPageEvent: (eventId: string) => void;
   onWeddingUpdated: (patch: { displayName: string; slug: string }) => void;
   onWeddingDeleted: (restoreUntil: string) => void;
   onTierRaised: (tier: PaidTier) => void;
@@ -168,6 +174,7 @@ function WeddingDashboard(props: {
           weddingId={props.weddingId}
           weddingName={props.wedding.displayName}
           weddingSlug={props.wedding.slug}
+          hostName={props.hostName}
           callerRole={props.wedding.role}
           canManage={surfaces().canManage}
           canEdit={surfaces().canEdit}
@@ -175,8 +182,8 @@ function WeddingDashboard(props: {
           sub={props.sub()}
           onModule={props.onModule}
           onSub={props.onSub}
-          rsvpEvent={props.rsvpEvent()}
-          onRsvpEvent={props.onRsvpEvent}
+          pageEvent={props.pageEvent()}
+          onPageEvent={props.onPageEvent}
           onWeddingUpdated={props.onWeddingUpdated}
           onWeddingDeleted={props.onWeddingDeleted}
           onTierRaised={props.onTierRaised}
@@ -519,13 +526,20 @@ function Dashboard(props: {
   function selectSub(sub: string) {
     const r = route();
     if (r.view !== "weddings" || r.weddingId === null) return;
-    setRoute({ view: "weddings", weddingId: r.weddingId, module: r.module, sub }, "replace");
+    const next: DashboardRoute = {
+      view: "weddings",
+      weddingId: r.weddingId,
+      module: r.module,
+      sub,
+      pageEvent: isEventPage(r.module, sub) ? r.pageEvent : undefined,
+    };
+    setRoute(next, "replace");
   }
 
-  function selectRsvpEvent(rsvpEvent: string) {
+  function selectPageEvent(pageEvent: string) {
     const r = route();
-    if (r.view !== "weddings" || r.weddingId === null || !isRsvpPage(r.module, r.sub)) return;
-    setRoute({ ...r, rsvpEvent }, "replace");
+    if (r.view !== "weddings" || r.weddingId === null || !isEventPage(r.module, r.sub)) return;
+    setRoute({ ...r, pageEvent }, "replace");
   }
 
   const loaded = createMemo<WeddingsState | undefined>(
@@ -557,6 +571,10 @@ function Dashboard(props: {
     const state = loaded();
     return state?.kind === "error" ? state.message : null;
   };
+  const listUnread = () => loadError() !== null && weddings() === null;
+  async function rereadWeddings() {
+    await refresh(loaded);
+  }
 
   const selected = () => {
     const r = route();
@@ -859,7 +877,8 @@ function Dashboard(props: {
                 <LoadingBoundary fallback={<PanelLoading />}>
                   <RemoveCireData
                     code={takeArrivedCode()}
-                    canOpen={(weddingId) => weddings()?.some((w) => w.id === weddingId) ?? false}
+                    canOpen={(weddingId) => weddings()?.some((w) => w.id === weddingId)}
+                    onRetryList={listUnread() ? rereadWeddings : undefined}
                     canOpenMoney={(weddingId) => {
                       const wedding = weddings()?.find((w) => w.id === weddingId);
                       return wedding !== undefined && !isModuleLocked("registry", tierOf(wedding));
@@ -908,6 +927,7 @@ function Dashboard(props: {
                                 <WeddingDashboard
                                   weddingId={weddingId}
                                   wedding={summary()}
+                                  hostName={hostNameOf(session())}
                                   module={() => {
                                     const r = route();
                                     return r.view === "weddings" ? r.module : DEFAULT_MODULE;
@@ -918,15 +938,15 @@ function Dashboard(props: {
                                       ? r.sub
                                       : defaultSub(DEFAULT_MODULE);
                                   }}
-                                  rsvpEvent={() => {
+                                  pageEvent={() => {
                                     const r = route();
                                     return r.view === "weddings" && r.weddingId !== null
-                                      ? r.rsvpEvent
+                                      ? r.pageEvent
                                       : undefined;
                                   }}
                                   onModule={selectModule}
                                   onSub={selectSub}
-                                  onRsvpEvent={selectRsvpEvent}
+                                  onPageEvent={selectPageEvent}
                                   onWeddingUpdated={(patch) =>
                                     handleWeddingUpdated(weddingId, patch)
                                   }

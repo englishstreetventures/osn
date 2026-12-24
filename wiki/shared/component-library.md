@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Component Library (Zaidan)
@@ -169,6 +169,7 @@ cire/ui/src/
 ├── message-thread.tsx      ← MessageThread: an enquiry's messages in timed segments, and the reply box
 ├── message-bubble.tsx      message-composer.tsx  message-info-menu.tsx  ← its parts, not exported
 ├── late-in.tsx  late-in.css  ← LateIn: keeps a placeholder unseen for the first 300ms of a wait; the app imports the CSS
+├── lib/draft-key.ts        ← createDraftKey: the key a message is sent under, kept while its words are
 ├── lib/one-wait.ts         ← joinWait: placeholders that follow each other count as one wait
 ├── lib/message-time.ts     ← the thread's order, segments and time words
 ├── person-avatar.tsx       ← PersonAvatar: a photo, the empty avatar or an initial
@@ -297,7 +298,7 @@ passed through `render` (`cire/host`'s `KeyButton`, `TimeTrigger`, `LockTitle`).
   (`menu-classes.ts`): the same raised panel on the app's own `--elev-2`
   shadow, else the contract's `--ui-elev-2`, with no text size or wrapping of
   its own, so it keeps the text of where it is written (`cire/host`'s pickers,
-  module card, reply key, checklist popovers, the guest editor's cut-short event
+  module card, reply key, a task's time and `@` list, the guest editor's cut-short event
   name and an RSVP's dietary picker, the last two setting `text-ui-sm
   wrap-break-word` themselves). The default look sets the small text step,
   wrapping and `shadow-md`.
@@ -1282,7 +1283,7 @@ exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-three
 components — `availability-calendar`, `availability-mark`, `button`, `card`, `dietary-presets`, `dietary-presets-popover`,
 `disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `late-in`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
 `card` carries named `cardClass` / `cardBoxClass` / `CardCta` / `CardCtaButton` beside its
-default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
+default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
 `sign-in-panel` the `SignInAuth` type, `skeleton` the `SkeletonStandIn` type, `skeleton-outline` the `SkeletonOutlineProps` type, `sign-in-press` `createSignInPress` and `SIGN_IN_PENDING_RESET_MS`, and
 `wordmark` a named `WordmarkPlaceholder`. `sign-in-card.astro`, `site-footer.astro` and `legal-layout.astro` are Astro components, imported by default. So a named `Button` import from `@cire/ui/button` resolves to nothing:
 

@@ -57,8 +57,8 @@ export function tiersBelow(tier: Tier): Tier[] {
  * known tier ranks as `ivory`, as {@link normaliseTier} reads it.
  */
 export function tierRankSql(tier: Column | SQL): SQL<number> {
-  const ranks = TIERS.map((name, rank) => sql`WHEN ${name} THEN ${rank}`);
-  return sql<number>`(CASE ${tier} ${sql.join(ranks, sql` `)} ELSE ${TIERS.indexOf("ivory")} END)`.mapWith(
+  const ranks = TIERS.map((name, rank) => `WHEN '${name}' THEN ${rank}`).join(" ");
+  return sql<number>`(CASE ${tier} ${sql.raw(`${ranks} ELSE ${TIERS.indexOf("ivory")}`)} END)`.mapWith(
     Number,
   );
 }

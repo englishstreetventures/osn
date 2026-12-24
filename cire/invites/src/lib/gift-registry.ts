@@ -1,4 +1,12 @@
-import { giftRegistryBase, type GiftRegistryItem } from "./gift-registry-read";
+import { CLAIMED_HINT } from "../components/claim-session";
+import {
+  GIFT_READ,
+  type GiftRead,
+  type GiftRegistry,
+  giftRegistryBase,
+  type GiftRegistryItem,
+  readGiftAnswer,
+} from "./gift-registry-read";
 
 /** Mirrors `HouseholdClaimDto`'s `status` (a released claim is never returned). */
 export type GiftRegistryClaimStatus = "reserved" | "purchased";
@@ -32,11 +40,10 @@ export interface GiftRegistryHousehold {
 const PREVIEW_READ_ONLY = "preview_read_only";
 
 /** The household read. `signed-out` is the 401 that a guest with no claim gets. */
-export type GiftRegistryHouseholdFetch =
-  | { kind: "ok"; household: GiftRegistryHousehold }
-  | { kind: "signed-out" }
-  | { kind: "hidden" }
-  | { kind: "error" };
+export type GiftRegistryHouseholdFetch = GiftRead<"household", GiftRegistryHousehold>;
+
+/** The list read. */
+export type GiftRegistryFetch = GiftRead<"registry", GiftRegistry>;
 
 /**
  * A claim or a release. Every branch the guest UI has to say something different
@@ -112,26 +119,74 @@ async function writeFailure(res: Response): Promise<GiftRegistryWrite> {
   return { kind: "error" };
 }
 
+declare global {
+  interface Window {
+    /** The list read {@link giftListHeadScript} sent, until {@link fetchGiftRegistry} takes it. */
+    cireGiftList?: Promise<Response>;
+    /**
+     * The household read {@link giftListHeadScript} sent, until
+     * {@link fetchGiftRegistryHousehold} takes it.
+     */
+    cireGiftHousehold?: Promise<Response>;
+  }
+}
+
+const householdUrl = (apiUrl: string, slug: string) => `${giftRegistryBase(apiUrl, slug)}/mine`;
+
+/**
+ * The gift page's inline head script: it sends the page's reads as the document
+ * starts to parse, so their round trips run beside the island's download, and
+ * leaves the promises on `window` for {@link fetchGiftRegistry} and
+ * {@link fetchGiftRegistryHousehold}. It sends the list read for every visitor,
+ * as the page always asks: the answer decides what the page says. It sends the
+ * household read only where the `cire_claimed` hint is set, the gate the page
+ * itself keeps (`hasClaimedHint`).
+ *
+ * The slug can come straight from the address. `giftRegistryBase` percent-encodes
+ * it, so it holds no quote, angle bracket or line break to leave the string with.
+ */
+export function giftListHeadScript(apiUrl: string, slug: string): string {
+  const send = (parked: keyof Window, url: string) =>
+    `(window.${parked}=fetch(${JSON.stringify(url)},${JSON.stringify(GIFT_READ)})).catch(function(){});`;
+  return (
+    send("cireGiftList", giftRegistryBase(apiUrl, slug)) +
+    `if(/(^|; )${CLAIMED_HINT}=/.test(document.cookie))` +
+    send("cireGiftHousehold", householdUrl(apiUrl, slug))
+  );
+}
+
+function takeFromHead(parked: "cireGiftList" | "cireGiftHousehold", url: string) {
+  const send = () => fetch(url, GIFT_READ);
+  const fromHead = window[parked];
+  window[parked] = undefined;
+  return fromHead ? fromHead.catch(send) : send();
+}
+
+/**
+ * This wedding's gift list, for the gift page. The first call takes the read
+ * the document head sent, if there is one, and sends its own only when that one
+ * never arrived; every later call goes to the network.
+ */
+export function fetchGiftRegistry(apiUrl: string, slug: string): Promise<GiftRegistryFetch> {
+  return readGiftAnswer<"registry", GiftRegistry>(
+    "registry",
+    takeFromHead("cireGiftList", giftRegistryBase(apiUrl, slug)),
+  );
+}
+
 /**
  * This household's own claims (and the shipping address, when the couple has
- * released it). Credentialed: the session cookie lives on the API origin.
+ * released it). The first call takes the read the document head sent, as
+ * {@link fetchGiftRegistry} does.
  */
-export async function fetchGiftRegistryHousehold(
+export function fetchGiftRegistryHousehold(
   apiUrl: string,
   slug: string,
 ): Promise<GiftRegistryHouseholdFetch> {
-  try {
-    const res = await fetch(`${giftRegistryBase(apiUrl, slug)}/mine`, {
-      credentials: "include",
-      cache: "no-store",
-    });
-    if (res.status === 401) return { kind: "signed-out" };
-    if (res.status === 404) return { kind: "hidden" };
-    if (!res.ok) return { kind: "error" };
-    return { kind: "ok", household: (await res.json()) as GiftRegistryHousehold };
-  } catch {
-    return { kind: "error" };
-  }
+  return readGiftAnswer<"household", GiftRegistryHousehold>(
+    "household",
+    takeFromHead("cireGiftHousehold", householdUrl(apiUrl, slug)),
+  );
 }
 
 /**

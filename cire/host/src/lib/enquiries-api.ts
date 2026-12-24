@@ -1,7 +1,12 @@
 import { EVENT_NAMES_CONSENT } from "@cire/dietary/enquiry-details";
 
 import { apiUrl, weddingPath } from "./api";
-import type { EnquiryListItem, EnquiryMessage, EnquiryPage } from "./enquiries-store";
+import type {
+  EnquiryConversation,
+  EnquiryListItem,
+  EnquiryMessage,
+  EnquiryPage,
+} from "./enquiries-store";
 
 type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -47,13 +52,13 @@ export async function fetchMessages(
   authFetch: AuthFetch,
   weddingId: string,
   enquiryId: string,
-): Promise<EnquiryMessage[]> {
+): Promise<EnquiryConversation> {
   const res = await authFetch(
     apiUrl(`${base(weddingId)}/${encodeURIComponent(enquiryId)}/messages`),
   );
   await ensureOk(res);
-  const body = (await res.json()) as { messages: EnquiryMessage[] };
-  return body.messages ?? [];
+  const body = (await res.json()) as Partial<EnquiryConversation>;
+  return { messages: body.messages ?? [], ended: body.ended === true };
 }
 
 /** One of the wedding's events as the composer lists it. */
@@ -175,18 +180,20 @@ export async function openEnquiry(
   };
 }
 
+/** Send a reply. A reply sent again under the `key` it failed with is stored once. */
 export async function replyEnquiry(
   authFetch: AuthFetch,
   weddingId: string,
   enquiryId: string,
   message: string,
+  key: string,
 ): Promise<EnquiryMessage> {
   const res = await authFetch(
     apiUrl(`${base(weddingId)}/${encodeURIComponent(enquiryId)}/messages`),
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({ message, key }),
     },
   );
   await ensureOk(res);
@@ -207,12 +214,23 @@ export function postEnquiryToBudget(
   });
 }
 
+/** Said in place of the messages and the reply box once the conversation has ended. */
+export const CONVERSATION_ENDED =
+  "This conversation has ended because the person who started it deleted their Musubi account. You can still reach the vendor through the contact details on their listing.";
+
+/** Whether the API refused because the conversation has ended. */
+export const endedConversation = (err: unknown): boolean =>
+  err instanceof EnquiryApiError && err.code === "conversation_ended";
+
+/** Whether the API refused because the vendor has not had the first message yet. */
+export const awaitingVendor = (err: unknown): boolean =>
+  err instanceof EnquiryApiError && err.code === "awaiting_vendor";
+
 export function enquiryErrorMessage(err: unknown): string {
   const code = err instanceof EnquiryApiError ? err.code : "";
-  if (code === "awaiting_vendor")
-    return "This vendor hasn't joined yet — they'll get your first message when they claim their listing.";
   if (code === "vendor_chat_unavailable")
     return "Messaging is temporarily unavailable. Please try again shortly.";
+  if (code === "conversation_ended") return CONVERSATION_ENDED;
   if (code === "read_only_role") return "You have view-only access to this wedding.";
   if (code === "vendor_cannot_receive")
     return "This vendor can't take enquiries yet: their listing has no email address.";

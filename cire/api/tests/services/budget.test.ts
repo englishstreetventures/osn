@@ -123,31 +123,6 @@ describe("budgetService", () => {
     expect(row?.name).toBe("Reception venue");
   });
 
-  it("reorders items within a category by array index", async () => {
-    const db = db0();
-    const ids: string[] = [];
-    for (const name of ["A", "B", "C"]) {
-      const r = await run(db, budgetService.createItem(newItem({ category: "catering", name })));
-      if (!Exit.isSuccess(r)) throw new Error("create failed");
-      ids.push(r.value.id);
-    }
-    await run(
-      db,
-      budgetService.reorderItems(BOOTSTRAP_WEDDING_ID, "catering" as never, [
-        ids[2]!,
-        ids[0]!,
-        ids[1]!,
-      ]),
-    );
-    const snap = await run(db, budgetService.get(BOOTSTRAP_WEDDING_ID));
-    if (!Exit.isSuccess(snap)) throw new Error("get failed");
-    expect(snap.value.items.filter((i) => i.category === "catering").map((i) => i.name)).toEqual([
-      "C",
-      "A",
-      "B",
-    ]);
-  });
-
   it("keeps paid_at when a paid payment is marked paid again", async () => {
     const db = db0();
     const created = await run(db, budgetService.createItem(newItem()));

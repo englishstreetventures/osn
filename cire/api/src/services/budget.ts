@@ -15,14 +15,7 @@ import { and, asc, desc, eq, exists, isNull, ne, notExists, or, sql } from "driz
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
-import {
-  type Db,
-  DbService,
-  bound,
-  commitBatchResults,
-  commitGroupedBatches,
-  dbQuery,
-} from "../db";
+import { type Db, DbService, bound, commitBatchResults, dbQuery } from "../db";
 import { displayRank } from "../lib/display-rank";
 import { isRsvpClosed } from "../lib/rsvp-deadline";
 import { isServiceCategory, SERVICE_CATEGORY_KEYS } from "../lib/service-categories";
@@ -924,33 +917,6 @@ export const budgetService = {
       );
       if (!removed) return yield* Effect.fail(new BudgetItemNotInWedding());
     }).pipe(Effect.withSpan("cire.budget.removeItem"));
-  },
-
-  reorderItems(
-    weddingId: string,
-    category: ServiceCategory,
-    orderedIds: readonly string[],
-  ): Effect.Effect<void, never, DbService> {
-    return Effect.gen(function* () {
-      const db = yield* DbService;
-      yield* dbQuery(() =>
-        commitGroupedBatches(
-          db,
-          orderedIds.map((id, index) => [
-            db
-              .update(budgetItems)
-              .set({ sortOrder: index })
-              .where(
-                and(
-                  eq(budgetItems.id, id),
-                  eq(budgetItems.weddingId, weddingId),
-                  eq(budgetItems.category, category),
-                ),
-              ),
-          ]),
-        ),
-      );
-    }).pipe(Effect.withSpan("cire.budget.reorderItems"));
   },
 
   addPayment(input: {

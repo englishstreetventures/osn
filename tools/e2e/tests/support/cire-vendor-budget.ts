@@ -45,6 +45,21 @@ const vendorId = (): string =>
     quoted.enquiryId,
   )?.id ?? "none";
 
+/** The Budget's side column: payments due, or the details of the open item. */
+export const budgetSide = (page: Page) =>
+  page.getByRole("complementary", { name: "Payments and details" });
+
+/** The Budget's three figures, as they are read out. */
+export async function budgetFigures(page: Page): Promise<string> {
+  const card = page.getByRole("region", { name: "Budget so far" });
+  const said = await Promise.all(
+    ["paid", "agreed", "estimated"].map(
+      async (part) => `${part} ${await card.getByTestId(`budget-${part}`).textContent()}`,
+    ),
+  );
+  return said.join(", ");
+}
+
 /**
  * The quoted vendor's budget line, made from their enquiry in the step before,
  * followed from both views: asked for again, their quote changed and taken, a
@@ -82,9 +97,15 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
     page
       .getByTestId(`budget-${quoted.category}`)
       .getByRole("listitem")
-      .filter({ has: page.getByRole("button", { name: `Vendor for ${name}`, exact: true }) });
+      .filter({ has: page.getByRole("button", { name, exact: true }) });
   const line = lineOf(quoted.name);
   const further = lineOf(FURTHER_LINE);
+  const side = budgetSide(page);
+  const openLine = async (name: string) => {
+    const row = page.getByRole("button", { name, exact: true });
+    if ((await row.getAttribute("aria-expanded")) === "false") await row.click();
+    await expect(side.getByRole("heading", { name, exact: true })).toBeVisible();
+  };
   const vendor = page.getByRole("listitem").filter({
     has: page.getByRole("button", { name: `Delete ${quoted.name}`, exact: true }),
   });
@@ -93,14 +114,19 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
 
   await flow.step("the Budget: schedule the vendor's deposit", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/budget`);
-    await expect(line.getByTestId("line-vendor")).toContainText(quoted.name);
-    await line.getByRole("button", { name: "payments (0)" }).click();
-    await line.getByLabel("Payment label", { exact: true }).fill("Deposit");
-    await line.getByLabel("Amount", { exact: true }).fill("1000");
-    await line.getByRole("button", { name: "Add payment" }).click();
-    await line.getByRole("checkbox", { name: "Deposit paid" }).check();
-    await expect(line.getByText("Deposit · $1,000.00", { exact: false })).toContainText("paid");
+    await openLine(quoted.name);
+    await expect(side.getByLabel("Vendor", { exact: true })).toHaveValue(vendorId());
+    await side.getByLabel("Payment", { exact: true }).fill("Deposit");
+    await side.getByLabel("Amount", { exact: true }).fill("1000");
+    await side.getByRole("button", { name: "Add payment" }).click();
+    await side.getByRole("checkbox", { name: "Deposit paid" }).check();
+    await expect(page.getByTestId("budget-paid")).toHaveText("$1,000");
   });
+  flow.check(
+    "a quote is an estimate until its vendor is booked",
+    "paid $1,000, agreed $0, estimated $3,800",
+    await budgetFigures(page),
+  );
 
   const raised = await flow.step("My vendors: the same figures, then a new quote", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/vendors`);
@@ -154,12 +180,20 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   flow.check("booking alone finishes no task", "unticked open", booked);
   flow.check("the ticked task is done", "done", suppliersTask());
 
-  await flow.step("the Budget: the same line, with its vendor", async () => {
+  const agreed = await flow.step("the Budget: the same line, now agreed", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/budget`);
-    await expect(line.getByTestId("line-vendor")).toContainText(quoted.name);
-    await expect(line.getByLabel("Quote", { exact: true })).toHaveValue("5000.00");
+    await openLine(quoted.name);
+    await expect(side.getByLabel("Vendor", { exact: true })).toHaveValue(vendorId());
+    await expect(side.getByLabel("Quote", { exact: true })).toHaveValue("5000");
+    await expect(line).toContainText("agreed");
     await shoot(page, FLOW, "host-budget-linked.png");
+    return budgetFigures(page);
   });
+  flow.check(
+    "booking the vendor turns their quote into what is agreed",
+    "paid $1,000, agreed $4,000, estimated $0",
+    agreed,
+  );
 
   await flow.step("My vendors: name a further line", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/vendors`);
@@ -178,18 +212,18 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
   );
 
   const pickVendor = async (label: string) => {
-    await further.getByRole("button", { name: `Vendor for ${FURTHER_LINE}`, exact: true }).click();
-    const form = further.getByRole("form", { name: `Vendor for ${FURTHER_LINE}`, exact: true });
-    await form.getByLabel("Vendor", { exact: true }).selectOption({ label });
+    await openLine(FURTHER_LINE);
+    const form = side.getByRole("form", { name: `Vendor for ${FURTHER_LINE}`, exact: true });
+    await form.getByRole("combobox", { name: "Vendor", exact: true }).selectOption({ label });
     await form.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(form).toHaveCount(0);
+    await expect(form.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
   };
 
   await flow.step("the Budget: unlink the further line", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/budget`);
-    await expect(further.getByTestId("line-vendor")).toContainText(quoted.name);
+    await expect(further).toContainText(quoted.name);
     await pickVendor("No vendor");
-    await expect(further.getByTestId("line-vendor")).toHaveCount(0);
+    await expect(further).not.toContainText(quoted.name);
   });
   flow.check(
     "the unlinked line stays, with nobody",
@@ -199,7 +233,7 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
 
   await flow.step("the Budget: link it again", async () => {
     await pickVendor(quoted.name);
-    await expect(further.getByTestId("line-vendor")).toContainText(quoted.name);
+    await expect(further).toContainText(quoted.name);
   });
   flow.check(
     "the line is linked again",
@@ -218,11 +252,19 @@ export async function vendorBudgetSteps(flow: Flow, page: Page): Promise<void> {
     await page.clock.runFor(UNDO_WINDOW_MS + 1_000);
     const status = (await answered).status();
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/budget`);
-    await expect(line).toBeVisible();
-    return { status, named: await line.getByTestId("line-vendor").count() };
+    await openLine(quoted.name);
+    const choice = side
+      .getByRole("form", { name: `Vendor for ${quoted.name}`, exact: true })
+      .getByRole("combobox", { name: "Vendor", exact: true });
+    await expect(choice).toHaveValue("");
+    return { status, offered: (await choice.locator("option").allTextContents()).join(", ") };
   });
   flow.check("cire-api deletes the vendor", 200, removed.status);
-  flow.check("the line names no vendor", 0, removed.named);
+  flow.check(
+    "the line names nobody, and offers only the vendors who are left",
+    `No vendor, ${CIRE_ORGANISER.enquiries.open.name}, ${CIRE_ORGANISER.enquiries.waiting.name}`,
+    removed.offered,
+  );
   flow.check(
     "both lines stay, with nobody",
     `${FURTHER_LINE} - with nobody; ${quoted.name} 500000 with nobody`,

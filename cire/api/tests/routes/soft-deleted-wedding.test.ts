@@ -70,6 +70,8 @@ const LIMITER_OPTIONS = [
   "cspReportLimiter",
   "vendorPortalLimiter",
   "directoryLimiter",
+  "vendorWriteLimiter",
+  "vendorListingLimiter",
   "oidcStartLimiter",
   "oidcSessionLimiter",
   "internalRevokeLimiter",
@@ -139,6 +141,9 @@ async function fixture(deleted: boolean): Promise<Fixture> {
     provisionC2bChat: async () => {
       zapCalls.push("provision");
       return { chatId: "chat_new" };
+    },
+    addC2bMember: async () => {
+      zapCalls.push("join");
     },
     sendC2bMessage: async () => {
       zapCalls.push("send");
@@ -333,6 +338,11 @@ const REQUESTS: Record<string, Row> = {
     live: status(200),
     deleted: UNAUTHORIZED,
   },
+  "GET /api/invite/:slug/registry/summary": {
+    request: (f) => send(f, "GET", `/api/invite/${SLUG}/registry/summary`, { cookie: true }),
+    live: status(200),
+    deleted: UNAUTHORIZED,
+  },
   "GET /api/invite/:slug/registry/mine": {
     request: (f) => send(f, "GET", `/api/invite/${SLUG}/registry/mine`, { cookie: true }),
     live: status(200),
@@ -409,7 +419,7 @@ const REQUESTS: Record<string, Row> = {
     request: (f) =>
       send(f, "POST", `/api/vendor/enquiries/${ENQUIRY}/quote`, {
         as: VENDOR_PROFILE,
-        body: { amountMinor: 120_000, currency: "AUD" },
+        body: { amountMinor: 120_000, currency: "AUD", seenMinor: null },
       }),
     live: status(201),
     deleted: status(404),

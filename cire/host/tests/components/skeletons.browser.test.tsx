@@ -44,6 +44,7 @@ import type { Module } from "../../src/lib/dashboard-route";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetHouseholdsCache } from "../../src/lib/households-store";
+import type { RsvpQuestion } from "../../src/lib/rsvp-questions-api";
 import { EVENTS_300, GUESTS_300, HOUSEHOLDS_300, RSVPS_300 } from "../test-support/guests-300";
 import { renderOrganiserPage } from "../test-support/organiser-page";
 import { resetViewCaches } from "../test-support/view-caches";
@@ -56,7 +57,21 @@ const HOSTS = [
   { hostId: "whost_cy", osnProfileId: "usr_cy", handle: "cy", role: "editor", createdAt: 3 },
 ];
 
-type Read = "rsvps" | "guests" | "events" | "households" | "hosts";
+type Read = "rsvps" | "guests" | "events" | "households" | "hosts" | "questions";
+
+const QUESTIONS: readonly RsvpQuestion[] = ["Which dish?", "Which song?"].map((prompt, i) => ({
+  id: `rqu_${i}`,
+  eventId: EVENTS_300[0]!.id,
+  kind: "text",
+  scope: "person",
+  prompt,
+  sortOrder: i,
+  rev: 0,
+  retired: false,
+  answerCount: 3,
+  retiredSelections: 0,
+  options: [],
+}));
 
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -81,6 +96,7 @@ function serve(held: Read, fail = false): () => void {
     if (path.endsWith("/rsvps")) return read("rsvps", RSVPS_300);
     if (path.endsWith("/guests")) return read("guests", GUESTS_300);
     if (path.endsWith("/events")) return read("events", EVENTS_300);
+    if (path.endsWith("/rsvp-questions")) return read("questions", { questions: QUESTIONS });
     if (path.endsWith("/households")) return read("households", HOUSEHOLDS_300);
     if (path.endsWith("/hosts")) {
       return read("hosts", { hosts: HOSTS, total: HOSTS.length, peopleLimit: null });
@@ -274,7 +290,7 @@ function checkLanded(name: string, scope: Element, actions: number) {
 }
 
 interface Hollow {
-  width: 1280 | 390;
+  width: 1280 | 1100 | 390;
   module: Module;
   sub: string;
   held: Read;
@@ -336,7 +352,17 @@ const HOLLOW: Record<string, Hollow> = {
     arrived: (scope) => scope.querySelector("tbody > tr") !== null,
     grounds: ["div:has(> table)", "thead th", "tbody td"],
   },
+  questions: {
+    width: 1280,
+    module: "guests",
+    sub: "questions",
+    held: "questions",
+    arrived: (scope) => scope.querySelector("[data-question]") !== null,
+    grounds: ["ul > li"],
+  },
 };
+HOLLOW["questions, phone"] = { ...HOLLOW.questions!, width: 390 };
+HOLLOW["households, narrow"] = { ...HOLLOW.households!, width: 1100, barCount: false };
 HOLLOW["overview, phone"] = { ...HOLLOW.overview!, width: 390 };
 HOLLOW["households, phone"] = {
   ...HOLLOW.households!,

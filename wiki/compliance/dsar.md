@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # DSAR Runbook
@@ -74,7 +74,8 @@ Use `GET /account/export`. The endpoint returns a JSON bundle:
 - `security_events[]` — `kind`, `createdAt`, `acknowledgedAt`, `uaLabel`, `ipHash`. `ipHash` is an HMAC-SHA256 of the request's IP under the server pepper; it cannot be turned back into an address.
 - `recovery_codes` — `total`, `used` (counts only; never the hashes).
 - `email_changes[]` — old / new email, timestamp.
-- `oidc_consents[]` — the apps this account authorised via the OIDC provider: `clientId`, `clientName` (null if the client row was hand-deleted), `profileId`, `scope`, `grantedAt`, `revokedAt`. Revoked grants are **included** — the withdrawal itself is the person's record. Never the internal `accountId`.
+- `profile_apps[]` — which app is on for which profile, one record per row: `profileId`, `app` (`cire`, `pulse`, `zap` or a relying party's client id), `clientName` (null where no client is registered for the app), `scope` (null on a row copied from an enrolment), `enabledAt`, `disabledAt`. Rows turned off are **included** — the withdrawal itself is the person's record. Never the row's own id, nor the internal `accountId`.
+- `oidc_consents[]` — the consents recorded before `profile_apps` for which no profile of the account has a row for the same app: `clientId`, `clientName` (null if the client row was hand-deleted), `profileId`, `scope`, `grantedAt`, `revokedAt`. One a row did replace is left out, since it would still read as live after the person turned the app off. Never the internal `accountId`.
 - `oidc_clients_owned[]` — the relying parties this account registered via `POST /oidc/clients` (added 2026-07-24): `clientId`, `name`, `redirectUris`, `sectorIdentifier`, `createdAt`, `disabledAt`. **Never** the secret hash, never the internal `accountId`.
 - `connections[]` — requester / addressee handles + status + timestamps.
 - `blocks[]` — blocked handles + timestamps.
@@ -84,7 +85,8 @@ Use `GET /account/export`. The endpoint returns a JSON bundle:
 - `pulse.events_hosted[]` — events created by the account's profiles.
 - `pulse.close_friends[]`.
 - `pulse.enrolment` — at most one record: what Pulse last asked osn-api to record about the account's Pulse enrolment (`state`, `joined` or `left`; `requestedAt`; `sentAt`, when osn-api answered a call made 15 minutes or more after the ask, which settles it; null until then, though the call made at once may already have delivered the state), from `pulse_enrollment_notices`, read by the account id the fan-out sends. Never the id itself. Test: `pulse/api/tests/routes/internal.test.ts`.
-- `zap.chats[]` — chat ids, role, joined-at. **Message content is excluded** because it is E2E-encrypted and we cannot decrypt; the user's local Zap client can export the decrypted history separately.
+- `zap.chats[]` — chat ids, role, joined-at. **The content of an end-to-end encrypted chat is excluded**, because we cannot decrypt it; the user's local Zap client can export the decrypted history separately.
+- `zap.c2b_messages[]` — chat id, body and time of the plain-text messages in consumer-to-business chats, such as a couple's enquiry to a vendor: every message the person wrote, and every message of a chat they were in when it opened. Someone who joined later, as a colleague who answers for a vendor does, gets only their own, so the export never hands them what others wrote (Art. 15(4)). At most the latest 5,000 ([[zap#DSAR / account-export]]).
 - `cire.weddings[]` — fetched via ARC from `@cire/api` (`cire/api/src/routes/internal-account-export.ts`, `services/account-export.ts`): one record for every seat a profile of the account holds on a cire wedding, a soft-deleted wedding's included until its purge. Each has `weddingId`, `name`, `profileId` (the account's own profile holding the seat), `role`, `seatAddedAt`, `seatAddedBy` (the profile that gave the seat, the source of the data, Art. 15(1)(g)), `otherOwners` (a count; other owners are never named, Art. 15(4)), `deletedAt`, `restoreUntil` and `deletedByYou` (filled only where the requester owns the wedding or deleted it: cire never tells a co-host a wedding was deleted), and `download`: for an owner of a live wedding, the host-portal page that downloads the whole wedding, `<organiser origin>/#/w/<weddingId>/settings/export` (null unless the portal is `https:`, or `http:` on a loopback host). The wedding's own data is not in the bundle — guest data is not the owner's personal data ([[#Cire (wedding-invite) data]]), the fan-out gives each app 10 seconds for its whole answer, and NDJSON cannot carry the wedding's pictures — so the owner takes it from that download. The link works only while the account can sign in to cire: a pending deletion ends cire's organiser sessions and `/authorize` refuses the account, so the download comes before the deletion is confirmed. Past 500 seats the section ends with `{"degraded":"cire","reason":"too_many_weddings"}`. Tests: `cire/api/tests/routes/internal-account-export.test.ts`; end to end, `tools/e2e/tests/flows/musubi-step-up-email.flow.ts`.
 - `musubi_ai` — before the first Musubi AI wallet opens: the account's funds, permissions and calls, and its profiles' free use ([[data-map]], [[ai-worker#Endings]]). No product writes these rows yet, so there is nothing to export.
 - `consents[]` — once consent records ship.
@@ -121,7 +123,7 @@ Status: **shipped**. Two flows:
 
 How the flows work — the screens, the soft delete, the seven-day window and its limited session, the fan-out to every app, the hard delete, organisations, handle holds and emails — is in [[account-deletion]]. What a request needs from it:
 
-- **What is erased.** At the hard delete: the account, its profiles, sessions, passkeys, recovery codes, TOTP, app enrolments, connections, blocks, organisation memberships, and OIDC consents and authorization codes; OIDC clients the account registered are disabled and unlinked; each organisation a profile owned passes to another member or is deleted ([[account-deletion#Organisations the person owns]]). In each app, what [[account-deletion#What each app does]] lists.
+- **What is erased.** At the hard delete: the account, its profiles, sessions, passkeys, recovery codes, TOTP, app enrolments, connections, blocks, organisation memberships, which apps each profile has on, and OIDC consents and authorization codes; OIDC clients the account registered are disabled and unlinked; each organisation a profile owned passes to another member or is deleted ([[account-deletion#Organisations the person owns]]). In each app, what [[account-deletion#What each app does]] lists.
 - **What is kept, and why.** `security_events` (12 months) and `email_changes` (90 days), with the account id they name, as security records (Art. 6(1)(c)+(f), [[data-map]]); handle holds, keyed hashes with no account id, for 30 days; and what each app reports keeping, which the `account-deleted` email repeats ([[account-deletion#What is kept after the deletion]]). The periods are in [[retention]].
 - **When.** Seven days after the request, the fan-out reaches every app, and the hard delete follows once every app has finished. On a deployed tier that is 6 to 12 hours after the window ends (englishstreetventures/osn#2386), later while an app has not answered. So the person is shown the day the window ends on, never a clock time: the window screen and the scheduled email say the account is deleted "on or shortly after" that day, in the reader's own zone on the screen and in UTC, named, in the email ([[account-deletion#The end of the window]]). Musubi's privacy notice ([`PrivacyPage.tsx`](../../musubi/social/src/pages/PrivacyPage.tsx)) says "usually within a day of the date we show you".
 - **Cancelling.** Until the window ends the person can keep the account: they sign in to Musubi by passkey or email and choose "Keep my account". osn-api refuses a keep from the moment the window ends (`hard_delete_at`), which can fall early in the day shown, so the screen and the email offer it before that day. Mailbox access alone is enough ([[account-deletion#What happens, in order]]).
@@ -365,8 +367,8 @@ owners, each with an `owner` seat. Two consequences:
   ([[cire-rsvp-questions#What the couple reads]]), in two tables: a guest's own in `rsvp_answers`, read by
   **guest id**, and the household's in `rsvp_household_answers`, read by
   **family id** (`guests.family_id`), which no guest id finds. A no leaves
-  none to read: it deletes the guest's own, and the household's once nobody of
-  it may come ([[cire-rsvp-questions#A no removes the answers]]). The rest are
+  none to read: it deletes the guest's own, with their dietary needs, and the
+  household's once nobody of it may come ([[cire-rsvp-questions#A no removes the answers]]). The rest are
   hidden from the couple in four cases:
   1. an organiser has since recorded the guest as maybe;
   2. it is a household answer, and nobody invited attends while a member has
@@ -382,8 +384,9 @@ owners, each with an `owner` seat. Two consequences:
   with `answers: [{ questionId, clear: true }]`
   (`PUT …/guests/:guestId/rsvps/:eventId`), naming a plus-one in
   `dietaryAttestedName`. Both pass at any plan tier. The invite's RSVP form
-  offers the first, and no portal screen offers the second yet. The last answer of a reply with no dietary needs takes the
-  consent record with it.
+  offers the first, and the portal's record form the second, for an answer the
+  couple can see. The last answer of a reply with no dietary needs takes its
+  consent records with it.
 - **Plus-ones (migration 0066).** A plus-one's `guests` row — their name, their
   replies and the link to the guest who brought them
   (`plus_one_of_guest_id`) — holds data another guest supplied, and the
@@ -457,19 +460,20 @@ owners, each with an `owner` seat. Two consequences:
   `rsvp_changes` rows (which guest changed which reply, and when — no content)
   are part of that household's data: an access request returns them, and
   deleting the `families` row cascades them. That includes the
-  `host_status_set` rows an organiser's status-only save writes under the
-  household; an access answer returns them without `actor_osn_profile_id`
+  `host_status_set` rows an organiser's save writes under the household when it
+  sets a status and gives no dietary answer; an access answer returns them without `actor_osn_profile_id`
   (see the organiser attribution entry below). An organiser's
   `host_rsvp_notices` rows (their read marker and digest switch, per wedding)
   are part of the organiser's cire data; removing their seat deletes the row,
   and so does an OSN account deletion, with a row that outlived its seat
   ([[#Cire (wedding-invite) data]]). See [[cire-rsvp-changes]].
-- **Organiser attribution on RSVPs (migrations 0080, 0084).** `rsvps.recorded_by_osn_profile_id`
-  and `rsvps.dietary_attested_by_osn_profile_id` name the co-host who last
-  wrote a guest's reply and who attested its dietary consent, and
-  `rsvp_changes.actor_osn_profile_id` names the co-host on each status-only
-  save's change-log row. An access request from the household leaves all
-  three out, as it leaves out
+- **Organiser attribution on RSVPs (migrations 0080, 0084, `20261224010629_rsvp_host_attestation`).** `rsvps.recorded_by_osn_profile_id`
+  names the co-host who last wrote a guest's reply, `rsvps.dietary_attested_by_osn_profile_id`
+  and `rsvps.host_attested_by_osn_profile_id` the co-hosts who attested its consent,
+  the second beside the guest's or household's own record, and
+  `rsvp_changes.actor_osn_profile_id` names the co-host on the
+  change-log row of each save that set a status and gave no dietary answer. An access request from the household leaves all
+  four out, as it leaves out
   `note_hidden_by_osn_profile_id`: they identify a co-host (Art. 15(4)), and
   the household sees only that a host wrote. They are the organiser's data in
   an organiser's access request. Erasing the household deletes the rows; an
@@ -480,16 +484,16 @@ owners, each with an `owner` seat. Two consequences:
   change-log row's 90 days — and swept with it. An erasure request from that
   organiser replaces them instead, in the same pass that removes the seat:
   `UPDATE rsvps SET recorded_by_osn_profile_id = 'deleted' WHERE recorded_by_osn_profile_id = ?`,
-  the same for `dietary_attested_by_osn_profile_id`, and
+  the same for `dietary_attested_by_osn_profile_id` and `host_attested_by_osn_profile_id`, and
   `UPDATE rsvp_changes SET actor_osn_profile_id = '' WHERE actor_osn_profile_id = ?`
   — never NULL, because a null writer or attester is what marks the
   household's own reply or consent, and a null actor its own change, which
-  the organisers' feed and digest would then show. The consent record itself stays, as evidence an organiser attested;
+  the organisers' feed and digest would then show. The consent records themselves stay, as evidence an organiser attested;
   an emptied change-log row still says an organiser set the status, by its kind.
   An organiser's access request finds these by profile id, not by seat, so a
   co-host whose seat was removed is answered too:
   `SELECT wedding_id, kind, created_at FROM rsvp_changes WHERE actor_osn_profile_id = ?`,
-  and `SELECT … FROM rsvps WHERE recorded_by_osn_profile_id = ? OR dietary_attested_by_osn_profile_id = ?`.
+  and `SELECT … FROM rsvps WHERE recorded_by_osn_profile_id = ? OR dietary_attested_by_osn_profile_id = ? OR host_attested_by_osn_profile_id = ?`.
   The answer gives, per wedding, the time and kind of each save and which
   replies they last wrote or attested; guest, household and event ids or names
   go in only for a wedding where the requester still holds a seat, since
@@ -611,7 +615,7 @@ person alone owns is theirs to settle before they go: add another owner, delete
 it, or answer `delete` (or "delete everything"); nothing of it, or of them,
 outlives the account in cire. The organiser attribution ids
 (`rsvps.recorded_by_osn_profile_id`, `rsvps.dietary_attested_by_osn_profile_id`,
-`rsvp_changes.actor_osn_profile_id`, `guests.email_attested_by_osn_profile_id`
+`rsvps.host_attested_by_osn_profile_id`, `rsvp_changes.actor_osn_profile_id`, `guests.email_attested_by_osn_profile_id`
 and the rest) are cleared by the erasure as an organiser's erasure request
 clears them; the replies and consent records they sat on stay, as evidence an
 organiser attested ([[dpia/cire-guest-data]]).

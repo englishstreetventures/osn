@@ -59,6 +59,10 @@ const inFull = (days: number) =>
     dayOf(days),
   );
 
+const todayIn = (parts: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-AU", parts).format(new Date());
+const TODAY = () => todayIn({ weekday: "long", day: "numeric", month: "long" });
+
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), {
     status: 200,
@@ -73,6 +77,7 @@ interface Wedding {
   owner?: boolean;
   module?: Module;
   hold?: Promise<void>;
+  host?: string;
 }
 
 function answer({
@@ -154,6 +159,7 @@ function mount(wedding: Wedding = {}) {
             tier="crimson"
             entitlements={[]}
             guestCap={1000}
+            hostName={"host" in wedding ? wedding.host : "Priya Raman"}
           />
         </main>
       </div>
@@ -694,68 +700,150 @@ describe("the rail's wedding card", () => {
     expect(rowTops()).toEqual(tops);
   });
 
-  for (const [w, h] of [
-    [1280, 800],
-    [1280, 600],
-  ] as const) {
-    it(`glides the rows to and from the Overview with the mark on its row, at ${w}×${h}`, async () => {
-      await page.viewport(w, h);
-      const go = mount({ module: "overview" });
-      await still();
-      expect(card()).toBeNull();
-      const closed = box(row("Overview")).top;
-      expect(closed - box(toggle()).bottom).toBeLessThan(24);
-      const onRow = (name: string) => {
-        expect(box(pill()).top).toBeCloseTo(box(row(name)).top, 0);
-        expect(box(pill()).height).toBeCloseTo(box(row(name)).height, 0);
-      };
-      onRow("Overview");
-
-      const travel = async (name: Module) => {
-        go(name);
-        const tops = [box(row("Overview")).top];
-        for (let i = 0; i < 60; i++) {
-          await nextFrame();
-          tops.push(box(row("Overview")).top);
-          if (i > 2 && tops.at(-1) === tops.at(-2) && tops.at(-1) !== tops[0]) break;
-        }
+  for (const state of ["open", "collapsed"] as const) {
+    for (const [w, h] of [
+      [1280, 800],
+      [1280, 600],
+    ] as const) {
+      it(`moves no row to and from the Overview, on any frame, ${state}, at ${w}×${h}`, async () => {
+        await page.viewport(w, h);
+        const go = mount({ module: "overview" });
+        await drawn();
         await still();
-        return tops;
-      };
-      const down = await travel("checklist");
-      const open = box(row("Overview")).top;
-      expect(open - closed).toBeCloseTo(100, 0);
-      expect(down.filter((top) => top > closed + 1 && top < open - 1).length).toBeGreaterThan(1);
-      onRow("Checklist");
-      const up = await travel("overview");
-      expect(box(row("Overview")).top).toBe(closed);
-      expect(up.filter((top) => top > closed + 1 && top < open - 1).length).toBeGreaterThan(1);
-      onRow("Overview");
-
-      scroller().scrollTop = scroller().scrollHeight;
-      go("registry");
-      await still();
-      onRow("Registry");
-      go("overview");
-      await still();
-      onRow("Overview");
-      go("settings");
-      await still();
-      onRow("Settings");
-    });
+        if (state === "collapsed") await collapse();
+        const tops = rowTops();
+        const edge = box(card()!);
+        const onRow = (name: string) => {
+          expect(box(pill()).top).toBeCloseTo(box(row(name)).top, 0);
+          expect(box(pill()).height).toBeCloseTo(box(row(name)).height, 0);
+        };
+        onRow("Overview");
+        for (const [module, name] of [
+          ["checklist", "Checklist"],
+          ["overview", "Overview"],
+          ["settings", "Settings"],
+          ["overview", "Overview"],
+        ] as const) {
+          go(module);
+          for (let i = 0; i < 30; i++) {
+            expect(rowTops(), `${name}, frame ${i}`).toEqual(tops);
+            const at = card();
+            expect(at ? box(at).top : edge.top, `card, frame ${i}`).toBe(edge.top);
+            await nextFrame();
+          }
+          await still();
+          onRow(name);
+        }
+        expect(box(card()!).height).toBe(CARD_HEIGHT);
+      });
+    }
   }
 
-  it("moves the rows at once for a reader who asked for no motion", async () => {
-    await commands.emulateMedia({ reducedMotion: "reduce" });
+  it("keeps one card between the Overview and the rest, changing only its words", async () => {
     await page.viewport(1280, 800);
-    const go = mount({ module: "overview" });
-    await still();
-    const closed = box(row("Overview")).top;
+    const go = mount({ module: "events" });
+    const el = await drawn();
+    expect(el.textContent).toContain("142 days to go");
+    go("overview");
+    expect(card()).toBe(el);
+    expect(el.textContent).toContain(TODAY());
+    expect(el.textContent).not.toContain("days to go");
     go("events");
-    await nextFrame();
-    await nextFrame();
-    expect(box(row("Overview")).top - closed).toBeCloseTo(100, 0);
+    expect(card()).toBe(el);
+    expect(el.textContent).toContain("142 days to go");
   });
+
+  it("fades in once: the box as it is first drawn, then only the words", async () => {
+    await page.viewport(1280, 800);
+    const go = mount({ module: "events" });
+    const el = await drawn();
+    const fading = () =>
+      el
+        .getAnimations({ subtree: true })
+        .filter((a): a is CSSAnimation => a instanceof CSSAnimation)
+        .map((a) => a.animationName);
+    const swap = async (module: Module) => {
+      go(module);
+      const names = fading();
+      await still();
+      return names;
+    };
+    expect(await swap("overview")).toEqual(["rail-card-in"]);
+    await collapse();
+    await userEvent.click(toggle());
+    await still();
+    expect(await swap("events")).toEqual(["rail-card-in"]);
+    expect(await swap("overview")).toEqual(["rail-card-in"]);
+    go("events");
+    cleanup();
+    resetViewCaches();
+    mount({ module: "overview" });
+    const names = await vi.waitFor(() => {
+      const first = card()!;
+      return first.getAnimations({ subtree: true }).map((a) => (a as CSSAnimation).animationName);
+    });
+    expect(names).toEqual(["rail-card-in"]);
+  });
+
+  it("greets the host before any read lands", async () => {
+    await page.viewport(1280, 800);
+    mount({ module: "overview", hold: new Promise<void>(() => {}) });
+    await vi.waitFor(() => expect(card()?.textContent).toContain("Priya Raman"));
+  });
+
+  for (const theme of ["light", "dark"] as const) {
+    for (const [name, host] of [
+      ["named", "Priya Raman"],
+      ["long", "Maximiliana Featherstonehaugh-Cholmondeley"],
+      ["arabic", "عبد الرحمن بن محمد الهاشمي القرشي آل سعيد"],
+      ["nameless", undefined],
+    ] as const) {
+      it(`greets the host over the date on the Overview: ${name}, ${theme}`, async () => {
+        document.documentElement.dataset.theme = theme;
+        await page.viewport(1000, 800);
+        mount({ module: "overview", host });
+        const el = await drawn();
+        await userEvent.hover(screen.getAllByRole("heading", { level: 2 })[0]!);
+        await still();
+        const inside = (root: HTMLElement) => {
+          const edge = box(root);
+          expect(edge.height).toBe(CARD_HEIGHT);
+          for (const each of words(root)) {
+            const at = box(each);
+            expect(at.top).toBeGreaterThan(edge.top);
+            expect(at.bottom).toBeLessThan(edge.bottom);
+            expect(at.left).toBeGreaterThan(edge.left);
+            expect(at.right).toBeLessThan(edge.right);
+            expect(ratio(each)).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
+          }
+        };
+        inside(el);
+        expect(words(el).map((each) => each.textContent)).toEqual(
+          host ? ["Welcome back,", host, TODAY()] : ["Welcome back", TODAY()],
+        );
+        const cut = words(el).filter((each) => each.scrollWidth > each.clientWidth + 1);
+        expect(cut.map((each) => each.textContent)).toEqual(
+          name === "long" || name === "arabic" ? [host] : [],
+        );
+        await pictureViewport(`${PICTURES}/rail-welcome-${name}-open-1000-${theme}.png`);
+
+        await collapse();
+        const tile = card()!;
+        inside(tile);
+        expect(words(tile).map((each) => each.textContent)).toEqual([
+          todayIn({ day: "numeric" }),
+          todayIn({ month: "long" }).slice(0, 3),
+        ]);
+        const named = host ? `Welcome back, ${host}. ${TODAY()}` : `Welcome back. ${TODAY()}`;
+        await userEvent.hover(within(tile).getByRole("img", { name: named }));
+        await vi.waitFor(() => expect(tip()?.textContent).toContain(TODAY()));
+        expect(tip()!.textContent).toBe(`Welcome back${host ?? ""}${TODAY()}`);
+        expect(tip()!.scrollWidth).toBeLessThanOrEqual(tip()!.clientWidth);
+        await still();
+        await pictureViewport(`${PICTURES}/rail-welcome-${name}-collapsed-1000-${theme}.png`);
+      });
+    }
+  }
 
   it("scrolls away with the rows on a short window, the footer in place", async () => {
     for (const theme of ["light", "dark"] as const) {
@@ -885,7 +973,9 @@ describe("the rail's wedding card", () => {
       mount();
       const visible = () =>
         [...document.querySelectorAll<HTMLElement>("body *")]
-          .filter((el) => /replied|to go/.test(el.textContent ?? "") && el.checkVisibility())
+          .filter(
+            (el) => /replied|to go|Welcome back/.test(el.textContent ?? "") && el.checkVisibility(),
+          )
           .filter((el) => el.closest("[data-rail], nav[data-tab-bar], [role='dialog'], dialog"));
       await vi.waitFor(() => expect(document.querySelector("nav[data-tab-bar]")).not.toBeNull());
       await vi.waitFor(() => expect(card()).not.toBeNull());

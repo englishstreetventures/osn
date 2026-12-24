@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   claimGiftRegistryItem,
   contributeGift,
+  fetchGiftRegistry,
   fetchGiftRegistryHousehold,
   formatGiftPrice,
   giftPageTitle,
@@ -65,6 +66,57 @@ function lastInit(): RequestInit {
 function lastUrl(): string {
   return String(fetchMock.mock.calls.at(-1)?.[0]);
 }
+
+describe("fetchGiftRegistry", () => {
+  it("reads the list with credentials and without cache", async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({
+        headline: null,
+        message: null,
+        cashGiftsEnabled: false,
+        currency: "AUD",
+        items: [],
+      }),
+    );
+
+    const result = await fetchGiftRegistry(API, SLUG);
+
+    expect(result).toEqual({
+      kind: "ok",
+      registry: {
+        headline: null,
+        message: null,
+        cashGiftsEnabled: false,
+        currency: "AUD",
+        items: [],
+      },
+    });
+    expect(lastUrl()).toBe(`${API}/api/invite/${SLUG}/registry`);
+    expect(lastInit().cache).toBe("no-store");
+    expect(lastInit().credentials).toBe("include");
+  });
+
+  it("treats 401 as signed out — a way in, not a failure", async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: "Unauthorized" }, 401));
+    expect(await fetchGiftRegistry(API, SLUG)).toEqual({ kind: "signed-out" });
+  });
+
+  it("treats 404 as hidden — unpublished, unentitled, unknown-slug and another wedding alike", async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: "registry_not_found" }, 404));
+    expect(await fetchGiftRegistry(API, SLUG)).toEqual({ kind: "hidden" });
+  });
+
+  it("returns an error value rather than throwing when the network fails", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+    expect(await fetchGiftRegistry(API, SLUG)).toEqual({ kind: "error" });
+  });
+
+  it("percent-encodes the slug into the path", async () => {
+    fetchMock.mockResolvedValueOnce(json({}, 404));
+    await fetchGiftRegistry(API, "a b/c");
+    expect(lastUrl()).toBe(`${API}/api/invite/a%20b%2Fc/registry`);
+  });
+});
 
 describe("fetchGiftRegistryHousehold", () => {
   it("sends the household cookie cross-origin (credentials: include)", async () => {

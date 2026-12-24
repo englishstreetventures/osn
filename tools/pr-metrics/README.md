@@ -55,7 +55,9 @@ rules, and what they do to the comparison of spend against difficulty, are in
 `wiki/conventions/session-metrics.md` §Which issue a card names, and what it
 divides by.
 
-The `SessionEnd` hook in `.claude/settings.json` is a fallback for a branch
+The `SessionEnd` hook in `.claude/settings.json` (which runs an installed copy of
+this package where there is one, `wiki/conventions/agent-tooling.md` §The
+installed copy) is a fallback for a branch
 whose retro never ran, and it passes **`--if-absent`**: it writes a card where
 none exists and exits without touching one that does. Unguarded it would
 overwrite `retro`'s card with an identity-less one — no pull request, no issue,

@@ -69,15 +69,20 @@ const logDefect = (cause: unknown) => Effect.logError("registry guest handler de
 /**
  * Guest registry — THE LIST, mounted under /api/invite:
  *
- *   GET /api/invite/:slug/registry  (sessionAuth)
+ *   GET /api/invite/:slug/registry          (sessionAuth)
+ *   GET /api/invite/:slug/registry/summary  (sessionAuth)
+ *
+ * The summary is what the invitation's gift band shows: the couple's copy and
+ * up to four picture names, never an item row. It answers every refusal below
+ * exactly as the list does.
  *
  * **The list is not public.** It names what a couple want and what it costs,
  * and they only ever showed it to the people they invited — so it sits behind
  * the same `cire_session` the rest of the invitation does. A visitor with no
  * claim gets 401 and the guest site sends them to the invitation to enter their
  * code; a household of ANOTHER wedding gets the same 404 as an unpublished one
- * (`registryGuestService.guestView` checks the family against the wedding, so
- * one leaked code cannot open every couple's list).
+ * (`registryGuestService.guestView` and `guestSummary` check the family against
+ * the wedding, so one leaked code cannot open every couple's list).
  *
  * Its own instance, and not merged into the `…/mine` one below, for the reason
  * that split exists: the writes carry a limiter this read must not, and the
@@ -102,6 +107,20 @@ export const createRegistryGuestListRoutes = (
       return runCire(
         registryGuestService
           .guestView({ slug: params.slug, familyId, takesPayments: deps.takesPayments })
+          .pipe(
+            Effect.provideService(DbService, db),
+            Effect.catchTag("RegistryNotVisible", () => notVisible(set)),
+            Effect.tapDefect(logDefect),
+            Effect.catchDefect(() => internal(set)),
+          ),
+      );
+    })
+    .get("/:slug/registry/summary", ({ params, familyId, set }) => {
+      if (!familyId) return unauthorisedSync(set);
+      set.headers["cache-control"] = "no-store";
+      return runCire(
+        registryGuestService
+          .guestSummary({ slug: params.slug, familyId, takesPayments: deps.takesPayments })
           .pipe(
             Effect.provideService(DbService, db),
             Effect.catchTag("RegistryNotVisible", () => notVisible(set)),

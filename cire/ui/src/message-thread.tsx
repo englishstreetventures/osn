@@ -14,11 +14,13 @@ import LateIn from "./late-in";
 import { dividerLabel, orderMessages, segmentMessages, usableTime } from "./lib/message-time";
 import { createSelected } from "./lib/selected";
 import MessageBubble, {
+  drawnName,
   MESSAGE_RING,
   messageFillClass,
   messageRowClass,
   type MessageSpacing,
   type MessageThreadItem,
+  sameWriter,
 } from "./message-bubble";
 import MessageComposer, { type MessageComposerProps } from "./message-composer";
 import MessageInfoMenu from "./message-info-menu";
@@ -45,6 +47,12 @@ export interface MessageThreadProps {
   emptyHint?: string;
   /** The reply box; left out where this reader cannot reply. */
   reply?: MessageThreadReply;
+  /**
+   * The conversation has ended: `words` say why, in place of the empty line and
+   * the reply box. `justNow` when it ended as this reader sent something, so the
+   * words are raised as an alert and take the focus the reply box held.
+   */
+  ended?: { words: string; justNow?: boolean } | null;
 }
 
 const KEY_ECHO_MS = 500;
@@ -125,6 +133,12 @@ function StateLine(props: { onLeaveWithFocus: () => void; class: string; childre
  * it is drawn hollow: a time line and a message on each side, unseen for 300ms
  * (`LateIn`), with a status only a screen reader finds. An empty thread read
  * again keeps its line, with that status beside it.
+ *
+ * A run opens with the name of the person who wrote it, or with the words the
+ * portal gives for someone unnamed on the reader's side. The reader's own opens
+ * with "You" when it comes straight after one of those on their side. A
+ * conversation that has ended says why in place of the empty line and the reply
+ * box, and that line takes focus as the others below do.
  *
  * ## What it answers to
  *
@@ -232,6 +246,13 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
     });
   }
 
+  createEffect(
+    () => props.ended?.justNow === true,
+    (justNow) => {
+      if (justNow) regainFocus();
+    },
+  );
+
   function moveTo(row: HTMLElement | undefined) {
     if (!row) return;
     setChosenId(row.dataset.messageId ?? null);
@@ -318,12 +339,14 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
     event.preventDefault();
   }
 
+  const aboveOf = (segment: readonly string[], index: number) =>
+    byId().get(segment[index - 1] ?? "");
+
   function spacingFor(segment: readonly string[], index: number): MessageSpacing {
     if (index === 0) return "first";
-    const map = byId();
-    return map.get(segment[index - 1] ?? "")?.from === map.get(segment[index] ?? "")?.from
-      ? "same"
-      : "change";
+    const above = aboveOf(segment, index);
+    const message = byId().get(segment[index] ?? "");
+    return above && message && sameWriter(above, message) ? "same" : "change";
   }
 
   const answered = createMemo<boolean>(
@@ -353,7 +376,7 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
           </div>
         </StateLine>
       </Show>
-      <Show when={empty()}>
+      <Show when={empty() && !props.ended}>
         <StateLine
           onLeaveWithFocus={regainFocus}
           class="base:rounded-ui-lg base:text-center base:text-ui-ink-secondary"
@@ -403,6 +426,7 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
                           <MessageBubble
                             message={message()}
                             spacing={spacingFor(segment(), index())}
+                            name={drawnName(message(), aboveOf(segment(), index()))}
                             revealed={isRevealed(id)}
                             current={isCurrent(id)}
                           />
@@ -426,10 +450,19 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
           }}
         />
       </div>
-      <Show when={props.reply}>
+      <Show when={props.ended}>
+        {(ended) => (
+          <StateLine onLeaveWithFocus={regainFocus} class="base:rounded-ui-sm">
+            <Notice tone="info" size="sm" alert={ended().justNow}>
+              {ended().words}
+            </Notice>
+          </StateLine>
+        )}
+      </Show>
+      <Show when={props.ended ? undefined : props.reply}>
         {(reply) => (
           <MessageComposer
-            onSend={(text) => reply().onSend(text)}
+            onSend={(text, key) => reply().onSend(text, key)}
             placeholder={reply().placeholder}
             error={reply().error}
           />

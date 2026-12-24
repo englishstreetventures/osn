@@ -39,7 +39,7 @@ beforeEach(() => {
     signedIn: true,
     pendingDeletion: true,
     profiles: [],
-    linkedProfileId: null,
+    linkedProfileIds: [],
   });
 });
 

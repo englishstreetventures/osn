@@ -169,6 +169,43 @@ export const Thread: Story<ThreadArgs> = {
   ),
 };
 
+const NAMED_VENDORS: MessageThreadItem[] = [
+  {
+    id: "n1",
+    from: "me",
+    body: "Hi! Are you free on 14 March? We're planning for about 120 guests.",
+    sentAt: daysAgo(0, 9, 12),
+  },
+  {
+    id: "n2",
+    from: "them",
+    sender: "Priya Raman",
+    body: "We are! I'll ask Tom to put a quote together.",
+    sentAt: daysAgo(0, 9, 40),
+  },
+  {
+    id: "n3",
+    from: "them",
+    sender: "Tom Ashby",
+    body: "Hi, Tom here. Is dinner seated or shared?",
+    sentAt: daysAgo(0, 9, 52),
+  },
+  {
+    id: "n4",
+    from: "them",
+    sender: "Tom Ashby",
+    body: "Either is fine by us.",
+    sentAt: daysAgo(0, 9, 53),
+  },
+];
+
+const COLLEAGUES: MessageThreadItem[] = [
+  { ...NAMED_VENDORS[0]!, from: "them" },
+  { ...NAMED_VENDORS[1]!, from: "me", byAnother: "A colleague" },
+  { ...NAMED_VENDORS[2]!, from: "me", sender: undefined, byAnother: "A colleague" },
+  { ...NAMED_VENDORS[3]!, from: "me", sender: undefined },
+];
+
 /** The vendor's side of the same thread, inside the card its portal draws it on. */
 export const InCard: Story<ThreadArgs> = {
   args: { cireTheme: "both", ground: "card" },
@@ -180,6 +217,43 @@ export const InCard: Story<ThreadArgs> = {
           messages={FROM_VENDOR}
           emptyHint="Your reply will start the thread."
           reply={{ onSend: noSend }}
+        />
+      )}
+    </Panels>
+  ),
+};
+
+/** Several people wrote for the vendor, as each portal draws it: a run opens with a person's name, or with the words for a colleague who has none. */
+export const NamedPeople: Story<ThreadArgs> = {
+  args: { cireTheme: "both", ground: "page" },
+  controls,
+  render: (args) => (
+    <Panels theme={args.cireTheme} ground={args.ground}>
+      {() => (
+        <MessageThread
+          messages={args.ground === "card" ? COLLEAGUES : NAMED_VENDORS}
+          emptyHint="Hint"
+          reply={{ onSend: noSend }}
+        />
+      )}
+    </Panels>
+  ),
+};
+
+/** The conversation has ended: why stands in place of the messages and the reply box. */
+export const Ended: Story<ThreadArgs> = {
+  args: { cireTheme: "both", ground: "page" },
+  controls,
+  render: (args) => (
+    <Panels theme={args.cireTheme} ground={args.ground}>
+      {() => (
+        <MessageThread
+          messages={[]}
+          emptyHint="Hint"
+          ended={{
+            words:
+              "This conversation has ended because the person who started it deleted their Musubi account.",
+          }}
         />
       )}
     </Panels>

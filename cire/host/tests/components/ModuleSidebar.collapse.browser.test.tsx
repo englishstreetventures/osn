@@ -75,8 +75,8 @@ function renderPage(guests = 12, tier: Tier = "gold") {
             sub="rsvps"
             onModule={() => {}}
             onSub={() => {}}
-            rsvpEvent={undefined}
-            onRsvpEvent={() => {}}
+            pageEvent={undefined}
+            onPageEvent={() => {}}
             tier={tier}
             entitlements={[]}
             guestCap={1000}

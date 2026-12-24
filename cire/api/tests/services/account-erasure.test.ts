@@ -638,6 +638,7 @@ const ATTRIBUTION: ReadonlyArray<
   ["registry_contributions", "note_hidden_by_osn_profile_id", "id = 'rcon_wed_attr'", DELETED],
   ["rsvps", "recorded_by_osn_profile_id", "id = 'rsvp_wed_attr'", DELETED],
   ["rsvps", "dietary_attested_by_osn_profile_id", "id = 'rsvp_wed_attr'", DELETED],
+  ["rsvps", "host_attested_by_osn_profile_id", "id = 'rsvp_wed_attr'", DELETED],
   ["rsvp_changes", "actor_osn_profile_id", "wedding_id = 'wed_attr'", ""],
   ["unlock_code_redemptions", "redeemed_by_osn_profile_id", "id = 'ulr_wed_attr'", null],
   ["wedding_hosts", "added_by_osn_profile_id", "id = 'whost_wed_attr'", DELETED],
@@ -658,7 +659,7 @@ function seedAttribution(db: TestDb, weddingId: string, profile: string): void {
     `UPDATE registry_settings SET stripe_connected_by_osn_profile_id = '${profile}' WHERE wedding_id = '${w}'`,
     `UPDATE registry_claims SET thanked_at = ${s}, thanked_by = '${profile}', note_hidden_at = ${s}, note_hidden_by_osn_profile_id = '${profile}' WHERE id = 'rclm_${w}'`,
     `UPDATE registry_contributions SET thanked_at = ${s}, thanked_by = '${profile}', note_hidden_at = ${s}, note_hidden_by_osn_profile_id = '${profile}' WHERE id = 'rcon_${w}'`,
-    `UPDATE rsvps SET recorded_by_osn_profile_id = '${profile}', dietary_attested_by_osn_profile_id = '${profile}' WHERE id = 'rsvp_${w}'`,
+    `UPDATE rsvps SET recorded_by_osn_profile_id = '${profile}', dietary_attested_by_osn_profile_id = '${profile}', host_attested_by_osn_profile_id = '${profile}' WHERE id = 'rsvp_${w}'`,
     `UPDATE rsvp_changes SET actor_osn_profile_id = '${profile}' WHERE wedding_id = '${w}'`,
     `UPDATE unlock_code_redemptions SET redeemed_by_osn_profile_id = '${profile}' WHERE id = 'ulr_${w}'`,
     `UPDATE wedding_hosts SET added_by_osn_profile_id = '${profile}' WHERE id = 'whost_${w}'`,
@@ -710,6 +711,34 @@ const ONE_HELD =
   "A deleted wedding you owned, kept until a payment or gift for it settles, then erased in Cire's daily clean-up.";
 const manyHeld = (n: number) =>
   `${n} deleted weddings you owned, each kept until a payment or gift for it settles, then erased in Cire's daily clean-up.`;
+
+describe("accountErasureService.erase — a reply that names the person in one place only", () => {
+  const COLUMNS = [
+    "recorded_by_osn_profile_id",
+    "dietary_attested_by_osn_profile_id",
+    "host_attested_by_osn_profile_id",
+  ];
+  it.each(COLUMNS)("clears %s and leaves the co-host the others name", async (column) => {
+    const db = makeDb();
+    wedding(db, "w1", [P, OTHER]);
+    for (const statement of fullWeddingStatements("w_theirs", { owner: OTHER, now: NOW })) {
+      db.run(statement);
+    }
+    for (const each of COLUMNS) {
+      db.run(
+        sql.raw(
+          `UPDATE rsvps SET ${each} = '${each === column ? P : OTHER}' WHERE id = 'rsvp_w_theirs'`,
+        ),
+      );
+    }
+    await eraseToDone(db);
+    for (const each of COLUMNS) {
+      expect(valueOf(db, "rsvps", each, "id = 'rsvp_w_theirs'")).toBe(
+        each === column ? DELETED : OTHER,
+      );
+    }
+  });
+});
 
 describe("accountErasureService.erase — deleted weddings the purge holds", () => {
   it("reports a wedding it deleted that a disputed gift holds, as one kept item, and no other account's", async () => {

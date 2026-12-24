@@ -15,8 +15,9 @@ const UNDO_TOAST_CLASS = "undo-toast";
 
 export interface UndoableDelete {
   /**
-   * The row's name in this helper, unique across lists: `task:<id>`, say. The
-   * row's ✕ carries it as `data-undo-key`, so Undo can hand focus back to it.
+   * The row's name in this helper, unique across lists: `task:<id>`, say. A
+   * control in the row carries it as `data-undo-key`, so Undo can hand focus
+   * back to it: the ✕, or the row's own button where the row opens.
    */
   key: string;
   /** What the toast says while Undo is offered: `Deleted “Book the venue”`. */
@@ -70,13 +71,18 @@ export function isDeleting(key: string): boolean {
 }
 
 /**
- * The row came back by Undo and has not finished arriving. Reactive: the row
- * carries the `row-return` animation while this holds, and calls
- * {@link returned} when it ends, so a later rebuild of the row does not fade
- * it in a second time.
+ * The row came back by Undo, or was just added ({@link arrive}), and has not
+ * finished arriving. Reactive: the row carries the `row-return` animation while
+ * this holds, and calls {@link returned} when it ends, so a later rebuild of
+ * the row does not fade it in a second time.
  */
 export function isReturning(key: string): boolean {
   return returning().has(key);
+}
+
+/** Have a row just added fade in as one that came back does. */
+export function arrive(key: string): void {
+  setReturning((keys) => new Set(keys).add(key));
 }
 
 export function returned(key: string): void {
@@ -118,7 +124,7 @@ function undo(entry: Pending): void {
   const active = document.activeElement;
   const lost = !active || active === document.body;
   const handBack = lost || !!toastElement(entry.toastId)?.contains(active);
-  setReturning((keys) => new Set(keys).add(entry.row.key));
+  arrive(entry.row.key);
   entry.row.restore();
   flushWrites();
   if (handBack) crossOf(entry.row.key)?.focus();

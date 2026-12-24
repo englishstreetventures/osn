@@ -36,7 +36,11 @@ async function withBin(
       await writeFile(stand, `#!/bin/sh\necho ${bunVersion}\n`);
       await chmod(stand, 0o755);
     }
-    await run({ PATH: `${binDir}:/usr/bin:/bin`, CLAUDE_PROJECT_DIR: REPO_ROOT });
+    await run({
+      PATH: `${binDir}:/usr/bin:/bin`,
+      HOME: join(binDir, "no-home"),
+      CLAUDE_PROJECT_DIR: REPO_ROOT,
+    });
   } finally {
     await rm(binDir, { recursive: true, force: true });
   }

@@ -69,7 +69,7 @@ export const outerColumn = (column: AnyColumn): SQL => sql`${column}`;
 /**
  * `value` as a bound parameter, sent through `column`'s encoder the way
  * `.values()` sends it and named for the column — for the select list of an
- * `INSERT … SELECT`, which writes every column of the table in its order.
+ * `INSERT … SELECT`, whose column list Drizzle takes from the selected keys.
  */
 export const bound = <T extends AnySQLiteColumn>(value: T["_"]["data"] | null, column: T) =>
   sql`${sql.param(value, column)}`.as(column.name);

@@ -1,5 +1,12 @@
 # @shared/design-tokens
 
+## 0.14.1
+
+### Patch Changes
+
+- Updated dependencies [8bdc74e]
+  - @shared/color@0.3.12
+
 ## 0.14.0
 
 ### Minor Changes

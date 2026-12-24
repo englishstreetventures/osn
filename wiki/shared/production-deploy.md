@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-25
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -570,7 +570,7 @@ bunx wrangler secret put TURNSTILE_SECRET_KEY        --env <staging|production>
 | `OSN_DELETION_ABSENT_APPS` | `[env.production.vars]` (dev: the musubi stack) | Set: `pulse` | Apps this tier does not run, comma-separated: the deletion skips them. A name that is no app fails the boot (503), and so does an app both given a URL and listed. pulse-api has no Worker on any tier. `musubi/infra/tests/deletion-apps.test.ts` holds the stack's values to the tier's hosts. |
 | `OSN_DELETION_FANOUT_MAX_JOBS` | `[env.production.vars]` | Set: `50` | Deletion jobs one fan-out pass reaches, and accounts one hard-delete pass erases, from 1 to 200 (`index.ts` `scheduled`). Unset, as on dev, it is 4, inside Workers Free's 50 D1 queries a cron run ([[free-tier-limits]]). |
 | `OSN_BILLING_FORGET_MAX_PASSES` | `[env.production.vars]` | Set: `3` | Passes of the billing forget queue one cron run makes, from 1 to 3, each up to 8 `forget` calls to the billing Worker; another pass runs only while the last was full and the Worker answered `ok: true` for at least one (`index.ts` `scheduled`). Unset, as on dev, it is 1, inside Workers Free's 50 D1 queries a cron run ([[free-tier-limits]]). A value outside 1 to 3 is logged and one pass made. [[account-deletion#Organisation billing]] |
-| `CIRE_OIDC_CLIENT_ID` | `[env.production.vars]` | Set: `cid_cire` | cire's OIDC client id, which every cire organiser-session revoke needs: it finds the account's profiles that signed in to cire by their consent to this client. Ending them goes to `CIRE_API_URL` (row above), which with this must equal cire-api's own `CIRE_API_ORIGIN` / `CIRE_OIDC_CLIENT_ID`; `cire/infra/tests/cross-stack.test.ts` holds them equal. Nothing is sent while `CIRE_INTERNAL_REVOKE_SECRET` is unset or shorter than 32 characters: each sign out everywhere else, revoke of cire's connection, email change, disowned recovery, profile deletion and soft delete of an account logs `cire organiser sessions not revoked: back-channel unconfigured` instead. |
+| `CIRE_OIDC_CLIENT_ID` | `[env.production.vars]` | Set: `cid_cire` | cire's OIDC client id, which every cire organiser-session revoke needs: it finds the accounts that signed in to cire by their `profile_apps` rows, keyed `cire` or by this client id. Ending them goes to `CIRE_API_URL` (row above), which with this must equal cire-api's own `CIRE_API_ORIGIN` / `CIRE_OIDC_CLIENT_ID`; `cire/infra/tests/cross-stack.test.ts` holds them equal. Nothing is sent while `CIRE_INTERNAL_REVOKE_SECRET` is unset or shorter than 32 characters: each sign out everywhere else, revoke of cire's connection, email change, disowned recovery, profile deletion and soft delete of an account logs `cire organiser sessions not revoked: back-channel unconfigured` instead. |
 | `CIRE_INTERNAL_REVOKE_SECRET` | `wrangler secret put` | Optional; set on production 2026-11-19 | The bearer cire-api's organiser-session revoke checks, at least 32 characters (osn-api treats a shorter one as unset). Same value on cire-api; how to set it is in the pre-deploy table at the top of this page. |
 | `OSN_ARC_KID_SECRET` | `wrangler secret put` (§5.11) | **Yes** | Keys the MAC on osn-api's outbound ARC key ids, held for that alone. osn-api answers 503 while it equals `INTERNAL_SERVICE_SECRET`, and on a deployed tier while it is unset or shorter than 32 characters. Same value on zap-api and cire-api; check it before the put, as §5.11 says. |
 
@@ -616,7 +616,7 @@ quietly accepting tokens from anywhere.
 | `OSN_API_URL` | `wrangler secret put OSN_API_URL` (or var) | **Conditional** | osn-api base URL the ARC bridge calls. §6.2 |
 | `CIRE_API_ORIGIN` | `wrangler.toml` `[env.production.vars]` | **Yes** | This Worker's own public origin. It builds the OIDC redirect URI (`<origin>/api/auth/oidc/callback`), which must match one of the client's registered `redirect_uris` **byte for byte**. Prod = **`https://api.cireweddings.com`**. |
 | `CIRE_OIDC_CLIENT_ID` | `wrangler.toml` `[env.production.vars]` | **Yes** | **`cid_cire`** — the registered client. Not a secret. |
-| `CIRE_OIDC_CLIENT_SECRET` | `wrangler secret put CIRE_OIDC_CLIENT_SECRET --env production` | **Yes** | The client secret, presented as `client_secret_post` at the token endpoint. Must be the pre-image of `oauth_clients.client_secret_hash` in osn's D1 — **rotate both together or organiser sign-in dies at the exchange** (§3.5). Any of the five OIDC values (these three, `OSN_ISSUER_URL` and `OSN_JWKS_URL`) absent ⇒ `/api/auth/oidc/*` sends the browser to the organiser `/login` with `?auth_error=sign_in_unavailable`, logs `OIDC client config incomplete`, and nothing else changes (`oidcConfigFromEnv` in `src/lib/oidc.ts`). |
+| `CIRE_OIDC_CLIENT_SECRET` | `wrangler secret put CIRE_OIDC_CLIENT_SECRET --env production` | **Yes** | The client secret, presented as `client_secret_post` at the token endpoint. Must be the pre-image of `oauth_clients.client_secret_hash` in osn's D1 — **rotate both together or organiser sign-in dies at the exchange** (§3.5). Any of the five OIDC values (these three, `OSN_ISSUER_URL` and `OSN_JWKS_URL`) absent ⇒ `/api/auth/oidc/*` sends the browser to the organiser `/login` with `?auth_error=sign_in_unavailable`, and logs `OIDC client config incomplete` (`oidcConfigFromEnv` in `src/lib/oidc.ts`). This secret also derives the keys of the RSVP digest's stop links and of the `basis` on an organiser's read of one reply, so without it both routes answer 503 ([[cire-rsvp-changes]], [[cire-rsvp-questions#The read]]). |
 | `CIRE_OPS_EMAIL` | `printf '%s' "$VALUE" \| bunx wrangler secret put CIRE_OPS_EMAIL --env production` from `cire/api` (§5.9). cire-api's production row in `shared/infra/src/secrets/inventory.ts` lists it as optional; no Environment copy | **Optional** | The operator address for the daily "vendor claims are waiting for review" email and the R2 orphan reconcilers' alerts ([[backup-dr]]). A secret because the repo is public. Needs `RESEND_API_KEY` on this Worker too; with either unset no email is sent and the cron's log line is the only signal (`src/index.ts` `scheduled`). [[cire-vendors]] |
 | `CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS` | `wrangler secret put CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS --env production` | **Optional** | Comma-separated wedding ids whose households get the household member step ("Who are you?", reply attribution, `member_required`, "Answered by") only while `cire.account-linking` is on for them (and the ARC bridge is configured); every other guest household always gets it. A secret because the repo is public and a wedding id is the couple's; never a `[vars]` entry, since a declared var's name cannot also be a secret. Unset or empty ⇒ no wedding excluded. The owner finds an id by hand, never an agent and never in a pull request, issue or changeset: `bunx wrangler d1 execute cire-db --env production --remote --command "SELECT id FROM weddings WHERE slug = '<slug>'"`. Set it **before** approving the release that first deploys the code reading it, or that wedding's households are asked "Who are you?" and their replies stamped until it lands; rows stamped by then keep their stamp. An isolate reads it once when it builds the app and logs `member step exclusion loaded` with the count (a warning when an entry is not a `wed_…` id), never the ids; a later change reaches a warm isolate only once cire-api deploys again, and a release deploys it only when its code or declaration changed (§5.9). [[cire-auth]] |
 | `CIRE_INTERNAL_REVOKE_SECRET` | `wrangler secret put CIRE_INTERNAL_REVOKE_SECRET --env production` | **Optional; set on production 2026-11-19, by the owner** | What osn-api presents to `POST /internal/revoke-organiser-sessions`. Unset or shorter than 32 characters ⇒ the route answers 503, and osn-api's sign out everywhere else, cire connection revoke, email change, disowned recovery, profile deletion and account deletion's soft delete leave organiser sessions alone. The same value osn-api holds; how to set it is in the pre-deploy table at the top of this page. [[cire-auth]] |
@@ -776,6 +776,7 @@ The row's shape — the columns that carry a trust decision are listed in
 | `allowed_scopes` | `openid profile email` |
 | `is_first_party` | `1` — this is what puts the `osn_profile_id` claim in the ID token, which cire **requires** |
 | `owner_account_id` | `NULL` — a platform client, so no account erasure can disable it |
+| `app` | `cire` — `profile_apps` holds Cire's rows under this key. A hand-seeded first-party client sets `app` in the statement that inserts it, never later: a sign-in reads the new key alone, so a profile whose row is keyed by the client id would count as not having the app on. The column takes `pulse`, `zap` or `cire`, on a first-party row |
 | `manage_data_url` | `https://host.cireweddings.com/#/remove-data` — cire's "Remove my Cire data" screen, which Musubi's Connected apps links as "Remove my data from Cire". Set once by the operator action below |
 
 #### Set cire's manage-your-data link (owner step, once) 🔑
@@ -839,7 +840,8 @@ cd osn/api && bunx wrangler d1 execute osn-db-prod --remote --env production --c
 > dead — existing sessions survive their 7 days, so the break shows up gradually. Rotate
 > both, then read §5.9 on reaching cire-api's warm isolates. A rotation also voids the
 > one-click stop links in RSVP digest emails already sent ([[cire-rsvp-changes]]);
-> the Overview switch keeps working.
+> the Overview switch keeps working. A host with a guest's reply open when it happens
+> is asked to check it and save again ([[cire-rsvp-questions#The read]]).
 
 **Local development** needs its own row in the **local** OSN database whose redirect URI
 is exactly `<CIRE_API_ORIGIN>/api/auth/oidc/callback` for the devloop in use
@@ -1001,6 +1003,27 @@ Cire Vendor Pro: the billing routes a vendor admin subscribes through, and the g
 > back. A migration that moves data between stores makes a rollback lossy for writes
 > made in that window: the old Worker writes the old store, and the new one does not
 > read it when it returns.
+
+> [!warning]
+> **Rolling osn-api back past `profile_apps` brings back what people turned off.**
+> Migration `20261223090032_profile_apps` copies `oauth_consents` into `profile_apps`,
+> and osn-api goes by the new table alone from that release. A Worker built before it
+> reads the consents as the migration found them. For as long as it runs:
+>
+> - an app turned off since the release is on again;
+> - an app first used since the release is not in Connected apps and cannot be revoked
+>   there, and a first-party one signs the person in as their main profile;
+> - `select_account` lets a person into Cire as a profile that is not their main one, in
+>   a session that can outlast the rollback by up to seven days, and what they make there
+>   stays with that profile;
+> - for an account that first used Cire since the release, a sign-out everywhere, an email
+>   change, a disowned recovery and an account deletion do not end its Cire sessions or
+>   clear its address there.
+>
+> So fix forward where that is quicker than a rollback. The release that goes forward
+> again after one carries a migration that repeats the first and the last `INSERT` of
+> `20261223090032_profile_apps.sql`, both `ON CONFLICT DO NOTHING`: they copy the consents
+> the old Worker wrote, live and revoked, for which there is no row yet.
 
 ### 4.1 How a production database is migrated
 
@@ -1331,7 +1354,7 @@ what holds it.
    and approving it ships the version that failed. Until then, approve only a release
    dispatched with `surfaces` that name no surface of that stack: naming one surface of
    a stack asks for all of them. **The D1 migrations stay
-   applied** whichever it was: a rollback restores code only (§4).
+   applied** whichever it was: a rollback restores the Worker version, not data (§4).
 
 A red **Deploy** run concerns dev only ([[dev-environment]] §2). Nothing alerts on a
 failed release. Every release retries every surface production is behind on, except one
@@ -1527,6 +1550,17 @@ needs it (§5.9, §6.2). As for osn-api, nothing deploys cire-api by hand (§5.1
 > --remote --command "SELECT id, status FROM wedding_upgrade_purchases WHERE status
 > IN ('refunding', 'auto_refunded', 'refund_failed')"`) and marks each `refunded`,
 > or does not roll back. See [[cire-upgrades#Retention and compliance]].
+
+> [!warning]
+> **Rolling cire-api back past `rsvps.host_attested_version` drops what a host's
+> record alone covers.** Migration `20261224010629_rsvp_host_attestation` keeps a
+> host's confirmation beside the guest's own consent record. A Worker built before
+> it reads only the guest's: it shows nobody an answer that only the host's
+> confirmation covers, and a guest-list change or the removal of a plus-one deletes
+> such an answer when it is a household's. It can also replace or clear the guest's
+> record and leave the host's alone, which the daily run clears once the newer
+> Worker is back. Roll forward instead unless the rollback cannot wait. See
+> [[cire-rsvp-questions#Two records on one reply]].
 
 ### 5.3 cire/invites (guest SSR Worker) + cire/host, cire/vendor, cire/landing (sites)
 
@@ -2353,9 +2387,9 @@ does not flood the API that serves sign-ins.
 
 After a release that changes the `ARC_*_SCOPE` constants has deployed osn-api and
 cire-api, dispatch the workflow from `main` and approve its run of the `production`
-Environment. Until it runs, a feature that needs a new scope answers 503: a host's
-removal of their Cire data for `step-up:verify`, the vendor portal's writes for
-`org:read`.
+Environment. Until it runs, a feature that needs a new scope is refused: a host's
+removal of their Cire data answers 503 without `step-up:verify`, and the vendor
+portal answers every caller as a non-member without `org:read` (§8.3).
 
 ```bash
 gh workflow run production-operator.yml --repo englishstreetventures/osn --ref main -f action=register-cire-arc
@@ -2458,10 +2492,10 @@ which writes every API Worker's origin and every non-off site's
 |---|---|---|---|
 | osn-api | `https://id.musubi.social/health`, `/.well-known/jwks.json` and `/health/coordination` | the same paths | 200 `{"status":"ok"}`; 200 with an ES256 key on P-256; 200 `{"ok":true}`, a write, read and remove through the coordination store ([[coordination-store#The health probe]]). The last answers only the `INTERNAL_SERVICE_SECRET` bearer, which the check sends to no other osn-api path here, from the job's Environment |
 | cire-api | `https://api.cireweddings.com/api/auth/session` | the same path | 200 `{"signedIn":false}`. cire-api has no health route — its root and `/health` answer 404 |
-| cire-invites | `https://invite.cireweddings.com/` and `/smoke-check-no-such-wedding` | the same paths, the redirect judged against `SMOKE_MARKETING_ORIGIN` | a redirect to the marketing site; a rendered page, 404 or 200 — so a broken design import fails it, and cire-api being down does not. The guest site has no health route: a page named `health` would shadow a wedding of that slug |
+| cire-invites | `https://invite.cireweddings.com/`, `/smoke-check-no-such-wedding`, `/robots.txt` and `/favicon.ico` | the same paths, the redirect judged against `SMOKE_MARKETING_ORIGIN` | a redirect to the marketing site; a rendered page, 404 or 200 — so a broken design import fails it, and cire-api being down does not; 200 `text/plain` holding our file's opening line and a `User-agent: *` group whose rules have no `Disallow:` with a value; 200 with an `image/*` type. The guest site has no health route: a page named `health` would shadow a wedding of that slug |
 | cire billing | `POST https://billing.cireweddings.com/webhook` with the body `{}` and no signature | the same | 400 `{"outcome":"invalid_signature"}`: the Worker holds its secrets and database. It reads no D1 row and calls no Stripe API, so it passes on a test-mode key as on a live one; 503 means a secret, the database or the return origins are missing ([[billing-worker#The public route]]) |
 | zap-api | `https://zap.cireweddings.com/health` | the same path | 200 `{"status":"ok"}` |
-| cire host | `https://host.cireweddings.com/` and `/vendors/enquiries/smoke-check` | the same paths | 200 HTML for both: the second is the path cire-api's enquiry emails link, which the single-page fallback serves. |
+| cire host | `https://host.cireweddings.com/` and `/vendors/enquiries/smoke-check` | the same paths | 200 HTML for both: the second is a path with no file, which the single-page fallback serves. |
 | cire vendor | `https://vendor.cireweddings.com/` | `/` | 200 HTML. |
 | cire landing | `https://cireweddings.com/` | `/` | 200 HTML. |
 | musubi landing | `https://www.musubi.social/` | `/` | 200 HTML |
@@ -2474,6 +2508,20 @@ The dev browser hosts sit behind Cloudflare Access ([[dev-environment]] §5). Th
 sends the service token (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`) to those
 hosts, on every probe but the last row's, when both are set, and probes without it
 otherwise. The last row's probe, asked once each round, proves Access guards the host.
+
+The guest site's `/robots.txt` and `/favicon.ico` are static files in
+`cire/invites/public/`. The asset layer serves them, and the Worker passes a request for a
+file of its build to that layer too, so these two probes fail when a deploy leaves a file
+out of the build or the upload, not when it only runs the Worker first. They are judged as
+every other probe is, rollback included: a version holds its static assets, so restoring
+the earlier one restores its files.
+
+The `/robots.txt` probe judges the status, the media type and the body. The body must hold
+the first line of our file (`GUEST_ROBOTS_LINE` in `scripts/smoke-check.ts`), so an edit
+to that line changes the constant with it. Of the rules, only those for `User-agent: *`
+count, in every group that names it. Cloudflare's managed `robots.txt`, a zone setting,
+puts `Disallow: /` rules for named AI crawlers ahead of our file, which passes; when the
+origin has no file it serves one of its own, which lacks our line and fails.
 
 How it decides:
 
@@ -2536,7 +2584,16 @@ How it decides:
   offers it again, the same content included, until the cause is fixed (§5.0 item 7);
   on dev the surface's record job does not run, so the dev gate holds the change back
   from production.
-- A rollback restores code only. The migrations the job applied stay (§4).
+- A rollback restores the Worker version (code and static assets), not data. The
+  migrations the job applied stay (§4).
+- A rollback leaves the cron triggers as the last deploy set them: they are a
+  setting of the Worker, not part of the version restored. Declare a new trigger
+  only once production already runs code that knows it or refuses it, or a
+  rollback leaves older code answering a trigger it was not written for.
+  `cire-api` refuses one and logs
+  `scheduled: a trigger this version does not know`; `osn-api` and the billing
+  Worker run their whole job on any expression. A rollback past the previous
+  release needs the triggers checked by hand against the version restored.
 - The rollback path has run on dev. The record, and what the stacks' dev tier
   has not yet proven, are in [[dev-environment]] §2, *Proving the rollback path*.
 
@@ -2677,7 +2734,7 @@ Quick smoke check:
 
 ```bash
 # CORS preflight to cire-api
-curl -si -X OPTIONS https://api.cireweddings.com/api/vendor/listing \
+curl -si -X OPTIONS https://api.cireweddings.com/api/vendor/orgs \
   -H "Origin: https://vendor.cireweddings.com" \
   -H "Access-Control-Request-Method: GET" \
   | grep -i "access-control"
@@ -2694,7 +2751,7 @@ No new secret is required for the vendor portal itself:
 
 ### 8.3 ARC re-registration (org:read scope)
 
-The vendor portal uses `vendorOrgMember()` middleware, which needs the `org:read` scope on cire-api's ARC key registration. ⚠️ Until this step runs, `/api/vendor/*` writes return 503. The organiser CRM and claim-link generation keep working. After deploying, renew cire-api's scopes as §6.2 says, which registers every scope cire-api signs with; a list naming only some of them withdraws the rest.
+cire-api asks osn-api for a vendor's role in their organisation on every request, which needs the `org:read` scope on cire-api's ARC key registration. ⚠️ Until this step runs, every vendor is answered as a non-member: the listing, claim, availability and billing routes answer 403 `not_org_member`, an enquiry 404, and the organisation list and the enquiry inbox come back empty. The organiser CRM and claim-link generation keep working. After deploying, renew cire-api's scopes as §6.2 says, which registers every scope cire-api signs with; a list naming only some of them withdraws the rest.
 
 ### 8.4 Rollback
 
@@ -2765,39 +2822,24 @@ bunx wrangler secret put OSN_ARC_KID_SECRET --env production
 
 ### 9.3 Register cire-api's ARC public key with zap-api
 
-This mirrors the cire↔osn `org:read` registration in §6.2. cire-api needs the `chat:c2b` scope on zap-api to provision and message c2b chats.
+cire-api signs its calls to zap-api with the key it signs its osn-api calls with: `CIRE_API_ARC_PRIVATE_KEY` and `CIRE_API_ARC_KEY_ID` (`createZapChatClientFromEnv` in [`zap-bridge.ts`](../../cire/api/src/services/zap-bridge.ts)). So this step makes no key and sets no secret. It registers the public half of the §6.2 key with zap-api, under the same `kid` and with the `chat:c2b` scope, which cire-api needs to open vendor chats and to read and write in them.
 
-> ⚠️ **Requires explicit authorization; prod writes.** A human runs this step at deploy time — not CI, and not this PR. Run it once per environment (dev / staging / prod), after zap-api is deployed and `INTERNAL_SERVICE_SECRET` is set.
+> ⚠️ **Requires explicit authorization; prod writes.** A human runs this step, not CI, once zap-api is deployed and `INTERNAL_SERVICE_SECRET` is set on it. Run it again whenever cire-api's key changes: zap-api refuses a `kid` it does not hold. Dev needs no registration, since its cire-api has no `ZAP_API_URL` and never calls zap-api.
 >
 > **Trigger condition:** if `POST https://zap.cireweddings.com/internal/register-service` returns 501, `INTERNAL_SERVICE_SECRET` is not yet set on zap-api. Finish §9.2 first, then try again.
 
-Generate a stable ES256 key pair for cire-api's zap bridge (same command as §1.2 — or reuse an existing key pair if cire already has one for its osn-api bridge):
+`ZAP_API_URL` is a plain var, not a secret: `https://zap.cireweddings.com`, from `cireProductionApis()` in `cire/infra/src/declaration.ts` and its mirror in `cire/api/wrangler.toml` `[env.production.vars]`.
+
+`publicKeyJwk` is the public JWK's JSON as one string, its quotes escaped, and not the base64 that §1.2's command prints. `$INTERNAL_SERVICE_SECRET` is zap-api's value. Use the public JWK kept when the §6.2 key was made. If nobody kept it, make a new key (§6.2, A new key), store its private half and `kid`, and register its public half with osn-api and then here:
 
 ```bash
-node -e "const {subtle}=globalThis.crypto; subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']).then(async k=>{const {exportJWK}=await import('jose');console.log('private:',btoa(JSON.stringify(await exportJWK(k.privateKey))));console.log('public:',btoa(JSON.stringify(await exportJWK(k.publicKey))))})"
-```
-
-Store the private key as a cire-api Worker secret and record the public key + kid:
-
-```bash
-# From cire/api/
-bunx wrangler secret put CIRE_ZAP_ARC_PRIVATE_KEY --env production
-bunx wrangler secret put CIRE_ZAP_ARC_KEY_ID      --env production   # the "kid" value
-# NOTE: ZAP_API_URL is NOT a secret — it is set as a plaintext var in
-# cire/api/wrangler.toml [env.production.vars] = "https://zap.cireweddings.com".
-# No `wrangler secret put ZAP_API_URL` needed.
-```
-
-Then register the public half with zap-api (mirrors §6.2 for osn-api):
-
-```bash
-curl -X POST "$ZAP_API_URL/internal/register-service" \
+curl -X POST "https://zap.cireweddings.com/internal/register-service" \
   -H "Authorization: Bearer $INTERNAL_SERVICE_SECRET" \
   -H "Content-Type: application/json" \
-  -d '{"serviceId":"cire-api","keyId":"<CIRE_ZAP_ARC_KEY_ID>","publicKeyJwk":"<public JWK string>","allowedScopes":"chat:c2b"}'
+  -d '{"serviceId":"cire-api","keyId":"<CIRE_API_ARC_KEY_ID>","publicKeyJwk":"<public JWK string>","allowedScopes":"chat:c2b"}'
 ```
 
-(`POST /internal/register-service` returns 501 if `INTERNAL_SERVICE_SECRET` is unset on zap-api, 401 on a bad bearer. The registration is an upsert — safe to re-run.) Until this step runs per environment, cire-api's `/api/organiser/weddings/:id/enquiries` and vendor-enquiry flows return 503, because the zap-api bridge fails soft when the ARC key is absent.
+(`POST /internal/register-service` returns 501 if `INTERNAL_SERVICE_SECRET` is unset on zap-api, 401 on a bad bearer. The registration is an upsert — safe to re-run.) Until this step runs, no enquiry opens a chat: a couple's new enquiry still answers 201 and is kept for the daily hand-off ([[cire-vendors#How a chat opens]]), and reading a thread that has a chat, or replying or quoting in it, answers 503 `vendor_chat_unavailable`.
 
 ### 9.4 Apply zap-db-prod migrations
 

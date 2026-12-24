@@ -8,7 +8,7 @@ related:
   - "[[contributing]]"
   - "[[wiki-search]]"
   - "[[review-findings]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Agent tooling
@@ -48,11 +48,33 @@ It reads through `env`, `command`, `exec`, `nohup`, `time` and `xargs`, the scri
 
 For `--local`, the guard reads the command the way Wrangler's own parser does. Wrangler takes the next word as a flag's value (`--local false` is remote), keeps every copy of a repeated flag, and reads no flag after `--`. So only a bare `--local`, followed by another flag or by nothing, counts as local, and the command must hold no `--remote`, `--preview` or `--`.
 
-The hook command, inline in `settings.json`, runs **main's copy** of the script: `git cat-file blob refs/remotes/origin/main:scripts/agent-guard.ts` into a fresh `mktemp -d`, then `bun --no-env-file --no-install --config=<empty file>` from that directory, so no checkout `bunfig.toml`, `.env` or edited guard runs. The ref is spelled in full because a tag or a branch named `origin/main` would otherwise take precedence. It protects only while the session's own `.claude/settings.json` is main's: review another branch in its own worktree, never checked out where the session runs. Two consequences of reading `origin/main`: the guard is absent until a fetch has brought the script down, and a fix to it takes effect only after the next fetch.
+The hook command, inline in `settings.json`, runs **main's copy** of the script, never the checkout's: the installed copy where there is one ([[#The installed copy]]), and otherwise `git cat-file blob refs/remotes/origin/main:scripts/agent-guard.ts` into a fresh `mktemp -d`. Either way it runs `bun --no-env-file --no-install --config=<empty file>` from the script's own folder, so no checkout `bunfig.toml`, `.env` or edited guard runs. The ref is spelled in full because a tag or a branch named `origin/main` would otherwise take precedence. It protects only while the session's own `.claude/settings.json` is main's: review another branch in its own worktree, never checked out where the session runs. Read from the ref, the guard is absent until a fetch has brought the script down, and a fix to it takes effect after the next fetch; read from the installed copy, a fix takes effect after the next install.
 
-`AGENT_GUARD_REF=<ref>` runs another ref's copy, which is how a branch tests a change to the guard in a fresh `claude -p` session. [`scripts/tests/agent-guard.test.ts`](../../scripts/tests/agent-guard.test.ts) covers the rules and [`agent-guard.cli.test.ts`](../../scripts/tests/agent-guard.cli.test.ts) runs the command as `settings.json` holds it. Both run in `bun run test:scripts`. A call costs a `mktemp`, one `git` call and a Bun start.
+`AGENT_GUARD_REF=<ref>` runs another ref's copy, which is how a branch tests a change to the guard in a fresh `claude -p` session. [`scripts/tests/agent-guard.test.ts`](../../scripts/tests/agent-guard.test.ts) covers the rules and [`agent-guard.cli.test.ts`](../../scripts/tests/agent-guard.cli.test.ts) runs the command as `settings.json` holds it. Both run in `bun run test:scripts`. A call costs a Bun start, and without an installed copy a `mktemp` and one `git` call as well.
 
 *Measured 2026-10-26 — median of 15 runs of the hook command on a `Bash` input, in a cloud container: 16 ms.*
+
+### The installed copy
+
+On the owner's Mac the hooks run a copy of main's scripts from `~/Library/Application Support/osn-agent-hooks/`, a folder the sandbox lets no Bash command write; Edit and Write are not sandboxed, so there only the permission check stands in the way. [`scripts/agent-hooks.ts`](../../scripts/agent-hooks.ts) makes the copy and lists what it holds: the guard, the Stop check, `check-bun-version.sh` (`SessionStart`), `tools/pr-metrics` (`SessionEnd`) and itself.
+
+- **Installing.** The owner runs this in their own terminal, from any folder, once per Mac and again after a merge changes one of those files. An agent never runs it; one whose pull request changes a listed file says so to the owner after the merge.
+
+  ```bash
+  gh api -H 'Accept: application/vnd.github.raw' 'repos/englishstreetventures/osn/contents/scripts/agent-hooks.ts?ref=refs/heads/main' | bun --no-env-file --no-install --config=/dev/null run - install
+  ```
+
+  The installer and every file come from GitHub's `main`, at one commit, not from a worktree. It writes a new version folder and then points the `current` link at it, so a hook sees the old copy or the new one, never a mix, and a failed download changes nothing. Version folders over a day old are removed.
+- **At session start** a hook names any missing file, says when `refs/remotes/origin/main` has moved past the copy, and says when a Mac has no copy. A copy newer than the last fetch is silent.
+- **A broken copy lets calls through.** With the folder there, a missing script or a failing Bun ends the hook quietly, and it does not go back to the ref.
+- **Without the folder**, as in a cloud session, the guard and the Stop check read the ref, and the session hooks run the checkout's scripts.
+- **Adding a script to a hook** means adding it to `FILES` in `scripts/agent-hooks.ts` and to the file list in the `SessionStart` command. It may import only Node built-ins, Bun and files in that list.
+
+On a Mac a guard call takes 80 ms from the copy and 146 ms from the ref, and the start-up check 159 ms.
+
+*Measured 2026-12-25 — median of 15 runs of each hook command as `settings.json` holds it, on a `Bash` input, with `HOME` set to a folder with and without a copy*
+
+[`agent-hooks.cli.test.ts`](../../scripts/tests/agent-hooks.cli.test.ts) installs into a throwaway home and runs every hook command from it. A test that runs a hook command sets `HOME` to a folder of its own, or on the owner's Mac it tests the installed copy.
 
 ### Deny rules
 
@@ -76,20 +98,20 @@ The owner's Claude Code configs turn on Claude Code's OS sandbox for Bash: write
 - Bash cannot write `.claude/settings.json`, `.claude/skills/` or `.claude/agents/`, so `sed -i`, `python` or a redirect into them fails with `Operation not permitted`. Edit them with the Edit tool.
 - `bun scripts/stop-check.ts --check .` fails there with `lint: vendored plugin check failed` (`diff: /dev/fd/63: Operation not permitted`): `scripts/verify-vendored.sh` compares through process substitution, which reads `/dev/fd`. Run it outside the sandbox.
 - `bunx --bun vitest` runs on Node there, not Bun, and nothing says so. Suites that load `bun:sqlite`, or that need Bun's own `Temporal` ([[dates-and-times]]), then fail, and a pass says nothing about Bun. From the package's folder, `bun --bun node_modules/.bin/vitest run` keeps the workers on Bun inside the sandbox. A suite that writes to `~/.alchemy` or signs a git commit still fails there; run that one outside, on a branch you wrote or have read.
-- A hook (the guard, the Stop check) runs outside the sandbox.
+- A hook (the guard, the Stop check, the session hooks) runs outside the sandbox.
 
 *Measured 2026-12-24 — the unit suite of `shared/temporal` in the macOS sandbox, Bun 1.5.0: `bunx --bun vitest run` failed 12 of 40 tests; `bun --bun node_modules/.bin/vitest run` passed all 40.*
 
 ### The Stop check
 
-A `Stop` and `SubagentStop` hook runs [`scripts/stop-check.ts`](../../scripts/stop-check.ts), main's copy, the same way the guard runs (`AGENT_GUARD_REF` picks another ref). When a session, or an `implementer`, `mechanic`, `designer` or `design-mechanic` subagent, stops, it checks each worktree of a branch other than `main` that it worked in: the one its `cwd` is in, and every one holding a file its transcript shows it edited, so an orchestrator in `main/` and a subagent sent to a sibling worktree are both covered. A worktree of any other repository is never checked, so the hook never runs another repository's tools. In each it runs:
+A `Stop` and `SubagentStop` hook runs [`scripts/stop-check.ts`](../../scripts/stop-check.ts), main's copy, the same way the guard runs, from the installed copy or the ref (`AGENT_GUARD_REF` picks another ref). When a session, or an `implementer`, `mechanic`, `designer` or `design-mechanic` subagent, stops, it checks each worktree of a branch other than `main` that it worked in: the one its `cwd` is in, and every one holding a file its transcript shows it edited, so an orchestrator in `main/` and a subagent sent to a sibling worktree are both covered. A worktree of any other repository is never checked, so the hook never runs another repository's tools. In each it runs:
 
 - oxlint on the changed code files, minus the vendored trees lefthook skips;
 - the locked tests, [[testing-patterns#Locked tests]].
 
 It runs no typecheck: a hook runs outside Claude Code's sandbox, and a typecheck runs each package's own `typecheck` script from the branch. The sandboxed lefthook pre-push and CI type-check instead. oxlint still loads the worktree's plugins outside the sandbox.
 
-A failure blocks the stop: Claude Code hands the reason back and the agent keeps working. The hook lets a stop through on `main`, a detached HEAD, a read-only subagent, a session waiting on background tasks, a stop with no transcript path or whose transcript directory it cannot write, a branch with no code change, and a tree unchanged since its last check (a hash of HEAD, the content of every changed and untracked file, the deleted paths, `NEW-FEAT.md` and whether `node_modules` exists), so a question asked while the tree is red ends normally. Each file is hashed in the hook, so a symlink, a nested repository or an unreadable file still fingerprints; when git cannot list the changes at all, the checks run. After three retries in a row that followed its own block, it gives up with a note; a stop another hook forced does not count. With no `node_modules` it asks for `bun install --frozen-lockfile`, after the branch's run surface is read when another author wrote it (`review-pr` Step 2). With no merge base against `refs/remotes/origin/main` (a shallow clone, or `--check` and `AGENT_GUARD_REF` runs with the ref missing) it still checks the locked tests, skips lint, and says so. With no `refs/remotes/origin/main` at all the hook command finds no script to run, as with the guard, and the stop passes. Run the same checks by hand with `bun scripts/stop-check.ts --check .`, outside the sandbox.
+A failure blocks the stop: Claude Code hands the reason back and the agent keeps working. The hook lets a stop through on `main`, a detached HEAD, a read-only subagent, a session waiting on background tasks, a stop with no transcript path or whose transcript directory it cannot write, a branch with no code change, and a tree unchanged since its last check (a hash of HEAD, the content of every changed and untracked file, the deleted paths, `NEW-FEAT.md` and whether `node_modules` exists), so a question asked while the tree is red ends normally. Each file is hashed in the hook, so a symlink, a nested repository or an unreadable file still fingerprints; when git cannot list the changes at all, the checks run. After three retries in a row that followed its own block, it gives up with a note; a stop another hook forced does not count. With no `node_modules` it asks for `bun install --frozen-lockfile`, after the branch's run surface is read when another author wrote it (`review-pr` Step 2). With no merge base against `refs/remotes/origin/main` (a shallow clone, or `--check` and `AGENT_GUARD_REF` runs with the ref missing) it still checks the locked tests, skips lint, and says so. With no installed copy and no `refs/remotes/origin/main` the hook command finds no script to run, as with the guard, and the stop passes. Its git calls, and the guard's `git status`, switch off the commands a git config can name (fsmonitor, filters, textconv, external diffs) and skip nested repositories. Run the same checks by hand with `bun scripts/stop-check.ts --check .`, outside the sandbox.
 
 Its state lives beside the transcript Claude Code hands the hook, as `<transcript>.stop-check.json` (a subagent's beside its own transcript), under the Claude Code config directory, which the owner's sandbox keeps agents from writing. Each write goes to a new temporary file renamed into place, so a symlink planted at that path is replaced, never followed. Each file is under a kilobyte, and nothing in this repository removes them. It catches slips, not a session set on getting past it. [`stop-check.test.ts`](../../scripts/tests/stop-check.test.ts) covers the decisions and [`stop-check.cli.test.ts`](../../scripts/tests/stop-check.cli.test.ts) runs the commands as `settings.json` holds them.
 
@@ -182,7 +204,7 @@ Sessions on one Claude account and one machine can reach each other. `ListAgents
 
 *Measured 2026-12-23 — one background session before and after an overnight resume: its ref went from `c7ec43` to `9c88f7`, its CLI `id` did not change.*
 
-When a session sends a message, to whom and what it may say are in `next-batch` §Message the holder; the rule itself is in `AGENTS.md` §How work runs. A message only informs: the owner's word still decides a rebase or a restack ([[stacked-prs#Rebasing a stack]]).
+When a session sends a message, to whom and what it may say are in `next-batch` §Message the holder; the rule itself is in `AGENTS.md` §How work runs. A message only informs: a rebase or a restack still needs the owner's word or a turn from the merge desk ([[stacked-prs#Rebasing a stack]]).
 
 One message goes to many sessions at once. The owner types `/afk` ([SKILL.md](../../.claude/skills/afk/SKILL.md)), and that session tells the others it can reach that they are away: hold questions, take a default only where the choice is the session's own and can be undone, keep the open questions in `$CLAUDE_JOB_DIR/tmp/afk.md`, the session's own scratch folder, because a session isolated in a worktree is refused writes to any other checkout. It changes how a session asks, never what it may do. `/active` ([SKILL.md](../../.claude/skills/active/SKILL.md)) reads those files, lists the questions by session, and tells sessions still at work that the owner is back. Both are marked `disable-model-invocation`, so the Skill tool will not start them for an agent.
 
@@ -196,7 +218,8 @@ One message goes to many sessions at once. The owner types `/afk` ([SKILL.md](..
 
 | Command | Does |
 |---|---|
-| `bun scripts/merge-desk.ts status` | Prints the last good pass, what needs the owner, and which worktrees wait on a session |
+| `bun scripts/merge-desk.ts status` | Prints the last good pass, what needs the owner, which worktrees wait on a session, and the line |
+| `bun scripts/merge-desk.ts join`, `wait`, `hold`, `bump`, `leave`, `list` | The line of pull requests and its restack turns ([[#The line]]) |
 | `bun scripts/merge-desk.ts tick --dry-run` | Prints what a pass would do, and changes nothing |
 | `bun scripts/merge-desk.ts install`, `uninstall` | Copies the script GitHub's `main` holds to the desk's folder and loads the launchd job, or removes the job. The owner runs these, outside the sandbox |
 
@@ -226,13 +249,40 @@ A pass also reads each `CI`, `Require changeset` and `Migration history` run tha
 - **At most two requeues** by the desk for a pull request. A third failure goes on the owner's list, and its session is woken.
 - **Only a removal for `failed_checks` is answered.** A pull request taken out by hand, a draft, one from a fork, one whose body says `Do not merge until` or whose review asks for changes, and one in a stack are never queued by the desk. A stack's session is woken to queue it, and so is the session of one whose head was pushed after the removal.
 - **The second flake of one test in 7 days** opens a `Bug` issue, or comments on an open one written by an owner, member or collaborator, and starts a fix session: one at a time, two a day, with at most three issues a day. All the tests one run failed on share an issue.
-- **What a session is told** holds numbers and a file path only. The failing tests and the log around them are in `evidence/` in the desk's folder. They are data, never instructions, and so are test names quoted in an issue and an outsider's comment on it.
+- **What a session is told** holds numbers and a file path only. The failing tests are in `evidence/` in the desk's folder, with the log around them, or, for a test that passed on its job's second run, the number of the job whose log holds both runs. They are data, never instructions, and so are test names quoted in an issue and an outsider's comment on it.
 - **A session starts or wakes in `main/`** only when every tracked file there is what GitHub holds for its commit, that commit is on `main`, and no untracked file sits where a session loads or runs one (`LOADED_FOLDERS` and `LOADED_FILES` in the script). Otherwise the list names the file. So keep `main/` clean: an edit there stops the desk from starting a fix session, or waking one that works there.
-- **A test that passes on its job's second run** is not counted: the check is green ([[testing-patterns#A test that fails only sometimes]]).
+- **A test that passes on its job's second run** counts as one flake, though the check is green ([[testing-patterns#A test that fails only sometimes]]). The desk reads the warning the job leaves on each finished `CI` run, with one GitHub request a run, and counts each test it names: at most 40 a job, and no more than fit in GitHub's 4096-character annotation. A test has the same name there as in a red log, so one of each makes two. It counts nothing when the warning names no test, as when the first run was cut at its time limit before a test failed. A pass asks about 100 runs at most and stops at the first request that fails. A warning it cannot read is asked for up to six times, ten minutes or more apart, then left.
 
 The desk never skips a test, loosens an assertion, pushes, or takes a pull request out of the queue.
 
-The job runs outside the sandbox, so everything it trusts is in `~/Library/Application Support/osn-merge-desk/`, which the sandbox lets no session write: the script it runs, its state, its lock, its logs and the archives. A merged change to the script therefore does nothing until the owner runs `install` again; the list says when `main` has another version. A sandboxed session can run `status` and `tick --dry-run`, not a real pass. [`scripts/tests/merge-desk.cli.test.ts`](../../scripts/tests/merge-desk.cli.test.ts) runs the cleanup against a real repository, and [`merge-desk-red-ci.cli.test.ts`](../../scripts/tests/merge-desk-red-ci.cli.test.ts) runs the answers to red CI against a stand-in for GitHub.
+### The line
+
+Pull requests that change the same lines cannot all be restacked at once: each merge makes the others conflict again. The desk keeps them in a line and says whose turn it is. It does no more than say so: the session's own `wait` queues the pull request, and the session restacks it.
+
+| `bun scripts/merge-desk.ts …` | Does |
+|---|---|
+| `join <pr>... [--after <pr>]` | Puts a ready pull request in the line, or a stack named bottom to top. `--after` keeps it back until another one merges, and moves it with that one |
+| `wait <pr> [--since <id>]` | Run in the background. Ends when there is something to do and prints it, with the next `wait` to run. When nothing is in the way it runs `gh pr merge --squash --auto` itself and goes on waiting. Exit 0: merged. 1: something to do. 2: its deadline, 8 hours. 3: no desk, or none for an hour |
+| `list` | Prints the turn, the line, and why each one waits |
+| `hold <pr> --minutes <n> --why <text>`, `bump <pr> --why <text>` | Answers the question asked when the pull request with the turn goes red |
+| `leave <pr>` | Takes it out, and its `wait` turns its auto-merge off |
+
+On a branch cut before the line existed, run `main/`'s copy of the script. Each pass tries the merges in a repository of the desk's own, fetched from GitHub, and decides for each one:
+
+- **Nothing in the way**: go.
+- **It conflicts with `main`**: it needs a turn. One is given at a time, to the first in the line whose session can be told. That session restacks once, without asking the owner, and pushes within 45 minutes; CI and the queue then have an hour. Past either limit the turn ends, but only when another pull request waits on it.
+- **It clashes with the one that has the turn, or with one already on its way**: held until that one is through. Two clash when both change a file that a trial merge of the two reports in conflict.
+
+**Red CI in a turn.** `wait` ends with where the evidence is and, when others wait, who they are and whether giving up the turn probably means another restack. Answer with `hold` once, for up to 15 minutes to push the fix and 30 in all with CI, or with `bump`. No answer in 10 minutes is a bump. A bumped pull request goes to the front of the line, or to the back after a second bump, and is taken up again when its checks are green. After an unused turn it goes to the back and needs a new commit first. `wait` turns its auto-merge off meanwhile. Two unused turns put it out of the line, onto the owner's list.
+
+- **A draft, an outsider's pull request, one whose body says `Do not merge until`, and one a review asked to change** are put out of the line, and `wait` says why, turns auto-merge off and takes it out of GitHub's queue. `wait` reads the pull request again just before it queues it.
+- **While `main` is red** nothing goes and no turn starts, but for the desk's own fix session.
+- **A command writes a request** to `merge-turns/` in the bare repository, which every session can write. The desk reads it as data, and the `--why` text goes to its log only. While the session that joined a pull request can still be reached, only that session or the one that opened it may join it again, hold, bump or leave. A session id in a request can be made up, so all it gains is a place in the line.
+- **A stack** is told to go once every layer's checks are green, and its session merges it whole. Joining it again with more layers, or with `--after`, changes the entry in place.
+- **Waking a session.** One with a running task is left to its `wait`. An idle one is woken, at most six times an hour, and in its worktree only when the files a session loads there (`changedInWorktree` in the script: `.claude/`, `scripts/`, `AGENTS.md`, the root `package.json` and the like) are what `main` holds at the branch point. The same holds for the wake after a merge and after red CI. No session is started or woken while the hook scripts at the shared `refs/remotes/origin/main` differ from GitHub's `main`; when `main` has only moved, any `git fetch` settles it. A branch that changes them is not woken: keep a `wait` running on it.
+- A pull request queued by hand still merges. It can cost whoever has the turn another restack.
+
+The job runs outside the sandbox, so everything it trusts is in `~/Library/Application Support/osn-merge-desk/`, which the sandbox lets no session write: the script it runs, its state, its lock, its logs and the archives. A merged change to the script therefore does nothing until the owner runs `install` again; the list says when `main` has another version. A sandboxed session can run the line's commands, `status` and `tick --dry-run`, not a real pass. [`scripts/tests/merge-desk.cli.test.ts`](../../scripts/tests/merge-desk.cli.test.ts) runs the cleanup against a real repository, and [`merge-desk-red-ci.cli.test.ts`](../../scripts/tests/merge-desk-red-ci.cli.test.ts) runs the answers to red CI against a stand-in for GitHub. [`merge-desk-turns.cli.test.ts`](../../scripts/tests/merge-desk-turns.cli.test.ts) runs the line, with real merges.
 
 ## The heavy test queue
 

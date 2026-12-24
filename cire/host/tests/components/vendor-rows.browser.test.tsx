@@ -11,7 +11,7 @@ vi.mock("@shared/rp-auth/solid", () => ({
 import EnquiryInbox from "../../src/components/EnquiryInbox";
 import VendorsView from "../../src/components/VendorsView";
 import type { EnquiryListItem } from "../../src/lib/enquiries-store";
-import { setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
+import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
 
 const NAME = "Unbrokenvendornamethatrunsonandonwithoutasinglespaceinitatall";
 const QUOTE = 9_000_000_000_000;
@@ -32,6 +32,7 @@ const VENDOR = {
   sortOrder: 0,
   createdAt: AT,
   updatedAt: AT,
+  inviteEmail: `${NAME}@example.com`,
 } as VendorRow;
 
 const ENQUIRY: EnquiryListItem = {
@@ -44,6 +45,7 @@ const ENQUIRY: EnquiryListItem = {
   emailCarriesAddress: false,
   emailed: false,
   emailFailed: false,
+  emailedUnclaimed: false,
   status: "quoted",
   createdBy: "p_organiser",
   quotedMinor: QUOTE,
@@ -68,7 +70,10 @@ function overhang(row: HTMLElement) {
 
 const HELD = { past: [], row: 0, name: 0 };
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  __resetVendorsCache();
+});
 
 describe("a vendor's long name and large quote", () => {
   for (const width of [320, 390]) {

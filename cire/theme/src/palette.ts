@@ -181,11 +181,6 @@ export const FONT_CHOICES = [
 ] as const;
 export type FontChoice = (typeof FONT_CHOICES)[number];
 
-/** Every stack key is a valid choice, and every non-default choice has a stack. */
-export function fontChoiceHasStack(choice: FontChoice): boolean {
-  return choice === "default" || Object.hasOwn(FONT_STACKS, choice);
-}
-
 /** Resolve a font-choice key to its CSS stack, or `null` to keep the default. */
 export function fontStack(choice: string | null | undefined): string | null {
   if (!choice || choice === "default") return null;

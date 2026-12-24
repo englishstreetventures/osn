@@ -13,7 +13,9 @@ vi.mock("../../src/lib/enquiries-store", async (importOriginal) => ({
   getEnquiryMessages: read,
   replyToEnquiry: async () => ({
     id: "m_1",
-    senderProfileId: "p-vendor",
+    side: "vendor",
+    mine: true,
+    senderName: null,
     body: "Hello",
     createdAt: Date.now(),
   }),
@@ -43,8 +45,9 @@ const open = () =>
     <div class="page-frame py-8">
       <VendorEnquiryThread
         enquiryId="enq_1"
+        routing="thread"
+        emailed={false}
         currency="AUD"
-        ownProfileId="p-vendor"
         onBack={() => {}}
       />
     </div>

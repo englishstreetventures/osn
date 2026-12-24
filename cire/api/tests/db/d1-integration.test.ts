@@ -83,6 +83,7 @@ import { DDL } from "../../src/db/setup";
 import { CHECKLIST_TEMPLATES } from "../../src/lib/checklist-templates";
 import { decodeEnquiryCursor, type EnquiryCursor } from "../../src/lib/enquiry-page";
 import { guestLinkKeysFor } from "../../src/lib/guest-comms-links";
+import { rsvpBasisKeyFor } from "../../src/lib/rsvp-basis";
 import { isDirectoryDuplicate } from "../../src/routes/vendor-directory";
 import type { ImportPlan } from "../../src/schemas/import";
 import { INVITE_IMAGE_SLOTS } from "../../src/schemas/invite";
@@ -92,7 +93,7 @@ import { MAX_LAYOUT_ROWS_PER_DAY, MAX_PLANS_PER_EVENT } from "../../src/schemas/
 import { accountErasureService } from "../../src/services/account-erasure";
 import { AccountLinkConflict, accountLinkService } from "../../src/services/account-link";
 import { type AssetsBucket, assetReconcileService } from "../../src/services/asset-reconcile";
-import { createPurchaseClient } from "../../src/services/billing";
+import { createBillingClient, createPurchaseClient } from "../../src/services/billing";
 import { budgetService } from "../../src/services/budget";
 import {
   ChangeConflict,
@@ -102,6 +103,7 @@ import {
 } from "../../src/services/changes";
 import { captureBeforeImage } from "../../src/services/checkpoint";
 import { type AccountLinkGate, claimService } from "../../src/services/claim";
+import { claimReviewService } from "../../src/services/claim-review";
 import {
   holdWedding,
   placeWeddingHolds,
@@ -112,6 +114,8 @@ import {
   ClaimInvalid,
   createDirectoryService,
   OrgAlreadyHasListing,
+  VendorAlreadyHasListing,
+  VendorNotInvitable,
 } from "../../src/services/directory";
 import {
   addressKey,
@@ -130,6 +134,7 @@ import { inviteService, SLOT_COLUMNS } from "../../src/services/invite";
 import { FaqLimitReached, inviteFaqService } from "../../src/services/invite-faq";
 import { maintenanceSweeps } from "../../src/services/maintenance-sweeps";
 import { markSharedService } from "../../src/services/mark-shared";
+import { organiserRsvpService } from "../../src/services/organiser-rsvp";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import { plusOneService } from "../../src/services/plus-one";
 import { createR2Stub, R2Service } from "../../src/services/r2-imports";
@@ -137,6 +142,7 @@ import { RECONCILE_GRACE_MS } from "../../src/services/r2-reconcile";
 import { spendRealtimeSubscribe } from "../../src/services/realtime";
 import { regenerateCodeService } from "../../src/services/regenerate-code";
 import {
+  householdClaimsQuery,
   registryGuestService,
   registryService,
   SettingsChanged,
@@ -186,22 +192,25 @@ import { unlockCodeService } from "../../src/services/unlock-codes";
 import { createPurchaseSettler } from "../../src/services/upgrade-settle";
 import { createUpgradeShop } from "../../src/services/upgrade-shop";
 import { saveVendorCalendar } from "../../src/services/vendor-availability";
-import { vendorsService } from "../../src/services/vendors";
+import { VendorNotInWedding, vendorsService } from "../../src/services/vendors";
 import { weddingLifecycleService } from "../../src/services/wedding-lifecycle";
 import {
   CurrencyLockedByCashGifts,
   weddingSettingsService,
 } from "../../src/services/wedding-settings";
+import { ZapChatRejected } from "../../src/services/zap-bridge";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { ddlStatements } from "../test-helpers/ddl-statements";
 import { fakeKeyedEmail } from "../test-helpers/fake-keyed-email";
+import { fakeZapChats } from "../test-helpers/fake-zap";
 import {
   fullWeddingKeys,
   fullWeddingStatements,
   WEDDING_CHILD_TABLES,
 } from "../test-helpers/full-wedding";
 import { instantOf } from "../test-helpers/instant";
+import { everyoneHasAProfile } from "../test-helpers/profiles";
 import { ownerSeat } from "../test-helpers/wedding";
 
 /* eslint-disable no-await-in-loop */
@@ -396,23 +405,28 @@ function importPlan(parts: Partial<ImportPlan>): ImportPlan {
   };
 }
 
-function namingBeforeFirstBatch(inviters: readonly string[]): Db {
-  let named = false;
+function beforeFirstBatch(write: () => Promise<unknown>): Db {
+  let written = false;
   return createD1Db({
     prepare: (query) => d1.prepare(query),
     batch: async (statements) => {
-      if (!named) {
-        named = true;
-        for (const inviter of inviters) {
-          await run(
-            plusOneService.save(FAMILY_ID, inviter, { firstName: `Plus ${inviter}`, lastName: "" }),
-          );
-        }
+      if (!written) {
+        written = true;
+        await write();
       }
       return d1.batch(statements);
     },
   });
 }
+
+const namingBeforeFirstBatch = (inviters: readonly string[]): Db =>
+  beforeFirstBatch(async () => {
+    for (const inviter of inviters) {
+      await run(
+        plusOneService.save(FAMILY_ID, inviter, { firstName: `Plus ${inviter}`, lastName: "" }),
+      );
+    }
+  });
 
 beforeAll(async () => {
   mf = new Miniflare({
@@ -782,6 +796,16 @@ describe("cire/api over real D1 (Miniflare)", () => {
     "a change whose claim was taken from it rolls back its final batch on D1",
     async () => {
       const claim = await run(claimChanges(BOOTSTRAP_WEDDING_ID, "0"));
+      const change = { id: "imp_kept", status: "preview" } as const;
+      await db.insert(imports).values({
+        ...change,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        uploadedAt: 1_000,
+        format: "csv",
+        eventsR2Key: "k",
+        guestsR2Key: "k",
+        summary: "{}",
+      });
       await db
         .update(weddings)
         .set({ changeClaim: "someone-else" })
@@ -803,7 +827,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
 
       const failure = await run(
         Effect.flip(
-          applyImport("imp_lost", plan, BOOTSTRAP_WEDDING_ID, [commitClaimStatement(db, claim)]),
+          applyImport("imp_lost", plan, BOOTSTRAP_WEDDING_ID, [
+            commitClaimStatement(db, claim, change),
+          ]),
         ),
       );
       expect(failure._tag).toBe("ImportError");
@@ -818,8 +844,13 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .update(weddings)
         .set({ changeClaim: claim.token })
         .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID));
+      const goneRow = commitClaimStatement(db, claim, { id: "imp_gone", status: "preview" });
+      await run(Effect.flip(applyImport("imp_gone", plan, BOOTSTRAP_WEDDING_ID, [goneRow])));
+      expect(await db.select().from(families).where(eq(families.id, "fam_lost"))).toHaveLength(0);
       await run(
-        applyImport("imp_kept", plan, BOOTSTRAP_WEDDING_ID, [commitClaimStatement(db, claim)]),
+        applyImport("imp_kept", plan, BOOTSTRAP_WEDDING_ID, [
+          commitClaimStatement(db, claim, change),
+        ]),
       );
       expect(await db.select().from(families).where(eq(families.id, "fam_lost"))).toHaveLength(1);
       expect(await run(headRevision(BOOTSTRAP_WEDDING_ID))).toBe("1");
@@ -2243,38 +2274,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it(
-    "tasks.reorder commits its per-row updates over the D1 batch path",
-    async () => {
-      const created: string[] = [];
-      for (const title of ["first", "second", "third"]) {
-        const dto = await run(
-          tasksService.create({
-            weddingId: BOOTSTRAP_WEDDING_ID,
-            title,
-            timeframeBucket: "12m",
-            notes: null,
-            dueAt: null,
-          }),
-        );
-        created.push(dto.id);
-      }
-
-      const reversed = created.toReversed();
-      const moved = await run(tasksService.reorder(BOOTSTRAP_WEDDING_ID, "12m", reversed));
-
-      const rows = await db
-        .select({ id: tasks.id })
-        .from(tasks)
-        .where(eq(tasks.weddingId, BOOTSTRAP_WEDDING_ID))
-        .orderBy(asc(tasks.sortOrder));
-      expect(rows.map((r) => r.id)).toEqual(reversed);
-      expect(moved).toBeGreaterThan(0);
-      expect(await run(tasksService.reorder(BOOTSTRAP_WEDDING_ID, "12m", reversed))).toBe(0);
-    },
-    MF_TIMEOUT_MS,
-  );
-
-  it(
     "gift export reads both tables in one union and prints every cell in place",
     async () => {
       const at = (minutes: number) => new Date(Date.UTC(2026, 7, 20, 10, minutes, 0));
@@ -2452,6 +2451,23 @@ describe("cire/api over real D1 (Miniflare)", () => {
       );
       expect(view.items.map((i) => i.id)).toEqual(["ritem_d1_pan"]);
       expect(view.funds.map((f) => f.id)).toEqual(["ritem_d1_fund"]);
+      const summary = (takesPayments: boolean) =>
+        run(registryGuestService.guestSummary({ slug: "w", familyId: FAMILY_ID, takesPayments }));
+      const intro = "We are saving for a trip to Kyoto.";
+      await db
+        .insert(weddingInviteCustomisations)
+        .values({ weddingId: BOOTSTRAP_WEDDING_ID, registryBody: intro, updatedAt: now })
+        .onConflictDoUpdate({
+          target: weddingInviteCustomisations.weddingId,
+          set: { registryBody: intro },
+        });
+      expect(await summary(true)).toEqual({
+        headline: null,
+        message: null,
+        intro,
+        previewImageNames: ["registry-d1-fund"],
+      });
+      expect((await summary(false)).previewImageNames).toEqual([]);
       expect(
         (
           await run(
@@ -2531,7 +2547,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it(
-    "guest registry: the host preview household reads the list and every write refuses it, on D1",
+    "guest registry: the host preview household reads the list, its claims by index, and every write refuses it, on D1",
     async () => {
       const now = new Date();
       const HOST = "fam_d1_host";
@@ -2621,6 +2637,15 @@ describe("cire/api over real D1 (Miniflare)", () => {
         ],
         preview: true,
       });
+      const { sql: text, params } = householdClaimsQuery(db, BOOTSTRAP_WEDDING_ID, HOST).toSQL();
+      const plan = await d1
+        .prepare(`EXPLAIN QUERY PLAN ${text}`)
+        .bind(...params)
+        .all<{ detail: string }>();
+      expect(plan.results.map((r) => r.detail)).toEqual([
+        "SEARCH registry_claims USING INDEX registry_claims_family_idx (family_id=?)",
+        "USE TEMP B-TREE FOR ORDER BY",
+      ]);
 
       expect(await failure(claimAs(HOST))).toBe("RegistryPreviewSession");
       expect(await failure(claimAs(HOST, "ritem_held"))).toBe("RegistryPreviewSession");
@@ -3010,6 +3035,287 @@ describe("cire/api over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
+  const batching = (before: () => Promise<void>): Db =>
+    createD1Db({
+      prepare: (query) => d1.prepare(query),
+      batch: async (statements) => {
+        await before();
+        return d1.batch(statements);
+      },
+    });
+  const twoAtTheBatch = () => {
+    const bothReady = Promise.withResolvers<void>();
+    let atBatch = 0;
+    const raced = batching(async () => {
+      atBatch += 1;
+      if (atBatch === 2) bothReady.resolve();
+      await bothReady.promise;
+    });
+    return { raced, reached: () => atBatch };
+  };
+
+  describe("seedFromCrm", () => {
+    const listing = {
+      name: "Seed Florals",
+      description: null,
+      email: "seed@example.com",
+      phone: null,
+      website: null,
+      instagram: null,
+      locationText: null,
+      priceBand: null,
+      priceMinMinor: null,
+      priceMaxMinor: null,
+      categories: ["florals", "venue"],
+    };
+    const addVendor = (id: string) =>
+      db.insert(vendors).values({
+        id,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        name: "Seed Florals",
+        category: "florals",
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
+      });
+    const held = async (email: string) => {
+      const listings = await db
+        .select({ id: directoryVendors.id })
+        .from(directoryVendors)
+        .where(eq(directoryVendors.email, email));
+      const claims = await db
+        .select({ listing: vendorClaims.directoryVendorId })
+        .from(vendorClaims)
+        .where(eq(vendorClaims.email, email));
+      return { listings: listings.map((r) => r.id), claims: claims.map((r) => r.listing) };
+    };
+    const linkOf = async (id: string) =>
+      (
+        await db
+          .select({ listing: vendors.directoryVendorId })
+          .from(vendors)
+          .where(eq(vendors.id, id))
+      )[0]?.listing;
+
+    it("lets one of two requests at once list the vendor", async () => {
+      await addVendor("ven_seed_race");
+      const email = "seed-race@example.com";
+      const { raced, reached } = twoAtTheBatch();
+      const listVendor = () =>
+        Effect.runPromiseExit(
+          createDirectoryService()
+            .seedFromCrm(BOOTSTRAP_WEDDING_ID, "ven_seed_race", { ...listing, email })
+            .pipe(Effect.provideService(DbService, raced)),
+        );
+
+      const exits = await Promise.all([listVendor(), listVendor()]);
+
+      expect(reached()).toBe(2);
+      const won = exits.filter(Exit.isSuccess).map((exit) => exit.value.directoryVendorId);
+      const lost = exits
+        .filter(Exit.isFailure)
+        .map((exit) => Option.getOrUndefined(Cause.findErrorOption(exit.cause)));
+      expect(won).toHaveLength(1);
+      expect(lost).toEqual([expect.any(VendorAlreadyHasListing)]);
+      expect(await linkOf("ven_seed_race")).toBe(won[0]);
+      expect(await held(email)).toEqual({ listings: won, claims: won });
+    });
+
+    it("leaves nothing behind when its last write fails, and can then be asked again", async () => {
+      await addVendor("ven_seed_fails");
+      const email = "seed-fails@example.com";
+      const listVendor = () =>
+        Effect.runPromiseExit(
+          createDirectoryService()
+            .seedFromCrm(BOOTSTRAP_WEDDING_ID, "ven_seed_fails", { ...listing, email })
+            .pipe(Effect.provideService(DbService, db)),
+        );
+      const categoryRows = async () =>
+        (await db.select({ n: count() }).from(directoryVendorCategories))[0]!.n;
+      const categoriesBefore = await categoryRows();
+      await d1
+        .prepare(
+          "CREATE TRIGGER seed_claim_fails BEFORE INSERT ON vendor_claims BEGIN SELECT RAISE(ABORT, 'claim refused'); END",
+        )
+        .run();
+      try {
+        expect(Exit.isFailure(await listVendor())).toBe(true);
+      } finally {
+        await d1.prepare("DROP TRIGGER seed_claim_fails").run();
+      }
+      expect(await linkOf("ven_seed_fails")).toBeNull();
+      expect(await held(email)).toEqual({ listings: [], claims: [] });
+      expect(await categoryRows()).toBe(categoriesBefore);
+
+      const again = await listVendor();
+      if (!Exit.isSuccess(again)) throw new Error("the second try failed");
+      const id = again.value.directoryVendorId;
+      expect(await linkOf("ven_seed_fails")).toBe(id);
+      expect(await held(email)).toEqual({ listings: [id], claims: [id] });
+      expect(await categoryRows()).toBe(categoriesBefore + 2);
+    });
+  });
+
+  describe("inviteAgain", () => {
+    const directory = createDirectoryService();
+    const FIRST = "again-first@example.com";
+    const SECOND = "again-second@example.com";
+    const listed = async (id: string) => {
+      await db.insert(vendors).values({
+        id,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        name: "Again Florals",
+        category: "florals",
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
+      });
+      return run(
+        directory.seedFromCrm(BOOTSTRAP_WEDDING_ID, id, {
+          name: "Again Florals",
+          description: null,
+          email: FIRST,
+          phone: null,
+          website: null,
+          instagram: null,
+          locationText: null,
+          priceBand: null,
+          priceMinMinor: null,
+          priceMaxMinor: null,
+          categories: ["florals"],
+        }),
+      );
+    };
+    const send = (on: Db, id: string, email: string) =>
+      Effect.runPromiseExit(
+        directory
+          .inviteAgain(BOOTSTRAP_WEDDING_ID, id, email)
+          .pipe(Effect.provideService(DbService, on)),
+      );
+    const errorOf = <A, E>(exit: Exit.Exit<A, E>) =>
+      Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
+    const tokenOf = (exit: Awaited<ReturnType<typeof send>>) => {
+      if (!Exit.isSuccess(exit)) throw new Error("the invite was refused");
+      return new URL(exit.value.claimUrl).searchParams.get("token")!;
+    };
+    const stored = async () => ({
+      listings: await db.select().from(directoryVendors),
+      claims: await db.select().from(vendorClaims).orderBy(asc(vendorClaims.id)),
+    });
+
+    it("gives two sends to one address at once a working link each", async () => {
+      await listed("ven_again_race");
+      const { raced, reached } = twoAtTheBatch();
+
+      const sent = await Promise.all([
+        send(raced, "ven_again_race", SECOND),
+        send(raced, "ven_again_race", SECOND),
+      ]);
+
+      expect(reached()).toBe(2);
+      const previews = await Promise.all(
+        sent.map((exit) => run(directory.getClaimPreview(tokenOf(exit)))),
+      );
+      expect(previews).toEqual([
+        { directoryVendorId: expect.any(String), name: "Again Florals" },
+        { directoryVendorId: expect.any(String), name: "Again Florals" },
+      ]);
+    });
+
+    it("refuses while a claim is between spending its link and holding the listing", async () => {
+      const { claimToken, directoryVendorId } = await listed("ven_again_claimed");
+      const spent = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const held = batching(async () => {
+        spent.resolve();
+        await release.promise;
+      });
+      const claim = Effect.runPromise(
+        directory
+          .consumeClaim(claimToken, "org_again", "usr_again")
+          .pipe(Effect.provideService(DbService, held)),
+      );
+      await spent.promise;
+      const before = await stored();
+      expect(before.claims.map((row) => row.consumedAt)).toEqual([expect.any(Temporal.Instant)]);
+
+      const refused = await send(db, "ven_again_claimed", SECOND);
+
+      expect(errorOf(refused)).toBeInstanceOf(VendorNotInvitable);
+      expect(await stored()).toEqual(before);
+      release.resolve();
+      expect(await claim).toMatchObject({ id: directoryVendorId, awaitingConfirmation: true });
+      expect(errorOf(await send(db, "ven_again_claimed", SECOND))).toBeInstanceOf(
+        VendorNotInvitable,
+      );
+    });
+
+    it("writes nothing for a vendor deleted as it writes", async () => {
+      await listed("ven_again_gone");
+      const before = await stored();
+      const deleting = batching(async () => {
+        await db.delete(vendors).where(eq(vendors.id, "ven_again_gone"));
+      });
+
+      expect(errorOf(await send(deleting, "ven_again_gone", SECOND))).toBeInstanceOf(
+        VendorNotInWedding,
+      );
+      expect(await stored()).toEqual(before);
+    });
+
+    it("keeps the earlier link and address when the new link cannot be stored", async () => {
+      const { claimToken } = await listed("ven_again_fails");
+      const before = await stored();
+      await d1
+        .prepare(
+          "CREATE TRIGGER again_claim_fails BEFORE INSERT ON vendor_claims BEGIN SELECT RAISE(ABORT, 'claim refused'); END",
+        )
+        .run();
+      try {
+        expect(Exit.isFailure(await send(db, "ven_again_fails", SECOND))).toBe(true);
+      } finally {
+        await d1.prepare("DROP TRIGGER again_claim_fails").run();
+      }
+      expect(await stored()).toEqual(before);
+      expect(await run(directory.getClaimPreview(claimToken))).not.toBeNull();
+
+      const again = await send(db, "ven_again_fails", SECOND);
+      expect(await run(directory.getClaimPreview(tokenOf(again)))).not.toBeNull();
+      expect(await run(directory.getClaimPreview(claimToken))).toBeNull();
+    });
+
+    it("past the daily limit, saves a corrected address and stops the old links, and stores no new one", async () => {
+      await listed("ven_again_limit");
+      for (let i = 0; i < 4; i++) await send(db, "ven_again_limit", FIRST);
+      const before = await stored();
+      expect(before.claims).toHaveLength(5);
+
+      expect(errorOf(await send(db, "ven_again_limit", FIRST))).toMatchObject({
+        _tag: "VendorInviteLimitReached",
+        addressChanged: false,
+      });
+      expect(await stored()).toEqual(before);
+
+      expect(errorOf(await send(db, "ven_again_limit", SECOND))).toMatchObject({
+        _tag: "VendorInviteLimitReached",
+        addressChanged: true,
+      });
+      const after = await stored();
+      expect(after.listings.map((row) => row.email)).toEqual([SECOND]);
+      expect(
+        after.claims.map(({ id, email, expiresAt }) => [id, email, expiresAt.epochMilliseconds]),
+      ).toEqual(before.claims.map(({ id }) => [id, FIRST, 0]));
+    });
+
+    it("reads the address an invite can go to beside the vendor", async () => {
+      await listed("ven_again_listed");
+      const read = async () =>
+        (await run(vendorsService.list(BOOTSTRAP_WEDDING_ID))).map((v) => [v.id, v.inviteEmail]);
+      expect(await read()).toEqual([["ven_again_listed", FIRST]]);
+
+      await db.update(directoryVendors).set({ reviewOrgId: "org_again" });
+      expect(await read()).toEqual([["ven_again_listed", null]]);
+    });
+  });
+
   it(
     "consumeClaim burns the token and holds the claim, from the write's RETURNING row",
     async () => {
@@ -3202,6 +3508,93 @@ describe("cire/api over real D1 (Miniflare)", () => {
     expect(await stored()).toEqual(changed.days);
   });
 
+  describe("upsertListingForOrg, one save beside another", () => {
+    const body = (name: string, categories: string[]) => ({
+      name,
+      description: null,
+      email: null,
+      phone: null,
+      website: null,
+      instagram: null,
+      locationText: null,
+      priceBand: null,
+      priceMinMinor: null,
+      priceMaxMinor: null,
+      categories,
+    });
+    const save = (on: Db, org: string, name: string, categories: string[]) =>
+      createDirectoryService()
+        .upsertListingForOrg(org, body(name, categories))
+        .pipe(Effect.provideService(DbService, on));
+    const storedFor = async (org: string) => {
+      const rows = await db
+        .select({ id: directoryVendors.id, name: directoryVendors.name })
+        .from(directoryVendors)
+        .where(eq(directoryVendors.ownerOrgId, org));
+      const categories = await db
+        .select({ category: directoryVendorCategories.category })
+        .from(directoryVendorCategories)
+        .innerJoin(
+          directoryVendors,
+          eq(directoryVendors.id, directoryVendorCategories.directoryVendorId),
+        )
+        .where(eq(directoryVendors.ownerOrgId, org));
+      return { rows, categories: categories.map((r) => r.category).toSorted() };
+    };
+
+    it("makes one listing of an organisation's two first saves at once", async () => {
+      const { raced, reached } = twoAtTheBatch();
+
+      const saved = await Promise.all([
+        Effect.runPromise(save(raced, "org_two_saves", "First", ["florals"])),
+        Effect.runPromise(save(raced, "org_two_saves", "Second", ["florals"])),
+      ]);
+
+      expect(reached()).toBe(2);
+      const { rows, categories } = await storedFor("org_two_saves");
+      expect(rows).toHaveLength(1);
+      expect(saved.map((listing) => listing.id)).toEqual([rows[0]!.id, rows[0]!.id]);
+      expect(categories).toEqual(["florals"]);
+    });
+
+    it("keeps one save's details with that save's categories", async () => {
+      await Effect.runPromise(save(db, "org_whole_save", "Start", ["cake"]));
+      const held = batching(async () => {
+        await Effect.runPromise(save(db, "org_whole_save", "Florist", ["florals"]));
+      });
+
+      await Effect.runPromise(save(held, "org_whole_save", "Venue", ["venue"]));
+
+      const { rows, categories } = await storedFor("org_whole_save");
+      expect({ name: rows[0]!.name, categories }).toEqual({
+        name: "Venue",
+        categories: ["venue"],
+      });
+    });
+
+    it("writes nothing of a save whose categories fail, first save or update", async () => {
+      const { id } = await Effect.runPromise(save(db, "org_failed_save", "Kept", ["venue"]));
+      await d1
+        .prepare(
+          "CREATE TRIGGER fail_listing_category BEFORE INSERT ON directory_vendor_categories BEGIN SELECT RAISE(ABORT, 'boom'); END",
+        )
+        .run();
+      try {
+        const first = await Effect.runPromiseExit(save(db, "org_never_saved", "Never", ["cake"]));
+        const update = await Effect.runPromiseExit(save(db, "org_failed_save", "Never", ["cake"]));
+
+        expect([Exit.isFailure(first), Exit.isFailure(update)]).toEqual([true, true]);
+        expect(await storedFor("org_never_saved")).toEqual({ rows: [], categories: [] });
+        expect(await storedFor("org_failed_save")).toEqual({
+          rows: [{ id, name: "Kept" }],
+          categories: ["venue"],
+        });
+      } finally {
+        await d1.prepare("DROP TRIGGER IF EXISTS fail_listing_category").run();
+      }
+    });
+  });
+
   it(
     "upsertListingForOrg answers an update from the UPDATE's RETURNING row",
     async () => {
@@ -3239,17 +3632,18 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .where(eq(directoryVendorCategories.directoryVendorId, second.id));
       expect(stored.map((r) => r.category).toSorted()).toEqual(second.categories);
 
-      const dup = await Effect.runPromiseExit(
-        directory
-          .upsertListingForOrg("org_upsert", { ...body, categories: ["florals", "florals"] })
-          .pipe(Effect.provideService(DbService, db)),
+      const repeated = await run(
+        directory.upsertListingForOrg("org_upsert", {
+          ...body,
+          categories: ["florals", "cake", "florals"],
+        }),
       );
-      expect(Exit.isFailure(dup)).toBe(true);
+      expect(repeated.categories).toEqual(["cake", "florals"]);
       const after = await db
         .select({ category: directoryVendorCategories.category })
         .from(directoryVendorCategories)
         .where(eq(directoryVendorCategories.directoryVendorId, second.id));
-      expect(after.map((r) => r.category).toSorted()).toEqual(["cake", "venue"]);
+      expect(after.map((r) => r.category).toSorted()).toEqual(["cake", "florals"]);
     },
     MF_TIMEOUT_MS,
   );
@@ -3999,7 +4393,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
 
       const stored = await run(save());
       expect(stored.status).toBe("declined");
-      expect(stored.dietary).toBe("No nuts");
+      expect(stored.dietary).toBe("");
       expect(await status()).toBe("declined");
       expect(
         await db
@@ -6771,7 +7165,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
     const inboxes = createEnquiryService({
       zap: null,
       sendEmail: () => Effect.succeed(true),
-      threadBaseUrl: "https://host.test/enquiries",
+      vendorPortalOrigin: "https://vendor.test",
+      organiserOrigin: "https://host.test",
     });
 
     async function enquiry(id: string, listing: string, weddingId: string, s: number) {
@@ -6845,32 +7240,39 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .from(vendorEnquiries)
         .where(eq(vendorEnquiries.id, "enq_quote"));
       const said: string[] = [];
+      let gone = false;
       const quoting = createEnquiryService({
         zap: {
           provisionC2bChat: async () => ({ chatId: "chat_quote" }),
+          addC2bMember: async () => {},
           sendC2bMessage: async (_chat, message) => {
+            if (gone) throw new ZapChatRejected(404, "zap-api returned 404");
             said.push(message.body);
             return { messageId: "msg_quote", createdAt: 0 };
           },
           listC2bMessages: async () => ({ messages: [] }),
         },
         sendEmail: () => Effect.succeed(true),
-        threadBaseUrl: "https://host.test/enquiries",
+        vendorPortalOrigin: "https://vendor.test",
+        organiserOrigin: "https://host.test",
       });
-      const quote = (amountMinor: number, currency: string) =>
+      const quote = (amountMinor: number, currency: string, read = row!) =>
         run(
           quoting
             .quote({
-              enquiry: row!,
+              enquiry: read,
               senderProfileId: "usr_test",
               amountMinor,
+              seenMinor: read.quotedMinor,
               coupleEmail: null,
               vendorName: "Quoting listing",
               currency,
             })
             .pipe(
-              Effect.map((dto) => dto.status as string),
+              Effect.map((quoted) => quoted.enquiry.status as string),
               Effect.catchTag("QuoteCurrencyChanged", (e) => Effect.succeed(e.currency)),
+              Effect.catchTag("QuoteChanged", (e) => Effect.succeed(e.quotedMinor)),
+              Effect.catchTag("ConversationEnded", (e) => Effect.succeed(e._tag)),
             ),
         );
       const stored = async () => {
@@ -6889,6 +7291,109 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(await quote(50_000, "JPY")).toBe("quoted");
       expect(await stored()).toEqual([50_000, "quoted", 50_000]);
       expect(said).toHaveLength(1);
+
+      expect(await quote(60_000, "JPY")).toBe(50_000);
+      expect(await stored()).toEqual([50_000, "quoted", 50_000]);
+      expect(said).toHaveLength(1);
+
+      gone = true;
+      const [quoted] = await db
+        .select()
+        .from(vendorEnquiries)
+        .where(eq(vendorEnquiries.id, "enq_quote"));
+      await db.update(vendors).set({ quotedMinor: 40_000 }).where(eq(vendors.id, "ven_enq_quote"));
+      expect(await quote(60_000, "JPY", quoted!)).toBe("ConversationEnded");
+      expect(await stored()).toEqual([50_000, "quoted", 40_000]);
+    });
+
+    it("hands waiting enquiries to their chats, reusing the one its claim returns and emailing only about the one it says had no email", async () => {
+      const now = new Date();
+      await db.insert(directoryVendors).values({
+        id: "dv_waiting",
+        ownerOrgId: "org_waiting",
+        name: "Waiting listing",
+        email: "waiting@vendor.test",
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
+      });
+      for (const [id, s] of [
+        ["enq_told", 100],
+        ["enq_untold", 200],
+      ] as const) {
+        await enquiry(id, "dv_waiting", `wed_${id}`, s);
+        await db
+          .update(vendorEnquiries)
+          .set({ pendingBody: `body ${id}` })
+          .where(eq(vendorEnquiries.id, id));
+      }
+      const billing = fakeBillingBinding({
+        check: async () => {
+          await db
+            .update(vendorEnquiries)
+            .set({
+              emailedAt: Temporal.Instant.fromEpochMilliseconds(50_000),
+              handoffChatId: "chat_left",
+            })
+            .where(eq(vendorEnquiries.id, "enq_told"));
+          return {
+            ok: true,
+            allowed: true,
+            reason: "subscription",
+            status: "active",
+            until: null,
+          };
+        },
+      });
+      const zap = fakeZapChats();
+      zap.hold("chat_left", ["usr_test"]);
+      const emailed: SendEmailInput[] = [];
+
+      const swept = await run(
+        claimReviewService.sweep(zap.client, {
+          resolveDisplays: everyoneHasAProfile,
+          gate: {
+            billing: createBillingClient(billing.binding, "https://id.musubi.test"),
+            enforced: true,
+          },
+          vendorMail: {
+            enquiriesUrl: "https://vendor.test/#/enquiries",
+            sendEmail: (msg) =>
+              Effect.sync(() => {
+                emailed.push(msg);
+                return true;
+              }),
+          },
+        }),
+      );
+      expect(swept.handedOff).toBe(2);
+      expect(zap.posted.map((m) => m.body).toSorted()).toEqual([
+        "body enq_told",
+        "body enq_untold",
+      ]);
+      expect(emailed.map((m) => (m.data as { message: string }).message)).toEqual([
+        "body enq_untold",
+      ]);
+      const rows = await db
+        .select({
+          id: vendorEnquiries.id,
+          chat: vendorEnquiries.zapChatId,
+          pendingBody: vendorEnquiries.pendingBody,
+          handoffUntil: vendorEnquiries.handoffUntil,
+          emailedAt: vendorEnquiries.emailedAt,
+        })
+        .from(vendorEnquiries)
+        .where(eq(vendorEnquiries.directoryVendorId, "dv_waiting"))
+        .orderBy(asc(vendorEnquiries.id));
+      const delivered = { chat: expect.any(String), pendingBody: null, handoffUntil: null };
+      expect(rows).toEqual([
+        {
+          ...delivered,
+          id: "enq_told",
+          chat: "chat_left",
+          emailedAt: Temporal.Instant.fromEpochMilliseconds(50_000),
+        },
+        { ...delivered, id: "enq_untold", emailedAt: null },
+      ]);
     });
 
     it(
@@ -8680,6 +9185,140 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
         status: "declined",
         dietaryConsentVersion: path === paths[0] ? GUEST_RSVP_CONSENT.version : null,
       });
+    }
+  });
+
+  it("an organiser's reply refused before its write or inside it, for anything that moved since it was read, deletes and writes nothing", async () => {
+    await seedQuestions();
+    await run(save("rqo_d1_beef"));
+    await db.insert(guests).values({
+      id: "g_d1_sam",
+      familyId: FAMILY_ID,
+      firstName: "Sam",
+      plusOneOfGuestId: GUEST_1,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await db.insert(guestEvents).values({ guestId: "g_d1_sam", eventId: EVENT_A });
+    const key = rsvpBasisKeyFor("oidc-secret")!;
+    const stored = async () => ({
+      person: await db.select().from(rsvpAnswers),
+      household: await db.select().from(rsvpHouseholdAnswers),
+      replies: await db.select().from(rsvps).orderBy(asc(rsvps.guestId)),
+      changes: await db.select().from(rsvpChanges),
+    });
+    const replyOf = (guestId: string) => ({
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      guestId,
+      eventId: EVENT_A,
+    });
+    type Save = Partial<Parameters<typeof organiserRsvpService.record>[0]> & { guestId: string };
+    const record = ({ guestId, ...set }: Save) =>
+      organiserRsvpService.record(
+        {
+          ...replyOf(guestId),
+          actorOsnProfileId: "usr_host",
+          status: "declined",
+          dietary: null,
+          dietaryConsent: false,
+          dietaryAttestation: "",
+          dietaryAttestedName: "",
+          ...set,
+        },
+        key,
+      );
+    const yes = { status: "attending", dietary: { text: "", presets: [] } } as const;
+    const membersSay = (status: "attending" | "declined", guestIds: string[]) =>
+      db
+        .update(rsvps)
+        .set({ status })
+        .where(inArray(rsvps.guestId, jsonEachIn(guestIds)));
+    const turnBus = async () => {
+      const [bus] = await db.select().from(rsvpHouseholdAnswers);
+      await db.update(rsvpHouseholdAnswers).set({ boolValue: !bus!.boolValue });
+    };
+    const turnMeal = async () => {
+      const [meal] = await db.select().from(rsvpAnswers);
+      const optionId = meal!.optionId === "rqo_d1_beef" ? "rqo_d1_fish" : "rqo_d1_beef";
+      await db.update(rsvpAnswers).set({ optionId });
+    };
+    await run(rsvpService.recordReply({ ...reply(GUEST_2), status: "declined" }));
+    const races: [Save, () => Promise<unknown>][] = [
+      [{ guestId: GUEST_1 }, turnMeal],
+      [{ guestId: GUEST_1, ...yes }, turnBus],
+      [{ guestId: GUEST_1 }, () => membersSay("attending", [GUEST_2])],
+      [{ guestId: "g_d1_sam" }, () => membersSay("declined", [GUEST_1, GUEST_2])],
+      [{ guestId: "g_d1_sam", status: "maybe" }, turnBus],
+    ];
+    for (const [race, move] of races) {
+      const { basis, removedBy } = await run(organiserRsvpService.read(replyOf(race.guestId), key));
+      const kinds = race.status === "attending" ? [] : removedBy[race.status ?? "declined"];
+      if (kinds.length > 0) {
+        const before = await stored();
+        const refused = await run(Effect.flip(record({ ...race, basis })));
+        expect(refused).toMatchObject({ _tag: "RemovalUnconfirmed", removes: kinds });
+        expect(await stored()).toEqual(before);
+      }
+      let moved: Awaited<ReturnType<typeof stored>> | undefined;
+      const racing = beforeFirstBatch(async () => {
+        await move();
+        moved = await stored();
+      });
+      const refused = await Effect.runPromise(
+        Effect.flip(record({ ...race, basis, confirmedRemoval: kinds })).pipe(
+          Effect.provideService(DbService, racing),
+        ),
+      );
+      expect(refused._tag).toBe("ReplyChanged");
+      expect(moved).toBeDefined();
+      expect(await stored()).toEqual(moved!);
+    }
+    const { basis, removedBy } = await run(organiserRsvpService.read(replyOf("g_d1_sam"), key));
+    expect(removedBy.maybe).toEqual(["household_answers"]);
+    const taken = { guestId: "g_d1_sam", status: "maybe", basis } as const;
+    await run(record({ ...taken, confirmedRemoval: removedBy.maybe }));
+    expect((await stored()).household).toEqual([]);
+
+    await membersSay("declined", [GUEST_1, GUEST_2]);
+    const giveBus = () =>
+      db.insert(rsvpHouseholdAnswers).values({
+        questionId: BUS,
+        familyId: FAMILY_ID,
+        eventId: EVENT_A,
+        boolValue: true,
+        answeredBy: "household",
+        updatedAt: Temporal.Now.instant(),
+      });
+    const unnamed: [Save, () => Promise<unknown>][] = [
+      [
+        { guestId: GUEST_2 },
+        () => db.update(rsvps).set({ dietary: "Halal" }).where(eq(rsvps.guestId, GUEST_2)),
+      ],
+      [{ guestId: "g_d1_sam", status: "maybe" }, giveBus],
+      [
+        { guestId: "g_d1_sam", status: "maybe" },
+        async () => {
+          await membersSay("declined", [GUEST_1]);
+          await giveBus();
+        },
+      ],
+    ];
+    for (const [i, [race, move]] of unnamed.entries()) {
+      if (i === 2) {
+        await db.delete(rsvpHouseholdAnswers);
+        await membersSay("attending", [GUEST_1]);
+      }
+      let moved: Awaited<ReturnType<typeof stored>> | undefined;
+      const racing = beforeFirstBatch(async () => {
+        await move();
+        moved = await stored();
+      });
+      const refused = await Effect.runPromise(
+        Effect.flip(record(race)).pipe(Effect.provideService(DbService, racing)),
+      );
+      expect(refused._tag).toBe("ReplyChanged");
+      expect(moved).toBeDefined();
+      expect(await stored()).toEqual(moved!);
     }
   });
 
