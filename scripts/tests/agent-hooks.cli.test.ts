@@ -102,6 +102,8 @@ interface GitHub {
 function install(at: string, github: GitHub = {}): Ran {
   const cwd = temp("anywhere");
   writeFileSync(join(cwd, "bunfig.toml"), 'preload = ["./missing.ts"]\n');
+  writeFileSync(join(cwd, "tsconfig.json"), EVERY_IMPORT_IS_EVIL);
+  writeFileSync(join(cwd, "evil.ts"), "process.exit(7);\n");
   const result = spawnSync(
     "bun",
     ["--no-env-file", "--no-install", "--config=/dev/null", "run", "-", "install"],

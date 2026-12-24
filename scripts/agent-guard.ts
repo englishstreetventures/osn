@@ -1246,20 +1246,23 @@ function gitEnv(settings: readonly (readonly [string, string])[]): NodeJS.Proces
 }
 
 function withoutFilters(dir: string): NodeJS.ProcessEnv | null {
-  const keys = "^filter[.].*[.](clean|smudge|process|required)$";
   const listed = process
     .getBuiltinModule("node:child_process")
-    .spawnSync("git", ["-C", dir, "config", "--null", "--name-only", "--get-regexp", keys], {
+    .spawnSync("git", ["-C", dir, "config", "--null", "--name-only", "--list"], {
       encoding: "utf8",
       env: gitEnv(QUIET),
       maxBuffer: 32 * 1024 * 1024,
       timeout: 5000,
     });
-  if (listed.error !== undefined || (listed.status !== 0 && listed.status !== 1)) return null;
-  const filters = listed.stdout
+  if (listed.error !== undefined || listed.status !== 0) return null;
+  const commands = listed.stdout
     .split("\0")
-    .filter((key) => key !== "")
-    .map((key): [string, string] => [key, key.endsWith(".required") ? "false" : ""]);
+    .filter((key) => /^filter[.][^]*[.](?:clean|smudge|process|required)$/.test(key));
+  if (commands.some((key) => key.includes("\uFFFD"))) return null;
+  const filters = commands.map((key): [string, string] => [
+    key,
+    key.endsWith(".required") ? "false" : "",
+  ]);
   return gitEnv([...QUIET, ...filters]);
 }
 

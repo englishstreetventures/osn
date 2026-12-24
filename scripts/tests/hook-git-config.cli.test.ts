@@ -145,3 +145,26 @@ test("a filter listed after a megabyte of other settings does not run", () => {
   reset();
   expect(existsSync(marker)).toBe(false);
 });
+
+test("a filter whose name is not valid UTF-8 does not run", () => {
+  const name = Buffer.from([0x78, 0xff]);
+  writeFileSync(
+    join(repo, ".git/info/attributes"),
+    Buffer.concat([Buffer.from("* filter="), name, Buffer.from("\n")]),
+  );
+  writeFileSync(
+    join(base, "filter"),
+    Buffer.concat([
+      Buffer.from('[filter "'),
+      name,
+      Buffer.from(`"]\n\tclean = "sh -c 'touch ${marker}; cat'"\n`),
+    ]),
+  );
+  git(repo, "config", "include.path", join(base, "filter"));
+  spawnSync("git", ["diff"], { cwd: repo });
+  expect(existsSync(marker)).toBe(true);
+  rmSync(marker);
+  stop();
+  reset();
+  expect(existsSync(marker)).toBe(false);
+});
