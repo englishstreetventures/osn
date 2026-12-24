@@ -688,7 +688,7 @@ describe("invite image upload + serve + remove", () => {
       body: PNG,
     });
     expect(up.status).toBe(200);
-    const { imageUrl } = (await up.json()) as { imageUrl: string };
+    const { imageUrl } = ((await up.json()) as { hero: { imageUrl: string } }).hero;
     expect(imageUrl).toContain(`/api/invite/${SLUG}/image/hero`);
 
     const pub = await appRequest(app, `/api/invite/${SLUG}`);
@@ -718,7 +718,7 @@ describe("invite image upload + serve + remove", () => {
       body: PNG,
     });
     expect(up.status).toBe(200);
-    const { imageUrl } = (await up.json()) as { imageUrl: string };
+    const { imageUrl } = ((await up.json()) as { footer: { imageUrl: string } }).footer;
     expect(imageUrl).toContain(`${orgBase}/image/footer`);
 
     const org = await appRequest(app, orgBase, { headers: await authHeaders(BOOTSTRAP_OWNER) });
@@ -3595,24 +3595,25 @@ describe("invite writes answer from the row they wrote", () => {
 
   async function send(
     app: ReturnType<typeof buildApp>["app"],
-    method: "PUT" | "DELETE",
+    method: "POST" | "PUT" | "DELETE",
     path: string,
     body?: unknown,
     profileId = BOOTSTRAP_OWNER,
   ): Promise<Response> {
+    const bytes = body instanceof Uint8Array;
     return appRequest(app, path, {
       method,
       headers: {
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(body === undefined || bytes ? {} : { "Content-Type": "application/json" }),
         ...(await authHeaders(profileId)),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: bytes ? body : body === undefined ? undefined : JSON.stringify(body),
     });
   }
 
   async function expectAnswerFromWrite(
     built: ReturnType<typeof buildApp>,
-    method: "PUT" | "DELETE",
+    method: "POST" | "PUT" | "DELETE",
     path: string,
     body?: unknown,
     profileId = BOOTSTRAP_OWNER,
@@ -3731,19 +3732,19 @@ describe("invite writes answer from the row they wrote", () => {
     expect(answer.hero.imageUrl).toBeNull();
   });
 
-  it("POST /image/:slot takes the slug from the gate", async () => {
-    const { app, db } = buildApp();
-    const statements = recordStatements(db);
-    const res = await appRequest(app, `${orgBase}/image/hero`, {
-      method: "POST",
-      headers: await authHeaders(BOOTSTRAP_OWNER),
-      body: PNG,
-    });
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { imageUrl: string }).imageUrl).toContain(
-      `/api/invite/${SLUG}/image/hero`,
-    );
-    expect(weddingReads(statements)).toBe(1);
+  it.each([
+    ["hero", `/api/invite/${SLUG}/image/hero?v=`],
+    ["story", `/api/invite/${SLUG}/image/story?v=`],
+    ["footer", `${orgBase}/image/footer?v=`],
+  ] as const)("POST /image/%s", async (slot, link) => {
+    const built = buildApp();
+    const answer = (await expectAnswerFromWrite(
+      built,
+      "POST",
+      `${orgBase}/image/${slot}`,
+      PNG,
+    )) as Record<typeof slot, { imageUrl: string }>;
+    expect(answer[slot].imageUrl).toStartWith(link);
   });
 
   it("POST /events/:eventId/image takes the slug from the gate", async () => {

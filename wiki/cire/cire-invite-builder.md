@@ -150,7 +150,7 @@ away. The gate is now real:
   `slotRequiresSession` in `cire/api/src/schemas/invite.ts`.
 - The **organiser portal** cannot use that route: it holds a `cire_org_session`,
   not a household session. So every organiser-facing customisation (the
-  `GET /invite` read, the write answers, the upload answer) links the closing
+  `GET /invite` read and the write answers) links the closing
   image at `GET /api/organiser/weddings/:weddingId/invite/image/footer` instead
   (`organiserImagePath` in `cire/api/src/services/invite.ts`). That route sits
   behind `osnAuth()` and `weddingMember()`, the gate of the organiser read that
@@ -965,13 +965,12 @@ CSV-import `R2Bucket` is text-only and is **not** widened in place). Routes:
     browser refuses a PATCH preflight.
   - `POST /invite/image/:slot` → upload an image.
   - `DELETE /invite/image/:slot` → reset slot to default.
-  - The text, theme, design, envelope, visibility, crop and image-delete writes
-    answer with the whole customisation, built from the row the write's
-    `RETURNING` clause hands back — they never read the row again. They leave
-    out `envelopeEntitled`, which no invite write changes; it rides the
-    `GET /invite` alone. The image URLs in it
-    and in the upload answers take the wedding id and slug from
-    `weddingEditor()`, which read them with the caller's role.
+  - The text, theme, design, envelope, visibility, crop, image-upload and
+    image-delete writes answer with the whole customisation, built from the row
+    the write's `RETURNING` clause hands back — they never read the row again.
+    They leave out `envelopeEntitled`, which no invite write changes; it rides
+    the `GET /invite` alone. The image URLs in it take the wedding id and slug
+    from `weddingEditor()`, which read them with the caller's role.
   - Ownership mismatch returns **403, never 401** (a 401 makes `@osn/client`
     `authFetch` discard a valid session). See `[[cire-auth]]`.
 - **Organiser image read** — `GET /api/organiser/weddings/:weddingId/invite/image/:slot`
@@ -1734,10 +1733,10 @@ and the hero's also folds in `heroBlur` (the one theme field that alters the
 served bytes), so a copy, colour or crop save changes neither and guests
 download no image again (transforms are the metered resource, see the root
 `[[free-tier-limits]]`). Image upload, image removal and a `heroBlur` change
-also write the `images_updated_at` column, whose value no read uses. Dirty parts run sequentially (text,
-then theme, then the section switches), mutating the loaded data after each
-success — the API's three-endpoint split is an implementation detail the
-organiser never sees.
+also write the `images_updated_at` column, whose value no read uses. Dirty
+parts run sequentially (text, then theme, then the section switches), mutating
+the loaded data after each success — the API's three-endpoint split is an
+implementation detail the organiser never sees.
 (Before the restructure the builder had separate "Save copy" / "Save theme"
 buttons with the hero sliders saved by the distant theme button — the source
 of a "saved but didn't stick" class of confusion.) A text-half failure stops

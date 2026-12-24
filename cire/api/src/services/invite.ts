@@ -901,8 +901,7 @@ export const inviteService = {
 
   /**
    * Store an uploaded image for a slot and point the row at it, deleting the
-   * superseded object best-effort. Returns the slot's new link for the organiser
-   * portal (`organiserImagePath`).
+   * superseded object best-effort. Answers with the customisation as written.
    */
   setImage(
     weddingId: string,
@@ -910,7 +909,7 @@ export const inviteService = {
     slot: InviteImageSlot,
     bytes: ArrayBuffer,
     contentType: string,
-  ): Effect.Effect<string, AssetR2Error, DbService | AssetsR2Service> {
+  ): Effect.Effect<InviteCustomisation, AssetR2Error, DbService | AssetsR2Service> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const keyColumn = SLOT_COLUMNS[slot].key;
@@ -929,7 +928,7 @@ export const inviteService = {
       const write = cropResetsFor(slot);
       write[keyColumn] = newKey;
 
-      yield* dbQuery(() =>
+      const rows = yield* dbQuery(() =>
         db
           .insert(weddingInviteCustomisations)
           .values({ weddingId, ...write, updatedAt: now, imagesUpdatedAt: now })
@@ -937,7 +936,8 @@ export const inviteService = {
             target: weddingInviteCustomisations.weddingId,
             set: { ...write, updatedAt: now, imagesUpdatedAt: now },
           })
-          .run(),
+          .returning()
+          .all(),
       );
 
       if (existing?.key) {
@@ -950,7 +950,7 @@ export const inviteService = {
 
       yield* Effect.logInfo("invite image uploaded", { weddingId });
       yield* Effect.sync(() => metricInviteAssetUploaded("ok", bytes.byteLength));
-      return organiserImagePath({ id: weddingId, slug }, slot, now.epochMilliseconds.toString());
+      return fromWritten(slug, rows);
     }).pipe(
       Effect.tapError(() => Effect.sync(() => metricInviteAssetUploaded("error"))),
       Effect.withSpan("cire.invite.setImage"),
