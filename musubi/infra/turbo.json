@@ -6,7 +6,8 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/osn/api/src/**",
-        "$TURBO_ROOT$/musubi/ai/src/**"
+        "$TURBO_ROOT$/musubi/ai/src/**",
+        "$TURBO_ROOT$/shared/infra/tests/support/**"
       ]
     },
     "test": {
@@ -40,6 +41,7 @@
         "$TURBO_ROOT$/shared/*/src/**",
         "!$TURBO_ROOT$/shared/billing-worker/**",
         "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts",
+        "$TURBO_ROOT$/scripts/migration-files.ts",
         "$TURBO_ROOT$/shared/infra/tests/support/**",
         "$TURBO_ROOT$/osn/api/src/**",
         "$TURBO_ROOT$/osn/db/src/**",
@@ -50,7 +52,7 @@
         "$TURBO_ROOT$/patches/**",
         "$TURBO_ROOT$/bun.lock"
       ],
-      "outputs": ["e2e-artifacts/k11.json"]
+      "outputs": ["e2e-artifacts/k11.json", "$TURBO_ROOT$/e2e-artifacts/musubi-ai-connect/osn.json"]
     }
   }
 }

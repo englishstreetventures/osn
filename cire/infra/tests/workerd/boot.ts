@@ -6,6 +6,12 @@ import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
 import { PRODUCTION_STAGE_HOSTS, stageHosts, tierSecrets } from "@shared/infra";
 import { Miniflare, Response as MiniflareResponse } from "miniflare";
 
+import {
+  AI_WORKER,
+  aiWorkerOptions,
+  migrateAi,
+  type BuiltAi,
+} from "../../../../musubi/infra/tests/workerd/ai-worker";
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 import { cireDeclaration, cireProductionApis } from "../../src/declaration";
 import { modulesOf, type BuiltWorker } from "./build";
@@ -68,20 +74,46 @@ export interface Booted {
   readonly logs: string[];
 }
 
-/** Boots a built cire-api in Miniflare with every binding and var the declaration gives it and the named secrets; outbound calls answer 502. */
+const AI_CALLER = `
+export default {
+  async fetch(request, env) {
+    const { binding, method, input } = await request.json();
+    return Response.json(await env[binding][method](input));
+  },
+};
+`;
+
+/** The Worker that calls the Musubi AI Worker's two classes for a test: `POST { binding: "CIRE" | "ACCOUNT", method, input }`. */
+export const AI_CALLER_WORKER = "ai-caller";
+
+/** A Musubi AI Worker for cire-api's `AI` to reach, and the secrets a person sets by hand, which the inventory does not list. */
+export interface BesideAi {
+  readonly ai: BuiltAi;
+  readonly extraSecrets: Readonly<Record<string, string>>;
+}
+
+/**
+ * Boots a built cire-api in Miniflare with every binding and var the
+ * declaration gives it and the named secrets; an outbound call answers 502 and
+ * a service binding 503. Given `beside`, the binding the declaration points at
+ * the Musubi AI Worker reaches that one instead, on a migrated database, and
+ * {@link AI_CALLER_WORKER} runs beside them.
+ */
 export async function bootCireApi(
   outdir: string,
   built: BuiltWorker,
   stage: Stage,
   secretNames: readonly string[] = secretNamesOf(stage),
+  beside?: BesideAi,
 ): Promise<Booted> {
   const api = cireApiOf(stage);
-  const secrets = await secretsOf(secretNames);
+  const secrets = { ...(await secretsOf(secretNames)), ...beside?.extraSecrets };
   const bindings = Object.entries(api.bindings);
   const named = (kind: string) => bindings.filter(([, binding]) => binding.kind === kind);
   const [images] = named("images");
   const logs: string[] = [];
-  const mf = new Miniflare({
+  const cireApi = {
+    name: "cire-api",
     modules: modulesOf(outdir, built),
     modulesRoot: outdir,
     compatibilityDate: built.compatibility.date,
@@ -113,14 +145,45 @@ export async function bootCireApi(
       ),
     ),
     serviceBindings: Object.fromEntries(
-      named("service").map(([name]) => [name, () => new MiniflareResponse(null, { status: 503 })]),
+      bindings.flatMap(([name, binding]) =>
+        binding.kind === "service"
+          ? [
+              [
+                name,
+                beside !== undefined && binding.target.worker === "MusubiAi"
+                  ? { name: AI_WORKER, entrypoint: binding.target.entrypoint }
+                  : () => new MiniflareResponse(null, { status: 503 }),
+              ],
+            ]
+          : [],
+      ),
     ),
     outboundService: () => new MiniflareResponse("not served", { status: 502 }),
+  };
+  const mf = new Miniflare({
+    workers:
+      beside === undefined
+        ? [cireApi]
+        : [
+            cireApi,
+            aiWorkerOptions(beside.ai),
+            {
+              name: AI_CALLER_WORKER,
+              modules: true,
+              script: AI_CALLER,
+              compatibilityDate: built.compatibility.date,
+              serviceBindings: {
+                CIRE: { name: AI_WORKER, entrypoint: "CireAi" },
+                ACCOUNT: { name: AI_WORKER, entrypoint: "AiAccount" },
+              },
+            },
+          ],
     handleRuntimeStdio: (stdout: Readable, stderr: Readable) => {
       for (const stream of [stdout, stderr])
         stream.on("data", (chunk: Buffer) => logs.push(String(chunk)));
     },
   });
+  if (beside !== undefined) await migrateAi(mf);
   for (const [name] of named("d1")) {
     const database = await mf.getD1Database(name);
     for (const file of listMigrations(MIGRATIONS)) {
