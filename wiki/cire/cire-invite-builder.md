@@ -900,7 +900,8 @@ CSV-import `R2Bucket` is text-only and is **not** widened in place). Routes:
     `null` when there is none, when the id is not in the `@cire/envelope`
     catalog, or when the wedding may not use premium templates (every envelope
     is premium; [[cire-entitlements]]). That check is inside the read's one
-    statement.
+    statement. Of the gift section's copy it holds the eyebrow and heading; the
+    intro travels only in the signed-in gift reads ([[cire-registry#Guest surface (`@cire/invites`)]]).
   - `POST /api/invite/resolve` with `{ "slug": "…" }` → the same payload, for the
     guest site's fixed-path pages, so the outbound URL names no wedding. Its own
     instance (`createInviteResolveRoutes`), mounted before the CSRF origin guard
