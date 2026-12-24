@@ -16,7 +16,7 @@ vi.mock("../../src/lib/api", async () => {
   };
 });
 
-import { PlanCounts } from "../../src/components/ChangePreview";
+import { DeletionCheck, PlanCounts } from "../../src/components/ChangePreview";
 import ImportPanel from "../../src/components/ImportPanel";
 import { resetImportHelpSeen } from "../../src/lib/import-help";
 
@@ -219,6 +219,17 @@ describe("the diff counts, as laid out", () => {
     },
   );
 
+  it("changes between the two as the box is resized", async () => {
+    const box = shown(900);
+    await expect.poll(() => box.querySelector("table")).not.toBeNull();
+    box.style.width = "326px";
+    await expect.poll(() => box.querySelectorAll("li").length).toBe(4);
+    expect(box.querySelector("table")).toBeNull();
+    box.style.width = "900px";
+    await expect.poll(() => box.querySelector("table")).not.toBeNull();
+    expect(box.querySelector("li")).toBeNull();
+  });
+
   it.each([416, 900])("shows them in a table that does not scroll in a %dpx box", async (width) => {
     const box = shown(width);
     await expect.poll(() => box.querySelector("table")).not.toBeNull();
@@ -229,5 +240,28 @@ describe("the diff counts, as laid out", () => {
     for (const row of box.querySelectorAll("tr")) {
       expect(row.lastElementChild!.getBoundingClientRect().right).toBeLessThanOrEqual(edge + 0.5);
     }
+  });
+});
+
+describe("the sentences of a deletion, as laid out", () => {
+  const sentences = (events: number, households: number) => {
+    render(() => (
+      <DeletionCheck clears={{ events, households }} checked={false} onChange={() => {}} />
+    ));
+    return [...document.querySelectorAll("span")]
+      .filter((span) => span.textContent?.startsWith("This deletes "))
+      .map((span) => {
+        const { top, bottom } = span.getBoundingClientRect();
+        return { top, bottom, above: Number.parseFloat(getComputedStyle(span).marginTop) };
+      });
+  };
+
+  it("stand on lines of their own, a gap apart", () => {
+    const [events, households] = sentences(1, 3);
+    expect(households!.top - events!.bottom).toBeCloseTo(8, 0);
+  });
+
+  it("leave no gap above one that stands alone", () => {
+    expect(sentences(0, 3).map((s) => s.above)).toEqual([0]);
   });
 });

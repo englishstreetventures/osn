@@ -284,3 +284,27 @@ describe("a stored number below zero prints as a number, beside text that keeps 
     expect(settings).toContain("Name,'-1 Wedding");
   });
 });
+
+describe("an amount nobody entered", () => {
+  it("prints an empty cell in the vendors, gift list and settings files", async () => {
+    const db = build();
+    db.insert(vendors)
+      .values({ id: "ven_1", weddingId: W, name: "Bloom", category: "florist", ...instants })
+      .run();
+    db.insert(registryItems)
+      .values({ id: "ritem_1", weddingId: W, title: "Pan", ...instants })
+      .run();
+
+    expect(pick(await run(db, vendorExportService.vendorsCsv(W)), ["Vendor", "Quoted"])).toEqual([
+      { Vendor: "Bloom", Quoted: "" },
+    ]);
+    expect(
+      pick(await run(db, registryExportService.itemsCsv(W)), ["Gift", "Price", "Target"]),
+    ).toEqual([{ Gift: "Pan", Price: "", Target: "" }]);
+    const settings = weddingCsvOf(
+      db.select(WEDDING_SETTINGS_COLUMNS).from(weddings).where(eq(weddings.id, W)).get(),
+    ).split("\r\n");
+    expect(settings).toContain("Guests expected,");
+    expect(settings).toContain("Budget total,");
+  });
+});

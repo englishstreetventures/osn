@@ -212,6 +212,19 @@ describe("an upload that deletes events", () => {
   });
 });
 
+describe("the log of an upload refused for its deletions", () => {
+  it.each([
+    ["events", { eventsCsv: EVENT_ROWS.slice(0, 2).join("\n") }, true, false],
+    ["households", { guestsCsv: ONE_LEFT }, false, true],
+  ])("says whether it deletes events or households: %s", async (_, body, deletes, drops) => {
+    const { post, preview } = await seeded();
+    const { changeId } = await preview(body);
+    const logs = await captureLogs(() => post("apply", { changeId }));
+    expect(logs).toMatch(new RegExp(`clearsEvents\\W+${deletes}`));
+    expect(logs).toMatch(new RegExp(`clearsHouseholds\\W+${drops}`));
+  });
+});
+
 describe("an upload applied as another change lands", () => {
   const ONE_EVENT = EVENT_ROWS.slice(0, 2).join("\n");
 

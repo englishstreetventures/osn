@@ -79,6 +79,13 @@ describe("ImportPanel, telling the organiser what Apply waits for", () => {
     expect(alert.contains(screen.getByRole("checkbox"))).toBe(false);
   });
 
+  it("speaks of households alone when no event goes with them", async () => {
+    await previewed(previewOf({ clears: { events: 0, households: 2 } }));
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Warning: This deletes 2 households, with their guests, RSVPs and invite codes.",
+    );
+  });
+
   it("says beside the button which tick is missing, and drops the line once ticked", async () => {
     await previewed(previewOf());
     expect(describedBy(button("Apply import"))).toBe("Tick the box above first.");
@@ -141,6 +148,18 @@ describe("ImportPanel, while a request is out", () => {
   });
 });
 
+describe("ImportPanel, as the import is applied", () => {
+  it("says so on the button until the answer comes", async () => {
+    await previewed(previewOf({ clears: null }));
+    const answer = held();
+    const apply = button("Apply import");
+    fireEvent.click(apply);
+    await waitFor(() => expect(apply.textContent).toBe("Applying…"));
+    answer(Response.json({ error: "stop here" }, { status: 500 }));
+    await waitFor(() => expect(apply.textContent).toBe("Apply import"));
+  });
+});
+
 describe("ImportPanel, what the preview counts", () => {
   const deleted = () =>
     [...screen.getByText("invitations").closest("tr")!.querySelectorAll("td")].at(-1)!.textContent;
@@ -153,6 +172,11 @@ describe("ImportPanel, what the preview counts", () => {
   it("counts the plan's alone when the API sends no such number", async () => {
     await previewed(previewOf({}, { eventLinkRemoves: [{}, {}] }));
     expect(deleted()).toBe("2");
+  });
+
+  it("warns of no wider scope when the API names none", async () => {
+    await previewed(previewOf({ scope: undefined, clears: null }));
+    expect(screen.queryByText(/covers more than your/)).toBeNull();
   });
 
   it("says once what the sheet leaves alone", async () => {

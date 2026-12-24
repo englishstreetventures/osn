@@ -168,6 +168,16 @@ describe("a stored name that shows nothing", () => {
     expect(nameOf(BOOTSTRAP_WEDDING_ID)).toBe(char(code));
   });
 
+  it.each([
+    ["stored", ` ${char(0x200b)}\n`, char(0x200b)],
+    ["sent", char(0x200b), ` ${char(0x200b)}\n`],
+  ])("is the same name when the %s one has space round it", async (_, stored, sent) => {
+    const { send, nameOf } = withName(stored);
+    const res = await send("PUT", SETTINGS, { displayName: sent, guestCountEstimate: 90 });
+    expect(res.status).toBe(200);
+    expect(nameOf(BOOTSTRAP_WEDDING_ID)).toBe(stored);
+  });
+
   it("gives way to a real name, and to no other that shows nothing", async () => {
     const { db, send, nameOf } = withName(char(0));
     const refused = await send("PUT", SETTINGS, {

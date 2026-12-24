@@ -93,6 +93,11 @@ describe("an upload whose sheet has a header and no rows", () => {
       "guests",
     ],
     [
+      "a guests row that ends before any name",
+      { guestsCsv: `${GUESTS_HEADER},Mehndi\nfam-001` },
+      "guests",
+    ],
+    [
       "a guests header whose event columns match no event",
       { guestsCsv: `${GUESTS_HEADER},Ceremony` },
       "guests",
@@ -139,6 +144,16 @@ describe("an upload whose sheet has a header and no rows", () => {
     const res = await post("preview", { guestsCsv: `${GUESTS_HEADER}\n${row}` });
     expect(res.status).toBe(422);
     expect(await res.json()).toMatchObject({ reason, row: 2 });
+  });
+
+  it("passes over a row that names nobody beside rows that do", async () => {
+    const { db, change } = build();
+    await change({ eventsCsv: EVENTS_CSV });
+    const [header, ...rows] = GUESTS_CSV.split("\n");
+    await change({
+      guestsCsv: [header, "9,,,,yes,yes", rows[0], "9", " , , , ,,", rows[1]].join("\n"),
+    });
+    expect(counts(db)).toEqual(FULL);
   });
 
   it.each([
