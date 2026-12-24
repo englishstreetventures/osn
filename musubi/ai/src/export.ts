@@ -20,7 +20,7 @@ import { batch, type StorageFailed } from "./storage";
 
 const PROFILES_AT_MOST = 100;
 
-const CALLS_A_PAGE = 500;
+const CALLS_A_PAGE = 2_000;
 
 const START = { at: 0, row: 0 };
 

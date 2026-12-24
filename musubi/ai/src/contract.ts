@@ -240,7 +240,7 @@ export type ExportedCall =
     };
 
 /**
- * One page: at most 500 calls, the oldest first, and `next` to send as
+ * One page: at most 2,000 calls, the oldest first, and `next` to send as
  * `after`, null on the last page. Everything but the calls is on the first
  * page alone.
  */
