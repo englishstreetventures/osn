@@ -30,7 +30,6 @@ import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, beforeStatement, jsonBody, setTier } from "../test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
 import { captureSpans } from "../test-helpers/capture-spans";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -67,7 +66,7 @@ function makeFakeZap() {
     },
     async sendC2bMessage(chatId, input) {
       const messageId = `msg_${++msgSeq}`;
-      const createdAt = Date.now();
+      const createdAt = Temporal.Now.instant().epochMilliseconds;
       const arr = messagesByChat.get(chatId) ?? [];
       arr.push({
         id: messageId,
@@ -86,7 +85,7 @@ function makeFakeZap() {
 }
 
 function seedOtherWedding(db: Db) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, {
     id: OTHER_WEDDING_ID,
     slug: "other-wedding",
@@ -132,7 +131,7 @@ function seedOtherWedding(db: Db) {
 }
 
 function seedListings(db: Db) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(directoryVendors)
     .values([
       {
@@ -151,8 +150,8 @@ function seedListings(db: Db) {
         listed: "live",
         leadForwardEmail: "leads@vendor.test",
         claimedByProfileId: VENDOR_PROFILE,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       },
       {
         id: DV_UNCLAIMED,
@@ -170,8 +169,8 @@ function seedListings(db: Db) {
         listed: "live",
         leadForwardEmail: null,
         claimedByProfileId: null,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       },
       {
         id: DV_OTHER,
@@ -189,8 +188,8 @@ function seedListings(db: Db) {
         listed: "live",
         leadForwardEmail: null,
         claimedByProfileId: VENDOR_PROFILE,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       },
     ])
     .run();
@@ -265,20 +264,20 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries", () => {
     const opened = await openClaimed(app);
     expect(opened.status).toBe(201);
 
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(directoryVendors)
       .values({
         id: "dv_foreign",
         ownerOrgId: null,
         name: "Foreign Vendor",
         listed: "live",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.run(
       `INSERT INTO vendors (id, wedding_id, directory_vendor_id, name, category, status, sort_order, created_at, updated_at)
-       VALUES ('ven_foreign', '${OTHER_WEDDING_ID}', 'dv_foreign', 'Foreign', 'florals', 'researching', 0, ${now.getTime()}, ${now.getTime()})`,
+       VALUES ('ven_foreign', '${OTHER_WEDDING_ID}', 'dv_foreign', 'Foreign', 'florals', 'researching', 0, ${now.epochMilliseconds}, ${now.epochMilliseconds})`,
     );
     db.insert(vendorEnquiries)
       .values({
@@ -291,9 +290,9 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries", () => {
         status: "open",
         createdBy: OTHER_OWNER,
         quotedMinor: null,
-        lastMessageAt: instantOf(now),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
 
@@ -366,7 +365,7 @@ function seedInboxRows(db: Db, count: number): string[] {
   const ids: string[] = [];
   for (let n = 0; n < count; n++) {
     const id = `enq_page_${String(n).padStart(3, "0")}`;
-    const at = new Date((1_784_000_000 + n) * 1000);
+    const at = Temporal.Instant.fromEpochMilliseconds((1_784_000_000 + n) * 1000);
     db.insert(vendors)
       .values({
         id: `ven_page_${n}`,
@@ -374,8 +373,8 @@ function seedInboxRows(db: Db, count: number): string[] {
         directoryVendorId: `dv_page_${n}`,
         name: `Vendor ${n}`,
         category: "florals",
-        createdAt: instantOf(at),
-        updatedAt: instantOf(at),
+        createdAt: at,
+        updatedAt: at,
       })
       .run();
     db.insert(vendorEnquiries)
@@ -386,9 +385,9 @@ function seedInboxRows(db: Db, count: number): string[] {
         vendorId: `ven_page_${n}`,
         status: "open",
         createdBy: BOOTSTRAP_OWNER,
-        lastMessageAt: instantOf(at),
-        createdAt: instantOf(at),
-        updatedAt: instantOf(at),
+        lastMessageAt: at,
+        createdAt: at,
+        updatedAt: at,
       })
       .run();
     ids.push(id);
@@ -406,7 +405,7 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries", () => {
         osnProfileId: "usr_viewer_enq",
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "viewer",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const res = await req(app, enquiriesPath, {
@@ -805,7 +804,7 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/messages (reply)
 
 describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => {
   it("returns the buffered pending message for an unprovisioned enquiry", async () => {
-    const began = Math.floor(Date.now() / 1000) * 1000;
+    const began = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000;
     const { app } = buildApp();
     const opened = await req(app, enquiriesPath, {
       method: "POST",
@@ -823,12 +822,14 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
     expect(body.messages).toHaveLength(1);
     expect(body.messages[0]!.body).toBe("the buffered body");
     expect(body.messages[0]!.createdAt).toBeGreaterThanOrEqual(began);
-    expect(body.messages[0]!.createdAt).toBeLessThanOrEqual(Date.now());
+    expect(body.messages[0]!.createdAt).toBeLessThanOrEqual(
+      Temporal.Now.instant().epochMilliseconds,
+    );
   });
 
   it("answers 503 vendor_chat_unavailable for a thread with a chat while no vendor chat is wired", async () => {
     const { app, db } = buildApp({ zap: null });
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(vendors)
       .values({
         id: "ven_chat",
@@ -837,8 +838,8 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
         name: "Claimed Photography",
         category: "photography",
         status: "researching",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(vendorEnquiries)
@@ -850,9 +851,9 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
         zapChatId: "chat_provisioned",
         status: "open",
         createdBy: BOOTSTRAP_OWNER,
-        lastMessageAt: instantOf(now),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     const res = await req(app, `${enquiriesPath}/enq_chat/messages`, {
@@ -864,10 +865,10 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
 
   it("returns 404 for another wedding's enquiry (cross-tenant)", async () => {
     const { app, db } = buildApp();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.run(
       `INSERT INTO vendors (id, wedding_id, directory_vendor_id, name, category, status, sort_order, created_at, updated_at)
-       VALUES ('ven_x', '${OTHER_WEDDING_ID}', '${DV_OTHER}', 'Other', 'photography', 'researching', 0, ${now.getTime()}, ${now.getTime()})`,
+       VALUES ('ven_x', '${OTHER_WEDDING_ID}', '${DV_OTHER}', 'Other', 'photography', 'researching', 0, ${now.epochMilliseconds}, ${now.epochMilliseconds})`,
     );
     db.insert(vendorEnquiries)
       .values({
@@ -880,9 +881,9 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
         status: "open",
         createdBy: OTHER_OWNER,
         quotedMinor: null,
-        lastMessageAt: instantOf(now),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
 
@@ -939,10 +940,10 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/add-to-budget", 
 
   it("returns 404 for another wedding's enquiry (cross-tenant)", async () => {
     const { app, db } = buildApp();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.run(
       `INSERT INTO vendors (id, wedding_id, directory_vendor_id, name, category, status, sort_order, created_at, updated_at)
-       VALUES ('ven_y', '${OTHER_WEDDING_ID}', '${DV_OTHER}', 'Other', 'photography', 'researching', 0, ${now.getTime()}, ${now.getTime()})`,
+       VALUES ('ven_y', '${OTHER_WEDDING_ID}', '${DV_OTHER}', 'Other', 'photography', 'researching', 0, ${now.epochMilliseconds}, ${now.epochMilliseconds})`,
     );
     db.insert(vendorEnquiries)
       .values({
@@ -955,9 +956,9 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/add-to-budget", 
         status: "quoted",
         createdBy: OTHER_OWNER,
         quotedMinor: 100_000,
-        lastMessageAt: instantOf(now),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     const res = await req(app, `${enquiriesPath}/enq_y/add-to-budget`, {
@@ -1169,7 +1170,7 @@ describe("POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/r
         osnProfileId: "usr_detail_viewer",
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "viewer",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const viewer = await reach(roles.app, DV_CLAIMED, { profileId: "usr_detail_viewer" });
@@ -1349,7 +1350,7 @@ describe("Crimson tier gate", () => {
         osnProfileId: "usr_viewer_unentitled",
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "viewer",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const res = await req(app, enquiriesPath, {

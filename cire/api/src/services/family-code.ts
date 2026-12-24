@@ -1,3 +1,5 @@
+import { Temporal } from "@shared/temporal";
+
 import { WORDLIST } from "../data/pleasant-wordlist";
 
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -67,13 +69,16 @@ function groupHash(hash: string): string {
  * the database took its codes, which a replay after a restore reads them for.
  */
 export const codeChangeTime = (
-  households: ReadonlyArray<{ readonly codeChangedAt: Date | null; readonly createdAt: Date }>,
-): Date =>
-  new Date(
+  households: ReadonlyArray<{
+    readonly codeChangedAt: Temporal.Instant | null;
+    readonly createdAt: Temporal.Instant;
+  }>,
+): Temporal.Instant =>
+  Temporal.Instant.fromEpochMilliseconds(
     households.reduce(
       (latest, { codeChangedAt, createdAt }) =>
-        Math.max(latest, (codeChangedAt ?? createdAt).getTime() + 1_000),
-      Date.now(),
+        Math.max(latest, (codeChangedAt ?? createdAt).epochMilliseconds + 1_000),
+      Temporal.Now.instant().epochMilliseconds,
     ),
   );
 

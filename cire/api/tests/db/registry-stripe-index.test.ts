@@ -1,13 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, registrySettings, weddingHosts, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { registryService } from "../../src/services/registry";
-import { instantOf } from "../test-helpers/instant";
 import { ownerSeat } from "../test-helpers/wedding";
 
 interface Captured {
@@ -63,7 +63,7 @@ const SHARED = "acct_index_shared";
 function seeded(): TestDb {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(weddings)
     .values({
       id: SOURCE,
@@ -84,8 +84,8 @@ function seeded(): TestDb {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   return db;

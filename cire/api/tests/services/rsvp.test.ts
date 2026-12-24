@@ -37,7 +37,6 @@ import type { AnswerWrites } from "../../src/services/rsvp-answers";
 import { pairKey } from "../../src/services/rsvp-changes";
 import { TestDbLayer } from "../db/test-layer";
 import { effWith, setTier } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 
@@ -138,7 +137,7 @@ describe("rsvpService.recordReply", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const priya = yield* lookupGuest("Ada");
-        const before = Math.floor(Date.now() / 1000) * 1000;
+        const before = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000;
         yield* rsvpService.recordReply({
           guestId: priya.id,
           eventId: RECEPTION_ID,
@@ -482,14 +481,14 @@ describe("the consent record of a reply that holds answers", () => {
     const db = createDb(":memory:");
     seedDb(db);
     const bo = guestNamed(db, "Bo");
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const question = {
       weddingId: BOOTSTRAP_WEDDING_ID,
       kind: "text",
       scope,
       prompt: "A song?",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     } as const;
     db.insert(rsvpQuestions)
       .values([
@@ -512,7 +511,7 @@ describe("the consent record of a reply that holds answers", () => {
       questionId: "rq_consent",
       eventId: RECEPTION_ID,
       textValue: "ABBA",
-      updatedAt: instantOf(now),
+      updatedAt: now,
     };
     const hold = (at: { questionId?: string; eventId?: string } = {}) =>
       scope === "person"
@@ -646,11 +645,11 @@ describe("an answer whose checks fail inside the write", () => {
     seedDb(db);
     setTier(db, BOOTSTRAP_WEDDING_ID, "gold");
     const bo = guestNamed(db, "Bo");
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const question = {
       weddingId: BOOTSTRAP_WEDDING_ID,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
       prompt: "?",
     };
     db.insert(rsvpQuestions)
@@ -665,7 +664,7 @@ describe("an answer whose checks fail inside the write", () => {
         questionId: "rq_meal",
         label: "Beef",
         sortOrder: 0,
-        createdAt: instantOf(now),
+        createdAt: now,
       })
       .run();
     const rev = db.select({ rev: rsvpQuestions.rev }).from(rsvpQuestions).get()!.rev;
@@ -767,9 +766,9 @@ describe("an answer whose checks fail inside the write", () => {
             guestId: boId,
             eventId: HINDU_ID,
             status: "attending",
-            dietaryConsentAt: instantOf(new Date()),
+            dietaryConsentAt: Temporal.Now.instant(),
             dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
-            createdAt: instantOf(new Date()),
+            createdAt: Temporal.Now.instant(),
           })
           .run(),
     },

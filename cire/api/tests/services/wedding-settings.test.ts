@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, registrySettings, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Exit } from "effect";
 
@@ -11,7 +12,6 @@ import {
   WeddingNotFound,
   weddingSettingsService,
 } from "../../src/services/wedding-settings";
-import { instantOf } from "../test-helpers/instant";
 
 const AUTHOR = "usr_dev_bootstrap_owner";
 
@@ -26,7 +26,7 @@ function moneyGifts(
   db: Db0,
   over: { on?: boolean; settles?: string | null; accountId?: string | null } = {},
 ) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(registrySettings)
     .values({
       weddingId: BOOTSTRAP_WEDDING_ID,
@@ -35,8 +35,8 @@ function moneyGifts(
       stripeAccountId: over.accountId === undefined ? "acct_couple" : over.accountId,
       stripeChargesEnabled: true,
       stripeDefaultCurrency: over.settles === undefined ? "AUD" : over.settles,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
 }

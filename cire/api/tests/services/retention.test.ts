@@ -25,6 +25,7 @@ import {
   weddingHosts,
 } from "@cire/db";
 import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { eq, sql as rawSql } from "drizzle-orm";
 import { Deferred, Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -55,9 +56,17 @@ import { weddingsService } from "../../src/services/weddings";
 import { TestDbLayer } from "../db/test-layer";
 import { effWith, failStatements, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
+
+const countedYearsFrom = (at: Temporal.Instant, years: number): Temporal.Instant => {
+  const day = at.toZonedDateTimeISO("UTC");
+  return day
+    .with({ day: 1 })
+    .add({ years })
+    .add({ days: day.day - 1 })
+    .toInstant();
+};
 
 const withDb = effWith(TestDbLayer);
 
@@ -111,7 +120,7 @@ function makeWedding(opts: {
 > {
   return Effect.gen(function* () {
     const db = yield* DbService;
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const weddingId = `wed_${crypto.randomUUID()}`;
     const familyId = crypto.randomUUID();
     const guestId = crypto.randomUUID();
@@ -193,9 +202,9 @@ function makeWedding(opts: {
           eventId: firstEventId,
           status: "attending",
           dietary: "nut allergy",
-          dietaryConsentAt: instantOf(now),
+          dietaryConsentAt: now,
           dietaryConsentVersion: "v1",
-          createdAt: instantOf(now),
+          createdAt: now,
         })
         .run();
       for (let i = 0; i < opts.eventDates.length; i++) {
@@ -223,7 +232,7 @@ function makeWedding(opts: {
         .values({
           id: crypto.randomUUID(),
           weddingId,
-          uploadedAt: now.getTime(),
+          uploadedAt: now.epochMilliseconds,
           format: "csv",
           eventsR2Key,
           guestsR2Key,
@@ -248,12 +257,12 @@ function freshDb(): TestDb {
 const runOn = <A, E>(db: TestDb, effect: Effect.Effect<A, E, DbService>): Promise<A> =>
   Effect.runPromise(effect.pipe(Effect.provideService(DbService, db)));
 
-const GIFT_STAMP = new Date("2025-05-11T00:00:00.000Z");
+const GIFT_STAMP = Temporal.Instant.from("2025-05-11T00:00:00.000Z");
 
 function addGift(
   weddingId: string,
   familyId: string,
-  opts: { amountMinor?: number; currency?: string; at?: Date } = {},
+  opts: { amountMinor?: number; currency?: string; at?: Temporal.Instant } = {},
 ): Effect.Effect<void, never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -268,8 +277,8 @@ function addGift(
         amountMinor: opts.amountMinor ?? 5_000,
         currency: opts.currency ?? "AUD",
         stripeCheckoutSessionId: `cs_${crypto.randomUUID()}`,
-        createdAt: instantOf(at),
-        updatedAt: instantOf(at),
+        createdAt: at,
+        updatedAt: at,
       })
       .run();
   });
@@ -286,8 +295,8 @@ function makeGiftedWedding(
       .values({
         weddingId: wedding.weddingId,
         published: true,
-        createdAt: instantOf(GIFT_STAMP),
-        updatedAt: instantOf(GIFT_STAMP),
+        createdAt: GIFT_STAMP,
+        updatedAt: GIFT_STAMP,
       })
       .run();
     yield* addGift(wedding.weddingId, wedding.familyId, { amountMinor: opts.amountMinor });
@@ -303,9 +312,9 @@ interface StoredTimes {
 function makeWeddingWithTimes(
   db: TestDb,
   times: readonly StoredTimes[],
-  createdAt: Date = new Date(),
+  createdAt: Temporal.Instant = Temporal.Now.instant(),
 ): { weddingId: string; familyId: string; guestId: string } {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   const weddingId = `wed_${crypto.randomUUID()}`;
   const familyId = crypto.randomUUID();
   const guestId = crypto.randomUUID();
@@ -394,7 +403,7 @@ const unmailed = (reason: GiftSummaryUnmailedReason) =>
 const undelivered = (logs: string): string[] =>
   logs.split("\n").filter((line) => line.includes("gift summary notices not delivered"));
 
-const SWEEP_AT = new Date("2026-06-17T04:00:00.000Z");
+const SWEEP_AT = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
 
 describe("RETENTION_AFTER_FINAL_EVENT_MS", () => {
   it("is exactly 365 days in milliseconds", () => {
@@ -409,7 +418,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
       db,
       makeWedding({ eventDates: ["2025-04-01", "2025-05-10"] }),
     );
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const seatOne = (wedding: string, eventId: string, guest: string, key: string) => {
       db.insert(seatingPlans)
         .values({
@@ -418,8 +427,8 @@ describe("retentionService.sweepExpiredGuestData", () => {
           eventId,
           name: "Plan 1",
           selected: true,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         })
         .run();
       db.insert(seatingTables)
@@ -430,8 +439,8 @@ describe("retentionService.sweepExpiredGuestData", () => {
           planId: `spl_${key}`,
           name: "Table 1",
           capacity: 8,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         })
         .run();
       db.insert(seatingAssignments)
@@ -440,7 +449,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
           planId: `spl_${key}`,
           eventId,
           guestId: guest,
-          createdAt: instantOf(now),
+          createdAt: now,
         })
         .run();
     };
@@ -473,7 +482,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
 
   it("deletes the swept households' RSVP answers without the cascade, before the replies behind them, and keeps the questions", async () => {
     const db = freshDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const answerBoth = (wedding: { weddingId: string; familyId: string; guestId: string }) => {
       const { weddingId, familyId, guestId } = wedding;
       const eventId = `${weddingId}-ev-0`;
@@ -486,12 +495,12 @@ describe("retentionService.sweepExpiredGuestData", () => {
             kind: "text",
             scope,
             prompt: "Song?",
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            createdAt: now,
+            updatedAt: now,
           })
           .run();
       }
-      const answered = { eventId, textValue: "Waterloo", updatedAt: instantOf(now) };
+      const answered = { eventId, textValue: "Waterloo", updatedAt: now };
       db.insert(rsvpAnswers)
         .values({
           questionId: `rq_person_${weddingId}`,
@@ -532,7 +541,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
 
   it("deletes an expired wedding's email suppressions, households or not, and keeps a live wedding's", async () => {
     const db = freshDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const suppress = (weddingId: string, guestId: string | null) =>
       db
         .insert(emailSuppressions)
@@ -542,7 +551,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
           emailHash: `hash-${weddingId}`,
           guestId,
           reason: "guest_removed",
-          createdAt: instantOf(now),
+          createdAt: now,
         })
         .run();
     const withHousehold = await runOn(db, makeWedding({ eventDates: ["2025-04-01"] }));
@@ -566,7 +575,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
 
   it("S1 S2 deletes an expired wedding's comms log and asks, one holding only asks included, and keeps a live wedding's", async () => {
     const db = freshDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const ask = (weddingId: string) =>
       db
         .insert(emailConfirmationAsks)
@@ -574,7 +583,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
           weddingId,
           mailboxHash: `hash-${weddingId}`,
           requests: 1,
-          requestedAt: instantOf(now),
+          requestedAt: now,
         })
         .run();
     const comms = (weddingId: string, guestId: string | null) => {
@@ -587,7 +596,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
             guestId,
             kind: "save_the_date",
             result: "sent",
-            createdAt: instantOf(now),
+            createdAt: now,
           })
           .run();
       }
@@ -623,7 +632,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { weddingId, familyId, guestId, rsvpId } = yield* makeWedding({
           eventDates: ["2025-04-01", "2025-05-10"],
         });
@@ -664,9 +673,9 @@ describe("retentionService.sweepExpiredGuestData", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { familyId, guestId } = yield* makeWedding({ eventDates: ["2025-04-01"] });
-        const at = new Date();
+        const at = Temporal.Now.instant();
         yield* dbQuery(() =>
           db
             .insert(guests)
@@ -693,16 +702,16 @@ describe("retentionService.sweepExpiredGuestData", () => {
 
   it("takes the longest-overdue weddings first when the cohort is over the per-run cap, and the rest on the next run, then a wedding due by its creation, ahead of a wedding it cannot date, which it still counts", async () => {
     const db = freshDb();
-    const now = new Date("2026-06-17T04:00:00.000Z");
+    const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
     const day = 24 * 60 * 60 * 1000;
-    const start = Date.parse("2023-01-01T00:00:00.000Z");
+    const start = Temporal.Instant.from("2023-01-01T00:00:00.000Z").epochMilliseconds;
 
     const seeded = await runOn(
       db,
       Effect.gen(function* () {
         const out = [];
         for (let i = MAX_WEDDINGS_PER_SWEEP; i >= 0; i--) {
-          const date = new Date(start + i * day).toISOString().slice(0, 10);
+          const date = epochMillisecondsToIso(start + i * day).slice(0, 10);
           out.push(yield* makeWedding({ eventDates: [date] }));
         }
         return out;
@@ -714,7 +723,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     const byCreation = makeWeddingWithTimes(
       db,
       [{ startAt: "TBD by the couple", endAt: "" }],
-      new Date("2022-01-01T00:00:00.000Z"),
+      Temporal.Instant.from("2022-01-01T00:00:00.000Z"),
     );
 
     let firstRun: number | undefined;
@@ -749,22 +758,30 @@ describe("retentionService.sweepExpiredGuestData", () => {
     "takes the weddings due by their creation oldest first, after the weddings the year rule makes due, when the cap leaves room for one: the older with $olderHas, the newer with $newerHas",
     async ({ older: olderTimes, newer: newerTimes }) => {
       const db = freshDb();
-      const now = new Date("2026-06-17T04:00:00.000Z");
+      const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
       const day = 24 * 60 * 60 * 1000;
-      const start = Date.parse("2023-01-01T00:00:00.000Z");
+      const start = Temporal.Instant.from("2023-01-01T00:00:00.000Z").epochMilliseconds;
       const dated = await runOn(
         db,
         Effect.gen(function* () {
           const out = [];
           for (let i = 0; i < MAX_WEDDINGS_PER_SWEEP - 1; i++) {
-            const date = new Date(start + i * day).toISOString().slice(0, 10);
+            const date = epochMillisecondsToIso(start + i * day).slice(0, 10);
             out.push(yield* makeWedding({ eventDates: [date] }));
           }
           return out;
         }),
       );
-      const newer = makeWeddingWithTimes(db, newerTimes, new Date("2022-01-01T00:00:00.000Z"));
-      const older = makeWeddingWithTimes(db, olderTimes, new Date("2021-01-01T00:00:00.000Z"));
+      const newer = makeWeddingWithTimes(
+        db,
+        newerTimes,
+        Temporal.Instant.from("2022-01-01T00:00:00.000Z"),
+      );
+      const older = makeWeddingWithTimes(
+        db,
+        olderTimes,
+        Temporal.Instant.from("2021-01-01T00:00:00.000Z"),
+      );
 
       expect(await runOn(db, retentionService.sweepExpiredGuestData(now))).toBe(
         MAX_WEDDINGS_PER_SWEEP,
@@ -868,12 +885,12 @@ describe("retentionService.sweepExpiredGuestData", () => {
 
   it("deletes a wedding it cannot date three years after it was created, and keeps and counts younger ones", async () => {
     const db = freshDb();
-    const createdAt = new Date("2023-06-16T04:00:00.000Z");
+    const createdAt = Temporal.Instant.from("2023-06-16T04:00:00.000Z");
     const old = makeWeddingWithTimes(db, [{ startAt: "TBD by the couple", endAt: "" }], createdAt);
     const youngAt = [
-      new Date("2023-07-17T04:00:00.000Z"),
-      new Date("2023-06-17T05:00:00.000Z"),
-      new Date("2023-06-17T04:00:00.000Z"),
+      Temporal.Instant.from("2023-07-17T04:00:00.000Z"),
+      Temporal.Instant.from("2023-06-17T05:00:00.000Z"),
+      Temporal.Instant.from("2023-06-17T04:00:00.000Z"),
     ];
     const young = youngAt.map((at) =>
       makeWeddingWithTimes(db, [{ startAt: "TBD by the couple", endAt: "" }], at),
@@ -894,8 +911,8 @@ describe("retentionService.sweepExpiredGuestData", () => {
       old.weddingId,
       ...young.map((w) => w.weddingId),
       "TBD by the couple",
-      createdAt.toISOString().slice(0, 10),
-      String(Math.floor(createdAt.getTime() / 1000)),
+      epochMillisecondsToIso(createdAt.epochMilliseconds).slice(0, 10),
+      String(Math.floor(createdAt.epochMilliseconds / 1000)),
     ]) {
       expect(logs).not.toContain(secret);
     }
@@ -921,7 +938,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
       const { guestId } = makeWeddingWithTimes(
         db,
         [readable, { startAt: "TBD by the couple", endAt: "" }],
-        new Date(SWEEP_AT.getTime() - 4 * YEAR_MS),
+        Temporal.Instant.fromEpochMilliseconds(SWEEP_AT.epochMilliseconds - 4 * YEAR_MS),
       );
 
       const logs = await captureLogs(() =>
@@ -938,7 +955,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     const { guestId } = makeWeddingWithTimes(
       db,
       [{ startAt: "2026-04-15T10:00:00+10:00", endAt: "2026-04-15T12:00:00+10:00" }],
-      new Date(SWEEP_AT.getTime() - 4 * YEAR_MS),
+      Temporal.Instant.fromEpochMilliseconds(SWEEP_AT.epochMilliseconds - 4 * YEAR_MS),
     );
 
     const logs = await captureLogs(() =>
@@ -951,7 +968,10 @@ describe("retentionService.sweepExpiredGuestData", () => {
   });
 
   it.each([
-    { shape: "milliseconds", stored: Date.parse("2022-01-01T00:00:00.000Z") },
+    {
+      shape: "milliseconds",
+      stored: Temporal.Instant.from("2022-01-01T00:00:00.000Z").epochMilliseconds,
+    },
     { shape: "text", stored: "2022-01-01" },
   ])(
     "keeps and counts a wedding it cannot date whose stored creation time is in $shape",
@@ -974,17 +994,17 @@ describe("retentionService.sweepExpiredGuestData", () => {
 
   it("deletes a wedding with no events three years after it was created, and keeps younger ones", async () => {
     const db = freshDb();
-    const createdAt = new Date("2023-06-16T04:00:00.000Z");
+    const createdAt = Temporal.Instant.from("2023-06-16T04:00:00.000Z");
     const old = makeWeddingWithTimes(db, [], createdAt);
     const young = [
-      new Date("2023-07-17T04:00:00.000Z"),
-      new Date("2023-06-17T05:00:00.000Z"),
-      new Date("2023-06-17T04:00:00.000Z"),
+      Temporal.Instant.from("2023-07-17T04:00:00.000Z"),
+      Temporal.Instant.from("2023-06-17T05:00:00.000Z"),
+      Temporal.Instant.from("2023-06-17T04:00:00.000Z"),
     ].map((at) => makeWeddingWithTimes(db, [], at));
     const undatable = makeWeddingWithTimes(
       db,
       [{ startAt: "TBD by the couple", endAt: "" }],
-      new Date("2023-01-15T00:00:00.000Z"),
+      Temporal.Instant.from("2023-01-15T00:00:00.000Z"),
     );
 
     const logs = await captureLogs(() =>
@@ -1002,8 +1022,8 @@ describe("retentionService.sweepExpiredGuestData", () => {
     for (const secret of [
       old.weddingId,
       ...young.map((w) => w.weddingId),
-      createdAt.toISOString().slice(0, 10),
-      String(Math.floor(createdAt.getTime() / 1000)),
+      epochMillisecondsToIso(createdAt.epochMilliseconds).slice(0, 10),
+      String(Math.floor(createdAt.epochMilliseconds / 1000)),
     ]) {
       expect(logs).not.toContain(secret);
     }
@@ -1017,7 +1037,11 @@ describe("retentionService.sweepExpiredGuestData", () => {
     async ({ only }) => {
       const db = freshDb();
       const sheets = createDeleteStub();
-      const wedding = makeWeddingWithTimes(db, [], new Date(SWEEP_AT.getTime() - 4 * YEAR_MS));
+      const wedding = makeWeddingWithTimes(
+        db,
+        [],
+        Temporal.Instant.fromEpochMilliseconds(SWEEP_AT.epochMilliseconds - 4 * YEAR_MS),
+      );
       db.delete(guests).where(eq(guests.familyId, wedding.familyId)).run();
       db.delete(families).where(eq(families.id, wedding.familyId)).run();
       const sheetKeys = [
@@ -1029,7 +1053,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
           .values({
             id: crypto.randomUUID(),
             weddingId: wedding.weddingId,
-            uploadedAt: Date.now(),
+            uploadedAt: Temporal.Now.instant().epochMilliseconds,
             format: "csv",
             eventsR2Key: sheetKeys[0]!,
             guestsR2Key: sheetKeys[1]!,
@@ -1069,7 +1093,11 @@ describe("retentionService.sweepExpiredGuestData", () => {
 
   it("does not take a wedding with no events that holds no guest data", async () => {
     const db = freshDb();
-    const { familyId } = makeWeddingWithTimes(db, [], new Date(SWEEP_AT.getTime() - 4 * YEAR_MS));
+    const { familyId } = makeWeddingWithTimes(
+      db,
+      [],
+      Temporal.Instant.fromEpochMilliseconds(SWEEP_AT.epochMilliseconds - 4 * YEAR_MS),
+    );
     db.delete(families).where(eq(families.id, familyId)).run();
 
     const logs = await captureLogs(() =>
@@ -1082,7 +1110,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
 
   it("keeps a young wedding with no events without counting it, beside a young wedding it cannot date", async () => {
     const db = freshDb();
-    const created = new Date("2025-01-01T00:00:00.000Z");
+    const created = Temporal.Instant.from("2025-01-01T00:00:00.000Z");
     const noEvents = makeWeddingWithTimes(db, [], created);
     const undatable = makeWeddingWithTimes(
       db,
@@ -1101,7 +1129,10 @@ describe("retentionService.sweepExpiredGuestData", () => {
   });
 
   it.each([
-    { shape: "milliseconds", stored: Date.parse("2022-01-01T00:00:00.000Z") },
+    {
+      shape: "milliseconds",
+      stored: Temporal.Instant.from("2022-01-01T00:00:00.000Z").epochMilliseconds,
+    },
     { shape: "text", stored: "2022-01-01" },
   ])(
     "keeps and counts a wedding with no events whose stored creation time is in $shape",
@@ -1125,14 +1156,19 @@ describe("retentionService.sweepExpiredGuestData", () => {
     const wedding = makeWeddingWithTimes(
       db,
       [{ startAt: "2026-03-14T10:00:00+11:00", endAt: "2026-03-14T12:00:00+11:00" }],
-      new Date(SWEEP_AT.getTime() - 4 * YEAR_MS),
+      Temporal.Instant.fromEpochMilliseconds(SWEEP_AT.epochMilliseconds - 4 * YEAR_MS),
     );
 
     await runOn(db, retentionService.sweepExpiredGuestData(SWEEP_AT));
     expect(guestCount(db, wedding.guestId)).toBe(1);
 
     db.delete(events).where(eq(events.weddingId, wedding.weddingId)).run();
-    await runOn(db, retentionService.sweepExpiredGuestData(new Date(SWEEP_AT.getTime() + DAY_MS)));
+    await runOn(
+      db,
+      retentionService.sweepExpiredGuestData(
+        Temporal.Instant.fromEpochMilliseconds(SWEEP_AT.epochMilliseconds + DAY_MS),
+      ),
+    );
 
     expect(guestCount(db, wedding.guestId)).toBe(0);
     expect(familyCount(db, wedding.weddingId)).toBe(0);
@@ -1143,7 +1179,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { guestId } = yield* makeWedding({ eventDates: ["2024-01-01"] });
 
         yield* retentionService.sweepExpiredGuestData(now);
@@ -1161,7 +1197,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { guestId, rsvpId } = yield* makeWedding({
           eventDates: ["2026-03-01", "2026-04-15"],
         });
@@ -1184,7 +1220,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { guestId, rsvpId } = yield* makeWedding({
           eventDates: ["2026-03-01", "2026-04-15"],
           openEnded: true,
@@ -1208,7 +1244,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { guestId, rsvpId } = yield* makeWedding({
           eventDates: ["2025-04-01", { date: "2026-04-15", openEnded: true }],
         });
@@ -1231,7 +1267,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { guestId } = yield* makeWedding({
           eventDates: ["2025-03-01", { date: "2025-04-15", openEnded: true }],
         });
@@ -1251,7 +1287,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { guestId } = yield* makeWedding({
           eventDates: ["2025-04-01"],
           openEnded: true,
@@ -1272,7 +1308,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { weddingId } = yield* makeWedding({
           eventDates: ["2024-06-01"],
           withImport: true,
@@ -1294,7 +1330,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { guestId } = yield* makeWedding({ eventDates: ["2025-06-16"] });
 
         const deleted = yield* retentionService.sweepExpiredGuestData(now);
@@ -1311,7 +1347,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     "deletes the expired wedding's uploaded-sheet R2 objects (cire-sheets bucket)",
     withDb(
       Effect.gen(function* () {
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { sheetKeys } = yield* makeWedding({
           eventDates: ["2024-06-01"],
           withImport: true,
@@ -1332,7 +1368,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { weddingId, assetKeys, sheetKeys } = yield* makeWedding({
           eventDates: ["2024-06-01"],
           withImport: true,
@@ -1366,7 +1402,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     "falls back to per-key delete when the binding rejects the array form",
     withDb(
       Effect.gen(function* () {
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { sheetKeys } = yield* makeWedding({
           eventDates: ["2024-06-01"],
           withImport: true,
@@ -1383,7 +1419,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { weddingId, guestId, sheetKeys } = yield* makeWedding({
           eventDates: ["2024-06-01"],
           withImport: true,
@@ -1412,7 +1448,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { weddingId, guestId, sheetKeys } = yield* makeWedding({
           eventDates: ["2024-06-01"],
           withImport: true,
@@ -1439,7 +1475,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     "deletes an applied change's before-image objects along with its uploads",
     withDb(
       Effect.gen(function* () {
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { sheetKeys } = yield* makeWedding({
           eventDates: ["2024-06-01"],
           withImport: true,
@@ -1459,7 +1495,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     "leaves a non-expired wedding's R2 objects untouched",
     withDb(
       Effect.gen(function* () {
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { sheetKeys } = yield* makeWedding({
           eventDates: ["2026-04-15"],
           withImport: true,
@@ -1478,7 +1514,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { weddingId, sheetKeys } = yield* makeWedding({
           eventDates: ["2024-06-01"],
           withImport: true,
@@ -1505,17 +1541,17 @@ describe("the parting gift summary", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { weddingId, familyId } = yield* makeWedding({
           eventDates: ["2025-04-01", "2025-05-10"],
         });
-        const stamp = new Date("2025-05-11T00:00:00.000Z");
+        const stamp = Temporal.Instant.from("2025-05-11T00:00:00.000Z");
         db.insert(registrySettings)
           .values({
             weddingId,
             published: true,
-            createdAt: instantOf(stamp),
-            updatedAt: instantOf(stamp),
+            createdAt: stamp,
+            updatedAt: stamp,
           })
           .run();
         const item = `reg_${crypto.randomUUID()}`;
@@ -1527,8 +1563,8 @@ describe("the parting gift summary", () => {
             title: "Copper pan",
             quantityWanted: 3,
             sortOrder: 0,
-            createdAt: instantOf(stamp),
-            updatedAt: instantOf(stamp),
+            createdAt: stamp,
+            updatedAt: stamp,
           })
           .run();
         for (const [index, [status, quantity]] of (
@@ -1547,8 +1583,8 @@ describe("the parting gift summary", () => {
               title: `Gift ${index}`,
               quantityWanted: 9,
               sortOrder: index,
-              createdAt: instantOf(stamp),
-              updatedAt: instantOf(stamp),
+              createdAt: stamp,
+              updatedAt: stamp,
             })
             .run();
           db.insert(registryClaims)
@@ -1559,8 +1595,8 @@ describe("the parting gift summary", () => {
               familyId,
               quantity,
               status,
-              createdAt: instantOf(stamp),
-              updatedAt: instantOf(stamp),
+              createdAt: stamp,
+              updatedAt: stamp,
             })
             .run();
         }
@@ -1568,7 +1604,7 @@ describe("the parting gift summary", () => {
           status: "succeeded" | "pending",
           amountMinor: number,
           currency: string,
-          at: Date = stamp,
+          at: Temporal.Instant = stamp,
         ) =>
           db
             .insert(registryContributions)
@@ -1583,14 +1619,14 @@ describe("the parting gift summary", () => {
               stripeCheckoutSessionId: `cs_${crypto.randomUUID()}`,
               message: "Enjoy Japan",
               displayName: "The Ashworths",
-              createdAt: instantOf(at),
-              updatedAt: instantOf(at),
+              createdAt: at,
+              updatedAt: at,
             })
             .run();
         gift("succeeded", 12_500, "AUD");
         gift("succeeded", 5_000, "AUD");
-        gift("succeeded", 3_000, "JPY", new Date("2025-05-20T00:00:00.000Z"));
-        gift("pending", 99_999, "AUD", new Date("2026-01-05T00:00:00.000Z"));
+        gift("succeeded", 3_000, "JPY", Temporal.Instant.from("2025-05-20T00:00:00.000Z"));
+        gift("pending", 99_999, "AUD", Temporal.Instant.from("2026-01-05T00:00:00.000Z"));
 
         const writtenBefore = yield* Effect.promise(() => written("ok"));
         yield* retentionService.sweepExpiredGuestData(now);
@@ -1652,8 +1688,8 @@ describe("the parting gift summary", () => {
       .values({
         weddingId,
         published: true,
-        createdAt: instantOf(GIFT_STAMP),
-        updatedAt: instantOf(GIFT_STAMP),
+        createdAt: GIFT_STAMP,
+        updatedAt: GIFT_STAMP,
       })
       .run();
     await runOn(db, addGift(weddingId, familyId, { currency: "aud", amountMinor: 2_000 }));
@@ -1677,8 +1713,8 @@ describe("the parting gift summary", () => {
         .values({
           weddingId,
           published: true,
-          createdAt: instantOf(GIFT_STAMP),
-          updatedAt: instantOf(GIFT_STAMP),
+          createdAt: GIFT_STAMP,
+          updatedAt: GIFT_STAMP,
         })
         .run();
     }
@@ -1689,7 +1725,7 @@ describe("the parting gift summary", () => {
         ["reserved", "2025-03-02"],
       ] as const
     ).entries()) {
-      const at = new Date(`${on}T09:00:00.000Z`);
+      const at = Temporal.Instant.from(`${on}T09:00:00.000Z`);
       const itemId = `reg_${index}_${crypto.randomUUID()}`;
       db.insert(registryItems)
         .values({
@@ -1699,8 +1735,8 @@ describe("the parting gift summary", () => {
           title: `Gift ${index}`,
           quantityWanted: 1,
           sortOrder: index,
-          createdAt: instantOf(at),
-          updatedAt: instantOf(at),
+          createdAt: at,
+          updatedAt: at,
         })
         .run();
       db.insert(registryClaims)
@@ -1711,8 +1747,8 @@ describe("the parting gift summary", () => {
           familyId: claimsOnly.familyId,
           quantity: 1,
           status,
-          createdAt: instantOf(at),
-          updatedAt: instantOf(at),
+          createdAt: at,
+          updatedAt: at,
         })
         .run();
     }
@@ -1725,7 +1761,7 @@ describe("the parting gift summary", () => {
         db,
         addGift(giftsOnly.weddingId, giftsOnly.familyId, {
           currency,
-          at: new Date(`${on}T09:00:00.000Z`),
+          at: Temporal.Instant.from(`${on}T09:00:00.000Z`),
         }),
       );
     }
@@ -1745,15 +1781,15 @@ describe("the parting gift summary", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { weddingId, familyId } = yield* makeWedding({ eventDates: ["2025-05-10"] });
-        const stamp = new Date("2025-05-11T00:00:00.000Z");
+        const stamp = Temporal.Instant.from("2025-05-11T00:00:00.000Z");
         db.insert(registrySettings)
           .values({
             weddingId,
             published: true,
-            createdAt: instantOf(stamp),
-            updatedAt: instantOf(stamp),
+            createdAt: stamp,
+            updatedAt: stamp,
           })
           .run();
         db.insert(registryContributions)
@@ -1768,8 +1804,8 @@ describe("the parting gift summary", () => {
             stripeCheckoutSessionId: `cs_${crypto.randomUUID()}`,
             message: "Enjoy Japan",
             displayName: "The Ashworths",
-            createdAt: instantOf(stamp),
-            updatedAt: instantOf(stamp),
+            createdAt: stamp,
+            updatedAt: stamp,
           })
           .run();
 
@@ -1809,15 +1845,15 @@ describe("the parting gift summary", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { weddingId, familyId } = yield* makeWedding({ eventDates: ["2025-05-10"] });
-        const stamp = new Date("2025-05-11T00:00:00.000Z");
+        const stamp = Temporal.Instant.from("2025-05-11T00:00:00.000Z");
         db.insert(registrySettings)
           .values({
             weddingId,
             published: true,
-            createdAt: instantOf(stamp),
-            updatedAt: instantOf(stamp),
+            createdAt: stamp,
+            updatedAt: stamp,
           })
           .run();
         db.insert(registryContributions)
@@ -1830,13 +1866,13 @@ describe("the parting gift summary", () => {
             amountMinor: 5_000,
             currency: "AUD",
             stripeCheckoutSessionId: `cs_${crypto.randomUUID()}`,
-            createdAt: instantOf(stamp),
-            updatedAt: instantOf(stamp),
+            createdAt: stamp,
+            updatedAt: stamp,
           })
           .run();
         db.update(weddings)
           .set({
-            deletedAt: new Date("2026-06-15T00:00:00.000Z"),
+            deletedAt: Temporal.Instant.from("2026-06-15T00:00:00.000Z"),
             deletedByOsnProfileId: "usr_test",
           })
           .where(eq(weddings.id, weddingId))
@@ -1865,10 +1901,12 @@ describe("the parting gift summary", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { weddingId, familyId } = yield* makeWedding({ eventDates: ["2025-05-10"] });
-        const stamp = new Date("2025-05-11T00:00:00.000Z");
-        const later = new Date(Date.now() + 60_000);
+        const stamp = Temporal.Instant.from("2025-05-11T00:00:00.000Z");
+        const later = Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds + 60_000,
+        );
         for (const [osnProfileId, role] of [
           ["usr_second_owner", "owner"],
           ["usr_planner", "editor"],
@@ -1888,8 +1926,8 @@ describe("the parting gift summary", () => {
           .values({
             weddingId,
             published: true,
-            createdAt: instantOf(stamp),
-            updatedAt: instantOf(stamp),
+            createdAt: stamp,
+            updatedAt: stamp,
           })
           .run();
         db.insert(registryContributions)
@@ -1902,8 +1940,8 @@ describe("the parting gift summary", () => {
             amountMinor: 5_000,
             currency: "AUD",
             stripeCheckoutSessionId: `cs_${crypto.randomUUID()}`,
-            createdAt: instantOf(stamp),
-            updatedAt: instantOf(stamp),
+            createdAt: stamp,
+            updatedAt: stamp,
           })
           .run();
 
@@ -1925,15 +1963,15 @@ describe("the parting gift summary", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { weddingId } = yield* makeWedding({ eventDates: ["2025-04-01"] });
-        const stamp = new Date("2025-05-11T00:00:00.000Z");
+        const stamp = Temporal.Instant.from("2025-05-11T00:00:00.000Z");
         db.insert(registrySettings)
           .values({
             weddingId,
             published: true,
-            createdAt: instantOf(stamp),
-            updatedAt: instantOf(stamp),
+            createdAt: stamp,
+            updatedAt: stamp,
           })
           .run();
 
@@ -1954,17 +1992,17 @@ describe("the parting gift summary", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { weddingId, familyId, guestId } = yield* makeWedding({
           eventDates: ["2025-05-10"],
         });
-        const stamp = new Date("2025-05-11T00:00:00.000Z");
+        const stamp = Temporal.Instant.from("2025-05-11T00:00:00.000Z");
         db.insert(registrySettings)
           .values({
             weddingId,
             published: true,
-            createdAt: instantOf(stamp),
-            updatedAt: instantOf(stamp),
+            createdAt: stamp,
+            updatedAt: stamp,
           })
           .run();
         db.insert(registryContributions)
@@ -1977,8 +2015,8 @@ describe("the parting gift summary", () => {
             amountMinor: 4_000,
             currency: "AUD",
             stripeCheckoutSessionId: `cs_${crypto.randomUUID()}`,
-            createdAt: instantOf(stamp),
-            updatedAt: instantOf(stamp),
+            createdAt: stamp,
+            updatedAt: stamp,
           })
           .run();
 
@@ -2048,15 +2086,15 @@ describe("the parting gift summary", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date("2026-06-17T04:00:00.000Z");
+        const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
         const { weddingId } = yield* makeWedding({ eventDates: ["2025-04-01"] });
-        const stamp = new Date("2025-05-11T00:00:00.000Z");
+        const stamp = Temporal.Instant.from("2025-05-11T00:00:00.000Z");
         db.insert(registrySettings)
           .values({
             weddingId,
             published: true,
-            createdAt: instantOf(stamp),
-            updatedAt: instantOf(stamp),
+            createdAt: stamp,
+            updatedAt: stamp,
           })
           .run();
 
@@ -2073,8 +2111,8 @@ describe("the parting gift summary", () => {
   it("reads the final events once, in the cohort query, and still dates each notice by its own wedding", async () => {
     const db = createDb(":memory:");
     seedDb(db);
-    const now = new Date("2026-06-17T04:00:00.000Z");
-    const stamp = new Date("2025-05-11T00:00:00.000Z");
+    const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
+    const stamp = Temporal.Instant.from("2025-05-11T00:00:00.000Z");
     const seen: GiftSummaryNotice[] = [];
 
     const { statements, closedId, openEndedId, undatableId, noEventsId } = await Effect.runPromise(
@@ -2086,16 +2124,20 @@ describe("the parting gift summary", () => {
         const undatable = makeWeddingWithTimes(
           db,
           [{ startAt: "TBD by the couple", endAt: "" }],
-          new Date("2023-01-15T00:00:00.000Z"),
+          Temporal.Instant.from("2023-01-15T00:00:00.000Z"),
         );
-        const noEvents = makeWeddingWithTimes(db, [], new Date("2023-02-20T00:00:00.000Z"));
+        const noEvents = makeWeddingWithTimes(
+          db,
+          [],
+          Temporal.Instant.from("2023-02-20T00:00:00.000Z"),
+        );
         for (const { weddingId, familyId } of [closed, openEnded, undatable, noEvents]) {
           db.insert(registrySettings)
             .values({
               weddingId,
               published: true,
-              createdAt: instantOf(stamp),
-              updatedAt: instantOf(stamp),
+              createdAt: stamp,
+              updatedAt: stamp,
             })
             .run();
           db.insert(registryContributions)
@@ -2108,8 +2150,8 @@ describe("the parting gift summary", () => {
               amountMinor: 5_000,
               currency: "AUD",
               stripeCheckoutSessionId: `cs_${crypto.randomUUID()}`,
-              createdAt: instantOf(stamp),
-              updatedAt: instantOf(stamp),
+              createdAt: stamp,
+              updatedAt: stamp,
             })
             .run();
         }
@@ -2244,7 +2286,7 @@ describe("the parting gift summary", () => {
     const wedding = await runOn(db, makeGiftedWedding("2025-05-10", { amountMinor: 12_500 }));
     await runOn(db, retentionService.sweepExpiredGuestData(SWEEP_AT));
 
-    const later = new Date("2026-06-18T00:00:00.000Z");
+    const later = Temporal.Instant.from("2026-06-18T00:00:00.000Z");
     const familyId = crypto.randomUUID();
     db.insert(families)
       .values({
@@ -2262,7 +2304,7 @@ describe("the parting gift summary", () => {
       addGift(wedding.weddingId, familyId, {
         amountMinor: 3_000,
         currency: "JPY",
-        at: new Date("2026-06-18T01:00:00.000Z"),
+        at: Temporal.Instant.from("2026-06-18T01:00:00.000Z"),
       }),
     );
     const itemId = `reg_${crypto.randomUUID()}`;
@@ -2274,8 +2316,8 @@ describe("the parting gift summary", () => {
         title: "Copper pan",
         quantityWanted: 2,
         sortOrder: 0,
-        createdAt: instantOf(later),
-        updatedAt: instantOf(later),
+        createdAt: later,
+        updatedAt: later,
       })
       .run();
     db.insert(registryClaims)
@@ -2286,18 +2328,21 @@ describe("the parting gift summary", () => {
         familyId,
         quantity: 1,
         status: "reserved",
-        createdAt: instantOf(later),
-        updatedAt: instantOf(later),
+        createdAt: later,
+        updatedAt: later,
       })
       .run();
     const seen: GiftSummaryNotice[] = [];
 
     await runOn(
       db,
-      retentionService.sweepExpiredGuestData(new Date("2026-06-20T04:00:00.000Z"), {}, (notices) =>
-        Effect.sync(() => {
-          seen.push(...notices);
-        }),
+      retentionService.sweepExpiredGuestData(
+        Temporal.Instant.from("2026-06-20T04:00:00.000Z"),
+        {},
+        (notices) =>
+          Effect.sync(() => {
+            seen.push(...notices);
+          }),
       ),
     );
 
@@ -2330,7 +2375,7 @@ describe("the parting gift summary", () => {
     const first = storedSummary(db, wedding.weddingId);
     expect(first).not.toBeNull();
 
-    const later = new Date("2026-06-18T00:00:00.000Z");
+    const later = Temporal.Instant.from("2026-06-18T00:00:00.000Z");
     const familyId = crypto.randomUUID();
     db.insert(families)
       .values({
@@ -2346,10 +2391,13 @@ describe("the parting gift summary", () => {
 
     await runOn(
       db,
-      retentionService.sweepExpiredGuestData(new Date("2026-06-20T04:00:00.000Z"), {}, (notices) =>
-        Effect.sync(() => {
-          seen.push(...notices);
-        }),
+      retentionService.sweepExpiredGuestData(
+        Temporal.Instant.from("2026-06-20T04:00:00.000Z"),
+        {},
+        (notices) =>
+          Effect.sync(() => {
+            seen.push(...notices);
+          }),
       ),
     );
 
@@ -2384,9 +2432,15 @@ describe("the parting gift summary", () => {
 });
 
 describe("each money gift, listed in the kept summary", () => {
-  function addGifts(db: TestDb, weddingId: string, familyId: string, n: number, start: Date) {
+  function addGifts(
+    db: TestDb,
+    weddingId: string,
+    familyId: string,
+    n: number,
+    start: Temporal.Instant,
+  ) {
     const rows = Array.from({ length: n }, (_, i) => {
-      const at = instantOf(new Date(start.getTime() + i * 60_000));
+      const at = Temporal.Instant.fromEpochMilliseconds(start.epochMilliseconds + i * 60_000);
       return {
         id: `rct_${crypto.randomUUID()}`,
         weddingId,
@@ -2413,8 +2467,8 @@ describe("each money gift, listed in the kept summary", () => {
       .values({
         weddingId: wedding.weddingId,
         published: true,
-        createdAt: instantOf(GIFT_STAMP),
-        updatedAt: instantOf(GIFT_STAMP),
+        createdAt: GIFT_STAMP,
+        updatedAt: GIFT_STAMP,
       })
       .run();
     addGifts(db, wedding.weddingId, wedding.familyId, n, GIFT_STAMP);
@@ -2469,8 +2523,8 @@ describe("each money gift, listed in the kept summary", () => {
         title: "Copper pan",
         quantityWanted: 1,
         sortOrder: 0,
-        createdAt: instantOf(GIFT_STAMP),
-        updatedAt: instantOf(GIFT_STAMP),
+        createdAt: GIFT_STAMP,
+        updatedAt: GIFT_STAMP,
       })
       .run();
     db.insert(registryClaims)
@@ -2481,8 +2535,8 @@ describe("each money gift, listed in the kept summary", () => {
         familyId: over.familyId,
         quantity: 1,
         status: "reserved",
-        createdAt: instantOf(GIFT_STAMP),
-        updatedAt: instantOf(GIFT_STAMP),
+        createdAt: GIFT_STAMP,
+        updatedAt: GIFT_STAMP,
       })
       .run();
     const giftless = await runOn(db, makeWedding({ eventDates: ["2025-06-02"] }));
@@ -2504,7 +2558,10 @@ describe("each money gift, listed in the kept summary", () => {
     expect(logs).not.toContain(over.weddingId);
     expect(guestCount(db, giftless.guestId)).toBe(0);
 
-    await runOn(db, retentionService.sweepExpiredGuestData(new Date("2026-06-18T04:00:00.000Z")));
+    await runOn(
+      db,
+      retentionService.sweepExpiredGuestData(Temporal.Instant.from("2026-06-18T04:00:00.000Z")),
+    );
     expect(guestCount(db, over.guestId)).toBe(0);
     expect(kept(db, over.weddingId)?.contributions.count).toBe(GIFT_SUMMARY_MAX_LISTED);
     expect(kept(db, over.weddingId)?.claims).toEqual({ reserved: 1, purchased: 0 });
@@ -2549,7 +2606,7 @@ describe("each money gift, listed in the kept summary", () => {
     expect(unlisted?.contributions.totals[0]?.count).toBe(GIFT_SUMMARY_MAX_LISTED);
   });
 
-  function returningHousehold(db: TestDb, weddingId: string, at: Date): string {
+  function returningHousehold(db: TestDb, weddingId: string, at: Temporal.Instant): string {
     const familyId = crypto.randomUUID();
     db.insert(families)
       .values({
@@ -2566,7 +2623,7 @@ describe("each money gift, listed in the kept summary", () => {
 
   function keep(db: TestDb, weddingId: string, summary: unknown) {
     db.update(registrySettings)
-      .set({ giftSummaryJson: JSON.stringify(summary), giftSummaryAt: instantOf(GIFT_STAMP) })
+      .set({ giftSummaryJson: JSON.stringify(summary), giftSummaryAt: GIFT_STAMP })
       .where(eq(registrySettings.weddingId, weddingId))
       .run();
   }
@@ -2598,7 +2655,7 @@ describe("each money gift, listed in the kept summary", () => {
       claims: { reserved: 0, purchased: 0 },
       contributions: { count: 3, totals: [{ currency: "AUD", amountMinor: 3_003 }] },
     });
-    const later = new Date("2026-06-18T00:00:00.000Z");
+    const later = Temporal.Instant.from("2026-06-18T00:00:00.000Z");
     const familyId = returningHousehold(db, wedding.weddingId, later);
     await runOn(db, addGift(wedding.weddingId, familyId, { amountMinor: 100, at: later }));
     await runOn(
@@ -2606,11 +2663,14 @@ describe("each money gift, listed in the kept summary", () => {
       addGift(wedding.weddingId, familyId, {
         amountMinor: 300,
         currency: "JPY",
-        at: new Date("2026-06-18T01:00:00.000Z"),
+        at: Temporal.Instant.from("2026-06-18T01:00:00.000Z"),
       }),
     );
 
-    await runOn(db, retentionService.sweepExpiredGuestData(new Date("2026-06-20T04:00:00.000Z")));
+    await runOn(
+      db,
+      retentionService.sweepExpiredGuestData(Temporal.Instant.from("2026-06-20T04:00:00.000Z")),
+    );
 
     const summary = kept(db, wedding.weddingId);
     expect(summary?.contributions.count).toBe(5);
@@ -2653,11 +2713,14 @@ describe("each money gift, listed in the kept summary", () => {
     const db = freshDb();
     const wedding = await weddingWithGifts(db, "2025-06-01", 150);
     await runOn(db, retentionService.sweepExpiredGuestData(SWEEP_AT));
-    const later = new Date("2026-06-18T00:00:00.000Z");
+    const later = Temporal.Instant.from("2026-06-18T00:00:00.000Z");
     const familyId = returningHousehold(db, wedding.weddingId, later);
     addGifts(db, wedding.weddingId, familyId, 100, later);
 
-    await runOn(db, retentionService.sweepExpiredGuestData(new Date("2026-06-20T04:00:00.000Z")));
+    await runOn(
+      db,
+      retentionService.sweepExpiredGuestData(Temporal.Instant.from("2026-06-20T04:00:00.000Z")),
+    );
 
     const summary = kept(db, wedding.weddingId);
     expect(summary?.contributions.count).toBe(250);
@@ -2711,7 +2774,7 @@ describe("each money gift, listed in the kept summary", () => {
       db,
       addGift(wedding.weddingId, wedding.familyId, {
         amountMinor: -500,
-        at: new Date("2025-05-12T00:00:00.000Z"),
+        at: Temporal.Instant.from("2025-05-12T00:00:00.000Z"),
       }),
     );
 
@@ -2839,14 +2902,14 @@ describe("the gift summary hold-back ceiling", () => {
               endAt: `${day}T12:00:00+11:00`,
             })),
           ],
-          new Date(createdAt),
+          Temporal.Instant.from(createdAt),
         );
         db.insert(registrySettings)
           .values({
             weddingId: wedding.weddingId,
             published: true,
-            createdAt: instantOf(GIFT_STAMP),
-            updatedAt: instantOf(GIFT_STAMP),
+            createdAt: GIFT_STAMP,
+            updatedAt: GIFT_STAMP,
           })
           .run();
         await runOn(db, addGift(wedding.weddingId, wedding.familyId));
@@ -2954,10 +3017,21 @@ describe("the three-year bound from creation", () => {
   it("takes no wedding created on the 1 March three years before a 29 February run, until its anniversary", async () => {
     const db = freshDb();
     const undated = [{ startAt: "TBD by the couple", endAt: "" }];
-    const firstOfMarch = makeWeddingWithTimes(db, undated, new Date("2025-03-01T01:00:00.000Z"));
-    const lastOfFebruary = makeWeddingWithTimes(db, undated, new Date("2025-02-28T23:00:00.000Z"));
+    const firstOfMarch = makeWeddingWithTimes(
+      db,
+      undated,
+      Temporal.Instant.from("2025-03-01T01:00:00.000Z"),
+    );
+    const lastOfFebruary = makeWeddingWithTimes(
+      db,
+      undated,
+      Temporal.Instant.from("2025-02-28T23:00:00.000Z"),
+    );
 
-    await runOn(db, retentionService.sweepExpiredGuestData(new Date("2028-02-29T04:00:00.000Z")));
+    await runOn(
+      db,
+      retentionService.sweepExpiredGuestData(Temporal.Instant.from("2028-02-29T04:00:00.000Z")),
+    );
 
     expect(guestCount(db, firstOfMarch.guestId)).toBe(1);
     expect(guestCount(db, lastOfFebruary.guestId)).toBe(0);
@@ -2968,8 +3042,8 @@ describe("the three-year bound from creation", () => {
     const HOUR = 60 * 60 * 1000;
     const minute = 60 * 1000;
     for (
-      let day = Date.parse("2023-01-01T00:00:00.000Z");
-      day < Date.parse("2026-01-01T00:00:00.000Z");
+      let day = Temporal.Instant.from("2023-01-01T00:00:00.000Z").epochMilliseconds;
+      day < Temporal.Instant.from("2026-01-01T00:00:00.000Z").epochMilliseconds;
       day += DAY_MS
     ) {
       for (const offset of [
@@ -2979,12 +3053,11 @@ describe("the three-year bound from creation", () => {
         23 * HOUR + 30 * minute,
       ]) {
         const createdAt = Math.floor((day + offset) / 1000);
-        const bound = creationBoundAt(createdAt).getTime();
-        const anniversary = new Date(day);
-        anniversary.setUTCFullYear(anniversary.getUTCFullYear() + 3);
+        const bound = creationBoundAt(createdAt).epochMilliseconds;
+        const anniversary = countedYearsFrom(Temporal.Instant.fromEpochMilliseconds(day), 3);
         for (let d = -2; d <= 2; d++) {
           for (const at of [0, 4 * HOUR, 23 * HOUR + 59 * minute]) {
-            const run = anniversary.getTime() + d * DAY_MS + at;
+            const run = anniversary.epochMilliseconds + d * DAY_MS + at;
             const taken = createdAt < creationCutoffSeconds(run);
             if (taken && bound > run) failures.push(`early: created ${createdAt}, run ${run}`);
             if (bound < run && !taken) failures.push(`late: created ${createdAt}, run ${run}`);
@@ -2996,7 +3069,10 @@ describe("the three-year bound from creation", () => {
   });
 
   it("is three calendar years on, and 1 March for a wedding created on 29 February", () => {
-    const at = (iso: string) => creationBoundAt(Date.parse(iso) / 1000).toISOString();
+    const at = (iso: string) =>
+      epochMillisecondsToIso(
+        creationBoundAt(Temporal.Instant.from(iso).epochMilliseconds / 1000).epochMilliseconds,
+      );
     expect(at("2023-11-30T12:00:00.000Z")).toBe("2026-11-30T12:00:00.000Z");
     expect(at("2024-02-29T23:30:00.000Z")).toBe("2027-03-01T00:00:00.000Z");
   });
@@ -3006,11 +3082,9 @@ describe("the organiser portal's warning of the three-year bound", () => {
   const AT = SWEEP_AT;
   const undated = [{ startAt: "TBD by the couple", endAt: "" }];
   const boundIn = (days: number) => {
-    const created = new Date(AT.getTime() + days * DAY_MS);
-    created.setUTCFullYear(created.getUTCFullYear() - 3);
-    return created;
+    return countedYearsFrom(AT.add({ hours: days * 24 }), -3);
   };
-  const listed = async (db: TestDb, at: Date = AT) => {
+  const listed = async (db: TestDb, at: Temporal.Instant = AT) => {
     const list = await runOn(db, weddingsService.listForMember("usr_test", at));
     return new Map(list.weddings.map((w) => [w.id, w.guestDataBound]));
   };
@@ -3022,7 +3096,7 @@ describe("the organiser portal's warning of the three-year bound", () => {
     expect((await listed(db)).get(near.weddingId)).toEqual({
       state: "near",
       reason: "unreadable-date",
-      from: new Date(AT.getTime() + 89 * DAY_MS).toISOString(),
+      from: epochMillisecondsToIso(AT.epochMilliseconds + 89 * DAY_MS),
       events: [],
       eventCount: 0,
     });
@@ -3031,19 +3105,17 @@ describe("the organiser portal's warning of the three-year bound", () => {
   it("warns a second inside 90 days of the bound, and not at 90 days", async () => {
     const db = freshDb();
     const createdForBoundAt = (ms: number) => {
-      const created = new Date(ms);
-      created.setUTCFullYear(created.getUTCFullYear() - 3);
-      return created;
+      return countedYearsFrom(Temporal.Instant.fromEpochMilliseconds(ms), -3);
     };
     const inside = makeWeddingWithTimes(
       db,
       undated,
-      createdForBoundAt(AT.getTime() + 90 * DAY_MS - 1000),
+      createdForBoundAt(AT.epochMilliseconds + 90 * DAY_MS - 1000),
     );
     const outside = makeWeddingWithTimes(
       db,
       undated,
-      createdForBoundAt(AT.getTime() + 90 * DAY_MS),
+      createdForBoundAt(AT.epochMilliseconds + 90 * DAY_MS),
     );
 
     const bounds = await listed(db);
@@ -3061,7 +3133,7 @@ describe("the organiser portal's warning of the three-year bound", () => {
     const dated = makeWeddingWithTimes(
       db,
       [{ startAt: "2026-04-15T10:00:00+10:00", endAt: "2026-04-15T12:00:00+10:00" }],
-      new Date(AT.getTime() - 4 * YEAR_MS),
+      Temporal.Instant.fromEpochMilliseconds(AT.epochMilliseconds - 4 * YEAR_MS),
     );
 
     const bounds = await listed(db);
@@ -3084,7 +3156,10 @@ describe("the organiser portal's warning of the three-year bound", () => {
   });
 
   it.each([
-    { shape: "milliseconds", stored: Date.parse("2022-01-01T00:00:00.000Z") },
+    {
+      shape: "milliseconds",
+      stored: Temporal.Instant.from("2022-01-01T00:00:00.000Z").epochMilliseconds,
+    },
     { shape: "text", stored: "2022-01-01" },
   ])("does not warn for a wedding whose stored creation time is in $shape", async ({ stored }) => {
     const db = freshDb();
@@ -3166,12 +3241,12 @@ describe("the organiser portal's warning of the three-year bound", () => {
         { startAt: "TBD by the couple", endAt: "" },
         { startAt: "2027-06-17T10:00:00+10:00", endAt: "" },
       ],
-      new Date(AT.getTime() - 4 * YEAR_MS),
+      Temporal.Instant.fromEpochMilliseconds(AT.epochMilliseconds - 4 * YEAR_MS),
     );
     await runOn(db, retentionService.sweepExpiredGuestData(AT));
     expect(familyCount(db, wedding.weddingId)).toBe(0);
 
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: crypto.randomUUID(),
@@ -3184,7 +3259,12 @@ describe("the organiser portal's warning of the three-year bound", () => {
       .run();
     expect(familyCount(db, wedding.weddingId)).toBe(1);
 
-    await runOn(db, retentionService.sweepExpiredGuestData(new Date(AT.getTime() + DAY_MS)));
+    await runOn(
+      db,
+      retentionService.sweepExpiredGuestData(
+        Temporal.Instant.fromEpochMilliseconds(AT.epochMilliseconds + DAY_MS),
+      ),
+    );
 
     expect(familyCount(db, wedding.weddingId)).toBe(0);
   });

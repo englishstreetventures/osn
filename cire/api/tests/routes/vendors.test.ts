@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, VENDOR_STATUSES, weddingHosts } from "@cire/db";
 import { EmailError, EmailService, makeLogEmailLive, type LogEmailTransport } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { Effect, Layer } from "effect";
 
 import { createApp } from "../../src/app";
@@ -32,7 +33,7 @@ function buildApp({
 }: { tier?: Tier; emailLayer?: Layer.Layer<EmailService> } = {}) {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(weddingHosts)
     .values({
       id: "whost_editor",

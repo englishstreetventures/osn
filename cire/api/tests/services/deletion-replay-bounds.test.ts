@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { DeletionRecord } from "@shared/db-utils/deletion-records";
+import { Temporal } from "@shared/temporal";
 import { sql } from "drizzle-orm";
 
 import type { TestDb } from "../../src/db/setup";
@@ -188,8 +189,8 @@ describe("a seat the account was given once the call that took it had finished",
   it("stays, though it is the wedding's only owner, and one given before the call finished goes", async () => {
     const db = makeDb();
     for (const w of ["w_again", "w_during"]) wedding(db, w);
-    seat(db, "w_again", P, "owner", new Date(JUST_AFTER));
-    seat(db, "w_during", P, "owner", new Date(IN_THE_LAST_SECOND));
+    seat(db, "w_again", P, "owner", Temporal.Instant.fromEpochMilliseconds(JUST_AFTER));
+    seat(db, "w_during", P, "owner", Temporal.Instant.fromEpochMilliseconds(IN_THE_LAST_SECOND));
     seat(db, "w_during", Q, "owner");
     const bucket = await bucketWith([
       taking(
@@ -214,7 +215,7 @@ describe("a seat the account was given once the call that took it had finished",
     const db = makeDb();
     wedding(db, "w_pair");
     seat(db, "w_pair", P, "owner");
-    seat(db, "w_pair", P2, "owner", new Date(LATER));
+    seat(db, "w_pair", P2, "owner", Temporal.Instant.fromEpochMilliseconds(LATER));
     const bucket = await bucketWith([
       taking(STARTED, DONE, { weddingId: "w_pair", profileId: P2 }),
       taking(at(30), at(31), { weddingId: "w_pair", profileId: P }),
@@ -232,10 +233,10 @@ describe("a seat the account was given once the call that took it had finished",
   it("goes when a later call listed it again, and both owners stay when each was there before the call that listed it", async () => {
     const db = makeDb();
     for (const w of ["w_twice", "w_both"]) wedding(db, w);
-    seat(db, "w_twice", P, "owner", new Date(LATER));
+    seat(db, "w_twice", P, "owner", Temporal.Instant.fromEpochMilliseconds(LATER));
     seat(db, "w_twice", Q, "owner");
     seat(db, "w_both", P, "owner");
-    seat(db, "w_both", P2, "owner", new Date(LATER));
+    seat(db, "w_both", P2, "owner", Temporal.Instant.fromEpochMilliseconds(LATER));
     const bucket = await bucketWith([
       taking(STARTED, DONE, { weddingId: "w_twice", profileId: P }),
       taking(
@@ -269,7 +270,7 @@ describe("a seat the account was given once the call that took it had finished",
   ])("goes when the restore wrote it, for a call %s", async (_name, record) => {
     const db = makeDb();
     wedding(db, "w_back");
-    seat(db, "w_back", P, "owner", new Date(UNTIL_MS - S));
+    seat(db, "w_back", P, "owner", Temporal.Instant.fromEpochMilliseconds(UNTIL_MS - S));
     seat(db, "w_back", Q, "owner");
 
     await replayed(db, await bucketWith([record]));
@@ -280,7 +281,10 @@ describe("a seat the account was given once the call that took it had finished",
 
 describe("what else the account wrote once its erasure had finished", () => {
   const theirWedding = (db: TestDb, w: string, writtenMs: number) => {
-    for (const statement of fullWeddingStatements(w, { owner: P, now: new Date(writtenMs) })) {
+    for (const statement of fullWeddingStatements(w, {
+      owner: P,
+      now: Temporal.Instant.fromEpochMilliseconds(writtenMs),
+    })) {
       db.run(statement);
     }
     for (const statement of [

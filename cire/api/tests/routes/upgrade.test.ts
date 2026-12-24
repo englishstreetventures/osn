@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { BOOTSTRAP_WEDDING_ID, weddingHosts } from "@cire/db";
 import { EmailService, type SendEmailInput } from "@shared/email";
 import { createRateLimiter, type RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { Effect, Layer } from "effect";
 
 import { createApp } from "../../src/app";
@@ -19,7 +20,7 @@ const EDITOR = "usr_editor";
 const POLLER = "usr_poller";
 const STRANGER = "usr_stranger";
 
-const NOW_S = Math.floor(Date.now() / 1000);
+const NOW_S = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
 
 let auth: OsnTestAuth;
 beforeAll(async () => {
@@ -72,7 +73,7 @@ function billing(
         sessionId: `cs_${minted}`,
         url: `https://checkout.stripe.com/c/pay/cs_${minted}`,
         reused: false,
-        expiresAt: Date.now() + 60_000,
+        expiresAt: Temporal.Now.instant().epochMilliseconds + 60_000,
       };
     },
   };
@@ -101,7 +102,7 @@ function buildApp({
 } = {}) {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   for (const [id, profile] of [
     ["whost_editor", EDITOR],
     ["whost_poller", POLLER],
@@ -476,7 +477,7 @@ describe("32. what one request may cost on Workers Free", () => {
     amountTotal: 7900,
     amountTax: null,
     amountRefundedByPerson: 0,
-    expiresAt: Date.now(),
+    expiresAt: Temporal.Now.instant().epochMilliseconds,
   });
 
   it("starts within both limits where a settle lands nothing and the page is replaced", async () => {

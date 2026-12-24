@@ -11,6 +11,7 @@ import {
 import { EVENT_NAMES_CONSENT } from "@cire/dietary/enquiry-details";
 import { makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { sql } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -18,7 +19,6 @@ import { createDb, seedDb } from "../../src/db/setup";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, setTier } from "../test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
-import { instantOf } from "../test-helpers/instant";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 
 const OWNER = "usr_dev_bootstrap_owner";
@@ -59,7 +59,7 @@ function setup(subscribed = true) {
       sortOrder: 0,
     })
     .run();
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(directoryVendors)
     .values({
       id: LISTING,
@@ -68,8 +68,8 @@ function setup(subscribed = true) {
       email: "claimed@vendor.test",
       listed: "live",
       claimedByProfileId: VENDOR,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   const mail = makeLogEmailLive();

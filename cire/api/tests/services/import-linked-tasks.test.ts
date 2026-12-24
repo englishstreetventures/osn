@@ -17,7 +17,6 @@ import type { ImportPlan } from "../../src/schemas/import";
 import { currentEventsAsParsed } from "../../src/services/changes";
 import { applyImport, diffAgainstDb } from "../../src/services/import";
 import { recordStatements } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const W = BOOTSTRAP_WEDDING_ID;
@@ -47,7 +46,7 @@ function build(): TestDb {
       ev("evt_theirs", "wed_other", "Reception", "2099-06-20T18:00:00+10:00", 0),
     ])
     .run();
-  const now = new Date();
+  const now = Temporal.Now.instant();
   const task = (
     id: string,
     weddingId: string,
@@ -57,7 +56,7 @@ function build(): TestDb {
     weddingId,
     title: `Title ${id}`,
     timeframeBucket: "day_of",
-    createdAt: instantOf(now),
+    createdAt: now,
     ...run,
   });
   db.insert(tasks)
@@ -81,7 +80,7 @@ function build(): TestDb {
       taskId: "t_cake",
       hostId: DEV_OWNER_SEAT_ID,
       weddingId: W,
-      assignedAt: instantOf(now),
+      assignedAt: now,
     })
     .run();
   return db;
@@ -214,7 +213,7 @@ describe("a schedule change's preview lists the tasks linked to the events it re
 describe("applying it", () => {
   it("keeps every linked task when the apply names none, unlinked, at its last time, marked", async () => {
     const db = build();
-    const before = Date.now();
+    const before = Temporal.Now.instant().epochMilliseconds;
     await apply(db, await planKeeping(db, [BRUNCH]));
 
     expect(row(db, "t_sunrise")).toMatchObject({
@@ -363,7 +362,7 @@ describe("applying it", () => {
 
   it("removes every event and writes all their tasks in one batch, a statement each, whatever their number", async () => {
     const db = build();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const hour = (i: number) => `2099-06-20T${12 + i}:00:00+10:00`;
     for (let i = 0; i < 12; i += 1) {
       db.insert(events)
@@ -384,7 +383,7 @@ describe("applying it", () => {
           weddingId: W,
           title: `X ${i}`,
           timeframeBucket: "day_of",
-          createdAt: instantOf(now),
+          createdAt: now,
           eventId: `evt_x${i}`,
           runOffsetMinutes: 0,
         })

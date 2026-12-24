@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, guests } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Exit } from "effect";
 
@@ -318,7 +319,10 @@ describe("seating statements reach their rows by an index", () => {
     );
     if (!Exit.isSuccess(plan)) throw new Error("no plan");
     await run(db, applyImport("imp-plan", plan.value, W));
-    await run(db, retentionService.sweepExpiredGuestData(new Date("2030-01-01T00:00:00Z")));
+    await run(
+      db,
+      retentionService.sweepExpiredGuestData(Temporal.Instant.from("2030-01-01T00:00:00Z")),
+    );
 
     expect(
       seen.filter((s) => s.sql.startsWith('delete from "seating_')).length,

@@ -8,6 +8,7 @@ import {
   guests,
   runOfShowItems,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -82,10 +83,10 @@ describe("tableExportService.guestsCsv", () => {
           ),
         );
         const fam = famRows[0]!;
-        const sent = new Date("2026-06-01T00:00:00Z");
-        const opened = new Date("2026-06-02T00:00:00Z");
+        const sent = Temporal.Instant.from("2026-06-01T00:00:00Z");
+        const opened = Temporal.Instant.from("2026-06-02T00:00:00Z");
         db.update(families)
-          .set({ codeSharedAt: sent, firstOpenedAt: opened, deactivatedAt: new Date() })
+          .set({ codeSharedAt: sent, firstOpenedAt: opened, deactivatedAt: Temporal.Now.instant() })
           .where(eq(families.id, fam.id))
           .run();
 
@@ -103,7 +104,7 @@ describe("tableExportService.guestsCsv", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(families)
           .values({
             id: "fam_host",
@@ -146,7 +147,7 @@ describe("tableExportService.guestsCsv", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(families)
           .values({
             id: "fam_solo",
@@ -181,7 +182,7 @@ describe("tableExportService.guestsCsv", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         insertWedding(db, {
           id: "wed_empty",
           slug: "empty-wedding",
@@ -448,7 +449,7 @@ describe("tableExportService.eventsCsv", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         insertWedding(db, {
           id: "wed_empty",
           slug: "empty-wedding",
@@ -495,7 +496,7 @@ describe("tableExportService.eventsCsv — plus-ones", () => {
 });
 
 function plantInvitedHost(db: Db, eventId: string) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(families)
     .values({
       id: "fam_host_invited",

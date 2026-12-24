@@ -1,14 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -193,68 +184,33 @@ describe("house/no-date", () => {
 
 describe("house/no-date, as the repository configures it", () => {
   const rootConfig = join(repoRoot, "oxlintrc.json");
-  const newPath = "tools/oxlint/house/__house-no-date-probe.ts";
+  const refusedPaths = [
+    "tools/oxlint/house/__house-no-date-probe.ts",
+    "cire/api/src/__house-no-date-probe.ts",
+    "cire/api/scripts/__house-no-date-probe.ts",
+    "cire/api/tests/__house-no-date-probe.ts",
+    "cire/db/tests/__house-no-date-probe.ts",
+  ];
   const listedPath = "pulse/api/src/__house-no-date-probe.ts";
   const probe = "export const ms = Date.now();\n";
   let hits: Diagnostic[] = [];
 
   beforeAll(() => {
-    for (const path of [newPath, listedPath]) writeFileSync(join(repoRoot, path), probe);
-    hits = lint(rootConfig, repoRoot, [newPath, listedPath]).filter(
+    for (const path of [...refusedPaths, listedPath]) writeFileSync(join(repoRoot, path), probe);
+    hits = lint(rootConfig, repoRoot, [...refusedPaths, listedPath]).filter(
       (d) => d.code === "house(no-date)",
     );
   }, 60_000);
 
   afterAll(() => {
-    for (const path of [newPath, listedPath]) rmSync(join(repoRoot, path), { force: true });
+    for (const path of [...refusedPaths, listedPath]) rmSync(join(repoRoot, path), { force: true });
   });
 
-  it("refuses a Date call in a path that has none today", () => {
-    expect(hits.filter((d) => d.filename.endsWith(newPath))).toHaveLength(1);
+  it.each(refusedPaths)("refuses a Date call in %s, a path that has none today", (path) => {
+    expect(hits.filter((d) => d.filename.endsWith(path))).toHaveLength(1);
   });
 
   it("leaves a path on the off-list alone until its code moves", () => {
     expect(hits.filter((d) => d.filename.endsWith(listedPath))).toEqual([]);
-  });
-});
-
-describe("house/no-date, in the files that have moved inside a listed folder", () => {
-  const stillListed = "cire/api/src/services/retention.ts";
-  const configText = readFileSync(join(repoRoot, "oxlintrc.json"), "utf8");
-  const config = Bun.JSONC.parse(configText) as {
-    overrides: { files: string[]; rules?: Record<string, unknown> }[];
-  };
-  const moved = config.overrides
-    .filter(({ rules }) => rules?.["house/no-date"] === "error")
-    .flatMap(({ files }) => files);
-  let tree = "";
-  let hits: Diagnostic[] = [];
-
-  beforeAll(() => {
-    tree = realpathSync(mkdtempSync(join(tmpdir(), "house-no-date-moved-")));
-    writeFileSync(join(tree, "oxlintrc.json"), configText);
-    for (const shared of ["node_modules", "tools"]) {
-      symlinkSync(join(repoRoot, shared), join(tree, shared));
-    }
-    for (const path of [...moved, stillListed]) {
-      mkdirSync(dirname(join(tree, path)), { recursive: true });
-      writeFileSync(join(tree, path), "export const ms = Date.now();\n");
-    }
-    hits = lint(join(tree, "oxlintrc.json"), tree, ["cire"]).filter(
-      (d) => d.code === "house(no-date)",
-    );
-  }, 60_000);
-
-  afterAll(() => {
-    rmSync(tree, { recursive: true, force: true });
-  });
-
-  it("names only files the repository has", () => {
-    expect(moved.length).toBeGreaterThan(0);
-    expect(moved.filter((path) => !existsSync(join(repoRoot, path)))).toEqual([]);
-  });
-
-  it("refuses a Date call in each of them, and in no other file of the folder", () => {
-    expect(hits.map((d) => d.filename).toSorted()).toEqual(moved.toSorted());
   });
 });

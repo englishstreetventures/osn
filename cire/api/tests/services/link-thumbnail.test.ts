@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
 import { linkThumbTransforms } from "@cire/db";
+import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { Cause, Effect, Exit, Option } from "effect";
 
 import { DbService } from "../../src/db";
@@ -114,7 +116,8 @@ function run(
   );
 }
 
-const thisMonth = () => new Date().toISOString().slice(0, 7);
+const thisMonth = () =>
+  epochMillisecondsToIso(Temporal.Now.instant().epochMilliseconds).slice(0, 7);
 
 function failTag(exit: Exit.Exit<unknown, { _tag: string }>): string | null {
   if (Exit.isSuccess(exit)) return null;

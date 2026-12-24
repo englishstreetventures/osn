@@ -21,7 +21,6 @@ import {
 } from "../../src/services/directory";
 import { VendorNotInWedding } from "../../src/services/vendors";
 import { refusal, recordStatements } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER_WEDDING = "wed_other";
@@ -34,8 +33,8 @@ function db0() {
     id: OTHER_WEDDING,
     slug: "other",
     displayName: "Other Wedding",
-    createdAt: new Date(),
-    updatedAt: new Date(),
+    createdAt: Temporal.Now.instant(),
+    updatedAt: Temporal.Now.instant(),
     owners: ["usr_bob"],
   });
   return db;
@@ -422,7 +421,7 @@ describe("directoryService.seedFromCrm", () => {
     expect(claimRow).toBeTruthy();
     expect(claimRow!.tokenHash).not.toBe(claimToken);
     expect(claimRow!.tokenHash).toMatch(/^[0-9a-f]{64}$/);
-    const sevenDays = Date.now() + 7 * 24 * 60 * 60 * 1000;
+    const sevenDays = Temporal.Now.instant().epochMilliseconds + 7 * 24 * 60 * 60 * 1000;
     expect(Math.abs(claimRow!.expiresAt.epochMilliseconds - sevenDays)).toBeLessThan(60_000);
   });
 
@@ -600,7 +599,9 @@ async function mintToken(db: ReturnType<typeof createDb>, directoryVendorId: str
       tokenHash: hash,
       email: "claim@vendor.com",
       createdAt: Temporal.Now.instant(),
-      expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() + 60_000),
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds + 60_000,
+      ),
       consumedAt: null,
     })
     .run();
@@ -800,7 +801,9 @@ describe("directoryService.consumeClaim", () => {
         tokenHash: hash,
         email: "expired@vendor.com",
         createdAt: Temporal.Now.instant(),
-        expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 1000),
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 1000,
+        ),
         consumedAt: null,
       })
       .run();
@@ -861,7 +864,7 @@ describe("directoryService.consumeClaim", () => {
       value: (sql: string) => {
         if (/^update "vendor_claims"/i.test(sql)) {
           prepare("UPDATE vendor_claims SET consumed_at = ?1 WHERE directory_vendor_id = ?2").run(
-            Math.floor(Date.now() / 1000),
+            Math.floor(Temporal.Now.instant().epochMilliseconds / 1000),
             directoryVendorId,
           );
         }
@@ -997,7 +1000,11 @@ describe("directoryService.consumeClaim", () => {
     const { claimToken } = await seedVendorAndClaim(db);
     const hash = await tokenHash(claimToken);
     db.update(vendorClaims)
-      .set({ expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 1) })
+      .set({
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 1,
+        ),
+      })
       .where(eq(vendorClaims.tokenHash, hash))
       .run();
 
@@ -1027,7 +1034,11 @@ describe("directoryService.consumeClaim", () => {
     it("is ClaimInvalid for an expired token", async () => {
       const { db, claimToken, hash } = await seeded();
       db.update(vendorClaims)
-        .set({ expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60_000) })
+        .set({
+          expiresAt: Temporal.Instant.fromEpochMilliseconds(
+            Temporal.Now.instant().epochMilliseconds - 60_000,
+          ),
+        })
         .where(eq(vendorClaims.tokenHash, hash))
         .run();
       const res = await run(db, directoryService.consumeClaim(claimToken, "org_has", "usr_has"));
@@ -1066,30 +1077,34 @@ describe("directoryService.consumeClaim", () => {
   });
 
   describe("expiry at the whole-second boundary", () => {
-    const NOW = new Date("2026-10-08T00:00:00.400Z");
+    const NOW = Temporal.Instant.from("2026-10-08T00:00:00.400Z");
     afterEach(() => {
       setSystemTime();
     });
 
-    async function withExpiry(expiresAt: Date) {
-      setSystemTime(NOW);
+    async function withExpiry(expiresAt: Temporal.Instant) {
+      setSystemTime(NOW.epochMilliseconds);
       const db = db0();
       const { claimToken } = await seedVendorAndClaim(db);
       db.update(vendorClaims)
-        .set({ expiresAt: instantOf(expiresAt) })
+        .set({ expiresAt: expiresAt })
         .where(eq(vendorClaims.tokenHash, await tokenHash(claimToken)))
         .run();
       return { db, claimToken };
     }
 
     it("claims a token that expires at the next whole second", async () => {
-      const { db, claimToken } = await withExpiry(new Date("2026-10-08T00:00:01.000Z"));
+      const { db, claimToken } = await withExpiry(
+        Temporal.Instant.from("2026-10-08T00:00:01.000Z"),
+      );
       const res = await run(db, directoryService.consumeClaim(claimToken, "org_edge", "usr_edge"));
       expect(Exit.isSuccess(res)).toBe(true);
     });
 
     it("refuses a token that expired at the start of the current second, unspent", async () => {
-      const { db, claimToken } = await withExpiry(new Date("2026-10-08T00:00:00.000Z"));
+      const { db, claimToken } = await withExpiry(
+        Temporal.Instant.from("2026-10-08T00:00:00.000Z"),
+      );
       const res = await run(db, directoryService.consumeClaim(claimToken, "org_edge", "usr_edge"));
       expect(failedWith(res, ClaimInvalid)).toBe(true);
       expect((await claimOf(db, claimToken))!.consumedAt).toBeNull();
@@ -1293,7 +1308,7 @@ describe("a claim held for an operator", () => {
 describe("directoryService.browse + getLiveListingById", () => {
   function makeDb() {
     const db = createDb(":memory:");
-    const now = new Date();
+    const now = Temporal.Now.instant();
 
     insertWedding(db, {
       id: "W1",
@@ -1327,8 +1342,8 @@ describe("directoryService.browse + getLiveListingById", () => {
         priceMinMinor: null,
         priceMaxMinor: null,
         listed: "live",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(directoryVendorCategories)
@@ -1353,8 +1368,8 @@ describe("directoryService.browse + getLiveListingById", () => {
         priceMinMinor: null,
         priceMaxMinor: null,
         listed: "live",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(directoryVendorCategories)
@@ -1376,8 +1391,8 @@ describe("directoryService.browse + getLiveListingById", () => {
         priceMinMinor: null,
         priceMaxMinor: null,
         listed: "draft",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(directoryVendorCategories)
@@ -1398,8 +1413,8 @@ describe("directoryService.browse + getLiveListingById", () => {
         notes: null,
         quotedMinor: null,
         sortOrder: 0,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
 
@@ -1468,7 +1483,7 @@ describe("directoryService.browse + getLiveListingById", () => {
 
   it("getLiveListingById returns a live listing with no categories, with an empty list", async () => {
     const db = makeDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(directoryVendors)
       .values({
         id: "LE",
@@ -1484,8 +1499,8 @@ describe("directoryService.browse + getLiveListingById", () => {
         priceMinMinor: null,
         priceMaxMinor: null,
         listed: "live",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
 
@@ -1518,7 +1533,7 @@ describe("directoryService.browse + getLiveListingById", () => {
 
   it("keyword filter treats % literally (escapeLike fires)", async () => {
     const db = makeDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(directoryVendors)
       .values({
         id: "LC",
@@ -1534,8 +1549,8 @@ describe("directoryService.browse + getLiveListingById", () => {
         priceMinMinor: null,
         priceMaxMinor: null,
         listed: "live",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(directoryVendors)
@@ -1553,8 +1568,8 @@ describe("directoryService.browse + getLiveListingById", () => {
         priceMinMinor: null,
         priceMaxMinor: null,
         listed: "live",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
 

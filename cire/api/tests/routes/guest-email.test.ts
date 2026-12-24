@@ -42,7 +42,6 @@ import { failStatements, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import { sendSaveTheDate } from "../test-helpers/guest-comms-send";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { suppressionKey } from "../test-helpers/suppression-key";
 
@@ -163,7 +162,7 @@ async function hostsAdded(
       email: address,
       emailHash: await hashGuestEmail(BOOTSTRAP_WEDDING_ID, address),
       emailSource: "organiser_attested",
-      emailConsentAt: new Date(0),
+      emailConsentAt: Temporal.Instant.fromEpochMilliseconds(0),
       emailConsentVersion: ORGANISER_EMAIL_ATTESTATION.version,
       emailAttestedByOsnProfileId: attestedBy,
     })
@@ -174,7 +173,7 @@ async function hostsAdded(
 function expectStoppedSince(db: TestDb, began: number) {
   const [stop] = db.select({ at: emailSuppressions.createdAt }).from(emailSuppressions).all();
   expect(stop!.at.epochMilliseconds).toBeGreaterThanOrEqual(began);
-  expect(stop!.at.epochMilliseconds).toBeLessThanOrEqual(Date.now());
+  expect(stop!.at.epochMilliseconds).toBeLessThanOrEqual(Temporal.Now.instant().epochMilliseconds);
 }
 
 function optOuts(db: TestDb) {
@@ -251,7 +250,7 @@ describe("guest email routes — refusals", () => {
         .set({
           email: ADDRESS,
           emailSource: "guest",
-          emailConsentAt: new Date(0),
+          emailConsentAt: Temporal.Instant.fromEpochMilliseconds(0),
           emailConsentVersion: GUEST_EMAIL_CONSENT.version,
         })
         .where(eq(guests.id, id))
@@ -358,7 +357,7 @@ describe("where a member's wedding emails go", () => {
     reason: typeof emailSuppressions.$inferInsert.reason,
     by: string | null,
     address = ADDRESS,
-    createdAt = new Date(0),
+    createdAt = Temporal.Instant.fromEpochMilliseconds(0),
     key = suppressionKey(reason, by),
   ) {
     db.insert(emailSuppressions)
@@ -368,7 +367,7 @@ describe("where a member's wedding emails go", () => {
         emailHash: key(await hashGuestEmail(BOOTSTRAP_WEDDING_ID, address)),
         guestId: by === null ? null : guestId(db, by),
         reason,
-        createdAt: instantOf(createdAt),
+        createdAt: createdAt,
       })
       .run();
   }
@@ -391,7 +390,7 @@ describe("where a member's wedding emails go", () => {
           email: own,
           emailHash: await hashGuestEmail(BOOTSTRAP_WEDDING_ID, own),
           emailSource: "guest",
-          emailConsentAt: new Date(0),
+          emailConsentAt: Temporal.Instant.fromEpochMilliseconds(0),
           emailConsentVersion: GUEST_EMAIL_CONSENT.version,
         })
         .where(eq(guests.id, cleo))
@@ -462,7 +461,14 @@ describe("where a member's wedding emails go", () => {
       "a stop of the seat's linked account, since unlinked, at an address it stopped beyond the seat",
       async (db: TestDb) => {
         await stop(db, "account_stopped", "Cleo");
-        await stop(db, "account_stopped", null, ADDRESS, new Date(0), seatStopKey);
+        await stop(
+          db,
+          "account_stopped",
+          null,
+          ADDRESS,
+          Temporal.Instant.fromEpochMilliseconds(0),
+          seatStopKey,
+        );
       },
       { ...here, delivery: "unsubscribed" },
     ],
@@ -509,7 +515,13 @@ describe("where a member's wedding emails go", () => {
       "its guest gave and removed another since",
       async (db: TestDb) => {
         await stop(db, "account_stopped", "Cleo");
-        await stop(db, "guest_removed_own", "Cleo", "later@example.test", new Date(60_000));
+        await stop(
+          db,
+          "guest_removed_own",
+          "Cleo",
+          "later@example.test",
+          Temporal.Instant.fromEpochMilliseconds(60_000),
+        );
       },
       {},
     ],
@@ -518,7 +530,7 @@ describe("where a member's wedding emails go", () => {
   });
 
   it("says the same of every linked seat, so a stop made from the account never shows", async () => {
-    const stopped = new Date(1_000);
+    const stopped = Temporal.Instant.fromEpochMilliseconds(1_000);
     for (const prepare of [
       (db: TestDb) => link(db),
       (db: TestDb) => link(db, { mailStoppedAt: stopped }),
@@ -580,7 +592,7 @@ describe("where a member's wedding emails go", () => {
     expect(await saved()).toEqual({ ...here, delivery: "unsubscribed" });
     await stop(db, "guest_removed", "Bo");
     expect(await saved()).toEqual({ ...here, delivery: "stopped" });
-    link(db, { mailStoppedAt: new Date(1_000) });
+    link(db, { mailStoppedAt: Temporal.Instant.fromEpochMilliseconds(1_000) });
     expect(await saved()).toEqual({ ...here, delivery: "account" });
   });
 });
@@ -733,10 +745,10 @@ describe("an address unsubscribed from the wedding", () => {
   async function built() {
     const { db, app } = buildApp();
     const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, ADDRESS);
-    let clock = Date.parse("2026-12-01T10:00:00Z");
+    let clock = Temporal.Instant.from("2026-12-01T10:00:00Z").epochMilliseconds;
     const tick = () => {
       clock += 60_000;
-      setSystemTime(new Date(clock));
+      setSystemTime(clock);
     };
     tick();
     const cleo = guestId(db, "Cleo");
@@ -769,7 +781,7 @@ describe("an address unsubscribed from the wedding", () => {
         tick();
         await hostsAdded(db, guestId(db, to), ADDRESS);
         db.update(guests)
-          .set({ emailConsentAt: new Date() })
+          .set({ emailConsentAt: Temporal.Now.instant() })
           .where(eq(guests.id, guestId(db, to)))
           .run();
       },
@@ -946,12 +958,12 @@ describe("guest email routes — after the RSVP deadline", () => {
 
   it("takes an address through the whole deadline day and refuses it the instant after", async () => {
     const { db, app } = buildApp();
-    setSystemTime(new Date("2030-06-15T23:59:00.000Z"));
+    setSystemTime(Temporal.Instant.from("2030-06-15T23:59:00.000Z").epochMilliseconds);
     const cookie = await answeringAs(app, db, "Cleo");
     const cleo = guestId(db, "Cleo");
     setDeadline(db, "2030-06-15");
     expect((await save(app, cookie, cleo)).status).toBe(200);
-    setSystemTime(new Date("2030-06-16T00:00:01.000Z"));
+    setSystemTime(Temporal.Instant.from("2030-06-16T00:00:01.000Z").epochMilliseconds);
     const late = await save(app, cookie, cleo, "cleo.late@example.test");
     expect(late.status).toBe(403);
     expect(emailRow(db, cleo)?.email).toBe(ADDRESS);
@@ -959,12 +971,12 @@ describe("guest email routes — after the RSVP deadline", () => {
 
   it("measures the deadline day in the wedding's time zone", async () => {
     const { db, app } = buildApp();
-    setSystemTime(new Date("2030-06-15T13:59:00.000Z"));
+    setSystemTime(Temporal.Instant.from("2030-06-15T13:59:00.000Z").epochMilliseconds);
     const cookie = await answeringAs(app, db, "Cleo");
     const cleo = guestId(db, "Cleo");
     setDeadline(db, "2030-06-15", "Australia/Sydney");
     expect((await save(app, cookie, cleo)).status).toBe(200);
-    setSystemTime(new Date("2030-06-15T14:00:01.000Z"));
+    setSystemTime(Temporal.Instant.from("2030-06-15T14:00:01.000Z").epochMilliseconds);
     const late = await save(app, cookie, cleo, "cleo.late@example.test");
     expect(late.status).toBe(403);
     expect(emailRow(db, cleo)?.email).toBe(ADDRESS);
@@ -1075,7 +1087,7 @@ describe("guest email routes — the stored record", () => {
       .set({
         email: "old@example.test",
         emailSource: "organiser_attested",
-        emailConsentAt: new Date(0),
+        emailConsentAt: Temporal.Instant.fromEpochMilliseconds(0),
         emailConsentVersion: ORGANISER_EMAIL_ATTESTATION.version,
         emailAttestedByOsnProfileId: "usr_owner",
       })
@@ -1093,7 +1105,7 @@ describe("guest email routes — the stored record", () => {
       version: GUEST_EMAIL_CONSENT.version,
       attestedBy: null,
     });
-    expect(row.consentAt?.getTime()).toBeGreaterThan(0);
+    expect(row.consentAt?.epochMilliseconds).toBeGreaterThan(0);
   });
 
   it("records a withdrawal for this seat only when it removes an address the guest gave", async () => {
@@ -1144,7 +1156,7 @@ describe("guest email routes — the stored record", () => {
     await hostsAdded(db, cleo, ADDRESS);
     const cookie = await answeringAs(app, db, "Cleo");
 
-    const began = Math.floor(Date.now() / 1000) * 1000;
+    const began = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000;
     const res = await remove(app, cookie, cleo);
     expect(res.status).toBe(200);
     expect(await jsonBody(res)).toEqual({ email: null });
@@ -1218,7 +1230,7 @@ describe("guest email in the claim payload", () => {
       .set({
         email: "bo@example.test",
         emailSource: "organiser_attested",
-        emailConsentAt: new Date(),
+        emailConsentAt: Temporal.Now.instant(),
         emailConsentVersion: ORGANISER_EMAIL_ATTESTATION.version,
         emailAttestedByOsnProfileId: "usr_owner",
       })
@@ -1449,7 +1461,12 @@ describe("guest email routes — the member step and opt-outs", () => {
     const bo = guestId(db, "Bo");
     const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, GUESS);
     db.update(guests)
-      .set({ email: GUESS, emailHash, emailSource: "guest", emailConsentAt: new Date(0) })
+      .set({
+        email: GUESS,
+        emailHash,
+        emailSource: "guest",
+        emailConsentAt: Temporal.Instant.fromEpochMilliseconds(0),
+      })
       .where(eq(guests.id, bo))
       .run();
     await Effect.runPromise(
@@ -1526,7 +1543,7 @@ describe("guest email routes — a guest's correction of a hosts' address", () =
     await hostsAdded(db, cleo, "typo@example.test");
     const cookie = await answeringAs(app, db, "Cleo");
 
-    const began = Math.floor(Date.now() / 1000) * 1000;
+    const began = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000;
     expect((await save(app, cookie, cleo)).status).toBe(200);
     expect(emailRow(db, cleo)?.email).toBe(ADDRESS);
     expect(optOuts(db)).toEqual([

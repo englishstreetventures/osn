@@ -10,6 +10,7 @@ import {
   vendorClaims,
   BOOTSTRAP_WEDDING_ID,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -23,11 +24,10 @@ import type { DeletableBucket } from "../../src/services/r2-cleanup";
 import { StripeError } from "../../src/services/stripe";
 import { failStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
-const NOW = new Date("2026-07-30T04:00:00.000Z");
+const NOW = Temporal.Instant.from("2026-07-30T04:00:00.000Z");
 
 function makeDb(): { db: TestDb; layer: Layer.Layer<DbService> } {
   const db = createDb(":memory:");
@@ -41,22 +41,27 @@ function seedListing(db: TestDb, id: string): void {
       id,
       name: "Vendor",
       listed: "draft",
-      createdAt: instantOf(NOW),
-      updatedAt: instantOf(NOW),
+      createdAt: NOW,
+      updatedAt: NOW,
     })
     .run();
 }
 
-function seedClaim(db: TestDb, id: string, expiresAt: Date, consumedAt: Date | null = null): void {
+function seedClaim(
+  db: TestDb,
+  id: string,
+  expiresAt: Temporal.Instant,
+  consumedAt: Temporal.Instant | null = null,
+): void {
   db.insert(vendorClaims)
     .values({
       id,
       directoryVendorId: "dv_1",
       tokenHash: `hash-${id}`,
       email: "v@example.com",
-      createdAt: instantOf(NOW),
-      expiresAt: instantOf(expiresAt),
-      consumedAt: consumedAt && instantOf(consumedAt),
+      createdAt: NOW,
+      expiresAt,
+      consumedAt,
     })
     .run();
 }
@@ -89,12 +94,26 @@ describe("maintenanceSweeps.sweepExpiredVendorClaims", () => {
   it("deletes expired claims (consumed or not) and keeps live ones", async () => {
     const { db, layer } = makeDb();
     seedListing(db, "dv_1");
-    seedClaim(db, "vc_expired", new Date(NOW.getTime() - 1000));
-    seedClaim(db, "vc_expired_consumed", new Date(NOW.getTime() - 1000), NOW);
-    seedClaim(db, "vc_live", new Date(NOW.getTime() + 1000));
-    seedClaim(db, "vc_live_consumed", new Date(NOW.getTime() + 1000), NOW);
+    seedClaim(
+      db,
+      "vc_expired",
+      Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 1000),
+    );
+    seedClaim(
+      db,
+      "vc_expired_consumed",
+      Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 1000),
+      NOW,
+    );
+    seedClaim(db, "vc_live", Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + 1000));
+    seedClaim(
+      db,
+      "vc_live_consumed",
+      Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + 1000),
+      NOW,
+    );
 
-    setSystemTime(NOW);
+    setSystemTime(NOW.epochMilliseconds);
     const deleted = await Effect.runPromise(
       maintenanceSweeps.sweepExpiredVendorClaims().pipe(Effect.provide(layer)),
     );
@@ -112,9 +131,9 @@ describe("maintenanceSweeps.sweepExpiredVendorClaims", () => {
 describe("maintenanceSweeps.sweepStalePreviews", () => {
   it("deletes stale previews + reaps their sheets; keeps fresh previews and applied rows", async () => {
     const { db, layer } = makeDb();
-    const staleAt = NOW.getTime() - PREVIEW_STALE_AFTER_MS - 1000;
+    const staleAt = NOW.epochMilliseconds - PREVIEW_STALE_AFTER_MS - 1000;
     seedImport(db, "imp_stale", "preview", staleAt);
-    seedImport(db, "imp_fresh", "preview", NOW.getTime() - 1000);
+    seedImport(db, "imp_fresh", "preview", NOW.epochMilliseconds - 1000);
     seedImport(db, "imp_applied_old", "applied", staleAt);
 
     const reaped: string[] = [];
@@ -167,9 +186,7 @@ describe("maintenanceSweeps — error channel", () => {
   it("sweepExpiredVendorClaims fails with MaintenanceSweepError op=vendor_claims", async () => {
     const err = await Effect.runPromise(
       Effect.flip(
-        maintenanceSweeps
-          .sweepExpiredVendorClaims(instantOf(NOW))
-          .pipe(Effect.provide(throwingLayer)),
+        maintenanceSweeps.sweepExpiredVendorClaims(NOW).pipe(Effect.provide(throwingLayer)),
       ),
     );
     expect(err._tag).toBe("MaintenanceSweepError");
@@ -181,7 +198,7 @@ describe("maintenanceSweeps — error channel", () => {
     const err = await Effect.runPromise(
       Effect.flip(
         maintenanceSweeps
-          .handBackRetiredAccounts(instantOf(NOW), {
+          .handBackRetiredAccounts(NOW, {
             deauthorize: () => Effect.void,
             retrieveAccount: () => Effect.void,
           })
@@ -205,8 +222,8 @@ describe("maintenanceSweeps — error channel", () => {
 
 describe("maintenanceSweeps.handBackRetiredAccounts", () => {
   const DAY_MS = 24 * 60 * 60 * 1000;
-  const OLD = new Date(NOW.getTime() - 121 * DAY_MS);
-  const YOUNG = new Date(NOW.getTime() - 10 * DAY_MS);
+  const OLD = Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 121 * DAY_MS);
+  const YOUNG = Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 10 * DAY_MS);
   const OWNER = "usr_owner";
 
   function setup() {
@@ -233,9 +250,9 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
     over: {
       wedding?: string;
       type?: "express" | "standard" | null;
-      retiredAt?: Date;
-      releasedAt?: Date | null;
-      lastHandBackAt?: Date | null;
+      retiredAt?: Temporal.Instant;
+      releasedAt?: Temporal.Instant | null;
+      lastHandBackAt?: Temporal.Instant | null;
     } = {},
   ) {
     rowId += 1;
@@ -245,11 +262,13 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
         weddingId: over.wedding ?? "w1",
         stripeAccountId: account,
         stripeAccountType: over.type === undefined ? "standard" : over.type,
-        stripeConnectedAt: instantOf(new Date(NOW.getTime() - 400 * DAY_MS)),
-        retiredAt: instantOf(over.retiredAt ?? OLD),
+        stripeConnectedAt: Temporal.Instant.fromEpochMilliseconds(
+          NOW.epochMilliseconds - 400 * DAY_MS,
+        ),
+        retiredAt: over.retiredAt ?? OLD,
         reason: "replaced",
-        releasedAt: over.releasedAt ? instantOf(over.releasedAt) : null,
-        lastHandBackAt: over.lastHandBackAt ? instantOf(over.lastHandBackAt) : null,
+        releasedAt: over.releasedAt ? over.releasedAt : null,
+        lastHandBackAt: over.lastHandBackAt ? over.lastHandBackAt : null,
       })
       .run();
   }
@@ -259,14 +278,14 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
       .values({
         weddingId,
         stripeAccountId: account,
-        stripeConnectedAt: instantOf(connectedAt),
-        stripeAccountUpdatedAt: instantOf(connectedAt),
-        createdAt: instantOf(NOW),
-        updatedAt: instantOf(NOW),
+        stripeConnectedAt: connectedAt,
+        stripeAccountUpdatedAt: connectedAt,
+        createdAt: NOW,
+        updatedAt: NOW,
       })
       .onConflictDoUpdate({
         target: registrySettings.weddingId,
-        set: { stripeAccountId: account, stripeConnectedAt: instantOf(connectedAt) },
+        set: { stripeAccountId: account, stripeConnectedAt: connectedAt },
       })
       .run();
   }
@@ -276,7 +295,7 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
     id: string,
     account: string,
     status: "pending" | "disputed" | "succeeded",
-    createdAt: Date,
+    createdAt: Temporal.Instant,
     session: string | null = `cs_${id}`,
   ) {
     db.insert(registryContributions)
@@ -290,8 +309,8 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
         stripeCheckoutSessionId: session,
         stripeAccountId: account,
         stripeAccountType: "standard",
-        createdAt: instantOf(createdAt),
-        updatedAt: instantOf(createdAt),
+        createdAt: createdAt,
+        updatedAt: createdAt,
       })
       .run();
   }
@@ -329,7 +348,7 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
     now = NOW,
   ) =>
     Effect.runPromise(
-      maintenanceSweeps.handBackRetiredAccounts(instantOf(now), client).pipe(Effect.provide(layer)),
+      maintenanceSweeps.handBackRetiredAccounts(now, client).pipe(Effect.provide(layer)),
     );
 
   const rows = (db: TestDb) =>
@@ -366,9 +385,21 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
   it("holds for a pending gift with a session under 14 days, and not for an older or session-less one", async () => {
     const { db, layer } = setup();
     retire(db, "acct_held");
-    gift(db, "g_recent", "acct_held", "pending", new Date(NOW.getTime() - 13 * DAY_MS));
+    gift(
+      db,
+      "g_recent",
+      "acct_held",
+      "pending",
+      Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 13 * DAY_MS),
+    );
     retire(db, "acct_free");
-    gift(db, "g_stale", "acct_free", "pending", new Date(NOW.getTime() - 15 * DAY_MS));
+    gift(
+      db,
+      "g_stale",
+      "acct_free",
+      "pending",
+      Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 15 * DAY_MS),
+    );
     gift(db, "g_no_session", "acct_free", "pending", NOW, null);
     gift(db, "g_settled", "acct_free", "succeeded", NOW);
     const s = stripe();
@@ -379,7 +410,13 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
   it("holds for a disputed gift however old: once handed back, its close would never arrive", async () => {
     const { db, layer } = setup();
     retire(db, "acct_a");
-    gift(db, "g_disputed", "acct_a", "disputed", new Date(NOW.getTime() - 300 * DAY_MS));
+    gift(
+      db,
+      "g_disputed",
+      "acct_a",
+      "disputed",
+      Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 300 * DAY_MS),
+    );
     const s = stripe();
     await sweep(layer, s.client);
     expect(s.calls).toEqual([]);
@@ -396,10 +433,10 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
 
   it("hands back an account every rule allows, an older released row beside it, and releases every row naming it", async () => {
     const { db, layer } = setup();
-    const earlier = new Date(NOW.getTime() - 200 * DAY_MS);
+    const earlier = Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 200 * DAY_MS);
     retire(db, "acct_a", {
       releasedAt: earlier,
-      retiredAt: new Date(NOW.getTime() - 300 * DAY_MS),
+      retiredAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 300 * DAY_MS),
     });
     retire(db, "acct_a");
     retire(db, "acct_a", { wedding: "w2" });
@@ -417,7 +454,7 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
     expect(await counted()).toBe(before + 1);
     expect(s.calls).toEqual(["deauthorize acct_a"]);
     const after = rows(db);
-    expect(after[0]?.released).toEqual(instantOf(earlier));
+    expect(after[0]?.released).toEqual(earlier);
     expect(after.slice(1).every((row) => row.released !== null && row.tried === null)).toBe(true);
   });
 
@@ -429,8 +466,14 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
 
   it("counts a retire exactly 120 days old as due, and one a second younger as not", async () => {
     const { db, layer } = setup();
-    retire(db, "acct_due", { retiredAt: new Date(NOW.getTime() - 120 * DAY_MS) });
-    retire(db, "acct_young", { retiredAt: new Date(NOW.getTime() - 120 * DAY_MS + 1000) });
+    retire(db, "acct_due", {
+      retiredAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 120 * DAY_MS),
+    });
+    retire(db, "acct_young", {
+      retiredAt: Temporal.Instant.fromEpochMilliseconds(
+        NOW.epochMilliseconds - 120 * DAY_MS + 1000,
+      ),
+    });
     const s = stripe();
     await sweep(layer, s.client);
     expect(s.calls).toEqual(["deauthorize acct_due"]);
@@ -439,9 +482,21 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
   it("holds for a pending gift a second under 14 days old, and not for one exactly 14 days old", async () => {
     const { db, layer } = setup();
     retire(db, "acct_held");
-    gift(db, "g_held", "acct_held", "pending", new Date(NOW.getTime() - 14 * DAY_MS + 1000));
+    gift(
+      db,
+      "g_held",
+      "acct_held",
+      "pending",
+      Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 14 * DAY_MS + 1000),
+    );
     retire(db, "acct_free");
-    gift(db, "g_free", "acct_free", "pending", new Date(NOW.getTime() - 14 * DAY_MS));
+    gift(
+      db,
+      "g_free",
+      "acct_free",
+      "pending",
+      Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 14 * DAY_MS),
+    );
     const s = stripe();
     await sweep(layer, s.client);
     expect(s.calls).toEqual(["deauthorize acct_free"]);
@@ -485,7 +540,7 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
       retrieve: () => refused(403, "account_invalid"),
     });
     expect(await sweep(layer, s.client)).toMatchObject({ released: 0, failed: 1 });
-    expect(rows(db)).toEqual([{ account: "acct_gone", released: null, tried: instantOf(NOW) }]);
+    expect(rows(db)).toEqual([{ account: "acct_gone", released: null, tried: NOW }]);
   });
 
   it("reads the control account once a run, however many accounts it needs it for", async () => {
@@ -504,10 +559,10 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
 
   it("releases nothing when a refused hand-back's account still reads (a bad client id), and tries a never-tried account first next run", async () => {
     const { db, layer } = setup();
-    const earlier = new Date(NOW.getTime() - 200 * DAY_MS);
+    const earlier = Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 200 * DAY_MS);
     retire(db, "acct_a", {
       releasedAt: earlier,
-      retiredAt: new Date(NOW.getTime() - 300 * DAY_MS),
+      retiredAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 300 * DAY_MS),
     });
     retire(db, "acct_a");
     names(db, "w2", "acct_live");
@@ -519,17 +574,23 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
     });
     expect(result).toMatchObject({ released: 0, failed: 1 });
     expect(rows(db)).toEqual([
-      { account: "acct_a", released: instantOf(earlier), tried: null },
-      { account: "acct_a", released: null, tried: instantOf(NOW) },
+      { account: "acct_a", released: earlier, tried: null },
+      { account: "acct_a", released: null, tried: NOW },
     ]);
     expect(logs).toMatch(/stripe account not handed back[\s\S]*acct_a/);
     expect(await counterValue(CIRE_METRICS.registryStripeHandBack, { result: "failed" })).toBe(
       before + 1,
     );
 
-    retire(db, "acct_b", { retiredAt: new Date(OLD.getTime() + DAY_MS) });
+    retire(db, "acct_b", {
+      retiredAt: Temporal.Instant.fromEpochMilliseconds(OLD.epochMilliseconds + DAY_MS),
+    });
     const next = stripe({ deauthorize: () => refused(400, "invalid_client") });
-    await sweep(layer, next.client, new Date(NOW.getTime() + DAY_MS));
+    await sweep(
+      layer,
+      next.client,
+      Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + DAY_MS),
+    );
     expect(next.calls.filter((c) => c.startsWith("deauthorize"))).toEqual([
       "deauthorize acct_b",
       "deauthorize acct_a",
@@ -556,15 +617,17 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
             : Effect.fail(new StripeError({ reason: "refused", ...failure })),
       });
       expect(await sweep(layer, s.client)).toMatchObject({ released: 0, failed: 1 });
-      expect(rows(db)).toEqual([{ account: "acct_a", released: null, tried: instantOf(NOW) }]);
+      expect(rows(db)).toEqual([{ account: "acct_a", released: null, tried: NOW }]);
     },
   );
 
   it("clears a wedding that connected the account before Stripe answered, and leaves one connected after", async () => {
     const { db, layer } = setup();
     retire(db, "acct_a");
-    const before = new Date(NOW.getTime() + 1000);
-    const after = new Date(Date.now() + 60_000);
+    const before = Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + 1000);
+    const after = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds + 60_000,
+    );
     const s = stripe({
       deauthorize: () =>
         Effect.sync(() => {
@@ -590,7 +653,16 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
     retire(db, "acct_a");
     const s = stripe({
       deauthorize: () =>
-        Effect.sync(() => names(db, "w2", "acct_a", new Date(Date.now() + 60_000))),
+        Effect.sync(() =>
+          names(
+            db,
+            "w2",
+            "acct_a",
+            Temporal.Instant.fromEpochMilliseconds(
+              Temporal.Now.instant().epochMilliseconds + 60_000,
+            ),
+          ),
+        ),
       retrieve: () => refused(403, "account_invalid"),
     });
     const logs = await captureLogs(() => sweep(layer, s.client));
@@ -612,8 +684,12 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
     "judges each account again before its call: held when, during an earlier account's call, %s",
     async (_label, landing) => {
       const { db, layer } = setup();
-      retire(db, "acct_a", { retiredAt: new Date(OLD.getTime() - 2 * DAY_MS) });
-      retire(db, "acct_b", { retiredAt: new Date(OLD.getTime() - DAY_MS) });
+      retire(db, "acct_a", {
+        retiredAt: Temporal.Instant.fromEpochMilliseconds(OLD.epochMilliseconds - 2 * DAY_MS),
+      });
+      retire(db, "acct_b", {
+        retiredAt: Temporal.Instant.fromEpochMilliseconds(OLD.epochMilliseconds - DAY_MS),
+      });
       retire(db, "acct_c");
       const s = stripe({
         deauthorize: (id) => (id === "acct_a" ? Effect.sync(() => landing(db)) : Effect.void),
@@ -627,7 +703,7 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
     const { db, layer } = setup();
     retire(db, "acct_a");
     const s = stripe({
-      deauthorize: () => Effect.sync(() => names(db, "w2", "acct_a", new Date())),
+      deauthorize: () => Effect.sync(() => names(db, "w2", "acct_a", Temporal.Now.instant())),
     });
     await sweep(layer, s.client);
     expect(s.calls).toEqual(["deauthorize acct_a", "retrieve acct_a"]);
@@ -643,7 +719,9 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
   it("a D1 failure on one account is logged and counted, the next account goes on, and the next run releases it", async () => {
     const { db, layer } = setup();
     retire(db, "acct_a");
-    retire(db, "acct_b", { retiredAt: new Date(OLD.getTime() + DAY_MS) });
+    retire(db, "acct_b", {
+      retiredAt: Temporal.Instant.fromEpochMilliseconds(OLD.epochMilliseconds + DAY_MS),
+    });
     let hit = false;
     const failing = failStatements(db, (statement) => {
       if (hit || !/^update "registry_settings"/i.test(statement)) return false;

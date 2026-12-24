@@ -9,6 +9,7 @@ import {
 } from "@cire/db";
 import { makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -27,7 +28,6 @@ import {
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, beforeStatement, jsonBody, recordStatements, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -111,7 +111,7 @@ function buildApp({
 } = {}) {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(weddingHosts)
     .values([
       {
@@ -208,7 +208,7 @@ describe("an account the couple connected through Stripe meanwhile", () => {
     const built: { db?: ReturnType<typeof buildApp>["db"] } = {};
     const stub = stripeStub({
       duringCreate: () => {
-        const now = new Date();
+        const now = Temporal.Now.instant();
         built.db
           ?.insert(registrySettings)
           .values({
@@ -216,8 +216,8 @@ describe("an account the couple connected through Stripe meanwhile", () => {
             stripeAccountId: "acct_their_own",
             stripeConnectedByOsnProfileId: OWNER,
             stripeAccountType: "standard",
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            createdAt: now,
+            updatedAt: now,
           })
           .run();
       },
@@ -242,7 +242,7 @@ describe("only the owner who connected the account may open its links", () => {
       .get();
 
   function connectedBy(db: Built["db"], connector: string | null, accountId = "acct_first") {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registrySettings)
       .values({
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -251,8 +251,8 @@ describe("only the owner who connected the account may open its links", () => {
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
         stripeDefaultCurrency: "AUD",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }
@@ -377,7 +377,7 @@ describe("only the owner who connected the account may open its links", () => {
           } else {
             box
               .db!.update(weddings)
-              .set({ deletedAt: new Date() })
+              .set({ deletedAt: Temporal.Now.instant() })
               .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
               .run();
           }
@@ -463,7 +463,11 @@ describe("only the owner who connected the account may open its links", () => {
     connectedBy(kept.db, EDITOR);
     kept.db
       .update(registrySettings)
-      .set({ stripeAccountUpdatedAt: instantOf(new Date(Date.now() + 3_600_000)) })
+      .set({
+        stripeAccountUpdatedAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds + 3_600_000,
+        ),
+      })
       .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))
       .run();
     const reread = (await jsonBody(await req(kept.app, `${base}/refresh`, OWNER))) as {
@@ -560,14 +564,14 @@ describe("create-or-resume", () => {
   it("keeps the couple's own settings when it fills in the account", async () => {
     const stripe = stripeStub();
     const { app, db } = buildApp({ stripe: stripe.client });
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registrySettings)
       .values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         published: true,
         headline: "Our list",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
 
@@ -650,15 +654,15 @@ describe("an account cleared before or during a connect", () => {
     const stripe = stripeStub({
       account: { ...ACCOUNT, id: "acct_cleared" },
       duringCreate: () => {
-        const now = new Date();
+        const now = Temporal.Now.instant();
         box
           .db!.insert(registrySettings)
           .values({
             weddingId: BOOTSTRAP_WEDDING_ID,
             stripeAccountId: "acct_cleared",
             stripeConnectedByOsnProfileId: SECOND,
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            createdAt: now,
+            updatedAt: now,
           })
           .run();
         box
@@ -693,7 +697,7 @@ describe("an account cleared before or during a connect", () => {
       account: { ...ACCOUNT, id: "acct_cleared" },
       duringCreate: () => {
         const db = box.db!;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.update(weddingHosts)
           .set({ role: "editor" })
           .where(eq(weddingHosts.osnProfileId, OWNER))
@@ -702,8 +706,8 @@ describe("an account cleared before or during a connect", () => {
           .values({
             weddingId: BOOTSTRAP_WEDDING_ID,
             stripeAccountId: "acct_cleared",
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            createdAt: now,
+            updatedAt: now,
           })
           .run();
         db.update(registrySettings)
@@ -852,7 +856,9 @@ describe("refreshing what Stripe says", () => {
         .set({
           stripeChargesEnabled: false,
           stripePayoutsEnabled: true,
-          stripeAccountUpdatedAt: instantOf(new Date(Date.now() + 3_600_000)),
+          stripeAccountUpdatedAt: Temporal.Instant.fromEpochMilliseconds(
+            Temporal.Now.instant().epochMilliseconds + 3_600_000,
+          ),
         })
         .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))
         .run();
@@ -882,14 +888,14 @@ describe("refreshing what Stripe says", () => {
         stripe: stripeStub({ account: live("AUD") }).client,
         stripeWebhookSecret: "whsec_test_connect",
       });
-      const now = new Date();
+      const now = Temporal.Now.instant();
       insertWedding(db, { id: "wed_other", slug: "other-wedding", displayName: "Other" });
       db.insert(registrySettings)
         .values({
           weddingId: "wed_other",
           stripeAccountId: "acct_new",
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         })
         .run();
       await req(app, `${base}/session`, OWNER);
@@ -959,7 +965,7 @@ describe("using an account connected on another wedding", () => {
   type Built = ReturnType<typeof buildApp>;
   const SOURCE = "wed_source";
   const SHARED = "acct_shared";
-  const STAMP = new Date(1_700_000_000_000);
+  const STAMP = Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000);
 
   function sourceWedding(
     db: Built["db"],
@@ -971,11 +977,11 @@ describe("using an account connected on another wedding", () => {
       accountId?: string | null;
       currency?: string | null;
       chargesEnabled?: boolean;
-      deletedAt?: Date | null;
+      deletedAt?: Temporal.Instant | null;
     } = {},
   ) {
     const id = over.id ?? SOURCE;
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id,
       slug: id.replace(/_/g, "-"),
@@ -992,9 +998,9 @@ describe("using an account connected on another wedding", () => {
         stripeChargesEnabled: over.chargesEnabled ?? true,
         stripePayoutsEnabled: over.chargesEnabled ?? true,
         stripeDefaultCurrency: over.currency === undefined ? "AUD" : over.currency,
-        stripeAccountUpdatedAt: instantOf(STAMP),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        stripeAccountUpdatedAt: STAMP,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }
@@ -1025,7 +1031,7 @@ describe("using an account connected on another wedding", () => {
   }
 
   function targetConnected(db: Built["db"], connector: string, accountId = "acct_first") {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registrySettings)
       .values({
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -1033,8 +1039,8 @@ describe("using an account connected on another wedding", () => {
         stripeConnectedByOsnProfileId: connector,
         stripeChargesEnabled: false,
         stripePayoutsEnabled: false,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }
@@ -1062,7 +1068,7 @@ describe("using an account connected on another wedding", () => {
       expect(row?.stripeChargesEnabled).toBe(true);
       expect(row?.stripePayoutsEnabled).toBe(true);
       expect(row?.stripeDefaultCurrency).toBe("AUD");
-      expect(row?.stripeAccountUpdatedAt?.epochMilliseconds).toBe(STAMP.getTime());
+      expect(row?.stripeAccountUpdatedAt?.epochMilliseconds).toBe(STAMP.epochMilliseconds);
       expect(row?.cashGiftsEnabled).toBe(false);
       expect(row?.published).toBe(false);
       expect(settingsOf(db, SOURCE)).toEqual(before);
@@ -1072,8 +1078,8 @@ describe("using an account connected on another wedding", () => {
     it("keeps what the wedding's row already holds when it fills in the account", async () => {
       const { app, db } = buildApp();
       sourceWedding(db);
-      const now = new Date();
-      const revoked = new Date(1_650_000_000_000);
+      const now = Temporal.Now.instant();
+      const revoked = Temporal.Instant.fromEpochMilliseconds(1_650_000_000_000);
       db.insert(registrySettings)
         .values({
           weddingId: BOOTSTRAP_WEDDING_ID,
@@ -1083,9 +1089,9 @@ describe("using an account connected on another wedding", () => {
           cashGiftsEnabled: true,
           shippingAddress: "1 Harbour St",
           stripeDeauthorizedAccountId: "acct_revoked",
-          stripeDeauthorizedAt: instantOf(revoked),
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          stripeDeauthorizedAt: revoked,
+          createdAt: now,
+          updatedAt: now,
         })
         .run();
 
@@ -1100,7 +1106,7 @@ describe("using an account connected on another wedding", () => {
       expect(row?.cashGiftsEnabled).toBe(true);
       expect(row?.shippingAddress).toBe("1 Harbour St");
       expect(row?.stripeDeauthorizedAccountId).toBe("acct_revoked");
-      expect(row?.stripeDeauthorizedAt?.epochMilliseconds).toBe(revoked.getTime());
+      expect(row?.stripeDeauthorizedAt?.epochMilliseconds).toBe(revoked.epochMilliseconds);
     });
 
     it("takes the account from the wedding named, never from an account id in the body", async () => {
@@ -1198,14 +1204,14 @@ describe("using an account connected on another wedding", () => {
             osnProfileId: OWNER,
             addedByOsnProfileId: SECOND,
             role: "editor",
-            createdAt: new Date(),
+            createdAt: Temporal.Now.instant(),
           })
           .run();
       });
     });
 
     it("refuses a deleted wedding", async () => {
-      await refusedFrom((db) => sourceWedding(db, { deletedAt: new Date() }));
+      await refusedFrom((db) => sourceWedding(db, { deletedAt: Temporal.Now.instant() }));
     });
 
     it("refuses an account Stripe has revoked", async () => {
@@ -1347,7 +1353,7 @@ describe("using an account connected on another wedding", () => {
             .run();
         } else {
           db.update(weddings)
-            .set({ deletedAt: new Date() })
+            .set({ deletedAt: Temporal.Now.instant() })
             .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
             .run();
         }
@@ -1432,7 +1438,7 @@ describe("using an account connected on another wedding", () => {
     it("keeps a reused account in step with its source when a create loses the race", async () => {
       const box: { db?: Built["db"] } = {};
       const reused = () => {
-        const now = new Date();
+        const now = Temporal.Now.instant();
         box
           .db!.insert(registrySettings)
           .values({
@@ -1442,9 +1448,9 @@ describe("using an account connected on another wedding", () => {
             stripeChargesEnabled: true,
             stripePayoutsEnabled: true,
             stripeDefaultCurrency: "AUD",
-            stripeAccountUpdatedAt: instantOf(STAMP),
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            stripeAccountUpdatedAt: STAMP,
+            createdAt: now,
+            updatedAt: now,
           })
           .run();
       };
@@ -1456,7 +1462,9 @@ describe("using an account connected on another wedding", () => {
       expect((await req(built.app, `${base}/session`, SECOND)).status).toBe(403);
       expect(target(built.db)?.stripeAccountId).toBe(SHARED);
       expect(target(built.db)?.stripeConnectedByOsnProfileId).toBe(OWNER);
-      expect(target(built.db)?.stripeAccountUpdatedAt?.epochMilliseconds).toBe(STAMP.getTime());
+      expect(target(built.db)?.stripeAccountUpdatedAt?.epochMilliseconds).toBe(
+        STAMP.epochMilliseconds,
+      );
 
       const matched = await Effect.runPromise(
         registryService
@@ -1464,7 +1472,7 @@ describe("using an account connected on another wedding", () => {
             id: SHARED,
             chargesEnabled: false,
             payoutsEnabled: false,
-            observedAt: STAMP.getTime() / 1000 + 60,
+            observedAt: STAMP.epochMilliseconds / 1000 + 60,
           })
           .pipe(Effect.provideService(DbService, built.db)),
       );
@@ -1490,7 +1498,7 @@ describe("using an account connected on another wedding", () => {
     it("refuses a viewer and a co-host on the old host role, on both routes", async () => {
       const { app, db } = buildApp();
       sourceWedding(db);
-      const now = new Date();
+      const now = Temporal.Now.instant();
       db.insert(weddingHosts)
         .values([
           {
@@ -1597,7 +1605,11 @@ describe("using an account connected on another wedding", () => {
       sourceWedding(db, { id: "wed_partner", connector: SECOND, accountId: "acct_partner" });
       sourceWedding(db, { id: "wed_nobody", connector: null, accountId: "acct_nobody" });
       sourceWedding(db, { id: "wed_left", owners: [SECOND], accountId: "acct_left" });
-      sourceWedding(db, { id: "wed_gone", deletedAt: new Date(), accountId: "acct_gone" });
+      sourceWedding(db, {
+        id: "wed_gone",
+        deletedAt: Temporal.Now.instant(),
+        accountId: "acct_gone",
+      });
 
       const res = await accounts(app);
 
@@ -1692,7 +1704,7 @@ describe("using an account connected on another wedding", () => {
 describe("retiring the wedding's account", () => {
   type Built = ReturnType<typeof buildApp>;
   const retirePath = `${base}/retire`;
-  const CONNECTED_AT = new Date("2026-10-01T00:00:00.000Z");
+  const CONNECTED_AT = Temporal.Instant.from("2026-10-01T00:00:00.000Z");
 
   async function retire(app: App, profileId: string | undefined, body: unknown) {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -1709,7 +1721,7 @@ describe("retiring the wedding's account", () => {
     holder: string | null,
     { weddingId = BOOTSTRAP_WEDDING_ID, accountId = "acct_old" } = {},
   ) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registrySettings)
       .values({
         weddingId,
@@ -1717,13 +1729,13 @@ describe("retiring the wedding's account", () => {
         stripeAccountId: accountId,
         stripeConnectedByOsnProfileId: holder,
         stripeAccountType: "standard",
-        stripeConnectedAt: instantOf(CONNECTED_AT),
+        stripeConnectedAt: CONNECTED_AT,
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
         stripeDefaultCurrency: "AUD",
-        stripeAccountUpdatedAt: instantOf(now),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        stripeAccountUpdatedAt: now,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }
@@ -1825,7 +1837,7 @@ describe("retiring the wedding's account", () => {
           releasedAt: null,
           lastHandBackAt: null,
         });
-        expect(records[0]?.stripeConnectedAt).toEqual(instantOf(CONNECTED_AT));
+        expect(records[0]?.stripeConnectedAt).toEqual(CONNECTED_AT);
         expect(records[0]?.id).toMatch(/^rra_/);
 
         expect(logs).toContain("stripe account retired");
@@ -1869,7 +1881,7 @@ describe("retiring the wedding's account", () => {
 
       expect(row(db, "wed_other")?.stripeAccountId).toBe("acct_shared");
       expect(row(db, "wed_other")?.stripeConnectedByOsnProfileId).toBe(OWNER);
-      const later = Math.floor(Date.now() / 1000) + 60;
+      const later = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) + 60;
       const matched = await Effect.runPromise(
         registryService
           .applyStripeAccountState({
@@ -2200,7 +2212,9 @@ describe("retiring the wedding's account", () => {
   });
 
   describe("telling the owners", () => {
-    const longAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    const longAgo = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - 2 * 24 * 60 * 60 * 1000,
+    );
 
     function noticeApp() {
       const mail = makeLogEmailLive();

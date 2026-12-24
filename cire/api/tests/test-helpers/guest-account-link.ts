@@ -1,10 +1,10 @@
 import { emailSuppressions, families, guestAccountLinks, guests } from "@cire/db";
 import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import type { TestDb } from "../../src/db/setup";
 import { linkStopKey } from "../../src/services/email-suppression";
-import { instantOf } from "./instant";
 
 /**
  * Link `guestId`'s seat to an OSN account the way `accountLinkService.link`
@@ -20,8 +20,8 @@ export function insertGuestAccountLink(
     osnProfileId: string;
     accountEmail?: string | null;
     emailNoticeVersion?: string | null;
-    mailStoppedAt?: Date | null;
-    linkedAt?: Date;
+    mailStoppedAt?: Temporal.Instant | null;
+    linkedAt?: Temporal.Instant;
   },
 ): string {
   const [seat] = db
@@ -32,7 +32,7 @@ export function insertGuestAccountLink(
     .all();
   if (!seat) throw new Error(`no guest ${link.guestId}`);
   const id = `gal_${crypto.randomUUID()}`;
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(guestAccountLinks)
     .values({
       id,
@@ -46,9 +46,9 @@ export function insertGuestAccountLink(
         link.emailNoticeVersion === undefined
           ? ACCOUNT_EMAIL_NOTICE.version
           : link.emailNoticeVersion,
-      mailStoppedAt: link.mailStoppedAt ? instantOf(link.mailStoppedAt) : null,
-      linkedAt: instantOf(link.linkedAt ?? now),
-      updatedAt: instantOf(now),
+      mailStoppedAt: link.mailStoppedAt ? link.mailStoppedAt : null,
+      linkedAt: link.linkedAt ?? now,
+      updatedAt: now,
     })
     .run();
   return id;
@@ -71,7 +71,11 @@ export function accountEmails(db: TestDb): Record<string, string | null> {
  * hosts of the stop. A link stopped with no such row was stopped from an email to
  * somebody else.
  */
-export function markStoppedByItsAccount(db: TestDb, guestId: string, at = new Date()): void {
+export function markStoppedByItsAccount(
+  db: TestDb,
+  guestId: string,
+  at = Temporal.Now.instant(),
+): void {
   const link = db
     .select({ id: guestAccountLinks.id, weddingId: guestAccountLinks.weddingId })
     .from(guestAccountLinks)
@@ -85,7 +89,7 @@ export function markStoppedByItsAccount(db: TestDb, guestId: string, at = new Da
       emailHash: linkStopKey(link.id),
       guestId,
       reason: "account_stopped",
-      createdAt: instantOf(at),
+      createdAt: at,
     })
     .run();
 }

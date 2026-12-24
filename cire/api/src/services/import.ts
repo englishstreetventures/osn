@@ -12,6 +12,7 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
+import { epochSecondsToInstant } from "@cire/db/instant";
 import { formatDietaryCell, parsePresets } from "@cire/dietary";
 import { isValidGuestEmail, normaliseGuestEmail } from "@cire/guest-email";
 import { jsonEachIn } from "@shared/db-utils";
@@ -1291,10 +1292,9 @@ function removedEventsGroup(
   eventIds: readonly string[],
   linked: readonly LinkedTask[],
   removing: ReadonlySet<string>,
-  now: Date,
+  now: Temporal.Instant,
 ): BatchItem<"sqlite">[] {
   const group: BatchItem<"sqlite">[] = [];
-  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const removed = jsonEachIn(eventIds);
   const removedHere = db
     .select({ id: events.id })
@@ -1316,7 +1316,7 @@ function removedEventsGroup(
               weddingId: tasks.weddingId,
               templateId: sql<string>`${tasks.templateId}`.as("template_id"),
               templateItem: sql<string>`${tasks.templateItem}`.as("template_item"),
-              dismissedAt: bound(at, taskTemplateDismissals.dismissedAt),
+              dismissedAt: bound(now, taskTemplateDismissals.dismissedAt),
             })
             .from(tasks)
             .where(and(doomed, isNotNull(tasks.templateId), isNotNull(tasks.templateItem))),
@@ -1340,7 +1340,7 @@ function removedEventsGroup(
         runTimezone: frozen("z"),
         eventId: null,
         runOffsetMinutes: null,
-        eventRemovedAt: at,
+        eventRemovedAt: now,
       })
       .where(and(eq(tasks.weddingId, weddingId), inArray(tasks.eventId, removed))),
     db.delete(rsvps).where(inArray(rsvps.eventId, removedHere)),
@@ -1384,7 +1384,7 @@ function insertGuest(
   db: Db,
   gc: GuestCreate,
   weddingId: string,
-  now: Date,
+  now: Temporal.Instant,
   checkCap: boolean,
   email?: GuestEmailColumns,
 ): BatchItem<"sqlite"> {
@@ -1430,7 +1430,7 @@ export function applyImport(
         }),
       { concurrency: 4 },
     );
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const pinFor = (eventId: string, fallback: string | null): string | null =>
       resolvedPinByEventId.has(eventId) ? (resolvedPinByEventId.get(eventId) ?? null) : fallback;
 
@@ -1593,13 +1593,7 @@ export function applyImport(
     const removals: BatchItem<"sqlite">[] = [];
     if (plan.guestRemoves.length > 0) {
       const guestIds = plan.guestRemoves.map((gr) => gr.id);
-      removals.push(
-        leaveSeatsStatement(
-          db,
-          { weddingId, guestIds },
-          Temporal.Instant.fromEpochMilliseconds(now.getTime()),
-        ),
-      );
+      removals.push(leaveSeatsStatement(db, { weddingId, guestIds }, now));
     }
     const removedFamilies = plan.familyRemoves.map((fr) => fr.id);
     if (removedFamilies.length > 0) {
@@ -1661,7 +1655,7 @@ export function applyImport(
               email: w.email,
               emailHash: w.emailHash,
               emailSource: w.record.source,
-              emailConsentAt: new Date(w.record.consentAt),
+              emailConsentAt: epochSecondsToInstant(Math.floor(w.record.consentAt / 1000)),
               emailConsentVersion: w.record.version,
               emailAttestedByOsnProfileId: w.record.attestedBy,
             }

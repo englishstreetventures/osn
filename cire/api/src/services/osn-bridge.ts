@@ -1,4 +1,5 @@
 import { importKeyFromJwk, signArcToken } from "@shared/crypto/jwk";
+import { Temporal } from "@shared/temporal";
 
 const ARC_ISSUER = "cire-api";
 const ARC_AUDIENCE = "osn-api";
@@ -107,7 +108,7 @@ export function cacheAccountResolver(
 ): OsnAccountResolver {
   const ttlMs = options.ttlMs ?? 5 * 60_000;
   const maxEntries = options.maxEntries ?? 1000;
-  const now = options.now ?? Date.now;
+  const now = options.now ?? (() => Temporal.Now.instant().epochMilliseconds);
   const entries = new Map<string, { accountId: string; expiresAt: number }>();
 
   return async (profileId, callOptions) => {
@@ -460,7 +461,7 @@ export function cacheProfileDisplayResolver(
 ): OsnProfileDisplayResolver {
   const ttlMs = options.ttlMs ?? 5 * 60_000;
   const maxEntries = options.maxEntries ?? 500;
-  const now = options.now ?? Date.now;
+  const now = options.now ?? (() => Temporal.Now.instant().epochMilliseconds);
   const entries = new Map<string, { display: OsnProfileDisplay; expiresAt: number }>();
 
   return async (profileIds) => {

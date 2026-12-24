@@ -187,7 +187,7 @@ export const weddingSettingsService = {
 
       const write = db
         .update(weddings)
-        .set({ ...changes, updatedByOsnProfileId, updatedAt: new Date() })
+        .set({ ...changes, updatedByOsnProfileId, updatedAt: Temporal.Now.instant() })
         .where(and(eq(weddings.id, weddingId), unlocked))
         .returning(PROFILE_COLUMNS);
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import * as cireSchema from "@cire/db";
 import { events, registryItems, weddingInviteCustomisations } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { is } from "drizzle-orm";
 import { getTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
@@ -30,24 +31,26 @@ import {
 } from "../../src/services/r2-reconcile";
 import { TestDbLayer } from "../db/test-layer";
 import { effWith, recordStatements } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
+import { r2Uploaded } from "../test-helpers/library-dates";
 import { insertWedding } from "../test-helpers/wedding";
 
 const withDb = effWith(TestDbLayer);
 
-const NOW = new Date("2026-06-20T04:00:00.000Z");
-const OLD = new Date(NOW.getTime() - RECONCILE_GRACE_MS - 60_000);
-const FRESH = new Date(NOW.getTime() - 60_000);
+const NOW = Temporal.Instant.from("2026-06-20T04:00:00.000Z");
+const OLD = Temporal.Instant.fromEpochMilliseconds(
+  NOW.epochMilliseconds - RECONCILE_GRACE_MS - 60_000,
+);
+const FRESH = Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 60_000);
 
 function createAssetsStub(
-  initial: Array<{ key: string; uploaded: Date }>,
+  initial: Array<{ key: string; uploaded: Temporal.Instant }>,
   opts: { pageSize?: number; listThrows?: boolean } = {},
 ): AssetsBucket & {
   deleted: Set<string>;
   remaining: () => string[];
   stored: (key: string) => string | undefined;
 } {
-  const store = new Map<string, Date>(initial.map((o) => [o.key, o.uploaded]));
+  const store = new Map(initial.map((o) => [o.key, r2Uploaded(o.uploaded)]));
   const texts = new Map<string, string>();
   const deleted = new Set<string>();
   const pageSize = opts.pageSize ?? 1000;
@@ -106,7 +109,7 @@ function seedReferenced(opts: {
 }): Effect.Effect<void, never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const weddingId = `wed_${crypto.randomUUID()}`;
     insertWedding(db, {
       id: weddingId,
@@ -147,8 +150,8 @@ function seedReferenced(opts: {
           weddingId,
           title: "Copper pan",
           imageKey: opts.registryKey,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         })
         .run();
     }
@@ -461,7 +464,7 @@ describe("assetReconcileService.reconcileOrphans", () => {
         expect(puts[0]![0]).toBe(ASSET_POSITION_KEY);
         expect(JSON.parse(puts[0]![1])).toEqual({
           after: "assets/wedP/fresh-0999",
-          lapStartedAt: NOW.getTime(),
+          lapStartedAt: NOW.epochMilliseconds,
         });
       }),
     ),
@@ -479,7 +482,7 @@ describe("assetReconcileService.reconcileOrphans", () => {
         });
         const db = yield* DbService;
         const bare = `wed_${crypto.randomUUID()}`;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         insertWedding(db, {
           id: bare,
           slug: `slug-${bare}`,

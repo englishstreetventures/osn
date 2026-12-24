@@ -23,7 +23,6 @@ import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { beforeStatement, recordStatements } from "../test-helpers";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -61,7 +60,7 @@ function fakeZap() {
 }
 
 function listing(db: TestDb, id: string, claimedBy: string | null, reviewOrgId: string | null) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(directoryVendors)
     .values({
       id,
@@ -72,8 +71,8 @@ function listing(db: TestDb, id: string, claimedBy: string | null, reviewOrgId: 
       name: id,
       email: `${id}@vendor.test`,
       listed: claimedBy ? "live" : "draft",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
 }
@@ -81,7 +80,9 @@ function listing(db: TestDb, id: string, claimedBy: string | null, reviewOrgId: 
 function buffer(db: TestDb, dvId: string, n: number) {
   const ids: string[] = [];
   for (let i = 0; i < n; i++) {
-    const now = new Date(Date.now() + i * 1000);
+    const now = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds + i * 1000,
+    );
     const wid = `wed_${dvId}_${i}`;
     insertWedding(db, { id: wid, slug: wid, displayName: wid, owners: [COUPLE], createdAt: now });
     db.insert(vendors)
@@ -93,8 +94,8 @@ function buffer(db: TestDb, dvId: string, n: number) {
         category: "florist",
         status: "researching",
         sortOrder: 0,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     const id = `enq_${wid}`;
@@ -108,9 +109,9 @@ function buffer(db: TestDb, dvId: string, n: number) {
         pendingBody: `body ${dvId} ${i}`,
         status: "open",
         createdBy: COUPLE,
-        lastMessageAt: instantOf(now),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     ids.push(id);
@@ -156,7 +157,7 @@ describe("claimReviewService.sweep", () => {
     const [id] = buffer(db, "dv_confirmed", 1);
     const weddingId = enquiry(db, id!).weddingId;
     db.update(weddings)
-      .set({ deletedAt: new Date(), deletedByOsnProfileId: COUPLE })
+      .set({ deletedAt: Temporal.Now.instant(), deletedByOsnProfileId: COUPLE })
       .where(eq(weddings.id, weddingId))
       .run();
     const zap = fakeZap();
@@ -265,9 +266,11 @@ describe("claimReviewService.sweep", () => {
     const db = db0();
     listing(db, "dv_p1", null, "org_a");
     listing(db, "dv_p2", null, "org_b");
-    const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000 - 60_000);
+    const threeDaysAgo = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - 3 * 24 * 60 * 60 * 1000 - 60_000,
+    );
     db.update(directoryVendors)
-      .set({ reviewRequestedAt: instantOf(threeDaysAgo) })
+      .set({ reviewRequestedAt: threeDaysAgo })
       .where(eq(directoryVendors.id, "dv_p1"))
       .run();
     db.update(directoryVendors)
@@ -379,16 +382,15 @@ describe("claimReviewService.sweep: the vendor gate", () => {
   }
 
   const age = (db: TestDb, id: string) => {
-    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
-    db.update(vendorEnquiries)
-      .set({ updatedAt: instantOf(hourAgo) })
-      .where(eq(vendorEnquiries.id, id))
-      .run();
+    const hourAgo = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - 60 * 60 * 1000,
+    );
+    db.update(vendorEnquiries).set({ updatedAt: hourAgo }).where(eq(vendorEnquiries.id, id)).run();
     return enquiry(db, id).updatedAt.epochMilliseconds;
   };
 
   it("turns a non-subscriber's buffered enquiry into an email without the couple's address, with no Zap call and no lookup", async () => {
-    const began = Math.floor(Date.now() / 1000) * 1000;
+    const began = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000;
     const db = db0();
     listing(db, "dv_free", VENDOR, null);
     const [id] = buffer(db, "dv_free", 1);
@@ -424,7 +426,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     });
     const { emailedAt } = enquiry(db, id!);
     expect(emailedAt!.epochMilliseconds).toBeGreaterThanOrEqual(began);
-    expect(emailedAt!.epochMilliseconds).toBeLessThanOrEqual(Date.now());
+    expect(emailedAt!.epochMilliseconds).toBeLessThanOrEqual(
+      Temporal.Now.instant().epochMilliseconds,
+    );
     expect(mail.asked).toEqual([]);
     expect(mail.sent).toEqual([withoutAddress("dv_free")]);
 
@@ -624,25 +628,31 @@ describe("claimReviewService.sweep: the vendor gate", () => {
   const owe = (
     db: TestDb,
     id: string,
-    dueAt: Date,
+    dueAt: Temporal.Instant,
     over: { carriesAddress?: boolean; attempts?: number } = {},
   ) =>
     db
       .update(vendorEnquiries)
       .set({
         routing: "email",
-        emailDueAt: instantOf(dueAt),
+        emailDueAt: dueAt,
         emailCarriesAddress: over.carriesAddress ?? true,
         emailAttempts: over.attempts ?? 1,
       })
       .where(eq(vendorEnquiries.id, id))
       .run();
-  const hourAgo = () => new Date(Date.now() - 60 * 60 * 1000);
-  const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000);
+  const hourAgo = () =>
+    Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - 60 * 60 * 1000,
+    );
+  const inAnHour = () =>
+    Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds + 60 * 60 * 1000,
+    );
   const expire = (db: TestDb, id: string) =>
     db
       .update(vendorEnquiries)
-      .set({ emailDueAt: instantOf(hourAgo()) })
+      .set({ emailDueAt: hourAgo() })
       .where(eq(vendorEnquiries.id, id))
       .run();
 
@@ -707,7 +717,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const [id] = buffer(db, "dv_free", 1);
     const zap = fakeZap();
     const down = delivery("address", true);
-    const before = Date.now();
+    const before = Temporal.Now.instant().epochMilliseconds;
 
     await sweepWith(db, zap.client, { gate: gated("no").gate, emailOnly: down.emailOnly });
     expect(down.refused).toHaveLength(1);
@@ -745,7 +755,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       emailAttempts: 4,
       emailFailedAt: null,
     });
-    expect(enquiry(db, id!).emailDueAt!.epochMilliseconds).toBeGreaterThan(Date.now());
+    expect(enquiry(db, id!).emailDueAt!.epochMilliseconds).toBeGreaterThan(
+      Temporal.Now.instant().epochMilliseconds,
+    );
     expect(logs).not.toContain(ENDED_LINE);
   });
 
@@ -832,7 +844,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(logs).not.toContain(ENDED_LINE);
     expect(enquiry(db, id!)).toMatchObject({ emailFailedAt: null });
     expect(enquiry(db, id!).emailDueAt!.epochMilliseconds).toBe(
-      Math.floor(claimed.getTime() / 1000) * 1000,
+      Math.floor(claimed.epochMilliseconds / 1000) * 1000,
     );
   });
 
@@ -867,7 +879,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     listing(db, "dv_free", VENDOR, null);
     const [id] = buffer(db, "dv_free", 1);
     db.update(vendorEnquiries)
-      .set({ handoffUntil: instantOf(inAnHour()) })
+      .set({ handoffUntil: inAnHour() })
       .where(eq(vendorEnquiries.id, id!))
       .run();
     const before = enquiry(db, id!);
@@ -885,9 +897,17 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const failing = ["dv_a", "dv_b", "dv_c", "dv_d", "dv_e"].map((dv) => buffer(db, dv, 1)[0]!);
     const [waiting] = buffer(db, "dv_ok", 1);
     for (const id of failing) owe(db, id, hourAgo());
-    owe(db, waiting!, new Date(Date.now() - 60 * 1000));
+    owe(
+      db,
+      waiting!,
+      Temporal.Instant.fromEpochMilliseconds(Temporal.Now.instant().epochMilliseconds - 60 * 1000),
+    );
     db.update(vendorEnquiries)
-      .set({ updatedAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 2 * 60 * 60 * 1000) })
+      .set({
+        updatedAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 2 * 60 * 60 * 1000,
+        ),
+      })
       .where(eq(vendorEnquiries.id, waiting!))
       .run();
     const sent: string[] = [];
@@ -901,7 +921,11 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     };
     for (const id of failing) {
       db.update(vendorEnquiries)
-        .set({ updatedAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 30 * 60 * 1000) })
+        .set({
+          updatedAt: Temporal.Instant.fromEpochMilliseconds(
+            Temporal.Now.instant().epochMilliseconds - 30 * 60 * 1000,
+          ),
+        })
         .where(eq(vendorEnquiries.id, id))
         .run();
     }
@@ -913,7 +937,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(left).toHaveLength(1);
     const [first] = await owedEmailsQuery(
       db,
-      Temporal.Instant.fromEpochMilliseconds(Date.now() + 60 * 60 * 1000),
+      Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds + 60 * 60 * 1000,
+      ),
       1,
     ).all();
     expect(first?.id).toBe(left[0]);
@@ -1025,7 +1051,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       .where(eq(vendorEnquiries.id, closed!))
       .run();
     db.update(weddings)
-      .set({ deletedAt: new Date(), deletedByOsnProfileId: COUPLE })
+      .set({ deletedAt: Temporal.Now.instant(), deletedByOsnProfileId: COUPLE })
       .where(eq(weddings.id, enquiry(db, deleted!).weddingId))
       .run();
     const mail = delivery();
@@ -1141,7 +1167,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     await sweepWith(db, null, { gate: gated("no").gate, emailOnly: delivery().emailOnly });
     expect(enquiry(db, kept!).emailDueAt).toBeNull();
     expect(enquiry(db, taken!).emailDueAt!.epochMilliseconds).toBe(
-      Math.floor(later.getTime() / 1000) * 1000,
+      Math.floor(later.epochMilliseconds / 1000) * 1000,
     );
   });
 
@@ -1151,7 +1177,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const [id] = buffer(db, "dv_free", 1);
     const sentAt = hourAgo();
     db.update(vendorEnquiries)
-      .set({ emailedAt: instantOf(sentAt), emailAttempts: 1, emailCarriesAddress: true })
+      .set({ emailedAt: sentAt, emailAttempts: 1, emailCarriesAddress: true })
       .where(eq(vendorEnquiries.id, id!))
       .run();
     const mail = delivery();
@@ -1167,7 +1193,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       emailCarriesAddress: true,
     });
     expect(enquiry(db, id!).emailedAt).toEqual(
-      epochSecondsToInstant(Math.floor(sentAt.getTime() / 1000)),
+      epochSecondsToInstant(Math.floor(sentAt.epochMilliseconds / 1000)),
     );
   });
 
@@ -1209,7 +1235,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(sent).toEqual([withoutAddress("dv_free", 1)]);
     const owed = enquiry(db, dies!);
     expect(owed).toMatchObject({ routing: "email", emailedAt: null, emailFailedAt: null });
-    expect(owed.emailDueAt!.epochMilliseconds).toBeGreaterThan(Date.now());
+    expect(owed.emailDueAt!.epochMilliseconds).toBeGreaterThan(
+      Temporal.Now.instant().epochMilliseconds,
+    );
     expect(enquiry(db, sends!)).toMatchObject({ routing: "email", emailDueAt: null });
     expect(enquiry(db, sends!).emailedAt).not.toBeNull();
     expect(
@@ -1254,7 +1282,11 @@ describe("claimReviewService.sweep: one hand-off at a time", () => {
     listing(db, "dv_confirmed", VENDOR, null);
     const [id] = buffer(db, "dv_confirmed", 1);
     db.update(vendorEnquiries)
-      .set({ handoffUntil: Temporal.Instant.fromEpochMilliseconds(Date.now() + 15 * 60 * 1000) })
+      .set({
+        handoffUntil: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds + 15 * 60 * 1000,
+        ),
+      })
       .where(eq(vendorEnquiries.id, id!))
       .run();
     const zap = fakeZap();
@@ -1270,7 +1302,11 @@ describe("claimReviewService.sweep: one hand-off at a time", () => {
     listing(db, "dv_confirmed", VENDOR, null);
     const [id] = buffer(db, "dv_confirmed", 1);
     db.update(vendorEnquiries)
-      .set({ handoffUntil: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60 * 1000) })
+      .set({
+        handoffUntil: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 60 * 1000,
+        ),
+      })
       .where(eq(vendorEnquiries.id, id!))
       .run();
     const zap = fakeZap();
@@ -1321,7 +1357,7 @@ describe("claimReviewService.sweep: one hand-off at a time", () => {
       },
     };
 
-    const started = Date.now();
+    const started = Temporal.Now.instant().epochMilliseconds;
     await sweep(db, overlapping);
     expect(overlapped).toBe(true);
     expect(held!.epochMilliseconds).toBeGreaterThanOrEqual(started + 15 * 60 * 1000);

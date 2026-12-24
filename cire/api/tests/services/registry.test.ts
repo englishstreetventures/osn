@@ -33,7 +33,6 @@ import {
 } from "../../src/services/registry";
 import { recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -45,8 +44,8 @@ function db0() {
     id: OTHER,
     slug: "other",
     displayName: "Other",
-    createdAt: new Date(),
-    updatedAt: new Date(),
+    createdAt: Temporal.Now.instant(),
+    updatedAt: Temporal.Now.instant(),
     owners: ["usr_bob"],
   });
   return db;
@@ -104,12 +103,12 @@ function seedContribution(
     sessionId: string | null;
     paymentIntentId: string | null;
     message: string | null;
-    createdAt: Date;
+    createdAt: Temporal.Instant;
     stripeAccountId: string | null;
   }> = {},
 ) {
   const [famA] = twoFamilies(db);
-  const now = over.createdAt ?? new Date();
+  const now = over.createdAt ?? Temporal.Now.instant();
   const id = `rct_${crypto.randomUUID()}`;
   db.insert(registryContributions)
     .values({
@@ -133,24 +132,28 @@ function seedContribution(
       displayName: null,
       thankedAt: null,
       thankedBy: null,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   return id;
 }
 
 describe("the parting gift summary", () => {
-  function writeSummary(db: Db0, json: string | null, at: Date | null = new Date()) {
-    const now = new Date();
+  function writeSummary(
+    db: Db0,
+    json: string | null,
+    at: Temporal.Instant | null = Temporal.Now.instant(),
+  ) {
+    const now = Temporal.Now.instant();
     db.insert(registrySettings)
       .values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         published: true,
         giftSummaryJson: json,
-        giftSummaryAt: at ? instantOf(at) : null,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        giftSummaryAt: at ? at : null,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }
@@ -251,13 +254,13 @@ describe("the parting gift summary", () => {
   });
 
   it("reads a damaged or half-written summary as no summary at all", async () => {
-    const cases: [string, Date | null][] = [
-      ["}{ not json", new Date()],
-      [JSON.stringify({ sweptOn: "2026-06-17" }), new Date()],
-      [JSON.stringify({ ...KEPT, claims: { reserved: "lots" } }), new Date()],
+    const cases: [string, Temporal.Instant | null][] = [
+      ["}{ not json", Temporal.Now.instant()],
+      [JSON.stringify({ sweptOn: "2026-06-17" }), Temporal.Now.instant()],
+      [JSON.stringify({ ...KEPT, claims: { reserved: "lots" } }), Temporal.Now.instant()],
       [
         JSON.stringify({ ...KEPT, contributions: { count: 1, totals: [{ currency: "AUD" }] } }),
-        new Date(),
+        Temporal.Now.instant(),
       ],
       [
         JSON.stringify({
@@ -267,7 +270,7 @@ describe("the parting gift summary", () => {
             totals: [{ currency: "AUD", amountMinor: 17_500, count: "two" }],
           },
         }),
-        new Date(),
+        Temporal.Now.instant(),
       ],
       [JSON.stringify(KEPT), null],
     ];
@@ -929,7 +932,7 @@ describe("gift log", () => {
     const db = db0();
     const [famA] = twoFamilies(db);
     const item = await ok(db, registryService.createItem(newItem()));
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registryContributions)
       .values({
         id: `rct_${crypto.randomUUID()}`,
@@ -940,8 +943,8 @@ describe("gift log", () => {
         amountMinor: 4_000,
         currency: "AUD",
         stripeCheckoutSessionId: `cs_${crypto.randomUUID()}`,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
 
@@ -1017,7 +1020,7 @@ describe("gift log", () => {
         targetMinor: 500_000,
       }),
     );
-    const now = Date.now();
+    const now = Temporal.Now.instant().epochMilliseconds;
     for (const [status, at] of [
       ["succeeded", now - 2_000],
       ["refunded", now - 1_000],
@@ -1039,7 +1042,7 @@ describe("gift log", () => {
         }),
       );
       db.update(registryContributions)
-        .set({ status, createdAt: instantOf(new Date(at)) })
+        .set({ status, createdAt: Temporal.Instant.fromEpochMilliseconds(at) })
         .where(eq(registryContributions.id, `rct_${status}`))
         .run();
     }
@@ -1364,7 +1367,9 @@ describe("gift log paging", () => {
     for (let i = 0; i < n; i += 1) {
       seedContribution(db, {
         amountMinor: 1_000 + i,
-        createdAt: new Date(Date.now() - (startSecondsAgo - i) * 1_000),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - (startSecondsAgo - i) * 1_000,
+        ),
       });
     }
   }
@@ -1406,7 +1411,11 @@ describe("gift log paging", () => {
     const db = db0();
     const [famA] = twoFamilies(db);
     const item = await ok(db, registryService.createItem(newItem()));
-    seedContribution(db, { createdAt: new Date(Date.now() - 60_000) });
+    seedContribution(db, {
+      createdAt: Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds - 60_000,
+      ),
+    });
     await ok(
       db,
       registryService.claim({
@@ -1428,7 +1437,9 @@ describe("gift log paging", () => {
     const db = db0();
     const [famA] = twoFamilies(db);
     const item = await ok(db, registryService.createItem(newItem()));
-    const second = new Date(Math.floor(Date.now() / 1000) * 1000 - 60_000);
+    const second = Temporal.Instant.fromEpochMilliseconds(
+      Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000 - 60_000,
+    );
     seedContribution(db, { createdAt: second });
     db.insert(registryClaims)
       .values({
@@ -1438,8 +1449,8 @@ describe("gift log paging", () => {
         familyId: famA,
         quantity: 1,
         status: "reserved",
-        createdAt: instantOf(second),
-        updatedAt: instantOf(second),
+        createdAt: second,
+        updatedAt: second,
       })
       .run();
     const { entries } = await ok(db, registryService.giftLog(BOOTSTRAP_WEDDING_ID));
@@ -1610,7 +1621,7 @@ describe("registry ownership + range guards", () => {
   it("refuses a claim for a household on another wedding", async () => {
     const db = db0();
     const item = await ok(db, registryService.createItem(newItem()));
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const foreignFamily = `fam_${crypto.randomUUID()}`;
     db.insert(families)
       .values({
@@ -1863,7 +1874,7 @@ describe("registry ownership + range guards", () => {
 
   it("stops a wedding adding items past the ceiling", async () => {
     const db = db0();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registryItems)
       .values(
         Array.from({ length: 500 }, (_, i) => ({
@@ -1873,8 +1884,8 @@ describe("registry ownership + range guards", () => {
           title: `Bulk ${i}`,
           quantityWanted: 1,
           sortOrder: i,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         })),
       )
       .run();
@@ -1899,13 +1910,13 @@ describe("registryService.hasRows", () => {
 });
 
 function ownAccount(db: Db0, accountId: string, weddingId = BOOTSTRAP_WEDDING_ID) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(registrySettings)
     .values({
       weddingId,
       stripeAccountId: accountId,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .onConflictDoUpdate({
       target: registrySettings.weddingId,
@@ -2689,15 +2700,15 @@ describe("registryService.retireStripeAccount", () => {
   const OWNER = DEV_OWNER_PROFILE_ID;
 
   function held(db: Db0) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registrySettings)
       .values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         stripeAccountId: "acct_held",
         stripeConnectedByOsnProfileId: OWNER,
         stripeChargesEnabled: true,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }

@@ -27,7 +27,6 @@ import type {
 import { registryService } from "../../src/services/registry";
 import { TIER_PEOPLE_LIMIT, TIERS } from "../../src/services/tiers";
 import { failLikeD1, recordStatements, setTier } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const STORED_ROLES = Object.keys(STORED_HOST_ROLES) as StoredHostRole[];
@@ -38,7 +37,9 @@ const WEDDING_ID = "wed_test";
 
 function buildDb() {
   const db = createDb(":memory:");
-  const seated = new Date(Date.now() - 60_000);
+  const seated = Temporal.Instant.fromEpochMilliseconds(
+    Temporal.Now.instant().epochMilliseconds - 60_000,
+  );
   insertWedding(db, {
     id: WEDDING_ID,
     slug: "test-wedding",
@@ -60,7 +61,7 @@ function seat(db: TestDb, osnProfileId: string, role: StoredHostRole) {
       osnProfileId,
       addedByOsnProfileId: OWNER,
       role,
-      createdAt: new Date(),
+      createdAt: Temporal.Now.instant(),
     })
     .run();
 }
@@ -621,7 +622,7 @@ describe("the people limit", () => {
 
   it("reads its own wedding's tier and seats, not a neighbour's", async () => {
     const db = buildDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: "wed_rich",
       slug: "rich",
@@ -664,7 +665,7 @@ describe("the people limit", () => {
 describe("hostsService.list", () => {
   it("lists the wedding's hosts oldest-first and scopes to the wedding", async () => {
     const db = buildDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: "wed_other",
       slug: "other",
@@ -728,7 +729,7 @@ describe("hostsService.list", () => {
 
   it("reports the true total when a legacy wedding sits above the list ceiling", async () => {
     const db = buildDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     for (let i = 0; i < 205; i += 1) {
       db.insert(weddingHosts)
         .values({
@@ -737,7 +738,7 @@ describe("hostsService.list", () => {
           osnProfileId: `usr_legacy_${i}`,
           addedByOsnProfileId: OWNER,
           role: "editor",
-          createdAt: new Date(now.getTime() + i),
+          createdAt: Temporal.Instant.fromEpochMilliseconds(now.epochMilliseconds + i),
         })
         .run();
     }
@@ -767,7 +768,7 @@ describe("hostsService.remove", () => {
 
   it("does not remove a host from a different wedding (cross-tenant guard)", async () => {
     const db = buildDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: "wed_b",
       slug: "b",
@@ -815,7 +816,7 @@ describe("hostsService.setRole", () => {
 
   it("does not retarget another wedding's seat (cross-tenant guard)", async () => {
     const db = buildDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: "wed_b",
       slug: "b2",
@@ -866,14 +867,14 @@ describe("the payout account's holder, in the hosts writes", () => {
     });
 
   function holds(db: TestDb, holder: string) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registrySettings)
       .values({
         weddingId: WEDDING_ID,
         stripeAccountId: "acct_alice",
         stripeConnectedByOsnProfileId: holder,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }
@@ -1012,7 +1013,7 @@ describe("hostsService.authorize", () => {
         weddingId: WEDDING_ID,
         osnProfileId: ALICE,
         addedByOsnProfileId: OWNER,
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const result = await run(db, hostsService.authorize(WEDDING_ID, ALICE));
@@ -1104,7 +1105,10 @@ describe("hostsService.authorizeWithRsvpDigest", () => {
   it("returns null for an unknown or deleted wedding", async () => {
     const db = buildDb();
     expect(await run(db, hostsService.authorizeWithRsvpDigest("wed_nope", OWNER))).toBeNull();
-    db.update(weddings).set({ deletedAt: new Date() }).where(eq(weddings.id, WEDDING_ID)).run();
+    db.update(weddings)
+      .set({ deletedAt: Temporal.Now.instant() })
+      .where(eq(weddings.id, WEDDING_ID))
+      .run();
     expect(await run(db, hostsService.authorizeWithRsvpDigest(WEDDING_ID, OWNER))).toBeNull();
   });
 });

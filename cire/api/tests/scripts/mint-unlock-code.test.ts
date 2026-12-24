@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { join } from "node:path";
 
 import { hashRecoveryCode } from "@shared/crypto/recovery";
+import { Temporal } from "@shared/temporal";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect } from "effect";
 
@@ -10,9 +11,8 @@ import { mintUnlockCode, parseMintArgs, unlockCodeToSql } from "../../scripts/mi
 import { DbService } from "../../src/db";
 import { DDL } from "../../src/db/setup";
 import { unlockCodeService } from "../../src/services/unlock-codes";
-import { instantOf } from "../test-helpers/instant";
 
-const NOW = new Date("2026-10-08T09:30:00.000Z");
+const NOW = Temporal.Instant.from("2026-10-08T09:30:00.000Z");
 const args = (line: string) => line.split(" ").filter(Boolean);
 
 describe("parseMintArgs", () => {
@@ -22,7 +22,7 @@ describe("parseMintArgs", () => {
     ).toEqual({
       tier: "gold",
       uses: 3,
-      expiresAt: new Date("2027-07-01T00:00:00.000Z"),
+      expiresAt: Temporal.Instant.from("2027-07-01T00:00:00.000Z"),
       createdBy: "script:ops_ana",
     });
   });
@@ -42,7 +42,7 @@ describe("parseMintArgs", () => {
 
   it("accepts today as the last day", () => {
     expect(parseMintArgs(args("--tier gold --expires 2026-10-08 --by ops"), NOW).expiresAt).toEqual(
-      new Date("2026-10-09T00:00:00.000Z"),
+      Temporal.Instant.from("2026-10-09T00:00:00.000Z"),
     );
   });
 
@@ -114,9 +114,9 @@ describe("unlockCodeToSql", () => {
       tier: "crimson",
       max_redemptions: 2,
       redeemed_count: 0,
-      expires_at: Date.UTC(2027, 6, 1) / 1000,
+      expires_at: Temporal.Instant.from("2027-07-01T00:00:00Z").epochMilliseconds / 1000,
       created_by: "script:ops",
-      created_at: Math.floor(NOW.getTime() / 1000),
+      created_at: Math.floor(NOW.epochMilliseconds / 1000),
     });
 
     const db = drizzle({ client: sqlite });
@@ -126,7 +126,7 @@ describe("unlockCodeToSql", () => {
           weddingId: "wed_a",
           osnProfileId: "usr_owner",
           unlockCode: minted.code.toUpperCase(),
-          now: instantOf(NOW),
+          now: NOW,
         })
         .pipe(Effect.provideService(DbService, db)),
     );

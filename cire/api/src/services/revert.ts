@@ -1,4 +1,5 @@
 import { events, families, guests, imports, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, asc, desc, eq, lt, ne } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Effect, Data, Option, Schema } from "effect";
@@ -413,7 +414,7 @@ export function revertImport(
       commitClaimStatement(db, claim),
       db
         .update(imports)
-        .set({ status: "reverted", revertedAt: Date.now() })
+        .set({ status: "reverted", revertedAt: Temporal.Now.instant().epochMilliseconds })
         .where(and(eq(imports.id, current.id), eq(imports.status, "applied"))),
     ];
 

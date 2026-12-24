@@ -10,6 +10,7 @@ import {
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Exit } from "effect";
 
@@ -29,7 +30,6 @@ import type { HouseholdRegistryDto, PublicRegistryDto } from "../../src/services
 import { StripeError, type StripeClient } from "../../src/services/stripe";
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, jsonBody, recordStatements, setTier } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const SLUG = "cire-wedding";
@@ -150,7 +150,7 @@ function buildApp(
   const db = createDb(":memory:");
   seedDb(db);
   const assets = createAssetsStub();
-  const now = new Date();
+  const now = Temporal.Now.instant();
 
   insertWedding(db, {
     id: OTHER_WEDDING_ID,
@@ -188,8 +188,8 @@ function buildApp(
         shippingVisibleFrom,
         stripeAccountId: "acct_secret_123",
         stripeConnectedByOsnProfileId: holder,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }
@@ -197,8 +197,8 @@ function buildApp(
     .values({
       weddingId: OTHER_WEDDING_ID,
       published: true,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
 
@@ -216,8 +216,8 @@ function buildApp(
         quantityWanted: 2,
         category: "Kitchen",
         sortOrder: 1,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       },
       {
         id: BOWL,
@@ -225,8 +225,8 @@ function buildApp(
         title: "Mixing bowl",
         quantityWanted: 1,
         sortOrder: 0,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       },
       {
         id: OTHER_ITEM,
@@ -234,8 +234,8 @@ function buildApp(
         title: "Other pan",
         quantityWanted: 5,
         sortOrder: 0,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       },
       {
         id: FUND,
@@ -246,8 +246,8 @@ function buildApp(
         imageKey: `assets/${BOOTSTRAP_WEDDING_ID}/${FUND_IMAGE}`,
         targetMinor: FUND_TARGET,
         sortOrder: 2,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       },
     ])
     .run();
@@ -267,8 +267,8 @@ function buildApp(
       status: "reserved",
       note: FOREIGN_NOTE,
       displayName: FOREIGN_DISPLAY_NAME,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
 
@@ -580,7 +580,7 @@ describe("cash funds, as a guest sees them", () => {
           osnProfileId: HOLDER,
           addedByOsnProfileId: DEV_OWNER_PROFILE_ID,
           role,
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         })
         .run();
     }
@@ -742,8 +742,12 @@ describe("the shipping address is earned, not published", () => {
   });
 
   it("withholds it until the couple's date has passed, then hands it over", async () => {
-    const future = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
-    const past = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+    const future = epochMillisecondsToIso(
+      Temporal.Now.instant().epochMilliseconds + 30 * 86_400_000,
+    ).slice(0, 10);
+    const past = epochMillisecondsToIso(
+      Temporal.Now.instant().epochMilliseconds - 30 * 86_400_000,
+    ).slice(0, 10);
 
     const embargoed = buildApp({
       shippingAddress: "12 Wattle St, Fitzroy",
@@ -763,7 +767,7 @@ describe("the shipping address is earned, not published", () => {
   });
 
   it("counts the named day itself as lifted, not as one more day of waiting", async () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = epochMillisecondsToIso(Temporal.Now.instant().epochMilliseconds).slice(0, 10);
     const { app } = buildApp({
       shippingAddress: "12 Wattle St, Fitzroy",
       shippingVisibleFrom: today,
@@ -983,7 +987,7 @@ describe("a host preview session reads the gift list and writes nothing", () => 
   }
 
   function holdAsHost(db: TestDb, hostId: string) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registryClaims)
       .values({
         id: "rcl_host",
@@ -992,8 +996,8 @@ describe("a host preview session reads the gift list and writes nothing", () => 
         familyId: hostId,
         quantity: 1,
         status: "reserved",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }

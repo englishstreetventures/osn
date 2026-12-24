@@ -12,6 +12,7 @@ import {
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -20,7 +21,6 @@ import { localD1Binding } from "../../src/db/local-d1";
 import { createDb, seedBootstrapWedding } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { appRequest, setTier } from "../test-helpers";
-import { instantOf } from "./instant";
 import type { OsnTestAuth } from "./osn-token";
 
 /** The wedding every seating app here holds. */
@@ -43,7 +43,7 @@ export const planPath = (planId = PLAN) => `${base}/seating/plans/${planId}`;
 function buildDb(): TestDb {
   const db = createDb(":memory:");
   seedBootstrapWedding(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(weddingHosts)
     .values({
       id: "whost_editor",
@@ -74,8 +74,8 @@ function buildDb(): TestDb {
       eventId: REC,
       name: "Plan 1",
       selected: true,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   db.insert(families)
@@ -126,7 +126,7 @@ export function seatingApp(auth: OsnTestAuth) {
   const json = (method: string, path: string, body?: unknown) =>
     send(method, path, body === undefined ? {} : { body: JSON.stringify(body) });
   const table = (id: string, capacity = 8) => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(seatingTables)
       .values({
         id,
@@ -136,8 +136,8 @@ export function seatingApp(auth: OsnTestAuth) {
         name: id,
         capacity,
         sortOrder: 0,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   };
@@ -173,7 +173,10 @@ export function seatingApp(auth: OsnTestAuth) {
       .from(seatingLayoutBudget)
       .where(
         and(
-          eq(seatingLayoutBudget.day, new Date().toISOString().slice(0, 10)),
+          eq(
+            seatingLayoutBudget.day,
+            epochMillisecondsToIso(Temporal.Now.instant().epochMilliseconds).slice(0, 10),
+          ),
           eq(seatingLayoutBudget.weddingId, W),
         ),
       )

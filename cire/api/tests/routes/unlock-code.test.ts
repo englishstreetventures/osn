@@ -17,7 +17,6 @@ import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { PaidTier, Tier } from "../../src/services/tiers";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -47,7 +46,7 @@ function buildApp({
       osnProfileId: EDITOR,
       addedByOsnProfileId: OWNER,
       role: "editor",
-      createdAt: new Date(),
+      createdAt: Temporal.Now.instant(),
     })
     .run();
   setTier(db, WID, tier);
@@ -58,7 +57,13 @@ type Built = ReturnType<typeof buildApp>;
 
 function mint(
   db: Built["db"],
-  opts: { code?: string; tier?: PaidTier; max?: number; used?: number; expiresAt?: Date } = {},
+  opts: {
+    code?: string;
+    tier?: PaidTier;
+    max?: number;
+    used?: number;
+    expiresAt?: Temporal.Instant;
+  } = {},
 ) {
   db.insert(unlockCodes)
     .values({
@@ -67,7 +72,7 @@ function mint(
       tier: opts.tier ?? "gold",
       maxRedemptions: opts.max ?? 1,
       redeemedCount: opts.used ?? 0,
-      expiresAt: opts.expiresAt ? instantOf(opts.expiresAt) : null,
+      expiresAt: opts.expiresAt ? opts.expiresAt : null,
       createdBy: "script:ops",
       createdAt: Temporal.Now.instant(),
     })
@@ -115,7 +120,12 @@ describe("POST …/unlock-code", () => {
     const answers: string[] = [];
     for (const setup of [
       () => ({}),
-      (db: Built["db"]) => mint(db, { expiresAt: new Date(Date.now() - 1000) }),
+      (db: Built["db"]) =>
+        mint(db, {
+          expiresAt: Temporal.Instant.fromEpochMilliseconds(
+            Temporal.Now.instant().epochMilliseconds - 1000,
+          ),
+        }),
       (db: Built["db"]) => mint(db, { max: 1, used: 1 }),
     ]) {
       const { app, db } = buildApp();
@@ -140,7 +150,7 @@ describe("POST …/unlock-code", () => {
   it("holds a live code back while an upgrade checkout can still be paid", async () => {
     const { app, db } = buildApp();
     mint(db);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(weddingUpgradePurchases)
       .values({
         id: "upg_open",
@@ -150,8 +160,8 @@ describe("POST …/unlock-code", () => {
         status: "pending",
         checkoutSessionId: "cs_open",
         createdByOsnProfileId: OWNER,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     const res = await redeem(app, OWNER, { unlockCode: CODE });

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll } from "bun:test";
 
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { Elysia } from "elysia";
 
 import { createApp } from "../../src/app";
@@ -133,7 +134,7 @@ describe("the Stripe webhook is exempt by exact path", () => {
   }
 
   it("accepts a signed delivery that carries no Origin", async () => {
-    const at = Math.floor(Date.now() / 1000);
+    const at = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     const body = JSON.stringify({ id: "evt_1", type: "invoice.paid", created: at, data: {} });
     const res = await deliver(
       { "stripe-signature": `t=${at},v1=${await hmacHex(SECRET, `${at}.${body}`)}` },
@@ -149,7 +150,7 @@ describe("the Stripe webhook is exempt by exact path", () => {
   });
 
   it("matches the exempt path past a query string", async () => {
-    const at = Math.floor(Date.now() / 1000);
+    const at = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     const body = JSON.stringify({ id: "evt_3", type: "invoice.paid", created: at, data: {} });
     const res = await webhookApp.fetch(
       new Request("http://localhost/api/stripe/webhook?redelivery=1", {

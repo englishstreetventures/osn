@@ -197,7 +197,7 @@ describe("POST /api/account/link", () => {
     expect(newToken).not.toBe(oldToken);
 
     const [rotated] = db.select().from(sessions).all();
-    const thirtyDays = Date.now() + 30 * 24 * 60 * 60 * 1000;
+    const thirtyDays = Temporal.Now.instant().epochMilliseconds + 30 * 24 * 60 * 60 * 1000;
     expect(Math.abs(rotated!.expiresAt.epochMilliseconds - thirtyDays)).toBeLessThan(60_000);
 
     const restore = (householdCookie: string) =>
@@ -263,7 +263,11 @@ describe("POST /api/account/link", () => {
     const guestId = guestIdByName(db, "Bo");
     beforeStatement(db, /^insert into "sessions"/, () => {
       db.update(sessions)
-        .set({ expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 1000) })
+        .set({
+          expiresAt: Temporal.Instant.fromEpochMilliseconds(
+            Temporal.Now.instant().epochMilliseconds - 1000,
+          ),
+        })
         .run();
     });
 
@@ -275,7 +279,7 @@ describe("POST /api/account/link", () => {
         .select()
         .from(sessions)
         .all()
-        .filter((r) => r.expiresAt.epochMilliseconds > Date.now()),
+        .filter((r) => r.expiresAt.epochMilliseconds > Temporal.Now.instant().epochMilliseconds),
     ).toEqual([]);
   });
 
@@ -369,7 +373,11 @@ describe("POST /api/account/link", () => {
       const org = await seedOrganiserSession(db, "usr_alice");
       beforeStatement(db, /^insert into "guest_account_links"/i, () => {
         db.update(organiserSessions)
-          .set({ expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 1000) })
+          .set({
+            expiresAt: Temporal.Instant.fromEpochMilliseconds(
+              Temporal.Now.instant().epochMilliseconds - 1000,
+            ),
+          })
           .run();
       });
       const res = await postLink(app, {

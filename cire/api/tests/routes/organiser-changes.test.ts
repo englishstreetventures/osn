@@ -43,7 +43,6 @@ import {
   setTier,
 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -1724,7 +1723,10 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
           .where(eq(events.id, legacyId))
           .run();
         db.update(weddings)
-          .set({ changeClaim: "another-change", changeClaimedAt: Date.now() })
+          .set({
+            changeClaim: "another-change",
+            changeClaimedAt: Temporal.Now.instant().epochMilliseconds,
+          })
           .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
           .run();
       });
@@ -2183,14 +2185,14 @@ describe("a change's warnings are read for its preview only", () => {
 
     const bo = db.select().from(guests).where(eq(guests.firstName, "Bo")).get()!;
     const reception = db.select().from(events).where(eq(events.name, "Reception")).get()!;
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(rsvps)
       .values({
         id: "rsvp_bo",
         guestId: bo.id,
         eventId: reception.id,
         status: "attending",
-        createdAt: instantOf(now),
+        createdAt: now,
       })
       .run();
     db.insert(seatingPlans)
@@ -2200,8 +2202,8 @@ describe("a change's warnings are read for its preview only", () => {
         eventId: reception.id,
         name: "Plan 1",
         selected: true,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(seatingTables)
@@ -2212,8 +2214,8 @@ describe("a change's warnings are read for its preview only", () => {
         planId: "spl_rec",
         name: "Table 1",
         capacity: 8,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(seatingAssignments)
@@ -2222,7 +2224,7 @@ describe("a change's warnings are read for its preview only", () => {
         planId: "spl_rec",
         eventId: reception.id,
         guestId: bo.id,
-        createdAt: instantOf(now),
+        createdAt: now,
       })
       .run();
 
@@ -2230,8 +2232,8 @@ describe("a change's warnings are read for its preview only", () => {
     const question = {
       weddingId: BOOTSTRAP_WEDDING_ID,
       eventId: reception.id,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     };
     db.insert(rsvpQuestions)
       .values([
@@ -2246,7 +2248,7 @@ describe("a change's warnings are read for its preview only", () => {
         guestId: bo.id,
         textValue: "Dancing Queen",
         answeredBy: "guest",
-        updatedAt: instantOf(now),
+        updatedAt: now,
       })
       .run();
     db.insert(rsvpHouseholdAnswers)
@@ -2257,7 +2259,7 @@ describe("a change's warnings are read for its preview only", () => {
           familyId,
           boolValue: true,
           answeredBy: "household" as const,
-          updatedAt: instantOf(now),
+          updatedAt: now,
         })),
       )
       .run();
@@ -2318,7 +2320,7 @@ describe("a change's warnings are read for its preview only", () => {
       db.select().from(events).where(eq(events.name, name)).get()!.id;
     const [ada, bo] = [guest("Ada"), guest("Bo")];
     const [mehndi, reception] = [eventId("Mehndi"), eventId("Reception")];
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, { id: "wed_other", slug: "other", displayName: "Other" });
     db.insert(events)
       .values({
@@ -2343,8 +2345,8 @@ describe("a change's warnings are read for its preview only", () => {
       .run();
     const question = {
       weddingId: BOOTSTRAP_WEDDING_ID,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     };
     db.insert(rsvpQuestions)
       .values([
@@ -2383,7 +2385,7 @@ describe("a change's warnings are read for its preview only", () => {
         },
       ])
       .run();
-    const answer = { textValue: "Yes", answeredBy: "guest" as const, updatedAt: instantOf(now) };
+    const answer = { textValue: "Yes", answeredBy: "guest" as const, updatedAt: now };
     db.insert(rsvpAnswers)
       .values([
         { ...answer, questionId: "rq_dance", eventId: mehndi, guestId: ada.id },
@@ -2397,12 +2399,12 @@ describe("a change's warnings are read for its preview only", () => {
         guestId: bo.id,
         eventId: reception,
         status: "attending",
-        dietaryConsentAt: instantOf(now),
+        dietaryConsentAt: now,
         dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
-        createdAt: instantOf(now),
+        createdAt: now,
       })
       .run();
-    const yes = { boolValue: true, answeredBy: "household" as const, updatedAt: instantOf(now) };
+    const yes = { boolValue: true, answeredBy: "household" as const, updatedAt: now };
     db.insert(rsvpHouseholdAnswers)
       .values([
         { ...yes, questionId: "rq_bus", eventId: reception, familyId: ada.familyId },
@@ -2482,14 +2484,14 @@ describe("a change's warnings are read for its preview only", () => {
       db.select().from(events).where(eq(events.name, name)).get()!.id;
     const [ada, bo] = [guest("Ada"), guest("Bo")];
     const [mehndi, reception] = [eventId("Mehndi"), eventId("Reception")];
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const question = {
       weddingId: BOOTSTRAP_WEDDING_ID,
       kind: "yes_no",
       scope: "household",
       prompt: "?",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     } as const;
     db.insert(rsvpQuestions)
       .values([
@@ -2510,10 +2512,10 @@ describe("a change's warnings are read for its preview only", () => {
           eventId: at,
           status: "attending",
           dietary,
-          dietaryConsentAt: instantOf(now),
+          dietaryConsentAt: now,
           dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
           consentSource: "guest",
-          createdAt: instantOf(now),
+          createdAt: now,
         })
         .run();
       db.insert(rsvpHouseholdAnswers)
@@ -2523,7 +2525,7 @@ describe("a change's warnings are read for its preview only", () => {
           familyId: who.familyId,
           boolValue: true,
           answeredBy: "household",
-          updatedAt: instantOf(now),
+          updatedAt: now,
         })
         .run();
     }
@@ -2572,7 +2574,7 @@ describe("a change's warnings are read for its preview only", () => {
       db.select().from(guests).where(eq(guests.firstName, name)).get()!;
     const [ada, bo, cy] = [guest("Ada"), guest("Bo"), guest("Cy")];
     const reception = db.select().from(events).where(eq(events.name, "Reception")).get()!.id;
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(rsvpQuestions)
       .values({
         id: "rq_bus",
@@ -2581,8 +2583,8 @@ describe("a change's warnings are read for its preview only", () => {
         kind: "yes_no",
         scope: "household",
         prompt: "?",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     for (const { id, status } of [
@@ -2596,9 +2598,9 @@ describe("a change's warnings are read for its preview only", () => {
           guestId: id,
           eventId: reception,
           status,
-          dietaryConsentAt: instantOf(now),
+          dietaryConsentAt: now,
           dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
-          createdAt: instantOf(now),
+          createdAt: now,
         })
         .run();
     }
@@ -2610,7 +2612,7 @@ describe("a change's warnings are read for its preview only", () => {
           familyId,
           boolValue: true,
           answeredBy: "household" as const,
-          updatedAt: instantOf(now),
+          updatedAt: now,
         })),
       )
       .run();
@@ -2647,7 +2649,7 @@ describe("a change's warnings are read for its preview only", () => {
       db.select().from(guests).where(eq(guests.firstName, name)).get()!;
     const [bo, cy] = [guest("Bo"), guest("Cy")];
     const reception = db.select().from(events).where(eq(events.name, "Reception")).get()!.id;
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(rsvpQuestions)
       .values({
         id: "rq_bus",
@@ -2656,8 +2658,8 @@ describe("a change's warnings are read for its preview only", () => {
         kind: "yes_no",
         scope: "household",
         prompt: "?",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(rsvps)
@@ -2667,9 +2669,9 @@ describe("a change's warnings are read for its preview only", () => {
           guestId: id,
           eventId: reception,
           status: "attending" as const,
-          dietaryConsentAt: id === cy.id ? instantOf(now) : null,
+          dietaryConsentAt: id === cy.id ? now : null,
           dietaryConsentVersion: id === cy.id ? GUEST_RSVP_CONSENT.version : null,
-          createdAt: instantOf(now),
+          createdAt: now,
         })),
       )
       .run();
@@ -2680,7 +2682,7 @@ describe("a change's warnings are read for its preview only", () => {
         familyId: bo.familyId,
         boolValue: true,
         answeredBy: "household",
-        updatedAt: instantOf(now),
+        updatedAt: now,
       })
       .run();
 
@@ -2728,7 +2730,10 @@ describe("a change's warnings are read for its preview only", () => {
 describe("POST /changes/apply + /revert — one change writes a wedding at a time", () => {
   function holdWedding(db: ReturnType<typeof buildApp>["db"]) {
     db.update(weddings)
-      .set({ changeClaim: "another-change", changeClaimedAt: Date.now() })
+      .set({
+        changeClaim: "another-change",
+        changeClaimedAt: Temporal.Now.instant().epochMilliseconds,
+      })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
       .run();
   }
@@ -3005,21 +3010,21 @@ describe("GET /changes/head", () => {
       id: "wed_other_head",
       slug: "other-head",
       displayName: "Other",
-      createdAt: new Date(),
-      updatedAt: new Date(),
+      createdAt: Temporal.Now.instant(),
+      updatedAt: Temporal.Now.instant(),
       owners: ["usr_other_owner"],
     });
     db.insert(imports)
       .values({
         id: "chg_other_wedding",
         weddingId: "wed_other_head",
-        uploadedAt: Date.now(),
+        uploadedAt: Temporal.Now.instant().epochMilliseconds,
         format: "csv",
         eventsR2Key: "k",
         guestsR2Key: "k",
         summary: "{}",
         status: "applied",
-        appliedAt: Date.now(),
+        appliedAt: Temporal.Now.instant().epochMilliseconds,
       })
       .run();
     expect(await headOf(app)).toBe(before);
@@ -3034,7 +3039,7 @@ describe("GET /changes/head", () => {
         osnProfileId: "usr_head_viewer",
         addedByOsnProfileId: "usr_dev_bootstrap_owner",
         role: "viewer",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const res = await appRequest(app, `${CHANGES_BASE}/head`, {
@@ -3532,7 +3537,7 @@ describe("POST /changes/revert — restores only the half the change saved", () 
           osnProfileId: "usr_revert_viewer",
           addedByOsnProfileId: "usr_dev_bootstrap_owner",
           role: "viewer",
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         })
         .run();
       const res = await appRequest(app, `${CHANGES_BASE}/revert`, {
@@ -3652,7 +3657,7 @@ function addPlusOne(db: ReturnType<typeof buildApp>["db"], familyId: string): vo
     .where(eq(guests.familyId, familyId))
     .limit(1)
     .all();
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(guests)
     .values({
       id: crypto.randomUUID(),
@@ -3678,7 +3683,7 @@ describe("POST /changes/preview — provenance default + removeManual toggle", (
     await ownerPost(app, `${CHANGES_BASE}/apply`, {
       changeId: ((await preview.json()) as { changeId: string }).changeId,
     });
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: crypto.randomUUID(),
@@ -3813,7 +3818,7 @@ describe("authz — /changes gate", () => {
         osnProfileId: "usr_changes_viewer",
         addedByOsnProfileId: "usr_dev_bootstrap_owner",
         role: "viewer",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
 
@@ -3882,7 +3887,7 @@ describe("authz — /changes gate", () => {
           osnProfileId: "usr_apply_viewer",
           addedByOsnProfileId: "usr_dev_bootstrap_owner",
           role: "viewer",
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         })
         .run();
       const res = await appRequest(app, `${CHANGES_BASE}/apply`, {
@@ -3908,7 +3913,7 @@ describe("authz — /changes gate", () => {
         osnProfileId: "usr_changes_editor",
         addedByOsnProfileId: "usr_dev_bootstrap_owner",
         role: "editor",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const editorBearer = await auth.sign("usr_changes_editor");
@@ -3931,7 +3936,7 @@ describe("authz — /changes gate", () => {
     const { app, db } = buildApp();
 
     const OTHER = "wed_other_changes";
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: OTHER,
       slug: "other-changes",
@@ -4019,7 +4024,11 @@ describe("authn — the organiser session cookie on /changes", () => {
     expect(db.select().from(imports).all()).toHaveLength(1);
 
     db.update(organiserSessions)
-      .set({ expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60_000) })
+      .set({
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 60_000,
+        ),
+      })
       .where(eq(organiserSessions.osnProfileId, "usr_dev_bootstrap_owner"))
       .run();
 
@@ -4137,7 +4146,7 @@ describe("POST /changes/apply — 402 on capacity breach", () => {
 
   it("answers 402 and moves the head when the cap is reached while the change writes", async () => {
     const { app, db } = buildApp();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: "fam_by_hand",
@@ -4237,7 +4246,8 @@ describe("POST /changes/apply — a preview expires", () => {
     db.update(imports).set({ uploadedAt }).where(eq(imports.id, changeId)).run();
   }
 
-  const expired = () => Date.now() - PREVIEW_EXPIRES_AFTER_MS - 60_000;
+  const expired = () =>
+    Temporal.Now.instant().epochMilliseconds - PREVIEW_EXPIRES_AFTER_MS - 60_000;
 
   function beforeKeys(r2: TestApp["r2"], changeId: string) {
     return [...r2._store.keys()].filter((k) => k.startsWith(`imports/${changeId}/before/`));
@@ -4354,8 +4364,8 @@ describe("POST /changes/apply — a preview expires", () => {
   });
 
   it("refuses a preview exactly at the cut-off and applies one a millisecond younger", async () => {
-    const now = Date.now();
-    setSystemTime(new Date(now));
+    const now = Temporal.Now.instant().epochMilliseconds;
+    setSystemTime(now);
     const { app, db, r2 } = buildApp();
 
     const atCutOff = await sheetPreview(app);
@@ -4378,15 +4388,15 @@ describe("POST /changes/apply — a preview expires", () => {
   });
 
   it("refuses at the before-image store a preview that reached the cut-off during the apply", async () => {
-    const now = Date.now();
-    setSystemTime(new Date(now));
+    const now = Temporal.Now.instant().epochMilliseconds;
+    setSystemTime(now);
     const { app, db, r2 } = buildApp();
     const changeId = await sheetPreview(app);
     previewedAt(db, changeId, now - PREVIEW_EXPIRES_AFTER_MS + 1);
 
     const get = r2.get.bind(r2);
     r2.get = (key: string) => {
-      setSystemTime(new Date(now + 1));
+      setSystemTime(now + 1);
       return get(key);
     };
 
@@ -4409,7 +4419,7 @@ describe("POST /changes/apply — a preview expires", () => {
   it("answers 404, not expired, for an old change applied through another wedding", async () => {
     const { app, db } = buildApp();
     const OTHER = "wed_other_expiry";
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: OTHER,
       slug: "other-expiry",
@@ -4590,7 +4600,7 @@ describe("GET /changes/list — history paging", () => {
         osnProfileId: "usr_list_viewer",
         addedByOsnProfileId: "usr_dev_bootstrap_owner",
         role: "viewer",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
 
@@ -4620,7 +4630,7 @@ describe("wedding scoping: a change is tenant-isolated", () => {
   const OTHER_GUEST = "gst_second";
 
   function addSecondWedding(db: ReturnType<typeof buildApp>["db"]) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: "wed_second",
       slug: "second-wedding",
@@ -4784,7 +4794,7 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
     const { db, app, publishes, failHub } = recordingWedding();
     await seedSheets(app);
     const reception = db.select().from(events).where(eq(events.name, "Reception")).get()!;
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(tasks)
       .values([
         {
@@ -4792,7 +4802,7 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
           weddingId: BOOTSTRAP_WEDDING_ID,
           title: "Set up the cake table",
           timeframeBucket: "day_of",
-          createdAt: instantOf(now),
+          createdAt: now,
           eventId: reception.id,
           runOffsetMinutes: -60,
         },
@@ -4801,7 +4811,7 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
           weddingId: BOOTSTRAP_WEDDING_ID,
           title: "Cue the toast",
           timeframeBucket: "day_of",
-          createdAt: instantOf(now),
+          createdAt: now,
           eventId: reception.id,
           runOffsetMinutes: 30,
         },

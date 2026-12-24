@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, events, registrySettings, weddingHosts, weddings } from "@cire/db";
 import type { HubNamespace } from "@shared/realtime/server";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -15,7 +16,6 @@ import {
   recordStatements,
   setTier,
 } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -36,7 +36,7 @@ beforeAll(async () => {
 function buildApp() {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(weddingHosts)
     .values({
       id: "whost_1",
@@ -301,7 +301,7 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
         year: "numeric",
         month: "2-digit",
         day: "2-digit",
-      }).format(new Date());
+      }).format(Temporal.Now.instant().epochMilliseconds);
       const res = await req(app, "PUT", SETTINGS_PATH, OWNER, {
         rsvpDeadline: today,
         rsvpDeadlineTimezone: "Australia/Sydney",
@@ -313,7 +313,7 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
     it("400s a new zone alone when the day there is already over", async () => {
       const { app, db } = buildApp();
       const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Pago_Pago" }).format(
-        new Date(),
+        Temporal.Now.instant().epochMilliseconds,
       );
       db.update(weddings)
         .set({ rsvpDeadline: today, rsvpDeadlineTimezone: "Pacific/Pago_Pago" })
@@ -582,7 +582,7 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
 
 describe("the wedding's currency while money gifts are on", () => {
   function cashGiftsOn(db: TestDb, settles: string | null) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registrySettings)
       .values({
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -592,8 +592,8 @@ describe("the wedding's currency while money gifts are on", () => {
         stripeConnectedByOsnProfileId: OWNER,
         stripeChargesEnabled: true,
         stripeDefaultCurrency: settles,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }

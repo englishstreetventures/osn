@@ -10,6 +10,7 @@ import {
   seatingPlans,
   seatingTables,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { Cause, Effect, Exit, Logger, References } from "effect";
 
 import { EffectDbService, effectDbFor } from "../../src/db/effect-handle";
@@ -19,7 +20,6 @@ import type { TestDb } from "../../src/db/setup";
 import { MAX_SEATING_EXPORT_ROWS, seatingExportService } from "../../src/services/seating-export";
 import { recordStatements } from "../test-helpers";
 import { failingReadOf } from "../test-helpers/d1-bindings";
-import { instantOf } from "../test-helpers/instant";
 
 const EVENT = "evt_big";
 const PLAN = "spl_big";
@@ -27,7 +27,7 @@ const PLAN = "spl_big";
 function seatedWedding(count: number): TestDb {
   const db = createDb(":memory:");
   seedBootstrapWedding(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(events)
     .values({
       id: EVENT,
@@ -56,8 +56,8 @@ function seatedWedding(count: number): TestDb {
       eventId: EVENT,
       name: "Plan 1",
       selected: true,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   db.insert(seatingTables)
@@ -68,8 +68,8 @@ function seatedWedding(count: number): TestDb {
       planId: PLAN,
       name: "Long table",
       capacity: count,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   const ids = Array.from({ length: count }, (_, i) => `g_${String(i).padStart(5, "0")}`);
@@ -97,7 +97,7 @@ function seatedWedding(count: number): TestDb {
           planId: PLAN,
           eventId: EVENT,
           guestId: id,
-          createdAt: instantOf(now),
+          createdAt: now,
         })),
       )
       .run();

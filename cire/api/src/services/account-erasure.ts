@@ -18,7 +18,10 @@ import {
   weddings,
   weddingUpgradePurchases,
 } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, asc, count, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -28,7 +31,6 @@ import { Data, Effect } from "effect";
 
 import { commitBatchResults, DbService, outerColumn } from "../db";
 import type { Db } from "../db";
-import { epochSeconds } from "../db/live-wedding";
 import { countsOnProfileOf } from "../lib/notice-budget";
 import { metricAccountDeletionWedding } from "../metrics";
 import { archivePageOf, linkOrigin } from "./account-export";
@@ -430,7 +432,7 @@ function deletionPreview(
 interface EraseInput {
   readonly accountId: string;
   readonly profileIds: ReadonlyArray<string>;
-  readonly now?: Date;
+  readonly now?: Temporal.Instant;
   readonly scope?: "account" | "host" | "all_but_payout";
   readonly answeredDeletes?: ReadonlySet<string> | "all";
   readonly onPayoutHolderLeft?: (weddingId: string) => Effect.Effect<void>;
@@ -440,7 +442,7 @@ function eraseOwnedWedding(
   weddingId: string,
   seats: ReadonlyArray<FirstReadSeat>,
   profileIds: ReadonlyArray<string>,
-  now: Date,
+  now: Temporal.Instant,
   keepHeldSeat: boolean,
   mayDelete: boolean,
 ): Effect.Effect<OwnedOutcome | null, AccountErasureError, DbService> {
@@ -596,7 +598,7 @@ function cleanUpSteps(db: Db, input: CleanUpInput, bounds: CleanUpBounds | null)
   const dayBefore = (day: AnySQLiteColumn): SQL | undefined =>
     bounds === null
       ? undefined
-      : sql`${day} < ${new Date(bounds.dayBeforeS * 1_000).toISOString().slice(0, 10)}`;
+      : sql`${day} < ${epochMillisecondsToIso(bounds.dayBeforeS * 1_000).slice(0, 10)}`;
   const step = (
     table: SQLiteTable,
     where: SQL,
@@ -818,7 +820,7 @@ function cleanUpSteps(db: Db, input: CleanUpInput, bounds: CleanUpBounds | null)
   };
 }
 
-function eraseAccountRows(input: EraseInput, now: Date) {
+function eraseAccountRows(input: EraseInput, now: Temporal.Instant) {
   return Effect.gen(function* () {
     const db = yield* DbService;
     const p = input.profileIds;
@@ -860,7 +862,11 @@ function eraseAccountRows(input: EraseInput, now: Date) {
                       isNotNull(weddings.deletedAt),
                       inProfiles(weddings.deletedByOsnProfileId, p),
                       noOwnerLeft(),
-                      purgeHeld(outerColumn(weddings.id), epochSeconds(now), now.getTime()),
+                      purgeHeld(
+                        outerColumn(weddings.id),
+                        toEpochSeconds(now),
+                        now.epochMilliseconds,
+                      ),
                     ),
                   ),
               ]),
@@ -911,7 +917,7 @@ const ownedWeddings = (
     weddingId: string;
     profileId: string;
     role: string;
-    createdAt: Date;
+    createdAt: Temporal.Instant;
   }>,
 ) => {
   const byWedding = new Map<string, { firstOwnerAt: number; seats: FirstReadSeat[] }>();
@@ -919,7 +925,7 @@ const ownedWeddings = (
     const entry = byWedding.get(row.weddingId) ?? { firstOwnerAt: Infinity, seats: [] };
     entry.seats.push({ id: row.id, profileId: row.profileId, role: row.role });
     if (row.role === "owner") {
-      entry.firstOwnerAt = Math.min(entry.firstOwnerAt, row.createdAt.getTime());
+      entry.firstOwnerAt = Math.min(entry.firstOwnerAt, row.createdAt.epochMilliseconds);
     }
     byWedding.set(row.weddingId, entry);
   }
@@ -1010,7 +1016,7 @@ function eraseWithOutcomes(
       });
     }
 
-    const now = input.now ?? new Date();
+    const now = input.now ?? Temporal.Now.instant();
     const keepHeldSeat = host || keepsHeld;
     const outcomes = progress.owned;
     const payoutHeld: string[] = [];

@@ -10,6 +10,7 @@ import type {
   VisibilitySection,
 } from "@cire/theme";
 import { VISIBILITY_SECTIONS } from "@cire/theme";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
@@ -385,8 +386,8 @@ function toCustomisation(
     inviteMessage: string | null;
     frameId: string | null;
     envelopeId: string | null;
-    updatedAt: Date | null;
-    imagesUpdatedAt: Date | null;
+    updatedAt: Temporal.Instant | null;
+    imagesUpdatedAt: Temporal.Instant | null;
   },
 ): InviteCustomisation {
   return {
@@ -723,10 +724,10 @@ export const inviteService = {
       const rows = yield* dbQuery(() =>
         db
           .insert(weddingInviteCustomisations)
-          .values({ weddingId, ...values, updatedAt: new Date() })
+          .values({ weddingId, ...values, updatedAt: Temporal.Now.instant() })
           .onConflictDoUpdate({
             target: weddingInviteCustomisations.weddingId,
-            set: { ...values, updatedAt: new Date() },
+            set: { ...values, updatedAt: Temporal.Now.instant() },
           })
           .returning()
           .all(),
@@ -784,15 +785,15 @@ export const inviteService = {
         heroTitleBackdropOpacity: fields.titleBackdropOpacity,
         heroTitleBackdropBlur: fields.titleBackdropBlur,
       };
-      const values: typeof themeValues & { imagesUpdatedAt?: Date } = themeValues;
-      if (heroBlurChanged) values.imagesUpdatedAt = new Date();
+      const values: typeof themeValues & { imagesUpdatedAt?: Temporal.Instant } = themeValues;
+      if (heroBlurChanged) values.imagesUpdatedAt = Temporal.Now.instant();
       const rows = yield* dbQuery(() =>
         db
           .insert(weddingInviteCustomisations)
-          .values({ weddingId, ...values, updatedAt: new Date() })
+          .values({ weddingId, ...values, updatedAt: Temporal.Now.instant() })
           .onConflictDoUpdate({
             target: weddingInviteCustomisations.weddingId,
-            set: { ...values, updatedAt: new Date() },
+            set: { ...values, updatedAt: Temporal.Now.instant() },
           })
           .returning()
           .all(),
@@ -817,7 +818,7 @@ export const inviteService = {
   ): Effect.Effect<InviteCustomisation, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const rows = yield* dbQuery(() =>
         db
           .insert(weddingInviteCustomisations)
@@ -849,7 +850,7 @@ export const inviteService = {
   ): Effect.Effect<InviteCustomisation, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const rows = yield* dbQuery(() =>
         db
           .insert(weddingInviteCustomisations)
@@ -890,7 +891,7 @@ export const inviteService = {
         const value = body[section];
         if (value !== undefined) switches[SECTION_VISIBILITY_COLUMNS[section]] = value;
       }
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const rows = yield* dbQuery(() =>
         db
           .insert(weddingInviteCustomisations)
@@ -934,7 +935,7 @@ export const inviteService = {
       );
 
       const newKey = yield* storeAsset(weddingId, slot, bytes, contentType);
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const write = cropResetsFor(slot);
       write[keyColumn] = newKey;
 
@@ -959,7 +960,7 @@ export const inviteService = {
 
       yield* Effect.logInfo("invite image uploaded", { weddingId });
       yield* Effect.sync(() => metricInviteAssetUploaded("ok", bytes.byteLength));
-      return organiserImagePath({ id: weddingId, slug }, slot, now.getTime().toString());
+      return organiserImagePath({ id: weddingId, slug }, slot, now.epochMilliseconds.toString());
     }).pipe(
       Effect.tapError(() => Effect.sync(() => metricInviteAssetUploaded("error"))),
       Effect.withSpan("cire.invite.setImage"),
@@ -993,7 +994,11 @@ export const inviteService = {
       const rows = yield* dbQuery(() =>
         db
           .update(weddingInviteCustomisations)
-          .set({ ...write, updatedAt: new Date(), imagesUpdatedAt: new Date() })
+          .set({
+            ...write,
+            updatedAt: Temporal.Now.instant(),
+            imagesUpdatedAt: Temporal.Now.instant(),
+          })
           .where(eq(weddingInviteCustomisations.weddingId, weddingId))
           .returning()
           .all(),
@@ -1039,7 +1044,7 @@ export const inviteService = {
       const cropColumn = screen === "mobile" ? (cols.cropMobile ?? cols.crop) : cols.crop;
       const write: SlotWrite = {};
       write[cropColumn] = crop ? JSON.stringify(crop) : null;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const rows = yield* dbQuery(() =>
         db
           .insert(weddingInviteCustomisations)

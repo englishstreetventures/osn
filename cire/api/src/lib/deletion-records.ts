@@ -5,6 +5,7 @@ import {
   instrumentDeletionRecords as instrument,
   supersede,
 } from "@shared/db-utils/deletion-records";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { metricDeletionRecordWrite } from "../metrics";
@@ -116,6 +117,6 @@ export const erasureOutcome = (progress: ErasureProgress, finished: boolean): Er
     unsettledWeddings: writing !== null && writing !== "clean_up" ? [writing.weddingId] : [],
     cleanUp: progress.cleanedUp ? "done" : writing === "clean_up" ? "unsettled" : "not_run",
     finished,
-    doneAt: Date.now(),
+    doneAt: Temporal.Now.instant().epochMilliseconds,
   };
 };

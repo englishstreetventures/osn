@@ -34,8 +34,12 @@ describe("sessionService.create", () => {
         expect(token).toHaveLength(43);
         expect(token.includes("=")).toBe(false);
         const thirtyDays = 30 * 24 * 60 * 60 * 1000;
-        expect(expiresAt.epochMilliseconds).toBeGreaterThan(Date.now() + thirtyDays - 60_000);
-        expect(expiresAt.epochMilliseconds).toBeLessThanOrEqual(Date.now() + thirtyDays);
+        expect(expiresAt.epochMilliseconds).toBeGreaterThan(
+          Temporal.Now.instant().epochMilliseconds + thirtyDays - 60_000,
+        );
+        expect(expiresAt.epochMilliseconds).toBeLessThanOrEqual(
+          Temporal.Now.instant().epochMilliseconds + thirtyDays,
+        );
       }),
     ),
   );
@@ -46,7 +50,7 @@ describe("sessionService.create", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const familyId = yield* pickFamilyId();
-        const before = Date.now();
+        const before = Temporal.Now.instant().epochMilliseconds;
         const { token, expiresAt } = yield* mintSession(familyId, 60);
         const [row] = yield* Effect.promise(() =>
           Promise.resolve(db.select().from(sessions).where(eq(sessions.familyId, familyId)).all()),
@@ -146,8 +150,12 @@ describe("sessionService.validate", () => {
             id: crypto.randomUUID(),
             familyId,
             token: expiredHash,
-            expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 1000),
-            createdAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60_000),
+            expiresAt: Temporal.Instant.fromEpochMilliseconds(
+              Temporal.Now.instant().epochMilliseconds - 1000,
+            ),
+            createdAt: Temporal.Instant.fromEpochMilliseconds(
+              Temporal.Now.instant().epochMilliseconds - 60_000,
+            ),
           })
           .run();
         const error = yield* Effect.flip(sessionService.validate(expiredToken));

@@ -9,6 +9,7 @@ import {
 } from "@cire/db";
 import { makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -21,7 +22,6 @@ import type {
 } from "../../src/services/osn-bridge";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, boundParameterCount, jsonBody, recordStatements } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -97,7 +97,7 @@ function makeFakeZap() {
     },
     async sendC2bMessage(chatId, input) {
       const messageId = `msg_${++msgSeq}`;
-      const createdAt = Date.now();
+      const createdAt = Temporal.Now.instant().epochMilliseconds;
       const arr = messagesByChat.get(chatId) ?? [];
       arr.push({
         id: messageId,
@@ -116,7 +116,7 @@ function makeFakeZap() {
 }
 
 function seedOtherWedding(db: Db) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, {
     id: OTHER_WEDDING_ID,
     slug: "other-wedding",
@@ -128,7 +128,7 @@ function seedOtherWedding(db: Db) {
 }
 
 function seedListings(db: Db) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(directoryVendors)
     .values([
       {
@@ -147,8 +147,8 @@ function seedListings(db: Db) {
         listed: "live",
         leadForwardEmail: null,
         claimedByProfileId: VENDOR,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       },
       {
         id: DV_OTHER,
@@ -166,8 +166,8 @@ function seedListings(db: Db) {
         listed: "live",
         leadForwardEmail: null,
         claimedByProfileId: "usr_other_vendor",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       },
     ])
     .run();
@@ -221,10 +221,10 @@ function seedProvisionedEnquiry(
     weddingId?: string;
     vendorId?: string;
     enquiryId?: string;
-    lastMessageAt?: Date;
+    lastMessageAt?: Temporal.Instant;
   } = {},
 ) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   const lastMessageAt = opts.lastMessageAt ?? now;
   const directoryVendorId = opts.directoryVendorId ?? DV_CLAIMED;
   const weddingId = opts.weddingId ?? BOOTSTRAP_WEDDING_ID;
@@ -244,8 +244,8 @@ function seedProvisionedEnquiry(
       notes: null,
       quotedMinor: null,
       sortOrder: 0,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   db.insert(vendorEnquiries)
@@ -259,9 +259,9 @@ function seedProvisionedEnquiry(
       status: "open",
       createdBy: COUPLE,
       quotedMinor: null,
-      lastMessageAt: instantOf(lastMessageAt),
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      lastMessageAt: lastMessageAt,
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   return { directoryVendorId, weddingId, vendorId, enquiryId };
@@ -276,7 +276,7 @@ function seedManyWeddingsEnquiring(db: Db, count: number): string[] {
       directoryVendorId: DV_CLAIMED,
       weddingId,
       enquiryId: `enq_many_${String(n).padStart(3, "0")}`,
-      lastMessageAt: new Date((1_780_000_000 + n) * 1000),
+      lastMessageAt: Temporal.Instant.fromEpochMilliseconds((1_780_000_000 + n) * 1000),
     });
     ids.push(enquiryId);
   }
@@ -345,7 +345,7 @@ describe("GET /api/vendor/enquiries", () => {
 
   it("gives each enquiry its own wedding's currency", async () => {
     const { app, db } = buildApp();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     for (const currency of ["JPY", "KWD"]) {
       const weddingId = `wed_${currency}`;
       insertWedding(db, {
@@ -403,7 +403,7 @@ describe("GET /api/vendor/enquiries", () => {
         directoryVendorId: DV_OTHER,
         weddingId: `wed_many_${n}`,
         enquiryId: `enq_foreign_${n}`,
-        lastMessageAt: new Date((1_790_000_000 + n) * 1000),
+        lastMessageAt: Temporal.Instant.fromEpochMilliseconds((1_790_000_000 + n) * 1000),
       });
     }
 
@@ -544,7 +544,7 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
 
   it("formats the quote in the wedding's own currency (USD, not hardcoded AUD)", async () => {
     const { app, db, fakeZap } = buildApp();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const usdWeddingId = "wed_usd";
     insertWedding(db, {
       id: usdWeddingId,
@@ -778,7 +778,7 @@ describe("who may reply and quote (POST /api/vendor/enquiries/:id/messages and /
 describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () => {
   it("holds the claim with enquiries buffered, then hands them over once an operator confirms", async () => {
     const { app, db, fakeZap } = buildApp();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const dvId = "dv_to_claim";
     db.insert(directoryVendors)
       .values({
@@ -797,8 +797,8 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
         listed: "draft",
         leadForwardEmail: null,
         claimedByProfileId: null,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     const { createDirectoryService } = await import("../../src/services/directory");
@@ -837,8 +837,8 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
         notes: null,
         quotedMinor: null,
         sortOrder: 0,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(vendorEnquiries)
@@ -852,9 +852,9 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
         status: "open",
         createdBy: COUPLE,
         quotedMinor: null,
-        lastMessageAt: instantOf(now),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
 

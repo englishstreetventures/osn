@@ -17,14 +17,17 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
+import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, asc, count, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Cause, Data, Effect } from "effect";
 
 import { commitBatchResults, type Db, DbService, dbQuery, outerColumn } from "../db";
 import { weddingIsLive } from "../db/live-wedding";
+import { utcDay } from "../lib/calendar-day";
 import {
   metricGiftSummaryUnmailed,
   metricGiftSummaryWritten,
@@ -160,16 +163,21 @@ export const GIFT_SUMMARY_STORE_CHUNK_CHARS = 60_000;
 
 const DATE_FIRST = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*";
 
-function cutoffDateString(now: Date): string {
-  const cutoff = new Date(now.getTime() - RETENTION_AFTER_FINAL_EVENT_MS);
-  return cutoff.toISOString().slice(0, 10);
+function cutoffDateString(now: Temporal.Instant): string {
+  return utcDay(now.subtract({ milliseconds: RETENTION_AFTER_FINAL_EVENT_MS }));
+}
+
+function yearsFrom(at: Temporal.Instant, years: number): Temporal.Instant {
+  const from = at.toZonedDateTimeISO("UTC");
+  const to = from.add({ years });
+  return (to.day === from.day ? to : to.add({ days: 1 }).startOfDay()).toInstant();
 }
 
 /**
  * The latest `weddings.created_at` that is more than
  * {@link UNDATED_RETENTION_AFTER_CREATION_YEARS} calendar years before `at` (ms):
- * the column stores epoch SECONDS (`integer({ mode: "timestamp" })`), and a raw
- * expression over it bypasses drizzle's Date mapping, so the sweep compares it
+ * the column stores epoch SECONDS (an `instant` column), and a raw
+ * expression over it bypasses the column's mapping, so the sweep compares it
  * against a bound number in that unit. A run on 29 February has no match that
  * many years back and lands on 1 March at the run's time of day; a wedding
  * created on that 1 March has its anniversary on the next one, so the cutoff
@@ -177,11 +185,9 @@ function cutoffDateString(now: Date): string {
  * {@link creationBoundAt}, and takes it at every run after.
  */
 export function creationCutoffSeconds(at: number): number {
-  const run = new Date(at);
-  const cutoff = new Date(at);
-  cutoff.setUTCFullYear(run.getUTCFullYear() - UNDATED_RETENTION_AFTER_CREATION_YEARS);
-  if (cutoff.getUTCMonth() !== run.getUTCMonth()) cutoff.setUTCHours(0, 0, 0, 0);
-  return Math.floor(cutoff.getTime() / 1000);
+  return toEpochSeconds(
+    yearsFrom(Temporal.Instant.fromEpochMilliseconds(at), -UNDATED_RETENTION_AFTER_CREATION_YEARS),
+  );
 }
 
 /**
@@ -192,12 +198,8 @@ export function creationCutoffSeconds(at: number): number {
  * start of 1 March, so that is its bound. The organiser portal shows this
  * instant's date in the reader's own zone; the sweep never runs before it.
  */
-export function creationBoundAt(createdAtSeconds: number): Date {
-  const created = new Date(createdAtSeconds * 1000);
-  const bound = new Date(created.getTime());
-  bound.setUTCFullYear(created.getUTCFullYear() + UNDATED_RETENTION_AFTER_CREATION_YEARS);
-  if (bound.getUTCMonth() !== created.getUTCMonth()) bound.setUTCHours(0, 0, 0, 0);
-  return bound;
+export function creationBoundAt(createdAtSeconds: number): Temporal.Instant {
+  return yearsFrom(epochSecondsToInstant(createdAtSeconds), UNDATED_RETENTION_AFTER_CREATION_YEARS);
 }
 
 /**
@@ -253,15 +255,15 @@ export interface GuestDataBound {
  * or soft-deleted and restorable — costs no `events` row. Inside it, at most
  * two probes of `events_wedding_id_sort_idx`.
  */
-export function creationBoundColumns(now: Date) {
+export function creationBoundColumns(now: Temporal.Instant) {
   const ofWedding = sql`${outerColumn(events.weddingId)} = ${outerColumn(weddings.id)}`;
   const hasEvent = sql`exists (select 1 from ${events} where ${ofWedding})`;
   const hasUndatedEvent = sql`exists (select 1 from ${events} where ${ofWedding} and ${eventUndated})`;
   const createdBefore = (at: number) =>
     sql`coalesce(${outerColumn(weddings.createdAt)} < ${creationCutoffSeconds(at)}, 0)`;
-  const inWindow = sql`(${outerColumn(weddings.deletedAt)} is null and ${creationReadable} and ${createdBefore(now.getTime() + CREATION_BOUND_WARNING_MS)})`;
+  const inWindow = sql`(${outerColumn(weddings.deletedAt)} is null and ${creationReadable} and ${createdBefore(now.epochMilliseconds + CREATION_BOUND_WARNING_MS)})`;
   return {
-    state: sql<CreationBoundState | null>`(case when ${inWindow} then (case when ${hasUndatedEvent} or not ${hasEvent} then (case when ${createdBefore(now.getTime())} then 'passed' else 'near' end) end) end)`,
+    state: sql<CreationBoundState | null>`(case when ${inWindow} then (case when ${hasUndatedEvent} or not ${hasEvent} then (case when ${createdBefore(now.epochMilliseconds)} then 'passed' else 'near' end) end) end)`,
     noEvents: sql<number>`(case when ${inWindow} then not ${hasEvent} else 0 end)`.mapWith(Number),
     createdAt: sql<number>`${outerColumn(weddings.createdAt)}`.mapWith(Number),
   };
@@ -382,7 +384,7 @@ export const retentionService = {
    * metric/log subject).
    */
   sweepExpiredGuestData(
-    now: Date = new Date(),
+    now: Temporal.Instant = Temporal.Now.instant(),
     buckets: RetentionBuckets = {},
     notify?: GiftSummaryNotifier,
   ): Effect.Effect<number, RetentionWriteError, DbService> {
@@ -400,7 +402,7 @@ export const retentionService = {
         number | null
       >`(case when ${undated} then ${outerColumn(weddings.createdAt)} end)`.mapWith(Number);
       const dueByCreation =
-        sql<number>`coalesce(${createdAt} < ${creationCutoffSeconds(now.getTime())}, 0)`.mapWith(
+        sql<number>`coalesce(${createdAt} < ${creationCutoffSeconds(now.epochMilliseconds)}, 0)`.mapWith(
           Number,
         );
       const kept = sql<number>`(${undated} and not ${dueByCreation})`.mapWith(Number);
@@ -478,8 +480,8 @@ export const retentionService = {
         return 0;
       }
 
-      const ceilingAt = now.getTime() - GIFT_SUMMARY_HOLD_BACK_MS;
-      const ceiling = cutoffDateString(new Date(ceilingAt));
+      const ceilingAt = now.epochMilliseconds - GIFT_SUMMARY_HOLD_BACK_MS;
+      const ceiling = cutoffDateString(Temporal.Instant.fromEpochMilliseconds(ceilingAt));
       const creationCeiling = creationCutoffSeconds(ceilingAt);
       const pastCeiling = expired.flatMap((r) =>
         (r.rule === "created" ? r.createdAt < creationCeiling : r.finalEventAt < ceiling)
@@ -624,13 +626,7 @@ export const retentionService = {
               return commitBatchResults(db, [
                 ...stmts,
                 db.delete(imports).where(inArray(imports.weddingId, jsonEachIn(ids))),
-                ...(toStore.size > 0
-                  ? storeGiftSummaries(
-                      db,
-                      toStore,
-                      Temporal.Instant.fromEpochMilliseconds(now.getTime()),
-                    )
-                  : []),
+                ...(toStore.size > 0 ? storeGiftSummaries(db, toStore, now) : []),
               ]);
             },
             catch: (e) => new RetentionWriteError({ op: "sweep", reason: String(e) }),
@@ -821,7 +817,7 @@ interface SummaryDraft {
   lastAt: number | null;
 }
 
-const isoDay = (seconds: number): string => new Date(seconds * 1000).toISOString().slice(0, 10);
+const isoDay = (seconds: number): string => epochMillisecondsToIso(seconds * 1000).slice(0, 10);
 
 /**
  * The date a swept wedding's retention counted from, and which rule set it:
@@ -909,7 +905,7 @@ function mergeGiftSummaries(stored: GiftSummary, fresh: GiftSummary): GiftSummar
 
 function countGiftSummaries(
   weddingIds: readonly string[],
-  now: Date,
+  now: Temporal.Instant,
   forced: ReadonlySet<string>,
 ): Effect.Effect<
   {
@@ -1064,7 +1060,7 @@ function countGiftSummaries(
           );
 
     const summaries = new Map<string, SummaryDraft>();
-    const sweptOn = now.toISOString().slice(0, 10);
+    const sweptOn = utcDay(now);
     const blank = (): SummaryDraft => ({
       claims: { reserved: 0, purchased: 0 },
       contributions: { count: 0, totals: [], gifts: [] },

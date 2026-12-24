@@ -1,4 +1,6 @@
 import { weddingFaqs, weddingInviteCustomisations, weddings } from "@cire/db";
+import type { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -53,7 +55,7 @@ export interface WeddingSettingsRow {
   readonly rsvpDeadlineTimezone: string | null;
   readonly codeStyle: string;
   readonly tier: string;
-  readonly createdAt: Date;
+  readonly createdAt: Temporal.Instant;
 }
 
 /** `wedding.csv` from the wedding's row; the header alone when there is none. */
@@ -73,7 +75,7 @@ export function weddingCsvOf(row: WeddingSettingsRow | undefined): string {
     ["RSVP time zone", row.rsvpDeadlineTimezone ?? ""],
     ["Household codes", row.codeStyle === "simple" ? "Simple" : "Secure"],
     ["Plan", tierName(row.tier)],
-    ["Created", row.createdAt.toISOString()],
+    ["Created", epochMillisecondsToIso(row.createdAt.epochMilliseconds)],
   ]);
 }
 

@@ -190,7 +190,7 @@ describe("a file in the archive", () => {
     const archive = await new Blob([
       ...add("a.txt", new Uint8Array([1]), at.epochMilliseconds),
       ...zip.end(),
-    ] as BlobPart[]).bytes();
+    ] as Uint8Array<ArrayBuffer>[]).bytes();
     const local = at.toZonedDateTimeISO(Temporal.Now.timeZoneId());
     const stamp = new DataView(archive.buffer, archive.byteOffset).getUint32(10, true);
     expect([stamp & 31, (stamp >> 5) & 63, (stamp >> 11) & 31]).toEqual([

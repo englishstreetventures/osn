@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 
 import { weddingHosts } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { Elysia } from "elysia";
 
 import type { Db } from "../../src/db";
@@ -15,7 +16,7 @@ const COHOST = "usr_bob";
 
 function buildDb(): Db {
   const db = createDb(":memory:");
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, {
     id: WEDDING_ID,
     slug: "alice-wedding",
@@ -71,7 +72,7 @@ describe("weddingMember", () => {
         osnProfileId: "usr_viewer",
         addedByOsnProfileId: OWNER,
         role: "viewer",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const app = new Elysia()
@@ -93,7 +94,7 @@ describe("weddingMember", () => {
         osnProfileId: "usr_helper",
         addedByOsnProfileId: OWNER,
         role: "helper",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const app = new Elysia()
@@ -135,7 +136,7 @@ describe("weddingMember", () => {
         osnProfileId: "usr_coowner",
         addedByOsnProfileId: OWNER,
         role: "owner",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const app = new Elysia()

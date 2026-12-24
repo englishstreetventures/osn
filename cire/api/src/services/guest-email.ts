@@ -259,8 +259,7 @@ export const guestEmailService = {
         });
         if (!givesOwnBack) return yield* Effect.fail(new GuestEmailTooManyChanges());
       }
-      const now = new Date();
-      const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
+      const now = Temporal.Now.instant();
       const results = yield* Effect.tryPromise({
         try: () =>
           commitBatchResults(db, [
@@ -273,7 +272,7 @@ export const guestEmailService = {
               weddingId: seat.weddingId,
               guestId: seat.guestId,
               replacementHash: emailHash,
-              now: at,
+              now: now,
             }),
             db
               .update(guests)
@@ -319,8 +318,7 @@ export const guestEmailService = {
     return Effect.gen(function* () {
       if (seat.email === null) return;
       const db = yield* DbService;
-      const now = new Date();
-      const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
+      const now = Temporal.Now.instant();
       yield* Effect.tryPromise({
         try: () =>
           commitBatch(db, [
@@ -332,7 +330,7 @@ export const guestEmailService = {
             suppressCurrentStatement(db, {
               weddingId: seat.weddingId,
               guestId: seat.guestId,
-              now: at,
+              now: now,
             }),
             db
               .update(guests)

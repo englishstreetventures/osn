@@ -2,6 +2,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, setSystemTime }
 
 import { weddingHosts } from "@cire/db";
 import { generateArcKeyPair } from "@shared/crypto/jwk";
+import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -44,7 +46,7 @@ const seat = (
   osnProfileId: string,
   role: "owner" | "editor" | "viewer" | "helper",
   addedBy: string,
-  createdAt = new Date("2026-09-01T00:00:00Z"),
+  createdAt = Temporal.Instant.from("2026-09-01T00:00:00Z"),
 ) =>
   db
     .insert(weddingHosts)
@@ -137,7 +139,7 @@ describe("ARC on the account export (refusals)", () => {
     const reads = failStatements(db, () => true);
     expect((await post(app, forged, exportBody())).status).toBe(401);
     expect((await post(app, bearer, exportBody())).status).toBe(401);
-    setSystemTime(new Date(Date.now() + 10 * 60 * 1000));
+    setSystemTime(Temporal.Now.instant().epochMilliseconds + 10 * 60 * 1000);
     expect((await post(app, expired, exportBody())).status).toBe(401);
     setSystemTime();
     expect(reads.failed()).toBe(0);
@@ -219,12 +221,12 @@ describe("what the export answers about the person's seats", () => {
   it("only the named profiles' seats, other owners counted and never named", async () => {
     const { db, app } = setup();
     insertWedding(db, { id: "w_shared", slug: "shared", displayName: "Shared", owners: [] });
-    seat(db, "w_shared", CO, "owner", CO, new Date("2026-08-01T00:00:00Z"));
+    seat(db, "w_shared", CO, "owner", CO, Temporal.Instant.from("2026-08-01T00:00:00Z"));
     seat(db, "w_shared", P, "owner", CO);
     seat(db, "w_shared", "usr_editor", "editor", CO);
     insertWedding(db, { id: "w_helped", slug: "helped", displayName: "Helped", owners: [] });
     seat(db, "w_helped", STRANGER, "owner", STRANGER);
-    seat(db, "w_helped", P2, "helper", STRANGER, new Date("2026-09-02T00:00:00Z"));
+    seat(db, "w_helped", P2, "helper", STRANGER, Temporal.Instant.from("2026-09-02T00:00:00Z"));
     insertWedding(db, { id: "w_elsewhere", slug: "else", displayName: "Else", owners: [STRANGER] });
 
     const ok = await counterValue(CIRE_METRICS.accountExportRequests, { result: "ok" });
@@ -271,8 +273,10 @@ describe("what the export answers about the person's seats", () => {
 
   it("a deleted wedding tells an owner and the one who deleted it, and nobody else", async () => {
     const { db, app } = setup();
-    const deletedAt = new Date("2026-10-01T00:00:00Z");
-    const restoreUntil = new Date((deletedAt.getTime() / 1000 + RESTORE_WINDOW_S) * 1000);
+    const deletedAt = Temporal.Instant.from("2026-10-01T00:00:00Z");
+    const restoreUntil = Temporal.Instant.fromEpochMilliseconds(
+      (deletedAt.epochMilliseconds / 1000 + RESTORE_WINDOW_S) * 1000,
+    );
     insertWedding(db, {
       id: "w_gone_owned",
       slug: "gone-owned",
@@ -295,7 +299,7 @@ describe("what the export answers about the person's seats", () => {
       slug: "gone-long",
       displayName: "Gone long ago",
       owners: [P, STRANGER],
-      deletedAt: new Date("2026-01-01T00:00:00Z"),
+      deletedAt: Temporal.Instant.from("2026-01-01T00:00:00Z"),
       deletedByOsnProfileId: STRANGER,
     });
 
@@ -304,8 +308,8 @@ describe("what the export answers about the person's seats", () => {
     expect(byId.size).toBe(3);
     expect(byId.get("w_gone_owned")).toMatchObject({
       role: "owner",
-      deletedAt: deletedAt.toISOString(),
-      restoreUntil: restoreUntil.toISOString(),
+      deletedAt: epochMillisecondsToIso(deletedAt.epochMilliseconds),
+      restoreUntil: epochMillisecondsToIso(restoreUntil.epochMilliseconds),
       deletedByYou: true,
       download: null,
     });
@@ -332,7 +336,7 @@ describe("what the export answers about the person's seats", () => {
       slug: "gone",
       displayName: "Gone",
       owners: [P2],
-      deletedAt: new Date("2026-10-01T00:00:00Z"),
+      deletedAt: Temporal.Instant.from("2026-10-01T00:00:00Z"),
       deletedByOsnProfileId: P2,
     });
     seat(db, "w_gone", P, "editor", P2);

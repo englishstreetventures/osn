@@ -1,5 +1,6 @@
 import { afterEach, describe, it, expect } from "bun:test";
 
+import { Temporal } from "@shared/temporal";
 import { generateKeyPair } from "jose";
 
 import { createZapChatClient, ZapChatRejected } from "../../src/services/zap-bridge";
@@ -82,7 +83,10 @@ describe("zap-bridge createZapChatClient", () => {
       fetchImpl: impl,
     });
     const res = await client.sendC2bMessage("cht_123", { senderProfileId: "usr_a", body: "hi" });
-    expect(res).toEqual({ messageId: "msg_9", createdAt: Date.parse(iso) });
+    expect(res).toEqual({
+      messageId: "msg_9",
+      createdAt: Temporal.Instant.from(iso).epochMilliseconds,
+    });
     expect(typeof res.createdAt).toBe("number");
     expect(calls[0].url).toBe("https://zap.example/internal/chats/cht_123/messages");
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({
@@ -116,7 +120,7 @@ describe("zap-bridge createZapChatClient", () => {
     });
     const res = await client.listC2bMessages("cht_123", { limit: 20, before: 999 });
     expect(res.messages).toHaveLength(1);
-    expect(res.messages[0]!.createdAt).toBe(Date.parse(iso));
+    expect(res.messages[0]!.createdAt).toBe(Temporal.Instant.from(iso).epochMilliseconds);
     expect(typeof res.messages[0]!.createdAt).toBe("number");
     expect(calls[0].url).toBe(
       "https://zap.example/internal/chats/cht_123/messages?limit=20&before=999",

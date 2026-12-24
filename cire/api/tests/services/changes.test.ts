@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, imports, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 
@@ -372,7 +373,7 @@ describe("headRevision and the change claim", () => {
         yield* claimChanges(W, "0");
         const db = yield* DbService;
         db.update(weddings)
-          .set({ changeClaimedAt: Date.now() - CLAIM_TTL_MS - 1 })
+          .set({ changeClaimedAt: Temporal.Now.instant().epochMilliseconds - CLAIM_TTL_MS - 1 })
           .where(eq(weddings.id, W))
           .run();
 
@@ -413,8 +414,8 @@ describe("headRevision and the change claim", () => {
           id: "wed_elsewhere",
           slug: "elsewhere",
           displayName: "Elsewhere",
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          createdAt: Temporal.Now.instant(),
+          updatedAt: Temporal.Now.instant(),
           owners: ["usr_elsewhere"],
         });
         const claim = yield* claimChanges("wed_elsewhere", "0");

@@ -185,7 +185,7 @@ describe("GET /api/invite/:slug (public)", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         heroTitle: "Ana & Ben",
         heroImageKey: `assets/${BOOTSTRAP_WEDDING_ID}/hero-1`,
-        updatedAt: new Date(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
     const statements = recordStatements(db);
@@ -378,7 +378,7 @@ describe("PUT /invite/text (organiser)", () => {
         registryHeading: "Our Registry",
         registryBody: "Your presence is the present.",
         registryTone: "card",
-        updatedAt: new Date(),
+        updatedAt: Temporal.Now.instant(),
       })
       .onConflictDoUpdate({
         target: weddingInviteCustomisations.weddingId,
@@ -598,7 +598,7 @@ describe("co-host invite access (weddingMember)", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   }
@@ -648,7 +648,7 @@ describe("co-host invite access (weddingMember)", () => {
         osnProfileId: VIEWER,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "viewer",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
 
@@ -966,7 +966,7 @@ describe("organiser read of invite images", () => {
         osnProfileId: profileId,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role,
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     return profileId;
@@ -1396,8 +1396,8 @@ describe("event image upload + serve + remove", () => {
       id: "wed_other",
       slug: "other-wedding",
       displayName: "Other",
-      createdAt: new Date(),
-      updatedAt: new Date(),
+      createdAt: Temporal.Now.instant(),
+      updatedAt: Temporal.Now.instant(),
       owners: ["usr_other_owner"],
     });
     db.insert(events)
@@ -1423,8 +1423,8 @@ describe("event image upload + serve + remove", () => {
       id: "wed_other2",
       slug: "other-wedding-2",
       displayName: "Other 2",
-      createdAt: new Date(),
-      updatedAt: new Date(),
+      createdAt: Temporal.Now.instant(),
+      updatedAt: Temporal.Now.instant(),
       owners: ["usr_other_owner2"],
     });
     db.insert(events)
@@ -2404,7 +2404,7 @@ describe("image crop", () => {
         .values({
           weddingId: BOOTSTRAP_WEDDING_ID,
           heroImageCrop: JSON.stringify({ x: 0.1, y: 0.1, w: 0.5, h: 0.5 }),
-          updatedAt: new Date(),
+          updatedAt: Temporal.Now.instant(),
         })
         .run();
       const pub = await appRequest(app, `/api/invite/${SLUG}`);
@@ -2536,7 +2536,7 @@ describe("image crop", () => {
         .values({
           weddingId: BOOTSTRAP_WEDDING_ID,
           heroImageCropMobile: JSON.stringify(MOBILE_CROP),
-          updatedAt: new Date(),
+          updatedAt: Temporal.Now.instant(),
         })
         .run();
       const pub = (await (await appRequest(app, `/api/invite/${SLUG}`)).json()) as HeroCrops;
@@ -2594,8 +2594,8 @@ describe("image crop", () => {
         id: "wed_other",
         slug: "other-wedding",
         displayName: "Other",
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
         owners: ["usr_other_owner"],
       });
       db.insert(events)
@@ -2826,7 +2826,7 @@ function grantPremiumTemplates(db: ReturnType<typeof buildApp>["db"], weddingId:
 
 function storeEnvelope(db: ReturnType<typeof buildApp>["db"], envelopeId: string): void {
   db.insert(weddingInviteCustomisations)
-    .values({ weddingId: BOOTSTRAP_WEDDING_ID, envelopeId, updatedAt: new Date() })
+    .values({ weddingId: BOOTSTRAP_WEDDING_ID, envelopeId, updatedAt: Temporal.Now.instant() })
     .run();
 }
 
@@ -2884,7 +2884,7 @@ describe("PUT /invite/envelope (organiser)", () => {
         osnProfileId: "usr_envelope_viewer",
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "viewer",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const res = await putEnvelope(app, { envelopeId: WAX_SEAL }, "usr_envelope_viewer");
@@ -2952,7 +2952,7 @@ describe("PUT /invite/envelope (organiser)", () => {
         .all()[0]!.imagesUpdatedAt;
     storeEnvelope(db, WAX_SEAL);
     db.update(weddingInviteCustomisations)
-      .set({ imagesUpdatedAt: new Date("2026-01-01T00:00:00.000Z") })
+      .set({ imagesUpdatedAt: Temporal.Instant.from("2026-01-01T00:00:00.000Z") })
       .run();
     const before = imageVersion();
     const res = await putEnvelope(app, { envelopeId: null });
@@ -3118,7 +3118,7 @@ describe("PUT /invite/visibility (organiser, migrations 0063 + 0064)", () => {
         osnProfileId: profileId,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role,
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     return profileId;
@@ -3211,7 +3211,7 @@ describe("PUT /invite/visibility (organiser, migrations 0063 + 0064)", () => {
         osnProfileId: editor,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "editor",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const res = await putVisibility(app, { hero: false }, editor);
@@ -3301,7 +3301,7 @@ describe("PUT /invite/visibility (organiser, migrations 0063 + 0064)", () => {
     const { app, db } = buildApp();
     await putText(app, { heroTitle: "A & B" });
     db.update(weddingInviteCustomisations)
-      .set({ imagesUpdatedAt: new Date("2026-01-01T00:00:00.000Z") })
+      .set({ imagesUpdatedAt: Temporal.Instant.from("2026-01-01T00:00:00.000Z") })
       .run();
     const before = db
       .select({
@@ -3310,7 +3310,7 @@ describe("PUT /invite/visibility (organiser, migrations 0063 + 0064)", () => {
       })
       .from(weddingInviteCustomisations)
       .all()[0]!;
-    setSystemTime(new Date(Date.now() + 2_000));
+    setSystemTime(Temporal.Now.instant().epochMilliseconds + 2_000);
     try {
       await putVisibility(app, { hero: false });
     } finally {
@@ -3323,7 +3323,7 @@ describe("PUT /invite/visibility (organiser, migrations 0063 + 0064)", () => {
       })
       .from(weddingInviteCustomisations)
       .all()[0]!;
-    expect(after.updatedAt.getTime()).toBeGreaterThan(before.updatedAt.getTime());
+    expect(after.updatedAt.epochMilliseconds).toBeGreaterThan(before.updatedAt.epochMilliseconds);
     expect(after.imagesUpdatedAt).toEqual(before.imagesUpdatedAt);
   });
 
@@ -3536,7 +3536,7 @@ describe("invite writes answer from the row they wrote", () => {
         osnProfileId: "usr_write_answer_editor",
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "editor",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     await uploadHero(built.app);

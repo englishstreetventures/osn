@@ -1,5 +1,6 @@
 import { imports, weddings } from "@cire/db";
 import { ORGANISER_EMAIL_ATTESTATION } from "@cire/guest-email";
+import { Temporal } from "@shared/temporal";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { Elysia } from "elysia";
@@ -367,7 +368,7 @@ export const createOrganiserChangeRoutes = (
                   .values({
                     id: changeId,
                     weddingId,
-                    uploadedAt: Date.now(),
+                    uploadedAt: Temporal.Now.instant().epochMilliseconds,
                     format: "csv",
                     eventsR2Key: eventsKey,
                     guestsR2Key: guestsKey,
@@ -506,7 +507,10 @@ export const createOrganiserChangeRoutes = (
                 };
               }
 
-              if (Date.now() - row.uploadedAt >= PREVIEW_EXPIRES_AFTER_MS) {
+              if (
+                Temporal.Now.instant().epochMilliseconds - row.uploadedAt >=
+                PREVIEW_EXPIRES_AFTER_MS
+              ) {
                 yield* Effect.logWarning("change refused: preview expired", {
                   changeKind: row.kind,
                 });
@@ -626,7 +630,7 @@ export const createOrganiserChangeRoutes = (
                         .update(imports)
                         .set({
                           status: "applied",
-                          appliedAt: Date.now(),
+                          appliedAt: Temporal.Now.instant().epochMilliseconds,
                           beforeEventsR2Key: before.eventsKey,
                           beforeGuestsR2Key: before.guestsKey,
                           summary: linkedCounts,

@@ -1,9 +1,12 @@
 import { weddingHosts, weddings } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
+import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { commitBatch, DbService, dbQuery } from "../db";
-import { epochSeconds, RESTORE_WINDOW_S, restoreUntil } from "../db/live-wedding";
+import { RESTORE_WINDOW_S, restoreUntil } from "../db/live-wedding";
 import { slugifyDisplayName } from "../lib/slug";
 import { metricWeddingCreated } from "../metrics";
 import { policyFor } from "../middleware/wedding-role";
@@ -47,8 +50,8 @@ type DeletedWeddingSummary = {
   id: string;
   slug: string;
   displayName: string;
-  deletedAt: Date;
-  restoreUntil: Date;
+  deletedAt: Temporal.Instant;
+  restoreUntil: Temporal.Instant;
 };
 
 /** The organiser's weddings: live ones to open, deleted ones to restore. */
@@ -86,11 +89,11 @@ export const weddingsService = {
    */
   listForMember(
     osnProfileId: string,
-    now: Date = new Date(),
+    now: Temporal.Instant = Temporal.Now.instant(),
   ): Effect.Effect<MemberWeddings, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const windowStartS = epochSeconds(now) - RESTORE_WINDOW_S;
+      const windowStartS = toEpochSeconds(now) - RESTORE_WINDOW_S;
       const bound = creationBoundColumns(now);
       const rows = yield* dbQuery(() =>
         db
@@ -141,7 +144,7 @@ export const weddingsService = {
             summary.guestDataBound = {
               state: w.boundState,
               reason: w.boundNoEvents ? "no-events" : "unreadable-date",
-              from: creationBoundAt(w.boundCreatedAt).toISOString(),
+              from: epochMillisecondsToIso(creationBoundAt(w.boundCreatedAt).epochMilliseconds),
               events: [],
               eventCount: 0,
             };
@@ -190,7 +193,7 @@ export const weddingsService = {
       const db = yield* DbService;
       const trimmed = displayName.trim();
       const base = slugifyDisplayName(trimmed);
-      const now = new Date();
+      const now = Temporal.Now.instant();
 
       const MAX_ATTEMPTS = 5;
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {

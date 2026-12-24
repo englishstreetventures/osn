@@ -1,4 +1,5 @@
 import { families, sessions } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Data, Effect } from "effect";
@@ -51,7 +52,7 @@ export const familyDeactivateService = {
         return yield* Effect.fail(new FamilyNotInWedding());
       }
 
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const deactivatedAt = deactivate ? now : null;
 
       const statements: BatchItem<"sqlite">[] = [
@@ -70,7 +71,10 @@ export const familyDeactivateService = {
         ),
       );
 
-      return { familyId, deactivatedAt: deactivatedAt === null ? null : deactivatedAt.getTime() };
+      return {
+        familyId,
+        deactivatedAt: deactivatedAt === null ? null : deactivatedAt.epochMilliseconds,
+      };
     }).pipe(
       Effect.tap(() =>
         Effect.sync(() => metricFamilyDeactivated(deactivate ? "deactivate" : "reactivate", "ok")),

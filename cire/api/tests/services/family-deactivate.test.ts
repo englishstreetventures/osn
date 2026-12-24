@@ -11,7 +11,6 @@ import { claimService, InvalidCredentials } from "../../src/services/claim";
 import { familyDeactivateService } from "../../src/services/family-deactivate";
 import { TestDbLayer } from "../db/test-layer";
 import { effWith } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 
 const withDb = effWith(TestDbLayer);
 
@@ -84,14 +83,14 @@ describe("familyDeactivateService.setDeactivated", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const fam = yield* aFamily(db);
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(sessions)
           .values({
             id: "s_deact",
             familyId: fam.id,
             token: "h_deact",
-            expiresAt: Temporal.Instant.fromEpochMilliseconds(now.getTime() + 60_000),
-            createdAt: instantOf(now),
+            expiresAt: Temporal.Instant.fromEpochMilliseconds(now.epochMilliseconds + 60_000),
+            createdAt: now,
           })
           .run();
         expect(db.select().from(sessions).where(eq(sessions.familyId, fam.id)).all()).toHaveLength(
@@ -125,7 +124,7 @@ describe("familyDeactivateService.setDeactivated", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(families)
           .values({
             id: "fam_host",

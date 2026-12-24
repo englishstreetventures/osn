@@ -68,7 +68,7 @@ function seedOtherWedding(
   } = {},
 ): { weddingId: string; eventId: string; familyId: string; guestId: string } {
   const weddingId = opts.weddingId ?? "wed_other";
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, {
     id: weddingId,
     slug: `slug-${weddingId}`,
@@ -323,7 +323,7 @@ describe("diff: scope — single-sheet (partial) changes", () => {
 
   it("scope='events': a guest-less household absent from the desired state is NOT removed", async () => {
     const { db, layer } = seededLayer();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const emptyFamilyId = crypto.randomUUID();
     db.insert(families)
       .values({
@@ -786,7 +786,7 @@ describe("diffAgainstDb — non-blocking capacity warning", () => {
     seedBootstrapWedding(db);
     const layer = Layer.succeed(DbService, db);
 
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const seedFamilyId = crypto.randomUUID();
     db.insert(families)
       .values({
@@ -887,7 +887,7 @@ describe("applyImport — capacity enforcement", () => {
   it("host-preview family guests do NOT count toward the cap", async () => {
     const db = createDb();
     seedBootstrapWedding(db);
-    const now = new Date();
+    const now = Temporal.Now.instant();
 
     const realFamilyId = crypto.randomUUID();
     db.insert(families)
@@ -1014,7 +1014,7 @@ describe("applyImport — capacity enforcement", () => {
   it("swap-at-cap: remove K and add K at exactly cap → succeeds (net delta = 0)", async () => {
     const db = createDb();
     seedBootstrapWedding(db);
-    const now = new Date();
+    const now = Temporal.Now.instant();
 
     const seedFamilyId = crypto.randomUUID();
     db.insert(families)
@@ -1083,7 +1083,7 @@ describe("applyImport — capacity enforcement", () => {
   it("swap-at-cap: remove K and add K+1 at exactly cap → CapacityExceeded", async () => {
     const db = createDb();
     seedBootstrapWedding(db);
-    const now = new Date();
+    const now = Temporal.Now.instant();
 
     const seedFamilyId = crypto.randomUUID();
     db.insert(families)
@@ -1151,7 +1151,7 @@ describe("applyImport — capacity enforcement", () => {
 });
 
 function seedHousehold(db: TestDb, familyId: string, n: number): string[] {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(families)
     .values({
       id: familyId,
@@ -1179,7 +1179,7 @@ function seedHousehold(db: TestDb, familyId: string, n: number): string[] {
 }
 
 function addGuest(db: TestDb, familyId: string, id: string): void {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(guests)
     .values({ id, familyId, firstName: "Late", source: "manual", createdAt: now, updatedAt: now })
     .run();
@@ -1576,7 +1576,7 @@ describe("applyImport: event timestamps", () => {
       expect(row.updatedAt).not.toBeNull();
     }
     const reception = created.find((r) => r.name === "Reception")!;
-    const originalCreatedAt = reception.createdAt!.getTime();
+    const originalCreatedAt = reception.createdAt!.epochMilliseconds;
 
     const evTweaked = ev.map((e) =>
       e.name === "Reception" ? Object.assign({}, e, { sortOrder: (e.sortOrder ?? 0) + 10 }) : e,
@@ -1594,7 +1594,7 @@ describe("applyImport: event timestamps", () => {
       .from(events)
       .all()
       .find((r) => r.name === "Reception")!;
-    expect(after.createdAt!.getTime()).toBe(originalCreatedAt);
+    expect(after.createdAt!.epochMilliseconds).toBe(originalCreatedAt);
     expect(after.updatedAt).not.toBeNull();
   });
 });

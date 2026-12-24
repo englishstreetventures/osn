@@ -1,4 +1,5 @@
 import { events, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
@@ -91,7 +92,7 @@ export const eventImageService = {
       yield* dbQuery(() =>
         db
           .update(events)
-          .set({ eventImageKey: newKey, eventImageCrop: null, updatedAt: new Date() })
+          .set({ eventImageKey: newKey, eventImageCrop: null, updatedAt: Temporal.Now.instant() })
           .where(and(eq(events.id, eventId), eq(events.weddingId, weddingId)))
           .run(),
       );
@@ -136,7 +137,7 @@ export const eventImageService = {
       yield* dbQuery(() =>
         db
           .update(events)
-          .set({ eventImageKey: null, updatedAt: new Date() })
+          .set({ eventImageKey: null, updatedAt: Temporal.Now.instant() })
           .where(and(eq(events.id, eventId), eq(events.weddingId, weddingId)))
           .run(),
       );
@@ -181,7 +182,7 @@ export const eventImageService = {
       yield* dbQuery(() =>
         db
           .update(events)
-          .set({ eventImageCrop: encoded, updatedAt: new Date() })
+          .set({ eventImageCrop: encoded, updatedAt: Temporal.Now.instant() })
           .where(and(eq(events.id, eventId), eq(events.weddingId, weddingId)))
           .run(),
       );

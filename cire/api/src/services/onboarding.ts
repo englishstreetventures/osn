@@ -1,4 +1,5 @@
 import { weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
@@ -51,7 +52,10 @@ export const onboardingService = {
               .where(
                 and(inSetup, sql`${ONBOARDING_STEPS.indexOf(input.step)} > ${storedStepRank()}`),
               )
-          : db.update(weddings).set({ onboardingCompletedAt: new Date() }).where(inSetup);
+          : db
+              .update(weddings)
+              .set({ onboardingCompletedAt: Temporal.Now.instant() })
+              .where(inSetup);
 
       const results = yield* Effect.tryPromise({
         try: () =>

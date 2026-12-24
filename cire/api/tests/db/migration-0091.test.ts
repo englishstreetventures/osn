@@ -3,6 +3,8 @@ import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { Temporal } from "@shared/temporal";
+
 const MIGRATIONS_DIR = join(
   import.meta.dir,
   "..",
@@ -76,7 +78,7 @@ const taskRows = (db: Database): unknown[] => db.query("SELECT * FROM tasks ORDE
 describe("migration 0091 — a task's assignee becomes its holder", () => {
   it("copies each task's assignee onto task_assignees, stamped in seconds as it runs", () => {
     const db = seeded();
-    const before = Math.floor(Date.now() / 1000);
+    const before = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     apply0091(db);
     const rows = holders(db);
     expect(rows.map(({ task_id, host_id, wedding_id }) => [task_id, host_id, wedding_id])).toEqual([

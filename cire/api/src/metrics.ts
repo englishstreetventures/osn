@@ -11,6 +11,7 @@ import {
   createHistogram,
   LATENCY_BUCKETS_SECONDS,
 } from "@shared/observability/metrics";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import type { ChecklistTemplateId } from "./lib/checklist-templates";
@@ -2138,10 +2139,18 @@ const measureSecondsHelper =
   (onDuration: (seconds: number, outcome: "ok" | "error") => void) =>
   <A, E, Ctx>(effect: Effect.Effect<A, E, Ctx>): Effect.Effect<A, E, Ctx> =>
     Effect.suspend(() => {
-      const start = Date.now();
+      const start = Temporal.Now.instant().epochMilliseconds;
       return effect.pipe(
-        Effect.tap(() => Effect.sync(() => onDuration((Date.now() - start) / 1_000, "ok"))),
-        Effect.tapError(() => Effect.sync(() => onDuration((Date.now() - start) / 1_000, "error"))),
+        Effect.tap(() =>
+          Effect.sync(() =>
+            onDuration((Temporal.Now.instant().epochMilliseconds - start) / 1_000, "ok"),
+          ),
+        ),
+        Effect.tapError(() =>
+          Effect.sync(() =>
+            onDuration((Temporal.Now.instant().epochMilliseconds - start) / 1_000, "error"),
+          ),
+        ),
       );
     });
 

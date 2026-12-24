@@ -1,3 +1,6 @@
+import type { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+
 const SEGMENT_BREAK = /[;\t\r\n]/g;
 
 const SKIPPED_WIDE = /^[\s\p{Cc}\p{Cf}]/u;
@@ -143,3 +146,7 @@ export function serialiseCsv(
   }
   return lines.join("\r\n");
 }
+
+/** A moment as a CSV cell writes it, ISO 8601 with milliseconds; blank for none. */
+export const isoCell = (at: Temporal.Instant | null): string =>
+  at === null ? "" : epochMillisecondsToIso(at.epochMilliseconds);

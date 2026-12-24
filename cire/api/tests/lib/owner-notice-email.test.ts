@@ -4,6 +4,7 @@ import { ownerNoticeBudget, weddingHosts } from "@cire/db";
 import { EmailError, EmailService } from "@shared/email";
 import type { SendEmailInput } from "@shared/email";
 import { LEGAL_ENTITY } from "@shared/legal";
+import { Temporal } from "@shared/temporal";
 import { Effect, Layer } from "effect";
 
 import { DbService } from "../../src/db";
@@ -120,7 +121,7 @@ describe("createOwnerNotices", () => {
       notices.deleteStarted({
         weddingId: "wed_one",
         actorOsnProfileId: "usr_a",
-        restoreUntil: new Date(),
+        restoreUntil: Temporal.Now.instant(),
         restoreDays: 7,
       }),
     );
@@ -130,7 +131,7 @@ describe("createOwnerNotices", () => {
       down.notices.deleteStarted({
         weddingId: "wed_one",
         actorOsnProfileId: "usr_a",
-        restoreUntil: new Date(),
+        restoreUntil: Temporal.Now.instant(),
         restoreDays: 7,
       }),
     );
@@ -152,7 +153,7 @@ describe("createOwnerNotices", () => {
       notices.deleteStarted({
         weddingId: "wed_one",
         actorOsnProfileId: "usr_a",
-        restoreUntil: new Date(),
+        restoreUntil: Temporal.Now.instant(),
         restoreDays: 7,
       }),
     );
@@ -169,7 +170,7 @@ describe("createOwnerNotices", () => {
         notices.deleteStarted({
           weddingId,
           actorOsnProfileId: "usr_a",
-          restoreUntil: new Date(),
+          restoreUntil: Temporal.Now.instant(),
           restoreDays: 7,
         }),
       );
@@ -456,7 +457,9 @@ describe("createOwnerNotices — a payout account retired", () => {
 
   it("does not mail an owner the actor seated in the last day, named or not", async () => {
     const { notices, run, transport, db } = setup({}, ["usr_a"]);
-    const anHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    const anHourAgo = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - 60 * 60 * 1000,
+    );
     for (const id of ["usr_b", "usr_c"]) {
       db.insert(weddingHosts)
         .values({ ...ownerSeat("wed_one", id, anHourAgo), addedByOsnProfileId: "usr_a" })
@@ -470,7 +473,9 @@ describe("createOwnerNotices — a payout account retired", () => {
 
   it("still mails a replaced holder the actor seated in the last day: they connected it", async () => {
     const { notices, run, transport, db } = setup({}, ["usr_b"]);
-    const anHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    const anHourAgo = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - 60 * 60 * 1000,
+    );
     db.insert(weddingHosts)
       .values({ ...ownerSeat("wed_one", "usr_a", anHourAgo), addedByOsnProfileId: "usr_b" })
       .run();
@@ -548,10 +553,14 @@ describe("createOwnerNotices — a payout account retired", () => {
 
   it("mails an owner the actor seated exactly a day before", async () => {
     const { notices, run, transport, db } = setup({}, ["usr_a"]);
-    const now = new Date("2026-11-20T12:00:00.000Z");
+    const now = Temporal.Instant.from("2026-11-20T12:00:00.000Z");
     db.insert(weddingHosts)
       .values({
-        ...ownerSeat("wed_one", "usr_b", new Date(now.getTime() - 24 * 60 * 60 * 1000)),
+        ...ownerSeat(
+          "wed_one",
+          "usr_b",
+          Temporal.Instant.fromEpochMilliseconds(now.epochMilliseconds - 24 * 60 * 60 * 1000),
+        ),
         addedByOsnProfileId: "usr_a",
       })
       .run();
@@ -692,7 +701,7 @@ describe("createOwnerNotices — a payout account holder erased", () => {
   });
 
   it("spends the wedding's budget alone, and writes none keyed by a person", async () => {
-    setSystemTime(new Date("2026-07-30T23:59:00.000Z"));
+    setSystemTime(Temporal.Instant.from("2026-07-30T23:59:00.000Z").epochMilliseconds);
     const { notices, run, transport, db } = setup({ emailsPerDay: 1 }, ["usr_a", "usr_b"]);
     const erased = () => holderErased(notices, "wed_one", ["usr_a"]);
     await run(erased());
@@ -1005,7 +1014,7 @@ const copiesOf = (batch: SendEmailInput[] | undefined) => (batch ?? []).map((m) 
 
 describe("formatRestoreUntil", () => {
   it("prints the instant in UTC", () => {
-    expect(formatRestoreUntil(new Date("2026-10-09T14:05:00Z"))).toBe(
+    expect(formatRestoreUntil(Temporal.Instant.from("2026-10-09T14:05:00Z"))).toBe(
       "9 October 2026 at 14:05 UTC",
     );
   });

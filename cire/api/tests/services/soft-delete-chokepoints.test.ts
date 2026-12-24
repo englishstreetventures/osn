@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { families, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Exit } from "effect";
 
@@ -29,7 +30,7 @@ const setDeleted = (db: TestDb, deleted: boolean) =>
     .update(weddings)
     .set(
       deleted
-        ? { deletedAt: new Date(), deletedByOsnProfileId: OWNER }
+        ? { deletedAt: Temporal.Now.instant(), deletedByOsnProfileId: OWNER }
         : { deletedAt: null, deletedByOsnProfileId: null },
     )
     .where(eq(weddings.id, WID))
