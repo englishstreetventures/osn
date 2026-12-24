@@ -170,16 +170,18 @@ test("S3: a run with nothing to mutate never queues, and a changed one leaves it
 const MARKUP = "name the lines outside its markup with --mutate";
 
 test("a failed run on a component says how to mutate around its markup", async () => {
-  const h = harness();
+  const h = harness({ exit: 1 });
   await h.go(["--mutate", "src/components/A.tsx"]);
   expect(h.out.stderr).toContain(MARKUP);
-  expect(h.context.process.exitCode).toBe(3);
+  expect(h.context.process.exitCode).toBe(1);
 });
 
-test("says nothing of markup when the run passes, or holds no component", async () => {
+test("says nothing of markup when the run passes, is interrupted, or holds no component", async () => {
   const passed = harness({ exit: 0 });
   await passed.go(["--mutate", "src/components/A.tsx"]);
-  const plain = harness();
-  await plain.go(["--mutate", "src/a.ts"]);
-  expect(passed.out.stderr + plain.out.stderr).toBe("");
+  const interrupted = harness({ exit: 130 });
+  await interrupted.go(["--mutate", "src/components/A.tsx"]);
+  const plain = harness({ exit: 1 });
+  await plain.go(["--mutate", "src/a.ts,!src/components/A.tsx"]);
+  expect(passed.out.stderr + interrupted.out.stderr + plain.out.stderr).toBe("");
 });

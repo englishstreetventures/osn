@@ -86,7 +86,7 @@ async function runMutation(
   cmd.push(...passthrough);
   const status = await this.spawn(cmd, this.repoRoot);
   this.process.exitCode = status;
-  if (status !== 0 && mutate?.some((entry) => /\.tsx(:|$)/.test(entry))) {
+  if (status === 1 && mutate?.some((entry) => !entry.startsWith("!") && /tsx[^/]*$/.test(entry))) {
     this.process.stderr.write(MARKUP_HINT);
   }
 }
