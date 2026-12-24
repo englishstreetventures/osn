@@ -186,18 +186,32 @@ export async function vendorBillingSteps(flow: Flow, page: Page): Promise<void> 
     const read = page.waitForResponse(
       (r) => r.request().method() === "GET" && /\/enquiries\/[^/]+\/messages$/.test(r.url()),
     );
+    const askedToMove = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url() === reachUrl(EMAIL_WEDDING.weddingId),
+    );
     await row.click();
     const status = (await read).status();
+    const reach = (await (await askedToMove).json()) as { sharing: { enquired: string | null } };
     await expect(page.getByText(message).first()).toBeVisible();
     await expect(
       page.getByText(
         `Sent to ${listing.name} by email with your email address; they reply to you there.`,
       ),
     ).toBeVisible();
-    return { status, replyBox: await page.getByPlaceholder(/write a reply/i).count() };
+    return {
+      status,
+      enquired: reach.sharing.enquired,
+      replyBox: await page.getByPlaceholder(/write a reply/i).count(),
+      offers: await page.getByRole("button", { name: "Move to a conversation" }).count(),
+    };
   });
   flow.check("the thread reads its message", 200, thread.status);
   flow.check("an email enquiry offers no reply box", 0, thread.replyBox);
+  flow.check(
+    "nor a move to a conversation while its vendor replies by email",
+    "stands 0",
+    `${thread.enquired} ${thread.offers}`,
+  );
 
   const told = await flow.step(
     `open ${listing.name}'s composer from a second wedding while it does not subscribe`,
@@ -301,8 +315,8 @@ export async function vendorBillingSteps(flow: Flow, page: Page): Promise<void> 
   flow.check("and no reply-to", "", notice?.replyTo ?? "none");
 
   flow.check(
-    "billing was asked about the listing's organisation seven times",
-    7,
+    "billing was asked about the listing's organisation eight times",
+    8,
     (await lumenChecks()).length,
   );
 }
