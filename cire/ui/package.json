@@ -26,9 +26,9 @@
     "./eyebrow": "./src/eyebrow.tsx",
     "./file-input": "./src/file-input.tsx",
     "./guest-privacy-notice.astro": "./src/guest-privacy-notice.astro",
-    "./legal-layout.astro": "./src/legal-layout.astro",
     "./late-in": "./src/late-in.tsx",
     "./late-in.css": "./src/late-in.css",
+    "./legal-layout.astro": "./src/legal-layout.astro",
     "./lib/auto-size": "./src/lib/auto-size.ts",
     "./lib/glass": "./src/lib/glass.ts",
     "./lib/haptics": "./src/lib/haptics.ts",
@@ -89,7 +89,7 @@
     "vitest": "5.1.2"
   },
   "peerDependencies": {
-    "@solidjs/web": "^2.0.0",
-    "solid-js": "^2.0.0"
+    "solid-js": "^2.0.0",
+    "@solidjs/web": "^2.0.0"
   }
 }

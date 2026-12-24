@@ -7,7 +7,7 @@ export function visibleWaitingWords(): string[] {
     const text = walker.currentNode.textContent?.trim() ?? "";
     const parent = walker.currentNode.parentElement;
     if (!/loading|^(checking|finding)\b/i.test(text) || !parent) continue;
-    if (parent.closest(`.sr-only, [class~="base:sr-only"], [data-skeleton-outline], style, script`))
+    if (parent.closest('.sr-only, [class~="base:sr-only"], [data-skeleton-outline], style, script'))
       continue;
     found.push(text);
   }

@@ -41,8 +41,8 @@ export interface MessageThreadProps {
   openedBy?: MessageThreadItem["from"];
   /** A failed read, raised as an alert. */
   error?: string | null;
-  /** The line under "No messages yet": what starts the thread from this side. */
-  emptyHint: string;
+  /** The line under "No messages yet": what starts the thread from this side. Left out where this reader cannot. */
+  emptyHint?: string;
   /** The reply box; left out where this reader cannot reply. */
   reply?: MessageThreadReply;
 }
@@ -51,28 +51,26 @@ const KEY_ECHO_MS = 500;
 
 const TIME_LINE = "base:text-center base:text-ui-xs base:leading-4 base:text-ui-ink-secondary";
 
-const SAMPLE = {
-  time: "Wed 14 Oct, 9:12 am",
-  first: "Are you free on 14 March? We would be about 120 guests.",
-  answer: "We are, and we would love to help.",
-} as const;
+const SAMPLE_TIME = "Wed 14 Oct, 9:12 am";
+const SAMPLE_FIRST: MessageThreadItem["body"] =
+  "Are you free on 14 March? We would be about 120 guests.";
+const SAMPLE_ANSWER: MessageThreadItem["body"] = "We are, and we would love to help.";
 
 function LoadingStatus() {
   return <output class="base:sr-only">Loading messages…</output>;
 }
 
 function HollowThread(props: { openedBy: MessageThreadItem["from"] }) {
+  const answeredBy = () => (props.openedBy === "me" ? "them" : "me");
   return (
     <SkeletonOutline>
-      <p class={TIME_LINE}>{SAMPLE.time}</p>
+      <p class={TIME_LINE}>{SAMPLE_TIME}</p>
       <ol class="base:flex base:flex-col">
         <li class={messageRowClass(props.openedBy, "first")}>
-          <div class={messageFillClass(props.openedBy)}>{SAMPLE.first}</div>
+          <div class={messageFillClass(props.openedBy)}>{SAMPLE_FIRST}</div>
         </li>
-        <li class={messageRowClass(props.openedBy === "me" ? "them" : "me", "change")}>
-          <div class={messageFillClass(props.openedBy === "me" ? "them" : "me")}>
-            {SAMPLE.answer}
-          </div>
+        <li class={messageRowClass(answeredBy(), "change")}>
+          <div class={messageFillClass(answeredBy())}>{SAMPLE_ANSWER}</div>
         </li>
       </ol>
     </SkeletonOutline>
@@ -364,7 +362,9 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
             <LoadingStatus />
           </Show>
           <p class="base:text-ui-sm base:leading-5">No messages yet</p>
-          <p class="base:text-ui-xs base:leading-4">{props.emptyHint}</p>
+          <Show when={props.emptyHint}>
+            <p class="base:text-ui-xs base:leading-4">{props.emptyHint}</p>
+          </Show>
         </StateLine>
       </Show>
       <div

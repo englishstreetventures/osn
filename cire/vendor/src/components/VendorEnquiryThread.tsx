@@ -179,7 +179,7 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
         loading={reading()}
         openedBy="them"
         error={readFailed() && !reading() ? "Could not load messages. Please refresh." : null}
-        emptyHint={readOnly() ? "No messages yet." : "Your reply will start the thread."}
+        emptyHint={readOnly() ? undefined : "Your reply will start the thread."}
         reply={readOnly() ? undefined : { onSend: send, error: replyError() }}
       />
 
@@ -214,12 +214,12 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
                 Note <span class="tracking-ui-normal normal-case">(optional)</span>
               </>
             }
+            hint="Anything the couple should know about the quote."
           >
             {(field) => (
               <Input
                 size="form"
                 {...field}
-                placeholder="Anything the couple should know about the quote"
                 maxlength={2000}
                 value={quoteNote()}
                 onInput={(e) => setQuoteNote(e.currentTarget.value)}

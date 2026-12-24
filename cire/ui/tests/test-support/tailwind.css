@@ -1,8 +1,8 @@
 /*
  * The stylesheet the browser tier renders against.
  *
- * `@cire/ui` ships no CSS of its own: each cire app maps the `--ui-*` contract
- * onto its palette in its own stylesheet. A test has no app, and without a
+ * `@cire/ui` ships no palette: each cire app maps the `--ui-*` contract onto
+ * its own in its own stylesheet. A test has no app, and without a
  * real Tailwind build every `base:text-ui-accent-ink` resolves to nothing and
  * every colour assertion compares two empty strings. So this file stands in
  * for an app.

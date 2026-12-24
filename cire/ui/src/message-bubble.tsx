@@ -50,9 +50,10 @@ export const MESSAGE_RING =
 
 const ROW = `base:flex base:max-w-3/4 base:flex-col base:rounded-ui-lg ${MESSAGE_RING}`;
 
-/** The row and the fill a message wears, for the thread's hollow ones too. */
+/** The row a message stands in: its side, and its gap from the one above. The thread's hollow ones wear it too. */
 export const messageRowClass = (from: MessageThreadItem["from"], spacing: MessageSpacing) =>
   `${ROW} ${SIDE[from]} ${SPACING[spacing]}`;
+/** The fill behind a message's words, for the thread's hollow ones too. */
 export const messageFillClass = (from: MessageThreadItem["from"]) => `${FILL_BASE} ${FILL[from]}`;
 
 /** What a screen reader hears before the words: who, when, and whether it has gone. */

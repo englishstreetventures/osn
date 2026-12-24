@@ -92,11 +92,12 @@ gate.
 
 ## Adding an app
 
-An app needs two things, both of which it almost certainly already has:
+An app needs three things, two of which it almost certainly already has:
 
 ```css
 @import "tailwindcss";
 @import "@shared/design-tokens/tokens.css"; /* ships the `base:` variant */
+@import "@cire/ui/late-in.css"; /* only where it draws `LateIn` or `MessageThread` */
 @source "../../../ui/src"; /* relative to the app's global.css */
 ```
 

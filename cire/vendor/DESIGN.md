@@ -16,9 +16,10 @@ reads as a bug in whichever one they opened second.
 ## What is shared, and how it stays shared
 
 The ramps in `src/styles/global.css` are **copied**, value-for-value, from
-`cire/host/src/styles/global.css` — not imported. A cross-package CSS
-import would make Tailwind scan the other package's source for classes, which
-costs a build and couples the two scanners.
+`cire/host/src/styles/global.css` — not imported. Importing the
+host's stylesheet would bring its `@source` lines too, so Tailwind would scan the
+host's source for classes, which costs a build and couples the two scanners.
+`@cire/ui/late-in.css` holds one utility and no `@source`, so it is imported.
 
 Copies drift, so the copy is asserted:
 `tests/styles/tokens.node.test.ts` reads the host portal's stylesheet beside this
@@ -226,7 +227,7 @@ table.
 | Part | Where | Why |
 | --- | --- | --- |
 | `Chip`, `ChipTone` | `shared/ui/src/ui/chip.tsx` | A pill naming a state — a listing that is live or a draft, an enquiry open, quoted or closed. The tones are ramp tokens, never the raw Tailwind palette, so the chip moves when the theme flips. Its word is a badge, so it stays in small caps. Filled, its tint is 8% of the tone, so the word clears 4.5:1 on the light ramp; the host portal draws its badges, tags and run-sheet flags with the same part, outlined where a badge sits beside text (host `DESIGN.md` §7). |
-| `Loading` | `cire/ui/src/loading.tsx` | `<p role="status">` with a pulse, for a surface waiting on its data, so no surface can forget the role: a spinner nobody announces is a blank screen. `status`, not `alert`: something starting to load is not urgent. Its words are a status line, so they stay in small caps. |
+| `Loading` | `cire/ui/src/loading.tsx` | `<p role="status">` with a pulse, for a surface waiting on its data, but for an enquiry's messages, which `MessageThread` draws hollow. No surface can forget the role: a spinner nobody announces is a blank screen. `status`, not `alert`: something starting to load is not urgent. Its words are a status line, so they stay in small caps. |
 | `NoticeAction` | `shared/ui/src/ui/notice.tsx` | The button a notice's line ends with: the billing view's "Check again" while Stripe confirms a subscription, its "Try again" when the read fails and "Refresh" after the Stripe portal, the listing view's "Open billing", and `SessionOutage`'s "Try again", which the host portal draws too. One press from the sentence that says why, without a second button row under a one-line notice. |
 | `Checkbox` | `shared/ui/src/ui/checkbox.tsx` | A native checkbox and its word as one clickable row, for the service-category grid. It takes its word as `label` and `box="native"`, so its box is the browser's own, as every cire box is (host §4, Checkboxes and radios). |
 
