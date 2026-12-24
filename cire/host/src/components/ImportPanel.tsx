@@ -106,7 +106,7 @@ const KIND = {
     exportHint:
       "Already have events? Download them in the same format — edit the file and upload it straight back.",
     scopeHint:
-      "Events only — your schedule will be updated to match this file. Your guest list won't be touched (though guests are dropped from any event this file removes).",
+      "Events only — your schedule will be updated to match this file. Your guest list won't be touched (though guests are dropped from any event this file deletes).",
     bodyKey: "eventsCsv",
   },
   guests: {
