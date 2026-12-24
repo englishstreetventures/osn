@@ -2095,7 +2095,7 @@ function seedE2eOrganiser(db: TestDb): void {
       emailHash: createHash("sha256").update("wed_e2e_emails:gus.second@e2e.test").digest("hex"),
       guestId: "gst_e2e_gus",
       reason: "guest_removed",
-      createdAt: now,
+      createdAt: Temporal.Instant.fromEpochMilliseconds(now.getTime()),
     })
     .run();
 
@@ -2338,6 +2338,7 @@ function seedE2eFund(db: TestDb, now: Date): void {
 }
 
 function seedE2eEnquiries(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddingId = "wed_e2e_enquiries";
   db.insert(schema.weddings)
     .values({
@@ -2362,8 +2363,8 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
         description: "Seasonal flowers, arranged loose.",
         locationText: "Sydney",
         listed: "live",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       },
       {
         id: "dir_e2e_enq_strings",
@@ -2373,8 +2374,8 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
         description: "A string quartet for the ceremony and the drinks after.",
         locationText: "Sydney",
         listed: "live",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       },
     ])
     .run();
@@ -2393,8 +2394,8 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
       category: "music_entertainment",
       status: "quoted",
       quotedMinor: 480_000,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.vendorEnquiries)
@@ -2407,14 +2408,15 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
       status: "quoted",
       createdBy: DEV_OWNER_PROFILE_ID,
       quotedMinor: 480_000,
-      lastMessageAt: now,
-      createdAt: now,
-      updatedAt: now,
+      lastMessageAt: at,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
 }
 
 function seedE2eVendorBilling(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddings = [
     { id: "wed_e2e_vendor_billing", slug: "email-enquiry-wedding", name: "Email Enquiry Wedding" },
     {
@@ -2453,8 +2455,8 @@ function seedE2eVendorBilling(db: TestDb, now: Date): void {
       email: "lumen@e2e.test",
       locationText: "Sydney",
       listed: "live",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.directoryVendorCategories)
@@ -2463,6 +2465,7 @@ function seedE2eVendorBilling(db: TestDb, now: Date): void {
 }
 
 function seedE2eVendorAvailability(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddings = [
     {
       id: "wed_e2e_availability",
@@ -2541,8 +2544,8 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
       email: "bower@e2e.test",
       locationText: "Bowral",
       listed: "live",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.directoryVendorCategories)
@@ -2556,8 +2559,8 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
       name: "Bower Marquees",
       category: "venue",
       status: "contacted",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.vendorEnquiries)
@@ -2569,9 +2572,9 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
       zapChatId: "chat_e2e_bower",
       status: "open",
       createdBy: "usr_e2e_yuki",
-      lastMessageAt: now,
-      createdAt: now,
-      updatedAt: now,
+      lastMessageAt: at,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
 }

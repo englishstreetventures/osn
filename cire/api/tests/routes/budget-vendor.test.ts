@@ -65,8 +65,8 @@ function setup(tier: Tier = "crimson") {
         name: "Bower & Bloom",
         category: "florals",
         quotedMinor: 480_000,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(budgetItems)

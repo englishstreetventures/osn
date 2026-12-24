@@ -163,6 +163,41 @@ describe("the record-a-reply form, laid out", () => {
     expect(editor.scrollWidth).toBeLessThanOrEqual(editor.clientWidth);
   });
 
+  it.each([
+    [1280, 800],
+    [390, 844],
+  ])("holds a question's room while the questions load, at %ipx", async (width, height) => {
+    await page.viewport(width, height);
+    const plain: AskedQuestion = {
+      ...MEAL,
+      prompt: "What would you like for dinner?",
+      options: ["Lamb", "Barramundi", "Risotto"].map((label) => ({ id: label, label })),
+    };
+    routeFetch(authFetch, { rsvps: LIST, reply: read([plain], []) });
+    const routed = authFetch.getMockImplementation()!;
+    let land = () => {};
+    const landed = new Promise<void>((resolve) => (land = resolve));
+    authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.includes("/guests/g1/rsvps/")) await landed;
+      return routed(url, init);
+    });
+    renderOrganiserPage({ module: "guests", sub: "rsvps", pageEvent: "evt_1" });
+    (await screen.findByRole("button", { name: `Edit reply for ${NAME}` })).click();
+    const form = (await screen.findByLabelText("Status")).closest("form")!;
+    await document.fonts.ready;
+
+    const says = within(form).getByText("Loading questions…");
+    expect(says.getBoundingClientRect().width).toBeLessThanOrEqual(1);
+    expect(form.querySelector("[aria-busy=true] [inert]")).not.toBeNull();
+    expect(within(form).queryByRole("radiogroup")).toBeNull();
+    const waiting = form.getBoundingClientRect().height;
+
+    land();
+    await within(form).findByRole("radiogroup");
+    expect(within(form).queryByText("Loading questions…")).toBeNull();
+    expect(Math.abs(form.getBoundingClientRect().height - waiting)).toBeLessThanOrEqual(2);
+  });
+
   it("gives every choice, Clear and the box 44px on a phone", async () => {
     const form = await open(390, 844, read([MEAL, SONG], [held("meal", { optionId: "lamb" })]));
     (await screen.findByRole("radio", { name: "Barramundi" })).click();

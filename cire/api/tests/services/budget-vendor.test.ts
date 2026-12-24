@@ -32,8 +32,8 @@ const vendor = (id: string, over: Partial<typeof vendors.$inferInsert> = {}) => 
       name: "Bower & Bloom",
       category: "florals",
       quotedMinor: 480_000,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
       ...over,
     })
     .run();

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
 
 import {
   directoryVendors,
@@ -46,7 +46,13 @@ function makeDb(): { db: TestDb; layer: Layer.Layer<DbService> } {
 
 function seedListing(db: TestDb, id: string): void {
   db.insert(directoryVendors)
-    .values({ id, name: "Vendor", listed: "draft", createdAt: NOW, updatedAt: NOW })
+    .values({
+      id,
+      name: "Vendor",
+      listed: "draft",
+      createdAt: instantOf(NOW),
+      updatedAt: instantOf(NOW),
+    })
     .run();
 }
 
@@ -57,9 +63,9 @@ function seedClaim(db: TestDb, id: string, expiresAt: Date, consumedAt: Date | n
       directoryVendorId: "dv_1",
       tokenHash: `hash-${id}`,
       email: "v@example.com",
-      createdAt: NOW,
-      expiresAt,
-      consumedAt,
+      createdAt: instantOf(NOW),
+      expiresAt: instantOf(expiresAt),
+      consumedAt: consumedAt && instantOf(consumedAt),
     })
     .run();
 }
@@ -199,6 +205,10 @@ describe("maintenanceSweeps.sweepDeclinedDietary", () => {
 });
 
 describe("maintenanceSweeps.sweepExpiredVendorClaims", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
   it("deletes expired claims (consumed or not) and keeps live ones", async () => {
     const { db, layer } = makeDb();
     seedListing(db, "dv_1");
@@ -207,8 +217,9 @@ describe("maintenanceSweeps.sweepExpiredVendorClaims", () => {
     seedClaim(db, "vc_live", new Date(NOW.getTime() + 1000));
     seedClaim(db, "vc_live_consumed", new Date(NOW.getTime() + 1000), NOW);
 
+    setSystemTime(NOW);
     const deleted = await Effect.runPromise(
-      maintenanceSweeps.sweepExpiredVendorClaims(NOW).pipe(Effect.provide(layer)),
+      maintenanceSweeps.sweepExpiredVendorClaims().pipe(Effect.provide(layer)),
     );
     expect(deleted).toBe(2);
     const left = db
@@ -279,7 +290,9 @@ describe("maintenanceSweeps — error channel", () => {
   it("sweepExpiredVendorClaims fails with MaintenanceSweepError op=vendor_claims", async () => {
     const err = await Effect.runPromise(
       Effect.flip(
-        maintenanceSweeps.sweepExpiredVendorClaims(NOW).pipe(Effect.provide(throwingLayer)),
+        maintenanceSweeps
+          .sweepExpiredVendorClaims(instantOf(NOW))
+          .pipe(Effect.provide(throwingLayer)),
       ),
     );
     expect(err._tag).toBe("MaintenanceSweepError");

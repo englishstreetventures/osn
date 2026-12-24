@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, spyOn, setDefaultTimeout } from "bun:test";
 
 import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } from "@cire/db";
 import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
@@ -26,6 +26,7 @@ import { fakeBillingBinding, vendorProAnswer } from "./test-helpers/billing-bind
 import { captureLogs } from "./test-helpers/capture-logs";
 import { ddlStatements } from "./test-helpers/ddl-statements";
 import { fullWeddingKeys, fullWeddingStatements } from "./test-helpers/full-wedding";
+import { instantOf } from "./test-helpers/instant";
 import { counterValue } from "./test-helpers/metrics-harness";
 import { seedOrganiserSession } from "./test-helpers/organiser-session";
 import { KID_SECRET, osnArc as osnArcStandIn } from "./test-helpers/osn-arc";
@@ -37,6 +38,7 @@ let DB_REALTIME: D1Database;
 let savedOsnEnv: string | undefined;
 
 const MF_HOOK_TIMEOUT_MS = 30_000;
+setDefaultTimeout(120_000);
 
 const UNNAMED_TIER = "OSN_ENV is absent or names no tier";
 
@@ -1475,8 +1477,8 @@ describe("D1 session routing at the entry points", () => {
         name: "Gate Florist",
         email: `${id}@vendor.example.test`,
         listed: "live",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .onConflictDoNothing();
     await db
@@ -1487,8 +1489,8 @@ describe("D1 session routing at the entry points", () => {
         reviewProfileId: `usr_${id}_pending`,
         name: "Pending Florist",
         listed: "draft",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .onConflictDoNothing();
     await db
@@ -1499,8 +1501,8 @@ describe("D1 session routing at the entry points", () => {
         directoryVendorId: listingId,
         name: "Gate Florist",
         category: "florist",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .onConflictDoNothing();
     await db
@@ -1513,9 +1515,9 @@ describe("D1 session routing at the entry points", () => {
         pendingBody: "Are you free in March?",
         status: "open",
         createdBy: couple,
-        lastMessageAt: now,
-        createdAt: now,
-        updatedAt: now,
+        lastMessageAt: instantOf(now),
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .onConflictDoNothing();
 

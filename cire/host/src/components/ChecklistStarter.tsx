@@ -1,6 +1,7 @@
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
+import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Checkbox } from "@shared/ui/ui/checkbox";
@@ -24,6 +25,7 @@ import {
 import { readTaskRow, setFreshTasks, type TaskWire } from "../lib/tasks-store";
 import { haptic } from "../lib/touch-feedback";
 import { monthOf } from "../lib/wedding-month";
+import LateIn from "./LateIn";
 
 const STARTER_CLASS = `${cardClass({ padding: "sm" })} items-start`;
 
@@ -38,6 +40,21 @@ interface ChecklistStarterProps {
 
 const TEMPLATE = "starter";
 const TITLE_ID = "checklist-starter-title";
+
+const SAMPLE_ITEMS: readonly PreviewItem[] = [
+  "Choose a month",
+  "Write the first guest list",
+  "Visit a few places",
+  "Ask friends to stand with you",
+  "Find a photographer",
+  "Taste some menus",
+].map((title, i) => ({
+  key: `sample-${i}`,
+  title,
+  timeframeBucket: "12m",
+  dueAt: "2099-01-01",
+  state: "new",
+}));
 
 /**
  * The starter checklist: a preview of suggested tasks, each due a set time
@@ -216,8 +233,7 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
             <Show when={item.dueAt}>
               {(due) => (
                 <span class="text-text-muted text-ui-xs" data-numeric>
-                  {isPast(item) ? "usual date" : "due"} {due()}
-                  {isPast(item) && item.state === "removed" ? " · you removed this earlier" : ""}
+                  {`${isPast(item) ? "usual date" : "due"} ${due()}${isPast(item) && item.state === "removed" ? " · you removed this earlier" : ""}`}
                 </span>
               )}
             </Show>
@@ -272,7 +288,19 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
             </Notice>
           </Show>
           <Show when={!preview() && !loadError()}>
-            <output class="text-text-muted text-ui-sm block">Loading…</output>
+            <output class="sr-only">Loading…</output>
+            <LateIn>
+              <SkeletonOutline>
+                <section class="flex flex-col gap-1">
+                  <Eyebrow as="h3" tone="muted">
+                    A year before
+                  </Eyebrow>
+                  <ul class="flex flex-col">
+                    <For each={SAMPLE_ITEMS}>{row}</For>
+                  </ul>
+                </section>
+              </SkeletonOutline>
+            </LateIn>
           </Show>
           <Show when={preview()}>
             {(shown) => (

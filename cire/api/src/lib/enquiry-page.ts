@@ -1,4 +1,5 @@
-import { epochSeconds } from "../db/live-wedding";
+import { toEpochSeconds } from "@cire/db/instant";
+import type { Temporal } from "@shared/temporal";
 
 /** The most enquiries one page holds, and the page size when the request names none. */
 export const ENQUIRY_PAGE_MAX = 50;
@@ -19,8 +20,8 @@ export interface EnquiryPageRequest {
 }
 
 /** The cursor that continues after `row`. Opaque to the portals, which send it back unread. */
-export function encodeEnquiryCursor(row: { id: string; lastMessageAt: Date }): string {
-  return `${epochSeconds(row.lastMessageAt)}.${row.id}`;
+export function encodeEnquiryCursor(row: { id: string; lastMessageAt: Temporal.Instant }): string {
+  return `${toEpochSeconds(row.lastMessageAt)}.${row.id}`;
 }
 
 /** A cursor this API wrote, or `null` for anything else. */

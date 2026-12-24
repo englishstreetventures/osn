@@ -16,6 +16,7 @@ import {
   SWEEP_STOP_KEY,
 } from "@shared/db-utils/deletion-replay";
 import { createRateLimiter, type RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -27,6 +28,7 @@ import { CIRE_METRICS } from "../../src/metrics";
 import { CIRE_REPLAY_RELEASE_MAX } from "../../src/services/deletion-replay";
 import { failStatements, jsonBody, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -94,8 +96,8 @@ function signedIn(db: TestDb, profile: string) {
       token: `tok_${profile}`,
       osnProfileId: profile,
       osnSub: "sub",
-      expiresAt: new Date(Date.now() + DAY),
-      createdAt: SEEDED,
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() + DAY),
+      createdAt: instantOf(SEEDED),
     })
     .run();
 }

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, families, sessions, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq, ne } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -8,6 +9,7 @@ import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { remintCodesService } from "../../src/services/remint-codes";
+import { instantOf } from "../test-helpers/instant";
 
 function run<A, E>(db: TestDb, eff: Effect.Effect<A, E, DbService>): Promise<A> {
   return Effect.runPromise(eff.pipe(Effect.provideService(DbService, db)));
@@ -92,8 +94,8 @@ describe("remintCodesService.remint", () => {
         id: "s1",
         familyId: fam.id,
         token: "h1",
-        expiresAt: new Date(now.getTime() + 60_000),
-        createdAt: now,
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(now.getTime() + 60_000),
+        createdAt: instantOf(now),
       })
       .run();
     expect(db.select().from(sessions).where(eq(sessions.familyId, fam.id)).all()).toHaveLength(1);
@@ -202,8 +204,8 @@ describe("remintCodesService.remint, beside another change of the same codes", (
           id: "ses_own",
           familyId: first!.id,
           token: "own",
-          expiresAt: new Date(now.getTime() + 60_000),
-          createdAt: now,
+          expiresAt: Temporal.Instant.fromEpochMilliseconds(now.getTime() + 60_000),
+          createdAt: instantOf(now),
         })
         .run();
     });
@@ -249,8 +251,8 @@ describe("remintCodesService.remint — chunking contract (>24 families)", () =>
           id: `ses_chunk_${i}`,
           familyId: fid,
           token: `tok_chunk_${i}`,
-          expiresAt: new Date(now.getTime() + 86_400_000),
-          createdAt: now,
+          expiresAt: Temporal.Instant.fromEpochMilliseconds(now.getTime() + 86_400_000),
+          createdAt: instantOf(now),
         })
         .run();
     }

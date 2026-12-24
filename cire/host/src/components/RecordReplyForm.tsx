@@ -3,7 +3,6 @@ import Button, { proseLinkClass } from "@cire/ui/button";
 import DietaryPresetsInline from "@cire/ui/dietary-presets";
 import DietaryPresets from "@cire/ui/dietary-presets-popover";
 import Eyebrow from "@cire/ui/eyebrow";
-import Loading from "@cire/ui/loading";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Field, Fieldset } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
@@ -41,6 +40,7 @@ import {
 } from "../lib/record-reply";
 import { CONSENT_BOX, type ReplyEditor } from "../lib/reply-editor";
 import type { RsvpStatus } from "../lib/rsvp-filter";
+import HollowWait from "./HollowWait";
 
 interface RecordReplyFormProps {
   editor: ReplyEditor;
@@ -57,6 +57,30 @@ const YES_NO = [
   { id: "yes", label: "Yes" },
   { id: "no", label: "No" },
 ] as const;
+
+const SAMPLE_QUESTION: AskedQuestion = {
+  id: "sample",
+  kind: "meal",
+  scope: "person",
+  prompt: "What would you like for dinner?",
+  rev: 0,
+  options: ["Slow-roast lamb", "Barramundi", "Mushroom risotto"].map((label) => ({
+    id: label,
+    label,
+  })),
+};
+
+const SAMPLE_ROW: AnswerRow = {
+  questionId: SAMPLE_QUESTION.id,
+  prompt: SAMPLE_QUESTION.prompt,
+  question: SAMPLE_QUESTION,
+  value: "",
+  words: "",
+  retired: null,
+  held: false,
+  cleared: false,
+  given: null,
+};
 
 /**
  * The form an editor records one guest's reply in: the status, the dietary
@@ -240,7 +264,17 @@ export default function RecordReplyForm(props: RecordReplyFormProps) {
         </Show>
 
         <Show when={view().reading}>
-          <Loading label="Loading questions…" />
+          <HollowWait says="Loading questions…">
+            <div class="pt-2 max-md:pb-3">
+              <Question
+                row={SAMPLE_ROW}
+                question={SAMPLE_QUESTION}
+                locked={false}
+                errorId={undefined}
+                onAnswer={() => {}}
+              />
+            </div>
+          </HollowWait>
         </Show>
         <Show when={view().unread}>
           {(unread) => (

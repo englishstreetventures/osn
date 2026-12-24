@@ -1,5 +1,22 @@
 # @cire/db
 
+## 0.57.2
+
+### Patch Changes
+
+- a1cdb34: The vendor, enquiry, claim, session, account link and guest email tables hold their times as `Temporal.Instant`, through the `instant` column. A stored time keeps its value, and so do the answers, links and exports made from it.
+
+  - A household's or an organiser's session, and a vendor claim link's preview, count a stored expiry that cannot be read as expired.
+  - These columns take a `Temporal.Instant` or null, and throw for anything else.
+  - A slow hand-off to Zap that fails after its claim ran out leaves the next attempt's claim and chat alone.
+  - An owed vendor email stays owed when the listing gains an address while the daily sweep runs.
+
+## 0.57.1
+
+### Patch Changes
+
+- 96a51d7: The dev seed's sample wedding is in November 2027. The seed now also moves the dates of a database that already holds the sample wedding, and leaves any date a tester changed.
+
 ## 0.57.0
 
 ### Minor Changes

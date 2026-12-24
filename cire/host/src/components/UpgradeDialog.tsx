@@ -18,6 +18,7 @@ import {
   UpgradeApiError,
 } from "../lib/upgrade-api";
 import { catalogueAccessor, setCatalogue } from "../lib/upgrade-store";
+import HollowWait from "./HollowWait";
 
 /**
  * Buying the tier that opens a locked module.
@@ -148,7 +149,9 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
 
         <Switch>
           <Match when={loading()}>
-            <p class="text-text-muted text-ui-sm">Checking the price…</p>
+            <HollowWait says="Checking the price…">
+              <Price amountMinor={4900} currency="aud" />
+            </HollowWait>
           </Match>
           <Match when={failed()}>
             <p class="text-text-muted text-ui-sm">
@@ -161,14 +164,7 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
             </p>
           </Match>
           <Match when={entry()}>
-            {(priced) => (
-              <p class="font-body text-text text-ui-xl font-light tabular-nums">
-                {formatMinor(priced().amountMinor, priced().currency)}
-                <span class="text-text-muted tracking-ui-widest text-ui-xs ml-2 uppercase">
-                  one-off
-                </span>
-              </p>
-            )}
+            {(priced) => <Price amountMinor={priced().amountMinor} currency={priced().currency} />}
           </Match>
           <Match when={catalogue() !== null}>
             <p class="text-text-muted text-ui-sm">Upgrades are not available on this site yet.</p>
@@ -200,5 +196,14 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
         </p>
       </div>
     </Modal>
+  );
+}
+
+function Price(props: { amountMinor: number; currency: string }) {
+  return (
+    <p class="font-body text-text text-ui-xl font-light tabular-nums">
+      {formatMinor(props.amountMinor, props.currency)}
+      <span class="text-text-muted tracking-ui-widest text-ui-xs ml-2 uppercase">one-off</span>
+    </p>
   );
 }

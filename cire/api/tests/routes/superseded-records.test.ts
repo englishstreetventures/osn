@@ -16,6 +16,7 @@ import {
 } from "@shared/db-utils/deletion-replay";
 import { createStaticFlags } from "@shared/feature-flags";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -181,7 +182,7 @@ const ACTIONS: ReadonlyArray<
         guestId: h.guest.id,
         emailHash,
         osnAccountId: null,
-        sentAt: new Date(),
+        sentAt: Temporal.Now.instant(),
       });
       return async () => {
         h.db.delete(emailSuppressions).run();

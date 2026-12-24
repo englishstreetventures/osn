@@ -1,5 +1,11 @@
 # @cire/ui
 
+## 0.13.1
+
+### Patch Changes
+
+- 0b26b91: Name Cloudflare's bot-check cookie, `cf_clearance`, on the privacy overview and in the hosts', guests' and vendors' notices. The hosts' and vendors' notices say the check runs on their portal too, and that some cookies are there to keep out automated programs.
+
 ## 0.13.0
 
 ### Minor Changes

@@ -131,8 +131,8 @@ export function revokeMark(db: TestDb, profile: string, createdAtMs: number): vo
       token: `revoked_${profile}`,
       osnProfileId: profile,
       osnSub: "",
-      expiresAt: new Date(NOW_MS + DAY),
-      createdAt: new Date(createdAtMs),
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW_MS + DAY),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(createdAtMs),
     })
     .run();
 }

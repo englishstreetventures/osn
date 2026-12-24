@@ -15,7 +15,7 @@ import {
 } from "@cire/db";
 import { toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
-import type { Temporal } from "@shared/temporal";
+import { Temporal } from "@shared/temporal";
 import {
   and,
   asc,
@@ -371,7 +371,7 @@ const unreachable = (error: StripeError): boolean =>
 export const maintenanceSweeps = {
   /** Delete every vendor-claim token past its expiry. Returns rows deleted. */
   sweepExpiredVendorClaims(
-    now: Date = new Date(),
+    now: Temporal.Instant = Temporal.Now.instant(),
   ): Effect.Effect<number, MaintenanceSweepError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;

@@ -1,6 +1,7 @@
 import { emailSuppressions, families, guestAccountLinks, guests, weddings } from "@cire/db";
 import { guestMailbox } from "@cire/guest-email";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import {
   and,
   eq,
@@ -21,6 +22,9 @@ import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
 import { bound, type Db, DbService, dbQuery, outerColumn } from "../db";
+
+// oxlint-disable-next-line house/no-date -- drizzle takes a Date
+const toDate = (at: Temporal.Instant): Date => new Date(at.epochMilliseconds);
 
 type Reason = typeof emailSuppressions.$inferSelect.reason;
 
@@ -308,7 +312,7 @@ export function rehashStatement(db: Db, seats: readonly Rehashed[]): BatchItem<"
 
 function suppressHeldStatement(
   db: Db,
-  row: { weddingId: string; guestId: string; now: Date },
+  row: { weddingId: string; guestId: string; now: Temporal.Instant },
   reason: SQL,
   only?: SQL,
 ): BatchItem<"sqlite"> {
@@ -376,7 +380,7 @@ export function leaveUnsubscribesStatement(
 export function leaveSeatsStatement(
   db: Db,
   seats: { weddingId: string; guestIds: readonly string[] },
-  now: Date,
+  now: Temporal.Instant,
 ): BatchItem<"sqlite"> {
   return db
     .update(emailSuppressions)
@@ -404,7 +408,7 @@ export function leaveSeatsStatement(
  */
 export function suppressCurrentStatement(
   db: Db,
-  row: { weddingId: string; guestId: string; now: Date },
+  row: { weddingId: string; guestId: string; now: Temporal.Instant },
   only?: SQL,
 ): BatchItem<"sqlite"> {
   return suppressHeldStatement(
@@ -424,7 +428,7 @@ export function suppressCurrentStatement(
  */
 export function suppressReplacedStatement(
   db: Db,
-  row: { weddingId: string; guestId: string; replacementHash: string; now: Date },
+  row: { weddingId: string; guestId: string; replacementHash: string; now: Temporal.Instant },
 ): BatchItem<"sqlite"> {
   return suppressHeldStatement(
     db,
@@ -548,8 +552,8 @@ export interface UnsubscribeBatch {
 export function unsubscribeStatements(
   db: Db,
   { weddingId, mailboxes, spellings, osnAccountId }: Unsubscribe,
-  now: Date,
-  replay?: { readonly keepFrom: Date },
+  now: Temporal.Instant,
+  replay?: { readonly keepFrom: Temporal.Instant },
 ): UnsubscribeBatch {
   const ofWedding = inArray(
     guests.familyId,
@@ -558,7 +562,7 @@ export function unsubscribeStatements(
   const held = and(
     inArray(mailboxKeyOf(guests.emailHash), jsonEachIn([...mailboxes])),
     ofWedding,
-    replay === undefined ? undefined : restoredAddress(replay.keepFrom),
+    replay === undefined ? undefined : restoredAddress(toDate(replay.keepFrom)),
   );
   const linksOfWedding = and(
     eq(guestAccountLinks.weddingId, weddingId),
@@ -656,7 +660,7 @@ export function unsubscribeStatements(
         noSeatRow(UNSUBSCRIBED, shownByAddress),
         db
           .update(guests)
-          .set({ ...NO_ADDRESS, updatedAt: now })
+          .set({ ...NO_ADDRESS, updatedAt: toDate(now) })
           .where(held),
         stop(keptSpelling),
       ],
@@ -750,7 +754,7 @@ export function unsubscribeStatements(
 export function confirmAddressStatement(
   db: Db,
   { weddingId, emailHash, guestId }: { weddingId: string; emailHash: string; guestId: string },
-  askedAt: Date,
+  askedAt: Temporal.Instant,
 ): BatchItem<"sqlite"> {
   return db
     .delete(emailSuppressions)

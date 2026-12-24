@@ -52,7 +52,7 @@ const toggle = () => screen.findByRole("button", { name: "Vendor for Flowers" })
 const linked = () => screen.queryByTestId("line-vendor");
 const open = async () => {
   fireEvent.click(await toggle());
-  return screen.findByLabelText<HTMLSelectElement>("Vendor");
+  return screen.findByRole<HTMLSelectElement>("combobox", { name: "Vendor" });
 };
 const aud = (minor: number) => formatMinor(minor, "AUD");
 const differences = () => screen.queryAllByTestId("quote-difference").map((el) => el.textContent);
@@ -99,7 +99,9 @@ describe("a budget line's vendor", () => {
     fireEvent.click(await toggle());
     expect(await screen.findByText("Loading your vendors…")).toBeInTheDocument();
     release();
-    expect((await screen.findByLabelText<HTMLSelectElement>("Vendor")).value).toBe("ven_1");
+    expect((await screen.findByRole<HTMLSelectElement>("combobox", { name: "Vendor" })).value).toBe(
+      "ven_1",
+    );
   });
 
   it("Save sends nothing when nobody was chosen, so a vendor on their toast keeps the line", async () => {
@@ -136,7 +138,7 @@ describe("a budget line's vendor", () => {
     fireEvent.change(select, { target: { value: "ven_1" } });
     fireEvent.change(screen.getByLabelText("Quote"), { target: { value: "5000" } });
     await waitFor(() => expect(server.state.items[0]!.quotedMinor).toBe(500_000));
-    const now = await screen.findByLabelText<HTMLSelectElement>("Vendor");
+    const now = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Vendor" });
     await waitFor(() => expect(now.value).toBe("ven_1"));
     save(now);
     await waitFor(() => expect(linked()).toHaveTextContent("With Bower & Bloom"));
@@ -166,7 +168,9 @@ describe("a budget line's vendor", () => {
     server.refuse("GET /vendors", 500);
     show();
     fireEvent.click(await toggle());
-    expect(await screen.findByText("Loading your vendors…")).toHaveAttribute("role", "status");
+    await screen.findByText("Loading your vendors…");
+    const spoken = screen.getAllByRole("status").map((el) => el.textContent);
+    expect(spoken).toContain("Loading your vendors…");
     release();
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load your vendors.");
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();

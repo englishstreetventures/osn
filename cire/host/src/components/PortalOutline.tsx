@@ -1,16 +1,15 @@
-import Skeleton from "@cire/ui/skeleton";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
-import { For, Match, Show, Switch } from "solid-js";
+import { Match, Show, Switch, untrack } from "solid-js";
 
 import type { DashboardRoute } from "../lib/dashboard-route";
+import { joinWait } from "../lib/one-wait";
 import { BESIDE_RAIL, RailSample } from "./ModuleSidebar";
 import { OverviewSample } from "./Overview";
+import { PanelBlocks } from "./PanelLoading";
 import { SHELL_PANEL } from "./shell-layout";
 import WeddingTile, { CreateAffordance } from "./WeddingTile";
 
 const SAMPLE_WEDDING = { displayName: "Amelia & James", slug: "amelia-and-james" } as const;
-
-const BLOCKS = ["h-24", "h-24", "h-24"] as const;
 
 /**
  * What the portal shows while it finds out who is signed in and which weddings
@@ -21,23 +20,24 @@ const BLOCKS = ["h-24", "h-24", "h-24"] as const;
  *
  * `waited` is how long this load has been going, in milliseconds. The outline
  * is drawn twice, before the session answers and after, and both count from the
- * same start.
+ * same start, as does the panel that takes its place (`joinWait`).
  */
 export default function PortalOutline(props: { route: DashboardRoute; waited: number }) {
+  const soFar = joinWait(performance.now() - untrack(() => props.waited));
   const page = () => {
     const { view, weddingId, module } = props.route;
     if (view !== "weddings") return "account";
     return weddingId === null ? "list" : module;
   };
   return (
-    <div class="late-in" style={{ "--waited": `${Math.round(props.waited)}ms` }}>
+    <div class="late-in" style={{ "--waited": `${Math.round(soFar)}ms` }}>
       <output class="sr-only">Opening your portal</output>
       <Show when={page()} keyed>
         {(drawn) => (
           <SkeletonOutline>
             <Switch fallback={<ModuleSample module={props.route.module} />}>
               <Match when={drawn === "account"}>
-                <Blocks />
+                <PanelBlocks />
               </Match>
               <Match when={drawn === "list"}>
                 <div class="auto-grid auto-rows-fr [--auto-grid-min:20rem]">
@@ -57,21 +57,13 @@ export default function PortalOutline(props: { route: DashboardRoute; waited: nu
   );
 }
 
-function Blocks() {
-  return (
-    <div class="flex flex-col gap-4">
-      <For each={BLOCKS}>{(height) => <Skeleton class={height} />}</For>
-    </div>
-  );
-}
-
 function ModuleSample(props: { module: DashboardRoute["module"] }) {
   return (
     <div class="@container/shell">
       <div class={BESIDE_RAIL}>
         <RailSample active={props.module} />
         <div class={SHELL_PANEL}>
-          <Show when={props.module === "overview"} fallback={<Blocks />}>
+          <Show when={props.module === "overview"} fallback={<PanelBlocks />}>
             <OverviewSample />
           </Show>
         </div>

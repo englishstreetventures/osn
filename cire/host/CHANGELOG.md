@@ -1,5 +1,18 @@
 # @cire/host
 
+## 0.87.5
+
+### Patch Changes
+
+- 185696b: The design page records that a helper's bottom bar on a phone, holding one tab, is the owner's choice.
+
+## 0.87.4
+
+### Patch Changes
+
+- Updated dependencies [0b26b91]
+  - @cire/ui@0.13.1
+
 ## 0.87.3
 
 ### Patch Changes

@@ -17,7 +17,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-upgrades]]"
   - "[[cire-organiser]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-24
 ---
 
 # Cire Landing
@@ -106,7 +106,7 @@ renders on the page today; the demo's dietary choices are `@cire/ui` chips.
 | The closing field (`FinalCta.astro`, `.claim__input`) | the 14px field corner, `var(--ui-radius-field)`, as the guest site's ink field | — | its edge on `--dur-fast` |
 | The product drawings (`components/mock/`, the journey's dashboard, the closing thread) | their own, drawn at the phone's scale in `--screen-u` or as the portal draws its 10px module card; a round end `var(--ui-radius-pill)` | their own ([[#Product views]]) | — |
 | The masthead link, `.site-nav__cta` (`SiteNav.astro`) | none: an underlined link with no box, which a corner would curl | sentence case at 0.875rem, the footer links' size, no medium weight | `--dur-fast`; the masthead's scrolled wash on `--dur-slow` |
-| The photo (`Figure.astro`) | the 14px field corner, as a framed picture takes; the credit badge 6px, a text badge set in from the frame | — | the credit's fade on `--dur-fast` |
+| The photo (`Figure.astro`) | the 14px field corner, as a framed picture takes; the credit badge 6px, a text badge set in from the frame | the credit sentence case at `--ui-text-xs`, normal tracking | the credit's fade on `--dur-fast` |
 | The demo invitation (`DemoRsvp.tsx`) | its frame and its two event cards 16px, as the guest event card is; the preview notice and member fieldset 6px, as in the guest sheet; Attending / Not attending pills, `@cire/ui` `Button` `choice` at the 44px floor as on the guest sheet — the chosen one with a 2px gold ring, side by side above 16rem and stacked below | sentence case | the pair on `--dur-base`, the field on `--dur-fast` |
 | Legal pages (`LegalPage.astro`, rendering `@cire/ui`'s `legal-layout.astro`) | the draft banner 6px, a notice; an inline placeholder none: the mono face and the readable gold mark it, with no wash and no corner | "← Back to Cire" sentence case; the privacy tab row small caps (§Privacy pages) | the back link's colour on `--dur-fast` |
 | Focus rings (`SiteNav.astro`, `PrivacyNav.astro`, and `@cire/ui`'s footer and legal layout) | `var(--radius-hair)`, 2px, set 3px off; a CTA's ring sets none and follows the pill; the FAQ's question takes the base layer's ring (below) | — | — |
@@ -316,7 +316,7 @@ each kind of person who uses Cire. Each notice carries its own "Last updated".
 
 | Page | Source | Who it is for |
 |---|---|---|
-| `/privacy` | `src/pages/privacy/index.astro` | Everyone: who runs Cire, what the three notices say in short, rights and contact. Every statement on it is one a notice already makes |
+| `/privacy` | `src/pages/privacy/index.astro` | Everyone: who runs Cire, what the three notices say in short, the bot-check cookie, rights and contact. Every statement on it is one a notice already makes |
 | `/privacy/hosts` | `src/pages/privacy/hosts.astro` | Couples, co-hosts and organisers |
 | `/privacy/guests` | `src/pages/privacy/guests.astro`, rendering `cire/ui/src/guest-privacy-notice.astro` | Invited households and the people they bring |
 | `/privacy/vendors` | `src/pages/privacy/vendors.astro` | Wedding suppliers |
@@ -422,9 +422,9 @@ you scroll past them**.
 ## Imagery
 
 The site carries **one photograph**, in the craft section; the product is shown
-as drawings ([[#Product views]]). It is **self-hosted**: two WebP files, 800 and
-1,600 px wide, in `public/images/`, listed in `src/lib/site.ts` (`IMAGES.craft`)
-and served by `Figure.astro` as a `srcset`. No visitor's browser asks another
+as drawings ([[#Product views]]). It is **self-hosted**: four WebP files, 480,
+720, 760 and 854 px wide, in `public/images/`, listed in `src/lib/site.ts`
+(`IMAGES.craft`) and served by `Figure.astro` as a `srcset`. No visitor's browser asks another
 host for it, so no image host learns a visitor's IP address or user agent; the
 fonts are self-hosted for the same reason (`astro.config.mjs`).
 
@@ -436,6 +436,29 @@ fonts are self-hosted for the same reason (`astro.config.mjs`).
   `tests/self-hosted-images.test.ts` fails if another origin is added.
   `astro preview`, which the E2E stack runs, applies no `_headers`, so the
   `cire-landing-home` flow checks the photo loads from the landing's own origin.
+- **Crop.** The files are 4:5, the shape of the frame, cropped from the centre of
+  a 1,600 by 1,068 px original. 854px is the widest 4:5 crop that original
+  gives, so a screen that needs more gets the 854w file enlarged: 1.12 times on a
+  2x desktop, 1.2 times on a 390px phone at 3x, and 1.68 times on a 2x screen
+  767px wide, the most at 2x. A sharper one needs a larger original.
+- **`sizes`.** `Figure.astro` takes the width the picture is drawn at from its
+  caller, since only the caller knows its grid. That is the frame's inner width
+  only because the files are cropped to the frame: `object-fit: cover` draws a
+  picture of another shape wider than its frame and hides the rest. In the craft
+  section it is 478px from a 1072px viewport up (half of a 64rem container less
+  its gap, less the frame's 1px borders), `50vw - 58px` from 768px, and
+  `100vw - 50px` below that. Change the grid or the frame's shape in
+  `Craft.astro` and its `sizes`, or the files, change with it.
+- **Widths.** 1x screens from 768px up take 480w, 2x phones 720w or 760w, and 2x
+  desktops and 3x phones 854w. Above 1x, Chromium may take the narrower of two
+  files when a screen falls between them, so the widths are set by the screens
+  they serve and not by even steps. The flow checks, at five viewport and
+  scale pairs, that `sizes` states the drawn width and that the file has a pixel
+  for each one drawn or is the widest.
+
+  *Measured 2026-12-24 — Chromium and WebKit on the built page at 23 viewport and scale pairs from 320px to 1920px, each file's own width against the drawn width times the scale*
+- **Credit.** `--color-text` on a solid `--color-bg` badge at `--ui-text-xs`, so
+  its contrast does not depend on the picture behind it.
 - **Cache.** `/images/*` is `public, max-age=86400`: the file names carry no
   content hash, so a replaced image reaches every browser within a day.
 - **Placeholder.** Swap the files and `IMAGES.craft` for the brand's own art
@@ -541,7 +564,7 @@ platform is a product decision, not a migration — see [[cire]].
   mouse and arrow keys and by the caption a screen reader hears; the demo
   sending nothing; the journey tabs; the plans' prices and caps, and the FAQ
   giving each plan the same; the craft photo loading from the site's own
-  origin; the page with JavaScript off, once as it loads and once with each
+  origin, and having a pixel for each one drawn; the page with JavaScript off, once as it loads and once with each
   stylesheet arriving last, and under reduced motion; and the layout
   at 390 and 768 px. It never loads the portal, whose API calls would make
   `results.json` differ between runs: Enter in the claim field lands on a page

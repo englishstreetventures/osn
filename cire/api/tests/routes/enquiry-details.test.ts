@@ -12,6 +12,7 @@ import {
 import { EVENT_NAMES_CONSENT } from "@cire/dietary/enquiry-details";
 import { makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -22,6 +23,7 @@ import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, beforeStatement, setTier } from "../test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
 import { captureSpans } from "../test-helpers/capture-spans";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -138,8 +140,8 @@ function setup(options: { subscribed?: boolean; events?: EventSeed[] } = {}) {
         email: "claimed@vendor.test",
         listed: "live",
         claimedByProfileId: VENDOR,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       },
       {
         id: UNCLAIMED,
@@ -148,8 +150,8 @@ function setup(options: { subscribed?: boolean; events?: EventSeed[] } = {}) {
         email: "unclaimed@vendor.test",
         leadForwardEmail: "leads@vendor.test",
         listed: "live",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       },
     ])
     .run();
@@ -329,7 +331,7 @@ describe("what the composer offers", () => {
     [
       "the email is still being sent",
       true,
-      { emailDueAt: new Date(Date.now() + 600_000), emailedAt: null },
+      { emailDueAt: Temporal.Now.instant().add({ minutes: 10 }), emailedAt: null },
       "stands",
     ],
     ["the enquiry is closed", true, { status: "closed" as const }, "stands"],
@@ -609,9 +611,9 @@ describe("details for a vendor already written to", () => {
             routing: "email",
             pendingBody: "The first words",
             createdBy: "usr_cohost",
-            lastMessageAt: now,
-            createdAt: now,
-            updatedAt: now,
+            lastMessageAt: instantOf(now),
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .run();
       });
@@ -660,8 +662,8 @@ function cohostWritesFirst(s: ReturnType<typeof setup>, listing: string, before:
         directoryVendorId: listing,
         name: "Unclaimed Florals",
         category: "florals",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .onConflictDoNothing()
       .run();
@@ -675,9 +677,9 @@ function cohostWritesFirst(s: ReturnType<typeof setup>, listing: string, before:
         routing: "thread",
         pendingBody: "The first words",
         createdBy: "usr_cohost",
-        lastMessageAt: now,
-        createdAt: now,
-        updatedAt: now,
+        lastMessageAt: instantOf(now),
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   });
