@@ -6,7 +6,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { Effect, Schema } from "effect";
 
 import { askAi, type AiCallFailure } from "../lib/ask-ai";
-import type { AiAccountBinding, AiExportCursor } from "../worker-app";
+import type { AiAccountBinding, AiExportCursor, AiExportInput } from "./ai-account";
 import { appTarget, DELETION_APPS, type DeletionAppsConfig } from "./deletion-apps";
 
 const {
@@ -240,103 +240,126 @@ async function* fanOutSection(
 /** The Worker's `exportRows`, as the export calls it over the binding. */
 export type AiExportBinding = Pick<AiAccountBinding, "exportRows">;
 
+/** How this tier reaches the Musubi AI Worker, and whether it should. */
+export interface AiExportConfig {
+  readonly binding: AiExportBinding | null;
+  /** `aiExpected` of `services/ai-forgets.ts`: the export then says what it could not read. */
+  readonly expected: boolean;
+}
+
 const AI_PAGE_TIMEOUT_MS = 10_000;
 
 const AI_PAGES_AT_MOST = 20;
-
-const Whole = Schema.Int;
-
-const Text = Schema.String;
 
 const AiPage = Schema.Struct({
   ok: Schema.Literal(true),
   funds: Schema.Array(
     Schema.Struct({
-      kind: Text,
-      group: Schema.NullOr(Text),
-      amount: Whole,
-      startsAt: Schema.NullOr(Whole),
-      endsAt: Schema.NullOr(Whole),
-      createdAt: Whole,
+      kind: Schema.String,
+      group: Schema.NullOr(Schema.String),
+      amount: Schema.Int,
+      startsAt: Schema.NullOr(Schema.Int),
+      endsAt: Schema.NullOr(Schema.Int),
+      createdAt: Schema.Int,
     }),
   ),
-  changes: Schema.Array(Schema.Struct({ source: Text, amount: Whole, createdAt: Whole })),
+  changes: Schema.Array(
+    Schema.Struct({ source: Schema.String, amount: Schema.Int, createdAt: Schema.Int }),
+  ),
   permissions: Schema.Array(
     Schema.Struct({
-      id: Text,
-      product: Text,
+      id: Schema.String,
+      product: Schema.String,
       loan: Schema.Boolean,
-      profile: Schema.NullOr(Text),
-      group: Schema.NullOr(Text),
-      monthlyLimit: Whole,
-      used: Whole,
-      endedAt: Schema.NullOr(Whole),
+      profile: Schema.NullOr(Schema.String),
+      group: Schema.NullOr(Schema.String),
+      monthlyLimit: Schema.Int,
+      used: Schema.Int,
+      endedAt: Schema.NullOr(Schema.Int),
     }),
   ),
-  freeUse: Schema.Array(Schema.Struct({ product: Text, profile: Text, spent: Whole })),
+  freeUse: Schema.Array(
+    Schema.Struct({ product: Schema.String, profile: Schema.String, spent: Schema.Int }),
+  ),
   calls: Schema.Array(
     Schema.Union([
       Schema.Struct({
         ranBy: Schema.Literal("you"),
-        feature: Text,
-        model: Schema.NullOr(Text),
-        paidBy: Text,
-        group: Schema.NullOr(Text),
-        charged: Schema.NullOr(Whole),
-        inputTokens: Schema.NullOr(Whole),
-        outputTokens: Schema.NullOr(Whole),
-        outcome: Text,
-        at: Whole,
+        feature: Schema.String,
+        model: Schema.NullOr(Schema.String),
+        paidBy: Schema.String,
+        group: Schema.NullOr(Schema.String),
+        charged: Schema.NullOr(Schema.Int),
+        inputTokens: Schema.NullOr(Schema.Int),
+        outputTokens: Schema.NullOr(Schema.Int),
+        outcome: Schema.String,
+        at: Schema.Int,
       }),
       Schema.Struct({
         ranBy: Schema.Literals(["someone_else", "no_longer_known"]),
-        paidBy: Text,
-        charged: Whole,
-        day: Whole,
+        paidBy: Schema.String,
+        charged: Schema.Int,
+        day: Schema.Int,
       }),
     ]),
   ),
-  next: Schema.NullOr(Schema.Struct({ at: Whole, row: Whole })),
+  next: Schema.NullOr(Schema.Struct({ at: Schema.Int, row: Schema.Int })),
 });
+
+type AiPageRows = typeof AiPage.Type;
 
 const AiPageAnswer = Schema.Union([AiPage, Schema.Struct({ ok: Schema.Literal(false) })]);
 
 /** What the Worker answers for one page, decoded before any of it is written: a field this names is written, and no other. */
 export type AiExportAnswer = typeof AiPageAnswer.Type;
 
-type AiMissing = AiCallFailure | "refused";
+type AiMissing = AiCallFailure | "refused" | "not_bound" | "truncated";
+
+type RunEffect = <A>(effect: Effect.Effect<A>) => Promise<A>;
+
+const missingFrom = (page: number, reason: AiMissing): Effect.Effect<string> =>
+  Effect.logError("Musubi AI export page failed", { reason, page }).pipe(
+    Effect.as(jsonLine({ degraded: "musubi_ai", reason })),
+  );
 
 const readAiPage = (
+  page: number,
   call: () => Promise<AiExportAnswer>,
   timeoutMs: number,
-): Promise<typeof AiPage.Type | AiMissing> =>
-  Effect.runPromise(
-    askAi(call, AiPageAnswer, timeoutMs).pipe(
-      Effect.map((answer) => (answer.ok ? answer : ("refused" as const))),
-      Effect.catch((reason) => Effect.succeed(reason)),
+): Effect.Effect<AiPageRows | string> =>
+  askAi(call, AiPageAnswer, timeoutMs).pipe(
+    Effect.flatMap((answer) =>
+      answer.ok ? Effect.succeed(answer) : Effect.fail("refused" as const),
     ),
+    Effect.catch((reason) => missingFrom(page, reason)),
   );
 
 async function* aiLines(
   db: OsnDb,
-  ai: AiExportBinding,
+  { binding, expected }: AiExportConfig,
+  run: RunEffect,
   accountId: string,
   profiles: readonly string[],
   timeoutMs: number,
 ): AsyncGenerator<string> {
-  const missing = (reason: AiMissing | "truncated") => jsonLine({ degraded: "musubi_ai", reason });
+  if (binding === null) {
+    if (expected) yield await run(missingFrom(1, "not_bound"));
+    return;
+  }
   const held = await db
     .select({ walletId: aiWallets.walletId })
     .from(aiWallets)
     .where(eq(aiWallets.accountId, accountId));
   const wallet = held[0]?.walletId ?? null;
   let after: AiExportCursor | null = null;
-  for (let page = 0; page < AI_PAGES_AT_MOST; page += 1) {
-    const input = { wallet, profiles, after };
+  for (let page = 1; page <= AI_PAGES_AT_MOST; page += 1) {
+    const input: AiExportInput = { wallet, profiles, after };
     // eslint-disable-next-line no-await-in-loop -- each page starts after the one before it
-    const rows = await readAiPage(() => ai.exportRows(input), timeoutMs);
+    const rows: AiPageRows | string = await run(
+      readAiPage(page, () => binding.exportRows(input), timeoutMs),
+    );
     if (typeof rows === "string") {
-      yield missing(rows);
+      yield rows;
       return;
     }
     const sections = [
@@ -352,7 +375,7 @@ async function* aiLines(
     if (rows.next === null) return;
     after = rows.next;
   }
-  yield missing("truncated");
+  yield await run(missingFrom(AI_PAGES_AT_MOST + 1, "truncated"));
 }
 
 /**
@@ -365,8 +388,10 @@ export async function* exportLines(opts: {
   downstreams: ExportDownstream[];
   /** Injected so tests can stub the fan-out without a live downstream. */
   fetchStream: (ds: ExportDownstream, body: unknown) => Promise<Response>;
-  /** The Musubi AI Worker; none where the tier does not run it, and nothing is written of it. */
-  ai?: AiExportBinding | null;
+  /** The Musubi AI Worker; where the tier does not run it, nothing is written of it. */
+  ai: AiExportConfig;
+  /** Runs an effect on the caller's own runtime, so a page of the Worker's that failed reaches its logs. */
+  run: RunEffect;
   /** How long one page of the Worker's may take. */
   aiTimeoutMs?: number;
 }): AsyncGenerator<string> {
@@ -375,7 +400,8 @@ export async function* exportLines(opts: {
     accountId,
     downstreams,
     fetchStream,
-    ai = null,
+    ai,
+    run,
     aiTimeoutMs = AI_PAGE_TIMEOUT_MS,
   } = opts;
 
@@ -679,7 +705,7 @@ export async function* exportLines(opts: {
     yield* inviteLines(db, profileIds, "sent");
   }
 
-  if (ai !== null) yield* aiLines(db, ai, accountId, profileIds, aiTimeoutMs);
+  yield* aiLines(db, ai, run, accountId, profileIds, aiTimeoutMs);
 
   for (const ds of downstreams) {
     yield* fanOutSection(ds, accountId, profileIds, fetchStream);

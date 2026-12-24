@@ -127,13 +127,10 @@ const profilesHeld = sql<number>`(SELECT COUNT(*) FROM ${users} WHERE ${users.ac
 /** What this tier's profile service does beyond the database. */
 export interface ProfileServiceOptions {
   /** Whether the Musubi AI Worker is expected here (`aiExpected`), so a deleted profile is queued for it. */
-  readonly aiExpected?: boolean;
+  readonly aiExpected: boolean;
 }
 
-export function createProfileService(
-  authService: AuthService,
-  options: ProfileServiceOptions = {},
-) {
+export function createProfileService(authService: AuthService, options: ProfileServiceOptions) {
   const createProfile = (
     accountId: string,
     handle: string,
@@ -372,7 +369,7 @@ export function createProfileService(
               ownsNone,
             ),
           ),
-        queueAiForget: queueProfileForgets(db, options.aiExpected === true ? going : sql`0`, now()),
+        queueAiForget: queueProfileForgets(db, options.aiExpected ? going : sql`0`, now()),
         profile: db.delete(users).where(going),
         newDefault: db
           .update(users)

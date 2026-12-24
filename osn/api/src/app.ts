@@ -29,12 +29,12 @@ import { createOrganisationRoutes } from "./routes/organisation";
 import { createInternalOrganisationRoutes } from "./routes/organisation-internal";
 import { createProfileRoutes } from "./routes/profile";
 import { createRecommendationRoutes } from "./routes/recommendations";
+import type { AiAccountBinding } from "./services/ai-account";
 import type { AuthConfig } from "./services/auth";
 import { frontendOrigin } from "./services/auth/helpers";
 import type { CireOrganiserRevokeConfig } from "./services/cire-organiser-revoke";
 import type { DeletionAppsConfig } from "./services/deletion-apps";
 import type { OrganisationBillingConfig } from "./services/organisation-billing";
-import type { AiAccountBinding } from "./worker-app";
 
 /**
  * Everything the Elysia composition below references. Built once at boot (Bun
@@ -395,6 +395,7 @@ export function createApp(deps: AppDeps) {
     .use(
       createProfileRoutes(
         sharedAuthConfig,
+        { aiExpected },
         DbLive,
         observabilityLayer,
         profileRateLimiters,
@@ -429,6 +430,7 @@ export function createApp(deps: AppDeps) {
       createAccountExportRoutes(
         sharedAuthConfig,
         cookieConfig,
+        { binding: ai, expected: aiExpected },
         DbLive,
         observabilityLayer,
         accountExportLimiter,
@@ -436,7 +438,6 @@ export function createApp(deps: AppDeps) {
         clientIpConfig,
         appRuntime,
         deletionApps,
-        ai,
       ),
     )
     .use(

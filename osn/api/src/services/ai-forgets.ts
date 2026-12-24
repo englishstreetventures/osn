@@ -2,7 +2,7 @@ import { aiForgets, aiWallets, users } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
 import { commitBatch } from "@shared/db-utils";
 import { Temporal } from "@shared/temporal";
-import { and, asc, eq, notExists, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, notExists, or, sql, type SQL } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { AiDone, askAi } from "../lib/ask-ai";
@@ -14,7 +14,7 @@ import {
   type AiForgetKind,
   type AiForgetOutcome,
 } from "../metrics";
-import type { AiAccountBinding } from "../worker-app";
+import type { AiAccountBinding } from "./ai-account";
 
 /** The Worker's `forget`, as osn-api calls it over the binding. */
 export type AiForgetBinding = Pick<AiAccountBinding, "forget">;
@@ -27,7 +27,7 @@ export interface AiForgetConfig {
 }
 
 /** No Worker, and none expected. */
-export const NO_AI: AiForgetConfig = { binding: null, expected: false };
+export const NO_AI = { binding: null, expected: false } as const satisfies AiForgetConfig;
 
 /**
  * Whether this tier runs the Musubi AI Worker: it is bound, or `AI_EXPECTED`
@@ -175,8 +175,9 @@ const count = ({ rows, failure }: Sent): void => {
 };
 
 const logFailure = (
-  rows: readonly Queued[],
   { outcome, reason }: Failure,
+  rows: readonly Queued[],
+  waiting: number,
   at: Temporal.Instant,
 ): Effect.Effect<void> => {
   const oldest = Math.min(...rows.map((row) => row.queuedAt));
@@ -184,7 +185,7 @@ const logFailure = (
   return Effect.logError("Musubi AI forget failed", {
     outcome,
     reason,
-    waiting: rows.length,
+    waiting,
     age_hours: Math.max(0, Math.floor(age)),
   });
 };
@@ -195,14 +196,15 @@ const stillQueued = (rows: readonly Queued[]): SQL =>
 /**
  * One pass over the queue: the rows whose wallet or profile no longer exists,
  * at most {@link FORGETS_PER_PASS} of them, one that failed behind every one
- * queued before it did. It sends them in one call. When that fails it sends
- * the two halves once each, at the same time, so one id the Worker refuses
- * holds back half as many rows each run. Then, in one batch, it deletes the
- * rows the Worker forgot and stamps `failed_at` on the rest, each only while
- * its `queued_at` is the one read, so a row queued again during the call waits
- * for the next pass. With no binding it sends nothing, keeps every row and
- * logs an error. Never fails: an error is logged, with no id, and the rows
- * stay.
+ * queued before it did, and those of one time in a random order. It sends them
+ * in one call. When that fails it sends the two halves once each, at the same
+ * time, so one id the Worker refuses holds back half as many rows each run,
+ * and two of them do not fall in opposite halves every run. Then, in one
+ * batch, it deletes the rows the Worker forgot and stamps `failed_at` on the
+ * rest, each only while its `queued_at` is the one read, so a row queued again
+ * during the call waits for the next pass. With no binding it sends nothing
+ * and keeps every row. Never fails: a pass that keeps rows logs one error,
+ * with how many wait in all and no id.
  */
 export const drainAiForgets = (
   ai: AiForgetBinding | null,
@@ -232,29 +234,34 @@ export const drainAiForgets = (
         ),
       ),
     );
-    const rows: readonly Queued[] = yield* Effect.tryPromise(() =>
+    const rows = yield* Effect.tryPromise(() =>
       db
-        .select({ kind: q.kind, id: q.id, queuedAt: q.queuedAt })
+        .select({
+          kind: q.kind,
+          id: q.id,
+          queuedAt: q.queuedAt,
+          waiting: sql`count(*) OVER ()`.mapWith(Number),
+        })
         .from(q)
         .where(gone)
-        .orderBy(sql`COALESCE(${q.failedAt}, ${q.queuedAt})`, asc(q.kind), asc(q.id))
+        .orderBy(sql`COALESCE(${q.failedAt}, ${q.queuedAt})`, sql`random()`)
         .limit(FORGETS_PER_PASS),
     );
-    if (rows.length === 0) return NOTHING;
+    const waiting = rows[0]?.waiting;
+    if (waiting === undefined) return NOTHING;
 
     if (ai === null) {
       count({ rows, failure: NOT_BOUND });
-      yield* logFailure(rows, NOT_BOUND, at);
+      yield* logFailure(NOT_BOUND, rows, waiting, at);
       return { called: 0, cleared: 0, kept: rows.length };
     }
 
     const sent = yield* sendAll(ai, rows, options.timeoutMs ?? FORGET_TIMEOUT_MS);
-    for (const part of sent) {
-      count(part);
-      if (part.failure !== null) yield* logFailure(part.rows, part.failure, at);
-    }
+    for (const part of sent) count(part);
     const cleared = sent.flatMap((part) => (part.failure === null ? part.rows : []));
     const kept = sent.flatMap((part) => (part.failure === null ? [] : part.rows));
+    const failure = sent.find((part) => part.failure !== null)?.failure;
+    if (failure) yield* logFailure(failure, kept, waiting - cleared.length, at);
     yield* Effect.tryPromise(() =>
       commitBatch(db, [
         ...(cleared.length > 0 ? [db.delete(q).where(stillQueued(cleared))] : []),

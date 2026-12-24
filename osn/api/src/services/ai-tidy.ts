@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 
 import { AiDone, askAi } from "../lib/ask-ai";
-import type { AiAccountBinding } from "../worker-app";
+import type { AiAccountBinding } from "./ai-account";
 
 const TIDY_TIMEOUT_MS = 10_000;
 

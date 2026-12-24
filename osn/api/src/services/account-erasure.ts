@@ -1530,7 +1530,7 @@ const sendHardDeleteNotices = (
 /** What a hard delete does beyond this database's own rows. */
 export interface HardDeleteOptions {
   /** Whether the Musubi AI Worker is expected here (`aiExpected`), so the account's profiles are queued for it. */
-  readonly aiExpected?: boolean;
+  readonly aiExpected: boolean;
 }
 
 /**
@@ -1553,7 +1553,7 @@ export const runHardDeleteSweep = (
     batchSize?: number;
     now?: Temporal.Instant;
     notices?: DeletionNotices;
-  } & HardDeleteOptions = {},
+  } & HardDeleteOptions,
 ): Effect.Effect<{ purged: number }, AccountErasureDbError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -1657,7 +1657,7 @@ export const runHardDeleteSweep = (
 export const hardDeleteAccount = (
   job: Pick<DeletionJob, "accountId" | "purgeStartedAt" | "choices">,
   at: Temporal.Instant,
-  options: HardDeleteOptions = {},
+  options: HardDeleteOptions,
 ): Effect.Effect<HardDeleteResult, AccountErasureDbError | ErasureChoicesError, Db> =>
   hardDeleteWithOutcome(job, at, options).pipe(Effect.map((outcome) => outcome.result));
 
@@ -1783,7 +1783,7 @@ const hardDeleteWithOutcome = (
       queueWalletForget: queueWalletForget(db, accountId, at),
       queueProfileForgets: queueProfileForgets(
         db,
-        options.aiExpected === true ? eq(users.accountId, accountId) : sql`0`,
+        options.aiExpected ? eq(users.accountId, accountId) : sql`0`,
         at,
       ),
       users: db.delete(users).where(eq(users.accountId, accountId)),

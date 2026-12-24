@@ -23,7 +23,7 @@ import {
   exportDownstreams,
   exportLines,
   ndjsonStream,
-  type AiExportBinding,
+  type AiExportConfig,
 } from "../services/account-export";
 import { createAuthService, type AuthConfig } from "../services/auth";
 import { isAuthError } from "../services/auth/errors";
@@ -57,6 +57,7 @@ function exportFileName(instanceName: string): string {
 export function createAccountExportRoutes(
   authConfig: AuthConfig,
   cookieConfig: CookieSessionConfig,
+  ai: AiExportConfig,
   dbLayer: Layer.Layer<Db> = DbLive,
   loggerLayer: Layer.Layer<never> = Layer.empty,
   exportRateLimiter: RateLimiterBackend = memoryLimiter(OSN_RATE_LIMITS.accountExport),
@@ -64,7 +65,6 @@ export function createAccountExportRoutes(
   clientIpConfig: Omit<ClientIpOptions, "socketIp"> = {},
   runtime?: AppRuntime,
   deletionApps: DeletionAppsConfig = NO_DELETION_APPS,
-  ai: AiExportBinding | null = null,
 ) {
   const downstreams = exportDownstreams(deletionApps);
   const auth = createAuthService(authConfig);
@@ -193,6 +193,7 @@ export function createAccountExportRoutes(
             accountId: profile.accountId,
             downstreams,
             ai,
+            run,
             fetchStream: (ds, body) =>
               key === null
                 ? Promise.reject(new OutboundKeyNotPublishedError())

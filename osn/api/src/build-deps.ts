@@ -35,6 +35,7 @@ import {
   generateEphemeralTotpEncryptionKey,
   importTotpEncryptionKey,
 } from "./lib/totp-secret-crypto";
+import type { AiAccountBinding } from "./services/ai-account";
 import { aiExpected } from "./services/ai-forgets";
 import type { AuthConfig } from "./services/auth";
 import { appStepUpReturnConfig } from "./services/auth/app-step-up";
@@ -50,7 +51,6 @@ import {
   organisationBillingConfig,
   type OrganisationBillingBinding,
 } from "./services/organisation-billing";
-import type { AiAccountBinding } from "./worker-app";
 
 export const SERVICE_NAME = "osn-api";
 

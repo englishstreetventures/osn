@@ -302,7 +302,7 @@ const profileCrudDuration = createHistogram<ProfileCrudAttrs>({
  * populated per call — the type stays flat because the caller spreads it into
  * a log-annotation record either way.
  */
-type SafeErrorSummary = {
+export type SafeErrorSummary = {
   _tag?: string;
   message?: string;
   error?: string;

@@ -1,4 +1,4 @@
-import { users } from "@osn/db/schema";
+import { accounts, deletionJobs, users } from "@osn/db/schema";
 import { Db, DbLive } from "@osn/db/service";
 import {
   getClientIp,
@@ -6,7 +6,7 @@ import {
   type ClientIpOptions,
   type RateLimiterBackend,
 } from "@shared/rate-limit";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { Data, Effect, Layer, Schema } from "effect";
 import { Elysia, t } from "elysia";
 import { Value } from "typebox/value";
@@ -15,8 +15,10 @@ import { AiDone, AiRefused, askAi } from "../lib/ask-ai";
 import { refuseWithoutBearerSecret } from "../lib/bearer-secret";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { runSecretFor, type RunSecret } from "../lib/run-secret";
+import { safeErrorSummary, type SafeErrorSummary } from "../metrics";
+import type { AiAccountBinding } from "../services/ai-account";
 import { walletOf } from "../services/ai-wallets";
-import type { AiAccountBinding } from "../worker-app";
+import { DatabaseError } from "../services/auth/errors";
 
 /** The shortest `OSN_AI_OPERATOR_SECRET` the route accepts; a shorter one leaves it off (501). */
 export const AI_OPERATOR_SECRET_MIN_LENGTH = 32;
@@ -53,9 +55,15 @@ class NoSuchProfile extends Data.TaggedError("NoSuchProfile")<{}> {}
 
 class HeldByAnotherWallet extends Data.TaggedError("HeldByAnotherWallet")<{}> {}
 
-class WalletFailed extends Data.TaggedError("WalletFailed")<{ readonly reason: string }> {}
+class WalletFailed extends Data.TaggedError("WalletFailed")<{
+  readonly reason: string;
+  readonly summary?: SafeErrorSummary;
+}> {}
 
 const failedAs = (reason: string) => new WalletFailed({ reason });
+
+const databaseFailed = (error: DatabaseError) =>
+  new WalletFailed({ reason: "database_failed", summary: safeErrorSummary(error) });
 
 const ask = <Answer, Raw>(
   call: () => Promise<Raw>,
@@ -73,15 +81,23 @@ const openApproved = (
     const { db } = yield* Db;
     const [found] = yield* Effect.tryPromise({
       try: () =>
-        db.select({ accountId: users.accountId }).from(users).where(eq(users.id, profile)).limit(1),
-      catch: () => failedAs("database_failed"),
+        db
+          .select({ accountId: users.accountId })
+          .from(users)
+          .innerJoin(accounts, eq(accounts.id, users.accountId))
+          .leftJoin(deletionJobs, eq(deletionJobs.accountId, users.accountId))
+          .where(
+            and(eq(users.id, profile), isNull(accounts.deletedAt), isNull(deletionJobs.accountId)),
+          )
+          .limit(1),
+      catch: (cause) => databaseFailed(new DatabaseError({ cause })),
     });
     if (found === undefined) return yield* Effect.fail(new NoSuchProfile());
     if (ai === null) return yield* Effect.fail(failedAs("not_bound"));
     const wallet = yield* walletOf(found.accountId).pipe(
       Effect.catchTags({
         WalletRefused: () => Effect.fail(new NoSuchProfile()),
-        DatabaseError: () => Effect.fail(failedAs("database_failed")),
+        DatabaseError: (error) => Effect.fail(databaseFailed(error)),
       }),
     );
     const opened = yield* ask(() => ai.openWallet({ wallet }), AiDone, timeoutMs);
@@ -162,8 +178,8 @@ export function createAiOperatorRoutes(
           Effect.catchTags({
             NoSuchProfile: () => Effect.sync(() => refuse(404, "no_such_profile")),
             HeldByAnotherWallet: () => Effect.sync(() => refuse(409, "held_by_another_wallet")),
-            WalletFailed: ({ reason }) =>
-              Effect.logError("Musubi AI operator wallet failed", { reason }).pipe(
+            WalletFailed: ({ reason, summary }) =>
+              Effect.logError("Musubi AI operator wallet failed", { reason, ...summary }).pipe(
                 Effect.map(() => refuse(503, "unavailable")),
               ),
           }),

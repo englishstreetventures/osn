@@ -15,7 +15,7 @@ import { publicError } from "../lib/public-error";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { metricAuthRateLimited } from "../metrics";
 import { createAuthService, type AuthConfig } from "../services/auth";
-import { createProfileService } from "../services/profile";
+import { createProfileService, type ProfileServiceOptions } from "../services/profile";
 import { memoryLimiter, OSN_RATE_LIMITS } from "./auth/limiters";
 import { errorResponse, publicProfile } from "./auth/response-schemas";
 
@@ -35,6 +35,7 @@ export function createDefaultProfileRateLimiters(): ProfileRateLimiters {
 
 export function createProfileRoutes(
   authConfig: AuthConfig,
+  options: ProfileServiceOptions,
   dbLayer: Layer.Layer<Db> = DbLive,
   loggerLayer: Layer.Layer<never> = Layer.empty,
   rateLimiters: ProfileRateLimiters = createDefaultProfileRateLimiters(),
@@ -48,7 +49,7 @@ export function createProfileRoutes(
   }
 
   const auth = createAuthService(authConfig);
-  const profile = createProfileService(auth);
+  const profile = createProfileService(auth, options);
 
   const { run } = makeAppRunner(runtime, Layer.merge(dbLayer, loggerLayer));
 

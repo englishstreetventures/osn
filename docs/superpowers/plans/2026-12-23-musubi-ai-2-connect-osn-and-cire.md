@@ -141,7 +141,7 @@ drainAiForgets(ai: AiForgetBinding | null, options?): Effect<DrainResult, never,
 
 - `exportLines` takes the binding. After the osn sections and before the apps, it calls `exportRows` page by page, for the account's wallet (or null) and its profile ids, and writes `musubi_ai.funds`, `musubi_ai.fund_changes`, `musubi_ai.permissions`, `musubi_ai.free_use` and `musubi_ai.calls`. The five names join `EXPORT_SECTIONS`.
 - It works while the account's deletion is pending. No wallet id is written. `wiki/compliance/dsar.md:89` names one section; it changes to the five.
-- Not bound: nothing is written, as for an app the tier does not run. A throw, a refusal, an answer outside the contract or 10 s without one: `{"degraded":"musubi_ai","reason":…}`, with a fixed reason and never the thrown text. The 10 s are for each page. At most 20 pages, 40,000 calls; a 21st writes the same line with `truncated`, and `dsar.md` §Wire format says so.
+- Not bound: nothing is written, as for an app the tier does not run; where the Worker is expected, `{"degraded":"musubi_ai","reason":"not_bound"}`. Every degraded line logs one error with its reason and page. A throw, a refusal, an answer outside the contract or 10 s without one: `{"degraded":"musubi_ai","reason":…}`, with a fixed reason and never the thrown text. The 10 s are for each page. At most 20 pages, 40,000 calls; a 21st writes the same line with `truncated`, and `dsar.md` §Wire format says so.
 - Failing tests first, in `tests/services/account-export.test.ts`: each of those, and two pages.
 
 **Check:** `bun run --cwd osn/api test:run`.
