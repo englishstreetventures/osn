@@ -849,7 +849,7 @@ function LockedRow(props: {
 /** The rail in its own rows with nothing to press, for `PortalOutline` to draw
  *  hollow before the wedding is known. Every wedding has these rows; its plan,
  *  its counts and its card are not known yet, and the card's room is held. */
-export function RailSample(props: { active: Module }) {
+export function RailSample() {
   const collapsed = readRailCollapsed();
   const row = (icon: ModuleDef["icon"], label: string) => (
     <div class={`${rowLayout} ${collapsed ? "" : "gap-3"} text-ui-sm px-3 py-2`}>
@@ -870,7 +870,7 @@ export function RailSample(props: { active: Module }) {
       </div>
       <div class="flex min-h-0 flex-col">
         <div class="-m-1 min-h-0 overflow-hidden p-1">
-          <div class={`-m-1 ${props.active === "overview" ? "h-2" : "h-27"}`} />
+          <div class="-m-1 h-27" />
           <div class="flex flex-col gap-0.5">
             <For each={RAIL_GROUPS}>
               {(group) => (

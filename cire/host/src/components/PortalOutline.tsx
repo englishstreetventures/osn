@@ -61,7 +61,7 @@ function ModuleSample(props: { module: DashboardRoute["module"] }) {
   return (
     <div class="@container/shell">
       <div class={BESIDE_RAIL}>
-        <RailSample active={props.module} />
+        <RailSample />
         <div class={SHELL_PANEL}>
           <Show when={props.module === "overview"} fallback={<PanelBlocks />}>
             <OverviewSample />
