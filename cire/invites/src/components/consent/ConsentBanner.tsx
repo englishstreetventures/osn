@@ -27,6 +27,12 @@ interface ConsentBannerProps {
    * to read before deciding.
    */
   prompt?: "dialog" | "banner";
+  /**
+   * Pass `false` where the address is whatever the visitor typed, as on the
+   * not-found page: it may be a claim code, and the visit count reports
+   * addresses. Defaults to `true`.
+   */
+  countVisits?: boolean;
 }
 
 /**
@@ -110,7 +116,7 @@ export function ConsentBanner(props: ConsentBannerProps) {
 
   return (
     <>
-      <Show when={mounted()}>
+      <Show when={mounted() && props.countVisits !== false}>
         <VisitCount />
       </Show>
 

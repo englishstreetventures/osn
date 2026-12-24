@@ -34,7 +34,9 @@ describe.each([
   "components/NotFoundDocument.astro",
 ])("%s", (path) => {
   it("asks in a dialog, leaving nothing over the page once answered", () => {
-    expect(source(path)).toContain("<ConsentBanner client:idle />");
+    const banner = /<ConsentBanner client:idle[^>]*\/>/.exec(source(path))?.[0];
+    expect(banner).toBeDefined();
+    expect(banner).not.toContain("prompt");
   });
 
   it("ends on the guest footer", () => {

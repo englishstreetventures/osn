@@ -19,9 +19,21 @@ function hide(event: "visibilitychange" | "pagehide"): void {
   else document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
 }
 
+const SITE = window.location.origin;
+
+function arriveAt(address: string, options: { now?: string; from?: string } = {}): void {
+  Object.defineProperty(performance, "getEntriesByType", {
+    configurable: true,
+    value: (type: string) => (type === "navigation" ? [{ name: `${SITE}${address}` }] : []),
+  });
+  Object.defineProperty(document, "referrer", { configurable: true, value: options.from ?? "" });
+  window.history.replaceState(null, "", options.now ?? address);
+}
+
 describe("the visit count", () => {
   beforeEach(() => {
     resetConsentForTest();
+    arriveAt("/ana-ben");
     vi.stubEnv("PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN", TOKEN);
     vi.stubGlobal(
       "fetch",
@@ -33,6 +45,9 @@ describe("the visit count", () => {
     cleanup();
     for (const script of scripts()) script.remove();
     Reflect.deleteProperty(window, "__cfBeacon");
+    Reflect.deleteProperty(performance, "getEntriesByType");
+    Reflect.deleteProperty(document, "referrer");
+    window.history.replaceState(null, "", "/");
     resetConsentForTest();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
@@ -99,6 +114,88 @@ describe("the visit count", () => {
     expect(running()).toBe(false);
     expect(scripts()[0]!.hasAttribute("data-cf-beacon")).toBe(false);
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the invite", "/cire/invite?slug=ana-ben&code=ANA-1234"],
+    ["the invite by its old address", "/ana-ben?code=ANA-1234"],
+    ["the gift list", "/cire/registry?slug=ana-ben&code=ANA-1234"],
+    ["the privacy notice", "/privacy?code=ANA-1234"],
+    ["the terms", "/terms?code=ANA-1234"],
+    ["the not-found page", "/nothing-here?code=ANA-1234"],
+    ["any page, in capitals", "/cire/invite?slug=ana-ben&CODE=ANA-1234"],
+    ["any page, after a hash", "/cire/invite?slug=ana-ben#code=ANA-1234"],
+    ["any page, with its question mark encoded", "/cire/invite%3Fslug=ana-ben&code=ANA-1234"],
+    ["any page, under a name nobody listed", "/cire/invite?slug=ana-ben&token=abc"],
+    ["the invite, inside the wedding's name", "/cire/invite?slug=ana-ben%26code=ANA-1234"],
+    ["the invite, inside the name after a `?`", "/cire/invite?slug=ana-ben%3Fcode=ANA-1234"],
+    ["the invite, in a second `slug`", "/cire/invite?slug=ana-ben&slug=ana-1234"],
+    ["the invite, as the wedding's name", "/cire/invite?slug=ANA-1234"],
+    ["the gift list, inside `gift`", "/cire/registry?slug=ana-ben&gift=ANA-1234"],
+    ["the gift list, in a second `gift`", "/cire/registry?slug=ana-ben&gift=thanks&gift=ANA-1234"],
+    ["the invite by its old address, inside the path", "/ana-ben&code=ANA-1234"],
+    ["the invite by its old address, encoded in the path", "/ana-ben%3Fcode=ANA-1234"],
+    ["the invite by its old address, as another part", "/ana-ben/ana-1234"],
+    ["any page, as the path", "/ANA-1234"],
+    ["any page, as the fragment", "/ana-ben#ana-1234"],
+    ["any page, under a name every object has", "/cire/invite?constructor=ana-1234"],
+  ])("adds no script on %s opened with a code in its address", (_page, address) => {
+    arriveAt(address);
+    render(() => <ConsentBanner />);
+    expect(scripts()).toEqual([]);
+  });
+
+  it("adds none after the code has left the address: the browser still tells scripts what it was", () => {
+    arriveAt("/cire/invite?slug=ana-ben&code=ANA-1234", { now: "/cire/invite?slug=ana-ben" });
+    render(() => <ConsentBanner />);
+    expect(scripts()).toEqual([]);
+  });
+
+  it("adds none on a page reached from an address with a code", () => {
+    arriveAt("/privacy", { from: `${SITE}/cire/invite?slug=ana-ben&code=ANA-1234` });
+    render(() => <ConsentBanner prompt="banner" />);
+    expect(scripts()).toEqual([]);
+  });
+
+  it.each([
+    ["a page of this site in its path", `${SITE}/ana-ben%3Fcode=ANA-1234`],
+    [
+      "a page of this site inside the wedding's name",
+      `${SITE}/cire/invite?slug=ana-ben%26code=ANA-1234`,
+    ],
+    [
+      "another site that sends whole addresses",
+      "https://links.example.test/go?to=ana-ben&code=ANA-1234",
+    ],
+    ["another site with a path", "https://links.example.test/ana-1234"],
+  ])("adds none on a page reached from %s", (_from, from) => {
+    arriveAt("/ana-ben", { from });
+    render(() => <ConsentBanner />);
+    expect(scripts()).toEqual([]);
+  });
+
+  it("adds none where the browser does not say how the page was opened", () => {
+    Object.defineProperty(performance, "getEntriesByType", { configurable: true, value: () => [] });
+    render(() => <ConsentBanner />);
+    expect(scripts()).toEqual([]);
+  });
+
+  it("adds none on a page whose address nobody vouches for", () => {
+    render(() => <ConsentBanner countVisits={false} />);
+    expect(scripts()).toEqual([]);
+    expect(document.querySelector("dialog")).not.toBeNull();
+  });
+
+  it.each([
+    ["an invite", "/cire/invite?slug=ana-ben", ""],
+    ["an invite by its old address", "/ana-ben", "https://www.example.com/"],
+    ["a gift list", "/cire/registry?slug=ana-ben", `${SITE}/cire/invite?slug=ana-ben`],
+    ["the gift list after a payment", "/cire/registry?slug=ana-ben&gift=thanks", ""],
+    ["a notice", "/privacy/", `${SITE}/ana-ben`],
+  ])("counts %s", (_page, address, from) => {
+    arriveAt(address, { from });
+    render(() => <ConsentBanner />);
+    expect(scripts()).toHaveLength(1);
   });
 
   it.each(["visibilitychange", "pagehide"] as const)(
