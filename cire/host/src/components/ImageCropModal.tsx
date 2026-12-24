@@ -1,9 +1,10 @@
 import Button from "@cire/ui/button";
+import Eyebrow from "@cire/ui/eyebrow";
 import { Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { Cropper } from "cropperjs";
 import type { CropperImage, CropperSelection } from "cropperjs";
-import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import { createSignal, createUniqueId, For, onCleanup, onSettled, Show } from "solid-js";
 
 import {
   ASPECT_PRESETS,
@@ -45,18 +46,20 @@ import { haptic } from "../lib/touch-feedback";
  * That check runs on every pointer move of a drag, so it reads image bounds the
  * editor already holds and never measures the layout: they are worked out from
  * the image's natural size and transform matrix, and recomputed whenever the
- * image pans or zooms (its `transform` event) and when the window resizes.
+ * image moves or zooms (its `transform` event).
  * cropperjs centres the image as it loads, by a distance it measures on screen
  * and applies inside the dialog. While the dialog is still scaling open that
- * distance comes up short, so `centreImage` sets the image's place again from
+ * distance comes up short, so `fitImage` sizes and centres the image itself from
  * the stage's laid-out size, which no scale changes.
- * Once the image is sized and centred we seed the saved crop's box
+ * Once the image is in place we seed the saved crop's box
  * (and its preset), or — with no saved crop — fit the box over the displayed
  * image, because v2's `initial-coverage` covers the canvas, not the image.
- * Save derives the crop rectangle from the live geometry — the displayed
- * `<cropper-image>` bounding box vs the `<cropper-selection>` bounding box give
- * the same 0..1 source fractions v1's `getData(true)` produced
- * (selection-over-image fractions are resolution-independent), and
+ * When the stage changes size — a turned phone, a resized window — the image is
+ * fitted whole and centred again, which drops any zoom, and the box goes back
+ * over the same part of it. A change during a drag waits until the drag ends.
+ * Save and that refit read one rectangle, the box as 0..1 fractions of the image
+ * (`boxOnImage`), which holds at any size: the selection is `precise`, since a
+ * box rounded to whole pixels would drift on a small stage.
  * `naturalWidth/Height` give `natW`/`natH`. Reset
  * clears back to the full-frame default (`crop: null`). Both delegate the network
  * call to the parent. On cleanup we remove every listener we added and
@@ -75,6 +78,18 @@ export interface ImageCropModalProps {
   onClose: () => void;
 }
 
+const CENTRES_ON_FRAME =
+  "The invite centres on this frame, and more of the image can show around it on some screens.";
+const SHOWS_FRAME = "The invite shows this frame, never stretched.";
+
+const SLOT_WORDS = {
+  hero: CENTRES_ON_FRAME,
+  "hero-mobile": CENTRES_ON_FRAME,
+  story: SHOWS_FRAME,
+  footer: SHOWS_FRAME,
+  event: SHOWS_FRAME,
+} as const satisfies Readonly<Record<CropSlot, string>>;
+
 function clamp01(n: number): number {
   if (!Number.isFinite(n)) return 0;
   return Math.min(1, Math.max(0, n));
@@ -90,6 +105,7 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     haptic("dismiss");
     setOpen(false);
   };
+  const titleId = createUniqueId();
   const [error, setError] = createSignal<string | null>(null);
   const [preset, setPreset] = createSignal<AspectPresetId>(
     presetForCrop(props.initialCrop, props.slot),
@@ -119,6 +135,30 @@ export default function ImageCropModal(props: ImageCropModalProps) {
   let imageBounds: Box | undefined;
 
   const EDGE_EPS = 1;
+
+  function boxOnImage(): Box | undefined {
+    const sel = selection();
+    const bounds = imageBounds;
+    if (!sel || !bounds || bounds.w <= 0 || bounds.h <= 0) return undefined;
+    const x = clamp01((sel.x - bounds.x) / bounds.w);
+    const y = clamp01((sel.y - bounds.y) / bounds.h);
+    return {
+      x,
+      y,
+      w: Math.min(clamp01(sel.width / bounds.w), 1 - x),
+      h: Math.min(clamp01(sel.height / bounds.h), 1 - y),
+    };
+  }
+
+  function placeBox(part: Readonly<Box>) {
+    const sel = selection();
+    const bounds = imageBounds;
+    if (!sel || !bounds) return;
+    const x = bounds.x + part.x * bounds.w;
+    const y = bounds.y + part.y * bounds.h;
+    sel.$change(x, y, part.w * bounds.w, part.h * bounds.h, Number.NaN, true);
+    sel.$render();
+  }
 
   function onSelectionChange(e: Event) {
     const detail = (e as CustomEvent<{ x: number; y: number; width: number; height: number }>)
@@ -162,7 +202,7 @@ export default function ImageCropModal(props: ImageCropModalProps) {
         <cropper-image scalable translatable></cropper-image>
         <cropper-shade hidden aria-hidden="true"></cropper-shade>
         <cropper-handle action="select" plain></cropper-handle>
-        <cropper-selection movable resizable outlined>
+        <cropper-selection movable resizable outlined precise>
           <cropper-grid covered aria-hidden="true"></cropper-grid>
           <cropper-crosshair centered aria-hidden="true"></cropper-crosshair>
           <cropper-handle action="move" theme-color="rgba(255,255,255,0.35)"></cropper-handle>
@@ -180,64 +220,72 @@ export default function ImageCropModal(props: ImageCropModalProps) {
 
     const sel = selection();
     const img = cropperImage();
+    const stage = cropper.getCropperCanvas();
     if (sel) {
       sel.aspectRatio = presetAspectRatio(preset(), props.slot);
       sel.addEventListener("change", onSelectionChange);
     }
     const unlistenSelection = () => sel?.removeEventListener("change", onSelectionChange);
-    if (!img) return unlistenSelection;
-
-    const refreshImageBounds = () => {
-      imageBounds = imageBoxFor(img.$image, img.$getTransform()) ?? imageBounds;
-    };
+    if (!img || !stage) return unlistenSelection;
 
     const onImageTransform = (e: Event) => {
       const { matrix } = (e as CustomEvent<{ matrix: number[] }>).detail;
       imageBounds = imageBoxFor(img.$image, matrix) ?? imageBounds;
     };
 
-    const centreImage = () => {
-      const stage = cropper?.getCropperCanvas();
-      if (!stage) return;
+    let fitted = { width: 0, height: 0 };
+    let dragging = false;
+
+    const fitImage = () => {
+      const { clientWidth: width, clientHeight: height } = stage;
       const { naturalWidth, naturalHeight } = img.$image;
-      const [a, b, c, d] = img.$getTransform();
-      const x = (stage.clientWidth - naturalWidth) / 2;
-      const y = (stage.clientHeight - naturalHeight) / 2;
-      img.$setTransform(a, b, c, d, x, y);
+      const scale = Math.min(width / naturalWidth, height / naturalHeight);
+      const x = (width - naturalWidth) / 2;
+      const y = (height - naturalHeight) / 2;
+      fitted = { width, height };
+      img.$setTransform(scale, 0, 0, scale, x, y);
     };
 
     const openSelection = () => {
-      centreImage();
-      refreshImageBounds();
+      fitImage();
       if (props.initialCrop) {
-        seedInitialCrop();
+        placeBox(props.initialCrop);
       } else {
         fitSelectionToImage(presetAspectRatio(preset(), props.slot));
       }
     };
+
+    const refit = () => {
+      if (dragging || fitted.width === 0) return;
+      if (stage.clientWidth === fitted.width && stage.clientHeight === fitted.height) return;
+      const part = boxOnImage();
+      fitImage();
+      if (part) placeBox(part);
+    };
+
+    const onDragStart = (e: Event) => {
+      dragging = (e as CustomEvent<{ action: string }>).detail.action !== "none";
+    };
+    const onDragEnd = () => {
+      dragging = false;
+      refit();
+    };
+
+    const resized = new ResizeObserver(refit);
+    resized.observe(stage);
     img.$image.addEventListener("load", openSelection, { once: true });
     img.addEventListener("transform", onImageTransform);
-    window.addEventListener("resize", refreshImageBounds);
+    stage.addEventListener("actionstart", onDragStart);
+    stage.addEventListener("actionend", onDragEnd);
     return () => {
       unlistenSelection();
-      window.removeEventListener("resize", refreshImageBounds);
+      resized.disconnect();
+      stage.removeEventListener("actionstart", onDragStart);
+      stage.removeEventListener("actionend", onDragEnd);
       img.removeEventListener("transform", onImageTransform);
       img.$image.removeEventListener("load", openSelection);
     };
   });
-
-  function seedInitialCrop() {
-    const c = props.initialCrop;
-    const sel = selection();
-    const bounds = imageBounds;
-    if (!c || !sel || !bounds) return;
-    const x = bounds.x + c.x * bounds.w;
-    const y = bounds.y + c.y * bounds.h;
-    const width = c.w * bounds.w;
-    const height = c.h * bounds.h;
-    sel.$change(x, y, width, height, Number.NaN, true);
-    sel.$render();
-  }
 
   onCleanup(() => {
     cropper?.destroy();
@@ -251,33 +299,16 @@ export default function ImageCropModal(props: ImageCropModalProps) {
   }
 
   async function handleSave() {
-    const sel = selection();
     const img = cropperImage();
-    const canvas = cropper?.getCropperCanvas();
-    if (!sel || !img || !canvas) return;
+    if (!img) return;
     setError(null);
-    const naturalW = img.$image.naturalWidth || 0;
-    const naturalH = img.$image.naturalHeight || 0;
-    if (naturalW <= 0 || naturalH <= 0) {
+    const part = boxOnImage();
+    if (!part) {
       setError("Could not read the image size — try re-uploading.");
       return;
     }
-    const imgRect = img.getBoundingClientRect();
-    const selRect = sel.getBoundingClientRect();
-    if (imgRect.width <= 0 || imgRect.height <= 0) {
-      setError("Could not read the image size — try re-uploading.");
-      return;
-    }
-    const crop: ImageCrop = {
-      x: clamp01((selRect.left - imgRect.left) / imgRect.width),
-      y: clamp01((selRect.top - imgRect.top) / imgRect.height),
-      w: clamp01(selRect.width / imgRect.width),
-      h: clamp01(selRect.height / imgRect.height),
-      natW: naturalW,
-      natH: naturalH,
-    };
-    if (crop.x + crop.w > 1) crop.w = 1 - crop.x;
-    if (crop.y + crop.h > 1) crop.h = 1 - crop.y;
+    const { naturalWidth: natW, naturalHeight: natH } = img.$image;
+    const crop: ImageCrop = { ...part, natW, natH };
     setBusy(true);
     try {
       await props.onSave(crop);
@@ -312,15 +343,17 @@ export default function ImageCropModal(props: ImageCropModalProps) {
       onClose={dismiss}
       afterClose={props.onClose}
       dismissable={!busy()}
-      label="Crop image"
+      labelledBy={titleId}
       class="flex max-h-[90vh] w-full max-w-2xl flex-col gap-4 overflow-auto"
     >
       <header class="flex flex-col gap-1">
-        <h3 class="font-display text-text text-ui-lg font-light">Frame the image</h3>
+        <h3 id={titleId} class="font-display text-text text-ui-lg font-light">
+          Frame the image
+        </h3>
         <p class="font-body text-text-muted text-ui-sm">
-          Drag to pan, drag a corner to zoom, and pick a shape below. The invite shows this frame,
-          never stretched. Anyone who opens the image itself still sees all of it, so upload an
-          edited copy if something must not be seen.
+          Drag to pan, drag a corner to zoom, and pick a shape below. {SLOT_WORDS[props.slot]}{" "}
+          Anyone who opens the image itself still sees all of it, so upload an edited copy if
+          something must not be seen.
         </p>
       </header>
 
@@ -331,7 +364,9 @@ export default function ImageCropModal(props: ImageCropModalProps) {
       </Show>
 
       <div class="flex flex-col gap-1.5">
-        <span class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">Shape</span>
+        <Eyebrow as="span" tone="muted">
+          Shape
+        </Eyebrow>
         {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: its border and padding would change the layout; this only names the buttons as a set */}
         <div role="group" aria-label="Crop aspect ratio" class="flex flex-wrap gap-1.5">
           <For each={ASPECT_PRESETS}>

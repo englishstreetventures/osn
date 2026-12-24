@@ -9,13 +9,14 @@ const { haptic } = vi.hoisted(() => ({ haptic: vi.fn() }));
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic }));
 
 import ImageCropModal from "../../src/components/ImageCropModal";
-import type { ImageCrop } from "../../src/lib/image-crop";
+import type { CropSlot, ImageCrop } from "../../src/lib/image-crop";
 import { setBrowserText } from "../test-support/browser-text";
 
 const ARTIFACTS = "../../.vitest/attachments/image-crop";
 
 const STEP = 4;
 const EDGE = 1;
+const DRIFT = 0.001;
 
 const urls: string[] = [];
 
@@ -58,13 +59,14 @@ function open(
   imageUrl: string,
   initialCrop: ImageCrop | null = null,
   save: (crop: ImageCrop) => Promise<void> = async () => {},
+  slot: CropSlot = "hero",
 ) {
   const onSave = vi.fn(save);
   const onClose = vi.fn();
   render(() => (
     <ImageCropModal
       imageUrl={imageUrl}
-      slot="hero"
+      slot={slot}
       initialCrop={initialCrop}
       onSave={onSave}
       onReset={async () => {}}
@@ -83,6 +85,20 @@ function entryAnimations(dialog: HTMLDialogElement): Animation[] {
 
 function settle(dialog: HTMLDialogElement) {
   for (const animation of entryAnimations(dialog)) animation.finish();
+}
+
+function holdAtStart(dialog: HTMLDialogElement): () => void {
+  const running = entryAnimations(dialog);
+  expect(running.length).toBeGreaterThan(0);
+  for (const animation of running) {
+    animation.pause();
+    animation.currentTime = 0;
+  }
+  return () => {
+    expect(drawnScale(dialog)).toBeLessThan(0.99);
+    for (const animation of running) animation.finish();
+    expect(drawnScale(dialog)).toBeCloseTo(1, 3);
+  };
 }
 
 const drawnScale = (dialog: HTMLDialogElement) =>
@@ -204,6 +220,43 @@ async function accessibilityTree(): Promise<AXNode[]> {
 }
 
 const midX = (r: DOMRect) => (r.left + r.right) / 2;
+const midY = (r: DOMRect) => (r.top + r.bottom) / 2;
+
+function outOfPlace(): number {
+  const frame = document.querySelector("cropper-canvas")!.parentElement!.getBoundingClientRect();
+  const img = imageRect();
+  return Math.max(
+    frame.left - img.left,
+    img.right - frame.right,
+    frame.top - img.top,
+    img.bottom - frame.bottom,
+    Math.abs(midX(img) - midX(frame)),
+    Math.abs(midY(img) - midY(frame)),
+    Math.min(frame.width - img.width, frame.height - img.height),
+  );
+}
+
+type Part = Pick<ImageCrop, "x" | "y" | "w" | "h">;
+
+function partUnderBox(): Part {
+  const img = imageRect();
+  const box = boxRect();
+  return {
+    x: (box.left - img.left) / img.width,
+    y: (box.top - img.top) / img.height,
+    w: box.width / img.width,
+    h: box.height / img.height,
+  };
+}
+
+const drift = (a: Part, b: Part) =>
+  Math.max(...(["x", "y", "w", "h"] as const).map((side) => Math.abs(a[side] - b[side])));
+
+async function savedCrop(onSave: ReturnType<typeof open>["onSave"]): Promise<ImageCrop> {
+  screen.getByRole("button", { name: "Save crop" }).click();
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+  return onSave.mock.calls[0]![0];
+}
 
 function expectStoppedAtRightEdge(box: DOMRect, img: DOMRect) {
   expect(box.right).toBeLessThanOrEqual(img.right + EDGE);
@@ -211,43 +264,40 @@ function expectStoppedAtRightEdge(box: DOMRect, img: DOMRect) {
 }
 
 describe("ImageCropModal in Chromium", () => {
-  it("says the crop frames the invite and the whole image can still be opened", async () => {
-    await page.viewport(1280, 900);
-    const { dialog } = open(await fixtureUrl());
-    settle(dialog);
-
-    expect(
-      screen
-        .getByText(/^Drag to pan/)
-        .textContent?.replace(/\s+/g, " ")
-        .trim(),
-    ).toBe(
-      "Drag to pan, drag a corner to zoom, and pick a shape below. The invite shows this frame, never stretched. Anyone who opens the image itself still sees all of it, so upload an edited copy if something must not be seen.",
-    );
-  });
-
+  const centres =
+    "The invite centres on this frame, and more of the image can show around it on some screens.";
+  const shows = "The invite shows this frame, never stretched.";
   it.each([
-    [390, 24],
-    [320, 32],
-  ])("keeps those words inside the dialog at %ipx wide with %ipx text", async (width, text) => {
-    await page.viewport(width, 800);
-    await setBrowserText(text);
-    try {
-      const { dialog } = open(await fixtureUrl());
-      settle(dialog);
-      await boxOpened();
+    { slot: "hero", frame: centres, width: 390, text: 24 },
+    { slot: "hero-mobile", frame: centres, width: 320, text: 32 },
+    { slot: "story", frame: shows, width: 390, text: 24 },
+    { slot: "footer", frame: shows, width: 320, text: 32 },
+    { slot: "event", frame: shows, width: 390, text: 24 },
+  ] as const)(
+    "says what the invite does with the $slot frame, inside the dialog at $width px with $text px text",
+    async ({ slot, frame, width, text }) => {
+      await page.viewport(width, 800);
+      await setBrowserText(text);
+      try {
+        const { dialog } = open(await fixtureUrl(), null, undefined, slot);
+        settle(dialog);
+        await boxOpened();
 
-      const words = screen.getByText(/^Drag to pan/);
-      expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth);
-      expect(words.getBoundingClientRect().right).toBeLessThanOrEqual(
-        dialog.getBoundingClientRect().right,
-      );
-      expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
-      await page.screenshot({ path: `${ARTIFACTS}/words-${width}-${text}.png` });
-    } finally {
-      await setBrowserText(16);
-    }
-  });
+        const words = screen.getByText(/^Drag to pan/);
+        expect(words.textContent?.replace(/\s+/g, " ").trim()).toBe(
+          `Drag to pan, drag a corner to zoom, and pick a shape below. ${frame} Anyone who opens the image itself still sees all of it, so upload an edited copy if something must not be seen.`,
+        );
+        expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth);
+        expect(words.getBoundingClientRect().right).toBeLessThanOrEqual(
+          dialog.getBoundingClientRect().right,
+        );
+        expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+        await page.screenshot({ path: `${ARTIFACTS}/words-${slot}-${width}-${text}.png` });
+      } finally {
+        await setBrowserText(16);
+      }
+    },
+  );
 
   it.each(
     [
@@ -269,30 +319,11 @@ describe("ImageCropModal in Chromium", () => {
     async ({ width, height, shape, natW, natH }) => {
       await page.viewport(width, height);
       const { dialog } = open(await fixtureUrl(natW, natH));
-      const running = entryAnimations(dialog);
-      expect(running.length).toBeGreaterThan(0);
-      for (const animation of running) {
-        animation.pause();
-        animation.currentTime = 0;
-      }
+      const finish = holdAtStart(dialog);
       await boxOpened();
-      expect(drawnScale(dialog)).toBeLessThan(0.99);
-      for (const animation of running) animation.finish();
-      expect(drawnScale(dialog)).toBeCloseTo(1, 3);
+      finish();
       await page.screenshot({ path: `${ARTIFACTS}/opened-${width}-${shape}.png` });
-
-      const stage = document.querySelector("cropper-canvas")!.parentElement!;
-      const frame = stage.getBoundingClientRect();
-      const img = imageRect();
-      expect(img.left).toBeGreaterThanOrEqual(frame.left - EDGE);
-      expect(img.right).toBeLessThanOrEqual(frame.right + EDGE);
-      expect(img.top).toBeGreaterThanOrEqual(frame.top - EDGE);
-      expect(img.bottom).toBeLessThanOrEqual(frame.bottom + EDGE);
-      expect(Math.abs(midX(img) - midX(frame))).toBeLessThanOrEqual(EDGE);
-      expect(Math.abs(img.top + img.bottom - frame.top - frame.bottom) / 2).toBeLessThanOrEqual(
-        EDGE,
-      );
-      expect(Math.max(img.width / frame.width, img.height / frame.height)).toBeCloseTo(1, 2);
+      expect(outOfPlace()).toBeLessThanOrEqual(EDGE);
     },
   );
 
@@ -412,33 +443,18 @@ describe("ImageCropModal in Chromium", () => {
 
   it("reopens a saved crop where it was saved while the entry animation is still scaling the dialog", async () => {
     await page.viewport(1280, 900);
-    const saved: ImageCrop = { x: 0.2, y: 0.2, w: 0.6, h: 0.6, natW: 800, natH: 400 };
-    const { dialog, onSave } = open(await fixtureUrl(), saved);
-    const running = entryAnimations(dialog);
-    expect(running.length).toBeGreaterThan(0);
-    for (const animation of running) {
-      animation.pause();
-      animation.currentTime = 0;
-    }
+    const saved: ImageCrop = { x: 0.2, y: 0.2, w: 0.6, h: 0.6, natW: 1600, natH: 800 };
+    const { dialog, onSave } = open(await fixtureUrl(1600, 800), saved);
+    const finish = holdAtStart(dialog);
     await boxOpened();
-    expect(drawnScale(dialog)).toBeLessThan(0.99);
-    for (const animation of running) animation.finish();
+    finish();
 
-    screen.getByRole("button", { name: "Save crop" }).click();
-    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
-    const crop = onSave.mock.calls[0]![0];
-    const drift = Math.max(
-      Math.abs(crop.x - saved.x),
-      Math.abs(crop.y - saved.y),
-      Math.abs(crop.w - saved.w),
-      Math.abs(crop.h - saved.h),
-    );
-    expect(drift).toBeLessThanOrEqual(0.003);
+    expect(drift(await savedCrop(onSave), saved)).toBeLessThanOrEqual(DRIFT);
   });
 
-  it("opens the box over an image the browser already holds, after cropperjs has placed it", async () => {
+  it("opens an image the browser already holds whole and centred, with the box over it", async () => {
     await page.viewport(1280, 900);
-    const url = await fixtureUrl();
+    const url = await fixtureUrl(1600, 800);
     const held = new Image();
     held.dataset.heldImage = "";
     held.hidden = true;
@@ -448,8 +464,10 @@ describe("ImageCropModal in Chromium", () => {
 
     const { dialog } = open(url);
     expect(image().$image.complete).toBe(true);
-    settle(dialog);
+    const finish = holdAtStart(dialog);
     await boxOpened();
+    finish();
+    expect(outOfPlace()).toBeLessThanOrEqual(0.1);
 
     const img = imageRect();
     const box = boxRect();
@@ -511,19 +529,80 @@ describe("ImageCropModal in Chromium", () => {
     expect(shown).toEqual([]);
   });
 
-  it("removes every window resize listener it adds when it closes", async () => {
+  it.each(["fresh", "saved", "zoomed and panned"] as const)(
+    "shows the whole image and keeps the box over the same part when a phone turns and turns back: %s crop",
+    async (kind) => {
+      await page.viewport(390, 844);
+      const saved: ImageCrop = { x: 0.3, y: 0.15, w: 0.45, h: 0.45, natW: 1600, natH: 900 };
+      const { dialog, onSave } = open(await fixtureUrl(1600, 900), kind === "fresh" ? null : saved);
+      settle(dialog);
+      await boxOpened();
+      if (kind === "zoomed and panned") {
+        await zoom(-300, -60);
+        image().$move(-12, 9);
+        await dragRight(centre(boxRect()), 20);
+      }
+      const chosen = partUnderBox();
+      const file = kind.replaceAll(" ", "-");
+
+      for (const [turn, width, height] of [
+        ["sideways", 844, 390],
+        ["upright", 390, 844],
+      ] as const) {
+        await page.viewport(width, height);
+        await waitFor(() => expect(outOfPlace()).toBeLessThanOrEqual(EDGE));
+        await page.screenshot({ path: `${ARTIFACTS}/turned-${turn}-${file}.png` });
+        expect(drift(partUnderBox(), chosen)).toBeLessThanOrEqual(DRIFT);
+      }
+      expect(drift(await savedCrop(onSave), chosen)).toBeLessThanOrEqual(DRIFT);
+    },
+  );
+
+  it("lets a drag finish before it fits the image to a frame that changed height", async () => {
     await page.viewport(1280, 900);
-    const added = vi.spyOn(window, "addEventListener");
-    const removed = vi.spyOn(window, "removeEventListener");
+    const saved: ImageCrop = { x: 0.2, y: 0.2, w: 0.3, h: 0.3, natW: 1600, natH: 900 };
+    const { dialog } = open(await fixtureUrl(1600, 900), saved);
+    settle(dialog);
+    await boxOpened();
+    const { after } = await zoom(-100, -100);
+    const startX = selection().x;
+    const from = centre(boxRect());
+
+    await mouse("mouseMoved", from);
+    await mouse("mousePressed", from);
+    await mouse("mouseMoved", { x: from.x + 40, y: from.y });
+    await waitFor(() => expect(selection().x).toBeCloseTo(startX + 40, 1));
+
+    const stage = document.querySelector("cropper-canvas")!;
+    const tall = stage.clientHeight;
+    await page.viewport(1280, 700);
+    await waitFor(() => expect(stage.clientHeight).toBeLessThan(tall - 50));
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    expect(imageRect().width).toBeCloseTo(after.width, 0);
+
+    await mouse("mouseMoved", { x: from.x + 60, y: from.y });
+    await waitFor(() => expect(selection().x).toBeCloseTo(startX + 60, 1));
+    const chosen = partUnderBox();
+    await mouse("mouseReleased", { x: from.x + 60, y: from.y });
+
+    await waitFor(() => expect(outOfPlace()).toBeLessThanOrEqual(EDGE));
+    expect(drift(partUnderBox(), chosen)).toBeLessThanOrEqual(DRIFT);
+  });
+
+  it("stops watching the frame's size when it closes", async () => {
+    await page.viewport(1280, 900);
+    const observe = vi.spyOn(ResizeObserver.prototype, "observe");
+    const disconnect = vi.spyOn(ResizeObserver.prototype, "disconnect");
     const { dialog } = open(await fixtureUrl());
     settle(dialog);
     await boxOpened();
+    const stage = document.querySelector("cropper-canvas");
+    const watching = observe.mock.contexts.filter((_, i) => observe.mock.calls[i]![0] === stage);
+    expect(watching).toHaveLength(1);
+    expect(disconnect.mock.contexts).not.toContain(watching[0]);
     cleanup();
-
-    const handlers = (spy: typeof added) =>
-      spy.mock.calls.filter(([type]) => type === "resize").map(([, handler]) => handler);
-    const left = handlers(added).filter((h) => !handlers(removed).includes(h));
-    expect(left).toEqual([]);
+    expect(disconnect.mock.contexts).toContain(watching[0]);
   });
 
   it("plays the exit on Escape, buzzes once, and tells its parent once it has gone", async () => {

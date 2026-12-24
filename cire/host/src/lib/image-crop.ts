@@ -158,9 +158,9 @@ export function fitAspectBox(bounds: Box, ratio: number, cx?: number, cy?: numbe
 
 /**
  * Whether `box` lies fully inside `bounds`, allowing `eps` px of slack per
- * edge. The crop editor's containment predicate: selection geometry rounds to
- * whole px (Cropper's non-`precise` mode), so an image-hugging box can land a
- * hair outside the measured bounds without actually escaping the image.
+ * edge. The crop editor's containment predicate: a box fitted to the image's own
+ * edge can land a fraction of a pixel outside the worked-out bounds without
+ * escaping the image.
  */
 export function boxWithinBounds(box: Box, bounds: Box, eps: number): boolean {
   return (

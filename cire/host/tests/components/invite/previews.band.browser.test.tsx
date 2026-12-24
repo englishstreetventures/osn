@@ -15,12 +15,12 @@ import { SectionSample } from "../../../src/components/invite/previews";
 
 const ARTIFACTS = "../../../.vitest/attachments/closing-band";
 
+const urls: string[] = [];
+
 afterEach(() => {
   cleanup();
   for (const url of urls.splice(0)) URL.revokeObjectURL(url);
 });
-
-const urls: string[] = [];
 
 async function picture(width: number, height: number): Promise<string> {
   const canvas = document.createElement("canvas");

@@ -43,7 +43,7 @@ describe("ImageField", () => {
         onSaveCropMobile={mobile ? noop : undefined}
       />
     ));
-    const cropDialog = () => document.querySelector('dialog[aria-label="Crop image"]');
+    const cropDialog = () => screen.queryByRole("dialog", { name: "Frame the image" });
 
     fireEvent.click(screen.getByRole("button", { name: opener }));
     await waitFor(() => expect(cropDialog()).not.toBeNull());
