@@ -73,7 +73,7 @@ async function vendorInviteSteps(flow: Flow, couple: Page, id: string): Promise<
   };
 
   const listed = await flow.step("My vendors: list a vendor, at a wrong address", async () => {
-    await opener(`List ${BY_HAND} in directory`).click();
+    await opener(`List in directory: ${BY_HAND}`).click();
     await expect(address).toHaveValue("");
     await expect(address).toBeInViewport({ ratio: 1 });
     await shoot(couple, FLOW, "host-vendor-list.png");

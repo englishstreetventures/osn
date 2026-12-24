@@ -3,6 +3,7 @@ import { type Accessor, type Setter } from "solid-js";
 import type { AuthFetch } from "./api";
 import { __resetDeletedVendors, withoutDeleted } from "./deleted-vendors";
 import { createSharedSignal } from "./shared-signal";
+import { __resetVendorTurns } from "./vendor-turns";
 import { needsSignIn, readWeddingJson } from "./wedding-read";
 import { isWeddingClosed } from "./wedding-scope";
 
@@ -23,7 +24,7 @@ export interface VendorRow {
   sortOrder: number;
   createdAt: number;
   updatedAt: number;
-  /** Where the vendor's claim invite last went, while it can be sent again; else null.
+  /** The listing's address, while its claim invite can be sent again; null when it cannot.
    *  In the list alone: no write answers it, so a write's answer goes over the row it changed. */
   inviteEmail?: string | null;
 }
@@ -191,4 +192,5 @@ export function __resetVendorsCache(): void {
   generation.clear();
   stale.clear();
   __resetDeletedVendors();
+  __resetVendorTurns();
 }

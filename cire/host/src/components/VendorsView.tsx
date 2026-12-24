@@ -9,7 +9,16 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
-import { createMemo, createSignal, flush, For, onSettled, Show, untrack } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  flush,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { tasksToOffer } from "../lib/booking-tasks";
@@ -19,7 +28,7 @@ import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
 import { hideVendor, isVendorDeleted, showVendor } from "../lib/deleted-vendors";
 import { markDirectoryListingLeft } from "../lib/directory-store";
 import { landVendorOnEnquiry, peekCachedEnquiries } from "../lib/enquiries-store";
-import { FIELD_BAR_CLASS } from "../lib/form-field";
+import { FIELD_BAR_CLASS, ROW_FORM_CLASS } from "../lib/form-field";
 import { createLinePanel, type LineAction } from "../lib/line-panel";
 import { formatMinor } from "../lib/money";
 import { createQuoteEntry } from "../lib/quote-entry";
@@ -36,7 +45,15 @@ import {
 import { haptic } from "../lib/touch-feedback";
 import { deleteWithUndo, isReturning, returned } from "../lib/undo-delete";
 import { linesByVendor, linkableLines, saidOfAdd } from "../lib/vendor-budget";
-import { type InvitePanel, inviteRefusal, notSent } from "../lib/vendor-invite";
+import {
+  type InvitePanel,
+  type InviteRefusal,
+  inviteRefusal,
+  inviteSent,
+  notSent,
+  sendLabel,
+} from "../lib/vendor-invite";
+import { holdInvite, inVendorTurn, isInviteOut } from "../lib/vendor-turns";
 import {
   detailsOf,
   type VendorChanges,
@@ -56,7 +73,6 @@ import {
   vendorsAccessor,
 } from "../lib/vendors-store";
 import { needsSignIn } from "../lib/wedding-read";
-import { createWriteQueue } from "../lib/write-queue";
 import BookedTasks from "./BookedTasks";
 import EnquireDialog from "./EnquireDialog";
 import { VendorBudgetFigures, VendorBudgetPanel } from "./VendorBudget";
@@ -116,7 +132,11 @@ export default function VendorsView(props: VendorsViewProps) {
   const [enquireVendor, setEnquireVendor] = createSignal<VendorRow | null>(null);
 
   const [inviting, setInviting] = createSignal<InvitePanel | null>(null);
-  const [invitesOut, setInvitesOut] = createSignal<ReadonlySet<string>>(new Set());
+  const [inviteAddress, setInviteAddress] = createSignal("");
+  let up = true;
+  onCleanup(() => {
+    up = false;
+  });
 
   const budget = createMemo(budgetAccessor(props.weddingId));
   const linesOf = createMemo(() => linesByVendor(budget()));
@@ -349,9 +369,11 @@ export default function VendorsView(props: VendorsViewProps) {
       }
       if (!res.ok) return { refused: editRefusal(res.status, "vendor") };
       const { vendor: updated } = (await res.json()) as { vendor: VendorRow };
+      const before = peekCachedVendors(props.weddingId)?.find((x) => x.id === vendorId);
       landVendors((vs) =>
         vs.map((x) => (x.id === updated.id ? asChosen({ ...x, ...updated }) : x)),
       );
+      if (before && before.directoryVendorId !== updated.directoryVendorId) void reload();
       landVendorOnEnquiry(props.weddingId, updated);
       if (patch.category !== undefined && booked()?.vendorId === vendorId) {
         setBooked(null);
@@ -365,9 +387,8 @@ export default function VendorsView(props: VendorsViewProps) {
     }
   };
 
-  const inTurn = createWriteQueue();
   const queuePatch = (vendorId: string, patch: VendorChanges & { status?: VendorStatus }) =>
-    inTurn(vendorId, () => patchVendor(vendorId, patch));
+    inVendorTurn(vendorId, () => patchVendor(vendorId, patch));
 
   const patchStatus = async (v: VendorRow, status: VendorStatus) => {
     patchVendors((vs) => vs.map((x) => (x.id === v.id ? { ...x, status } : x)));
@@ -412,6 +433,7 @@ export default function VendorsView(props: VendorsViewProps) {
         restored: `Restored “${v.name}”`,
         hide: () => {
           panel.drop(v.id);
+          setInviting((open) => (open?.vendorId === v.id ? null : open));
           hideVendor(v.id);
         },
         restore: () => {
@@ -447,21 +469,23 @@ export default function VendorsView(props: VendorsViewProps) {
     return open?.vendorId === vendorId ? open : null;
   };
 
-  const openInvite = (v: VendorRow) =>
+  const openInvite = (v: VendorRow) => {
+    const listed = v.directoryVendorId !== null;
+    setInviteAddress((listed ? v.inviteEmail : v.email) ?? "");
     setInviting({
       vendorId: v.id,
-      kind: v.directoryVendorId ? "again" : "list",
-      address: (v.directoryVendorId ? v.inviteEmail : v.email) ?? "",
+      kind: listed ? "again" : "list",
       refusal: null,
       sent: null,
     });
+  };
 
   const closeInvite = () => {
     const vendorId = inviting()?.vendorId ?? "";
     setInviting(null);
     flush();
     const opener =
-      document.querySelector<HTMLElement>(`[data-listing-key="${CSS.escape(vendorId)}"]`) ??
+      document.querySelector<HTMLElement>(`[data-invite-key="${CSS.escape(vendorId)}"]`) ??
       document.querySelector<HTMLElement>(`[data-edit-key="${CSS.escape(vendorKey(vendorId))}"]`);
     opener?.focus({ preventScroll: true });
   };
@@ -469,23 +493,32 @@ export default function VendorsView(props: VendorsViewProps) {
   const sendInvite = async (e: Event, v: VendorRow) => {
     e.preventDefault();
     const asked = inviteOf(v.id);
-    if (!asked || invitesOut().has(v.id)) return;
+    if (!asked || isInviteOut(v.id)) return;
+    const { weddingId } = props;
     const { kind } = asked;
-    const email = asked.address.trim();
+    const email = inviteAddress().trim();
+    const row = () => peekCachedVendors(weddingId)?.find((x) => x.id === v.id) ?? v;
+    const isOpen = () => up && inviteOf(v.id) !== null;
     const tell = (change: Partial<InvitePanel>) =>
       setInviting((open) => (open?.vendorId === v.id ? { ...open, ...change } : open));
-    const refuseInvite = (refusal: string) => {
-      if (inviteOf(v.id)) haptic("reject");
-      tell({ refusal });
+    const refuseInvite = (refusal: InviteRefusal) => {
+      haptic("reject");
+      if (isOpen()) tell({ refusal });
+      else toast.error(`${row().name}: ${refusal.words}`);
+    };
+    const followListing = async () => {
+      await reload();
+      if (row().inviteEmail) tell({ kind: "again" });
     };
     const send = async () => {
+      const { name, category } = row();
       const res = await authFetch(
         `${vendorUrl(v.id)}/${kind === "list" ? "list-in-directory" : "invite"}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(
-            kind === "list" ? { name: v.name, email, categories: [v.category] } : { email },
+            kind === "list" ? { name, email, categories: [category] } : { email },
           ),
         },
       );
@@ -493,7 +526,7 @@ export default function VendorsView(props: VendorsViewProps) {
       if (!res.ok) {
         const { error: code } = (await res.json().catch(() => ({}))) as { error?: string };
         refuseInvite(inviteRefusal(kind, res.status, code));
-        if (res.status === 409) void reload();
+        if (res.status === 409) void followListing();
         return;
       }
       const { invited, ...listed } = (await res.json()) as {
@@ -508,18 +541,22 @@ export default function VendorsView(props: VendorsViewProps) {
         return refuseInvite(notSent(kind, email));
       }
       haptic("commit");
-      tell({ sent: { kind, to: email } });
+      if (!isOpen()) return;
+      tell({ sent: inviteSent(kind, name, email) });
+      flush();
+      if (document.activeElement === document.body)
+        document.querySelector<HTMLElement>("[data-invite-done]")?.focus({ preventScroll: true });
     };
 
     tell({ refusal: null });
-    setInvitesOut((out) => new Set(out).add(v.id));
+    const release = holdInvite(v.id);
     try {
-      await inTurn(v.id, send);
+      await inVendorTurn(v.id, send);
     } catch (err) {
       if (isAuthExpired(err)) redirectToLogin();
       else refuseInvite(inviteRefusal(kind, 0));
     } finally {
-      setInvitesOut((out) => new Set([...out].filter((id) => id !== v.id)));
+      release();
     }
   };
 
@@ -674,10 +711,10 @@ export default function VendorsView(props: VendorsViewProps) {
                                 aria-label={
                                   v().directoryVendorId
                                     ? `Send invite again to ${v().name}`
-                                    : `List ${v().name} in directory`
+                                    : `List in directory: ${v().name}`
                                 }
                                 aria-expanded={inviteOf(v().id) ? "true" : "false"}
-                                data-listing-key={v().id}
+                                data-invite-key={v().id}
                                 onClick={() => (inviteOf(v().id) ? closeInvite() : openInvite(v()))}
                               >
                                 {v().directoryVendorId ? "Send invite again" : "List in directory"}
@@ -777,18 +814,33 @@ export default function VendorsView(props: VendorsViewProps) {
 
                         <Reveal when={inviteOf(v().id) !== null}>
                           <div class="pt-2">
-                            <div class="border-border/60 ml-2 flex flex-col gap-3 border-l pl-3">
+                            <div class={`${ROW_FORM_CLASS} flex-col`}>
+                              <output
+                                class={
+                                  inviteOf(v().id)?.sent
+                                    ? "text-text text-ui-sm block wrap-anywhere"
+                                    : "sr-only"
+                                }
+                              >
+                                {inviteOf(v().id)?.sent}
+                              </output>
                               <Show
                                 when={inviteOf(v().id)?.sent}
                                 fallback={
                                   <form
+                                    aria-label={`Invite ${v().name}`}
                                     onSubmit={(e) => sendInvite(e, v())}
-                                    class="flex flex-wrap items-end gap-3"
+                                    class="flex w-full flex-wrap items-end gap-3"
                                   >
                                     <Show when={inviteOf(v().id)?.refusal}>
                                       {(refusal) => (
-                                        <Notice tone="warn" alert class="w-full wrap-anywhere">
-                                          {refusal()}
+                                        <Notice
+                                          tone={refusal().tone}
+                                          size="sm"
+                                          alert
+                                          class="w-full wrap-anywhere"
+                                        >
+                                          {refusal().words}
                                         </Notice>
                                       )}
                                     </Show>
@@ -800,15 +852,16 @@ export default function VendorsView(props: VendorsViewProps) {
                                           type="email"
                                           required
                                           aria-describedby={
-                                            inviteOf(v().id)?.kind === "again"
-                                              ? `invite-note-${v().id}`
-                                              : undefined
+                                            [
+                                              field["aria-describedby"],
+                                              inviteOf(v().id)?.kind === "again" &&
+                                                `invite-note-${v().id}`,
+                                            ]
+                                              .filter(Boolean)
+                                              .join(" ") || undefined
                                           }
-                                          value={inviteOf(v().id)?.address ?? ""}
-                                          onInput={(e) => {
-                                            const address = e.currentTarget.value;
-                                            setInviting((open) => open && { ...open, address });
-                                          }}
+                                          value={inviteAddress()}
+                                          onInput={(e) => setInviteAddress(e.currentTarget.value)}
                                           placeholder="vendor@example.com"
                                         />
                                       )}
@@ -818,17 +871,12 @@ export default function VendorsView(props: VendorsViewProps) {
                                         type="submit"
                                         variant="primary"
                                         size="form"
-                                        aria-disabled={
-                                          invitesOut().has(v().id) ? "true" : undefined
-                                        }
+                                        aria-disabled={isInviteOut(v().id) ? "true" : undefined}
                                       >
-                                        {inviteOf(v().id)?.kind === "again"
-                                          ? invitesOut().has(v().id)
-                                            ? "Sending…"
-                                            : "Send invite"
-                                          : invitesOut().has(v().id)
-                                            ? "Listing…"
-                                            : "List + invite"}
+                                        {sendLabel(
+                                          inviteOf(v().id)?.kind ?? "list",
+                                          isInviteOut(v().id),
+                                        )}
                                       </Button>
                                       <Button variant="quiet" size="form" onClick={closeInvite}>
                                         Cancel
@@ -846,23 +894,14 @@ export default function VendorsView(props: VendorsViewProps) {
                                   </form>
                                 }
                               >
-                                {(sent) => (
-                                  <div class="flex flex-col gap-2">
-                                    <output class="text-text text-ui-sm block wrap-anywhere">
-                                      {sent().kind === "list"
-                                        ? `Listed! We emailed ${v().name} a link to claim it at ${sent().to}.`
-                                        : `We emailed ${v().name} a new link to claim their listing at ${sent().to}.`}
-                                    </output>
-                                    <Button
-                                      variant="quiet"
-                                      size="sm"
-                                      class="self-start"
-                                      onClick={closeInvite}
-                                    >
-                                      Done
-                                    </Button>
-                                  </div>
-                                )}
+                                <Button
+                                  variant="quiet"
+                                  size="sm"
+                                  data-invite-done
+                                  onClick={closeInvite}
+                                >
+                                  Done
+                                </Button>
                               </Show>
                             </div>
                           </div>
