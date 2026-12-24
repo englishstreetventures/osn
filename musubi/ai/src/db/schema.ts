@@ -178,10 +178,10 @@ export const calls = sqliteTable(
       .on(t.groupId)
       .where(sql`${t.groupId} IS NOT NULL`),
     index("calls_profile_idx")
-      .on(t.profileId)
+      .on(t.profileId, t.createdAt)
       .where(sql`${t.profileId} IS NOT NULL`),
     index("calls_free_owner_idx")
-      .on(t.freeOwner)
+      .on(t.freeOwner, t.createdAt)
       .where(sql`${t.freeOwner} IS NOT NULL`),
   ],
 );
