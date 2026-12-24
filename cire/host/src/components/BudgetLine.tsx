@@ -245,7 +245,8 @@ export default function BudgetLine(props: {
           {(field) => (
             <Textarea
               size="form"
-              class="w-full"
+              resize="none"
+              class="field-sizing-content max-h-60 w-full wrap-anywhere"
               {...field}
               rows={2}
               maxlength={NOTES_MAX}

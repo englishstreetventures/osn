@@ -7,6 +7,7 @@ import { toast } from "@shared/toast";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
+import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
@@ -27,7 +28,7 @@ import { haptic } from "../lib/touch-feedback";
 import { monthOf } from "../lib/wedding-month";
 import LateIn from "./LateIn";
 
-const STARTER_CLASS = `${cardClass({ padding: "sm" })} order-last w-full items-start`;
+const STARTER_CLASS = `${cardClass({ padding: "sm" })} w-full items-start`;
 
 interface ChecklistStarterProps {
   weddingId: string;
@@ -36,6 +37,8 @@ interface ChecklistStarterProps {
   /** Tasks on the checklist, or null before they load. An empty checklist gets
    *  the full offer; a full one a quiet button. */
   taskCount: number | null;
+  /** The page's own action, drawn beside this one. */
+  children?: JSX.Element;
 }
 
 const TEMPLATE = "starter";
@@ -245,28 +248,27 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
 
   return (
     <>
-      <Show when={props.taskCount !== null}>
-        <Show
-          when={props.taskCount === 0}
-          fallback={
-            <Button variant="quiet" size="form" onClick={() => void show()}>
-              Starter checklist
-            </Button>
-          }
-        >
-          <section class={STARTER_CLASS}>
-            <h3 class="font-display text-text text-ui-md font-light">
-              Start from a suggested checklist
-            </h3>
-            <p class="text-text-muted text-ui-sm leading-ui-snug max-w-prose">
-              About twenty common planning tasks, each with its usual time before your wedding. Pick
-              the ones that fit; they become ordinary tasks you can change or delete.
-            </p>
-            <Button variant="primary" onClick={() => void show()}>
-              Preview the starter checklist
-            </Button>
-          </section>
+      <div class="flex shrink-0 items-center gap-2">
+        <Show when={(props.taskCount ?? 0) > 0}>
+          <Button variant="quiet" size="form" onClick={() => void show()}>
+            Starter checklist
+          </Button>
         </Show>
+        {props.children}
+      </div>
+      <Show when={props.taskCount === 0}>
+        <section class={STARTER_CLASS}>
+          <h3 class="font-display text-text text-ui-md font-light">
+            Start from a suggested checklist
+          </h3>
+          <p class="text-text-muted text-ui-sm leading-ui-snug max-w-prose">
+            About twenty common planning tasks, each with its usual time before your wedding. Pick
+            the ones that fit; they become ordinary tasks you can change or delete.
+          </p>
+          <Button variant="primary" onClick={() => void show()}>
+            Preview the starter checklist
+          </Button>
+        </section>
       </Show>
 
       <Modal open={open()} onClose={close} labelledBy={TITLE_ID} frame class="w-full max-w-lg">

@@ -3,8 +3,8 @@ import { cardClass } from "@cire/ui/card";
 import Reveal from "@cire/ui/reveal";
 import type { JSX } from "@solidjs/web";
 import {
-  children,
   type Accessor,
+  children,
   createEffect,
   createSignal,
   flush,
@@ -301,7 +301,9 @@ export function PickRow(props: {
         ]}
       >
         <Show when={lead()}>
-          <span class="relative z-1 flex">{lead()}</span>
+          <span class="relative z-1 -my-2.5 -mr-3 -ml-4 flex self-stretch [&_label]:grow [&_label]:items-center [&_label]:pr-3 [&_label]:pl-4">
+            {lead()}
+          </span>
         </Show>
         <div class="min-w-0 flex-1">
           <button

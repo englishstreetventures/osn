@@ -1,5 +1,5 @@
 import Button from "@cire/ui/button";
-import { cardClass } from "@cire/ui/card";
+import { cardBoxClass, cardClass } from "@cire/ui/card";
 import Reveal from "@cire/ui/reveal";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import { useAuth } from "@shared/rp-auth/solid";
@@ -92,8 +92,8 @@ const EVERYONE = "all";
 const NOBODY = "none";
 const DONE = "done";
 
-const LIST = "border-border bg-surface/30 rounded-ui-lg overflow-clip border";
-const LATE_LIST = "border-error/20 bg-error/8 rounded-ui-lg overflow-clip border";
+const LIST = `${cardBoxClass()} overflow-clip`;
+const LATE_LIST = `${cardBoxClass({ fill: "none", tone: "danger" })} bg-error/8 overflow-clip`;
 
 const taskKey = (taskId: string) => `task:${taskId}`;
 const isOpen = (task: TaskRow) => task.status === "open";
@@ -654,8 +654,8 @@ export default function ChecklistView(props: ChecklistViewProps) {
       />
     );
   };
-  const rows = (tasksHere: () => readonly TaskRow[], place: string, look?: string) => (
-    <ul class={look} data-testid={`tasks-${place}`}>
+  const rows = (tasksHere: () => readonly TaskRow[], place: string, box?: string) => (
+    <ul class={box} data-testid={`tasks-${place}`}>
       <For each={tasksHere()} keyed={(task) => task.id}>
         {(task) => row(task)}
       </For>
@@ -679,7 +679,11 @@ export default function ChecklistView(props: ChecklistViewProps) {
               class={`text-text-muted size-4 shrink-0 transition-transform duration-(--dur-base) ease-(--ease-in-out) ${isUnfolded(key) ? "" : "-rotate-90"}`}
             />
             <span class="text-text text-ui-base min-w-20 shrink-0">{name()}</span>{" "}
-            <span aria-hidden="true" class="text-text-muted text-ui-sm min-w-0 flex-1 truncate">
+            <span
+              aria-hidden="true"
+              dir="auto"
+              class="text-text-muted text-ui-sm min-w-0 flex-1 truncate text-left"
+            >
               {isUnfolded(key)
                 ? ""
                 : tasksHere()
@@ -797,16 +801,17 @@ export default function ChecklistView(props: ChecklistViewProps) {
                   weddingId={weddingId}
                   canManage={props.canManage}
                   taskCount={tasks()?.length ?? null}
-                />
-                <Button
-                  variant="primary"
-                  size="form"
-                  data-pick={NEW_TASK}
-                  aria-expanded={pick.id() === NEW_TASK ? "true" : "false"}
-                  onClick={openNew}
                 >
-                  Add task
-                </Button>
+                  <Button
+                    variant="primary"
+                    size="form"
+                    data-pick={NEW_TASK}
+                    aria-expanded={pick.id() === NEW_TASK ? "true" : "false"}
+                    onClick={openNew}
+                  >
+                    Add task
+                  </Button>
+                </ChecklistStarter>
               </Show>
             </div>
             <Show when={!pick.pane() && pick.id() === NEW_TASK}>
@@ -839,7 +844,11 @@ export default function ChecklistView(props: ChecklistViewProps) {
                     </section>
                   </Show>
                   <section data-group="soon">
-                    <Head end={<ToDo tasks={groups().soon} />}>Next {SOON_DAYS} days</Head>
+                    <Head
+                      end={groups().soon.length > 0 ? <ToDo tasks={groups().soon} /> : undefined}
+                    >
+                      Next {SOON_DAYS} days
+                    </Head>
                     <Show
                       when={groups().soon.length > 0}
                       fallback={

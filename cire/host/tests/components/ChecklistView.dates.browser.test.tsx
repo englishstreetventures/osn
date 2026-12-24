@@ -1,8 +1,9 @@
+import { contrastRatio } from "@cire/theme";
 import { resetToasts, Toaster } from "@shared/toast";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -19,7 +20,7 @@ import {
   taskRow,
   WEDDING,
 } from "../test-support/checklist-server";
-import { expectReadable } from "../test-support/painted";
+import { backdrop, expectReadable, over } from "../test-support/painted";
 import { PanelShell } from "../test-support/panel-shell";
 
 let server: ReturnType<typeof createChecklistServer>;
@@ -61,10 +62,11 @@ beforeEach(() => {
   server.state.events = [eventRow("evt_1", "Ceremony", "2099-06-19T14:00:00+10:00")];
 });
 
-afterEach(() => {
+afterEach(async () => {
   resetToasts();
   cleanup();
   delete document.documentElement.dataset.theme;
+  await commands.emulateMedia({ forcedColors: "none" });
 });
 
 const WIDE = 900;
@@ -85,7 +87,7 @@ async function resize(width: number) {
   await twoFrames();
 }
 
-async function show(width: number, canEdit = true) {
+async function show(width: number, canEdit = true, first = "Book the band") {
   await resize(width);
   render(() => (
     <TasksChangedContext value={changed}>
@@ -97,7 +99,7 @@ async function show(width: number, canEdit = true) {
       <Toaster position="bottom-right" topLayer />
     </TasksChangedContext>
   ));
-  await screen.findByRole("button", { name: "Book the band" });
+  await screen.findByRole("button", { name: first });
   await document.fonts.ready;
   await twoFrames();
 }
@@ -411,23 +413,30 @@ describe("the months in the side column", () => {
     expect(document.activeElement).toBe(month("June 2098"));
   });
 
-  it.each(["light", "dark"])("draw a done, a late and an open task apart, in %s", async (theme) => {
-    document.documentElement.dataset.theme = theme;
-    server.state.tasks = [
-      taskRow({ id: "late", title: "Book the band", dueAt: day(-1) }),
-      taskRow({ id: "open", title: "Order the cake", dueAt: day(0) }),
-      taskRow({ id: "done", title: "First done", dueAt: day(0), status: "done", completedAt: 3 }),
-    ];
-    await show(WIDE);
-    const squares = [
-      ...screen.getByRole("complementary").querySelectorAll("li [aria-hidden=true] > span"),
-    ].map((square) => {
-      const { backgroundColor, borderTopColor } = getComputedStyle(square);
-      return `${backgroundColor} in ${borderTopColor}`;
-    });
-    expect(squares).toHaveLength(3);
-    expect([...new Set(squares)]).toEqual(squares);
-  });
+  it.each(["light", "dark", "forced colours"])(
+    "draw a done, a late and an open task apart, in %s",
+    async (theme) => {
+      const forced = theme === "forced colours";
+      if (forced) await commands.emulateMedia({ forcedColors: "active" });
+      else document.documentElement.dataset.theme = theme;
+      server.state.tasks = [
+        taskRow({ id: "late", title: "Book the band", dueAt: day(-1) }),
+        taskRow({ id: "open", title: "Order the cake", dueAt: day(0) }),
+        taskRow({ id: "done", title: "First done", dueAt: day(0), status: "done", completedAt: 3 }),
+      ];
+      await show(WIDE);
+      const squares = [
+        ...screen.getByRole("complementary").querySelectorAll("li [aria-hidden=true] > span"),
+      ].map((square) => {
+        const { backgroundColor, borderTopColor, borderTopWidth } = getComputedStyle(square);
+        const ground = backdrop(square.parentElement!);
+        expect(contrastRatio(over(borderTopColor, ground), ground)!).toBeGreaterThanOrEqual(3);
+        return `${over(backgroundColor, ground)} in ${borderTopWidth} ${borderTopColor}`;
+      });
+      expect(squares).toHaveLength(3);
+      expect([...new Set(squares)]).toEqual(squares);
+    },
+  );
 });
 
 describe("a month closed round the open task", () => {
@@ -444,7 +453,81 @@ describe("a month closed round the open task", () => {
   });
 });
 
+describe("a row's box", () => {
+  it.each([390, 900])(
+    "is ticked by a press beside it, and opens nothing, at %ipx",
+    async (width) => {
+      await show(width);
+      const box = tick("Book the band").getBoundingClientRect();
+      const target = tick("Book the band").closest("label")!.getBoundingClientRect();
+      expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(40);
+      for (const [x, y] of [
+        [box.left - 10, box.top - 10],
+        [box.right + 8, box.bottom + 10],
+      ] as const) {
+        expect(document.elementFromPoint(x, y)?.closest("label")).toBe(
+          tick("Book the band").closest("label"),
+        );
+      }
+      await userEvent.click(tick("Book the band").closest("label")!, { position: { x: 5, y: 26 } });
+      await waitFor(() => expect(tick("Book the band").checked).toBe(true));
+      expect(row("Book the band").getAttribute("aria-expanded")).toBe("false");
+    },
+  );
+});
+
+describe("a closed month", () => {
+  it("cuts a right-to-left title at its end, not its start", async () => {
+    const title = "احجز قاعة الزفاف الكبيرة في وسط المدينة قبل نهاية الصيف واسأل عن موقف السيارات";
+    server.state.tasks[2]!.title = title;
+    await show(390);
+    const words = within(month("June 2098")).getByText(title);
+    expect(words.scrollWidth).toBeGreaterThan(words.clientWidth);
+    const first = document.createRange();
+    first.setStart(words.firstChild!, 0);
+    first.setEnd(words.firstChild!, 4);
+    const at = first.getBoundingClientRect();
+    const box = words.getBoundingClientRect();
+    expect(at.left).toBeGreaterThanOrEqual(box.left);
+    expect(at.right).toBeLessThanOrEqual(box.right + 1);
+  });
+});
+
+describe("a checklist with no tasks", () => {
+  it.each(
+    [390, 1280].flatMap((width) => ["light", "dark"].map((theme) => [width, theme] as const)),
+  )("reaches its actions in the order they are drawn, at %ipx, %s", async (width, theme) => {
+    document.documentElement.dataset.theme = theme;
+    server.state.tasks = [];
+    await show(width, true, "Add task");
+    const add = screen.getByRole("button", { name: "Add task" });
+    const offer = screen.getByRole("button", { name: "Preview the starter checklist" });
+    expect(add.getBoundingClientRect().bottom).toBeLessThan(offer.getBoundingClientRect().top);
+    add.focus();
+    await userEvent.keyboard("{Tab}");
+    expect(document.activeElement).toBe(offer);
+    offer.blur();
+    expectReadable(screen.getByTestId("panel"));
+    await page.screenshot({
+      path: `../../../../e2e-artifacts/cire-host/checklist/empty-${width}-${theme}.png`,
+    });
+  });
+});
+
 describe("the page at every width", () => {
+  it("stands Later beside Overdue from 80rem of panel", async () => {
+    await show(1279);
+    const tops = () =>
+      ["Overdue", "Later"].map(
+        (name) => screen.getByRole("heading", { name }).getBoundingClientRect().top,
+      );
+    const [late, later] = tops();
+    expect(later!).toBeGreaterThan(late! + 40);
+    await resize(1280);
+    const [lateNow, laterNow] = tops();
+    expect(Math.abs(laterNow! - lateNow!)).toBeLessThanOrEqual(1);
+  });
+
   it.each([288, 350, 382, 560, 767, 768, 895, 1080, 1280, 1600])(
     "fits %ipx with the longest names, and scrolls nothing sideways",
     async (width) => {
@@ -508,6 +591,12 @@ describe("two people of one long name", () => {
       expect(toggle.scrollHeight).toBeLessThanOrEqual(toggle.clientHeight + 1);
     }
     expectReadable(screen.getByTestId("panel"));
+    const [starter, add] = ["Starter checklist", "Add task"].map((label) =>
+      screen.getByRole("button", { name: label }).getBoundingClientRect(),
+    );
+    expect(starter!.top).toBe(add!.top);
+    const edge = (el: Element) => getComputedStyle(el).borderTopColor;
+    expect(edge(screen.getByRole("button", { name: /^Set a time/ }))).toBe(edge(field("Due")));
     await page.screenshot({
       path: `../../../../e2e-artifacts/cire-host/checklist/one-name-${width}.png`,
     });
@@ -539,6 +628,8 @@ describe("the page, pictured", () => {
     await show(width);
     if (state === "with a task open") await userEvent.click(row("Book the band"));
     await waitFor(() => expect(screen.getByRole("radio", { name: /^Sam/ })).toBeTruthy());
+    await userEvent.hover(screen.getByRole("heading", { name: "Overdue" }));
+    await twoFrames();
     await Promise.all(document.getAnimations().map((a) => a.finished));
     expectReadable(screen.getByTestId("panel"));
     await page.screenshot({

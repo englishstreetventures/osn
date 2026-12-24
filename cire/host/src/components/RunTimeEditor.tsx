@@ -1,6 +1,7 @@
-import Button, { buttonClass } from "@cire/ui/button";
+import Button from "@cire/ui/button";
 import { eyebrowClass } from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
+import { CONTROL_HEIGHT, controlClass } from "@shared/ui/ui/control";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
@@ -83,7 +84,7 @@ function shownTime(task: TaskRow): ZonedTime | null {
   return task.runAt ? zonedTime(task.runAt, task.runTimezone ?? null) : null;
 }
 
-const TRIGGER = `${buttonClass({ variant: "field", size: "form" })} data-[open]:border-gold-mark w-full max-w-full justify-start tabular-nums`;
+const TRIGGER = `${CONTROL_HEIGHT.form} ${controlClass("form", "flex items-center gap-2 text-left tabular-nums data-[open]:border-gold-mark forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-offset-2 forced-colors:focus-visible:outline-solid")}`;
 
 function TimeHeading(props: SafeProps<"h2">) {
   return (
@@ -98,7 +99,7 @@ function TimeTrigger(props: SafeProps<"button"> & { removed: boolean }) {
     <button
       type="button"
       {...omit(props, "removed")}
-      class={props.removed ? `${TRIGGER} border-warn/60 text-warn` : TRIGGER}
+      class={props.removed ? `${TRIGGER} border-warn text-warn` : TRIGGER}
     />
   );
 }

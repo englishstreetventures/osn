@@ -240,6 +240,7 @@ export default function NotesField(props: {
       {(wired) => (
         <Textarea
           size="form"
+          resize="none"
           {...wired}
           ref={(el) => (field = el)}
           aria-autocomplete="list"
