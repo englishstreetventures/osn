@@ -11,6 +11,7 @@ import {
 } from "@cire/db";
 import { memoryDeletionRecordStore } from "@shared/db-utils/deletion-records";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -126,7 +127,7 @@ type Fixture = {
 async function fixture(deleted: boolean): Promise<Fixture> {
   const db = createDb(":memory:");
   for (const statement of fullWeddingStatements(WID)) db.run(statement);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.update(directoryVendors)
     .set({ ownerOrgId: ORG, claimedByProfileId: VENDOR_PROFILE })
     .where(eq(directoryVendors.id, LISTING))
@@ -147,7 +148,7 @@ async function fixture(deleted: boolean): Promise<Fixture> {
     },
     sendC2bMessage: async () => {
       zapCalls.push("send");
-      return { messageId: "msg_1", createdAt: Date.now() };
+      return { messageId: "msg_1", createdAt: Temporal.Now.instant().epochMilliseconds };
     },
     listC2bMessages: async () => {
       zapCalls.push("list");

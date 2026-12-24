@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { unlockCodeRedemptions, unlockCodes, weddings, weddingUpgradePurchases } from "@cire/db";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -12,7 +13,6 @@ import type { PaidTier, Tier } from "../../src/services/tiers";
 import { unlockCodeService } from "../../src/services/unlock-codes";
 import { recordStatements, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -21,7 +21,7 @@ type TestDb = ReturnType<typeof createDb>;
 const OWNER = "usr_owner";
 const CODE = "3f9a-0c1e-b7d2-48aa";
 const OTHER_CODE = "0000-1111-2222-3333";
-const NOW = new Date("2026-10-08T00:00:00.000Z");
+const NOW = Temporal.Instant.from("2026-10-08T00:00:00.000Z");
 const METRIC = "cire.tier.unlock_code.redemptions";
 
 function fresh(): TestDb {
@@ -48,7 +48,7 @@ function seedCode(
     tier?: PaidTier;
     max?: number;
     used?: number;
-    expiresAt?: Date | null;
+    expiresAt?: Temporal.Instant | null;
   } = {},
 ) {
   const id = opts.id ?? "ulc_a";
@@ -59,9 +59,9 @@ function seedCode(
       tier: opts.tier ?? "gold",
       maxRedemptions: opts.max ?? 1,
       redeemedCount: opts.used ?? 0,
-      expiresAt: opts.expiresAt ? instantOf(opts.expiresAt) : null,
+      expiresAt: opts.expiresAt ? opts.expiresAt : null,
       createdBy: "script:ops",
-      createdAt: instantOf(NOW),
+      createdAt: NOW,
     })
     .run();
   return id;
@@ -71,21 +71,19 @@ const redeem = (
   db: TestDb,
   weddingId: string,
   unlockCode: string = CODE,
-  now: Date = NOW,
+  now: Temporal.Instant = NOW,
 ): Promise<{ ok: true; tier: PaidTier } | { ok: false; tag: string; tier?: Tier }> =>
   Effect.runPromise(
-    unlockCodeService
-      .redeem({ weddingId, osnProfileId: OWNER, unlockCode, now: instantOf(now) })
-      .pipe(
-        Effect.map((r) => ({ ok: true as const, tier: r.tier })),
-        Effect.catchTags({
-          UnlockCodeRefused: (e) => Effect.succeed({ ok: false as const, tag: e._tag }),
-          UnlockCodeTierHeld: (e) =>
-            Effect.succeed({ ok: false as const, tag: e._tag, tier: e.tier }),
-          UnlockCodePurchaseInFlight: (e) => Effect.succeed({ ok: false as const, tag: e._tag }),
-        }),
-        Effect.provideService(DbService, db),
-      ),
+    unlockCodeService.redeem({ weddingId, osnProfileId: OWNER, unlockCode, now: now }).pipe(
+      Effect.map((r) => ({ ok: true as const, tier: r.tier })),
+      Effect.catchTags({
+        UnlockCodeRefused: (e) => Effect.succeed({ ok: false as const, tag: e._tag }),
+        UnlockCodeTierHeld: (e) =>
+          Effect.succeed({ ok: false as const, tag: e._tag, tier: e.tier }),
+        UnlockCodePurchaseInFlight: (e) => Effect.succeed({ ok: false as const, tag: e._tag }),
+      }),
+      Effect.provideService(DbService, db),
+    ),
   );
 
 function weddingRow(db: TestDb, id: string) {
@@ -126,7 +124,7 @@ describe("unlockCodeService.redeem", () => {
       weddingId: "wed_a",
       redeemedByOsnProfileId: OWNER,
     });
-    expect(row!.redeemedAt).toEqual(instantOf(NOW));
+    expect(row!.redeemedAt).toEqual(NOW);
     expect(row!.id).toStartWith("ulr_");
   });
 
@@ -153,7 +151,11 @@ describe("unlockCodeService.redeem", () => {
     it.each([
       ["an unknown code", {}, OTHER_CODE],
       ["an expired code", { expiresAt: NOW }, CODE],
-      ["an expired code, long past", { expiresAt: new Date("2026-01-01T00:00:00Z") }, CODE],
+      [
+        "an expired code, long past",
+        { expiresAt: Temporal.Instant.from("2026-01-01T00:00:00Z") },
+        CODE,
+      ],
       ["a used-up code", { max: 2, used: 2 }, CODE],
     ] as const)("%s", async (_label, code, typed) => {
       const db = fresh();
@@ -207,7 +209,9 @@ describe("unlockCodeService.redeem", () => {
   it("still takes a code in its last second", async () => {
     const db = fresh();
     seedWedding(db, "wed_a");
-    seedCode(db, { expiresAt: new Date(NOW.getTime() + 1000) });
+    seedCode(db, {
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + 1000),
+    });
     expect(await redeem(db, "wed_a")).toEqual({ ok: true, tier: "gold" });
   });
 
@@ -233,7 +237,7 @@ describe("unlockCodeService.redeem", () => {
   });
 
   describe("while an upgrade checkout can still be paid", () => {
-    function pendingPurchase(db: TestDb, createdAt: Date) {
+    function pendingPurchase(db: TestDb, createdAt: Temporal.Instant) {
       db.insert(weddingUpgradePurchases)
         .values({
           id: "upg_open",
@@ -243,8 +247,8 @@ describe("unlockCodeService.redeem", () => {
           status: "pending",
           checkoutSessionId: "cs_open",
           createdByOsnProfileId: OWNER,
-          createdAt: instantOf(createdAt),
-          updatedAt: instantOf(createdAt),
+          createdAt: createdAt,
+          updatedAt: createdAt,
         })
         .run();
     }
@@ -253,7 +257,7 @@ describe("unlockCodeService.redeem", () => {
       const db = fresh();
       seedWedding(db, "wed_a");
       seedCode(db);
-      pendingPurchase(db, new Date(NOW.getTime() - 60_000));
+      pendingPurchase(db, Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 60_000));
 
       expect(await redeem(db, "wed_a")).toEqual({ ok: false, tag: "UnlockCodePurchaseInFlight" });
       expect(weddingRow(db, "wed_a")?.tier).toBe("ivory");
@@ -264,7 +268,10 @@ describe("unlockCodeService.redeem", () => {
       const db = fresh();
       seedWedding(db, "wed_a");
       seedCode(db);
-      pendingPurchase(db, new Date(NOW.getTime() - 25 * 60 * 60 * 1000));
+      pendingPurchase(
+        db,
+        Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 25 * 60 * 60 * 1000),
+      );
       expect(await redeem(db, "wed_a")).toEqual({ ok: true, tier: "gold" });
     });
 
@@ -329,8 +336,8 @@ describe("unlockCodeService.redeem", () => {
         status: "pending",
         checkoutSessionId: "cs_open",
         createdByOsnProfileId: OWNER,
-        createdAt: instantOf(NOW),
-        updatedAt: instantOf(NOW),
+        createdAt: NOW,
+        updatedAt: NOW,
       })
       .run();
     seedCode(db, { max: 5 });
@@ -371,7 +378,7 @@ describe("unlockCodeService.redeem", () => {
               weddingId: "wed_a",
               osnProfileId: OWNER,
               unlockCode: CODE,
-              now: instantOf(NOW),
+              now: NOW,
             })
             .pipe(Effect.ignore, Effect.provideService(DbService, db)),
         ),
@@ -394,7 +401,7 @@ describe("unlockCodeService.redeem", () => {
               weddingId: "wed_a",
               osnProfileId: OWNER,
               unlockCode: typed,
-              now: instantOf(NOW),
+              now: NOW,
             })
             .pipe(Effect.ignore, Effect.provideService(DbService, db)),
         );

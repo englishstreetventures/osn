@@ -35,7 +35,7 @@ import type { SQL } from "drizzle-orm";
 import { Cause, Clock, Data, Effect } from "effect";
 
 import { commitBatchResults, DbService, outerColumn } from "../db";
-import { epochSeconds, RESTORE_WINDOW_S } from "../db/live-wedding";
+import { RESTORE_WINDOW_S } from "../db/live-wedding";
 import {
   metricRegistryStripeHandBack,
   metricStalePreviewsSwept,
@@ -435,12 +435,12 @@ export const maintenanceSweeps = {
    * uploaded-sheet R2 objects they reference. Returns rows deleted.
    */
   sweepStalePreviews(
-    now: Date = new Date(),
+    now: Temporal.Instant = Temporal.Now.instant(),
     buckets: { sheets?: DeletableBucket } = {},
   ): Effect.Effect<number, MaintenanceSweepError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const cutoff = now.getTime() - PREVIEW_STALE_AFTER_MS;
+      const cutoff = now.epochMilliseconds - PREVIEW_STALE_AFTER_MS;
 
       const stale = yield* Effect.tryPromise({
         try: () =>
@@ -513,14 +513,14 @@ export const maintenanceSweeps = {
    * A failure on one wedding is logged and counted, and the run goes on.
    */
   purgeDeletedWeddings(
-    now: Date = new Date(),
+    now: Temporal.Instant = Temporal.Now.instant(),
     buckets: { sheets?: DeletableBucket; assets?: DeletableBucket } = {},
     stripe: PurgeStripe = {},
   ): Effect.Effect<PurgeRunResult, MaintenanceSweepError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const nowS = epochSeconds(now);
-      const nowMs = now.getTime();
+      const nowS = toEpochSeconds(now);
+      const nowMs = now.epochMilliseconds;
       const cutoffS = nowS - RESTORE_WINDOW_S;
       const pastWindow = pastRestoreWindow(cutoffS);
       const heldHere = purgeHeld(outerColumn(weddings.id), nowS, nowMs);

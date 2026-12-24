@@ -1,4 +1,5 @@
 import { families } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
@@ -48,7 +49,7 @@ export const markSharedService = {
         return yield* Effect.fail(new FamilyNotInWedding());
       }
 
-      const sharedAt = new Date();
+      const sharedAt = Temporal.Now.instant();
       const marked = yield* Effect.tryPromise({
         try: () =>
           Promise.resolve(
@@ -67,7 +68,7 @@ export const markSharedService = {
       );
 
       if (marked.length === 0) return yield* Effect.fail(new CodeReplaced());
-      return { familyId, codeSharedAt: sharedAt.getTime() };
+      return { familyId, codeSharedAt: sharedAt.epochMilliseconds };
     }).pipe(
       Effect.tap(() => Effect.sync(() => metricFamilyCodeShared("ok"))),
       Effect.tapError((e) =>

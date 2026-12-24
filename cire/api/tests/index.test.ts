@@ -4,6 +4,7 @@ import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } fr
 import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
 import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import { installWorkersTracing } from "@shared/observability/tracing";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Effect } from "effect";
@@ -26,7 +27,7 @@ import { fakeBillingBinding, vendorProAnswer } from "./test-helpers/billing-bind
 import { captureLogs } from "./test-helpers/capture-logs";
 import { ddlStatements } from "./test-helpers/ddl-statements";
 import { fullWeddingKeys, fullWeddingStatements } from "./test-helpers/full-wedding";
-import { instantOf } from "./test-helpers/instant";
+import { r2Uploaded } from "./test-helpers/library-dates";
 import { counterValue } from "./test-helpers/metrics-harness";
 import { seedOrganiserSession } from "./test-helpers/organiser-session";
 import { KID_SECRET, osnArc as osnArcStandIn } from "./test-helpers/osn-arc";
@@ -1023,7 +1024,11 @@ describe("D1 session routing at the entry points", () => {
     } as unknown as ExecutionContext;
 
     await handler.scheduled!(
-      { cron, scheduledTime: Date.parse(at), noRetry: () => {} } as ScheduledController,
+      {
+        cron,
+        scheduledTime: Temporal.Instant.from(at).epochMilliseconds,
+        noRetry: () => {},
+      } as ScheduledController,
       env,
       cronCtx,
     );
@@ -1056,7 +1061,11 @@ describe("D1 session routing at the entry points", () => {
     } as unknown as ExecutionContext;
     try {
       await handler.scheduled!(
-        { cron: "0 4 * * *", scheduledTime: Date.now(), noRetry: () => {} } as ScheduledController,
+        {
+          cron: "0 4 * * *",
+          scheduledTime: Temporal.Now.instant().epochMilliseconds,
+          noRetry: () => {},
+        } as ScheduledController,
         env,
         cronCtx,
       );
@@ -1120,7 +1129,7 @@ describe("D1 session routing at the entry points", () => {
   }, 60_000);
 
   it("counts the refunds waiting for a person every day, with no Stripe key of Cire's own", async () => {
-    const at = Math.floor(Date.now() / 1000);
+    const at = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     await DB.prepare(
       `INSERT INTO platform_refunds
          (id, purchase_id, entitlement, reason, status, created_at, updated_at, billing_shape)
@@ -1267,7 +1276,9 @@ describe("D1 session routing at the entry points", () => {
     const id = "wed_cron_purged";
     const d1 = drizzle(DB);
     for (const statement of fullWeddingStatements(id, {
-      deletedAt: new Date(Date.now() - 9 * 24 * 60 * 60 * 1000),
+      deletedAt: Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds - 9 * 24 * 60 * 60 * 1000,
+      ),
     })) {
       // oxlint-disable-next-line no-await-in-loop -- in order
       await d1.run(statement);
@@ -1325,16 +1336,20 @@ describe("D1 session routing at the entry points", () => {
       ),
     ]);
     try {
-      const uploaded = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      const uploaded = Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds - 30 * 24 * 60 * 60 * 1000,
+      );
       const sheets = {
         list: () =>
           Promise.resolve({
-            objects: [{ key: "imports/imp_cron/events.csv", uploaded }],
+            objects: [{ key: "imports/imp_cron/events.csv", uploaded: r2Uploaded(uploaded) }],
             truncated: false,
           }),
         delete: () => Promise.resolve(),
         head: (key: string) =>
-          Promise.resolve(key === RECONCILE_STOP_KEY ? null : { key, uploaded }),
+          Promise.resolve(
+            key === RECONCILE_STOP_KEY ? null : { key, uploaded: r2Uploaded(uploaded) },
+          ),
         get: () => Promise.resolve(null),
         put: () => Promise.resolve(),
       };
@@ -1454,12 +1469,16 @@ describe("D1 session routing at the entry points", () => {
   }, 30_000);
 
   it("emails the operator for each bucket whose reconcile/stop is in place", async () => {
-    const stoppedAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000 - 60_000);
+    const stoppedAt = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - 3 * 24 * 60 * 60 * 1000 - 60_000,
+    );
     const bucket = {
       list: () => Promise.reject(new Error("a stopped reconciler lists nothing")),
       delete: () => Promise.reject(new Error("a stopped reconciler deletes nothing")),
       head: (key: string) =>
-        Promise.resolve(key === RECONCILE_STOP_KEY ? { key, uploaded: stoppedAt } : null),
+        Promise.resolve(
+          key === RECONCILE_STOP_KEY ? { key, uploaded: r2Uploaded(stoppedAt) } : null,
+        ),
       get: () => Promise.resolve(null),
       put: () => Promise.resolve(),
     };
@@ -1481,7 +1500,7 @@ describe("D1 session routing at the entry points", () => {
     resendRefuses = false,
   ) {
     const db = createD1Db(DB);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const weddingId = `wed_${id}`;
     const listingId = `dv_${id}`;
     const couple = `usr_${id}_couple`;
@@ -1505,8 +1524,8 @@ describe("D1 session routing at the entry points", () => {
         name: "Gate Florist",
         email: `${id}@vendor.example.test`,
         listed: "live",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .onConflictDoNothing();
     await db
@@ -1517,8 +1536,8 @@ describe("D1 session routing at the entry points", () => {
         reviewProfileId: `usr_${id}_pending`,
         name: "Pending Florist",
         listed: "draft",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .onConflictDoNothing();
     await db
@@ -1529,8 +1548,8 @@ describe("D1 session routing at the entry points", () => {
         directoryVendorId: listingId,
         name: "Gate Florist",
         category: "florist",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .onConflictDoNothing();
     await db
@@ -1543,9 +1562,9 @@ describe("D1 session routing at the entry points", () => {
         pendingBody: "Are you free in March?",
         status: "open",
         createdBy: couple,
-        lastMessageAt: instantOf(now),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
       })
       .onConflictDoNothing();
 
@@ -1571,7 +1590,7 @@ describe("D1 session routing at the entry points", () => {
       }
       if (url === `https://zap.example.test/internal/chats/chat_${id}/messages`) {
         return Promise.resolve(
-          Response.json({ messageId: `msg_${id}`, createdAt: now.toISOString() }, { status: 201 }),
+          Response.json({ messageId: `msg_${id}`, createdAt: now.toString() }, { status: 201 }),
         );
       }
       if (url.startsWith("https://api.resend.com/")) {
@@ -1981,6 +2000,7 @@ describe("D1 session routing at the entry points", () => {
           id: `msg_${index}`,
           body,
           attempts: 1,
+          // oxlint-disable-next-line house/no-date -- workerd hands a Date
           timestamp: new Date(),
           ack: () => {
             outcomes[index] = "acked";
@@ -2023,7 +2043,7 @@ describe("D1 session routing at the entry points", () => {
         readonly refund?: string;
       } = {},
     ) {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const db = createD1Db(DB);
       await db.insert(weddings).values({
         id: `wed_${id}`,
@@ -2433,7 +2453,7 @@ describe("CSP report site labels from WEB_ORIGIN", () => {
 describe("RSVP CSV export at the Worker entry", () => {
   it("serves the export through the Effect handle", async () => {
     const db = createD1Db(DB_REALTIME);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db
       .insert(weddings)
       .values({ id: "wed_csv", slug: "csv", displayName: "CSV", createdAt: now, updatedAt: now })
@@ -2471,7 +2491,7 @@ describe("realtime subscribe at the Worker entry", () => {
 
   async function seedOwner(): Promise<string> {
     const db = createD1Db(DB_REALTIME);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db
       .insert(weddings)
       .values({ id: "wed_rt", slug: "rt", displayName: "RT", createdAt: now, updatedAt: now })
@@ -2599,7 +2619,7 @@ describe("realtime subscribe at the Worker entry", () => {
         osnProfileId: "usr_rt_cohost",
         addedByOsnProfileId: "usr_rt_owner",
         role: "editor",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .onConflictDoNothing();
 
@@ -2687,7 +2707,7 @@ describe("co-host add at the Worker entry", () => {
 
   async function open(weddingId: string) {
     const db = createD1Db(DB_REALTIME);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db
       .insert(weddings)
       .values({
@@ -3078,7 +3098,7 @@ describe("one app per isolate, however requests arrive", () => {
     const hasProgram = spyOn(Compiled, "hasProgram");
     const FIRST = "first-run-bearer-".repeat(3);
     const SECOND = "second-run-bearer-".repeat(3);
-    const now = Date.now();
+    const now = Temporal.Now.instant().epochMilliseconds;
     const routes = {
       CIRE_DELETION_REPLAY_SECRET: {
         path: "/internal/deletion-records/replay",

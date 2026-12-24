@@ -9,7 +9,6 @@ import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { remintCodesService } from "../../src/services/remint-codes";
-import { instantOf } from "../test-helpers/instant";
 
 function run<A, E>(db: TestDb, eff: Effect.Effect<A, E, DbService>): Promise<A> {
   return Effect.runPromise(eff.pipe(Effect.provideService(DbService, db)));
@@ -58,7 +57,10 @@ describe("remintCodesService.remint", () => {
     const db = createDb(":memory:");
     seedDb(db);
     const fam = guestFamilies(db, BOOTSTRAP_WEDDING_ID)[0]!;
-    db.update(families).set({ codeSharedAt: new Date() }).where(eq(families.id, fam.id)).run();
+    db.update(families)
+      .set({ codeSharedAt: Temporal.Now.instant() })
+      .where(eq(families.id, fam.id))
+      .run();
     expect(
       guestFamilies(db, BOOTSTRAP_WEDDING_ID).find((f) => f.id === fam.id)!.codeSharedAt,
     ).not.toBeNull();
@@ -73,7 +75,10 @@ describe("remintCodesService.remint", () => {
     const db = createDb(":memory:");
     seedDb(db);
     const fam = guestFamilies(db, BOOTSTRAP_WEDDING_ID)[0]!;
-    db.update(families).set({ firstOpenedAt: new Date() }).where(eq(families.id, fam.id)).run();
+    db.update(families)
+      .set({ firstOpenedAt: Temporal.Now.instant() })
+      .where(eq(families.id, fam.id))
+      .run();
     expect(
       guestFamilies(db, BOOTSTRAP_WEDDING_ID).find((f) => f.id === fam.id)!.firstOpenedAt,
     ).not.toBeNull();
@@ -88,14 +93,14 @@ describe("remintCodesService.remint", () => {
     const db = createDb(":memory:");
     seedDb(db);
     const fam = guestFamilies(db, BOOTSTRAP_WEDDING_ID)[0]!;
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(sessions)
       .values({
         id: "s1",
         familyId: fam.id,
         token: "h1",
-        expiresAt: Temporal.Instant.fromEpochMilliseconds(now.getTime() + 60_000),
-        createdAt: instantOf(now),
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(now.epochMilliseconds + 60_000),
+        createdAt: now,
       })
       .run();
     expect(db.select().from(sessions).where(eq(sessions.familyId, fam.id)).all()).toHaveLength(1);
@@ -118,7 +123,7 @@ describe("remintCodesService.remint", () => {
 });
 
 function thirtyHouseholds(db: TestDb): void {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   for (let i = guestFamilies(db, BOOTSTRAP_WEDDING_ID).length; i < 30; i += 1) {
     db.insert(families)
       .values({
@@ -169,7 +174,11 @@ describe("remintCodesService.remint, beside another change of the same codes", (
         const [first] = guestFamilies(db, BOOTSTRAP_WEDDING_ID);
         if (nth === 1) {
           db.update(families)
-            .set({ codeChangedAt: new Date(Date.now() + 2_000) })
+            .set({
+              codeChangedAt: Temporal.Instant.fromEpochMilliseconds(
+                Temporal.Now.instant().epochMilliseconds + 2_000,
+              ),
+            })
             .where(eq(families.id, first!.id))
             .run();
         }
@@ -195,17 +204,22 @@ describe("remintCodesService.remint, beside another change of the same codes", (
     const [first] = guestFamilies(db, BOOTSTRAP_WEDDING_ID);
     beforeBatch(db, 1, async () => {
       db.update(families)
-        .set({ publicId: "OWN-NEW-CODE", codeChangedAt: new Date(Date.now() + 5_000) })
+        .set({
+          publicId: "OWN-NEW-CODE",
+          codeChangedAt: Temporal.Instant.fromEpochMilliseconds(
+            Temporal.Now.instant().epochMilliseconds + 5_000,
+          ),
+        })
         .where(eq(families.id, first!.id))
         .run();
-      const now = new Date();
+      const now = Temporal.Now.instant();
       db.insert(sessions)
         .values({
           id: "ses_own",
           familyId: first!.id,
           token: "own",
-          expiresAt: Temporal.Instant.fromEpochMilliseconds(now.getTime() + 60_000),
-          createdAt: instantOf(now),
+          expiresAt: Temporal.Instant.fromEpochMilliseconds(now.epochMilliseconds + 60_000),
+          createdAt: now,
         })
         .run();
     });
@@ -232,7 +246,7 @@ describe("remintCodesService.remint — chunking contract (>24 families)", () =>
   it("chunks under D1's 50-statement cap without ever splitting a family's rotate+revoke pair", async () => {
     const db = createDb(":memory:");
     seedDb(db);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const existing = guestFamilies(db, BOOTSTRAP_WEDDING_ID).length;
     for (let i = existing; i < 30; i++) {
       const fid = `fam_chunk_${i}`;
@@ -251,8 +265,8 @@ describe("remintCodesService.remint — chunking contract (>24 families)", () =>
           id: `ses_chunk_${i}`,
           familyId: fid,
           token: `tok_chunk_${i}`,
-          expiresAt: Temporal.Instant.fromEpochMilliseconds(now.getTime() + 86_400_000),
-          createdAt: instantOf(now),
+          expiresAt: Temporal.Instant.fromEpochMilliseconds(now.epochMilliseconds + 86_400_000),
+          createdAt: now,
         })
         .run();
     }

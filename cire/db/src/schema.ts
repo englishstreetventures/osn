@@ -40,13 +40,13 @@ export const weddings = sqliteTable(
       .default("ivory"),
     tierSource: text("tier_source", { enum: ["purchase", "comp", "code", "migration"] }),
     tierGrantedBy: text("tier_granted_by"),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
-    deletedAt: integer("deleted_at", { mode: "timestamp" }),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
+    deletedAt: instant("deleted_at"),
     deletedByOsnProfileId: text("deleted_by_osn_profile_id"),
     weddingMonth: text("wedding_month"),
     onboardingStep: text("onboarding_step", { enum: ["partner", "month", "size", "plan"] }),
-    onboardingCompletedAt: integer("onboarding_completed_at", { mode: "timestamp" }),
+    onboardingCompletedAt: instant("onboarding_completed_at"),
   },
   (t) => [
     index("weddings_created_at_idx").on(t.createdAt),
@@ -79,7 +79,7 @@ export const weddingHosts = sqliteTable(
     runSheetScope: text("run_sheet_scope", { enum: ["own", "full"] })
       .notNull()
       .default("own"),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    createdAt: instant("created_at").notNull(),
   },
   (t) => [
     uniqueIndex("wedding_hosts_wedding_profile_uniq").on(t.weddingId, t.osnProfileId),
@@ -101,15 +101,15 @@ export const families = sqliteTable(
     kind: text("kind", { enum: ["guest", "host"] })
       .notNull()
       .default("guest"),
-    codeSharedAt: integer("code_shared_at", { mode: "timestamp" }),
-    codeChangedAt: integer("code_changed_at", { mode: "timestamp" }),
-    firstOpenedAt: integer("first_opened_at", { mode: "timestamp" }),
-    deactivatedAt: integer("deactivated_at", { mode: "timestamp" }),
+    codeSharedAt: instant("code_shared_at"),
+    codeChangedAt: instant("code_changed_at"),
+    firstOpenedAt: instant("first_opened_at"),
+    deactivatedAt: instant("deactivated_at"),
     source: text("source", { enum: ["import", "manual"] })
       .notNull()
       .default("import"),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
   },
   (t) => [
     index("families_wedding_idx").on(t.weddingId),
@@ -138,11 +138,11 @@ export const guests = sqliteTable(
     plusOneOfGuestId: text("plus_one_of_guest_id").references((): AnySQLiteColumn => guests.id, {
       onDelete: "cascade",
     }),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
     email: text("email"),
     emailSource: text("email_source", { enum: ["guest", "organiser_attested"] }),
-    emailConsentAt: integer("email_consent_at", { mode: "timestamp" }),
+    emailConsentAt: instant("email_consent_at"),
     emailConsentVersion: text("email_consent_version"),
     emailAttestedByOsnProfileId: text("email_attested_by_osn_profile_id"),
     emailHash: text("email_hash"),
@@ -341,8 +341,8 @@ export const events = sqliteTable(
     sortOrder: integer("sort_order").notNull().default(0),
     eventImageKey: text("event_image_key"),
     eventImageCrop: text("event_image_crop"),
-    createdAt: integer("created_at", { mode: "timestamp" }),
-    updatedAt: integer("updated_at", { mode: "timestamp" }),
+    createdAt: instant("created_at"),
+    updatedAt: instant("updated_at"),
   },
   (t) => [
     index("events_wedding_id_sort_idx").on(t.weddingId, t.sortOrder),
@@ -1228,8 +1228,8 @@ export const weddingInviteCustomisations = sqliteTable("wedding_invite_customisa
   inviteMessage: text("invite_message"),
   frameId: text("frame_id").notNull().default("classic"),
   envelopeId: text("envelope_id"),
-  updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
-  imagesUpdatedAt: integer("images_updated_at", { mode: "timestamp" }),
+  updatedAt: instant("updated_at").notNull(),
+  imagesUpdatedAt: instant("images_updated_at"),
 });
 
 export const weddingFaqs = sqliteTable(
@@ -1781,9 +1781,9 @@ export const weddingReplayHolds = sqliteTable(
       .notNull()
       .references(() => weddings.id, { onDelete: "cascade" }),
     since: integer("since").notNull(),
-    deletedAt: integer("deleted_at", { mode: "timestamp" }).notNull(),
-    placedAt: integer("placed_at", { mode: "timestamp" }).notNull(),
-    releasedAt: integer("released_at", { mode: "timestamp" }),
+    deletedAt: instant("deleted_at").notNull(),
+    placedAt: instant("placed_at").notNull(),
+    releasedAt: instant("released_at"),
     key: text("key").notNull().unique(),
   },
   (t) => [primaryKey({ columns: [t.weddingId, t.since] })],

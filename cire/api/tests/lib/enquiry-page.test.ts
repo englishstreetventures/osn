@@ -15,9 +15,11 @@ describe("encodeEnquiryCursor / decodeEnquiryCursor", () => {
       id: "enq_0f3c",
       lastMessageAt: Temporal.Instant.from("2026-07-20T10:00:00.900Z"),
     });
-    expect(cursor).toBe(`${Date.UTC(2026, 6, 20, 10) / 1000}.enq_0f3c`);
+    expect(cursor).toBe(
+      `${Temporal.Instant.from("2026-07-20T10:00:00Z").epochMilliseconds / 1000}.enq_0f3c`,
+    );
     expect(decodeEnquiryCursor(cursor)).toEqual({
-      lastMessageAt: Date.UTC(2026, 6, 20, 10) / 1000,
+      lastMessageAt: Temporal.Instant.from("2026-07-20T10:00:00Z").epochMilliseconds / 1000,
       id: "enq_0f3c",
     });
   });
@@ -30,7 +32,7 @@ describe("encodeEnquiryCursor / decodeEnquiryCursor", () => {
     });
     expect(cursor.length).toBeGreaterThan(50);
     expect(decodeEnquiryCursor(cursor)).toEqual({
-      lastMessageAt: Date.UTC(2099, 11, 31, 23, 59, 59) / 1000,
+      lastMessageAt: Temporal.Instant.from("2099-12-31T23:59:59Z").epochMilliseconds / 1000,
       id,
     });
     expect(parseEnquiryPage({ cursor })?.after?.id).toBe(id);

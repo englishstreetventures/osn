@@ -2,6 +2,7 @@ import { describe, expect, it, spyOn } from "bun:test";
 
 import { families, weddings } from "@cire/db";
 import type { DeletionRecord } from "@shared/db-utils/deletion-records";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Exit } from "effect";
 
@@ -43,8 +44,8 @@ const W = "w_codes";
 const A = "fam_a";
 const B = "fam_b";
 const HOST = "fam_host";
-const SENT = new Date(SEEDED.getTime() + MIN);
-const OPENED = new Date(SEEDED.getTime() + 2 * MIN);
+const SENT = Temporal.Instant.fromEpochMilliseconds(SEEDED.epochMilliseconds + MIN);
+const OPENED = Temporal.Instant.fromEpochMilliseconds(SEEDED.epochMilliseconds + 2 * MIN);
 
 interface Household {
   readonly weddingId?: string;
@@ -57,7 +58,9 @@ interface Household {
 const oldCode = (id: string) => `OLD-${id.toUpperCase()}`;
 
 function household(db: TestDb, id: string, row: Household = {}): void {
-  const createdAt = new Date(row.createdAtMs ?? SEEDED.getTime());
+  const createdAt = Temporal.Instant.fromEpochMilliseconds(
+    row.createdAtMs ?? SEEDED.epochMilliseconds,
+  );
   db.insert(families)
     .values({
       id,
@@ -67,9 +70,14 @@ function household(db: TestDb, id: string, row: Household = {}): void {
       kind: row.kind ?? "guest",
       codeSharedAt: SENT,
       firstOpenedAt: OPENED,
-      codeChangedAt: row.changedAtMs === undefined ? null : new Date(row.changedAtMs),
+      codeChangedAt:
+        row.changedAtMs === undefined
+          ? null
+          : Temporal.Instant.fromEpochMilliseconds(row.changedAtMs),
       createdAt,
-      updatedAt: new Date(row.updatedAtMs ?? createdAt.getTime()),
+      updatedAt: Temporal.Instant.fromEpochMilliseconds(
+        row.updatedAtMs ?? createdAt.epochMilliseconds,
+      ),
     })
     .run();
 }
@@ -83,7 +91,8 @@ function restored(rows: Partial<Record<string, Household>> = {}): TestDb {
   return db;
 }
 
-const secondsOf = (value: Date | null) => (value === null ? null : Math.floor(value.getTime() / S));
+const secondsOf = (value: Temporal.Instant | null) =>
+  value === null ? null : Math.floor(value.epochMilliseconds / S);
 const sec = (ms: number) => Math.floor(ms / S);
 
 const row = (db: TestDb, id: string) => {
@@ -357,7 +366,7 @@ describe("a household's replaced code, replayed on the restored rows", () => {
 
   it("R9: a code changed while the replay ran is kept, and its record counts unchanged", async () => {
     const db = restored();
-    const live = new Date(UNTIL_MS + MIN);
+    const live = Temporal.Instant.fromEpochMilliseconds(UNTIL_MS + MIN);
     beforeStatement(db, /^update "?families"?/i, () => {
       db.update(families)
         .set({ publicId: "LIVE-CODE", codeChangedAt: live })
@@ -366,7 +375,7 @@ describe("a household's replaced code, replayed on the restored rows", () => {
     });
     const bucket = await bucketWith([replaced(A, at(30)), replaced(B, at(30))]);
     expect(await replayed(db, bucket)).toEqual({ [ONE]: { applied: 1, unchanged: 1 } });
-    expect(row(db, A)).toMatchObject({ code: "LIVE-CODE", changed: sec(live.getTime()) });
+    expect(row(db, A)).toMatchObject({ code: "LIVE-CODE", changed: sec(live.epochMilliseconds) });
     expect(kept(db, B)).toBe(false);
   });
 
@@ -382,7 +391,7 @@ describe("a household's replaced code, replayed on the restored rows", () => {
 
   it("R9: a re-mint made while the replay ran keeps its style as well as its codes", async () => {
     const db = restored();
-    const live = new Date(UNTIL_MS + MIN);
+    const live = Temporal.Instant.fromEpochMilliseconds(UNTIL_MS + MIN);
     beforeStatement(db, /^update /i, () => {
       for (const id of [A, B]) {
         db.update(families)

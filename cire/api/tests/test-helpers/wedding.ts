@@ -1,4 +1,5 @@
 import { weddingHosts, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 
 import type { Db } from "../../src/db";
 
@@ -8,8 +9,8 @@ type SeatValues = typeof weddingHosts.$inferInsert;
 /** A wedding row for {@link insertWedding}: its columns, with the timestamps
  *  defaulting to now, plus the profiles that own it. */
 export type WeddingFixture = Omit<WeddingValues, "createdAt" | "updatedAt"> & {
-  createdAt?: Date;
-  updatedAt?: Date;
+  createdAt?: Temporal.Instant;
+  updatedAt?: Temporal.Instant;
   /** Profiles given an `owner` seat, in order. Ownership is a seat, not a
    *  column, so a wedding inserted without owners has none. */
   owners?: readonly string[];
@@ -24,7 +25,7 @@ export type WeddingFixture = Omit<WeddingValues, "createdAt" | "updatedAt"> & {
 export function ownerSeat(
   weddingId: string,
   osnProfileId: string,
-  createdAt: Date = new Date(),
+  createdAt: Temporal.Instant = Temporal.Now.instant(),
 ): SeatValues {
   return {
     id: `whost_${crypto.randomUUID()}`,
@@ -43,7 +44,12 @@ export function ownerSeat(
  * rows with {@link ownerSeat}.
  */
 export function insertWedding(db: Db, fixture: WeddingFixture): void {
-  const { owners = [], createdAt = new Date(), updatedAt = createdAt, ...row } = fixture;
+  const {
+    owners = [],
+    createdAt = Temporal.Now.instant(),
+    updatedAt = createdAt,
+    ...row
+  } = fixture;
   db.insert(weddings)
     .values({ ...row, createdAt, updatedAt })
     .run();

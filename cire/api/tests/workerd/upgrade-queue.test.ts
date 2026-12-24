@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import type { D1Database } from "@cloudflare/workers-types";
+import { Temporal } from "@shared/temporal";
 import { Miniflare } from "miniflare";
 
 import { DDL } from "../../src/db/setup";
@@ -170,13 +171,14 @@ async function seed(reference: string, sessionId: string, tier: "ivory" | "gold"
 }
 
 async function changeFor(reference: string, status: string) {
-  const deadline = Date.now() + 20_000;
+  const deadline = Temporal.Now.instant().epochMilliseconds + 20_000;
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop -- polls the local Worker's outbox until the queue has run
     const sent = (await (await fetch(`${billing.url}/__local/events`)).json()) as Answer[];
     const found = sent.find((entry) => entry.reference === reference && entry.status === status);
     if (found !== undefined) return { reference, status };
-    if (Date.now() >= deadline) throw new Error(`no ${status} change for ${reference}`);
+    if (Temporal.Now.instant().epochMilliseconds >= deadline)
+      throw new Error(`no ${status} change for ${reference}`);
     // oxlint-disable-next-line no-await-in-loop -- as above
     await Bun.sleep(200);
   }
@@ -188,6 +190,7 @@ async function deliver(...bodies: readonly unknown[]) {
     "billing-events-cire-dev",
     bodies.map((body, index) => ({
       id: `msg_${index}`,
+      // oxlint-disable-next-line house/no-date -- workerd hands a Date
       timestamp: new Date(),
       attempts: 1,
       body,
@@ -343,7 +346,7 @@ describe("cire-api's bundle settling the local billing Worker's purchases off th
 
 async function organiserCookie(weddingId: string, osnProfileId: string): Promise<string> {
   const token = randomBytes(32).toString("hex");
-  const now = Math.floor(Date.now() / 1000);
+  const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
   await d1.batch([
     d1
       .prepare(

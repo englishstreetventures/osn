@@ -2,13 +2,13 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, budgetItems, vendors, weddingHosts } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { BudgetItemDto } from "../../src/services/budget";
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -29,7 +29,7 @@ beforeAll(async () => {
 function setup(tier: Tier = "crimson") {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   for (const [profile, role] of [
     [EDITOR, "editor"],
     [VIEWER, "viewer"],
@@ -66,8 +66,8 @@ function setup(tier: Tier = "crimson") {
         name: "Bower & Bloom",
         category: "florals",
         quotedMinor: 480_000,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(budgetItems)
@@ -77,8 +77,8 @@ function setup(tier: Tier = "crimson") {
         category: "florals",
         name: "Flowers",
         quotedMinor: 420_000,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }

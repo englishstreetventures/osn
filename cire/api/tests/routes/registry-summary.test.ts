@@ -8,6 +8,7 @@ import {
   weddingInviteCustomisations,
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -16,7 +17,6 @@ import { createDb, DEV_OWNER_PROFILE_ID, seedDb } from "../../src/db/setup";
 import { StripeError, type StripeClient } from "../../src/services/stripe";
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, jsonBody, recordStatements, setTier } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const SLUG = "cire-wedding";
@@ -69,8 +69,7 @@ function buildApp(
   } = opts;
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
-  const at = instantOf(now);
+  const now = Temporal.Now.instant();
 
   insertWedding(db, {
     id: FOREIGN_WEDDING_ID,
@@ -105,8 +104,8 @@ function buildApp(
         stripeDefaultCurrency: "AUD",
         stripeAccountId: "acct_secret_123",
         stripeConnectedByOsnProfileId: DEV_OWNER_PROFILE_ID,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }
@@ -122,8 +121,8 @@ function buildApp(
           externalUrl: gift.kind === "cash_fund" ? null : LINK,
           imageKey: gift.image ? `assets/${BOOTSTRAP_WEDDING_ID}/${gift.image}` : null,
           sortOrder: gift.sortOrder,
-          createdAt: at,
-          updatedAt: at,
+          createdAt: now,
+          updatedAt: now,
         })),
       )
       .run();

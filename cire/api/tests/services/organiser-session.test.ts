@@ -73,11 +73,13 @@ describe("organiserSessionService.create", () => {
     "defaults to a seven-day window",
     withDb(
       Effect.gen(function* () {
-        const before = Date.now();
+        const before = Temporal.Now.instant().epochMilliseconds;
         const created = yield* organiserSessionService.create(identity(), Temporal.Now.instant());
         const sevenDays = 7 * 24 * 60 * 60 * 1000;
         expect(created.expiresAt.epochMilliseconds).toBeGreaterThanOrEqual(before + sevenDays);
-        expect(created.expiresAt.epochMilliseconds).toBeLessThanOrEqual(Date.now() + sevenDays);
+        expect(created.expiresAt.epochMilliseconds).toBeLessThanOrEqual(
+          Temporal.Now.instant().epochMilliseconds + sevenDays,
+        );
       }),
     ),
   );
@@ -300,7 +302,7 @@ describe("the mark a revoke leaves", () => {
 });
 
 describe("revokes that commit out of order, or twice", () => {
-  const START = Date.UTC(2026, 0, 1);
+  const START = Temporal.Instant.from("2026-01-01T00:00:00Z").epochMilliseconds;
   const [A, B, C] = ["a", "b", "c"].map(
     (c) => `${c.repeat(8)}-${c.repeat(4)}-${c.repeat(4)}-${c.repeat(4)}-${c.repeat(12)}`,
   ) as [string, string, string];
@@ -309,8 +311,7 @@ describe("revokes that commit out of order, or twice", () => {
     setSystemTime();
   });
 
-  const at = (second: number) =>
-    Effect.sync(() => void setSystemTime(new Date(START + second * 1000)));
+  const at = (second: number) => Effect.sync(() => void setSystemTime(START + second * 1000));
   const revoke = (second: number, requestId?: string, osnAccountId?: string) =>
     at(second).pipe(
       Effect.andThen(
@@ -361,7 +362,7 @@ describe("revokes that commit out of order, or twice", () => {
       });
       return guestId;
     };
-    setSystemTime(new Date(START));
+    setSystemTime(START);
     const ada = link("Ada", osnProfileId, "old@example.test");
     return Effect.runPromise(
       test(() => accountEmails(db)[ada], link).pipe(Effect.provideService(DbService, db)),
@@ -523,7 +524,7 @@ describe("revokes that commit out of order, or twice", () => {
 });
 
 describe("a revoke that says what becomes of the profile's guest links", () => {
-  const START = Date.UTC(2026, 0, 1);
+  const START = Temporal.Instant.from("2026-01-01T00:00:00Z").epochMilliseconds;
   const OLD = "old@example.test";
   const ACCOUNT = "acc_person";
   const [GONE, OTHER] = ["usr_gone", "usr_other"] as const;
@@ -537,7 +538,7 @@ describe("a revoke that says what becomes of the profile's guest links", () => {
     seedDb(db);
     const guestNamed = (name: string) =>
       db.select({ id: guests.id }).from(guests).where(eq(guests.firstName, name)).all()[0]!.id;
-    const at = (second: number) => setSystemTime(new Date(START + second * 1000));
+    const at = (second: number) => setSystemTime(START + second * 1000);
     const run = <A, E>(work: Effect.Effect<A, E, DbService>) =>
       Effect.runPromise(work.pipe(Effect.provideService(DbService, db)));
     return {

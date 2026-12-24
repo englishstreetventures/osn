@@ -33,7 +33,6 @@ import { appRequest, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import { previewSaveTheDate, sendSaveTheDate } from "../test-helpers/guest-comms-send";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -161,7 +160,7 @@ function guestGave(db: TestDb, firstName: string, email: string) {
     .set({
       email,
       emailSource: "guest",
-      emailConsentAt: new Date(1_700_000_000_000),
+      emailConsentAt: Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000),
       emailConsentVersion: GUEST_EMAIL_CONSENT.version,
       emailAttestedByOsnProfileId: null,
     })
@@ -258,7 +257,7 @@ describe("apply's attestation gate", () => {
       version: ORGANISER_EMAIL_ATTESTATION.version,
       attestedBy: OWNER,
     });
-    expect(ada.consentAt).toBeInstanceOf(Date);
+    expect(ada.consentAt).toBeInstanceOf(Temporal.Instant);
     expect(record(db, "Bo")?.email).toBeNull();
   });
 
@@ -361,8 +360,8 @@ describe("what a change leaves alone", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         publicId: "ADA-CODE-1",
         familyName: "Testfamily",
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
     db.insert(guests)
@@ -371,8 +370,8 @@ describe("what a change leaves alone", () => {
         familyId: "fam_ada",
         firstName: "Ada",
         lastName: "Testfamily",
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
     const plan = await run(
@@ -399,12 +398,16 @@ describe("what a change leaves alone", () => {
       ),
     );
     guestGave(db, "Ada", "guest.own@example.test");
+    const set = () =>
+      counterValue(CIRE_METRICS.guestEmailChanged, { by: "organiser", action: "set" });
+    const counted = await set();
     await run(
       applyImport("imp_race", plan, BOOTSTRAP_WEDDING_ID, [], {
         emailStamp: { osnProfileId: OWNER, version: ORGANISER_EMAIL_ATTESTATION.version },
       }),
     );
     expect(record(db, "Ada")?.email).toBe("guest.own@example.test");
+    expect(await set()).toBe(counted);
   });
 
   it("refuses a sheet whose Guest Email cell is not an address, without echoing it", async () => {
@@ -590,8 +593,8 @@ describe("GET /guests", () => {
         publicId: "HOST-AAAA",
         familyName: "Wedding Host",
         kind: "host",
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
     db.insert(guests)
@@ -600,8 +603,8 @@ describe("GET /guests", () => {
         familyId: "fam_host",
         firstName: "Hosty",
         lastName: "McHost",
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
     const res = await get(app, `${BASE}/guests`);
@@ -837,6 +840,9 @@ describe("more of what a change must not do to an address", () => {
     await change(app, { guestsCsv: guestsCsv("", "") });
     expect(await set()).toBe(before.set + 1);
     expect(await cleared()).toBe(before.cleared + 1);
+    await change(app, { guestsCsv: guestsCsv("ada@example.test", "") });
+    expect(await set()).toBe(before.set + 2);
+    expect(await cleared()).toBe(before.cleared + 1);
   });
 });
 
@@ -921,7 +927,7 @@ describe("more of what a revert restores", () => {
         osnProfileId: "usr_email_editor",
         addedByOsnProfileId: OWNER,
         role: "editor",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const editorBearer = await auth.sign("usr_email_editor");
@@ -1531,7 +1537,10 @@ describe("an address unsubscribed from the wedding", () => {
   });
 
   const ACCOUNT = "account@example.test";
-  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+  const minutesAgo = (minutes: number) =>
+    Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - minutes * 60_000,
+    );
   const gaveHourAgo = (db: TestDb, firstName: string) =>
     db
       .update(guests)
@@ -1653,7 +1662,7 @@ describe("an address unsubscribed from the wedding", () => {
           const sends = [];
           try {
             for (const minutes of [0, 1, 11]) {
-              setSystemTime(new Date(Date.now() + minutes * 60_000));
+              setSystemTime(Temporal.Now.instant().epochMilliseconds + minutes * 60_000);
               const { delivery, ...counts } = await previewSaveTheDate(db, familyId);
               expect(delivery.state).toBe("on");
               previews.push(counts);
@@ -1742,9 +1751,9 @@ describe("an address unsubscribed from the wedding", () => {
           pinterestUrl: "https://pin.it/abc123",
         },
       };
-      const applied = new Date();
+      const applied = Temporal.Now.instant();
       const fetching = spyOn(globalThis, "fetch").mockImplementation((async () => {
-        setSystemTime(new Date(applied.getTime() + 120_000));
+        setSystemTime(applied.epochMilliseconds + 120_000);
         await unsubscribes(db, guestId(db, "Ada"), { email: ACCOUNT, osnAccountId: "acc_ada" });
         return new Response(null, { status: 404 });
       }) as unknown as typeof fetch);
@@ -1815,7 +1824,7 @@ describe("an address unsubscribed from the wedding", () => {
         const changeId = await takesOff(app, db);
         db.delete(guestAccountLinks).run();
         db.update(emailSuppressions)
-          .set({ createdAt: instantOf(minutesAgo(1)) })
+          .set({ createdAt: minutesAgo(1) })
           .run();
         const listed = () => db.select().from(emailSuppressions).all();
         const before = listed();
@@ -1857,7 +1866,7 @@ describe("an address unsubscribed from the wedding", () => {
       async (db: TestDb, session: Awaited<ReturnType<typeof guestSession>>) => {
         expect((await session.remove()).status).toBe(200);
         db.update(emailSuppressions)
-          .set({ createdAt: instantOf(minutesAgo(1)) })
+          .set({ createdAt: minutesAgo(1) })
           .run();
       },
     ],
@@ -1871,7 +1880,11 @@ describe("an address unsubscribed from the wedding", () => {
       await takes(db, session);
       await change(app, { guestsCsv: guestsCsv("", FIRST) });
       db.update(guests)
-        .set({ emailConsentAt: new Date(Date.now() - 30_000) })
+        .set({
+          emailConsentAt: Temporal.Instant.fromEpochMilliseconds(
+            Temporal.Now.instant().epochMilliseconds - 30_000,
+          ),
+        })
         .where(eq(guests.firstName, "Bo"))
         .run();
       await edit(app, adaOnly(db, []));

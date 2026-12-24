@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, weddingFaqs, weddingInviteCustomisations } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { asc, count, eq, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Option } from "effect";
 
@@ -8,7 +9,6 @@ import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { FAQ_LIMITS } from "../../src/schemas/invite-faq";
 import { FaqLimitReached, FaqNotInWedding, inviteFaqService } from "../../src/services/invite-faq";
-import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -20,8 +20,8 @@ function db0() {
     id: OTHER,
     slug: "other",
     displayName: "Other",
-    createdAt: new Date(),
-    updatedAt: new Date(),
+    createdAt: Temporal.Now.instant(),
+    updatedAt: Temporal.Now.instant(),
     owners: ["usr_bob"],
   });
   return db;
@@ -81,9 +81,9 @@ describe("inviteFaqService", () => {
 
   it("writes timestamps in epoch seconds, the unit drizzle reads them in", async () => {
     const db = db0();
-    const before = Math.floor(Date.now() / 1000);
+    const before = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     const e = await add(db, "When?");
-    const after = Math.ceil(Date.now() / 1000);
+    const after = Math.ceil(Temporal.Now.instant().epochMilliseconds / 1000);
     const [raw] = db.all<{ created_at: number; updated_at: number }>(
       sql`SELECT created_at, updated_at FROM wedding_faqs WHERE id = ${e.id}`,
     );
@@ -91,7 +91,9 @@ describe("inviteFaqService", () => {
     expect(raw!.created_at).toBeLessThanOrEqual(after);
     expect(raw!.updated_at).toBe(raw!.created_at);
     const [row] = db.select().from(weddingFaqs).where(eq(weddingFaqs.id, e.id)).all();
-    expect(Math.abs(row!.createdAt.epochMilliseconds - Date.now())).toBeLessThan(5_000);
+    expect(
+      Math.abs(row!.createdAt.epochMilliseconds - Temporal.Now.instant().epochMilliseconds),
+    ).toBeLessThan(5_000);
   });
 
   it(`refuses an entry past ${FAQ_LIMITS.maxEntries} and writes nothing`, async () => {
@@ -216,7 +218,7 @@ describe("inviteFaqService", () => {
 
   it("breaks a sort_order tie by id, so the order is stable", async () => {
     const db = db0();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(weddingFaqs)
       .values([
         {
@@ -225,8 +227,8 @@ describe("inviteFaqService", () => {
           question: "B",
           answer: "b",
           sortOrder: 0,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         },
         {
           id: "faq_a",
@@ -234,8 +236,8 @@ describe("inviteFaqService", () => {
           question: "A",
           answer: "a",
           sortOrder: 0,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         },
       ])
       .run();
@@ -258,7 +260,11 @@ describe("inviteFaqService", () => {
       expect(await ok(db, inviteFaqService.listForGuests(BOOTSTRAP_WEDDING_ID))).toEqual(both);
 
       db.insert(weddingInviteCustomisations)
-        .values({ weddingId: BOOTSTRAP_WEDDING_ID, faqVisible: true, updatedAt: new Date() })
+        .values({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          faqVisible: true,
+          updatedAt: Temporal.Now.instant(),
+        })
         .run();
       expect(await ok(db, inviteFaqService.listForGuests(BOOTSTRAP_WEDDING_ID))).toEqual(both);
     });
@@ -268,7 +274,11 @@ describe("inviteFaqService", () => {
       db.delete(weddingInviteCustomisations).run();
       await add(db, "A");
       db.insert(weddingInviteCustomisations)
-        .values({ weddingId: BOOTSTRAP_WEDDING_ID, faqVisible: false, updatedAt: new Date() })
+        .values({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          faqVisible: false,
+          updatedAt: Temporal.Now.instant(),
+        })
         .run();
       expect(await ok(db, inviteFaqService.listForGuests(BOOTSTRAP_WEDDING_ID))).toEqual([]);
       expect(await ok(db, inviteFaqService.list(BOOTSTRAP_WEDDING_ID))).toHaveLength(1);
@@ -279,7 +289,7 @@ describe("inviteFaqService", () => {
       db.delete(weddingInviteCustomisations).run();
       await add(db, "A", "a");
       db.insert(weddingInviteCustomisations)
-        .values({ weddingId: OTHER, faqVisible: false, updatedAt: new Date() })
+        .values({ weddingId: OTHER, faqVisible: false, updatedAt: Temporal.Now.instant() })
         .run();
       expect(await ok(db, inviteFaqService.listForGuests(BOOTSTRAP_WEDDING_ID))).toEqual([
         { question: "A", answer: "a" },

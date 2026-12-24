@@ -23,7 +23,6 @@ import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, beforeStatement, recordStatements, setTier } from "../test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
 import { captureSpans } from "../test-helpers/capture-spans";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -117,7 +116,7 @@ function setup(options: { subscribed?: boolean; events?: EventSeed[] } = {}) {
   db.delete(events).run();
   setTier(db, BOOTSTRAP_WEDDING_ID, "crimson");
   (options.events ?? [LOCAL_CEREMONY, SANGEET]).forEach((seed, i) => addEvent(db, seed, i));
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, {
     id: "wed_other",
     slug: "other",
@@ -141,8 +140,8 @@ function setup(options: { subscribed?: boolean; events?: EventSeed[] } = {}) {
         email: "claimed@vendor.test",
         listed: "live",
         claimedByProfileId: VENDOR,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       },
       {
         id: UNCLAIMED,
@@ -151,8 +150,8 @@ function setup(options: { subscribed?: boolean; events?: EventSeed[] } = {}) {
         email: "unclaimed@vendor.test",
         leadForwardEmail: "leads@vendor.test",
         listed: "live",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       },
     ])
     .run();
@@ -611,7 +610,7 @@ describe("details for a vendor already written to", () => {
     "are refused when a co-host's send lands first, leaving that one as it was (thread %p)",
     async (subscribed) => {
       const s = setup({ subscribed });
-      const now = new Date();
+      const now = Temporal.Now.instant();
       beforeStatement(s.db, /^insert into "vendor_enquiries"/i, () => {
         const vendorId = s.db.select().from(vendors).get()!.id;
         s.db
@@ -624,9 +623,9 @@ describe("details for a vendor already written to", () => {
             routing: "email",
             pendingBody: "The first words",
             createdBy: "usr_cohost",
-            lastMessageAt: instantOf(now),
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            lastMessageAt: now,
+            createdAt: now,
+            updatedAt: now,
           })
           .run();
       });
@@ -665,7 +664,7 @@ it("counts each kind of detail once per new enquiry", async () => {
 
 function cohostWritesFirst(s: ReturnType<typeof setup>, listing: string, before: RegExp) {
   beforeStatement(s.db, before, () => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const vendorId = s.db.select().from(vendors).get()?.id ?? "vnd_cohost";
     s.db
       .insert(vendors)
@@ -675,8 +674,8 @@ function cohostWritesFirst(s: ReturnType<typeof setup>, listing: string, before:
         directoryVendorId: listing,
         name: "Unclaimed Florals",
         category: "florals",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .onConflictDoNothing()
       .run();
@@ -690,9 +689,9 @@ function cohostWritesFirst(s: ReturnType<typeof setup>, listing: string, before:
         routing: "thread",
         pendingBody: "The first words",
         createdBy: "usr_cohost",
-        lastMessageAt: instantOf(now),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   });

@@ -28,7 +28,6 @@ import { organiserSessionService } from "../../src/services/organiser-session";
 import type { OsnAccountResolver, OsnProfileDisplayResolver } from "../../src/services/osn-bridge";
 import { rsvpService } from "../../src/services/rsvp";
 import { beforeStatement, jsonBody } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedPlusOne } from "../test-helpers/plus-one";
 
@@ -150,7 +149,7 @@ async function signIn(
 }
 
 function linkRow(db: TestDb, guest: string, profileId: string) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   const family = db
     .select({ familyId: guests.familyId, weddingId: families.weddingId })
     .from(guests)
@@ -165,8 +164,8 @@ function linkRow(db: TestDb, guest: string, profileId: string) {
       weddingId: family.weddingId,
       osnAccountId: `acc_${profileId}`,
       osnProfileId: profileId,
-      linkedAt: instantOf(now),
-      updatedAt: instantOf(now),
+      linkedAt: now,
+      updatedAt: now,
     })
     .run();
 }
@@ -431,7 +430,11 @@ describe("return visit: the account the box may show", () => {
     const age = () =>
       db
         .update(organiserSessions)
-        .set({ profileCheckedAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 6 * 60_000) })
+        .set({
+          profileCheckedAt: Temporal.Instant.fromEpochMilliseconds(
+            Temporal.Now.instant().epochMilliseconds - 6 * 60_000,
+          ),
+        })
         .run();
 
     const several = await claim(app, SAMPLETON);
@@ -523,9 +526,9 @@ describe("return visit: the account the box may show", () => {
     });
     linkRow(stalled.db, guestId(stalled.db, "Bo"), "usr_bob");
     const org = await signIn(stalled.db, "usr_alice");
-    const started = Date.now();
+    const started = Temporal.Now.instant().epochMilliseconds;
     const state = await linkState(stalled.app, `${a.cookie}; ${org}`);
-    expect(Date.now() - started).toBeLessThan(3000);
+    expect(Temporal.Now.instant().epochMilliseconds - started).toBeLessThan(3000);
     expect(state).not.toHaveProperty("account");
     expect(seen.signal?.aborted).toBe(true);
   });

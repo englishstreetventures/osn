@@ -8,7 +8,6 @@ import { Cause, Effect, Exit, Option } from "effect";
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { tasksService, TaskNotInWedding } from "../../src/services/tasks";
-import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -20,8 +19,8 @@ function db0() {
     id: OTHER,
     slug: "other",
     displayName: "Other",
-    createdAt: new Date(),
-    updatedAt: new Date(),
+    createdAt: Temporal.Now.instant(),
+    updatedAt: Temporal.Now.instant(),
     owners: ["usr_bob"],
   });
   return db;
@@ -76,11 +75,8 @@ describe("tasksService", () => {
     );
     if (!Exit.isSuccess(created)) throw new Error("create failed");
     const id = created.value.id;
-    const FIRST_DONE = new Date(1_000_000);
-    db.update(tasks)
-      .set({ status: "done", completedAt: instantOf(FIRST_DONE) })
-      .where(eq(tasks.id, id))
-      .run();
+    const FIRST_DONE = Temporal.Instant.fromEpochMilliseconds(1_000_000);
+    db.update(tasks).set({ status: "done", completedAt: FIRST_DONE }).where(eq(tasks.id, id)).run();
 
     const again = await run(
       db,
@@ -91,7 +87,7 @@ describe("tasksService", () => {
       }),
     );
     if (!Exit.isSuccess(again)) throw new Error("done again failed");
-    expect(again.value.completedAt).toBe(FIRST_DONE.getTime());
+    expect(again.value.completedAt).toBe(FIRST_DONE.epochMilliseconds);
   });
 
   it("stamps now when a task is marked done from a state with no completion time to keep", async () => {
@@ -123,7 +119,9 @@ describe("tasksService", () => {
         }),
       );
       if (!Exit.isSuccess(done)) throw new Error("done failed");
-      expect(Math.abs(done.value.completedAt! - Date.now())).toBeLessThan(5_000);
+      expect(
+        Math.abs(done.value.completedAt! - Temporal.Now.instant().epochMilliseconds),
+      ).toBeLessThan(5_000);
     }
   });
 
@@ -153,7 +151,9 @@ describe("tasksService", () => {
     if (!Exit.isSuccess(done)) throw new Error("done failed");
     expect(done.value.status).toBe("done");
     expect(typeof done.value.completedAt).toBe("number");
-    expect(Math.abs(done.value.completedAt! - Date.now())).toBeLessThan(5_000);
+    expect(
+      Math.abs(done.value.completedAt! - Temporal.Now.instant().epochMilliseconds),
+    ).toBeLessThan(5_000);
 
     const reopened = await run(
       db,

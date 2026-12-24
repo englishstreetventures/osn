@@ -84,7 +84,7 @@ export const remintCodesService = {
       for (const r of existing) used.add(r.publicId);
 
       const now = codeChangeTime(guestFamilies);
-      const changedAt = now.getTime();
+      const changedAt = now.epochMilliseconds;
       const holdsOne = exists(
         db
           .select({ id: families.id })

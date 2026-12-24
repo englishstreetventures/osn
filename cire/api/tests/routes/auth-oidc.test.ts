@@ -599,8 +599,8 @@ describe("GET /api/auth/oidc/callback", () => {
           });
         }
         const kept = (email: string | null) => (linked ? { [a]: email } : {});
-        const began = Math.floor(Date.now() / 1000);
-        const at = (seconds: number) => setSystemTime(new Date((began + seconds) * 1000));
+        const began = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
+        const at = (seconds: number) => setSystemTime((began + seconds) * 1000);
 
         at(0);
         const refused = await callback(db, { email: "old@example.test" }, async () => {
@@ -625,8 +625,8 @@ describe("GET /api/auth/oidc/callback", () => {
     it("goes by the profile's last revoke, not its first", async () => {
       const db = createDb(":memory:");
       seedDb(db);
-      const start = Date.now();
-      const at = (seconds: number) => setSystemTime(new Date(start + seconds * 1000));
+      const start = Temporal.Now.instant().epochMilliseconds;
+      const at = (seconds: number) => setSystemTime(start + seconds * 1000);
 
       at(0);
       await revokeProfile(db, TEST_PROFILE_ID);
@@ -972,7 +972,11 @@ describe("GET /api/auth/session", () => {
     const db = freshDb();
     const token = await signIn(db);
     db.update(organiserSessions)
-      .set({ profileCheckedAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 6 * 60_000) })
+      .set({
+        profileCheckedAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 6 * 60_000,
+        ),
+      })
       .run();
     const app = mkApp(db, {
       oidc: issuer.config(),

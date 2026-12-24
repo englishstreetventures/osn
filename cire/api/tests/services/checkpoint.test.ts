@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, families, guests, imports } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -57,7 +58,11 @@ async function applyWithCheckpoint(
       const fam = (yield* parseGuestsCsv(guestsCsv, ev)) as ParsedFamily[];
       const plan = yield* diffAgainstDb(ev, fam, BOOTSTRAP_WEDDING_ID);
 
-      const before = yield* captureBeforeImage(importId, BOOTSTRAP_WEDDING_ID, Date.now());
+      const before = yield* captureBeforeImage(
+        importId,
+        BOOTSTRAP_WEDDING_ID,
+        Temporal.Now.instant().epochMilliseconds,
+      );
       yield* applyImport(importId, plan, BOOTSTRAP_WEDDING_ID);
       const database = yield* DbService;
       database

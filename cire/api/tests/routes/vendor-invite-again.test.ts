@@ -35,7 +35,8 @@ const FIRST = "first@hillside.example";
 const SECOND = "second@hillside.example";
 const SECOND_MS = 1_000;
 const DAY_MS = 24 * 60 * 60 * SECOND_MS;
-const START = new Date("2026-12-24T09:00:00Z");
+const START = Temporal.Instant.from("2026-12-24T09:00:00Z");
+const afterStart = (ms: number) => START.add({ milliseconds: ms });
 
 const NOT_INVITABLE = { error: "vendor_not_invitable" };
 const LIMITED = { error: "Too many requests" };
@@ -45,20 +46,13 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 beforeEach(() => {
-  setSystemTime(START);
+  setSystemTime(START.epochMilliseconds);
 });
 afterEach(() => {
   setSystemTime();
 });
 
-const dateOf = (at: Temporal.Instant) => new Date(at.epochMilliseconds);
-const dated = (claim: typeof vendorClaims.$inferSelect) => ({
-  ...claim,
-  createdAt: dateOf(claim.createdAt),
-  expiresAt: dateOf(claim.expiresAt),
-  consumedAt: claim.consumedAt && dateOf(claim.consumedAt),
-});
-const later = (ms: number) => setSystemTime(new Date(Date.now() + ms));
+const later = (ms: number) => setSystemTime(Temporal.Now.instant().epochMilliseconds + ms);
 
 function setup({
   tier = "crimson",
@@ -176,9 +170,9 @@ function setup({
   const listing = () => {
     const [only, ...others] = db.select().from(directoryVendors).all();
     expect(others).toEqual([]);
-    return { ...only!, createdAt: dateOf(only!.createdAt), updatedAt: dateOf(only!.updatedAt) };
+    return only!;
   };
-  const claims = () => db.select().from(vendorClaims).all().map(dated);
+  const claims = () => db.select().from(vendorClaims).all();
   const stored = () => ({
     vendors: db.select().from(vendors).all(),
     listings: db.select().from(directoryVendors).all(),
@@ -245,17 +239,17 @@ describe("sending a vendor's invite again", () => {
       name: "Hillside & Daughters",
       email: SECOND,
       listed: "draft",
-      createdAt: START,
-      updatedAt: new Date(START.getTime() + 5 * SECOND_MS),
     });
+    const { createdAt, updatedAt } = s.listing();
+    expect([createdAt, updatedAt]).toEqual([START, afterStart(5 * SECOND_MS)]);
     expect(s.db.select().from(vendors).get()).toMatchObject({ email: "crm@hillside.example" });
     expect(s.claims().find((claim) => claim.email === SECOND)).toEqual({
       id: expect.stringMatching(/^clm_/),
       directoryVendorId: s.listing().id,
       tokenHash: expect.stringMatching(/^[0-9a-f]{64}$/),
       email: SECOND,
-      createdAt: new Date(Date.now()),
-      expiresAt: new Date(Date.now() + 7 * DAY_MS),
+      createdAt: afterStart(5 * SECOND_MS),
+      expiresAt: afterStart(5 * SECOND_MS + 7 * DAY_MS),
       consumedAt: null,
     });
     expect((await s.consume(token)).status).toBe(200);
@@ -508,7 +502,7 @@ describe("after a claim that came to nothing", () => {
     const s = await claimed();
     await Effect.runPromise(
       accountErasureService
-        .erase({ accountId: "acc_claimant", profileIds: [CLAIMANT], now: new Date() })
+        .erase({ accountId: "acc_claimant", profileIds: [CLAIMANT], now: Temporal.Now.instant() })
         .pipe(Effect.provideService(DbService, s.db)),
     );
 
@@ -609,11 +603,11 @@ describe("who may send, and how often", () => {
     });
     expect((await s.invite("ven_b")).status).toBe(200);
 
-    setSystemTime(new Date(START.getTime() + DAY_MS - SECOND_MS));
+    setSystemTime(START.epochMilliseconds + DAY_MS - SECOND_MS);
     await s.refusesWithoutTrace(() => s.invite("ven_a", "4@hillside.example"), 429, {
       error: "invite_limit",
     });
-    setSystemTime(new Date(START.getTime() + DAY_MS));
+    setSystemTime(START.epochMilliseconds + DAY_MS);
     expect((await s.invite("ven_a", SECOND)).status).toBe(200);
   });
 });

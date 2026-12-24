@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { imports } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { sql } from "drizzle-orm";
 import { getTableConfig, SQLiteDialect } from "drizzle-orm/sqlite-core";
 import { Effect, Exit } from "effect";
@@ -32,21 +33,26 @@ import {
 } from "../../src/services/sheet-reconcile";
 import { TestDbLayer } from "../db/test-layer";
 import { effWith } from "../test-helpers";
+import { r2Uploaded } from "../test-helpers/library-dates";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
 const withDb = effWith(TestDbLayer);
 
-const NOW = new Date("2026-06-20T04:00:00.000Z");
-const OLD = new Date(NOW.getTime() - RECONCILE_GRACE_MS - 60_000);
-const FRESH = new Date(NOW.getTime() - 60_000);
+const NOW = Temporal.Instant.from("2026-06-20T04:00:00.000Z");
+const OLD = Temporal.Instant.fromEpochMilliseconds(
+  NOW.epochMilliseconds - RECONCILE_GRACE_MS - 60_000,
+);
+const FRESH = Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - 60_000);
 
-function createSheetsStub(initial: ReadonlyArray<{ key: string; uploaded: Date }>): SheetsBucket & {
+function createSheetsStub(
+  initial: ReadonlyArray<{ key: string; uploaded: Temporal.Instant }>,
+): SheetsBucket & {
   deleted: Set<string>;
   remaining: () => string[];
   stored: (key: string) => string | undefined;
 } {
-  const store = new Map(initial.map((o) => [o.key, o.uploaded]));
+  const store = new Map(initial.map((o) => [o.key, r2Uploaded(o.uploaded)]));
   const texts = new Map<string, string>();
   const deleted = new Set<string>();
   return {
@@ -101,7 +107,7 @@ const keysFor = (importId: string) => ({
 });
 
 function seedWedding(db: DbService["Service"]): string {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   const weddingId = `wed_${crypto.randomUUID()}`;
   insertWedding(db, {
     id: weddingId,
@@ -125,7 +131,7 @@ function insertChange(
     .values({
       id: importId,
       weddingId,
-      uploadedAt: Date.now(),
+      uploadedAt: Temporal.Now.instant().epochMilliseconds,
       format: "csv",
       eventsR2Key: keys.events,
       guestsR2Key: keys.guests,

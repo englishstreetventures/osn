@@ -25,7 +25,6 @@ import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { organiserRsvpService } from "../../src/services/organiser-rsvp";
 import { dietaryConsentVersionFor, rsvpService } from "../../src/services/rsvp";
-import { instantOf } from "../test-helpers/instant";
 import { seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -44,7 +43,7 @@ const run = <A, E>(eff: Effect.Effect<A, E, DbService>) =>
   Effect.runPromise(eff.pipe(Effect.provideService(DbService, db)));
 
 function seedForeignWedding() {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, {
     id: "wed_foreign",
     slug: "foreign",
@@ -235,7 +234,7 @@ describe("organiserRsvpService.record", () => {
   });
 
   it("rejects a host-preview family guest (GuestNotInWedding)", async () => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: "fam_host",
@@ -281,7 +280,7 @@ describe("organiserRsvpService.record", () => {
 });
 
 describe("organiserRsvpService.record — a plus-one's household-given dietary answer", () => {
-  const consentAt = new Date("2026-09-20T10:00:00Z");
+  const consentAt = Temporal.Instant.from("2026-09-20T10:00:00Z");
 
   function seedHouseholdReply() {
     const samId = seedPlusOne(db, adaId, { firstName: "Sam" });
@@ -294,10 +293,10 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         status: "attending",
         dietary: "No sesame",
         dietaryPresets: "halal,other",
-        dietaryConsentAt: instantOf(consentAt),
+        dietaryConsentAt: consentAt,
         dietaryConsentVersion: PLUS_ONE_RSVP_ATTESTATION.version,
         consentSource: "inviter_attested",
-        createdAt: instantOf(consentAt),
+        createdAt: consentAt,
       })
       .run();
     return { samId, hindu };
@@ -342,7 +341,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
       status: "maybe",
       dietary: "No sesame",
       presets: "halal,other",
-      at: instantOf(consentAt),
+      at: consentAt,
       version: PLUS_ONE_RSVP_ATTESTATION.version,
       source: "inviter_attested",
       hostVersion: null,
@@ -377,7 +376,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         eventId: hindu,
         status: "attending",
         consentSource: "inviter_attested",
-        createdAt: instantOf(consentAt),
+        createdAt: consentAt,
       })
       .run();
 
@@ -411,10 +410,10 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         guestId: samId,
         eventId: hindu,
         status: "attending",
-        dietaryConsentAt: instantOf(consentAt),
+        dietaryConsentAt: consentAt,
         dietaryConsentVersion: PLUS_ONE_DIETARY_ATTESTATION.version,
         consentSource: "inviter_attested",
-        createdAt: instantOf(consentAt),
+        createdAt: consentAt,
       })
       .run();
 
@@ -531,10 +530,10 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         eventId: hindu,
         status: "attending",
         dietary: "Coeliac",
-        dietaryConsentAt: instantOf(consentAt),
+        dietaryConsentAt: consentAt,
         dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
         consentSource: "guest",
-        createdAt: instantOf(consentAt),
+        createdAt: consentAt,
       })
       .run();
 
@@ -557,7 +556,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         status: "maybe",
         dietary: "Coeliac",
         presets: "",
-        at: instantOf(consentAt),
+        at: consentAt,
         version: GUEST_RSVP_CONSENT.version,
         source: "guest",
         hostVersion: null,
@@ -585,7 +584,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         status: "attending",
         dietary: "Coeliac",
         consentSource: "guest",
-        createdAt: instantOf(consentAt),
+        createdAt: consentAt,
       })
       .run();
 
@@ -633,9 +632,9 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
     expect(row?.dietary).toBe("");
     expect(row).toMatchObject({
       source: "inviter_attested",
-      at: instantOf(consentAt),
       version: PLUS_ONE_RSVP_ATTESTATION.version,
     });
+    expect(row?.at).toEqual(consentAt);
     expect(row?.hostVersion).toBe(ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version);
     expect(row?.hostVersion).toBe(dietaryConsentVersionFor("organiser_attested", true));
 
@@ -829,7 +828,7 @@ describe("organiserRsvpService.record — which organiser wrote, and who atteste
   it("a plus-one's first reply lands through the guarded write, timestamps in seconds", async () => {
     const samId = seedPlusOne(db, adaId, { firstName: "Sam" });
     const hindu = eventBySlug("hindu");
-    const before = Math.floor(Date.now() / 1000);
+    const before = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
 
     await run(
       organiserRsvpService.record({

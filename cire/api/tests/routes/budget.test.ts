@@ -9,12 +9,12 @@ import {
   rsvps,
   weddingHosts,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -33,7 +33,7 @@ beforeAll(async () => {
 function setupDb() {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(weddingHosts)
     .values({
       id: "whost_editor",
@@ -309,7 +309,7 @@ describe("budget routes — per-head lines", () => {
 
   it("creates a per-head line, returns its headcount, and prices it in the snapshot", async () => {
     const { db, app } = buildAppWithDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(events)
       .values({
         id: "evt_welcome",
@@ -340,7 +340,7 @@ describe("budget routes — per-head lines", () => {
           guestId: g.id,
           eventId: "evt_welcome",
           status,
-          createdAt: instantOf(now),
+          createdAt: now,
         })
         .run();
     }

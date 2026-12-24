@@ -13,6 +13,7 @@ import {
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -37,7 +38,6 @@ import { StripeError, type StripeClient } from "../../src/services/stripe";
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, jsonBody, recordStatements, setTier } from "../test-helpers";
 import type { RecordedStatement } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -84,7 +84,7 @@ function buildApp({
 } = {}) {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(weddingHosts)
     .values({
       id: "whost_editor",
@@ -159,9 +159,9 @@ function seedGifts(db: ReturnType<typeof createDb>, n: number): void {
     .where(eq(families.weddingId, BOOTSTRAP_WEDDING_ID))
     .get();
   expect(family).toBeDefined();
-  const start = Date.now() - n * 1_000;
+  const start = Temporal.Now.instant().epochMilliseconds - n * 1_000;
   for (let i = 0; i < n; i += 1) {
-    const at = new Date(start + i * 1_000);
+    const at = Temporal.Instant.fromEpochMilliseconds(start + i * 1_000);
     db.insert(registryContributions)
       .values({
         id: `rct_${String(i).padStart(4, "0")}`,
@@ -170,8 +170,8 @@ function seedGifts(db: ReturnType<typeof createDb>, n: number): void {
         status: "succeeded",
         amountMinor: 1_000,
         currency: "AUD",
-        createdAt: instantOf(at),
-        updatedAt: instantOf(at),
+        createdAt: at,
+        updatedAt: at,
       })
       .run();
   }
@@ -293,15 +293,15 @@ describe("registry routes (Gold)", () => {
     const app = buildApp({
       tier: "gold",
       seed: (db) => {
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(registrySettings)
           .values({
             weddingId: BOOTSTRAP_WEDDING_ID,
             published: true,
             giftSummaryJson: JSON.stringify(kept),
-            giftSummaryAt: instantOf(now),
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            giftSummaryAt: now,
+            createdAt: now,
+            updatedAt: now,
           })
           .run();
       },
@@ -540,7 +540,7 @@ describe("registry routes (Gold)", () => {
     const app = buildApp({
       tier: "gold",
       seed: (db) => {
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(registrySettings)
           .values({
             weddingId: BOOTSTRAP_WEDDING_ID,
@@ -548,8 +548,8 @@ describe("registry routes (Gold)", () => {
             stripeConnectedByOsnProfileId: OWNER,
             stripeChargesEnabled: true,
             stripeDefaultCurrency: "USD",
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            createdAt: now,
+            updatedAt: now,
           })
           .run();
       },
@@ -568,7 +568,7 @@ describe("registry routes (Gold)", () => {
     const app = buildApp({
       tier: "gold",
       seed: (db) => {
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(registrySettings)
           .values({
             weddingId: BOOTSTRAP_WEDDING_ID,
@@ -576,8 +576,8 @@ describe("registry routes (Gold)", () => {
             stripeConnectedByOsnProfileId: OWNER,
             stripeChargesEnabled: true,
             stripeDefaultCurrency: null,
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            createdAt: now,
+            updatedAt: now,
           })
           .run();
         token = seedOrganiserSession(db, EDITOR);
@@ -600,7 +600,7 @@ describe("registry routes (Gold)", () => {
     const app = buildApp({
       tier: "gold",
       seed: (db) => {
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(registrySettings)
           .values({
             weddingId: BOOTSTRAP_WEDDING_ID,
@@ -609,8 +609,8 @@ describe("registry routes (Gold)", () => {
             stripeConnectedByOsnProfileId: OWNER,
             stripeChargesEnabled: true,
             stripeDefaultCurrency: "AUD",
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            createdAt: now,
+            updatedAt: now,
           })
           .run();
       },
@@ -631,7 +631,7 @@ describe("registry routes (Gold)", () => {
     const app = buildApp({
       tier: "gold",
       seed: (db) => {
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(registrySettings)
           .values({
             weddingId: BOOTSTRAP_WEDDING_ID,
@@ -639,8 +639,8 @@ describe("registry routes (Gold)", () => {
             stripeConnectedByOsnProfileId: OWNER,
             stripeChargesEnabled: true,
             stripeDefaultCurrency: null,
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            createdAt: now,
+            updatedAt: now,
           })
           .run();
       },
@@ -733,7 +733,7 @@ describe("registry routes (Gold)", () => {
     const app = buildApp({
       tier: "gold",
       seed: (db) => {
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(registrySettings)
           .values({
             weddingId: BOOTSTRAP_WEDDING_ID,
@@ -741,8 +741,8 @@ describe("registry routes (Gold)", () => {
             stripeConnectedByOsnProfileId: OWNER,
             stripeChargesEnabled: true,
             stripePayoutsEnabled: true,
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            createdAt: now,
+            updatedAt: now,
           })
           .run();
       },
@@ -859,7 +859,7 @@ describe("why guests cannot give money (`settings.moneyGiftsBlockedBy`)", () => 
       connector?: string | null;
     }) =>
     (db: ReturnType<typeof createDb>) => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       db.insert(registrySettings)
         .values({
           weddingId: BOOTSTRAP_WEDDING_ID,
@@ -870,8 +870,8 @@ describe("why guests cannot give money (`settings.moneyGiftsBlockedBy`)", () => 
           stripeChargesEnabled: row.stripeChargesEnabled ?? true,
           stripeDefaultCurrency:
             row.stripeDefaultCurrency === undefined ? "AUD" : row.stripeDefaultCurrency,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         })
         .run();
       if (row.weddingCurrency) {
@@ -1130,7 +1130,7 @@ describe("POST /registry/gifts/:kind/:giftId/note-hidden", () => {
   type TestDb = ReturnType<typeof createDb>;
 
   function seedNote(db: TestDb, id = "rct_note", weddingId = BOOTSTRAP_WEDDING_ID): void {
-    const at = new Date();
+    const at = Temporal.Now.instant();
     let familyId: string;
     if (weddingId === BOOTSTRAP_WEDDING_ID) {
       const family = db
@@ -1162,8 +1162,8 @@ describe("POST /registry/gifts/:kind/:giftId/note-hidden", () => {
         amountMinor: 5_000,
         currency: "AUD",
         message: NOTE,
-        createdAt: instantOf(at),
-        updatedAt: instantOf(at),
+        createdAt: at,
+        updatedAt: at,
       })
       .run();
   }
@@ -1592,7 +1592,7 @@ describe("POST /registry/link-preview", () => {
   it("429s past the per-organiser budget, and the budget is per user", async () => {
     const db = createDb(":memory:");
     seedDb(db);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(weddingHosts)
       .values({
         id: "whost_editor",
@@ -1735,7 +1735,7 @@ describe("POST /registry/link-preview/image", () => {
         db
           .insert(linkThumbTransforms)
           .values({
-            period: new Date().toISOString().slice(0, 7),
+            period: epochMillisecondsToIso(Temporal.Now.instant().epochMilliseconds).slice(0, 7),
             used: MONTHLY_THUMB_TRANSFORMS,
           })
           .run(),
@@ -2039,7 +2039,7 @@ describe("registry image saves", () => {
   it("429s past the per-organiser image budget, independently of the preview budget", async () => {
     const db = createDb(":memory:");
     seedDb(db);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(weddingHosts)
       .values({
         id: "whost_editor",
@@ -2257,7 +2257,7 @@ describe("whether the account's holder is an owner (`settings.payoutHolderAbsent
   const paying = { stripe: configuredStripe, stripeWebhookSecret: "whsec_test_connect" } as const;
 
   const account = (connector?: string) => (db: ReturnType<typeof createDb>) => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registrySettings)
       .values({
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -2265,8 +2265,8 @@ describe("whether the account's holder is an owner (`settings.payoutHolderAbsent
         stripeConnectedByOsnProfileId: connector ?? null,
         stripeChargesEnabled: true,
         stripeDefaultCurrency: "AUD",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   };
@@ -2403,7 +2403,7 @@ describe("whether the account's holder is an owner (`settings.payoutHolderAbsent
     type Statement = readonly [sql: string, ...params: string[]];
 
     const heldByPartner = (db: ReturnType<typeof createDb>) => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       for (const [id, weddingId] of [
         ["whost_partner", BOOTSTRAP_WEDDING_ID],
         ["whost_partner_other", "wed_other"],
@@ -2545,14 +2545,14 @@ describe("gifts paid into an earlier account (`paidIntoEarlierAccount`)", () => 
   const seedLog =
     (current: string | null, gifts: Array<{ id: string; account: string | null }>) =>
     (db: ReturnType<typeof createDb>) => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       db.insert(registrySettings)
         .values({
           weddingId: BOOTSTRAP_WEDDING_ID,
           stripeAccountId: current,
           stripeConnectedByOsnProfileId: current === null ? null : OWNER,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         })
         .run();
       const family = db
@@ -2561,7 +2561,9 @@ describe("gifts paid into an earlier account (`paidIntoEarlierAccount`)", () => 
         .where(eq(families.weddingId, BOOTSTRAP_WEDDING_ID))
         .get();
       gifts.forEach((gift, i) => {
-        const at = new Date(now.getTime() - (gifts.length - i) * 1_000);
+        const at = Temporal.Instant.fromEpochMilliseconds(
+          now.epochMilliseconds - (gifts.length - i) * 1_000,
+        );
         db.insert(registryContributions)
           .values({
             id: gift.id,
@@ -2570,8 +2572,8 @@ describe("gifts paid into an earlier account (`paidIntoEarlierAccount`)", () => 
             status: "succeeded",
             amountMinor: 1_000,
             currency: "AUD",
-            createdAt: instantOf(at),
-            updatedAt: instantOf(at),
+            createdAt: at,
+            updatedAt: at,
           })
           .run();
         db.update(registryContributions)
@@ -2618,7 +2620,7 @@ describe("gifts paid into an earlier account (`paidIntoEarlierAccount`)", () => 
       tier: "gold",
       seed: (db) => {
         seedLog("acct_now", [{ id: "rct_earlier", account: "acct_before" }])(db);
-        const now = new Date();
+        const now = Temporal.Now.instant();
         const family = db
           .select({ id: families.id })
           .from(families)
@@ -2631,8 +2633,8 @@ describe("gifts paid into an earlier account (`paidIntoEarlierAccount`)", () => 
             title: "Copper pan",
             quantityWanted: 1,
             sortOrder: 0,
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            createdAt: now,
+            updatedAt: now,
           })
           .run();
         db.insert(registryClaims)
@@ -2643,8 +2645,8 @@ describe("gifts paid into an earlier account (`paidIntoEarlierAccount`)", () => 
             familyId: family!.id,
             quantity: 1,
             status: "reserved",
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            createdAt: now,
+            updatedAt: now,
           })
           .run();
       },

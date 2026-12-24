@@ -24,6 +24,7 @@ import { Miniflare } from "miniflare";
 import { bound, createD1Db, type Db } from "../../src/db";
 import { createDb, DDL } from "../../src/db/setup";
 import { ddlStatements } from "../test-helpers/ddl-statements";
+import { realDate } from "../test-helpers/library-dates";
 
 const WEDDING = "wed_times";
 const FAMILY = "fam_times";
@@ -193,7 +194,7 @@ describe.skipIf(process.env.CIRE_D1_TIER !== "1")(
 describe("bound", () => {
   it("takes what its column holds, and the type check refuses a Date for an instant column", () => {
     // @ts-expect-error -- a Date for a column that holds an instant
-    const refused = () => bound(new Date(0), registryItems.createdAt);
+    const refused = () => bound(realDate(), registryItems.createdAt);
     expect(refused).toBeFunction();
     expect(bound(EPOCH, registryItems.createdAt).fieldAlias).toBe("created_at");
     expect(bound(null, registryClaims.thankedAt).fieldAlias).toBe("thanked_at");

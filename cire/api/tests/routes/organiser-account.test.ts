@@ -46,7 +46,6 @@ import {
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { fullWeddingStatements } from "../test-helpers/full-wedding";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -126,7 +125,9 @@ function seat(
       osnProfileId,
       addedByOsnProfileId: osnProfileId,
       role,
-      createdAt: new Date(Date.now() - 86_400_000),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds - 86_400_000,
+      ),
     })
     .run();
 }
@@ -151,7 +152,9 @@ async function setup(
       slug: `slug-${id}`,
       displayName: name,
       owners,
-      createdAt: new Date(Date.now() - 2 * 86_400_000),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds - 2 * 86_400_000,
+      ),
     });
   wedding("w_alone", [P], "Alone");
   wedding("w_sibling", [P2], "Sibling");
@@ -490,14 +493,14 @@ describe("a host's removal of their Cire data: refusals", () => {
 
 describe("a host's removal of their Cire data: the holder of a payout account", () => {
   function holds(db: TestDb, weddingId: string, profile: string) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registrySettings)
       .values({
         weddingId,
         stripeAccountId: `acct_${weddingId}`,
         stripeConnectedByOsnProfileId: profile,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }
@@ -790,7 +793,11 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
     holds(own.db, "w_alone", P);
     holds(own.db, "w_theirs_edit", P);
     holds(own.db, "w_shared", P);
-    own.db.update(weddings).set({ deletedAt: new Date() }).where(eq(weddings.id, "w_shared")).run();
+    own.db
+      .update(weddings)
+      .set({ deletedAt: Temporal.Now.instant() })
+      .where(eq(weddings.id, "w_shared"))
+      .run();
     expect((await remove(own, await confirmation(own), ANSWERS)).status).toBe(200);
     expect(seatsOf(own.db, "w_alone")).toEqual([]);
     expect(deletedAt(own.db, "w_alone")).not.toBeNull();
@@ -815,7 +822,10 @@ describe("a host's removal of their Cire data: what it removes", () => {
         updatedAt: Temporal.Now.instant(),
       })
       .run();
-    for (const statement of fullWeddingStatements("wed_guest", { owner: O, now: new Date() })) {
+    for (const statement of fullWeddingStatements("wed_guest", {
+      owner: O,
+      now: Temporal.Now.instant(),
+    })) {
       h.db.run(statement);
     }
     h.db.run(
@@ -883,7 +893,9 @@ describe("a host's removal of their Cire data: what it removes", () => {
         slug: `slug-more-${i}`,
         displayName: `More ${i}`,
         owners: [P, O],
-        createdAt: new Date(Date.now() - 86_400_000),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 86_400_000,
+        ),
       });
     }
     const cookie = await confirmation(h);
@@ -930,7 +942,9 @@ describe("a host's removal of their Cire data: what it removes", () => {
       slug: "slug-w_sibling_shared",
       displayName: "Sibling Shared",
       owners: [P2, O],
-      createdAt: new Date(Date.now() - 86_400_000),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds - 86_400_000,
+      ),
     });
     seat(h.db, "w_sibling_shared", P, "editor");
     const cookie = await confirmation(h);
@@ -1307,8 +1321,12 @@ describe("a host's removal of their Cire data: the deletion record", () => {
       slug: "slug-w_gone",
       displayName: "Gone",
       owners: [P],
-      createdAt: new Date(Date.now() - 2 * 86_400_000),
-      deletedAt: new Date(Date.now() - 86_400_000),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds - 2 * 86_400_000,
+      ),
+      deletedAt: Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds - 86_400_000,
+      ),
     });
     const cookie = await confirmation(h);
     expect((await remove(h, cookie, ANSWERS)).status).toBe(202);
@@ -1367,7 +1385,7 @@ type GuestSeat = {
 };
 
 function household(db: TestDb, weddingId: string, familyId: string, seats: GuestSeat[]) {
-  const s = Math.floor(Date.now() / 1000);
+  const s = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
   db.run(
     sql.raw(
       `INSERT OR IGNORE INTO events (id, wedding_id, slug, name, start_at, end_at, timezone) VALUES ('evt_${weddingId}', '${weddingId}', 'ceremony', 'Ceremony', '', '', '')`,
@@ -1417,7 +1435,9 @@ async function guestSetup(overrides: Parameters<typeof setup>[0] = {}) {
     slug: "slug-w_gone",
     displayName: "Gone",
     owners: [O],
-    createdAt: new Date(Date.now() - 2 * 86_400_000),
+    createdAt: Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - 2 * 86_400_000,
+    ),
   });
   household(h.db, "w_gone", "fam_g6", [
     { guestId: "gst_gone", link: { accountId: ACCOUNT, profileId: "usr_gone" } },
