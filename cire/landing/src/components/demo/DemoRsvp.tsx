@@ -251,7 +251,7 @@ function DemoRsvpModal(props: DemoRsvpModalProps) {
                         value={responses()[guestId]?.dietaryPresets ?? []}
                         onChange={(next) => setDietaryPresets(guestId, next)}
                         label={`Dietary requirements for ${member.firstName}`}
-                        wrap="md"
+                        wrap
                       />
                     </div>
                     <Reveal when={responses()[guestId]?.dietaryPresets.includes("other") ?? false}>

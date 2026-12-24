@@ -925,7 +925,7 @@ CREATE TABLE IF NOT EXISTS rsvp_household_answers (
   CONSTRAINT rsvp_household_answers_answered_by_ck CHECK (answered_by in ('guest','household','organiser')),
   CONSTRAINT rsvp_household_answers_one_value_ck CHECK ((option_id IS NOT NULL) + (text_value IS NOT NULL) + (bool_value IS NOT NULL) = 1)
 );
-CREATE INDEX IF NOT EXISTS rsvp_household_answers_family_idx ON rsvp_household_answers(family_id);
+CREATE INDEX IF NOT EXISTS rsvp_household_answers_family_event_idx ON rsvp_household_answers(family_id, event_id);
 CREATE INDEX IF NOT EXISTS rsvp_household_answers_event_idx ON rsvp_household_answers(event_id);
 CREATE TABLE IF NOT EXISTS wedding_replay_holds (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,

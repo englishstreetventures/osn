@@ -1199,16 +1199,13 @@ export function settleUninvited(db: Db, weddingId: string): BatchItem<"sqlite">[
 /**
  * How many stored answers a change to the guest list or the schedule would
  * delete: the person answers of removed guests, removed (guest, event)
- * invitations and removed events, and the household answers of removed
- * events and of households left with no guest invited to the event. One batch
- * of two counts, only when the change removes one of the three. The household
- * one comes back per household and event and is matched here, so the list of
- * invitations, which has no bound, is never sent. `stillInvited` is every
- * (family, event) with a guest invited after the change, or `null` for a
- * change that leaves the guest list as it is. The answers of a household the
- * change leaves with only noes at an event, or with no consent behind them, go
- * too ({@link settleUninvited}) and are not counted: no reader shows them to the
- * couple.
+ * invitations and removed events, and the household answers of removed events
+ * and of every household {@link settleUninvited} would take them from: one with
+ * nobody left who may come, or with no member's consent left behind them. One
+ * batch of three reads, only when the change removes one of the three.
+ * `stillInvited` is every invitation as the change leaves it, or `null` for a
+ * change that leaves the guest list as it is. It has no bound, so it is matched
+ * here and never sent.
  */
 export function answersLoss(
   weddingId: string,
@@ -1216,7 +1213,7 @@ export function answersLoss(
     guestIds: readonly string[];
     eventIds: readonly string[];
     links: readonly { guestId: string; eventId: string }[];
-    stillInvited: readonly { familyId: string; eventId: string }[] | null;
+    stillInvited: readonly { guestId: string; familyId: string; eventId: string }[] | null;
   },
 ): Effect.Effect<number, never, DbService> {
   return Effect.gen(function* () {
@@ -1229,7 +1226,7 @@ export function answersLoss(
     }
     const db = yield* DbService;
     const pairs = removed.links.map((link) => `${link.guestId}\u001f${link.eventId}`);
-    const [personRows, householdRows] = (yield* dbQuery(() =>
+    const [personRows, householdRows, memberRows] = (yield* dbQuery(() =>
       commitBatchResults(db, [
         db
           .select({ n: count() })
@@ -1274,18 +1271,64 @@ export function answersLoss(
           .innerJoin(rsvpHouseholdAnswers, eq(rsvpHouseholdAnswers.questionId, rsvpQuestions.id))
           .where(eq(rsvpQuestions.weddingId, weddingId))
           .groupBy(rsvpHouseholdAnswers.familyId, rsvpHouseholdAnswers.eventId),
+        db
+          .select({
+            guestId: guests.id,
+            familyId: guests.familyId,
+            eventId: rsvpHouseholdAnswers.eventId,
+            plusOneOf: guests.plusOneOfGuestId,
+            status: rsvps.status,
+            consents: sql<number>`coalesce(${consentCovers(rsvps, false)}, 0)`,
+          })
+          .from(rsvpQuestions)
+          .innerJoin(rsvpHouseholdAnswers, eq(rsvpHouseholdAnswers.questionId, rsvpQuestions.id))
+          .innerJoin(guests, eq(guests.familyId, rsvpHouseholdAnswers.familyId))
+          .leftJoin(
+            rsvps,
+            and(eq(rsvps.guestId, guests.id), eq(rsvps.eventId, rsvpHouseholdAnswers.eventId)),
+          )
+          .where(eq(rsvpQuestions.weddingId, weddingId))
+          .groupBy(guests.id, rsvpHouseholdAnswers.eventId),
       ]),
-    )) as [{ n: number }[], { familyId: string; eventId: string; n: number }[]];
+    )) as [
+      { n: number }[],
+      { familyId: string; eventId: string; n: number }[],
+      {
+        guestId: string;
+        familyId: string;
+        eventId: string;
+        plusOneOf: string | null;
+        status: string | null;
+        consents: number;
+      }[],
+    ];
     const removedEvents = new Set(removed.eventIds);
-    const invited =
-      removed.stillInvited === null
-        ? null
-        : new Set(removed.stillInvited.map((k) => pairKey(k.familyId, k.eventId)));
+    const removedGuests = new Set(removed.guestIds);
+    const replies = new Map(memberRows.map((m) => [pairKey(m.guestId, m.eventId), m]));
+    const consenting = new Set(
+      memberRows
+        .filter(
+          (m) => m.plusOneOf === null && Number(m.consents) === 1 && !removedGuests.has(m.guestId),
+        )
+        .map((m) => pairKey(m.familyId, m.eventId)),
+    );
+    const coming = new Set(
+      removed.stillInvited
+        ?.filter(({ guestId, eventId }) => {
+          const reply = replies.get(pairKey(guestId, eventId));
+          if (reply === undefined || reply.plusOneOf === null) return reply?.status !== "declined";
+          return reply.status === "attending";
+        })
+        .map((invite) => pairKey(invite.familyId, invite.eventId)),
+    );
+    const loses = ({ familyId, eventId }: { familyId: string; eventId: string }): boolean => {
+      if (removedEvents.has(eventId)) return true;
+      if (removed.stillInvited === null) return false;
+      const key = pairKey(familyId, eventId);
+      return !coming.has(key) || !consenting.has(key);
+    };
     return householdRows.reduce(
-      (lost, row) =>
-        removedEvents.has(row.eventId) || invited?.has(pairKey(row.familyId, row.eventId)) === false
-          ? lost + Number(row.n)
-          : lost,
+      (lost, row) => (loses(row) ? lost + Number(row.n) : lost),
       Number(personRows[0]?.n ?? 0),
     );
   }).pipe(Effect.withSpan("cire.rsvp.answers.loss"));

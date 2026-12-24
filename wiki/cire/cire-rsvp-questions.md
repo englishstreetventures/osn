@@ -13,7 +13,7 @@ related:
   - "[[cire-invite-designs]]"
   - "[[dpia/cire-guest-data]]"
   - "[[retention]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-24
 ---
 # Cire RSVP questions and meal choices
 
@@ -37,7 +37,7 @@ Four tables (`cire/db/src/schema.ts`, migration `20261215031733_rsvp_questions.s
 - A question has a `kind` (`text`, `single_choice`, `yes_no`, `meal`) and a `scope` (`person`, `household`). Neither changes after it is made. A meal is always per person, and only a choice or a meal takes options.
 - An event has **at most one live meal question**, by a partial unique index. That question is what "Meal" means in every count and file.
 - An answer holds exactly one of an option, a text or a yes or no (a CHECK), and `answered_by`: `guest` (about themself), `household` (a member about another of its people, or for the household) or `organiser`.
-- Taking a guest off an event deletes their answers there with the invitation, by cascade. Two things have no invitation to cascade from, so every change to the guest list or the schedule ends on two statements for them, in one batch (`settleUninvited` in `cire/api/src/services/rsvp-answers.ts`): the household answers at an event nobody of the household may come to any more ([[#A no removes the answers]]), or where no member's reply holds consent that covers them, are deleted, and at an event that asks questions, an un-invited reply, or a no, with nothing left under its consent record loses the record. Both find their rows by what is stored, so a change that failed part-way is finished by the next one. The change's preview warns how many answers it deletes, leaving out those of a household whose remaining members have all said no or hold no consent that covers them, which the couple cannot see.
+- Taking a guest off an event deletes their answers there with the invitation, by cascade. Two things have no invitation to cascade from, so every change to the guest list or the schedule ends on two statements for them, in one batch (`settleUninvited` in `cire/api/src/services/rsvp-answers.ts`): the household answers at an event nobody of the household may come to any more ([[#A no removes the answers]]), or where no member's reply holds consent that covers them, are deleted, and at an event that asks questions, an un-invited reply, or a no, with nothing left under its consent record loses the record. Both find their rows by what is stored, so a change that failed part-way is finished by the next one. The change's preview warns how many answers it deletes, those of a household left with only noes or with no consent that covers them included, though the couple cannot see them.
 - No answer row names an OSN profile. Who recorded a reply is on the reply (`rsvps.recorded_by_osn_profile_id`).
 
 ### Limits

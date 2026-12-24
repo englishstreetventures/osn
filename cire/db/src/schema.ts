@@ -1757,7 +1757,7 @@ export const rsvpHouseholdAnswers = sqliteTable(
       columns: [t.questionId, t.optionId],
       foreignColumns: [rsvpQuestionOptions.questionId, rsvpQuestionOptions.id],
     }),
-    index("rsvp_household_answers_family_idx").on(t.familyId),
+    index("rsvp_household_answers_family_event_idx").on(t.familyId, t.eventId),
     index("rsvp_household_answers_event_idx").on(t.eventId),
     check(
       "rsvp_household_answers_answered_by_ck",
