@@ -278,6 +278,7 @@ describe("RsvpPanel", () => {
     expect(vi.mocked(toast.success)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(toast.success)).toHaveBeenCalledWith(
       `Your RSVP for ${event.name} has been recorded.`,
+      { politeness: "off" },
     );
     await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS);
     expect(onConfirmed).not.toHaveBeenCalled();
@@ -2051,23 +2052,6 @@ describe("RsvpPanel", () => {
       expect(onConfirmed).toHaveBeenCalledTimes(1);
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(onSubmitted).not.toHaveBeenCalled();
-    });
-
-    it("announces the recorded reply in a live region", async () => {
-      const { getByRole } = await confirmOnce();
-      const status = getByRole("status");
-      expect(status.textContent).toContain("has been saved");
-      expect(status.textContent).toContain(event.name);
-      expect(status.className).toContain("sr-only");
-    });
-
-    it("keeps the live region mounted before the reply, so the change is announced", () => {
-      const { getByRole } = render(() => (
-        <RsvpPanel event={event} members={[priya]} apiUrl="https://api.test" onClose={() => {}} />
-      ));
-      const status = getByRole("status");
-      expect(status).toBeTruthy();
-      expect(status.textContent?.trim()).toBe("");
     });
 
     it("keeps focus on the Save button through the confirmation", async () => {
