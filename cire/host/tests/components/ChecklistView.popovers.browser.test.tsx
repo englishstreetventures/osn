@@ -375,7 +375,7 @@ describe("the droplet, caught mid-flight", () => {
   async function scales(dialog: HTMLElement, ms: number) {
     const seen: number[] = [];
     const end = performance.now() + ms;
-    while (performance.now() < end && dialog.isConnected) {
+    while ((performance.now() < end || seen.length < 5) && dialog.isConnected) {
       await frame();
       if (dialog.isConnected) seen.push(painted(dialog).scale);
     }
@@ -477,8 +477,9 @@ describe("the droplet, caught mid-flight", () => {
     await userEvent.click(assignTrigger());
     const dialog = await screen.findByRole("dialog", { name: "Assign people" });
     await waitFor(() => expect(within(dialog).queryAllByRole("option")).toHaveLength(4));
-    await settled(dialog);
-    expect(painted(dialog)).toEqual({ scale: 1, opacity: 1 });
+    await waitFor(() => expect(painted(dialog)).toEqual({ scale: 1, opacity: 1 }), {
+      timeout: 5_000,
+    });
 
     await userEvent.keyboard("{Escape}");
     const leaving: { scale: number; opacity: number }[] = [];
@@ -497,16 +498,29 @@ describe("the droplet, caught mid-flight", () => {
 
   it("grows at full speed with no jump and no wobble, its corners squaring as it grows", async () => {
     await page.viewport(1280, 800);
+    const slowed = 20;
+    document.documentElement.style.setProperty("--motion-scale", String(slowed));
     checklist();
     const trigger = await screen.findByRole("button", { name: `Assign people to ${TITLE}` });
     trigger.click();
     const dialog = await screen.findByRole("dialog", { name: "Assign people" });
+    const runs = await waitFor(() => {
+      const begun = dialog.getAnimations();
+      expect(begun.map((run) => (run as CSSTransition).transitionProperty)).toEqual(
+        expect.arrayContaining(["transform", "border-top-left-radius"]),
+      );
+      return begun;
+    });
+    for (const run of runs) run.pause();
+    const lasts = Math.max(...runs.map((run) => Number(run.effect!.getComputedTiming().duration)));
+    const step = (slowed * 1000) / 60;
     const frames: { scale: number; radius: number }[] = [];
-    while (frames.length < 40) {
-      await frame();
+    for (let at = 0; at < lasts + step; at += step) {
+      for (const run of runs) run.currentTime = at;
       frames.push({ scale: painted(dialog).scale, radius: radiusPx(dialog) });
-      if (frames.length > 3 && frames.at(-1)!.scale === 1 && frames.at(-2)!.scale === 1) break;
     }
+    expect(frames[0]!.scale).toBeCloseTo(0.4, 2);
+    expect(frames.at(-1)!.scale).toBe(1);
     const growth = frames.map((f, i) => (i === 0 ? 0 : f.scale - frames[i - 1]!.scale));
     expect(growth.every((g) => g >= -0.0005)).toBe(true);
     expect(Math.max(...frames.map((f) => f.scale))).toBeLessThanOrEqual(1);
