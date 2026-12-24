@@ -96,7 +96,11 @@ line under the field says it is one. The currency follows the country only while
 nobody has chosen another. Where this browser cannot show the country's own money
 the budget starts in US dollars, and the line says so. Text that names no country
 is refused at the field. If money gifts are already on, the currency stays as it
-is and the page says why. The lists are `@cire/places`, which the portal reads only
+is and the page says why. The page sends that currency as
+`startingCurrency: { from, to }`, and `PUT …/settings` writes `to` only while the
+wedding still holds `from` and has no budget, saving the country either way, so a
+currency or a budget somebody else saved meanwhile stands. The size page sends a
+budget and the currency it was typed in together. The lists are `@cire/places`, which the portal reads only
 in lazy chunks and cire-api checks each save against. Both answers are changed
 later in Settings › Profile, where neither moves the other.
 
@@ -110,15 +114,20 @@ setup, or whose caller is not an owner, has its address replaced by `#/w/<id>`.
   is no longer an owner of it. The last goes to the dashboard, with a toast that
   says only owners can finish setting up.
 - **`setup-host.tsx` is the part in the first load.** It decides when an address
-  opens setup, and draws `Setup.tsx`, a lazy chunk that a pointer or focus on any
-  button that opens it starts to fetch. If the chunk does not load, a toast says
+  opens setup, and draws `Setup.tsx`, a lazy chunk. An address, a return from Stripe
+  or a `?name=` that leads to setup starts to fetch it at boot (`warmSetupAt`). So
+  does a pointer or focus on a button that opens setup, or on the tile of a wedding
+  still in it, and opening the switcher or ⌘K where such a wedding is listed
+  (`warmSetupIn`). If the chunk does not load, a toast says
   so and the dashboard or the list shows. It mounts setup afresh for each wedding
   the address opens it at.
 - **What is beneath is `inert`** and does not scroll, and ⌘K does nothing; a
   palette that is open closes. The scroll is held by `data-setup-open` on
   `<html>` (`styles/global.css`), never by writing `overflow` there: the palette
   and the dialogs write it too, and each puts back what it found. The Overview
-  mounts beneath from the last page on. `release()` takes `inert` off, flushes,
+  mounts beneath on the last page, once the page has finished moving in and the
+  browser is idle, and the wave is made ready after it; the last press mounts it at
+  once if it is not there yet. `release()` takes `inert` off, flushes,
   then focuses the heading beneath, or `<main>` where none takes focus, as on a
   helper's run sheet: focus on an element still `inert` is lost.
 - **Setup's history entries carry `setupDepth`** (`lib/entry-state.ts`), how many
@@ -133,10 +142,17 @@ setup, or whose caller is not an owner, has its address replaced by `#/w/<id>`.
   press sends it again. One already on the server cannot be stopped, so it may
   still land. When they leave after a finish whose answer was lost, the list is
   read again, so a wedding that did finish does not ask to be finished.
+- **Saves of a wedding's settings take turns**, from setup and from Settings
+  (`inSettingsTurn` in `lib/settings-saved.ts`), so the last one pressed is the last
+  one written. Each has 15 s, and one called off before its turn is never sent.
+  `PUT …/settings` takes a body of 4 KB at most and 60 saves a minute from one
+  person.
 - **A retry after a lost answer to the create** reads the list first, and takes
-  up a wedding of that name only if it was not there before, this person owns it
-  and its setup is at `partner`. A name alone proves nothing: anybody can be
-  seated on somebody else's wedding.
+  up a wedding of that name only if it was not there before, this person owns it,
+  its setup is at `partner`, and its hosts, read then, are this person alone. A name
+  proves nothing: anybody can be seated on somebody else's wedding. If the hosts
+  cannot be read, it takes up nothing and makes nothing, and the page asks for
+  another press.
 - **A page sends only what changed on it**, so two owners do not put back each
   other's answers. It also sends each answer it has already tried to save, since
   a save may have landed where the step after it failed. What is typed and not
@@ -155,8 +171,8 @@ setup, or whose caller is not an owner, has its address replaced by `#/w/<id>`.
 - **The scene is a picture** (`setup/scene/`): hidden from assistive technology, its
   files read as they are needed, and nothing waits for them. The season table
   (`scene/calendar.ts`) and the pictures come from `cire/host/scripts/setup-scene/`.
-- **"Finish later"** goes to the Overview; from the names page of a new wedding,
-  "Not now" goes to the list. `FinishSetupLink` then stands over every module,
+- **"Finish later"** goes to the Overview; from the names page, "Not now" goes to
+  the list. `FinishSetupLink` then stands over every module,
   for an owner, until setup is finished.
 
 A payment made on the plan page comes back to it: [[cire-upgrades#The portal]].

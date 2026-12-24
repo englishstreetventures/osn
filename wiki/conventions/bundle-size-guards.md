@@ -1328,20 +1328,32 @@ With the agent tools ([[cire-agent-tools]]) merged in, the total is 720092 B acr
 ### Setting a wedding up
 
 Setup and the wave that ends it ([[cire-organiser#Setup]],
-englishstreetventures/osn#1306) add 80330 B to `cire/host`, from 720076 B to
-800406 B across 166 files. Nearly all of it is in chunks a visit loads only when it
+englishstreetventures/osn#1306) add 80330 B to `cire/host` where each shared module
+keeps a file of its own, from 720076 B to 800406 B across 166 files; what joining
+those files saves is below. Nearly all of it is in chunks a visit loads only when it
 needs them:
 
 | Chunk | Size | Loads |
 |---|---:|---|
-| `Setup.js` and `Setup.css` | 46685 B | On setup, or as a pointer or the focus comes to a button that opens it |
-| `CurrencySelect` and `live` | 28661 B | With setup, and with an owner's Settings › Profile: UI SDK's combobox and the country and currency lists |
+| `Setup.js` and `Setup.css` | 46933 B | On setup, or ahead of it ([[cire-organiser#Setup]]) |
+| `CurrencySelect` | 10212 B | With setup, and with an owner's Settings › Profile: the country and currency lists and the fields over them |
 | `gilded` | +2744 B | On setup's last pages, and with the invite preview |
 
-A returning host's first load grows by 8421 B, from 394699 B to 403120 B: the part
-that decides when setup opens, the link back into it, the answers a payment comes
-back with, and Settings' two place fields as text. It holds none of the scene, the
-country lists or the wave. No dependency comes with it.
+What setup adds to a returning host's first load is the part that decides when it
+opens, the link back into it, the answers a payment comes back with, and Settings'
+two place fields as text. It holds none of the scene, the country lists or the wave.
+No dependency comes with it.
+
+**What the portal always loads is two files.** `portalChunks`
+(`cire/host/src/lib/portal-chunk.ts`) puts in `both` what the sign-in page loads too,
+and in `portal` the rest, so gzip works over whole files instead of over a hundred
+small ones. The first load of `/` is 386129 B, against 394699 B on `main`, and of
+`/login/` 89606 B; the total is 752425 B across 49 files. In return, a change to any
+module in `portal` makes a returning host fetch all of it again. `both` is filled
+first: with one group, the sign-in page would load the whole portal.
+
+*Measured 2026-12-24 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd cire/host
+build`, then `bun scripts/guard-first-load.ts --all`, on `feat/cire-main-setup`.*
 
 **A lazy chunk's stylesheet is blocking unless the build says otherwise.** Astro links
 every stylesheet a `client:only` island can reach, lazy imports included, into the
