@@ -288,8 +288,8 @@ from Tailwind's own. A paragraph of prose takes `leading-ui-normal` (1.6) and a
 hint or a tight stack of lines `leading-ui-snug` (1.4); `leading-ui-relaxed`
 (1.75) is the `md` `Notice` body's (its `sm` box takes 1.6, its `inline` line
 1.4). Words or figures in Cormorant are never set at a line height of 1, because
-its descenders need the room. A display line that keeps to one line — a module's
-heading, the wedding switcher's name — takes `leading-ui-none` (1.1); a title
+its descenders need the room. A display line that keeps to one line — the
+wedding switcher's name — takes `leading-ui-none` (1.1); a title
 that can wrap — a section heading, a popover's title, a wedding's name in the
 list — takes `leading-ui-tight` (1.2). Where a display line is clipped, as the
 switcher's name is by `truncate`, 1.1 is still short of Cormorant's g, j, p and
@@ -309,13 +309,20 @@ intro: the chosen sub-tab says "RSVPs" on screen, and a hidden `<h2>` gives a
 reader moving by headings the name the visible intros of Households and Edit
 give theirs. Its download ends the bar's first row, after the event strip,
 and on a phone the search row (§4, One pill language, A page's download).
-A module's panel header is its label and the gilt rule, with no hint under the
-label (the owner's choice, englishstreetventures/osn#2359): a line such as
-"Your wedding at a glance" tells a reader nothing the panel under it does not.
-The hint stays where it tells a reader what is behind a module before they open
-it — the rail's tooltip and collapsed label, and the command palette — and the
-run sheet's helper seat draws the same header
-(`tests/components/Overview.header.dom.test.tsx`).
+A module draws no title, no rule and no hint over its content (the owner's
+choice, englishstreetventures/osn#3069: "the sidebar already tells you where you
+are"). The rail marks the open module; on a phone the bottom bar does, and More
+wears the module's icon and name when it is not one of the bar's four. Its
+sub-tabs, or its first card, start at the top of the panel
+(`tests/components/Overview.header.dom.test.tsx`,
+`Overview.look.browser.test.tsx`). The label stays as an `sr-only` `<h2>`: a
+reader moving by headings needs it, and an in-app link that opens a module puts
+focus on it. The panel then wears the focus ring for it
+(`GuestsStack.browser.test.tsx`). The hint stays where it tells a reader
+what is behind a module before they open it: the rail's tooltip and collapsed
+label, and the command palette. A helper's page follows the same rule: its rail
+and its bottom bar hold the one tab a helper may open, Run sheet
+(`tools/e2e/tests/flows/cire-helper-scope.flow.ts`).
 
 **A word a card's label already says is not repeated on its rows** (the
 owner's choice, englishstreetventures/osn#2359). The Overview's "Attending by
@@ -347,7 +354,7 @@ so in one muted `text-ui-sm` line, not `Loading`: each card is a button, and
 three pulsing status lines would announce themselves side by side.
 
 **An eyebrow over a heading says what the screen does not** (the owner's
-choice, englishstreetventures/osn#1991). Where the module's header, the open
+choice, englishstreetventures/osn#1991). Where the rail, the open
 sub-tab, the top bar, the button that opened a dialog or the heading itself
 already names the thing, the heading stands alone: no "Settings" over "Wedding
 profile", no "Guest list" over the Households tab's heading, no "Crop" over the
@@ -1503,9 +1510,10 @@ property they read. Tailwind ignores an unknown class and CSS ignores a custom
 property nobody reads, so the failure mode is 17 grids quietly collapsing to one
 column with the suite green.
 
-**Ornament.** `gilt-rule` — a rule that is a gradient rather than a flat line,
-brightest in the middle where the eye lands. The only place gold touches a
-full-width element.
+**Ornament.** The host portal has none: no gold touches a full-width element.
+The vendor portal has one, `gilt-rule`, a rule that is a gradient rather than a
+flat line, brightest in the middle where the eye lands. Its stylesheet defines
+it, and its claim page draws it once (`cire/vendor/src/pages/claim.astro`).
 
 **Print sheet.** A view with a paper form — the seating chart, for the venue,
 and the run sheet, for whoever runs the day — renders it into a
@@ -1557,7 +1565,7 @@ was weighed against:
 - **A group's head is an `Eyebrow`**: `muted`, as a group's head inside a
   module is (§7), so gold stays the mark of the open module. It is an `h2`, so
   a reader moving by headings reaches each group. Nothing above the rail is a
-  heading and the module's title beside it is an `h2`, so the rail's groups
+  heading and the module's unseen title is an `h2`, so the rail's groups
   and the module are peers in the outline; an `h3` would follow no `h2` and
   skip a level. In the phone's sheet the same heads are `h3`s, under the
   dialog's title, and each names its list of tiles (`aria-labelledby`). Its
@@ -1815,7 +1823,9 @@ Each choice, and what it was weighed against:
   rail's wedding card). It stays in that one place in both states, so after
   a click it is still under the pointer and a second click undoes the first.
   It is icon-only in both states (`panel-left-close`, `panel-left-open`), so it
-  never reads as one more module.
+  never reads as one more module. At the top of the page, over a view whose bar
+  is one row, its hairline is level with the one under the sub-tabs, so the two
+  read as one line (`ModuleSidebar.card.browser.test.tsx`).
 - **The toggle comes first in the tab order.** Focus follows what is on screen
   (WCAG 2.4.3 focus order, 1.3.2 meaningful sequence): a toggle drawn above the
   modules but reached after them, by CSS `order` or a `tabindex`, would send
@@ -1902,8 +1912,9 @@ sticking below the real top bar.
 ### The bar at the foot, on a phone
 
 Below `@2xl/shell` the rail gives way to a bar fixed to the foot of the screen,
-where a thumb rests, and a menu that rises from it. Each choice, and what it was
-weighed against:
+where a thumb rests, and a menu that rises from it. A helper's bar holds the one
+tab a helper may open and no More (§7, The run sheet). Each choice, and what it
+was weighed against:
 
 - **Four modules and More, not all eleven.** Overview, Guests, Events and
   Invite: none has a tier lock (Settings, the fifth with none, opens less
@@ -2407,9 +2418,15 @@ It is read-only for every role. The decisions it settles:
   small), then "Download run sheet CSV". They keep to the row's end when nothing
   is at its start, as for a viewer. On a phone the pair drops to a line of its
   own and starts at the same edge as the first.
-- **A helper's seat** wears the panel header the module shell gives every
-  module — the module's label and the gilt rule — so it reads as the same page
-  an owner opens.
+- **A helper's seat** has the portal's rail with one tab in it, Run sheet, lit
+  as the open page (the owner's choice: "run sheet should have its own sidebar
+  tab"). Where the page is under 42rem wide the bottom bar stands in for the
+  rail, as it does everywhere, and holds the same one tab in its middle; that
+  half is a default the owner has not ruled on. The rail keeps its collapse
+  button. Neither draws what a helper has no use for: group heads, the wedding
+  card, the plan, Settings, More. The tab is never locked: below Gold the page
+  says so itself, above. Pressing it does nothing but clear the note that only
+  an owner can download the wedding.
 - **The clock never moves the focus.** "Coming up" is re-read on a timer set
   for the next flag change and when the tab becomes visible; nothing else
   changes on screen when it fires.
@@ -3784,11 +3801,10 @@ message alone.
 
 ### The stuck stack
 
-A long view keeps what it is about on screen while its rows scroll by. The
-module title scrolls away; under the top bar, layers hold at the
-top of the window, each one's top at the foot of the one above. On a laptop
-the whole stack, top bar included, is at most 220px; on a phone, 200px (both
-asserted in `GuestsStack.browser.test.tsx`).
+A long view keeps what it is about on screen while its rows scroll by. Under
+the top bar, layers hold at the top of the window, each one's top at the foot
+of the one above. On a laptop the whole stack, top bar included, is at most
+220px; on a phone, 200px (both asserted in `GuestsStack.browser.test.tsx`).
 
 | Layer                              | `top`                   | z   | Ground                                                |
 | ---------------------------------- | ----------------------- | --- | ----------------------------------------------------- |
@@ -3848,8 +3864,8 @@ sticks, because Safari has no scroll anchoring to hide the jump. A shadow on
 drawn.
 
 **The view bar.** One compact bar per module that has sub-tabs (Events,
-Vendors, Registry, Guests, Seating, Invite, Settings), between the title and the panel,
-outside the panel's animated frame. A `role="region"` named "<Module>
+Vendors, Registry, Guests, Seating, Invite, Settings), at the top of the panel
+and outside its animated frame. A `role="region"` named "<Module>
 controls" — one landmark, outside the module's tab panel, whose sub-tabs still
 control it. First row: the sub-tabs, icon and label, then whatever the open
 view lends the row (`<ViewBar slot="end">`); a second row draws only when a

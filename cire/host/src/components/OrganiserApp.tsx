@@ -74,6 +74,7 @@ import type { DeletedWeddingSummary, WeddingSummary } from "./CreateWeddingForm"
 import { GuestDataBoundBanner } from "./GuestDataBoundNotice";
 import LeaveWedding from "./LeaveWedding";
 import ModuleShell from "./ModuleShell";
+import ModuleSidebar, { BESIDE_RAIL } from "./ModuleSidebar";
 import PanelLoading from "./PanelLoading";
 import RemovalDone from "./RemovalDone";
 import type { RemovalPlace } from "./RemoveCireData";
@@ -87,6 +88,8 @@ const CommandPalette = lazy(() => import("./CommandPalette"));
 const RunSheetView = lazy(() => import("./RunSheetView"));
 
 const RemoveCireData = lazy(() => import("./RemoveCireData"));
+
+const HELPER_MODULES: readonly Module[] = ["run-sheet"];
 
 const RECHECK_AFTER_MS = 60_000;
 
@@ -132,6 +135,7 @@ function WeddingDashboard(props: {
           weddingId={props.weddingId}
           wedding={props.wedding}
           onLeft={props.onLeft}
+          onModule={(module) => props.onModule(module)}
           askedForExport={props.module() === "settings" && props.sub() === "export"}
         />
       }
@@ -187,31 +191,42 @@ function RunSheetSeat(props: {
   weddingId: string;
   wedding: WeddingSummary;
   onLeft: () => void;
+  onModule: (module: Module) => void;
   askedForExport: boolean;
 }) {
   return (
     <WeddingCacheScope weddingId={props.weddingId}>
-      <div class="flex flex-col gap-6" data-testid="run-sheet-seat">
-        <header class="flex flex-col gap-4">
-          <h2 class="font-display text-text text-ui-lg leading-ui-none font-light">
-            {moduleDef("run-sheet").label}
-          </h2>
-          <hr class="gilt-rule opacity-60" />
-        </header>
-        <Show when={props.askedForExport}>
-          <OwnerOnlyNote />
-        </Show>
-        <LoadingBoundary fallback={<PanelLoading />}>
-          <RunSheetView
+      <div class="@container/shell" data-testid="run-sheet-seat">
+        <div class={BESIDE_RAIL}>
+          <ModuleSidebar
+            active="run-sheet"
+            only={HELPER_MODULES}
             weddingId={props.weddingId}
-            weddingName={props.wedding.displayName}
             weddingSlug={props.wedding.slug}
             tier={tierOf(props.wedding)}
-            callerRole={props.wedding.role}
-            canEdit={false}
+            canManage={false}
+            onSelect={(module) => {
+              if (props.askedForExport) props.onModule(module);
+            }}
           />
-        </LoadingBoundary>
-        <LeaveWedding weddingId={props.weddingId} onLeft={props.onLeft} />
+          <div class="relative flex min-w-0 flex-1 flex-col gap-6">
+            <h2 class="sr-only">{moduleDef("run-sheet").label}</h2>
+            <Show when={props.askedForExport}>
+              <OwnerOnlyNote />
+            </Show>
+            <LoadingBoundary fallback={<PanelLoading />}>
+              <RunSheetView
+                weddingId={props.weddingId}
+                weddingName={props.wedding.displayName}
+                weddingSlug={props.wedding.slug}
+                tier={tierOf(props.wedding)}
+                callerRole={props.wedding.role}
+                canEdit={false}
+              />
+            </LoadingBoundary>
+            <LeaveWedding weddingId={props.weddingId} onLeft={props.onLeft} />
+          </div>
+        </div>
       </div>
     </WeddingCacheScope>
   );
