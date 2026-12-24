@@ -1,6 +1,8 @@
 import { Portal, type JSX } from "@solidjs/web";
 import { type Accessor, createContext, createMemo, onCleanup, Show, useContext } from "solid-js";
 
+import { rootFontPx } from "../lib/root-font";
+
 /**
  * The module shell's view bar, as a view sees it.
  *
@@ -76,8 +78,6 @@ export function ViewBar(props: { slot: ViewBarSlot; children: JSX.Element }) {
   );
 }
 
-const REM_PX = 16;
-
 /**
  * Whether a view draws its narrow layout, from the width the module panel has.
  *
@@ -107,14 +107,12 @@ export function createCompact(minRem: () => number, alone: () => boolean): Compa
   const compact = createMemo<boolean>((was = false) => {
     const width = bar.panelWidth();
     if (width === null) return was;
-    const min = minRem() * REM_PX;
-    return was ? width < min + REM_PX : width < min;
+    const rem = rootFontPx();
+    const min = minRem() * rem;
+    return was ? width < min + rem : width < min;
   });
   return { compact, known: () => bar.panelWidth() !== null };
 }
-
-const rootRem = (): number =>
-  parseFloat(getComputedStyle(document.documentElement).fontSize) || REM_PX;
 
 /**
  * Whether the module panel is at least `rem` wide, in the reader's own rem.
@@ -124,7 +122,7 @@ const rootRem = (): number =>
  */
 export function createAtLeast(rem: number): Accessor<boolean> {
   const bar = useViewBar();
-  return createMemo(() => (bar?.panelWidth() ?? 0) >= rem * rootRem());
+  return createMemo(() => (bar?.panelWidth() ?? 0) >= rem * rootFontPx());
 }
 
 /** Whether a planning page has room for a side column beside its list. */

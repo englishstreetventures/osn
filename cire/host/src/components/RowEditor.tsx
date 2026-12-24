@@ -81,7 +81,7 @@ export default function RowEditor(props: RowEditorProps) {
           </Notice>
         )}
       </Show>
-      <div class="flex w-full items-center gap-2">
+      <div class="flex w-full items-center gap-2 max-[20rem]:flex-wrap">
         <Button
           type="submit"
           variant="primary"

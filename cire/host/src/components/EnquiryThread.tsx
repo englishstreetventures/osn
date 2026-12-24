@@ -108,7 +108,7 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
 
   return (
     <div class="flex flex-col gap-4">
-      <div class="flex items-center gap-3">
+      <div class="flex items-center gap-3 max-[20rem]:flex-wrap">
         <Button variant="link" type="button" onClick={props.onBack} aria-label="Back">
           ← Back
         </Button>

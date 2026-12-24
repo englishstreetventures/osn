@@ -129,7 +129,12 @@ segmented control in both portals is (host §7): one 28px track, a frosted
 highlight that glides on `--dur-slow`, its place on `--ease-glide` and its
 size on `--ease-out` (320ms on touch, 200ms at a desk; the owner's choice,
 host §4), sentence-case labels, the chosen one in readable gold at medium
-weight.
+weight. It scrolls sideways inside its place in the top bar when the two labels
+do not fit, as on a phone with its text at 200%, so the account menu stays on
+the screen. In a frame narrower than 20rem this portal follows the host's rules
+for enlarged text (host §5, The narrow frame): gutters of half a rem, rows that
+wrap, fields no wider than their column. An organisation's own strip of three
+views scrolls sideways there too.
 
 Nor is the strip an ARIA `tablist` (`semantics="current"`). The tab pattern promises a panel that is a
 sibling of the strip plus roving arrow-key focus, and neither is true — these

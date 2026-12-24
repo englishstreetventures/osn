@@ -223,11 +223,30 @@ function VisibilityReason(props: { visibility: SectionVisibility }) {
   );
 }
 
+const INSTANT = "Applies immediately";
+
 /** A small "applies immediately" marker for the controls that bypass the save
  *  bar (image upload/remove/crop, design selection) — the one visual cue that
- *  separates the two persistence models the builder mixes. */
+ *  separates the two persistence models the builder mixes. In a frame under
+ *  12rem its small caps are wider than the card, so it is set as a tag there. */
 export function InstantBadge() {
-  return <Chip variant="outline">Applies immediately</Chip>;
+  return (
+    <>
+      <Chip
+        variant="outline"
+        class="@max-[20rem]/frame:max-w-full @max-[20rem]/frame:whitespace-normal @max-[12rem]/frame:hidden"
+      >
+        {INSTANT}
+      </Chip>
+      <Chip
+        variant="outline"
+        treatment="tag"
+        class="hidden max-w-full @max-[12rem]/frame:inline-flex"
+      >
+        {INSTANT}
+      </Chip>
+    </>
+  );
 }
 
 /**
@@ -268,7 +287,7 @@ export function SectionCard(props: {
       role={props.tabPanel ? "tabpanel" : undefined}
       aria-labelledby={props.tabPanel ? `${props.id}-tab` : undefined}
       data-state={props.visibility?.state}
-      class="border-border flex flex-col gap-4 rounded-sm border p-4"
+      class="border-border flex flex-col gap-4 rounded-sm border p-4 @max-[24rem]/frame:min-w-0 @max-[12rem]/frame:p-2"
     >
       <legend class="px-2">
         <Eyebrow as="span" tone="muted">

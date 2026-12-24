@@ -335,7 +335,7 @@ export default function RecordReplyForm(props: RecordReplyFormProps) {
           )}
         </Show>
 
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 max-[20rem]:flex-wrap">
           <Button
             variant="primary"
             type="submit"

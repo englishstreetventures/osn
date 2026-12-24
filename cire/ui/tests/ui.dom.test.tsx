@@ -540,8 +540,8 @@ describe("Card", () => {
 
   it("a card with no options is the card every existing call site draws", () => {
     expect(cardClass()).toBe(
-      "base:flex base:flex-col base:gap-3 base:rounded-ui-lg base:border base:p-5 " +
-        "base:border-ui-hairline base:bg-ui-surface/30",
+      "base:flex base:flex-col base:gap-3 base:rounded-ui-lg base:border " +
+        "base:p-5 base:max-[20rem]:p-4 base:border-ui-hairline base:bg-ui-surface/30",
     );
     expect(cardClass({ padding: "md", fill: "wash", tone: "default" })).toBe(cardClass());
   });

@@ -89,12 +89,19 @@ describe("InviteBuilder save bar height", () => {
       this: Element,
     ) {
       const h =
-        this.classList.contains("sticky") && this.classList.contains("bottom-0") ? barHeight : 0;
+        this.classList.contains("sticky") && this.classList.contains("bottom-(--foot-h)")
+          ? barHeight
+          : 0;
       return { height: h, width: 0, top: 0, left: 0, right: 0, bottom: h, x: 0, y: 0 } as DOMRect;
     });
     authFetchMock.mockImplementation(async () => json(CUSTOMISATION));
+    const stuck = document.createElement("style");
+    stuck.dataset["stuck"] = "";
+    stuck.textContent = ".sticky { position: sticky; }";
+    document.head.append(stuck);
   });
   afterEach(() => {
+    document.head.querySelector("[data-stuck]")?.remove();
     cleanup();
     resetOrganiserMocks();
     vi.unstubAllGlobals();

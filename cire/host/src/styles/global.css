@@ -348,6 +348,20 @@
   bottom: var(--foot-h);
 }
 
+/* With text enlarged on a phone a toast's action takes a line of its own, so
+   the message has the row and breaks between words. */
+@media (width < 20rem) {
+  :root .ui-toast {
+    flex-wrap: wrap;
+  }
+  :root .ui-toast__message {
+    flex: 1 1 calc(100% - 3rem);
+  }
+  :root .ui-toast__action {
+    margin-left: 0;
+  }
+}
+
 @container frame (min-width: 42rem) {
   .chrome-scope {
     --chrome-h: calc(4rem + 1px);
@@ -662,7 +676,7 @@
 
 @layer base {
   html {
-    font-size: 16px;
+    font-size: 100%;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     /* `clip`, never `hidden`: `hidden` on the root turns the document into a
@@ -752,6 +766,29 @@
 }
 
 @layer base {
+  /* A field asks for its column's width at most: a native select or file input
+     is otherwise as wide as its longest words, and a fieldset as its content. */
+  @media (width < 20rem) {
+    input,
+    select,
+    textarea {
+      max-width: 100%;
+    }
+
+    fieldset {
+      min-width: 0;
+    }
+
+    /* The boxes a field sits in: its own, and the label's round that. */
+    :where(div, label, span):has(> :is(input, select)),
+    :where(div, label, span):has(> span > select) {
+      min-width: 0;
+      max-width: 100%;
+    }
+  }
+}
+
+@layer base {
   @media (prefers-reduced-motion: reduce) {
     /* A `Modal` panel keeps its own reduced-motion fade, which moves nothing. */
     *:not(.ui-modal),
@@ -806,6 +843,10 @@
   max-width: var(--page-max, 100rem);
   margin-inline: auto;
   padding-inline: clamp(1.25rem, 3cqi, 3.5rem);
+
+  @media (width < 20rem) {
+    padding-inline: 0.5rem;
+  }
 }
 
 /**
@@ -1709,6 +1750,10 @@
     inset-inline-start: calc(var(--rs-pad) + var(--rs-time) + var(--rs-gap) / 2 - 0.5px);
     inline-size: 1px;
     background: var(--gold-dim);
+
+    @media (width < 20rem) {
+      display: none;
+    }
   }
 }
 
@@ -1725,6 +1770,10 @@
   @container run-sheet (min-width: 36rem) {
     grid-template-columns: var(--rs-time) minmax(0, 1fr) auto;
   }
+
+  @media (width < 20rem) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @utility run-sheet-mark {
@@ -1739,6 +1788,10 @@
   inset-block-start: calc(0.75rem + 0.5lh - 5px);
   inline-size: 10px;
   block-size: 10px;
+
+  @media (width < 20rem) {
+    display: none;
+  }
 }
 
 /* An event's band: a card's hairline, which the row's padding and marker
@@ -1755,6 +1808,10 @@
   @container run-sheet (min-width: 36rem) {
     grid-column: 3;
     grid-row: 1;
+  }
+
+  @media (width < 20rem) {
+    grid-column: 1;
   }
 }
 

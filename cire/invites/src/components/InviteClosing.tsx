@@ -42,7 +42,7 @@ export function bandMaxWidth(aspect: number): string {
 const BAND_WIDTH_VAR = "--invite-band-width";
 
 /**
- * The band's cap above `2xl` (1536px), keyed by the content-cap token the pack
+ * The band's cap above `2xl` (96rem), keyed by the content-cap token the pack
  * measures its events column with — so a change to the column moves the band
  * with it rather than leaving a third copy of the number behind.
  *
@@ -68,11 +68,11 @@ export const BAND_CAP_PX = {
   "column-2xl": "960px",
 } as const satisfies Record<BandCap, string>;
 
-const BAND_CAP_MIN_WIDTH = "1536px";
+const BAND_CAP_MIN_WIDTH = "96rem";
 
 /**
  * How long the band takes to settle into or out of its cap. Only a live resize
- * across 1536px ever plays it; a guest who loads at a wide width sees the
+ * across 96rem ever plays it; a guest who loads at a wide width sees the
  * capped band already in place. Slower than `--dur-slow`, which is sized for
  * controls and panels, so it keeps its own time, scaled like every cire
  * duration. The global `prefers-reduced-motion` clamp in `src/styles/global.css`
@@ -102,7 +102,7 @@ interface InviteClosingProps {
   /** cire-api origin the image path is resolved against. */
   apiUrl: string;
   /**
-   * The pack's events-column width, which the band is capped to above 1536px.
+   * The pack's events-column width, which the band is capped to above 96rem.
    * Omitted ⇒ the band runs edge to edge at every width.
    */
   bandCap?: BandCap;
@@ -145,7 +145,7 @@ interface InviteClosingProps {
  * carries no horizontal padding of its own; the note's block does, because the
  * band has to reach past it.
  *
- * Above 1536px the band stops growing and centres on its pack's events column
+ * Above 96rem the band stops growing and centres on its pack's events column
  * ({@link InviteClosingProps.bandCap}): edge to edge on a 2560px display makes
  * the sign-off several times larger than the event cards it closes, which reads
  * as a banner rather than as the couple's last word. Below that width it is

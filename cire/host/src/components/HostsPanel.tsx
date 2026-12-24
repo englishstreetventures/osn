@@ -833,7 +833,7 @@ export default function HostsPanel(props: HostsPanelProps) {
           <Field label="OSN handle" errors={addErrors()}>
             {(field) => (
               <div class="flex flex-wrap items-center gap-3">
-                <div class="relative min-w-48 flex-1">
+                <div class="relative min-w-48 flex-1 max-[20rem]:min-w-[min(100%,12rem)]">
                   <ProfileHandleInput
                     {...field}
                     size="form"

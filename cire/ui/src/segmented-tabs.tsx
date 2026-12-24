@@ -68,7 +68,8 @@ import { createSlidingPill } from "./lib/sliding-pill";
  * one the arrows reach, are scrolled into the strip, never the page.
  *
  * `class` is for the strip's place in its row only: `shrink-0`, `mr-auto`,
- * `max-w-full`, `min-w-0`.
+ * `max-w-full`, `min-w-0`, and with `scroll`, `flex`, where the strip's line box
+ * would otherwise set the row's height.
  */
 
 export interface SegmentedItem<V extends string = string> {
@@ -108,7 +109,7 @@ const CLIP =
 const GLASS = `base:absolute base:top-0 base:left-0 base:rounded-ui-pill ${GLASS_FILL}`;
 
 const ITEM =
-  "base:relative base:inline-flex base:h-5.5 base:shrink-0 base:cursor-pointer base:items-center base:gap-1.5 base:rounded-ui-pill base:px-3 " +
+  "base:relative base:inline-flex base:h-5.5 base:shrink-0 base:cursor-pointer base:items-center base:gap-1.5 base:rounded-ui-pill base:px-3 base:max-[20rem]:px-2 " +
   "base:font-ui-body base:text-ui-xs base:font-normal base:tracking-ui-normal base:leading-none base:whitespace-nowrap base:text-ui-ink-secondary base:outline-none " +
   "base:transition-[color,background-color] base:duration-[var(--dur-fast,var(--ui-dur-fast))] base:ease-[var(--ease-out,var(--ui-ease-out))] base:motion-reduce:transition-none " +
   "base:data-[chosen]:duration-[var(--dur-base,var(--ui-dur-base))] base:data-[chosen]:ease-[var(--ease-in-out,var(--ui-ease-in-out))] " +

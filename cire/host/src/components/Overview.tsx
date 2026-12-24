@@ -225,7 +225,7 @@ function overviewParts(props: Pick<OverviewProps, "canManage" | "onNavigate">) {
                         >
                           <ModuleIcon icon={moduleDef(AGENDA_MODULE[item.kind]).icon} />
                           <span class="flex min-w-0 grow flex-wrap gap-x-3 gap-y-1">
-                            <span class="min-w-32 grow basis-0">
+                            <span class="min-w-32 grow basis-0 max-[20rem]:min-w-[min(100%,8rem)]">
                               <span
                                 dir="auto"
                                 class="text-text text-ui-base leading-ui-snug line-clamp-2 text-left wrap-anywhere"

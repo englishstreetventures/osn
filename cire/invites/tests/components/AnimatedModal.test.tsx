@@ -149,8 +149,8 @@ describe("AnimatedModal", () => {
 
     expect(scroller.firstElementChild).toBe(bar);
     expect(bar.contains(title)).toBe(true);
-    expect(action.parentElement).toBe(bar);
-    expect(action.nextElementSibling).toBe(close);
+    expect(action.parentElement!.parentElement).toBe(bar);
+    expect(action.parentElement!.nextElementSibling).toBe(close);
     expect(title.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(bar.className.split(/\s+/)).toEqual(expect.arrayContaining(["sticky", "top-0", "z-10"]));
     expect(scroller.className).not.toMatch(/(^|\s)pt-(8|16)(\s|$)/);

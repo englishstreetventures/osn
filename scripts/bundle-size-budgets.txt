@@ -110,7 +110,11 @@
 # root of the invite page, the timer that fills it and the toast for a save that ends after its sheet has closed
 # join the shared code. Shared: the branch measured 239314 B, less
 # 300 B a frame, plus 500 B. Main at 94036f48a measured 239109 B in this worktree.
-cire/invites   worker  238914 15900   # measured shared 239314, atelier 14454, gala 13974, classic 13790
+# cire/invites is then raised by 236 B for text that follows the browser's own size (2026-12-25): the classes for a
+# window under 20rem in the shared pages and sheets. It adds no dependency. Shared: the branch measured 239550 B, less
+# 300 B a frame, plus 500 B. 220 B is that branch's own: its base, main at dad60aa1b, measured 239330 B on this
+# machine. Each frame is 42 to 48 B under the reading above: a heading's size, weight and slant are one class.
+cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, gala 13926, classic 13744
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
@@ -336,7 +340,11 @@ cire/invites   worker  238914 15900   # measured shared 239314, atelier 14454, g
 # groups, the filter by person, the months ahead and a task's details beside the list, less the buckets, the drag
 # handles, the assign popover and the notes popover. It adds no dependency. Measured against main at 9eba92a49.
 # The threshold is the measured total on main at 3a936ac5d, which takes in 487 B main had gained since the line above.
-cire/host      static  730506   # measured 730506
+# cire/host is then raised by 5021 B for text that follows the browser's own size (2026-12-25): the classes for a window
+# under 20rem across the portal, Search in the phone's More menu, and breakpoints and height guesses measured from the
+# root's size. It adds no dependency. 3655 B is that branch's own: its base, main at 5d624f40c, measured 731872 B on
+# this machine. The threshold is the measured total.
+cire/host      static  735527   # measured 735527
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -386,7 +394,10 @@ cire/host      static  730506   # measured 730506
 # cire/vendor is then raised by 1139 B for the same details (englishstreetventures/osn#3024, 2026-12-24): the box on
 # an enquiry, the line in the inbox row, and the module that words them. It adds no dependency. Its base, main at
 # 152100791, measured the line above on this machine. The threshold is the measured total.
-cire/vendor    static  219976   # measured 219976
+# cire/vendor is then set 949 B lower, with text that follows the browser's own size (2026-12-25): the classes for a
+# window under 20rem in the bar, the rows, the Button and the Card add 618 B and no dependency, and its base, main at
+# 5d624f40c, measured 218409 B on this machine. The threshold is the measured total.
+cire/vendor    static  219027   # measured 219027
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
@@ -418,7 +429,10 @@ cire/vendor    static  219976   # measured 219976
 # cire/landing is then raised by 80 B for the same details (englishstreetventures/osn#3024, 2026-12-24): it draws none
 # of them, but its stylesheet scans @cire/ui, whose box brings new classes. Its base, main at 152100791, measured the
 # line above on this machine. The threshold is the measured total.
-cire/landing   static  75364    # measured 75364
+# cire/landing is then set 208 B lower, with the same change (2026-12-25): the demo's classes, the journey's wrapped
+# tabs and tally, and @cire/ui's narrow Button, whose classes its stylesheet scans, add 642 B, and its base, main at
+# 5d624f40c, measured 74514 B on this machine. The threshold is the measured total.
+cire/landing   static  75156    # measured 75156
 # musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
 # client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
 # +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.

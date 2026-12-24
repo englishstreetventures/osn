@@ -44,7 +44,7 @@ export function DeviceToggle(props: {
   );
   return (
     // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: its border and padding would change the layout; this only names the buttons as a set
-    <span class="flex gap-1.5" role="group" aria-label="Preview device">
+    <span class="flex gap-1.5 max-[20rem]:flex-wrap" role="group" aria-label="Preview device">
       {option("desktop", "Desktop")}
       {option("phone", "Phone")}
     </span>
@@ -191,7 +191,7 @@ export function HeroPreview(props: {
     device() === "phone" ? (props.cropMobile ?? props.crop ?? null) : (props.crop ?? null);
   return (
     <div class="flex flex-col gap-2 @4xl/builder:hidden">
-      <span class="flex items-center justify-between gap-2">
+      <span class="flex items-center justify-between gap-2 max-[20rem]:flex-wrap">
         <span class="font-body text-text-muted text-ui-sm">Live preview</span>
         <Show when={props.imageUrl}>
           <DeviceToggle value={device()} onChange={setDevice} />

@@ -170,7 +170,7 @@
     /* The fixed masthead is 4.25rem tall: an in-page link or a focused
        control scrolled into view lands below it, not under it. */
     scroll-padding-top: 5rem;
-    font-size: 16px;
+    font-size: 100%;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     scroll-behavior: smooth;
@@ -338,6 +338,12 @@
       background-color var(--dur-fast) var(--ease-out),
       border-color var(--dur-fast) var(--ease-out),
       transform var(--dur-fast) var(--ease-out);
+  }
+  @media (max-width: 15rem) {
+    .cta-primary,
+    .cta-ghost {
+      padding-inline: 1rem;
+    }
   }
   .cta-primary {
     background: var(--color-gold);

@@ -190,12 +190,12 @@ export default function InviteHeader(props: InviteHeaderProps) {
                 fallback={
                   <HeroFallbackTitle
                     align="end"
-                    class="font-display text-gold leading-ui-none max-w-full pb-1 text-left text-[calc(clamp(2.75rem,9vw,6.5rem)*var(--invite-heading-scale,1))] [font-weight:var(--invite-heading-weight,300)] break-words [font-style:var(--invite-heading-style,normal)] select-none"
+                    class="font-display text-gold leading-ui-none invite-heading-[clamp(2.75rem,9vw,6.5rem)] max-w-full pb-1 text-left break-words select-none"
                   />
                 }
               >
                 {(title) => (
-                  <span class="font-display text-gold leading-ui-none max-w-full pb-1 text-left text-[calc(clamp(2.75rem,9vw,6.5rem)*var(--invite-heading-scale,1))] [font-weight:var(--invite-heading-weight,300)] break-words [font-style:var(--invite-heading-style,normal)] select-none">
+                  <span class="font-display text-gold leading-ui-none invite-heading-[clamp(2.75rem,9vw,6.5rem)] max-w-full pb-1 text-left break-words select-none">
                     {title()}
                   </span>
                 )}
@@ -218,7 +218,7 @@ export default function InviteHeader(props: InviteHeaderProps) {
 
       <Show when={showStory()}>
         <section
-          class="border-border border-y px-6 py-16 md:px-10 md:py-24"
+          class="border-border border-y px-6 py-16 max-[20rem]:px-4 md:px-10 md:py-24"
           style={{ ...filterThemeVars(storyVars()), ...SECTION_SURFACE }}
         >
           <div
@@ -236,7 +236,7 @@ export default function InviteHeader(props: InviteHeaderProps) {
                       <img
                         src={url()}
                         srcset={buildSrcSet(url(), ["thumb", "card"])}
-                        sizes="(min-width: 768px) 480px, 100vw"
+                        sizes="(min-width: 48rem) 480px, 100vw"
                         alt=""
                         loading="lazy"
                         decoding="async"
@@ -263,7 +263,7 @@ export default function InviteHeader(props: InviteHeaderProps) {
             </Show>
             <div class="md:col-span-12 md:self-center group-data-[has-image=true]/story:md:col-span-6 group-data-[has-image=true]/story:md:col-start-7">
               <Eyebrow class="mb-3">{story()?.eyebrow ?? "Our Story"}</Eyebrow>
-              <h2 class="font-display text-text leading-ui-none mb-5 text-[calc(clamp(2rem,5vw,3rem)*var(--invite-heading-scale,1))] [font-weight:var(--invite-heading-weight,300)] [font-style:var(--invite-heading-style,normal)]">
+              <h2 class="font-display text-text leading-ui-none invite-heading-[clamp(2rem,5vw,3rem)] mb-5">
                 {story()?.heading ?? "How It All Began"}
               </h2>
               <div class="max-w-column-md">

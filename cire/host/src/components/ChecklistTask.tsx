@@ -32,7 +32,7 @@ import type { Holder } from "./TaskHolders";
 
 const MAX_TITLE_CHARS = 200;
 const DATES = "flex flex-wrap items-start gap-3";
-const DATE = "w-39 shrink-0";
+const DATE = "w-39 max-w-full shrink-0";
 const LABEL = "text-text-muted text-ui-xs tracking-ui-wider uppercase";
 
 function titleRefusal(title: string, blank: string): string | null {

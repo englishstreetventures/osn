@@ -309,8 +309,8 @@ export default function BillingPanel(props: {
 
   return (
     <Card>
-      <div class="flex items-start justify-between gap-4">
-        <h2 class="font-display text-text text-ui-lg leading-ui-tight min-w-0 font-light">
+      <div class="flex items-start justify-between gap-4 max-[20rem]:flex-wrap">
+        <h2 class="font-display text-text text-ui-lg leading-ui-tight min-w-0 font-light max-[20rem]:basis-full max-[20rem]:wrap-anywhere">
           {props.orgName}
         </h2>
         <Show when={!confirming() && state()}>

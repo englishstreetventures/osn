@@ -51,6 +51,8 @@ export interface PageRoutes {
   tasks?: Body;
   /** `GET …/vendors`, which the shell reads for the rail's count on Crimson. */
   vendors?: Body;
+  /** `GET …/budget`. Left out, a budget that holds nothing. */
+  budget?: Body;
 }
 
 const json = (body: unknown) =>
@@ -85,7 +87,7 @@ export function routeFetch(authFetch: Mock, routes: PageRoutes): void {
     if (path.endsWith("/changes/head")) return json({ revision: routes.head ?? "rev_1" });
     if (path.endsWith("/tasks")) return answer(routes.tasks ?? { tasks: [] });
     if (path.endsWith("/vendors")) return answer(routes.vendors ?? { vendors: [] });
-    if (path.endsWith("/budget")) return json(NO_BUDGET);
+    if (path.endsWith("/budget")) return answer(routes.budget ?? NO_BUDGET);
     return json({});
   });
 }
@@ -97,6 +99,8 @@ export interface PageOptions {
   canManage?: boolean;
   pageEvent?: string;
   onPageEvent?: (eventId: string) => void;
+  /** Opens the search palette, from the top bar and the phone's More menu. */
+  onSearch?: () => void;
 }
 
 const WEDDING: WeddingSummary = {
@@ -149,7 +153,7 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
           onSecurity={() => {}}
           onRemoveData={() => {}}
           onSignOut={() => {}}
-          onOpenPalette={() => {}}
+          onOpenPalette={() => opts.onSearch?.()}
         />
         <main class="page-frame @container/page flex flex-col gap-8 py-8 @2xl/frame:py-10">
           <ModuleShell
@@ -166,6 +170,7 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
               setSub(nextSub ?? "");
             }}
             onSub={setSub}
+            onSearch={() => opts.onSearch?.()}
             pageEvent={pageEvent()}
             onPageEvent={(id) => {
               setPageEvent(id);
