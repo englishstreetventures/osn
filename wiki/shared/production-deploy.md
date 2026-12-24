@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -2470,7 +2470,7 @@ which writes every API Worker's origin and every non-off site's
 |---|---|---|---|
 | osn-api | `https://id.musubi.social/health`, `/.well-known/jwks.json` and `/health/coordination` | the same paths | 200 `{"status":"ok"}`; 200 with an ES256 key on P-256; 200 `{"ok":true}`, a write, read and remove through the coordination store ([[coordination-store#The health probe]]). The last answers only the `INTERNAL_SERVICE_SECRET` bearer, which the check sends to no other osn-api path here, from the job's Environment |
 | cire-api | `https://api.cireweddings.com/api/auth/session` | the same path | 200 `{"signedIn":false}`. cire-api has no health route — its root and `/health` answer 404 |
-| cire-invites | `https://invite.cireweddings.com/` and `/smoke-check-no-such-wedding` | the same paths, the redirect judged against `SMOKE_MARKETING_ORIGIN` | a redirect to the marketing site; a rendered page, 404 or 200 — so a broken design import fails it, and cire-api being down does not. The guest site has no health route: a page named `health` would shadow a wedding of that slug |
+| cire-invites | `https://invite.cireweddings.com/`, `/smoke-check-no-such-wedding`, `/robots.txt` and `/favicon.ico` | the same paths, the redirect judged against `SMOKE_MARKETING_ORIGIN` | a redirect to the marketing site; a rendered page, 404 or 200 — so a broken design import fails it, and cire-api being down does not; 200 `text/plain` with a `User-agent: *` line and no `Disallow:` with a value; 200 with an `image/*` type. The guest site has no health route: a page named `health` would shadow a wedding of that slug |
 | cire billing | `POST https://billing.cireweddings.com/webhook` with the body `{}` and no signature | the same | 400 `{"outcome":"invalid_signature"}`: the Worker holds its secrets and database. It reads no D1 row and calls no Stripe API, so it passes on a test-mode key as on a live one; 503 means a secret, the database or the return origins are missing ([[billing-worker#The public route]]) |
 | zap-api | `https://zap.cireweddings.com/health` | the same path | 200 `{"status":"ok"}` |
 | cire host | `https://host.cireweddings.com/` and `/vendors/enquiries/smoke-check` | the same paths | 200 HTML for both: the second is the path cire-api's enquiry emails link, which the single-page fallback serves. |
@@ -2486,6 +2486,14 @@ The dev browser hosts sit behind Cloudflare Access ([[dev-environment]] §5). Th
 sends the service token (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`) to those
 hosts, on every probe but the last row's, when both are set, and probes without it
 otherwise. The last row's probe, asked once each round, proves Access guards the host.
+
+The guest site's `/robots.txt` and `/favicon.ico` are static files in
+`cire/invites/public/`, which the asset layer serves before the Worker runs. The Worker
+answers either path with an HTML page, so these two probes fail when a deploy stops
+serving the files. They are judged as every other probe is, rollback included: a version
+holds its static assets, so restoring the earlier one restores its files. Cloudflare's
+managed `robots.txt`, a zone setting, can put `Disallow: /` rules for AI crawlers ahead of
+the file; while it does, the `/robots.txt` probe fails every release that probes it.
 
 How it decides:
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { productionHostOutputs } from "../../shared/infra/src/production-sites";
@@ -91,6 +91,19 @@ describe("the guest site", () => {
       .probes({ origin: productionOrigin("cire_invites"), marketing })
       .find((p) => p.expects.kind === "redirect");
     expect(redirect?.expects).toEqual({ kind: "redirect", to: marketing });
+  });
+
+  test.each([
+    ["production", productionTarget("cire_invites")],
+    ["dev", devTarget("cire_invites")],
+  ] as const)("%s probes the robots.txt and favicon.ico the build's public/ holds", (_, target) => {
+    const origin = productionOrigin("cire_invites");
+    const probes = target?.probes({ origin, marketing: productionOrigin("cire_landing") });
+    expect(probes).toContainEqual({ url: `${origin}/robots.txt`, expects: { kind: "robots" } });
+    expect(probes).toContainEqual({ url: `${origin}/favicon.ico`, expects: { kind: "image" } });
+    for (const file of ["robots.txt", "favicon.ico"]) {
+      expect(existsSync(join(root, "cire/invites/public", file))).toBe(true);
+    }
   });
 
   test.each([

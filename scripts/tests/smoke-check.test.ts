@@ -55,6 +55,20 @@ const html = (status: number) =>
   });
 const redirect = (location: string, status = 302) =>
   new Response(null, { status, headers: { location } });
+const COMMITTED_ROBOTS = readFileSync(
+  join(import.meta.dir, "../../cire/invites/public/robots.txt"),
+  "utf8",
+);
+const robotsTxt = () =>
+  new Response(COMMITTED_ROBOTS, { headers: { "content-type": "text/plain; charset=utf-8" } });
+const icon = () =>
+  new Response(new Uint8Array([0, 0, 1, 0]), {
+    headers: { "content-type": "image/vnd.microsoft.icon" },
+  });
+const guestFiles = (origin: string): Record<string, Answer> => ({
+  [`${origin}/robots.txt`]: robotsTxt,
+  [`${origin}/favicon.ico`]: icon,
+});
 
 const HEALTHY = () => json({ status: "ok", service: "osn-api" });
 const MISCONFIGURED = () =>
@@ -264,6 +278,109 @@ describe("judge: a static JSON file", () => {
         kind: "wrong",
       });
     }
+  });
+});
+
+describe("judge: the guest site's robots.txt", () => {
+  const file = probe("https://invite.cireweddings.com/robots.txt", { kind: "robots" });
+  const answer = (body: string, type = "text/plain", status = 200) =>
+    judge(file, new Response(body, { status, headers: { "content-type": type } }), body, false);
+  const ALLOW = "User-agent: *\nAllow: /\n";
+
+  test.each([
+    ["the committed file", COMMITTED_ROBOTS, "text/plain"],
+    ["a charset", ALLOW, "text/plain; charset=utf-8"],
+    ["an upper-case media type", ALLOW, "Text/Plain;Charset=UTF-8"],
+    [
+      "field names in another case, spaced, with CRLF",
+      "USER-AGENT : *\r\nallow:/\r\n",
+      "text/plain",
+    ],
+    ["a byte order mark", `\uFEFF${ALLOW}`, "text/plain"],
+    ["an empty Disallow", "User-agent: *\nDisallow:\n", "text/plain"],
+    ["an empty Disallow with a comment", "User-agent: *\nDisallow: # none\n", "text/plain"],
+    ["a commented-out Disallow", `${ALLOW}# Disallow: /\n`, "text/plain"],
+    ["a comment after the agent", "User-agent: * # everyone\nAllow: /\n", "text/plain"],
+  ])("passes %s", (_, body, type) => {
+    expect(answer(body, type)).toEqual({ kind: "pass" });
+  });
+
+  test.each([
+    [
+      "an HTML page",
+      "<!doctype html><title>Invitation not found</title>",
+      "text/html; charset=utf-8",
+      404,
+    ],
+    ["a 200 HTML page holding the lines", ALLOW, "text/html", 200],
+    ["another media type", ALLOW, "application/octet-stream", 200],
+    ["a media type that only starts as text/plain", ALLOW, "text/plaintext", 200],
+    ["a 404", ALLOW, "text/plain", 404],
+    ["no User-agent: * line", "User-agent: Googlebot\nAllow: /\n", "text/plain", 200],
+    ["an empty body", "", "text/plain", 200],
+    ["a commented-out User-agent", "# User-agent: *\n", "text/plain", 200],
+    ["a Disallow of everything", "User-agent: *\nDisallow: /\n", "text/plain", 200],
+    ["a Disallow of one path", `${ALLOW}disallow : /privacy # why\r\n`, "text/plain", 200],
+    [
+      "a Disallow for another agent",
+      `${ALLOW}User-agent: GPTBot\nDISALLOW: /\n`,
+      "text/plain",
+      200,
+    ],
+  ])("fails %s", (_, body, type, status) => {
+    expect(answer(body, type, status).kind).toBe("wrong");
+  });
+
+  test("the reason says what came back", () => {
+    const page = answer("<!doctype html><title>Invitation not found</title>", "text/html", 404);
+    expect(page).toEqual({
+      kind: "wrong",
+      reason: expect.stringContaining("answered 404 text/html"),
+    });
+    expect(page).toEqual({
+      kind: "wrong",
+      reason: expect.stringContaining("Invitation not found"),
+    });
+    expect(answer("User-agent: *\nDisallow: /\n")).toEqual({
+      kind: "wrong",
+      reason: expect.stringContaining("Disallow: /"),
+    });
+  });
+});
+
+describe("judge: the guest site's favicon", () => {
+  const file = probe("https://invite.cireweddings.com/favicon.ico", { kind: "image" });
+  const answer = (status: number, type?: string) =>
+    judge(
+      file,
+      new Response(new Uint8Array([0]), {
+        status,
+        headers: type === undefined ? {} : { "content-type": type },
+      }),
+      "\u0000",
+      false,
+    );
+
+  test.each(["image/vnd.microsoft.icon", "image/x-icon", "image/png", "IMAGE/X-Icon; q=1"])(
+    "passes a 200 %s",
+    (type) => {
+      expect(answer(200, type)).toEqual({ kind: "pass" });
+    },
+  );
+
+  test.each([
+    [404, "text/html; charset=utf-8"],
+    [200, "text/html; charset=utf-8"],
+    [200, "application/octet-stream"],
+    [200, "text/plain; x=image/png"],
+    [200, "image/"],
+    [200, undefined],
+    [404, "image/x-icon"],
+  ] as const)("fails a %i %s, saying what came back", (status, type) => {
+    expect(answer(status, type)).toEqual({
+      kind: "wrong",
+      reason: expect.stringContaining(`answered ${status} ${type ?? "with no content type"}`),
+    });
   });
 });
 
@@ -705,11 +822,46 @@ describe("a broken deploy", () => {
     const invites = await smoke(["cire_invites", "production"], {
       "https://invite.cireweddings.com/": html(500),
       "https://invite.cireweddings.com/smoke-check-no-such-wedding": html(500),
+      ...guestFiles("https://invite.cireweddings.com"),
     });
     expect(invites.code).toBe(1);
     expect(invites.posts).toHaveLength(1);
     expect(invites.apiCalls.every((c) => c.url === deploymentsUrl("cire-invites"))).toBe(true);
   });
+
+  test.each([
+    ["/robots.txt", "production"],
+    ["/favicon.ico", "production"],
+    ["/robots.txt", "dev"],
+  ] as const)(
+    "the guest site answering %s with a page on %s fails the check, naming it, and rolls back",
+    async (path, tier) => {
+      const origin = tier === "dev" ? INVITES_DEV : "https://invite.cireweddings.com";
+      const marketing = tier === "dev" ? CIRE_LANDING_DEV : "https://cireweddings.com";
+      const answers: Record<string, Answer> = {
+        [`${origin}/`]: () => redirect(`${marketing}/`),
+        [`${origin}/smoke-check-no-such-wedding`]: () => html(404),
+        ...guestFiles(origin),
+        [`${origin}${path}`]: () => html(404),
+      };
+      if (tier === "dev") {
+        answers[`${origin}/`] = (_, init) =>
+          new Headers(init?.headers).has("cf-access-client-id")
+            ? redirect(`${marketing}/`)
+            : redirect("https://wispy-sun-215a.cloudflareaccess.com/cdn-cgi/access/login/x");
+      }
+      const result = await smoke(
+        ["cire_invites", tier],
+        answers,
+        tier === "dev"
+          ? { env: INVITES_ENV({ CF_ACCESS_CLIENT_ID: "id.access", CF_ACCESS_CLIENT_SECRET: "s" }) }
+          : {},
+      );
+      expect(result.code).toBe(1);
+      expect(result.output).toContain(`::error::${origin}${path}: answered 404 text/html`);
+      expect(result.posts).toHaveLength(1);
+    },
+  );
 
   test("rolls back osn-api's dev Worker on dev, and reports the restored version healthy", async () => {
     const rounds = 7;
@@ -1065,6 +1217,8 @@ describe("a failure the Worker did not cause", () => {
       {
         [`${INVITES_DEV}/`]: login,
         [`${INVITES_DEV}/smoke-check-no-such-wedding`]: login,
+        [`${INVITES_DEV}/robots.txt`]: login,
+        [`${INVITES_DEV}/favicon.ico`]: login,
       },
       { env: INVITES_ENV({ CF_ACCESS_CLIENT_ID: "id.access", CF_ACCESS_CLIENT_SECRET: "s3cret" }) },
     );
@@ -1116,6 +1270,8 @@ describe("a dev site behind Cloudflare Access", () => {
   const invites = (root: Answer): Record<string, Answer> => ({
     [`${INVITES_DEV}/`]: root,
     [`${INVITES_DEV}/smoke-check-no-such-wedding`]: guarded(() => html(404)),
+    [`${INVITES_DEV}/robots.txt`]: guarded(robotsTxt),
+    [`${INVITES_DEV}/favicon.ico`]: guarded(icon),
   });
   const workerRoot = () => redirect(`${CIRE_LANDING_DEV}/`);
 
@@ -1131,6 +1287,8 @@ describe("a dev site behind Cloudflare Access", () => {
         {
           [`${INVITES_DEV}/`]: login,
           [`${INVITES_DEV}/smoke-check-no-such-wedding`]: login,
+          [`${INVITES_DEV}/robots.txt`]: login,
+          [`${INVITES_DEV}/favicon.ico`]: login,
         },
         { env: INVITES_ENV(env) },
       );
@@ -1160,7 +1318,7 @@ describe("a dev site behind Cloudflare Access", () => {
       expect(call.init?.redirect).toBe("manual");
     }
     const tokened = result.calls.filter((call) => hasToken(call.init));
-    expect(tokened).toHaveLength(4);
+    expect(tokened).toHaveLength(8);
     for (const call of tokened) {
       const headers = new Headers(call.init?.headers);
       expect(headers.get("cf-access-client-id")).toBe("id.access");
@@ -1201,6 +1359,7 @@ describe("a dev site behind Cloudflare Access", () => {
         [`${INVITES_DEV}/`]: workerRoot,
         [`${INVITES_DEV}/smoke-check-no-such-wedding`]: (call) =>
           call <= 7 ? html(500) : html(404),
+        ...guestFiles(INVITES_DEV),
       },
       { env: INVITES_ENV(TOKEN_ENV) },
     );
@@ -1249,6 +1408,8 @@ describe("a dev site behind Cloudflare Access", () => {
         {
           [`${INVITES_DEV}/`]: refused,
           [`${INVITES_DEV}/smoke-check-no-such-wedding`]: refused,
+          [`${INVITES_DEV}/robots.txt`]: refused,
+          [`${INVITES_DEV}/favicon.ico`]: refused,
         },
         { env: INVITES_ENV(TOKEN_ENV) },
       );

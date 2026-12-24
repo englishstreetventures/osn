@@ -21,6 +21,8 @@ export type Expectation =
   | { readonly kind: "html" }
   | { readonly kind: "jsonObject" }
   | { readonly kind: "jsonFile" }
+  | { readonly kind: "robots" }
+  | { readonly kind: "image" }
   | { readonly kind: "access" };
 
 export interface Probe {
@@ -104,6 +106,8 @@ const cireSession = (origin: string): Probe => ({
 const guestSite = (origin: string, marketing: string): readonly Probe[] => [
   { url: `${origin}/`, expects: { kind: "redirect", to: marketing } },
   { url: `${origin}/smoke-check-no-such-wedding`, expects: { kind: "page" } },
+  { url: `${origin}/robots.txt`, expects: { kind: "robots" } },
+  { url: `${origin}/favicon.ico`, expects: { kind: "image" } },
 ];
 
 const unsignedWebhook = (origin: string): Probe => ({
@@ -375,6 +379,15 @@ function isJsonObject(body: string): boolean {
   }
 }
 
+const mediaTypeOf = (contentType: string) => (contentType.split(";")[0] ?? "").trim().toLowerCase();
+
+function robotsLines(body: string): readonly { readonly field: string; readonly value: string }[] {
+  return body.split(/\r\n|\r|\n/).map((line) => {
+    const [field = "", ...rest] = (line.split("#")[0] ?? "").split(":");
+    return { field: field.trim().toLowerCase(), value: rest.join(":").trim() };
+  });
+}
+
 interface Jwk {
   readonly kty: string;
   readonly crv: string;
@@ -517,6 +530,34 @@ export function judge(probe: Probe, response: Response, body: string, access: bo
         : {
             kind: "wrong",
             reason: `answered ${status} ${oneLine(type, 80) || "with no content type"}, expected 200 application/json holding a JSON object`,
+          };
+    }
+    case "robots": {
+      const type = response.headers.get("content-type") ?? "";
+      const lines = robotsLines(body);
+      const disallow = lines.find(({ field, value }) => field === "disallow" && value !== "");
+      if (
+        status === 200 &&
+        mediaTypeOf(type) === "text/plain" &&
+        lines.some(({ field, value }) => field === "user-agent" && value === "*") &&
+        disallow === undefined
+      ) {
+        return PASS;
+      }
+      const found =
+        disallow === undefined ? oneLine(body) : `Disallow: ${oneLine(disallow.value, 80)}`;
+      return {
+        kind: "wrong",
+        reason: `answered ${status} ${oneLine(type, 80) || "with no content type"}, expected 200 text/plain with a "User-agent: *" line and no Disallow with a value${found === "" ? "" : `: ${found}`}`,
+      };
+    }
+    case "image": {
+      const type = response.headers.get("content-type") ?? "";
+      return status === 200 && /^image\/./.test(mediaTypeOf(type))
+        ? PASS
+        : {
+            kind: "wrong",
+            reason: `answered ${status} ${oneLine(type, 80) || "with no content type"}, expected a 200 image`,
           };
     }
   }
