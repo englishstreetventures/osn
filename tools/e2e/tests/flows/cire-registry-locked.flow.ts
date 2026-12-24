@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 
 import { CIRE_GIFT_LIST, ORIGINS } from "../../src/config";
 import { expect, giftListTextIn, test } from "../support/fixtures";
@@ -14,15 +14,32 @@ function getTo(page: Page, url: string) {
 test("cire-registry-locked", async ({ page, context, flow }) => {
   const locked = page.getByText("This gift list is for the couple’s guests.");
 
-  const first = await flow.step("open the gift list without a code", async () => {
-    const read = getTo(page, LIST_URL);
-    await page.goto(`${ORIGINS.cireInvites}/cire/registry?slug=${CIRE_GIFT_LIST.slug}`);
-    const response = await read;
-    await expect(locked).toBeVisible();
-    await expect(page.getByRole("link", { name: "Open the invitation" })).toBeVisible();
-    return response.status();
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().startsWith(LIST_URL)) reads.push(request.url().slice(LIST_URL.length));
   });
-  flow.check("list read with no session", 401, first);
+  const listAsked = page.waitForRequest(LIST_URL, { timeout: 60_000 });
+  await page.route(
+    (url) => url.origin === ORIGINS.cireInvites,
+    async (route: Route) => {
+      if (route.request().resourceType() !== "document") await listAsked;
+      await route.continue();
+    },
+  );
+
+  const first = await flow.step(
+    "open the gift list without a code, every script and stylesheet held until it asks for the list",
+    async () => {
+      const read = getTo(page, LIST_URL);
+      await page.goto(`${ORIGINS.cireInvites}/cire/registry?slug=${CIRE_GIFT_LIST.slug}`);
+      const response = await read;
+      await expect(locked).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole("link", { name: "Open the invitation" })).toBeVisible();
+      return { status: response.status(), reads: reads.map((path) => path || "the list") };
+    },
+  );
+  flow.check("list read with no session", 401, first.status);
+  flow.check("gift reads sent with no session", "the list", first.reads.join(", "));
   flow.check("gift data on the page with no session", "none", giftListTextIn(await page.content()));
 
   const older = await flow.step("open the older gift-list link", async () => {

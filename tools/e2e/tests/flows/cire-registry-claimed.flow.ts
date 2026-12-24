@@ -17,8 +17,11 @@ import {
 
 const API = ORIGINS.cireApiKeyOnly;
 const LIST_URL = `${API}/api/invite/${CIRE_GIFT_LIST.slug}/registry`;
+const SUMMARY_URL = `${LIST_URL}/summary`;
 const MINE_URL = `${LIST_URL}/mine`;
 const CLAIM_URL = `${API}/api/claim`;
+const LIST_ASKED = `${ORIGINS.cireApi}${new URL(LIST_URL).pathname}`;
+const MINE_ASKED = `${ORIGINS.cireApi}${new URL(MINE_URL).pathname}`;
 const MONEY_PANEL_MODULE = "/src/components/gift-registry/GiftMoneyPanel.tsx";
 
 function responseTo(page: Page, method: string, url: string) {
@@ -61,22 +64,35 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
       });
     }).toPass({ timeout: 60_000 });
     const response = responseTo(page, "POST", CLAIM_URL);
+    const bandRead = responseTo(page, "GET", SUMMARY_URL);
     await page.getByRole("button", { name: "Open invitation" }).click();
     const status = (await response).status();
     await expect(page.getByText(CIRE_GIFT_LIST.guestName).first()).toBeVisible();
-    return status;
+    return { status, bandRead };
   });
-  flow.check("claim with the household code", 200, claim);
+  flow.check("claim with the household code", 200, claim.status);
 
   const band = page.locator("[data-gift-teaser]");
-  await flow.step("the invitation shows the gift band", async () => {
+  const summary = await flow.step("the invitation shows the gift band", async () => {
     await page.keyboard.press("End");
     await expect(band.getByRole("link", { name: "See the gift list" })).toBeVisible();
     await expect(band.getByRole("heading", { name: CIRE_GIFT_LIST.headline })).toBeVisible();
+    await expect(band.getByText(CIRE_GIFT_LIST.intro)).toBeVisible();
+    return (await claim.bandRead).json();
   });
   flow.check(
-    "band read the list",
-    true,
+    "band's read holds the couple's words, no picture and no item",
+    JSON.stringify({
+      headline: CIRE_GIFT_LIST.headline,
+      message: CIRE_GIFT_LIST.message,
+      intro: CIRE_GIFT_LIST.intro,
+      previewImageNames: [],
+    }),
+    JSON.stringify(summary),
+  );
+  flow.check(
+    "the invitation read the whole list",
+    false,
     flow.saw(`GET cire-api-key-only /api/invite/${CIRE_GIFT_LIST.slug}/registry 200`),
   );
   const tier = queryOne<{ tier: string }>(
@@ -105,13 +121,20 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
   const after = await flow.step("open the gift list", async () => {
     const list = responseTo(page, "GET", LIST_URL);
     const mine = responseTo(page, "GET", MINE_URL);
+    let listReads = 0;
+    let householdReads = 0;
+    page.on("request", (request) => {
+      if (request.url() === LIST_ASKED) listReads += 1;
+      if (request.url() === MINE_ASKED) householdReads += 1;
+    });
     await band.getByRole("link", { name: "See the gift list" }).click();
     const [listResponse, mineResponse] = await Promise.all([list, mine]);
     for (const gift of CIRE_GIFT_LIST.gifts) {
       await expect(page.getByRole("heading", { name: gift })).toBeVisible();
     }
-    await expect(page.getByText(CIRE_GIFT_LIST.message)).toBeVisible();
+    await expect(page.getByText(CIRE_GIFT_LIST.intro)).toBeVisible();
     const body = (await listResponse.json()) as {
+      message?: string;
       cashGiftsEnabled?: boolean;
       funds?: unknown[];
     };
@@ -119,6 +142,14 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
     return {
       list: listResponse.status(),
       mine: mineResponse.status(),
+      listReads,
+      householdReads,
+      reserveControls: await page.getByRole("button", { name: "Reserve", exact: true }).count(),
+      sessionNotices: await page
+        .locator("[data-gift-signed-out], [data-gift-household-failed]")
+        .count(),
+      message: body.message ?? "absent",
+      messageShown: await page.getByText(CIRE_GIFT_LIST.message).count(),
       moneyOffered: body.cashGiftsEnabled ?? true,
       fundsOffered: body.funds?.length ?? -1,
       moneyForm: await page.locator("[data-gift-money]").count(),
@@ -129,7 +160,13 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
     };
   });
   flow.check("list read after the claim", 200, after.list);
+  flow.check("list reads the gift page sent", 1, after.listReads);
   flow.check("household read after the claim", 200, after.mine);
+  flow.check("household reads the gift page sent", 1, after.householdReads);
+  flow.check("gifts the household may reserve", CIRE_GIFT_LIST.gifts.length, after.reserveControls);
+  flow.check("notes that the household is not signed in", 0, after.sessionNotices);
+  flow.check("the couple's message in the list answer", CIRE_GIFT_LIST.message, after.message);
+  flow.check("the message beside the section's intro on the page", 0, after.messageShown);
 
   const fund = queryOne<{ title: string; description: string; kind: string }>(
     DB_FILES.cireKeyOnly,

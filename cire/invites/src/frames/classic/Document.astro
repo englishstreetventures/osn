@@ -166,7 +166,7 @@ const registryVars = filterThemeVars(sectionVars(initialInvite?.theme ?? null, '
         keeps an always-present wrapper element so `client:visible` has
         something to observe (`GiftRegistryTeaserIsland.tsx`). Moving it inside
         InvitePage, behind the claim, would drop both. The island holds only
-        the list read; the band's own code downloads once that read answers
+        the summary read; the band's own code downloads once that read answers
         with a list, so a guest of a wedding without one never downloads it. */}
     <GiftRegistryTeaserIsland
       client:visible={{ rootMargin: "600px" }}
@@ -174,7 +174,6 @@ const registryVars = filterThemeVars(sectionVars(initialInvite?.theme ?? null, '
       slug={slug}
       eyebrow={initialInvite?.registry?.eyebrow ?? null}
       heading={initialInvite?.registry?.heading ?? null}
-      body={initialInvite?.registry?.body ?? null}
       themeVars={registryVars}
     />
     {/* Site-wide chrome: the couple's name over the legal links. Always here,

@@ -420,7 +420,7 @@ function fixtureInvite(frameId: string, envelopeId: string | null) {
       message:
         "We are so glad you are here. Everything below is just for you — only the events you are invited to are shown.",
     },
-    registry: { eyebrow: null, heading: null, body: null },
+    registry: { eyebrow: null, heading: null },
     footer: {
       message: "No boxed gifts, please. Your being there is the whole point.",
       imageUrl: `${image}/footer?v=1766300000000`,

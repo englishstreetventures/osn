@@ -39,7 +39,7 @@ export interface InviteCustomisation {
   };
   details?: { eyebrow: string | null; heading: string | null };
   welcome?: { message: string | null };
-  registry?: { eyebrow: string | null; heading: string | null; body: string | null };
+  registry?: { eyebrow: string | null; heading: string | null };
   heroDisplay: HeroDisplay;
   theme: InviteTheme;
   /**
