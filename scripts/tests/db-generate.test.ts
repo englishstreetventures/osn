@@ -92,3 +92,29 @@ test("parseArgs refuses a missing package, a missing or bad name, and an unknown
   expect(parseArgs(["cire/db", "--name", "x", "--force"])).toHaveProperty("error");
   expect(parseArgs(["cire/db", "--name"])).toHaveProperty("error");
 });
+
+test("parseArgs reads --now as a UTC instant, and leaves it unset without the flag", () => {
+  expect(parseArgs(["cire/db", "--name", "x", "--now", "2099-01-01T00:00:05Z"])).toMatchObject({
+    now: new Date("2099-01-01T00:00:05Z"),
+  });
+  expect(parseArgs(["cire/db", "--name", "x"])).toMatchObject({ now: undefined });
+});
+
+test("parseArgs refuses a --now that is not a whole, real UTC second", () => {
+  for (const bad of [
+    "",
+    "now",
+    "4070908800",
+    "20990101000005",
+    "2099-01-01",
+    "2099-01-01T00:00:05",
+    "2099-01-01T00:00:05.000Z",
+    "2099-01-01T00:00:05+10:00",
+    "2099-13-01T00:00:05Z",
+    "2099-02-30T00:00:05Z",
+    "2099-01-01T24:00:00Z",
+  ]) {
+    expect(parseArgs(["cire/db", "--name", "x", "--now", bad]), bad).toHaveProperty("error");
+  }
+  expect(parseArgs(["cire/db", "--name", "x", "--now"])).toHaveProperty("error");
+});
