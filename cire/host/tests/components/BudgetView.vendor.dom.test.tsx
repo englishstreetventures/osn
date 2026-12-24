@@ -48,16 +48,20 @@ const show = (over: { canEdit?: boolean; vendorsOpen?: boolean } = {}) =>
       vendorsOpen={over.vendorsOpen ?? true}
     />
   ));
-const toggle = () => screen.findByRole("button", { name: "Vendor for Flowers" });
-const linked = () => screen.queryByTestId("line-vendor");
+const row = () => screen.findByRole("button", { name: "Flowers" });
+const openRow = async () => fireEvent.click(await row());
+const linked = () =>
+  screen.getByRole("button", { name: "Flowers" }).nextElementSibling?.textContent ?? null;
+const choice = () => screen.findByLabelText<HTMLSelectElement>("Vendor");
 const open = async () => {
-  fireEvent.click(await toggle());
-  return screen.findByLabelText<HTMLSelectElement>("Vendor");
+  await openRow();
+  return choice();
 };
 const aud = (minor: number) => formatMinor(minor, "AUD");
 const differences = () => screen.queryAllByTestId("quote-difference").map((el) => el.textContent);
-const save = (select: HTMLElement) =>
-  fireEvent.click(within(select.closest("form")!).getByRole("button", { name: "Save" }));
+const saveOf = (select: HTMLElement) =>
+  within(select.closest("form")!).queryByRole("button", { name: "Save" });
+const save = (select: HTMLElement) => fireEvent.click(saveOf(select)!);
 
 describe("a budget line's vendor", () => {
   it("starts on nobody, lists the line's own category first, and links on Save", async () => {
@@ -72,23 +76,23 @@ describe("a budget line's vendor", () => {
     fireEvent.change(select, { target: { value: "ven_1" } });
     expect(server.writes()).toEqual([]);
     save(select);
-    await waitFor(() => expect(linked()).toHaveTextContent("With Bower & Bloom"));
+    await waitFor(() => expect(linked()).toBe("Bower & Bloom"));
     expect(server.sent.at(-1)).toMatchObject({
       path: "/budget/items/bit_1/vendor",
       body: { vendorId: "ven_1", from: null },
     });
-    expect(await toggle()).toHaveFocus();
+    await waitFor(() => expect(select).toHaveFocus());
   });
 
   it("unlinks on No vendor, keeping the figures", async () => {
     server.state.items = [lineRow({ vendorId: "ven_1" })];
     show();
-    await waitFor(() => expect(linked()).toBeInTheDocument());
+    await waitFor(() => expect(linked()).toBe("Bower & Bloom"));
     const select = await open();
     expect(select.value).toBe("ven_1");
     fireEvent.change(select, { target: { value: "" } });
     save(select);
-    await waitFor(() => expect(linked()).not.toBeInTheDocument());
+    await waitFor(() => expect(linked()).toBeNull());
     expect(server.state.items[0]).toMatchObject({ vendorId: null, quotedMinor: 480_000 });
   });
 
@@ -96,37 +100,37 @@ describe("a budget line's vendor", () => {
     server.state.items = [lineRow({ vendorId: "ven_1" })];
     const release = server.hold("GET /vendors");
     show();
-    fireEvent.click(await toggle());
+    await openRow();
     expect(await screen.findByText("Loading your vendors…")).toBeInTheDocument();
     release();
     expect((await screen.findByLabelText<HTMLSelectElement>("Vendor")).value).toBe("ven_1");
   });
 
-  it("Save sends nothing when nobody was chosen, so a vendor on their toast keeps the line", async () => {
+  it("offers no Save when nobody was chosen, so a vendor on their toast keeps the line", async () => {
     server.state.items = [lineRow({ vendorId: "ven_1" })];
     render(() => <VendorsView weddingId={WEDDING} currency="AUD" canEdit />);
     show();
-    await waitFor(() => expect(linked()).toHaveTextContent("With Bower & Bloom"));
+    await waitFor(() => expect(linked()).toBe("Bower & Bloom"));
     fireEvent.click(screen.getByRole("button", { name: "Delete Bower & Bloom" }));
-    await waitFor(() => expect(linked()).not.toBeInTheDocument());
+    await waitFor(() => expect(linked()).toBeNull());
     const select = await open();
     expect(select.value).toBe("");
-    save(select);
-    await waitFor(() => expect(select).not.toBeInTheDocument());
+    expect(saveOf(select)).toBeNull();
+    fireEvent.submit(select.closest("form")!);
     expect(server.writes()).toEqual([]);
     toasts()
       .find((t) => t.action)!
       .action!.onClick();
-    await waitFor(() => expect(linked()).toHaveTextContent("With Bower & Bloom"));
+    await waitFor(() => expect(linked()).toBe("Bower & Bloom"));
   });
 
-  it("Save sends nothing when the line's vendor is one this page cannot name", async () => {
+  it("offers no Save when the line's vendor is one this page cannot name", async () => {
     server.state.items = [lineRow({ vendorId: "ven_unknown" })];
     show();
     await waitFor(() => expect(server.reads("/vendors")).toBe(2));
     const select = await open();
-    save(select);
-    await waitFor(() => expect(select).not.toBeInTheDocument());
+    expect(saveOf(select)).toBeNull();
+    fireEvent.submit(select.closest("form")!);
     expect(server.writes()).toEqual([]);
   });
 
@@ -136,21 +140,21 @@ describe("a budget line's vendor", () => {
     fireEvent.change(select, { target: { value: "ven_1" } });
     fireEvent.change(screen.getByLabelText("Quote"), { target: { value: "5000" } });
     await waitFor(() => expect(server.state.items[0]!.quotedMinor).toBe(500_000));
-    const now = await screen.findByLabelText<HTMLSelectElement>("Vendor");
-    await waitFor(() => expect(now.value).toBe("ven_1"));
-    save(now);
-    await waitFor(() => expect(linked()).toHaveTextContent("With Bower & Bloom"));
+    expect(await choice()).toBe(select);
+    expect(select.value).toBe("ven_1");
+    save(select);
+    await waitFor(() => expect(linked()).toBe("Bower & Bloom"));
   });
 
   it("starts from the line's own vendor each time it is opened", async () => {
     show();
     const select = await open();
     fireEvent.change(select, { target: { value: "ven_1" } });
-    fireEvent.click(await toggle());
+    await openRow();
     expect((await open()).value).toBe("");
   });
 
-  it("says why a refused save was refused, above Save, and names no vendor", async () => {
+  it("says why a refused save was refused, and names no vendor", async () => {
     show();
     const select = await open();
     server.refuse("PUT /budget/items/bit_1/vendor", 409, { error: "line_has_another_vendor" });
@@ -158,14 +162,14 @@ describe("a budget line's vendor", () => {
     save(select);
     const said = await within(select.closest("form")!).findByRole("alert");
     expect(said).toHaveTextContent("Someone else has just linked that line to another vendor.");
-    expect(linked()).not.toBeInTheDocument();
+    expect(linked()).toBeNull();
   });
 
   it("says the wait and the failure of the vendor list out loud", async () => {
     const release = server.hold("GET /vendors");
     server.refuse("GET /vendors", 500);
     show();
-    fireEvent.click(await toggle());
+    await openRow();
     expect(await screen.findByText("Loading your vendors…")).toHaveAttribute("role", "status");
     release();
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load your vendors.");
@@ -175,7 +179,7 @@ describe("a budget line's vendor", () => {
   it("says there is no vendor to choose from", async () => {
     server.state.vendors = [];
     show();
-    fireEvent.click(await toggle());
+    await openRow();
     expect(await screen.findByText(/^No vendors yet/)).toBeInTheDocument();
   });
 
@@ -183,6 +187,7 @@ describe("a budget line's vendor", () => {
     server.state.vendors = [vendorRow({ quotedMinor: 500_000 })];
     server.state.items = [lineRow({ vendorId: "ven_1", quotedMinor: 420_000 })];
     show();
+    await openRow();
     await waitFor(() =>
       expect(differences()).toEqual([
         `Their quote is ${aud(500_000)}. This line's is ${aud(420_000)}. Use ${aud(500_000)}`,
@@ -194,7 +199,7 @@ describe("a budget line's vendor", () => {
       path: "/budget/items/bit_1",
       body: { quotedMinor: 500_000 },
     });
-    expect(await toggle()).toHaveFocus();
+    expect(screen.getByLabelText("Quote")).toHaveFocus();
   });
 
   it("compares several lines with the vendor's quote once, on the first of them", async () => {
@@ -203,14 +208,14 @@ describe("a budget line's vendor", () => {
       lineRow({ id: "bit_2", name: "Arch", vendorId: "ven_1", quotedMinor: null, createdAt: 2 }),
     ];
     show();
+    await openRow();
     await waitFor(() =>
       expect(differences()).toEqual([
         `Their quote is ${aud(480_000)}. Their 2 lines come to ${aud(100_000)}.`,
       ]),
     );
-    expect(
-      within(screen.getByText("Flowers").closest("li")!).getByTestId("quote-difference"),
-    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Arch" }));
+    expect(differences()).toEqual([]);
   });
 
   it("Cancel sends nothing and hands focus back", async () => {
@@ -218,30 +223,34 @@ describe("a budget line's vendor", () => {
     const select = await open();
     fireEvent.change(select, { target: { value: "ven_1" } });
     fireEvent.click(within(select.closest("form")!).getByRole("button", { name: "Cancel" }));
-    expect(await toggle()).toHaveFocus();
+    expect(select).toHaveFocus();
+    expect(select.value).toBe("");
     expect(server.writes()).toEqual([]);
   });
 
   it("is not read and not offered where the wedding has no Vendors", async () => {
     server.state.items = [lineRow({ vendorId: "ven_1" })];
     show({ vendorsOpen: false });
-    expect(await screen.findByText("Flowers")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Vendor for/ })).not.toBeInTheDocument();
-    expect(linked()).not.toBeInTheDocument();
+    await openRow();
+    expect(screen.queryByLabelText("Vendor")).not.toBeInTheDocument();
+    expect(linked()).toBeNull();
     expect(server.reads("/vendors")).toBe(0);
   });
 
   it("is not offered by an API that sends no marker, nor to a viewer, who still reads it", async () => {
     server.state.items = [lineRow({ vendorId: "ven_1" })];
     show({ canEdit: false });
-    await waitFor(() => expect(linked()).toHaveTextContent("With Bower & Bloom"));
-    expect(screen.queryByRole("button", { name: /^Vendor for/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(linked()).toBe("Bower & Bloom"));
+    await openRow();
+    expect(screen.getByTestId("line-vendor")).toHaveTextContent("With Bower & Bloom");
+    expect(screen.queryByLabelText("Vendor")).not.toBeInTheDocument();
     cleanup();
     __resetBudgetCache();
     server.state.vendorLinks = false;
     show();
-    await screen.findByText("Flowers");
-    expect(screen.queryByRole("button", { name: /^Vendor for/ })).not.toBeInTheDocument();
+    await openRow();
+    expect(screen.getByLabelText("Quote")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Vendor")).not.toBeInTheDocument();
   });
 
   it("reads the vendors again, once, for a line whose vendor the list does not hold", async () => {
@@ -254,7 +263,7 @@ describe("a budget line's vendor", () => {
     server.state.vendors = [vendorRow()];
     server.state.items = [lineRow({ vendorId: "ven_1" })];
     show();
-    await waitFor(() => expect(linked()).toHaveTextContent("With Bower & Bloom"));
+    await waitFor(() => expect(linked()).toBe("Bower & Bloom"));
     expect(server.reads("/vendors")).toBe(2);
     cleanup();
     __resetBudgetCache();
@@ -265,22 +274,22 @@ describe("a budget line's vendor", () => {
     const select = await open();
     fireEvent.change(select, { target: { value: "ven_1" } });
     save(select);
-    await waitFor(() => expect(linked()).toHaveTextContent("With Bower & Bloom"));
+    await waitFor(() => expect(linked()).toBe("Bower & Bloom"));
     expect(server.reads("/vendors")).toBe(3);
   });
 
-  it("changes without closing what is half typed on the row", async () => {
+  it("changes without losing what is half typed in the details", async () => {
     server.state.vendors = [vendorRow({ quotedMinor: 500_000 })];
     server.state.items = [lineRow({ vendorId: "ven_1" })];
     show();
-    fireEvent.click(await screen.findByRole("button", { name: /^payments/ }));
-    const label = await screen.findByLabelText<HTMLInputElement>("Payment label");
-    fireEvent.input(label, { target: { value: "Depo" } });
     const select = await open();
+    const label = screen.getByLabelText<HTMLInputElement>("Payment");
+    fireEvent.input(label, { target: { value: "Depo" } });
     fireEvent.change(select, { target: { value: "" } });
     save(select);
-    await waitFor(() => expect(linked()).not.toBeInTheDocument());
-    expect(screen.getByLabelText<HTMLInputElement>("Payment label").value).toBe("Depo");
+    await waitFor(() => expect(linked()).toBeNull());
+    expect(screen.getByLabelText("Payment")).toBe(label);
+    expect(label.value).toBe("Depo");
   });
 });
 
@@ -291,37 +300,39 @@ describe("two writes to one line", () => {
 
   it("keep both figures when the second is typed before the first is answered", async () => {
     show();
+    await openRow();
     const release = server.hold("PATCH /budget/items/bit_1");
     await type("Quote", "5000");
-    await type("Actual", "4900");
-    expect((await cell("Actual")).value).toBe("4900.00");
+    await type("Final price", "4900");
+    expect((await cell("Final price")).value).toBe("4900");
     expect(server.writes()).toHaveLength(1);
     release();
     await waitFor(() => expect(server.writes()).toHaveLength(2));
     await waitFor(() =>
       expect(server.state.items[0]).toMatchObject({ quotedMinor: 500_000, actualMinor: 490_000 }),
     );
-    expect((await cell("Quote")).value).toBe("5000.00");
-    expect((await cell("Actual")).value).toBe("4900.00");
+    expect((await cell("Quote")).value).toBe("5000");
+    expect((await cell("Final price")).value).toBe("4900");
   });
 
   it("keep a figure typed twice at the last one, whatever is answered first", async () => {
     show();
+    await openRow();
     const release = server.hold("PATCH /budget/items/bit_1");
     await type("Quote", "5000");
     await type("Quote", "5100");
     release();
     await waitFor(() => expect(server.writes()).toHaveLength(2));
-    expect((await cell("Quote")).value).toBe("5100.00");
+    expect((await cell("Quote")).value).toBe("5100");
     await waitFor(() => expect(server.state.items[0]!.quotedMinor).toBe(510_000));
-    expect((await cell("Quote")).value).toBe("5100.00");
+    expect((await cell("Quote")).value).toBe("5100");
   });
 
   it("show that a co-host has priced the line per head, when an estimate is typed on it", async () => {
     show();
-    await cell("Est");
+    await openRow();
     Object.assign(server.state.items[0]!, { unitPriceMinor: 2_500 });
-    await type("Est", "3000");
+    await type("Estimate", "3000");
     expect(await screen.findByTestId("per-head-summary")).toHaveTextContent(
       `${aud(2_500)} per head`,
     );
@@ -339,7 +350,7 @@ describe("two writes to one line", () => {
     fireEvent.change(select, { target: { value: "ven_hall" } });
     save(select);
     release();
-    await waitFor(() => expect(linked()).toHaveTextContent("With The Hall"));
+    await waitFor(() => expect(linked()).toBe("The Hall"));
     expect(server.sent.filter((s) => s.method === "PUT").map((s) => s.body)).toEqual([
       { vendorId: "ven_1", from: null },
       { vendorId: "ven_hall", from: "ven_1" },
@@ -359,7 +370,7 @@ describe("two writes to one line", () => {
     fireEvent.change(select, { target: { value: "ven_hall" } });
     save(select);
     release();
-    await waitFor(() => expect(linked()).toHaveTextContent("With The Hall"));
+    await waitFor(() => expect(linked()).toBe("The Hall"));
     expect(server.sent.findLast((s) => s.method === "PUT")!.body).toEqual({
       vendorId: "ven_hall",
       from: null,
@@ -368,14 +379,15 @@ describe("two writes to one line", () => {
 
   it("keep a link and the quote that was on its way", async () => {
     show();
+    await openRow();
     const release = server.hold("PATCH /budget/items/bit_1");
     await type("Quote", "5000");
-    const select = await open();
+    const select = await choice();
     fireEvent.change(select, { target: { value: "ven_1" } });
     save(select);
     release();
-    await waitFor(() => expect(linked()).toBeInTheDocument());
-    expect((await cell("Quote")).value).toBe("5000.00");
+    await waitFor(() => expect(linked()).toBe("Bower & Bloom"));
+    expect((await cell("Quote")).value).toBe("5000");
     expect(server.state.items[0]).toMatchObject({ quotedMinor: 500_000, vendorId: "ven_1" });
   });
 });
@@ -389,7 +401,7 @@ describe("a write while an older read of the budget is out", () => {
       paymentRow({ id: "pay_2", label: "Balance", createdAt: 2 }),
     ];
     show();
-    fireEvent.click(await screen.findByRole("button", { name: /^payments/ }));
+    await openRow();
   };
 
   const whileReading = async (write: () => void) => {
@@ -425,26 +437,14 @@ describe("a write while an older read of the budget is out", () => {
     expect(cached().payments).toEqual([]);
   });
 
-  it("keeps a line where it was moved to", async () => {
-    server.state.items.push(lineRow({ id: "bit_2", name: "Arch", sortOrder: 1 }));
-    show();
-    await screen.findByText("Arch");
-    await whileReading(() => fireEvent.click(screen.getAllByRole("button", { name: /down/i })[0]!));
-    expect(cached().items.map((line) => [line.id, line.sortOrder])).toEqual([
-      ["bit_1", 1],
-      ["bit_2", 0],
-    ]);
-  });
-
   it("keeps the last total typed", async () => {
     show();
     const type = async (value: string) => {
-      fireEvent.click(await screen.findByRole("button", { name: /budget$|Set a budget/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Change the total" }));
       fireEvent.input(screen.getByLabelText(/^Total budget/), { target: { value } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
     };
-    await toggle();
-    fireEvent.click(screen.getByRole("button", { name: /Set a budget/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Set a budget" }));
     fireEvent.input(screen.getByLabelText(/^Total budget/), { target: { value: "9000" } });
     await whileReading(() => fireEvent.click(screen.getByRole("button", { name: "Save" })));
     expect(cached().budgetTotalMinor).toBe(900_000);
@@ -460,7 +460,7 @@ describe("a write while an older read of the budget is out", () => {
 
   it("a line or payment that a read has already brought is not there twice", async () => {
     show();
-    await toggle();
+    fireEvent.click(await screen.findByRole("button", { name: "Add item" }));
     let release = server.hold("POST /budget/items");
     fireEvent.input(screen.getByLabelText("Item"), { target: { value: "Arch" } });
     fireEvent.submit(screen.getByLabelText("Item").closest("form")!);
@@ -470,8 +470,8 @@ describe("a write while an older read of the budget is out", () => {
     await turn();
     expect(cached().items).toHaveLength(2);
 
-    fireEvent.click(screen.getAllByRole("button", { name: /^payments/ })[0]!);
-    const label = await screen.findByLabelText("Payment label");
+    await openRow();
+    const label = await screen.findByLabelText("Payment");
     release = server.hold("POST /budget/items/bit_1/payments");
     fireEvent.input(label, { target: { value: "Deposit" } });
     fireEvent.input(screen.getByLabelText("Amount"), { target: { value: "100" } });
@@ -487,24 +487,26 @@ describe("a write while an older read of the budget is out", () => {
 describe("a change to a line that the server refuses", () => {
   it("puts a typed figure back, and says so", async () => {
     show();
+    await openRow();
     const quote = await screen.findByLabelText<HTMLInputElement>("Quote");
     server.refuse("PATCH /budget/items/bit_1", 500);
     fireEvent.change(quote, { target: { value: "1" } });
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save that amount.");
     await waitFor(() => expect(peekCachedBudget(WEDDING)!.items[0]!.quotedMinor).toBe(480_000));
+    expect(quote.value).toBe("4800");
   });
 
   it("puts a deleted line back, and says so", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       show();
-      await toggle();
+      await openRow();
       server.refuse("DELETE /budget/items/bit_1", 500);
       fireEvent.click(screen.getByRole("button", { name: "Delete item" }));
       await waitFor(() => expect(screen.queryByText("Flowers")).not.toBeInTheDocument());
       await vi.advanceTimersByTimeAsync(6_000);
       expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't delete that item.");
-      expect(await toggle()).toBeInTheDocument();
+      expect(await row()).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

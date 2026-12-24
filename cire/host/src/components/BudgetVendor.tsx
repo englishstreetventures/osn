@@ -39,8 +39,10 @@ export default function BudgetVendor(props: {
   const other = createMemo(() =>
     (props.vendors ?? []).filter((v) => v.category !== props.item.category),
   );
-  const options = (vendors: VendorRow[]) => (
-    <For each={vendors}>{(vendor) => <option value={vendor.id}>{vendor.name}</option>}</For>
+  const options = (vendors: () => VendorRow[]) => (
+    <For each={vendors()} keyed={(vendor) => vendor.id}>
+      {(vendor) => <option value={vendor().id}>{vendor().name}</option>}
+    </For>
   );
 
   const settle = () => {
@@ -95,10 +97,10 @@ export default function BudgetVendor(props: {
               >
                 <option value="">No vendor</option>
                 <Show when={alike().length > 0}>
-                  <optgroup label={categoryLabel(props.item.category)}>{options(alike())}</optgroup>
+                  <optgroup label={categoryLabel(props.item.category)}>{options(alike)}</optgroup>
                 </Show>
                 <Show when={other().length > 0}>
-                  <optgroup label="Other categories">{options(other())}</optgroup>
+                  <optgroup label="Other categories">{options(other)}</optgroup>
                 </Show>
               </Select>
             )}

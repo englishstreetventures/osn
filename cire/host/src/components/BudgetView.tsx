@@ -1,5 +1,5 @@
 import Button from "@cire/ui/button";
-import { cardClass } from "@cire/ui/card";
+import { cardBoxClass, cardClass } from "@cire/ui/card";
 import Reveal from "@cire/ui/reveal";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
@@ -627,7 +627,7 @@ export default function BudgetView(props: BudgetViewProps) {
             }
           >
             <div
-              class="bench-halves border-border bg-surface/30 rounded-ui-lg mt-3 overflow-clip border"
+              class={`${cardBoxClass()} bench-halves mt-3 overflow-clip`}
               data-halves={halves().length > 1 ? "" : undefined}
             >
               <For each={halves()} keyed={false}>

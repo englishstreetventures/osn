@@ -137,9 +137,16 @@ export const moneyField = (minor: number, currency: string): string =>
  *  cannot be taken. */
 export type TypedMoney = { ok: true; minor: number | null } | { ok: false; refused: string };
 
-/** Read an amount field that may be left empty. */
-export function parseMoney(text: string, currency: string): TypedMoney {
-  if (text.trim() === "") return { ok: true, minor: null };
+/**
+ * Read a number field that may be left empty. It takes the field and not its
+ * text: a number field holding "1e" or "-" gives an empty value, and only its
+ * `validity` tells that from a field nobody typed in.
+ */
+export function readMoney(
+  { value: text, validity }: Pick<HTMLInputElement, "value" | "validity">,
+  currency: string,
+): TypedMoney {
+  if (text.trim() === "" && !validity.badInput) return { ok: true, minor: null };
   const minor = parseMinor(text, currency);
   if (minor !== null) return { ok: true, minor };
   return {

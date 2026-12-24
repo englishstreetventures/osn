@@ -4,10 +4,10 @@ import Skeleton from "@cire/ui/skeleton";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, flush, For, Show } from "solid-js";
+import { createSignal, flush, For, Show, untrack } from "solid-js";
 
 import type { BudgetFigures as Figures } from "../lib/budget-figures";
-import { formatMinor, moneyField, parseMoney } from "../lib/money";
+import { formatMinor, moneyField, readMoney } from "../lib/money";
 import { createRefusals } from "../lib/refusals";
 
 const PARTS = [
@@ -33,9 +33,10 @@ export default function BudgetFigures(props: {
   onSaveTotal: (minor: number | null) => Promise<string | null>;
 }) {
   const money = (minor: number) => formatMinor(minor, props.currency, { wholeUnits: "exact" });
-  const [draft, setDraft] = createSignal<string | null>(null);
+  const [editing, setEditing] = createSignal(false);
   const refusals = createRefusals<"total">();
   let opener: HTMLButtonElement | undefined;
+  let totalField!: HTMLInputElement;
 
   const left = () => props.figures.left ?? 0;
   const span = () => Math.max(props.total ?? 0, props.figures.cost, 1);
@@ -45,15 +46,17 @@ export default function BudgetFigures(props: {
     return ends[part] / span();
   };
 
+  const openedAt = () =>
+    untrack(() => (props.total === null ? "" : moneyField(props.total, props.currency)));
   const close = () => {
-    setDraft(null);
+    setEditing(false);
     refusals.say("total", null);
     flush();
     opener?.focus();
   };
   const save = async (e: Event) => {
     e.preventDefault();
-    const typed = parseMoney(draft() ?? "", props.currency);
+    const typed = readMoney(totalField, props.currency);
     if (!typed.ok) return refusals.say("total", typed.refused);
     close();
     refusals.say("total", await props.onSaveTotal(typed.minor));
@@ -85,15 +88,13 @@ export default function BudgetFigures(props: {
         </p>
         <Show when={props.canManage}>
           <Show
-            when={draft() !== null}
+            when={editing()}
             fallback={
               <Button
                 ref={(el) => (opener = el)}
                 variant="link"
                 type="button"
-                onClick={() =>
-                  setDraft(props.total === null ? "" : moneyField(props.total, props.currency))
-                }
+                onClick={() => setEditing(true)}
               >
                 <Show when={props.total !== null} fallback="Set a budget">
                   Change<span class="sr-only"> the total</span>
@@ -101,7 +102,7 @@ export default function BudgetFigures(props: {
               </Button>
             }
           >
-            <form class="flex flex-wrap items-end gap-2" onSubmit={save}>
+            <form class="flex flex-wrap items-end gap-2" novalidate onSubmit={save}>
               <Field
                 label={`Total budget (${props.currency})`}
                 class="w-36"
@@ -111,12 +112,14 @@ export default function BudgetFigures(props: {
                   <Input
                     size="form"
                     {...field}
-                    ref={(el) => queueMicrotask(() => el.focus())}
+                    ref={(el) => {
+                      totalField = el;
+                      queueMicrotask(() => el.focus());
+                    }}
                     type="number"
                     min="0"
                     step="any"
-                    value={draft() ?? ""}
-                    onInput={(e) => setDraft(e.currentTarget.value)}
+                    value={openedAt()}
                   />
                 )}
               </Field>
@@ -130,7 +133,7 @@ export default function BudgetFigures(props: {
           </Show>
         </Show>
       </div>
-      <Show when={draft() === null && refusals.at("total")[0]}>
+      <Show when={!editing() && refusals.at("total")[0]}>
         {(refusal) => (
           <Notice size="inline" tone="danger" alert>
             {refusal()}

@@ -1,5 +1,5 @@
 import { resetToasts, toast, Toaster, toasts } from "@shared/toast";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -95,8 +95,6 @@ beforeEach(() => {
       };
       return json({ ok: true });
     }
-    if (init?.method === "PATCH" && url.endsWith("/budget/items/reorder"))
-      return json({ ok: true });
     if (!init?.method && url.endsWith("/budget")) return json(server);
     throw new Error(`unexpected ${init?.method ?? "GET"} ${url}`);
   });
@@ -120,12 +118,16 @@ function mount() {
 }
 
 const names = () =>
-  [...(screen.queryByTestId("budget-venue")?.querySelectorAll(":scope > li") ?? [])].map(
-    (li) => li.querySelector("span.flex-1")?.textContent?.trim() ?? "",
+  [...(screen.queryByTestId("budget-venue")?.querySelectorAll("[data-pick]") ?? [])].map(
+    (button) => button.textContent,
   );
-const rowOf = (name: string) => screen.getByText(name).closest("li")!;
-const deleteLine = (name: string) =>
-  userEvent.click(within(rowOf(name)).getByRole("button", { name: "Delete item" }));
+const row = (name: string) => screen.getByRole("button", { name });
+const nextPayment = (name: string) => row(name).nextElementSibling?.textContent;
+const deleteButton = () => screen.getByRole("button", { name: "Delete item" });
+const deleteLine = async (name: string) => {
+  await userEvent.click(row(name));
+  await userEvent.click(deleteButton());
+};
 const toastOf = (name: string) =>
   [...document.querySelectorAll<HTMLElement>(".ui-toast")].find(
     (el) => el.querySelector(".ui-toast__message")?.textContent === `Deleted “${name}”`,
@@ -135,11 +137,15 @@ const expire = (name: string) =>
 
 describe("deleting a budget line", () => {
   it("Undo puts the line and its payments back where they stood, and nothing is deleted", async () => {
+    const [reception, ceremony, marquee] = snapshot().items;
+    setCachedBudget("wed_1", {
+      ...snapshot(),
+      items: [{ ...reception!, sortOrder: 1 }, { ...ceremony!, sortOrder: 0 }, marquee!],
+    });
     mount();
     await screen.findByText("Ceremony hire");
-    fireEvent.click(screen.getByRole("button", { name: "Move Ceremony hire up" }));
-    await waitFor(() => expect(names()).toEqual(["Ceremony hire", "Reception venue", "Marquee"]));
-    expect(within(rowOf("Ceremony hire")).getByText("payments (1)")).toBeTruthy();
+    expect(names()).toEqual(["Ceremony hire", "Reception venue", "Marquee"]);
+    expect(nextPayment("Ceremony hire")).toBe("A$200 with no date");
 
     await deleteLine("Ceremony hire");
 
@@ -151,16 +157,18 @@ describe("deleting a budget line", () => {
     );
 
     await waitFor(() => expect(names()).toEqual(["Ceremony hire", "Reception venue", "Marquee"]));
-    expect(within(rowOf("Ceremony hire")).getByText("payments (1)")).toBeTruthy();
+    expect(nextPayment("Ceremony hire")).toBe("A$200 with no date");
     expect(await screen.findByText("Restored “Ceremony hire”")).toBeTruthy();
     await new Promise((done) => setTimeout(done, 300));
     expect(deletes()).toEqual([]);
   });
 
-  it("takes a keyboard press of ✕ to Undo, and Undo back to the line's ✕", async () => {
+  it("takes a keyboard press of Delete to Undo, and Undo back to the line", async () => {
     mount();
     await screen.findByText("Ceremony hire");
-    within(rowOf("Ceremony hire")).getByRole("button", { name: "Delete item" }).focus();
+    row("Ceremony hire").focus();
+    await userEvent.keyboard("{Enter}");
+    deleteButton().focus();
 
     await userEvent.keyboard("{Enter}");
 
@@ -173,11 +181,7 @@ describe("deleting a budget line", () => {
     await userEvent.keyboard("{Enter}");
 
     await waitFor(() => expect(names()).toEqual(["Reception venue", "Ceremony hire", "Marquee"]));
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        within(rowOf("Ceremony hire")).getByRole("button", { name: "Delete item" }),
-      ),
-    );
+    await waitFor(() => expect(document.activeElement).toBe(row("Ceremony hire")));
     expect(deletes()).toEqual([]);
   });
 
@@ -192,7 +196,7 @@ describe("deleting a budget line", () => {
     expect(await screen.findByText("Couldn't delete that item.")).toBeTruthy();
     await waitFor(() => expect(names()).toEqual(["Reception venue", "Marquee"]));
     expect(deletes()).toEqual([`${ITEM_URL}c`]);
-    expect(within(rowOf("Reception venue")).getByText("payments (1)")).toBeTruthy();
+    expect(nextPayment("Reception venue")).toBe("A$200 with no date");
 
     expire("Ceremony hire");
 

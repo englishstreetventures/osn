@@ -246,11 +246,13 @@ export function PickRow(props: {
         </div>
         {props.end}
       </div>
-      <Reveal when={!props.pick.pane() && open()}>
-        <div class="border-border/60 border-t px-4 py-4">
-          <Held holder={props.pick.details} />
-        </div>
-      </Reveal>
+      <div class="px-4">
+        <Reveal when={!props.pick.pane() && open()}>
+          <div class="py-4">
+            <Held holder={props.pick.details} />
+          </div>
+        </Reveal>
+      </div>
     </li>
   );
 }

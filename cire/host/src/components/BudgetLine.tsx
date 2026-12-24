@@ -17,7 +17,7 @@ import {
   type PaymentRow,
 } from "../lib/budget-store";
 import type { LinePatch } from "../lib/budget-writes";
-import { formatMinor, moneyField, parseMoney } from "../lib/money";
+import { formatMinor, moneyField, readMoney } from "../lib/money";
 import { optionalLabel } from "../lib/optional-label";
 import { createRefusals } from "../lib/refusals";
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
@@ -78,9 +78,7 @@ export default function BudgetLine(props: {
   const amountFixed = (key: AmountKey) => !props.canEdit || (key === "estimateMinor" && perHead());
 
   const saveAmount = async (key: AmountKey, input: HTMLInputElement) => {
-    const typed = input.validity.badInput
-      ? { ok: false as const, refused: "Enter an amount of zero or more." }
-      : parseMoney(input.value, props.currency);
+    const typed = readMoney(input, props.currency);
     if (!typed.ok) return refusals.say(key, typed.refused);
     refusals.say(key, null);
     if (typed.minor !== null) input.value = moneyField(typed.minor, props.currency);
@@ -139,6 +137,9 @@ export default function BudgetLine(props: {
                       props.item[key] === null ? "" : moneyField(props.item[key], props.currency)
                     }
                     onChange={(e) => void saveAmount(key, e.currentTarget)}
+                    onBlur={(e) => {
+                      if (e.currentTarget.validity.badInput) void saveAmount(key, e.currentTarget);
+                    }}
                   />
                 )}
               </Field>
@@ -260,20 +261,20 @@ function Payments(props: {
 }) {
   const money = (minor: number) => formatMinor(minor, props.currency, { wholeUnits: "exact" });
   const [label, setLabel] = createSignal("");
-  const [amount, setAmount] = createSignal("");
   const [due, setDue] = createSignal("");
   const refusals = createRefusals<"label" | "amount" | "sent">();
   let labelField: HTMLInputElement | undefined;
+  let amountField!: HTMLInputElement;
 
   const fill = (to: { label: string; amount: string; due: string }) => {
     setLabel(to.label);
-    setAmount(to.amount);
+    amountField.value = to.amount;
     setDue(to.due);
   };
   const add = async (e: Event) => {
     e.preventDefault();
-    const typed = { label: label(), amount: amount(), due: due() };
-    const parsed = parseMoney(typed.amount, props.currency);
+    const typed = { label: label(), amount: amountField.value, due: due() };
+    const parsed = readMoney(amountField, props.currency);
     refusals.say("sent", null);
     refusals.say("label", typed.label.trim() ? null : "Give it a name, such as Deposit.");
     refusals.say(
@@ -288,7 +289,7 @@ function Payments(props: {
       dueAt: typed.due || null,
     });
     refusals.say("sent", refused);
-    if (refused !== null && !label() && !amount() && !due()) fill(typed);
+    if (refused !== null && !label() && !amountField.value && !due()) fill(typed);
   };
 
   const remove = async (payment: PaymentRow, cross: HTMLElement) => {
@@ -368,7 +369,7 @@ function Payments(props: {
         </For>
       </ul>
       <Show when={props.canEdit}>
-        <form onSubmit={add} class="flex flex-wrap items-start gap-2">
+        <form onSubmit={add} novalidate class="flex flex-wrap items-start gap-2">
           <Field label="Payment" class="min-w-24 flex-1" errors={refusals.at("label")}>
             {(field) => (
               <Input
@@ -388,11 +389,10 @@ function Payments(props: {
                 {...field}
                 size="form"
                 class="w-full"
+                ref={(el) => (amountField = el)}
                 type="number"
                 min="0"
                 step="any"
-                value={amount()}
-                onInput={(e) => setAmount(e.currentTarget.value)}
               />
             )}
           </Field>
@@ -434,13 +434,13 @@ export function AddBudgetLine(props: {
   const refusals = createRefusals<"name" | "estimate" | "sent">();
   const [category, setCategory] = createSignal<string>(SERVICE_CATEGORIES[0].key);
   const [name, setName] = createSignal("");
-  const [estimate, setEstimate] = createSignal("");
   const [sending, setSending] = createSignal(false);
+  let estimateField!: HTMLInputElement;
 
   const submit = async (e: Event) => {
     e.preventDefault();
     if (sending()) return;
-    const typed = parseMoney(estimate(), props.currency);
+    const typed = readMoney(estimateField, props.currency);
     refusals.say("name", name().trim() ? null : "Say what it is.");
     refusals.say("estimate", typed.ok ? null : typed.refused);
     refusals.say("sent", null);
@@ -456,7 +456,7 @@ export function AddBudgetLine(props: {
   };
 
   return (
-    <form class="flex flex-col gap-3" onSubmit={submit}>
+    <form class="flex flex-col gap-3" novalidate onSubmit={submit}>
       <Field label="Item" errors={refusals.at("name")}>
         {(field) => (
           <Input
@@ -492,11 +492,10 @@ export function AddBudgetLine(props: {
               size="form"
               class="w-full"
               {...field}
+              ref={(el) => (estimateField = el)}
               type="number"
               min="0"
               step="any"
-              value={estimate()}
-              onInput={(e) => setEstimate(e.currentTarget.value)}
             />
           )}
         </Field>
