@@ -355,6 +355,25 @@ describe("secret inventory", () => {
     expect(liveDiff(live, [])).toMatchObject({ missing: [], unexpected: [], forbidden: [] });
   });
 
+  const AI_OPERATOR = "OSN_AI_OPERATOR_SECRET";
+
+  test("osn-api on dev may hold the Musubi AI operator's secret for one run, and no deploy uploads or needs it", () => {
+    const row = tierSecrets("osn-api", "dev");
+    expect([...row.secrets, ...row.optional, ...row.forbidden]).not.toContain(AI_OPERATOR);
+    expect(reads("osn/api/src", AI_OPERATOR)).toBe(true);
+  });
+
+  test.each(
+    rows
+      .filter((row) => row.scriptName !== null)
+      .filter((row) => row.worker !== "osn-api" || row.tier === "production")
+      .map((row) => [row.worker, row.tier, row] as const),
+  )("%s on %s must never hold the Musubi AI operator's secret", (worker, _tier, row) => {
+    expect(row.forbidden).toContain(AI_OPERATOR);
+    expect([...row.secrets, ...row.optional]).not.toContain(AI_OPERATOR);
+    expect(reads(row.sourceDir, AI_OPERATOR)).toBe(worker === "osn-api");
+  });
+
   test("no name collides with what Alchemy or the deploy job sets", () => {
     for (const row of rows) {
       const collisions = [...row.secrets, ...row.optional].filter(
