@@ -71,8 +71,10 @@ export interface SetupProps {
     depth?: number,
   ) => void;
   /** Leaves for the wedding's dashboard, back over the `depth` entries of
-   *  setup's own that lie below this one. Call it once the dashboard has taken
-   *  over, so that no wave is running as the browser steps back. */
+   *  setup's own that lie below this one. From a module opened over setup as the
+   *  wave ran, it stays there and takes setup's entries from under it. Call it once
+   *  the dashboard has taken over, so that no wave is running as the browser steps
+   *  back. */
   exit: (weddingId: string, depth: number) => void;
   /** Makes what is beneath inert while true. */
   hold: (held: boolean) => void;
@@ -93,8 +95,8 @@ export interface SetupProps {
   /** The plan page shows how the payment ended; `over` is false while it is
    *  still being confirmed. */
   onSaid: (over: boolean) => void;
-  /** Setup has gone, and any wave with it. `elsewhere` when the address names
-   *  another wedding's. */
+  /** Setup has gone, and any wave with it. `elsewhere` when the address may still
+   *  name a page of setup: another wedding's, or one come to since. */
   onClosed: (elsewhere: boolean) => void;
 }
 
@@ -300,13 +302,19 @@ export function createSetupSession(
     const mine = props.weddings.find((one) => one.id === id());
     return mine !== undefined && mine.role !== "owner";
   };
-  const plan = (): PlanState => {
+  const planNow = (): PlanState => {
     const held = tier();
     return (
       planAnswer() ??
       (isPaidTier(held) ? { kind: "held", tier: held, by: null } : { kind: "cards", note: null })
     );
   };
+  const [planPressed, setPlanPressed] = createSharedSignal<PlanState | null>(null);
+  const plan = () => planPressed() ?? planNow();
+  function answerPlan(state: PlanState): void {
+    if (frame() === "open") setPlanPressed(null);
+    setPlanAnswer(state);
+  }
 
   const giveBackPage = holdPage();
 
@@ -323,11 +331,16 @@ export function createSetupSession(
     if (finishLost) props.recheck();
   }
 
+  function focusIfLost(): void {
+    if (document.activeElement === document.body) props.focusBeneath();
+  }
+
   function close(elsewhere: boolean): void {
     queueMicrotask(() => {
       if (frame() !== "open") return;
       setFrame("closed");
       release();
+      focusIfLost();
       props.onClosed(elsewhere);
     });
   }
@@ -351,11 +364,12 @@ export function createSetupSession(
     await new Promise<void>((resolve) => {
       const onHandover = () => {
         setFrame("closed");
-        if (document.activeElement === document.body) props.focusBeneath();
+        focusIfLost();
         props.exit(weddingId, setupDepth());
       };
       const onFinish = () => {
-        props.onClosed(props.asked !== undefined && props.weddingId !== weddingId);
+        flush();
+        props.onClosed(props.asked !== undefined);
         resolve();
       };
       if (wave.run({ onSwap: release, onHandover, onFinish })) return;
@@ -385,6 +399,7 @@ export function createSetupSession(
   function come(page: SetupPage): void {
     for (const [answer, { landed }] of attempts) if (landed) attempts.delete(answer);
     setLive({});
+    setPlanPressed(null);
     setVisit({ page, key: visit().key + 1 });
   }
 
@@ -410,7 +425,7 @@ export function createSetupSession(
       else show(asked);
       return;
     }
-    if (here) return;
+    if (here || (released && weddingId === id())) return;
     if (props.weddings.some((one) => one.id === id())) {
       props.go({ weddingId: id(), page: visit().page }, "push", 0);
       return;
@@ -570,6 +585,7 @@ export function createSetupSession(
 
   async function finish(work?: Work): Promise<Pressed> {
     const weddingId = id()!;
+    if (visit().page === "plan") setPlanPressed(plan());
     setFrame("sealing");
     props.mountBeneath();
     void wave.load();
@@ -578,12 +594,12 @@ export function createSetupSession(
     finishLost = failed !== null && failed !== "stay" && failed.lost;
     if (failed === null) {
       props.patch(weddingId, { setup: undefined });
-      if (frame() !== "sealing") return null;
+      if (frame() !== "sealing") return "left";
       await letGo(weddingId);
       return "left";
     }
     await shut;
-    if (frame() !== "sealing") return null;
+    if (frame() !== "sealing") return "left";
     envelope.open();
     setFrame("open");
     const { page } = visit();
@@ -708,7 +724,7 @@ export function createSetupSession(
   }
 
   function showHeld(held: PaidTier, by: "payment" | "code" | null): void {
-    setPlanAnswer({ kind: "held", tier: held, by });
+    answerPlan({ kind: "held", tier: held, by });
     void props.raiseTier(id()!, held);
   }
 
@@ -733,7 +749,7 @@ export function createSetupSession(
     // oxlint-enable no-await-in-loop
     watching = false;
     if (landed || stopped.signal.aborted || plan().kind !== "cards") return;
-    setPlanAnswer({ kind: "cards", note: "unconfirmed" });
+    answerPlan({ kind: "cards", note: "unconfirmed" });
   }
 
   async function checkout(bought: PaidTier): Promise<{ away: boolean; message: string | null }> {
@@ -762,22 +778,22 @@ export function createSetupSession(
   }
 
   async function confirmPayment({ weddingId, purchaseId }: UpgradeReturn): Promise<void> {
-    if (purchaseId === null) return void setPlanAnswer({ kind: "cards", note: "cancelled" });
-    setPlanAnswer({ kind: "checking" });
+    if (purchaseId === null) return void answerPlan({ kind: "cards", note: "cancelled" });
+    answerPlan({ kind: "checking" });
     const ended = await watchPurchase(authFetch, weddingId, purchaseId, stopped.signal).catch(
       () => null,
     );
     if (ended === null || stopped.signal.aborted) return;
-    if (ended.outcome === "pending") return void setPlanAnswer({ kind: "pending" });
+    if (ended.outcome === "pending") return void answerPlan({ kind: "pending" });
     if (ended.outcome !== "paid") {
-      return void setPlanAnswer({ kind: "cards", note: ended.outcome });
+      return void answerPlan({ kind: "cards", note: ended.outcome });
     }
     if (ended.tier) return showHeld(ended.tier, "payment");
     await props.raiseTier(weddingId, null);
     if (stopped.signal.aborted) return;
     flush();
     const held = tier();
-    setPlanAnswer(
+    answerPlan(
       isPaidTier(held) ? { kind: "held", tier: held, by: "payment" } : { kind: "pending" },
     );
   }
@@ -819,6 +835,7 @@ export function createSetupSession(
     },
   );
   onCleanup(() => {
+    setFrame("closed");
     stopped.abort();
     wave.destroy();
     giveBackPage();

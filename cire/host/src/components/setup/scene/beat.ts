@@ -32,7 +32,11 @@ export function createEnvelope(): Envelope {
   const [reopened, setReopened] = createSharedSignal(false);
   let shut: Promise<void> | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(timer));
+  let gone = false;
+  onCleanup(() => {
+    gone = true;
+    clearTimeout(timer);
+  });
   return {
     beat,
     reopened,
@@ -47,7 +51,7 @@ export function createEnvelope(): Envelope {
     },
     press: () => {
       setBeat("pressed");
-      void wait(still() ? 0 : IMPACT_MS).then(() => haptic("commit"));
+      void wait(still() ? 0 : IMPACT_MS).then(() => (gone ? undefined : haptic("commit")));
       return wait(PRESS_MS);
     },
     open: () => {

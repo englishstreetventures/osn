@@ -16,8 +16,9 @@ import {
   LIST_ROUTE,
   NEW_WEDDING_ROUTE,
   overviewRoute,
+  serializeRoute,
 } from "../../lib/dashboard-route";
-import { dropReturn, heldReturn, holdReturn } from "../../lib/entry-state";
+import { dropReturn, heldReturn, holdReturn, setupBelow, stateFor } from "../../lib/entry-state";
 import { readNamePrefill } from "../../lib/name-prefill";
 import { createSharedSignal } from "../../lib/shared-signal";
 import type { PaidTier } from "../../lib/tiers";
@@ -106,7 +107,7 @@ export function createSetupHost(host: SetupHost) {
   let isUp = false;
   let receipt: UpgradeReturn | null = null;
   let setupSaidIt = false;
-  let leavingFor: string | null = null;
+  let leaving: { weddingId: string; opened: DashboardRoute | null } | null = null;
   let chrome: HTMLElement | undefined;
 
   const asked = () => {
@@ -135,7 +136,7 @@ export function createSetupHost(host: SetupHost) {
     if (taken.has(key)) return;
     taken.add(key);
     const opensSetup = at.view === "weddings" && at.setup !== undefined;
-    if (opensSetup && at.weddingId === found.weddingId && !held() && !receipt) receipt = found;
+    if (opensSetup && at.weddingId === found.weddingId && !isUp && !receipt) receipt = found;
     else say(found);
   }
 
@@ -174,19 +175,25 @@ export function createSetupHost(host: SetupHost) {
   }
 
   function exit(weddingId: string, depth: number): void {
-    host.setRoute(overviewRoute(weddingId), "replace");
-    if (depth === 0) return;
-    leavingFor = weddingId;
-    history.go(-depth);
+    const opened = asked() === undefined ? host.route() : null;
+    const over = opened ? setupBelow() : depth;
+    if (!opened) host.setRoute(overviewRoute(weddingId), "replace");
+    if (over === 0) return;
+    leaving = { weddingId, opened };
+    history.go(-over);
   }
 
   function arrived(at: DashboardRoute): void {
-    const left = leavingFor;
-    leavingFor = null;
+    const left = leaving;
+    leaving = null;
     const found = heldReturn();
     if (found) take(found, at);
     if (left === null || at.view !== "weddings" || at.setup === undefined) return;
-    if (at.weddingId === left) host.setRoute(overviewRoute(left), "replace");
+    if (at.weddingId !== left.weddingId) return;
+    const overview = overviewRoute(left.weddingId);
+    if (!left.opened) return host.setRoute(overview, "replace");
+    history.replaceState(stateFor("replace"), "", serializeRoute(overview));
+    history.pushState(null, "", serializeRoute(left.opened));
   }
 
   function land(): void {

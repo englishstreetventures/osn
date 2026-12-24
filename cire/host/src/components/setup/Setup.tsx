@@ -34,12 +34,25 @@ const PAGES = {
 
 const FIRST_VISIT = 1;
 
+const FIELD = "input, select, textarea";
+const CHANGES = /^(?:.|Arrow\w+|Home|End|Page\w+|Enter|Escape|Backspace|Delete)$/u;
+
+const isChord = ({ key, ctrlKey, metaKey }: KeyboardEvent) =>
+  key.length === 1 && (ctrlKey || metaKey);
+
+const changesField = (event: KeyboardEvent) =>
+  event.target instanceof Element &&
+  event.target.matches(FIELD) &&
+  CHANGES.test(event.key) &&
+  !isChord(event);
+
 /**
  * Setup's frame, over the whole window: its bar, the desk the invitation is made
  * on, and the page being shown beside it or, in a narrow window, under it. A page
  * is drawn afresh each time it is come to, and only then. A new wedding's opens
- * from the dark. From the last press on it takes no other: the envelope shuts,
- * the seal goes down, and a wave from the button leaves the dashboard.
+ * from the dark. From the last press on it takes no other, and no field changes:
+ * the envelope shuts, the seal goes down, and a wave from the button leaves the
+ * dashboard. Focus can still be moved, and stays where it is until then.
  */
 export default function Setup(props: SetupProps) {
   let frame!: HTMLDivElement;
@@ -56,23 +69,27 @@ export default function Setup(props: SetupProps) {
 
   onSettled(() => followKeyboard(frame));
   onSettled(() => {
-    const aim = ({ target }: Event) => {
-      const button = target instanceof Element ? target.closest("button") : null;
-      if (button && frame.contains(button) && session.frame() === "open") wave.aim(button);
-    };
-    const onClick = (event: MouseEvent) => {
-      aim(event);
+    const refuse = (event: Event) => {
       if (session.frame() === "open") return;
       event.preventDefault();
       event.stopPropagation();
     };
-    // WARNING: listen on the window: the wave reads which side was pressed in its own capture listener on the document, and must know its button by then.
-    window.addEventListener("pointerdown", aim, { capture: true, passive: true });
-    frame.addEventListener("click", onClick, { capture: true });
-    return () => {
-      window.removeEventListener("pointerdown", aim, { capture: true });
-      frame.removeEventListener("click", onClick, { capture: true });
+    const onClick = (event: MouseEvent) => {
+      const { target, detail, clientX } = event;
+      const button = target instanceof Element ? target.closest("button") : null;
+      if (button && session.frame() === "open") wave.aim(button, detail === 0 ? null : clientX);
+      refuse(event);
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (changesField(event)) refuse(event);
+    };
+    const stopped = new AbortController();
+    const listening = { capture: true, signal: stopped.signal };
+    frame.addEventListener("click", onClick, listening);
+    frame.addEventListener("keydown", onKeyDown, listening);
+    frame.addEventListener("beforeinput", refuse, listening);
+    frame.addEventListener("mousedown", refuse, listening);
+    return () => stopped.abort();
   });
 
   let leave: (() => void) | null = null;

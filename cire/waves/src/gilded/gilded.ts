@@ -13,6 +13,10 @@ export interface GildedOptions {
   /** The control the wave leaves from, read as a wave starts. A press on it
    *  leans the wave toward the side pressed; a key press goes straight. */
   source?: Element | null;
+  /** Where the source was pressed, as a `clientX`, or null for a key press: for a
+   *  wave that may start long after it. Left out, the wave leans to a press it saw
+   *  itself within the two seconds before. */
+  pressedX?: number | null;
   /** "system" (default) follows the reader's reduced-motion setting and fades instead. */
   reducedMotion?: "system" | "always" | "never";
   /** Called in the turn the frame shows or hides, by wave or by fade, and never
@@ -267,12 +271,13 @@ export class GildedWave {
       from && from.width > 0 && from.height > 0
         ? from
         : { left: box.left + box.width / 2, top: box.top, width: 0, height: 0 };
-    const press =
-      this.press && performance.now() - this.press.t < PRESS_WINDOW_MS ? this.press : null;
+    const seen =
+      this.press && performance.now() - this.press.t < PRESS_WINDOW_MS ? this.press.x : null;
     this.press = null;
+    const { pressedX = seen } = this.opts;
     const lean =
-      press && at.width > 0
-        ? Math.max(-1, Math.min(1, (press.x - (at.left + at.width / 2)) / (at.width / 2)))
+      pressedX !== null && at.width > 0
+        ? Math.max(-1, Math.min(1, (pressedX - (at.left + at.width / 2)) / (at.width / 2)))
         : 0;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);

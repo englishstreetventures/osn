@@ -16,11 +16,11 @@ export interface LastWave {
   /** Reads its code. Answers once that is there or has failed, and called again
    *  after a failure it tries again. */
   load: () => Promise<void>;
-  /** The button it leaves from. Call it as a press begins, so the wave can lean
-   *  to the side pressed. */
-  aim: (button: Element) => void;
-  /** Runs it, or the fade that stands in for it. False, with nothing run, where
-   *  its code is not there. */
+  /** The button it leaves from, and where along the window it was pressed, for the
+   *  wave to lean to that side: null for a key press. */
+  aim: (button: Element, pressedX: number | null) => void;
+  /** Runs it, or the fade that stands in for it. False where its code is not there
+   *  or it throws: nothing of it is left then, and what `events` do is still to do. */
   run: (events: WaveEvents) => boolean;
   /** Ends it where it stands, calling nothing. */
   destroy: () => void;
@@ -30,28 +30,42 @@ export interface LastWave {
 export function createLastWave(frame: () => HTMLElement): LastWave {
   let wave: GildedWave | null = null;
   let source: Element | null = null;
+  let pressedX: number | null = null;
   let gone = false;
+  const drop = () => {
+    const was = wave;
+    wave = null;
+    was?.destroy();
+  };
   const place = () => wave?.update({ revealed: true, source });
   return {
     load: async () => {
-      const module = await loadGilded().catch(() => null);
-      if (!module || wave || gone) return;
-      wave = new module.GildedWave(frame());
-      place();
+      try {
+        const { GildedWave: Wave } = await loadGilded();
+        if (wave || gone) return;
+        wave = new Wave(frame());
+        place();
+      } catch {
+        drop();
+      }
     },
-    aim: (button) => {
+    aim: (button, x) => {
       source = button;
-      place();
+      pressedX = x;
     },
     run: (events) => {
       if (!wave) return false;
-      wave.update({ revealed: false, source, ...events });
-      return true;
+      try {
+        wave.update({ revealed: false, source, pressedX, ...events });
+        return true;
+      } catch {
+        drop();
+        return false;
+      }
     },
     destroy: () => {
       gone = true;
-      wave?.destroy();
-      wave = null;
+      drop();
     },
   };
 }

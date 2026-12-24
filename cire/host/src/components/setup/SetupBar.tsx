@@ -4,7 +4,8 @@ import { Show } from "solid-js";
 
 import type { SetupSession } from "./setup-session";
 
-/** Setup's bar: Back, and the way out. Neither can be pressed while setup finishes. */
+/** Setup's bar: Back, and the way out. Neither can be pressed while setup
+ *  finishes, and each keeps the focus it has. */
 export default function SetupBar(props: { session: SetupSession }) {
   const names = () => props.session.visit().page === "names";
   const isFinishing = () => props.session.frame() !== "open";
@@ -18,7 +19,7 @@ export default function SetupBar(props: { session: SetupSession }) {
             variant="bare"
             type="button"
             class="mx-2 min-h-11"
-            disabled={isFinishing()}
+            aria-disabled={isFinishing() ? "true" : undefined}
             onClick={() => props.session.back()}
           >
             Back
@@ -28,7 +29,7 @@ export default function SetupBar(props: { session: SetupSession }) {
           variant="bare"
           type="button"
           class="mr-2 ml-auto min-h-11"
-          disabled={isFinishing()}
+          aria-disabled={isFinishing() ? "true" : undefined}
           onClick={() => props.session.leave()}
         >
           {names() ? "Not now" : "Finish later"}

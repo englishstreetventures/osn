@@ -1,7 +1,9 @@
+import { parseRoute } from "./dashboard-route";
 import { clearUpgradeParams, type UpgradeReturn } from "./upgrade-return";
 
 interface EntryState {
   setupDepth?: number;
+  setupBelow?: number;
   upgradeReturn?: UpgradeReturn;
 }
 
@@ -17,6 +19,18 @@ export function setupDepth(): number {
   const { setupDepth: depth } = entryState();
   return typeof depth === "number" ? depth : 0;
 }
+
+/** How many of setup's entries lie right below this one: for a page opened over
+ *  setup while its last wave ran, and 0 for any other. */
+export function setupBelow(): number {
+  const { setupBelow: below } = entryState();
+  return typeof below === "number" ? below : 0;
+}
+
+const isAtSetup = (): boolean => {
+  const at = parseRoute(window.location.hash);
+  return at.view === "weddings" && at.setup !== undefined;
+};
 
 /** The return from Stripe this history entry holds, or null. */
 export function heldReturn(): UpgradeReturn | null {
@@ -45,9 +59,13 @@ export function dropReturn(): void {
   history.replaceState(rest, "");
 }
 
-/** The state to write with a new address: a pushed entry begins with none, and
- *  one whose address is replaced keeps the return it holds. */
+/** The state to write with a new address: a pushed entry begins with none, or
+ *  with how many of setup's lie below where it is pushed over setup, and one whose
+ *  address is replaced keeps the return it holds. */
 export function stateFor(mode: "push" | "replace", depth?: number): EntryState | null {
+  if (mode === "push" && depth === undefined && isAtSetup()) {
+    return { setupBelow: setupDepth() + 1 };
+  }
   const held = mode === "replace" ? heldReturn() : null;
   if (depth === undefined && held === null) return null;
   return {
