@@ -2,6 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { createMemo, For, Show } from "solid-js";
 
 import type { Tier } from "../../../lib/tiers";
+import { GRAIN } from "./art";
 import { initial, initialsOf } from "./Card";
 import type { Desk } from "./desk";
 
@@ -34,12 +35,12 @@ function Part(
 }
 
 /** What the envelopes, the card and the stamp are filled and lit with. */
-export function Defs(props: { paper: string }) {
+export function Defs() {
   return (
     <svg class="sc-defs" width="0" height="0">
       <defs>
         <pattern id="sc-grain" width="46" height="46" patternUnits="userSpaceOnUse">
-          <image href={props.paper} width="46" height="46" />
+          <image href={GRAIN} width="46" height="46" />
         </pattern>
         <For each={TIERS}>
           {(tier) => (

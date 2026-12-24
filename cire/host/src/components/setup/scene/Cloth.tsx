@@ -1,9 +1,10 @@
-import { createEffect, onCleanup } from "solid-js";
+import { createEffect, onCleanup, onSettled, untrack } from "solid-js";
 
-import { lightThrough, thingsOf } from "./art";
+import { isWide } from "../layout";
+import { type Art, type Laid, liesOn } from "./art";
 import { type Leaves, SCATTERS, type Scatter } from "./catalogue";
 import type { Desk, Lit } from "./desk";
-import { EASE_CROSS, EASE_OUT, fade, still } from "./motion";
+import { EASE_CROSS, EASE_OUT, fade, still, wait } from "./motion";
 import { lightsOf } from "./seasons";
 
 const LIGHT_MS = 760;
@@ -45,7 +46,8 @@ export function Light(props: DeskProps & { class: string }) {
  * up to one and a quick sweep never flickers. `onLit` is called once the first
  * is drawn.
  */
-export function Leafy(props: DeskProps & { onLit: () => void }) {
+export function Leafy(props: DeskProps & { art: Art; onLit: () => void }) {
+  const { lightThrough } = untrack(() => props.art);
   let box!: HTMLDivElement;
   let current: Leaves | null = null;
   let timers: ReturnType<typeof setTimeout>[] = [];
@@ -103,47 +105,78 @@ export function Leafy(props: DeskProps & { onLit: () => void }) {
   return <div ref={box} class="sc-leaves" />;
 }
 
+function spotFor(scatter: Scatter, { piece, shadow, at, wide, shadowWide }: Laid): HTMLElement {
+  const { x, y, kind } = SCATTERS[scatter][at]!;
+  const lies = liesOn(scatter, at);
+  const spot = document.createElement("div");
+  spot.className = "sc-piece";
+  spot.dataset.at = String(at);
+  spot.toggleAttribute("data-far", !lies.wide);
+  spot.toggleAttribute("data-low", !lies.narrow);
+  spot.toggleAttribute("data-laid", LAID_DOWN.has(kind));
+  const place = { "--x": x, "--y": y, "--w": wide, "--sw": shadowWide, "--n": at };
+  for (const [key, value] of Object.entries(place)) spot.style.setProperty(key, String(value));
+  shadow.className = "sc-piece-shade";
+  piece.className = "sc-piece-top";
+  spot.append(shadow, piece);
+  return spot;
+}
+
+function layMissing(group: HTMLElement, scatter: Scatter, things: readonly Laid[]) {
+  const lying = [...group.children] as HTMLElement[];
+  for (const thing of things) {
+    if (lying.some(({ dataset }) => dataset.at === String(thing.at))) continue;
+    const above = lying.find(({ dataset }) => Number(dataset.at) > thing.at);
+    group.insertBefore(spotFor(scatter, thing), above ?? null);
+  }
+}
+
 /** What the season has left on the cloth. The last month's things go at once; the
- *  new month's come down once the choice has rested a moment. */
-export function Fallen(props: DeskProps) {
+ *  new month's come down once the choice has rested a moment. A window that turns
+ *  wide or narrow is given the pieces that lie only there. */
+export function Fallen(props: DeskProps & { art: Art }) {
+  const { thingsOf } = untrack(() => props.art);
   let box!: HTMLDivElement;
   let turn = 0;
-  const lay = async (name: Scatter | undefined) => {
+  let lying: { scatter: Scatter; group: HTMLElement; wide: boolean } | null = null;
+
+  const fill = async () => {
+    const now = lying;
+    if (!now || now.wide === isWide(box)) return;
+    now.wide = !now.wide;
+    const things = await thingsOf(now.scatter, now.wide);
+    if (now === lying && box.isConnected) layMissing(now.group, now.scatter, things);
+  };
+
+  const lay = async (scatter: Scatter | undefined) => {
     turn += 1;
     const mine = turn;
+    lying = null;
     for (const group of box.children) {
       const from = Number(getComputedStyle(group).opacity);
       const away = { duration: STILL_MS, easing: EASE_OUT, hold: true };
       fade(group, [from, 0], away, () => group.remove());
     }
-    if (!name) return;
-    const [things] = await Promise.all([
-      thingsOf(name),
-      new Promise((resolve) => setTimeout(resolve, REST_MS)),
-    ]);
+    if (!scatter) return;
+    const wide = isWide(box);
+    const [things] = await Promise.all([thingsOf(scatter, wide), wait(REST_MS)]);
     if (mine !== turn || !box.isConnected) return;
     const group = document.createElement("div");
     group.className = "sc-scatter";
-    for (const { piece, shadow, at, wide, shadowWide } of things) {
-      const { x, y, far, kind } = SCATTERS[name][at]!;
-      const spot = document.createElement("div");
-      spot.className = "sc-piece";
-      spot.toggleAttribute("data-far", far === true);
-      spot.toggleAttribute("data-low", y > 44);
-      spot.toggleAttribute("data-laid", LAID_DOWN.has(kind));
-      const place = { "--x": x, "--y": y, "--w": wide, "--sw": shadowWide, "--n": at };
-      for (const [key, value] of Object.entries(place)) spot.style.setProperty(key, String(value));
-      shadow.className = "sc-piece-shade";
-      piece.className = "sc-piece-top";
-      spot.append(shadow, piece);
-      group.append(spot);
-    }
+    layMissing(group, scatter, things);
     if (still()) fade(group, [0, 1], { duration: STILL_MS, easing: EASE_CROSS });
     box.append(group);
+    lying = { scatter, group, wide };
+    void fill();
   };
   createEffect(
     () => props.desk.light()?.loose,
-    (name) => void lay(name),
+    (scatter) => void lay(scatter),
   );
+  onSettled(() => {
+    const watch = new ResizeObserver(() => void fill());
+    watch.observe(box);
+    return () => watch.disconnect();
+  });
   return <div ref={box} class="sc-fallen" />;
 }

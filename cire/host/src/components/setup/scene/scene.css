@@ -35,6 +35,8 @@
 }
 
 .sc-stage {
+  /* Read by script, which asks here and never measures the window itself: `../layout.ts`. */
+  --layout: narrow;
   position: sticky;
   top: 0;
   z-index: 20;
@@ -162,6 +164,7 @@
 
 @container frame (min-width: 56rem) {
   .sc-stage {
+    --layout: wide;
     height: var(--frame-h, 100dvh);
     margin-bottom: calc(-1 * var(--frame-h, 100dvh));
     z-index: 0;
@@ -460,7 +463,9 @@
   top: calc(var(--cy) - var(--pane) / 2);
   width: var(--pane);
   aspect-ratio: 1;
+  /* Its pictures are grey: how light a place is says how much of the shade is lifted there. */
   isolation: isolate;
+  mix-blend-mode: screen;
   transform: translate(calc(var(--sun) * 2.2cqw), calc(var(--low) * 1.5cqh))
     rotate(calc(var(--sun) * 13deg)) skewX(calc(var(--low) * -9deg))
     scaleX(calc(1 + 0.14 * var(--low)));
@@ -469,7 +474,7 @@
 }
 
 /* Two pictures cross-fading add up to one, so the light never dips between them. */
-.sc-leaves canvas {
+.sc-leaves img {
   position: absolute;
   inset: 0;
   width: 100%;

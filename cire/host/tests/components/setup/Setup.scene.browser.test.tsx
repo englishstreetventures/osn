@@ -198,6 +198,18 @@ describe("the desk", () => {
     await waitFor(() => expect(part("sc-names").textContent).toBe("Priya & Sam"));
   });
 
+  it("sets a name as it is typed without asking for the page's face again", async () => {
+    open("names");
+    const first = await screen.findByRole("textbox", { name: "Your name" });
+    await waitFor(() => expect(part("sc-names").textContent).toBe("Mia & Sam"));
+    const asked = vi.spyOn(window, "getComputedStyle");
+    onTestFinished(() => void vi.restoreAllMocks());
+    await userEvent.type(first, "belle");
+    await waitFor(() => expect(part("sc-names").textContent).toBe("Miabelle & Sam"));
+    const ofPage = asked.mock.calls.filter(([el]) => el === document.documentElement);
+    expect(ofPage).toEqual([]);
+  });
+
   it("prints the country on a stamp once it is chosen, and an envelope for each guest", async () => {
     open("country");
     await userEvent.fill(await screen.findByRole("combobox", { name: "Country" }), "France");
@@ -570,4 +582,16 @@ it("lets go of the keys and presses it waits for, closed while still dark", asyn
   expect(ofOpening(added.mock.calls)).toEqual(ends);
   cleanup();
   expect(ofOpening(removed.mock.calls)).toEqual(ends);
+});
+
+it("gives way in a short window that has the phone's layout, whatever the font size", async () => {
+  onTestFinished(() => void document.documentElement.style.removeProperty("font-size"));
+  document.documentElement.style.fontSize = "125%";
+  await page.viewport(1000, 450);
+  open("size");
+  const heading = await question("How big, and how much?");
+  expect(box(part("sc-stage")).bottom).toBeLessThanOrEqual(box(heading).top);
+  expect(frame().hasAttribute("data-tight")).toBe(true);
+  await page.viewport(1200, 450);
+  await waitFor(() => expect(frame().hasAttribute("data-tight")).toBe(false));
 });
