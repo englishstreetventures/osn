@@ -142,6 +142,7 @@ class RegistryNotVisible extends Data.TaggedError("RegistryNotVisible") {}
 const GIFT_LOG_PAGE = 50;
 const MAX_GIFT_LOG_OFFSET = 500;
 const MAX_ITEMS_PER_WEDDING = 500;
+const SUMMARY_PICTURES = 4;
 const MIN_CLAIM_QUANTITY = 1;
 const MAX_CLAIM_QUANTITY = 99;
 
@@ -4076,6 +4077,20 @@ export interface PublicRegistryDto {
   funds: PublicRegistryFundDto[];
 }
 
+/**
+ * What the invitation's gift band shows of a published list: the couple's copy
+ * and up to four picture names, in list order. No item rows, no counts and no
+ * money settings, so its size does not grow with the list.
+ */
+export interface PublicRegistrySummaryDto {
+  headline: string | null;
+  message: string | null;
+  /** As on {@link PublicRegistryDto}. */
+  intro: string | null;
+  /** As {@link PublicRegistryItemDto}'s `imageName`: each key's last segment. */
+  previewImageNames: string[];
+}
+
 /** One of THIS household's live claims. */
 export interface HouseholdClaimDto {
   itemId: string;
@@ -4395,6 +4410,54 @@ export const registryGuestService = {
           : [],
       };
     }).pipe(Effect.withSpan("cire.registry.guestView"));
+  },
+
+  /**
+   * The published list in brief, for the invitation's gift band.
+   *
+   * Gated as {@link registryGuestService.guestView} is, on the household's own
+   * wedding and with the one failure. The pictures are the ones that list would
+   * show first, so a cash fund's is named only while the couple take money: the
+   * image route refuses it otherwise.
+   */
+  guestSummary(input: {
+    slug: string;
+    familyId: string;
+    /** As {@link registryGuestService.guestView} takes it. */
+    takesPayments: boolean;
+  }): Effect.Effect<PublicRegistrySummaryDto, RegistryNotVisible, DbService> {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const { settings, weddingId, currency, intro } = yield* resolveVisibleRegistry(input.slug, {
+        familyId: input.familyId,
+        intro: true,
+      });
+      const pictured = yield* dbQuery(() =>
+        db
+          .select({ imageKey: registryItems.imageKey })
+          .from(registryItems)
+          .where(
+            and(
+              eq(registryItems.weddingId, weddingId),
+              isNotNull(registryItems.imageKey),
+              moneyIsOpen(input.takesPayments, settings, currency)
+                ? undefined
+                : eq(registryItems.kind, "product"),
+            ),
+          )
+          .orderBy(asc(registryItems.sortOrder), asc(registryItems.id))
+          .limit(SUMMARY_PICTURES)
+          .all(),
+      );
+      return {
+        headline: settings.headline,
+        message: settings.message,
+        intro,
+        previewImageNames: pictured
+          .map((r) => publicImageName(weddingId, r.imageKey))
+          .filter((name) => name !== null),
+      };
+    }).pipe(Effect.withSpan("cire.registry.guestSummary"));
   },
 
   /**

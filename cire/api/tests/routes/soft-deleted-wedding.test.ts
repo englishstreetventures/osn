@@ -333,6 +333,11 @@ const REQUESTS: Record<string, Row> = {
     live: status(200),
     deleted: UNAUTHORIZED,
   },
+  "GET /api/invite/:slug/registry/summary": {
+    request: (f) => send(f, "GET", `/api/invite/${SLUG}/registry/summary`, { cookie: true }),
+    live: status(200),
+    deleted: UNAUTHORIZED,
+  },
   "GET /api/invite/:slug/registry/mine": {
     request: (f) => send(f, "GET", `/api/invite/${SLUG}/registry/mine`, { cookie: true }),
     live: status(200),

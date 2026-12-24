@@ -2450,6 +2450,23 @@ describe("cire/api over real D1 (Miniflare)", () => {
       );
       expect(view.items.map((i) => i.id)).toEqual(["ritem_d1_pan"]);
       expect(view.funds.map((f) => f.id)).toEqual(["ritem_d1_fund"]);
+      const summary = (takesPayments: boolean) =>
+        run(registryGuestService.guestSummary({ slug: "w", familyId: FAMILY_ID, takesPayments }));
+      const intro = "We are saving for a trip to Kyoto.";
+      await db
+        .insert(weddingInviteCustomisations)
+        .values({ weddingId: BOOTSTRAP_WEDDING_ID, registryBody: intro, updatedAt: now })
+        .onConflictDoUpdate({
+          target: weddingInviteCustomisations.weddingId,
+          set: { registryBody: intro },
+        });
+      expect(await summary(true)).toEqual({
+        headline: null,
+        message: null,
+        intro,
+        previewImageNames: ["registry-d1-fund"],
+      });
+      expect((await summary(false)).previewImageNames).toEqual([]);
       expect(
         (
           await run(
