@@ -102,7 +102,7 @@ export interface InviteCustomisation {
 
 const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
 
-/** Whether a write's answer is a customisation: it holds every object the type requires. */
+/** Whether a write's answer is a customisation: checks the four top-level objects. */
 export function isInviteCustomisation(body: unknown): body is InviteCustomisation {
   return (
     isObject(body) &&

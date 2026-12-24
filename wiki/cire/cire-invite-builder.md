@@ -933,8 +933,8 @@ CSV-import `R2Bucket` is text-only and is **not** widened in place). Routes:
   - `PUT /invite/visibility` → set the section switches the body names
     (`{ hero?, story?, faq?, footer? }`, booleans). **Partial**, unlike `/text` and
     `/theme`: a key left out keeps its stored switch, and a body naming no known
-    section is a 400. Bumps `updatedAt` only, never the image version. Switching
-    off never touches the section's content.
+    section is a 400. Bumps `updatedAt` only, never `images_updated_at`.
+    Switching off never touches the section's content.
   - `PUT /invite/theme` → upsert the theme (fonts + the five-seed colour scheme
     + a per-section `tone`) **plus the
     two hero display options** (`heroImageStyle ∈ {blurred,regular}`,
@@ -946,7 +946,7 @@ CSV-import `R2Bucket` is text-only and is **not** widened in place). Routes:
     always saves and reads no entitlement. An id outside `@cire/envelope` is a
     422 `Unknown envelope`; an envelope on a wedding without Crimson or the
     `premium_templates` row is a 403 `premium_envelope`. Writes `envelope_id`
-    and `updatedAt` only, never the image version.
+    and `updatedAt` only, never `images_updated_at`.
   - `POST /invite/faqs` → add an entry at the end (`{ question, answer }`,
     both required). The 31st is a 409 `faq_limit_reached`, decided inside the
     INSERT. Returns `{ faq }`.
@@ -971,6 +971,11 @@ CSV-import `R2Bucket` is text-only and is **not** widened in place). Routes:
     They leave out `envelopeEntitled`, which no invite write changes; it rides
     the `GET /invite` alone. The image URLs in it take the wedding id and slug
     from `weddingEditor()`, which read them with the caller's role.
+  - The builder commits an upload's answer, and reloads the invite when the
+    answer is not a customisation: the API and the portal deploy in no set
+    order, and the API can be rolled back alone. When two of the builder's
+    writes are out at once, it reads the invite again once, after the last
+    one answers.
   - Ownership mismatch returns **403, never 401** (a 401 makes `@osn/client`
     `authFetch` discard a valid session). See `[[cire-auth]]`.
 - **Organiser image read** — `GET /api/organiser/weddings/:weddingId/invite/image/:slot`
@@ -1399,7 +1404,8 @@ endpoints; `@shared/toast` for feedback, `isAuthExpired` / `redirectToLogin` for
 | `invite/DesignPicker.tsx` | Design radiogroup, roving tabindex, `aria-disabled` locked cards, thumbnails |
 | `invite/EnvelopePicker.tsx` | Envelope radiogroup ("None", then the `@cire/envelope` catalog) under the design cards: the same card layout and roving tabindex, the premium lock, a stored choice shown switched off, and the notes on why guests would not see it |
 | `invite/frame-layout.ts` | Per-pack structural signature the previews render (hero anchoring, copy alignment, code-entry panel, events rule) — drift-guarded against the catalog |
-| `invite/ImageField.tsx` | Upload/crop/remove per slot, inline per-slot errors, remove confirm lives in the builder |
+| `invite/ImageField.tsx` | Upload/crop/remove per slot, inline per-slot errors, the wait while a slot's upload runs (picker, crop and remove disabled, focus returned to the picker), remove confirm lives in the builder |
+| `invite/write-tracker.ts` | Counts the builder's writes in flight and reads the invite again once after any that overlapped |
 | `invite/FaqEditor.tsx` | The FAQ list: add/edit/delete (each an immediate API call), drag and keyboard reorder through `@shared/sortable`, the coalesced order save, the pending flag for the unsaved guard |
 | `invite/InviteMessageCopy.tsx` | The invite message's copy action, in Codes: its own `GET /households` read, the household picker, the composed-message preview, the copy and the mark-sent |
 | `lib/mark-shared.ts` | `markHouseholdShared` — the mark-sent POST both copy actions share, with the code that was copied, and the patch to the cached guest rows |

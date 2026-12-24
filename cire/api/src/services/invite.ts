@@ -831,9 +831,8 @@ export const inviteService = {
   /**
    * Set which envelope the wedding's guests open first, or none (`null`). The
    * id has already passed the catalog and entitlement checks at the route
-   * boundary. Writes this column and `updatedAt` only — NEVER
-   * `imagesUpdatedAt`: an envelope changes no stored image bytes. Answers with
-   * the customisation as written.
+   * boundary. Writes this column and `updatedAt` only: an envelope changes no
+   * stored image bytes. Answers with the customisation as written.
    */
   setEnvelope(
     weddingId: string,

@@ -110,6 +110,7 @@ import {
 } from "./NarrowPreview";
 import PreviewPane, { type PreviewPaneProps } from "./PreviewPane";
 import { HeroPreview, SectionPreview } from "./previews";
+import { createWriteTracker } from "./write-tracker";
 
 const BUILDER_CLASS = `${cardClass({ padding: "lg" })} @container/builder gap-8`;
 
@@ -185,25 +186,29 @@ export default function InviteBuilder(props: InviteBuilderProps) {
   const [loadFailed, setLoadFailed] = createSignal(false);
   const [data, setData] = createSignal<InviteCustomisation | undefined>(
     async (shown) => {
-      const res = await authFetch(apiUrl(faqsLoaded ? base() : `${base()}?include=faqs`)).catch(
-        leaveIfExpired,
-      );
-      if (!res.ok) {
-        refuseInvite(props.weddingId);
-        if (shown) {
-          setError("Could not reload the invite. Try again.");
-          return shown;
+      try {
+        const res = await authFetch(apiUrl(faqsLoaded ? base() : `${base()}?include=faqs`));
+        if (!res.ok) {
+          refuseInvite(props.weddingId);
+          if (shown) return keptAfterFailedReload(shown);
+          setLoadFailed(true);
+          return undefined;
         }
-        setLoadFailed(true);
-        return undefined;
+        setLoadFailed(false);
+        const body = adopt((await res.json()) as InviteCustomisation);
+        keep(body);
+        return body;
+      } catch (err) {
+        if (!shown || isAuthExpired(err)) return leaveIfExpired(err);
+        return keptAfterFailedReload(shown);
       }
-      setLoadFailed(false);
-      const body = adopt((await res.json()) as InviteCustomisation);
-      keep(body);
-      return body;
     },
     { loadingValue: undefined },
   );
+  function keptAfterFailedReload(shown: InviteCustomisation): InviteCustomisation {
+    setError("Could not reload the invite. Try again.");
+    return shown;
+  }
   function adopt(body: InviteCustomisation): InviteCustomisation {
     if (!faqsLoaded) {
       faqsLoaded = true;
@@ -220,6 +225,9 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     setData(body);
     keep(body);
   }
+  const write = createWriteTracker(
+    () => new Promise<void>((done) => onFlush(() => void refresh(data).finally(done))),
+  );
 
   const [draft, setDraft] = createStore(emptyDraft());
   const [seeded, setSeeded] = createSignal(false);
@@ -229,6 +237,11 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     hero: null,
     story: null,
     footer: null,
+  });
+  const [uploading, setUploading] = createStore<Record<ImageSlot, boolean>>({
+    hero: false,
+    story: false,
+    footer: false,
   });
 
   const [savedText, setSavedText] = createSignal("");
@@ -424,45 +437,51 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     setSaving(true);
     try {
       if (textIsDirty) {
-        const textRes = await authFetch(apiUrl(`${base()}/text`), {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: textBody,
+        await write(async () => {
+          const textRes = await authFetch(apiUrl(`${base()}/text`), {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: textBody,
+          });
+          if (!textRes.ok) {
+            const body = (await textRes.json().catch(() => ({}))) as { error?: string };
+            throw new Error(body.error ?? `Save failed (${textRes.status})`);
+          }
+          setSavedText(textBody);
+          commit((await textRes.json()) as InviteCustomisation);
         });
-        if (!textRes.ok) {
-          const body = (await textRes.json().catch(() => ({}))) as { error?: string };
-          throw new Error(body.error ?? `Save failed (${textRes.status})`);
-        }
-        setSavedText(textBody);
-        commit((await textRes.json()) as InviteCustomisation);
       }
 
       if (themeIsDirty) {
-        const themeRes = await authFetch(apiUrl(`${base()}/theme`), {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: themeBody,
+        await write(async () => {
+          const themeRes = await authFetch(apiUrl(`${base()}/theme`), {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: themeBody,
+          });
+          if (!themeRes.ok) {
+            const body = (await themeRes.json().catch(() => ({}))) as { error?: string };
+            throw new Error(body.error ?? `Save failed (${themeRes.status})`);
+          }
+          setSavedTheme(themeBody);
+          commit((await themeRes.json()) as InviteCustomisation);
         });
-        if (!themeRes.ok) {
-          const body = (await themeRes.json().catch(() => ({}))) as { error?: string };
-          throw new Error(body.error ?? `Save failed (${themeRes.status})`);
-        }
-        setSavedTheme(themeBody);
-        commit((await themeRes.json()) as InviteCustomisation);
       }
 
       if (visibilityIsDirty) {
-        const visibilityRes = await authFetch(apiUrl(`${base()}/visibility`), {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: visibilityBody,
+        await write(async () => {
+          const visibilityRes = await authFetch(apiUrl(`${base()}/visibility`), {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: visibilityBody,
+          });
+          if (!visibilityRes.ok) {
+            const body = (await visibilityRes.json().catch(() => ({}))) as { error?: string };
+            throw new Error(body.error ?? `Save failed (${visibilityRes.status})`);
+          }
+          setSavedVisibility(visibilityBody);
+          commit((await visibilityRes.json()) as InviteCustomisation);
         });
-        if (!visibilityRes.ok) {
-          const body = (await visibilityRes.json().catch(() => ({}))) as { error?: string };
-          throw new Error(body.error ?? `Save failed (${visibilityRes.status})`);
-        }
-        setSavedVisibility(visibilityBody);
-        commit((await visibilityRes.json()) as InviteCustomisation);
       }
       haptic("commit");
       toast.success("Invite saved");
@@ -483,13 +502,15 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     if (savingFrame() || currentFrame() === frameId) return;
     setSavingFrame(true);
     try {
-      const res = await authFetch(apiUrl(`${base()}/frame`), {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ frameId }),
+      await write(async () => {
+        const res = await authFetch(apiUrl(`${base()}/frame`), {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ frameId }),
+        });
+        if (!res.ok) throw new Error(`Frame save failed (${res.status})`);
+        commit((await res.json()) as InviteCustomisation);
       });
-      if (!res.ok) throw new Error(`Frame save failed (${res.status})`);
-      commit((await res.json()) as InviteCustomisation);
       haptic("commit");
       toast.success("Frame updated");
     } catch (err) {
@@ -512,17 +533,19 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     if (savingEnvelope() || currentEnvelope() === envelopeId) return;
     setSavingEnvelope(true);
     try {
-      const res = await authFetch(apiUrl(`${base()}/envelope`), {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ envelopeId }),
+      await write(async () => {
+        const res = await authFetch(apiUrl(`${base()}/envelope`), {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ envelopeId }),
+        });
+        if (!res.ok) {
+          const body = (await res.json().catch(() => ({}))) as { error?: string };
+          if (body.error === "premium_envelope") setEnvelopeEntitled(false);
+          throw new Error(`Envelope save failed (${res.status})`);
+        }
+        commit((await res.json()) as InviteCustomisation);
       });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        if (body.error === "premium_envelope") setEnvelopeEntitled(false);
-        throw new Error(`Envelope save failed (${res.status})`);
-      }
-      commit((await res.json()) as InviteCustomisation);
       haptic("commit");
       toast.success("Envelope updated");
     } catch (err) {
@@ -550,23 +573,32 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     setSlotErrors((errors) => {
       errors[slot] = null;
     });
+    setUploading((slots) => {
+      slots[slot] = true;
+    });
     try {
-      const res = await authFetch(apiUrl(`${base()}/image/${slot}`), {
-        method: "POST",
-        body: file,
+      await write(async (unanswered) => {
+        const res = await authFetch(apiUrl(`${base()}/image/${slot}`), {
+          method: "POST",
+          body: file,
+        });
+        if (!res.ok) {
+          const body = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(body.error ?? `Upload failed (${res.status})`);
+        }
+        const answer: unknown = await res.json().catch(() => null);
+        if (isInviteCustomisation(answer)) commit(answer);
+        else unanswered();
       });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(body.error ?? `Upload failed (${res.status})`);
-      }
-      const answer: unknown = await res.json().catch(() => null);
-      if (isInviteCustomisation(answer)) commit(answer);
-      else await new Promise<void>((done) => onFlush(() => void refresh(data).finally(done)));
       toast.success(`${SLOT_LABELS[slot]} image updated`);
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
       setSlotErrors((errors) => {
         errors[slot] = err instanceof Error ? err.message : "Upload failed.";
+      });
+    } finally {
+      setUploading((slots) => {
+        slots[slot] = false;
       });
     }
   }
@@ -584,12 +616,14 @@ export default function InviteBuilder(props: InviteBuilderProps) {
       errors[slot] = null;
     });
     try {
-      const res = await authFetch(apiUrl(`${base()}/image/${slot}`), { method: "DELETE" });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(body.error ?? `Remove failed (${res.status})`);
-      }
-      commit((await res.json()) as InviteCustomisation);
+      await write(async () => {
+        const res = await authFetch(apiUrl(`${base()}/image/${slot}`), { method: "DELETE" });
+        if (!res.ok) {
+          const body = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(body.error ?? `Remove failed (${res.status})`);
+        }
+        commit((await res.json()) as InviteCustomisation);
+      });
       toast.success("Image removed");
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
@@ -600,16 +634,18 @@ export default function InviteBuilder(props: InviteBuilderProps) {
   }
 
   async function saveCrop(slot: ImageSlot, crop: ImageCrop | null, screen?: "desktop" | "mobile") {
-    const res = await authFetch(apiUrl(`${base()}/image/${slot}/crop`), {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(screen ? { crop, screen } : { crop }),
-    }).catch(leaveIfExpired);
-    if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(body.error ?? `Save failed (${res.status})`);
-    }
-    commit((await res.json()) as InviteCustomisation);
+    await write(async () => {
+      const res = await authFetch(apiUrl(`${base()}/image/${slot}/crop`), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(screen ? { crop, screen } : { crop }),
+      }).catch(leaveIfExpired);
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(body.error ?? `Save failed (${res.status})`);
+      }
+      commit((await res.json()) as InviteCustomisation);
+    });
     const noun = screen === "mobile" ? "Phone crop" : "Crop";
     toast.success(crop ? `${noun} saved` : `${noun} reset`);
   }
@@ -1009,6 +1045,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   crop={d().hero.imageCrop}
                   cropMobile={d().hero.imageCropMobile ?? null}
                   error={slotErrors.hero}
+                  busy={uploading.hero}
                   onSelect={(f) => void uploadImage("hero", f)}
                   onRemove={() => void removeImage("hero")}
                   onSaveCrop={(c) => saveCrop("hero", c)}
@@ -1123,6 +1160,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   url={d().story.imageUrl}
                   crop={d().story.imageCrop}
                   error={slotErrors.story}
+                  busy={uploading.story}
                   onSelect={(f) => void uploadImage("story", f)}
                   onRemove={() => void removeImage("story")}
                   onSaveCrop={(c) => saveCrop("story", c)}
@@ -1342,6 +1380,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   url={d().footer?.imageUrl ?? null}
                   crop={d().footer?.imageCrop ?? null}
                   error={slotErrors.footer}
+                  busy={uploading.footer}
                   onSelect={(f) => void uploadImage("footer", f)}
                   onRemove={() => void removeImage("footer")}
                   onSaveCrop={(c) => saveCrop("footer", c)}

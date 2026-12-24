@@ -1265,6 +1265,7 @@ describe("frame selector", () => {
     const gala = screen.getByRole("radio", { name: /Gala/ });
     await waitFor(() => expect(document.activeElement).toBe(gala));
     await waitFor(() => expect(gala.getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect(gala.getAttribute("aria-disabled")).not.toBe("true"));
 
     fireEvent.keyDown(gala, { key: "Home" });
 
