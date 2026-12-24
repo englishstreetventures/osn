@@ -224,5 +224,11 @@ test("every statement finds its rows by an index, and none reads a whole table",
     const last = Object.entries(plans).find(([sql]) => sql.includes("ORDER BY c.created_at DESC"));
     expect(last?.[1].join("\n")).toContain("calls_fund_idx (fund_id=?)");
     const page = Object.entries(plans).find(([sql]) => sql.includes("UNION SELECT"));
-    expect(page?.[1].join("\n")).toContain("calls_fund_idx (fund_id=? AND created_at>?)");
+    for (const arm of [
+      "calls_profile_idx (profile_id=? AND created_at>?)",
+      "calls_free_owner_idx (free_owner=? AND created_at>?)",
+      "calls_fund_idx (fund_id=? AND created_at>?)",
+    ]) {
+      expect(page?.[1].join("\n")).toContain(arm);
+    }
   }));
