@@ -1,3 +1,4 @@
+import type { Cloth } from "@cire/waves/cloth";
 import type { GildedWave } from "@cire/waves/gilded";
 
 import { loadGilded } from "../../lib/gilded-loader";
@@ -32,6 +33,7 @@ export interface LastWave {
 /** The wave over `frame`, which is asked for once its code has been read. */
 export function createLastWave(frame: () => HTMLElement): LastWave {
   let wave: GildedWave | null = null;
+  let cloth: Cloth | undefined;
   let source: Element | null = null;
   let pressedAt: number | null = null;
   let gone = false;
@@ -49,7 +51,7 @@ export function createLastWave(frame: () => HTMLElement): LastWave {
   };
   const prepare = () => {
     try {
-      wave?.prepare({ fromBehind: true });
+      wave?.prepare({ fromBehind: cloth });
     } catch {
       drop();
     }
@@ -58,8 +60,12 @@ export function createLastWave(frame: () => HTMLElement): LastWave {
   return {
     load: async () => {
       try {
-        const { GildedWave: Wave } = await loadGilded();
+        const [{ GildedWave: Wave }, { CLOTH }] = await Promise.all([
+          loadGilded(),
+          import("@cire/waves/cloth"),
+        ]);
         if (wave || gone) return;
+        cloth = CLOTH;
         wave = new Wave(frame());
         place();
         stopPreparing = whenIdle(prepare);
@@ -76,7 +82,13 @@ export function createLastWave(frame: () => HTMLElement): LastWave {
       stopPreparing();
       if (!wave) return false;
       try {
-        wave.update({ revealed: false, source, pressedX: pressedX(), fromBehind: true, ...events });
+        wave.update({
+          revealed: false,
+          source,
+          pressedX: pressedX(),
+          fromBehind: cloth,
+          ...events,
+        });
         return true;
       } catch {
         drop();

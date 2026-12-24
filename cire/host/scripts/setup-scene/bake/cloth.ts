@@ -1,31 +1,9 @@
-import { random } from "./sunlight";
+import { canvas, noise, random } from "./brush";
 
-const canvas = (w: number, h = w) => {
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  return c;
+const lumpsAcross = (cells: number, seed: number) => {
+  const lumps = noise(cells, random(seed));
+  return (u: number, v: number) => lumps(u * cells, v * cells);
 };
-
-function noise(cells: number, seed: number): (u: number, v: number) => number {
-  const next = random(seed);
-  const grid = Float32Array.from({ length: cells * cells }, next);
-  return (u, v) => {
-    const gx = u * cells;
-    const gy = v * cells;
-    const ix = Math.floor(gx);
-    const iy = Math.floor(gy);
-    const fx = (gx - ix) ** 2 * (3 - 2 * (gx - ix));
-    const fy = (gy - iy) ** 2 * (3 - 2 * (gy - iy));
-    const g = (i: number, j: number) =>
-      grid[
-        ((((iy + j) % cells) + cells) % cells) * cells + ((((ix + i) % cells) + cells) % cells)
-      ]!;
-    return (
-      (g(0, 0) * (1 - fx) + g(1, 0) * fx) * (1 - fy) + (g(0, 1) * (1 - fx) + g(1, 1) * fx) * fy
-    );
-  };
-}
 
 /** Plain weave, thread over thread, each a little thicker or paler than its neighbour, with the slubs linen has. */
 export function weave(size = 576, pitch = 6): HTMLCanvasElement {
@@ -39,8 +17,8 @@ export function weave(size = 576, pitch = 6): HTMLCanvasElement {
   });
   const warp = Array.from({ length: threads }, thread);
   const weft = Array.from({ length: threads }, thread);
-  const drift = noise(9, 5);
-  const lumps = noise(32, 6);
+  const drift = lumpsAcross(9, 5);
+  const lumps = lumpsAcross(32, 6);
   const swell = (t: { at: number; slub: number }, along: number) => {
     const d = Math.abs(((along - t.at + 1.5) % 1) - 0.5);
     return t.slub * Math.exp(-((d / 0.07) ** 2));
@@ -100,8 +78,8 @@ export function weave(size = 576, pitch = 6): HTMLCanvasElement {
 
 /** Where the cloth was folded and never quite lay flat again. Each fold is a line it bends along, softer at its ends. */
 export function folds(w = 420, h = 300): HTMLCanvasElement {
-  const wander = noise(5, 31);
-  const small = noise(11, 32);
+  const wander = lumpsAcross(5, 31);
+  const small = lumpsAcross(11, 32);
   const lines = [
     { x: -0.02, y: 0.34, turn: -0.62, wide: 0.13, high: 0.9, long: 0.6 },
     { x: 0.04, y: 1.0, turn: -0.42, wide: 0.12, high: 1, long: 0.62 },

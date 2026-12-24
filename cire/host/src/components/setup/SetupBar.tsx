@@ -18,7 +18,7 @@ export default function SetupBar(props: { session: SetupSession }) {
           <Button
             variant="bare"
             type="button"
-            class="mx-2 min-h-11"
+            class="mx-2"
             aria-disabled={isFinishing() ? "true" : undefined}
             onClick={() => props.session.back()}
           >
@@ -28,7 +28,7 @@ export default function SetupBar(props: { session: SetupSession }) {
         <Button
           variant="bare"
           type="button"
-          class="mr-2 ml-auto min-h-11"
+          class="mr-2 ml-auto"
           aria-disabled={isFinishing() ? "true" : undefined}
           onClick={() => props.session.leave()}
         >

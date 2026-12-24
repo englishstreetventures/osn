@@ -1,5 +1,7 @@
 import { type Leaves, SCATTERS, type Scatter } from "../../../src/components/setup/scene/catalogue";
+import { canvas } from "./brush";
 import { folds, weave } from "./cloth";
+import { grain } from "./grain";
 import { layOut } from "./loose";
 import { sunThrough } from "./sunlight";
 
@@ -15,9 +17,7 @@ const KINDS: readonly Leaves[] = [
 ];
 
 const drawn = (from: HTMLCanvasElement, scale: number, ground?: string) => {
-  const c = document.createElement("canvas");
-  c.width = Math.round(from.width * scale);
-  c.height = Math.round(from.height * scale);
+  const c = canvas(Math.round(from.width * scale), Math.round(from.height * scale));
   const ctx = c.getContext("2d")!;
   if (ground) {
     ctx.fillStyle = ground;
@@ -50,6 +50,7 @@ const timed = <T>(name: string, work: () => T): T => {
 };
 const out = {
   weave: stepped(timed("weave", weave), 8),
+  grain: webp(grain(), 1),
   folds: webp(timed("folds", folds), 0.9),
   light: Object.fromEntries(
     KINDS.map((kind) => [

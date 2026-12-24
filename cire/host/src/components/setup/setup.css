@@ -172,7 +172,8 @@
     height: 2.875rem;
   }
 
-  [data-setup] button {
+  /* The action that ends a notice's sentence stays on the sentence's line. */
+  [data-setup] button:not(:where([data-ends-in-action] button)) {
     min-height: 2.75rem;
   }
 }

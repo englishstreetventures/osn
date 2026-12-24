@@ -1,14 +1,13 @@
-import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
+import { createEffect, createMemo, createSignal } from "solid-js";
 
 import { theme } from "../../../lib/preferences";
-import { LINEN } from "./art";
+import { createArt, GRAIN, LINEN } from "./art";
 import Card from "./Card";
 import { Fallen, Leafy, Light } from "./Cloth";
 import type { Desk } from "./desk";
 import { EASE_OUT, fade, still } from "./motion";
 import { Defs, EnvelopeBack, EnvelopeFront, envelopesFor, Mail, pilesFor, Seal } from "./Post";
 import Stamp from "./Stamp";
-import { paperTile } from "./texture";
 
 const GHOST_MS = 240;
 const LOW_WITHOUT_A_MONTH = 0.3;
@@ -23,16 +22,8 @@ const MANY_TO = 10_000;
  */
 export default function Scene(props: { desk: Desk }) {
   let world!: HTMLDivElement;
-  const [paper, setPaper] = createSignal("");
+  const art = createArt();
   const [isLit, setIsLit] = createSignal(false);
-  onSettled(() => {
-    setPaper(
-      paperTile(0.17, [
-        [60, 1],
-        [124, 1],
-      ]),
-    );
-  });
 
   const pose = createMemo(() => {
     const { envelope, page, guests } = props.desk;
@@ -79,7 +70,7 @@ export default function Scene(props: { desk: Desk }) {
       data-wide={props.desk.page() === "plan" ? "" : undefined}
       data-opening={props.desk.opening()}
       style={{
-        "--grain": paper() ? `url(${paper()})` : "none",
+        "--grain": `url(${GRAIN})`,
         "--weave": `url(${LINEN.weave})`,
         "--folds": `url(${LINEN.folds})`,
         "--sun": sun().toFixed(3),
@@ -88,12 +79,12 @@ export default function Scene(props: { desk: Desk }) {
         "--many": many().toFixed(3),
       }}
     >
-      <Defs paper={paper()} />
+      <Defs />
       <div class="sc-desk" />
       <Light desk={props.desk} class="sc-on-desk" />
       <div class="sc-linen" />
       <div class="sc-foot" />
-      <Fallen desk={props.desk} />
+      <Fallen desk={props.desk} art={art} />
       <div
         ref={world}
         class="sc-world"
@@ -111,7 +102,7 @@ export default function Scene(props: { desk: Desk }) {
       </div>
       <div class="sc-fall" data-lit={isLit() ? "" : undefined}>
         <Light desk={props.desk} class="sc-in-shade" />
-        <Leafy desk={props.desk} onLit={() => void setIsLit(true)} />
+        <Leafy desk={props.desk} art={art} onLit={() => void setIsLit(true)} />
       </div>
       <div class="sc-vignette" />
     </div>

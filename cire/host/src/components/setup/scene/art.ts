@@ -1,4 +1,4 @@
-import type { Leaves, Scatter } from "./catalogue";
+import { type Leaves, SCATTERS, type Scatter } from "./catalogue";
 import widths from "./widths.json";
 
 const FILES = import.meta.glob<string>("./pictures/*.webp", {
@@ -10,6 +10,9 @@ const address = (name: string): string => FILES[`./pictures/${name}.webp`]!;
 
 /** The linen's threads, one tile of them, and the folds that lie over the whole cloth. */
 export const LINEN = { weave: address("weave"), folds: address("folds") };
+
+/** The grain of the paper everything on the desk is made of, one tile of it. */
+export const GRAIN = address("grain");
 
 async function picture(name: string): Promise<HTMLImageElement | null> {
   const img = new Image();
@@ -24,14 +27,14 @@ async function picture(name: string): Promise<HTMLImageElement | null> {
   }
 }
 
-function keep<K, T>(read: (key: K) => Promise<T>, lost: (made: T, key: K) => boolean) {
-  const held = new Map<K, Promise<T>>();
-  return (key: K): Promise<T> => {
-    const known = held.get(key);
+function onceUnlessLost<T>(read: (name: string) => Promise<T | null>) {
+  const held = new Map<string, Promise<T | null>>();
+  return (name: string): Promise<T | null> => {
+    const known = held.get(name);
     if (known) return known;
-    const made = read(key);
-    held.set(key, made);
-    void made.then((one) => lost(one, key) && held.delete(key));
+    const made = read(name);
+    held.set(name, made);
+    void made.then((one) => one === null && held.delete(name));
     return made;
   };
 }
@@ -47,44 +50,38 @@ export interface Laid {
   shadowWide: number;
 }
 
-/** One scatter's pictures, decoded and ready to fall, without any that did not
- *  arrive. They are read once; asking again after one was lost reads them again. */
-export const thingsOf: (name: Scatter) => Promise<Laid[]> = keep(
-  async (name: Scatter) => {
-    const file = name.replaceAll(" ", "-");
+const LOWEST_ON_A_PHONE = 44;
+
+/** Whether a piece lies on the cloth in a narrow window or in a wide one. `scene.css` shows it by the same two. */
+export const liesOn = (scatter: Scatter, at: number) => {
+  const { y, far } = SCATTERS[scatter][at]!;
+  return { narrow: y <= LOWEST_ON_A_PHONE, wide: far !== true };
+};
+
+/** The desk's pictures, each read when it is first asked for and held for as long as the desk is. */
+export interface Art {
+  /** A scatter's pieces for the window's layout, decoded and ready to fall,
+   *  without any that did not arrive. */
+  thingsOf: (scatter: Scatter, isWide: boolean) => Promise<Laid[]>;
+  /** The light through one kind of tree, grey on black, or null when it did not arrive. */
+  lightThrough: (kind: Leaves) => Promise<HTMLImageElement | null>;
+}
+
+export function createArt(): Art {
+  const read = onceUnlessLost(picture);
+  const thingsOf = async (scatter: Scatter, isWide: boolean) => {
+    const file = scatter.replaceAll(" ", "-");
     const all = await Promise.all(
-      widths[name].map(async ([wide, shadowWide], at) => {
+      widths[scatter].map(async ([wide, shadowWide], at) => {
+        if (!liesOn(scatter, at)[isWide ? "wide" : "narrow"]) return null;
         const [piece, shadow] = await Promise.all([
-          picture(`${file}-${at}`),
-          picture(`${file}-${at}-shade`),
+          read(`${file}-${at}`),
+          read(`${file}-${at}-shade`),
         ]);
         return piece && shadow ? { piece, shadow, at, wide: wide!, shadowWide: shadowWide! } : null;
       }),
     );
     return all.filter((one) => one !== null);
-  },
-  (laid, name) => laid.length < widths[name].length,
-);
-
-/** The light through one kind of tree, or null when its picture did not arrive.
- *  The file is grey; here the grey becomes how much light gets through. */
-export const lightThrough: (kind: Leaves) => Promise<HTMLCanvasElement | null> = keep(
-  async (kind: Leaves) => {
-    const img = await picture(`light-${kind}`);
-    const canvas = document.createElement("canvas");
-    const ctx = img && canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return null;
-    canvas.width = img.naturalWidth;
-    canvas.height = img.naturalHeight;
-    ctx.drawImage(img, 0, 0);
-    const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const px = image.data;
-    for (let i = 0; i < px.length; i += 4) {
-      px[i + 3] = px[i]!;
-      px[i] = px[i + 1] = px[i + 2] = 255;
-    }
-    ctx.putImageData(image, 0, 0);
-    return canvas;
-  },
-  (canvas) => canvas === null,
-);
+  };
+  return { thingsOf, lightThrough: (kind) => read(`light-${kind}`) };
+}

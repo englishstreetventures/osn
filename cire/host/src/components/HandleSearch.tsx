@@ -26,6 +26,18 @@ interface HandleSuggestion {
 
 const SEARCH_DEBOUNCE_MS = 280;
 
+const ROW =
+  "flex cursor-pointer flex-col justify-center gap-0.5 rounded-sm px-3 py-2 text-left " +
+  "[@media(max-width:40rem),(pointer:coarse)]:min-h-11";
+const LIT =
+  "bg-gold/10 forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-solid";
+
+const foundWords = (count: number, browsing: boolean) => {
+  if (browsing) return count === 0 ? "" : `${count} of your Musubi connections`;
+  if (count === 0) return "Nobody found";
+  return count === 1 ? "1 person found" : `${count} people found`;
+};
+
 interface HandleSearchProps {
   label: string;
   /** The handle in the field, which carries no "@". */
@@ -42,8 +54,9 @@ interface HandleSearchProps {
 
 /**
  * A field for a Musubi handle that searches as it is typed in, and offers the
- * organiser's own connections before a letter is. Submitting the form it stands
- * in closes the list and drops a search still out. Setting `value` from
+ * organiser's own connections before a letter is. It says how many people it
+ * found, or that it found nobody. Submitting the form it stands in closes the
+ * list and drops a search still out. Setting `value` from
  * outside, as a caller does to empty the field once somebody is added, drops
  * the rows it holds, so the next focus reads the connections again.
  */
@@ -58,11 +71,13 @@ export default function HandleSearch(props: HandleSearchProps) {
   const listShown = () => open() && suggestions().length > 0;
   const [pointerActive, setPointerActive] = createSignal(false);
   const [activeIdx, setActiveIdx] = createSignal(-1);
+  const [said, setSaid] = createSignal("");
   const [browsingConnections, setBrowsingConnections] = createSignal(false);
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
   let searchSeq = 0;
   let inFlight: AbortController | undefined;
   let connectionsFetched = false;
+  let hasLeft = false;
   let cachedConnections: HandleSuggestion[] = [];
 
   function dropSearch() {
@@ -105,16 +120,24 @@ export default function HandleSearch(props: HandleSearchProps) {
     setActiveIdx(-1);
   }
 
+  function show(list: HandleSuggestion[], browsing: boolean) {
+    setSuggestions(list);
+    setActiveIdx(-1);
+    setBrowsingConnections(browsing);
+    if (hasLeft) return;
+    setOpen(list.length > 0);
+    setSaid(foundWords(list.length, browsing));
+  }
+
+  function showNothing() {
+    setSuggestions([]);
+    closeSuggestions();
+  }
+
   async function runSearch(raw: string) {
     const q = raw.trim();
     if (q.length === 0) {
-      if (connectionsFetched && cachedConnections.length > 0) {
-        setSuggestions(cachedConnections);
-        setActiveIdx(-1);
-        setBrowsingConnections(true);
-        setOpen(true);
-        return;
-      }
+      if (connectionsFetched && cachedConnections.length > 0) return show(cachedConnections, true);
       connectionsFetched = true;
     }
     const seq = ++searchSeq;
@@ -128,35 +151,30 @@ export default function HandleSearch(props: HandleSearchProps) {
       );
       if (seq !== searchSeq) return;
       if (res.status === 401) return redirectToLogin();
-      if (!res.ok) {
-        setSuggestions([]);
-        closeSuggestions();
-        return;
-      }
+      if (!res.ok) return showNothing();
       const body = (await res.json()) as { profiles?: HandleSuggestion[] };
       const list = Array.isArray(body.profiles) ? body.profiles : [];
       if (q.length === 0) cachedConnections = list;
-      setSuggestions(list);
-      setActiveIdx(-1);
-      setBrowsingConnections(q.length === 0);
-      setOpen(list.length > 0);
+      show(list, q.length === 0);
     } catch (err) {
       if (seq !== searchSeq) return;
       if (controller.signal.aborted) return;
       if (isAuthExpired(err)) return redirectToLogin();
-      setSuggestions([]);
-      closeSuggestions();
+      showNothing();
     }
   }
 
   function onHandleInput(raw: string) {
     const value = raw.replace(/^@+/, "");
+    hasLeft = false;
+    setSaid("");
     send(value, false);
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => void runSearch(value), SEARCH_DEBOUNCE_MS);
   }
 
   async function onHandleFocus() {
+    hasLeft = false;
     if (suggestions().length > 0) {
       setOpen(true);
       return;
@@ -165,10 +183,10 @@ export default function HandleSearch(props: HandleSearchProps) {
     await runSearch("");
   }
 
-  function pick(s: HandleSuggestion) {
-    send(s.handle, true);
-    setSuggestions([]);
-    closeSuggestions();
+  function pick(handle: string) {
+    send(handle, true);
+    setSaid("");
+    showNothing();
   }
 
   function moveTo(i: number) {
@@ -200,7 +218,7 @@ export default function HandleSearch(props: HandleSearchProps) {
         const i = activeIdx();
         if (i >= 0 && i <= last) {
           e.preventDefault();
-          pick(suggestions()[i]!);
+          pick(suggestions()[i]!.handle);
         }
         break;
       }
@@ -237,13 +255,17 @@ export default function HandleSearch(props: HandleSearchProps) {
               }
               onInput={(e) => onHandleInput(e.currentTarget.value)}
               onKeyDown={onHandleKeyDown}
-              onBlur={() => setTimeout(closeSuggestions, 120)}
+              onBlur={() => {
+                hasLeft = true;
+                closeSuggestions();
+              }}
               onFocus={() => void onHandleFocus()}
               disabled={props.disabled}
             />
             <Show when={listShown()}>
               <div
-                class={`${menuPanelClass("accent")} absolute top-full right-0 left-0 z-10 mt-1`}
+                class={`${menuPanelClass("accent")} absolute top-full right-0 left-0 z-11 mt-1`}
+                onMouseDown={(e) => e.preventDefault()}
                 onMouseLeave={() => setPointerActive(false)}
               >
                 <Show when={browsingConnections()}>
@@ -265,20 +287,17 @@ export default function HandleSearch(props: HandleSearchProps) {
                         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role -- a `<select>` cannot draw these rows; this is the ARIA listbox pattern
                         role="option"
                         aria-selected={activeIdx() === i() ? "true" : "false"}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          pick(s);
-                        }}
+                        onClick={() => pick(s.handle)}
                         onPointerMove={() => {
                           setPointerActive(true);
                           setActiveIdx(i());
                         }}
                         class={[
-                          "flex cursor-pointer flex-col gap-0.5 rounded-sm px-3 py-2 text-left",
+                          ROW,
                           {
                             "transition-ui-colors duration-(--dur-fast) ease-(--ease-out)":
                               pointerActive(),
-                            "bg-gold/10": activeIdx() === i(),
+                            [LIT]: activeIdx() === i(),
                             "outline-ui-focus outline-2 -outline-offset-2 outline-solid":
                               activeIdx() === i() && !pointerActive(),
                           },
@@ -301,6 +320,9 @@ export default function HandleSearch(props: HandleSearchProps) {
                 </ul>
               </div>
             </Show>
+            <span aria-live="polite" class="sr-only">
+              {said()}
+            </span>
           </div>
           {props.children}
         </div>

@@ -1,4 +1,5 @@
 import type { Leaves } from "../../../src/components/setup/scene/catalogue";
+import { canvas, random } from "./brush";
 
 const GROWTH = {
   bare: { keep: 0, size: 0, wood: 1, flowers: 0 },
@@ -14,24 +15,6 @@ const GROWTH = {
 
 const N = 640;
 const HALF = N / 2;
-
-export function random(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-const canvas = (w: number, h = w) => {
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  return c;
-};
 
 function smear(from: Float32Array, to: Float32Array, r: number): void {
   const share = 1 / (2 * r + 1);

@@ -1,8 +1,10 @@
 import "./gilded.css";
 import { exposeHooks } from "../hooks";
+import { BAND } from "./band";
+import type { Cloth } from "./cloth";
 import { readColours } from "./colours";
 import { createOverlay, type Colours, type Gold, type Overlay } from "./overlay";
-import { durationOf, handoverAt, maskAt, waveAt, type Stage } from "./wave";
+import { durationOf, handoverAt, holeMask, maskAt, ROUND, waveAt, type Stage } from "./wave";
 
 export type { Stage } from "./wave";
 
@@ -19,8 +21,9 @@ export interface GildedOptions {
   pressedX?: number | null;
   /** The wave leaves from behind its source, which must be a pill inside the frame:
    *  the gold gathers all the way round the source's outline, with the source whole
-   *  above it, and the front grows from that outline. Only as the frame leaves. */
-  fromBehind?: boolean;
+   *  above it, and the front grows from that outline. Only as the frame leaves. Its
+   *  value is `CLOTH`, from `@cire/waves/cloth`. */
+  fromBehind?: Cloth;
   /** "system" (default) follows the reader's reduced-motion setting and fades instead. */
   reducedMotion?: "system" | "always" | "never";
   /** Called in the turn the frame shows or hides, by wave or by fade, and never
@@ -105,26 +108,6 @@ export function releaseGilded(): void {
 
 exposeHooks({ holdGilded, releaseGilded });
 
-const ROUND = "radial-gradient(circle at";
-
-function holeMask(
-  cut: { x: number; y: number; half: number; a: number; b: number },
-  width: number,
-) {
-  const { x, y, half, a, b } = cut;
-  const ends = `transparent ${a.toFixed(1)}px, #000 ${b.toFixed(1)}px`;
-  if (half < 0.5) return `${ROUND} ${x.toFixed(1)}px ${y.toFixed(1)}px, ${ends})`;
-  const snap = (v: number) => Math.round(v * devicePixelRatio) / devicePixelRatio;
-  const [from, to] = [snap(x - half), snap(x + half)];
-  const at = (v: number) => `${(y + v).toFixed(1)}px`;
-  const strip = `#000 ${at(-b)}, transparent ${at(-a)}, transparent ${at(a)}, #000 ${at(b)}`;
-  return [
-    `${ROUND} ${from}px ${at(0)}, ${ends}) 0 0 / ${from}px 100% no-repeat`,
-    `linear-gradient(${strip}) ${from}px 0 / ${to - from}px 100% no-repeat`,
-    `${ROUND} 0px ${at(0)}, ${ends}) ${to}px 0 / ${width - to}px 100% no-repeat`,
-  ].join(", ");
-}
-
 interface FadeTiming {
   readonly ms: number;
   readonly easing: string;
@@ -189,7 +172,7 @@ export class GildedWave {
    *  `fromBehind` that wave will have: each kind draws its gold with a shader of its
    *  own. */
   prepare(next: Pick<GildedOptions, "fromBehind"> = {}): void {
-    const kind = next.fromBehind ? "cloth" : "band";
+    const kind = next.fromBehind ?? BAND;
     if (this.destroyed || this.overlays.has(kind) || !this.waves()) return;
     this.makeOverlay(kind)?.warm(readColours(this.frame, true));
   }
@@ -335,9 +318,8 @@ export class GildedWave {
       ],
       tilt: lean * 0.91 * 0.45,
     };
-    const canBeAbove = this.opts.fromBehind && !to && at === from;
-    const above =
-      canBeAbove && source instanceof HTMLElement && frame.contains(source) ? source : null;
+    const cloth = !to && at === from ? this.opts.fromBehind : undefined;
+    const above = cloth && source instanceof HTMLElement && frame.contains(source) ? source : null;
     const pill = above && {
       x: (at.left + at.width / 2 - area.left) * dpr,
       y: (at.top + at.height / 2 - top) * dpr,
@@ -347,7 +329,8 @@ export class GildedWave {
     return {
       area,
       above,
-      stage: pill ? { ...stage, pill } : stage,
+      gold: pill ? cloth! : BAND,
+      stage: pill ? { ...stage, ...cloth!.behind(pill) } : stage,
       offset: { x: area.left - box.left, y: area.top - box.top },
     };
   }
@@ -384,8 +367,9 @@ export class GildedWave {
   }
 
   private wave(to: boolean) {
-    const { area, above, stage, offset } = this.measure(to);
-    const overlay = this.overlayFor(stage.pill ? "cloth" : "band");
+    const { gold, ...laid } = this.measure(to);
+    const { area, above, stage } = laid;
+    const overlay = this.overlayFor(gold);
     if (overlay) {
       const z = Number.parseInt(getComputedStyle(this.frame).zIndex, 10);
       Object.assign(overlay.canvas.style, {
@@ -400,7 +384,7 @@ export class GildedWave {
       overlay.clear();
     }
     try {
-      this.launch(to, { area, above, stage, offset, overlay });
+      this.launch(to, { ...laid, overlay });
     } catch (err) {
       this.run = null;
       this.clearMarks({ above, overlay });
@@ -411,7 +395,7 @@ export class GildedWave {
 
   private launch(
     to: boolean,
-    laid: ReturnType<GildedWave["measure"]> & { readonly overlay: Overlay | null },
+    laid: Omit<ReturnType<GildedWave["measure"]>, "gold"> & { readonly overlay: Overlay | null },
   ) {
     const { area, above, stage, offset, overlay } = laid;
     const root = document.documentElement;
@@ -504,7 +488,7 @@ export class GildedWave {
       const b = Math.max(a + 1, (m.r + m.outer) * k);
       const mask = run.to
         ? `${ROUND} ${x.toFixed(1)}px ${y.toFixed(1)}px, #000 ${a.toFixed(1)}px, transparent ${b.toFixed(1)}px)`
-        : holeMask({ x, y, half: m.half * k, a, b }, run.width);
+        : holeMask(run.stage, { x, y, half: m.half * k, a, b }, run.width);
       // WARNING: set these on <html> only: view-transition pseudo-elements inherit from the document element alone, so a value anywhere else never reaches them.
       const { style } = document.documentElement;
       style.setProperty(MASK, mask);

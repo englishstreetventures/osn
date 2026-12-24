@@ -1,5 +1,5 @@
 import type { Loose, Piece } from "../../../src/components/setup/scene/catalogue";
-import { random } from "./sunlight";
+import { canvas, noise, random } from "./brush";
 
 type Rgb = readonly [number, number, number];
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => {
@@ -10,22 +10,6 @@ const step = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
-
-function noise(cells: number, seed: number): (u: number, v: number) => number {
-  const next = random(seed);
-  const grid = Float32Array.from({ length: cells * cells }, next);
-  const wrap = (n: number) => ((n % cells) + cells) % cells;
-  return (u, v) => {
-    const ix = Math.floor(u);
-    const iy = Math.floor(v);
-    const fx = (u - ix) ** 2 * (3 - 2 * (u - ix));
-    const fy = (v - iy) ** 2 * (3 - 2 * (v - iy));
-    const g = (i: number, j: number) => grid[wrap(iy + j) * cells + wrap(ix + i)]!;
-    return (
-      (g(0, 0) * (1 - fx) + g(1, 0) * fx) * (1 - fy) + (g(0, 1) * (1 - fx) + g(1, 1) * fx) * fy
-    );
-  };
-}
 
 interface Surface {
   half: (t: number) => number;
@@ -156,7 +140,7 @@ const PAPERY: readonly [Rgb, Rgb, Rgb][] = [
 
 function surfaceOf(p: Piece): Surface {
   const next = random(p.seed * 7919);
-  const n = noise(16, p.seed + 3);
+  const n = noise(16, random(p.seed + 3));
   const curl = p.curl ?? 1;
   const lean = (next() - 0.5) * 0.9;
   if (p.kind === "blossom") {
@@ -369,12 +353,6 @@ function surfaceOf(p: Piece): Surface {
 }
 
 const FINE = 12;
-const canvas = (w: number, h = w) => {
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  return c;
-};
 
 interface Lie {
   turn: number;
@@ -534,7 +512,7 @@ function made(p: Piece): HTMLCanvasElement {
   const size = p.long * 1.24;
   const c = canvas(Math.ceil(size * FINE));
   const ctx = c.getContext("2d")!;
-  const n = noise(16, p.seed + 40);
+  const n = noise(16, random(p.seed + 40));
   const mid = size / 2;
   const [cos, sin] = [Math.cos(p.turn), Math.sin(p.turn)];
   const start = [mid - (cos * p.long) / 2, mid - (sin * p.long) / 2] as const;

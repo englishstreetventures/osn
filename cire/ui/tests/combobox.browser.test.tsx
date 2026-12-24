@@ -2,8 +2,8 @@ import { Field } from "@shared/ui/ui/field";
 import { Modal } from "@shared/ui/ui/modal";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { createSignal, Show } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { commands, page, userEvent } from "vitest/browser";
 
 import Combobox, { type ComboboxOption } from "../src/combobox";
 
@@ -62,6 +62,11 @@ function Form(props: { start?: string | null; disabled?: boolean }) {
     </form>
   );
 }
+
+const emulateMedia = (options: { forcedColors: "active" | "none" }) =>
+  (commands as unknown as { emulateMedia: (o: typeof options) => Promise<void> }).emulateMedia(
+    options,
+  );
 
 beforeEach(async () => {
   await page.viewport(600, 700);
@@ -334,6 +339,37 @@ describe("a combobox", () => {
     const panel = list.getBoundingClientRect();
     expect(Math.abs(panel.width - field.width)).toBeLessThanOrEqual(1);
     expect(panel.top).toBeGreaterThanOrEqual(field.bottom);
+  });
+
+  it("draws a row a thumb can hit in a narrow window, and a shorter one at a desk", async () => {
+    render(() => <Form />);
+    await userEvent.type(input(), "a");
+    const heights = () =>
+      screen.getAllByRole("option").map((row) => (row as HTMLElement).offsetHeight);
+    await screen.findByRole("listbox");
+    expect(Math.min(...heights())).toBeGreaterThanOrEqual(44);
+    await page.viewport(1280, 700);
+    await waitFor(() => expect(Math.max(...heights())).toBeLessThan(44));
+  });
+
+  it("outlines the highlighted row in a contrast theme", async () => {
+    onTestFinished(() => emulateMedia({ forcedColors: "none" }));
+    await emulateMedia({ forcedColors: "active" });
+    render(() => <Form />);
+    await userEvent.type(input(), "ap");
+    await screen.findByRole("listbox");
+    const outlined = () =>
+      screen
+        .getAllByRole("option")
+        .filter((row) => getComputedStyle(row).outlineStyle !== "none")
+        .map((row) => row.id);
+    await waitFor(() =>
+      expect(outlined()).toEqual([input().getAttribute("aria-activedescendant")]),
+    );
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() =>
+      expect(outlined()).toEqual([input().getAttribute("aria-activedescendant")]),
+    );
   });
 
   it("is described and marked wrong by its field, and shuts when disabled", async () => {

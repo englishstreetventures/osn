@@ -52,13 +52,19 @@ interface ComboboxProps {
   disabled?: boolean;
 }
 
+const ROW =
+  `${menuRowClass("accent")} [@media(max-width:40rem),(pointer:coarse)]:min-h-11 ` +
+  "forced-colors:data-highlighted:outline-2 forced-colors:data-highlighted:-outline-offset-2 forced-colors:data-highlighted:outline-solid";
+
 const LEFT: ReadonlySet<string> = new Set(["focus-out", "outside-press"]);
 
 /**
  * One choice from a list that narrows as you type: a form-height field over the
  * portals' menu. Clearing the text clears the choice, and Escape closes the list
- * and puts the choice back, also when the list is closed over text left behind. Text left in the field, or sent from it, is taken
- * when it means one value. Otherwise it stays, and `onUnmatched` has been told.
+ * and puts the choice back, also when the list is closed over text left behind.
+ * Text left in the field, or sent from it, is taken when it means one value.
+ * Otherwise it stays, and `onUnmatched` has been told. A row is 44px tall for a
+ * thumb: in a window 40rem wide or less, or with a coarse pointer.
  */
 export default function Combobox(props: ComboboxProps) {
   const [typed, setTyped] = createSignal("");
@@ -184,7 +190,7 @@ export default function Combobox(props: ComboboxProps) {
             {(state) => (
               <For each={state.items as readonly ComboboxOption[]}>
                 {(row) => (
-                  <ComboboxItem value={row.value} label={row.label} class={menuRowClass("accent")}>
+                  <ComboboxItem value={row.value} label={row.label} class={ROW}>
                     <span class="flex-1">{row.label}</span>
                     <Show when={row.detail}>
                       <span aria-hidden="true" class="text-ui-ink-secondary tabular-nums">

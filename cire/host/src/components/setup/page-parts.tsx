@@ -1,5 +1,5 @@
 import Button from "@cire/ui/button";
-import { Notice } from "@shared/ui/ui/notice";
+import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, onSettled, Show, untrack } from "solid-js";
 
@@ -105,13 +105,18 @@ export function GoOn(props: { busy: boolean; label: string; busyLabel?: string; 
   );
 }
 
-/** The quieter answer beside it. */
-export function Skip(props: { busy: boolean; onPress: () => void; children: JSX.Element }) {
+/** The quieter answer beside it. It cannot be pressed while setup finishes, and
+ *  keeps the focus it has. */
+export function Skip(
+  props: SetupPageProps & { busy: boolean; onPress: () => void; children: JSX.Element },
+) {
+  const isRefused = () => !props.busy && props.session.frame() !== "open";
   return (
     <Button
       variant="subtle"
       type="button"
       aria-busy={props.busy ? "true" : undefined}
+      aria-disabled={isRefused() ? "true" : undefined}
       onClick={() => props.onPress()}
     >
       {props.busy ? "Saving…" : props.children}
@@ -166,15 +171,11 @@ export function Answers(
           <Notice
             tone="danger"
             alert
+            data-ends-in-action
             action={
-              <Button
-                variant="outline"
-                size="sm"
-                class="mt-3"
-                onClick={() => void props.session.readProfile()}
-              >
+              <NoticeAction onClick={() => void props.session.readProfile()}>
                 Try again
-              </Button>
+              </NoticeAction>
             }
           >
             Could not read what you have saved so far. Check your connection.

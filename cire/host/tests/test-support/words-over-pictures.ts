@@ -64,6 +64,7 @@ function placed(root: HTMLElement, leaveOut: string): Placed[] {
     if (text === "" || holder.closest(leaveOut) || holder.closest('[class*="sr-only"], option'))
       continue;
     if (holder.closest(":disabled, [data-gone]")) continue;
+    if (getComputedStyle(holder).clipPath === "inset(50%)") continue;
     if (holder.closest('[aria-hidden="true"]') && !drawn) continue;
     if (!holder.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
     const range = document.createRange();
@@ -81,8 +82,8 @@ function placed(root: HTMLElement, leaveOut: string): Placed[] {
 }
 
 /** Every word setup shows, once nothing moves, against the pixels under it. Words
- *  inside `leaveOut`, words cut off by the window and controls that are off are
- *  not counted. */
+ *  inside `leaveOut`, words cut off by the window or kept for a screen reader, and
+ *  controls that are off are not counted. */
 export async function wordsOverPictures({ leaveOut }: { leaveOut: string }): Promise<Word[]> {
   await atRest();
   const root = document.querySelector<HTMLElement>("[data-setup]")!;

@@ -173,7 +173,7 @@ function SizeForm(props: SetupPageProps & { saved: WeddingSettings }) {
           busy={save.busy() === "go"}
           label={session.isLast() ? "Open your dashboard" : "Continue"}
         />
-        <Skip busy={save.busy() === "skip"} onPress={skip}>
+        <Skip session={session} busy={save.busy() === "skip"} onPress={skip}>
           Skip for now
         </Skip>
       </Foot>

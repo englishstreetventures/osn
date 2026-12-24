@@ -114,6 +114,7 @@ export default function PartnerPage(props: SetupPageProps) {
           />
           <Show when={!added()}>
             <Skip
+              session={session}
               busy={save.busy() === "skip"}
               onPress={() => void save.run("skip", () => session.goOn())}
             >
