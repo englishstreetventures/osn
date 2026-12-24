@@ -233,8 +233,10 @@ final sign-off now turns only on the residual retention gaps below.
   most 5 guest emails a day from every wedding together, at most 3 of them
   from guests' own saves and at most 2 from one host profile; one profile's
   sends, and one wedding's guests' saves, mail at most 1,000 a day each
-  ([[cire-guest-comms#The day's limits]] has every limit). The
-  counts keep a keyed tag of the mailbox, never the address. Hosts see that an
+  ([[cire-guest-comms#The day's limits]] has every limit). A household's own
+  saves of an address are counted by the day too, all together and for each
+  address. The counts keep a keyed tag of the mailbox, never the address, and
+  the guest notice says that we keep them. Hosts see that an
   address was unsubscribed, and no more. A seat linked to a Musubi account is mailed at the account's address
   instead, only when the guest linked after the link box told them so (the
   link keeps that wording's version), and that address is kept on the link,

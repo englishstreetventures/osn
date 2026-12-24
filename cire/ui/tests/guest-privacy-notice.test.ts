@@ -84,7 +84,7 @@ describe("guest privacy notice", () => {
     for (const text of [
       "When you save an address on your invitation, we usually email it within minutes to say so",
       "cannot go at once, we keep a note for up to three days so that we can send it later: which guest it is for and when, with no address in it",
-      "we also count those we send it each day, under a fingerprint of it. A day’s counts are deleted when we next count an email on a later day",
+      "we also count those we send it each day, under a fingerprint of it. We also count how many times your household saves an address each day, and each address under its fingerprint. A day’s counts are deleted when we next count an email on a later day",
     ]) {
       expect(flat).toMatch(phrase(text));
     }

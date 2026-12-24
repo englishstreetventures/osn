@@ -2252,10 +2252,12 @@ held by cire-api alone, at least 32 characters, generated on its own. The
 inventory requires it on dev, whose stack refuses to deploy without it or with one
 under 32 characters, and lists it as optional on production. Without it cire-api
 sends no guest email, and the two link routes answer 503. Guest email starts on
-production once this and cire-api's own `RESEND_API_KEY` (§3.2) are both set. A new value breaks every link already sent: an old
-unsubscribe link then shows the page that names the privacy address. It also
-starts that day's counts for each mailbox again. So set it once and keep it. Never use the fixed local key in the source
-(`LOCAL_GUEST_LINK_SECRET`). Keep the production value in your password
+production once this and cire-api's own `RESEND_API_KEY` (§3.2) are both set.
+
+A new value breaks every link already sent: an old unsubscribe link then shows the
+page that names the privacy address. It also starts that day's counts for each
+mailbox again. So set it once and keep it. Never use the fixed local key in the
+source (`LOCAL_GUEST_LINK_SECRET`). Keep the production value in your password
 manager, since Cloudflare never returns it.
 
 **Dev.** In fish:
@@ -2268,8 +2270,17 @@ set -e link_secret
 
 The next Deploy run uploads it to `cire-api-dev`.
 
-**Production.** A value of its own, never dev's. In fish, from a checkout of
-`main`:
+**Production.** Turn guest email on with the release that ships the guest privacy
+notice that describes it, in this order:
+
+1. Approve that release and wait until its deploy ends. `wrangler secret put` acts
+   at once, so a key set earlier would reach the code before it.
+2. Open `https://invite.cireweddings.com/privacy` and check that "The first email"
+   says that saving an address brings an email.
+3. Set `CIRE_GUEST_LINK_SECRET`, as below: a value of its own, never dev's.
+4. Set cire-api's `RESEND_API_KEY` last (§3.2). Guest email starts then.
+
+In fish, from a checkout of `main`:
 
 ```fish
 set -gx CLOUDFLARE_ACCOUNT_ID <the production account id>

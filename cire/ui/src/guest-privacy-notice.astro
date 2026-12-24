@@ -507,7 +507,9 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     When the email that follows your saving an address cannot go at once, we keep a note for up to
     three days so that we can send it later: which guest it is for and when, with no address in it.
     To limit how many emails one address gets, we also count those we send it each day, under a
-    fingerprint of it. A day’s counts are deleted when we next count an email on a later day.
+    fingerprint of it. We also count how many times your household saves an address each day, and
+    each address under its fingerprint. A day’s counts are deleted when we next count an email on a
+    later day.
   </p>
   <p>
     When you remove your email address, replace one your hosts added, or use the stop link in an
