@@ -591,7 +591,7 @@ describe("a hard delete, then the drain", () => {
       );
       const billing = worker([ref("org_alone"), ref("org_passed"), ref("org_eve")]);
       return Effect.gen(function* () {
-        yield* runHardDeleteSweep({ batchSize: 4 });
+        yield* runHardDeleteSweep({ aiExpected: false, batchSize: 4 });
         expect(queued(sqlite)).toEqual([{ id: "org_alone", failedAt: null }]);
 
         yield* drainOrganisationBilling(configFor(billing.binding));

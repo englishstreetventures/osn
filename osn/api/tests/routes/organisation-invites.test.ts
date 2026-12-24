@@ -381,7 +381,10 @@ describe("the invite budgets", () => {
     });
     const alice = await h.person("alice");
     const alt = await h.on(
-      createProfileService(h.auth).createProfile(alice.accountId, "alice_alt"),
+      createProfileService(h.auth, { aiExpected: false }).createProfile(
+        alice.accountId,
+        "alice_alt",
+      ),
     );
     const altToken = await h.tokenFor({ ...alt, accountId: alice.accountId, email: alice.email });
     await h.createOrg(alice.token, "acme", "Acme");
@@ -539,7 +542,7 @@ describe("the invite routes refuse a request that does not authenticate", () => 
     const alice = await h.person("alice");
     await h.person("bob");
     await h.createOrg(alice.token, "acme", "Acme");
-    const profiles = createProfileService(h.auth);
+    const profiles = createProfileService(h.auth, { aiExpected: false });
     const alt = await h.on(profiles.createProfile(alice.accountId, "alice_alt"));
     const altToken = await h.tokenFor({ ...alt, accountId: alice.accountId, email: alice.email });
     await h.on(profiles.deleteProfile(alice.accountId, alt.id));

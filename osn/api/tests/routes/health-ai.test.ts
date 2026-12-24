@@ -6,7 +6,7 @@ import { createApp } from "../../src/app";
 import { buildAppDeps, type BuildParts, type EnvVars } from "../../src/build-deps";
 import { createInMemoryCoordination } from "../../src/lib/coordination/memory";
 import { osnLoggerLayer } from "../../src/observability";
-import type { AiAccountBinding } from "../../src/worker-app";
+import type { AiAccountBinding } from "../../src/services/ai-account";
 import { createTestLayer } from "../helpers/db";
 
 const SECRET = "internal-service-secret-0123456789";

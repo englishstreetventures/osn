@@ -10,13 +10,15 @@ import { _resetOutboundKeyForTests } from "../../src/lib/outbound-arc";
 import { createAccountExportRoutes } from "../../src/routes/account-export";
 import {
   exportLines,
-  type AiExportBinding,
+  type AiExportConfig,
   type ExportDownstream,
 } from "../../src/services/account-export";
+import { NO_AI } from "../../src/services/ai-forgets";
 import { createAuthService } from "../../src/services/auth";
 import { NO_DELETION_APPS, type DeletionAppsConfig } from "../../src/services/deletion-apps";
 import { createOrganisationService } from "../../src/services/organisation";
 import { makeTestAuthConfig } from "../helpers/auth-config";
+import { capturedLogs } from "../helpers/captured-logs";
 import { createTestLayer, createTestLayerWithSqlite } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
 import { createArcJwksRoutes } from "../helpers/routes";
@@ -67,20 +69,21 @@ function makeApp(
   opts: {
     exportLimiter?: RateLimiterBackend;
     apps?: DeletionAppsConfig;
-    ai?: AiExportBinding;
+    ai?: AiExportConfig;
+    logger?: Layer.Layer<never>;
   } = {},
 ) {
   return createAccountExportRoutes(
     config,
     { secure: false },
+    opts.ai ?? NO_AI,
     layer,
-    Layer.empty,
+    opts.logger ?? Layer.empty,
     opts.exportLimiter,
     undefined,
     { trustedProxyCount: 1 },
     undefined,
     opts.apps ?? NO_DELETION_APPS,
-    opts.ai ?? null,
   );
 }
 
@@ -217,6 +220,7 @@ describe("GET /account/export — download name", () => {
     const app = createAccountExportRoutes(
       { ...config, instanceName },
       { secure: false },
+      NO_AI,
       layer,
       Layer.empty,
       undefined,
@@ -433,17 +437,21 @@ describe("GET /account/export — bundle", () => {
     expect(text).not.toContain("deadbeef");
   });
 
-  it("asks the Musubi AI Worker for the account's profiles", async () => {
+  it("asks the Musubi AI Worker for the account's profiles, and logs the page that failed", async () => {
     const layer = createTestLayer();
     const { auth, profile, accessToken } = await seed(layer);
     const asked: unknown[] = [];
-    const ai: AiExportBinding = {
-      exportRows: async (input) => {
-        asked.push(input);
-        return { ok: false, error: "unavailable" };
+    const ai: AiExportConfig = {
+      expected: true,
+      binding: {
+        exportRows: async (input) => {
+          asked.push(input);
+          return { ok: false, error: "unavailable" };
+        },
       },
     };
-    const res = await makeApp(layer, { ai }).handle(
+    const logs = capturedLogs();
+    const res = await makeApp(layer, { ai, logger: logs.layer }).handle(
       new Request("http://localhost/account/export", {
         headers: {
           ...IP_HEADERS,
@@ -455,6 +463,9 @@ describe("GET /account/export — bundle", () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toContain('{"degraded":"musubi_ai","reason":"refused"}\n');
     expect(asked).toEqual([{ wallet: null, profiles: [profile.id], after: null }]);
+    expect(logs.lines.map(({ level, message }) => [level, message])).toEqual([
+      ["ERROR", ["Musubi AI export page failed", { reason: "refused", page: 1 }]],
+    ]);
   });
 
   it("emits a degraded line when a downstream bridge fails", async () => {
@@ -463,6 +474,7 @@ describe("GET /account/export — bundle", () => {
     const app = createAccountExportRoutes(
       config,
       { secure: false },
+      NO_AI,
       layer,
       Layer.empty,
       undefined,
@@ -506,6 +518,8 @@ describe("GET /account/export — bundle", () => {
     for await (const line of exportLines({
       db,
       accountId: profile.accountId,
+      ai: NO_AI,
+      run: Effect.runPromise,
       downstreams: [
         { namespace: "pulse", url: "http://stub/internal/account-export", audience: "pulse-api" },
       ],
@@ -556,6 +570,8 @@ describe("GET /account/export — bundle", () => {
     for await (const line of exportLines({
       db,
       accountId: profile.accountId,
+      ai: NO_AI,
+      run: Effect.runPromise,
       downstreams,
       fetchStream: stubFetch,
     })) {
@@ -717,6 +733,8 @@ describe("the export's organisation_invites section", () => {
     for await (const line of exportLines({
       db,
       accountId: profile.accountId,
+      ai: NO_AI,
+      run: Effect.runPromise,
       downstreams: [],
       fetchStream: async () => new Response(""),
     })) {

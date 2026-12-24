@@ -45,7 +45,7 @@ it("an app linked to a profile deleted before its code is written gets one for t
     Effect.runPromise(eff.pipe(Effect.provide(Layer.succeed(Db, { db: held.db }))));
   const config = await makeTestAuthConfig();
   const oidc = createOidcModule(createAuthContext(config), createProfilesModule());
-  const profiles = createProfileService(createAuthService(config));
+  const profiles = createProfileService(createAuthService(config), { aiExpected: false });
 
   const [accountId, main, second] = ["acc_000000000001", "usr_000000000001", "usr_000000000002"];
   const at = (seconds: number) => toDbDate(fromEpochSeconds(seconds));

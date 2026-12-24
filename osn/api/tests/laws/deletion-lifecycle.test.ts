@@ -262,7 +262,10 @@ async function applyToCode(w: World, e: Event): Promise<string | null> {
     case "sweep":
       await run(
         w,
-        runHardDeleteSweep({ now: Temporal.Instant.fromEpochMilliseconds(e.now * 1_000) }),
+        runHardDeleteSweep({
+          aiExpected: false,
+          now: Temporal.Instant.fromEpochMilliseconds(e.now * 1_000),
+        }),
       );
       return null;
     case "claim":

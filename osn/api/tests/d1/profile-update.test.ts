@@ -36,7 +36,9 @@ beforeAll(async () => {
   }
   db = createD1Db(d1);
   layer = Layer.succeed(Db, { db });
-  profiles = createProfileService(createAuthService(await makeTestAuthConfig()));
+  profiles = createProfileService(createAuthService(await makeTestAuthConfig()), {
+    aiExpected: false,
+  });
 });
 
 afterAll(async () => {

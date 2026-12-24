@@ -22,6 +22,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { now, toEpochSeconds, duration } from "../../src/lib/clock";
 import type { LiveSessionGateEndpoint } from "../../src/metrics";
+import { NO_AI } from "../../src/services/ai-forgets";
 import { NO_DELETION_APPS } from "../../src/services/deletion-apps";
 import { settledHandle } from "../helpers/background";
 import { registerWithPasskey } from "../helpers/passkey-row";
@@ -124,6 +125,7 @@ function makeApp(overrides: Partial<AuthConfig> = {}) {
   const exporter = createAccountExportRoutes(
     merged,
     cookieConfig,
+    NO_AI,
     layer,
     undefined,
     undefined,

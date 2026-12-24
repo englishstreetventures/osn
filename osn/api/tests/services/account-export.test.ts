@@ -1,6 +1,8 @@
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { exportLines, type AiExportBinding } from "../../src/services/account-export";
+import { capturedLogs } from "../helpers/captured-logs";
 import { createTestLayerWithSqlite } from "../helpers/db";
 
 type Input = Parameters<AiExportBinding["exportRows"]>[0];
@@ -101,21 +103,23 @@ const answering = (answer: (input: Input, call: number) => unknown) => {
 
 const exported = async (
   { db }: ReturnType<typeof seeded>,
-  ai: AiExportBinding | null,
-  aiTimeoutMs?: number,
+  binding: AiExportBinding | null,
+  { expected = true, aiTimeoutMs }: { expected?: boolean; aiTimeoutMs?: number } = {},
 ) => {
   const lines: Record<string, unknown>[] = [];
+  const logs = capturedLogs();
   for await (const line of exportLines({
     db,
     accountId: "acc_alice",
-    ai,
+    ai: { binding, expected },
+    run: (effect) => Effect.runPromise(effect.pipe(Effect.provide(logs.layer))),
     ...(aiTimeoutMs === undefined ? {} : { aiTimeoutMs }),
     downstreams: [{ namespace: "pulse", url: "http://pulse/export", audience: "pulse-api" }],
     fetchStream: async () => new Response('{"section":"pulse.rsvps","record":{}}\n'),
   })) {
     lines.push(JSON.parse(line) as Record<string, unknown>);
   }
-  return lines;
+  return { lines, logged: logs.lines.map(({ level, message }) => [level, message]) };
 };
 
 const ofAi = (lines: readonly Record<string, unknown>[]) =>
@@ -124,6 +128,10 @@ const ofAi = (lines: readonly Record<string, unknown>[]) =>
   );
 
 const PROFILES = ["usr_alice_1", "usr_alice_2"];
+
+const pageFailed = (reason: string, page: number) => [
+  ["ERROR", ["Musubi AI export page failed", { reason, page }]],
+];
 
 describe("the account export's Musubi AI sections", () => {
   it("writes the five sections over two pages, after osn's own and before the apps'", async () => {
@@ -141,7 +149,7 @@ describe("the account export's Musubi AI sections", () => {
           }
         : { ...EMPTY, calls: [LENT, CLEARED] },
     );
-    const lines = await exported(seeded(), ai.binding);
+    const { lines, logged } = await exported(seeded(), ai.binding);
 
     expect(ai.asked).toEqual([
       { wallet: WALLET, profiles: PROFILES, after: null },
@@ -176,12 +184,13 @@ describe("the account export's Musubi AI sections", () => {
       ]),
     );
     expect(JSON.stringify(lines)).not.toMatch(/wal_|"next"|"row"/);
+    expect(logged).toEqual([]);
   });
 
   it("asks for the profiles alone where the account has no wallet, and opens none", async () => {
     const held = seeded({ wallet: false });
     const ai = answering(() => ({ ...EMPTY, freeUse: [FREE_USE] }));
-    const lines = await exported(held, ai.binding);
+    const { lines } = await exported(held, ai.binding);
     expect(ai.asked).toEqual([{ wallet: null, profiles: PROFILES, after: null }]);
     expect(ofAi(lines)).toEqual([{ section: "musubi_ai.free_use", record: FREE_USE }]);
     expect(held.sqlite.query("SELECT account_id AS id FROM ai_wallets").all()).toEqual([
@@ -191,14 +200,22 @@ describe("the account export's Musubi AI sections", () => {
 
   it("still holds the wallet's rows while the account's deletion is pending", async () => {
     const ai = answering(() => ({ ...EMPTY, funds: [FUND] }));
-    const lines = await exported(seeded({ pending: true }), ai.binding);
+    const { lines } = await exported(seeded({ pending: true }), ai.binding);
     expect(ai.asked).toEqual([{ wallet: WALLET, profiles: PROFILES, after: null }]);
     expect(ofAi(lines)).toEqual([{ section: "musubi_ai.funds", record: FUND }]);
   });
 
-  it("writes nothing of it where the Worker is not bound", async () => {
-    const lines = await exported(seeded(), null);
+  it("writes nothing of it where the tier does not run the Worker", async () => {
+    const { lines, logged } = await exported(seeded(), null, { expected: false });
     expect(ofAi(lines)).toEqual([]);
+    expect(logged).toEqual([]);
+    expect(lines.slice(-2)).toEqual([{ section: "pulse.rsvps", record: {} }, { end: true }]);
+  });
+
+  it("says the section is missing where the Worker is expected and not bound", async () => {
+    const { lines, logged } = await exported(seeded(), null);
+    expect(ofAi(lines)).toEqual([{ degraded: "musubi_ai", reason: "not_bound" }]);
+    expect(logged).toEqual(pageFailed("not_bound", 1));
     expect(lines.slice(-2)).toEqual([{ section: "pulse.rsvps", record: {} }, { end: true }]);
   });
 
@@ -229,12 +246,13 @@ describe("the account export's Musubi AI sections", () => {
     "says the section is missing where the Worker %s, and writes every other one",
     async (_what, reason, answer) => {
       const ai = answering(answer);
-      const lines = await exported(seeded(), ai.binding, 30);
+      const { lines, logged } = await exported(seeded(), ai.binding, { aiTimeoutMs: 30 });
       expect(ofAi(lines)).toEqual([{ degraded: "musubi_ai", reason }]);
       expect(ai.asked).toHaveLength(1);
       expect(lines.filter(({ section }) => section === "profiles")).toHaveLength(2);
       expect(lines.slice(-2)).toEqual([{ section: "pulse.rsvps", record: {} }, { end: true }]);
       expect(JSON.stringify(lines)).not.toContain("wal_");
+      expect(logged).toEqual(pageFailed(reason, 1));
     },
   );
 
@@ -244,10 +262,12 @@ describe("the account export's Musubi AI sections", () => {
         ? { ...EMPTY, calls: [own(1)], next: { at: 1, row: 1 } }
         : { ok: false, error: "unavailable" },
     );
-    expect(ofAi(await exported(seeded(), ai.binding))).toEqual([
+    const { lines, logged } = await exported(seeded(), ai.binding);
+    expect(ofAi(lines)).toEqual([
       { section: "musubi_ai.calls", record: own(1) },
       { degraded: "musubi_ai", reason: "refused" },
     ]);
+    expect(logged).toEqual(pageFailed("refused", 2));
   });
 
   it.each([
@@ -259,9 +279,11 @@ describe("the account export's Musubi AI sections", () => {
       calls: [own(call)],
       next: call < pages ? { at: call, row: call } : null,
     }));
-    const lines = ofAi(await exported(seeded(), ai.binding));
+    const { lines: all, logged } = await exported(seeded(), ai.binding);
+    const lines = ofAi(all);
     expect(ai.asked).toHaveLength(20);
     expect(lines.filter(({ section }) => section === "musubi_ai.calls")).toHaveLength(20);
     expect(lines.slice(20)).toEqual(cut ? [{ degraded: "musubi_ai", reason: "truncated" }] : []);
+    expect(logged).toEqual(cut ? pageFailed("truncated", 21) : []);
   });
 });

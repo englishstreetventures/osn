@@ -112,6 +112,7 @@ async function throughHardDelete(
       const result = yield* hardDeleteAccount(
         { accountId: `acc_${GONE}`, purgeStartedAt: NOW, choices },
         fromEpochSeconds(NOW),
+        { aiExpected: false },
       );
       const [org] = yield* Effect.promise(() =>
         db.select().from(organisations).where(eq(organisations.id, orgId)),

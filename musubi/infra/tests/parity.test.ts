@@ -67,7 +67,7 @@ const PRODUCTION_ONLY: Readonly<Record<string, string>> = {
   OSN_DELETION_REPLAY_SECRET:
     "the operator replays production's deletion records alone: unset, the replay route answers 501; put by hand for a dev drill",
   OSN_ROTATED_SESSION_SWEEP_MAX_CHUNKS:
-    "dev is on Workers Free: unset, the sweep keeps its default of 10 chunks, inside the 50 D1 queries one cron run may make",
+    "dev is on Workers Free: unset, the sweep keeps its default of 8 chunks, inside the 50 D1 queries one cron run may make",
   OSN_DELETION_FANOUT_MAX_JOBS:
     "dev is on Workers Free: unset, the deletion sweeps keep their default of 4 jobs a run, inside the 50 D1 queries one cron run may make",
   OSN_BILLING_FORGET_MAX_PASSES:

@@ -87,7 +87,7 @@ async function world() {
   await bucket.put(SWEEP_STOP_KEY, "restore");
   const store = r2DeletionRecordStore(bucket);
   const auth = createAuthService(config);
-  const profiles = createProfileService(auth);
+  const profiles = createProfileService(auth, { aiExpected: false });
   const signIn = async (email: string, handle: string) => {
     const profile = await runOn(layer, auth.registerProfile(email, handle, handle));
     const tokens = await runOn(
@@ -463,9 +463,10 @@ describe("an account deletion accepted after the restore point", () => {
     );
     const sweep = (nowMs: number) =>
       Effect.runPromise(
-        runHardDeleteSweep({ now: Temporal.Instant.fromEpochMilliseconds(nowMs) }).pipe(
-          Effect.provide(Layer.succeed(Db, { db: drizzle({ client: r.sqlite }) })),
-        ),
+        runHardDeleteSweep({
+          aiExpected: false,
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+        }).pipe(Effect.provide(Layer.succeed(Db, { db: drizzle({ client: r.sqlite }) }))),
       );
     expect(await sweep((job.hard_delete_at - 1) * 1_000)).toEqual({ purged: 0 });
     expect(await sweep(job.hard_delete_at * 1_000)).toEqual({ purged: 1 });

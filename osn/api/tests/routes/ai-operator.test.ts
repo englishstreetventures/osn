@@ -8,7 +8,7 @@ import { handler, type Env } from "../../src/index";
 import { createInMemoryCoordination } from "../../src/lib/coordination/memory";
 import { osnLoggerLayer } from "../../src/observability";
 import { createAiOperatorRoutes, type AiOperatorConfig } from "../../src/routes/ai-operator";
-import type { AiAccountBinding } from "../../src/worker-app";
+import type { AiAccountBinding } from "../../src/services/ai-account";
 import { createFakeNamespace } from "../helpers/coordination-namespace";
 import { createTestLayerWithSqlite } from "../helpers/db";
 
@@ -41,7 +41,7 @@ const people = () => {
       account: string;
       wallet: string;
     }[];
-  return { layer, wallets };
+  return { layer, sqlite, wallets };
 };
 
 type Operator = NonNullable<AiOperatorConfig["ai"]>;
@@ -242,6 +242,37 @@ describe("POST /internal/ai/wallet", () => {
       },
     ]);
   });
+
+  it.each(["usr_nobody", "usr_pending", "usr_gone"])(
+    "answers 404 for %s where no Worker is bound too, and logs nothing",
+    async (profileId) => {
+      const on = operator({ ai: null });
+      const res = await on.app.handle(request({ body: { ...BODY, profileId } }));
+      expect(res.status).toBe(404);
+      expect(on.lines).toEqual([]);
+    },
+  );
+
+  it.each(["users", "ai_wallets"])(
+    "answers 503 when the database fails on %s, and logs the error's tag and no id",
+    async (table) => {
+      const on = operator();
+      on.sqlite.run("PRAGMA foreign_keys = OFF");
+      on.sqlite.run(`DROP TABLE ${table}`);
+      const res = await on.app.handle(request());
+      expect(res.status).toBe(503);
+      expect(on.lines).toEqual([
+        {
+          level: "ERROR",
+          message: [
+            "Musubi AI operator wallet failed",
+            { reason: "database_failed", _tag: "DatabaseError", message: "" },
+          ],
+          annotations: {},
+        },
+      ]);
+    },
+  );
 
   const throwing = () => {
     throw new Error("wal_secret_id of usr_alice");

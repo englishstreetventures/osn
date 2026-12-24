@@ -240,7 +240,9 @@ describe("the cron's Musubi AI forget, on D1", () => {
     await account("live", ["live"]);
     const ai = worker();
     await runCron({ AI: ai.AI });
-    expect(ai.calls).toEqual([{ wallets: ["wal_gone"], profiles: ["usr_gone", "usr_gone2"] }]);
+    expect(
+      ai.calls.map(({ wallets, profiles }) => ({ wallets, profiles: profiles.toSorted() })),
+    ).toEqual([{ wallets: ["wal_gone"], profiles: ["usr_gone", "usr_gone2"] }]);
     expect(await queued()).toEqual([]);
     expect(await count("accounts")).toBe(1);
   });

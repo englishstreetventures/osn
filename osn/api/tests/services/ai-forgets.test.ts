@@ -1,7 +1,7 @@
 import { it, expect, describe } from "@effect/vitest";
 import { users } from "@osn/db/schema";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Logger, Tracer } from "effect";
+import { Effect, Layer, Tracer } from "effect";
 import { afterEach, beforeAll, vi } from "vitest";
 
 import { fromEpochSeconds, now as clockNow, toEpochSeconds } from "../../src/lib/clock";
@@ -19,6 +19,7 @@ import { NO_DELETION_APPS } from "../../src/services/deletion-apps";
 import { createProfileService } from "../../src/services/profile";
 import { runLocalSweeps } from "../../src/services/sweeps";
 import { makeTestAuthConfig } from "../helpers/auth-config";
+import { capturedLogs } from "../helpers/captured-logs";
 import { createTestLayerWithSqlite } from "../helpers/db";
 
 const NOW = 1_800_000_000;
@@ -104,17 +105,6 @@ function worker(answer: (asked: Asked, call: number) => unknown = () => ({ ok: t
     },
   } as AiForgetBinding;
   return { binding, calls };
-}
-
-function capturedLogs() {
-  const lines: { level: string; message: unknown; annotations: Record<string, unknown> }[] = [];
-  const layer = Logger.layer([
-    Logger.map(Logger.formatStructured, (line) => {
-      lines.push(line);
-    }),
-  ]);
-  const errors = () => lines.filter((line) => line.level === "ERROR");
-  return { lines, layer, errors };
 }
 
 const seeded = () => {
@@ -288,12 +278,9 @@ describe("drainAiForgets", () => {
           ["profile", outcome, 1],
           ["wallet", outcome, 1],
         ]);
-        expect(logs.errors().length).toBeGreaterThan(0);
-        for (const line of logs.errors()) {
-          const [message, fields] = line.message as [string, Record<string, unknown>];
-          expect(message).toBe("Musubi AI forget failed");
-          expect(fields).toMatchObject({ outcome, reason });
-        }
+        expect(logs.errors().map((line) => line.message)).toEqual([
+          ["Musubi AI forget failed", { outcome, reason, waiting: 2, age_hours: 3 }],
+        ]);
         const text = JSON.stringify(logs.lines);
         expect(text).not.toContain("usr_gone");
         expect(text).not.toContain("wal_gone");
@@ -361,6 +348,43 @@ describe("drainAiForgets", () => {
     }).pipe(Effect.provide(layer), Effect.provide(logs.layer));
   });
 
+  it.effect("counts the rows it did not read among those that wait", () => {
+    const { layer, sqlite } = createTestLayerWithSqlite();
+    for (let i = 0; i < 205; i += 1) queue(sqlite, "profile", `usr_${i}`);
+    const logs = capturedLogs();
+    const ai = worker((_asked, call) =>
+      call < 3 ? { ok: false, error: "unavailable" } : { ok: true },
+    );
+    return Effect.gen(function* () {
+      const kept = yield* drainAiForgets(null, { now: AT });
+      expect(kept).toEqual({ called: 0, cleared: 0, kept: 200 });
+      expect(yield* drainAiForgets(ai.binding, { now: AT })).toEqual({
+        called: 200,
+        cleared: 100,
+        kept: 100,
+      });
+      expect(
+        logs.errors().map((line) => (line.message as [string, { waiting: number }])[1].waiting),
+      ).toEqual([205, 105]);
+    }).pipe(Effect.provide(layer), Effect.provide(logs.layer));
+  });
+
+  it.effect("two bad ids at opposite ends do not hold the rest for ever", () => {
+    const { layer, sqlite } = createTestLayerWithSqlite();
+    const ids = Array.from({ length: 200 }, (_, i) => `usr_${String(i).padStart(3, "0")}`);
+    const bad = ["usr_000", "usr_199"];
+    for (const id of ids) queue(sqlite, "profile", id);
+    const ai = worker(({ profiles }) =>
+      bad.some((id) => profiles.includes(id)) ? { ok: false, error: "bad_request" } : { ok: true },
+    );
+    return Effect.gen(function* () {
+      for (let run = 0; run < 200 && queued(sqlite).length > bad.length; run += 1) {
+        yield* drainAiForgets(ai.binding, { now: fromEpochSeconds(NOW + run * 6 * HOUR) });
+      }
+      expect(queuedIds(sqlite)).toEqual(bad);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("one bad id among many holds back fewer each run, until it alone waits", () => {
     const { layer, sqlite } = createTestLayerWithSqlite();
     const ids = Array.from({ length: 8 }, (_, i) => `usr_${i}`);
@@ -405,13 +429,18 @@ describe("drainAiForgets", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  for (const answer of [{ ok: true }, { ok: false, error: "unavailable" }]) {
-    it(`leaves a row queued again while its call was out (answer ok: ${answer.ok})`, async () => {
+  for (const [answer, when, again] of [
+    [{ ok: true }, "later", AT],
+    [{ ok: false, error: "unavailable" }, "later", AT],
+    [{ ok: true }, "at the same time", fromEpochSeconds(NOW - HOUR)],
+    [{ ok: true }, "by a clock behind", fromEpochSeconds(NOW - 2 * HOUR)],
+  ] as const) {
+    it(`leaves a row queued again ${when} while its call was out (answer ok: ${answer.ok})`, async () => {
       const { layer, sqlite, db } = createTestLayerWithSqlite();
-      queue(sqlite, "profile", "usr_back");
+      queue(sqlite, "profile", "usr_back", NOW_MS - HOUR_MS);
       const ai = worker(async () => {
         seedAccount(sqlite, "a", ["back"]);
-        await queueProfileForgets(db, eq(users.id, "usr_back"), AT);
+        await queueProfileForgets(db, eq(users.id, "usr_back"), again);
         sqlite.run("DELETE FROM users WHERE id = 'usr_back'");
         return answer;
       });

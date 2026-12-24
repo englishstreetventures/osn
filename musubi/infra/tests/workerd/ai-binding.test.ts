@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, expect, expectTypeOf, test } from "vitest";
 
-import type { AiAccountBinding } from "../../../../osn/api/src/worker-app";
+import type { AiAccountBinding } from "../../../../osn/api/src/services/ai-account";
 import type { AiAccountCalls } from "../../../ai/src/contract";
 import { AI_WORKER, bootOsnApi, type Booted } from "./boot";
 import { buildMusubiWorker } from "./build";
