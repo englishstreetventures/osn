@@ -68,7 +68,8 @@ import { createSlidingPill } from "./lib/sliding-pill";
  * one the arrows reach, are scrolled into the strip, never the page.
  *
  * `class` is for the strip's place in its row only: `shrink-0`, `mr-auto`,
- * `max-w-full`, `min-w-0`.
+ * `max-w-full`, `min-w-0`, and with `scroll`, `flex`, where the strip's line box
+ * would otherwise set the row's height.
  */
 
 export interface SegmentedItem<V extends string = string> {

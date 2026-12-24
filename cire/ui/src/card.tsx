@@ -14,9 +14,9 @@ export type CardPadding = "sm" | "md" | "lg" | "xl";
 
 const PADDING = {
   sm: "base:p-4",
-  md: "base:p-5",
-  lg: "base:p-6",
-  xl: "base:p-8",
+  md: "base:p-5 base:max-[20rem]:p-4",
+  lg: "base:p-6 base:max-[20rem]:p-4",
+  xl: "base:p-8 base:max-[20rem]:p-4",
 } satisfies Readonly<Record<CardPadding, string>>;
 
 /**
