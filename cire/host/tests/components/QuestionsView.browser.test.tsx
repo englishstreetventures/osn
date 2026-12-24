@@ -44,7 +44,8 @@ const option = (id: string, over: Partial<QuestionOption> = {}): QuestionOption 
   label: `${id} ${LABEL}`.slice(0, 80),
   sortOrder: 0,
   retired: false,
-  answerCount: 0,
+  chosen: false,
+  shownCount: 0,
   ...over,
 });
 const question = (id: string, over: Partial<RsvpQuestion> = {}): RsvpQuestion => ({
@@ -58,7 +59,9 @@ const question = (id: string, over: Partial<RsvpQuestion> = {}): RsvpQuestion =>
   retired: false,
   answerCount: 0,
   retiredSelections: 0,
-  options: Array.from({ length: 8 }, (_, i) => option(`${id}_${i}`, { answerCount: i % 2 })),
+  options: Array.from({ length: 8 }, (_, i) =>
+    option(`${id}_${i}`, { chosen: i % 2 === 1, shownCount: i % 2 }),
+  ),
   ...over,
 });
 const SIX = Array.from({ length: 6 }, (_, i) => question(`Q${i}`, i === 0 ? { kind: "meal" } : {}));

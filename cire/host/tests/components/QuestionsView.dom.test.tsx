@@ -28,7 +28,8 @@ const option = (id: string, over: Partial<QuestionOption> = {}): QuestionOption 
   label: id,
   sortOrder: 0,
   retired: false,
-  answerCount: 0,
+  chosen: false,
+  shownCount: 0,
   ...over,
 });
 const question = (id: string, over: Partial<RsvpQuestion> = {}): RsvpQuestion => ({
@@ -47,7 +48,11 @@ const question = (id: string, over: Partial<RsvpQuestion> = {}): RsvpQuestion =>
 });
 const DINNER = question("Dinner", {
   kind: "meal",
-  options: [option("Beef"), option("Fish"), option("Tofu", { retired: true, answerCount: 1 })],
+  options: [
+    option("Beef"),
+    option("Fish"),
+    option("Tofu", { retired: true, chosen: true, shownCount: 1 }),
+  ],
 });
 const SONG = question("Song");
 const BUS = question("Bus", { kind: "yes_no", scope: "household", answerCount: 3 });
@@ -139,6 +144,19 @@ describe("the Questions page", () => {
       expect(plan.join(" ")).toMatch(words);
     },
   );
+
+  it("keeps a choice's words when the only answer to choose it is one the couple may not read, with no number", async () => {
+    const hidden = option("Beef", { chosen: true, shownCount: 0 });
+    serve(() => ({ evt_2: [{ ...DINNER, answerCount: 1, options: [hidden, option("Fish")] }] }));
+    show();
+    await live();
+    await press("Edit “Dinner?”");
+    const editor = screen.getByRole("form", { name: "Edit “Dinner?”" });
+    expect(within(editor).getByText("Someone chose this")).toBeVisible();
+    expect(button("Delete choice “Beef”")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Words of “Beef”" })).toBeNull();
+    expect(button("Delete choice “Fish”")).not.toBeNull();
+  });
 
   it("keeps an answered question's words and offers to retire it", async () => {
     serve(
@@ -260,7 +278,11 @@ describe("the Questions page", () => {
   describe("changing what is asked", () => {
     const PLATES = question("Plates", {
       kind: "single_choice",
-      options: [option("Beef"), option("Fish"), option("Tofu", { retired: true, answerCount: 1 })],
+      options: [
+        option("Beef"),
+        option("Fish"),
+        option("Tofu", { retired: true, chosen: true, shownCount: 1 }),
+      ],
     });
     const prompts = (list: HTMLElement) =>
       within(list)
@@ -477,7 +499,7 @@ describe("the Questions page", () => {
 
     it("offers no other choice once a question has had as many as it can hold", async () => {
       const worn = Array.from({ length: 20 }, (_, i) =>
-        option(`Bus ${i}`, { retired: i > 1, answerCount: 1 }),
+        option(`Bus ${i}`, { retired: i > 1, chosen: true, shownCount: 1 }),
       );
       serve(() => ({ evt_2: [{ ...PLATES, options: worn }] }));
       show();

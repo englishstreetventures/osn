@@ -37,7 +37,8 @@ const BUS: RsvpQuestion = {
     label,
     sortOrder,
     retired: false,
-    answerCount: 0,
+    chosen: false,
+    shownCount: 0,
   })),
 };
 

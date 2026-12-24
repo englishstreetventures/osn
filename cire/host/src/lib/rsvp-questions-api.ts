@@ -18,8 +18,11 @@ export interface QuestionOption {
   label: string;
   sortOrder: number;
   retired: boolean;
-  /** Answers that chose it. Any answer fixes its words. */
-  answerCount: number;
+  /** Some answer chose it, one the couple may not read included. That fixes its
+   *  words and stops a delete. */
+  chosen: boolean;
+  /** Answers that chose it and that the couple may read. */
+  shownCount: number;
 }
 
 /** A question as `GET …/rsvp-questions` gives it to the couple. */
@@ -34,7 +37,7 @@ export interface RsvpQuestion {
   retired: boolean;
   /** Answers on file. Any answer fixes its words and stops a delete. */
   answerCount: number;
-  /** Answers that chose a choice since retired. */
+  /** Answers that chose a choice since retired and that the couple may read. */
   retiredSelections: number;
   options: readonly QuestionOption[];
 }

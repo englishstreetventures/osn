@@ -52,8 +52,10 @@ const WORDS = "font-body text-text text-ui-base leading-ui-snug wrap-anywhere";
 const HINT = "font-body text-text-muted text-ui-sm leading-ui-normal";
 const ACTION = `min-h-6 shrink-0 ${TOUCH_TARGET}`;
 
-const choseWords = (count: number) =>
-  count === 1 ? "1 answer chose this" : `${count} answers chose this`;
+const choseWords = (count: number) => {
+  if (count === 0) return "Someone chose this";
+  return count === 1 ? "1 answer chose this" : `${count} answers chose this`;
+};
 
 /**
  * One question, open for changes. Words nobody has answered are fields, saved
@@ -72,7 +74,7 @@ export default function QuestionEditor(props: QuestionEditorProps) {
   const typedPrompt = () => prompt() ?? props.question.prompt;
   const options = () => props.question.options.filter(({ id }) => !props.isHidden(id));
   const live = () => props.question.options.filter(({ retired }) => !retired);
-  const canReword = (option: QuestionOption) => option.answerCount === 0 && !option.retired;
+  const canReword = (option: QuestionOption) => !option.chosen && !option.retired;
   const typedLabel = (option: QuestionOption) => labels().get(option.id) ?? option.label;
 
   const limit = () => {
@@ -233,14 +235,14 @@ export default function QuestionEditor(props: QuestionEditorProps) {
                             )}
                           </Field>
                         </Show>
-                        <Show when={option().retired || option().answerCount > 0}>
+                        <Show when={option().retired || option().chosen}>
                           <p class={HINT}>
                             <Show when={option().retired}>
                               No longer offered
-                              <Show when={option().answerCount > 0}> · </Show>
+                              <Show when={option().chosen}> · </Show>
                             </Show>
-                            <Show when={option().answerCount > 0}>
-                              <span>{choseWords(option().answerCount)}</span>
+                            <Show when={option().chosen}>
+                              <span>{choseWords(option().shownCount)}</span>
                             </Show>
                           </p>
                         </Show>
@@ -260,7 +262,7 @@ export default function QuestionEditor(props: QuestionEditorProps) {
                             {option().retired ? "Restore" : "Retire"}
                           </Button>
                         </Show>
-                        <Show when={option().answerCount === 0}>
+                        <Show when={!option().chosen}>
                           <Button
                             variant="bareDanger"
                             size="sm"
@@ -281,7 +283,7 @@ export default function QuestionEditor(props: QuestionEditorProps) {
               <Show when={live().length === 0}>
                 <p class={HINT}>Guests aren&apos;t asked this until it offers a choice.</p>
               </Show>
-              <Show when={options().some(({ answerCount }) => answerCount > 0)}>
+              <Show when={options().some(({ chosen }) => chosen)}>
                 <p class={HINT}>
                   A choice someone has chosen keeps its words. Retire it to stop offering it: anyone
                   who chose it keeps it until they change their answer.
