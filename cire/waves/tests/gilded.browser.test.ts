@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
+import { behind, outlineAt } from "../src/gilded/behind";
+import { CLOTH } from "../src/gilded/cloth";
 import { readColours } from "../src/gilded/colours";
 import { GildedWave, holdGilded, releaseGilded } from "../src/gilded/gilded";
 import { createOverlay } from "../src/gilded/overlay";
-import { durationOf, maskAt, outlineAt, type Stage, WAVE, waveAt } from "../src/gilded/wave";
+import { durationOf, maskAt, type Stage, WAVE, waveAt } from "../src/gilded/wave";
 
 type MediaPreference = { reducedMotion?: "reduce" | "no-preference" };
 const emulateMedia = (options: MediaPreference) =>
@@ -260,7 +262,15 @@ describe("GildedWave", () => {
 describe("a wave from behind its source", () => {
   const FACE = "--cire-gilded-face";
   const PILL = { x: 210, y: 420, half: 70, round: 20 };
-  const BEHIND: Stage = { W: 800, H: 600, vTop: 0, dpr: 1, src: [210, 420], tilt: 0, pill: PILL };
+  const BEHIND: Stage = {
+    W: 800,
+    H: 600,
+    vTop: 0,
+    dpr: 1,
+    src: [210, 420],
+    tilt: 0,
+    ...behind(PILL),
+  };
   const launched = (seconds: number) => (WAVE.anticipation + seconds) / durationOf(BEHIND);
   let inside: HTMLButtonElement;
 
@@ -274,7 +284,7 @@ describe("a wave from behind its source", () => {
     wave.update({
       revealed: false,
       source: inside,
-      fromBehind: true,
+      fromBehind: CLOTH,
       onFinish: (r) => finishes.push(r),
     });
     await vi.waitFor(() => expect(mask()).toContain("radial-gradient("));
@@ -330,9 +340,9 @@ describe("a wave from behind its source", () => {
     "spreads the pulse's colours along the outline: the first is %s of the way round it",
     (share) => {
       const pill = { x: 400, y: 300, half: 140, round: 20 };
-      const stage: Stage = { ...BEHIND, pill, src: [400, 300] };
+      const stage: Stage = { ...BEHIND, ...behind(pill), src: [400, 300] };
       const canvas = document.createElement("canvas");
-      const overlay = createOverlay(canvas, "cloth")!;
+      const overlay = createOverlay(canvas, CLOTH)!;
       const dark = [0.2, 0, 0];
       const colours = {
         ...readColours(frame, false),
@@ -444,11 +454,11 @@ describe("a wave from behind its source", () => {
 
   it("is only for a source in a frame that leaves", async () => {
     await holdGilded(0.1);
-    wave.update({ revealed: true, source, fromBehind: true });
+    wave.update({ revealed: true, source, fromBehind: CLOTH });
     expect(wave.debug.stage!.pill).toBeUndefined();
     releaseGilded();
     await holdGilded(0.1);
-    wave.update({ revealed: false, source, fromBehind: true });
+    wave.update({ revealed: false, source, fromBehind: CLOTH });
     expect(wave.debug.stage!.pill).toBeUndefined();
   });
 
@@ -458,7 +468,7 @@ describe("a wave from behind its source", () => {
     releaseGilded();
     await vi.waitFor(() => expect(wave.debug.mode).toBeNull(), { timeout: 5000 });
     await holdGilded(0.1);
-    wave.update({ revealed: false, source: inside, fromBehind: true });
+    wave.update({ revealed: false, source: inside, fromBehind: CLOTH });
     expect(wave.debug.stage!.pill).toBeUndefined();
     expect(inside.style.viewTransitionName).toBe("");
   });
@@ -480,7 +490,7 @@ describe("a wave from behind its source", () => {
           return read(el, pseudo);
         });
       }
-      expect(() => wave.update({ revealed: false, source: inside, fromBehind: true })).toThrow(
+      expect(() => wave.update({ revealed: false, source: inside, fromBehind: CLOTH })).toThrow(
         /^no (?:style|transition)$/,
       );
       expectCleared();
@@ -514,7 +524,7 @@ describe("the two kinds of wave", () => {
   };
   const leave = async () => {
     await holdGilded(0.3);
-    wave.update({ revealed: false, source: inside, fromBehind: true });
+    wave.update({ revealed: false, source: inside, fromBehind: CLOTH });
     await vi.waitFor(() => expect(mask()).toContain("radial-gradient("));
     return wave.debug.overlay;
   };
@@ -536,7 +546,7 @@ describe("the two kinds of wave", () => {
 
   it("are each made ready by themselves", () => {
     const compiled = sources();
-    wave.prepare({ fromBehind: true });
+    wave.prepare({ fromBehind: CLOTH });
     expect(compiled()).toEqual({ band: false, cloth: true });
     wave.prepare();
     expect(compiled()).toEqual({ band: true, cloth: true });

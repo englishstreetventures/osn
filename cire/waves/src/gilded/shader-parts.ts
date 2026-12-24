@@ -1,7 +1,10 @@
 /** What both waves' shaders draw their gold with. It reads the uniform `pal`, so it goes
- *  below that. */
+ *  below that. `noiseIn` is value noise in the cell `i`, `w` of the way across it: each
+ *  shader eases `w` its own way. */
 export const GOLD_PARTS = `
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noiseIn(vec2 i, vec2 w){
+  return mix(mix(hash(i), hash(i + vec2(1,0)), w.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), w.x), w.y); }
 const float PI = 3.14159265;
 vec3 toSrgb(vec3 c){ c = max(c, 0.); return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }
 vec3 fromOklab(vec3 L){ vec3 lms = mat3(1., 1., 1., .3963377774, -.1055613458, -.0894841775, .2158037573, -.0638541728, -1.2914855480) * L;

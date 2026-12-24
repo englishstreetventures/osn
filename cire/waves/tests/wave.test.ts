@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { behind, outlineAt } from "../src/gilded/behind";
 import {
   dustAt,
   dustCount,
@@ -7,7 +8,6 @@ import {
   type Fold,
   handoverAt,
   maskAt,
-  outlineAt,
   type Pill,
   type Stage,
   WAVE,
@@ -24,7 +24,7 @@ const stageOf = (
 ) => {
   const pill: Pill = { x, y, half: (w - h) / 2, round: h / 2 };
   const plain: Stage = { W, H, vTop: 0, dpr: 1, src: [x + lean * w * 0.3, y], tilt: 0 };
-  return { plain, stage: { ...plain, pill }, pill };
+  return { plain, stage: { ...plain, ...behind(pill) }, pill };
 };
 
 const PLACES = {

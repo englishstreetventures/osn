@@ -1,13 +1,13 @@
+import { behind } from "./behind";
+import type { Gold } from "./overlay";
 import { GOLD_PARTS } from "./shader-parts";
+import type { Stage } from "./wave";
 
-/** The gold of a wave from behind its source: a glow round the source's outline as it
- *  gathers, then one fold of cloth running out from there, lit from the upper left. */
-export const CLOTH = `#version 300 es
+const SHADER = `#version 300 es
 precision highp float; out vec4 o;
 uniform vec2 res, src; uniform vec4 room, fold; uniform float halfLen, tight, hem, radius, time, band, reach;
 uniform vec3 pal[5];${GOLD_PARTS}
-float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 w = f * f * f * (f * (f * 6. - 15.) + 10.);
-  return mix(mix(hash(i), hash(i + vec2(1,0)), w.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), w.x), w.y); }
+float vnoise(vec2 p){ vec2 f = fract(p); return noiseIn(floor(p), f * f * f * (f * (f * 6. - 15.) + 10.)); }
 // how far round the outline the nearest point of it lies, from its right end: 0 to a half, the same on both sides
 float shareOf(vec2 raw, vec2 off){
   float past = halfLen - clamp(raw.x, -halfLen, halfLen);
@@ -46,3 +46,47 @@ void main(){
   }
   o = c + (hash(gl_FragCoord.xy) - .5) / 255. * smoothstep(0., .015, c.a);
 }`;
+
+function roomRound({ pill, W, H }: Stage): [number, number, number, number] {
+  if (!pill) return [1, 1, 1, 1];
+  const { x, y, half, round } = pill;
+  const gaps = [x - half - round, y - round, W - x - half - round, H - y - round];
+  return gaps.map((gap) => Math.max(gap * 0.7, 1)) as [number, number, number, number];
+}
+
+/** What {@link CLOTH} is. */
+export interface Cloth extends Gold {
+  readonly behind: typeof behind;
+}
+
+/** A wave from behind its source, for `GildedWave`'s `fromBehind`. Its gold is a glow round the source's outline as it
+ *  gathers, then one fold of cloth running out from there, lit from the upper left. */
+export const CLOTH: Cloth = {
+  behind,
+  shader: SHADER,
+  hasEdges: false,
+  speck: {
+    W: 16,
+    H: 16,
+    vTop: 0,
+    dpr: 1,
+    src: [8, 8],
+    tilt: 0,
+    ...behind({ x: 8, y: 8, half: 2, round: 2 }),
+  },
+  tell(gl, u, stage, w, colours) {
+    const fold = w.fold ?? { breadth: 1, height: 0, gold: 0, stray: 0 };
+    gl.uniform2f(u("res"), stage.W, stage.H);
+    gl.uniform2f(u("src"), w.x, w.y);
+    gl.uniform4fv(u("room"), roomRound(stage));
+    gl.uniform4f(u("fold"), fold.breadth, fold.height, fold.gold, fold.stray);
+    gl.uniform1f(u("halfLen"), w.half);
+    gl.uniform1f(u("tight"), w.tight);
+    gl.uniform1f(u("hem"), w.hem);
+    gl.uniform1f(u("radius"), w.radius);
+    gl.uniform1f(u("time"), w.t);
+    gl.uniform1f(u("band"), w.band);
+    gl.uniform1f(u("reach"), w.reach);
+    gl.uniform3fv(u("pal"), colours.palette);
+  },
+};

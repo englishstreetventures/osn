@@ -71,8 +71,10 @@ export interface Stage {
   readonly src: readonly [number, number];
   /** The lean, in radians. */
   readonly tilt: number;
-  /** The source's outline, for a wave that leaves from behind it. */
+  /** The source's outline, for a wave that leaves from behind it, and how that wave
+   *  moves. Neither is there without the other. */
   readonly pill?: Pill;
+  readonly moves?: Moves;
 }
 
 /** The soft fold of cloth on the front of a wave from behind its source. */
@@ -129,66 +131,26 @@ function farthest(s: Stage): number {
   return Math.max(...corners.map(([cx, cy]) => Math.hypot(cx - sx, cy - sy)));
 }
 
-const PULSE_TIGHT = 0.3;
-
-const CLOTH = {
-  travel: 2.9,
-  dustLife: 2.5,
-  dust: 104,
-  faceGone: 0.11,
-  duration: PHASES.anticipation + 2.5,
-} as const;
-const CLOTH_EASE = bezier(0.12, 0.42, 0.52, 1);
-
-/** How long a wave there runs, in seconds. */
-export const durationOf = (s: Stage): number => (s.pill ? CLOTH.duration : WAVE.duration);
-
-function foldOf(w: Moving, radius: number): Fold {
-  const far = radius / w.reach;
-  const start = smooth(0, 0.03, w.moved);
-  const spent = 1 - smooth(0.88, 1.2, far);
-  return {
-    breadth: w.reach * (0.045 + 0.075 * smooth(0, 0.6, far)),
-    height: 0.75 * start * (1 - 0.4 * smooth(0.15, 1, far)) * spent,
-    gold: 2.3 * start * (1 - 0.25 * smooth(0.2, 1, far)) * spent,
-    stray: 0.055 * w.reach * smooth(0, 0.3, w.moved),
-  };
+/** Where a frame `width` wide is cut, in CSS pixels: gone within `a` of the front's
+ *  middle line and whole from `b`. */
+export interface Hole {
+  readonly x: number;
+  readonly y: number;
+  readonly half: number;
+  readonly a: number;
+  readonly b: number;
 }
 
-function frontOf(s: Stage, w: Moving) {
-  const { pill } = s;
-  if (!pill) {
-    return {
-      x: s.src[0],
-      y: s.src[1],
-      half: 0,
-      radius: w.radius,
-      tight: 1,
-      hem: 0,
-      face: 0,
-    };
-  }
-  const grown =
-    w.since < 0
-      ? w.launchR * 0.6 * (1 - w.gathered)
-      : w.radius - w.launchR * (1 - smooth(0, 0.3, w.moved));
-  const lean = s.src[0] - pill.x;
-  const room = Math.max(0.4 * w.reach, 2 * (pill.half + pill.round + Math.abs(lean)));
-  const k = w.since < 0 ? 0 : smooth(0, room, grown);
-  const radius = pill.round * (1 - k) + grown;
-  return {
-    x: pill.x + lean * k,
-    y: pill.y,
-    half: pill.half * (1 - k),
-    radius,
-    tight: PULSE_TIGHT + (1 - PULSE_TIGHT) * smooth(0, 0.06, w.moved),
-    hem: 1 - smooth(0, 0.06, w.moved),
-    face: 1 - smooth(0, CLOTH.faceGone, w.since),
-    fold: w.since < 0 ? undefined : foldOf(w, radius),
-  };
-}
+export const ROUND = "radial-gradient(circle at";
 
-interface Moving {
+export const roundHole = ({ x, y, a, b }: Hole): string =>
+  `${ROUND} ${x.toFixed(1)}px ${y.toFixed(1)}px, transparent ${a.toFixed(1)}px, #000 ${b.toFixed(1)}px)`;
+
+/** The mask that cuts the frame as it leaves, for the wave of `s`. */
+export const holeMask = (s: Stage, cut: Hole, width: number): string => movesOf(s).hole(cut, width);
+
+/** A wave under way: its seconds since the front left, and how far that has gone. */
+export interface Moving {
   readonly since: number;
   readonly gathered: number;
   readonly moved: number;
@@ -197,14 +159,56 @@ interface Moving {
   readonly reach: number;
 }
 
+type Front = Pick<WaveFrame, "x" | "y" | "half" | "radius" | "tight" | "hem" | "face" | "fold">;
+
+/** How one kind of wave moves. */
+export interface Moves {
+  /** The whole run and the front's way across, in seconds. */
+  readonly duration: number;
+  readonly travel: number;
+  readonly ease: (x: number) => number;
+  readonly front: (s: Stage, w: Moving) => Front;
+  /** How soft the mask's edge is, `inner` behind the front and `outer` ahead of it;
+   *  null while it cuts nothing. */
+  readonly softness: (w: WaveFrame) => readonly [inner: number, outer: number] | null;
+  /** The mask that cuts the frame as it leaves. */
+  readonly hole: (cut: Hole, width: number) => string;
+  /** How many points of dust it has, and {@link dustAt} for them. */
+  readonly dust: number;
+  readonly dustAt: (s: Stage, w: WaveFrame, out: Float32Array) => Float32Array;
+}
+
+const BESIDE: Moves = {
+  duration: WAVE.duration,
+  travel: WAVE.travel,
+  ease: FRONT_EASE,
+  front: (s, w) => ({
+    x: s.src[0],
+    y: s.src[1],
+    half: 0,
+    radius: w.radius,
+    tight: 1,
+    hem: 0,
+    face: 0,
+  }),
+  softness: (w) => [0.035 * w.reach, 0.05 * w.reach],
+  hole: roundHole,
+  dust: WAVE.dust,
+  dustAt: roundDustAt,
+};
+const movesOf = (s: Stage): Moves => s.moves ?? BESIDE;
+
+/** How long a wave there runs, in seconds. */
+export const durationOf = (s: Stage): number => movesOf(s).duration;
+
 /** The whole wave at progress `p` (0–1). */
 export function waveAt(s: Stage, p: number): WaveFrame {
-  const duration = durationOf(s);
+  const { duration, travel, ease, front } = movesOf(s);
   const t = Math.min(Math.max(p, 0), 1) * duration;
   const since = t - WAVE.anticipation;
   const gathered = smooth(0, WAVE.anticipation, t);
-  const x = Math.min(Math.max(since / (s.pill ? CLOTH.travel : WAVE.travel), 0), 1);
-  const moved = (s.pill ? CLOTH_EASE : FRONT_EASE)(x);
+  const x = Math.min(Math.max(since / travel, 0), 1);
+  const moved = ease(x);
   const reach = farthest(s) / 0.92;
   const launchR = 14 * s.dpr;
   const over = 0.09 * reach;
@@ -220,7 +224,7 @@ export function waveAt(s: Stage, p: number): WaveFrame {
     t,
     since,
     gathered,
-    ...frontOf(s, { since, gathered, moved, radius, launchR, reach }),
+    ...front(s, { since, gathered, moved, radius, launchR, reach }),
     reach,
     launchR,
     swell: 0.02 * reach * smooth(0, 0.3, moved),
@@ -246,9 +250,9 @@ export interface Cut {
 export function maskAt(s: Stage, p: number): Cut {
   const w = waveAt(s, p);
   const { x, y, half } = w;
-  if (s.pill && w.since < 0) return { x, y, half: 0, r: 0, inner: 0, outer: 0 };
-  const soft = s.pill ? w.reach * (1 - w.hem) : w.reach;
-  return { x, y, half, r: w.radius, inner: 0.035 * soft, outer: (s.pill ? 0.06 : 0.05) * soft };
+  const soft = movesOf(s).softness(w);
+  if (!soft) return { x, y, half: 0, r: 0, inner: 0, outer: 0 };
+  return { x, y, half, r: w.radius, inner: soft[0], outer: soft[1] };
 }
 
 /** The first progress at which the mask has uncovered the whole frame: the
@@ -270,64 +274,18 @@ export function handoverAt(s: Stage): number {
   return hi;
 }
 
-/** The point a share `f` (0–1) of the way round a pill, from its right end toward
- *  its lower edge, and the way out from there. */
-export function outlineAt(pill: Pill, f: number): { x: number; y: number; nx: number; ny: number } {
-  const { half, round } = pill;
-  const arc = Math.PI * round;
-  const straight = 2 * half;
-  const u = (((f % 1) + 1) % 1) * 2 * (arc + straight);
-  const at = (side: number, turn: number) => {
-    const nx = Math.cos(turn);
-    const ny = Math.sin(turn);
-    return { x: pill.x + side * half + nx * round, y: pill.y + ny * round, nx, ny };
-  };
-  const along = (x: number, ny: number) => ({ x: pill.x + x, y: pill.y + ny * round, nx: 0, ny });
-  if (u < arc / 2) return at(1, u / round);
-  if (u < arc / 2 + straight) return along(half - (u - arc / 2), 1);
-  if (u < arc * 1.5 + straight) return at(-1, (u - straight) / round);
-  if (u < arc * 1.5 + 2 * straight) return along(u - arc * 1.5 - straight - half, -1);
-  return at(1, (u - 2 * straight) / round);
-}
-
 /** How many points of dust a wave there has. */
-export const dustCount = (s: Stage): number => (s.pill ? CLOTH.dust : WAVE.dust);
-
-function pillDustAt(s: Stage, pill: Pill, w: WaveFrame, out: Float32Array): Float32Array {
-  for (let i = 0; i < CLOTH.dust; i++) {
-    const h1 = (i * 0.6180339) % 1;
-    const h2 = (i * 0.7548777) % 1;
-    const h3 = (i * 0.5698403) % 1;
-    const edge = outlineAt(pill, h1);
-    const dx = Math.cos(h1 * 2 * Math.PI);
-    const dy = Math.sin(h1 * 2 * Math.PI);
-    const along = (w.t / (0.2 + 0.12 * h3) + h2) % 1;
-    const hop = smooth(0, 0.25, along) * (1 - smooth(0.55, 1, along));
-    const off = (10 + 46 * h2) * s.dpr * (1 - 0.6 * w.gathered) - hop * 5 * s.dpr;
-    const fly = Math.max(w.since, 0);
-    const life = CLOTH.dustLife * (0.6 + 0.4 * h3);
-    const pace = fly * (WAVE.dustLife / CLOTH.dustLife);
-    const flung = 1 - Math.exp(-pace * (2.6 + 1.6 * h3));
-    const far = w.reach * (0.06 + 0.5 * h2 * h2);
-    const rise = (50 + 90 * h3) * (1 - Math.exp(-pace * 5)) - (60 + 60 * h2) * pace * pace;
-    const sway = Math.sin(pace * 3 + h1 * 6.28) * 10 * s.dpr * smooth(0, 0.5, fly);
-    const [gx, gy] = [edge.x + edge.nx * off, edge.y + edge.ny * off];
-    out[i * 4] = gx + dx * far * flung + sway;
-    out[i * 4 + 1] = gy + dy * far * flung - rise * s.dpr;
-    out[i * 4 + 2] =
-      (w.since < 0 ? w.gathered : 1) * (0.45 + 0.55 * h3) * (1 - smooth(life * 0.45, life, fly));
-    out[i * 4 + 3] = (2.2 + 2.2 * h1) * s.dpr;
-  }
-  return out;
-}
+export const dustCount = (s: Stage): number => movesOf(s).dust;
 
 /**
  * The dust at `w`: `dustCount` points as x, y, alpha and size, written into
  * `out`. It gathers round the source while the wave winds up, then flies out
  * behind the front and fades.
  */
-export function dustAt(s: Stage, w: WaveFrame, out: Float32Array): Float32Array {
-  if (s.pill) return pillDustAt(s, s.pill, w, out);
+export const dustAt = (s: Stage, w: WaveFrame, out: Float32Array): Float32Array =>
+  movesOf(s).dustAt(s, w, out);
+
+function roundDustAt(s: Stage, w: WaveFrame, out: Float32Array): Float32Array {
   const [sx, sy] = s.src;
   const head = Math.atan2(s.H * 0.6 - sy, s.W * 0.45 - sx);
   for (let i = 0; i < WAVE.dust; i++) {
