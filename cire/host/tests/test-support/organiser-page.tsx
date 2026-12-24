@@ -38,6 +38,8 @@ export interface PageRoutes {
   events?: Body;
   /** `GET …/rsvp-questions`, and the answer to every write under it. */
   questions?: Body;
+  /** `GET …/rsvp-answers`. */
+  answers?: Body;
   /** `GET …/settings`, which the rail's wedding card and the Overview read. */
   settings?: Body;
   households?: Body;
@@ -80,6 +82,9 @@ export function routeFetch(authFetch: Mock, routes: PageRoutes): void {
     }
     if (path.endsWith("/guests")) return answer(routes.guests ?? []);
     if (path.includes("/rsvp-questions")) return answer(routes.questions ?? { questions: [] });
+    if (path.endsWith("/rsvp-answers")) {
+      return answer(routes.answers ?? { answers: [], complete: true, meal: null });
+    }
     if (path.endsWith("/events")) return answer(routes.events ?? []);
     if (path.endsWith("/settings")) return answer(routes.settings ?? {});
     if (path.endsWith("/households")) return answer(routes.households ?? []);

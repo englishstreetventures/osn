@@ -240,7 +240,7 @@ interface GuestTableProps {
 }
 
 const TABLE_MIN_REM = { plusOnes: 47, plain: 41 } as const;
-const COUNT_IN_BAR_REM = 55;
+const COUNT_IN_BAR_REM = 61;
 
 const HOUSEHOLD_STACK_VAR =
   "[--hh-stack:calc(var(--chrome-h)+var(--bar-h,0px)+var(--heads-h,0px))]";

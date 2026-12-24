@@ -69,6 +69,7 @@ import {
   List,
   MailCheck,
   MessageCircleQuestionMark,
+  MessageSquareText,
   PackageCheck,
   Palette,
   PencilLine,
@@ -88,6 +89,7 @@ import { SHELL_PANEL } from "./shell-layout";
 import { ViewBarContext, type ViewBarContextValue, type ViewBarSlot } from "./ViewBar";
 import WeddingExport from "./WeddingExport";
 
+const loadAnswers = () => import("./AnswersView");
 const loadEventsEditor = () => import("./EventsEditor");
 const loadGuestsEditor = () => import("./GuestsEditor");
 const loadInviteBuilder = () => import("./InviteBuilder");
@@ -103,6 +105,7 @@ const loadSeatingFloor = () =>
   Promise.all([loadSeating(), import("./seating/FloorView")]).then(([seating]) => seating);
 const loadRunSheet = () => import("./RunSheetView");
 
+const AnswersView = lazy(loadAnswers);
 const EventsEditor = lazy(loadEventsEditor);
 const GuestsEditor = lazy(loadGuestsEditor);
 const InviteBuilder = lazy(loadInviteBuilder);
@@ -127,6 +130,7 @@ const PANEL_LOADERS: PanelLoaders = {
   "events:edit": loadEventsEditor,
   "guests:edit": loadGuestsEditor,
   "guests:questions": loadQuestions,
+  "guests:answers": loadAnswers,
   "invite:template": loadInviteBuilder,
   "invite:style": loadInviteBuilder,
   "invite:content": loadInviteBuilder,
@@ -235,6 +239,7 @@ const MODULE_SUB_TABS: ModuleSubTabs = {
     { id: "edit", label: "Edit", icon: PencilLine, edit: true },
     { id: "rsvps", label: "RSVPs", icon: MailCheck },
     { id: "questions", label: "Questions", icon: MessageCircleQuestionMark },
+    { id: "answers", label: "Answers", icon: MessageSquareText },
   ],
   invite: [
     { id: "template", label: "Template", icon: Palette, edit: true },
@@ -254,6 +259,7 @@ const MODULE_SUB_TABS: ModuleSubTabs = {
 };
 
 const ICON_TABS_BELOW_REM = 36;
+const GUESTS_ICON_TABS_BELOW_REM = 50;
 
 const EVENTS_EDITORS: ReadonlySet<string> = new Set(["events:edit", "guests:edit"]);
 
@@ -463,7 +469,8 @@ export default function ModuleShell(props: ModuleShellProps) {
   });
   const iconTabs = createMemo(() => {
     const width = panelWidth();
-    return width !== null && width < ICON_TABS_BELOW_REM * rootFontPx();
+    const below = module() === "guests" ? GUESTS_ICON_TABS_BELOW_REM : ICON_TABS_BELOW_REM;
+    return width !== null && width < below * rootFontPx();
   });
 
   const [endMount, setEndMount] = createSignal<HTMLElement | undefined>(undefined, {
@@ -838,6 +845,20 @@ export default function ModuleShell(props: ModuleShellProps) {
                         canManage={props.canManage}
                         event={props.pageEvent}
                         onEvent={props.onPageEvent}
+                      />
+                    </Loading>
+                  </Show>
+                  <Show when={active() === "answers"}>
+                    <Loading fallback={<PanelLoading />}>
+                      <AnswersView
+                        weddingId={props.weddingId}
+                        weddingSlug={props.weddingSlug}
+                        tier={props.tier}
+                        canEdit={props.canEdit}
+                        canManage={props.canManage}
+                        event={props.pageEvent}
+                        onEvent={props.onPageEvent}
+                        onQuestions={() => props.onSub("questions")}
                       />
                     </Loading>
                   </Show>
