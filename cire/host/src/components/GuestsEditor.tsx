@@ -1234,7 +1234,7 @@ function FamilyCard(props: {
       <Table
         label={`Guests in ${props.family.familyName || "this household"}`}
         frame="none"
-        class={`-mx-4 [&>table]:w-(--edit-table-w) [&>table]:table-fixed ${ROWS_SCROLL_MARGIN}`}
+        class={`relative -mx-4 [&>table]:w-(--edit-table-w) [&>table]:table-fixed ${ROWS_SCROLL_MARGIN}`}
       >
         <EditorColumns events={props.events} />
         <thead>

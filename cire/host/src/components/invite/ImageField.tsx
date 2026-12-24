@@ -93,6 +93,7 @@ export default function ImageField(props: {
       </div>
       <div class="flex flex-wrap items-center gap-3">
         <FileInput
+          class="max-w-full"
           accept="image/jpeg,image/png,image/webp"
           aria-label={`${props.label}: choose a picture`}
           onChange={(e) => {

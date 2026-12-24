@@ -3,16 +3,17 @@ import { resolve } from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import { CIRE_GUEST, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { CIRE_WINDOW_SIZES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { expect, type Flow } from "./fixtures";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-window-sizes");
 const PORTAL = `${ORIGINS.cireHost}/#`;
-const WEDDING = `/w/${CIRE_GUEST.weddingId}`;
+const WEDDING = `/w/${CIRE_WINDOW_SIZES.weddingId}`;
 
 /** A phone unfolded like a book, its fold down the middle of the window. */
 export const UNFOLDED = { width: 951, height: 585 } as const;
 const FOLDED = { width: 382, height: 580 } as const;
+const HALF_A_SPLIT_SCREEN = { width: 385, height: 571 } as const;
 const UNFOLDED_UPRIGHT = { width: 669, height: 867 } as const;
 const SIDEWAYS = { width: 594, height: 368 } as const;
 const ULTRAWIDE = { width: 3440, height: 1440 } as const;
@@ -79,8 +80,6 @@ const PAGES = [
   "/weddings",
   "/security",
 ] as const;
-
-const LONG_NAME = "Alexandrina Featherstonehaugh & Maximilian Wolfeschlegelstein";
 
 const settled = (page: Page) =>
   page.evaluate(
@@ -174,6 +173,24 @@ const acrossTheFold = (page: Page): Promise<string> =>
     return `nothing; cards on the ${sides.filter(Boolean).join(" and ")}`;
   });
 
+const LATE_IN_VIEW = [FOLDED, HALF_A_SPLIT_SCREEN, SIDEWAYS] as const;
+
+const lateInView = (page: Page): Promise<string> =>
+  page.evaluate((titles) => {
+    if (scrollY !== 0) return `scrolled by ${scrollY}px`;
+    const bar = document.querySelector("nav[data-tab-bar]")?.getBoundingClientRect();
+    const foot = bar && bar.height > 0 ? bar.top : innerHeight;
+    const rows = [...document.querySelectorAll("main .overview-agenda li")];
+    return titles
+      .filter((title) =>
+        rows.some((row) => {
+          const box = row.getBoundingClientRect();
+          return row.textContent!.includes(title) && box.top >= 0 && box.bottom <= foot;
+        }),
+      )
+      .join("; ");
+  }, CIRE_WINDOW_SIZES.lateTasks);
+
 const past = (page: Page): Promise<number> =>
   page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
@@ -207,6 +224,23 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
     flow.check(`${at}: the order of the Overview`, order, places[i]!.order);
   });
 
+  const late = await flow.step("window sizes: what is late before any scroll", async () => {
+    const seen: string[] = [];
+    for (const size of LATE_IN_VIEW) {
+      await resize(page, size);
+      await open(page, WEDDING);
+      seen.push(await lateInView(page));
+    }
+    return seen;
+  });
+  LATE_IN_VIEW.forEach((size, i) => {
+    flow.check(
+      `${size.width}x${size.height}: late tasks in view before any scroll`,
+      CIRE_WINDOW_SIZES.lateTasks.join("; "),
+      late[i]!,
+    );
+  });
+
   const wide = await flow.step("window sizes: Seating and the pages alone, 3440px", async () => {
     await resize(page, ULTRAWIDE);
     await open(page, `${WEDDING}/seating`);
@@ -226,25 +260,12 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
   const folds = await flow.step("window sizes: what crosses an unfolded phone's fold", async () => {
     await resize(page, UNFOLDED);
     await open(page, WEDDING);
-    await page
-      .locator("header button[aria-haspopup]")
-      .first()
-      .evaluate((el, name) => {
-        const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-        while (texts.nextNode()) {
-          if (texts.currentNode.textContent!.trim() === "") continue;
-          texts.currentNode.textContent = name;
-          return;
-        }
-        throw new Error("the wedding switcher shows no name");
-      }, LONG_NAME);
-    await settled(page);
-    await expect(page.locator("header")).toContainText(LONG_NAME);
+    await expect(page.getByRole("banner")).toContainText(CIRE_WINDOW_SIZES.weddingName);
     const overview = await acrossTheFold(page);
     await shoot("fold-overview-951x585");
     await open(page, `${WEDDING}/budget`);
     await expect(page.locator(".bench")).toBeVisible();
-    await expect(page.locator("header")).toContainText(LONG_NAME);
+    await expect(page.getByRole("banner")).toContainText(CIRE_WINDOW_SIZES.weddingName);
     const budget = await acrossTheFold(page);
     await shoot("fold-budget-951x585");
     return { overview, budget };
@@ -305,9 +326,4 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
   });
   flow.check("pages wider than their window, 320 to 3440px", "", swept.wider);
   flow.check("a box planted 100px too wide is seen", true, swept.planted);
-
-  await flow.step("window sizes: back to the suite's window", async () => {
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await page.reload();
-  });
 }

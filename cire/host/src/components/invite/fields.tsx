@@ -268,7 +268,7 @@ export function SectionCard(props: {
       role={props.tabPanel ? "tabpanel" : undefined}
       aria-labelledby={props.tabPanel ? `${props.id}-tab` : undefined}
       data-state={props.visibility?.state}
-      class="border-border flex flex-col gap-4 rounded-sm border p-4"
+      class="border-border flex min-w-0 flex-col gap-4 rounded-sm border p-4"
     >
       <legend class="px-2">
         <Eyebrow as="span" tone="muted">
