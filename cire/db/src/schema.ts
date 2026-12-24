@@ -674,6 +674,28 @@ export const vendorEnquiries = sqliteTable(
   ],
 );
 
+/**
+ * When a wedding last opened a new enquiry to a listing, and when the listing
+ * was last emailed about it. It outlives the couple's vendor row and the
+ * enquiry, so it names the listing with no foreign key.
+ */
+export const vendorEnquirySends = sqliteTable(
+  "vendor_enquiry_sends",
+  {
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    directoryVendorId: text("directory_vendor_id").notNull(),
+    openedAt: instant("opened_at").notNull(),
+    /** When a Worker last set out to email the listing. NULL when none did, or the mail service refused it. */
+    emailAt: instant("email_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.weddingId, t.directoryVendorId] }),
+    index("vendor_enquiry_sends_wedding_opened_idx").on(t.weddingId, t.openedAt),
+  ],
+);
+
 export const vendorClaims = sqliteTable(
   "vendor_claims",
   {

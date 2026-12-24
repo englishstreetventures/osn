@@ -120,6 +120,7 @@ const CASES: ReadonlyArray<{ name: string; enquiry: Enquiry; emailAt: number | n
   },
   { name: "never_tried", enquiry: { routing: "email", dueAt: 6_000 }, emailAt: null },
   { name: "thread", enquiry: {}, emailAt: null },
+  { name: "tried_then_moved_to_a_thread", enquiry: { attempts: 1 }, emailAt: null },
 ];
 
 describe("migration vendor_enquiry_sends", () => {

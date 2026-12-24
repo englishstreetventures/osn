@@ -569,6 +569,14 @@ CREATE INDEX IF NOT EXISTS vendor_enquiries_directory_last_msg_idx ON vendor_enq
 CREATE INDEX IF NOT EXISTS vendor_enquiries_vendor_idx ON vendor_enquiries(vendor_id);
 CREATE INDEX IF NOT EXISTS vendor_enquiries_buffered_idx ON vendor_enquiries(updated_at, id) WHERE status = 'open' AND routing = 'thread' AND zap_chat_id IS NULL AND pending_body IS NOT NULL;
 CREATE INDEX IF NOT EXISTS vendor_enquiries_email_due_idx ON vendor_enquiries(updated_at, id) WHERE email_due_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS vendor_enquiry_sends (
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  directory_vendor_id TEXT NOT NULL,
+  opened_at INTEGER NOT NULL,
+  email_at INTEGER,
+  PRIMARY KEY (wedding_id, directory_vendor_id)
+);
+CREATE INDEX IF NOT EXISTS vendor_enquiry_sends_wedding_opened_idx ON vendor_enquiry_sends(wedding_id, opened_at);
 CREATE TABLE IF NOT EXISTS wedding_entitlements (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
   entitlement TEXT NOT NULL,
