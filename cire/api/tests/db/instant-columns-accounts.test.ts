@@ -143,7 +143,7 @@ function contract(open: () => Promise<Db>) {
         columns.add(where);
       }
     }
-    expect(columns.size).toBe(26);
+    expect(columns.size).toBe(27);
   });
 
   it.each([

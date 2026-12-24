@@ -116,7 +116,7 @@ enrol once on the dev musubi social host and that key does nothing on
 ### What dev does *not* do
 
 - **No mail to anyone but us.** `ZAP_API_URL` is unset on `cire-api-dev`, so the
-  enquiry chat bridge is off and vendor-enquiry delivery fails closed.
+  enquiry chat bridge is off: an enquiry is stored and waits, and no chat opens.
 - **No live feature flags.** `GROWTHBOOK_CLIENT_KEY` unset ⇒ every flag serves
   its coded default with zero network.
 - **No Turnstile verification.** `TURNSTILE_SECRET_KEY` is unset on
@@ -953,7 +953,7 @@ the checks already ask.
    sign-up live, so "Resend link" sends another once the cause is fixed.
 4. Sign in on `https://host.cire.<D>` through the OIDC redirect. Proves the
    seeded `oauth_clients` row, the pairwise salt and the redirect URI agree. A
-   consent row in `osn-db-dev` with no `organiser_sessions` row in `cire-db-dev`
+   `profile_apps` row for `cire` in `osn-db-dev` with no `organiser_sessions` row in `cire-db-dev`
    means the token came back but cire refused it — look at
    `CIRE_OIDC_CLIENT_SECRET` and the pairwise salt.
 5. Open one wedding's checklist on `https://host.cire.<D>` in two tabs and tick

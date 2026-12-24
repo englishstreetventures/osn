@@ -31,6 +31,9 @@ export const MAX_MEMBER_LIMIT = MAX_CHAT_MEMBERS;
 /** Max length of a server-visible c2b message body (plaintext chars). */
 export const MAX_BODY_LENGTH = 8_000;
 
+/** The key a caller may give a c2b message, so that a send tried again stores it once. */
+export const MESSAGE_KEY_PATTERN = "^[A-Za-z0-9_-]{1,64}$";
+
 /**
  * Maximum member rows per INSERT statement in a batched chat-creation write.
  * A member row binds 5 parameters (id, chat_id, profile_id, role,

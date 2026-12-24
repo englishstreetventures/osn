@@ -18,11 +18,12 @@ export class ConnectionsError extends OsnApiError {
 
 export interface OidcConnection {
   clientId: string;
-  /** Null only if the client row was deleted out from under the consent. */
+  /** Null only if the client row was deleted out from under the connection. */
   clientName: string | null;
   logoUrl: string | null;
+  /** The profile the app is on for: an app two profiles use is listed twice. */
   profileId: string;
-  /** Space-separated granted scopes. */
+  /** Space-separated granted scopes; empty when none were asked for. */
   scope: string;
   /** Unix seconds. */
   grantedAt: number;
@@ -41,7 +42,8 @@ export interface OidcConnection {
  */
 export interface ConnectionsClient {
   list(): Promise<{ connections: OidcConnection[] }>;
-  revoke(input: { clientId: string }): Promise<{ success: true }>;
+  /** Turns the app off for that profile alone. */
+  revoke(input: { clientId: string; profileId: string }): Promise<{ success: true }>;
 }
 
 const INIT: RequestInit = {
@@ -62,10 +64,11 @@ export function createConnectionsClient(config: ConnectionsClientConfig): Connec
       return { connections: json.connections };
     },
     revoke: async (input) => {
-      const res = await send(`${base}/oidc/connections/${encodeURIComponent(input.clientId)}`, {
-        ...INIT,
-        method: "DELETE",
-      });
+      const query = new URLSearchParams({ profileId: input.profileId });
+      const res = await send(
+        `${base}/oidc/connections/${encodeURIComponent(input.clientId)}?${query}`,
+        { ...INIT, method: "DELETE" },
+      );
       const json = await readJson<{ success?: boolean }>(ConnectionsError, res);
       if (json.success !== true) throw responseError(ConnectionsError, res, json);
       return { success: true };

@@ -11,6 +11,7 @@ import { makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
+import { generateKeyPair } from "jose";
 
 import { createApp } from "../../src/app";
 import type { Db } from "../../src/db";
@@ -18,16 +19,33 @@ import { createDb, seedDb } from "../../src/db/setup";
 import { ENQUIRY_PAGE_MAX } from "../../src/lib/enquiry-page";
 import type {
   OsnOrgMembershipResolver,
+  OsnProfileDisplayResolver,
   OsnProfileOrgsResolver,
 } from "../../src/services/osn-bridge";
-import type { ZapChatClient } from "../../src/services/zap-bridge";
-import { appRequest, boundParameterCount, jsonBody, recordStatements } from "../test-helpers";
+import {
+  type ChatMessagePage,
+  createZapChatClient,
+  type ZapChatClient,
+  ZapChatRejected,
+} from "../../src/services/zap-bridge";
+import {
+  appRequest,
+  beforeStatement,
+  boundParameterCount,
+  jsonBody,
+  recordStatements,
+} from "../test-helpers";
+import { captureLogs } from "../test-helpers/capture-logs";
+import { captureSpans } from "../test-helpers/capture-spans";
+import { BAD_KEYS, fakeZapChats } from "../test-helpers/fake-zap";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { everyoneHasAProfile } from "../test-helpers/profiles";
 import { insertWedding } from "../test-helpers/wedding";
 
 const VENDOR = "usr_vendor";
+const COLLEAGUE = "usr_colleague";
 
 const ORG_OK = "org_ok";
 const ORG_X = "org_x";
@@ -43,6 +61,7 @@ const OTHER_WEDDING_ID = "wed_other";
 
 const stubOrgMembership: OsnOrgMembershipResolver = async (orgId, profileId) => {
   if (orgId === ORG_OK && profileId === VENDOR) return "admin";
+  if (orgId === ORG_OK && profileId === COLLEAGUE) return "member";
   return null;
 };
 
@@ -78,41 +97,9 @@ beforeAll(async () => {
 });
 
 function makeFakeZap() {
-  let chatSeq = 0;
-  let msgSeq = 0;
-  const provisions: Array<{ memberProfileIds: string[]; createdByProfileId: string }> = [];
-  const messagesByChat = new Map<
-    string,
-    Array<{ id: string; senderProfileId: string; body: string; createdAt: number }>
-  >();
-  const client: ZapChatClient = {
-    async provisionC2bChat(input) {
-      const chatId = `chat_${++chatSeq}`;
-      messagesByChat.set(chatId, []);
-      provisions.push({
-        memberProfileIds: input.memberProfileIds,
-        createdByProfileId: input.createdByProfileId,
-      });
-      return { chatId };
-    },
-    async sendC2bMessage(chatId, input) {
-      const messageId = `msg_${++msgSeq}`;
-      const createdAt = Temporal.Now.instant().epochMilliseconds;
-      const arr = messagesByChat.get(chatId) ?? [];
-      arr.push({
-        id: messageId,
-        senderProfileId: input.senderProfileId,
-        body: input.body,
-        createdAt,
-      });
-      messagesByChat.set(chatId, arr);
-      return { messageId, createdAt };
-    },
-    async listC2bMessages(chatId) {
-      return { messages: messagesByChat.get(chatId) ?? [] };
-    },
-  };
-  return { client, provisions, messagesByChat };
+  const zap = fakeZapChats();
+  zap.hold("chat_seeded", [COUPLE]);
+  return zap;
 }
 
 function seedOtherWedding(db: Db) {
@@ -176,7 +163,10 @@ function seedListings(db: Db) {
 interface BuildOpts {
   zap?: ZapChatClient | null;
   enquiryLimiter?: ReturnType<typeof createRateLimiter>;
+  enquiryReadLimiter?: ReturnType<typeof createRateLimiter>;
   profileOrgs?: OsnProfileOrgsResolver;
+  orgMembership?: OsnOrgMembershipResolver;
+  displays?: OsnProfileDisplayResolver;
 }
 
 function buildApp(opts: BuildOpts = {}) {
@@ -189,11 +179,13 @@ function buildApp(opts: BuildOpts = {}) {
   const zap = opts.zap === undefined ? fake.client : opts.zap;
   const app = createApp(db, {
     osnTestKey: auth.key,
-    orgMembership: stubOrgMembership,
+    orgMembership: opts.orgMembership ?? stubOrgMembership,
     profileOrgs: opts.profileOrgs ?? stubProfileOrgs,
     enquiryZapClient: zap,
     enquiryEmailLayer: email.layer,
+    ...(opts.displays ? { resolveOsnProfileDisplays: opts.displays } : {}),
     ...(opts.enquiryLimiter ? { enquiryLimiter: opts.enquiryLimiter } : {}),
+    ...(opts.enquiryReadLimiter ? { enquiryReadLimiter: opts.enquiryReadLimiter } : {}),
   });
   return { db, app, email, fakeZap: fake };
 }
@@ -316,31 +308,26 @@ describe("GET /api/vendor/enquiries", () => {
     expect(item.weddingName.length).toBeGreaterThan(0);
   });
 
-  it("says whether the caller can reply to each enquiry", async () => {
+  it("says the caller can reply to an enquiry with a chat, whoever claimed the listing, and to none without", async () => {
     const { app, db } = buildApp();
     seedProvisionedEnquiry(db);
-    const canReply = async (row: {
-      claimedByProfileId: string | null;
-      zapChatId: string | null;
-    }) => {
+    const canReply = async (claimedByProfileId: string | null, zapChatId: string | null) => {
       db.update(directoryVendors)
-        .set({ claimedByProfileId: row.claimedByProfileId })
+        .set({ claimedByProfileId })
         .where(eq(directoryVendors.id, DV_CLAIMED))
         .run();
-      db.update(vendorEnquiries).set({ zapChatId: row.zapChatId }).run();
+      db.update(vendorEnquiries).set({ zapChatId }).run();
       const res = await req(app, "GET", "/api/vendor/enquiries", VENDOR);
       const { enquiries } = (await res.json()) as { enquiries: Record<string, unknown>[] };
-      expect(JSON.stringify(enquiries)).not.toContain("usr_colleague");
+      expect(JSON.stringify(enquiries)).not.toContain("usr_someone");
       return enquiries.map((e) => e.canReply);
     };
-    expect(await canReply({ claimedByProfileId: VENDOR, zapChatId: "chat_seeded" })).toEqual([
-      true,
-    ]);
-    expect(
-      await canReply({ claimedByProfileId: "usr_colleague", zapChatId: "chat_seeded" }),
-    ).toEqual([false]);
-    expect(await canReply({ claimedByProfileId: null, zapChatId: "chat_seeded" })).toEqual([false]);
-    expect(await canReply({ claimedByProfileId: null, zapChatId: null })).toEqual([true]);
+    for (const claimant of [VENDOR, "usr_someone", null]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await canReply(claimant, "chat_seeded")).toEqual([true]);
+      // eslint-disable-next-line no-await-in-loop
+      expect(await canReply(claimant, null)).toEqual([false]);
+    }
   });
 
   it("gives each enquiry its own wedding's currency", async () => {
@@ -493,11 +480,119 @@ describe("GET /api/vendor/enquiries/:id/messages", () => {
     await fakeZap.client.sendC2bMessage("chat_seeded", {
       senderProfileId: COUPLE,
       body: "hi vendor",
+      side: "consumer",
     });
     const res = await req(app, "GET", `/api/vendor/enquiries/${mine.enquiryId}/messages`, VENDOR);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { messages: { body: string }[] };
     expect(body.messages.map((m) => m.body)).toContain("hi vendor");
+  });
+
+  it("is 401 with no credential or a session that is not live, asking Zap nothing, and 200 with one that is", async () => {
+    const { app, db, fakeZap } = buildApp();
+    const { enquiryId } = seedProvisionedEnquiry(db);
+    const read = (headers: Record<string, string> = {}) =>
+      appRequest(app, `/api/vendor/enquiries/${enquiryId}/messages`, { headers });
+    expect((await read()).status).toBe(401);
+    expect((await read({ Cookie: `cire_org_session=${"0".repeat(64)}` })).status).toBe(401);
+    expect(fakeZap.calls).toEqual([]);
+
+    const live = `cire_org_session=${await seedOrganiserSession(db, VENDOR)}`;
+    expect((await read({ Cookie: live })).status).toBe(200);
+  });
+
+  it("asks Zap for the messages while osn-api is still asked for the role", async () => {
+    const fake = makeFakeZap();
+    let asked!: () => void;
+    const zapAsked = new Promise<void>((resolve) => (asked = resolve));
+    const { app, db } = buildApp({
+      zap: {
+        ...fake.client,
+        listC2bMessages: (...args) => {
+          asked();
+          return fake.client.listC2bMessages(...args);
+        },
+      },
+      orgMembership: async (orgId, profileId) => {
+        await zapAsked;
+        return stubOrgMembership(orgId, profileId);
+      },
+    });
+    const { enquiryId } = seedProvisionedEnquiry(db);
+    const res = await req(app, "GET", `/api/vendor/enquiries/${enquiryId}/messages`, VENDOR);
+    expect(res.status).toBe(200);
+  });
+
+  it.each<[string, () => Promise<ChatMessagePage>]>([
+    [
+      "answers",
+      async () => ({
+        messages: [
+          { id: "m1", senderProfileId: COUPLE, body: "secret", createdAt: 1, side: "consumer" },
+        ],
+      }),
+    ],
+    ["fails", () => Promise.reject(new Error("secret: zap-api returned 503"))],
+    ["has lost the chat", () => Promise.reject(new ZapChatRejected(404, "secret"))],
+    ["never answers", () => new Promise(() => {})],
+  ])(
+    "is the same 404 for someone with no role when Zap %s, with no word of it logged",
+    async (_, answer) => {
+      const named: string[] = [];
+      const { app, db } = buildApp({
+        zap: { ...makeFakeZap().client, listC2bMessages: answer },
+        displays: async (ids) => {
+          named.push(...ids);
+          return new Map();
+        },
+      });
+      const { enquiryId } = seedProvisionedEnquiry(db);
+      let res: Response | undefined;
+      const logs = await captureLogs(async () => {
+        res = await req(app, "GET", `/api/vendor/enquiries/${enquiryId}/messages`, "usr_stranger");
+        await Bun.sleep(5);
+      });
+      expect(res!.status).toBe(404);
+      expect(await res!.json()).toEqual({ error: "enquiry_not_found" });
+      expect(logs).not.toContain("secret");
+      expect(logs).not.toContain(enquiryId);
+      expect(named).toEqual([]);
+    },
+  );
+
+  it("is 503 vendor_chat_unavailable when Zap does not answer", async () => {
+    const { app, db } = buildApp({
+      zap: {
+        ...makeFakeZap().client,
+        listC2bMessages: () => Promise.reject(new DOMException("timed out", "TimeoutError")),
+      },
+    });
+    const { enquiryId } = seedProvisionedEnquiry(db);
+    let res: Response | undefined;
+    await captureLogs(async () => {
+      res = await req(app, "GET", `/api/vendor/enquiries/${enquiryId}/messages`, VENDOR);
+    });
+    expect(res!.status).toBe(503);
+    expect(await res!.json()).toEqual({ error: "vendor_chat_unavailable" });
+  });
+});
+
+describe("the vendor's read budget", () => {
+  it("is one budget for the inbox and its threads, per user, apart from the writes'", async () => {
+    const one = () => createRateLimiter({ maxRequests: 1, windowMs: 60_000 });
+    const { app, db, fakeZap } = buildApp({ enquiryReadLimiter: one(), enquiryLimiter: one() });
+    const thread = `/api/vendor/enquiries/${seedProvisionedEnquiry(db).enquiryId}/messages`;
+    const status = async (method: string, path: string, profileId: string, body?: unknown) =>
+      (await req(app, method, path, profileId, body)).status;
+
+    expect(await status("GET", "/api/vendor/enquiries", VENDOR)).toBe(200);
+    expect(await status("GET", "/api/vendor/enquiries", VENDOR)).toBe(429);
+    expect(await status("GET", thread, VENDOR)).toBe(429);
+    expect(fakeZap.calls).toEqual([]);
+
+    expect(await status("GET", thread, COLLEAGUE)).toBe(200);
+    expect(await status("POST", thread, VENDOR, { message: "Hello" })).toBe(201);
+    expect(await status("POST", thread, VENDOR, { message: "Hello" })).toBe(429);
   });
 });
 
@@ -509,6 +604,7 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
     const res = await req(app, "POST", `/api/vendor/enquiries/${mine.enquiryId}/quote`, VENDOR, {
       amountMinor: 250_000,
       currency: "AUD",
+      seenMinor: null,
       note: "Full-day coverage",
     });
     expect(res.status).toBe(201);
@@ -538,6 +634,7 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
     const res = await req(app, "POST", `/api/vendor/enquiries/${foreign.enquiryId}/quote`, VENDOR, {
       amountMinor: 100,
       currency: "AUD",
+      seenMinor: null,
     });
     expect(res.status).toBe(404);
   });
@@ -563,6 +660,7 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
     const res = await req(app, "POST", `/api/vendor/enquiries/${mine.enquiryId}/quote`, VENDOR, {
       amountMinor: 250_000,
       currency: "USD",
+      seenMinor: null,
     });
     expect(res.status).toBe(201);
 
@@ -592,34 +690,42 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
     db.update(weddings).set({ currency: "JPY" }).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID)).run();
 
     const url = `/api/vendor/enquiries/${mine.enquiryId}/quote`;
-    const refused = await req(app, "POST", url, VENDOR, { amountMinor: 50_000, currency: "AUD" });
+    const refused = await req(app, "POST", url, VENDOR, {
+      amountMinor: 50_000,
+      currency: "AUD",
+      seenMinor: null,
+    });
     expect(refused.status).toBe(409);
     expect(await refused.json()).toEqual({ error: "quote_currency_changed", currency: "JPY" });
     expect(stored(db, mine)).toEqual([null, "open", null]);
     expect(fakeZap.messagesByChat.get("chat_seeded") ?? []).toEqual([]);
 
-    const sent = await req(app, "POST", url, VENDOR, { amountMinor: 500, currency: "JPY" });
+    const sent = await req(app, "POST", url, VENDOR, {
+      amountMinor: 500,
+      currency: "JPY",
+      seenMinor: null,
+    });
     expect(sent.status).toBe(201);
     expect(stored(db, mine)).toEqual([500, "quoted", 500]);
   });
 
-  it("is 403 for a member of the organisation who did not claim the listing, and stores nothing", async () => {
+  it("is 409 with the stored price when a colleague's was stored while this one was being sent", async () => {
     const { app, db, fakeZap } = buildApp();
     const mine = seedProvisionedEnquiry(db);
-    for (const claimedByProfileId of ["usr_colleague", null]) {
-      db.update(directoryVendors)
-        .set({ claimedByProfileId })
-        .where(eq(directoryVendors.id, DV_CLAIMED))
-        .run();
-      const res = await req(app, "POST", `/api/vendor/enquiries/${mine.enquiryId}/quote`, VENDOR, {
-        amountMinor: 250_000,
-        currency: "AUD",
-      });
-      expect(res.status).toBe(403);
-      expect(await res.json()).toEqual({ error: "not_claimant" });
-    }
-    expect(stored(db, mine)).toEqual([null, "open", null]);
-    expect(fakeZap.messagesByChat.get("chat_seeded") ?? []).toEqual([]);
+    beforeStatement(db, /^update "vendor_enquiries" set .*"quoted_minor"/, () => {
+      db.update(vendorEnquiries).set({ quotedMinor: 90_000, status: "quoted" }).run();
+      db.update(vendors).set({ quotedMinor: 90_000 }).run();
+    });
+    const url = `/api/vendor/enquiries/${mine.enquiryId}/quote`;
+    const refused = await req(app, "POST", url, VENDOR, {
+      amountMinor: 80_000,
+      currency: "AUD",
+      seenMinor: null,
+    });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: "quote_changed", quotedMinor: 90_000 });
+    expect(stored(db, mine)).toEqual([90_000, "quoted", 90_000]);
+    expect(fakeZap.posted).toEqual([]);
   });
 
   it("is 400 for a note or an amount past its limit, and takes both at it", async () => {
@@ -627,7 +733,8 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
     const mine = seedProvisionedEnquiry(db);
     const url = `/api/vendor/enquiries/${mine.enquiryId}/quote`;
     const send = async (amountMinor: number, note: string) =>
-      (await req(app, "POST", url, VENDOR, { amountMinor, currency: "AUD", note })).status;
+      (await req(app, "POST", url, VENDOR, { amountMinor, currency: "AUD", seenMinor: null, note }))
+        .status;
     expect(await send(100, "n".repeat(2001))).toBe(400);
     expect(await send(9_000_000_000_001, "")).toBe(400);
     expect(stored(db, mine)).toEqual([null, "open", null]);
@@ -639,12 +746,56 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
     const mine = seedProvisionedEnquiry(db);
     const url = `/api/vendor/enquiries/${mine.enquiryId}/quote`;
     for (const currency of [undefined, "", "aud", "AUDS", 36]) {
-      const res = await req(app, "POST", url, VENDOR, { amountMinor: 100, currency });
+      const res = await req(app, "POST", url, VENDOR, {
+        amountMinor: 100,
+        currency,
+        seenMinor: null,
+      });
       expect({ currency, status: res.status }).toEqual({ currency, status: 400 });
     }
     expect(stored(db, mine)).toEqual([null, "open", null]);
   });
+
+  it("is 400 for a quote that does not say which price its sender saw, storing and sending nothing", async () => {
+    const { app, db, fakeZap } = buildApp({ enquiryLimiter: roomy() });
+    const mine = seedProvisionedEnquiry(db);
+    const url = `/api/vendor/enquiries/${mine.enquiryId}/quote`;
+    for (const seenMinor of [undefined, "100", 1.5, -1]) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await req(app, "POST", url, VENDOR, {
+        amountMinor: 100,
+        currency: "AUD",
+        seenMinor,
+      });
+      expect({ seenMinor, status: res.status }).toEqual({ seenMinor, status: 400 });
+    }
+    expect(stored(db, mine)).toEqual([null, "open", null]);
+    expect(fakeZap.calls).toEqual([]);
+  });
+
+  it("replaces the price its sender read in the thread, and no other", async () => {
+    const { app, db } = buildApp({ enquiryLimiter: roomy() });
+    const mine = seedProvisionedEnquiry(db);
+    const base = `/api/vendor/enquiries/${mine.enquiryId}`;
+    const seen = async () =>
+      (
+        (await (await req(app, "GET", `${base}/messages`, VENDOR)).json()) as {
+          quotedMinor: unknown;
+        }
+      ).quotedMinor;
+    const quote = async (amountMinor: number, seenMinor: unknown) =>
+      (await req(app, "POST", `${base}/quote`, VENDOR, { amountMinor, currency: "AUD", seenMinor }))
+        .status;
+    expect(await seen()).toBeNull();
+    expect(await quote(80_000, null)).toBe(201);
+    expect(await quote(90_000, null)).toBe(409);
+    expect(await seen()).toBe(80_000);
+    expect(await quote(90_000, 80_000)).toBe(201);
+    expect(stored(db, mine)).toEqual([90_000, "quoted", 90_000]);
+  });
 });
+
+const roomy = () => createRateLimiter({ maxRequests: 100, windowMs: 60_000 });
 
 describe("POST /api/vendor/enquiries/:id/messages (reply)", () => {
   it("appends a reply → 201", async () => {
@@ -658,21 +809,6 @@ describe("POST /api/vendor/enquiries/:id/messages (reply)", () => {
     expect(body.message.body).toBe("Thanks for reaching out!");
   });
 
-  it("is 403 for a member of the organisation who did not claim the listing, and sends nothing", async () => {
-    const { app, db, fakeZap } = buildApp();
-    const mine = seedProvisionedEnquiry(db);
-    db.update(directoryVendors)
-      .set({ claimedByProfileId: "usr_colleague" })
-      .where(eq(directoryVendors.id, DV_CLAIMED))
-      .run();
-    const res = await req(app, "POST", `/api/vendor/enquiries/${mine.enquiryId}/messages`, VENDOR, {
-      message: "Hello",
-    });
-    expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: "not_claimant" });
-    expect(fakeZap.messagesByChat.get("chat_seeded") ?? []).toEqual([]);
-  });
-
   it("is 404 for a cross-tenant enquiry", async () => {
     const { app, db } = buildApp();
     const foreign = seedProvisionedEnquiry(db, {
@@ -682,6 +818,93 @@ describe("POST /api/vendor/enquiries/:id/messages (reply)", () => {
     });
     const path = `/api/vendor/enquiries/${foreign.enquiryId}/messages`;
     expect((await req(app, "POST", path, VENDOR, { message: "Hello" })).status).toBe(404);
+  });
+
+  it("is 400 for a message past 8,000 characters, sending and storing nothing, and takes one at the limit", async () => {
+    const { app, db, fakeZap } = buildApp();
+    const { enquiryId } = seedProvisionedEnquiry(db);
+    const path = `/api/vendor/enquiries/${enquiryId}/messages`;
+    const before = db.select().from(vendorEnquiries).all();
+    const refused = await req(app, "POST", path, VENDOR, { message: "a".repeat(8_001) });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({ error: "Missing or invalid fields" });
+    expect(fakeZap.calls).toEqual([]);
+    expect(db.select().from(vendorEnquiries).all()).toEqual(before);
+
+    const taken = await req(app, "POST", path, VENDOR, { message: "a".repeat(8_000) });
+    expect(taken.status).toBe(201);
+  });
+
+  it.each([
+    { route: "messages", body: { message: "Thanks for reaching out!" } },
+    { route: "quote", body: { amountMinor: 250_000, currency: "AUD", seenMinor: null } },
+  ])(
+    "$route under one key twice is one message, and both answers carry it",
+    async ({ route, body }) => {
+      const { app, db, fakeZap } = buildApp({ enquiryLimiter: roomy() });
+      const { enquiryId } = seedProvisionedEnquiry(db);
+      const send = async () => {
+        const res = await req(app, "POST", `/api/vendor/enquiries/${enquiryId}/${route}`, VENDOR, {
+          ...body,
+          key: "draft_1-A",
+        });
+        return [res.status, ((await res.json()) as { message: { id: string } }).message.id];
+      };
+      const first = await send();
+      expect(first).toEqual([201, fakeZap.messagesByChat.get("chat_seeded")!.at(-1)!.id]);
+      expect(await send()).toEqual(first);
+      expect(fakeZap.posted).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    { route: "messages", body: { message: "Hello" } },
+    { route: "quote", body: { amountMinor: 100, currency: "AUD", seenMinor: null } },
+  ])("$route is 400 for a key that is no key, sending nothing", async ({ route, body }) => {
+    const { app, db, fakeZap } = buildApp({ enquiryLimiter: roomy() });
+    const { enquiryId } = seedProvisionedEnquiry(db);
+    const path = `/api/vendor/enquiries/${enquiryId}/${route}`;
+    for (const key of BAD_KEYS) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await req(app, "POST", path, VENDOR, { ...body, key })).status).toBe(400);
+    }
+    expect(fakeZap.calls).toEqual([]);
+    expect((await req(app, "POST", path, VENDOR, { ...body, key: "a".repeat(64) })).status).toBe(
+      201,
+    );
+  });
+
+  it.each([
+    { route: "messages", body: { message: "Hello" } },
+    { route: "quote", body: { amountMinor: 100, currency: "AUD", seenMinor: null } },
+  ])(
+    "$route is 413 for a body past 64 KB, sending and storing nothing",
+    async ({ route, body }) => {
+      const { app, db, fakeZap } = buildApp({ enquiryLimiter: roomy() });
+      const { enquiryId } = seedProvisionedEnquiry(db);
+      const before = db.select().from(vendorEnquiries).all();
+      const path = `/api/vendor/enquiries/${enquiryId}/${route}`;
+      const res = await req(app, "POST", path, VENDOR, { ...body, padding: "a".repeat(65_536) });
+      expect(res.status).toBe(413);
+      expect(await res.json()).toEqual({ error: "Payload too large" });
+      expect(fakeZap.calls).toEqual([]);
+      expect(db.select().from(vendorEnquiries).all()).toEqual(before);
+    },
+  );
+
+  it("takes the longest message with every character escaped", async () => {
+    const { app, db, fakeZap } = buildApp({ enquiryLimiter: roomy() });
+    const { enquiryId } = seedProvisionedEnquiry(db);
+    const res = await appRequest(app, `/api/vendor/enquiries/${enquiryId}/messages`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${await auth.sign(VENDOR)}`,
+      },
+      body: `{"message":"${"\\u4e16".repeat(8_000)}"}`,
+    });
+    expect(res.status).toBe(201);
+    expect(fakeZap.posted.map((m) => m.body)).toEqual(["\u4e16".repeat(8_000)]);
   });
 
   it("is 429 once the per-user write limit is exceeded", async () => {
@@ -711,10 +934,9 @@ describe("POST /api/vendor/enquiries/:id/messages (reply)", () => {
 });
 
 describe("who may reply and quote (POST /api/vendor/enquiries/:id/messages and /quote)", () => {
-  const roomy = () => createRateLimiter({ maxRequests: 100, windowMs: 60_000 });
   const writes = [
     { route: "messages", body: { message: "Hello" } },
-    { route: "quote", body: { amountMinor: 100, currency: "AUD" } },
+    { route: "quote", body: { amountMinor: 100, currency: "AUD", seenMinor: null } },
   ];
   const send = (
     app: ReturnType<typeof buildApp>["app"],
@@ -753,7 +975,7 @@ describe("who may reply and quote (POST /api/vendor/enquiries/:id/messages and /
   it.each(writes)(
     "$route is 409 awaiting_vendor while a listing nobody claimed has no chat",
     async ({ route, body }) => {
-      const { app, db } = buildApp({ enquiryLimiter: roomy() });
+      const { app, db, fakeZap } = buildApp({ enquiryLimiter: roomy() });
       const mine = seedProvisionedEnquiry(db);
       db.update(vendorEnquiries).set({ zapChatId: null }).run();
       db.update(directoryVendors)
@@ -771,8 +993,224 @@ describe("who may reply and quote (POST /api/vendor/enquiries/:id/messages and /
       expect(res.status).toBe(409);
       expect(await res.json()).toEqual({ error: "awaiting_vendor" });
       expect(rows(db)).toEqual(before);
+      expect(fakeZap.calls).toEqual([]);
     },
   );
+
+  it.each(writes)(
+    "$route is 201 for a member of the organisation who did not claim the listing: they join and it is sent",
+    async ({ route, body }) => {
+      const { app, db, fakeZap } = buildApp({ enquiryLimiter: roomy() });
+      const mine = seedProvisionedEnquiry(db);
+      const path = `/api/vendor/enquiries/${mine.enquiryId}/${route}`;
+      const joined = async () => {
+        let status: number | undefined;
+        const spans = await captureSpans(async () => {
+          ({ status } = await req(app, "POST", path, COLLEAGUE, body));
+        });
+        const name = route === "quote" ? "cire.enquiries.quote" : "cire.enquiries.reply";
+        return [status, spans.find((span) => span.name === name)?.attributes.joined];
+      };
+      expect(await joined()).toEqual([201, route === "quote" ? undefined : true]);
+      expect([...fakeZap.membersByChat.get("chat_seeded")!]).toEqual([COUPLE, COLLEAGUE]);
+      expect(fakeZap.posted).toMatchObject([
+        { chatId: "chat_seeded", senderProfileId: COLLEAGUE, side: "business" },
+      ]);
+      if (route === "messages") expect(await joined()).toEqual([201, false]);
+    },
+  );
+
+  it.each(writes)(
+    "$route is 404 for someone outside the organisation, who joins nothing, sends nothing and stores nothing",
+    async ({ route, body }) => {
+      const { app, db, fakeZap } = buildApp({ enquiryLimiter: roomy() });
+      const mine = seedProvisionedEnquiry(db);
+      const before = rows(db);
+      const path = `/api/vendor/enquiries/${mine.enquiryId}/${route}`;
+      for (const profileId of ["usr_left_the_organisation", COUPLE]) {
+        // eslint-disable-next-line no-await-in-loop
+        const res = await req(app, "POST", path, profileId, body);
+        expect(res.status).toBe(404);
+        // eslint-disable-next-line no-await-in-loop
+        expect(await res.json()).toEqual({ error: "enquiry_not_found" });
+      }
+      expect(rows(db)).toEqual(before);
+      expect(fakeZap.calls).toEqual([]);
+    },
+  );
+
+  it.each(writes)(
+    "$route is 503 vendor_chat_unavailable, and stores nothing, when the sender cannot join",
+    async ({ route, body }) => {
+      const fake = makeFakeZap();
+      const { app, db } = buildApp({
+        enquiryLimiter: roomy(),
+        zap: { ...fake.client, addC2bMember: () => Promise.reject(new Error("zap down")) },
+      });
+      const mine = seedProvisionedEnquiry(db);
+      const before = rows(db);
+      const path = `/api/vendor/enquiries/${mine.enquiryId}/${route}`;
+      let res: Response | undefined;
+      await captureLogs(async () => {
+        res = await req(app, "POST", path, COLLEAGUE, body);
+      });
+      expect(res!.status).toBe(503);
+      expect(await res!.json()).toEqual({ error: "vendor_chat_unavailable" });
+      expect(rows(db)).toEqual(before);
+      expect(fake.posted).toEqual([]);
+    },
+  );
+
+  const zapBehind = async (answer: (path: string) => Response) => {
+    const { privateKey } = await generateKeyPair("ES256", { extractable: true });
+    const paths: string[] = [];
+    const client = createZapChatClient({
+      zapApiUrl: "https://zap.example",
+      arcPrivateKey: privateKey,
+      arcKeyId: "kid_test",
+      fetchImpl: (async (url: string) => {
+        const { pathname } = new URL(url);
+        paths.push(pathname.split("/").at(-1)!);
+        return answer(pathname);
+      }) as unknown as typeof fetch,
+    });
+    return { client, paths };
+  };
+
+  it.each(writes)(
+    "$route is 503, not conversation_ended, when a join is answered 404 by a zap-api with no such route",
+    async ({ route, body }) => {
+      const zap = await zapBehind((path) =>
+        path.endsWith("/members")
+          ? new Response("NOT_FOUND", { status: 404 })
+          : Response.json({ error: "Sender is not a chat member" }, { status: 403 }),
+      );
+      const { app, db } = buildApp({ enquiryLimiter: roomy(), zap: zap.client });
+      const mine = seedProvisionedEnquiry(db);
+      const before = rows(db);
+      const path = `/api/vendor/enquiries/${mine.enquiryId}/${route}`;
+      let res: Response | undefined;
+      await captureLogs(async () => {
+        res = await req(app, "POST", path, COLLEAGUE, body);
+      });
+      expect(res!.status).toBe(503);
+      expect(await res!.json()).toEqual({ error: "vendor_chat_unavailable" });
+      expect(rows(db)).toEqual(before);
+      expect(zap.paths).toEqual(route === "quote" ? ["members"] : ["messages", "members"]);
+    },
+  );
+
+  it("is 503 on a read, a reply and a quote, not an ended conversation, when ZAP_API_URL is not zap-api's", async () => {
+    const zap = await zapBehind(() => new Response("<h1>Not found</h1>", { status: 404 }));
+    const { app, db } = buildApp({ enquiryLimiter: roomy(), zap: zap.client });
+    const base = `/api/vendor/enquiries/${seedProvisionedEnquiry(db).enquiryId}`;
+    const before = rows(db);
+    const answers: Response[] = [];
+    await captureLogs(async () => {
+      answers.push(await req(app, "GET", `${base}/messages`, VENDOR));
+      for (const { route, body } of writes) {
+        // eslint-disable-next-line no-await-in-loop
+        answers.push(await req(app, "POST", `${base}/${route}`, VENDOR, body));
+      }
+    });
+    for (const res of answers) {
+      expect(res.status).toBe(503);
+      // eslint-disable-next-line no-await-in-loop
+      expect(await res.json()).toEqual({ error: "vendor_chat_unavailable" });
+    }
+    expect(rows(db)).toEqual(before);
+  });
+
+  it.each(writes)(
+    "$route is sent from the vendor's side whatever side its body names",
+    async ({ route, body }) => {
+      const { app, db, fakeZap } = buildApp({ enquiryLimiter: roomy() });
+      const path = `/api/vendor/enquiries/${seedProvisionedEnquiry(db).enquiryId}/${route}`;
+      for (const side of ["couple", "consumer"]) {
+        // eslint-disable-next-line no-await-in-loop
+        expect((await req(app, "POST", path, VENDOR, { ...body, side })).status).toBe(201);
+      }
+      expect(fakeZap.posted.map((m) => m.side)).toEqual(["business", "business"]);
+    },
+  );
+
+  it.each(writes)(
+    "$route is 409 conversation_ended, and stores nothing, once Zap has no chat",
+    async ({ route, body }) => {
+      const { app, db, fakeZap } = buildApp({ enquiryLimiter: roomy() });
+      const mine = seedProvisionedEnquiry(db);
+      fakeZap.forget("chat_seeded");
+      const before = rows(db);
+      const base = `/api/vendor/enquiries/${mine.enquiryId}`;
+      const res = await req(app, "POST", `${base}/${route}`, VENDOR, body);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: "conversation_ended" });
+      expect(rows(db)).toEqual(before);
+
+      const read = await req(app, "GET", `${base}/messages`, VENDOR);
+      expect(read.status).toBe(200);
+      expect(await read.json()).toEqual({ messages: [], ended: true, quotedMinor: null });
+    },
+  );
+});
+
+describe("what the vendor sees of the couple", () => {
+  it("never the profile id or the name of who wrote for them: inbox, thread, reply or quote", async () => {
+    const asked: string[] = [];
+    const { app, db, fakeZap } = buildApp({
+      enquiryLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
+      displays: async (profileIds) => {
+        asked.push(...profileIds);
+        return new Map(
+          profileIds.map((id) => [
+            id,
+            { handle: id, displayName: `Name of ${id}`, avatarUrl: null },
+          ]),
+        );
+      },
+    });
+    const mine = seedProvisionedEnquiry(db);
+    await fakeZap.client.sendC2bMessage("chat_seeded", {
+      senderProfileId: COUPLE,
+      body: "hi vendor",
+      side: "consumer",
+    });
+    const base = `/api/vendor/enquiries/${mine.enquiryId}`;
+    const answers = [
+      await req(app, "POST", `${base}/messages`, COLLEAGUE, { message: "hi couple" }),
+      await req(app, "POST", `${base}/quote`, VENDOR, {
+        amountMinor: 100,
+        currency: "AUD",
+        seenMinor: null,
+      }),
+      await req(app, "GET", "/api/vendor/enquiries", VENDOR),
+      await req(app, "GET", `${base}/messages`, VENDOR),
+    ];
+    expect(answers.map((res) => res.status)).toEqual([201, 201, 200, 200]);
+    const [reply, quote, inbox, thread] = await Promise.all(answers.map((res) => res.json()));
+    for (const hidden of [COUPLE, "zapChatId", "chat_seeded"]) {
+      expect(JSON.stringify([reply, quote, inbox, thread])).not.toContain(hidden);
+    }
+    expect(asked).toEqual([COLLEAGUE]);
+    expect(reply).toEqual({
+      message: {
+        id: "msg_2",
+        side: "vendor",
+        mine: true,
+        senderName: null,
+        body: "hi couple",
+        createdAt: expect.any(Number),
+      },
+    });
+    expect(thread).toMatchObject({
+      ended: false,
+      messages: [
+        { side: "vendor", mine: true, senderName: null },
+        { side: "vendor", mine: false, senderName: `Name of ${COLLEAGUE}`, body: "hi couple" },
+        { side: "couple", mine: false, senderName: null, body: "hi vendor" },
+      ],
+    });
+  });
 });
 
 describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () => {
@@ -909,7 +1347,9 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
     );
     const { claimReviewService } = await import("../../src/services/claim-review");
     const swept = await Effect.runPromise(
-      claimReviewService.sweep(fakeZap.client).pipe(Effect.provideService(DbService, db)),
+      claimReviewService
+        .sweep(fakeZap.client, { resolveDisplays: everyoneHasAProfile })
+        .pipe(Effect.provideService(DbService, db)),
     );
     expect(swept.handedOff).toBe(1);
 
@@ -917,7 +1357,7 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
     expect(enqRow!.zapChatId).not.toBeNull();
     expect(enqRow!.pendingBody).toBeNull();
 
-    expect(fakeZap.provisions.length).toBeGreaterThanOrEqual(1);
+    expect(fakeZap.provisions.map((p) => p.memberProfileIds)).toEqual([[COUPLE]]);
     const sent = fakeZap.messagesByChat.get(enqRow!.zapChatId!) ?? [];
     expect(sent.map((m) => m.body)).toContain("please quote our spring wedding");
   });

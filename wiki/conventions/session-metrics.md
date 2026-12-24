@@ -14,7 +14,7 @@ related:
   - "[[shared/observability/metrics]]"
   - "[[conventions/review-findings]]"
   - "[[conventions/stacked-prs]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-25
 ---
 
 # Session Metrics
@@ -201,7 +201,7 @@ Three writers, and only one of them is the owner.
 | Writer | When | Carries identity? |
 |---|---|---|
 | The **`retro`** skill | Once, in `prep-pr` Step 9, after the reviews and fixes and before the branch's first push | The issue and its rating, not yet the pull request's number. No pull request exists yet, so it passes `--issue` and `--issue-labels` for the branch's issue; `pr.number` stays null until a later run or `backfill` writes it. On a branch whose pull request is already open, `--resolve-issue` finds the pull request, names its issue and sums the ratings of what it closes. It commits the JSON, and its `<details>` block goes on the pull-request body |
-| The `SessionEnd` hook | At the end of every session, in every environment | Only what `--resolve-issue` finds, which is nothing before the pull request exists. It runs `card -- --if-absent --resolve-issue`, so it writes a card for a branch that has none and never touches one `retro` committed |
+| The `SessionEnd` hook | At the end of every session, in every environment | Only what `--resolve-issue` finds, which is nothing before the pull request exists. It runs `card -- --if-absent --resolve-issue`, from the installed copy where there is one ([[agent-tooling#The installed copy]]), so it writes a card for a branch that has none and never touches one `retro` committed |
 | `backfill` | Retrospectively, over merged pull requests | From the GitHub API — see [[#Backfilling]] |
 
 `retro` runs after `prep-pr`'s reviews and the fixes they ask for — a card

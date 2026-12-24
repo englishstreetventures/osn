@@ -96,6 +96,7 @@ const inboxRow = ({ id, vendorId }: Stored) => ({
   emailCarriesAddress: false,
   emailed: false,
   emailFailed: false,
+  emailedUnclaimed: false,
   status: "open" as const,
   createdBy: "p_me",
   quotedMinor: null,

@@ -143,6 +143,9 @@ async function fixture(deleted: boolean): Promise<Fixture> {
       zapCalls.push("provision");
       return { chatId: "chat_new" };
     },
+    addC2bMember: async () => {
+      zapCalls.push("join");
+    },
     sendC2bMessage: async () => {
       zapCalls.push("send");
       return { messageId: "msg_1", createdAt: Temporal.Now.instant().epochMilliseconds };
@@ -417,7 +420,7 @@ const REQUESTS: Record<string, Row> = {
     request: (f) =>
       send(f, "POST", `/api/vendor/enquiries/${ENQUIRY}/quote`, {
         as: VENDOR_PROFILE,
-        body: { amountMinor: 120_000, currency: "AUD" },
+        body: { amountMinor: 120_000, currency: "AUD", seenMinor: null },
       }),
     live: status(201),
     deleted: status(404),

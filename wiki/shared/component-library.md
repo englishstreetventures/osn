@@ -168,6 +168,7 @@ cire/ui/src/
 ├── enquiry-details.tsx     ← EnquiryDetails, EnquiryDetailsBox: what a couple sent with an enquiry, as labelled rows
 ├── message-thread.tsx      ← MessageThread: an enquiry's messages in timed segments, and the reply box
 ├── message-bubble.tsx      message-composer.tsx  message-info-menu.tsx  ← its parts, not exported
+├── lib/draft-key.ts        ← createDraftKey: the key a message is sent under, kept while its words are
 ├── lib/message-time.ts     ← the thread's order, segments and time words
 ├── person-avatar.tsx       ← PersonAvatar: a photo, the empty avatar or an initial
 ├── avatar-trigger-class.ts ← avatarTriggerClass: the round button an account menu opens from
@@ -1280,7 +1281,7 @@ exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-two
 components — `availability-calendar`, `availability-mark`, `button`, `card`, `dietary-presets`, `dietary-presets-popover`,
 `disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
 `card` carries named `cardClass` / `cardBoxClass` / `CardCta` / `CardCtaButton` beside its
-default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
+default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
 `sign-in-panel` the `SignInAuth` type, `skeleton` the `SkeletonStandIn` type, `skeleton-outline` the `SkeletonOutlineProps` type, `sign-in-press` `createSignInPress` and `SIGN_IN_PENDING_RESET_MS`, and
 `wordmark` a named `WordmarkPlaceholder`. `sign-in-card.astro`, `site-footer.astro` and `legal-layout.astro` are Astro components, imported by default. So a named `Button` import from `@cire/ui/button` resolves to nothing:
 

@@ -94,7 +94,7 @@ import { MAX_LAYOUT_ROWS_PER_DAY, MAX_PLANS_PER_EVENT } from "../../src/schemas/
 import { accountErasureService } from "../../src/services/account-erasure";
 import { AccountLinkConflict, accountLinkService } from "../../src/services/account-link";
 import { type AssetsBucket, assetReconcileService } from "../../src/services/asset-reconcile";
-import { createPurchaseClient } from "../../src/services/billing";
+import { createBillingClient, createPurchaseClient } from "../../src/services/billing";
 import { budgetService } from "../../src/services/budget";
 import {
   ChangeConflict,
@@ -104,6 +104,7 @@ import {
 } from "../../src/services/changes";
 import { captureBeforeImage } from "../../src/services/checkpoint";
 import { type AccountLinkGate, claimService } from "../../src/services/claim";
+import { claimReviewService } from "../../src/services/claim-review";
 import {
   holdWedding,
   placeWeddingHolds,
@@ -198,16 +199,19 @@ import {
   CurrencyLockedByCashGifts,
   weddingSettingsService,
 } from "../../src/services/wedding-settings";
+import { ZapChatRejected } from "../../src/services/zap-bridge";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { ddlStatements } from "../test-helpers/ddl-statements";
 import { fakeKeyedEmail } from "../test-helpers/fake-keyed-email";
+import { fakeZapChats } from "../test-helpers/fake-zap";
 import {
   fullWeddingKeys,
   fullWeddingStatements,
   WEDDING_CHILD_TABLES,
 } from "../test-helpers/full-wedding";
 import { r2Uploaded } from "../test-helpers/library-dates";
+import { everyoneHasAProfile } from "../test-helpers/profiles";
 import { ownerSeat } from "../test-helpers/wedding";
 
 /* eslint-disable no-await-in-loop */
@@ -7220,7 +7224,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
     const inboxes = createEnquiryService({
       zap: null,
       sendEmail: () => Effect.succeed(true),
-      threadBaseUrl: "https://host.test/enquiries",
+      vendorPortalOrigin: "https://vendor.test",
+      organiserOrigin: "https://host.test",
     });
 
     async function enquiry(id: string, listing: string, weddingId: string, s: number) {
@@ -7294,32 +7299,39 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .from(vendorEnquiries)
         .where(eq(vendorEnquiries.id, "enq_quote"));
       const said: string[] = [];
+      let gone = false;
       const quoting = createEnquiryService({
         zap: {
           provisionC2bChat: async () => ({ chatId: "chat_quote" }),
+          addC2bMember: async () => {},
           sendC2bMessage: async (_chat, message) => {
+            if (gone) throw new ZapChatRejected(404, "zap-api returned 404");
             said.push(message.body);
             return { messageId: "msg_quote", createdAt: 0 };
           },
           listC2bMessages: async () => ({ messages: [] }),
         },
         sendEmail: () => Effect.succeed(true),
-        threadBaseUrl: "https://host.test/enquiries",
+        vendorPortalOrigin: "https://vendor.test",
+        organiserOrigin: "https://host.test",
       });
-      const quote = (amountMinor: number, currency: string) =>
+      const quote = (amountMinor: number, currency: string, read = row!) =>
         run(
           quoting
             .quote({
-              enquiry: row!,
+              enquiry: read,
               senderProfileId: "usr_test",
               amountMinor,
+              seenMinor: read.quotedMinor,
               coupleEmail: null,
               vendorName: "Quoting listing",
               currency,
             })
             .pipe(
-              Effect.map((dto) => dto.status as string),
+              Effect.map((quoted) => quoted.enquiry.status as string),
               Effect.catchTag("QuoteCurrencyChanged", (e) => Effect.succeed(e.currency)),
+              Effect.catchTag("QuoteChanged", (e) => Effect.succeed(e.quotedMinor)),
+              Effect.catchTag("ConversationEnded", (e) => Effect.succeed(e._tag)),
             ),
         );
       const stored = async () => {
@@ -7338,6 +7350,109 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(await quote(50_000, "JPY")).toBe("quoted");
       expect(await stored()).toEqual([50_000, "quoted", 50_000]);
       expect(said).toHaveLength(1);
+
+      expect(await quote(60_000, "JPY")).toBe(50_000);
+      expect(await stored()).toEqual([50_000, "quoted", 50_000]);
+      expect(said).toHaveLength(1);
+
+      gone = true;
+      const [quoted] = await db
+        .select()
+        .from(vendorEnquiries)
+        .where(eq(vendorEnquiries.id, "enq_quote"));
+      await db.update(vendors).set({ quotedMinor: 40_000 }).where(eq(vendors.id, "ven_enq_quote"));
+      expect(await quote(60_000, "JPY", quoted!)).toBe("ConversationEnded");
+      expect(await stored()).toEqual([50_000, "quoted", 40_000]);
+    });
+
+    it("hands waiting enquiries to their chats, reusing the one its claim returns and emailing only about the one it says had no email", async () => {
+      const now = Temporal.Now.instant();
+      await db.insert(directoryVendors).values({
+        id: "dv_waiting",
+        ownerOrgId: "org_waiting",
+        name: "Waiting listing",
+        email: "waiting@vendor.test",
+        createdAt: now,
+        updatedAt: now,
+      });
+      for (const [id, s] of [
+        ["enq_told", 100],
+        ["enq_untold", 200],
+      ] as const) {
+        await enquiry(id, "dv_waiting", `wed_${id}`, s);
+        await db
+          .update(vendorEnquiries)
+          .set({ pendingBody: `body ${id}` })
+          .where(eq(vendorEnquiries.id, id));
+      }
+      const billing = fakeBillingBinding({
+        check: async () => {
+          await db
+            .update(vendorEnquiries)
+            .set({
+              emailedAt: Temporal.Instant.fromEpochMilliseconds(50_000),
+              handoffChatId: "chat_left",
+            })
+            .where(eq(vendorEnquiries.id, "enq_told"));
+          return {
+            ok: true,
+            allowed: true,
+            reason: "subscription",
+            status: "active",
+            until: null,
+          };
+        },
+      });
+      const zap = fakeZapChats();
+      zap.hold("chat_left", ["usr_test"]);
+      const emailed: SendEmailInput[] = [];
+
+      const swept = await run(
+        claimReviewService.sweep(zap.client, {
+          resolveDisplays: everyoneHasAProfile,
+          gate: {
+            billing: createBillingClient(billing.binding, "https://id.musubi.test"),
+            enforced: true,
+          },
+          vendorMail: {
+            enquiriesUrl: "https://vendor.test/#/enquiries",
+            sendEmail: (msg) =>
+              Effect.sync(() => {
+                emailed.push(msg);
+                return true;
+              }),
+          },
+        }),
+      );
+      expect(swept.handedOff).toBe(2);
+      expect(zap.posted.map((m) => m.body).toSorted()).toEqual([
+        "body enq_told",
+        "body enq_untold",
+      ]);
+      expect(emailed.map((m) => (m.data as { message: string }).message)).toEqual([
+        "body enq_untold",
+      ]);
+      const rows = await db
+        .select({
+          id: vendorEnquiries.id,
+          chat: vendorEnquiries.zapChatId,
+          pendingBody: vendorEnquiries.pendingBody,
+          handoffUntil: vendorEnquiries.handoffUntil,
+          emailedAt: vendorEnquiries.emailedAt,
+        })
+        .from(vendorEnquiries)
+        .where(eq(vendorEnquiries.directoryVendorId, "dv_waiting"))
+        .orderBy(asc(vendorEnquiries.id));
+      const delivered = { chat: expect.any(String), pendingBody: null, handoffUntil: null };
+      expect(rows).toEqual([
+        {
+          ...delivered,
+          id: "enq_told",
+          chat: "chat_left",
+          emailedAt: Temporal.Instant.fromEpochMilliseconds(50_000),
+        },
+        { ...delivered, id: "enq_untold", emailedAt: null },
+      ]);
     });
 
     it(

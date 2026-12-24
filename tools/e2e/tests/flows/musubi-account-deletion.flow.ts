@@ -116,7 +116,7 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     await expect(sheet).toHaveCount(0);
   });
   flow.check("the account holds both profiles", `${P.handle} ${sideHandle}`, accountProfiles());
-  recordCireConsentInDb();
+  recordCireSignInInDb();
   const profileRow = (handle: string) =>
     page
       .getByRole("region", { name: "Profiles" })
@@ -369,7 +369,7 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
 
   const pulseLegs = await routeOidcLegsFrom(context, ORIGINS.pulseApi, ACCOUNT_DELETION_ADDRESS);
   const cireLegs = await routeOidcLegsFrom(context, ORIGINS.cireApi, ACCOUNT_DELETION_ADDRESS);
-  const consentsBefore = consents();
+  const appRecordsBefore = appRecords();
 
   const profileListsBefore = flow.count("GET osn-api /profiles/list");
   await flow.step("Pulse: start a sign-in, and sign in on Musubi with the passkey", async () => {
@@ -408,7 +408,7 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     await page.getByRole("button", { name: "Keep my account" }).isVisible(),
   );
   flow.check("no code was issued for the account", 0, codes());
-  flow.check("no consent was recorded for the account", consentsBefore, consents());
+  flow.check("no consent or app was recorded for the account", appRecordsBefore, appRecords());
   flow.check(
     "Pulse holds no session for the person",
     false,
@@ -801,17 +801,20 @@ function codes(): number {
   );
 }
 
-function consents(): number {
+function appRecords(): number {
   return (
     queryOne<{ n: number }>(
       DB_FILES.osn,
-      "SELECT COUNT(*) AS n FROM oauth_consents WHERE account_id = ?",
+      `SELECT (SELECT COUNT(*) FROM oauth_consents WHERE account_id = ?)
+         + (SELECT COUNT(*) FROM profile_apps
+            WHERE profile_id IN (SELECT id FROM users WHERE account_id = ?)) AS n`,
+      P.accountId,
       P.accountId,
     )?.n ?? 0
   );
 }
 
-function recordCireConsentInDb(): void {
+function recordCireSignInInDb(): void {
   const now = Math.floor(suiteNow() / 1000);
   writeRow(
     DB_FILES.osn,
@@ -819,6 +822,14 @@ function recordCireConsentInDb(): void {
      VALUES ('ocs_e2e_leaver_cire', ?, ?, ?, 'openid profile email', ?, ?)`,
     P.accountId,
     CIRE_OIDC.clientId,
+    P.profileId,
+    now,
+    now,
+  );
+  writeRow(
+    DB_FILES.osn,
+    `INSERT INTO profile_apps (id, profile_id, app, scope, enabled_at, disabled_at)
+     VALUES ('pap_e2e_leaver_cire', ?, 'cire', 'openid profile email', ?, ?)`,
     P.profileId,
     now,
     now,

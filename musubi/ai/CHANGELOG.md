@@ -1,5 +1,12 @@
 # @musubi/ai
 
+## 0.1.1
+
+### Patch Changes
+
+- Updated dependencies [a8ad9e8]
+  - @shared/observability@0.30.9
+
 ## 0.1.0
 
 ### Minor Changes

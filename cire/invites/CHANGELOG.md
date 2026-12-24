@@ -1,5 +1,31 @@
 # @cire/invites
 
+## 0.45.4
+
+### Patch Changes
+
+- 4e8dda3: The invite says "Your RSVP for … has been saved." from a live region at the root of the page, once no RSVP sheet is open, in all three frames. It says it for every save, one of the same reply included, and for a guest who closes the sheet before the save lands. A save that ends after its sheet has closed shows a toast: that it was saved, or why it was not. A household that has signed out meanwhile is shown and told nothing. The toast for a landed save is silent to a screen reader, so the save is said once, and it uses the same words. The "Saved" label holds for at least 300ms. `politeness` on a toast takes `"off"`, for a message the page says aloud somewhere else; an error toast keeps its alert role.
+- Updated dependencies [4e8dda3]
+  - @shared/toast@0.4.4
+
+## 0.45.3
+
+### Patch Changes
+
+- Updated dependencies [5d624f4]
+  - @cire/ui@0.14.0
+
+## 0.45.2
+
+### Patch Changes
+
+- Updated dependencies [8bdc74e]
+- Updated dependencies [8bdc74e]
+  - @cire/theme@0.3.19
+  - @shared/design-tokens@0.14.1
+  - @cire/ui@0.13.4
+  - @shared/ui@0.31.4
+
 ## 0.45.1
 
 ### Patch Changes

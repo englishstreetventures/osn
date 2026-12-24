@@ -1582,6 +1582,17 @@ describe("D1 session routing at the entry points", () => {
           Response.json({ emails: [{ profile_id: couple, email: `${id}@couple.example.test` }] }),
         );
       }
+      if (url === "https://osn.example.test/graph/internal/profile-displays") {
+        return Promise.resolve(Response.json({ profiles: [{ id: couple, handle: "couple" }] }));
+      }
+      if (url === "https://zap.example.test/internal/chats") {
+        return Promise.resolve(Response.json({ chatId: `chat_${id}` }, { status: 201 }));
+      }
+      if (url === `https://zap.example.test/internal/chats/chat_${id}/messages`) {
+        return Promise.resolve(
+          Response.json({ messageId: `msg_${id}`, createdAt: now.toString() }, { status: 201 }),
+        );
+      }
       if (url.startsWith("https://api.resend.com/")) {
         const body = JSON.parse(String(init?.body)) as unknown;
         for (const one of Array.isArray(body) ? body : [body]) {
@@ -1668,6 +1679,24 @@ describe("D1 session routing at the entry points", () => {
     expect(swept.checks).toEqual([]);
     expect(swept.toVendor).toEqual([]);
     expect(swept.row).toMatchObject({ routing: "thread", email_due_at: null });
+  });
+
+  it("delivers a waiting enquiry in the daily run and emails its vendor, once osn-api says its sender has a profile", async () => {
+    const swept = await sweepGatedEnquiryThroughCron("cron_thread", {
+      ZAP_API_URL: "https://zap.example.test",
+      WEB_ORIGIN: "https://app.example.com,https://host.example.com,https://vendor.example.com",
+      ...(await osnArc()),
+    });
+    expect(swept.row).toMatchObject({
+      routing: "thread",
+      zap_chat_id: "chat_cron_thread",
+      pending_body: null,
+    });
+    expect(swept.toVendor).toHaveLength(1);
+    expect(swept.toVendor[0]?.text?.split("\n")).toContain(
+      "https://vendor.example.com/#/enquiries",
+    );
+    expect(swept.coupleLookedUp).toBe(false);
   });
 
   it("leaves a free vendor's enquiry buffered without Resend, and still asks billing", async () => {
@@ -2662,7 +2691,11 @@ describe("co-host add at the Worker entry", () => {
   const PORTAL = "https://host.example.com";
   const OSN_API = "https://osn.example.test";
   const OWNER = "usr_add_owner";
-  const PROFILES: Record<string, string> = { blocker: "usr_add_blocker", friend: "usr_add_friend" };
+  const PROFILES: Record<string, string> = {
+    blocker: "usr_add_blocker",
+    friend: "usr_add_friend",
+    friend_work: "usr_add_friend_work",
+  };
 
   const freshBinding = (): D1Database =>
     new Proxy(DB_REALTIME, {
@@ -2672,14 +2705,20 @@ describe("co-host add at the Worker entry", () => {
       },
     });
 
-  it("builds the block check from env: a handle osn-api reports blocked is refused, another is seated", async () => {
+  async function open(weddingId: string) {
     const db = createD1Db(DB_REALTIME);
     const now = Temporal.Now.instant();
     await db
       .insert(weddings)
-      .values({ id: "wed_add", slug: "add", displayName: "Add", createdAt: now, updatedAt: now })
+      .values({
+        id: weddingId,
+        slug: weddingId,
+        displayName: "Add",
+        createdAt: now,
+        updatedAt: now,
+      })
       .onConflictDoNothing();
-    await db.insert(weddingHosts).values(ownerSeat("wed_add", OWNER)).onConflictDoNothing();
+    await db.insert(weddingHosts).values(ownerSeat(weddingId, OWNER)).onConflictDoNothing();
     const token = await seedOrganiserSession(db, OWNER);
 
     const asked: string[] = [];
@@ -2692,7 +2731,9 @@ describe("co-host add at the Worker entry", () => {
         const handle = url.searchParams.get("handle")!.replace(/^@/, "");
         const profileId = PROFILES[handle];
         return Promise.resolve(
-          profileId ? Response.json({ profileId, handle }) : Response.json({}, { status: 404 }),
+          profileId
+            ? Response.json({ profileId, handle, isMain: handle !== "friend_work" })
+            : Response.json({}, { status: 404 }),
         );
       }
       if (url.pathname === "/graph/internal/either-blocked") {
@@ -2713,7 +2754,7 @@ describe("co-host add at the Worker entry", () => {
     } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1];
     const add = (handle: string) =>
       handler.fetch!(
-        new Request("https://api.example.com/api/organiser/weddings/wed_add/hosts", {
+        new Request(`https://api.example.com/api/organiser/weddings/${weddingId}/hosts`, {
           method: "POST",
           headers: {
             origin: PORTAL,
@@ -2726,24 +2767,48 @@ describe("co-host add at the Worker entry", () => {
         env,
         ctx,
       );
+    const seated = async () =>
+      (
+        await db
+          .select({ osnProfileId: weddingHosts.osnProfileId })
+          .from(weddingHosts)
+          .where(eq(weddingHosts.weddingId, weddingId))
+      )
+        .map((seat) => seat.osnProfileId)
+        .toSorted();
+    return { add, asked, seated, close: () => osnApi.mockRestore() };
+  }
 
+  it("builds the block check from env: a handle osn-api reports blocked is refused, another is seated", async () => {
+    const { add, asked, seated, close } = await open("wed_add_block");
     try {
       const refused = await add("blocker");
       expect(refused.status).toBe(404);
       expect(await jsonBody(refused)).toEqual({ error: "No OSN account with that handle" });
 
-      const seated = await add("friend");
-      expect(seated.status).toBe(201);
+      expect((await add("friend")).status).toBe(201);
     } finally {
-      osnApi.mockRestore();
+      close();
     }
 
     expect(asked).toEqual([`usr_add_blocker ${OWNER}`, `usr_add_friend ${OWNER}`]);
-    const seats = await db
-      .select({ osnProfileId: weddingHosts.osnProfileId })
-      .from(weddingHosts)
-      .where(eq(weddingHosts.weddingId, "wed_add"));
-    expect(seats.map((s) => s.osnProfileId).toSorted()).toEqual(["usr_add_friend", OWNER]);
+    expect(await seated()).toEqual(["usr_add_friend", OWNER]);
+  });
+
+  it("answers the handle of someone's other profile as one nobody holds, and seats nobody", async () => {
+    const { add, asked, seated, close } = await open("wed_add_other");
+    try {
+      const unknown = await add("nobody");
+      const other = await add("friend_work");
+      expect(other.status).toBe(404);
+      expect(other.status).toBe(unknown.status);
+      expect(await other.text()).toBe(await unknown.text());
+    } finally {
+      close();
+    }
+
+    expect(asked).toEqual([]);
+    expect(await seated()).toEqual([OWNER]);
   });
 });
 

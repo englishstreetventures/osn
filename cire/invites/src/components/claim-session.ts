@@ -266,11 +266,12 @@ interface InviteSyncOptions {
 }
 
 /** How a page's forms keep its copy of the household's replies in step with
- *  what is stored. The same three functions `RsvpPanel` takes. */
+ *  what is stored. The same four functions `RsvpPanel` takes. */
 export interface InviteSync {
   reread: (behind?: readonly string[]) => Promise<StoredReplies | null>;
   takeSaved: (rsvps: RsvpSummary[], answers: unknown, members: readonly FamilyMember[]) => void;
   takeTurn: <T>(work: () => Promise<T>) => Promise<T>;
+  isShowing: (members: readonly FamilyMember[]) => boolean;
 }
 
 /**
@@ -299,6 +300,9 @@ export interface InviteSync {
  * the invite is read again.
  *
  * `takeTurn` runs saves one at a time, in the order they were pressed.
+ *
+ * `isShowing` says whether the page still shows the household `members` are of,
+ * by any one of them: false once it has signed out or changed household.
  */
 export function createInviteSync(options: InviteSyncOptions): InviteSync {
   let reading: AbortController | null = null;
@@ -324,14 +328,18 @@ export function createInviteSync(options: InviteSyncOptions): InviteSync {
     return replies;
   }
 
+  function isShowing(members: readonly FamilyMember[]): boolean {
+    const current = options.result();
+    return members.some((m) => current?.members.some((c) => c.guestId === m.guestId));
+  }
+
   function takeSaved(
     rsvps: RsvpSummary[],
     answers: unknown,
     members: readonly FamilyMember[],
   ): void {
     const current = options.result();
-    if (!current) return;
-    if (!members.some((m) => current.members.some((c) => c.guestId === m.guestId))) return;
+    if (!current || !isShowing(members)) return;
     options.onRead({ ...current, ...repliesFor(current, { members, rsvps, answers }) });
     if (current.members !== members) void reread();
   }
@@ -348,5 +356,5 @@ export function createInviteSync(options: InviteSyncOptions): InviteSync {
     }
   }
 
-  return { reread, takeSaved, takeTurn };
+  return { reread, takeSaved, takeTurn, isShowing };
 }

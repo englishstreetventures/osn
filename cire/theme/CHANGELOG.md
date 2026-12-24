@@ -1,5 +1,14 @@
 # @cire/theme
 
+## 0.3.19
+
+### Patch Changes
+
+- 8bdc74e: Remove `isVisibilitySection` and `fontChoiceHasStack`, which only tests called.
+- 8bdc74e: Move the OKLCH round-trip tests from `@cire/theme` to `@shared/color`, which holds the code they test.
+- Updated dependencies [8bdc74e]
+  - @shared/color@0.3.12
+
 ## 0.3.18
 
 ### Patch Changes

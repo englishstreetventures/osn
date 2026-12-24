@@ -120,7 +120,7 @@ cire-api sends from the same catalogue:
 
 | Template | Data shape | Call site |
 |---|---|---|
-| `enquiry-new`, `enquiry-reply`, `enquiry-quote` | `EnquiryNewData` / `EnquiryReplyData` / `EnquiryQuoteData` | the vendor-enquiry service; `enquiry-new`'s email-only form also the claim-review sweep |
+| `enquiry-new`, `enquiry-reply`, `enquiry-quote` | `EnquiryNewData` / `EnquiryReplyData` / `EnquiryQuoteData` | the vendor-enquiry service, and for `enquiry-new` also the claim-review sweep. No route gives `enquiry-reply` or `enquiry-quote` an address, so neither is sent. When each goes and where it links: [[cire-vendors#The emails]] |
 | `vendor-claim-invite` | `{ claimUrl, vendorName, noticeUrl, contactEmail }` | the vendor directory's claim invite |
 | `registry-gift-summary` | `RegistryGiftSummaryData` — counts, a total per currency and each money gift's amount and day, already formatted by cire; no names | the retention sweep, as it deletes a wedding's guest data |
 | `rsvp-change-digest` | `{ weddingName, households, counts, rsvpUrl }` — counts per kind of change, no guest name | the daily RSVP digest cron — see [[cire-rsvp-changes]] |

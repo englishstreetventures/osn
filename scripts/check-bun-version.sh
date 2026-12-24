@@ -13,10 +13,14 @@
 # stop a session from starting. Prints no install command, because an agent
 # reading this could run it and change the Bun every worktree uses; the
 # setup-osn skill owns installing the pin.
+#
+# Usage: check-bun-version.sh [<project root>]
+# The hook runs an installed copy where there is one (scripts/agent-hooks.ts),
+# so it names the project; without it, the root is this script's own checkout.
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+root="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 pinned="$(tr -d '[:space:]' <"$root/.bun-version" 2>/dev/null)"
-[ -n "$pinned" ] || exit 0
+[ ! -L "$root/.bun-version" ] && [[ "$pinned" =~ ^[0-9][0-9A-Za-z.+-]{0,40}$ ]] || exit 0
 
 if ! running="$(bun --version 2>/dev/null)"; then
   echo "Bun is not on PATH. This repository pins Bun $pinned (.bun-version); no script or test here runs without it. The setup-osn skill covers installing it."

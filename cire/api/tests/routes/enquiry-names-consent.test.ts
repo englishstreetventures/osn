@@ -37,6 +37,7 @@ beforeAll(async () => {
 
 const zap: ZapChatClient = {
   provisionC2bChat: async () => ({ chatId: "chat_1" }),
+  addC2bMember: async () => {},
   sendC2bMessage: async () => ({ messageId: "msg_1", createdAt: 1 }),
   listC2bMessages: async () => ({ messages: [] }),
 };

@@ -21,6 +21,29 @@ const FAILURE = {
 const CHECKING = "Checking…";
 
 /**
+ * "Try again" at the end of a notice about a read that failed. While the read
+ * runs again the notice, its words and this button stay mounted, so the button
+ * keeps its focus, and its word holds the width of "Checking…" at rest, so the
+ * longer word never drops to the next line. A press during a check does nothing.
+ */
+export function RetryAction(props: { checking: boolean; onRetry: () => void }) {
+  return (
+    <NoticeAction
+      onClick={() => {
+        if (!props.checking) props.onRetry();
+      }}
+    >
+      <span class="base:grid base:text-start">
+        <span>{props.checking ? CHECKING : "Try again"}</span>
+        <span aria-hidden="true" class="base:invisible base:h-0 base:overflow-hidden">
+          {CHECKING}
+        </span>
+      </span>
+    </NoticeAction>
+  );
+}
+
+/**
  * The portals' answer to a session they could not read: why, and the one press
  * that asks again.
  *
@@ -28,12 +51,9 @@ const CHECKING = "Checking…";
  * press from the sentence it answers. A rate limit is `warn`, since waiting
  * clears it; a network or server failure is `danger`.
  *
- * **Nothing moves while it checks.** The notice, its words and its button stay
- * mounted, so the button keeps its focus, and the button's word holds the width
- * of "Checking…" at rest, so the longer word never drops to the next line. A
- * second press during a check does nothing. The check starts in a flush of its
- * own: a session read again in the same flush as the press would hold "Checking…"
- * back until it landed.
+ * **Nothing moves while it checks** ({@link RetryAction}). The check starts in a
+ * flush of its own: a session read again in the same flush as the press would
+ * hold "Checking…" back until it landed.
  *
  * **Each failure is read out.** The words are drawn afresh when a check ends,
  * in the live region that was already there, so the same failure twice is
@@ -63,7 +83,6 @@ export default function SessionOutage(props: {
   };
 
   function retry() {
-    if (checking()) return;
     setChecking(true);
     onFlush(() => void ask());
   }
@@ -73,16 +92,7 @@ export default function SessionOutage(props: {
       tone={FAILURE[failure().reason].tone}
       alert
       class="max-w-prose"
-      action={
-        <NoticeAction onClick={retry}>
-          <span class="base:grid base:text-start">
-            <span>{checking() ? CHECKING : "Try again"}</span>
-            <span aria-hidden="true" class="base:invisible base:h-0 base:overflow-hidden">
-              {CHECKING}
-            </span>
-          </span>
-        </NoticeAction>
-      }
+      action={<RetryAction checking={checking()} onRetry={retry} />}
     >
       <Show when={failure()} keyed>
         {(shown) => <span>{FAILURE[shown.reason].text}</span>}

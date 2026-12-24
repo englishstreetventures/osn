@@ -36,6 +36,18 @@ export async function chosenIn(choices: Locator): Promise<string> {
   return (await chosen.count()) === 0 ? "none" : wordsBeside(chosen);
 }
 
+/**
+ * Waits for the page to say that `event`'s RSVP saved, in its own hidden line:
+ * the toast's text starts with its tone, so the match leaves it out. The words
+ * go in once the sheet has closed and stay until a sheet opens, so a poll cannot
+ * miss them. The button's "Saved" is up for as little as 300ms, which a poll can
+ * miss.
+ */
+export async function rsvpSaid(page: Page, event: string): Promise<void> {
+  const words = new RegExp(`^Your RSVP for ${event} has been saved\\.$`);
+  await expect(page.getByRole("status").filter({ hasText: words })).toHaveCount(1);
+}
+
 /** Opens `event`'s RSVP form from its card. */
 export async function openRsvpForm(page: Page, event: string): Promise<Locator> {
   await page
