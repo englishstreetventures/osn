@@ -8,7 +8,7 @@ related:
   - "[[osn-and-musubi]]"
   - "[[monorepo-structure]]"
   - "[[compliance/index]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # OSN Wiki
@@ -95,6 +95,7 @@ Our identity and social app, its consent screen and marketing site.
 - [[social-mobile-ux]] — mobile UX audit + phased responsive-shell plan for `@musubi/social`
 - [[authorize-ui]] — the OIDC consent screen (`/authorize` in `@musubi/social`)
 - [[osn-landing]] — marketing site for Musubi (`@musubi/landing`) — dark/dotted, connections-led
+- [[ai-worker]] — the Musubi AI Worker (`@musubi/ai`): who pays for a model call, holds and charges, the spending limits, what a deletion clears, and how to turn it on
 - [[musubi-identity-migration]] — moving osn-api to `id.musubi.social` and making musubi.social the OSN identity home (blockers, credential bridge, config inventory, cutover order)
 
 ## Pulse

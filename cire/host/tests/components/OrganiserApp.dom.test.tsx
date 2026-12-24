@@ -2,7 +2,7 @@ import { proseLinkClass } from "@cire/ui/button";
 import { LEGAL_ENTITY } from "@shared/legal";
 import type { SignalKind } from "@shared/realtime";
 import type { SignalEvent, SubscriptionOptions } from "@shared/realtime/client";
-import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -94,11 +94,13 @@ vi.mock("../../src/components/WeddingList", () => ({
 }));
 
 let shellMounts = 0;
+const warmPanelSpy = vi.hoisted(() => vi.fn());
 vi.mock("../../src/components/ModuleShell", async () => {
   const { useAuth } = await import("@shared/rp-auth/solid");
   const { useMembersChanged } = await import("../../src/lib/members-changed");
   const { useTasksChanged } = await import("../../src/lib/tasks-changed");
   return {
+    warmPanel: (...args: unknown[]) => warmPanelSpy(...args),
     default: (props: {
       weddingId: string;
       canManage: boolean;
@@ -379,6 +381,13 @@ describe("OrganiserApp Dashboard", () => {
     expect(screen.queryByTestId("wedding-list")).toBeNull();
   });
 
+  it("fetches the panel the address names as the portal starts", () => {
+    window.location.hash = "#/w/wed_1/guests/edit";
+    warmPanelSpy.mockReset();
+    render(() => <OrganiserApp />);
+    expect(warmPanelSpy.mock.calls).toEqual([["guests", "edit"]]);
+  });
+
   describe("the weddings read", () => {
     const WEDDINGS = "https://api.test/api/organiser/weddings";
     const answerWeddings = (answer: () => Promise<Response>) =>
@@ -511,6 +520,29 @@ describe("OrganiserApp Dashboard", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Run sheet" })).toBeTruthy();
     expect(screen.queryByText("The day, hour by hour, and who does what")).toBeNull();
     expect(screen.queryByTestId("preview-button")).toBeNull();
+  });
+
+  it("gives a helper a nav of one tab, the run sheet, which no plan locks", async () => {
+    authFetchMock.mockResolvedValue(
+      listResponse([
+        { id: "wed_h", slug: "h", displayName: "Helped", role: "helper", tier: "ivory" },
+      ]),
+    );
+    render(() => <OrganiserApp />);
+    await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
+    fireEvent.click(screen.getByText("select-first"));
+
+    for (const name of ["Wedding modules", "Main modules"]) {
+      const nav = screen.getByRole("navigation", { name });
+      const tabs = within(nav).getAllByRole("button");
+      expect(tabs.map((tab) => tab.textContent)).toEqual(["Run sheet"]);
+      expect(tabs[0]!.getAttribute("aria-current")).toBe("page");
+      expect(nav.textContent).toBe("Run sheet");
+    }
+    const seat = screen.getByTestId("run-sheet-seat");
+    const heading = within(seat).getByRole("heading", { level: 2, name: "Run sheet" });
+    expect(heading.classList.contains("sr-only")).toBe(true);
+    expect(seat.querySelector("hr")).toBeNull();
   });
 
   it("lets a helper leave from the run-sheet screen, which drops the wedding", async () => {
@@ -1216,6 +1248,22 @@ describe("OrganiserApp Dashboard", () => {
       await waitFor(() => expect(screen.getByTestId("run-sheet-seat")).toBeTruthy());
       expect(ownerOnly()).not.toBeNull();
       expect(screen.queryByRole("link", { name: "Co-hosts" })).toBeNull();
+
+      const tab = () =>
+        within(screen.getByRole("navigation", { name: "Wedding modules" })).getByRole("button");
+      fireEvent.click(tab());
+      await waitFor(() => expect(ownerOnly()).toBeNull());
+      const [entries, hash] = [history.length, window.location.hash];
+      fireEvent.click(tab());
+      expect([history.length, window.location.hash]).toEqual([entries, hash]);
+      cleanup();
+
+      history.replaceState(null, "", "#/w/wed_a");
+      render(() => <OrganiserApp />);
+      await waitFor(() => expect(screen.getByTestId("run-sheet-seat")).toBeTruthy());
+      const [before, at] = [history.length, window.location.hash];
+      fireEvent.click(tab());
+      expect([history.length, window.location.hash]).toEqual([before, at]);
     });
 
     it("releases the run sheet when the wedding leaves the helper's list", async () => {

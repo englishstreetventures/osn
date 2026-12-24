@@ -1,5 +1,17 @@
 # @tools/e2e
 
+## 0.3.40
+
+### Patch Changes
+
+- 6eb5f73: Refreshing the host portal while signed in no longer flashes "Checking session…" and "Loading weddings…". The portal asks for the session and the weddings at the same time, so it also opens sooner. A load that takes longer than a moment shows a skeleton of the page instead of words.
+
+## 0.3.39
+
+### Patch Changes
+
+- aafa398: Every page of the host portal opens on its sub-tabs or its first card, about 56px higher, with no title or gold rule above it: the sidebar, and on a phone the bottom bar, show where you are. The name stays as a heading for screen readers. A helper now has the sidebar too, and the bottom bar on a phone, holding one tab: Run sheet.
+
 ## 0.3.38
 
 ### Patch Changes

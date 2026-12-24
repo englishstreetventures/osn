@@ -15,6 +15,7 @@ import { migrationStatements } from "./migration-files";
 export const MIGRATION_DIRS = [
   "cire/db/migrations",
   "cire/db/migrations-archive",
+  "musubi/ai/migrations",
   "osn/db/drizzle",
   "pulse/db/drizzle",
   "shared/billing-worker/migrations",
