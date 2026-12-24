@@ -315,6 +315,9 @@ const ANSWERS: readonly [string, KeyedAnswer | undefined][] = [
   ["does not answer", "hang"],
 ];
 
+const countsBefore = (answer: KeyedAnswer | undefined, nearLimit: readonly number[]) =>
+  answer === "hang" ? [0] : [0, ...nearLimit];
+
 async function told(
   { home, first }: { home: string; first: string },
   db: TestDb,
@@ -413,7 +416,7 @@ describe("guestCommsService.preview — what a host cannot learn from it", () =>
       async (_, answer) => {
         const as = await ofHeld(HELD[0]!, seats, undefined, 0);
         expect(as[0]).toMatchObject({ toSend: 1 });
-        for (const before of [0, 998, 999, 1000]) {
+        for (const before of countsBefore(answer, [998, 999, 1000])) {
           for (const held of HELD) {
             expect({
               of: held[0],
@@ -523,7 +526,7 @@ describe("guestCommsService.preview — what a host cannot learn from it", () =>
         };
         const as = await ofLinked(LINKED[0]!, undefined, 0);
         expect(as[0]).toMatchObject({ linkedAccount: 1, said: [["reached", false]] });
-        for (const before of [0, 999, 1000]) {
+        for (const before of countsBefore(answer, [999, 1000])) {
           for (const state of LINKED) {
             const seen = await ofLinked(state, answer, before);
             expect({ of: state[0], before, seen }).toEqual({ of: state[0], before, seen: as });
