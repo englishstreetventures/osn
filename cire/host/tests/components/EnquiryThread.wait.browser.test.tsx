@@ -53,6 +53,7 @@ const enquiry: EnquiryListItem = {
   category: "florals",
 };
 
+const frame = () => new Promise(requestAnimationFrame);
 let answer: (response: Response) => void;
 
 beforeEach(() => {
@@ -67,6 +68,8 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   await commands.emulateMedia({ reducedMotion: "no-preference", colorScheme: "light" });
+  await frame();
+  await frame();
 });
 
 async function open() {

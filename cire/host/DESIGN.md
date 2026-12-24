@@ -528,16 +528,16 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   (§3). A new wait takes `HollowWait`'s shape.
   Words stay for what failed, for a button that has been pressed
   ("Checking…", "Opening checkout…"), and for work the person started: a
-  download, a removal in rounds, a page read for its pictures. One line still
-  breaks the rule: "Loading messages…" in `MessageThread`, which `@cire/ui`
-  shares with the vendor portal. `tests/components/ContentWaits.browser.test.tsx`
+  download, a removal in rounds, a page read for its pictures. An enquiry's
+  messages are drawn hollow by `MessageThread` itself, in both portals (§7, An
+  enquiry thread). `tests/components/ContentWaits.browser.test.tsx`
   holds this, and holds the cards, the price, the hand-over line, the assign
   popover and the event, notes and vendor fields to 2px of what lands.
 - **One wait, held once.** Every one of these, and the portal's outline, stays
-  unseen for the first 300ms (`LateIn`, the `late-in` utility, §4 Motion), its
+  unseen for the first 300ms (`@cire/ui`'s `LateIn` and `late-in.css`, §4 Motion), its
   room held, so a quick load draws nothing. Placeholders that follow each other
   count as one wait from the first one's start (`joinWait`,
-  `src/lib/one-wait.ts`): after the portal's outline, or between a chunk and
+  `@cire/ui/lib/one-wait`): after the portal's outline, or between a chunk and
   the view's own read, the next one shows at once and the panel is never blank
   between them. A frame drawn with no placeholder ends the wait.
   `tests/components/PanelLoading.browser.test.tsx` holds all of this.
@@ -2082,7 +2082,7 @@ is given the house dark.
 ## 7. Components
 
 The parts every module is built from come from two packages: `@shared/ui`
-(`shared/ui/src/ui/`) and, for `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInCard`, `SignInPanel`, `Skeleton`, `SkeletonOutline` and `Wordmark`, `@cire/ui`
+(`shared/ui/src/ui/`) and, for `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInCard`, `SignInPanel`, `Skeleton`, `SkeletonOutline` and `Wordmark`, `@cire/ui`
 (`cire/ui/src/`).
 This package holds no copy of either. They are class-mapping components: they
 own a look and its variants, and almost no behaviour. A part that grows real
@@ -2201,21 +2201,32 @@ choice):
   it. It shows the message as it reads now and closes when the message is
   deleted. Focus goes back to the message, or, once that has gone, to the
   thread's newest message, else the reply box, else the line standing in for
-  the messages: "No messages yet", the failed read or the loading line.
+  the messages: "No messages yet", the failed read or the hollow thread.
 - **The keyboard.** The messages are one tab stop, the newest by default; the
   arrow keys, Home and End move between them, Enter or Space shows the time,
   Escape hides it, Shift+F10 or the menu key opens the info at the message.
   The focused message wears the 2px focus ring, 2px off, at its 16px corner.
 - **No messages.** "No messages yet" at the `sm` step and the side's next step
   under it at `xs` ("Your reply will start the thread."), centred in the
-  secondary ink, the voice of the time lines. Loading is `Loading`; a failed
+  secondary ink, the voice of the time lines. A failed
   read is a `Notice` alert. Each of the three lines takes focus only when the
   info closes on the last message and there is no reply box, and then wears a
   message's focus ring at the corner of what it draws: "No messages yet" and
-  the loading line, which draw no box of their own, at a message's 16px
+  the hollow thread, which draw no box of their own, at a message's 16px
   corner; the failed read at its notice's corner. When the line holding focus
   gives way, focus moves on in the same order, without scrolling the page, so
   the message that arrives takes it.
+- **Messages on their way.** Until the first answer the thread is its own
+  time line and one message on each side, drawn hollow (§4, Hollow rows) and
+  unseen for 300ms, the side that opened the thread first: the couple's, so
+  the right here and the left in the vendor portal (`openedBy`). A visually
+  hidden `<output>` says "Loading messages…" beside the `aria-busy` box. The
+  hollow thread cannot know how long the real one is, so the reply box under it
+  moves when the messages land. An empty thread read again keeps "No messages
+  yet", with the same hidden status, so nothing under it moves.
+  `cire/ui/tests/message-thread-wait.browser.test.tsx` holds this, and
+  `EnquiryThread.wait.browser.test.tsx` and
+  `VendorEnquiryThread.wait.browser.test.tsx` hold it in each portal.
 - **The reply box.** One 34px line with the 14px field corner, the shared
   control's look at the `form` size, growing with the words to five lines and
   then scrolling. There is no send button while the box is empty; the round

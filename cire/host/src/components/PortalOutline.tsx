@@ -1,8 +1,8 @@
+import { joinWait } from "@cire/ui/lib/one-wait";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { Match, Show, Switch, untrack } from "solid-js";
 
 import type { DashboardRoute } from "../lib/dashboard-route";
-import { joinWait } from "../lib/one-wait";
 import { BESIDE_RAIL, RailSample } from "./ModuleSidebar";
 import { OverviewSample } from "./Overview";
 import { PanelBlocks } from "./PanelLoading";

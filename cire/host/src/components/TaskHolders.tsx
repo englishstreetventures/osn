@@ -1,4 +1,5 @@
 import { eyebrowClass } from "@cire/ui/eyebrow";
+import LateIn from "@cire/ui/late-in";
 import PersonAvatar from "@cire/ui/person-avatar";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { Notice } from "@shared/ui/ui/notice";
@@ -11,7 +12,6 @@ import { createDroplet } from "../lib/droplet";
 import { type HostSeat, type SeatFace, seatName } from "../lib/hosts-store";
 import { listOfNames } from "../lib/list-of-names";
 import { ROLE_COPY } from "../lib/wedding-roles";
-import LateIn from "./LateIn";
 import PersonOption, { createLitRow, NOBODY, showOption } from "./PersonOption";
 
 /** One holder of a task, in stack order. `seat` is absent while the wedding's

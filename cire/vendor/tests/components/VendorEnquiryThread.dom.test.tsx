@@ -288,9 +288,11 @@ describe("VendorEnquiryThread", () => {
     await waitFor(() => expect(mockGetEnquiryMessages).toHaveBeenCalledTimes(2));
     expect(await screen.findByText("Loading messages…")).toBeInTheDocument();
 
+    expect(screen.getByText("Your reply will start the thread.")).toBeInTheDocument();
+
     land([]);
-    expect(await screen.findByText("Your reply will start the thread.")).toBeInTheDocument();
-    expect(screen.queryByText("Loading messages…")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Loading messages…")).toBeNull());
+    expect(screen.getByText("Your reply will start the thread.")).toBeInTheDocument();
   });
 
   it("disables send button when textarea is empty", async () => {

@@ -3,7 +3,7 @@
 cire's own component layer: the chrome `@shared/ui` should not carry, because it is
 this product's house style rather than anything a second product would want.
 
-Twenty-two components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
+Twenty-three components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
 `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover` and `Reveal`. Everything a cire surface needs that is not house style —
 `Field`, `Notice`, `EmptyState`, `Chip`, `Stat`, `Meter`, `Table`, `Modal`,
 `SafeProps` — is in `@shared/ui`, because none of it is cire-specific; it was
@@ -52,6 +52,15 @@ cire's own stand-ins, and pulses on `PULSE`, which follows `--motion-scale`.
 The two share the words `row` and `card` but not the default or the corner
 of a row; `wiki/shared/component-library.md` §`Skeleton` sets them side by
 side.
+
+`LateIn` keeps a placeholder unseen for the first 300ms of a wait, its room
+held, and `lib/one-wait` (`joinWait`) counts placeholders that follow each other
+as one wait. Its `late-in` utility is the one class here that is not a `ui-*`
+utility: it ships in `src/late-in.css`, and an app that draws `LateIn`, or
+`MessageThread`, which draws it, imports `@cire/ui/late-in.css` in its
+stylesheet. Without that import the placeholder shows at once. `joinWait` keeps its
+clock in the module, so both belong in a `client:only` island, never in a server
+render.
 
 `src/brand/` holds the brand's two SVG drawings, the monogram and its lettering,
 and its own README, with the steps for replacing them. `Wordmark` draws both in

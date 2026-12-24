@@ -1,0 +1,23 @@
+/* ── A late placeholder ─────────────────────────────────────────────────────
+ * Around `LateIn`'s children and the host's `PortalOutline`: hidden for the
+ * first 300ms of a wait, then shown, so a prompt answer flashes no skeleton.
+ * `--waited` is the time already spent when the placeholder mounts, which keeps
+ * placeholders that follow each other on one clock (`lib/one-wait.ts`). Held by
+ * `animation-delay`, which each app's reduced-motion rule leaves alone: this is
+ * a wait, not motion, and it is the same length for everyone. By `opacity`, not
+ * `visibility`: that is inherited, and under reduced motion each level of the
+ * outline would show a frame after the one around it.
+ *
+ * Every app that draws `LateIn` imports this file. Without it a placeholder
+ * shows at once.
+ */
+@keyframes late-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@utility late-in {
+  /* motion-literal: a wait before the outline is drawn, not motion; every portal waits the same */
+  animation: late-in 1ms step-end calc(300ms - var(--waited, 0ms)) backwards;
+}

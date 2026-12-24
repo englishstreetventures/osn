@@ -15,6 +15,8 @@ const themesFor = (choice: ThemeChoice): CireTheme[] =>
   choice === "both" ? ["dark", "light"] : [choice];
 
 const MOTION: JSX.CSSProperties = {
+  "--motion-scale": "1",
+  "--ease-in-out": "cubic-bezier(0.65, 0, 0.35, 1)",
   "--dur-fast": "90ms",
   "--dur-base": "150ms",
   "--dur-slow": "200ms",
@@ -286,21 +288,37 @@ export const Empty: Story<ThreadArgs> = {
   ),
 };
 
-/** On its way, and a read that failed. */
-export const LoadingAndError: Story<ThreadArgs> = {
+/** On its way: unseen for 300ms, then a time line and a message on each side, drawn hollow. */
+export const OnItsWay: Story<ThreadArgs> = {
   args: { cireTheme: "both", ground: "page" },
   controls,
   render: (args) => (
     <Panels theme={args.cireTheme} ground={args.ground}>
       {() => (
-        <div class="flex flex-col gap-6">
-          <MessageThread messages={[]} loading emptyHint="Hint" />
-          <MessageThread
-            messages={[]}
-            error="Could not load messages. Please refresh."
-            emptyHint="Hint"
-          />
-        </div>
+        <MessageThread
+          messages={[]}
+          loading
+          openedBy={args.ground === "card" ? "them" : "me"}
+          emptyHint="Hint"
+          reply={{ onSend: noSend }}
+        />
+      )}
+    </Panels>
+  ),
+};
+
+/** A read that failed. */
+export const Failed: Story<ThreadArgs> = {
+  args: { cireTheme: "both", ground: "page" },
+  controls,
+  render: (args) => (
+    <Panels theme={args.cireTheme} ground={args.ground}>
+      {() => (
+        <MessageThread
+          messages={[]}
+          error="Could not load messages. Please refresh."
+          emptyHint="Hint"
+        />
       )}
     </Panels>
   ),

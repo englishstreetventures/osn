@@ -264,7 +264,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
             <EnquiryThread
               enquiry={selectedEnquiry()!}
               messages={messagesFor(enquiryId)}
-              loading={messagesLoading()}
+              loading={messagesLoading() || messages()?.enquiryId !== enquiryId}
               error={messagesError() ? enquiryErrorMessage(messagesError()) : null}
               ownProfileId={activeProfileId() ?? ""}
               currency={props.currency}

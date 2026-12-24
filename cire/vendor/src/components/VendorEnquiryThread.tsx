@@ -177,7 +177,8 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
       <MessageThread
         messages={thread()}
         loading={reading()}
-        error={readFailed() ? "Could not load messages. Please refresh." : null}
+        openedBy="them"
+        error={readFailed() && !reading() ? "Could not load messages. Please refresh." : null}
         emptyHint={readOnly() ? "No messages yet." : "Your reply will start the thread."}
         reply={readOnly() ? undefined : { onSend: send, error: replyError() }}
       />

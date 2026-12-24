@@ -1,6 +1,7 @@
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
+import LateIn from "@cire/ui/late-in";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
@@ -25,7 +26,6 @@ import {
 import { readTaskRow, setFreshTasks, type TaskWire } from "../lib/tasks-store";
 import { haptic } from "../lib/touch-feedback";
 import { monthOf } from "../lib/wedding-month";
-import LateIn from "./LateIn";
 
 const STARTER_CLASS = `${cardClass({ padding: "sm" })} items-start`;
 

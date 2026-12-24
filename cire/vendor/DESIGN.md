@@ -41,6 +41,8 @@ portal's rules timing a theme change's cross-fade differ from the host's (host
 §4, "A theme change cross-fades the page"), or if the guest or marketing site
 carries them: both portals take the transition from `@cire/ui/lib/theme`, and
 here too only the account menu's theme choice asks for it.
+The 300ms hold on a skeleton needs no copy: both portals import
+`@cire/ui/late-in.css`.
 The one gap is by design: this portal renders no `Modal`, so it sets no
 `--ui-modal-*` timing. `turbo.json` names the other three stylesheets as the
 test task's inputs, so a change to any of them re-runs this suite rather than
@@ -208,7 +210,8 @@ the host portal draws on (host §7).
   menu's code loads), `EnquiryDetailsBox` ("From the couple", above an
   enquiry's messages: what the couple chose to send, host §7, An enquiry
   thread), and `MessageThread` (an enquiry's messages and reply box,
-  host §7, An enquiry thread) and `SegmentedTabs` (the top bar's strip, an
+  host §7, An enquiry thread; it draws its own hollow messages while they are
+  read, and this portal passes `openedBy="them"`) and `SegmentedTabs` (the top bar's strip, an
   organisation's three views, and the billing view's currency choice as
   `radio`), and `AvailabilityCalendar` and `AvailabilityMark` (the
   availability view, host §7, A vendor's days) from `@cire/ui`; `Notice`, `Stat` (a plan's price, at its default

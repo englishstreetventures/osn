@@ -24,15 +24,18 @@ import VendorEnquiryThread from "../../src/components/VendorEnquiryThread";
 import { setThemePreference } from "../../src/lib/preferences";
 
 const SHOTS = "../../../../e2e-artifacts/cire-vendor/enquiry-thread";
+const frame = () => new Promise(requestAnimationFrame);
 const never = () => new Promise(() => {});
 
 beforeEach(() => {
   read.mockReset();
   read.mockImplementation(never);
 });
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   setThemePreference("system");
+  await frame();
+  await frame();
 });
 
 const open = () =>
