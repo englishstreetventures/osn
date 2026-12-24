@@ -1,11 +1,11 @@
 {
   "schema_version": 4,
   "pr": {
-    "number": null,
+    "number": 3085,
     "branch": "chore/cire-host-drop-module-title",
-    "base_sha": "f147664d21a2b23301edab3ae0fc4a3a9491ee76",
-    "head_sha": "26a2c5fd0c94e4465b54570057fe382692ce5e1f",
-    "generated_at": "2026-12-23T14:43:08.097Z",
+    "base_sha": "806bce0a77c4ac5690e29baa5414dfcfc8977444",
+    "head_sha": "f04e71b95f489daf75bef64eedc1e32d6e9d64da",
+    "generated_at": "2026-12-24T00:14:18.699Z",
     "merged_at": null,
     "phase": "at-open"
   },
@@ -25,86 +25,86 @@
   "window": {
     "sessions": 1,
     "first_ts": "2026-12-23T13:22:08.524Z",
-    "last_ts": "2026-12-23T14:42:45.153Z",
-    "span_seconds": 4837,
-    "active_seconds": 4606,
-    "compactions": 1
+    "last_ts": "2026-12-24T00:13:55.572Z",
+    "span_seconds": 39107,
+    "active_seconds": 6794,
+    "compactions": 2
   },
   "spend": {
-    "usd_equivalent": 12.094748999999998,
+    "usd_equivalent": 19.8395058,
     "tokens": {
-      "input": 258,
-      "output": 139842,
-      "thinking": 49760,
-      "cache_write_5m": 220623,
-      "cache_write_1h": 576695,
-      "cache_read": 25391822
+      "input": 360,
+      "output": 203724,
+      "thinking": 74666,
+      "cache_write_5m": 393367,
+      "cache_write_1h": 1086790,
+      "cache_read": 37274702
     },
     "by_model": {
       "claude-opus-5-6": {
         "tokens": {
-          "input": 178,
-          "output": 95240,
-          "thinking": 27201,
+          "input": 244,
+          "output": 136740,
+          "thinking": 38980,
           "cache_write_5m": 0,
-          "cache_write_1h": 576695,
-          "cache_read": 20387573
+          "cache_write_1h": 1086790,
+          "cache_read": 30284501
         },
-        "usd_equivalent": 10.5965866,
-        "messages": 91
+        "usd_equivalent": 17.4869962,
+        "messages": 126
       },
       "claude-sonnet-5-6": {
         "tokens": {
-          "input": 80,
-          "output": 44602,
-          "thinking": 22559,
-          "cache_write_5m": 220623,
+          "input": 116,
+          "output": 66984,
+          "thinking": 35686,
+          "cache_write_5m": 393367,
           "cache_write_1h": 0,
-          "cache_read": 5004249
+          "cache_read": 6990201
         },
-        "usd_equivalent": 1.4981624,
-        "messages": 35
+        "usd_equivalent": 2.3525096000000003,
+        "messages": 52
       }
     },
     "by_actor": {
       "main": {
         "tokens": {
-          "input": 178,
-          "output": 95240,
-          "thinking": 27201,
+          "input": 244,
+          "output": 136740,
+          "thinking": 38980,
           "cache_write_5m": 0,
-          "cache_write_1h": 576695,
-          "cache_read": 20387573
+          "cache_write_1h": 1086790,
+          "cache_read": 30284501
         },
-        "usd_equivalent": 10.5965866,
-        "messages": 91
+        "usd_equivalent": 17.4869962,
+        "messages": 126
       },
       "subagent": {
         "tokens": {
-          "input": 80,
-          "output": 44602,
-          "thinking": 22559,
-          "cache_write_5m": 220623,
+          "input": 116,
+          "output": 66984,
+          "thinking": 35686,
+          "cache_write_5m": 393367,
           "cache_write_1h": 0,
-          "cache_read": 5004249
+          "cache_read": 6990201
         },
-        "usd_equivalent": 1.4981624,
-        "messages": 35
+        "usd_equivalent": 2.3525096000000003,
+        "messages": 52
       }
     },
     "effort": {
-      "xhigh": 91,
-      "high": 35
+      "xhigh": 126,
+      "high": 52
     },
     "unpriced_models": []
   },
   "diff": {
     "files": {
       "generated": 1,
-      "test": 11,
+      "test": 12,
       "docs": 4,
-      "config": 0,
-      "source": 3
+      "config": 1,
+      "source": 5
     },
     "loc": {
       "generated": {
@@ -112,20 +112,20 @@
         "deleted": 0
       },
       "test": {
-        "added": 97,
-        "deleted": 20
+        "added": 160,
+        "deleted": 24
       },
       "docs": {
-        "added": 41,
-        "deleted": 31
+        "added": 55,
+        "deleted": 37
       },
       "config": {
-        "added": 0,
+        "added": 194,
         "deleted": 0
       },
       "source": {
-        "added": 9,
-        "deleted": 14
+        "added": 169,
+        "deleted": 155
       }
     },
     "packages": [
@@ -133,27 +133,28 @@
       "tools/e2e"
     ],
     "touches_migration": false,
-    "commits": 3
+    "commits": 7
   },
   "interaction": {
-    "user_turns": 2,
+    "user_turns": 4,
     "corrective_turns": 0,
     "tokens_before_first_edit": 702634,
     "sessions_with_observed_edit": 1,
     "tool_calls": {
-      "Bash": 174,
-      "Read": 13,
-      "Skill": 11,
-      "ListAgents": 1,
+      "Bash": 240,
+      "Read": 16,
+      "Skill": 15,
+      "ListAgents": 2,
+      "Agent": 2,
+      "SubagentHandback": 2,
       "EnterWorktree": 1,
-      "Agent": 1,
       "ToolSearch": 1,
       "SendMessage": 1,
-      "SubagentHandback": 1
+      "Write": 1
     },
     "edit_churn": {
       "files_edited_3plus": 0,
-      "max_edits_one_file": 0
+      "max_edits_one_file": 1
     },
     "skills": {
       "new-feat": 1,
@@ -163,21 +164,21 @@
       "stress-plan": 1,
       "write-wiki": 1,
       "write-pr": 1,
-      "review-tests": 1,
-      "review-docs": 1,
-      "review-security": 1,
-      "review-design": 1
+      "review-tests": 2,
+      "review-docs": 2,
+      "review-security": 2,
+      "review-design": 2
     },
     "subagents": {
-      "reviewer-light": 1
+      "reviewer-light": 2
     },
     "requests": {
-      "main": 91,
-      "subagent": 35,
-      "with_tools": 124,
-      "with_one_tool": 58,
-      "context_median": 198818,
-      "context_p90": 329855
+      "main": 126,
+      "subagent": 52,
+      "with_tools": 173,
+      "with_one_tool": 89,
+      "context_median": 206841,
+      "context_p90": 344230
     }
   },
   "review": {
