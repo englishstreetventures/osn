@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import {
   copyFileSync,
   existsSync,
+  lutimesSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -170,7 +171,7 @@ describe.concurrent("a message is offered first", () => {
   test("D3 the same words from anyone but the mod are not a hearing", async () => {
     const d = await offered();
     const [mail] = d.mail();
-    d.hear("job1", mail?.text ?? "", { kind: "human" });
+    d.hear("job1", mail?.text ?? "", { kind: "human", name: "merge-desk" });
     d.hear("job1", mail?.text ?? "", { kind: "plugin", name: "other" });
     await d.tick();
     expect(d.mail()).toHaveLength(1);
@@ -238,7 +239,9 @@ describe.concurrent("a message is offered first", () => {
     d.main({ "a.txt": "main\n" });
     d.session(1, { ...IDLE, liveCwd: tree });
     await d.join(1);
-    await ticks(d, 4);
+    await d.tick();
+    expect(d.mail()).toEqual([]);
+    await ticks(d, 3);
     expect(d.mail()).toEqual([]);
     expect(d.calls()).toEqual([]);
     expect(d.board().needs.join(" ")).toContain(".claude/settings.json in p1");
@@ -449,6 +452,25 @@ describe.concurrent("a message is offered first", () => {
     expect(d.wakes()).toHaveLength(1);
   });
 
+  test("one pass is not silence, however long ago it was", async () => {
+    const d = await offered();
+    await d.tick(4 * MINUTE);
+    expect(d.calls()).toEqual([]);
+    expect(d.mail()).toHaveLength(1);
+  });
+
+  test("a stack two sessions opened is told to one of them", async () => {
+    const d = await desk();
+    d.pull(1, { "a.txt": "one\n" });
+    d.pull(2, { "b.txt": "two\n" }, { baseRefName: "feat/p1" }, "refs/hub/pull/1/head");
+    d.main({ "a.txt": "main\n" });
+    d.session(1, IDLE);
+    d.session(2, IDLE);
+    await d.join(1, 2);
+    await d.tick();
+    expect(d.mail()).toHaveLength(1);
+  });
+
   test("an offer that is a day old leaves the state", async () => {
     const d = await offered();
     d.set(1, { state: "CLOSED" });
@@ -583,6 +605,14 @@ describe.concurrent("the board", () => {
     const d = await withTrees();
     const tree = join(d.bare, "p1");
     expect(d.board().first).toEqual({ sessions: [], folders: [tree] });
+    d.change((fix) => {
+      fix.githubDown = true;
+    });
+    await d.tick();
+    expect(d.board().first.folders).toEqual([tree]);
+    d.change((fix) => {
+      fix.githubDown = false;
+    });
     git(tree, "checkout", "-q", "--detach");
     git(d.bare, "worktree", "lock", tree);
     d.change((fix) => {
@@ -739,6 +769,7 @@ describe.concurrent("handoff files that are finished", () => {
     expect(fresh.board().needs).toEqual([]);
     const linked = await files({ "OTHER.md": "#1" });
     symlinkSync("OTHER.md", join(linked.bare, "main/HANDOFF-b.md"));
+    lutimesSync(join(linked.bare, "main/HANDOFF-b.md"), new Date(0), new Date(0));
     Bun.spawnSync(["mkfifo", join(linked.bare, "main/HANDOFF-pipe.md")]);
     utimesSync(join(linked.bare, "main/HANDOFF-pipe.md"), new Date(0), new Date(0));
     await scan(linked);
@@ -749,6 +780,15 @@ describe.concurrent("handoff files that are finished", () => {
     });
     await scan(down);
     expect(down.board().needs).toEqual([]);
+  });
+
+  test("D13 a folder with such a name does not hide the others", async () => {
+    const d = await files({ "HANDOFF-done.md": "#1" });
+    const folder = join(d.bare, "main/HANDOFF-folder.md");
+    mkdirSync(folder);
+    utimesSync(folder, new Date(0), new Date(0));
+    await scan(d);
+    expect(needs(d)).toContain("HANDOFF-done.md");
   });
 
   test("D13 one a session used this week is not, also when that session has ended", async () => {

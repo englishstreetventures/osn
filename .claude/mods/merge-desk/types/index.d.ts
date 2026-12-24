@@ -9,6 +9,7 @@ export type Shown = {
   session: string;
   bare: string;
   minutesOld: number | null;
+  hasStopped: boolean;
   needs: readonly string[];
   question: Question | null;
 };

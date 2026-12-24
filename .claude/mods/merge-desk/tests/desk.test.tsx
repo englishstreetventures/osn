@@ -74,6 +74,8 @@ const world = (on: On, more: Partial<World> = {}) => {
     toasts: [],
     ...more,
   };
+  let seen: string | null = null;
+  let version = 0;
   on("env.get", () => ({ value: "/home/me" }));
   on("session.start", (_, e) => ({ cwd: e.cwd }));
   on("session.cwd", () => ({ value: state.cwd }));
@@ -83,8 +85,10 @@ const world = (on: On, more: Partial<World> = {}) => {
   }));
   on("fs.stat", (_, e) => {
     if (e.path === BOARD && state.board !== null) {
+      if (state.board !== seen) version += 1;
+      seen = state.board;
       const size = state.board.length;
-      return { value: { kind: "file", size, mtimeMs: size, isLink: state.isLink } };
+      return { value: { kind: "file", size, mtimeMs: version, isLink: state.isLink } };
     }
     if (e.path === TURNS && state.turns !== "none") {
       return { value: { kind: "dir", size: 0, mtimeMs: 0, isLink: state.turns === "link" } };
@@ -259,14 +263,25 @@ test("a board that goes away takes the line with it", async ($, on) => {
   await ui.unmount();
 });
 
-test("a desk with no good pass for 15 minutes is said to be so", async ($, on) => {
-  const { tick } = world(on, { board: boardWith({ lastOk: T0 - 16 * MINUTE }) });
-  await $.session.start(START);
-  await tick();
-  const ui = await $.ui.mount({ ...BAND, surface: "terminal" });
-  expect(await ui.find({ type: "Text", text: /no good pass for 16 minutes/ })).toBeDefined();
-  await ui.unmount();
-});
+for (const [name, at, text] of [
+  ["fails", T0, /no good pass for 19 minutes\. .*status/],
+  ["has stopped", T0 - 16 * MINUTE, /stopped, no pass for 19 minutes\. .*launchctl print.*install/],
+] as const) {
+  test(`a desk that ${name} is said to be so, after three minutes awake`, async ($, on) => {
+    const { state, tick } = world(on, { board: boardWith({ at, lastOk: T0 - 16 * MINUTE }) });
+    await $.session.start(START);
+    const ui = await $.ui.mount({ ...BAND, surface: "terminal" });
+    // oxlint-disable-next-line no-await-in-loop -- the ticks follow one another
+    for (let n = 0; n < 18; n += 1) await tick();
+    expect(await ui.find({ type: "Text", text: /Merge desk/ })).toBe(undefined);
+    await tick();
+    expect(await ui.find({ type: "Text", text })).toBeDefined();
+    state.board = boardWith({ at: T0 + 4 * MINUTE, lastOk: T0 + 4 * MINUTE });
+    await tick();
+    expect(await ui.find({ type: "Text", text: /Merge desk/ })).toBe(undefined);
+    await ui.unmount();
+  });
+}
 
 for (const [key, minutes] of [
   ["hold", 15],

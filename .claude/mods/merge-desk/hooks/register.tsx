@@ -19,6 +19,7 @@ const SENT = { plugin: "merge-desk", key: "sent" } as const;
 const DESK = "Library/Application Support/osn-merge-desk";
 const TICK_MS = 10_000;
 const OLD_MS = 15 * 60_000;
+const AWAKE_TICKS = 18;
 const BOARD_CAP = 1024 * 1024;
 const SENT_CAP = 100;
 const HOLD_MINUTES = 15;
@@ -102,6 +103,7 @@ export const register: Register = (on) => {
     if (!e.isInteractive) return started;
     let held: Held = { version: "", board: null };
     let isBusy = false;
+    let oldTicks = 0;
 
     const look = async () => {
       held = await readBoard($, held);
@@ -116,10 +118,12 @@ export const register: Register = (on) => {
         await update($, answer, () => null);
       }
       const age = board.lastOk === null ? 0 : now - board.lastOk;
+      oldTicks = age > OLD_MS ? oldTicks + 1 : 0;
       await show($, {
         session,
         bare: board.bare,
-        minutesOld: age > OLD_MS ? Math.floor(age / 60_000) : null,
+        minutesOld: oldTicks > AWAKE_TICKS ? Math.floor(age / 60_000) : null,
+        hasStopped: !isFresh,
         needs: board.needs,
         question,
       });
@@ -182,7 +186,11 @@ export const register: Register = (on) => {
           </Text>
         ) : null}
         {now.minutesOld !== null ? (
-          <Text color="warning">{`Merge desk: no good pass for ${now.minutesOld} minutes`}</Text>
+          <Text color="warning">
+            {now.hasStopped
+              ? `Merge desk: stopped, no pass for ${now.minutesOld} minutes. In a terminal: launchctl print gui/(id -u)/social.osn.merge-desk says why, then bun scripts/merge-desk.ts install starts it.`
+              : `Merge desk: no good pass for ${now.minutesOld} minutes. bun scripts/merge-desk.ts status says why.`}
+          </Text>
         ) : null}
         {first !== undefined ? (
           <Box flexDirection="row" gap="sm">

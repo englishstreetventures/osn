@@ -1143,7 +1143,7 @@ function offer(p: RedPass, session: Session, message: Message): Answer {
   const isHeedless = known && known.passes >= 2 && now - known.first >= 3 * MINUTE;
   if (isHeedless && !session.unwatched && now - known.at < 30 * MINUTE) return "wait";
   const streak = known && now - known.at <= 10 * MINUTE ? known : null;
-  if (isHeedless && streak && session.unwatched) return "silent";
+  if (isHeedless && streak) return "silent";
   if (!mayStartIn(p, liveFolder(session), message.head, about)) return "refused";
   if (!known && message.counts && !mayWakeMore(p, session)) return "wait";
   const id = known?.id ?? randomUUID();
