@@ -960,6 +960,9 @@ export const rsvps = sqliteTable(
     submittedViaLink: integer("submitted_via_link", { mode: "boolean" }).notNull().default(false),
     recordedByOsnProfileId: text("recorded_by_osn_profile_id"),
     dietaryAttestedByOsnProfileId: text("dietary_attested_by_osn_profile_id"),
+    hostAttestedAt: instant("host_attested_at"),
+    hostAttestedVersion: text("host_attested_version"),
+    hostAttestedByOsnProfileId: text("host_attested_by_osn_profile_id"),
     createdAt: instant("created_at").notNull(),
   },
   (t) => [
@@ -989,11 +992,12 @@ export const RSVP_CHANGE_KINDS = [
 export type RsvpChangeKind = (typeof RSVP_CHANGE_KINDS)[number];
 
 /**
- * What an organiser's logged write was. `host_status_set` — a status-only save
- * (`PUT …/guests/:guestId/rsvps/:eventId` with no dietary field) set a reply's
- * status. A record of who wrote, kept apart from what organisers are told: no
- * reader of the household's changes reads these kinds. An organiser's full
- * reply, dietary answer included, is not logged.
+ * What an organiser's logged write was. `host_status_set` — a save
+ * (`PUT …/guests/:guestId/rsvps/:eventId`) that set a reply's status and gave no
+ * dietary answer: one with no dietary field, or any no, which deletes the answer
+ * held. A record of who wrote, kept apart from what organisers are told: no
+ * reader of the household's changes reads these kinds. An organiser's yes or
+ * maybe that gives a dietary answer is not logged.
  */
 export const RSVP_HOST_CHANGE_KINDS = ["host_status_set"] as const;
 
@@ -1756,8 +1760,7 @@ export const rsvpHouseholdAnswers = sqliteTable(
       columns: [t.questionId, t.optionId],
       foreignColumns: [rsvpQuestionOptions.questionId, rsvpQuestionOptions.id],
     }),
-    index("rsvp_household_answers_family_idx").on(t.familyId),
-    index("rsvp_household_answers_event_idx").on(t.eventId),
+    index("rsvp_household_answers_family_event_idx").on(t.familyId, t.eventId),
     check(
       "rsvp_household_answers_answered_by_ck",
       sql`answered_by in ('guest','household','organiser')`,

@@ -867,6 +867,18 @@ against a 200 ms budget (`tests/lib/seating-floor.test.ts`, G14).
 
 *Measured 2026-12-18 — `bunx --bun vitest run --project unit tests/lib/seating-floor.test.ts -t G14` in `cire/host`, and the dry run of `test:mutation --base feat/cire-seating-floor-view`.*
 
+**A Solid component's markup can fail the dry run.** Stryker wraps each mutated
+expression in a switch, and a conditional, logical or equality mutant inside
+JSX changes what Solid 2 compiles there: the unmutated component throws
+`[PRIMITIVE_IN_FORBIDDEN_SCOPE]` or draws an empty list, so `--changed` stops
+before its first mutant. Name the lines above the component's `return` with
+`--mutate 'src/components/QuestionForm.tsx:17-118'`, where every mutator works,
+and leave the markup to the browser tests and the flows.
+
+*Measured 2026-12-16 — `bun run --cwd cire/host test:mutation --dry-run` over
+five changed components, first with those mutators and the literal ones left
+out, then with each of the three let back in.*
+
 Run a long one in the background: the agent shell's foreground limit is ten
 minutes, and an interrupted run only wastes the time already spent. The report
 is printed as it finishes and written to `reports/mutation/mutation.html` in

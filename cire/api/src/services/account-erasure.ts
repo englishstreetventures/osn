@@ -42,7 +42,7 @@ import { holdsPayoutAccountSql } from "./payout-holder";
  * and what a nullable one holds where NULL means something else: beside a
  * time that stays (a gift's `thanked_by` beside `thanked_at`), or where NULL
  * says the guest or household wrote it (`rsvps.recorded_by_osn_profile_id`,
- * the two attestation columns). Never a real OSN profile id, which starts
+ * the three attestation columns). Never a real OSN profile id, which starts
  * `usr_`; the same value Zap writes for an erased sender.
  */
 export const DELETED_PROFILE = "deleted";
@@ -750,6 +750,7 @@ function cleanUpSteps(db: Db, input: CleanUpInput, bounds: CleanUpBounds | null)
         anyOf(
           inProfiles(rsvps.recordedByOsnProfileId, p),
           inProfiles(rsvps.dietaryAttestedByOsnProfileId, p),
+          inProfiles(rsvps.hostAttestedByOsnProfileId, p),
         ),
         before(rsvps.createdAt),
         (where) =>
@@ -759,6 +760,11 @@ function cleanUpSteps(db: Db, input: CleanUpInput, bounds: CleanUpBounds | null)
               recordedByOsnProfileId: clearedIn(rsvps.recordedByOsnProfileId, p, DELETED_PROFILE),
               dietaryAttestedByOsnProfileId: clearedIn(
                 rsvps.dietaryAttestedByOsnProfileId,
+                p,
+                DELETED_PROFILE,
+              ),
+              hostAttestedByOsnProfileId: clearedIn(
+                rsvps.hostAttestedByOsnProfileId,
                 p,
                 DELETED_PROFILE,
               ),
