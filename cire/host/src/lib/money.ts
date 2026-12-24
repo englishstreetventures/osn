@@ -1,6 +1,7 @@
 /** Distinct formatter shapes the organiser asks for. */
 interface MoneyFormatOptions {
-  /** Drop the cents (the Overview's payment rows). Default: keep them. */
+  /** Drop the cents (the Overview's payment rows), or with `"exact"` only
+   *  where there are none to lose. Default: keep them. */
   wholeUnits?: boolean | "exact";
 }
 
@@ -54,8 +55,9 @@ export function formatMinor(
   currency: string,
   options: MoneyFormatOptions = {},
 ): string {
-  const wholeUnits = options.wholeUnits === true;
   const exponent = exponentFor(currency);
+  const wholeUnits =
+    options.wholeUnits === "exact" ? minor % 10 ** exponent === 0 : (options.wholeUnits ?? false);
   const units = minor / 10 ** exponent;
   return (
     formatterFor(currency, wholeUnits)?.format(units) ?? units.toFixed(wholeUnits ? 0 : exponent)
