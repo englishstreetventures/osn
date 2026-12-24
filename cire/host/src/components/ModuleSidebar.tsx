@@ -123,6 +123,9 @@ const SHEET_GROUPS: readonly NavGroup[] = RAIL_GROUPS.map((group) =>
     : group,
 );
 
+const CRAMPED_PX = 1208;
+const SHORT = "(orientation: landscape) and (height < 28rem)";
+
 /** The row a nav rail and the page beside it sit in, or the column they stack
  *  in once the rail has gone. Its parent is the `@container/shell`. */
 export const BESIDE_RAIL =
@@ -798,7 +801,18 @@ export default function ModuleSidebar(props: {
   let upgradeOpener: HTMLElement | undefined;
   let sheetTrigger: HTMLButtonElement | undefined;
 
-  const [collapsed, setCollapsed] = createSignal(readRailCollapsed());
+  const [chosen, setChosen] = createSignal<boolean | null>(readRailCollapsed() ? true : null);
+  const [cramped, setCramped] = createSignal(window.innerWidth < CRAMPED_PX);
+  const [low, setLow] = createSignal(window.innerHeight < 640);
+  const [short, setShort] = createSignal(matchMedia(SHORT).matches);
+  const fit = () => {
+    setCramped(window.innerWidth < CRAMPED_PX);
+    setShort(matchMedia(SHORT).matches);
+    setLow(window.innerHeight < 640);
+  };
+  window.addEventListener("resize", fit);
+  onCleanup(() => window.removeEventListener("resize", fit));
+  const collapsed = () => short() || (chosen() ?? cramped());
   const [moved, setMoved] = createSignal(false);
   const [sliding, setSliding] = createSignal(false);
   const [cardOpen, setCardOpen] = createSignal(false);
@@ -808,7 +822,7 @@ export default function ModuleSidebar(props: {
   const toggleRail = () => {
     const next = !collapsed();
     setSliding(true);
-    setCollapsed(next);
+    setChosen(next);
     setMoved(true);
     writeRailCollapsed(next);
   };
@@ -847,7 +861,7 @@ export default function ModuleSidebar(props: {
   const lockedExport = (module: Module): LockedExportSpec | undefined =>
     props.canManage ? lockedExportFor(module) : undefined;
 
-  const roomOpen = () => props.active !== "overview" && !props.only;
+  const roomOpen = () => props.active !== "overview" && !props.only && !(collapsed() && low());
 
   const pill = createSlidingPill(() => props.active);
   const footerPill = createSlidingPill(() => props.active);
@@ -1019,6 +1033,10 @@ export default function ModuleSidebar(props: {
 
   const planName = () => `${TIER_LABEL[props.tier]} plan`;
 
+  let railEl: HTMLElement | undefined;
+  createEffect(collapsed, (is) => {
+    railEl?.parentElement?.style.setProperty("--rail-w", is ? "2.625rem" : "14rem");
+  });
   let narrowProbe: HTMLElement | undefined;
   onSettled(() => {
     const el = narrowProbe;
@@ -1040,9 +1058,10 @@ export default function ModuleSidebar(props: {
       <div
         data-rail=""
         onTransitionEnd={slideEnded}
-        class={`hidden shrink-0 flex-col [--rail-air:1.5rem] @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start ${
+        class={`short:sticky short:top-2 short:flex short:max-h-[calc(100svh-1rem)] short:self-start hidden shrink-0 flex-col [--rail-air:1.5rem] @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start ${
           sliding() ? "transition-[width] duration-(--dur-base) ease-(--ease-in-out)" : ""
         } ${collapsed() ? "w-10.5" : "w-52 @5xl/shell:w-56"}`}
+        ref={(el) => (railEl = el)}
       >
         <div class="border-border mb-2 shrink-0 border-b pb-2.5">
           <RailTip
@@ -1153,7 +1172,7 @@ export default function ModuleSidebar(props: {
       <span
         ref={narrowProbe}
         aria-hidden="true"
-        class="pointer-events-none invisible absolute size-px @2xl/shell:hidden"
+        class="short:hidden pointer-events-none invisible absolute size-px @2xl/shell:hidden"
       />
       <Show when={narrow()}>
         <Portal>

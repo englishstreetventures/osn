@@ -1,0 +1,438 @@
+diff --git a/cire/host/src/components/ModuleShell.tsx b/cire/host/src/components/ModuleShell.tsx
+index e8bc02ea9..6828f7fac 100644
+--- a/cire/host/src/components/ModuleShell.tsx
++++ b/cire/host/src/components/ModuleShell.tsx
+@@ -16,6 +16,11 @@ import {
+   untrack,
+ } from "solid-js";
+ 
++import NextBudget from "../../proto/next/Budget";
++import NextChecklist from "../../proto/next/Checklist";
++import NextEvents from "../../proto/next/Events";
++import { railTasks, railVendors } from "../../proto/next/state";
++import NextVendors from "../../proto/next/Vendors";
+ import { isAuthExpired, redirectToLogin } from "../lib/api";
+ import {
+   DEFAULT_MODULE,
+@@ -76,7 +81,7 @@ import {
+   UsersRound,
+ } from "./icons";
+ import InviteMessageLinks, { type InviteMessagePlace } from "./InviteMessageLinks";
+-import ModuleSidebar, { BESIDE_RAIL } from "./ModuleSidebar";
++import ModuleSidebar from "./ModuleSidebar";
+ import Overview from "./Overview";
+ import PanelLoading from "./PanelLoading";
+ import RemintPanel from "./RemintPanel";
+@@ -201,10 +206,7 @@ interface SubDef {
+ interface ModuleSubTabs extends Partial<Record<Module, SubDef[]>> {}
+ 
+ const MODULE_SUB_TABS: ModuleSubTabs = {
+-  events: [
+-    { id: "list", label: "List", icon: List },
+-    { id: "edit", label: "Edit", icon: PencilLine, edit: true },
+-  ],
++  events: [{ id: "list", label: "List", icon: List }],
+   vendors: [
+     { id: "index", label: "My vendors", icon: BriefcaseBusiness },
+     { id: "browse", label: "Browse", icon: Compass },
+@@ -254,6 +256,15 @@ const INVITE_MESSAGE_ROUTES = {
+ const tabId = (module: Module, sub: string) => `subtab-${module}-${sub}`;
+ const panelId = (module: Module) => `subpanel-${module}`;
+ 
++const MEASURE = new Map<Module, string>([
++  ["settings", "60rem"],
++  ["checklist", "100rem"],
++  ["run-sheet", "76rem"],
++  ["events", "100rem"],
++  ["seating", "none"],
++  ["invite", "124rem"],
++]);
++
+ /**
+  * The per-wedding module shell — the IA replacement for the flat DashboardTabs.
+  * A left module rail (Overview / Events / Guests / Invite / Settings) plus,
+@@ -336,15 +347,17 @@ export default function ModuleShell(props: ModuleShellProps) {
+   const tasks = tasksAccessor(props.weddingId);
+   const vendors = vendorsAccessor(props.weddingId);
+   const today = createDayClock();
+-  const counts = createMemo(() =>
+-    railCounts({
++  const counts = createMemo(() => ({
++    ...railCounts({
+       tier: props.tier,
+       replies: replies()?.events ?? null,
+       tasks: tasks(),
+       vendors: vendors() ?? null,
+       now: today(),
+     }),
+-  );
++    checklist: railTasks(),
++    vendors: railVendors(),
++  }));
+   const cardReady = createMemo<boolean>(
+     (was) =>
+       was === true ||
+@@ -602,7 +615,7 @@ export default function ModuleShell(props: ModuleShellProps) {
+ 
+   return (
+     <div ref={shellEl} class="@container/shell">
+-      <div class={BESIDE_RAIL}>
++      <div class="beside-rail" style={{ "--measure": MEASURE.get(module()) ?? "108rem" }}>
+         <ModuleSidebar
+           active={module()}
+           weddingId={props.weddingId}
+@@ -617,7 +630,7 @@ export default function ModuleShell(props: ModuleShellProps) {
+ 
+         <div
+           ref={panelEl}
+-          class="has-[>h2:focus-visible]:outline-focus @container/panel relative min-w-0 flex-1 has-[>h2:focus-visible]:outline-2 has-[>h2:focus-visible]:outline-offset-2"
++          class="has-[>h2:focus-visible]:outline-focus @container/panel relative w-full min-w-0 flex-1 has-[>h2:focus-visible]:outline-2 has-[>h2:focus-visible]:outline-offset-2"
+         >
+           <h2 ref={heading} tabindex="-1" class="sr-only">
+             {moduleDef(module()).label}
+@@ -662,33 +675,11 @@ export default function ModuleShell(props: ModuleShellProps) {
+                 </Show>
+ 
+                 <Show when={module() === "events"}>
+-                  <Show when={active() === "list"}>
+-                    <EventTable
+-                      weddingId={props.weddingId}
+-                      weddingSlug={props.weddingSlug}
+-                      canManage={props.canManage}
+-                    />
+-                  </Show>
+-                  <Show when={active() === "edit" && props.canEdit}>
+-                    <EditWorkspace
+-                      weddingId={props.weddingId}
+-                      kind="events"
+-                      canManage={props.canManage}
+-                      editor={() => (
+-                        <Loading fallback={<PanelLoading />}>
+-                          <EventsEditor weddingId={props.weddingId} />
+-                        </Loading>
+-                      )}
+-                    />
+-                  </Show>
++                  <NextEvents onModule={props.onModule} />
+                 </Show>
+ 
+                 <Show when={module() === "checklist"}>
+-                  <ChecklistView
+-                    weddingId={props.weddingId}
+-                    canEdit={props.canEdit}
+-                    canManage={props.canManage}
+-                  />
++                  <NextChecklist />
+                 </Show>
+ 
+                 <Show when={module() === "run-sheet"}>
+@@ -710,12 +701,7 @@ export default function ModuleShell(props: ModuleShellProps) {
+                 </Show>
+ 
+                 <Show when={module() === "budget"}>
+-                  <BudgetView
+-                    weddingId={props.weddingId}
+-                    canEdit={props.canEdit}
+-                    canManage={props.canManage}
+-                    vendorsOpen={!isModuleLocked("vendors", props.tier)}
+-                  />
++                  <NextBudget />
+                 </Show>
+ 
+                 <Show when={module() === "vendors"}>
+@@ -727,12 +713,7 @@ export default function ModuleShell(props: ModuleShellProps) {
+                   </Show>
+                   <Loading fallback={<PanelLoading />}>
+                     <Show when={active() === "index"}>
+-                      <VendorsView
+-                        weddingId={props.weddingId}
+-                        currency={settings()?.currency ?? null}
+-                        canEdit={props.canEdit}
+-                        canManage={props.canManage}
+-                      />
++                      <NextVendors onBrowse={() => props.onSub("browse")} />
+                     </Show>
+                     <Show when={active() === "browse"}>
+                       <DirectoryBrowseView weddingId={props.weddingId} canEdit={props.canEdit} />
+diff --git a/cire/host/src/components/ModuleSidebar.tsx b/cire/host/src/components/ModuleSidebar.tsx
+index 9547711ef..5e669378e 100644
+--- a/cire/host/src/components/ModuleSidebar.tsx
++++ b/cire/host/src/components/ModuleSidebar.tsx
+@@ -123,6 +123,9 @@ const SHEET_GROUPS: readonly NavGroup[] = RAIL_GROUPS.map((group) =>
+     : group,
+ );
+ 
++const CRAMPED_PX = 1208;
++const SHORT = "(orientation: landscape) and (height < 28rem)";
++
+ /** The row a nav rail and the page beside it sit in, or the column they stack
+  *  in once the rail has gone. Its parent is the `@container/shell`. */
+ export const BESIDE_RAIL =
+@@ -798,7 +801,18 @@ export default function ModuleSidebar(props: {
+   let upgradeOpener: HTMLElement | undefined;
+   let sheetTrigger: HTMLButtonElement | undefined;
+ 
+-  const [collapsed, setCollapsed] = createSignal(readRailCollapsed());
++  const [chosen, setChosen] = createSignal<boolean | null>(readRailCollapsed() ? true : null);
++  const [cramped, setCramped] = createSignal(window.innerWidth < CRAMPED_PX);
++  const [low, setLow] = createSignal(window.innerHeight < 640);
++  const [short, setShort] = createSignal(matchMedia(SHORT).matches);
++  const fit = () => {
++    setCramped(window.innerWidth < CRAMPED_PX);
++    setShort(matchMedia(SHORT).matches);
++    setLow(window.innerHeight < 640);
++  };
++  window.addEventListener("resize", fit);
++  onCleanup(() => window.removeEventListener("resize", fit));
++  const collapsed = () => short() || (chosen() ?? cramped());
+   const [moved, setMoved] = createSignal(false);
+   const [sliding, setSliding] = createSignal(false);
+   const [cardOpen, setCardOpen] = createSignal(false);
+@@ -808,7 +822,7 @@ export default function ModuleSidebar(props: {
+   const toggleRail = () => {
+     const next = !collapsed();
+     setSliding(true);
+-    setCollapsed(next);
++    setChosen(next);
+     setMoved(true);
+     writeRailCollapsed(next);
+   };
+@@ -847,7 +861,7 @@ export default function ModuleSidebar(props: {
+   const lockedExport = (module: Module): LockedExportSpec | undefined =>
+     props.canManage ? lockedExportFor(module) : undefined;
+ 
+-  const roomOpen = () => props.active !== "overview" && !props.only;
++  const roomOpen = () => props.active !== "overview" && !props.only && !(collapsed() && low());
+ 
+   const pill = createSlidingPill(() => props.active);
+   const footerPill = createSlidingPill(() => props.active);
+@@ -1019,6 +1033,10 @@ export default function ModuleSidebar(props: {
+ 
+   const planName = () => `${TIER_LABEL[props.tier]} plan`;
+ 
++  let railEl: HTMLElement | undefined;
++  createEffect(collapsed, (is) => {
++    railEl?.parentElement?.style.setProperty("--rail-w", is ? "2.625rem" : "14rem");
++  });
+   let narrowProbe: HTMLElement | undefined;
+   onSettled(() => {
+     const el = narrowProbe;
+@@ -1040,9 +1058,10 @@ export default function ModuleSidebar(props: {
+       <div
+         data-rail=""
+         onTransitionEnd={slideEnded}
+-        class={`hidden shrink-0 flex-col [--rail-air:1.5rem] @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start ${
++        class={`short:sticky short:top-2 short:flex short:max-h-[calc(100svh-1rem)] short:self-start hidden shrink-0 flex-col [--rail-air:1.5rem] @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start ${
+           sliding() ? "transition-[width] duration-(--dur-base) ease-(--ease-in-out)" : ""
+         } ${collapsed() ? "w-10.5" : "w-52 @5xl/shell:w-56"}`}
++        ref={(el) => (railEl = el)}
+       >
+         <div class="border-border mb-2 shrink-0 border-b pb-2.5">
+           <RailTip
+@@ -1153,7 +1172,7 @@ export default function ModuleSidebar(props: {
+       <span
+         ref={narrowProbe}
+         aria-hidden="true"
+-        class="pointer-events-none invisible absolute size-px @2xl/shell:hidden"
++        class="short:hidden pointer-events-none invisible absolute size-px @2xl/shell:hidden"
+       />
+       <Show when={narrow()}>
+         <Portal>
+diff --git a/cire/host/src/components/ViewBar.tsx b/cire/host/src/components/ViewBar.tsx
+index c0a2e56ff..17d574b1b 100644
+--- a/cire/host/src/components/ViewBar.tsx
++++ b/cire/host/src/components/ViewBar.tsx
+@@ -1,5 +1,14 @@
+ import { Portal, type JSX } from "@solidjs/web";
+-import { type Accessor, createContext, createMemo, onCleanup, Show, useContext } from "solid-js";
++import {
++  type Accessor,
++  Show,
++  createContext,
++  createMemo,
++  createSignal,
++  onCleanup,
++  onSettled,
++  useContext,
++} from "solid-js";
+ 
+ /**
+  * The module shell's view bar, as a view sees it.
+@@ -101,16 +110,38 @@ interface CompactLayout {
+   known: Accessor<boolean>;
+ }
+ 
+-export function createCompact(minRem: () => number, alone: () => boolean): CompactLayout {
++export function createCompact(
++  minRem: () => number,
++  alone: () => boolean,
++  own?: Accessor<number | null>,
++): CompactLayout {
+   const bar = useViewBar();
+   if (!bar) return { compact: alone, known: () => true };
+   const compact = createMemo<boolean>((was = false) => {
+-    const width = bar.panelWidth();
++    const width = own ? own() : bar.panelWidth();
+     if (width === null) return was;
+     const min = minRem() * REM_PX;
+     return was ? width < min + REM_PX : width < min;
+   });
+-  return { compact, known: () => bar.panelWidth() !== null };
++  return { compact, known: () => (own ? own() : bar.panelWidth()) !== null };
++}
++
++export function createPane(): Accessor<boolean> {
++  const bar = useViewBar();
++  return createMemo(() => (bar?.panelWidth() ?? 0) >= 48 * REM_PX);
++}
++
++export function createWidth(): [Accessor<number | null>, (el: HTMLElement) => void] {
++  const [width, setWidth] = createSignal<number | null>(null);
++  let watched: HTMLElement | undefined;
++  onSettled(() => {
++    if (!watched) return;
++    setWidth(watched.getBoundingClientRect().width);
++    const seen = new ResizeObserver(([entry]) => entry && setWidth(entry.contentRect.width));
++    seen.observe(watched);
++    return () => seen.disconnect();
++  });
++  return [width, (el) => (watched = el)];
+ }
+ 
+ /**
+diff --git a/cire/host/src/styles/global.css b/cire/host/src/styles/global.css
+index de9513a97..9529fecf0 100644
+--- a/cire/host/src/styles/global.css
++++ b/cire/host/src/styles/global.css
+@@ -803,9 +803,94 @@
+  */
+ @utility page-frame {
+   width: 100%;
+-  max-width: var(--page-max, 100rem);
++  max-width: var(--page-max, none);
+   margin-inline: auto;
+-  padding-inline: clamp(1.25rem, 3cqi, 3.5rem);
++  padding-inline: clamp(1.25rem, 3cqi, 1.75rem);
++}
++
++@custom-variant short (@media (orientation: landscape) and (height < 28rem));
++
++@property --shell-half {
++  syntax: "<length>";
++  inherits: true;
++  initial-value: 0px;
++}
++
++@utility beside-rail {
++  --shell-half: 50cqi;
++  --rail-gap: 2rem;
++  display: flex;
++  flex-direction: column;
++  gap: 1.25rem;
++  padding-bottom: var(--foot-h);
++  @container shell (min-width: 42rem) {
++    display: grid;
++    gap: 0;
++    padding-bottom: 0;
++    align-items: start;
++    grid-template-columns:
++      minmax(calc(var(--rail-w, 13rem) + var(--rail-gap)), 1fr)
++      minmax(0, var(--measure, 100rem))
++      minmax(0, 1fr);
++  }
++  @media (orientation: landscape) and (height < 28rem) {
++    --rail-gap: 1.25rem;
++    display: grid;
++    gap: 0;
++    padding-bottom: 0;
++    align-items: start;
++    grid-template-columns: calc(2.625rem + var(--rail-gap)) minmax(0, 1fr);
++  }
++}
++
++@media (height < 40rem) {
++  .chrome-scope > main { padding-block: 1.25rem; }
++  .chrome-scope [data-rail] { --rail-air: 0.75rem; }
++}
++
++@media (orientation: landscape) and (height < 28rem) {
++  .chrome-scope { --chrome-h: 0px; }
++  .chrome-scope > header { position: relative; }
++  .chrome-scope > header > div { height: 3rem; }
++  .chrome-scope > main { padding-block: 0.75rem; }
++}
++
++@utility bench {
++  display: grid;
++  gap: 1.5rem;
++  align-items: start;
++  grid-template-columns: minmax(0, 1fr);
++  @container panel (min-width: 48rem) {
++    column-gap: 2rem;
++    grid-template-columns: minmax(0, 1fr) min(calc(var(--shell-half) - 1rem), 54%);
++  }
++  @container panel (min-width: 56rem) {
++    column-gap: 2.5rem;
++    grid-template-columns: minmax(0, 1fr) clamp(20rem, 30cqi, 32rem);
++  }
++}
++
++@media (horizontal-viewport-segments: 2) {
++  .beside-rail {
++    --crease: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
++  }
++  .bench, .overview-body {
++    @container panel (min-width: 48rem) and (max-width: 56rem) {
++      column-gap: max(2rem, var(--crease)) !important;
++      grid-template-columns: minmax(0, 1fr) calc(var(--shell-half) - max(2rem, var(--crease)) / 2) !important;
++    }
++  }
++}
++
++@utility bench-pane {
++  @container panel (min-width: 48rem) {
++    position: sticky;
++    top: calc(var(--chrome-h) + var(--bar-h, 0px) + 1.25rem);
++    max-height: calc(100svh - var(--chrome-h) - var(--bar-h, 0px) - 2.5rem);
++    overflow-y: auto;
++    overscroll-behavior: contain;
++    scrollbar-width: thin;
++  }
+ }
+ 
+ /**
+@@ -858,14 +943,31 @@
+   gap: 1rem;
+   align-items: start;
+   grid-template-columns: minmax(0, 1fr);
+-  grid-template-areas: "agenda" "side" "modules";
++  grid-template-areas: "brief" "agenda" "side" "modules";
++  @container panel (min-width: 48rem) {
++    column-gap: 2rem;
++    grid-template-columns: minmax(0, 1fr) min(calc(var(--shell-half) - 1rem), 54%);
++    grid-template-rows: auto 1fr;
++    grid-template-areas: "brief agenda" "side modules";
++  }
+   @container panel (min-width: 56rem) {
+-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
++    column-gap: 1.5rem;
++    grid-template-columns: minmax(0, 1fr) clamp(20rem, 30cqi, 26rem);
++    grid-template-rows: auto auto 1fr;
++    grid-template-areas: "brief side" "agenda side" "agenda modules";
++  }
++  @container panel (min-width: 92rem) {
++    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 26rem;
+     grid-template-rows: auto 1fr;
+-    grid-template-areas: "agenda side" "modules side";
++    grid-template-areas: "brief brief side" "agenda modules side";
+   }
+ }
+ 
++@utility overview-brief {
++  grid-area: brief;
++  align-self: stretch;
++}
++
+ @utility overview-agenda {
+   grid-area: agenda;
+ }

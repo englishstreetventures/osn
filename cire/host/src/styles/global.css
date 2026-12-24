@@ -803,9 +803,94 @@
  */
 @utility page-frame {
   width: 100%;
-  max-width: var(--page-max, 100rem);
+  max-width: var(--page-max, none);
   margin-inline: auto;
-  padding-inline: clamp(1.25rem, 3cqi, 3.5rem);
+  padding-inline: clamp(1.25rem, 3cqi, 1.75rem);
+}
+
+@custom-variant short (@media (orientation: landscape) and (height < 28rem));
+
+@property --shell-half {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@utility beside-rail {
+  --shell-half: 50cqi;
+  --rail-gap: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding-bottom: var(--foot-h);
+  @container shell (min-width: 42rem) {
+    display: grid;
+    gap: 0;
+    padding-bottom: 0;
+    align-items: start;
+    grid-template-columns:
+      minmax(calc(var(--rail-w, 13rem) + var(--rail-gap)), 1fr)
+      minmax(0, var(--measure, 100rem))
+      minmax(0, 1fr);
+  }
+  @media (orientation: landscape) and (height < 28rem) {
+    --rail-gap: 1.25rem;
+    display: grid;
+    gap: 0;
+    padding-bottom: 0;
+    align-items: start;
+    grid-template-columns: calc(2.625rem + var(--rail-gap)) minmax(0, 1fr);
+  }
+}
+
+@media (height < 40rem) {
+  .chrome-scope > main { padding-block: 1.25rem; }
+  .chrome-scope [data-rail] { --rail-air: 0.75rem; }
+}
+
+@media (orientation: landscape) and (height < 28rem) {
+  .chrome-scope { --chrome-h: 0px; }
+  .chrome-scope > header { position: relative; }
+  .chrome-scope > header > div { height: 3rem; }
+  .chrome-scope > main { padding-block: 0.75rem; }
+}
+
+@utility bench {
+  display: grid;
+  gap: 1.5rem;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  @container panel (min-width: 48rem) {
+    column-gap: 2rem;
+    grid-template-columns: minmax(0, 1fr) min(calc(var(--shell-half) - 1rem), 54%);
+  }
+  @container panel (min-width: 56rem) {
+    column-gap: 2.5rem;
+    grid-template-columns: minmax(0, 1fr) clamp(20rem, 30cqi, 32rem);
+  }
+}
+
+@media (horizontal-viewport-segments: 2) {
+  .beside-rail {
+    --crease: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
+  }
+  .bench, .overview-body {
+    @container panel (min-width: 48rem) and (max-width: 56rem) {
+      column-gap: max(2rem, var(--crease)) !important;
+      grid-template-columns: minmax(0, 1fr) calc(var(--shell-half) - max(2rem, var(--crease)) / 2) !important;
+    }
+  }
+}
+
+@utility bench-pane {
+  @container panel (min-width: 48rem) {
+    position: sticky;
+    top: calc(var(--chrome-h) + var(--bar-h, 0px) + 1.25rem);
+    max-height: calc(100svh - var(--chrome-h) - var(--bar-h, 0px) - 2.5rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
 }
 
 /**
@@ -858,12 +943,29 @@
   gap: 1rem;
   align-items: start;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "agenda" "side" "modules";
-  @container panel (min-width: 56rem) {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-areas: "brief" "agenda" "side" "modules";
+  @container panel (min-width: 48rem) {
+    column-gap: 2rem;
+    grid-template-columns: minmax(0, 1fr) min(calc(var(--shell-half) - 1rem), 54%);
     grid-template-rows: auto 1fr;
-    grid-template-areas: "agenda side" "modules side";
+    grid-template-areas: "brief agenda" "side modules";
   }
+  @container panel (min-width: 56rem) {
+    column-gap: 1.5rem;
+    grid-template-columns: minmax(0, 1fr) clamp(20rem, 30cqi, 26rem);
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas: "brief side" "agenda side" "agenda modules";
+  }
+  @container panel (min-width: 92rem) {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 26rem;
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "brief brief side" "agenda modules side";
+  }
+}
+
+@utility overview-brief {
+  grid-area: brief;
+  align-self: stretch;
 }
 
 @utility overview-agenda {

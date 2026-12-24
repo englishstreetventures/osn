@@ -1,5 +1,14 @@
 import { Portal, type JSX } from "@solidjs/web";
-import { type Accessor, createContext, createMemo, onCleanup, Show, useContext } from "solid-js";
+import {
+  type Accessor,
+  Show,
+  createContext,
+  createMemo,
+  createSignal,
+  onCleanup,
+  onSettled,
+  useContext,
+} from "solid-js";
 
 /**
  * The module shell's view bar, as a view sees it.
@@ -101,16 +110,38 @@ interface CompactLayout {
   known: Accessor<boolean>;
 }
 
-export function createCompact(minRem: () => number, alone: () => boolean): CompactLayout {
+export function createCompact(
+  minRem: () => number,
+  alone: () => boolean,
+  own?: Accessor<number | null>,
+): CompactLayout {
   const bar = useViewBar();
   if (!bar) return { compact: alone, known: () => true };
   const compact = createMemo<boolean>((was = false) => {
-    const width = bar.panelWidth();
+    const width = own ? own() : bar.panelWidth();
     if (width === null) return was;
     const min = minRem() * REM_PX;
     return was ? width < min + REM_PX : width < min;
   });
-  return { compact, known: () => bar.panelWidth() !== null };
+  return { compact, known: () => (own ? own() : bar.panelWidth()) !== null };
+}
+
+export function createPane(): Accessor<boolean> {
+  const bar = useViewBar();
+  return createMemo(() => (bar?.panelWidth() ?? 0) >= 48 * REM_PX);
+}
+
+export function createWidth(): [Accessor<number | null>, (el: HTMLElement) => void] {
+  const [width, setWidth] = createSignal<number | null>(null);
+  let watched: HTMLElement | undefined;
+  onSettled(() => {
+    if (!watched) return;
+    setWidth(watched.getBoundingClientRect().width);
+    const seen = new ResizeObserver(([entry]) => entry && setWidth(entry.contentRect.width));
+    seen.observe(watched);
+    return () => seen.disconnect();
+  });
+  return [width, (el) => (watched = el)];
 }
 
 /**

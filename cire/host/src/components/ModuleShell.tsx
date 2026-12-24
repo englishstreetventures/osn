@@ -16,6 +16,11 @@ import {
   untrack,
 } from "solid-js";
 
+import NextBudget from "../../proto/next/Budget";
+import NextChecklist from "../../proto/next/Checklist";
+import NextEvents from "../../proto/next/Events";
+import { railTasks, railVendors } from "../../proto/next/state";
+import NextVendors from "../../proto/next/Vendors";
 import { isAuthExpired, redirectToLogin } from "../lib/api";
 import {
   DEFAULT_MODULE,
@@ -76,7 +81,7 @@ import {
   UsersRound,
 } from "./icons";
 import InviteMessageLinks, { type InviteMessagePlace } from "./InviteMessageLinks";
-import ModuleSidebar, { BESIDE_RAIL } from "./ModuleSidebar";
+import ModuleSidebar from "./ModuleSidebar";
 import Overview from "./Overview";
 import PanelLoading from "./PanelLoading";
 import RemintPanel from "./RemintPanel";
@@ -201,10 +206,7 @@ interface SubDef {
 interface ModuleSubTabs extends Partial<Record<Module, SubDef[]>> {}
 
 const MODULE_SUB_TABS: ModuleSubTabs = {
-  events: [
-    { id: "list", label: "List", icon: List },
-    { id: "edit", label: "Edit", icon: PencilLine, edit: true },
-  ],
+  events: [{ id: "list", label: "List", icon: List }],
   vendors: [
     { id: "index", label: "My vendors", icon: BriefcaseBusiness },
     { id: "browse", label: "Browse", icon: Compass },
@@ -253,6 +255,15 @@ const INVITE_MESSAGE_ROUTES = {
 
 const tabId = (module: Module, sub: string) => `subtab-${module}-${sub}`;
 const panelId = (module: Module) => `subpanel-${module}`;
+
+const MEASURE = new Map<Module, string>([
+  ["settings", "60rem"],
+  ["checklist", "100rem"],
+  ["run-sheet", "76rem"],
+  ["events", "100rem"],
+  ["seating", "none"],
+  ["invite", "124rem"],
+]);
 
 /**
  * The per-wedding module shell — the IA replacement for the flat DashboardTabs.
@@ -336,15 +347,17 @@ export default function ModuleShell(props: ModuleShellProps) {
   const tasks = tasksAccessor(props.weddingId);
   const vendors = vendorsAccessor(props.weddingId);
   const today = createDayClock();
-  const counts = createMemo(() =>
-    railCounts({
+  const counts = createMemo(() => ({
+    ...railCounts({
       tier: props.tier,
       replies: replies()?.events ?? null,
       tasks: tasks(),
       vendors: vendors() ?? null,
       now: today(),
     }),
-  );
+    checklist: railTasks(),
+    vendors: railVendors(),
+  }));
   const cardReady = createMemo<boolean>(
     (was) =>
       was === true ||
@@ -602,7 +615,7 @@ export default function ModuleShell(props: ModuleShellProps) {
 
   return (
     <div ref={shellEl} class="@container/shell">
-      <div class={BESIDE_RAIL}>
+      <div class="beside-rail" style={{ "--measure": MEASURE.get(module()) ?? "108rem" }}>
         <ModuleSidebar
           active={module()}
           weddingId={props.weddingId}
@@ -617,7 +630,7 @@ export default function ModuleShell(props: ModuleShellProps) {
 
         <div
           ref={panelEl}
-          class="has-[>h2:focus-visible]:outline-focus @container/panel relative min-w-0 flex-1 has-[>h2:focus-visible]:outline-2 has-[>h2:focus-visible]:outline-offset-2"
+          class="has-[>h2:focus-visible]:outline-focus @container/panel relative w-full min-w-0 flex-1 has-[>h2:focus-visible]:outline-2 has-[>h2:focus-visible]:outline-offset-2"
         >
           <h2 ref={heading} tabindex="-1" class="sr-only">
             {moduleDef(module()).label}
@@ -662,33 +675,11 @@ export default function ModuleShell(props: ModuleShellProps) {
                 </Show>
 
                 <Show when={module() === "events"}>
-                  <Show when={active() === "list"}>
-                    <EventTable
-                      weddingId={props.weddingId}
-                      weddingSlug={props.weddingSlug}
-                      canManage={props.canManage}
-                    />
-                  </Show>
-                  <Show when={active() === "edit" && props.canEdit}>
-                    <EditWorkspace
-                      weddingId={props.weddingId}
-                      kind="events"
-                      canManage={props.canManage}
-                      editor={() => (
-                        <Loading fallback={<PanelLoading />}>
-                          <EventsEditor weddingId={props.weddingId} />
-                        </Loading>
-                      )}
-                    />
-                  </Show>
+                  <NextEvents onModule={props.onModule} />
                 </Show>
 
                 <Show when={module() === "checklist"}>
-                  <ChecklistView
-                    weddingId={props.weddingId}
-                    canEdit={props.canEdit}
-                    canManage={props.canManage}
-                  />
+                  <NextChecklist />
                 </Show>
 
                 <Show when={module() === "run-sheet"}>
@@ -710,12 +701,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                 </Show>
 
                 <Show when={module() === "budget"}>
-                  <BudgetView
-                    weddingId={props.weddingId}
-                    canEdit={props.canEdit}
-                    canManage={props.canManage}
-                    vendorsOpen={!isModuleLocked("vendors", props.tier)}
-                  />
+                  <NextBudget />
                 </Show>
 
                 <Show when={module() === "vendors"}>
@@ -727,12 +713,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                   </Show>
                   <Loading fallback={<PanelLoading />}>
                     <Show when={active() === "index"}>
-                      <VendorsView
-                        weddingId={props.weddingId}
-                        currency={settings()?.currency ?? null}
-                        canEdit={props.canEdit}
-                        canManage={props.canManage}
-                      />
+                      <NextVendors onBrowse={() => props.onSub("browse")} />
                     </Show>
                     <Show when={active() === "browse"}>
                       <DirectoryBrowseView weddingId={props.weddingId} canEdit={props.canEdit} />

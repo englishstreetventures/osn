@@ -1,0 +1,26 @@
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { globSync } from "node:fs";
+import { extname, join } from "node:path";
+const { chromium } = await import(join(process.cwd(), globSync("../../node_modules/.bun/playwright@*/node_modules/playwright/index.mjs")[0]));
+const T = { ".html": "text/html", ".js": "text/javascript" };
+const s = createServer(async (q, r) => { const p = new URL(q.url, "http://x").pathname; try { const b = await readFile(join("proto/site-out", p === "/" ? "index.html" : p)); r.writeHead(200, { "content-type": T[extname(p) || ".html"] }).end(b); } catch { r.writeHead(404).end(); } }).listen(0);
+await new Promise((f) => s.once("listening", f));
+const b = await chromium.launch(), url = `http://localhost:${s.address().port}/`;
+const errs = [];
+const open = async (w, h) => { const p = await b.newPage({ viewport: { width: w, height: h } }); p.on("pageerror", (e) => errs.push(e.message)); await p.goto(url); await p.waitForTimeout(1500); return p; };
+const press = (p, n) => p.locator("header").getByRole("button", { name: n, exact: true }).click();
+const p = await open(1280, 800), next = p.frameLocator('iframe[src^="next"]'), today = p.frameLocator('iframe[src^="today"]');
+await p.screenshot({ path: "proto/shots/site-next.png" });
+await next.getByRole("button", { name: /Mark Deposit for String quartet paid/ }).click();
+await press(p, "Today"); await p.waitForTimeout(1500);
+console.log("today shows old headline:", await today.getByText("Spent so far").isVisible());
+await p.screenshot({ path: "proto/shots/site-today.png" });
+await press(p, "New"); console.log("new kept its change:", await next.getByText("A$12,670").isVisible());
+for (const [tab, text] of [["Checklist", "Next 30 days"], ["Vendors", "Still to book"], ["Events", "Still to fill in"]]) { await press(p, tab); await p.waitForTimeout(400); console.log(tab, await next.getByText(text).first().isVisible()); }
+await next.getByRole("button", { name: "Budget", exact: true }).first().click().catch(() => next.getByRole("link", { name: "Budget" }).first().click());
+await p.waitForTimeout(400); console.log("tab follows the app:", await p.locator("#page [aria-pressed=true]").textContent());
+await press(p, "Phone"); await press(p, "Dark"); await p.waitForTimeout(700); await p.screenshot({ path: "proto/shots/site-phone-dark.png" });
+const m = await open(390, 844); console.log("phone over:", await m.evaluate(() => document.documentElement.scrollWidth - innerWidth)); await m.screenshot({ path: "proto/shots/site-mobile.png" });
+console.log("errors:", errs.length, errs.slice(0, 3).join(" | "));
+await b.close(); s.close();

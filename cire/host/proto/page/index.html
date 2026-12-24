@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cire host planning pages</title>
+<meta name="claude:search" content="Clickable prototype of the cire host Budget, Checklist, Vendors and Events pages, today beside new">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600&display=swap">
+<style>
+:root{--ink:#1c2a1f;--soft:#55614f;--ground:#f6f3ec;--line:#cfc8b8;--edge:#8a8b78;--on:#23402c;--on-ink:#f6f3ec;--stage:#d9d3c5}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--ink:#ece6d8;--soft:#a9ae9d;--ground:#161c17;--line:#343c34;--edge:#6e786c;--on:#d8c08a;--on-ink:#161c17;--stage:#0c100d}}
+:root[data-theme=dark]{--ink:#ece6d8;--soft:#a9ae9d;--ground:#161c17;--line:#343c34;--edge:#6e786c;--on:#d8c08a;--on-ink:#161c17;--stage:#0c100d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font:400 .9375rem/1.45 "Schibsted Grotesk",system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem 1.25rem;padding:.75rem 1.25rem}
+h1{font-size:1rem;font-weight:600;margin:0 auto 0 0}
+.set{display:inline-flex;border:1px solid var(--edge);border-radius:.5rem;overflow:clip}
+button{font:inherit;font-weight:500;color:var(--ink);background:none;border:0;padding:.4rem .85rem;min-height:2.25rem;cursor:pointer}
+button+button{border-left:1px solid var(--line)}
+button[aria-pressed=true]{background:var(--on);color:var(--on-ink)}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:-4px}
+button[aria-pressed=true]:focus-visible{outline-color:var(--on-ink)}
+#stage{background:var(--stage);border-block:1px solid var(--line);display:flex;justify-content:center;overflow:clip}
+#box{position:relative;overflow:clip}
+iframe{position:absolute;inset:0 auto auto 0;border:0;transform-origin:0 0;visibility:hidden;background:var(--stage)}
+iframe.live{visibility:visible}
+#notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:1.5rem 3rem;padding:1.5rem 1.25rem 3rem;max-width:75rem}
+h2{font-size:.9375rem;font-weight:600;margin:0 0 .4rem}
+ul{margin:0;padding-left:1.1rem}
+li{margin:.3rem 0;max-width:62ch}
+p{margin:0;color:var(--soft);max-width:62ch}
+@media (max-width:40rem){header{padding:.6rem .75rem}h1{width:100%}#size{display:none}button{padding:.4rem .6rem}#notes{padding-inline:.75rem}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Cire host planning pages</h1>
+  <div class="set" id="page" role="group" aria-label="Page">
+    <button data-v="budget">Budget</button><button data-v="checklist">Checklist</button><button data-v="vendors">Vendors</button><button data-v="events">Events</button>
+  </div>
+  <div class="set" id="which" role="group" aria-label="Version">
+    <button data-v="today">Today</button><button data-v="next">New</button>
+  </div>
+  <div class="set" id="size" role="group" aria-label="Screen">
+    <button data-v="desktop">Desktop</button><button data-v="phone">Phone</button>
+  </div>
+  <div class="set" id="theme" role="group" aria-label="Colours">
+    <button data-v="light">Light</button><button data-v="dark">Dark</button>
+  </div>
+</header>
+<main>
+  <div id="stage"><div id="box"></div></div>
+  <div id="notes">
+    <section><h2>What changed</h2><ul id="changed"></ul></section>
+    <section><h2>For you to decide</h2><ul id="decide"></ul></section>
+    <section><h2>What is real here</h2><p>These are the app's own components on a made-up wedding. Changes last until you reload. In the new version only these four pages are built: Browse, Enquiries, spreadsheet import, the starter checklist and directory listing are as they are today or say so when pressed.</p></section>
+  </div>
+</main>
+<script>
+const NOTES={
+budget:{changed:["“Spent so far” counted estimates as spent: A$66,432. It is now Paid A$12,270, Agreed A$35,112 and Estimated A$19,050.","Payments due sit in one list across every item, late ones first, each with Mark paid.","Each item shows one figure and says whether it is an estimate, a quote or final. Open it for the rest.","One Add item button replaces the form that was always open."],
+decide:["Does a quote count as Agreed, as here, or only once the vendor is booked?","Items follow the service order, so the drag handles are gone. Does anyone use them?"]},
+checklist:{changed:["It opens on Overdue and the next 30 days. Later months and done tasks are folded, with their tasks named on the fold.","Late tasks say how late they are.","Real months replace “6 months out”.","Filter by person, with a count for each.","The side panel shows how much falls in each month up to the wedding."],
+decide:["A ticked task stays in place, struck through, until you come back to the page. Or should it move to Done at once?","Tasks with no date whose usual time has passed get their own group. Is “No date yet” the right name?"]},
+vendors:{changed:["Grouped by service, so the page answers “do we have a florist yet?”","Quotes for one service sit side by side, each set against your estimate.","Services in your budget with no vendor are listed as still to book.","Booking a vendor offers to put the quote in the budget and tick the task.","The menu count is now services to book, not vendors on the list."],
+decide:["Should booking update the budget and the task by itself, or ask, as here?","Status is now a field inside the vendor, not a control on every row. Is that one press too far?"]},
+events:{changed:["List and Edit are one page. Press an event to edit it beside the list.","Each event shows its replies, and links to its replies, run sheet and seating.","Missing details are listed, and each one opens the right field.","Events are grouped by day."],
+decide:["Today event edits wait for a reviewed save. Here Save applies at once. Which changes should still be reviewed first?","Events sort by time, so they can't be reordered by hand."]}};
+const WIDE="All four use the wide two-pane layout from the earlier prototype, which you have not approved yet.";
+const $=(s)=>document.getElementById(s);
+const small=matchMedia("(max-width:40rem)");
+const dark=()=>(document.documentElement.dataset.theme||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light"))==="dark";
+const s={page:"budget",which:"next",size:"desktop",theme:dark()?"dark":"light"};
+const frames={};
+function frame(which){
+  if(frames[which])return frames[which];
+  const f=document.createElement("iframe");
+  f.title=which==="next"?"New version":"Today's version";
+  f.src=`${which}/index.html#${s.page}--${s.theme}`;
+  f.addEventListener("load",()=>send(which));
+  $("box").append(f);
+  return frames[which]=f;
+}
+function send(which){frames[which].contentWindow.postMessage({go:s.page,theme:s.theme},"*")}
+function fit(){
+  const room=$("stage").clientWidth,phone=small.matches||s.size==="phone";
+  const w=phone?Math.min(390,room):Math.max(1440,room),k=phone?1:Math.min(1,room/w);
+  const h=phone?Math.min(844,Math.max(560,innerHeight-90)):Math.max(520,innerHeight-90);
+  $("box").style.cssText=`width:${w*k}px;height:${h}px`;
+  for(const f of Object.values(frames))f.style.cssText=`width:${w}px;height:${h/k}px;transform:scale(${k})`;
+}
+function show(tell=true){
+  const live=frame(s.which);
+  for(const f of Object.values(frames)){f.classList.toggle("live",f===live);f.inert=f!==live}
+  for(const g of ["page","which","size","theme"])for(const b of $(g).children)b.setAttribute("aria-pressed",String(b.dataset.v===s[g]));
+  const n=NOTES[s.page];
+  $("changed").replaceChildren(...n.changed.map(li));
+  $("decide").replaceChildren(...[...n.decide,WIDE].map(li));
+  fit();
+  if(tell)for(const k of Object.keys(frames))send(k);
+}
+function li(t){const e=document.createElement("li");e.textContent=t;return e}
+document.querySelector("header").addEventListener("click",(e)=>{
+  const b=e.target.closest("button");if(!b)return;
+  s[b.parentElement.id]=b.dataset.v;show();
+});
+addEventListener("message",(e)=>{
+  if(e.source!==frames[s.which]?.contentWindow||!NOTES[e.data?.module])return;
+  s.page=e.data.module;show(false);
+});
+addEventListener("resize",fit);
+show();
+</script>
+</body>
+</html>
