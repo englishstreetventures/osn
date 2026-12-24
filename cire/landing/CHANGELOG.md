@@ -1,5 +1,14 @@
 # @cire/landing
 
+## 0.5.1
+
+### Patch Changes
+
+- 0b26b91: Name Cloudflare's bot-check cookie, `cf_clearance`, on the privacy overview and in the hosts', guests' and vendors' notices. The hosts' and vendors' notices say the check runs on their portal too, and that some cookies are there to keep out automated programs.
+- 0b26b91: Serve the marketing site's photograph as 4:5 files, the shape the page shows, and tell the browser the width it is drawn at. A wide 1x screen fetches a 480-pixel file of 32 kB, and phones and 2x screens fetch files of 76 kB or less. The photograph's text alternative describes the picture, and its credit reads on a solid ground.
+- Updated dependencies [0b26b91]
+  - @cire/ui@0.13.1
+
 ## 0.5.0
 
 ### Minor Changes
