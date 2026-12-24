@@ -250,9 +250,9 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | shared 238613 B; largest frame 14375 B | shared 238213 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
-| cire/host | static | 800406 B | 800406 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, and setting a wedding up — see below, and the budgets file for what came between)* |
-| cire/vendor | static | 220171 B | 220171 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency, the sign-out request that outlives its page and the details a couple sends with an enquiry — see below, and the budgets file for what came between)* |
-| cire/landing | static | 75458 B | 75458 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks, `main`'s own changes since and the enquiry details' classes — see below, and the budgets file for what came between)* |
+| cire/host | static | 754077 B | 754077 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, and setting a wedding up — see below, and the budgets file for what came between)* |
+| cire/vendor | static | 220269 B | 220269 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency, the sign-out request that outlives its page and the details a couple sends with an enquiry — see below, and the budgets file for what came between)* |
+| cire/landing | static | 75550 B | 75550 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks, `main`'s own changes since and the enquiry details' classes — see below, and the budgets file for what came between)* |
 | musubi/landing | static | 35328 B | 35328 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
 | pulse/landing | static | 38452 B | 38452 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
 
@@ -1328,16 +1328,18 @@ With the agent tools ([[cire-agent-tools]]) merged in, the total is 720092 B acr
 ### Setting a wedding up
 
 Setup and the wave that ends it ([[cire-organiser#Setup]],
-englishstreetventures/osn#1306) add 80330 B to `cire/host` where each shared module
-keeps a file of its own, from 720076 B to 800406 B across 166 files; what joining
-those files saves is below. Nearly all of it is in chunks a visit loads only when it
-needs them:
+englishstreetventures/osn#1306) add 34001 B to `cire/host`, from 720076 B on `main`
+to 754077 B across 51 files, with what the portal always loads joined into two files
+(below). Nearly all of setup's own code is in chunks a visit loads only when it needs
+them:
 
 | Chunk | Size | Loads |
 |---|---:|---|
 | `Setup.js` and `Setup.css` | 46933 B | On setup, or ahead of it ([[cire-organiser#Setup]]) |
 | `CurrencySelect` | 10212 B | With setup, and with an owner's Settings › Profile: the country and currency lists and the fields over them |
-| `gilded` | +2744 B | On setup's last pages, and with the invite preview |
+| `gilded` | 6632 B | On setup's last pages, and with the invite preview |
+| `shader-parts` | 1998 B | With `gilded` or `cloth`: what the two share |
+| `cloth` | 2737 B | On setup's last pages only |
 
 What setup adds to a returning host's first load is the part that decides when it
 opens, the link back into it, the answers a payment comes back with, and Settings'
@@ -1347,10 +1349,10 @@ No dependency comes with it.
 **What the portal always loads is two files.** `portalChunks`
 (`cire/host/src/lib/portal-chunk.ts`) puts in `both` what the sign-in page loads too,
 and in `portal` the rest, so gzip works over whole files instead of over a hundred
-small ones. The first load of `/` is 386129 B, against 394699 B on `main`, and of
-`/login/` 89606 B; the total is 752425 B across 49 files. In return, a change to any
-module in `portal` makes a returning host fetch all of it again. `both` is filled
-first: with one group, the sign-in page would load the whole portal.
+small ones. The first load of `/` is 386372 B, against 394699 B on `main`, and of
+`/login/` 89661 B. In return, a change to any module in `portal` makes a returning
+host fetch all of it again. `both` is filled first: with one group, the sign-in page
+would load the whole portal.
 
 *Measured 2026-12-24 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd cire/host
 build`, then `bun scripts/guard-first-load.ts --all`, on `feat/cire-main-setup`.*
@@ -1363,7 +1365,7 @@ preload loads each with its chunk. A new lazy view that imports a stylesheet of 
 own needs its name in that list.
 
 `cire/vendor` and `cire/landing` scan `@cire/ui`, so the `Combobox`'s classes reach
-their stylesheets, though neither draws it: 104 B and 90 B.
+their stylesheets, though neither draws it: 202 B and 182 B.
 
 *Measured 2026-12-24 — `rm -rf <app>/dist && CLAUDECODE= bun run --cwd <app>
 build`, which ends with the guard's own total line, then `bun
