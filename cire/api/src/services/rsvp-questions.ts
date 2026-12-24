@@ -13,6 +13,7 @@ import {
   MAX_QUESTIONS_PER_EVENT,
 } from "@cire/dietary";
 import { rowsChanged } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import {
   and,
   asc,
@@ -94,7 +95,7 @@ interface QuestionRow {
   prompt: string;
   sortOrder: number;
   rev: number;
-  retiredAt: Date | null;
+  retiredAt: Temporal.Instant | null;
 }
 
 interface OptionRow {
@@ -102,7 +103,7 @@ interface OptionRow {
   questionId: string;
   label: string;
   sortOrder: number;
-  retiredAt: Date | null;
+  retiredAt: Temporal.Instant | null;
 }
 
 interface CountRow {
@@ -321,7 +322,12 @@ const refuse = <E>(
 ): Effect.Effect<never, E> =>
   Effect.sync(() => metricRsvpQuestionRefused(reason)).pipe(Effect.andThen(Effect.fail(error)));
 
-const bumpRev = (db: Db, input: { weddingId: string; questionId: string }, now: Date, guard: SQL) =>
+const bumpRev = (
+  db: Db,
+  input: { weddingId: string; questionId: string },
+  now: Temporal.Instant,
+  guard: SQL,
+) =>
   db
     .update(rsvpQuestions)
     .set({ rev: sql`${rsvpQuestions.rev} + 1`, updatedAt: now })
@@ -375,7 +381,7 @@ export const rsvpQuestionsService = {
       const db = yield* DbService;
       const { weddingId, eventId } = input;
       const id = `rq_${crypto.randomUUID()}`;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const peers = alias(rsvpQuestions, "rq_peers");
       const live = alias(rsvpQuestions, "rq_live");
       const statements: Parameters<typeof commitBatchResults>[1] = [
@@ -491,7 +497,7 @@ export const rsvpQuestionsService = {
           .set({
             prompt: input.prompt,
             rev: sql`${rsvpQuestions.rev} + 1`,
-            updatedAt: new Date(),
+            updatedAt: Temporal.Now.instant(),
           })
           .where(
             and(
@@ -530,7 +536,7 @@ export const rsvpQuestionsService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const { weddingId, questionId, retired } = input;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const live = alias(rsvpQuestions, "rq_live");
       const { results, question } = yield* writeThenRead(db, weddingId, questionId, [
         db
@@ -630,7 +636,7 @@ export const rsvpQuestionsService = {
       const moved = yield* dbQuery(() =>
         db
           .update(rsvpQuestions)
-          .set({ sortOrder: place, updatedAt: new Date() })
+          .set({ sortOrder: place, updatedAt: Temporal.Now.instant() })
           .where(
             and(
               ofEvent(input.weddingId, input.eventId),
@@ -663,7 +669,7 @@ export const rsvpQuestionsService = {
       const db = yield* DbService;
       const { weddingId, questionId } = input;
       const id = `rqo_${crypto.randomUUID()}`;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const peers = alias(rsvpQuestionOptions, "rq_option_peers");
       const { results, question } = yield* writeThenRead(db, weddingId, questionId, [
         db
@@ -735,7 +741,7 @@ export const rsvpQuestionsService = {
         and(ne(label, input.label), unanswered(db, questionId, optionId)),
       );
       const { results, question } = yield* writeThenRead(db, weddingId, questionId, [
-        bumpRev(db, input, new Date(), editable),
+        bumpRev(db, input, Temporal.Now.instant(), editable),
         db
           .update(rsvpQuestionOptions)
           .set({ label: input.label })
@@ -778,7 +784,7 @@ export const rsvpQuestionsService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const { weddingId, questionId, optionId, retired } = input;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const changes = optionOf(db, weddingId, questionId, optionId, ({ retiredAt }) =>
         retired
           ? isNull(retiredAt)
@@ -827,7 +833,7 @@ export const rsvpQuestionsService = {
         unanswered(db, questionId, optionId),
       );
       const { results, question } = yield* writeThenRead(db, weddingId, questionId, [
-        bumpRev(db, input, new Date(), removable),
+        bumpRev(db, input, Temporal.Now.instant(), removable),
         db
           .delete(rsvpQuestionOptions)
           .where(

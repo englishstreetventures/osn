@@ -27,6 +27,16 @@ export const RemintBody = Schema.Struct({
 });
 export type RemintBody = Schema.Schema.Type<typeof RemintBody>;
 
+/**
+ * Body for `POST /api/organiser/weddings/:weddingId/families/:familyId/mark-shared`:
+ * the claim code in the message that was copied. The mark says that this code
+ * was sent, so it is refused once the household has another.
+ */
+export const MarkSharedBody = Schema.Struct({
+  publicId: Schema.String.check(Schema.isMaxLength(200)),
+});
+export type MarkSharedBody = Schema.Schema.Type<typeof MarkSharedBody>;
+
 const MAX_CONFIRM_SLUG = 200;
 
 /**

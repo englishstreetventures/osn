@@ -7,6 +7,8 @@ import { metricFamilyCodeShared } from "../metrics";
 
 class FamilyNotInWedding extends Data.TaggedError("FamilyNotInWedding") {}
 
+class CodeReplaced extends Data.TaggedError("CodeReplaced") {}
+
 class MarkSharedWriteError extends Data.TaggedError("MarkSharedWriteError")<{
   reason: string;
 }> {}
@@ -18,10 +20,20 @@ interface MarkSharedResult {
 }
 
 export const markSharedService = {
+  /**
+   * Record that `publicId`, the code the caller copied, went to `familyId`.
+   * Fails `FamilyNotInWedding` when `weddingId` has no such family, and
+   * `CodeReplaced`, marking nothing, when the family has another code by now.
+   */
   markShared(
     weddingId: string,
     familyId: string,
-  ): Effect.Effect<MarkSharedResult, FamilyNotInWedding | MarkSharedWriteError, DbService> {
+    publicId: string,
+  ): Effect.Effect<
+    MarkSharedResult,
+    FamilyNotInWedding | CodeReplaced | MarkSharedWriteError,
+    DbService
+  > {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
@@ -37,14 +49,15 @@ export const markSharedService = {
       }
 
       const sharedAt = new Date();
-      yield* Effect.tryPromise({
+      const marked = yield* Effect.tryPromise({
         try: () =>
           Promise.resolve(
             db
               .update(families)
               .set({ codeSharedAt: sharedAt, updatedAt: sharedAt })
-              .where(eq(families.id, familyId))
-              .run(),
+              .where(and(eq(families.id, familyId), eq(families.publicId, publicId)))
+              .returning({ id: families.id })
+              .all(),
           ),
         catch: (cause) => new MarkSharedWriteError({ reason: String(cause) }),
       }).pipe(
@@ -53,6 +66,7 @@ export const markSharedService = {
         ),
       );
 
+      if (marked.length === 0) return yield* Effect.fail(new CodeReplaced());
       return { familyId, codeSharedAt: sharedAt.getTime() };
     }).pipe(
       Effect.tap(() => Effect.sync(() => metricFamilyCodeShared("ok"))),

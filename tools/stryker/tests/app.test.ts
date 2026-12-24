@@ -7,7 +7,12 @@ import { app, type MutationContext } from "../src/app.ts";
 const ROOT = "/repo";
 
 function harness(
-  options: { cwd?: string; config?: boolean; git?: Record<string, string | undefined> } = {},
+  options: {
+    cwd?: string;
+    config?: boolean;
+    git?: Record<string, string | undefined>;
+    turn?: boolean;
+  } = {},
 ) {
   const out = { stdout: "", stderr: "" };
   const spawned: { cmd: readonly string[]; cwd: string }[] = [];
@@ -19,6 +24,8 @@ function harness(
     },
     cwd: options.cwd ?? "/repo/cire/host",
     repoRoot: ROOT,
+    args: [],
+    turn: options.turn ?? true,
     exists: (path) => (options.config ?? true) && path.endsWith("/stryker/config.mjs"),
     git: (args) => options.git?.[args[0] ?? ""],
     spawn: async (cmd, cwd) => {
@@ -26,7 +33,15 @@ function harness(
       return 3;
     },
   };
-  return { context, out, spawned, go: (argv: string[]) => run(app, argv, context) };
+  return {
+    context,
+    out,
+    spawned,
+    go: async (argv: string[]) => {
+      const own = { ...context, args: argv };
+      await run(app, argv, own);
+    },
+  };
 }
 
 const STRYKER = ["/repo/node_modules/.bin/stryker", "run", "cire/host/stryker/config.mjs"];
@@ -119,4 +134,34 @@ test("refuses a cire package with no stryker/config.mjs", async () => {
   await h.go([]);
   expect(h.spawned).toEqual([]);
   expect(h.out.stderr).toContain("run from a cire package");
+});
+
+const QUEUED = [
+  "bash",
+  "/repo/scripts/heavy.sh",
+  "--low",
+  "env",
+  "OSN_MUTATION_TURN=1",
+  "bun",
+  "/repo/tools/stryker/src/cli.ts",
+];
+
+test("S1: outside a turn it queues itself, with its own arguments, instead of starting Stryker", async () => {
+  const h = harness({ turn: false });
+  const args = ["--mutate", "src/a.ts:1-4", "--concurrency", "2", "--", "--logLevel", "debug"];
+  await h.go(args);
+  expect(h.spawned).toEqual([{ cmd: [...QUEUED, ...args], cwd: "/repo/cire/host" }]);
+  expect(h.context.process.exitCode).toBe(3);
+});
+
+test("S3: a run with nothing to mutate never queues, and a changed one leaves its lines to its turn", async () => {
+  const none = harness({ turn: false, git: { "merge-base": "abc\n", diff: "", "ls-files": "" } });
+  await none.go(["--changed"]);
+  expect(none.spawned).toEqual([]);
+  const some = harness({
+    turn: false,
+    git: { "merge-base": "abc\n", diff: "", "ls-files": "cire/host/src/new.ts\n" },
+  });
+  await some.go(["--changed"]);
+  expect(some.spawned[0]?.cmd).toEqual([...QUEUED, "--changed"]);
 });

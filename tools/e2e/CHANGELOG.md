@@ -1,5 +1,94 @@
 # @tools/e2e
 
+## 0.3.40
+
+### Patch Changes
+
+- 6eb5f73: Refreshing the host portal while signed in no longer flashes "Checking session…" and "Loading weddings…". The portal asks for the session and the weddings at the same time, so it also opens sooner. A load that takes longer than a moment shows a skeleton of the page instead of words.
+
+## 0.3.39
+
+### Patch Changes
+
+- aafa398: Every page of the host portal opens on its sub-tabs or its first card, about 56px higher, with no title or gold rule above it: the sidebar, and on a phone the bottom bar, show where you are. The name stays as a heading for screen readers. A helper now has the sidebar too, and the bottom bar on a phone, holding one tab: Run sheet.
+
+## 0.3.38
+
+### Patch Changes
+
+- 59e9ab9: Every Cire site shows the whole monogram, crest and all, in the browser tab, and the host and vendor portals have a favicon for the first time. `bun run --cwd cire/invites favicon` writes all four `favicon.svg` files from `@cire/ui/brand/monogram.svg`, and each portal's is cached for a day. `@cire/ui/brand/monogram-small.svg` is gone.
+
+## 0.3.37
+
+### Patch Changes
+
+- ddb81e3: The host and vendor portals' light mode takes a pale, soft gold, champagne, for filled buttons, reply marks and progress bars. Dark mode does not change.
+
+  The token contract gains `--ui-accent-mark`: the accent drawn as an edge or a glyph that says something by itself. It owes 3:1 and falls back to `--ui-accent`. `@shared/ui`'s switch, radio, checkbox and focused field, and `@cire/ui`'s `choice` button and dietary pills, draw with it. The portals map it to a deeper gold, `--gold-mark`, which also draws the open module's icon and bar, chosen cards, today in the date picker and a drop target.
+
+  `cssBlockBody` in `@cire/theme` reads the block a selector names when the selector carries its own brace, so both portals' dark contrast tests measure the dark palette.
+
+- 14f7643: Mutation runs and end-to-end runs on a Mac wait for one turn shared by every worktree. A mutation run starts four test runners, three for `@cire/api`, and gives each mutant at least 30 seconds beyond its expected time, so a busy machine does not report mutants as killed by timing them out. A second stop signal within 15 seconds does not cut short the end-to-end suite's shutdown.
+
+## 0.3.36
+
+### Patch Changes
+
+- dc31ba1: The cire first-paint flow no longer counts a request from the page before against the next frame. It loads `about:blank` between frames, so each frame's count holds what its own page asked for until it was left.
+
+## 0.3.35
+
+### Patch Changes
+
+- cd7c0ab: A budget line can be linked to one of the wedding's vendors. My vendors shows each vendor's lines with the Budget's own quote, actual and payments, and the Budget names each line's vendor. A line can be linked or unlinked from either side, and My vendors or an enquiry can add one. Deleting the vendor leaves the line and its payments.
+
+  Adding a vendor to the budget makes one line however often it is pressed, from an enquiry or from My vendors. A further line needs its own name and starts with no quote. When an unlinked line in the vendor's category is already there, the portal asks whether it is theirs before it makes another.
+
+  When a vendor's quote and their line's differ, both are shown, and the line takes the vendor's only when the couple press the button that says so.
+
+  Marking a vendor as Booked offers the starter checklist's booking tasks that are still open, none of them ticked.
+
+  The owner's budget download has a Vendor column.
+
+## 0.3.34
+
+### Patch Changes
+
+- c2b3ae5: A couple can send a vendor the facts they need with an enquiry: the dates of any of their events, the events' names, the area and a guest number. Nothing is chosen for them, and the composer shows exactly what the vendor will get before Send. The vendor reads it in the inbox row, on the enquiry and in the enquiry email, as it was when it was sent; a detail left out is not mentioned. The portal never adds an event's venue, address or map link, and stops one typed as the area. A send that finds a co-host has already written to that vendor now says so. The enquiry records which wording the couple saw when they chose to send an event's name. Both privacy notices say what an enquiry sends.
+
+## 0.3.33
+
+### Patch Changes
+
+- 728fc47: Cire's starter checklist leads with the tasks a late couple may have missed.
+
+  When a wedding is close enough that the usual date of some starter tasks has passed, the dialog lists those tasks first, under "Check these first". None is ticked. One the couple ticks is added with no due date, so it never shows as overdue, and moving the wedding later or earlier never gives it one.
+
+  For API callers: `POST …/tasks/templates/:templateId` takes an optional `undated`, keys to add with no due date, beside `items`. A key in both is added once, with none. A body without it works as before.
+
+## 0.3.32
+
+### Patch Changes
+
+- ac4c88f: A wedding invite's hero photo fades in as soon as it has downloaded, whether or not the page's scripts are running yet. The invite fetches its later parts only once the page has loaded, in every browser. The couple's colours are worked out once per scheme in the browser, and a cache may keep the redirect from the guest site's bare address for five minutes. The panel behind the couple's title follows one shared set of limits in every frame. `toneScheme` in `@cire/theme` takes the derived tokens instead of the seeds and preset.
+
+## 0.3.31
+
+### Patch Changes
+
+- @osn/db@0.35.2
+  - @pulse/db@0.20.44
+
+## 0.3.30
+
+### Patch Changes
+
+- 9acb191: An owner or editor can change a vendor's name, category, contact, email, phone, quote and notes from its row, and a checklist task's title and due date from the task's title. Only what changed is sent, so a new title leaves a starter task's date following the wedding's month and events. The form for adding a vendor takes a phone number and notes, and a vendor's notes show on its row.
+
+  Deleting a vendor can be undone for five seconds. The toast says that any enquiry goes with the vendor, and Undo brings back both.
+
+  Signing out sends any delete still waiting on its undo toast before the session ends, on every list that offers Undo. A page closed in the meantime signs out as it goes, and the sign-out request outlives the page. A delete the server refuses says so in a toast when the couple have moved to another screen, and a row someone else has already deleted counts as deleted. Changes to one vendor or one task reach the server one at a time, in the order they were made. The vendors' privacy notice lists the notes a couple write about a vendor.
+
 ## 0.3.29
 
 ### Patch Changes

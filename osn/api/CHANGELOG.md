@@ -1,5 +1,35 @@
 # @osn/osn
 
+## 3.68.4
+
+### Patch Changes
+
+- 9081f85: The Musubi AI Worker makes our products' AI model calls. It finds who pays for a call, holds the most the call can cost, asks Claude once and charges the real cost, within a cap for the day and limits on free use. It deploys to dev alone, with AI off, and no product calls it yet. osn-api checks its health at `GET /health/ai` and has it clear old ids in the six-hourly run.
+- Updated dependencies [9081f85]
+  - @shared/observability@0.30.8
+  - @shared/crypto@0.20.6
+  - @shared/email@0.28.1
+
+## 3.68.3
+
+### Patch Changes
+
+- Updated dependencies [c2b3ae5]
+  - @shared/email@0.28.0
+  - @shared/observability@0.30.7
+  - @shared/crypto@0.20.5
+
+## 3.68.2
+
+### Patch Changes
+
+- Updated dependencies [9e04756]
+- Updated dependencies [53e845b]
+- Updated dependencies [d5ea041]
+  - @shared/db-utils@0.16.3
+  - @osn/db@0.35.2
+  - @shared/crypto@0.20.4
+
 ## 3.68.1
 
 ### Patch Changes

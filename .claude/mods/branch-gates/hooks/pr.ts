@@ -75,6 +75,8 @@ const rollupVerdict = (items: readonly JsonValue[]): CiVerdict => {
   return "passing";
 };
 
+const NO_PULL_REQUEST = /^no pull requests found for branch/;
+
 const PULL_URL = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/\d+$/;
 
 async function readThreads($: EngineInterface, root: string, url: string, number: number) {
@@ -113,6 +115,7 @@ export async function readPr($: EngineInterface, root: string): Promise<PrView> 
   if (view.kind === "timed-out") return { kind: "gh-timed-out" };
   if (view.kind === "could-not-start") return { kind: "gh-missing" };
   if (view.exitCode !== 0) {
+    if (NO_PULL_REQUEST.test(view.stderr)) return { kind: "none" };
     return { kind: "gh-error", line: firstLine(view.stderr) || `exit ${view.exitCode}` };
   }
 

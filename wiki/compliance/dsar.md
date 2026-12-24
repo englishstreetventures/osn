@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # DSAR Runbook
@@ -86,6 +86,7 @@ Use `GET /account/export`. The endpoint returns a JSON bundle:
 - `pulse.enrolment` — at most one record: what Pulse last asked osn-api to record about the account's Pulse enrolment (`state`, `joined` or `left`; `requestedAt`; `sentAt`, when osn-api answered a call made 15 minutes or more after the ask, which settles it; null until then, though the call made at once may already have delivered the state), from `pulse_enrollment_notices`, read by the account id the fan-out sends. Never the id itself. Test: `pulse/api/tests/routes/internal.test.ts`.
 - `zap.chats[]` — chat ids, role, joined-at. **Message content is excluded** because it is E2E-encrypted and we cannot decrypt; the user's local Zap client can export the decrypted history separately.
 - `cire.weddings[]` — fetched via ARC from `@cire/api` (`cire/api/src/routes/internal-account-export.ts`, `services/account-export.ts`): one record for every seat a profile of the account holds on a cire wedding, a soft-deleted wedding's included until its purge. Each has `weddingId`, `name`, `profileId` (the account's own profile holding the seat), `role`, `seatAddedAt`, `seatAddedBy` (the profile that gave the seat, the source of the data, Art. 15(1)(g)), `otherOwners` (a count; other owners are never named, Art. 15(4)), `deletedAt`, `restoreUntil` and `deletedByYou` (filled only where the requester owns the wedding or deleted it: cire never tells a co-host a wedding was deleted), and `download`: for an owner of a live wedding, the host-portal page that downloads the whole wedding, `<organiser origin>/#/w/<weddingId>/settings/export` (null unless the portal is `https:`, or `http:` on a loopback host). The wedding's own data is not in the bundle — guest data is not the owner's personal data ([[#Cire (wedding-invite) data]]), the fan-out gives each app 10 seconds for its whole answer, and NDJSON cannot carry the wedding's pictures — so the owner takes it from that download. The link works only while the account can sign in to cire: a pending deletion ends cire's organiser sessions and `/authorize` refuses the account, so the download comes before the deletion is confirmed. Past 500 seats the section ends with `{"degraded":"cire","reason":"too_many_weddings"}`. Tests: `cire/api/tests/routes/internal-account-export.test.ts`; end to end, `tools/e2e/tests/flows/musubi-step-up-email.flow.ts`.
+- `musubi_ai` — before the first Musubi AI wallet opens: the account's funds, permissions and calls, and its profiles' free use ([[data-map]], [[ai-worker#Endings]]). No product writes these rows yet, so there is nothing to export.
 - `consents[]` — once consent records ship.
 - `dsar_requests[]` — once the `dsar_requests` table ships.
 
@@ -177,6 +178,21 @@ owners, each with an `owner` seat. Two consequences:
   with each mark's wedding, which no route does, and the marks hold nothing
   else of theirs. The bucket's lifecycle rule deletes each mark 31 days after its
   last write ([[retention]]).
+- **No route finds the records of an unsubscribe, an unlink, a stopped digest
+  or a new household code for a request, in their 31 days.** Each holds ids in
+  cire's deletion-record bucket: `rsvp_digest_stopped` a host's profile id,
+  `household_code_replaced` a household's id, `household_codes_reminted` the
+  wedding's, `guest_unlinked` a guest's id and account id, `guest_unsubscribed`
+  the mailbox's hash and, when the email went to a linked account, that
+  account's id ([[data-map]], the deletion records row). An object's key holds
+  no id, but for these kinds part of it is a digest of the ids, so with the ids
+  from a person's own rows a listing shows which objects are theirs. No route
+  does that lookup; an operator who needs the objects themselves can. An access
+  answer says that these records exist, what they hold and that each goes after
+  31 days at most ([[retention]]). An erasure leaves them: they are what keeps a
+  restore from undoing the person's own choice, or bringing back a code their
+  hosts replaced
+  ([[backup-dr#Deletion records outside the databases]]).
 - **OSN account deletion reaches cire** over ARC
   (`cire/api/src/routes/internal-account-deletion.ts`,
   `cire/api/src/services/account-erasure.ts`), audience `cire-api`
@@ -217,7 +233,9 @@ owners, each with an `owner` seat. Two consequences:
     profile), first clearing `submitted_via_link` on the replies their seats
     sent; `registry_stripe_oauth_states`, `realtime_subscribe_budget` and
     the `actor:`, `asks:` and `asks-by:` rows of `owner_notice_budget`; an enquiry the person opened
-    that never reached a chat; and every column that names a profile, cleared
+    that never reached a chat, with the event details sent with it and the
+    version of the words they saw as they chose to send events' names (one that
+    did reach a chat keeps them with the wedding, as it keeps its messages); and every column that names a profile, cleared
     as the entries below say (`'deleted'` where the column cannot be NULL, or
     beside a time that stays or where NULL would say the guest or household
     wrote it), the deleter of every wedding the erasure deleted among them,

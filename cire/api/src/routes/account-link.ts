@@ -1,4 +1,5 @@
 import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
+import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
 import type { FeatureFlags } from "@shared/feature-flags";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Data, Effect, Option, Schema } from "effect";
@@ -12,6 +13,7 @@ import {
   isAccountLinkingOn,
 } from "../lib/account-linking";
 import { buildSessionCookies, parseOrganiserSessionToken, parseSessionToken } from "../lib/cookie";
+import { recordAfterWrite, runToTheEnd } from "../lib/deletion-records";
 import {
   measureAccountLinkResolve,
   metricAccountLinkRequest,
@@ -48,12 +50,19 @@ class OsnAccountLookupError extends Data.TaggedError("OsnAccountLookupError")<{
  *
  * Both instances share a per-IP `limiter` so a session can't drive unbounded
  * membership probes or unlink churn.
+ *
+ * An unlink that removed a link is recorded outside the database in
+ * `deletionRecords` once it is written (`guest_unlinked`: the wedding, the seat
+ * and the account), so a restore of the database cannot bring the link back
+ * unseen. The answer does not wait for the record where the Worker can, and is
+ * the same when the record cannot be written.
  */
 export const createAccountLinkRoutes = (
   db: Db,
   limiter: RateLimiterBackend,
   linking: AccountLinking,
   secureCookies: boolean = false,
+  deletionRecords?: DeletionRecordStore,
 ) =>
   new Elysia({ prefix: PREFIX })
     .use(rateLimitMiddleware(limiter))
@@ -70,7 +79,8 @@ export const createAccountLinkRoutes = (
         return { error: "not_your_seat" };
       }
       const linkingOn = await isAccountLinkingOn(linking, familyId);
-      return runCire(
+      return runToTheEnd(
+        request,
         Effect.gen(function* () {
           const { result, linkedAccountId } = yield* accountLinkService.memberMatch(
             guestId,
@@ -88,7 +98,28 @@ export const createAccountLinkRoutes = (
             return { error: "not_linked_account" };
           }
           if (linkedAccountId !== null) {
-            yield* accountLinkService.unlink({ familyId, guestId, osnAccountId: linkedAccountId });
+            const unlinked = yield* accountLinkService.unlink({
+              familyId,
+              guestId,
+              osnAccountId: linkedAccountId,
+            });
+            if (unlinked !== null) {
+              const { weddingId } = unlinked;
+              yield* Effect.promise(() =>
+                recordAfterWrite(
+                  deletionRecords,
+                  {
+                    v: 1,
+                    kind: "guest_unlinked",
+                    at: Date.now(),
+                    weddingId,
+                    guestId,
+                    osnAccountId: linkedAccountId,
+                  },
+                  request,
+                ),
+              );
+            }
           }
           yield* Effect.sync(() => metricAccountLinkUnlink("ok"));
           const { delivery } = yield* guestEmailService.memberMail(familyId, guestId);
@@ -235,7 +266,12 @@ export const createAccountLinkPostRoute = (
             if (oldToken) {
               const rotated = yield* sessionService
                 .rotate(familyId, oldToken, SESSION_TTL_SECONDS)
-                .pipe(Effect.catchTag("SessionWriteError", () => Effect.succeed(undefined)));
+                .pipe(
+                  Effect.catchTags({
+                    SessionWriteError: () => Effect.succeed(undefined),
+                    SessionInvalid: () => Effect.succeed(undefined),
+                  }),
+                );
               if (rotated) {
                 set.headers["set-cookie"] = buildSessionCookies(rotated.token, {
                   secure: secureCookies,

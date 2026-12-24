@@ -1990,6 +1990,11 @@ describe("check-replay and replay-deletions", () => {
     wedding_deleted: cell(deleted),
     wedding_restored: cell(0),
     guest_email_removed: cell(0),
+    guest_unsubscribed: cell(0),
+    rsvp_digest_stopped: cell(1),
+    guest_unlinked: cell(2, 1),
+    household_code_replaced: cell(0),
+    household_codes_reminted: cell(0),
   });
   const answer = (extra: Record<string, unknown>) =>
     json(200, {
@@ -2103,7 +2108,14 @@ describe("check-replay and replay-deletions", () => {
       [json(401, { error: "Unauthorized", note: CANARY }), "401"],
       [json(404, { note: CANARY }), "predates the replay"],
       [json(409, { error: "sweeps_not_stopped", note: CANARY }), "sweep/stop"],
-      [json(409, { error: "window_too_large", records: 701, note: CANARY }), "701 records"],
+      [
+        json(409, { error: "window_too_large", records: 701, note: CANARY }),
+        "the window holds at least 701 records, more than one call reads",
+      ],
+      [
+        json(409, { error: "window_too_large", note: CANARY }),
+        "the window holds more records than one call reads",
+      ],
       [json(500, { error: "internal", note: CANARY }), "before the hold's migration"],
       [json(501, { error: "no_bucket", note: CANARY }), "no deletion-record bucket"],
       [json(503, { error: "bucket_unavailable", note: CANARY }), "Dispatch again"],
@@ -2315,8 +2327,10 @@ describe("check-replay and replay-deletions", () => {
     for (const kind of REPLAY.products.cire.kinds) expect(text).toContain(`  ${kind}: applied`);
     expect(text).toContain("wedding_deleted: applied 3, unchanged 0");
     expect(text).toContain("guest_links_removed: applied 0, unchanged 2");
+    expect(text).toContain("rsvp_digest_stopped: applied 2, unchanged 0");
+    expect(text).toContain("guest_unlinked: applied 4, unchanged 2");
     expect(text).toContain("Holds placed: 2. Weddings held now: 1.");
-    expect(text).toContain("Wedding purge stopped: yes.");
+    expect(text).toContain("Wedding purge, guest emails and RSVP digest stopped: yes.");
     expect(text).toContain(
       `bunx wrangler r2 object get cire-deletion-records/operator/${String(Date.parse(SINCE)).padStart(13, "0")}-${String(NOW * 1_000).padStart(13, "0")}.json --remote --pipe`,
     );
@@ -2461,13 +2475,66 @@ describe("check-replay and replay-deletions", () => {
     }
   });
 
+  test("RP18: a cire run prints the sign-out's counts, summed over its calls and begun again with the run, never an id; an osn run prints none", async () => {
+    const signedOut = (sessions: number, households: number, addresses: number) => ({
+      sessionsEnded: sessions,
+      householdSessionsEnded: households,
+      accountEmailsCleared: addresses,
+    });
+    const h = harness({
+      env: inputs({ PRODUCT: "cire" }),
+      routes: {
+        [CIRE_URL]: [
+          answer({ done: false, cursor: CURSOR, counts: cireCounts(1), ...signedOut(9, 9, 9) }),
+          json(409, { error: "window_changed" }),
+          answer({
+            done: false,
+            cursor: CURSOR,
+            counts: cireCounts(1),
+            ...signedOut(4, 2, 0),
+            subject: WEDDING,
+          }),
+          answer({ counts: cireCounts(1), ...signedOut(1, 1, 3), sessions: [WEDDING] }),
+        ],
+      },
+    });
+    expect(await run(["replay-deletions"], h.deps)).toBe(0);
+    expect(h.text()).toContain(
+      "Signed out: organiser sessions ended 5, household sessions ended 3; account addresses cleared 3.",
+    );
+    expectNoId(h);
+
+    const dry = harness({
+      env: inputs({ PRODUCT: "cire", DRY_RUN: "true" }),
+      routes: {
+        [CIRE_URL]: [answer({ dryRun: true, counts: cireCounts(1), ...signedOut(4, 2, 6) })],
+      },
+    });
+    expect(await run(["replay-deletions"], dry.deps)).toBe(0);
+    expect(dry.text()).toContain(
+      "A live run would sign out: organiser sessions 4, household sessions 2; account addresses 6.",
+    );
+    expectNoId(dry);
+
+    const osn = harness({
+      env: inputs(),
+      routes: { [OSN_URL]: [answer(signedOut(4, 2, 6))] },
+    });
+    expect(await run(["replay-deletions"], osn.deps)).toBe(0);
+    expect(osn.text()).not.toContain("sign");
+    expect(osn.text()).not.toContain("Sign");
+  });
+
   test("RP8: the script's literals agree with the routes and services it calls", () => {
     const shared = readRepo("shared/db-utils/src/deletion-replay.ts");
     expect(shared).toContain("export const REPLAY_LOOKBACK_MS = 60_000;");
     expect(shared).toContain(
-      "export const REPLAY_MAX_AGE_MS = 31 * 86_400_000 - REPLAY_LOOKBACK_MS - 60 * 60_000;",
+      "export const REPLAY_MAX_AGE_MS = 31 * 86_400_000 - REPLAY_LOOKBACK_MS - 120 * 60_000;",
     );
-    expect(REPLAY.maxAgeMs).toBe(31 * 86_400_000 - 60_000 - 60 * 60_000);
+    expect(REPLAY.maxAgeMs).toBe(31 * 86_400_000 - 60_000 - 120 * 60_000);
+    expect(readRepo(".github/workflows/production-operator.yml")).toMatch(
+      /\n {2}replay-deletions:\n(?: {4}.*\n)*? {4}timeout-minutes: 120\n/,
+    );
     expect(shared).toContain(
       `export const REPLAY_OUTCOMES = ${JSON.stringify(REPLAY.outcomes).replaceAll(",", ", ")} as const;`,
     );

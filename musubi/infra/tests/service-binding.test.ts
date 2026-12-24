@@ -110,9 +110,13 @@ describe("a binding to CIRE_BILLING_ERASURE from another stack", () => {
 });
 
 describe("osn-api in the musubi stack", () => {
-  test.each(["dev", "probe", "production"] as const)(
-    "SB4: on %s, binds no billing Worker",
-    async (stage) => {
+  test.each([
+    ["dev", [{ type: "service", name: "AI", entrypoint: "AiAccount" }]],
+    ["probe", [{ type: "service", name: "AI", entrypoint: "AiAccount" }]],
+    ["production", []],
+  ] as const)(
+    "SB4: on %s, binds no billing Worker, and Musubi AI's AiAccount off production alone",
+    async (stage, services) => {
       const evaluation = await evaluateMusubi({
         stage,
         env: stage === "production" ? productionEnv() : stackEnv(await generateArcPublicJwk()),
@@ -120,7 +124,11 @@ describe("osn-api in the musubi stack", () => {
       const lowered = (evaluation.bindings.OsnApi ?? []).flatMap(
         (entry) => (entry.data as { readonly bindings?: readonly LoweredBinding[] }).bindings ?? [],
       );
-      expect(lowered.filter((binding) => binding.type === "service")).toEqual([]);
+      expect(
+        lowered
+          .filter((binding) => binding.type === "service")
+          .map(({ type, name, entrypoint }) => ({ type, name, entrypoint })),
+      ).toEqual(services);
       expect(lowered.map((binding) => binding.name)).not.toContain("BILLING");
     },
   );

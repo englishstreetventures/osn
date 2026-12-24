@@ -227,7 +227,9 @@ describe("accountErasureService.erase — weddings the person owns", () => {
     const db = makeDb();
     wedding(db, "w1", [P]);
     seat(db, "w1", EDITOR, "editor", P);
-    db.insert(hostRsvpNotices).values({ weddingId: "w1", osnProfileId: P, updatedAt: NOW }).run();
+    db.insert(hostRsvpNotices)
+      .values({ weddingId: "w1", osnProfileId: P, updatedAt: instantOf(NOW) })
+      .run();
     const before = await weddingOutcomes();
 
     expect(await erase(db).result).toEqual({ status: "done", kept: [] });
@@ -256,7 +258,9 @@ describe("accountErasureService.erase — weddings the person owns", () => {
   it("a wedding with another owner loses the person's seat and nothing else", async () => {
     const db = makeDb();
     wedding(db, "w1", [P, OTHER]);
-    db.insert(hostRsvpNotices).values({ weddingId: "w1", osnProfileId: P, updatedAt: NOW }).run();
+    db.insert(hostRsvpNotices)
+      .values({ weddingId: "w1", osnProfileId: P, updatedAt: instantOf(NOW) })
+      .run();
     const before = await weddingOutcomes();
     const { result } = erase(db);
     expect(await result).toEqual({ status: "done", kept: [] });
@@ -346,7 +350,7 @@ describe("accountErasureService.erase — weddings the person owns", () => {
       wedding(db, `w${i}`, [P, OTHER]);
       for (const profile of [P, OTHER]) {
         db.insert(hostRsvpNotices)
-          .values({ weddingId: `w${i}`, osnProfileId: profile, updatedAt: NOW })
+          .values({ weddingId: `w${i}`, osnProfileId: profile, updatedAt: instantOf(NOW) })
           .run();
       }
     }
@@ -491,7 +495,7 @@ describe("accountErasureService.erase — weddings the person owns", () => {
     const db = makeDb();
     wedding(db, "w_left", [OTHER]);
     db.insert(hostRsvpNotices)
-      .values({ weddingId: "w_left", osnProfileId: P, updatedAt: NOW })
+      .values({ weddingId: "w_left", osnProfileId: P, updatedAt: instantOf(NOW) })
       .run();
     await erase(db).result;
     expect(db.select().from(hostRsvpNotices).all()).toEqual([]);
@@ -501,7 +505,9 @@ describe("accountErasureService.erase — weddings the person owns", () => {
     const db = makeDb();
     wedding(db, "w1", [OTHER]);
     seat(db, "w1", P, "editor", OTHER);
-    db.insert(hostRsvpNotices).values({ weddingId: "w1", osnProfileId: P, updatedAt: NOW }).run();
+    db.insert(hostRsvpNotices)
+      .values({ weddingId: "w1", osnProfileId: P, updatedAt: instantOf(NOW) })
+      .run();
     beforeStatement(db, /delete from "host_rsvp_notices"/i, () => {
       db.update(weddingHosts).set({ role: "owner" }).where(eq(weddingHosts.osnProfileId, P)).run();
     });
@@ -1256,7 +1262,9 @@ describe("accountErasureService.eraseWithOutcomes — a host who holds a payout 
     const db = makeDb();
     wedding(db, "w1", [OTHER, P]);
     holds(db, "w1", P);
-    db.insert(hostRsvpNotices).values({ weddingId: "w1", osnProfileId: P, updatedAt: NOW }).run();
+    db.insert(hostRsvpNotices)
+      .values({ weddingId: "w1", osnProfileId: P, updatedAt: instantOf(NOW) })
+      .run();
     signedIn(db, P);
     wedding(db, "w_saved", [OTHER]);
     db.update(weddings).set({ updatedByOsnProfileId: P }).where(eq(weddings.id, "w_saved")).run();
@@ -1654,6 +1662,7 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
         unsettledWeddings: [],
         cleanUp: "not_run",
         finished: false,
+        doneAt: expect.any(Number),
       });
     }
   });
@@ -1750,7 +1759,10 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
   }
 
   const notice = (db: TestDb, weddingId: string, profile: string) =>
-    db.insert(hostRsvpNotices).values({ weddingId, osnProfileId: profile, updatedAt: NOW }).run();
+    db
+      .insert(hostRsvpNotices)
+      .values({ weddingId, osnProfileId: profile, updatedAt: instantOf(NOW) })
+      .run();
 
   const seatsHeldBy = (db: TestDb, profile: string) =>
     db
@@ -1996,7 +2008,9 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
   it("deletes no wedding the person did not answer, even one left to them alone since the answers were read", async () => {
     const db = makeDb();
     wedding(db, "w1", [P, OTHER]);
-    db.insert(hostRsvpNotices).values({ weddingId: "w1", osnProfileId: P, updatedAt: NOW }).run();
+    db.insert(hostRsvpNotices)
+      .values({ weddingId: "w1", osnProfileId: P, updatedAt: instantOf(NOW) })
+      .run();
     beforeStatement(db, /^update "weddings" set "deleted_at"/i, () => {
       db.delete(weddingHosts)
         .where(and(eq(weddingHosts.weddingId, "w1"), eq(weddingHosts.osnProfileId, OTHER)))
@@ -2041,7 +2055,7 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
       const deletedAt = new Date(NOW.getTime() - DAY_S * 1000);
       wedding(db, "w_deleted", [P], { deletedAt });
       db.insert(hostRsvpNotices)
-        .values({ weddingId: "w_deleted", osnProfileId: P, updatedAt: NOW })
+        .values({ weddingId: "w_deleted", osnProfileId: P, updatedAt: instantOf(NOW) })
         .run();
       const { result } = await run(
         db,

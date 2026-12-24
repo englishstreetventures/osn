@@ -2,12 +2,11 @@ import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { Match, Show, Switch, untrack } from "solid-js";
 
 import type { DashboardRoute } from "../lib/dashboard-route";
-import { moduleDef } from "../lib/module-nav";
 import { joinWait } from "../lib/one-wait";
-import { RailSample } from "./ModuleSidebar";
+import { BESIDE_RAIL, RailSample } from "./ModuleSidebar";
 import { OverviewSample } from "./Overview";
 import { PanelBlocks } from "./PanelLoading";
-import { MODULE_HEADING, SHELL_COLUMNS, SHELL_PANEL } from "./shell-layout";
+import { SHELL_PANEL } from "./shell-layout";
 import WeddingTile, { CreateAffordance } from "./WeddingTile";
 
 const SAMPLE_WEDDING = { displayName: "Amelia & James", slug: "amelia-and-james" } as const;
@@ -61,13 +60,9 @@ export default function PortalOutline(props: { route: DashboardRoute; waited: nu
 function ModuleSample(props: { module: DashboardRoute["module"] }) {
   return (
     <div class="@container/shell">
-      <div class={SHELL_COLUMNS}>
+      <div class={BESIDE_RAIL}>
         <RailSample active={props.module} />
         <div class={SHELL_PANEL}>
-          <div class="mb-4 flex flex-col gap-4">
-            <p class={MODULE_HEADING}>{moduleDef(props.module).label}</p>
-            <hr class="gilt-rule opacity-60" />
-          </div>
           <Show when={props.module === "overview"} fallback={<PanelBlocks />}>
             <OverviewSample />
           </Show>

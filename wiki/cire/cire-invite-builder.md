@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-24
 ---
 # Cire invite builder
 
@@ -1065,7 +1065,11 @@ there is no build-time `PUBLIC_WEDDING_SLUG`:
   (LoginSection reads it client-side, unchanged).
 - **`/`** (`cire/invites/src/pages/index.astro`) — the bare domain. **302-redirects
   off-origin to the marketing site** (`PUBLIC_MARKETING_URL`, defaulting to the
-  apex `https://cireweddings.com`). It makes no API call, so it has no failure
+  apex `https://cireweddings.com`), through `marketingRedirect` in
+  `src/lib/invite.ts`. The answer carries `Cache-Control: public, max-age=300`,
+  so a browser that comes back within five minutes does not ask the Worker, and
+  a changed destination reaches everyone within that time. It is not a permanent
+  redirect, which a browser would keep for good. It makes no API call, so it has no failure
   mode and renders nothing. Any query string is dropped deliberately — the only
   one that ever rode the bare domain was a `?code=` host-preview deep link, which
   means nothing to the marketing site and shouldn't be forwarded off-origin.
@@ -1115,11 +1119,13 @@ header. It and `public/favicon.ico` are static files, so the asset layer answers
 either of those two files goes, if `link-preview.png` stops being a PNG of the
 size its tags state or grows past 300 KB, or if `wrangler.jsonc` makes the Worker run ahead of static
 assets. `bun run --cwd cire/invites favicon` draws `@cire/ui`'s
-`brand/monogram-small.svg` in gold on the page's ground and writes it to
-`public/favicon.svg` here and in `cire/landing`, then to `public/favicon.ico` at
-16, 32 and 48px. Run it after any change to that drawing and commit all three
-files; the build does not run it. `static-assets.node.test.ts` fails when the SVG
-is stale, and `tests/public/favicon.browser.test.ts` when the `.ico` is.
+`brand/monogram.svg` in gold on the page's ground and writes it to
+`public/favicon.svg` here and in `cire/landing`, `cire/host` and `cire/vendor`,
+then to `public/favicon.ico` here at 16, 32 and 48px. Run it after any change to
+that drawing and commit all five files; the build does not run it.
+`static-assets.node.test.ts` fails when the SVG here is stale, a
+`favicon.node.test.ts` in each of the other three when theirs is, and
+`tests/public/favicon.browser.test.ts` when the `.ico` is.
 
 **History (changed 2026-08-02).** `/` used to resolve a "primary wedding" via a
 public `GET /api/primary-wedding` and redirect to `/<slug>` — returning the sole
@@ -1194,24 +1200,31 @@ design pack's islands call:
     panel**, just the radial scrim (the original look); above 0 the title block
     gets a translucent panel at the 16px card corner (`rounded-ui-lg`) painted
     `color-mix(in oklab, var(--invite-panel) <opacity>%, transparent)`, so the
-    organiser's own scheme carries it. Both values are re-clamped in the island
-    (`clampNum`) against a stale or malformed payload. (Future: auto
+    organiser's own scheme carries it. Every frame reads both through
+    `titleBackdropOf` (`src/components/hero-display.ts`), which holds a stale or
+    malformed payload to those ranges. (Future: auto
     contrast-check the title colour vs the image and auto-enable the panel — see
     [[decisions/deferred-decisions]].)
   - **Visible-or-gone load lifecycle (the "invisible hero" SSR fix)**: the backdrop
-    fades in on `load`; on a failed load (`onError` — e.g. a 404'd image) it
+    fades in on `load`. The hero section's `--hero-photo` is the one switch: 0.01 in
+    the served HTML, 1 once the photo has loaded, and the opacity of the `<img>`
+    (`heroImgFadeClass`) and of the crop layers. On a failed load (`onError` — e.g. a 404'd image) it
     **unmounts** so the base gradient shows through (replacing an `onLoad`-only gate
     that had no failure path). Two SSR-specific traps are handled so a served hero
     is reliably visible:
-    1. **Missed `load` on hydration.** On an SSR page the browser starts loading
+    1. **A `load` before hydration.** On an SSR page the browser starts loading
        the server-rendered `<img>` during HTML parse, and its `load` event commonly
-       fires **before** the Solid island hydrates and attaches `onLoad` — so
-       `onLoad` would never run and the image stayed pinned at opacity 0. The island
+       fires **before** the Solid island hydrates and attaches `onLoad`. A script
+       in the page's head (`HERO_PHOTO_BOOT_SCRIPT` in
+       `src/components/hero-boot.ts`, only on a page with a hero photo) hears that
+       event and sets `--hero-photo` and `data-hero-backdrop="loaded"`, so the fade
+       starts when the photo is in and waits for no island. Hydration leaves both as
+       they are. The island then comes to the same state: it
        holds a `ref` and, in `onSettled`, checks `img.complete && img.naturalWidth > 0`
        → marks it `loaded` immediately. `onLoad`/`onError` still cover the
        not-yet-loaded path.
     2. **Re-arm only on a real URL change.** The re-arm effect resets to
-       `pending` (opacity 0) **only when the resolved backdrop `src` actually
+       `pending` (opacity 0.01) **only when the resolved backdrop `src` actually
        changes** (a re-upload, or a new `heroDisplay.blur` — the served version is
        derived from the key *and* the blur, so changing either moves the url). New
        invite data can carry the **same** url (props Astro reconciles, a
@@ -1291,10 +1304,14 @@ of a fixed path:
   "Copy message" stays disabled until that read settles: on a remount the cached
   rows paint at once, and a copy before the read lands would send the default
   line. In the builder the line is the saved one the builder already holds.
-  An owner's copy marks the household sent (`POST …/families/:familyId/mark-shared`,
-  owner-only) through `lib/mark-shared.ts`, which also stamps the server's time
-  on the household's cached guest rows when that list is fresh, so Households
-  shows "Sent" after a remount. A co-host's copy marks nothing. A re-mint
+  An owner's or editor's copy marks the household sent
+  (`POST …/families/:familyId/mark-shared`) through `lib/mark-shared.ts`, which
+  also stamps the server's time on the household's cached guest rows when that
+  list is fresh, so Households shows "Sent" after a remount. The request carries
+  the code that was copied: the API answers 409 `code_changed` and marks nothing
+  once the household has another. Both copy actions then say that the copied
+  message won't open the invite, and read their list again for the new code. A
+  viewer's or helper's copy marks nothing. A re-mint
   invalidates the cached guest and household rows, since every code in them has
   just stopped working.
 
@@ -1375,8 +1392,8 @@ endpoints; `@shared/toast` for feedback, `isAuthExpired` / `redirectToLogin` for
 | `invite/frame-layout.ts` | Per-pack structural signature the previews render (hero anchoring, copy alignment, code-entry panel, events rule) — drift-guarded against the catalog |
 | `invite/ImageField.tsx` | Upload/crop/remove per slot, inline per-slot errors, remove confirm lives in the builder |
 | `invite/FaqEditor.tsx` | The FAQ list: add/edit/delete (each an immediate API call), drag and keyboard reorder through `@shared/sortable`, the coalesced order save, the pending flag for the unsaved guard |
-| `invite/InviteMessageCopy.tsx` | The invite message's copy action, in Codes: its own `GET /households` read, the household picker, the composed-message preview, the copy and the owner's mark-sent |
-| `lib/mark-shared.ts` | `markHouseholdShared` — the mark-sent POST both copy actions share, and the patch to the cached guest rows |
+| `invite/InviteMessageCopy.tsx` | The invite message's copy action, in Codes: its own `GET /households` read, the household picker, the composed-message preview, the copy and the mark-sent |
+| `lib/mark-shared.ts` | `markHouseholdShared` — the mark-sent POST both copy actions share, with the code that was copied, and the patch to the cached guest rows |
 | `lib/unsaved-guard.ts` | Cross-component dirty registry; `OrganiserApp.setRoute` confirms before SPA navigation, unless the guard `keeps` the next route (the builder keeps every Invite view of its wedding) |
 
 **Structure: four views, one builder.** The Invite module's views are
@@ -1426,8 +1443,8 @@ so an organiser can send the message without leaving the Invite module:
   the button keeps its tab stop and the note stays reachable. The comparison
   trims both and reads blank as the default, so a trailing space alone does
   not block it.
-- **Roles.** The builder is editor-gated, so owners and editors copy; only the
-  owner's copy marks the household sent. Selecting the preview selects the whole
+- **Roles.** The builder is editor-gated, so owners and editors copy, and either's
+  copy marks the household sent. Selecting the preview selects the whole
   message, which is the way to copy it by hand when the clipboard refuses.
 
 **The message points at the other place it comes from.** A household's
@@ -1835,7 +1852,7 @@ unset** so every pre-0046 invite renders unchanged. Saves go through the same
 `PUT …/invite/image/hero/crop` route with an optional `screen: "desktop" |
 "mobile"` body field (default `desktop`; `mobile` on any other slot or the
 event crop route is a 400). Guest-side the packs render one focal cover layer
-per breakpoint (`heroCropLayers` + `heroImgRevealClass` in
+per breakpoint (`heroCropLayers` + `heroImgFadeClass` in
 `cire/invites/src/components/image-crop.ts`); builder-side the hero `ImageField`
 gains a "Phone crop" button opening the same modal on a tall `hero-mobile`
 9∶16 default aspect, plus a phone-shaped WYSIWYG thumbnail. Upload/remove of

@@ -20,6 +20,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
   redirectToLogin: () => {},
 }));
 
+import BudgetVendor from "../../src/components/BudgetVendor";
 import ChangeHistory from "../../src/components/ChangeHistory";
 import ListingAvailability from "../../src/components/ListingAvailability";
 import NotesEditor from "../../src/components/NotesEditor";
@@ -27,6 +28,7 @@ import Overview from "../../src/components/Overview";
 import PayoutAccountActions from "../../src/components/PayoutAccountActions";
 import RemoveCireData from "../../src/components/RemoveCireData";
 import RunTimeEditor from "../../src/components/RunTimeEditor";
+import TaskHolders from "../../src/components/TaskHolders";
 import UpgradeDialog from "../../src/components/UpgradeDialog";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { __resetEventsCache, ensureEvents } from "../../src/lib/events-store";
@@ -36,8 +38,9 @@ import { ensureReplies } from "../../src/lib/rsvps-store";
 import { ensureSettings } from "../../src/lib/settings-store";
 import { __resetTasksCache, type TaskRow } from "../../src/lib/tasks-store";
 import { invalidateCatalogue } from "../../src/lib/upgrade-store";
-import { __resetVendorsCache } from "../../src/lib/vendors-store";
+import { __resetVendorsCache, type VendorRow } from "../../src/lib/vendors-store";
 import { pictureViewport } from "../test-support/picture-each";
+import { lineRow, vendorRow } from "../test-support/vendor-budget-server";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const W = "wed_1";
@@ -164,6 +167,42 @@ function Notes(props: { seats: HostSeat[] | null }) {
   );
 }
 
+function LineVendor(props: { vendors: VendorRow[] | null }) {
+  return (
+    <BudgetVendor
+      item={lineRow()}
+      vendors={props.vendors}
+      vendorsFailed={false}
+      linkedTo={null}
+      picked={null}
+      onPick={() => {}}
+      busy={false}
+      saving={false}
+      refusal={null}
+      onSave={() => {}}
+      onCancel={() => {}}
+    />
+  );
+}
+
+function Assign(props: { seats: HostSeat[] | null }) {
+  return (
+    <TaskHolders
+      title="Doors open"
+      open
+      holders={[]}
+      canAssign
+      seats={props.seats}
+      seatsFailed={false}
+      viewerHostId={null}
+      holds={() => false}
+      busy={false}
+      onOpen={() => {}}
+      onToggle={() => {}}
+    />
+  );
+}
+
 interface Wait {
   name: string;
   said: string;
@@ -276,6 +315,33 @@ const WAITS: readonly Wait[] = [
       show(() => <Notes seats={[seat("me")]} />);
       await userEvent.click(screen.getByRole("button"));
       await screen.findByRole("textbox", { name: "Notes" });
+    },
+  },
+  {
+    name: "assign-people",
+    said: "Finding your co-hosts…",
+    open: async () => {
+      show(() => <Assign seats={null} />);
+      await userEvent.click(screen.getByRole("button"));
+      await screen.findByRole("dialog");
+    },
+    land: async () => {
+      cleanup();
+      show(() => <Assign seats={[seat("me"), seat("sam")]} />);
+      await userEvent.click(screen.getByRole("button"));
+      await screen.findByRole("option", { name: /sam/ });
+    },
+  },
+  {
+    name: "budget-line-vendor",
+    said: "Loading your vendors…",
+    open: async () => {
+      show(() => <LineVendor vendors={null} />);
+    },
+    land: async () => {
+      cleanup();
+      show(() => <LineVendor vendors={[vendorRow()]} />);
+      await screen.findByRole("combobox", { name: "Vendor" });
     },
   },
   {
@@ -421,6 +487,28 @@ describe("what is still on its way inside a view", () => {
         const words = within(box).getByText(/29\.00|They go to @sam/);
         expect({ dialog: dialog.name, moved: Math.abs(tall(words) - before) > 2 }).toEqual({
           dialog: dialog.name,
+          moved: false,
+        });
+      }
+    });
+
+    it(`holds the room of two people and of the vendor field, ${size}`, async () => {
+      await page.viewport(width, height);
+      const parts = [
+        ["assign-people", () => screen.getByRole("dialog")],
+        ["budget-line-vendor", () => screen.getByRole("form")],
+      ] as const;
+      for (const [name, box] of parts) {
+        reset();
+        const wait = WAITS.find((w) => w.name === name)!;
+        const tall = () => box().offsetHeight;
+        await wait.open();
+        await placeholder();
+        await document.fonts.ready;
+        const before = tall();
+        await wait.land();
+        expect({ name, moved: Math.abs(tall() - before) > 2 }).toEqual({
+          name,
           moved: false,
         });
       }

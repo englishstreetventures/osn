@@ -241,7 +241,7 @@ describe("applying the starter checklist", () => {
       weddingId: BOOTSTRAP_WEDDING_ID,
       title: "Agree on an overall budget",
       timeframeBucket: "12m",
-      createdAt: new Date(),
+      createdAt: instantOf(new Date()),
       templateId: "starter",
       templateItem: "agree-budget",
       dueSource: "template" as const,

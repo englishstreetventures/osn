@@ -117,6 +117,8 @@ export async function stopAll(procs: readonly Started[], graceMs = 5000): Promis
   await pollUntil(allExited, Number.POSITIVE_INFINITY, 50);
 }
 
+const FORCE_STOP_AFTER_MS = 15_000;
+
 /**
  * On SIGINT or SIGTERM to this process, stops every group in `procs` (the
  * Playwright runner included) and anything else `teardown` names, then exits
@@ -124,11 +126,17 @@ export async function stopAll(procs: readonly Started[], graceMs = 5000): Promis
  * reaches no child, because each runs in its own process group.
  */
 export function stopOnSignal(procs: readonly Started[], teardown: () => Promise<void>): void {
+  let stoppingSince: number | null = null;
   const onSignal = (): void => {
+    if (stoppingSince !== null) {
+      if (performance.now() - stoppingSince > FORCE_STOP_AFTER_MS) process.exit(130);
+      return;
+    }
+    stoppingSince = performance.now();
     void stopAll(procs)
       .then(teardown)
       .then(() => process.exit(130));
   };
-  process.once("SIGINT", onSignal);
-  process.once("SIGTERM", onSignal);
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
 }

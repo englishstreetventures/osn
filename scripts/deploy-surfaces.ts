@@ -18,6 +18,7 @@ export type SurfaceKey =
   | "cire_vendor"
   | "cire_landing"
   | "osn_api"
+  | "musubi_ai"
   | "osn_social"
   | "musubi_landing"
   | "zap_api"
@@ -123,6 +124,12 @@ export const SURFACES: readonly Surface[] = [
     stack: "musubi",
     production: { id: "record-osn-api", name: "Record osn/api — production" },
     dev: { id: "deploy-osn-api-dev", name: "Deploy osn/api — dev" },
+  },
+  {
+    key: "musubi_ai",
+    paths: /^musubi\/ai\//,
+    stack: "musubi",
+    dev: { id: "deploy-musubi-ai-dev", name: "Deploy musubi/ai — dev" },
   },
   {
     key: "osn_social",

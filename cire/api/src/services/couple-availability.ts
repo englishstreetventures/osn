@@ -5,6 +5,7 @@ import { Effect } from "effect";
 
 import { DbService, dbQuery } from "../db";
 import { availabilityWindow } from "../lib/availability-window";
+import { eventDay, startsOnARealDay } from "../lib/event-day";
 
 /** What a couple is told of a day; a vendor's booked and blocked days both read as unavailable. */
 export type CoupleAvailabilityStatus = "available" | "tentative" | "unavailable";
@@ -28,12 +29,10 @@ export interface CoupleCalendarDto {
   events: EventDayDto[];
 }
 
-const eventDay = sql<string>`substr(${events.startAt}, 1, 10)`;
-
 const coupleStatus = sql<CoupleAvailabilityStatus>`case ${vendorAvailability.status} when 'available' then 'available' when 'tentative' then 'tentative' else 'unavailable' end`;
 
 const upcomingEventsOf = (weddingId: string, first: string) =>
-  and(eq(events.weddingId, weddingId), gte(eventDay, first), sql`date(${eventDay}) = ${eventDay}`);
+  and(eq(events.weddingId, weddingId), gte(eventDay, first), startsOnARealDay);
 
 /**
  * For each of `listingIds`, the wedding's coming events that fall on a day the

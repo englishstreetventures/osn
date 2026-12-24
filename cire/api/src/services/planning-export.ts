@@ -1,4 +1,5 @@
 import { budgetItems, tasks, weddingHosts, weddings } from "@cire/db";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -26,8 +27,8 @@ import { allPlansRowCount } from "./seating-export";
  * 10 ms of CPU per invocation, and building a file is dominated by
  * `serialiseCsv`, at roughly 6 ms for 2,000 gift rows.
  *
- * Half that figure, because these rows can be heavier. A budget row has the
- * same fourteen cells as a gift row, and the notes on both modules run to 2,000
+ * Half that figure, because these rows can be heavier. A budget row has fifteen
+ * cells to a gift row's fourteen, and the notes on both modules run to 2,000
  * characters against a gift note's 1,000; `serialiseCsv` scans every character.
  * Measured locally, 2,000 budget rows with 2,000-character notes take about
  * twice as long to serialise as 2,000 rows with short ones, so 1,000 of the
@@ -48,6 +49,7 @@ const BUDGET_HEADER = [
   "Kind",
   "Category",
   "Item",
+  "Vendor",
   "Estimate",
   "Quoted",
   "Actual",
@@ -66,7 +68,8 @@ const TASKS_HEADER = ["Timeframe", "Task", "Status", "Due", "Completed At", "Not
 const categoryLabel = new Map<string, string>(SERVICE_CATEGORIES.map((c) => [c.key, c.label]));
 const bucketLabel = new Map<string, string>(TIMEFRAME_BUCKETS.map((b) => [b.key, b.label]));
 
-const iso = (at: Date | number | null): string => (at === null ? "" : new Date(at).toISOString());
+const iso = (epochMs: number | null): string =>
+  epochMs === null ? "" : epochMillisecondsToIso(epochMs);
 
 function capRows(
   rows: string[][],
@@ -163,6 +166,7 @@ export const planningExportService = {
       const rows: string[][] = [];
       for (const item of snapshot.items) {
         const category = categoryLabel.get(item.category) ?? item.category;
+        const vendor = snapshot.vendorNames.get(item.id) ?? "";
         const guests =
           item.headcount === null
             ? ""
@@ -171,6 +175,7 @@ export const planningExportService = {
           "Budget line",
           category,
           item.name,
+          vendor,
           money(lineEstimate(item, rsvpsClosed)),
           money(item.quotedMinor),
           money(item.actualMinor),
@@ -188,6 +193,7 @@ export const planningExportService = {
             "Payment",
             category,
             item.name,
+            vendor,
             "",
             "",
             "",
@@ -254,7 +260,7 @@ export const planningExportService = {
         task.title,
         task.status === "done" ? "Done" : "Open",
         task.dueAt ?? "",
-        iso(task.completedAt),
+        iso(task.completedAt?.epochMilliseconds ?? null),
         renderMentions(task.notes ?? "", (hostId) => names.get(hostId) ?? UNNAMED_MENTION),
       ]);
 

@@ -10,6 +10,7 @@ import {
   rsvps,
   type RsvpAnswerWriter,
 } from "@cire/db";
+import type { Temporal } from "@shared/temporal";
 import { and, asc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
@@ -126,7 +127,7 @@ const readShown = (db: EffectD1Db, scope: Scope) =>
 
 const valueCell = (row: {
   label: string | null;
-  optionRetiredAt: Date | null;
+  optionRetiredAt: Temporal.Instant | null;
   textValue: string | null;
   boolValue: number | null;
 }): string => {
@@ -186,7 +187,7 @@ interface DishRow {
   questionId: string;
   optionId: string | null;
   label: string | null;
-  retiredAt: Date | null;
+  retiredAt: Temporal.Instant | null;
 }
 
 type ChoiceRow = MealGuest & { optionId: string | null };

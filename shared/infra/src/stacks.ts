@@ -16,7 +16,7 @@ export const STACK_KEYS: readonly StackKey[] = ["musubi", "cire", "zap", "pulse"
 
 /** The inventory Workers each stack deploys. */
 export const STACK_WORKERS: PerStack<readonly WorkerKey[]> = {
-  musubi: ["osn-api"],
+  musubi: ["osn-api", "musubi-ai"],
   cire: ["cire-api", "cire-invites", "billing-api-cire"],
   zap: ["zap-api"],
   pulse: [],

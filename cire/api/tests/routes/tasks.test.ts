@@ -1,8 +1,10 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, events, guests, taskAssignees, tasks, weddingHosts } from "@cire/db";
+import { events as seedEvents } from "@cire/db/seed";
 import { createRateLimiter } from "@shared/rate-limit";
 import type { CloseTargets, HubNamespace } from "@shared/realtime/server";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -10,6 +12,7 @@ import { createDb, DEV_OWNER_SEAT_ID, seedDb } from "../../src/db/setup";
 import { CHECKLIST_TEMPLATES } from "../../src/lib/checklist-templates";
 import { CIRE_METRICS } from "../../src/metrics";
 import { appRequest, failStatements, jsonBody, recordStatements, setTier } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -512,7 +515,12 @@ describe("the people holding a task", () => {
     const order = ["whost_viewer", "whost_helper", "whost_editor"];
     for (const hostId of order) {
       db.insert(taskAssignees)
-        .values({ taskId: id, hostId, weddingId: BOOTSTRAP_WEDDING_ID, assignedAt: second })
+        .values({
+          taskId: id,
+          hostId,
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          assignedAt: instantOf(second),
+        })
         .run();
     }
     expect(await holdersOf(app, id)).toEqual(order);
@@ -541,7 +549,7 @@ describe("the people holding a task", () => {
           taskId: id,
           hostId,
           weddingId: BOOTSTRAP_WEDDING_ID,
-          assignedAt: new Date((second + offset) * 1000),
+          assignedAt: instantOf(new Date((second + offset) * 1000)),
         })
         .run();
     }
@@ -1006,7 +1014,7 @@ describe("a task's run time", () => {
         .set({
           runAt: "2099-06-20T14:30:00+10:00",
           runTimezone: "Australia/Sydney",
-          eventRemovedAt: new Date(),
+          eventRemovedAt: Temporal.Now.instant(),
         })
         .where(eq(tasks.id, id))
         .run();
@@ -1181,7 +1189,16 @@ describe("task writes publish tasks-changed", () => {
     ],
     ["a cleared time", { runTime: null }],
     ["a link", { runTime: { kind: "offset", eventId: SEED_EVENT, offsetMinutes: -30 } }],
-    ["a clock time", { runTime: { kind: "clock", eventId: SEED_EVENT, at: "2026-10-31T09:30" } }],
+    [
+      "a clock time",
+      {
+        runTime: {
+          kind: "clock",
+          eventId: SEED_EVENT,
+          at: `${seedEvents.catholic.startAt.slice(0, 10)}T09:30`,
+        },
+      },
+    ],
   ])("after %s", async (_label, patch) => {
     const { app, publishes } = buildWithHub();
     const id = await newTask(app);

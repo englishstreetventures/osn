@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { tasks, weddingHosts } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -39,7 +40,7 @@ function build(notes: string | null) {
       notes,
       timeframeBucket: "day_of",
       sortOrder: 0,
-      createdAt: new Date(),
+      createdAt: Temporal.Now.instant(),
     })
     .run();
   return db;

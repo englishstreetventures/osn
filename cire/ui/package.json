@@ -1,6 +1,6 @@
 {
   "name": "@cire/ui",
-  "version": "0.11.5",
+  "version": "0.13.0",
   "private": true,
   "license": "UNLICENSED",
   "author": "English Street Ventures Pty Ltd",
@@ -14,7 +14,6 @@
     "./availability-mark": "./src/availability-mark.tsx",
     "./avatar-trigger-class": "./src/avatar-trigger-class.ts",
     "./brand/lockup.svg": "./src/brand/lockup.svg",
-    "./brand/monogram-small.svg": "./src/brand/monogram-small.svg",
     "./brand/monogram.svg": "./src/brand/monogram.svg",
     "./button": "./src/button.tsx",
     "./card": "./src/card.tsx",
@@ -23,6 +22,7 @@
     "./dietary-presets": "./src/dietary-presets.tsx",
     "./dietary-presets-popover": "./src/dietary-presets-popover.tsx",
     "./disclosure": "./src/disclosure.tsx",
+    "./enquiry-details": "./src/enquiry-details.tsx",
     "./eyebrow": "./src/eyebrow.tsx",
     "./file-input": "./src/file-input.tsx",
     "./guest-privacy-notice.astro": "./src/guest-privacy-notice.astro",

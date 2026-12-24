@@ -356,6 +356,10 @@ describe("redact", () => {
       dietary_presets: "halal,shellfish",
       textValue: "I have a nut allergy",
       text_value: "I have a nut allergy",
+      sharedEvents: '[{"date":"2027-03-06","name":"Nikah"}]',
+      shared_events: '[{"date":"2027-03-06","name":"Nikah"}]',
+      sharedArea: "Bowral",
+      shared_area: "Bowral",
     };
     const out = redact(input) as Record<string, unknown>;
     expect(out.weddingId).toBe("wed_123");
@@ -565,6 +569,9 @@ describe("redact", () => {
       "osn_account_id",
       "secretkey",
       "webhooksecret",
+      "anthropickey",
+      "walletid",
+      "wallet_id",
       "customer_details",
       "customer_address",
       "customer_email",
@@ -574,6 +581,10 @@ describe("redact", () => {
       "customer_tax_ids",
       "address",
       "tax_ids",
+      "sharedevents",
+      "shared_events",
+      "sharedarea",
+      "shared_area",
     ].toSorted();
     expect([...REDACT_KEYS].toSorted()).toEqual(expected);
   });

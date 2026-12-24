@@ -18,6 +18,7 @@ import {
   landingSurfaces,
   loginSurfaces,
   overviewSurfaces,
+  portalFavicons,
   removeGuestFaq,
   wordmarkSwap,
 } from "../support/cire-surfaces";
@@ -286,6 +287,7 @@ test("cire-soft-shapes", async ({ page, context, flow }) => {
   test.slow();
   await claimFromOrganiserAddress(context);
   await loginSurfaces(flow, page);
+  await portalFavicons(flow, page);
   await signInToCireHost(flow, page);
   const weddingName = page
     .getByRole("button", { name: /Cire Wedding/ })

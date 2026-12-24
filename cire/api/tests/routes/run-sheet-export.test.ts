@@ -12,6 +12,7 @@ import type { OsnProfileDisplayResolver } from "../../src/services/osn-bridge";
 import { parseCsv } from "../../src/services/spreadsheet";
 import { appRequest, failStatements, jsonBody, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -102,7 +103,7 @@ function build(tier: "ivory" | "gold" = "gold") {
     title: `Title ${id}`,
     notes: `Notes ${id}`,
     timeframeBucket: bucket,
-    createdAt: now,
+    createdAt: instantOf(now),
     ...run,
   });
   db.insert(tasks)
@@ -121,7 +122,7 @@ function build(tier: "ivory" | "gold" = "gold") {
   const hold = (taskId: string, person: Person) =>
     db
       .insert(taskAssignees)
-      .values({ taskId, hostId: seatOf(person), weddingId: WED, assignedAt: now })
+      .values({ taskId, hostId: seatOf(person), weddingId: WED, assignedAt: instantOf(now) })
       .run();
   hold("programmes", "helper");
   hold("cue", "gus");

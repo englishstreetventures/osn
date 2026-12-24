@@ -1,5 +1,12 @@
 # @osn/ui
 
+## 7.8.22
+
+### Patch Changes
+
+- Updated dependencies [ddb81e3]
+  - @shared/ui@0.31.4
+
 ## 7.8.21
 
 ### Patch Changes

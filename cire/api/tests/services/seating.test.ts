@@ -16,6 +16,7 @@ import { createDb, seedBootstrapWedding } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { MAX_CHART_GUESTS, seatingService } from "../../src/services/seating";
 import { recordStatements } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 
 const EVENT = "evt_big";
 const PLAN = "spl_big";
@@ -128,8 +129,8 @@ describe("seatingService.reorderTables", () => {
         eventId: EVENT,
         name: "Plan 1",
         selected: true,
-        createdAt: longAgo,
-        updatedAt: longAgo,
+        createdAt: instantOf(longAgo),
+        updatedAt: instantOf(longAgo),
       })
       .run();
     db.insert(seatingTables)
@@ -142,8 +143,8 @@ describe("seatingService.reorderTables", () => {
           name: `T${i}`,
           capacity: 8,
           sortOrder: i,
-          createdAt: longAgo,
-          updatedAt: longAgo,
+          createdAt: instantOf(longAgo),
+          updatedAt: instantOf(longAgo),
         })),
       )
       .run();
@@ -165,7 +166,7 @@ describe("seatingService.reorderTables", () => {
     expect(rows.toSorted((a, b) => a.sortOrder - b.sortOrder).map((r) => r.id)).toEqual(swapped);
     expect(
       rows
-        .filter((r) => r.updatedAt.getTime() !== longAgo.getTime())
+        .filter((r) => r.updatedAt.epochMilliseconds !== longAgo.getTime())
         .map((r) => r.id)
         .toSorted(),
     ).toEqual(["stb_2", "stb_3"]);

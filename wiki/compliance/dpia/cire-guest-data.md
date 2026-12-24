@@ -12,7 +12,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[cire-plus-ones]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # DPIA — Cire guest data (special-category dietary)
@@ -62,7 +62,8 @@ final sign-off now turns only on the residual retention gaps below.
   `submitted_via_link` is set. Ids only, kept as long as the row they sit on.
   The mark goes when the seat's account link goes (the guest's unlink, their
   removal from "Remove my Cire data", the deletion of the profile that made
-  it, or an account deletion's erasure); the cases where a mark outlives its link are englishstreetventures/osn#2689.
+  it, or an account deletion's erasure), and a
+  reply sent while the link goes takes none; the cases where a mark outlives its link are englishstreetventures/osn#2689.
   Deleting a member nulls the id on `rsvps` and `sessions`; on `rsvp_changes`
   it stays, with no foreign key, until the row ages out at 90 days
   ([[retention]]). Basis Art. 6(1)(f), wedding administration, as
@@ -237,6 +238,19 @@ final sign-off now turns only on the residual retention gaps below.
   and gets nothing while the link stands. A log (`guest_comms_log`) records what came of each email per
   guest, with no address; it goes with the guest data. No guest email is sent
   until cire-api holds a `RESEND_API_KEY`.
+- **Records kept outside the database.** So that a restore of the database
+  cannot undo a guest's choice, or bring back a code the hosts replaced, cire
+  keeps one object in its deletion-record bucket for up to 31 days after each.
+  An unsubscribe's holds the wedding, the
+  mailbox's hash and, when the email went to a linked account, that account's
+  id; an unlink's holds the wedding, the guest's id and the account's id; a
+  removal of links from "Remove my Cire data" holds the account, the ids of
+  its profiles and the times; a new household code's holds the wedding, the
+  household's id and the time, or, when every household got one, the wedding,
+  the codes' style and the times, and never a code. No name, address or reply is in one, and only
+  cire-api can read the bucket. The guest privacy notice says so. See
+  [[data-map]], [[retention]] and
+  [[backup-dr#Deletion records outside the databases]].
 - **Data classes.** Family + guest names, RSVP status, the guest claim code
   (a credential), the guest session, each guest's email address with its
   consent record and the wedding's suppression list, and — the focus of this
@@ -649,6 +663,7 @@ final sign-off now turns only on the residual retention gaps below.
 |---|---|---|---|
 | Special-category data collected without a valid Art. 9(2)(a) consent affordance | **Low (residual)** | High | **RESOLVED — PR #123.** The RSVP form now shows an explicit, unticked opt-in checkbox once dietary text is entered, the API rejects (422) any non-empty dietary without consent, and a server-stamped consent record (`rsvps.dietary_consent_at` / `dietary_consent_version`) evidences the Art. 9(2)(a) condition. Collection is now lawful. |
 | A couple's own question draws out health, faith or other special-category data, or a guest volunteers it in a free-text answer | Medium | Medium | Any answer needs the same explicit tick as dietary needs, under a wording that names answers; the hosts see answers only while the guest is coming and the consent record stands; a no deletes them, and the rest go with the guest data at one year. The wording of a question is the couple's, as joint controllers, and is not checked: the owner chose consent over a word list, which cannot tell a needed question from a prying one |
+| An event's name, sent to a vendor with an enquiry, reveals the couple's religion or ethnic origin | Medium | Medium | Outside the guest data this assessment covers, and recorded here because it is special-category data cire passes on. The couple's enquiry can carry an event's date, and its name only on a second, unticked choice whose words say that a name can show faith or culture; the composer shows the exact words before Send. The enquiry keeps the version of the words beside that choice (`shared_names_consent_version`), and a name sent under words the API does not know is refused. The vendor then holds them as its own controller, and nothing recalls them. See [[data-map]] §S4 |
 | Dietary free-text reveals more than intended (religion, medical condition) | Medium | Medium | Free-text invites over-disclosure; mitigated by form copy + minimisation guidance, not technically enforceable. |
 | Indefinite retention of guest PII + raw CSVs (incl. across reverts) | High | Medium | Mitigated: the 1-year guest-data sweep (rows and their sheets) and the purge of a deleted wedding (every row, both R2 buckets); a sheet whose delete failed is reaped by the daily `cire-sheets` reconciler within one pass over the bucket ([[retention]]). Residuals: browser copies of public images can live a year, the couple's Stripe Express account and Zap enquiry chats outlive the purge, and while an operator has the reconcilers stopped (a `reconcile/stop` object or `CIRE_R2_RECONCILE_DISABLED`, around a database restore) orphaned sheets wait for them — emailed to the operator daily, 14 days at most by the runbook. |
 | A wedding with an event whose date the sweep cannot read loses its guest data three years after it was created, before a readable event of it still ahead, and loses whatever guest data is added after that at the next daily run | Low | Medium | Both write doors refuse an unreadable Start, so it needs a revert to old rows and a wedding planned more than three years out. The hosts' notice states the rule and that fixing the event's date puts the wedding back on the one-year rule, and the events editor asks the hosts to fix such a date. **Accepted by the owner, 2026-11-18** ([[retention]]). From 90 days before the three years, and after them, the organiser portal warns the wedding's owners and editors from what day its guest list goes and which events to date (osn#2416; [the portal's design](../../../cire/host/DESIGN.md#a-weddings-guest-list-close-to-its-three-years)). |

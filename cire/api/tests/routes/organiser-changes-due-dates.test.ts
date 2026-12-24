@@ -8,6 +8,7 @@ import { createDb, seedBootstrapWedding } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { createR2Stub } from "../../src/services/r2-imports";
 import { appRequest, recordStatements } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -55,14 +56,14 @@ function build() {
     dueSource: "template",
     dueOffsetDays: 0,
     dueAt,
-    createdAt: now,
+    createdAt: instantOf(now),
     ...over,
   });
   db.insert(tasks)
     .values([
       starter("t_open", "2027-06-01"),
       starter("t_manual", STAY_PUT.t_manual, { dueSource: "manual" }),
-      starter("t_done", STAY_PUT.t_done, { status: "done", completedAt: now }),
+      starter("t_done", STAY_PUT.t_done, { status: "done", completedAt: instantOf(now) }),
       starter("t_theirs", STAY_PUT.t_theirs, { weddingId: OTHER }),
     ])
     .run();

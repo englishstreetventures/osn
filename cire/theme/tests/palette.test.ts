@@ -723,38 +723,43 @@ describe("toast tokens", () => {
 });
 
 describe("toneScheme", () => {
+  const schemeOf = (
+    seeds: Parameters<typeof derivePalette>[0],
+    preset: string | null,
+    tone: string | null | undefined,
+  ) => toneScheme(derivePalette(seeds, preset), tone);
   const DARK_PRESETS = ["evergreen", "jewel"] as const;
   const LIGHT_PRESETS = ["fog", "chapel", "garden"] as const;
 
   test("every preset's surfaces read on the side its ground does, on every tone", () => {
     expect([...DARK_PRESETS, ...LIGHT_PRESETS].toSorted()).toEqual(PALETTE_PRESET_KEYS.toSorted());
     for (const tone of SECTION_TONES) {
-      for (const preset of DARK_PRESETS) expect(toneScheme(null, preset, tone)).toBe("dark");
-      for (const preset of LIGHT_PRESETS) expect(toneScheme(null, preset, tone)).toBe("light");
+      for (const preset of DARK_PRESETS) expect(schemeOf(null, preset, tone)).toBe("dark");
+      for (const preset of LIGHT_PRESETS) expect(schemeOf(null, preset, tone)).toBe("light");
     }
   });
 
   test("reads the tone's own surface, not the page ground", () => {
     const seeds = { card: "oklch(25% 0.03 85)" };
-    expect(toneScheme(seeds, "chapel", "ground")).toBe("light");
-    expect(toneScheme(seeds, "chapel", "card")).toBe("dark");
-    expect(toneScheme(seeds, "chapel", "raised")).toBe("dark");
+    expect(schemeOf(seeds, "chapel", "ground")).toBe("light");
+    expect(schemeOf(seeds, "chapel", "card")).toBe("dark");
+    expect(schemeOf(seeds, "chapel", "raised")).toBe("dark");
     const lit = { card: "oklch(92% 0.01 150)" };
-    expect(toneScheme(lit, "evergreen", "ground")).toBe("dark");
-    expect(toneScheme(lit, "evergreen", "card")).toBe("light");
-    expect(toneScheme(lit, "evergreen", "raised")).toBe("light");
+    expect(schemeOf(lit, "evergreen", "ground")).toBe("dark");
+    expect(schemeOf(lit, "evergreen", "card")).toBe("light");
+    expect(schemeOf(lit, "evergreen", "raised")).toBe("light");
   });
 
   test("an absent or unknown tone reads as the ground", () => {
     const seeds = { card: "oklch(25% 0.03 85)" };
-    expect(toneScheme(seeds, "chapel", null)).toBe("light");
-    expect(toneScheme(seeds, "chapel", undefined)).toBe("light");
-    expect(toneScheme(seeds, "chapel", "sideways")).toBe("light");
+    expect(schemeOf(seeds, "chapel", null)).toBe("light");
+    expect(schemeOf(seeds, "chapel", undefined)).toBe("light");
+    expect(schemeOf(seeds, "chapel", "sideways")).toBe("light");
   });
 
   test("splits at half lightness, as the hero scrim does", () => {
-    expect(toneScheme({ ground: "oklch(49% 0 0)" }, "fog", "ground")).toBe("dark");
-    expect(toneScheme({ ground: "oklch(50% 0 0)" }, "fog", "ground")).toBe("light");
+    expect(schemeOf({ ground: "oklch(49% 0 0)" }, "fog", "ground")).toBe("dark");
+    expect(schemeOf({ ground: "oklch(50% 0 0)" }, "fog", "ground")).toBe("light");
     expect(derivePalette({ ground: "oklch(49% 0 0)" }, "fog")["--invite-scrim-from"]).toMatch(
       /^oklch\(8%/,
     );
@@ -764,7 +769,7 @@ describe("toneScheme", () => {
   });
 
   test("an unknown preset falls back to the default, which is dark", () => {
-    expect(toneScheme(null, "nope", "ground")).toBe("dark");
-    expect(toneScheme(null, null, "ground")).toBe("dark");
+    expect(schemeOf(null, "nope", "ground")).toBe("dark");
+    expect(schemeOf(null, null, "ground")).toBe("dark");
   });
 });

@@ -8,6 +8,7 @@ import "../../src/styles/global.css";
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 vi.mock("../../src/lib/vendors-store", () => ({
+  ensureVendors: vi.fn(() => Promise.resolve(true)),
   invalidateVendors: vi.fn(),
   upsertCachedVendor: vi.fn(),
 }));

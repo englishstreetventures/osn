@@ -1,5 +1,13 @@
 # @utils/db
 
+## 0.16.3
+
+### Patch Changes
+
+- 9e04756: Adds two deletion records, `rsvp_digest_stopped` (a wedding and a profile) and `guest_unlinked` (a wedding, a guest and an account). Like a withdrawal, a put of either that answers too late is kept once it lands. An erasure outcome and a `guest_links_removed` record can also say when the call finished (`doneAt`); a record without it still reads.
+- 53e845b: Adds the `guest_unsubscribed` deletion record: a wedding, the mailbox's 64-hex hash and the account, or none. Like a withdrawal, a put of it that answers too late is kept once it lands.
+- d5ea041: Adds the `household_code_replaced` and `household_codes_reminted` deletion records. For the kinds whose newest record alone decides, a record's key carries a tag its subject's records share: `readReplayWindow` reads the newest of each and counts the older ones with it, in at most 700 reads and 20 listings, and a store's new optional `accepted` deletes the older ones it wrote once a repeat is accepted. A replay product's `metric` gets a count. `recordKey` takes a tag.
+
 ## 0.16.2
 
 ### Patch Changes

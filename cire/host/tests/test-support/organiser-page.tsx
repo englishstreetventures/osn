@@ -6,6 +6,7 @@ import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
 import ModuleShell from "../../src/components/ModuleShell";
 import TopBar from "../../src/components/TopBar";
 import type { Module } from "../../src/lib/dashboard-route";
+import { NO_BUDGET } from "./vendor-budget-server";
 
 /**
  * The organiser page as the browser tier draws it: the `frame` container, the
@@ -72,6 +73,7 @@ export function routeFetch(authFetch: Mock, routes: PageRoutes): void {
     if (path.endsWith("/changes/head")) return json({ revision: routes.head ?? "rev_1" });
     if (path.endsWith("/tasks")) return answer(routes.tasks ?? { tasks: [] });
     if (path.endsWith("/vendors")) return answer(routes.vendors ?? { vendors: [] });
+    if (path.endsWith("/budget")) return json(NO_BUDGET);
     return json({});
   });
 }

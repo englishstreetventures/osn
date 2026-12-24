@@ -162,12 +162,22 @@ async function photosSettled() {
   );
 }
 
+const arrived = (dialog: HTMLElement) =>
+  Promise.all(
+    dialog
+      .getAnimations({ subtree: true })
+      .filter(
+        ({ effect }) => !(effect instanceof KeyframeEffect && effect.target?.closest(".late-in")),
+      )
+      .map((a) => a.finished),
+  );
+
 async function openPopover(title: string) {
   fireEvent.click(screen.getByRole("button", { name: `Assign people to ${title}` }));
   const dialog = await screen.findByRole("dialog", { name: "Assign people" });
   const listbox = within(dialog).getByRole("listbox", { name: "Co-hosts" });
   await waitFor(() => expect(within(listbox).queryAllByRole("option").length).toBeGreaterThan(0));
-  await Promise.all(dialog.getAnimations({ subtree: true }).map((a) => a.finished));
+  await arrived(dialog);
   await photosSettled();
   return { dialog, listbox };
 }
@@ -499,13 +509,13 @@ describe("opening the popover on a scrolled phone", () => {
 
       fireEvent.click(screen.getByRole("button", { name: `Assign people to ${title}` }));
       const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-      await Promise.all(dialog.getAnimations({ subtree: true }).map((a) => a.finished));
+      await arrived(dialog);
       expect(within(dialog).queryAllByRole("option")).toHaveLength(0);
       expect(window.scrollY).toBe(scrolled);
 
       for (const answer of held) answer();
       await waitFor(() => expect(within(dialog).getAllByRole("option")).toHaveLength(seats.length));
-      await Promise.all(dialog.getAnimations({ subtree: true }).map((a) => a.finished));
+      await arrived(dialog);
       await photosSettled();
       expect(document.activeElement).toBe(dialog);
       expect(window.scrollY).toBe(scrolled);
@@ -553,7 +563,7 @@ describe("the popover's motion", () => {
     const style = getComputedStyle(dialog);
     expect(style.transitionProperty).toBe("transform, opacity, border-radius");
     expect(style.transitionTimingFunction.startsWith("cubic-bezier(0.23, 1, 0.32, 1)")).toBe(true);
-    await Promise.all(dialog.getAnimations({ subtree: true }).map((a) => a.finished));
+    await arrived(dialog);
     const [x, y] = style.transformOrigin.split(" ").map(Number.parseFloat);
     const box = dialog.getBoundingClientRect();
     const trigger = screen
@@ -775,7 +785,7 @@ describe("the popover's status line, in Chrome", () => {
     const open = async () => {
       fireEvent.click(trigger);
       const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-      await Promise.all(dialog.getAnimations({ subtree: true }).map((a) => a.finished));
+      await arrived(dialog);
       return { dialog, status: within(dialog).getByRole("status") };
     };
     const close = async (dialog: HTMLElement) => {
@@ -794,10 +804,10 @@ describe("the popover's status line, in Chrome", () => {
     seats = () => new Promise<Response>((resolve) => (release = () => resolve(hostsAnswer(SEATS))));
     ({ dialog, status } = await open());
     expect(status.textContent).toBe("Finding your co-hosts…");
-    expect(box(status).height).toBeGreaterThan(30);
-    expect(getComputedStyle(status).paddingTop).toBe("12px");
-    expect(["start", "left"]).toContain(getComputedStyle(status).textAlign);
-    expect(contains(box(dialog), box(status))).toBe(true);
+    expect(box(status).height).toBeLessThanOrEqual(1);
+    const hollow = dialog.querySelector("[data-skeleton-outline]")!;
+    expect(box(hollow).height).toBeGreaterThan(30);
+    expect(contains(box(dialog), box(hollow))).toBe(true);
 
     release();
     const search = await within(dialog).findByRole("combobox", { name: "Search people" });

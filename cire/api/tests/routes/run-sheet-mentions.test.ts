@@ -9,6 +9,7 @@ import { createDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import type { OsnProfileDisplay } from "../../src/services/osn-bridge";
 import { appRequest, failStatements, setTier } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -69,13 +70,13 @@ function build() {
         notes,
         timeframeBucket: bucket,
         sortOrder: 0,
-        createdAt: now,
+        createdAt: instantOf(now),
       })
       .run();
   const hold = (taskId: string, person: Person) =>
     db
       .insert(taskAssignees)
-      .values({ taskId, hostId: seatOf(person), weddingId: WED, assignedAt: now })
+      .values({ taskId, hostId: seatOf(person), weddingId: WED, assignedAt: instantOf(now) })
       .run();
   return { db, task, hold };
 }

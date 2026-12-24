@@ -384,7 +384,7 @@ const handler: ExportedHandler<Env> = {
 
     runSweep(() =>
       runCire(
-        rsvpChangeService.sweepExpired(new Date()).pipe(
+        rsvpChangeService.sweepExpired().pipe(
           Effect.catch((err) =>
             Effect.logError("scheduled rsvp change sweep failed", { reason: err.reason }),
           ),
@@ -419,7 +419,12 @@ const handler: ExportedHandler<Env> = {
       runSweep(() =>
         runCire(
           rsvpDigestService
-            .sendDailyDigests({ organiserOrigin, lookup: organiserEmailLookup, stopLinks })
+            .sendDailyDigests({
+              organiserOrigin,
+              lookup: organiserEmailLookup,
+              stopLinks,
+              restoreStop: { bucket: env.DELETION_RECORDS, deployed: isDeployedTier(env) },
+            })
             .pipe(
               Effect.catch((err) =>
                 Effect.logError("scheduled rsvp digest failed", { reason: err.reason }),

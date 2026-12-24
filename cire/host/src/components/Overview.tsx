@@ -18,13 +18,7 @@ import {
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
-import {
-  type BudgetSnapshot,
-  budgetAccessor,
-  ensureBudgetLoaded,
-  spentSoFar,
-  upcomingPayments,
-} from "../lib/budget-store";
+import { budgetAccessor, ensureBudget, spentSoFar, upcomingPayments } from "../lib/budget-store";
 import type { Module } from "../lib/dashboard-route";
 import { createDayClock } from "../lib/day-clock";
 import { countdownWords } from "../lib/event-day";
@@ -514,6 +508,8 @@ export default function Overview(props: OverviewProps) {
     return (await res.json()) as T;
   };
 
+  const [budgetFailed, setBudgetFailed] = createSignal(false);
+
   const loads = (async () => {
     const results = await Promise.allSettled([
       ensureRsvpChangesLoaded(props.weddingId, async () => {
@@ -528,16 +524,9 @@ export default function Overview(props: OverviewProps) {
       checklistLocked() ? Promise.resolve() : ensureTasks(props.weddingId, authFetch),
       budgetLocked()
         ? Promise.resolve()
-        : ensureBudgetLoaded(props.weddingId, async () => {
-            const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/budget")));
-            if (res.status === 401) {
-              redirectToLogin();
-              return { items: [], payments: [], budgetTotalMinor: null, currency: "AUD" };
-            }
-            if (!res.ok) {
-              return { items: [], payments: [], budgetTotalMinor: null, currency: "AUD" };
-            }
-            return (await res.json()) as BudgetSnapshot;
+        : ensureBudget(props.weddingId, authFetch).catch((err: unknown) => {
+            setBudgetFailed(true);
+            throw err;
           }),
       vendorsLocked() ? Promise.resolve() : ensureVendors(props.weddingId, authFetch),
     ]);
@@ -619,7 +608,7 @@ export default function Overview(props: OverviewProps) {
     reading() &&
     ((!checklistLocked() && taskCounts(props.weddingId) === null) ||
       (!vendorsLocked() && vendorCountValue() === null) ||
-      (!budgetLocked() && spentSoFarMemo() === null));
+      (!budgetLocked() && !budgetFailed() && spentSoFarMemo() === null));
 
   const { briefing, whatsNext, byEvent, guestsCard } = overviewParts(props);
 
@@ -757,14 +746,23 @@ export default function Overview(props: OverviewProps) {
                     <Show
                       when={spentSoFarMemo() !== null}
                       fallback={
-                        <Show when={reading()}>
-                          <HollowCard>
-                            <p class="text-text text-ui-base">
-                              <span class="text-ui-lg font-semibold">$12,400</span>{" "}
-                              <span>of $30,000</span>
-                            </p>
-                            <Meter value={0} max={1} label="" />
-                          </HollowCard>
+                        <Show
+                          when={budgetFailed()}
+                          fallback={
+                            <Show when={reading()}>
+                              <HollowCard>
+                                <p class="text-text text-ui-base">
+                                  <span class="text-ui-lg font-semibold">$12,400</span>{" "}
+                                  <span>of $30,000</span>
+                                </p>
+                                <Meter value={0} max={1} label="" />
+                              </HollowCard>
+                            </Show>
+                          }
+                        >
+                          <p class="text-text-muted text-ui-sm">
+                            Couldn't load your budget. Open it to try again.
+                          </p>
                         </Show>
                       }
                     >

@@ -25,6 +25,7 @@ import {
   PLUS_ONE_RSVP_ATTESTATION,
 } from "@cire/dietary";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq, isNotNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -37,6 +38,7 @@ import { CIRE_METRICS } from "../../src/metrics";
 import { MAX_RSVP_BYTES } from "../../src/schemas/rsvp";
 import { hostCodeService } from "../../src/services/host-code";
 import { appRequest, beforeStatement, eff, recordStatements, setTier } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { countedStream, streamedInit } from "../test-helpers/streamed-body";
@@ -663,7 +665,7 @@ describe("POST /api/rsvp", () => {
           .where(eq(rsvps.guestId, sharmaGuestId))
           .all();
         expect(row?.dietary).toBe("Coeliac");
-        expect(row?.at).toBeInstanceOf(Date);
+        expect(row?.at).toBeInstanceOf(Temporal.Instant);
         expect(row?.version).toBe(GUEST_DIETARY_CONSENT.version);
       }),
     ),
@@ -1061,7 +1063,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
       version: PLUS_ONE_DIETARY_ATTESTATION.version,
       presets: "halal,other",
     });
-    expect(sam?.at).toBeInstanceOf(Date);
+    expect(sam?.at).toBeInstanceOf(Temporal.Instant);
     expect(boRow).toMatchObject({ source: "guest", version: GUEST_DIETARY_CONSENT.version });
 
     const body = (await res.json()) as {
@@ -1262,8 +1264,8 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
       scope,
       prompt: id,
       rev: 1,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     });
     qDb
       .insert(rsvpQuestions)
@@ -1277,9 +1279,16 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     qDb
       .insert(rsvpQuestionOptions)
       .values([
-        { id: BEEF, questionId: MEAL, label: "Beef", sortOrder: 0, createdAt: now },
-        { id: FISH, questionId: MEAL, label: "Fish", sortOrder: 1, createdAt: now },
-        { id: GONE, questionId: MEAL, label: "Lamb", sortOrder: 2, retiredAt: now, createdAt: now },
+        { id: BEEF, questionId: MEAL, label: "Beef", sortOrder: 0, createdAt: instantOf(now) },
+        { id: FISH, questionId: MEAL, label: "Fish", sortOrder: 1, createdAt: instantOf(now) },
+        {
+          id: GONE,
+          questionId: MEAL,
+          label: "Lamb",
+          sortOrder: 2,
+          retiredAt: instantOf(now),
+          createdAt: instantOf(now),
+        },
       ])
       .run();
     const qApp = createApp(qDb, {
@@ -1336,7 +1345,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
       return {
         version: row?.dietaryConsentVersion,
         source: row?.consentSource,
-        at: row?.dietaryConsentAt instanceof Date,
+        at: row?.dietaryConsentAt instanceof Temporal.Instant,
       };
     };
     return { qDb, qApp, bo, cleo, ada, send, sendAs, sessionFor, stored, recordOf };
@@ -1469,7 +1478,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     const { qDb, bo, send, stored } = await setUp();
     qDb
       .update(rsvpQuestions)
-      .set({ retiredAt: new Date() })
+      .set({ retiredAt: Temporal.Now.instant() })
       .where(eq(rsvpQuestions.id, SONG))
       .run();
     const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "question_changed" });
@@ -1505,7 +1514,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     const before = stored();
     qDb
       .update(rsvpQuestionOptions)
-      .set({ retiredAt: new Date() })
+      .set({ retiredAt: Temporal.Now.instant() })
       .where(eq(rsvpQuestionOptions.id, BEEF))
       .run();
     qDb.update(rsvpQuestions).set({ rev: 2 }).run();
@@ -1548,7 +1557,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     setTier(qDb, BOOTSTRAP_WEDDING_ID, "ivory");
     qDb
       .update(rsvpQuestions)
-      .set({ retiredAt: new Date() })
+      .set({ retiredAt: Temporal.Now.instant() })
       .where(eq(rsvpQuestions.id, SONG))
       .run();
     const before = stored();
@@ -1830,7 +1839,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
         guestId: ada.id,
         optionId: BEEF,
         answeredBy: "guest",
-        updatedAt: now,
+        updatedAt: instantOf(now),
       })
       .run();
     qDb
@@ -1841,7 +1850,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
         familyId: ada.familyId,
         boolValue: true,
         answeredBy: "household",
-        updatedAt: now,
+        updatedAt: instantOf(now),
       })
       .run();
 
@@ -1988,7 +1997,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     dietaryConsentVersion: plusOne
       ? ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version
       : ORGANISER_RSVP_ATTESTATION.version,
-    dietaryConsentAt: new Date("2026-12-01T10:00:00Z"),
+    dietaryConsentAt: instantOf(new Date("2026-12-01T10:00:00Z")),
   });
   const ticks = { dietary: "Halal", dietaryConsent: true };
   const samTicks = {
@@ -2250,8 +2259,8 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
           scope: "person",
           prompt: "Coming by bus?",
           rev: 1,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
     }
@@ -2279,7 +2288,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
   type StoredStatus = "attending" | "declined" | "maybe";
   const covering = {
     dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
-    dietaryConsentAt: new Date("2026-12-01T10:00:00Z"),
+    dietaryConsentAt: instantOf(new Date("2026-12-01T10:00:00Z")),
     consentSource: "guest",
   } as const;
   const coveringSam = {
@@ -2300,7 +2309,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
         guestId,
         eventId: RECEPTION_ID,
         status,
-        createdAt: new Date("2026-12-01T10:00:00Z"),
+        createdAt: Temporal.Instant.from("2026-12-01T10:00:00Z"),
         ...set,
       })
       .run();
@@ -2313,7 +2322,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
         guestId,
         optionId: BEEF,
         answeredBy: "household",
-        updatedAt: new Date(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
   const storeBus = (qDb: TestDb, familyId: string) =>
@@ -2325,7 +2334,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
         familyId,
         boolValue: true,
         answeredBy: "household",
-        updatedAt: new Date(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
 
@@ -2760,7 +2769,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     const { qDb, bo, cleo, send, recordOf } = await setUp();
     storeReply(qDb, bo.id, "declined", {
       dietaryConsentVersion: "organiser-2026-10-01",
-      dietaryConsentAt: new Date(),
+      dietaryConsentAt: instantOf(new Date()),
       consentSource: "organiser_attested",
     });
     storeReply(qDb, cleo.id, "attending");

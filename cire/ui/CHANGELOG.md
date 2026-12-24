@@ -1,5 +1,61 @@
 # @cire/ui
 
+## 0.13.0
+
+### Minor Changes
+
+- 59e9ab9: Every Cire site shows the whole monogram, crest and all, in the browser tab, and the host and vendor portals have a favicon for the first time. `bun run --cwd cire/invites favicon` writes all four `favicon.svg` files from `@cire/ui/brand/monogram.svg`, and each portal's is cached for a day. `@cire/ui/brand/monogram-small.svg` is gone.
+
+## 0.12.1
+
+### Patch Changes
+
+- ddb81e3: The host and vendor portals' light mode takes a pale, soft gold, champagne, for filled buttons, reply marks and progress bars. Dark mode does not change.
+
+  The token contract gains `--ui-accent-mark`: the accent drawn as an edge or a glyph that says something by itself. It owes 3:1 and falls back to `--ui-accent`. `@shared/ui`'s switch, radio, checkbox and focused field, and `@cire/ui`'s `choice` button and dietary pills, draw with it. The portals map it to a deeper gold, `--gold-mark`, which also draws the open module's icon and bar, chosen cards, today in the date picker and a drop target.
+
+  `cssBlockBody` in `@cire/theme` reads the block a selector names when the selector carries its own brace, so both portals' dark contrast tests measure the dark palette.
+
+- Updated dependencies [ddb81e3]
+  - @shared/design-tokens@0.14.0
+  - @shared/ui@0.31.4
+
+## 0.12.0
+
+### Minor Changes
+
+- c2b3ae5: A couple can send a vendor the facts they need with an enquiry: the dates of any of their events, the events' names, the area and a guest number. Nothing is chosen for them, and the composer shows exactly what the vendor will get before Send. The vendor reads it in the inbox row, on the enquiry and in the enquiry email, as it was when it was sent; a detail left out is not mentioned. The portal never adds an event's venue, address or map link, and stops one typed as the area. A send that finds a co-host has already written to that vendor now says so. The enquiry records which wording the couple saw when they chose to send an event's name. Both privacy notices say what an enquiry sends.
+
+### Patch Changes
+
+- Updated dependencies [c2b3ae5]
+  - @cire/dietary@0.3.0
+
+## 0.11.8
+
+### Patch Changes
+
+- 60a6e09: The claim response's RSVP summary declares its dietary presets as the same closed list the RSVP schemas use.
+
+  The three suites that drive the dietary picker share one viewport stub.
+
+  The invite builder's first read and crop save send the organiser to sign in when the session has ended, as its other saves do.
+
+## 0.11.7
+
+### Patch Changes
+
+- d5ea041: The guest privacy notice says that a replaced household code leaves a note, what the note holds, and that it is kept for 31 days so that the old code can be replaced again after a restore.
+- 53e845b: The guest privacy notice says that a stop link's fingerprint is also kept, with the wedding, the time and, when the email went to the guest's Musubi account, that account, in a separate store for 31 days, so that a restore of the database cannot bring the emails back.
+- 9e04756: The guest privacy notice says what the note of a removed Musubi account link holds, for a link removed on the invitation and for links removed with Remove my Cire data, that it is kept for 31 days to remove the link again after a restore, and that these notes are stored in Eastern North America.
+
+## 0.11.6
+
+### Patch Changes
+
+- Updated dependencies [9acb191]
+  - @shared/rp-auth@0.3.5
+
 ## 0.11.5
 
 ### Patch Changes

@@ -1,16 +1,22 @@
 import Button from "@cire/ui/button";
 import { cardBoxClass } from "@cire/ui/card";
+import { EnquiryDetailsBox } from "@cire/ui/enquiry-details";
 import Eyebrow from "@cire/ui/eyebrow";
 import MessageThread, { type MessageThreadItem } from "@cire/ui/message-thread";
+import Reveal from "@cire/ui/reveal";
 import { toast } from "@shared/toast";
 import { Chip } from "@shared/ui/ui/chip";
 import { Notice } from "@shared/ui/ui/notice";
 import { Show } from "solid-js";
 
+import type { BudgetItemRow } from "../lib/budget-store";
 import type { EnquiryListItem, EnquiryMessage } from "../lib/enquiries-store";
+import type { LineAction } from "../lib/line-panel";
 import { formatMinor } from "../lib/money";
 import { categoryLabel } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
+import { type LinkableLines, OLDER_LINE_WORDS } from "../lib/vendor-budget";
+import { LineChoice } from "./VendorBudget";
 
 interface EnquiryThreadProps {
   enquiry: EnquiryListItem;
@@ -23,7 +29,21 @@ interface EnquiryThreadProps {
   canEdit: boolean;
   onBack: () => void;
   onSend: (message: string) => Promise<void>;
-  onAddToBudget: () => Promise<void>;
+  /** What the budget has for this vendor, in words; `null` when it has nothing. */
+  inBudget: string | null;
+  /** The lines this vendor may already be, while the couple are asked which. */
+  choice: LinkableLines | null;
+  /** A budget write is out, for this enquiry or another. */
+  busy: boolean;
+  /** What is out for this one. */
+  out: LineAction | null;
+  /** Why the last one was refused. */
+  refusal: string | null;
+  onAddToBudget: () => void;
+  /** The answer to the question: a line that is there, or a new one. */
+  onLinkLine: (line: BudgetItemRow) => void;
+  onNewLine: () => void;
+  onCancelChoice: () => void;
 }
 
 function emailNote(enquiry: EnquiryListItem, ownProfileId: string): string {
@@ -80,30 +100,63 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
       </Notice>
 
       <Show when={props.enquiry.quotedMinor != null && props.currency !== null}>
-        <div
-          class={`${cardBoxClass({ nested: true })} flex flex-wrap items-center gap-3 px-3 py-2`}
-        >
-          <Eyebrow as="span" tone="muted">
-            Quote
-          </Eyebrow>
-          <span class="text-text text-ui-base flex-1 font-medium">
-            {formatMinor(props.enquiry.quotedMinor!, props.currency!)}
-          </span>
-          <Show when={props.canEdit}>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                void props
-                  .onAddToBudget()
-                  .then(() => haptic("commit"))
-                  .catch(() => haptic("reject"));
-              }}
+        <div class="flex flex-col">
+          <div
+            class={`${cardBoxClass({ nested: true })} flex flex-wrap items-center gap-3 px-3 py-2`}
+            data-quote-card
+          >
+            <Eyebrow as="span" tone="muted">
+              Quote
+            </Eyebrow>
+            <span class="text-text text-ui-base flex-1 font-medium">
+              {formatMinor(props.enquiry.quotedMinor!, props.currency!)}
+            </span>
+            <Show
+              when={props.inBudget}
+              fallback={
+                <Show when={props.canEdit && props.choice === null}>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    data-add-to-budget
+                    aria-disabled={props.busy ? "true" : undefined}
+                    onClick={() => {
+                      if (!props.busy) props.onAddToBudget();
+                    }}
+                  >
+                    {props.out === "add" ? "Adding…" : "Add to budget"}
+                  </Button>
+                </Show>
+              }
             >
-              Add to budget
-            </Button>
-          </Show>
+              {(said) => (
+                <span class="text-text-muted text-ui-sm" data-in-budget tabindex="-1">
+                  {said()}
+                </span>
+              )}
+            </Show>
+          </div>
+          <Reveal when={props.choice !== null}>
+            <div class="pt-4" data-line-choice>
+              <LineChoice
+                reason={OLDER_LINE_WORDS}
+                lines={props.choice ?? { alike: [], other: [] }}
+                offersNew
+                newNeedsName={false}
+                busy={props.busy}
+                saving={props.out === "choose"}
+                refusal={props.refusal}
+                onLink={props.onLinkLine}
+                onNew={props.onNewLine}
+                onCancel={props.onCancelChoice}
+              />
+            </div>
+          </Reveal>
         </div>
+      </Show>
+
+      <Show when={props.enquiry.details}>
+        {(details) => <EnquiryDetailsBox title="Sent with your enquiry" details={details()} />}
       </Show>
 
       <MessageThread

@@ -22,9 +22,11 @@ import {
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
+  beginDirectoryRead,
   type BrowseListing,
   type EventAvailability,
   freshDirectoryPage,
+  hasLeftWedding,
   markDirectoryListingAdded,
   refuseDirectoryPage,
   setFreshDirectoryPage,
@@ -33,6 +35,7 @@ import { formatDay } from "../lib/event-display";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
+import { readVendors, settleVendorDelete } from "../lib/vendor-writes";
 import { invalidateVendors, upsertCachedVendor, type VendorRow } from "../lib/vendors-store";
 import EnquireDialog from "./EnquireDialog";
 import { FilterSearch, FilterSelect } from "./FilterField";
@@ -142,13 +145,16 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
 
   let pageSeq = 0;
   const addedHere = new Set<string>();
-  const withAdded = (rows: BrowseListing[]) =>
-    rows.map((l) => (addedHere.has(l.id) && !l.inWedding ? { ...l, inWedding: true } : l));
+  const withAdded = (rows: BrowseListing[]) => {
+    for (const { id } of rows) if (hasLeftWedding(props.weddingId, id)) addedHere.delete(id);
+    return rows.map((l) => (addedHere.has(l.id) && !l.inWedding ? { ...l, inWedding: true } : l));
+  };
 
   const fetchPage = async (currentOffset: number, append: boolean) => {
     const seq = ++pageSeq;
     const firstUnfiltered = currentOffset === 0 && !category() && !q() && !location();
     const url = buildUrl(currentOffset);
+    const landed = beginDirectoryRead(props.weddingId);
     setLoading(true);
     setError(null);
     try {
@@ -160,7 +166,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
       if (!res.ok) throw new Error(`browse ${res.status}`);
       const body = (await res.json()) as { listings: BrowseListing[]; total: number };
       if (seq !== pageSeq) return;
-      const data = { listings: withAdded(body.listings), total: body.total };
+      const data = { listings: landed(withAdded(body.listings)), total: body.total };
       if (append) {
         setListings((prev) => [...prev, ...data.listings]);
       } else {
@@ -215,6 +221,9 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     void fetchPage(0, false);
   };
 
+  const inWedding = (listing: BrowseListing) =>
+    listing.inWedding && !hasLeftWedding(props.weddingId, listing.id);
+
   const markInWedding = (id: string) => {
     addedHere.add(id);
     markDirectoryListingAdded(props.weddingId, id);
@@ -222,10 +231,26 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     setModalListing((ml) => (ml?.id === id ? { ...ml, inWedding: true } : ml));
   };
 
+  let closeListing: HTMLButtonElement | undefined;
+  const focusIfLost = (listingId: string) => {
+    flush();
+    if (document.activeElement !== document.body) return;
+    if (modalListing() !== null) return closeListing?.focus();
+    document
+      .querySelector<HTMLElement>(`[data-browse-key="${CSS.escape(listingId)}"]`)
+      ?.focus({ preventScroll: true });
+  };
+
+  const closeEnquiry = (listingId: string) => {
+    setEnquireListing(null);
+    focusIfLost(listingId);
+  };
+
   const doAdd = async (listingId: string, chosenCategory: string) => {
     setAddingId(listingId);
     setAddError(null);
     try {
+      await settleVendorDelete(props.weddingId, listingId);
       const res = await authFetch(
         apiUrl(weddingPath(props.weddingId, `/directory/${encodeURIComponent(listingId)}/add`)),
         {
@@ -245,6 +270,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
             : null;
         if (created) upsertCachedVendor(props.weddingId, created);
         else invalidateVendors(props.weddingId);
+        readVendors(props.weddingId, authFetch);
         haptic("commit");
       } else if (!res.ok) {
         haptic("reject");
@@ -258,6 +284,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
       setAddingId(null);
       setPickerListingId(null);
       setPickerCategory("");
+      focusIfLost(listingId);
     }
   };
 
@@ -398,6 +425,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                   <Button
                     variant="link"
                     type="button"
+                    data-browse-key={item.id}
                     onClick={(e) => {
                       modalOpener = e.currentTarget;
                       setModalListing(item);
@@ -408,7 +436,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
 
                   <Show when={props.canEdit}>
                     <Show
-                      when={!item.inWedding}
+                      when={!inWedding(item)}
                       fallback={
                         <Button
                           variant="bare"
@@ -518,6 +546,9 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                   variant="bare"
                   type="button"
                   aria-label="Close"
+                  ref={(el: HTMLButtonElement) => {
+                    closeListing = el;
+                  }}
                   onClick={closeModal}
                   class="shrink-0"
                 >
@@ -595,7 +626,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
 
                     <Show when={props.canEdit}>
                       <Show
-                        when={!ml().inWedding}
+                        when={!inWedding(ml())}
                         fallback={
                           <Button
                             variant="bare"
@@ -689,7 +720,8 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
             directoryVendorId={listing().id}
             category={listing().categories[0] ?? "other"}
             vendorName={listing().name}
-            onClose={() => setEnquireListing(null)}
+            onInWedding={markInWedding}
+            onClose={() => closeEnquiry(listing().id)}
           />
         )}
       </Show>

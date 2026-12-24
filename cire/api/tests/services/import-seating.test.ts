@@ -17,6 +17,7 @@ import { currentEventsAsParsed } from "../../src/services/changes";
 import { applyImport, diffAgainstDb } from "../../src/services/import";
 import { seatingLoss } from "../../src/services/seating";
 import { parseEventsCsv, parseGuestsCsv } from "../../src/services/spreadsheet";
+import { instantOf } from "../test-helpers/instant";
 
 const RECEPTION = "9f7a2c14-1b3d-4e5f-8a01-000000000004";
 const HINDU = "9f7a2c14-1b3d-4e5f-8a01-000000000003";
@@ -52,8 +53,8 @@ function addPlan(db: TestDb, id: string, eventId: string, selected: boolean) {
       eventId,
       name: id,
       selected,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
 }
@@ -74,13 +75,19 @@ function addTable(
       planId,
       name: id,
       capacity: 8,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   for (const name of seated) {
     db.insert(seatingAssignments)
-      .values({ tableId: id, planId, eventId, guestId: guestId(db, name), createdAt: now })
+      .values({
+        tableId: id,
+        planId,
+        eventId,
+        guestId: guestId(db, name),
+        createdAt: instantOf(now),
+      })
       .run();
   }
 }

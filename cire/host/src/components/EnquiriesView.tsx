@@ -1,24 +1,31 @@
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Notice } from "@shared/ui/ui/notice";
-import { createEffect, createSignal, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, flush, onSettled, Show, untrack } from "solid-js";
 
 import { isAuthExpired, redirectToLogin } from "../lib/api";
+import { budgetAccessor, type BudgetItemRow, ensureBudget } from "../lib/budget-store";
+import { addLine, budgetWriter, linkLine } from "../lib/budget-writes";
 import {
-  addEnquiryToBudget,
   enquiryErrorMessage,
   fetchEnquiries,
   fetchMessages,
+  postEnquiryToBudget,
   replyEnquiry,
 } from "../lib/enquiries-api";
 import {
   enquiriesAccessor,
   enquiriesNextCursor,
   ensureEnquiriesLoaded,
+  type EnquiryListItem,
   type EnquiryMessage,
   loadMoreEnquiries,
   upsertCachedEnquiry,
 } from "../lib/enquiries-store";
+import { createLinePanel, type LineAction } from "../lib/line-panel";
+import { inBudgetText, linesByVendor, linkableLines, saidOfAdd } from "../lib/vendor-budget";
+import { needsSignIn } from "../lib/wedding-read";
+import { isWeddingClosed } from "../lib/wedding-scope";
 import EnquiryInbox from "./EnquiryInbox";
 import EnquiryThread from "./EnquiryThread";
 import PanelLoading from "./PanelLoading";
@@ -35,16 +42,20 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
 
   const [readFailed, setReadFailed] = createSignal(false);
-  onSettled(() => {
-    ensureEnquiriesLoaded(props.weddingId, () => fetchEnquiries(authFetch, props.weddingId)).catch(
-      (err) => {
-        if (isAuthExpired(err)) redirectToLogin();
-        else setReadFailed(true);
-      },
+  const readInbox = async (weddingId: string): Promise<void> => {
+    const landed = await ensureEnquiriesLoaded(weddingId, () =>
+      fetchEnquiries(authFetch, weddingId),
     );
+    if (!landed && !isWeddingClosed(weddingId)) await readInbox(weddingId);
+  };
+  onSettled(() => {
+    readInbox(props.weddingId).catch((err: unknown) => {
+      if (isAuthExpired(err)) redirectToLogin();
+      else setReadFailed(true);
+    });
   });
 
-  const read = enquiriesAccessor(props.weddingId);
+  const read = createMemo(enquiriesAccessor(props.weddingId));
   const enquiries = () => read() ?? [];
 
   const hasMore = () => enquiriesNextCursor(props.weddingId)() !== null;
@@ -121,15 +132,96 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     }
   };
 
-  const handleAddToBudget = async () => {
-    const id = selectedId();
-    if (!id) return;
+  const readBudget = budgetAccessor(props.weddingId);
+  const budget = createMemo(readBudget);
+  const linesOf = createMemo(() => linesByVendor(budget()));
+  const inBudget = (enquiry: EnquiryListItem) =>
+    props.currency === null ? null : inBudgetText(linesOf()(enquiry.vendorId), props.currency);
+  const writer = untrack(() => budgetWriter(props.weddingId, authFetch));
+  onSettled(() => {
+    ensureBudget(props.weddingId, authFetch).catch((err) => {
+      if (needsSignIn(err)) redirectToLogin();
+    });
+  });
+  const addButton = () => document.querySelector<HTMLElement>("[data-add-to-budget]");
+  const choice = createLinePanel(addButton);
+
+  const open = (id: string | null) => {
+    choice.drop(selectedId() ?? "");
+    setSelectedId(id);
+  };
+
+  const nowInBudget = (enquiryId: string) => {
+    if (selectedId() !== enquiryId) return;
+    choice.drop(enquiryId);
+    flush();
+    if (document.activeElement === document.body)
+      document.querySelector<HTMLElement>("[data-in-budget]")?.focus();
+  };
+  const answered = () => {
+    const enquiry = selectedEnquiry();
+    return enquiry && choice.isOpen(enquiry.id) && inBudget(enquiry) !== null ? enquiry.id : null;
+  };
+  createEffect(answered, (enquiryId) => {
+    if (enquiryId !== null) nowInBudget(enquiryId);
+  });
+
+  const addNewLine = async (enquiry: EnquiryListItem, as: LineAction) => {
+    const answer = await choice.run({
+      row: enquiry.id,
+      as,
+      closes: false,
+      send: () =>
+        addLine(writer, () => postEnquiryToBudget(authFetch, props.weddingId, enquiry.id)),
+    });
+    if (!answer) return;
+    toast.success(saidOfAdd(answer, props.currency));
+    nowInBudget(enquiry.id);
+  };
+
+  const linkToLine = async (enquiry: EnquiryListItem, line: BudgetItemRow) => {
+    const linked = await choice.run({
+      row: enquiry.id,
+      as: "choose",
+      closes: false,
+      send: () => linkLine(writer, line.id, enquiry.vendorId),
+    });
+    if (linked) nowInBudget(enquiry.id);
+  };
+
+  const budgetNow = async () => {
+    await ensureBudget(props.weddingId, authFetch);
+    if (readBudget() === null) await ensureBudget(props.weddingId, authFetch);
+    return readBudget();
+  };
+
+  const handleAddToBudget = async (enquiry: EnquiryListItem) => {
+    const unread = "Couldn't check your budget, so nothing was added. Please try again.";
+    let held;
     try {
-      await addEnquiryToBudget(authFetch, props.weddingId, id);
-      toast.success("Added to budget");
+      held = await budgetNow();
     } catch (err) {
-      toast.error(enquiryErrorMessage(err));
+      if (needsSignIn(err)) return redirectToLogin();
+      toast.error(unread);
+      return;
     }
+    if (held === null) {
+      toast.error(unread);
+      return;
+    }
+    if (held.vendorLinks && linkableLines(held, enquiry.category).alike.length > 0) {
+      if (selectedId() !== enquiry.id) {
+        toast.error(
+          `Nothing was added for ${enquiry.vendorName}: your budget has a line this could be. Open the enquiry to choose.`,
+        );
+        return;
+      }
+      choice.show(enquiry.id);
+      flush();
+      document.querySelector<HTMLElement>("[data-line-choice] select")?.focus();
+      return;
+    }
+    await addNewLine(enquiry, "add");
   };
 
   return (
@@ -151,7 +243,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
               currency={props.currency}
               canEdit={props.canEdit}
               selectedId={selectedId()}
-              onOpen={setSelectedId}
+              onOpen={open}
               hasMore={hasMore()}
               loadingMore={loadingMore()}
               onLoadMore={handleLoadMore}
@@ -177,9 +269,21 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
               ownProfileId={activeProfileId() ?? ""}
               currency={props.currency}
               canEdit={props.canEdit}
-              onBack={() => setSelectedId(null)}
+              onBack={() => open(null)}
               onSend={handleSend}
-              onAddToBudget={handleAddToBudget}
+              inBudget={inBudget(selectedEnquiry()!)}
+              choice={
+                choice.isOpen(enquiryId) && inBudget(selectedEnquiry()!) === null
+                  ? linkableLines(budget(), selectedEnquiry()!.category)
+                  : null
+              }
+              busy={choice.busy()}
+              out={choice.out(enquiryId)}
+              refusal={choice.refusal()}
+              onAddToBudget={() => void handleAddToBudget(selectedEnquiry()!)}
+              onLinkLine={(line) => void linkToLine(selectedEnquiry()!, line)}
+              onNewLine={() => void addNewLine(selectedEnquiry()!, "choose")}
+              onCancelChoice={choice.close}
             />
           )}
         </Show>

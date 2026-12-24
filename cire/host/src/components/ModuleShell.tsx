@@ -76,13 +76,13 @@ import {
   UsersRound,
 } from "./icons";
 import InviteMessageLinks, { type InviteMessagePlace } from "./InviteMessageLinks";
-import ModuleSidebar from "./ModuleSidebar";
+import ModuleSidebar, { BESIDE_RAIL } from "./ModuleSidebar";
 import Overview from "./Overview";
 import PanelLoading from "./PanelLoading";
 import RemintPanel from "./RemintPanel";
 import RsvpView from "./RsvpView";
 import SettingsPanel from "./SettingsPanel";
-import { MODULE_HEADING, SHELL_COLUMNS, SHELL_PANEL } from "./shell-layout";
+import { SHELL_PANEL } from "./shell-layout";
 import { ViewBarContext, type ViewBarContextValue, type ViewBarSlot } from "./ViewBar";
 import WeddingExport from "./WeddingExport";
 
@@ -604,7 +604,7 @@ export default function ModuleShell(props: ModuleShellProps) {
 
   return (
     <div ref={shellEl} class="@container/shell">
-      <div class={SHELL_COLUMNS}>
+      <div class={BESIDE_RAIL}>
         <ModuleSidebar
           active={module()}
           weddingId={props.weddingId}
@@ -617,14 +617,13 @@ export default function ModuleShell(props: ModuleShellProps) {
           onSelect={props.onModule}
         />
 
-        <div ref={panelEl} class={SHELL_PANEL}>
-          <header class="mb-4 flex flex-col gap-4">
-            <h2 ref={heading} tabindex="-1" class={MODULE_HEADING}>
-              {moduleDef(module()).label}
-            </h2>
-
-            <hr class="gilt-rule opacity-60" />
-          </header>
+        <div
+          ref={panelEl}
+          class={`${SHELL_PANEL} has-[>h2:focus-visible]:outline-focus has-[>h2:focus-visible]:outline-2 has-[>h2:focus-visible]:outline-offset-2`}
+        >
+          <h2 ref={heading} tabindex="-1" class="sr-only">
+            {moduleDef(module()).label}
+          </h2>
 
           <div
             ref={sentinel}
@@ -717,6 +716,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                     weddingId={props.weddingId}
                     canEdit={props.canEdit}
                     canManage={props.canManage}
+                    vendorsOpen={!isModuleLocked("vendors", props.tier)}
                   />
                 </Show>
 

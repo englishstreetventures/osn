@@ -134,7 +134,7 @@ describe("the assign trigger while its popover is open", () => {
       paint("border-top-color", "var(--border-strong)"),
       paint("color", "var(--text-muted)"),
     ];
-    const open = [paint("border-top-color", "var(--gold)"), paint("color", "var(--gold-ink)")];
+    const open = [paint("border-top-color", "var(--gold-mark)"), paint("color", "var(--gold-ink)")];
     expect(open).not.toEqual(rest);
     expect(look()).toEqual(rest);
 

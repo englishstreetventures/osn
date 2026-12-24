@@ -85,7 +85,7 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
                     class={[
                       "rounded-ui-field transition-ui-colors flex w-full flex-wrap items-center gap-3 border px-3 py-2 text-left duration-(--dur-fast) ease-(--ease-out)",
                       {
-                        "border-gold/50 bg-gold/5": isOpen(),
+                        "border-gold-mark bg-gold/5": isOpen(),
                         "border-border bg-surface/10 hover:bg-surface/20": !isOpen(),
                       },
                     ]}

@@ -1,5 +1,6 @@
 import { eyebrowClass } from "@cire/ui/eyebrow";
 import PersonAvatar from "@cire/ui/person-avatar";
+import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { Notice } from "@shared/ui/ui/notice";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@shared/ui/ui/popover";
 import type { SafeProps } from "@shared/ui/ui/props";
@@ -10,6 +11,7 @@ import { createDroplet } from "../lib/droplet";
 import { type HostSeat, type SeatFace, seatName } from "../lib/hosts-store";
 import { listOfNames } from "../lib/list-of-names";
 import { ROLE_COPY } from "../lib/wedding-roles";
+import LateIn from "./LateIn";
 import PersonOption, { createLitRow, NOBODY, showOption } from "./PersonOption";
 
 /** One holder of a task, in stack order. `seat` is absent while the wedding's
@@ -177,7 +179,7 @@ function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) 
         <span
           data-assign-plus
           aria-hidden="true"
-          class="border-border-strong bg-bg text-text-muted group-hover:border-gold group-hover:text-text group-data-[open]:border-gold group-data-[open]:text-gold-ink ring-bg transition-ui-colors relative flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-dotted ring-2 duration-(--dur-fast) ease-(--ease-out)"
+          class="border-border-strong bg-bg text-text-muted group-hover:border-gold-mark group-hover:text-text group-data-[open]:border-gold-mark group-data-[open]:text-gold-ink ring-bg transition-ui-colors relative flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-dotted ring-2 duration-(--dur-fast) ease-(--ease-out)"
         >
           <svg
             viewBox="0 0 16 16"
@@ -222,6 +224,45 @@ function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) 
     </Popover>
   );
 }
+
+function PickMark(props: { on: boolean }) {
+  return (
+    <span
+      data-toggle
+      data-on={props.on || undefined}
+      aria-hidden="true"
+      class={[
+        "transition-ui-colors flex size-5 shrink-0 items-center justify-center rounded-full border-2 duration-(--dur-fast) ease-(--ease-out)",
+        {
+          "border-border-strong": !props.on,
+          "border-brand bg-brand text-on-brand": props.on,
+        },
+      ]}
+    >
+      <Show when={props.on}>
+        <svg
+          data-tick
+          viewBox="0 0 16 16"
+          class="tick-pop size-3"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.25"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="m3.5 8.25 3 3 6-6.5" />
+        </svg>
+      </Show>
+    </span>
+  );
+}
+
+const SAMPLE_SEATS: readonly HostSeat[] = ["amelia", "james"].map((handle) => ({
+  hostId: handle,
+  osnProfileId: handle,
+  handle,
+  role: "owner",
+}));
 
 const LIST_KEYS: ReadonlySet<string> = new Set([
   "ArrowDown",
@@ -336,8 +377,9 @@ function PeopleList(
     row.active() !== NOBODY && row.active() < results().length ? optionId(row.active()) : undefined;
   createEffect(activeId, (option) => showOption(listRef, option));
 
+  const waiting = () => props.seats === null && !props.seatsFailed;
   const status = () => {
-    if (props.seats === null) return props.seatsFailed ? "" : "Finding your co-hosts…";
+    if (waiting()) return "Finding your co-hosts…";
     if (!searchable() || !query().trim()) return "";
     const count = results().length;
     if (count === 0) return `Nobody matches “${query()}”.`;
@@ -397,7 +439,7 @@ function PeopleList(
         role="listbox"
         aria-label="Co-hosts"
         aria-multiselectable="true"
-        aria-busy={props.busy ? "true" : undefined}
+        aria-busy={props.busy || waiting() ? "true" : undefined}
         aria-activedescendant={searchable() ? undefined : activeId()}
         tabindex={searchable() ? -1 : 0}
         onKeyDown={(e) => onKeyDown(e, true)}
@@ -428,45 +470,44 @@ function PeopleList(
                   props.onToggle(hostId);
                 }}
               >
-                <span
-                  data-toggle
-                  data-on={on() || undefined}
-                  aria-hidden="true"
-                  class={[
-                    "transition-ui-colors flex size-5 shrink-0 items-center justify-center rounded-full border-2 duration-(--dur-fast) ease-(--ease-out)",
-                    {
-                      "border-border-strong": !on(),
-                      "border-brand bg-brand text-on-brand": on(),
-                    },
-                  ]}
-                >
-                  <Show when={on()}>
-                    <svg
-                      data-tick
-                      viewBox="0 0 16 16"
-                      class="tick-pop size-3"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.25"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <path d="m3.5 8.25 3 3 6-6.5" />
-                    </svg>
-                  </Show>
-                </span>
+                <PickMark on={on()} />
               </PersonOption>
             );
           }}
         </For>
       </ul>
+      <div class={{ "-mt-1 px-1 pb-1": waiting() }} aria-busy={waiting() ? "true" : undefined}>
+        <Show when={waiting()}>
+          <LateIn>
+            <SkeletonOutline>
+              <ul class="flex flex-col">
+                <For each={SAMPLE_SEATS}>
+                  {(seat) => (
+                    <PersonOption
+                      id={`${baseId}-sample-${seat.hostId}`}
+                      seat={seat}
+                      meta={ROLE_COPY[seat.role].label}
+                      selected={false}
+                      lit={false}
+                      fades={false}
+                      onPoint={() => {}}
+                      onPick={() => {}}
+                    >
+                      <PickMark on={false} />
+                    </PersonOption>
+                  )}
+                </For>
+              </ul>
+            </SkeletonOutline>
+          </LateIn>
+        </Show>
+      </div>
       <output
         class={[
-          "text-text-muted text-ui-sm block",
+          "text-text-muted text-ui-sm block text-center",
           {
-            "sr-only": results().length > 0,
-            "px-4 pt-3 pb-5": results().length === 0 && status() !== "",
-            "text-center": props.seats !== null,
+            "sr-only": waiting() || results().length > 0,
+            "px-4 pt-3 pb-5": !waiting() && results().length === 0 && status() !== "",
           },
         ]}
       >

@@ -44,7 +44,7 @@ databases with Alchemy (`wiki/shared/production-deploy.md` §4).
 | `db:generate`      | `scripts/db-generate.ts` — diff the working tree's `schema.ts` against `HEAD`'s, write one migration file (see below) |
 | `db:push`          | Check the ledger, then apply pending migrations to the **local** D1 (Miniflare-backed)            |
 | `db:migrate:local` | Same as `db:push`                                                                                 |
-| `db:seed`          | Apply `seed/dev-seed.sql` to the local D1 (re-runnable — `INSERT OR IGNORE` skips rows already there) |
+| `db:seed`          | Apply `seed/dev-seed.sql` to the local D1 (re-runnable — `INSERT OR IGNORE` skips rows already there; its last section moves their dates on) |
 | `db:reset`         | Wipe local D1 state, re-run migrations + seed. Destructive — local only.                          |
 | `db:studio`        | Launch Drizzle Studio for browsing the schema / writing one-off queries                           |
 | `seed:generate`    | Regenerate `seed/dev-seed.sql` from `seed/data/`                                                  |
@@ -274,7 +274,7 @@ This replaced the old hand-mirrored pair (`apps/api/src/data/{events,guests}.jso
 
 Seeded shape:
 
-- **5 events** (Catholic / Kitchen Tea / Mehendi / Hindu / Reception, Oct–Nov 2026, Sydney)
+- **5 events** (Catholic / Kitchen Tea / Mehendi / Hindu / Reception, Sydney)
 - **4 families** with stable UUIDs:
   - `TESTONE-IVY-AA11` — Ada (Testfamily)
   - `TESTTWO-OAK-BB22` — Bo, Cleo, Dot (Sampleton)

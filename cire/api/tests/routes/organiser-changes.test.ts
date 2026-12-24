@@ -42,6 +42,7 @@ import {
   setTier,
 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -2188,7 +2189,7 @@ describe("a change's warnings are read for its preview only", () => {
         guestId: bo.id,
         eventId: reception.id,
         status: "attending",
-        createdAt: now,
+        createdAt: instantOf(now),
       })
       .run();
     db.insert(seatingPlans)
@@ -2198,8 +2199,8 @@ describe("a change's warnings are read for its preview only", () => {
         eventId: reception.id,
         name: "Plan 1",
         selected: true,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(seatingTables)
@@ -2210,8 +2211,8 @@ describe("a change's warnings are read for its preview only", () => {
         planId: "spl_rec",
         name: "Table 1",
         capacity: 8,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(seatingAssignments)
@@ -2220,7 +2221,7 @@ describe("a change's warnings are read for its preview only", () => {
         planId: "spl_rec",
         eventId: reception.id,
         guestId: bo.id,
-        createdAt: now,
+        createdAt: instantOf(now),
       })
       .run();
 
@@ -2228,8 +2229,8 @@ describe("a change's warnings are read for its preview only", () => {
     const question = {
       weddingId: BOOTSTRAP_WEDDING_ID,
       eventId: reception.id,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     };
     db.insert(rsvpQuestions)
       .values([
@@ -2244,7 +2245,7 @@ describe("a change's warnings are read for its preview only", () => {
         guestId: bo.id,
         textValue: "Dancing Queen",
         answeredBy: "guest",
-        updatedAt: now,
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(rsvpHouseholdAnswers)
@@ -2255,7 +2256,7 @@ describe("a change's warnings are read for its preview only", () => {
           familyId,
           boolValue: true,
           answeredBy: "household" as const,
-          updatedAt: now,
+          updatedAt: instantOf(now),
         })),
       )
       .run();
@@ -2339,7 +2340,11 @@ describe("a change's warnings are read for its preview only", () => {
         updatedAt: now,
       })
       .run();
-    const question = { weddingId: BOOTSTRAP_WEDDING_ID, createdAt: now, updatedAt: now };
+    const question = {
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
+    };
     db.insert(rsvpQuestions)
       .values([
         {
@@ -2377,7 +2382,7 @@ describe("a change's warnings are read for its preview only", () => {
         },
       ])
       .run();
-    const answer = { textValue: "Yes", answeredBy: "guest" as const, updatedAt: now };
+    const answer = { textValue: "Yes", answeredBy: "guest" as const, updatedAt: instantOf(now) };
     db.insert(rsvpAnswers)
       .values([
         { ...answer, questionId: "rq_dance", eventId: mehndi, guestId: ada.id },
@@ -2391,12 +2396,12 @@ describe("a change's warnings are read for its preview only", () => {
         guestId: bo.id,
         eventId: reception,
         status: "attending",
-        dietaryConsentAt: now,
+        dietaryConsentAt: instantOf(now),
         dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
-        createdAt: now,
+        createdAt: instantOf(now),
       })
       .run();
-    const yes = { boolValue: true, answeredBy: "household" as const, updatedAt: now };
+    const yes = { boolValue: true, answeredBy: "household" as const, updatedAt: instantOf(now) };
     db.insert(rsvpHouseholdAnswers)
       .values([
         { ...yes, questionId: "rq_bus", eventId: reception, familyId: ada.familyId },
@@ -2482,8 +2487,8 @@ describe("a change's warnings are read for its preview only", () => {
       kind: "yes_no",
       scope: "household",
       prompt: "?",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     } as const;
     db.insert(rsvpQuestions)
       .values([
@@ -2504,10 +2509,10 @@ describe("a change's warnings are read for its preview only", () => {
           eventId: at,
           status: "attending",
           dietary,
-          dietaryConsentAt: now,
+          dietaryConsentAt: instantOf(now),
           dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
           consentSource: "guest",
-          createdAt: now,
+          createdAt: instantOf(now),
         })
         .run();
       db.insert(rsvpHouseholdAnswers)
@@ -2517,7 +2522,7 @@ describe("a change's warnings are read for its preview only", () => {
           familyId: who.familyId,
           boolValue: true,
           answeredBy: "household",
-          updatedAt: now,
+          updatedAt: instantOf(now),
         })
         .run();
     }
@@ -2575,8 +2580,8 @@ describe("a change's warnings are read for its preview only", () => {
         kind: "yes_no",
         scope: "household",
         prompt: "?",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     for (const { id, status } of [
@@ -2590,9 +2595,9 @@ describe("a change's warnings are read for its preview only", () => {
           guestId: id,
           eventId: reception,
           status,
-          dietaryConsentAt: now,
+          dietaryConsentAt: instantOf(now),
           dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
-          createdAt: now,
+          createdAt: instantOf(now),
         })
         .run();
     }
@@ -2604,7 +2609,7 @@ describe("a change's warnings are read for its preview only", () => {
           familyId,
           boolValue: true,
           answeredBy: "household" as const,
-          updatedAt: now,
+          updatedAt: instantOf(now),
         })),
       )
       .run();
@@ -2650,8 +2655,8 @@ describe("a change's warnings are read for its preview only", () => {
         kind: "yes_no",
         scope: "household",
         prompt: "?",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(rsvps)
@@ -2661,9 +2666,9 @@ describe("a change's warnings are read for its preview only", () => {
           guestId: id,
           eventId: reception,
           status: "attending" as const,
-          dietaryConsentAt: id === cy.id ? now : null,
+          dietaryConsentAt: id === cy.id ? instantOf(now) : null,
           dietaryConsentVersion: id === cy.id ? GUEST_RSVP_CONSENT.version : null,
-          createdAt: now,
+          createdAt: instantOf(now),
         })),
       )
       .run();
@@ -2674,7 +2679,7 @@ describe("a change's warnings are read for its preview only", () => {
         familyId: bo.familyId,
         boolValue: true,
         answeredBy: "household",
-        updatedAt: now,
+        updatedAt: instantOf(now),
       })
       .run();
 
@@ -4786,7 +4791,7 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
           weddingId: BOOTSTRAP_WEDDING_ID,
           title: "Set up the cake table",
           timeframeBucket: "day_of",
-          createdAt: now,
+          createdAt: instantOf(now),
           eventId: reception.id,
           runOffsetMinutes: -60,
         },
@@ -4795,7 +4800,7 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
           weddingId: BOOTSTRAP_WEDDING_ID,
           title: "Cue the toast",
           timeframeBucket: "day_of",
-          createdAt: now,
+          createdAt: instantOf(now),
           eventId: reception.id,
           runOffsetMinutes: 30,
         },

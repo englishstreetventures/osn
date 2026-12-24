@@ -43,10 +43,10 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
   markRsvpChangesSeen: async () => {},
 }));
 
+import { mockViewport } from "../../../ui/tests/test-support/viewport";
 import RsvpView from "../../src/components/RsvpView";
 import { peekCachedRsvps, rsvpsFailedAccessor } from "../../src/lib/rsvps-store";
 import { authFetchMock, redirectSpy, resetOrganiserMocks, toastError } from "../test-support/mocks";
-import { mockViewport } from "../test-support/viewport";
 
 let restoreViewport = () => {};
 
@@ -697,6 +697,34 @@ describe("RsvpView", () => {
       dietaryConsent: true,
       dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
       dietaryAttestedName: "",
+    });
+  });
+
+  it("editor on a wide viewport: a preset ticked in the popover reaches the attestation and the body", async () => {
+    restoreViewport = mockViewport(true);
+    authFetchMock
+      .mockResolvedValueOnce(json(VIEW))
+      .mockResolvedValueOnce(json(saved("g3", "attending", "organiser_attested")));
+    render(() => <RsvpView weddingId="wed_a" canEdit />);
+
+    await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Record reply for Cleo Jones" }));
+
+    await screen.findByLabelText(/Anything else/i);
+    expect(screen.queryByRole("checkbox", { name: "Halal" })).toBeNull();
+    expect(screen.queryByLabelText(/I confirm the guest consented/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Add dietary requirements/i }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Halal" }));
+    fireEvent.click(await screen.findByLabelText(/I confirm the guest consented/i));
+    fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
+
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
+    const putCall = authFetchMock.mock.calls[1]!;
+    expect(putCall[0]).toContain("/api/organiser/weddings/wed_a/guests/g3/rsvps/evt_1");
+    expect(JSON.parse(putCall[1]?.body as string)).toMatchObject({
+      dietaryPresets: ["halal"],
+      dietaryConsent: true,
     });
   });
 

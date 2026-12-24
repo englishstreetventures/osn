@@ -1,4 +1,6 @@
-export type RepoGate = { verdict: "on" | "off"; root: string | null };
+export type RepoGate =
+  | { verdict: "on"; root: string; clone: string | null; seen: string }
+  | { verdict: "off"; root: null };
 
 export type GateStatus = "pass" | "fail" | "pending" | "info";
 
@@ -51,6 +53,7 @@ export type PrView =
       threads: string | null;
       url: string;
     }
+  | { kind: "none" }
   | { kind: "gh-error"; line: string }
   | { kind: "gh-missing" }
   | { kind: "gh-timed-out" };

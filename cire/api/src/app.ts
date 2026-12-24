@@ -75,6 +75,7 @@ import {
   createOrganiserExportRoutes,
   createOrganiserGiftExportRoutes,
   createOrganiserPreviewRoutes,
+  createOrganiserRegenerateCodeRoute,
   createOrganiserRemintRoutes,
   createOrganiserWeddingCreateRoute,
   createOrganiserWeddingsRoutes,
@@ -160,6 +161,7 @@ const defaultGiftExportLimiter = createRateLimiter({ maxRequests: 3, windowMs: 6
 const defaultArchiveLimiter = createRateLimiter({ maxRequests: 10, windowMs: 86_400_000 });
 const defaultHostLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultOrganiserRsvpLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
+const defaultRsvpDigestLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultTaskWriteLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultRunSheetReadLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultSeatingPlanLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
@@ -282,6 +284,8 @@ export interface AppOptions {
   accountRemovalLimiter?: RateLimiterBackend;
   /** Override the organiser recorded-RSVP rate limiter (useful for testing). */
   organiserRsvpLimiter?: RateLimiterBackend;
+  /** Override the daily RSVP digest switch's rate limiter (useful for testing). */
+  rsvpDigestLimiter?: RateLimiterBackend | undefined;
   /** Override the checklist write rate limiter (useful for testing). */
   taskWriteLimiter?: RateLimiterBackend;
   /** Override the run-sheet read rate limiter (useful for testing). */
@@ -305,10 +309,12 @@ export interface AppOptions {
   /** R2 bucket binding for the organiser import flow. */
   r2?: R2Bucket;
   /**
-   * Where each erasure request and withdrawal cire accepts is recorded
-   * outside the database (`lib/deletion-records.ts`): the
-   * `cire-deletion-records` bucket on Workers, memory on the Bun entry and in
-   * tests. Absent, every such route answers 503.
+   * Where each erasure request and withdrawal cire accepts, and each guest's
+   * unsubscribe or unlink and host's stopped RSVP digest, is recorded outside
+   * the database (`lib/deletion-records.ts`): the `cire-deletion-records`
+   * bucket on Workers, memory on the Bun entry and in tests. Absent, every
+   * erasure route answers 503, and an unsubscribe, an unlink and a digest stop
+   * go ahead unrecorded.
    */
   deletionRecords?: DeletionRecordStore;
   /**
@@ -714,6 +720,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     weddingLifecycleLimiter = defaultWeddingLifecycleLimiter,
     accountRemovalLimiter = defaultAccountRemovalLimiter,
     organiserRsvpLimiter = defaultOrganiserRsvpLimiter,
+    rsvpDigestLimiter = defaultRsvpDigestLimiter,
     taskWriteLimiter = defaultTaskWriteLimiter,
     runSheetReadLimiter = defaultRunSheetReadLimiter,
     seatingPlanLimiter = defaultSeatingPlanLimiter,
@@ -979,12 +986,14 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       createRsvpDigestStopRoutes(db, {
         key: digestStopSecret ? digestStopKeyOnce(digestStopSecret) : null,
         limiter: digestStopLimiter,
+        deletionRecords,
       }),
     )
     .use(
       createGuestCommsLinkRoutes(db, {
         keys: guestLinkKeysFor(guestLinkSecret),
         limiter: guestCommsLinkLimiter,
+        deletionRecords,
       }),
     )
     .use(createInviteResolveRoutes(db))
@@ -1072,7 +1081,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     )
     .use(createOrganiserWeddingCreateRoute(db, osnAuthOptions, weddingCreateLimiter))
     .use(createOrganiserPreviewRoutes(db, osnAuthOptions, previewLimiter))
-    .use(createOrganiserRemintRoutes(db, osnAuthOptions, remintLimiter))
+    .use(createOrganiserRemintRoutes(db, osnAuthOptions, remintLimiter, deletionRecords))
+    .use(
+      createOrganiserRegenerateCodeRoute(
+        db,
+        osnAuthOptions,
+        createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
+        deletionRecords,
+      ),
+    )
     .use(createOrganiserHostsReadRoutes(db, osnAuthOptions, resolveOsnProfileDisplays))
     .use(
       createOrganiserHostsWriteRoutes(
@@ -1097,7 +1114,9 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     .use(createOrganiserSettingsRoutes(db, osnAuthOptions, weddingSignals))
     .use(createOrganiserRsvpRoutes(db, osnAuthOptions, organiserRsvpLimiter))
     .use(createOrganiserRsvpChangeReadRoutes(db, osnAuthOptions))
-    .use(createOrganiserRsvpChangeWriteRoutes(db, osnAuthOptions))
+    .use(
+      createOrganiserRsvpChangeWriteRoutes(db, osnAuthOptions, rsvpDigestLimiter, deletionRecords),
+    )
     .use(createOrganiserPlusOneRoutes(db, osnAuthOptions))
     .use(createTaskReadRoutes(db, osnAuthOptions))
     .use(createTaskWriteRoutes(db, osnAuthOptions, taskWriteLimiter, weddingSignals))
@@ -1180,7 +1199,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     .use(createInvitePublicRoutes(db, assets, images, secureCookies))
     .use(createInviteOrganiserRoutes(db, assets, osnAuthOptions, inviteLimiter, inviteFrames))
     .use(createInviteFaqRoutes(db, osnAuthOptions, inviteLimiter))
-    .use(createAccountLinkRoutes(db, accountLinkLimiter, accountLinking, secureCookies))
+    .use(
+      createAccountLinkRoutes(
+        db,
+        accountLinkLimiter,
+        accountLinking,
+        secureCookies,
+        deletionRecords,
+      ),
+    )
     .use(
       createAccountLinkPostRoute(
         db,
