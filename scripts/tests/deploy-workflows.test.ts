@@ -2522,6 +2522,12 @@ describe("PW1: one production job per stack with a production deploy", () => {
           ...(productionTarget(site)?.needsMarketing === true
             ? { SMOKE_MARKETING_ORIGIN: "${{ steps.hosts.outputs.cire_landing_origin }}" }
             : {}),
+          ...(site === "cire_invites"
+            ? {
+                PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN:
+                  "${{ vars.PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN }}",
+              }
+            : {}),
           ...(site === "osn_api"
             ? { INTERNAL_SERVICE_SECRET: "${{ secrets.INTERNAL_SERVICE_SECRET }}" }
             : {}),

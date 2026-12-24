@@ -17,7 +17,16 @@ export type Expectation =
     }
   | { readonly kind: "jwks" }
   | { readonly kind: "redirect"; readonly to: string }
-  | { readonly kind: "page" }
+  | {
+      readonly kind: "page";
+      /**
+       * Refuse a page whose HTML names Cloudflare's visit-counting script. The
+       * guest site adds its own copy in the browser, so one in the HTML is what
+       * Cloudflare's automatic setup put there, and no guest can switch that off
+       * (wiki/shared/production-deploy.md §3.3b).
+       */
+      readonly uncounted?: true;
+    }
   | { readonly kind: "html" }
   | { readonly kind: "jsonObject" }
   | { readonly kind: "jsonFile" }
@@ -39,6 +48,11 @@ export interface Probe {
 export interface DevOrigins {
   readonly origin: string;
   readonly marketing?: string;
+  /**
+   * The release's guest site adds Cloudflare Web Analytics itself, for guests
+   * who have not switched it off. Production only.
+   */
+  readonly countsVisits?: boolean;
 }
 
 /** A dev Worker, which the stack deploys on a host the dev-hosts step derives. */
@@ -101,10 +115,21 @@ const cireSession = (origin: string): Probe => ({
   expects: { kind: "json", fields: { signedIn: false } },
 });
 
-const guestSite = (origin: string, marketing: string): readonly Probe[] => [
-  { url: `${origin}/`, expects: { kind: "redirect", to: marketing } },
-  { url: `${origin}/smoke-check-no-such-wedding`, expects: { kind: "page" } },
-];
+const VISIT_COUNT_HOST = "cloudflareinsights";
+
+const guestSite = (origin: string, marketing: string, countsVisits: boolean): readonly Probe[] => {
+  const uncounted = countsVisits ? { uncounted: true as const } : {};
+  return [
+    { url: `${origin}/`, expects: { kind: "redirect", to: marketing } },
+    {
+      url: `${origin}/smoke-check-no-such-wedding`,
+      expects: { kind: "page", ...uncounted },
+    },
+    ...(countsVisits
+      ? [{ url: `${origin}/privacy/`, expects: { kind: "page" as const, ...uncounted } }]
+      : []),
+  ];
+};
 
 const unsignedWebhook = (origin: string): Probe => ({
   url: `${origin}/webhook`,
@@ -163,13 +188,14 @@ export const SMOKE_TARGETS = {
   cire_invites: {
     production: {
       worker: "cire-invites",
-      probes: (origins) => guestSite(origins.origin, marketingOf(origins)),
+      probes: (origins) =>
+        guestSite(origins.origin, marketingOf(origins), origins.countsVisits === true),
       needsMarketing: true,
     },
     dev: {
       worker: "cire-invites-dev",
       access: true,
-      probes: (origins) => guestSite(origins.origin, marketingOf(origins)),
+      probes: (origins) => guestSite(origins.origin, marketingOf(origins), false),
       needsMarketing: true,
     },
   },
@@ -492,12 +518,18 @@ export function judge(probe: Probe, response: Response, body: string, access: bo
     }
     case "page": {
       const type = response.headers.get("content-type") ?? "";
-      return (status === 200 || status === 404) && type.startsWith("text/html")
-        ? PASS
-        : {
-            kind: "wrong",
-            reason: `answered ${status} ${oneLine(type, 80) || "with no content type"}, expected an HTML page, 200 or 404`,
-          };
+      if (!((status === 200 || status === 404) && type.startsWith("text/html"))) {
+        return {
+          kind: "wrong",
+          reason: `answered ${status} ${oneLine(type, 80) || "with no content type"}, expected an HTML page, 200 or 404`,
+        };
+      }
+      return expects.uncounted === true && body.includes(VISIT_COUNT_HOST)
+        ? {
+            kind: "blocked",
+            reason: `the HTML names ${VISIT_COUNT_HOST}: Cloudflare Web Analytics' Automatic setup adds a script of its own, which counts guests who switched counting off. Turn it off in the dashboard (wiki/shared/production-deploy.md §3.3b); a rollback would not`,
+          }
+        : PASS;
     }
     case "html": {
       const type = response.headers.get("content-type") ?? "";
@@ -1064,7 +1096,11 @@ export async function runSmokeCheck(input: SmokeCheckInput): Promise<number> {
       probes: site.probes(
         marketing === undefined
           ? { origin: productionOrigin }
-          : { origin: productionOrigin, marketing },
+          : {
+              origin: productionOrigin,
+              marketing,
+              countsVisits: (env.PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN ?? "").trim() !== "",
+            },
       ),
       access: false,
       gate: undefined,

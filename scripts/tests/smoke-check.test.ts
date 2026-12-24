@@ -711,6 +711,55 @@ describe("a broken deploy", () => {
     expect(invites.apiCalls.every((c) => c.url === deploymentsUrl("cire-invites"))).toBe(true);
   });
 
+  describe("the guest site's pages, once the release counts visits itself", () => {
+    const GUEST = "https://invite.cireweddings.com";
+    const EDGE_COPY =
+      '<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js"></script>';
+    const page = (status: number, body = "") =>
+      new Response(`<!doctype html>${body}`, {
+        status,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    const site = (notFound = "", privacy = "") => ({
+      [`${GUEST}/`]: () =>
+        new Response(null, { status: 302, headers: { location: "https://cireweddings.com/" } }),
+      [`${GUEST}/smoke-check-no-such-wedding`]: () => page(404, notFound),
+      [`${GUEST}/privacy/`]: () => page(200, privacy),
+    });
+    const counting = { PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN: "stand-in-token" };
+    const check = (answers: Record<string, Answer>, env: Record<string, string>) =>
+      smoke(["cire_invites", "production"], answers, { env });
+
+    test("passes while Cloudflare adds no script of its own", async () => {
+      const result = await check(site(), counting);
+      expect(result.code).toBe(0);
+      expect(fetchesOf(result, `${GUEST}/privacy/`)).toBe(2);
+    });
+
+    test.each([
+      ["a page the Worker draws", site(EDGE_COPY)],
+      ["a prerendered page", site("", EDGE_COPY)],
+    ])(
+      "fails when Cloudflare adds its script to %s, and rolls nothing back",
+      async (_, answers) => {
+        const result = await check(answers, counting);
+        expect(result.code).toBe(1);
+        expect(result.posts).toEqual([]);
+        expect(result.output).toContain("cloudflareinsights");
+        expect(result.output).toContain("Automatic setup");
+      },
+    );
+
+    test.each([
+      ["unset", {}],
+      ["blank", { PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN: " " }],
+    ])("looks for no script while the token is %s", async (_, env) => {
+      const result = await check(site(EDGE_COPY, EDGE_COPY), env);
+      expect(result.code).toBe(0);
+      expect(fetchesOf(result, `${GUEST}/privacy/`)).toBe(0);
+    });
+  });
+
   test("rolls back osn-api's dev Worker on dev, and reports the restored version healthy", async () => {
     const rounds = 7;
     const health = `${OSN_API_DEV}/health`;

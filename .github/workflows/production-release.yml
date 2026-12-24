@@ -1102,6 +1102,7 @@ jobs:
       - name: Record the production deploy
         run: echo "musubi-landing deployed and passed its smoke check in this run's musubi stack job."
 
+
   # ═══ cire stack, production: cire-api with its database and buckets, the guest site, the billing Worker with its database, and the organiser portal, the vendor portal and the marketing site ═══
   stack-cire-production:
     name: Alchemy cire stack — production
@@ -1346,6 +1347,9 @@ jobs:
         timeout-minutes: 5
         run: bun run scripts/smoke-check.ts cire_invites production
         env:
+          # Set ⇒ the site counts visits itself, and the check fails when
+          # Cloudflare's automatic setup adds a second script to its pages.
+          PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN: ${{ vars.PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN }}
           SMOKE_ORIGIN: ${{ steps.hosts.outputs.cire_invites_origin }}
           SMOKE_DEPLOYMENT: ${{ steps.deployments.outputs.cire_invites_deployment }}
           SMOKE_MARKETING_ORIGIN: ${{ steps.hosts.outputs.cire_landing_origin }}
@@ -1478,6 +1482,7 @@ jobs:
     steps:
       - name: Record the production deploy
         run: echo "cire-landing deployed and passed its smoke check in this run's cire stack job."
+
 
   # ═══ zap stack, production: zap-api with its database ═══
   stack-zap-production:
