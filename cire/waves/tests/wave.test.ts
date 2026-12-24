@@ -82,7 +82,10 @@ describe.each(Object.entries(PLACES))("a wave from behind %s", (_name, { stage, 
     }
     const uncovered = handoverAt(stage);
     expect(uncovered).toBe(handoverAt(plain));
-    expect(maskAt(stage, uncovered)).toEqual(maskAt(plain, uncovered));
+    const { outer, ...cut } = maskAt(stage, uncovered);
+    const { outer: usual, ...circle } = maskAt(plain, uncovered);
+    expect(cut).toEqual(circle);
+    expect(outer).toBeGreaterThan(usual);
   });
 
   it("gathers its dust on every side of the button, none of it farther off than the pulse", () => {
@@ -102,6 +105,62 @@ describe.each(Object.entries(PLACES))("a wave from behind %s", (_name, { stage, 
     expect(Math.min(...Object.values(sides))).toBeGreaterThan(5);
   });
 
+  it.each(["gentle", "full"] as const)(
+    "is a fold on the front the mask follows, and two behind it that settle: %s",
+    (folds) => {
+      const cloth = { ...stage, folds };
+      expect(waveAt(cloth, LAUNCH - 1e-6).folds).toEqual([]);
+      const seen: WaveFrame[] = [];
+      for (let p = LAUNCH + 1e-6; p <= 1; p += 0.004) {
+        const w = waveAt(cloth, p);
+        expect(w.folds).toHaveLength(3);
+        expect(w.folds[0]!.radius).toBe(maskAt(cloth, p).r);
+        expect(w.folds[1]!.radius).toBeLessThanOrEqual(w.folds[0]!.radius);
+        expect(w.folds[2]!.radius).toBeLessThanOrEqual(w.folds[1]!.radius);
+        seen.push(w);
+      }
+      const tallest = [0, 1, 2].map((i) => Math.max(...seen.map((w) => w.folds[i]!.height)));
+      expect(tallest[1]).toBeLessThan(tallest[0]!);
+      expect(tallest[2]).toBeLessThan(tallest[1]!);
+      for (const i of [1, 2]) {
+        const steps = seen.slice(1).map((w, j) => w.folds[i]!.radius - seen[j]!.folds[i]!.radius);
+        const fastest = steps.indexOf(Math.max(...steps));
+        for (let j = fastest + 1; j < steps.length; j++) {
+          expect(steps[j]).toBeLessThan(steps[j - 1]!);
+        }
+        const last = seen.at(-1)!.folds[i]!;
+        expect(last.height).toBeLessThan(tallest[i]! * 0.25);
+        expect(last.breadth).toBeGreaterThan(seen[0]!.folds[i]!.breadth);
+      }
+      expect(seen.at(-1)!.sheet).toBe(0);
+    },
+  );
+
+  it("has clearly more fold when it is told full than gentle, and gentle when told nothing", () => {
+    for (const p of [0.2, 0.3, 0.45]) {
+      const [gentle, full] = (["gentle", "full"] as const).map((folds) =>
+        waveAt({ ...stage, folds }, p),
+      );
+      expect(waveAt(stage, p)).toEqual(gentle);
+      expect(full!.stray).toBeGreaterThan(gentle!.stray * 1.3);
+      expect(full!.folds[0]!.height).toBeGreaterThan(gentle!.folds[0]!.height * 1.5);
+      expect(full!.radius).toBe(gentle!.radius);
+    }
+  });
+
+  it("throws its dust up as the front leaves, and lets it float down after", () => {
+    const level = (p: number) => {
+      const w = waveAt(stage, p);
+      const dust = dustAt(stage, w, new Float32Array(dustCount(stage) * 4));
+      let sum = 0;
+      for (let i = 0; i < dustCount(stage); i++) sum += dust[i * 4 + 1]!;
+      return sum / dustCount(stage);
+    };
+    const [ground, up, down] = [level(LAUNCH), level(0.32), level(0.8)];
+    expect(up).toBeLessThan(ground - 30);
+    expect(down).toBeGreaterThan(up + 60);
+  });
+
   it("holds the button whole until the front has left it, and lets it go before the page is uncovered", () => {
     expect(waveAt(stage, LAUNCH).face).toBe(1);
     expect(waveAt(stage, handoverAt(stage) - 0.05).face).toBe(0);
@@ -115,6 +174,7 @@ it("draws a wave that is not from behind its source as it always has", () => {
     const m = maskAt(stage, p);
     const d = dustAt(stage, w, new Float32Array(dustCount(stage) * 4));
     expect([w.x, w.y, w.half, w.tight, w.hem]).toEqual([660, 48, 0, 1, 0]);
+    expect(w.folds).toEqual([]);
     return [w.radius, w.band, w.swell, w.clearR, m.inner, m.outer, d[0]!, d[1]!, d[254]!];
   });
   const was = [
