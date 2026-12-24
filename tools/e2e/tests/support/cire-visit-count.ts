@@ -39,29 +39,21 @@ export interface VisitCountLog {
   tokens: number;
 }
 
-function visitCountLog(): VisitCountLog & { readonly posted: (post: string) => void } {
-  const waiting = new Map<number, ReturnType<typeof Promise.withResolvers<void>>>();
+function visitCountLog(context: BrowserContext): VisitCountLog {
   const posts: string[] = [];
   return {
     scripts: 0,
     tokens: 0,
     posts,
-    posted(post) {
-      posts.push(post);
-      waiting.get(posts.length)?.resolve();
-    },
     async postsReach(count) {
       if (posts.length >= count) return;
-      const reached = Promise.withResolvers<void>();
-      waiting.set(count, reached);
-      const deadline = setTimeout(() => {
-        reached.reject(
-          new Error(
-            `the visit count's script sent ${posts.length} of ${count} posts in ${POST_DEADLINE_MS} ms`,
-          ),
+      const arrived = { predicate: () => posts.length >= count, timeout: POST_DEADLINE_MS };
+      await context.waitForEvent("response", arrived).catch((cause: unknown) => {
+        throw new Error(
+          `the visit count's script sent ${posts.length} of ${count} posts in ${POST_DEADLINE_MS} ms`,
+          { cause },
         );
-      }, POST_DEADLINE_MS);
-      await reached.promise.finally(() => clearTimeout(deadline));
+      });
     },
   };
 }
@@ -75,7 +67,7 @@ function visitCountLog(): VisitCountLog & { readonly posted: (post: string) => v
  * Throws when the module does not read the token by the name the release sets.
  */
 export async function countVisitsIn(context: BrowserContext): Promise<VisitCountLog> {
-  const log = visitCountLog();
+  const log = visitCountLog(context);
   await context.route("**/src/lib/consent/visit-count.ts*", async (route) => {
     const response = await route.fetch();
     const source = await response.text();
@@ -96,7 +88,7 @@ export async function countVisitsIn(context: BrowserContext): Promise<VisitCount
   });
   await context.route("https://cloudflareinsights.com/**", async (route) => {
     const sent = route.request().postDataJSON() as { event: string; token: string };
-    log.posted(`${sent.event} ${sent.token === TOKEN ? "with the token" : "without it"}`);
+    log.posts.push(`${sent.event} ${sent.token === TOKEN ? "with the token" : "without it"}`);
     await route.fulfill({ status: 204 });
   });
   await context.route("**/api/claim", (route) => route.fulfill({ status: 401, json: {} }));
