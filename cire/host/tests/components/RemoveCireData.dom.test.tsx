@@ -419,6 +419,7 @@ describe("RemoveCireData before it knows which weddings the person can open", ()
     answer();
     await waitFor(() => expect(again.textContent).toBe("Try again"));
     expect(screen.getByText(UNCHECKED)).toBeTruthy();
+    expect(document.activeElement).not.toBe(screen.getByRole("heading", { name: "Your weddings" }));
 
     fireEvent.click(again);
     setList("read");

@@ -438,14 +438,17 @@ describe("OrganiserApp Dashboard", () => {
       expect(redirectSpy).not.toHaveBeenCalled();
     });
 
-    it("offers a failed read again on Remove my Cire data, and calls no wedding another profile's", async () => {
+    it("offers a failed read again on Remove my Cire data, then links the weddings this profile holds", async () => {
       history.replaceState(null, "", "/#/remove-data");
       let up = false;
       authFetchMock.mockImplementation(async (url: unknown) => {
         const path = String(url).replace("https://api.test/api/organiser", "");
         if (path === "/weddings") {
           return up
-            ? listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }])
+            ? listResponse([
+                { id: "wed_a", slug: "a", displayName: "Alice & Bob" },
+                { id: "wed_c", slug: "c", displayName: "Cleo & Dan" },
+              ])
             : new Response(null, { status: 500 });
         }
         const body =
@@ -459,9 +462,19 @@ describe("OrganiserApp Dashboard", () => {
                     soleOwner: true,
                     deleted: false,
                   },
+                  {
+                    weddingId: "wed_b",
+                    name: "Rosa & Viktor",
+                    role: "owner",
+                    soleOwner: true,
+                    deleted: false,
+                  },
                 ],
                 more: 0,
-                openActions: [{ id: "cire:wedding:wed_a", weddingId: "wed_a" }],
+                openActions: [
+                  { id: "cire:wedding:wed_a", weddingId: "wed_a" },
+                  { id: "cire:wedding:wed_b", weddingId: "wed_b" },
+                ],
                 confirmed: false,
               }
             : { weddings: [], more: 0, confirmed: false };
@@ -480,7 +493,8 @@ describe("OrganiserApp Dashboard", () => {
       up = true;
       const askedBefore = weddingsAsked();
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-      expect(await screen.findByRole("link", { name: "Download wedding" })).toBeTruthy();
+      expect(await screen.findByText(/^Another of your Musubi profiles owns this/)).toBeTruthy();
+      expect(screen.getAllByRole("link", { name: "Download wedding" })).toHaveLength(1);
       expect(screen.queryByText(/^Cire couldn't check which/)).toBeNull();
       expect(weddingsAsked()).toBe(askedBefore + 1);
       history.replaceState(null, "", "/");
