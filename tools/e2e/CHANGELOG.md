@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.40
+
+### Patch Changes
+
+- 6eb5f73: Refreshing the host portal while signed in no longer flashes "Checking session…" and "Loading weddings…". The portal asks for the session and the weddings at the same time, so it also opens sooner. A load that takes longer than a moment shows a skeleton of the page instead of words.
+
 ## 0.3.39
 
 ### Patch Changes
