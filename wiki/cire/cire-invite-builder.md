@@ -900,7 +900,8 @@ CSV-import `R2Bucket` is text-only and is **not** widened in place). Routes:
     `null` when there is none, when the id is not in the `@cire/envelope`
     catalog, or when the wedding may not use premium templates (every envelope
     is premium; [[cire-entitlements]]). That check is inside the read's one
-    statement.
+    statement. Of the gift section's copy it holds the eyebrow and heading; the
+    intro travels only in the signed-in gift reads ([[cire-registry#Guest surface (`@cire/invites`)]]).
   - `POST /api/invite/resolve` with `{ "slug": "…" }` → the same payload, for the
     guest site's fixed-path pages, so the outbound URL names no wedding. Its own
     instance (`createInviteResolveRoutes`), mounted before the CSRF origin guard
@@ -1206,7 +1207,7 @@ design pack's islands call:
     contrast-check the title colour vs the image and auto-enable the panel — see
     [[decisions/deferred-decisions]].)
   - **Visible-or-gone load lifecycle (the "invisible hero" SSR fix)**: the backdrop
-    fades in on `load`. The hero section's `--hero-photo` is the one switch: 0.01 in
+    fades in on `load`. The hero section's `--hero-photo` is the one switch: 0 in
     the served HTML, 1 once the photo has loaded, and the opacity of the `<img>`
     (`heroImgFadeClass`) and of the crop layers. On a failed load (`onError` — e.g. a 404'd image) it
     **unmounts** so the base gradient shows through (replacing an `onLoad`-only gate
@@ -1224,7 +1225,7 @@ design pack's islands call:
        → marks it `loaded` immediately. `onLoad`/`onError` still cover the
        not-yet-loaded path.
     2. **Re-arm only on a real URL change.** The re-arm effect resets to
-       `pending` (opacity 0.01) **only when the resolved backdrop `src` actually
+       `pending` (opacity 0) **only when the resolved backdrop `src` actually
        changes** (a re-upload, or a new `heroDisplay.blur` — the served version is
        derived from the key *and* the blur, so changing either moves the url). New
        invite data can carry the **same** url (props Astro reconciles, a

@@ -511,8 +511,27 @@ describe("GET /api/invite/:slug/registry (sessionAuth)", () => {
     }
     const body = JSON.parse(raw) as Record<string, unknown>;
     expect(Object.keys(body).toSorted()).toEqual(
-      ["cashGiftsEnabled", "currency", "funds", "headline", "items", "message"].toSorted(),
+      ["cashGiftsEnabled", "currency", "funds", "headline", "intro", "items", "message"].toSorted(),
     );
+  });
+});
+
+describe("GET /api/invite/:slug/registry/summary (sessionAuth)", () => {
+  it.each([
+    ["another wedding's folder", `assets/${OTHER_WEDDING_ID}/${PAN_IMAGE}`],
+    ["a file that is no gift picture", `assets/${BOOTSTRAP_WEDDING_ID}/hero-1`],
+  ])("passes over a gift whose stored picture is in %s", async (_label, imageKey) => {
+    const { app, db } = buildApp();
+    db.update(registryItems).set({ imageKey }).where(eq(registryItems.id, PAN)).run();
+    db.update(registryItems)
+      .set({ imageKey: `assets/${BOOTSTRAP_WEDDING_ID}/registry-bowl` })
+      .where(eq(registryItems.id, BOWL))
+      .run();
+    const res = await appRequest(app, `${guestBase()}/summary`, {
+      headers: { Cookie: await guestCookie(app) },
+    });
+    expect(res.status).toBe(200);
+    expect(await jsonBody(res)).toMatchObject({ previewImageNames: ["registry-bowl"] });
   });
 });
 

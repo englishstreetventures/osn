@@ -1,13 +1,14 @@
-import { emailButton } from "./button";
+import { emailButton, emailEscape } from "./button";
 import type { RenderedEmail } from "./index";
 
 export interface VendorClaimInviteData {
   readonly claimUrl: string;
   readonly vendorName: string;
+  /** The privacy notice for vendors. */
+  readonly noticeUrl: string;
+  /** The mailbox that notice gives for questions and requests. */
+  readonly contactEmail: string;
 }
-
-const esc = (s: string): string =>
-  s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 const wrap = (bodyHtml: string): string =>
   `<!doctype html><html lang="en"><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px">${bodyHtml}</body></html>`;
@@ -24,15 +25,19 @@ export function renderVendorClaimInvite(data: VendorClaimInviteData): RenderedEm
     data.claimUrl,
     ``,
     `If you weren't expecting this or don't offer wedding services, you can safely ignore this message.`,
+    ``,
+    `How Cire uses your address, and how to have it removed: ${data.noticeUrl}`,
+    `Questions: ${data.contactEmail}`,
   ].join("\n");
   const html = wrap(
     `<h2>Claim your listing on Cire Weddings</h2>` +
-      `<p>Hi${data.vendorName ? ` ${esc(data.vendorName)}` : ""},</p>` +
+      `<p>Hi${data.vendorName ? ` ${emailEscape(data.vendorName)}` : ""},</p>` +
       `<p>An organiser has created a directory listing for your wedding services on Cire Weddings.</p>` +
       `<p>Claim your listing to manage your profile, respond to enquiries, and connect with couples:</p>` +
       emailButton(data.claimUrl, "Claim your listing") +
-      `<p style="color:#666;font-size:14px">Or copy this link: ${esc(data.claimUrl)}</p>` +
-      `<p style="color:#666;font-size:14px">If you weren't expecting this or don't offer wedding services, you can safely ignore this message.</p>`,
+      `<p style="color:#666;font-size:14px">Or copy this link: ${emailEscape(data.claimUrl)}</p>` +
+      `<p style="color:#666;font-size:14px">If you weren't expecting this or don't offer wedding services, you can safely ignore this message.</p>` +
+      `<p style="color:#666;font-size:14px"><a href="${emailEscape(data.noticeUrl)}">How Cire uses your address, and how to have it removed</a>. Questions: <a href="mailto:${emailEscape(data.contactEmail)}">${emailEscape(data.contactEmail)}</a></p>`,
   );
   return { subject, text, html };
 }

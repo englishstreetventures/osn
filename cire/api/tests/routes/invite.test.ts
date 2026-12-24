@@ -377,7 +377,6 @@ describe("PUT /invite/text (organiser)", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         registryEyebrow: "Gifts",
         registryHeading: "Our Registry",
-        registryBody: "Your presence is the present.",
         registryTone: "card",
         updatedAt: Temporal.Now.instant(),
       })
@@ -386,7 +385,6 @@ describe("PUT /invite/text (organiser)", () => {
         set: {
           registryEyebrow: "Gifts",
           registryHeading: "Our Registry",
-          registryBody: "Your presence is the present.",
           registryTone: "card",
         },
       })
@@ -394,14 +392,10 @@ describe("PUT /invite/text (organiser)", () => {
 
     const pub = await appRequest(app, `/api/invite/${SLUG}`);
     const body = (await pub.json()) as {
-      registry: { eyebrow: string | null; heading: string | null; body: string | null };
+      registry: { eyebrow: string | null; heading: string | null };
       theme: { tones: { registry: string | null } };
     };
-    expect(body.registry).toEqual({
-      eyebrow: "Gifts",
-      heading: "Our Registry",
-      body: "Your presence is the present.",
-    });
+    expect(body.registry).toEqual({ eyebrow: "Gifts", heading: "Our Registry" });
     expect(body.theme.tones.registry).toBe("card");
   });
 
@@ -409,9 +403,9 @@ describe("PUT /invite/text (organiser)", () => {
     const { app } = buildApp();
     const pub = await appRequest(app, `/api/invite/${SLUG}`);
     const body = (await pub.json()) as {
-      registry: { eyebrow: string | null; heading: string | null; body: string | null };
+      registry: { eyebrow: string | null; heading: string | null };
     };
-    expect(body.registry).toEqual({ eyebrow: null, heading: null, body: null });
+    expect(body.registry).toEqual({ eyebrow: null, heading: null });
   });
 
   it("saves the footer note (trimmed) and surfaces it on the ORGANISER read", async () => {

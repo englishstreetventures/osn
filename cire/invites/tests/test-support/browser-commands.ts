@@ -90,15 +90,16 @@ export const renderGuestFooter = defineBrowserCommand<[{ closing: string | null 
 
 /**
  * Answer `https://images.test/**` from here, as the invite's image routes
- * would: a path under `/missing/` gets the 404 a key with no stored object
- * gets, and any other path a small SVG picture. Deterministic and offline, so
+ * would: a path under `/missing/`, or to a name that starts `missing-`, gets
+ * the 404 a key with no stored object gets, and any other path a small SVG
+ * picture. Deterministic and offline, so
  * an image test never waits on a lookup that fails at its own speed. Routes
  * last for the rest of the browser context; call it once per test that wants
  * images.
  */
 export const serveImages = defineBrowserCommand<[]>(async (ctx) => {
   await ctx.page.route("https://images.test/**", async (route) => {
-    if (new URL(route.request().url()).pathname.startsWith("/missing/")) {
+    if (/\/missing[/-]/.test(new URL(route.request().url()).pathname)) {
       await route.fulfill({ status: 404, contentType: "text/plain", body: "Not found" });
       return;
     }

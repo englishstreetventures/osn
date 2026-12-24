@@ -7,6 +7,7 @@ import {
   registrySettings,
   registryStripeOAuthStates,
   weddingHosts,
+  weddingInviteCustomisations,
   weddings,
 } from "@cire/db";
 import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
@@ -34,6 +35,7 @@ import { Data, Effect } from "effect";
 import {
   commitBatchResults,
   commitGroupedBatches,
+  type Db,
   DbService,
   dbQuery,
   outerColumn,
@@ -141,6 +143,7 @@ class RegistryNotVisible extends Data.TaggedError("RegistryNotVisible") {}
 const GIFT_LOG_PAGE = 50;
 const MAX_GIFT_LOG_OFFSET = 500;
 const MAX_ITEMS_PER_WEDDING = 500;
+const SUMMARY_PICTURES = 4;
 const MIN_CLAIM_QUANTITY = 1;
 const MAX_CLAIM_QUANTITY = 99;
 
@@ -4049,6 +4052,13 @@ export interface PublicRegistryDto {
   headline: string | null;
   message: string | null;
   /**
+   * The gift section's own intro from the invite's copy (`registry_body`),
+   * which a guest reads in place of `message` when the couple wrote one. It
+   * travels in the signed-in gift reads alone: the public invite payload
+   * carries the section's eyebrow and heading and never this.
+   */
+  intro: string | null;
+  /**
    * Whether a guest may give money RIGHT NOW — the couple's intent AND Stripe's
    * capability AND a deployment that can take a payment at all, ANDed here so
    * the guest surface never has to reason about them separately. A contribute
@@ -4066,6 +4076,20 @@ export interface PublicRegistryDto {
    * is false: a fund nobody can give to is not offered.
    */
   funds: PublicRegistryFundDto[];
+}
+
+/**
+ * What the invitation's gift band shows of a published list: the couple's copy
+ * and up to four picture names, in list order. No item rows, no counts and no
+ * money settings, so its size does not grow with the list.
+ */
+export interface PublicRegistrySummaryDto {
+  headline: string | null;
+  message: string | null;
+  /** As on {@link PublicRegistryDto}. */
+  intro: string | null;
+  /** As {@link PublicRegistryItemDto}'s `imageName`: each key's last segment. */
+  previewImageNames: string[];
 }
 
 /** One of THIS household's live claims. */
@@ -4145,6 +4169,7 @@ function resolveVisibleRegistry(
     weddingId: string;
     settings: RegistrySettingsRecord;
     currency: string;
+    intro: string | null;
     fundTitle: string | null;
     imageKind: RegistryItemKind;
     familyKind: FamilyKind;
@@ -4154,7 +4179,7 @@ function resolveVisibleRegistry(
 > {
   return Effect.gen(function* () {
     const db = yield* DbService;
-    const { imageName, familyId, itemId } = also;
+    const { imageName, familyId, itemId, intro } = also;
     const [found] = yield* dbQuery(() =>
       db
         .select({
@@ -4175,6 +4200,12 @@ function resolveVisibleRegistry(
                 string | null
               >`(SELECT ${registryItems.title} FROM ${registryItems} WHERE ${registryItems.id} = ${itemId} AND ${registryItems.weddingId} = ${outerColumn(weddings.id)} AND ${registryItems.kind} = 'cash_fund')`
           ).as("fund_title"),
+          intro: (intro
+            ? sql<
+                string | null
+              >`(SELECT ${weddingInviteCustomisations.registryBody} FROM ${weddingInviteCustomisations} WHERE ${weddingInviteCustomisations.weddingId} = ${outerColumn(weddings.id)})`
+            : sql<string | null>`NULL`
+          ).as("intro"),
           settingsWeddingId: registrySettings.weddingId,
           published: registrySettings.published,
           headline: registrySettings.headline,
@@ -4207,6 +4238,7 @@ function resolveVisibleRegistry(
       weddingId: row.id,
       settings,
       currency: row.currency ?? "AUD",
+      intro: row.intro,
       fundTitle: row.fundTitle,
       imageKind: row.imageKind,
       familyKind: row.familyKind,
@@ -4220,6 +4252,7 @@ interface GateChecks {
   imageName?: string;
   familyId?: string;
   itemId?: string;
+  intro?: true;
 }
 
 interface GateRow {
@@ -4229,6 +4262,7 @@ interface GateRow {
   imageKind: RegistryItemKind | null;
   familyKind: FamilyKind | null;
   fundTitle: string | null;
+  intro: string | null;
   settingsWeddingId: string | null;
   published: boolean | null;
   headline: string | null;
@@ -4264,6 +4298,32 @@ const gateSettings = (r: GateRow): RegistrySettingsRecord => ({
   stripeAccountGeneration: r.stripeAccountGeneration ?? 0,
   updatedAt: r.updatedAt ? r.updatedAt.epochMilliseconds : null,
 });
+
+/**
+ * One household's live claims on one wedding's list, in item order. The unary
+ * `+` keeps the wedding check out of index choice: every claim of the wedding
+ * shares that value, while `registry_claims_family_idx` finds only the
+ * household's own rows.
+ */
+export function householdClaimsQuery(db: Db, weddingId: string, familyId: string) {
+  return db
+    .select({
+      itemId: registryClaims.itemId,
+      quantity: registryClaims.quantity,
+      status: registryClaims.status,
+      note: registryClaims.note,
+      displayName: registryClaims.displayName,
+    })
+    .from(registryClaims)
+    .where(
+      and(
+        sql`+${registryClaims.weddingId} = ${weddingId}`,
+        eq(registryClaims.familyId, familyId),
+        sql`${registryClaims.status} <> 'released'`,
+      ),
+    )
+    .orderBy(asc(registryClaims.itemId));
+}
 
 export const registryGuestService = {
   /**
@@ -4343,8 +4403,9 @@ export const registryGuestService = {
   }): Effect.Effect<PublicRegistryDto, RegistryNotVisible, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const { settings, weddingId, currency } = yield* resolveVisibleRegistry(input.slug, {
+      const { settings, weddingId, currency, intro } = yield* resolveVisibleRegistry(input.slug, {
         familyId: input.familyId,
+        intro: true,
       });
       const { claimed, itemRows } = yield* Effect.all(
         {
@@ -4365,6 +4426,7 @@ export const registryGuestService = {
       return {
         headline: settings.headline,
         message: settings.message,
+        intro,
         cashGiftsEnabled,
         currency,
         items: rows
@@ -4375,6 +4437,54 @@ export const registryGuestService = {
           : [],
       };
     }).pipe(Effect.withSpan("cire.registry.guestView"));
+  },
+
+  /**
+   * The published list in brief, for the invitation's gift band.
+   *
+   * Gated as {@link registryGuestService.guestView} is, on the household's own
+   * wedding and with the one failure. The pictures are the ones that list would
+   * show first, so a cash fund's is named only while the couple take money: the
+   * image route refuses it otherwise.
+   */
+  guestSummary(input: {
+    slug: string;
+    familyId: string;
+    /** As {@link registryGuestService.guestView} takes it. */
+    takesPayments: boolean;
+  }): Effect.Effect<PublicRegistrySummaryDto, RegistryNotVisible, DbService> {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const { settings, weddingId, currency, intro } = yield* resolveVisibleRegistry(input.slug, {
+        familyId: input.familyId,
+        intro: true,
+      });
+      const pictured = yield* dbQuery(() =>
+        db
+          .select({ imageKey: registryItems.imageKey })
+          .from(registryItems)
+          .where(
+            and(
+              eq(registryItems.weddingId, weddingId),
+              isNotNull(registryItems.imageKey),
+              moneyIsOpen(input.takesPayments, settings, currency)
+                ? undefined
+                : eq(registryItems.kind, "product"),
+            ),
+          )
+          .orderBy(asc(registryItems.sortOrder), asc(registryItems.id))
+          .limit(SUMMARY_PICTURES)
+          .all(),
+      );
+      return {
+        headline: settings.headline,
+        message: settings.message,
+        intro,
+        previewImageNames: pictured
+          .map((r) => publicImageName(weddingId, r.imageKey))
+          .filter((name) => name !== null),
+      };
+    }).pipe(Effect.withSpan("cire.registry.guestSummary"));
   },
 
   /**
@@ -4399,26 +4509,7 @@ export const registryGuestService = {
       const { settings, weddingId, familyKind } = yield* resolveVisibleRegistry(input.slug, {
         familyId: input.familyId,
       });
-      const rows = yield* dbQuery(() =>
-        db
-          .select({
-            itemId: registryClaims.itemId,
-            quantity: registryClaims.quantity,
-            status: registryClaims.status,
-            note: registryClaims.note,
-            displayName: registryClaims.displayName,
-          })
-          .from(registryClaims)
-          .where(
-            and(
-              eq(registryClaims.weddingId, weddingId),
-              eq(registryClaims.familyId, input.familyId),
-              sql`${registryClaims.status} <> 'released'`,
-            ),
-          )
-          .orderBy(asc(registryClaims.itemId))
-          .all(),
-      );
+      const rows = yield* dbQuery(() => householdClaimsQuery(db, weddingId, input.familyId).all());
       const claims = (
         rows as Array<{
           itemId: string;

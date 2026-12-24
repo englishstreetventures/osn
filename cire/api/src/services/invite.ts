@@ -134,7 +134,6 @@ export interface InviteCustomisation {
   registry: {
     eyebrow: string | null;
     heading: string | null;
-    body: string | null;
   };
   footer: {
     message: string | null;
@@ -172,7 +171,7 @@ const EMPTY: InviteCustomisation = {
   story: { eyebrow: null, heading: null, body: null, imageUrl: null, imageCrop: null },
   details: { eyebrow: null, heading: null },
   welcome: { message: null },
-  registry: { eyebrow: null, heading: null, body: null },
+  registry: { eyebrow: null, heading: null },
   footer: { message: null, imageUrl: null, imageCrop: null },
   heroDisplay: DEFAULT_HERO_DISPLAY,
   theme: EMPTY_THEME,
@@ -349,7 +348,6 @@ function toCustomisation(
     welcomeMessage: string | null;
     registryEyebrow: string | null;
     registryHeading: string | null;
-    registryBody: string | null;
     footerMessage: string | null;
     heroImageKey: string | null;
     storyImageKey: string | null;
@@ -411,11 +409,7 @@ function toCustomisation(
     },
     details: { eyebrow: c.detailsEyebrow, heading: c.detailsHeading },
     welcome: { message: c.welcomeMessage },
-    registry: {
-      eyebrow: c.registryEyebrow,
-      heading: c.registryHeading,
-      body: c.registryBody,
-    },
+    registry: { eyebrow: c.registryEyebrow, heading: c.registryHeading },
     footer: {
       message: c.footerMessage,
       imageUrl: c.footerImageKey
@@ -501,7 +495,6 @@ const customisationColumns = {
   welcomeMessage: weddingInviteCustomisations.welcomeMessage,
   registryEyebrow: weddingInviteCustomisations.registryEyebrow,
   registryHeading: weddingInviteCustomisations.registryHeading,
-  registryBody: weddingInviteCustomisations.registryBody,
   footerMessage: weddingInviteCustomisations.footerMessage,
   heroImageKey: weddingInviteCustomisations.heroImageKey,
   storyImageKey: weddingInviteCustomisations.storyImageKey,

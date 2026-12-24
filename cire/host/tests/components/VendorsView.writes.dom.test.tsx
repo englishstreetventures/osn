@@ -51,7 +51,11 @@ const sent = (method: string) =>
     .filter(([, init]) => init?.method === method)
     .map(([, init]) => (init.body ? JSON.parse(init.body) : null));
 const reads = () => authFetch.mock.calls.filter(([, init]) => init?.method === undefined);
-const hold = (queue: Answer[]) => new Promise<Response>((resolve) => queue.push(resolve));
+const hold = (queue: Answer[], signal?: AbortSignal | null) =>
+  new Promise<Response>((resolve, reject) => {
+    queue.push(resolve);
+    signal?.addEventListener("abort", () => reject(signal.reason));
+  });
 
 beforeEach(() => {
   __resetVendorsCache();
@@ -77,7 +81,7 @@ beforeEach(() => {
   authFetch.mockImplementation(async (_url: string, init?: RequestInit) => {
     if (init?.method === undefined)
       return held.reads ? hold(held.reads) : Response.json({ vendors: [server] });
-    if (held.writes) return hold(held.writes);
+    if (held.writes) return hold(held.writes, init.signal);
     server = { ...server, ...JSON.parse(String(init.body)) };
     return Response.json({ vendor: server });
   });
@@ -324,8 +328,11 @@ describe("a vendor's writes", () => {
     invalidateVendors("wed_1");
     mount();
     await waitFor(() => expect(reads()).toHaveLength(1));
-    fireEvent.click(screen.getByRole("button", { name: `List ${FLORIST.name} in directory` }));
+    fireEvent.click(screen.getByRole("button", { name: `List in directory: ${FLORIST.name}` }));
     held.writes = [];
+    fireEvent.input(screen.getByLabelText(/vendor email/i), {
+      target: { value: "jo@florist.test" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "List + invite" }));
     await waitFor(() => expect(held.writes).toHaveLength(1));
     held.writes[0]!(Response.json({ directoryVendorId: "dv_1", invited: true }));
@@ -419,7 +426,7 @@ describe("a vendor's writes", () => {
 });
 
 describe("the listing form in a vendor's row", () => {
-  const listing = () => screen.getByRole("button", { name: `List ${FLORIST.name} in directory` });
+  const listing = () => screen.getByRole("button", { name: `List in directory: ${FLORIST.name}` });
 
   it("says whether it is open, and hands focus back to its link", () => {
     mount();
@@ -431,5 +438,168 @@ describe("the listing form in a vendor's row", () => {
     fireEvent.click(cancel);
     expect(listing()).toHaveAttribute("aria-expanded", "false");
     expect(listing()).toHaveFocus();
+  });
+});
+
+describe("an invite past the daily limit", () => {
+  const LIMIT =
+    "This vendor has had five invites in 24 hours, counting any that did not send. Try again later.";
+  const STOPPED = "The link sent to the old address has stopped working.";
+  const invite = () => screen.getByRole("button", { name: `Send invite again to ${FLORIST.name}` });
+  const address = () => screen.getByLabelText<HTMLInputElement>(/vendor email/i);
+  const sendTo = async (email: string) => {
+    held.writes = [];
+    setCachedVendors("wed_1", [
+      { ...FLORIST, directoryVendorId: "dv_1", inviteEmail: "old@bower.test" },
+    ]);
+    mount();
+    fireEvent.click(invite());
+    fireEvent.input(address(), { target: { value: email } });
+    fireEvent.click(screen.getByRole("button", { name: "Send invite" }));
+    await waitFor(() => expect(held.writes).toHaveLength(1));
+  };
+  const refuse = async (body: object) => {
+    held.writes!.at(-1)!(Response.json({ error: "invite_limit", ...body }, { status: 429 }));
+    await settled();
+  };
+
+  it("says the old link has stopped where the address changed, and keeps the new one", async () => {
+    await sendTo("new@bower.test");
+    await refuse({ addressChanged: true });
+    expect(screen.getByRole("alert")).toHaveTextContent(`${LIMIT} ${STOPPED}`);
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(invite());
+    expect(address()).toHaveValue("new@bower.test");
+  });
+
+  it("says the limit alone where the address stayed", async () => {
+    await sendTo("old@bower.test");
+    await refuse({});
+    expect(screen.getByRole("alert")).toHaveTextContent(LIMIT);
+    expect(screen.getByRole("alert")).not.toHaveTextContent(STOPPED);
+  });
+
+  it("says both in a toast once the panel has closed", async () => {
+    await sendTo("new@bower.test");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await refuse({ addressChanged: true });
+    expect(toasts().map((t) => t.message)).toEqual([`${FLORIST.name}: ${LIMIT} ${STOPPED}`]);
+  });
+});
+
+describe("a listing or an invite, and the row it changes", () => {
+  const LISTED: VendorRow = {
+    ...FLORIST,
+    directoryVendorId: "dv_1",
+    email: "crm@bower.test",
+    inviteEmail: "old@bower.test",
+  };
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  const open = (listed: boolean) =>
+    press(listed ? `Send invite again to ${FLORIST.name}` : `List in directory: ${FLORIST.name}`);
+  const writes = () =>
+    authFetch.mock.calls
+      .filter(([, init]) => init?.method !== undefined)
+      .map(([url]) => String(url).split("/vendors/")[1]);
+  const start = (row: VendorRow) => {
+    server = row;
+    held.writes = [];
+    setCachedVendors("wed_1", [row]);
+    mount();
+  };
+  const answer = async (index: number, body: object) => {
+    await waitFor(() => expect(held.writes!.length).toBeGreaterThan(index));
+    held.writes![index]!(Response.json(body));
+    await settled();
+  };
+
+  it.each([
+    [
+      false,
+      [`${FLORIST.name}: Listed, but the claim invite to crm@bower.test did not send. Try again.`],
+    ],
+    [true, []],
+  ])(
+    "sends the invite alone from a panel opened while another view's listing was out, invited %s",
+    async (invited, said) => {
+      start({ ...FLORIST, email: "crm@bower.test" });
+      open(false);
+      press("List + invite");
+      await waitFor(() => expect(writes()).toEqual(["ven_1/list-in-directory"]));
+      cleanup();
+      mount();
+      open(false);
+      expect(screen.getByRole("button", { name: "Listing…" })).toBeInTheDocument();
+
+      await answer(0, { directoryVendorId: "dv_1", invited });
+      expect(toasts().map((t) => t.message)).toEqual(said);
+
+      press("Send invite");
+      await waitFor(() => expect(writes()).toEqual(["ven_1/list-in-directory", "ven_1/invite"]));
+    },
+  );
+
+  describe("when no answer comes in time", () => {
+    let limits: { ms: number; end: () => void }[];
+    beforeEach(() => {
+      limits = [];
+      vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+        const limit = new AbortController();
+        limits.push({
+          ms,
+          end: () => limit.abort(new DOMException("The operation timed out.", "TimeoutError")),
+        });
+        return limit.signal;
+      });
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("says the invite may have gone, reads the list again, and lets the next write go", async () => {
+      start(LISTED);
+      open(true);
+      press("Send invite");
+      choose("contacted");
+      await waitFor(() => expect(writes()).toEqual(["ven_1/invite"]));
+      expect(limits.map(({ ms }) => ms)).toEqual([30_000]);
+      expect(reads()).toHaveLength(0);
+
+      limits[0]!.end();
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "No answer came, so the invite may have gone. Ask the vendor before you send another.",
+      );
+      await waitFor(() => expect(reads().length).toBeGreaterThan(0));
+      await waitFor(() => expect(writes()).toEqual(["ven_1/invite", "ven_1"]));
+      expect(screen.getByRole("button", { name: "Send invite" })).not.toHaveAttribute(
+        "aria-disabled",
+      );
+    });
+
+    it("moves on to the invite alone when the listing had been made", async () => {
+      start({ ...FLORIST, email: "crm@bower.test" });
+      open(false);
+      press("List + invite");
+      await waitFor(() => expect(limits).toHaveLength(1));
+      server = LISTED;
+
+      limits[0]!.end();
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "No answer came, so the vendor may be listed and the invite may have gone. Ask the vendor before you send another.",
+      );
+      expect(await screen.findByRole("button", { name: "Send invite" })).toBeInTheDocument();
+    });
+  });
+
+  it("reads the list once when an edit brings a listing while a read is out", async () => {
+    start({ ...FLORIST });
+    held.reads = [];
+    invalidateVendors("wed_1");
+    void ensureVendors("wed_1", authFetch);
+    await waitFor(() => expect(reads()).toHaveLength(1));
+    choose("contacted");
+    await answer(0, { vendor: { ...FLORIST, status: "contacted", directoryVendorId: "dv_1" } });
+    expect(reads()).toHaveLength(2);
   });
 });

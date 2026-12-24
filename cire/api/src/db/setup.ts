@@ -1507,6 +1507,13 @@ function seedE2eGiftList(db: TestDb): void {
       },
     ])
     .run();
+  db.insert(schema.weddingInviteCustomisations)
+    .values({
+      weddingId,
+      registryBody: "We are saving for a trip to Japan.",
+      updatedAt: now,
+    })
+    .run();
 }
 
 /**

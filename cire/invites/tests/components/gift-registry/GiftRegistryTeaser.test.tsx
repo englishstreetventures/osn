@@ -1,3 +1,5 @@
+import { setImmediate as nextEventLoopTurn } from "node:timers/promises";
+
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,38 +9,13 @@ import {
   DEFAULT_GIFT_REGISTRY_EYEBROW,
   DEFAULT_GIFT_REGISTRY_HEADING,
 } from "../../../src/lib/gift-registry-display";
-import type { GiftRegistry, GiftRegistryItem } from "../../../src/lib/gift-registry-read";
+import type { GiftRegistrySummary } from "../../../src/lib/gift-registry-read";
 
 const API = "https://api.test";
 const SLUG = "anita-and-ben";
 
-function item(overrides: Partial<GiftRegistryItem> = {}): GiftRegistryItem {
-  return {
-    id: "gi-1",
-    kind: "product",
-    title: "Copper pan",
-    description: null,
-    imageName: null,
-    imageCrop: null,
-    externalUrl: null,
-    priceMinor: null,
-    quantityWanted: 2,
-    quantityClaimed: 1,
-    category: null,
-    sortOrder: 0,
-    ...overrides,
-  };
-}
-
-function registry(overrides: Partial<GiftRegistry> = {}): GiftRegistry {
-  return {
-    headline: null,
-    message: null,
-    cashGiftsEnabled: false,
-    currency: "AUD",
-    items: [item()],
-    ...overrides,
-  };
+function summary(overrides: Partial<GiftRegistrySummary> = {}): GiftRegistrySummary {
+  return { headline: null, message: null, intro: null, previewImageNames: [], ...overrides };
 }
 
 function json(body: unknown, status = 200): Response {
@@ -93,7 +70,7 @@ afterEach(() => {
 describe("what renders at all", () => {
   it("renders nothing for a visitor who has not entered their code, and asks nothing", async () => {
     document.cookie = "cire_claimed=; Path=/; Max-Age=0";
-    const mock = stubFetch(json(registry()));
+    const mock = stubFetch(json(summary()));
     const { container } = renderTeaser();
 
     await settle(mock);
@@ -108,11 +85,14 @@ describe("what renders at all", () => {
     await settle(mock);
     expect(container.querySelector("[data-gift-teaser]")).toBeNull();
     expect(mock.calls[0]?.credentials).toBe("include");
+    expect(mock.mock.calls.map(([url]) => url)).toEqual([
+      `${API}/api/invite/${SLUG}/registry/summary`,
+    ]);
   });
 
   it("appears the moment a claim lands in the other island, with no reload", async () => {
     document.cookie = "cire_claimed=; Path=/; Max-Age=0";
-    const mock = stubFetch(json(registry()));
+    const mock = stubFetch(json(summary()));
     const { container } = renderTeaser();
     await Promise.resolve();
     expect(container.querySelector("[data-gift-teaser]")).toBeNull();
@@ -124,13 +104,63 @@ describe("what renders at all", () => {
   });
 
   it("goes the moment the guest signs out in the other island, whatever the revoke answers", async () => {
-    stubFetch(json(registry()), json({}, 500));
+    stubFetch(json(summary()), json({}, 500));
     const { container } = renderTeaser();
     await screen.findByRole("link", { name: "See the gift list" });
 
     void signOut(API);
 
     await waitFor(() => expect(container.querySelector("[data-gift-teaser]")).toBeNull());
+  });
+
+  function heldFetch() {
+    const held: ((answer: Response) => void)[] = [];
+    globalThis.fetch = vi.fn((input: RequestInfo | URL) =>
+      String(input).endsWith("/signout")
+        ? Promise.resolve(new Response(null, { status: 204 }))
+        : new Promise<Response>((resolve) => held.push(resolve)),
+    );
+    return held;
+  }
+
+  it("stays away when the summary arrives after the guest has signed out", async () => {
+    const held = heldFetch();
+    const { container } = renderTeaser();
+    await waitFor(() => expect(held).toHaveLength(1));
+
+    await signOut(API);
+    held[0]!(json(summary({ intro: "We are saving for Kyoto." })));
+    await nextEventLoopTurn();
+
+    expect(container.querySelector("[data-gift-teaser]")).toBeNull();
+    expect(container.textContent).not.toContain("Kyoto");
+  });
+
+  it("stays away when the claim ended in another tab while the summary was out", async () => {
+    const held = heldFetch();
+    const { container } = renderTeaser();
+    await waitFor(() => expect(held).toHaveLength(1));
+
+    document.cookie = "cire_claimed=; Path=/; Max-Age=0";
+    held[0]!(json(summary()));
+    await nextEventLoopTurn();
+
+    expect(container.querySelector("[data-gift-teaser]")).toBeNull();
+  });
+
+  it("keeps the newer read's words when the older read lands last", async () => {
+    const held = heldFetch();
+    renderTeaser();
+    await waitFor(() => expect(held).toHaveLength(1));
+    noteClaimed();
+    await waitFor(() => expect(held).toHaveLength(2));
+
+    held[1]!(json(summary({ intro: "The newer words." })));
+    await screen.findByText("The newer words.");
+    held[0]!(json(summary({ intro: "The older words." })));
+    await nextEventLoopTurn();
+
+    expect(screen.getByText("The newer words.")).toBeTruthy();
   });
 
   it("renders nothing for a wedding whose list is unpublished, unentitled or absent", async () => {
@@ -142,7 +172,7 @@ describe("what renders at all", () => {
   });
 
   it("keeps a band that is already reading when a later read fails", async () => {
-    const mock = stubFetch(json(registry()), json({}, 500));
+    const mock = stubFetch(json(summary()), json({}, 500));
     const { container } = renderTeaser();
     await screen.findByRole("link", { name: "See the gift list" });
 
@@ -157,7 +187,7 @@ describe("what renders at all", () => {
     ["the session has lapsed", 401, { error: "Unauthorized" }],
     ["the list has closed", 404, { error: "registry_not_found" }],
   ])("takes a band off the invitation when a later read says %s", async (_why, status, body) => {
-    const mock = stubFetch(json(registry()), json(body, status));
+    const mock = stubFetch(json(summary()), json(body, status));
     const { container } = renderTeaser();
     await screen.findByRole("link", { name: "See the gift list" });
 
@@ -190,7 +220,7 @@ describe("what renders at all", () => {
 
 describe("the link to the list", () => {
   it("points at the wedding's own gift page", async () => {
-    stubFetch(json(registry()));
+    stubFetch(json(summary()));
     renderTeaser();
     const link = await screen.findByRole("link", { name: "See the gift list" });
     expect(link.getAttribute("href")).toBe(`/cire/registry?slug=${SLUG}`);
@@ -199,91 +229,56 @@ describe("the link to the list", () => {
 
 describe("the copy", () => {
   it("falls back to built-in copy, then the module's own, then the invite's", async () => {
-    stubFetch(json(registry()));
+    stubFetch(json(summary()));
     const first = renderTeaser();
     await screen.findByText(DEFAULT_GIFT_REGISTRY_HEADING);
     expect(screen.getByText(DEFAULT_GIFT_REGISTRY_EYEBROW)).toBeTruthy();
     first.unmount();
     cleanup();
 
-    stubFetch(json(registry({ headline: "Our List", message: "No obligation." })));
+    stubFetch(json(summary({ headline: "Our List", message: "No obligation." })));
     const second = renderTeaser();
     await screen.findByText("Our List");
     expect(screen.getByText("No obligation.")).toBeTruthy();
     second.unmount();
     cleanup();
 
-    stubFetch(json(registry({ headline: "Our List" })));
+    stubFetch(json(summary({ intro: "We are saving for Kyoto.", message: "No obligation." })));
+    const third = renderTeaser();
+    await screen.findByText("We are saving for Kyoto.");
+    expect(screen.queryByText("No obligation.")).toBeNull();
+    third.unmount();
+    cleanup();
+
+    stubFetch(json(summary({ headline: "Our List" })));
     renderTeaser({ heading: "Gifts", eyebrow: "Thank You" });
     await screen.findByText("Gifts");
     expect(screen.getByText("Thank You")).toBeTruthy();
   });
-
-  it("summarises nothing: no count of what is left, and no one named", async () => {
-    stubFetch(json(registry({ items: [item({ quantityWanted: 6, quantityClaimed: 2 })] })));
-    const { container } = renderTeaser();
-    await screen.findByRole("link", { name: "See the gift list" });
-
-    expect(container.textContent).not.toMatch(/still available|has been reserved|of 6/i);
-    expect(container.textContent).not.toMatch(/reserved by|claimed by/i);
-  });
 });
 
 describe("the peek", () => {
-  it("shows the gifts that have a picture, in the couple's order, four at most", async () => {
-    const items = [
-      item({ id: "a", imageName: "registry-a", sortOrder: 0 }),
-      item({ id: "b", imageName: null, sortOrder: 1 }),
-      item({ id: "c", imageName: "registry-c", sortOrder: 2 }),
-      item({ id: "d", imageName: "registry-d", sortOrder: 3 }),
-      item({ id: "e", imageName: "registry-e", sortOrder: 4 }),
-      item({ id: "f", imageName: "registry-f", sortOrder: 5 }),
-    ];
-    stubFetch(json(registry({ items })));
+  it("shows the named pictures in the order they came, the fourth from a tablet up", async () => {
+    const previewImageNames = ["registry-a", "registry-c", "registry-d", "registry-e"];
+    stubFetch(json(summary({ previewImageNames })));
     const { container } = renderTeaser();
 
     await waitFor(() => expect(container.querySelector("[data-gift-teaser-preview]")).toBeTruthy());
     const tiles = [...container.querySelectorAll("[data-gift-teaser-preview] img")];
-    expect(tiles).toHaveLength(4);
-    expect(tiles[1]?.getAttribute("src")).toContain("registry-c");
+    expect(tiles.map((tile) => tile.getAttribute("src"))).toEqual(
+      previewImageNames.map(
+        (name) => `${API}/api/invite/${SLUG}/registry/image/${name}?variant=thumb`,
+      ),
+    );
     const rows = [...container.querySelectorAll("[data-gift-teaser-preview] li")];
     expect(rows[3]?.getAttribute("class")).toContain("hidden md:block");
     for (const row of rows.slice(0, 3))
       expect(row.getAttribute("class") ?? "").not.toContain("hidden");
-    expect(tiles[0]?.getAttribute("src")).toMatch(/variant=thumb$/);
     expect(tiles[0]?.getAttribute("srcset")).toMatch(/variant=thumb \d+w, .*variant=card \d+w$/);
   });
 
-  it("takes a cash fund's picture too, in the couple's order", async () => {
-    stubFetch(
-      json(
-        registry({
-          items: [item({ id: "a", imageName: "registry-a", sortOrder: 1 })],
-          funds: [
-            {
-              id: "fund-1",
-              title: "Honeymoon in Kyoto",
-              description: null,
-              imageName: "registry-fund",
-              imageCrop: null,
-              sortOrder: 0,
-            },
-          ],
-        }),
-      ),
-    );
-    const { container } = renderTeaser();
-
-    await waitFor(() => expect(container.querySelector("[data-gift-teaser-preview]")).toBeTruthy());
-    const tiles = [...container.querySelectorAll("[data-gift-teaser-preview] img")];
-    expect(tiles.map((t) => t.getAttribute("src"))).toEqual([
-      expect.stringContaining("registry-fund"),
-      expect.stringContaining("registry-a"),
-    ]);
-  });
-
   it("skips the row entirely when no gift has a picture", async () => {
-    stubFetch(json(registry()));
+    stubFetch(json(summary()));
     const { container } = renderTeaser();
     await screen.findByRole("link", { name: "See the gift list" });
     expect(container.querySelector("[data-gift-teaser-preview]")).toBeNull();

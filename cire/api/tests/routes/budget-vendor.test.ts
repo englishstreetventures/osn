@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, budgetItems, vendors, weddingHosts } from "@cire/db";
+import { createRateLimiter } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
 
 import { createApp } from "../../src/app";
@@ -81,7 +82,10 @@ function setup(tier: Tier = "crimson") {
       })
       .run();
   }
-  const app = createApp(db, { osnTestKey: auth.key });
+  const app = createApp(db, {
+    osnTestKey: auth.key,
+    vendorWriteLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
+  });
   const req = async (method: string, path: string, profile?: string, body?: unknown) =>
     appRequest(app, path, {
       method,
