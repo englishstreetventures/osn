@@ -348,10 +348,10 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # the invite does with a frame and who can open an image, the fit that runs as it opens and when its frame changes size,
 # the refusal of a box off the image, and the preview's held box. It adds no dependency. Its base, main at 9a5972453,
 # measured the line above on this machine. The threshold is the measured total.
-# cire/host is then raised by 13094 B for the Answers page (englishstreetventures/osn#1404, 2026-12-25): the lazy page
-# (9802 B), its request and sections, its Download menu, and the reply form in a chunk of its own. It adds no
+# cire/host is then raised by 13195 B for the Answers page (englishstreetventures/osn#1404, 2026-12-25): the lazy page
+# (9874 B), its request and sections, its Download menu, and the reply form in a chunk of its own. It adds no
 # dependency. The increase is against the threshold above; main was not built again. The threshold is the measured total.
-cire/host      static  739578   # measured 739578
+cire/host      static  739679   # measured 739679
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
