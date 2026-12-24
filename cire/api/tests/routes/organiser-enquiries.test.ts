@@ -3,6 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, setSystemTime } from "bun:t
 import {
   BOOTSTRAP_WEDDING_ID,
   budgetItems,
+  directoryVendorCategories,
   directoryVendors,
   events,
   families,
@@ -23,6 +24,7 @@ import { type AppOptions, createApp } from "../../src/app";
 import type { Db } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { ENQUIRY_PAGE_MAX } from "../../src/lib/enquiry-page";
+import { SERVICE_CATEGORY_KEYS } from "../../src/lib/service-categories";
 import { CIRE_METRICS } from "../../src/metrics";
 import { DELETED_PROFILE } from "../../src/services/account-erasure";
 import type { BillingBinding } from "../../src/services/billing";
@@ -413,6 +415,44 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries", () => {
     expect(res.status).toBe(400);
   });
 
+  describe("an enquiry's category is one of the service categories", () => {
+    const openUnder = async (app: ReturnType<typeof buildApp>["app"], category: unknown) =>
+      req(app, enquiriesPath, {
+        method: "POST",
+        profileId: BOOTSTRAP_OWNER,
+        body: JSON.stringify({ directoryVendorId: DV_CLAIMED, category, message: "Hello" }),
+      });
+
+    it.each(["florist", "Florals", " florals", "", 7, null])(
+      "answers 400 for %j, writing and sending nothing",
+      async (category) => {
+        const { app, db, email, fakeZap } = buildApp();
+        const res = await openUnder(app, category);
+        expect(res.status).toBe(400);
+        expect(await jsonBody(res)).toEqual({ error: "Missing or invalid fields" });
+        for (const table of [vendors, vendorClaims, vendorEnquiries, vendorEnquirySends]) {
+          expect(db.select().from(table).all()).toEqual([]);
+        }
+        expect(email.recorded()).toEqual([]);
+        expect(fakeZap.calls).toEqual([]);
+      },
+    );
+
+    it.each(SERVICE_CATEGORY_KEYS)(
+      "takes %s, whatever the listing's own are, and files the vendor under it",
+      async (category) => {
+        const { app, db } = buildApp();
+        db.insert(directoryVendorCategories)
+          .values({ directoryVendorId: DV_CLAIMED, category: "photography" })
+          .run();
+        expect((await openUnder(app, category)).status).toBe(201);
+        expect(db.select({ category: vendors.category }).from(vendors).all()).toEqual([
+          { category },
+        ]);
+      },
+    );
+  });
+
   it.each([DV_CLAIMED, DV_UNCLAIMED])(
     "returns 400 for a message past 8,000 characters to %s, writing and sending nothing, and takes one at the limit",
     async (directoryVendorId) => {
@@ -457,7 +497,7 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries", () => {
           profileId: BOOTSTRAP_OWNER,
           body: JSON.stringify({
             directoryVendorId: DV_UNCLAIMED,
-            category: "florist",
+            category: "florals",
             message: "Are you free on our date?",
           }),
         });
@@ -1747,10 +1787,13 @@ describe("the directory and enquiries, on every plan", () => {
   });
 
   describe.each(["ivory", "gold"] as const)("%s", (tier) => {
-    it("answers an editor as Crimson does", async () => {
-      const { answers } = await answersTo(tier, PLAN_SEATS.editor);
+    it.each([
+      ["an owner", BOOTSTRAP_OWNER],
+      ["an editor", PLAN_SEATS.editor],
+    ])("answers %s as Crimson does", async (_, profileId) => {
+      const { answers } = await answersTo(tier, profileId);
       expect(inShort(answers)).toEqual({ ...all("200"), open: "201", reply: "201", move: "201" });
-      expect(answers).toEqual((await answersTo("crimson", PLAN_SEATS.editor)).answers);
+      expect(answers).toEqual((await answersTo("crimson", profileId)).answers);
     });
 
     it.each([
@@ -1806,6 +1849,57 @@ describe("the directory and enquiries, on every plan", () => {
     });
   });
 
+  const limitedToOne = () => createRateLimiter({ maxRequests: 1, windowMs: 60_000 });
+  it.each<[string, string, string, Partial<AppOptions>, string[]]>([
+    [
+      "the directory reads",
+      "a helper",
+      PLAN_SEATS.helper,
+      { directoryLimiter: limitedToOne() },
+      ["browse", "calendar"],
+    ],
+    [
+      "the enquiry reads",
+      "a helper",
+      PLAN_SEATS.helper,
+      { enquiryReadLimiter: limitedToOne() },
+      ["inbox", "thread"],
+    ],
+    [
+      "the composer's read",
+      "a viewer",
+      PLAN_SEATS.viewer,
+      { enquiryReachLimiter: limitedToOne() },
+      ["reach"],
+    ],
+    [
+      "the enquiry writes",
+      "a viewer",
+      PLAN_SEATS.viewer,
+      { enquiryLimiter: limitedToOne() },
+      ["open", "reply", "move"],
+    ],
+  ])(
+    "on %s the role is checked before the limiter: %s gets 403 however often they ask",
+    async (_group, _seat, profileId, app, names) => {
+      const built = buildOnPlan({ tier: "ivory", app });
+      const statuses: number[] = [];
+      for (const [name, method, path, body] of requests("enq_any")) {
+        if (!names.includes(name)) continue;
+        for (let asked = 0; asked < 2; asked++) {
+          // eslint-disable-next-line no-await-in-loop
+          const res = await req(built.app, path, {
+            method,
+            profileId,
+            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          });
+          statuses.push(res.status);
+        }
+      }
+      expect(statuses).toEqual(names.flatMap(() => [403, 403]));
+    },
+  );
+
   it("an enquiry on Ivory writes the couple's vendor, which their list shows once the wedding is on Crimson", async () => {
     const { app, db } = buildApp({ tier: "ivory" });
     const browse = async () => {
@@ -1840,7 +1934,7 @@ describe("adding a quote to the budget stays on Crimson", () => {
   ) => req(app, `${enquiriesPath}/enq_any/add-to-budget`, { method: "POST", profileId });
 
   it.each(["ivory", "gold"] as const)(
-    "POST /enquiries/:id/add-to-budget → 402 for the owner of an %s wedding",
+    "POST /enquiries/:id/add-to-budget → 402 for the owner of a wedding on %s",
     async (tier) => {
       const { app } = buildApp({ tier });
       const res = await addToBudget(app);
