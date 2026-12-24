@@ -95,7 +95,7 @@ const mount = (rows: VendorRow[], canEdit = true) => {
   render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={canEdit} />);
 };
 const listButton = (v = UNLISTED) =>
-  screen.queryByRole("button", { name: `List ${v.name} in directory` });
+  screen.queryByRole("button", { name: `List in directory: ${v.name}` });
 const againButton = (v = LISTED) =>
   screen.queryByRole("button", { name: `Send invite again to ${v.name}` });
 const address = () => screen.getByLabelText<HTMLInputElement>(/vendor email/i);
@@ -120,8 +120,8 @@ describe("what a vendor's row offers", () => {
       screen
         .queryAllByRole("button")
         .map((button) => button.getAttribute("aria-label"))
-        .filter((label) => label === `List ${name} in directory` || label?.endsWith(`to ${name}`));
-    expect(offered("Unlisted")).toEqual(["List Unlisted in directory"]);
+        .filter((label) => label === `List in directory: ${name}` || label?.endsWith(`to ${name}`));
+    expect(offered("Unlisted")).toEqual(["List in directory: Unlisted"]);
     expect(offered("Unclaimed")).toEqual(["Send invite again to Unclaimed"]);
     expect(offered("Claimed")).toEqual([]);
   });
@@ -222,7 +222,7 @@ describe("sending an invite again", () => {
     [
       429,
       "invite_limit",
-      "This vendor has had as many invites as one can get in a day. Try again tomorrow.",
+      "This vendor has had five invites in 24 hours, counting any that did not send. Try again later.",
     ],
     [429, "Too many requests", "Too many tries for now. Wait a minute, then try again."],
     [404, "vendor_not_found", "Someone else on the wedding removed this vendor."],
