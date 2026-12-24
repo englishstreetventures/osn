@@ -14,6 +14,10 @@ vi.mock("@shared/toast", async () => {
   return toastsMock();
 });
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
+vi.mock("../../../src/lib/timezones", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/lib/timezones")>()),
+  browserTimeZone: () => "Australia/Sydney",
+}));
 
 import { setThemePreference } from "../../../src/lib/preferences";
 import { pictureEach } from "../../test-support/picture-each";
