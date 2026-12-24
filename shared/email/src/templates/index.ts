@@ -248,15 +248,22 @@ export interface RenderedEmail {
   readonly headers?: Readonly<Record<string, string>>;
 }
 
+const BREAKS_AND_CONTROLS = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
+
 /**
- * Dispatches to the correct renderer. The `data` type is narrowed by the
- * `template` discriminant — the body of each branch sees a concrete
- * `EmailTemplateData<T>`.
+ * Renders a template. Its subject is one line whatever the data holds: a run of
+ * line breaks and control characters becomes one space, and the ends are
+ * trimmed. Every transport takes its subject from here.
  */
 export function renderTemplate<T extends EmailTemplate>(
   template: T,
   data: EmailTemplateData<T>,
 ): RenderedEmail {
+  const rendered = dispatch(template, data);
+  return { ...rendered, subject: rendered.subject.replace(BREAKS_AND_CONTROLS, " ").trim() };
+}
+
+function dispatch<T extends EmailTemplate>(template: T, data: EmailTemplateData<T>): RenderedEmail {
   switch (template) {
     case "account-data-link":
       return renderAccountDataLink(data as EmailTemplateData<"account-data-link">);

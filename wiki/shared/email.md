@@ -25,7 +25,7 @@ packages:
   - "@shared/email"
   - "@osn/api"
   - "@cire/api"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-24
 ---
 
 # Email Transport
@@ -271,7 +271,13 @@ sends one test message first.
   the Resend transport sends them on `send` and `sendBatch`, and the
   Cloudflare and log transports drop them. The RSVP digest uses this for
   `List-Unsubscribe` / `List-Unsubscribe-Post`. A renderer strips line breaks
-  from any value it puts there, as it does from the subject.
+  from any value it puts there.
+- **Subject.** `renderTemplate` returns every subject as one line: a run of line
+  breaks and control characters becomes one space, and the ends are trimmed. So
+  a renderer may put a wedding's, vendor's or person's name in its subject as it
+  comes. cire-api stores a wedding's name cleaned the same way (`WeddingName` in
+  `cire/api/src/schemas/wedding-name.ts`), when a wedding is made and in its
+  settings.
 - **Reply-to.** `SendEmailInput.replyTo` names the address a recipient's
   Reply goes to. Resend and Cloudflare send it as `reply_to`, and the log
   transport records it. It must be one bare address: a value with no `@`, a
