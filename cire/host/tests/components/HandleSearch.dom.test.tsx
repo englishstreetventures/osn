@@ -103,12 +103,12 @@ describe("what a search found, for somebody who cannot see the list", () => {
   });
 
   it("opens no list, and says nothing, once the field has been left", async () => {
-    let send!: (response: Response) => void;
-    authFetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (send = resolve)));
+    let respond!: (response: Response) => void;
+    authFetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (respond = resolve)));
     const field = screen.getByRole("combobox", { name: "Musubi handle" });
     fireEvent.focus(field);
     fireEvent.blur(field);
-    send(new Response(JSON.stringify({ profiles: PEOPLE })));
+    respond(new Response(JSON.stringify({ profiles: PEOPLE })));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(field.getAttribute("aria-expanded")).toBe("false");
     expect(said()).toBe("");
