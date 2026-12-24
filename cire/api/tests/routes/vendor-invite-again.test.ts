@@ -230,7 +230,9 @@ describe("sending a vendor's invite again", () => {
     expect(s.links().map(({ to }) => to)).toEqual([FIRST, SECOND]);
     const { token } = s.lastLink();
     expect(token).not.toBe(s.links()[0]!.token);
-    expect(await jsonBody(await s.preview(token))).toMatchObject({ name: "Hillside & Daughters" });
+    expect(await jsonBody(await s.preview(token))).toMatchObject({
+      listing: { name: "Hillside & Daughters" },
+    });
     expect(s.listing()).toMatchObject({
       name: "Hillside & Daughters",
       email: SECOND,
