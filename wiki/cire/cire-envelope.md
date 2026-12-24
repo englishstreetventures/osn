@@ -31,16 +31,16 @@ of the pack beneath it, and clones whichever hero the pack rendered
 
 ## Pieces
 
-| Where                                         | What                                                                                                                                                                                              |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@cire/envelope` `.`                          | The catalog (`ENVELOPES`, `isEnvelopeId`), `BREAK_STYLES` and `pickBreak`. No DOM: cire-api imports it                                                                                            |
-| `@cire/envelope/boot`                         | The head boot script, the head stylesheet, the `<html>` attribute names, the seen flag's reads and writes, and `envelopeKey` (the server's SHA-256). No `three`                                   |
-| `@cire/envelope/hero`                         | `prepareCard`: the hero's backdrop waited on (at most `BACKDROP_WAIT_MS`), its image copied to a `blob:` URL, the display font loaded. No `three`, so the mount runs it while the scene downloads |
-| `@cire/envelope/scene`                        | `createEnvelopeScene`: the overlay, the card's clone and texture, the paper envelope, the seal, the timeline. Loaded on demand; the only module with `three`                                      |
-| `@cire/envelope` `src/seal/`                  | `buildSeal`: the wax seal and its three breaks, behind one interface                                                                                                                              |
-| `cire/invites` `components/envelope-key.ts`   | The key a pack's `Document.astro` renders, or none                                                                                                                                                |
-| `cire/invites` `components/envelope-mount.ts` | `startEnvelope()`: loads the scene, the consent store and the card's inputs together for a sealed page, owns the `<html>` states, consent order, seen flag, focus and replay button               |
-| `cire/invites` `components/HeroCropLayer.tsx` | A hero crop layer in both packs: a CSS background as a rule, an anonymous-CORS `<img>` on a page with a key ([[#The hero image, once]])                                                           |
+| Where | What |
+|---|---|
+| `@cire/envelope` `.` | The catalog (`ENVELOPES`, `isEnvelopeId`), `BREAK_STYLES` and `pickBreak`. No DOM: cire-api imports it |
+| `@cire/envelope/boot` | The head boot script, the head stylesheet, the `<html>` attribute names, the seen flag's reads and writes, and `envelopeKey` (the server's SHA-256). No `three` |
+| `@cire/envelope/hero` | `prepareCard`: the hero's backdrop waited on (at most `BACKDROP_WAIT_MS`), its image copied to a `blob:` URL, the display font loaded. No `three`, so the mount runs it while the scene downloads |
+| `@cire/envelope/scene` | `createEnvelopeScene`: the overlay, the card's clone and texture, the paper envelope, the seal, the timeline. Loaded on demand; the only module with `three` |
+| `@cire/envelope` `src/seal/` | `buildSeal`: the wax seal and its three breaks, behind one interface |
+| `cire/invites` `components/envelope-key.ts` | The key a pack's `Document.astro` renders, or none |
+| `cire/invites` `components/envelope-mount.ts` | `startEnvelope()`: loads the scene, the consent store and the card's inputs together for a sealed page, owns the `<html>` states, consent order, seen flag, focus and replay button |
+| `cire/invites` `components/HeroCropLayer.tsx` | A hero crop layer in both packs: a CSS background as a rule, an anonymous-CORS `<img>` on a page with a key ([[#The hero image, once]]) |
 
 ## Who sees it
 
@@ -56,14 +56,14 @@ replay button only for an invite with a key, so an invite without an envelope
 carries none of them. The boot script seals the page (`data-envelope="sealed"`)
 only when all of these hold:
 
-| Condition                                                                                                 | Why                                                                                                                                           |
-| --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Condition | Why |
+|---|---|
 | `HTMLCanvasElement.prototype.requestPaint`, `WebGL2RenderingContext` and its `texElementSubImage2D` exist | The API. Only the constructors are checked: creating a WebGL context in a blocking head script would start the GPU process before first paint |
-| `CSS.supports("interactivity", "inert")`                                                                  | The head stylesheet makes the page under the cover inert with it                                                                              |
-| `prefers-reduced-motion` is not `reduce`                                                                  | The opening is motion                                                                                                                         |
-| `data-envelope-key` is set                                                                                | This invite has an envelope over a shown hero                                                                                                 |
-| No `?code=` in the address                                                                                | That guest is mid-claim, or the organiser is previewing a household                                                                           |
-| No seen flag, and reading it did not throw                                                                | Once per browser; without storage it would replay every visit                                                                                 |
+| `CSS.supports("interactivity", "inert")` | The head stylesheet makes the page under the cover inert with it |
+| `prefers-reduced-motion` is not `reduce` | The opening is motion |
+| `data-envelope-key` is set | This invite has an envelope over a shown hero |
+| No `?code=` in the address | That guest is mid-claim, or the organiser is previewing a household |
+| No seen flag, and reading it did not throw | Once per browser; without storage it would replay every visit |
 
 `?envelope=1` plays a stored envelope despite `?code=` and the seen flag; the
 organiser's **Preview invite** link always carries it. It never overrides the
@@ -216,7 +216,7 @@ flight. The clone's animations are held at their
 start like the hero's, so the scroll cue matches at the hand-over and begins its
 own entrance after it.
 
-_Measured 2 Nov 2026 — spike at Pixel 7 size (412 x 839, DPR 2.625) on Chromium 156 with the flag: 0.023% of pixels differ by more than 2%, all on glyph edges; without the `blob:` rewrite, 17%._
+*Measured 2 Nov 2026 — spike at Pixel 7 size (412 x 839, DPR 2.625) on Chromium 156 with the flag: 0.023% of pixels differ by more than 2%, all on glyph edges; without the `blob:` rewrite, 17%.*
 
 ### The hero image, once
 
@@ -237,7 +237,7 @@ On the seeded envelope wedding the hero image is downloaded once, with the
 card's fetch served from the disk cache; before, twice. The `<img>` crop layers
 draw the same pixels as the CSS ones: no pixel differs by more than 1 of 255.
 
-_Measured 2026-11-02 — Playwright Chromium 156.0.8078.4, CDP `Network.loadingFinished` with `encodedDataLength > 0` for the hero URL on `/cire/invite?slug=envelope-wedding&envelope=1`; the crop-layer comparison swapped each `<img>` layer for its `<div>` and diffed hero screenshots at 412 x 839 (DPR 2.625) and 1440 x 900. The E2E flow checks the download count on every run._
+*Measured 2026-11-02 — Playwright Chromium 156.0.8078.4, CDP `Network.loadingFinished` with `encodedDataLength > 0` for the hero URL on `/cire/invite?slug=envelope-wedding&envelope=1`; the crop-layer comparison swapped each `<img>` layer for its `<div>` and diffed hero screenshots at 412 x 839 (DPR 2.625) and 1440 x 900. The E2E flow checks the download count on every run.*
 
 If Chromium changes its image `Accept`, the card costs a second download again,
 never the opening, and the flow's count fails on the Playwright bump that
@@ -254,8 +254,8 @@ the `success` preset, inside the tap's own handler, the only place Chrome allows
 a vibration) and starts the opening; each tap after it steps the playback rate
 1, 3, 8. At rate 1:
 
-| Phase                                                         | Animation seconds |
-| ------------------------------------------------------------- | ----------------- |
+| Phase | Animation seconds |
+|---|---|
 | `breaking` (at least; longer only if the seal has not let go) | 0.4               |
 | `flap`                                                        | 0.4               |
 | `slide`                                                       | 0.45              |
