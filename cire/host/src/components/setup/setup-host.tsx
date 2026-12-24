@@ -18,7 +18,14 @@ import {
   overviewRoute,
   serializeRoute,
 } from "../../lib/dashboard-route";
-import { dropReturn, heldReturn, holdReturn, setupBelow, stateFor } from "../../lib/entry-state";
+import {
+  dropReturn,
+  heldReturn,
+  holdReturn,
+  openedOverSetup,
+  setupBelow,
+  stateFor,
+} from "../../lib/entry-state";
 import { readNamePrefill } from "../../lib/name-prefill";
 import { createSharedSignal } from "../../lib/shared-signal";
 import type { PaidTier } from "../../lib/tiers";
@@ -107,7 +114,7 @@ export function createSetupHost(host: SetupHost) {
   let isUp = false;
   let receipt: UpgradeReturn | null = null;
   let setupSaidIt = false;
-  let leaving: { weddingId: string; opened: DashboardRoute | null } | null = null;
+  let leaving: { weddingId: string; opened: string[] } | null = null;
   let chrome: HTMLElement | undefined;
 
   const asked = () => {
@@ -175,9 +182,10 @@ export function createSetupHost(host: SetupHost) {
   }
 
   function exit(weddingId: string, depth: number): void {
-    const opened = asked() === undefined ? host.route() : null;
-    const over = opened ? setupBelow() : depth;
-    if (!opened) host.setRoute(overviewRoute(weddingId), "replace");
+    const at = host.route();
+    const opened = asked() === undefined ? [...openedOverSetup(), serializeRoute(at)] : [];
+    const over = opened.length > 0 ? setupBelow() : depth;
+    if (opened.length === 0) host.setRoute(overviewRoute(weddingId), "replace");
     if (over === 0) return;
     leaving = { weddingId, opened };
     history.go(-over);
@@ -191,9 +199,9 @@ export function createSetupHost(host: SetupHost) {
     if (left === null || at.view !== "weddings" || at.setup === undefined) return;
     if (at.weddingId !== left.weddingId) return;
     const overview = overviewRoute(left.weddingId);
-    if (!left.opened) return host.setRoute(overview, "replace");
+    if (left.opened.length === 0) return host.setRoute(overview, "replace");
     history.replaceState(stateFor("replace"), "", serializeRoute(overview));
-    history.pushState(null, "", serializeRoute(left.opened));
+    for (const address of left.opened) history.pushState(null, "", address);
   }
 
   function land(): void {

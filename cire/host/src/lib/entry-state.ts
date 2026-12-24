@@ -4,6 +4,7 @@ import { clearUpgradeParams, type UpgradeReturn } from "./upgrade-return";
 interface EntryState {
   setupDepth?: number;
   setupBelow?: number;
+  openedOverSetup?: string[];
   upgradeReturn?: UpgradeReturn;
 }
 
@@ -20,11 +21,17 @@ export function setupDepth(): number {
   return typeof depth === "number" ? depth : 0;
 }
 
-/** How many of setup's entries lie right below this one: for a page opened over
- *  setup while its last wave ran, and 0 for any other. */
+/** How many entries lie below this one down to setup's first: for a page opened
+ *  over setup while its last wave ran, and 0 for any other. */
 export function setupBelow(): number {
   const { setupBelow: below } = entryState();
   return typeof below === "number" ? below : 0;
+}
+
+/** The addresses of the pages opened over setup before this one, first to last. */
+export function openedOverSetup(): string[] {
+  const { openedOverSetup: opened } = entryState();
+  return Array.isArray(opened) ? opened : [];
 }
 
 const isAtSetup = (): boolean => {
@@ -59,17 +66,22 @@ export function dropReturn(): void {
   history.replaceState(rest, "");
 }
 
-/** The state to write with a new address: a pushed entry begins with none, or
- *  with how many of setup's lie below where it is pushed over setup, and one whose
- *  address is replaced keeps the return it holds. */
+/** The state to write with a new address: a pushed entry begins with none, or with
+ *  what lies below it where it is opened over setup, and one whose address is
+ *  replaced keeps that and the return it holds. */
 export function stateFor(mode: "push" | "replace", depth?: number): EntryState | null {
-  if (mode === "push" && depth === undefined && isAtSetup()) {
-    return { setupBelow: setupDepth() + 1 };
+  const below = setupBelow();
+  if (mode === "push" && depth === undefined) {
+    if (isAtSetup()) return { setupBelow: setupDepth() + 1 };
+    if (below === 0) return null;
+    return { setupBelow: below + 1, openedOverSetup: [...openedOverSetup(), window.location.hash] };
   }
   const held = mode === "replace" ? heldReturn() : null;
-  if (depth === undefined && held === null) return null;
+  const over = mode === "replace" && depth === undefined && below > 0;
+  if (depth === undefined && held === null && !over) return null;
   return {
     ...(depth === undefined ? undefined : { setupDepth: depth }),
+    ...(over ? { setupBelow: below, openedOverSetup: openedOverSetup() } : undefined),
     ...(held ? { upgradeReturn: held } : undefined),
   };
 }

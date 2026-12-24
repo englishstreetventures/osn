@@ -1,4 +1,4 @@
-import { CLOTH, MOST_FOLDS } from "./cloth";
+import { CLOTH } from "./cloth";
 import { dustAt, dustCount, WAVE, type Stage, type WaveFrame } from "./wave";
 
 /** The overlay's colours: five for the band (OKLab), and the dust's two (sRGB). */
@@ -215,21 +215,16 @@ export function createOverlay(canvas: HTMLCanvasElement): Overlay | null {
     gl.uniform3fv(main.u("pal"), colours.palette);
   };
   const drawCloth = (stage: Stage, w: WaveFrame, colours: Colours) => {
-    const folds = new Float32Array(MOST_FOLDS * 4);
-    for (const [i, one] of w.folds.entries()) {
-      folds.set([one.radius, one.breadth, one.height, one.gold], i * 4);
-    }
+    const { breadth, height, gold, stray } = w.fold ?? { breadth: 1, height: 0, gold: 0, stray: 0 };
     gl.useProgram(cloth.p);
     gl.uniform2f(cloth.u("res"), stage.W, stage.H);
     gl.uniform2f(cloth.u("src"), w.x, w.y);
     gl.uniform4fv(cloth.u("room"), roomRound(stage));
-    gl.uniform4fv(cloth.u("folds"), folds);
+    gl.uniform4f(cloth.u("fold"), breadth, height, gold, stray);
     gl.uniform1f(cloth.u("halfLen"), w.half);
     gl.uniform1f(cloth.u("tight"), w.tight);
     gl.uniform1f(cloth.u("hem"), w.hem);
     gl.uniform1f(cloth.u("radius"), w.radius);
-    gl.uniform1f(cloth.u("stray"), w.stray);
-    gl.uniform1f(cloth.u("sheet"), w.sheet);
     gl.uniform1f(cloth.u("time"), w.t);
     gl.uniform1f(cloth.u("band"), w.band);
     gl.uniform1f(cloth.u("reach"), w.reach);

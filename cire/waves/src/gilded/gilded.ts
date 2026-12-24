@@ -2,7 +2,7 @@ import "./gilded.css";
 import { exposeHooks } from "../hooks";
 import { readColours } from "./colours";
 import { createOverlay, type Colours, type Overlay } from "./overlay";
-import { handoverAt, maskAt, WAVE, waveAt, type Folds, type Stage } from "./wave";
+import { durationOf, handoverAt, maskAt, waveAt, type Stage } from "./wave";
 
 export type { Stage } from "./wave";
 
@@ -21,8 +21,6 @@ export interface GildedOptions {
    *  the gold gathers all the way round the source's outline, with the source whole
    *  above it, and the front grows from that outline. Only as the frame leaves. */
   fromBehind?: boolean;
-  /** How much fold that wave has: "gentle" (default) or "full". */
-  folds?: Folds;
   /** "system" (default) follows the reader's reduced-motion setting and fades instead. */
   reducedMotion?: "system" | "always" | "never";
   /** Called in the turn the frame shows or hides, by wave or by fade, and never
@@ -337,7 +335,7 @@ export class GildedWave {
     return {
       area,
       above,
-      stage: pill ? { ...stage, pill, folds: this.opts.folds } : stage,
+      stage: pill ? { ...stage, pill } : stage,
       offset: { x: area.left - box.left, y: area.top - box.top },
     };
   }
@@ -396,7 +394,7 @@ export class GildedWave {
       DUR,
       held !== null
         ? HELD_FOR
-        : `${Math.max(150, Math.round(WAVE.duration * 1000 * handoverAt(stage)))}ms`,
+        : `${Math.max(150, Math.round(durationOf(stage) * 1000 * handoverAt(stage)))}ms`,
     );
     root.style.setProperty(MASK, to ? CLEAR : WHOLE);
     this.frame.style.viewTransitionName = FRAME_NAME;
@@ -447,14 +445,17 @@ export class GildedWave {
       this.frameAt(run, heldAt ?? 0);
       return;
     }
-    run.deadline = window.setTimeout(() => this.end(run), WAVE.duration * 1000 + DEADLINE_SLACK_MS);
+    run.deadline = window.setTimeout(
+      () => this.end(run),
+      durationOf(run.stage) * 1000 + DEADLINE_SLACK_MS,
+    );
     run.raf = requestAnimationFrame((ts) => this.tick(run, ts));
   }
 
   private tick(run: Run, ts: number) {
     if (run.ended || run.held) return;
     if (run.t0 < 0) run.t0 = ts;
-    const p = (ts - run.t0) / (WAVE.duration * 1000);
+    const p = (ts - run.t0) / (durationOf(run.stage) * 1000);
     if (p >= 1) {
       this.end(run);
       return;

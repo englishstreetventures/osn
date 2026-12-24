@@ -1,11 +1,8 @@
-/** The most folds a wave draws at once. */
-export const MOST_FOLDS = 3;
-
 /** The gold of a wave from behind its source: a glow round the source's outline as it
- *  gathers, then folds of cloth running out from there, lit from the upper left. */
+ *  gathers, then one fold of cloth running out from there, lit from the upper left. */
 export const CLOTH = `#version 300 es
 precision highp float; out vec4 o;
-uniform vec2 res, src; uniform vec4 room, folds[${MOST_FOLDS}]; uniform float halfLen, tight, hem, radius, stray, sheet, time, band, reach;
+uniform vec2 res, src; uniform vec4 room, fold; uniform float halfLen, tight, hem, radius, time, band, reach;
 uniform vec3 pal[5];
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 w = f * f * f * (f * (f * 6. - 15.) + 10.);
@@ -32,23 +29,14 @@ void main(){
   vec2 n = off / max(l, 1.) * smoothstep(0., .16 * reach, l);
   vec4 c = vec4(0.);
   if (hem < 1.) {
-    float gold = 0., slope = 0.;
-    vec2 at = P / (.42 * reach);
-    for (int i = 0; i < ${MOST_FOLDS}; i++) {
-      vec4 fold = folds[i];
-      if (fold.z <= 0.) continue;
-      float k = float(i);
-      vec2 drift = vec2(time * .5 + 5.3 * k, 2.1 * k - time * .34);
-      float bent = vnoise(at + drift) - .5 + .45 * (vnoise(at * 2.3 - drift) - .5);
-      float x = (l - fold.x + 2. * bent * stray) / fold.y;
-      x *= mix(.72, 1.3, smoothstep(-1.4, 1.4, x));
-      float up = exp(-x * x) * mix(.2, 1.3, vnoise(at * 1.25 + drift.yx + 9.));
-      if (i == 0 && x < 0.) gold += sheet * .62 * (1. - exp(-x * x)) * exp(-.035 * x * x);
-      gold += fold.w * up;
-      slope += fold.z * 2.33 * x * up;
-    }
-    float lit = slope * (.9 * dot(n, vec2(-.57, -.82)) - .34);
-    vec3 base = mix(mix(pal[0], pal[1], .35), pal[3], .3 * vnoise(at * 1.1 + time * .3));
+    vec2 at = P / (.42 * reach), drift = vec2(time * .4, -time * .27);
+    float bent = vnoise(at + drift) - .5 + .45 * (vnoise(at * 2.3 - drift) - .5);
+    float x = (l - radius + 2. * bent * fold.w) / fold.x;
+    x *= mix(.62, 1.3, smoothstep(-1.4, 1.4, x));
+    float up = exp(-x * x), uneven = vnoise(at * 1.25 + drift.yx + 9.);
+    float gold = fold.z * mix(.85, 1.15, uneven) * (up + (x < 0. ? mix(.6, .22, smoothstep(.1, .5, radius / reach)) * (1. - up) * exp(-.16 * x * x) : 0.));
+    float lit = fold.y * 2.33 * x * up * mix(.3, 1.25, uneven) * (.9 * dot(n, vec2(-.57, -.82)) - .34);
+    vec3 base = mix(mix(pal[0], pal[1], .35), pal[3], .3 * vnoise(at * 1.1 + time * .2));
     float turn = 1.25 * lit / (.8 + abs(lit));
     vec3 lab = mix(base, lit > 0. ? pal[4] : pal[2], abs(turn));
     float a = 1. - exp(-gold) * (1. - .3 * (1. - exp(-7. * lit * lit / (.16 + abs(lit)))));
