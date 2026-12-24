@@ -70,6 +70,7 @@ import {
 } from "../lib/households-store";
 import { capacityMessage, type ImportErrorBody } from "../lib/import-errors";
 import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../lib/save-bar";
+import { chromeFoot } from "../lib/scroll-to-results";
 import { haptic } from "../lib/touch-feedback";
 import { registerUnsavedGuard } from "../lib/unsaved-guard";
 import { createWindowList } from "../lib/window-list";
@@ -542,6 +543,19 @@ export default function GuestsEditor(props: {
   const everHadNoEvent = createMemo<boolean>((was = false) => was || noEventCount() > 0);
   const hasInvitations = () =>
     store.draft.events.length > 0 && store.draft.families.some((f) => f.guests.length > 0);
+  createEffect(
+    () => {
+      everHadNoEvent();
+      const top = rowsBox?.getBoundingClientRect().top;
+      return rowsBox && top !== undefined && top < chromeFoot(rowsBox) ? top : null;
+    },
+    (top) => {
+      if (top === null || !rowsBox?.isConnected) return;
+      const moved = rowsBox.getBoundingClientRect().top - top;
+      if (Math.abs(moved) > 0.5) window.scrollBy({ top: moved, behavior: "instant" });
+    },
+    { defer: true },
+  );
 
   const [shown, setShown] = createSignal<{ key: string; at: number }>();
   const offersNext = (guest: DraftGuest) =>

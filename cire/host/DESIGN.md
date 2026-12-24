@@ -4116,7 +4116,9 @@ while another is left, before and after the tick, so the next step is where
 focus already is. When that guest is removed, or the list is loaded again, it
 goes on from the same place in the list. The sentence shows once anyone has
 been without an event since the editor opened, and then says "Every guest is
-invited to an event." at none, so the list does not jump up at the last tick. A
+invited to an event." at none, so the list does not jump up at the last tick.
+When it first shows above a host who has scrolled down the list, the editor
+scrolls the page by the room it takes, so the card they are in stays put. A
 wedding with no events shows none of this. Nothing here moves: ticking is too
 frequent, and a focus jump is never animated.
 
