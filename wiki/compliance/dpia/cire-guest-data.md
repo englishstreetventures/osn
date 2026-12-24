@@ -12,7 +12,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[cire-plus-ones]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # DPIA — Cire guest data (special-category dietary)
@@ -311,8 +311,10 @@ final sign-off now turns only on the residual retention gaps below.
   meaningful fraction of the guests who RSVP.
 - **Subprocessors.** Cloudflare (D1 + R2 store) and — on the guest site,
   **desktop-only and opt-in only** — Pinterest's `pinit_main.js` embed (touch
-  devices get a plain link-out to Pinterest with no embed and no tracker). See
-  [[subprocessors]]. The organisers' RSVP change notices add none: the change
+  devices get a plain link-out to Pinterest with no embed and no tracker).
+  Cloudflare also counts visits there (Web Analytics) until a guest switches it
+  off: page addresses, timings, browser and country, and no guest data
+  ([[cire-consent#The visit count]]). See [[subprocessors]]. The organisers' RSVP change notices add none: the change
   log (`rsvp_changes`) holds ids and a kind (and, on an organiser's
   status-save row, that organiser's profile id), never the dietary content, and the
   daily digest email through Resend carries counts only — no household or guest
@@ -505,8 +507,9 @@ final sign-off now turns only on the residual retention gaps below.
   - **Not the cookie-consent framework.** Moving this into the site-wide
     consent framework (`cire/invites/src/lib/consent/`, see
     [[cire-consent]]) was considered and rejected. That framework is an
-    ePrivacy cookie instrument: one switch per third-party embed (Pinterest,
-    Google Maps), both off until the guest allows them, and a client-writable
+    ePrivacy cookie instrument: one switch per third party (Pinterest and
+    Google Maps, off until the guest allows them, and the visit count, on until
+    the guest switches it off), and a client-writable
     cookie the guest can clear. None of those can carry Art. 9(2)(a) *explicit* consent specific to
     a named purpose, satisfy the Art. 7(1) duty to demonstrate it, or express
     per-guest consent from a per-browser store — and the organiser-attested
@@ -756,6 +759,7 @@ final sign-off now turns only on the residual retention gaps below.
 | Guest names and replies read by an AI agent a host runs in their own browser, and kept or passed on by whoever provides it | Medium | Low–Medium | The host picks the agent; cire has no contract with its provider and cannot see what it keeps. The portal's agent tools ([[cire-agent-tools]]) hand over the wedding's name, guests' names, households, whether an invitation is turned off, events, replies and tasks, never a household code, an email address, a dietary answer or a task's notes, say in each description that names pass to the agent and whoever runs it, and stop when the wedding closes or the host signs out. Both privacy notices name the assistant. Residual: the tools do not limit an agent. One that reads the page the host has open sees what the host sees there, dietary answers included, with or without them. An editor's or a viewer's agent can read these lists too, though only an owner can download the guest list or the replies ([organiser-weddings.ts](../../../cire/api/src/routes/organiser-weddings.ts)). Accepted: that person can already read and copy every one of these rows on screen, and only an owner gives out seats or changes a role |
 | Guest data in operator logs | Low | Medium | `@cire/api` has no redacted logger yet; deny-list is the interim guard for cross-service logs only. |
 | Third-party (Pinterest) exposure of guest IP/UA/behaviour | Low | Low–Medium | Consent-gated under its own `pinterest` switch (off until allowed, persisted), on every device; an outbound link replaces the board whenever it is not showing — refused, blocked or timed out; DPA/transfer basis TODO ([[subprocessors]]). |
+| Visits counted by Cloudflare Web Analytics, or a claim code reaching it in an address | Low | Medium | No cookie or identifier; a switch in the first prompt, the footer and the notice; a refusal kept for up to 400 days. The script is not added unless the page's address, the address it was opened at and its referrer are all known to hold nothing private ([[cire-consent#What the script can and cannot see]]). Residual: it runs before the guest answers ([[eprivacy#Counting visits without asking first]]). |
 
 ## 4. Mitigations
 

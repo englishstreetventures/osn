@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Cire development guide
@@ -888,8 +888,10 @@ a report-only policy. The log is harder to read than it looks:
   is wired ([[cire-workerd]]). Read the logs.
 
 Two kinds of report come from the dev tier only, and neither is a policy gap: a
-Cloudflare Web Analytics beacon (`script-src`, `static.cloudflareinsights.com`)
-if Web Analytics is on for a dev host, and `script-src-elem` reports for
+Cloudflare Web Analytics beacon on the marketing site or a portal (`script-src`,
+`static.cloudflareinsights.com`) if Web Analytics is on for a dev host (the guest
+site's policy allows that script, [[cire-consent#The visit count]]), and
+`script-src-elem` reports for
 same-origin chunks once the Access session expires.
 
 Hold production until the walk passes. A merge deploys the dev tier at once;

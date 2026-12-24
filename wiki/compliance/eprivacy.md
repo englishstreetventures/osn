@@ -10,7 +10,7 @@ related:
   - "[[cire-consent]]"
   - "[[cire-envelope]]"
   - "[[email-links]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # EU ePrivacy Directive (Cookie Law)
@@ -22,7 +22,9 @@ user's device** (cookies, localStorage, fingerprinting, SDKs).
 
 ## OSN posture
 
-We are compliant **by absence**: ePrivacy Art. 5(3) exempts storage that
+We are compliant **by absence**, with one exception the owner has chosen, the
+[visit count on the Cire guest site](#counting-visits-without-asking-first):
+ePrivacy Art. 5(3) exempts storage that
 is **strictly necessary** for a service the user asked for, such as the
 session cookie that keeps a user signed in, from the consent requirement.
 [What we currently set](#what-we-currently-set) gives the basis for each
@@ -37,6 +39,35 @@ required" and needs a consent banner before deploy:
 - Heatmap / session recording (Hotjar, FullStory, Clarity).
 - Embed widgets that set their own cookies (YouTube, X embeds, Stripe Elements outside checkout).
 - Any third-party SDK that fingerprints (CDN-hosted scripts that touch `navigator.userAgent` count).
+
+## Counting visits without asking first
+
+The Cire guest site runs Cloudflare Web Analytics from the first page view until
+the guest switches it off. This page's own rule is to ask first. **The owner
+chose otherwise on 2026-12-24: "on by default, can be opted out".** How it works
+and what it sends: [[cire-consent#The visit count]].
+
+**The risk accepted.** The tool sets no cookie and writes no storage, but its
+script runs in the browser and reads timings, addresses and the browser version
+from it, and Art. 5(3) covers reading from a device as well as writing to it. It
+is not strictly necessary, because it serves us and not the guest's request. Some
+EU regulators dispute running any analytics without consent, and the exemption
+others give for audience measurement has conditions nobody has checked this
+against. A complaint from an EU or UK guest could therefore succeed. No lawyer
+has reviewed it.
+
+**What lowers the risk.** One switch, named in the first prompt and in the
+notice, and "Reject all" turns it off. A refusal lasts up to 400 days. A stored
+choice that refused, or that cannot be read, is never counted. The script never
+runs where an address could hold a claim code. It is used for no advertising and
+follows nobody to other sites.
+
+**To go back to asking first,** set `defaultGranted: false` on `visits`
+(`cire/ui/src/consent-categories.ts`), and change the notice, the prompt and the
+switch's summary with it. To stop altogether, unset the token
+([[production-deploy#3.3b Cloudflare Web Analytics on the guest site]]).
+
+The other analytics in the list above still need a consent banner before deploy.
 
 ## What "strictly necessary" means
 
@@ -58,6 +89,7 @@ Per the EDPB Guidelines 2/2023:
 | `cire_org_session` cookie (cire host portal, vendor portal, and a guest who links an account) | Host-only on the cire-api host (no `Domain`), HttpOnly, SameSite=Lax, Path=/ (Secure over HTTPS); Max-Age 7 days; opaque session token | ✓ Strictly necessary: the signed-in organiser or vendor session | Set by cire-api's callback after an OSN sign-in (`/api/auth/oidc/callback`), cleared on sign-out ([[cire-auth]]). |
 | `cire_oidc_tx` cookie (wherever a cire sign-in starts) | Host-only on the cire-api host (no `Domain`), HttpOnly, SameSite=Lax, Path=/ (Secure over HTTPS); Max-Age 10 minutes; signed sign-in state: `state`, nonce, PKCE verifier, return address | ✓ Strictly necessary: it completes the sign-in the user started | Set by cire-api when sign-in starts (`/api/auth/oidc/start`), cleared by the callback whether the sign-in succeeds or fails; an abandoned sign-in leaves it to expire. |
 | `__Host-cire_consent` cookie (`cire_consent` over plain HTTP in local dev) (cire guest site) | First-party, not HttpOnly, Path=/, SameSite=Lax (Secure over HTTPS); Max-Age 182 days; record version, policy version, decision time and the guest's choice per category, no identifier | ✓ Strictly necessary: it records the guest's consent choice, a refusal included | Written and read by the guest site in the browser. A new policy version asks the guest again ([[cire-consent]]). |
+| `__Host-cire_visits_off` cookie (`cire_visits_off` over plain HTTP in local dev) (cire guest site) | First-party, not HttpOnly, Path=/, SameSite=Lax (Secure over HTTPS); Max-Age 400 days; the value `1`, the same for everyone, no identifier | ✓ Strictly necessary: it records only that the guest does not want visits counted | Set by the guest site's `POST /cire/visits-off` when the guest switches the visit count off, because a cookie a response sets outlives one a page writes. Deleted by the page when the guest switches counting on ([[cire-consent#The visit count]]). |
 | `localStorage:cire:envelope:<key>` (cire guest site) | No expiry; the key is the SHA-256 of the wedding's slug and its envelope id, never the slug itself; value `1` once the opening has played, `failed` once it could not play on that device | ✓ Strictly necessary: it records only whether this device has been shown the opening, and holds no identifier of the guest. Without it every visit replays a full-screen interaction the guest has already completed before they reach the invitation they came to see; `failed` stops a device that cannot play the opening from paying for a blank cover on every visit. Unlike `cire.import-help.seen.v1` (Borderline below), which remembers a guide the organiser can simply close, it decides whether the invitation sits behind a cover at all | Written by the guest site in the browser when the opening ends or fails, and read by its boot script before first paint. Choosing a different envelope changes the key, so each guest sees the new one once. The "Open the envelope again" button plays it without reading it, and writes it again at the end. Listed in the guest notice as "Your opened envelope" ([[cire-envelope]]). |
 | `cire_removal` cookie (cire host portal, while a host removes their Cire data); `__Host-cire_removal` over HTTPS | Host-only on the cire-api host (no `Domain`), HttpOnly, SameSite=Lax, Path=/ (Secure over HTTPS, where the `__Host-` prefix stops any other cireweddings.com origin setting it); Max-Age 15 minutes; the id of the step-up request osn-api began and a random secret whose hash binds it to this browser | ✓ Strictly necessary: it ties the confirmation the person gives on Musubi to the browser that asked for it, so the removal they asked for is the one that runs | Set by `POST /api/organiser/account/removal/confirmation`, cleared when the host removal finishes and on sign-out; otherwise it expires ([[cire-auth#A host removes their Cire data]]). |
 | `cf_clearance` cookie (cire marketing site, guest site, host portal and vendor portal) | Set by Cloudflare, not by our code: Domain `.cireweddings.com`, HttpOnly, Secure, SameSite=None, partitioned; one year; Cloudflare's opaque record of its bot check | ✓ Strictly necessary, by the owner's decision of 2026-12-24, and as [Cloudflare lists it](https://developers.cloudflare.com/fundamentals/reference/policies-compliances/cloudflare-cookies/) | Cloudflare adds a short script to the page, which checks that the visit comes from a person and not an automated program, and sets the cookie from the result. Our code neither reads nor clears it. The hosts', guests' and vendors' notices and the overview at `/privacy` name it in wording the owner approved, and the hosts' and vendors' notices say it runs on their portal too; `cire/landing/tests/legal-pages.test.ts` holds each to its own text ([[cire-landing#Privacy pages]]). |

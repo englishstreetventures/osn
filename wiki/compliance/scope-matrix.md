@@ -11,7 +11,7 @@ related:
   - "[[eaa]]"
   - "[[cire]]"
   - "[[cire-auth]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-25
 ---
 
 # Compliance Scope Matrix
@@ -50,6 +50,7 @@ compliance obligations.
 | `@cire/api` organiser import | raw organiser spreadsheets (R2 `cire-sheets`), bulk guest PII | GDPR storage-limitation — deleted with the guest data 1 year after the final event (3 years after creation when an event's date cannot be read or the wedding has no events), and unreferenced objects reaped by a daily reconciler within one pass over the bucket, except while an operator has it stopped ([[retention]]); SOC 2 CC6 (separate D1/R2 access grant, [[access-control]]) |
 | `@cire/api` vendor enquiries (S4) | `vendor_enquiries` linkage (`wedding_id`, `directory_vendor_id`, `status`, `quoted_minor`); `pending_body` (first-message text: on a thread, stored only until the vendor claims the listing and the buffer is flushed; on an enquiry sent as an email, kept with the row); `shared_events`, `shared_area` and `shared_guest_count` (event days, event names, area and guest number, each only when the couple chose to send it) and `shared_names_consent_version` (which words they saw as they chose to send a name); the sender's account email address, sent to the vendor in the body and reply-to of an enquiry routed by email when it was opened (through Resend, not stored); `directory_vendors.lead_forward_email` (a second address for the lead; nothing writes it — englishstreetventures/osn#1622); Zap c2b message bodies (server-visible personal data, routed via `@zap/api` — see [[data-map]] S4 rows) | GDPR Art. 6(1)(b) — contract (couple–vendor pre-contractual communications); Art. 6(1)(f) — legit interest in business lead routing (`lead_forward_email`). DSA Art. 30 **out of scope** (pre-contractual only; no on-platform contract concluded — see DSA section). |
 | `@cire/invites` Pinterest embed | guest IP / UA / behaviour (only once the guest switches on Pinterest moodboards) | ePrivacy + GDPR — consent-gated under its own `pinterest` switch (off until allowed, separate from Google Maps), outbound link shown whenever the board is not; Pinterest subprocessor row + transfer basis TODO ([[subprocessors]]) |
+| `@cire/invites` visit count (Cloudflare Web Analytics) | page address, referring page, timings, browser, device type, country; IP in transit | ePrivacy + GDPR — on until the guest switches it off, by the owner's choice; the risk is recorded in [[eprivacy#Counting visits without asking first]] |
 | Pulse ticketing (deferred) | payment data | PCI-DSS SAQ-A via Stripe-hosted; never touches our DB |
 | AI surfaces (Zap M5, Pulse discovery v2, locality query M4) | prompt + response + (potentially) chat history | EU AI Act transparency obligations; GDPR Art. 22 (no solely-automated decisions with legal effect); model-provider DPA |
 | Landing | analytics cookie / pixel (if added) | ePrivacy consent banner. Today there are no analytics → compliant. Stay this way OR add a Klaro/Cookiebot-style banner. |
