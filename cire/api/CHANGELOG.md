@@ -1,5 +1,12 @@
 # @cire/api
 
+## 0.94.1
+
+### Patch Changes
+
+- Updated dependencies [9a59724]
+  - @cire/theme@0.3.20
+
 ## 0.94.0
 
 ### Minor Changes
