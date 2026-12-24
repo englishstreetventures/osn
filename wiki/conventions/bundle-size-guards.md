@@ -251,8 +251,8 @@ the guard's warning regardless of how large or small the app's own baseline is:
 |---|---|---:|---:|
 | cire/invites | worker | shared 238613 B; largest frame 14375 B | shared 238213 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
 | cire/host | static | 730506 B | 730506 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, the import's preview, and the Checklist by due date — see below, and the budgets file for what came between)* |
-| cire/vendor | static | 219976 B | 219976 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency, the sign-out request that outlives its page and the details a couple sends with an enquiry — see below, and the budgets file for what came between)* |
-| cire/landing | static | 75364 B | 75364 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks, `main`'s own changes since and the enquiry details' classes — see below, and the budgets file for what came between)* |
+| cire/vendor | static | 219976 B | 219976 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency, the sign-out request that outlives its page and the details a couple sends with an enquiry, then text that follows the browser's own size — see below, and the budgets file for what came between)* |
+| cire/landing | static | 75364 B | 75364 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks, `main`'s own changes since, the enquiry details' classes and text that follows the browser's own size — see below, and the budgets file for what came between)* |
 | musubi/landing | static | 35328 B | 35328 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
 | pulse/landing | static | 38452 B | 38452 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
 
@@ -1372,6 +1372,22 @@ dependency was added. With `main` at `beb594c46` the branch measures 672331 B.
 
 *Measured 2026-12-22 — `bun run --cwd cire/host build` on the branch, 658918 B, and
 on its base, `main` at `c9feaecbb`, 658542 B; the total again on 2026-12-23.*
+
+### Text that follows the browser's own size
+
+Every cire page takes its root size from the browser, and under 20rem of window
+the layouts and `@cire/ui`'s Button and Card carry classes of their own
+([[component-library]]). The classes are the whole growth; no dependency was
+added. Each threshold is the branch's measured total.
+
+| App | Base | Branch | Change |
+|---|---|---|---|
+| cire/vendor | 220114 B | 220747 B | +633 B |
+| cire/landing | 75453 B | 75977 B | +524 B |
+
+*Measured 2026-12-25 — `rm -rf cire/<app>/dist && bun run --cwd cire/<app>
+build`, which ends with the guard's own gzip total line, on
+`fix/cire-text-size` at `45fc44bbb` and on its base, `main` at `4ed9f7674`.*
 
 ### The brand's marks in the cire apps
 

@@ -386,7 +386,10 @@ cire/host      static  730506   # measured 730506
 # cire/vendor is then raised by 1139 B for the same details (englishstreetventures/osn#3024, 2026-12-24): the box on
 # an enquiry, the line in the inbox row, and the module that words them. It adds no dependency. Its base, main at
 # 152100791, measured the line above on this machine. The threshold is the measured total.
-cire/vendor    static  219976   # measured 219976
+# cire/vendor is then raised by 771 B for text that follows the browser's own size (2026-12-25): the classes for a
+# window under 20rem in the bar, the rows, the Button and the Card. It adds no dependency. 633 B is that branch's
+# own: its base, main at 4ed9f7674, measured 220114 B on this machine. The threshold is the measured total.
+cire/vendor    static  220747   # measured 220747
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
@@ -418,7 +421,10 @@ cire/vendor    static  219976   # measured 219976
 # cire/landing is then raised by 80 B for the same details (englishstreetventures/osn#3024, 2026-12-24): it draws none
 # of them, but its stylesheet scans @cire/ui, whose box brings new classes. Its base, main at 152100791, measured the
 # line above on this machine. The threshold is the measured total.
-cire/landing   static  75364    # measured 75364
+# cire/landing is then raised by 613 B for the same change (2026-12-25): the demo's classes, the journey's wrapped tabs
+# and tally, and @cire/ui's narrow Button, whose classes its stylesheet scans. 524 B is that branch's own: its base,
+# main at 4ed9f7674, measured 75453 B on this machine. The threshold is the measured total.
+cire/landing   static  75977    # measured 75977
 # musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
 # client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
 # +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.
