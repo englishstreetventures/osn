@@ -25,7 +25,6 @@ export interface GiftRegistryTeaserProps {
   /** Section copy from the invite payload; `null` ⇒ the built-in default. */
   eyebrow?: string | null;
   heading?: string | null;
-  body?: string | null;
   /** Validated CSS-variable map for this section's surface (`sectionVars(theme, "registry")`). */
   themeVars?: Record<string, string>;
 }
@@ -39,7 +38,7 @@ export function GiftRegistryTeaser(props: GiftRegistryTeaserProps) {
 
   const eyebrow = createMemo(() => giftRegistryEyebrow(props.eyebrow));
   const heading = createMemo(() => giftRegistryHeading(props.heading, props.registry.headline));
-  const body = createMemo(() => giftRegistryBody(props.body, props.registry.message));
+  const body = createMemo(() => giftRegistryBody(props.registry.intro, props.registry.message));
 
   function imageBase(item: { imageName: string | null }): string {
     return giftRegistryImageBase(props.apiUrl, props.slug, item.imageName ?? "");

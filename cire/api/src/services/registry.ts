@@ -8,6 +8,7 @@ import {
   registryStripeOAuthStates,
   weddingHosts,
   weddings,
+  weddingInviteCustomisations,
 } from "@cire/db";
 import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
 import { Temporal } from "@shared/temporal";
@@ -4049,6 +4050,13 @@ export interface PublicRegistryDto {
   headline: string | null;
   message: string | null;
   /**
+   * The gift section's own intro from the invite's copy (`registry_body`),
+   * which a guest reads in place of `message` when the couple wrote one. It
+   * travels in the signed-in gift reads alone: the public invite payload
+   * carries the section's eyebrow and heading and never this.
+   */
+  intro: string | null;
+  /**
    * Whether a guest may give money RIGHT NOW — the couple's intent AND Stripe's
    * capability AND a deployment that can take a payment at all, ANDed here so
    * the guest surface never has to reason about them separately. A contribute
@@ -4145,6 +4153,7 @@ function resolveVisibleRegistry(
     weddingId: string;
     settings: RegistrySettingsRecord;
     currency: string;
+    intro: string | null;
     fundTitle: string | null;
     imageKind: RegistryItemKind;
     familyKind: FamilyKind;
@@ -4154,7 +4163,7 @@ function resolveVisibleRegistry(
 > {
   return Effect.gen(function* () {
     const db = yield* DbService;
-    const { imageName, familyId, itemId } = also;
+    const { imageName, familyId, itemId, intro } = also;
     const [found] = yield* dbQuery(() =>
       db
         .select({
@@ -4175,6 +4184,12 @@ function resolveVisibleRegistry(
                 string | null
               >`(SELECT ${registryItems.title} FROM ${registryItems} WHERE ${registryItems.id} = ${itemId} AND ${registryItems.weddingId} = ${outerColumn(weddings.id)} AND ${registryItems.kind} = 'cash_fund')`
           ).as("fund_title"),
+          intro: (intro
+            ? sql<
+                string | null
+              >`(SELECT ${weddingInviteCustomisations.registryBody} FROM ${weddingInviteCustomisations} WHERE ${weddingInviteCustomisations.weddingId} = ${outerColumn(weddings.id)})`
+            : sql<string | null>`NULL`
+          ).as("intro"),
           settingsWeddingId: registrySettings.weddingId,
           published: registrySettings.published,
           headline: registrySettings.headline,
@@ -4207,6 +4222,7 @@ function resolveVisibleRegistry(
       weddingId: row.id,
       settings,
       currency: row.currency ?? "AUD",
+      intro: row.intro,
       fundTitle: row.fundTitle,
       imageKind: row.imageKind,
       familyKind: row.familyKind,
@@ -4220,6 +4236,7 @@ interface GateChecks {
   imageName?: string;
   familyId?: string;
   itemId?: string;
+  intro?: true;
 }
 
 interface GateRow {
@@ -4229,6 +4246,7 @@ interface GateRow {
   imageKind: RegistryItemKind | null;
   familyKind: FamilyKind | null;
   fundTitle: string | null;
+  intro: string | null;
   settingsWeddingId: string | null;
   published: boolean | null;
   headline: string | null;
@@ -4343,8 +4361,9 @@ export const registryGuestService = {
   }): Effect.Effect<PublicRegistryDto, RegistryNotVisible, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const { settings, weddingId, currency } = yield* resolveVisibleRegistry(input.slug, {
+      const { settings, weddingId, currency, intro } = yield* resolveVisibleRegistry(input.slug, {
         familyId: input.familyId,
+        intro: true,
       });
       const { claimed, itemRows } = yield* Effect.all(
         {
@@ -4365,6 +4384,7 @@ export const registryGuestService = {
       return {
         headline: settings.headline,
         message: settings.message,
+        intro,
         cashGiftsEnabled,
         currency,
         items: rows

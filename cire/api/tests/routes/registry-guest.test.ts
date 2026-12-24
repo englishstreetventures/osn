@@ -511,7 +511,7 @@ describe("GET /api/invite/:slug/registry (sessionAuth)", () => {
     }
     const body = JSON.parse(raw) as Record<string, unknown>;
     expect(Object.keys(body).toSorted()).toEqual(
-      ["cashGiftsEnabled", "currency", "funds", "headline", "items", "message"].toSorted(),
+      ["cashGiftsEnabled", "currency", "funds", "headline", "intro", "items", "message"].toSorted(),
     );
   });
 });

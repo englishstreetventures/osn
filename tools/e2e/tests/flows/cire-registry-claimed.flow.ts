@@ -110,8 +110,9 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
     for (const gift of CIRE_GIFT_LIST.gifts) {
       await expect(page.getByRole("heading", { name: gift })).toBeVisible();
     }
-    await expect(page.getByText(CIRE_GIFT_LIST.message)).toBeVisible();
+    await expect(page.getByText(CIRE_GIFT_LIST.intro)).toBeVisible();
     const body = (await listResponse.json()) as {
+      message?: string;
       cashGiftsEnabled?: boolean;
       funds?: unknown[];
     };
@@ -119,6 +120,8 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
     return {
       list: listResponse.status(),
       mine: mineResponse.status(),
+      message: body.message ?? "absent",
+      messageShown: await page.getByText(CIRE_GIFT_LIST.message).count(),
       moneyOffered: body.cashGiftsEnabled ?? true,
       fundsOffered: body.funds?.length ?? -1,
       moneyForm: await page.locator("[data-gift-money]").count(),
@@ -130,6 +133,8 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
   });
   flow.check("list read after the claim", 200, after.list);
   flow.check("household read after the claim", 200, after.mine);
+  flow.check("the couple's message in the list answer", CIRE_GIFT_LIST.message, after.message);
+  flow.check("the message beside the section's intro on the page", 0, after.messageShown);
 
   const fund = queryOne<{ title: string; description: string; kind: string }>(
     DB_FILES.cireKeyOnly,

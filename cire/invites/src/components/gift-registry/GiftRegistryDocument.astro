@@ -51,9 +51,9 @@ const { apiUrl, slug, invite } = Astro.props
 const pageStylesheet = frameSheets[resolveFrameId(invite?.frameId)]
 
 // The masthead's own copy, from the invite payload — public, and the same words
-// the band on the invitation carries. The registry module's own `headline` /
-// `message` are the second half of that chain, and they arrive with the list, so
-// the island renders the intro paragraph rather than this shell. The heading
+// the band on the invitation carries. The section's intro is not in that payload:
+// it arrives with the list, as the registry module's `headline` / `message` do,
+// so the island renders the intro paragraph rather than this shell. The heading
 // therefore resolves invite-copy-then-built-in here, and nowhere twice.
 const eyebrow = giftRegistryEyebrow(invite?.registry?.eyebrow)
 const heading = giftRegistryHeading(invite?.registry?.heading, null)
@@ -190,7 +190,6 @@ const apiPreconnect = apiPreconnectHref(apiUrl)
       apiUrl={apiUrl}
       slug={slug}
       inviteHref={inviteHref}
-      inviteBody={invite?.registry?.body ?? null}
       themeVars={registryVars}
     />
 

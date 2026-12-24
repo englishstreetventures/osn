@@ -173,7 +173,8 @@ async function names(app: App): Promise<unknown> {
 describe("GET /api/invite/:slug/registry/summary", () => {
   it("answers 401 with no session, and with a cookie that names none", async () => {
     const { app } = buildApp({ intro: INTRO });
-    for (const headers of [{}, { Cookie: "cire_session=no-such-session" }]) {
+    const none: Record<string, string> = {};
+    for (const headers of [none, { Cookie: "cire_session=no-such-session" }]) {
       // oxlint-disable-next-line no-await-in-loop -- one app, asked twice in order
       const res = await appRequest(app, SUMMARY, { headers });
       expect(res.status).toBe(401);

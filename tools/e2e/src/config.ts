@@ -36,10 +36,12 @@ export const CIRE_RSVP_CLOSED_ISO = "2099-01-02T00:00:00.000Z";
  * The gift-list wedding cire-api adds when the stack sets `CIRE_E2E_REGISTRY=1`
  * (`seedE2eGiftList` in `cire/api/src/db/setup.ts`, which these values copy):
  * on Gold, with a published list, one household of one, and the wedding's host
- * preview household. The locked flow checks that none of `gifts`, `headline`
- * or `message` reaches a visitor without a claim; the claimed flow checks that
- * each of them reaches the household, so a value that drifts from the seed
- * fails that flow. `previewCode` is the host household's code, which "Preview
+ * preview household. The locked flow checks that none of `gifts`, `headline`,
+ * `message` or `intro` reaches a visitor without a claim; the claimed flow
+ * checks that each of them reaches the household, so a value that drifts from
+ * the seed fails that flow. `intro` is the gift section's own text in the
+ * invite's copy, which a guest reads in place of `message`: the claimed flow
+ * finds `message` in the signed-in answers and `intro` on the page. `previewCode` is the host household's code, which "Preview
  * invite" opens the invitation with.
  *
  * `fund` is a cash fund on the same list, and the couple's settings take
@@ -60,6 +62,7 @@ export const CIRE_GIFT_LIST = {
   firstGiftId: "reg_e2e_gift_0001",
   headline: "Our gift list",
   message: "Your being there is the gift. This list is here if you would like it.",
+  intro: "We are saving for a trip to Japan.",
   fund: {
     id: "reg_e2e_gift_fund",
     title: "Honeymoon in Kyoto",

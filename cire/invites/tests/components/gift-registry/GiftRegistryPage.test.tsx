@@ -220,8 +220,17 @@ describe("what the page paints", () => {
     first.unmount();
     cleanup();
 
-    routedFetch({ list: [json(registry({ message: "No boxed gifts, please." }))] });
-    renderPage({ inviteBody: "Your presence is the present." });
+    routedFetch({
+      list: [
+        json(
+          registry({
+            intro: "Your presence is the present.",
+            message: "No boxed gifts, please.",
+          }),
+        ),
+      ],
+    });
+    renderPage();
     await screen.findByText("Your presence is the present.");
     expect(screen.queryByText("No boxed gifts, please.")).toBeNull();
   });

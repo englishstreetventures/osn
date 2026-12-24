@@ -16,7 +16,6 @@ interface GiftRegistryTeaserIslandProps {
   /** Section copy from the invite payload; `null` ⇒ the built-in default. */
   eyebrow?: string | null;
   heading?: string | null;
-  body?: string | null;
   /** Validated CSS-variable map for this section's surface (`sectionVars(theme, "registry")`). */
   themeVars?: Record<string, string>;
 }
@@ -52,7 +51,6 @@ export function GiftRegistryTeaserIsland(props: GiftRegistryTeaserIslandProps) {
               registry={list()}
               eyebrow={props.eyebrow}
               heading={props.heading}
-              body={props.body}
               themeVars={props.themeVars}
             />
           </Loading>

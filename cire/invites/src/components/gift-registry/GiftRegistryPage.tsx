@@ -139,14 +139,6 @@ export interface GiftRegistryPageProps {
   slug: string;
   /** Back to the couple's invitation — the page this list left. */
   inviteHref: string;
-  /**
-   * The couple's intro, from the invite's own registry copy. It lives HERE
-   * rather than in the server-rendered masthead so one paragraph can carry the
-   * whole precedence chain: the invite's copy when they wrote it there, the
-   * registry module's `message` when they only wrote it there. The module's
-   * words arrive with the list, which the server cannot read.
-   */
-  inviteBody?: string | null;
   /** Validated CSS-variable map for this surface (`sectionVars(theme, "registry")`). */
   themeVars?: Record<string, string>;
 }
@@ -217,7 +209,7 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
     return map;
   });
 
-  const intro = createMemo(() => giftRegistryBody(props.inviteBody, registry()?.message));
+  const intro = createMemo(() => giftRegistryBody(registry()?.intro, registry()?.message));
 
   const claimedCopy = createMemo(() => giftRegistryClaimedCopy(household()?.claims ?? []));
 

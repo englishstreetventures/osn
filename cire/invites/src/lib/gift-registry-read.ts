@@ -45,6 +45,13 @@ export interface GiftRegistryFund {
 export interface GiftRegistry {
   headline: string | null;
   message: string | null;
+  /**
+   * The gift section's intro from the invite's copy, shown in place of
+   * `message` when the couple wrote one. Only the signed-in reads carry it.
+   * Optional because this site can reach production before the API that sends
+   * it; absent reads as none.
+   */
+  intro?: string | null;
   cashGiftsEnabled: boolean;
   currency: string;
   /** The gifts to reserve. Never a cash fund. */
