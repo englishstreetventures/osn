@@ -1,7 +1,14 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, directoryVendors, VENDOR_STATUSES, weddingHosts } from "@cire/db";
+import {
+  BOOTSTRAP_WEDDING_ID,
+  directoryVendors,
+  VENDOR_STATUSES,
+  vendorClaims,
+  weddingHosts,
+} from "@cire/db";
 import { EmailError, EmailService, makeLogEmailLive, type LogEmailTransport } from "@shared/email";
+import { LEGAL_ENTITY } from "@shared/legal";
 import { createRateLimiter } from "@shared/rate-limit";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
@@ -347,23 +354,93 @@ describe("vendor CRM routes", () => {
     expect(lastEmail.recorded()).toHaveLength(1);
   });
 
+  const listedVendor = async (app: App) => {
+    const created = await req(app, "POST", base, EDITOR, VENDOR);
+    const { vendor } = (await created.json()) as { vendor: VendorDto };
+    const res = await req(app, "POST", `${base}/${vendor.id}/list-in-directory`, EDITOR, INVITE);
+    expect(res.status).toBe(200);
+    return vendor.id;
+  };
+
+  it("invite takes a live session cookie, and refuses a dead one or none", async () => {
+    const { app, db } = buildWithDb();
+    const vendorId = await listedVendor(app);
+    const invite = (cookie: Record<string, string>) =>
+      appRequest(app, `${base}/${vendorId}/invite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...cookie },
+        body: JSON.stringify({ email: INVITE.email }),
+      });
+    const held = () => ({
+      links: db.select().from(vendorClaims).all().length,
+      emails: lastEmail.recorded().length,
+    });
+    expect(held()).toEqual({ links: 1, emails: 1 });
+
+    expect((await invite({})).status).toBe(401);
+    expect((await invite({ cookie: "cire_org_session=not-a-live-session-token" })).status).toBe(
+      401,
+    );
+    expect(held()).toEqual({ links: 1, emails: 1 });
+
+    const live = await seedOrganiserSession(db, EDITOR);
+    expect((await invite({ cookie: `cire_org_session=${live}` })).status).toBe(200);
+    expect(held()).toEqual({ links: 2, emails: 2 });
+  });
+
+  it("invite greets the vendor by the name it has now", async () => {
+    const { app } = buildWithDb();
+    const vendorId = await listedVendor(app);
+    expect(lastEmail.recorded().at(-1)?.text).toContain("Hi Hillside Flowers,");
+    await req(app, "PATCH", `${base}/${vendorId}`, EDITOR, { name: "Hillside & Daughters" });
+
+    await req(app, "POST", `${base}/${vendorId}/invite`, EDITOR, { email: INVITE.email });
+
+    expect(lastEmail.recorded().at(-1)?.text).toContain("Hi Hillside & Daughters,");
+  });
+
+  it("invite keeps the earlier link when the same address is typed in capitals", async () => {
+    const { app } = buildWithDb();
+    const vendorId = await listedVendor(app);
+    const token = /token=([\w-]+)/.exec(lastEmail.recorded()[0]!.text)![1];
+
+    const res = await req(app, "POST", `${base}/${vendorId}/invite`, EDITOR, {
+      email: INVITE.email.toUpperCase(),
+    });
+
+    expect(res.status).toBe(200);
+    expect((await appRequest(app, `/api/vendor/claims/${token}`)).status).toBe(200);
+  });
+
+  it("the claim email links the vendors' notice and its mailbox, first time and again", async () => {
+    const { app } = buildWithDb();
+    const vendorId = await listedVendor(app);
+    await req(app, "POST", `${base}/${vendorId}/invite`, EDITOR, { email: INVITE.email });
+    const sent = lastEmail.recorded();
+    expect(sent).toHaveLength(2);
+    for (const { text } of sent) {
+      expect(text).toContain("https://cireweddings.com/privacy/vendors/");
+      expect(text).toContain(LEGAL_ENTITY.privacyEmail);
+    }
+  });
+
   it("a request the role or the tier refuses spends none of the caller's allowance", async () => {
     const { app, db } = buildWithDb({ allowance: 1 });
-    const invite = `${base}/ven_any/list-in-directory`;
+    const listAny = `${base}/ven_any/list-in-directory`;
     const setRole = (role: "editor" | "viewer") =>
       db.update(weddingHosts).set({ role }).where(eq(weddingHosts.osnProfileId, EDITOR)).run();
 
     setRole("viewer");
-    expect((await req(app, "POST", invite, EDITOR, INVITE)).status).toBe(403);
+    expect((await req(app, "POST", listAny, EDITOR, INVITE)).status).toBe(403);
     expect((await req(app, "POST", base, EDITOR, VENDOR)).status).toBe(403);
     setRole("editor");
     setTier(db, BOOTSTRAP_WEDDING_ID, "gold");
-    expect((await req(app, "POST", invite, EDITOR, INVITE)).status).toBe(402);
+    expect((await req(app, "POST", listAny, EDITOR, INVITE)).status).toBe(402);
     expect((await req(app, "POST", base, EDITOR, VENDOR)).status).toBe(402);
     setTier(db, BOOTSTRAP_WEDDING_ID, "crimson");
 
-    expect((await req(app, "POST", invite, EDITOR, INVITE)).status).toBe(404);
-    expect((await req(app, "POST", invite, EDITOR, INVITE)).status).toBe(429);
+    expect((await req(app, "POST", listAny, EDITOR, INVITE)).status).toBe(404);
+    expect((await req(app, "POST", listAny, EDITOR, INVITE)).status).toBe(429);
   });
 
   it("a VIEWER still gets 403 (role wins over 402) on the write route", async () => {

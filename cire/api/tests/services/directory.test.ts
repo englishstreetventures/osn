@@ -8,9 +8,10 @@ import {
   vendors,
 } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { eq } from "drizzle-orm";
+import { eq, isNotNull } from "drizzle-orm";
 import { Cause, Effect, Exit, Option } from "effect";
 
+import { rejectSql } from "../../../../scripts/cire-vendor-claim-review";
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import {
@@ -1207,7 +1208,7 @@ describe("directoryService.consumeClaim", () => {
 });
 
 describe("a claim held for an operator", () => {
-  async function held(db: ReturnType<typeof createDb>) {
+  function addHeldVendor(db: ReturnType<typeof createDb>) {
     const vendorId = `ven_${crypto.randomUUID()}`;
     db.insert(vendors)
       .values({
@@ -1227,6 +1228,10 @@ describe("a claim held for an operator", () => {
         updatedAt: Temporal.Now.instant(),
       })
       .run();
+    return vendorId;
+  }
+
+  async function seedHeld(db: ReturnType<typeof createDb>, vendorId: string) {
     const seeded = await run(
       db,
       directoryService.seedFromCrm(BOOTSTRAP_WEDDING_ID, vendorId, {
@@ -1236,13 +1241,16 @@ describe("a claim held for an operator", () => {
       }),
     );
     if (!Exit.isSuccess(seeded)) throw new Error("seed failed");
-    const spare = await mintToken(db, seeded.value.directoryVendorId);
-    const ok = await run(
-      db,
-      directoryService.consumeClaim(seeded.value.claimToken, "org_held", "usr_held"),
-    );
+    return seeded.value;
+  }
+
+  async function held(db: ReturnType<typeof createDb>) {
+    const vendorId = addHeldVendor(db);
+    const { claimToken, directoryVendorId } = await seedHeld(db, vendorId);
+    const spare = await mintToken(db, directoryVendorId);
+    const ok = await run(db, directoryService.consumeClaim(claimToken, "org_held", "usr_held"));
     if (!Exit.isSuccess(ok)) throw new Error("consume failed");
-    return { dvId: seeded.value.directoryVendorId, spare };
+    return { dvId: directoryVendorId, spare, vendorId };
   }
 
   it("shows to the claiming org as awaiting confirmation", async () => {
@@ -1314,6 +1322,53 @@ describe("a claim held for an operator", () => {
     const dv = listingOf(db, dvId);
     const issued = await run(db, directoryService.issueClaimForListing(dv));
     expect(Exit.isSuccess(issued) && issued.value).toBeNull();
+  });
+
+  it("keeps the used link's record as it was when the invite goes to another address", async () => {
+    const db = db0();
+    const { dvId, vendorId } = await held(db);
+    const usedAt = Temporal.Now.instant().subtract({ seconds: 120 });
+    db.update(vendorClaims).set({ consumedAt: usedAt }).run();
+    db.$client.run(rejectSql(dvId, "org_held"));
+    const used = () =>
+      db.select().from(vendorClaims).where(isNotNull(vendorClaims.consumedAt)).all();
+    const before = used();
+    expect(before.length).toBeGreaterThan(0);
+
+    const res = await run(
+      db,
+      directoryService.inviteAgain(BOOTSTRAP_WEDDING_ID, vendorId, "other@held.example"),
+    );
+
+    expect(Exit.isSuccess(res)).toBe(true);
+    expect(used()).toEqual(before);
+  });
+
+  it("stops the old address's link for a claim that read the clock before the invite", async () => {
+    const start = new Date("2026-12-24T09:00:00.000Z");
+    setSystemTime(start);
+    try {
+      const db = db0();
+      const vendorId = addHeldVendor(db);
+      const seeded = await seedHeld(db, vendorId);
+      setSystemTime(new Date(start.getTime() + 60_000));
+      const sent = await run(
+        db,
+        directoryService.inviteAgain(BOOTSTRAP_WEDDING_ID, vendorId, "other@held.example"),
+      );
+      expect(Exit.isSuccess(sent)).toBe(true);
+
+      setSystemTime(new Date(start.getTime() + 30_000));
+      const late = await run(
+        db,
+        directoryService.consumeClaim(seeded.claimToken, "org_held", "usr_held"),
+      );
+
+      expect(failedWith(late, ClaimInvalid)).toBe(true);
+      expect(listingOf(db, seeded.directoryVendorId).reviewOrgId).toBeNull();
+    } finally {
+      setSystemTime();
+    }
   });
 
   it("stays out of browse and the live-listing read", async () => {

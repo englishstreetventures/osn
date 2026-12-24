@@ -324,7 +324,7 @@ describe("a vendor's writes", () => {
     invalidateVendors("wed_1");
     mount();
     await waitFor(() => expect(reads()).toHaveLength(1));
-    fireEvent.click(screen.getByRole("button", { name: `List ${FLORIST.name} in directory` }));
+    fireEvent.click(screen.getByRole("button", { name: `List in directory: ${FLORIST.name}` }));
     held.writes = [];
     fireEvent.input(screen.getByLabelText(/vendor email/i), {
       target: { value: "jo@florist.test" },
@@ -422,7 +422,7 @@ describe("a vendor's writes", () => {
 });
 
 describe("the listing form in a vendor's row", () => {
-  const listing = () => screen.getByRole("button", { name: `List ${FLORIST.name} in directory` });
+  const listing = () => screen.getByRole("button", { name: `List in directory: ${FLORIST.name}` });
 
   it("says whether it is open, and hands focus back to its link", () => {
     mount();
