@@ -37,6 +37,8 @@ export type GuestCommsKind = Exclude<GuestMailKind, "address_confirmation">;
  * Why a seat was not mailed. `repeat`: the same kind of email went to the same
  * guest within {@link REPEAT_WINDOW_S}. `changed`: the seat is no longer as it
  * was when the send read it (deleted, withdrawn, linked, another address).
+ * `mailbox_limit`: the address, or the sender and the address, has had its
+ * emails for the day; the hosts are told `sent`. `sender_limit`: the sender has.
  */
 export type GuestCommsSkipReason =
   | "suppressed"
@@ -45,10 +47,15 @@ export type GuestCommsSkipReason =
   | "unconfirmed"
   | "same_address"
   | "repeat"
-  | "changed";
+  | "changed"
+  | "mailbox_limit"
+  | "sender_limit";
 
-/** Why a plan leaves a seat out; `changed` is only ever found as a row is written. */
-export type PlannedSkipReason = Exclude<GuestCommsSkipReason, "changed">;
+/** Why a plan leaves a seat out; the others are only ever found as a row is written. */
+export type PlannedSkipReason = Exclude<
+  GuestCommsSkipReason,
+  "changed" | "mailbox_limit" | "sender_limit"
+>;
 
 /**
  * How long, in seconds, one kind of email to one guest keeps a second send
@@ -72,12 +79,13 @@ const askDidNotGo = sql`exists (select 1 from ${guestCommsLog} as ${sql.identifi
 
 /**
  * True for a `guest_comms_log` row that keeps its guest from the same kind of
- * email: one mailed, and one {@link HELD_UNSHOWN} unless the request to confirm
+ * email: one mailed, one over its mailbox's limit, which the hosts were told
+ * was mailed, and one {@link HELD_UNSHOWN} unless the request to confirm
  * that went in its stead did not go, as a mail that did not go keeps nobody.
  */
 export const mailedRecently = (nowS: number): SQL =>
   and(
-    sql`(${inArray(guestCommsLog.result, ["unknown", "sent"])} or (${guestCommsLog.result} = 'skipped' and ${guestCommsLog.reason} = ${HELD_UNSHOWN} and not ${askDidNotGo}))`,
+    sql`(${inArray(guestCommsLog.result, ["unknown", "sent"])} or (${guestCommsLog.result} = 'skipped' and ${guestCommsLog.reason} = ${HELD_UNSHOWN} and not ${askDidNotGo}) or (${guestCommsLog.result} = 'skipped' and ${guestCommsLog.reason} = ${"mailbox_limit" satisfies GuestCommsSkipReason}))`,
     sql`${guestCommsLog.createdAt} > ${nowS - REPEAT_WINDOW_S}`,
   )!;
 
@@ -86,6 +94,7 @@ export interface SeatRow {
   readonly guestId: string;
   readonly familyId: string;
   readonly weddingName: string;
+  readonly weddingSlug: string;
   readonly host: number;
   readonly withdrawn: number;
   readonly email: string | null;
@@ -105,14 +114,23 @@ const flag = (condition: SQL) => sql<number>`${condition}`.mapWith(Number);
 
 const has = (row: SeatRow, bit: number): boolean => (row.stops & bit) !== 0;
 
-const seatsQuery = (
-  db: Db,
-  request: { weddingId: string; kind: GuestCommsKind; households: readonly string[] | "all" },
-  nowS: number,
-  withAccountEmail: boolean,
-) => {
+/** The seats a send reaches: whole households, or the one whose guest gave its address at `savedAt`. */
+export type PlanScope =
+  | { readonly households: readonly string[] | "all" }
+  | { readonly guestId: string; readonly savedAt: Date };
+
+/** What {@link planGuestMail} plans. */
+export type PlanRequest = { readonly weddingId: string; readonly kind: GuestCommsKind } & PlanScope;
+
+const seatsQuery = (db: Db, request: PlanRequest, nowS: number, withAccountEmail: boolean) => {
   const scope: SQL[] = [eq(families.weddingId, request.weddingId), weddingIsLive];
-  if (request.households !== "all") {
+  if ("guestId" in request) {
+    scope.push(
+      eq(guests.id, request.guestId),
+      eq(guests.emailSource, "guest"),
+      eq(guests.emailConsentAt, request.savedAt),
+    );
+  } else if (request.households !== "all") {
     scope.push(inArray(families.id, jsonEachIn([...request.households])));
   }
   // WARNING: a D1 batch keys a row by column name, so no two columns here may share one.
@@ -121,6 +139,7 @@ const seatsQuery = (
       guestId: guests.id,
       familyId: guests.familyId,
       weddingName: weddings.displayName,
+      weddingSlug: weddings.slug,
       host: flag(sql`${families.kind} = 'host'`),
       withdrawn: flag(sql`${families.deactivatedAt} is not null`),
       email: guests.email,
@@ -250,7 +269,10 @@ async function placeSeat(
 
 const addressAt = ({ row, to }: PlacedSeat): string => `${row.familyId}\n${to?.hash}`;
 
-function planSeats(seats: readonly PlacedSeat[]): Pick<Planned, "plans" | "noAddress"> {
+function planSeats(
+  seats: readonly PlacedSeat[],
+  ownSave: boolean,
+): Pick<Planned, "plans" | "noAddress"> {
   const mailed = new Set(seats.filter((s) => !s.via && s.stop === "none").map(addressAt));
   const alone = (s: PlacedSeat) => s.via || (s.stop !== "none" && mailed.has(addressAt(s)));
   const sharing = Map.groupBy(
@@ -273,7 +295,7 @@ function planSeats(seats: readonly PlacedSeat[]): Pick<Planned, "plans" | "noAdd
     else if (shared && household.has(address)) skip("same_address");
     else {
       if (shared) household.add(address);
-      if (row.recent === 1) skip("repeat");
+      if (row.recent === 1 && (via || !ownSave)) skip("repeat");
       else if (to === null || stop === "none") plans.push({ row, via, kind: "mail", to });
       else {
         const ofAddress = shared ? sharing.get(address)! : [seat];
@@ -297,19 +319,18 @@ function planSeats(seats: readonly PlacedSeat[]): Pick<Planned, "plans" | "noAdd
  * one thing, a request to confirm, and only when it was given to the seat, or the
  * account linked, after that: giving it again is what asks for the emails. Whether
  * its mailbox may be asked yet is for the send's own claim to say.
+ *
+ * For the one seat whose guest has just saved an address, that address is mailed
+ * however lately it was: the guest asked for it. A linked account's is not.
  */
 export function planGuestMail(
-  request: {
-    readonly weddingId: string;
-    readonly kind: GuestCommsKind;
-    readonly households: readonly string[] | "all";
-  },
+  request: PlanRequest,
   now: Date,
   withAccountEmail: boolean,
 ): Effect.Effect<Planned, never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
-    const whole = request.households === "all";
+    const whole = "households" in request && request.households === "all";
     const [read, unsubscribes, older] = yield* Effect.promise(() =>
       commitBatchResults(db, [
         seatsQuery(db, request, epochSeconds(now), withAccountEmail),
@@ -356,6 +377,10 @@ export function planGuestMail(
         ),
       ),
     );
-    return { ...planSeats(placed), rehash, weddingName: rows[0]?.weddingName ?? "" };
+    return {
+      ...planSeats(placed, "guestId" in request),
+      rehash,
+      weddingName: rows[0]?.weddingName ?? "",
+    };
   });
 }

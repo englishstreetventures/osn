@@ -1,8 +1,11 @@
 import { ownerNoticeBudget } from "@cire/db";
 import { type SQL, sql } from "drizzle-orm";
 
-const PROFILE_PREFIXES = { actor: "actor:", asks: "asks:" } as const;
-const ASKS_BY_PREFIX = "asks-by:";
+const PROFILE_PREFIXES = { actor: "actor:", guestMail: "guest-mail:" } as const;
+const GUEST_MAIL_BY_PREFIX = "guest-mail-by:";
+
+/** What the key of every operator alert about guest email starts with. */
+export const GUEST_MAIL_ALERT_PREFIX = "guest-mail-alert:";
 
 /** The `owner_notice_budget` keys: what each day's count of emails is kept against. */
 export const noticeBudgetKey = {
@@ -14,27 +17,39 @@ export const noticeBudgetKey = {
   retire: (weddingId: string): string => `retire:${weddingId}`,
   /** Owner notices one OSN profile caused. */
   actor: (osnProfileId: string): string => `${PROFILE_PREFIXES.actor}${osnProfileId}`,
-  /** Confirmation emails one host profile's sends asked for. */
-  asks: (osnProfileId: string): string => `${PROFILE_PREFIXES.asks}${osnProfileId}`,
-  /** Confirmation emails sent to one mailbox, for any wedding, by its `mailboxTag`. */
-  asksTo: (mailboxTag: string): string => `asks-to:${mailboxTag}`,
-  /** Confirmation emails one host profile's sends asked for at one mailbox, by its `mailboxTag`. */
-  asksBy: (osnProfileId: string, mailboxTag: string): string =>
-    `${ASKS_BY_PREFIX}${osnProfileId}:${mailboxTag}`,
+  /** Guest emails one host profile's sends mailed, requests to confirm included, as in every guest key below. */
+  guestMail: (osnProfileId: string): string => `${PROFILE_PREFIXES.guestMail}${osnProfileId}`,
+  /** Guest emails to one mailbox, for any wedding, by its `mailboxTag`. */
+  guestMailTo: (mailboxTag: string): string => `guest-mail-to:${mailboxTag}`,
+  /** Guest emails one host profile's sends mailed one mailbox, by its `mailboxTag`. */
+  guestMailBy: (osnProfileId: string, mailboxTag: string): string =>
+    `${GUEST_MAIL_BY_PREFIX}${osnProfileId}:${mailboxTag}`,
+  /** Guest emails the guests' own saves sent for one wedding. */
+  guestMailWedding: (weddingId: string): string => `guest-mail-wedding:${weddingId}`,
+  /** Guest emails the guests' own saves sent one mailbox for one wedding, by its `mailboxTag`. */
+  guestMailWeddingTo: (weddingId: string, mailboxTag: string): string =>
+    `guest-mail-wedding-to:${weddingId}:${mailboxTag}`,
+  /** Addresses one household saved for itself. */
+  guestSaves: (familyId: string): string => `guest-saves:${familyId}`,
+  /** Times one household saved an address of one mailbox, by its `mailboxTag`. */
+  guestSavesOf: (familyId: string, mailboxTag: string): string =>
+    `guest-saves:${familyId}:${mailboxTag}`,
+  /** The operator's alert that guest email is failing, one for each reason. */
+  guestMailAlert: (reason: string): string => `${GUEST_MAIL_ALERT_PREFIX}${reason}`,
 } as const;
 
 /** The UTC day `owner_notice_budget` counts `at` in. */
 export const noticeBudgetDay = (at: Date): string => at.toISOString().slice(0, 10);
 
-const asksByHost = (osnProfileId: SQL): SQL =>
-  sql`(${ownerNoticeBudget.key} > ${ASKS_BY_PREFIX} || ${osnProfileId} || ':' and ${ownerNoticeBudget.key} < ${ASKS_BY_PREFIX} || ${osnProfileId} || ';')`;
+const mailedByHost = (osnProfileId: SQL): SQL =>
+  sql`(${ownerNoticeBudget.key} > ${GUEST_MAIL_BY_PREFIX} || ${osnProfileId} || ':' and ${ownerNoticeBudget.key} < ${GUEST_MAIL_BY_PREFIX} || ${osnProfileId} || ';')`;
 
 /**
  * True for an `owner_notice_budget` row that names one of `osnProfileIds`: what an
- * erasure deletes. A profile's asks at one mailbox, whichever, are a range on the
+ * erasure deletes. A profile's emails to one mailbox, whichever, are a range on the
  * key, since `;` is the character after `:` and no profile id holds either.
  */
 export const countsOnProfileOf = (osnProfileIds: readonly string[]): SQL => {
   const profiles = sql`json_each(${JSON.stringify(osnProfileIds)}) profile`;
-  return sql`(${ownerNoticeBudget.key} in (select prefix.value || profile.value from json_each(${JSON.stringify(Object.values(PROFILE_PREFIXES))}) prefix, ${profiles}) or ${ownerNoticeBudget.key} in (select ${ownerNoticeBudget.key} from ${profiles} inner join ${ownerNoticeBudget} on ${asksByHost(sql`profile.value`)}))`;
+  return sql`(${ownerNoticeBudget.key} in (select prefix.value || profile.value from json_each(${JSON.stringify(Object.values(PROFILE_PREFIXES))}) prefix, ${profiles}) or ${ownerNoticeBudget.key} in (select ${ownerNoticeBudget.key} from ${profiles} inner join ${ownerNoticeBudget} on ${mailedByHost(sql`profile.value`)}))`;
 };

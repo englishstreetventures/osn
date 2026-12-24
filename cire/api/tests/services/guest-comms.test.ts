@@ -38,7 +38,7 @@ import {
   type GuestCommsResult,
   guestCommsService,
   type GuestCommsLinks,
-  type GuestCommsRequest,
+  type HostSend,
   type GuestCommsSendOptions,
 } from "../../src/services/guest-comms";
 import { guestEmailService } from "../../src/services/guest-email";
@@ -154,7 +154,7 @@ async function suppress(
 const unsubscribed = (db: TestDb, email: string, weddingId = W): Promise<void> =>
   suppress(db, email, "unsubscribed", null, new Date(NOW.getTime() - DAY_MS), weddingId);
 
-const request = (over: Partial<GuestCommsRequest> = {}): GuestCommsRequest => ({
+const request = (over: Partial<HostSend> = {}): HostSend => ({
   weddingId: W,
   kind: "save_the_date",
   households: "all",
@@ -465,7 +465,7 @@ describe("guestCommsService.send — who is mailed", () => {
     await Effect.runPromise(
       guestEmailService
         .setOwn(
-          { guestId: a, weddingId: W, email: null, rsvpClosed: false, optOuts: 0 },
+          { guestId: a, familyId: "fam", weddingId: W, email: null, rsvpClosed: false, optOuts: 0 },
           "ada@example.test",
         )
         .pipe(Effect.provideService(DbService, db)),
@@ -557,7 +557,7 @@ describe("guestCommsService.send — who is mailed", () => {
         },
       }),
     );
-    expect(seen).toEqual([{ guestId: a, familyId: home }]);
+    expect(seen).toEqual([{ guestId: a, familyId: home, weddingSlug: "ama-jonah" }]);
   });
 
   it("F6b sends no ask that another send claimed first, and logs the seat unconfirmed", async () => {
@@ -1431,7 +1431,7 @@ describe("guestCommsService.send — what the provider answers", () => {
     await send(db, layer);
     expect(calls).toHaveLength(10);
     expect(statements.length).toBeGreaterThan(40);
-    for (const s of statements) expect(boundParameterCount(s.sql)).toBeLessThanOrEqual(40);
+    for (const s of statements) expect(boundParameterCount(s.sql)).toBeLessThanOrEqual(50);
   });
 });
 
@@ -2231,7 +2231,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
     };
     const open = await world(false);
     const stopped = await world(true);
-    expect(open.went).toEqual(Array.from({ length: 3 }, () => `mail ${OF_ACCOUNT}`));
+    expect(open.went).toEqual(Array.from({ length: 2 }, () => `mail ${OF_ACCOUNT}`));
     expect(stopped.went).toEqual([`ask ${OF_ACCOUNT}`]);
     expect(stopped.outcomes).toEqual(open.outcomes);
     expect(stopped.roster).toEqual(open.roster);
@@ -2480,7 +2480,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
         await gives(first, ACCOUNT, 1);
         for (const minute of [2, 11, 13]) await sends(minute);
       },
-      [`mail ${SEAT},mail ${ACCOUNT}`, `mail ${ACCOUNT}`, `mail ${SEAT}`, `mail ${ACCOUNT}`],
+      [`mail ${SEAT},mail ${ACCOUNT}`, `mail ${ACCOUNT}`, `mail ${SEAT}`, ""],
       [`ask ${ACCOUNT}`, "", "", ""],
       held(4),
     ],

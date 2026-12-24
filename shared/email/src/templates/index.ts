@@ -47,7 +47,14 @@ import {
   type GuestAddressConfirmationData,
   renderGuestAddressConfirmation,
 } from "./guest-address-confirmation";
+import { type GuestAddressSavedData, renderGuestAddressSaved } from "./guest-address-saved";
 import { GUEST_FRAME_FIELDS, type GuestMailFrame } from "./guest-frame";
+import {
+  GUEST_MAIL_TROUBLES,
+  type GuestMailFailingData,
+  type GuestMailTrouble,
+  renderGuestMailFailing,
+} from "./guest-mail-failing";
 import {
   type LinkData,
   type RecoveryLinkData,
@@ -120,6 +127,8 @@ export type EmailTemplate =
   | "enquiry-reply"
   | "enquiry-quote"
   | "guest-address-confirmation"
+  | "guest-address-saved"
+  | "guest-mail-failing"
   | "link-email-change"
   | "link-recovery"
   | "link-registration"
@@ -185,6 +194,8 @@ export interface EmailTemplateDataMap {
   "enquiry-reply": EnquiryReplyData;
   "enquiry-quote": EnquiryQuoteData;
   "guest-address-confirmation": GuestAddressConfirmationData;
+  "guest-address-saved": GuestAddressSavedData;
+  "guest-mail-failing": GuestMailFailingData;
   "link-email-change": LinkData;
   "link-recovery": RecoveryLinkData;
   "link-registration": RegistrationLinkData;
@@ -227,6 +238,7 @@ export type GuestTemplate = {
 /** Every {@link GuestTemplate}, at run time. */
 export const GUEST_TEMPLATES = [
   "guest-address-confirmation",
+  "guest-address-saved",
 ] as const satisfies readonly GuestTemplate[];
 
 /** A guest template's data without the frame the pipeline fills. */
@@ -292,6 +304,10 @@ export function renderTemplate<T extends EmailTemplate>(
       return renderGuestAddressConfirmation(
         data as EmailTemplateData<"guest-address-confirmation">,
       );
+    case "guest-address-saved":
+      return renderGuestAddressSaved(data as EmailTemplateData<"guest-address-saved">);
+    case "guest-mail-failing":
+      return renderGuestMailFailing(data as EmailTemplateData<"guest-mail-failing">);
     case "link-recovery":
       return renderRecoveryLink(data as EmailTemplateData<"link-recovery">);
     case "link-registration":
@@ -347,7 +363,7 @@ export function renderTemplate<T extends EmailTemplate>(
   return _exhaustive;
 }
 
-export { GUEST_FRAME_FIELDS };
+export { GUEST_FRAME_FIELDS, GUEST_MAIL_TROUBLES };
 
 export {
   renderAccountDataLink,
@@ -362,6 +378,8 @@ export {
   renderEnquiryReply,
   renderEnquiryQuote,
   renderGuestAddressConfirmation,
+  renderGuestAddressSaved,
+  renderGuestMailFailing,
   renderRecoveryLink,
   renderRegistrationLink,
   renderStepUpLink,
@@ -404,7 +422,10 @@ export type {
   EnquiryNewEmailOnlyData,
   EnquiryNewThreadData,
   GuestAddressConfirmationData,
+  GuestAddressSavedData,
+  GuestMailFailingData,
   GuestMailFrame,
+  GuestMailTrouble,
   InstanceNameData,
   LinkData,
   RecoveryLinkData,

@@ -34,6 +34,44 @@ export const GUEST_FRAME_FIELDS = [
 /** `text` with every line break turned into a space. */
 export const oneLine = (text: string): string => text.replaceAll(/[\r\n]+/g, " ");
 
+const SHOWN_NAME_MAX = 60;
+const SHOWN_DIGITS_MAX = 4;
+
+const NEVER_SHOWN =
+  /[\p{C}\p{Default_Ignorable_Code_Point}\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Emoji_Modifier}⃣]/gu;
+const PLAIN_NAME = /^(?:[\p{L}\p{M}\p{Nd} &+'’\-–,()]|\.(?= |$))+$/u;
+
+/**
+ * The wedding's name as an email may show it to someone who may not know the
+ * wedding, or null when it is not a plain one.
+ *
+ * Emoji and characters nobody sees are taken out of the name first, and what is
+ * left is both what is judged and what is shown. It is plain when it holds only
+ * letters of any script, digits, spaces and `& + ' ’ - – , . ( )`, with a full
+ * stop only at the end of a word, at most 4 digits and 60 characters, and at
+ * least one letter: so never an address to follow, write to or ring.
+ */
+export function plainName(weddingName: string): string | null {
+  const name = weddingName
+    .normalize("NFKC")
+    .replaceAll(/\s+/gu, " ")
+    .replaceAll(NEVER_SHOWN, "")
+    .replaceAll(/ {2,}/g, " ")
+    .trim();
+  const plain =
+    PLAIN_NAME.test(name) &&
+    /\p{L}/u.test(name) &&
+    [...name].length <= SHOWN_NAME_MAX &&
+    (name.match(/\p{Nd}/gu) ?? []).length <= SHOWN_DIGITS_MAX;
+  return plain ? name : null;
+}
+
+/** Why a {@link guestFooter} says the email came, for a wedding whose {@link plainName} is `name`. */
+export const plainFooterReason = (name: string | null): string =>
+  name === null
+    ? "This email is for a guest of a wedding on Cire."
+    : `This email is for a guest of ${name}, which sends its news through Cire Weddings.`;
+
 const MUTED = "color:#666;font-size:14px";
 
 /** The footer every guest email ends with, and its unsubscribe headers. */

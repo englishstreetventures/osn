@@ -130,11 +130,24 @@ CREATE TABLE IF NOT EXISTS guest_comms_log (
   reason TEXT,
   via_account INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
-  CONSTRAINT guest_comms_log_kind_ck CHECK (kind in ('address_confirmation','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update')),
+  CONSTRAINT guest_comms_log_kind_ck CHECK (kind in ('address_confirmation','address_saved','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update')),
   CONSTRAINT guest_comms_log_result_ck CHECK (result in ('sent','failed','unknown','not_sent','skipped'))
 );
 CREATE INDEX IF NOT EXISTS guest_comms_log_wedding_idx ON guest_comms_log(wedding_id, created_at);
 CREATE INDEX IF NOT EXISTS guest_comms_log_guest_idx ON guest_comms_log(guest_id, kind, created_at);
+
+CREATE TABLE IF NOT EXISTS guest_mail_waiting (
+  guest_id TEXT NOT NULL REFERENCES guests(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  saved_at INTEGER NOT NULL,
+  send_id TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  unsure_since INTEGER,
+  PRIMARY KEY (guest_id, kind)
+);
+CREATE INDEX IF NOT EXISTS guest_mail_waiting_next_idx ON guest_mail_waiting(next_at);
 
 CREATE TABLE IF NOT EXISTS email_confirmations (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,

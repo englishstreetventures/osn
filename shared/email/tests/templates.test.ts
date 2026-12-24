@@ -275,6 +275,14 @@ describe("renderTemplate", () => {
       hostAdded: true,
       confirmUrl: "https://api.example.test/api/guest-comms/confirm?t=def",
     },
+    "guest-address-saved": {
+      weddingName: "Ama & Jonah",
+      unsubscribeUrl: "https://api.example.test/api/guest-comms/unsubscribe?t=abc",
+      privacyNoticeUrl: "https://invite.example.test/privacy",
+      hostAdded: false,
+      invitationUrl: "https://invite.example.test/cire/invite?slug=ama-jonah",
+    },
+    "guest-mail-failing": { env: "dev", reason: "daily_quota" },
     "rsvp-change-digest": {
       weddingName: "Ama & Jonah",
       households: 2,

@@ -236,6 +236,7 @@ export const emailSuppressions = sqliteTable(
 /** The kinds of email a wedding sends its guests. */
 export const GUEST_MAIL_KINDS = [
   "address_confirmation",
+  "address_saved",
   "save_the_date",
   "invite_live",
   "rsvp_chaser",
@@ -279,12 +280,43 @@ export const guestCommsLog = sqliteTable(
     index("guest_comms_log_guest_idx").on(t.guestId, t.kind, t.createdAt),
     check(
       "guest_comms_log_kind_ck",
-      sql`kind in ('address_confirmation','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update')`,
+      sql`kind in ('address_confirmation','address_saved','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update')`,
     ),
     check(
       "guest_comms_log_result_ck",
       sql`result in ('sent','failed','unknown','not_sent','skipped')`,
     ),
+  ],
+);
+
+/**
+ * Guest emails that did not go yet: one row for each guest and kind, until the
+ * email goes, cannot go any more, or is 72 hours old. The write that promises an
+ * email makes its row. Holds no address and no hash: each try plans the email
+ * again from the guest's row, and mails nothing once `email_consent_at` is no
+ * longer `saved_at`.
+ *
+ * `send_id` names the email to Resend, which sends what it knows once. While
+ * `unsure_since` is set, a try since then may have gone, so every later try goes
+ * under the same `send_id`; null says that no try went.
+ */
+export const guestMailWaiting = sqliteTable(
+  "guest_mail_waiting",
+  {
+    guestId: text("guest_id")
+      .notNull()
+      .references(() => guests.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: GUEST_MAIL_KINDS }).notNull(),
+    savedAt: integer("saved_at", { mode: "timestamp" }).notNull(),
+    sendId: text("send_id").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    nextAt: integer("next_at", { mode: "timestamp" }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    unsureSince: integer("unsure_since", { mode: "timestamp" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.guestId, t.kind] }),
+    index("guest_mail_waiting_next_idx").on(t.nextAt),
   ],
 );
 
@@ -1045,9 +1077,14 @@ export const hostRsvpNotices = sqliteTable(
  * Emails counted against a key on one UTC day, shared by every Worker isolate,
  * which an in-memory limiter is not. Owner notices count on `wedding:<id>`,
  * `refund:<wedding id>`, `retire:<wedding id>` and `actor:<osn profile id>`;
- * address confirmations count on `asks:<osn profile id>`, the profile that sends,
- * on `asks-to:<tag>`, the mailbox asked, for every wedding together, and on
- * `asks-by:<osn profile id>:<tag>`, that profile's asks of that mailbox. The tag is
+ * guest emails, requests to confirm included, count on `guest-mail:<osn profile
+ * id>`, the profile that sends, on `guest-mail-to:<tag>`, the mailbox, for every
+ * wedding together, and on `guest-mail-by:<osn profile id>:<tag>`, that profile's
+ * emails to that mailbox. Those a guest's own save sends count on the wedding
+ * instead: `guest-mail-wedding:<id>` and `guest-mail-wedding-to:<id>:<tag>`. A
+ * household's own saves count on `guest-saves:<family id>` and
+ * `guest-saves:<family id>:<tag>`. `guest-mail-alert:<reason>` is the operator's
+ * one alert of the day for that reason: 0 until it is delivered. The tag is
  * an HMAC of the mailbox under a key from `CIRE_GUEST_LINK_SECRET` (`mailboxTag`
  * in `cire/api/src/lib/guest-comms-links.ts`), so without that secret no guessed
  * address can be tested against it. Rows older than the current day are deleted

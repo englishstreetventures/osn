@@ -56,7 +56,13 @@ function seedWedding(db: TestDb, id: string, deletedAt: Date | null) {
 
 const countFor = (db: TestDb, table: string, weddingId: string): number => {
   const viaFamily = ["guests", "sessions", "rsvp_household_answers"];
-  const viaGuest = ["guest_events", "rsvps", "seating_assignments", "rsvp_answers"];
+  const viaGuest = [
+    "guest_events",
+    "rsvps",
+    "seating_assignments",
+    "rsvp_answers",
+    "guest_mail_waiting",
+  ];
   let query: string;
   if (table === "rsvp_question_options") {
     query = `SELECT count(*) AS n FROM rsvp_question_options WHERE question_id IN (SELECT id FROM rsvp_questions WHERE wedding_id = '${weddingId}')`;

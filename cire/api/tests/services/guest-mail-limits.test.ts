@@ -70,7 +70,7 @@ describe("guest email limits — a host's sends", () => {
     await send(db, layer, hostSend({ kind: "invite_live" }));
     await send(db, layer, hostSend({ kind: "event_update" }));
     expect(calls).toHaveLength(2);
-    await send(db, layer, hostSend({ kind: "event_update", hostOsnProfileId: "usr_other" }));
+    await send(db, layer, hostSend({ kind: "rsvp_chaser", hostOsnProfileId: "usr_other" }));
     expect(calls).toHaveLength(3);
   });
 
