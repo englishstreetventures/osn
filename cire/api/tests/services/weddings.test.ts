@@ -8,7 +8,7 @@ import { Effect } from "effect";
 import { DbService } from "../../src/db";
 import { createDb } from "../../src/db/setup";
 import { weddingsService } from "../../src/services/weddings";
-import { recordStatements } from "../test-helpers";
+import { failAfterRunning, failStatements, recordStatements } from "../test-helpers";
 import { insertWedding } from "../test-helpers/wedding";
 
 describe("weddingsService.createForOwner", () => {
@@ -42,6 +42,45 @@ describe("weddingsService.createForOwner", () => {
     const b = await run(db, weddingsService.createForOwner("usr_owner", "Same Name"));
     expect(a.slug).not.toBe(b.slug);
     expect(a.id).not.toBe(b.id);
+  });
+
+  it("makes one wedding when the first attempt lands and its answer is lost", async () => {
+    const db = createDb(":memory:");
+    let lost = false;
+    failAfterRunning(db, (sql) => {
+      if (lost || !/^insert into "wedding_hosts"/i.test(sql)) return false;
+      lost = true;
+      return true;
+    });
+
+    const summary = await run(db, weddingsService.createForOwner("usr_owner", "Beach Wedding"));
+
+    expect(lost).toBe(true);
+    const made = db.select({ id: weddings.id, slug: weddings.slug }).from(weddings).all();
+    expect(made).toEqual([{ id: summary.id, slug: summary.slug }]);
+    expect(
+      db
+        .select({ weddingId: weddingHosts.weddingId, role: weddingHosts.role })
+        .from(weddingHosts)
+        .all(),
+    ).toEqual([{ weddingId: summary.id, role: "owner" }]);
+  });
+
+  it("tries again after an attempt that wrote nothing", async () => {
+    const db = createDb(":memory:");
+    let refused = false;
+    failStatements(db, (sql) => {
+      if (refused || !/^insert into "weddings"/i.test(sql)) return false;
+      refused = true;
+      return true;
+    });
+
+    const summary = await run(db, weddingsService.createForOwner("usr_owner", "Beach Wedding"));
+
+    expect(refused).toBe(true);
+    expect(db.select({ id: weddings.id, slug: weddings.slug }).from(weddings).all()).toEqual([
+      { id: summary.id, slug: summary.slug },
+    ]);
   });
 
   it("fails with WeddingCreateError when the insert keeps throwing", async () => {

@@ -183,6 +183,10 @@ export const weddingsService = {
    * The wedding row and the caller's `owner` seat commit in one batch, so no
    * wedding ever exists without an owner. The seat names its own holder as the
    * one who added it.
+   *
+   * Every attempt writes the same wedding id under a new slug, so an attempt
+   * that landed though its answer was lost is found by that id and answered,
+   * and never made twice.
    */
   createForOwner(
     osnProfileId: string,
@@ -194,10 +198,19 @@ export const weddingsService = {
       const trimmed = displayName.trim();
       const base = slugifyDisplayName(trimmed);
       const now = Temporal.Now.instant();
+      const id = mintWeddingId();
+      const summaryAt = (slug: string): WeddingSummary => ({
+        id,
+        slug,
+        displayName: trimmed,
+        role: "owner",
+        tier: "ivory",
+        entitlements: [],
+        guestCap: capForTier("ivory"),
+      });
 
       const MAX_ATTEMPTS = 5;
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-        const id = mintWeddingId();
         const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 6);
         const slug = `${base}-${suffix}`;
 
@@ -221,22 +234,16 @@ export const weddingsService = {
             }),
           ]),
         ).pipe(
-          Effect.map(() => ({
-            ok: true as const,
-            summary: {
-              id,
-              slug,
-              displayName: trimmed,
-              role: "owner" as const,
-              tier: "ivory" as const,
-              entitlements: [] as string[],
-              guestCap: capForTier("ivory"),
-            },
-          })),
+          Effect.map(() => ({ ok: true as const })),
           Effect.catch((cause) => Effect.succeed({ ok: false as const, cause })),
         );
 
-        if (result.ok) return result.summary;
+        if (result.ok) return summaryAt(slug);
+
+        const landed = yield* Effect.tryPromise(async () =>
+          db.select({ slug: weddings.slug }).from(weddings).where(eq(weddings.id, id)).all(),
+        ).pipe(Effect.orElseSucceed(() => []));
+        if (landed[0]) return summaryAt(landed[0].slug);
         if (attempt === MAX_ATTEMPTS - 1) {
           yield* Effect.logError("wedding create failed", { reason: "insert" });
           return yield* new WeddingCreateError({ reason: "insert", cause: result.cause });
