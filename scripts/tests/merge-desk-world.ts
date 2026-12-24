@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, setDefaultTimeout } from "bun:test";
+import { expect } from "bun:test";
 import {
   appendFileSync,
   cpSync,
@@ -12,8 +12,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-setDefaultTimeout(240_000);
 
 export const SCRIPT = new URL("../merge-desk.ts", import.meta.url).pathname;
 export const REPO = "englishstreetventures/osn";
@@ -132,7 +130,7 @@ let template = "";
 export const standIns = () => join(template, "bin");
 const FILES = ["a.txt", "b.txt", "c.txt"];
 
-beforeAll(() => {
+export function buildTemplate(): void {
   template = realpathSync(mkdtempSync(join(tmpdir(), "merge-desk-turns-template-")));
   const bin = join(template, "bin");
   mkdirSync(bin);
@@ -165,11 +163,11 @@ beforeAll(() => {
   git(work, "add", ".");
   git(work, "commit", "-q", "-m", "hooks");
   git(work, "push", "-q", join(template, "osn.git"), "HEAD:refs/remotes/origin/main");
-});
+}
 
-afterAll(() => {
-  for (const root of [...roots, template]) rmSync(root, { recursive: true, force: true });
-});
+export function removeTemplate(): void {
+  for (const root of [...roots.splice(0), template]) rmSync(root, { recursive: true, force: true });
+}
 
 interface SessionOptions {
   readonly tasks?: number;

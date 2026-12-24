@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmodSync,
   existsSync,
@@ -12,19 +12,25 @@ import {
 import { dirname, join } from "node:path";
 
 import {
-  HOUR,
-  MINUTE,
-  NOW,
-  REPO,
+  buildTemplate,
   contested,
   desk,
   git,
+  HOUR,
   lineOf,
+  MINUTE,
+  NOW,
   redHolder,
+  removeTemplate,
+  REPO,
   standIns,
   turnOf,
 } from "./merge-desk-world";
 import type { Desk } from "./merge-desk-world";
+
+setDefaultTimeout(240_000);
+beforeAll(buildTemplate);
+afterAll(removeTemplate);
 
 describe.concurrent("the line", () => {
   test("T1 a clean pull request is told go once, and its own wait queues it, not the desk", async () => {

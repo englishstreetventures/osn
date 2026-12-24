@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   copyFileSync,
   existsSync,
@@ -13,6 +13,7 @@ import {
 import { join } from "node:path";
 
 import {
+  buildTemplate,
   contested,
   desk,
   git,
@@ -20,12 +21,17 @@ import {
   MINUTE,
   NOW,
   redHolder,
+  removeTemplate,
   REPO,
   SCRIPT,
   standIns,
   turnOf,
 } from "./merge-desk-world";
 import type { Desk } from "./merge-desk-world";
+
+setDefaultTimeout(240_000);
+beforeAll(buildTemplate);
+afterAll(removeTemplate);
 
 const DAY = 24 * HOUR;
 const IDLE = { transcript: true };
