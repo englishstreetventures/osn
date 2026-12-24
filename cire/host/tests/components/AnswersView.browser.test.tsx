@@ -204,6 +204,7 @@ describe("the Answers page, laid out", () => {
           frame.right,
           borderRadius,
           getComputedStyle(label).fontSize,
+          getComputedStyle(label).fontFamily,
         ];
       };
       expect(boxOf("Pumpkin pie")).toEqual(boxOf("Slow-roast lamb"));

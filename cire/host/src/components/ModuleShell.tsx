@@ -603,6 +603,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                   label="Views"
                   semantics="tabs"
                   iconOnly={iconTabs()}
+                  dense={iconTabs() && module() === "guests"}
                   tipAttribute="data-tip"
                   tabId={(sub) => tabId(module(), sub)}
                   panelId={() => panelId(module())}

@@ -60,6 +60,8 @@ import { createSlidingPill } from "./lib/sliding-pill";
  * own tooltip layer reads. An item's own `iconOnly` does the same for that
  * item alone, so a strip can draw some choices as their marks beside a word
  * that stays (an RSVP list's replies as their dots on a phone, beside "All").
+ * `dense` takes each choice from 12px a side to 8px, and to 4px in a container
+ * under 17rem, so five icons take the room four take without it.
  * `name` replaces the accessible name when it says more than the label;
  * `after` draws a count or a mark after it.
  *
@@ -92,6 +94,8 @@ export interface SegmentedTabsProps<V extends string> {
   label: string;
   semantics: SegmentedSemantics;
   iconOnly?: boolean;
+  /** Less room at each choice's sides, for a strip of five icons or more. */
+  dense?: boolean;
   tipAttribute?: `data-${string}`;
   tabId?: (value: V) => string;
   panelId?: (value: V) => string;
@@ -109,7 +113,7 @@ const CLIP =
 const GLASS = `base:absolute base:top-0 base:left-0 base:rounded-ui-pill ${GLASS_FILL}`;
 
 const ITEM =
-  "base:relative base:inline-flex base:h-5.5 base:shrink-0 base:cursor-pointer base:items-center base:gap-1.5 base:rounded-ui-pill base:px-3 base:max-[20rem]:px-2 " +
+  "base:relative base:inline-flex base:h-5.5 base:shrink-0 base:cursor-pointer base:items-center base:gap-1.5 base:rounded-ui-pill " +
   "base:font-ui-body base:text-ui-xs base:font-normal base:tracking-ui-normal base:leading-none base:whitespace-nowrap base:text-ui-ink-secondary base:outline-none " +
   "base:transition-[color,background-color] base:duration-[var(--dur-fast,var(--ui-dur-fast))] base:ease-[var(--ease-out,var(--ui-ease-out))] base:motion-reduce:transition-none " +
   "base:data-[chosen]:duration-[var(--dur-base,var(--ui-dur-base))] base:data-[chosen]:ease-[var(--ease-in-out,var(--ui-ease-in-out))] " +
@@ -118,6 +122,10 @@ const ITEM =
   "base:not-data-[chosen]:hover:[color:color-mix(in_srgb,var(--ui-ink-secondary),var(--ui-accent-ink))] " +
   "base:focus-visible:outline-2 base:focus-visible:outline-offset-2 base:focus-visible:outline-solid base:focus-visible:outline-ui-focus " +
   "base:forced-colors:data-[chosen]:outline-1 base:forced-colors:data-[chosen]:outline-solid base:forced-colors:data-[chosen]:outline-offset-0";
+
+const PAD = "base:px-3 base:max-[20rem]:px-2";
+
+const PAD_DENSE = "base:px-2 base:@max-[17rem]:px-1";
 
 const ICON = "base:size-3.5 base:shrink-0";
 
@@ -232,7 +240,7 @@ export default function SegmentedTabs<V extends string>(props: SegmentedTabsProp
                 pill.item(value),
               ]}
               type="button"
-              class={ITEM}
+              class={`${ITEM} ${props.dense ? PAD_DENSE : PAD}`}
               data-chosen={chosen() ? "" : undefined}
               role={
                 props.semantics === "tabs"

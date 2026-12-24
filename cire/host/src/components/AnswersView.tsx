@@ -617,7 +617,7 @@ export default function AnswersView(props: AnswersViewProps) {
         fallback={
           <div
             data-empty-choice
-            class={`${cardBoxClass({ fill: "well" })} font-body text-ui-base text-text flex items-center gap-2 px-4 py-3`}
+            class={`${cardBoxClass({ fill: "well" })} font-ui-body text-ui-base text-text flex items-center gap-2 px-4 py-3`}
           >
             <span aria-hidden="true" class="invisible shrink-0 leading-none">
               ›

@@ -4285,7 +4285,9 @@ control it. First row: the sub-tabs, icon and label, then whatever the open
 view lends the row (`<ViewBar slot="end">`); a second row draws only when a
 view fills it (`slot="row2"`). Below a 36rem panel, and below 50rem on Guests,
 whose five are 462px wide, the sub-tabs show their icons alone, their label each
-one's name and tooltip. The bar's height moves
+one's name and tooltip. Guests' five icons have 8px at each side, where the other
+bars' have 12px, so they take the 158px four take; in a frame under 17rem, a phone
+with its text at twice the size, they have 4px. The bar's height moves
 with the panel's, through `createAutoSize` on its own frame, so a change of
 view that adds or drops a row never jumps; a view that loads holds its rows'
 height with a placeholder the size of each (§4, Skeletons), so the bar is the
@@ -4316,7 +4318,7 @@ Answers: the same divider and strip, and an owner's Download menu in the first
 row; the search and the choice of question in the second. Below 36rem the menu is
 an icon beside the search, and the choice of question has a third row.
 The strip keeps at least 8rem beside the five sub-tabs on all three pages, from a
-390px phone up. A narrower phone leaves it what is left, 118px at 375px and 63px
+390px phone up. A narrower phone leaves it what is left, 150px at 375px and 95px
 at 320px, and it scrolls. `AnswersView.browser.test.tsx` checks each width.
 "Showing n of m" and the tallies stay in the panel, under the bar.
 Measured with the third phone row, the phone RSVP stack is 185px of its 200.
