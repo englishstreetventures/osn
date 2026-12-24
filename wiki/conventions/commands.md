@@ -81,7 +81,7 @@ Pre-commit hooks (via lefthook) automatically run oxlint + bun fmt on staged fil
 Run these from the relevant package directory:
 
 ```bash
-bun run db:generate --name <snake_case>  # Write the next migration (osn, pulse, zap, cire)
+bun run db:generate --name <snake_case>  # Write the next migration (osn, pulse, zap, cire, musubi/ai)
 bun run db:migrate --name <snake_case>   # The same, in osn, pulse and zap
 bun run db:push          # Push schema changes to the local database
 bun run db:studio        # Open Drizzle Studio (visual DB browser)
@@ -106,7 +106,7 @@ migrations every deployed database has already run.
 
 CI proves the result. The lockstep tests replay each chain against its schema;
 `scripts/check-migration-orders.ts` replays a pull request's new files in the
-two orders a database can meet them, and refuses a new cire, osn or zap file
+two orders a database can meet them, and refuses a new cire, osn, zap, billing or Musubi AI file
 that sorts before a file already on `main`: Alchemy migrates those databases
 and from `2.0.0-beta.86` refuses a migration that sorts before one it applied. The fix is to rename
 the new file to the current UTC time, keeping the rest of its name; `scripts/guard-migration-history.ts`

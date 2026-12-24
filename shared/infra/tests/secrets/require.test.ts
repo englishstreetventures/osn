@@ -179,6 +179,57 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
     }
   });
 
+  test.each([
+    ["an admin key", "sk-ant-admin01-placeholder"],
+    ["an OAuth token", "sk-ant-oat01-placeholder"],
+    ["an OAuth refresh token", "sk-ant-ort01-placeholder"],
+    ["a session key", "sk-ant-sid01-placeholder"],
+    ["a request token", "sk-ant-req-placeholder"],
+    ["a key with a space in it", "sk-ant-placeholder one"],
+    ["a key with a line break in it", "sk-ant-placeholder\none"],
+    ["another provider's key", "sk-proj-placeholder"],
+    ["the prefix alone", "sk-ant-"],
+    ["a key pasted with its name", "MUSUBI_AI_ANTHROPIC_KEY=sk-ant-placeholder"],
+  ])(
+    "MUSUBI_AI_ANTHROPIC_KEY holding %s on dev: refused, naming the secret and the rule, never the value",
+    (_what, value) => {
+      const env = { MUSUBI_AI_ANTHROPIC_KEY: value };
+      const error = thrown(() => requireSecrets({ worker: "musubi-ai", stage: "dev", env }));
+      expect(error).toBeInstanceOf(MissingSecretsError);
+      expect(error).toMatchObject({
+        missing: [],
+        malformed: [],
+        breaksRule: ["MUSUBI_AI_ANTHROPIC_KEY"],
+      });
+      const { message } = error as Error;
+      expect(message).toContain(
+        "MUSUBI_AI_ANTHROPIC_KEY (must be an Anthropic API key, starting sk-ant-, with no whitespace in it, and not an admin key, an OAuth token, a session key or a request token)",
+      );
+      expect(message.replace("starting sk-ant-,", "")).not.toContain(value);
+    },
+  );
+
+  test("MUSUBI_AI_ANTHROPIC_KEY on dev takes an ordinary key, and is left out while unset or empty", () => {
+    const uploaded = (key: string | undefined) =>
+      Object.entries(
+        requireSecrets({
+          worker: "musubi-ai",
+          stage: "dev",
+          env: { MUSUBI_AI_ANTHROPIC_KEY: key },
+        }),
+      ).map(([name, value]) => [name, Redacted.value(value)]);
+    for (const key of [
+      "sk-ant-placeholder",
+      "sk-ant-abc01-Place_holder-0",
+      "sk-ant-svc01-placeholder",
+      "sk-ant-place.holder+/=",
+    ]) {
+      expect(uploaded(key)).toEqual([["MUSUBI_AI_ANTHROPIC_KEY", key]]);
+    }
+    expect(uploaded(undefined)).toEqual([]);
+    expect(uploaded("")).toEqual([]);
+  });
+
   test("STRIPE_SECRET_KEY on dev takes a test-mode secret or restricted key", () => {
     for (const value of ["sk_test_51Hx0placeholder", "rk_test_51Hx0placeholder"]) {
       const env = { ...envFor("cire-api", "dev"), STRIPE_SECRET_KEY: value };
