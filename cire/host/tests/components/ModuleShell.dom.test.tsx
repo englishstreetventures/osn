@@ -387,7 +387,11 @@ vi.mock("../../src/components/RunSheetView", () => ({
   ),
 }));
 vi.mock("../../src/components/BudgetView", () => ({
-  default: (p: { weddingId: string }) => <div data-testid="budget">{p.weddingId}</div>,
+  default: (p: { weddingId: string; vendorsOpen?: boolean }) => (
+    <div data-testid="budget" data-vendors-open={String(p.vendorsOpen)}>
+      {p.weddingId}
+    </div>
+  ),
 }));
 vi.mock("../../src/components/SeatingView", () => ({
   default: (p: {
@@ -429,8 +433,8 @@ function renderShell(opts: {
   refuseModule?: boolean;
   role?: WeddingRole;
   onLeftWedding?: () => void;
-  rsvpEvent?: string;
-  onRsvpEvent?: (eventId: string) => void;
+  pageEvent?: string;
+  onPageEvent?: (eventId: string) => void;
 }) {
   const [module, setModule] = createSignal<Module>(opts.module ?? "overview");
   const [sub, setSub] = createSignal(opts.sub ?? "index");
@@ -470,8 +474,8 @@ function renderShell(opts: {
       entitlements={opts.entitlements ?? []}
       guestCap={opts.guestCap ?? 100}
       onLeftWedding={opts.onLeftWedding}
-      rsvpEvent={opts.rsvpEvent}
-      onRsvpEvent={opts.onRsvpEvent}
+      pageEvent={opts.pageEvent}
+      onPageEvent={opts.onPageEvent}
     />
   ));
   return {
@@ -1240,11 +1244,11 @@ describe("ModuleShell", () => {
     });
 
     it("hands the RSVP view the event from the address, and reports the one picked", () => {
-      const onRsvpEvent = vi.fn();
-      renderShell({ module: "guests", sub: "rsvps", rsvpEvent: "evt_2", onRsvpEvent });
+      const onPageEvent = vi.fn();
+      renderShell({ module: "guests", sub: "rsvps", pageEvent: "evt_2", onPageEvent });
       expect(screen.getByTestId("rsvps").dataset.event).toBe("evt_2");
       fireEvent.click(screen.getByRole("button", { name: "rsvp-pick-event" }));
-      expect(onRsvpEvent).toHaveBeenCalledWith("evt_9");
+      expect(onPageEvent).toHaveBeenCalledWith("evt_9");
     });
   });
 
@@ -1357,6 +1361,15 @@ describe("ModuleShell", () => {
       renderShell({ module: "vendors", sub: "index", tier: "gold" });
       expect(screen.getByTestId("overview")).toBeTruthy();
       expect(screen.queryByTestId("vendors")).toBeNull();
+    });
+
+    it.each([
+      ["gold", "false"],
+      ["crimson", "true"],
+    ] as const)("on %s the Budget is told that Vendors is open: %s", async (tier, open) => {
+      renderShell({ module: "budget", tier });
+      const budget = await screen.findByTestId("budget");
+      expect(budget.dataset["vendorsOpen"]).toBe(open);
     });
 
     it("headlines the coerced module as Overview rather than as Vendors", () => {
@@ -1596,6 +1609,7 @@ describe("ModuleShell", () => {
         ["Households", "-1"],
         ["Edit", "0"],
         ["RSVPs", "-1"],
+        ["Questions", "-1"],
       ]);
     });
 
@@ -1621,21 +1635,21 @@ describe("ModuleShell", () => {
     it("wraps at both ends", () => {
       renderShell({ module: "guests", sub: "list" });
       const list = tabs();
-      const [households, , rsvps] = list;
+      const [households, , , questions] = list;
       households!.focus();
       fireEvent.keyDown(households!, { key: "ArrowLeft" });
-      expect(document.activeElement).toBe(rsvps);
-      fireEvent.keyDown(rsvps!, { key: "ArrowRight" });
+      expect(document.activeElement).toBe(questions);
+      fireEvent.keyDown(questions!, { key: "ArrowRight" });
       expect(document.activeElement).toBe(households);
     });
 
     it("jumps to the ends with Home and End", () => {
       renderShell({ module: "guests", sub: "edit" });
-      const [households, edit, rsvps] = tabs();
+      const [households, edit, , questions] = tabs();
       edit!.focus();
       fireEvent.keyDown(edit!, { key: "End" });
-      expect(document.activeElement).toBe(rsvps);
-      fireEvent.keyDown(rsvps!, { key: "Home" });
+      expect(document.activeElement).toBe(questions);
+      fireEvent.keyDown(questions!, { key: "Home" });
       expect(document.activeElement).toBe(households);
     });
 

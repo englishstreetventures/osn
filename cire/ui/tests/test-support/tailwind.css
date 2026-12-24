@@ -42,6 +42,7 @@
   --ui-danger: oklch(72% 0.13 21);
   --ui-on-danger: oklch(16.9% 0.025 142);
   --ui-focus: oklch(75% 0.078 78);
+  --ui-accent-mark: oklch(68.2% 0.078 77);
   --brand-ink: oklch(83% 0.09 142);
   --brand-wash: oklch(42% 0.08 142 / 0.55);
 
@@ -83,16 +84,17 @@
   --ui-ink: oklch(20% 0.035 143);
   --ui-ink-secondary: oklch(41% 0.03 140);
   --ui-ink-tertiary: oklch(41% 0.03 140 / 0.76);
-  --ui-accent: oklch(64% 0.095 78);
-  --ui-accent-strong: oklch(70% 0.095 78);
-  --ui-accent-soft: oklch(60% 0.08 76 / 0.4);
-  --ui-accent-ink: oklch(45% 0.078 72);
+  --ui-accent: oklch(77% 0.066 83);
+  --ui-accent-strong: oklch(80.5% 0.062 84);
+  --ui-accent-soft: oklch(66% 0.066 80 / 0.4);
+  --ui-accent-ink: oklch(45% 0.062 74);
   --ui-on-accent: oklch(16.9% 0.025 142);
   --ui-success: oklch(43% 0.115 148);
   --ui-warn: oklch(45% 0.105 62);
   --ui-danger: oklch(46% 0.15 25);
   --ui-on-danger: oklch(90.2% 0.02 85);
-  --ui-focus: oklch(45% 0.078 72);
-  --brand-ink: oklch(44% 0.078 72);
-  --brand-wash: oklch(64% 0.095 78 / 0.2);
+  --ui-focus: oklch(45% 0.062 74);
+  --ui-accent-mark: oklch(50% 0.068 76);
+  --brand-ink: oklch(44% 0.062 74);
+  --brand-wash: oklch(77% 0.066 83 / 0.3);
 }

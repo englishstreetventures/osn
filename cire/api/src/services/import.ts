@@ -1137,7 +1137,7 @@ export function diffAgainstDb(
         ? [...desiredLinks].flatMap((link) => {
             const [guestId = "", eventId = ""] = link.split("::");
             const familyId = familyOfGuest.get(guestId);
-            return familyId === undefined ? [] : [{ familyId, eventId }];
+            return familyId === undefined ? [] : [{ guestId, familyId, eventId }];
           })
         : null;
       const [rsvpRows, loss, lostAnswers] = yield* Effect.all(
@@ -1593,7 +1593,13 @@ export function applyImport(
     const removals: BatchItem<"sqlite">[] = [];
     if (plan.guestRemoves.length > 0) {
       const guestIds = plan.guestRemoves.map((gr) => gr.id);
-      removals.push(leaveSeatsStatement(db, { weddingId, guestIds }, now));
+      removals.push(
+        leaveSeatsStatement(
+          db,
+          { weddingId, guestIds },
+          Temporal.Instant.fromEpochMilliseconds(now.getTime()),
+        ),
+      );
     }
     const removedFamilies = plan.familyRemoves.map((fr) => fr.id);
     if (removedFamilies.length > 0) {

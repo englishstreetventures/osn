@@ -42,6 +42,13 @@ const LONG_TABLE =
   "Table by the conservatory windows facing the old walled garden and the yew hedges";
 const UNBROKEN = "Featherstonehaughcholmondeleymarjoribanksworthington";
 
+const drawn = (selector: string) =>
+  waitFor(() => {
+    const found = document.querySelector<HTMLElement>(selector);
+    expect(found).not.toBeNull();
+    return found!;
+  });
+
 const solid = (colour: string) => over(colour, "rgb(255, 255, 255)");
 const ink = (el: Element, ground: string) => over(getComputedStyle(el).fill, ground);
 const fillOf = (el: Element) => getComputedStyle(el).fill;
@@ -102,7 +109,7 @@ describe("Seat guests: names, banner and lit tables in Chromium", () => {
     expect(headings.some((h) => /household/i.test(h ?? ""))).toBe(false);
 
     await userEvent.click(toggle);
-    const banner = await waitFor(() => document.querySelector("[data-pick-banner]")!);
+    const banner = await drawn("[data-pick-banner]");
     expect(banner.textContent).toContain("Seating The Smiths: 2 together.");
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
@@ -111,7 +118,7 @@ describe("Seat guests: names, banner and lit tables in Chromium", () => {
     await userEvent.keyboard("{Enter}");
     chairOf("t1", 0).focus();
     await userEvent.keyboard("{Enter}");
-    const menu = await waitFor(() => document.querySelector("[data-chair-menu]")!);
+    const menu = await drawn("[data-chair-menu]");
     const lines = [...menu.querySelectorAll("p")].map((p) => p.textContent);
     expect(lines).toContain("Attending · The Smiths");
     expect(lines.some((l) => /household/i.test(l ?? ""))).toBe(false);
@@ -127,7 +134,7 @@ describe("Seat guests: names, banner and lit tables in Chromium", () => {
     const at = () => Math.round(frame.getBoundingClientRect().top);
     const rest = at();
     await userEvent.click(toggle);
-    const banner = await waitFor(() => document.querySelector("[data-pick-banner]")!);
+    const banner = await drawn("[data-pick-banner]");
     expect(banner.querySelector("[data-suggested-tables]")).not.toBeNull();
     expect(at()).toBe(rest);
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -165,7 +172,7 @@ describe("Seat guests: names, banner and lit tables in Chromium", () => {
         tables: PARTY.tables.map((t) => (t.id === "spare" ? { ...t, name } : t)),
       });
       await userEvent.click(await screen.findByRole("button", { name: /^Seat 3 together/ }));
-      const banner = await waitFor(() => document.querySelector("[data-pick-banner]")!);
+      const banner = await drawn("[data-pick-banner]");
       const pill = screen.getByRole("button", { name: new RegExp(`^${name} fits 3`) });
       expect(pill.getBoundingClientRect().right).toBeLessThanOrEqual(
         banner.getBoundingClientRect().right + 0.5,
@@ -198,9 +205,7 @@ describe("Seat guests: names, banner and lit tables in Chromium", () => {
     chairOf("t1", 0).focus();
     await userEvent.keyboard("{Enter}");
     await userEvent.click(await screen.findByRole("button", { name: /^Maximiliana-Ottoline/ }));
-    const offer = await waitFor(() =>
-      document.querySelector<HTMLElement>("[data-aside-offer] button")!,
-    );
+    const offer = await drawn("[data-aside-offer] button");
     expect(offer.textContent).toBe("Seat Bartholomew-Augustin beside Maximiliana-Ottoline");
     const row = document.querySelector('[data-seating-part="status-row"]')!;
     for (const part of document.querySelectorAll("[data-aside-offer] button")) {
@@ -240,7 +245,7 @@ describe("Seat guests: names, banner and lit tables in Chromium", () => {
     await userEvent.keyboard("{Enter}");
     chairOf("t1", 0).focus();
     await userEvent.keyboard("{Enter}");
-    const menu = await waitFor(() => document.querySelector<HTMLElement>("[data-chair-menu]")!);
+    const menu = await drawn("[data-chair-menu]");
     const panel = menu.closest("[data-slot='popover-content']") ?? menu;
     const edge = panel.getBoundingClientRect().right;
     for (const line of menu.querySelectorAll("p")) {
@@ -277,6 +282,7 @@ describe("Seat guests: names, banner and lit tables in Chromium", () => {
         ]);
         return found;
       });
+      await Promise.all(sheet.getAnimations({ subtree: true }).map((a) => a.finished));
       const step = probed("text-ui-sm", sheet, "fontSize");
       for (const row of rows) {
         expect(row.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);

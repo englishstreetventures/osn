@@ -1,5 +1,100 @@
 # @tools/e2e
 
+## 0.3.44
+
+### Patch Changes
+
+- 216a349: A run with a failed flow writes `failed-flows.txt`, one line a flow, and CI's warning about a suite that passed on its second run names them.
+
+## 0.3.43
+
+### Patch Changes
+
+- 3f0b660: A reply of not coming now holds no dietary requirement, whoever records it. The API names what a host's reply would delete and refuses it until the host has confirmed each kind over the reply they were shown, and refuses any reply saved over one that has changed since it was opened. Hosts' forms can read one reply at a time: the event's questions, the answers they may see and the kinds they may not. A migration clears the dietary requirements, and the consent record nothing else stands on, from replies already declined. The guest privacy notice says so, and says that answers behind a maybe show again once the reply is a yes.
+
+  Hosts can write the couple's questions in the portal. Guests → Questions lists what each event asks, and an owner or editor of a Gold wedding adds, rewords, orders, retires and deletes the questions and their choices there. The form that records a reply asks them too: a host enters a guest's meal, answers and dietary requirements under one confirmation that the guest agreed, and is told what a no would delete before it is saved. The RSVPs table leaves out the dietary requirements of a guest who has declined, in its rows and its search.
+
+  The warning on a guest list or schedule change now counts every household answer the change deletes, those left with nobody coming or no consent behind them included. The landing page's demo RSVP wraps its dietary pills on a phone, as the real form does, and `DietaryPresets` takes `wrap` as a yes or no.
+
+  When a host adds dietary requirements, a meal or an answer to a reply that holds the guest's or household's own consent, both records are now kept: theirs stays as they made it, and the host's confirmation is stored beside it with its version, time and OSN profile id. The guest's or household's next tick covers everything and removes the host's. Until then their consent box opens unticked, and the couple sees the reply as entered by a host.
+
+  A host's no, or a plus-one's maybe, is refused when something it would delete arrives while it is being saved, whether or not the save names the reply it was made over. The API sends no dietary requirement for a declined reply, and a daily run clears any still stored. The Questions page says that a choice is taken, and beside a choice it counts only the answers the couple may read.
+
+  The buttons on Guests → Edit, and the count on Guests → Households, keep clear of the page's tabs at every window width.
+
+## 0.3.42
+
+### Patch Changes
+
+- a1cdb34: The vendor, enquiry, claim, session, account link and guest email tables hold their times as `Temporal.Instant`, through the `instant` column. A stored time keeps its value, and so do the answers, links and exports made from it.
+
+  - A household's or an organiser's session, and a vendor claim link's preview, count a stored expiry that cannot be read as expired.
+  - These columns take a `Temporal.Instant` or null, and throw for anything else.
+  - A slow hand-off to Zap that fails after its claim ran out leaves the next attempt's claim and chat alone.
+  - An owed vendor email stays owed when the listing gains an address while the daily sweep runs.
+
+## 0.3.41
+
+### Patch Changes
+
+- 0b26b91: Serve the marketing site's photograph as 4:5 files, the shape the page shows, and tell the browser the width it is drawn at. A wide 1x screen fetches a 480-pixel file of 32 kB, and phones and 2x screens fetch files of 76 kB or less. The photograph's text alternative describes the picture, and its credit reads on a solid ground.
+
+## 0.3.40
+
+### Patch Changes
+
+- 6eb5f73: Refreshing the host portal while signed in no longer flashes "Checking session…" and "Loading weddings…". The portal asks for the session and the weddings at the same time, so it also opens sooner. A load that takes longer than a moment shows a skeleton of the page instead of words.
+
+## 0.3.39
+
+### Patch Changes
+
+- aafa398: Every page of the host portal opens on its sub-tabs or its first card, about 56px higher, with no title or gold rule above it: the sidebar, and on a phone the bottom bar, show where you are. The name stays as a heading for screen readers. A helper now has the sidebar too, and the bottom bar on a phone, holding one tab: Run sheet.
+
+## 0.3.38
+
+### Patch Changes
+
+- 59e9ab9: Every Cire site shows the whole monogram, crest and all, in the browser tab, and the host and vendor portals have a favicon for the first time. `bun run --cwd cire/invites favicon` writes all four `favicon.svg` files from `@cire/ui/brand/monogram.svg`, and each portal's is cached for a day. `@cire/ui/brand/monogram-small.svg` is gone.
+
+## 0.3.37
+
+### Patch Changes
+
+- ddb81e3: The host and vendor portals' light mode takes a pale, soft gold, champagne, for filled buttons, reply marks and progress bars. Dark mode does not change.
+
+  The token contract gains `--ui-accent-mark`: the accent drawn as an edge or a glyph that says something by itself. It owes 3:1 and falls back to `--ui-accent`. `@shared/ui`'s switch, radio, checkbox and focused field, and `@cire/ui`'s `choice` button and dietary pills, draw with it. The portals map it to a deeper gold, `--gold-mark`, which also draws the open module's icon and bar, chosen cards, today in the date picker and a drop target.
+
+  `cssBlockBody` in `@cire/theme` reads the block a selector names when the selector carries its own brace, so both portals' dark contrast tests measure the dark palette.
+
+- 14f7643: Mutation runs and end-to-end runs on a Mac wait for one turn shared by every worktree. A mutation run starts four test runners, three for `@cire/api`, and gives each mutant at least 30 seconds beyond its expected time, so a busy machine does not report mutants as killed by timing them out. A second stop signal within 15 seconds does not cut short the end-to-end suite's shutdown.
+
+## 0.3.36
+
+### Patch Changes
+
+- dc31ba1: The cire first-paint flow no longer counts a request from the page before against the next frame. It loads `about:blank` between frames, so each frame's count holds what its own page asked for until it was left.
+
+## 0.3.35
+
+### Patch Changes
+
+- cd7c0ab: A budget line can be linked to one of the wedding's vendors. My vendors shows each vendor's lines with the Budget's own quote, actual and payments, and the Budget names each line's vendor. A line can be linked or unlinked from either side, and My vendors or an enquiry can add one. Deleting the vendor leaves the line and its payments.
+
+  Adding a vendor to the budget makes one line however often it is pressed, from an enquiry or from My vendors. A further line needs its own name and starts with no quote. When an unlinked line in the vendor's category is already there, the portal asks whether it is theirs before it makes another.
+
+  When a vendor's quote and their line's differ, both are shown, and the line takes the vendor's only when the couple press the button that says so.
+
+  Marking a vendor as Booked offers the starter checklist's booking tasks that are still open, none of them ticked.
+
+  The owner's budget download has a Vendor column.
+
+## 0.3.34
+
+### Patch Changes
+
+- c2b3ae5: A couple can send a vendor the facts they need with an enquiry: the dates of any of their events, the events' names, the area and a guest number. Nothing is chosen for them, and the composer shows exactly what the vendor will get before Send. The vendor reads it in the inbox row, on the enquiry and in the enquiry email, as it was when it was sent; a detail left out is not mentioned. The portal never adds an event's venue, address or map link, and stops one typed as the area. A send that finds a co-host has already written to that vendor now says so. The enquiry records which wording the couple saw when they chose to send an event's name. Both privacy notices say what an enquiry sends.
+
 ## 0.3.33
 
 ### Patch Changes

@@ -1,21 +1,30 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
 
 import {
   directoryVendors,
   families,
+  guestEvents,
   imports,
   registryContributions,
   registryRetiredAccounts,
   registrySettings,
+  rsvpAnswers,
+  rsvpQuestions,
+  rsvps,
   vendorClaims,
   BOOTSTRAP_WEDDING_ID,
 } from "@cire/db";
+import {
+  GUEST_DIETARY_CONSENT,
+  GUEST_RSVP_CONSENT,
+  ORGANISER_RSVP_ATTESTATION,
+} from "@cire/dietary";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import { DbService } from "../../src/db";
 import type { Db } from "../../src/db";
-import { createDb, seedBootstrapWedding } from "../../src/db/setup";
+import { createDb, seedBootstrapWedding, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import { maintenanceSweeps, PREVIEW_STALE_AFTER_MS } from "../../src/services/maintenance-sweeps";
@@ -37,7 +46,13 @@ function makeDb(): { db: TestDb; layer: Layer.Layer<DbService> } {
 
 function seedListing(db: TestDb, id: string): void {
   db.insert(directoryVendors)
-    .values({ id, name: "Vendor", listed: "draft", createdAt: NOW, updatedAt: NOW })
+    .values({
+      id,
+      name: "Vendor",
+      listed: "draft",
+      createdAt: instantOf(NOW),
+      updatedAt: instantOf(NOW),
+    })
     .run();
 }
 
@@ -48,9 +63,9 @@ function seedClaim(db: TestDb, id: string, expiresAt: Date, consumedAt: Date | n
       directoryVendorId: "dv_1",
       tokenHash: `hash-${id}`,
       email: "v@example.com",
-      createdAt: NOW,
-      expiresAt,
-      consumedAt,
+      createdAt: instantOf(NOW),
+      expiresAt: instantOf(expiresAt),
+      consumedAt: consumedAt && instantOf(consumedAt),
     })
     .run();
 }
@@ -75,7 +90,125 @@ function seedImport(
     .run();
 }
 
+describe("maintenanceSweeps.sweepDeclinedDietary", () => {
+  it("empties the dietary needs of every no, drops the records nothing is left under, and any host's record with no first one, and touches nothing else", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const layer = Layer.succeed(DbService, db);
+    const [seat] = db.select().from(guestEvents).all();
+    const at = instantOf(NOW);
+    const needs = { dietary: "No sesame", dietaryPresets: "halal,other" };
+    const guestRecord = { dietaryConsentAt: at, dietaryConsentVersion: GUEST_RSVP_CONSENT.version };
+    const hosts = {
+      hostAttestedAt: at,
+      hostAttestedVersion: ORGANISER_RSVP_ATTESTATION.version,
+      hostAttestedByOsnProfileId: "usr_host",
+    };
+    db.insert(rsvpQuestions)
+      .values({
+        id: "rq_song",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        eventId: seat!.eventId,
+        kind: "text",
+        scope: "person",
+        prompt: "?",
+        createdAt: at,
+        updatedAt: at,
+      })
+      .run();
+    const noHosts = {
+      hostAttestedAt: null,
+      hostAttestedVersion: null,
+      hostAttestedByOsnProfileId: null,
+    };
+    const noRecord = {
+      dietaryConsentAt: null,
+      dietaryConsentVersion: null,
+      dietaryAttestedByOsnProfileId: null,
+      ...noHosts,
+    };
+    const emptied = { dietary: "", dietaryPresets: "" };
+    const cases = [
+      [{ status: "declined", ...needs, ...guestRecord, ...hosts }, { ...emptied, ...noRecord }, 1],
+      [
+        { status: "declined", ...needs, ...guestRecord, recordedByOsnProfileId: "usr_host" },
+        { ...emptied, ...noRecord, consentSource: "organiser_attested" },
+        1,
+      ],
+      [{ status: "declined", dietaryPresets: "halal" }, emptied, 1],
+      [{ status: "declined", ...needs, ...guestRecord, song: true }, emptied, 1],
+      [
+        {
+          status: "declined",
+          dietaryConsentAt: at,
+          dietaryConsentVersion: GUEST_DIETARY_CONSENT.version,
+          ...hosts,
+          song: true,
+        },
+        {},
+        0,
+      ],
+      [{ status: "declined" }, {}, 0],
+      [{ status: "maybe", ...needs, ...guestRecord }, {}, 0],
+      [{ status: "attending", ...needs, ...guestRecord, ...hosts }, {}, 0],
+      [{ status: "maybe", ...guestRecord }, {}, 0],
+      [{ status: "attending", ...hosts }, noHosts, 0],
+      [{ status: "maybe", ...hosts }, noHosts, 0],
+      [{ status: "declined", ...hosts }, noHosts, 0],
+      [{ status: "attending", ...guestRecord, ...hosts }, {}, 0],
+    ] as const;
+    for (const [seeded, changes, cleared] of cases) {
+      const { song, ...reply } = { song: false, ...seeded };
+      db.delete(rsvpAnswers).run();
+      db.delete(rsvps).run();
+      db.insert(rsvps)
+        .values({
+          id: "r_1",
+          guestId: seat!.guestId,
+          eventId: seat!.eventId,
+          createdAt: at,
+          ...reply,
+        })
+        .run();
+      if (song) {
+        db.insert(rsvpAnswers)
+          .values({
+            questionId: "rq_song",
+            guestId: seat!.guestId,
+            eventId: seat!.eventId,
+            textValue: "Song",
+            answeredBy: "guest",
+            updatedAt: at,
+          })
+          .run();
+      }
+      const before = db.select().from(rsvps).get()!;
+      const sweep = () =>
+        Effect.runPromise(maintenanceSweeps.sweepDeclinedDietary().pipe(Effect.provide(layer)));
+      expect(await sweep()).toBe(cleared);
+      const after = { ...before, ...changes };
+      expect(db.select().from(rsvps).get()).toEqual(after);
+      expect(await sweep()).toBe(0);
+      expect(db.select().from(rsvps).get()).toEqual(after);
+      expect(db.select().from(rsvpAnswers).all()).toHaveLength(song ? 1 : 0);
+    }
+  });
+
+  it("fails with its own name when the database does", async () => {
+    const { db, layer } = makeDb();
+    failStatements(db, (sql) => sql.startsWith('update "rsvps"'));
+    const err = await Effect.runPromise(
+      maintenanceSweeps.sweepDeclinedDietary().pipe(Effect.flip, Effect.provide(layer)),
+    );
+    expect(err).toMatchObject({ _tag: "MaintenanceSweepError", op: "declined_dietary" });
+  });
+});
+
 describe("maintenanceSweeps.sweepExpiredVendorClaims", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
   it("deletes expired claims (consumed or not) and keeps live ones", async () => {
     const { db, layer } = makeDb();
     seedListing(db, "dv_1");
@@ -84,8 +217,9 @@ describe("maintenanceSweeps.sweepExpiredVendorClaims", () => {
     seedClaim(db, "vc_live", new Date(NOW.getTime() + 1000));
     seedClaim(db, "vc_live_consumed", new Date(NOW.getTime() + 1000), NOW);
 
+    setSystemTime(NOW);
     const deleted = await Effect.runPromise(
-      maintenanceSweeps.sweepExpiredVendorClaims(NOW).pipe(Effect.provide(layer)),
+      maintenanceSweeps.sweepExpiredVendorClaims().pipe(Effect.provide(layer)),
     );
     expect(deleted).toBe(2);
     const left = db
@@ -156,7 +290,9 @@ describe("maintenanceSweeps — error channel", () => {
   it("sweepExpiredVendorClaims fails with MaintenanceSweepError op=vendor_claims", async () => {
     const err = await Effect.runPromise(
       Effect.flip(
-        maintenanceSweeps.sweepExpiredVendorClaims(NOW).pipe(Effect.provide(throwingLayer)),
+        maintenanceSweeps
+          .sweepExpiredVendorClaims(instantOf(NOW))
+          .pipe(Effect.provide(throwingLayer)),
       ),
     );
     expect(err._tag).toBe("MaintenanceSweepError");

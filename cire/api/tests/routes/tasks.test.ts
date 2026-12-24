@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, events, guests, taskAssignees, tasks, weddingHosts } from "@cire/db";
+import { events as seedEvents } from "@cire/db/seed";
 import { createRateLimiter } from "@shared/rate-limit";
 import type { CloseTargets, HubNamespace } from "@shared/realtime/server";
 import { Temporal } from "@shared/temporal";
@@ -1188,7 +1189,16 @@ describe("task writes publish tasks-changed", () => {
     ],
     ["a cleared time", { runTime: null }],
     ["a link", { runTime: { kind: "offset", eventId: SEED_EVENT, offsetMinutes: -30 } }],
-    ["a clock time", { runTime: { kind: "clock", eventId: SEED_EVENT, at: "2026-10-31T09:30" } }],
+    [
+      "a clock time",
+      {
+        runTime: {
+          kind: "clock",
+          eventId: SEED_EVENT,
+          at: `${seedEvents.catholic.startAt.slice(0, 10)}T09:30`,
+        },
+      },
+    ],
   ])("after %s", async (_label, patch) => {
     const { app, publishes } = buildWithHub();
     const id = await newTask(app);

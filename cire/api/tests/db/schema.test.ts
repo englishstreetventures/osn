@@ -305,8 +305,8 @@ describe("guest_account_links schema", () => {
         weddingId: "wed_bootstrap",
         osnAccountId: "acc_1",
         osnProfileId: "usr_1",
-        linkedAt: now,
-        updatedAt: now,
+        linkedAt: instantOf(now),
+        updatedAt: instantOf(now),
         ...overrides,
       })
       .run();

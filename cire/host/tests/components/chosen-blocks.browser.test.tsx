@@ -74,7 +74,7 @@ async function measure(chosen: HTMLElement, idle: HTMLElement) {
   await settled(idle);
   return {
     corner: before.corner,
-    chosenEdge: style.borderTopColor === paint("color", "var(--gold)"),
+    chosenEdge: style.borderTopColor === paint("color", "var(--gold-mark)"),
     chosenRing: ringSpread(chosen),
     chosenGround: style.backgroundColor === paint("backgroundColor", "var(--bg)"),
     idleRing: before.ring,

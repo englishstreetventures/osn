@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 vi.mock("../../src/lib/vendors-store", () => ({
+  ensureVendors: vi.fn(() => Promise.resolve(true)),
   invalidateVendors: vi.fn(),
   upsertCachedVendor: vi.fn(),
 }));

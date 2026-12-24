@@ -138,6 +138,7 @@ osn/              # @osn/* — identity stack, the headless system
 musubi/           # @musubi/* — our implementation of OSN
   social/           # SolidJS app for identity + graph management (:1422; prod musubi.social)
   landing/          # Marketing site, Astro + Solid (:4324)
+  ai/               # The Musubi AI Worker — who pays for a model call, holds and charges (dev tier only, off)
 
 pulse/            # @pulse/* — events stack
   web/              # SolidJS client (browser SPA)
@@ -160,7 +161,7 @@ cire/             # @cire/* — wedding-invite stack
   ui/               # cire's house component layer, on top of @shared/ui
   invite-designs/   # The invite design catalogue
   envelope/         # The envelope catalogue: what guests open before the invite
-  dietary/          # The dietary-requirement vocabulary (API and UI)
+  dietary/          # The dietary-requirement vocabulary, and a vendor enquiry's details (API and UI)
   build-tools/      # Build code for the Astro apps: each build's CSP names its own API; the Chrome origin-trial tokens
 
 shared/           # @shared/* — cross-cutting utilities
@@ -180,6 +181,9 @@ shared/           # @shared/* — cross-cutting utilities
 tools/            # @tools/* — local-only developer tooling, never shipped
   e2e/              # The end-to-end suite (`bun run test:e2e`)
   lab/              # Component and three.js scratchpad (`bun run dev:lab`)
+  local-ai/         # The Musubi AI Worker in workerd, against a stand-in for Anthropic, for its tests
+  local-billing/    # Cire's billing Worker in workerd, on local Stripe
+  local-stripe/     # An in-process Stripe for the billing Worker
   metrics/          # Session-metrics dashboard over .claude/metrics
   oxlint/house/     # This repo's own lint rules (@tools/oxlint-house)
   pr-metrics/       # The session-performance cards

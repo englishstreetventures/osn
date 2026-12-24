@@ -4,7 +4,12 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, test } from "vitest";
 
-import { githubDiff, githubExpectations } from "../../src/secrets/compare";
+import {
+  githubDiff,
+  githubExpectations,
+  liveDiff,
+  liveExpectations,
+} from "../../src/secrets/compare";
 import {
   DEPLOY_ENVIRONMENT,
   NoWorkerOnTierError,
@@ -307,6 +312,47 @@ describe("secret inventory", () => {
       scriptName: "billing-api-cire-production",
       source: "worker",
     });
+  });
+
+  const AI_KEY = "MUSUBI_AI_ANTHROPIC_KEY";
+
+  test("the Musubi AI Worker may hold its Anthropic key on dev, needs none, and has no production Worker", () => {
+    const row = SECRET_INVENTORY.find((entry) => entry.worker === "musubi-ai");
+    expect(row?.sourceDir).toBe("musubi/ai/src");
+    expect(row?.tiers.dev).toMatchObject({
+      scriptName: "musubi-ai-dev",
+      secrets: [],
+      optional: [AI_KEY],
+    });
+    expect(row?.tiers.production).toEqual({
+      scriptName: null,
+      source: "worker",
+      secrets: [],
+      optional: [],
+      forbidden: [],
+    });
+  });
+
+  test.each(
+    rows.filter((row) => row.worker !== "musubi-ai").map((row) => [row.worker, row.tier, row]),
+  )("%s on %s must never hold the Anthropic key, and its code never reads it", (_, __, row) => {
+    expect(row.forbidden).toContain(AI_KEY);
+    expect([...row.secrets, ...row.optional]).not.toContain(AI_KEY);
+    expect(reads(row.sourceDir, AI_KEY)).toBe(false);
+  });
+
+  test.each([
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "ANTHROPIC_LOG",
+  ])("the Musubi AI Worker must never hold %s, which Anthropic's SDK reads by itself", (name) => {
+    const live = liveExpectations("dev").find((entry) => entry.worker === "musubi-ai");
+    if (live === undefined) throw new Error("musubi-ai has no dev expectation");
+    expect(tierSecrets("musubi-ai", "dev").forbidden).toContain(name);
+    expect(liveDiff(live, [name])).toMatchObject({ forbidden: [name] });
+    expect(liveDiff(live, [AI_KEY])).toMatchObject({ missing: [], unexpected: [], forbidden: [] });
+    expect(liveDiff(live, [])).toMatchObject({ missing: [], unexpected: [], forbidden: [] });
   });
 
   test("no name collides with what Alchemy or the deploy job sets", () => {

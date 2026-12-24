@@ -43,8 +43,12 @@ const NAMES_ANSWERS = [
     "consent to the dietary and access information, to your meal choice and",
   ],
   ["how to withdraw", "or by replying that you are not coming, while RSVPs are open, or by asking"],
-  ["after a no", "we delete your meal choice and your own answers for that event"],
-  ["after a maybe", "stop showing to your hosts, and your invitation still shows them"],
+  [
+    "after a no",
+    "we delete your dietary requirements, your meal choice and your own answers for that event",
+  ],
+  ["after a maybe", "stop showing to your hosts, though they can tell that some are kept"],
+  ["after a yes again", "They show to your hosts again if your reply becomes a yes"],
 ] as const;
 
 async function guestNoticeText(page: Page): Promise<string> {

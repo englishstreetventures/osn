@@ -67,6 +67,7 @@ import {
   LayoutGridCircles,
   List,
   MailCheck,
+  MessageCircleQuestionMark,
   PackageCheck,
   Palette,
   PencilLine,
@@ -76,12 +77,13 @@ import {
   UsersRound,
 } from "./icons";
 import InviteMessageLinks, { type InviteMessagePlace } from "./InviteMessageLinks";
-import ModuleSidebar from "./ModuleSidebar";
+import ModuleSidebar, { BESIDE_RAIL } from "./ModuleSidebar";
 import Overview from "./Overview";
 import PanelLoading from "./PanelLoading";
 import RemintPanel from "./RemintPanel";
 import RsvpView from "./RsvpView";
 import SettingsPanel from "./SettingsPanel";
+import { SHELL_PANEL } from "./shell-layout";
 import { ViewBarContext, type ViewBarContextValue, type ViewBarSlot } from "./ViewBar";
 import WeddingExport from "./WeddingExport";
 
@@ -89,6 +91,7 @@ const loadEventsEditor = () => import("./EventsEditor");
 const loadGuestsEditor = () => import("./GuestsEditor");
 const loadInviteBuilder = () => import("./InviteBuilder");
 
+const loadQuestions = () => import("./QuestionsView");
 const loadRegistry = () => import("./RegistryView");
 const loadRegistrySettings = () => import("./RegistrySettingsView");
 const loadVendors = () => import("./VendorsView");
@@ -102,6 +105,7 @@ const loadRunSheet = () => import("./RunSheetView");
 const EventsEditor = lazy(loadEventsEditor);
 const GuestsEditor = lazy(loadGuestsEditor);
 const InviteBuilder = lazy(loadInviteBuilder);
+const QuestionsView = lazy(loadQuestions);
 const RegistryView = lazy(loadRegistry);
 const RegistrySettingsView = lazy(loadRegistrySettings);
 const VendorsView = lazy(loadVendors);
@@ -119,6 +123,7 @@ interface PanelLoaders {
 const PANEL_LOADERS: PanelLoaders = {
   "events:edit": loadEventsEditor,
   "guests:edit": loadGuestsEditor,
+  "guests:questions": loadQuestions,
   "invite:template": loadInviteBuilder,
   "invite:style": loadInviteBuilder,
   "invite:content": loadInviteBuilder,
@@ -136,7 +141,8 @@ const PANEL_LOADERS: PanelLoaders = {
 /** The map's keys, for the drift guard in `ModuleShell.dom.test.tsx`. */
 export const PANEL_LOADER_KEYS = Object.keys(PANEL_LOADERS);
 
-function warmPanel(module: Module, sub: string): void {
+/** Fetch a panel's chunk before it is asked for. */
+export function warmPanel(module: Module, sub: string): void {
   void PANEL_LOADERS[`${module}:${sub}`]?.().catch(() => {});
 }
 
@@ -164,10 +170,11 @@ interface ModuleShellProps {
   onModule: (module: Module, sub?: string) => void;
   /** Report a sub-view switch up so the parent updates the hash. */
   onSub: (sub: string) => void;
-  /** The event the RSVP page shows, from the hash. Absent: its first event. */
-  rsvpEvent?: string;
-  /** Report the RSVP page's event switch up so the parent updates the hash. */
-  onRsvpEvent?: (eventId: string) => void;
+  /** The event the RSVPs or Questions page shows, from the hash. Absent: the
+   *  first event. */
+  pageEvent?: string;
+  /** Report either page's event switch up so the parent updates the hash. */
+  onPageEvent?: (eventId: string) => void;
   onWeddingUpdated?: (patch: { displayName: string; slug: string }) => void;
   /** An owner deleted the wedding from Settings (restorable until the ISO date). */
   onWeddingDeleted?: (restoreUntil: string) => void;
@@ -219,6 +226,7 @@ const MODULE_SUB_TABS: ModuleSubTabs = {
     { id: "list", label: "Households", icon: House },
     { id: "edit", label: "Edit", icon: PencilLine, edit: true },
     { id: "rsvps", label: "RSVPs", icon: MailCheck },
+    { id: "questions", label: "Questions", icon: MessageCircleQuestionMark },
   ],
   invite: [
     { id: "template", label: "Template", icon: Palette, edit: true },
@@ -602,7 +610,7 @@ export default function ModuleShell(props: ModuleShellProps) {
 
   return (
     <div ref={shellEl} class="@container/shell">
-      <div class="flex flex-col gap-5 pb-(--foot-h) @2xl/shell:flex-row @2xl/shell:gap-8 @2xl/shell:pb-0 @5xl/shell:gap-10">
+      <div class={BESIDE_RAIL}>
         <ModuleSidebar
           active={module()}
           weddingId={props.weddingId}
@@ -615,18 +623,13 @@ export default function ModuleShell(props: ModuleShellProps) {
           onSelect={props.onModule}
         />
 
-        <div ref={panelEl} class="@container/panel relative min-w-0 flex-1">
-          <header class="mb-4 flex flex-col gap-4">
-            <h2
-              ref={heading}
-              tabindex="-1"
-              class="font-display text-text text-ui-lg leading-ui-none font-light"
-            >
-              {moduleDef(module()).label}
-            </h2>
-
-            <hr class="gilt-rule opacity-60" />
-          </header>
+        <div
+          ref={panelEl}
+          class={`${SHELL_PANEL} has-[>h2:focus-visible]:outline-focus has-[>h2:focus-visible]:outline-2 has-[>h2:focus-visible]:outline-offset-2`}
+        >
+          <h2 ref={heading} tabindex="-1" class="sr-only">
+            {moduleDef(module()).label}
+          </h2>
 
           <div
             ref={sentinel}
@@ -719,6 +722,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                     weddingId={props.weddingId}
                     canEdit={props.canEdit}
                     canManage={props.canManage}
+                    vendorsOpen={!isModuleLocked("vendors", props.tier)}
                   />
                 </Show>
 
@@ -809,9 +813,21 @@ export default function ModuleShell(props: ModuleShellProps) {
                       canEdit={props.canEdit}
                       canManage={props.canManage}
                       weddingSlug={props.weddingSlug}
-                      event={props.rsvpEvent}
-                      onEvent={props.onRsvpEvent}
+                      event={props.pageEvent}
+                      onEvent={props.onPageEvent}
                     />
+                  </Show>
+                  <Show when={active() === "questions"}>
+                    <Loading fallback={<PanelLoading />}>
+                      <QuestionsView
+                        weddingId={props.weddingId}
+                        tier={props.tier}
+                        canEdit={props.canEdit}
+                        canManage={props.canManage}
+                        event={props.pageEvent}
+                        onEvent={props.onPageEvent}
+                      />
+                    </Loading>
                   </Show>
                 </Show>
 

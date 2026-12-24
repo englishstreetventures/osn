@@ -24,6 +24,7 @@ import {
   refusal,
   setTier,
 } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -57,7 +58,14 @@ beforeAll(async () => {
 function addListing(db: TestDb, id: string, over: Partial<typeof directoryVendors.$inferInsert>) {
   const now = new Date();
   db.insert(directoryVendors)
-    .values({ id, name: id, listed: "live", createdAt: now, updatedAt: now, ...over })
+    .values({
+      id,
+      name: id,
+      listed: "live",
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
+      ...over,
+    })
     .run();
   db.insert(directoryVendorCategories).values({ directoryVendorId: id, category: "venue" }).run();
 }

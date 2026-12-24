@@ -157,7 +157,7 @@ const Checkbox: Component<CheckboxProps> = (props) => {
       data-checked={flag(props.checked)}
       data-disabled={flag(props.disabled)}
       class={clsx(
-        "base:border-ui-choice-edge base:bg-ui-ground base:data-[checked]:bg-ui-accent base:data-[checked]:text-ui-on-accent base:data-[checked]:border-ui-accent base:grid base:size-4 base:shrink-0 base:place-items-center base:rounded-ui-sm base:border base:data-[disabled]:opacity-50",
+        "base:border-ui-choice-edge base:bg-ui-ground base:data-[checked]:bg-ui-accent base:data-[checked]:text-ui-on-accent base:data-[checked]:border-ui-accent-mark base:grid base:size-4 base:shrink-0 base:place-items-center base:rounded-ui-sm base:border base:data-[disabled]:opacity-50",
         DRAWN_FADE,
         DRAWN_HOVER,
         DRAWN_FOCUS,

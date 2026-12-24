@@ -11,12 +11,14 @@ import { weddingEditor } from "../middleware/wedding-editor";
 import { weddingMember } from "../middleware/wedding-member";
 import { weddingTier } from "../middleware/wedding-tier";
 import { runCire } from "../observability";
+import { AddVendorLineBody } from "../schemas/budget";
 import {
   CreateVendorBody,
   ReorderVendorsBody,
   SeedListingBody,
   UpdateVendorBody,
 } from "../schemas/vendors";
+import { budgetService } from "../services/budget";
 import { createDirectoryService } from "../services/directory";
 import { vendorsService } from "../services/vendors";
 
@@ -84,6 +86,7 @@ export const createVendorReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  *   POST   /vendors/reorder                      (weddingEditor) — reorder (BEFORE /:vendorId)
  *   PATCH  /vendors/:vendorId                    (weddingEditor) — update
  *   DELETE /vendors/:vendorId                    (weddingEditor) — remove
+ *   POST   /vendors/:vendorId/budget-lines       (weddingEditor) — a budget line for the vendor
  *   POST   /vendors/:vendorId/list-in-directory  (weddingEditor) — seed listing + claim invite
  *
  * A viewer gets 403 `read_only_role` on all writes. The service re-scopes every
@@ -188,6 +191,31 @@ export const createVendorWriteRoutes = (
             ),
           );
         })
+        .post(
+          "/vendors/:vendorId/budget-lines",
+          manualParse,
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return internalSync(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(AddVendorLineBody)(raw);
+                const line = yield* budgetService.addVendorLine({
+                  weddingId,
+                  vendorId: params.vendorId,
+                  name: body.name,
+                });
+                set.status = line.created ? 201 : 200;
+                return line;
+              }).pipe(
+                Effect.provideService(DbService, db),
+                Effect.catchTag("SchemaError", () => badRequest(set)),
+                Effect.catchTag("VendorNotInWedding", () => vendorNotFound(set)),
+                Effect.catchDefect(() => internal(set)),
+              ),
+            );
+          },
+        )
         .post(
           "/vendors/:vendorId/list-in-directory",
           manualParse,

@@ -9,6 +9,7 @@ import {
 } from "@shared/db-utils/deletion-records";
 import { memoryDeletionRecordBucket } from "@shared/db-utils/deletion-replay";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { and, eq, ne } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -18,6 +19,7 @@ import type { TestDb } from "../../src/db/setup";
 import { setExecutionCtx } from "../../src/lib/execution-ctx";
 import { beforeStatement, failStatements, jsonBody, TEST_CF_IP } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -536,8 +538,8 @@ describe("a household's new code beside what else changes the household", () => 
           id: "ses_kept",
           familyId: id,
           token: "kept",
-          expiresAt: new Date(now.getTime() + 60_000),
-          createdAt: now,
+          expiresAt: Temporal.Instant.fromEpochMilliseconds(now.getTime() + 60_000),
+          createdAt: instantOf(now),
         })
         .run();
       beforeStatement(db, /^update "families"/i, () => meanwhile(db, id));

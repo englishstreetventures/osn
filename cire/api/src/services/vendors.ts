@@ -1,4 +1,5 @@
 import { vendors, type VendorStatus } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
@@ -61,8 +62,8 @@ interface VendorRow {
   notes: string | null;
   quotedMinor: number | null;
   sortOrder: number;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: Temporal.Instant;
+  updatedAt: Temporal.Instant;
 }
 
 const toDto = (r: VendorRow): VendorDto => ({
@@ -78,8 +79,8 @@ const toDto = (r: VendorRow): VendorDto => ({
   notes: r.notes,
   quotedMinor: r.quotedMinor,
   sortOrder: r.sortOrder,
-  createdAt: r.createdAt.getTime(),
-  updatedAt: r.updatedAt.getTime(),
+  createdAt: r.createdAt.epochMilliseconds,
+  updatedAt: r.updatedAt.epochMilliseconds,
 });
 
 export const vendorsService = {
@@ -113,7 +114,7 @@ export const vendorsService = {
       );
       const maxSort = top?.sortOrder ?? -1;
       const id = `ven_${crypto.randomUUID()}`;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const row: VendorRow = {
         id,
         weddingId: input.weddingId,
@@ -143,7 +144,7 @@ export const vendorsService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
-      const set: Partial<VendorRow> = { updatedAt: new Date() };
+      const set: Partial<VendorRow> = { updatedAt: Temporal.Now.instant() };
       if (patch.name !== undefined) set.name = patch.name;
       if (patch.category !== undefined) set.category = patch.category;
       if (patch.status !== undefined) set.status = patch.status;

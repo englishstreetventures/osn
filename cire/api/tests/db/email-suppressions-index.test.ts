@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -77,7 +78,11 @@ describe("a seat's suppression rows are reached by its address, not by reading t
     await run(db, claimService.getAllGuests(W));
     await run(
       db,
-      planGuestMail({ weddingId: W, kind: "save_the_date", households: "all" }, new Date(0), true),
+      planGuestMail(
+        { weddingId: W, kind: "save_the_date", households: "all" },
+        Temporal.Instant.fromEpochMilliseconds(0),
+        true,
+      ),
     );
     await run(db, guestEmailService.memberMail("family", "guest"));
     await run(db, holdsOwnOptOut({ weddingId: W, emailHash: HASH, guestId: "guest" }));

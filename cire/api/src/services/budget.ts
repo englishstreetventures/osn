@@ -6,19 +6,28 @@ import {
   guests,
   payments,
   rsvps,
+  vendors,
   weddings,
 } from "@cire/db";
 import { toEpochSeconds } from "@cire/db/instant";
 import { Temporal } from "@shared/temporal";
-import { and, asc, desc, eq, exists, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, isNull, ne, notExists, or, sql } from "drizzle-orm";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
-import { type Db, DbService, bound, commitGroupedBatches, dbQuery } from "../db";
+import {
+  type Db,
+  DbService,
+  bound,
+  commitBatchResults,
+  commitGroupedBatches,
+  dbQuery,
+} from "../db";
 import { displayRank } from "../lib/display-rank";
 import { isRsvpClosed } from "../lib/rsvp-deadline";
-import { SERVICE_CATEGORY_KEYS } from "../lib/service-categories";
+import { isServiceCategory, SERVICE_CATEGORY_KEYS } from "../lib/service-categories";
 import type { ServiceCategory } from "../lib/service-categories";
+import { VendorNotInWedding } from "./vendors";
 
 /** No item with this id under this wedding (missing or another wedding's). 404-class. */
 export class BudgetItemNotInWedding extends Data.TaggedError("BudgetItemNotInWedding") {}
@@ -26,6 +35,8 @@ export class BudgetItemNotInWedding extends Data.TaggedError("BudgetItemNotInWed
 export class PaymentNotInItem extends Data.TaggedError("PaymentNotInItem") {}
 /** A per-head line names an event that is not one of this wedding's. 400-class. */
 export class EventNotInWedding extends Data.TaggedError("EventNotInWedding") {}
+/** The line is linked to a vendor the caller did not know of. 409-class. */
+export class LineHasAnotherVendor extends Data.TaggedError("LineHasAnotherVendor") {}
 
 /** Guests at a per-head line's events. */
 interface Headcount {
@@ -58,7 +69,16 @@ export interface BudgetItemDto {
   eventIds: string[] | null;
   /** Guests at the line's events. `null` on a fixed line. */
   headcount: Headcount | null;
+  /** The wedding's vendor the line is with, or `null`. */
+  vendorId: string | null;
 }
+
+/**
+ * What a write to a line's link answers with: the line's own columns. The
+ * events and headcount of a per-head line are read from elsewhere, and a link
+ * changes neither.
+ */
+type LinkedLineDto = Omit<BudgetItemDto, "eventIds" | "headcount">;
 
 /** One of the wedding's events, as the per-head event picker lists it. */
 interface BudgetEventDto {
@@ -92,6 +112,8 @@ interface BudgetRollup {
 interface BudgetExportSnapshot {
   /** Lines in the portal's order: category, then `sortOrder`. */
   items: BudgetItemDto[];
+  /** The name of each linked line's vendor, by line id. */
+  vendorNames: ReadonlyMap<string, string>;
   /** Payments in the order of their lines, then oldest first. */
   payments: PaymentDto[];
   currency: string;
@@ -108,6 +130,9 @@ export interface BudgetSnapshot {
   events: BudgetEventDto[];
   /** The RSVP deadline has passed, so a per-head line prices confirmed guests. */
   rsvpsClosed: boolean;
+  /** Always `true`: this API links lines to vendors. The portal can be served
+   *  before the API it was built with, and offers no link without this. */
+  vendorLinks: true;
 }
 
 /** A per-head line's settings on a write. `eventIds` absent keeps the line's
@@ -161,6 +186,22 @@ interface ItemRow {
   sortOrder: number;
   createdAt: Temporal.Instant;
   updatedAt: Temporal.Instant;
+  vendorId: string | null;
+}
+
+interface AddVendorLineInput {
+  weddingId: string;
+  vendorId: string;
+  /** A further line, under a name of its own. Absent: the vendor's first line. */
+  name?: string;
+  /** The first line's quote, `null` for none. Absent: the vendor's own. */
+  quotedMinor?: number | null;
+}
+
+/** A line for a vendor, and whether this call made it. */
+export interface VendorLine {
+  item: BudgetItemDto;
+  created: boolean;
 }
 
 interface PerHeadFields {
@@ -180,7 +221,7 @@ interface PaymentRow {
   createdAt: Temporal.Instant;
 }
 
-const toItemDto = (r: ItemRow, perHead: PerHeadFields): BudgetItemDto => ({
+const toLinkedLineDto = (r: ItemRow): LinkedLineDto => ({
   id: r.id,
   weddingId: r.weddingId,
   category: r.category,
@@ -193,6 +234,11 @@ const toItemDto = (r: ItemRow, perHead: PerHeadFields): BudgetItemDto => ({
   createdAt: r.createdAt.epochMilliseconds,
   updatedAt: r.updatedAt.epochMilliseconds,
   unitPriceMinor: r.unitPriceMinor,
+  vendorId: r.vendorId,
+});
+
+const toItemDto = (r: ItemRow, perHead: PerHeadFields): BudgetItemDto => ({
+  ...toLinkedLineDto(r),
   eventIds: perHead.eventIds,
   headcount: perHead.headcount,
 });
@@ -406,6 +452,47 @@ const itemInWedding = (db: Db, weddingId: string, itemId: string) =>
       .where(and(eq(budgetItems.id, itemId), eq(budgetItems.weddingId, weddingId))),
   );
 
+const vendorInWedding = (db: Db, weddingId: string, vendorId: string) =>
+  exists(
+    db
+      .select({ one: sql`1` })
+      .from(vendors)
+      .where(and(eq(vendors.id, vendorId), eq(vendors.weddingId, weddingId))),
+  );
+
+const linesWith = (db: Db, weddingId: string, vendorId: string) =>
+  db
+    .select()
+    .from(budgetItems)
+    .where(and(eq(budgetItems.vendorId, vendorId), eq(budgetItems.weddingId, weddingId)));
+
+const endOfCategory = (db: Db, weddingId: string, category: ServiceCategory) =>
+  sql<number>`${db
+    .select({ next: sql`coalesce(max(${budgetItems.sortOrder}), -1) + 1` })
+    .from(budgetItems)
+    .where(and(eq(budgetItems.weddingId, weddingId), eq(budgetItems.category, category)))}`.as(
+    "next_sort_order",
+  );
+
+function nextSortOrder(
+  weddingId: string,
+  category: ServiceCategory,
+): Effect.Effect<number, never, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    const [top] = yield* dbQuery(() =>
+      db
+        .select({ sortOrder: budgetItems.sortOrder })
+        .from(budgetItems)
+        .where(and(eq(budgetItems.weddingId, weddingId), eq(budgetItems.category, category)))
+        .orderBy(desc(budgetItems.sortOrder))
+        .limit(1)
+        .all(),
+    );
+    return (top?.sortOrder ?? -1) + 1;
+  });
+}
+
 function requireItem(
   weddingId: string,
   itemId: string,
@@ -485,6 +572,7 @@ export const budgetService = {
         currency: wedding?.currency ?? "AUD",
         events: weddingEvents,
         rsvpsClosed,
+        vendorLinks: true as const,
       };
     }).pipe(Effect.withSpan("cire.budget.get"));
   },
@@ -514,8 +602,15 @@ export const budgetService = {
         [
           dbQuery(() =>
             db
-              .select()
+              .select({ item: budgetItems, vendorName: vendors.name })
               .from(budgetItems)
+              .leftJoin(
+                vendors,
+                and(
+                  eq(budgetItems.vendorId, vendors.id),
+                  eq(vendors.weddingId, budgetItems.weddingId),
+                ),
+              )
               .where(eq(budgetItems.weddingId, weddingId))
               .orderBy(...lineOrder)
               .limit(limit)
@@ -544,13 +639,18 @@ export const budgetService = {
         ],
         { concurrency: 4 },
       );
-      const rows = itemRows as ItemRow[];
+      const rows = itemRows.map((r) => r.item as ItemRow);
       const invitations = rows.some((r) => r.unitPriceMinor !== null)
         ? yield* loadInvitations(weddingId)
         : [];
       const weddingEventIds = new Set(weddingEvents.map((e) => e.id));
       return {
         items: rows.map((r) => toItemDto(r, perHeadFields(r, weddingEventIds, invitations))),
+        vendorNames: new Map(
+          itemRows.flatMap((r) =>
+            r.vendorName === null ? [] : [[r.item.id, r.vendorName] as const],
+          ),
+        ),
         payments: (paymentRows as PaymentRow[]).map(toPaymentDto),
         currency: wedding?.currency ?? "AUD",
         rsvpsClosed: isRsvpClosed(
@@ -569,22 +669,9 @@ export const budgetService = {
       const db = yield* DbService;
       const perHead = input.perHead ?? null;
       const eventIds = perHead?.eventIds ?? null;
-      const [top, weddingEvents] = yield* Effect.all(
+      const [sortOrder, weddingEvents] = yield* Effect.all(
         [
-          dbQuery(() =>
-            db
-              .select({ sortOrder: budgetItems.sortOrder })
-              .from(budgetItems)
-              .where(
-                and(
-                  eq(budgetItems.weddingId, input.weddingId),
-                  eq(budgetItems.category, input.category),
-                ),
-              )
-              .orderBy(desc(budgetItems.sortOrder))
-              .limit(1)
-              .all(),
-          ),
+          nextSortOrder(input.weddingId, input.category),
           perHead === null ? Effect.succeed(null) : loadEvents(input.weddingId),
         ],
         { concurrency: 2 },
@@ -592,7 +679,6 @@ export const budgetService = {
       if (weddingEvents !== null && eventIds !== null) {
         yield* requirePickedEvents(weddingEvents, eventIds);
       }
-      const maxSort = top[0]?.sortOrder ?? -1;
       const id = `bit_${crypto.randomUUID()}`;
       const now = Temporal.Now.instant();
       const row: ItemRow = {
@@ -606,9 +692,10 @@ export const budgetService = {
         unitPriceMinor: perHead?.unitPriceMinor ?? null,
         perHeadEventIds: eventIds === null ? null : JSON.stringify(uniqueIds(eventIds)),
         notes: input.notes,
-        sortOrder: maxSort + 1,
+        sortOrder,
         createdAt: now,
         updatedAt: now,
+        vendorId: null,
       };
       if (weddingEvents === null) {
         yield* dbQuery(() => db.insert(budgetItems).values(row).run());
@@ -620,6 +707,139 @@ export const budgetService = {
       );
       return describePerHead(row, weddingEvents, invitations);
     }).pipe(Effect.withSpan("cire.budget.createItem"));
+  },
+
+  /**
+   * A line for one of the wedding's vendors. Without a `name` it is the
+   * vendor's first line, under their name and at a quote, and it is made only
+   * while they have none: asked again, by a second press or a co-host at the
+   * same moment, it answers the oldest line there is and writes nothing. With a
+   * `name` it is a further line and always made, with no quote, since the
+   * vendor's one quote is already on their first.
+   */
+  addVendorLine(
+    input: AddVendorLineInput,
+  ): Effect.Effect<VendorLine, VendorNotInWedding, DbService> {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const { weddingId, vendorId } = input;
+      const [vendor] = yield* dbQuery(() =>
+        db
+          .select({
+            name: vendors.name,
+            category: vendors.category,
+            quotedMinor: vendors.quotedMinor,
+          })
+          .from(vendors)
+          .where(and(eq(vendors.id, vendorId), eq(vendors.weddingId, weddingId)))
+          .all(),
+      );
+      if (!vendor) return yield* Effect.fail(new VendorNotInWedding());
+
+      const category = isServiceCategory(vendor.category) ? vendor.category : "other";
+      const first = input.name === undefined;
+      const quotedMinor = input.quotedMinor === undefined ? vendor.quotedMinor : input.quotedMinor;
+      const now = Temporal.Now.instant();
+      const insert = db
+        .insert(budgetItems)
+        .select(
+          db
+            .select({
+              id: bound(`bit_${crypto.randomUUID()}`, budgetItems.id),
+              weddingId: bound(weddingId, budgetItems.weddingId),
+              category: bound(category, budgetItems.category),
+              name: bound(input.name ?? vendor.name, budgetItems.name),
+              estimateMinor: bound(null, budgetItems.estimateMinor),
+              quotedMinor: bound(first ? quotedMinor : null, budgetItems.quotedMinor),
+              actualMinor: bound(null, budgetItems.actualMinor),
+              unitPriceMinor: bound(null, budgetItems.unitPriceMinor),
+              perHeadEventIds: bound(null, budgetItems.perHeadEventIds),
+              notes: bound(null, budgetItems.notes),
+              sortOrder: endOfCategory(db, weddingId, category),
+              createdAt: bound(now, budgetItems.createdAt),
+              updatedAt: bound(now, budgetItems.updatedAt),
+              vendorId: bound(vendorId, budgetItems.vendorId),
+            })
+            .from(sql`(select 1)`)
+            .where(
+              and(
+                vendorInWedding(db, weddingId, vendorId),
+                first ? notExists(linesWith(db, weddingId, vendorId)) : undefined,
+              ),
+            ),
+        )
+        .returning();
+      const oldest = linesWith(db, weddingId, vendorId)
+        .orderBy(asc(budgetItems.createdAt), asc(budgetItems.id))
+        .limit(1);
+      const [written, held] = (yield* dbQuery(() => commitBatchResults(db, [insert, oldest]))) as [
+        ItemRow[],
+        ItemRow[],
+      ];
+      const [made] = written;
+      if (made) return { item: toItemDto(made, FIXED_LINE), created: true };
+      const [line] = held;
+      if (!line || !first) return yield* Effect.fail(new VendorNotInWedding());
+      return { item: yield* describeItem(weddingId, line), created: false };
+    }).pipe(Effect.withSpan("cire.budget.addVendorLine"));
+  },
+
+  /**
+   * Link a line to one of the wedding's vendors, or with `null` to nobody.
+   * `from` is the link the caller saw. A line that has since gone to a third
+   * vendor is left as it is; one linked to nobody, or already as asked, is
+   * taken, so asking twice is the same as asking once. No figure changes.
+   */
+  linkVendor(input: {
+    weddingId: string;
+    itemId: string;
+    vendorId: string | null;
+    from: string | null;
+  }): Effect.Effect<
+    LinkedLineDto,
+    BudgetItemNotInWedding | VendorNotInWedding | LineHasAnotherVendor,
+    DbService
+  > {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const { weddingId, itemId, vendorId, from } = input;
+      const [updated] = yield* dbQuery(() =>
+        db
+          .update(budgetItems)
+          .set({ vendorId, updatedAt: Temporal.Now.instant() })
+          .where(
+            and(
+              eq(budgetItems.id, itemId),
+              eq(budgetItems.weddingId, weddingId),
+              or(
+                isNull(budgetItems.vendorId),
+                vendorId === null ? undefined : eq(budgetItems.vendorId, vendorId),
+                from === null ? undefined : eq(budgetItems.vendorId, from),
+              ),
+              vendorId === null ? undefined : vendorInWedding(db, weddingId, vendorId),
+            ),
+          )
+          .returning()
+          .all(),
+      );
+      if (updated) return toLinkedLineDto(updated as ItemRow);
+
+      const [seen] = yield* dbQuery(() =>
+        db
+          .select({
+            line: sql<number>`${itemInWedding(db, weddingId, itemId)}`,
+            vendor:
+              vendorId === null
+                ? sql<number>`1`
+                : sql<number>`${vendorInWedding(db, weddingId, vendorId)}`,
+          })
+          .from(sql`(select 1)`)
+          .all(),
+      );
+      if (!seen?.line) return yield* Effect.fail(new BudgetItemNotInWedding());
+      if (!seen.vendor) return yield* Effect.fail(new VendorNotInWedding());
+      return yield* Effect.fail(new LineHasAnotherVendor());
+    }).pipe(Effect.withSpan("cire.budget.linkVendor"));
   },
 
   updateItem(input: {

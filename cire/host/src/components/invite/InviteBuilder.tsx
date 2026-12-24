@@ -13,7 +13,6 @@ import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Disclosure from "@cire/ui/disclosure";
 import { GLASS_FILL } from "@cire/ui/lib/glass";
-import Loading from "@cire/ui/loading";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
@@ -53,6 +52,7 @@ import { haptic } from "../../lib/touch-feedback";
 import { registerUnsavedGuard } from "../../lib/unsaved-guard";
 import { ChevronDown } from "../icons";
 import PaletteField, { resolvedSeeds } from "../PaletteField";
+import PanelLoading from "../PanelLoading";
 import { createCompact, useViewBar, ViewBar } from "../ViewBar";
 import EnvelopePicker from "./EnvelopePicker";
 import FaqEditor from "./FaqEditor";
@@ -833,7 +833,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
         when={data()}
         fallback={
           <Show when={!loadFailed()}>
-            <Loading label="Loading invite…" />
+            <PanelLoading says="Loading invite…" />
           </Show>
         }
       >

@@ -781,8 +781,8 @@ describe("claim payload account-link state", () => {
           weddingId: family!.weddingId,
           osnAccountId: "acc_secret",
           osnProfileId: "usr_bo",
-          linkedAt: now,
-          updatedAt: now,
+          linkedAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
       return bo!.id;
@@ -978,6 +978,10 @@ describe("plus-ones in the claim payload and the organiser guest read", () => {
     expect(current(cleo.id, second)).toBe(false);
     expect(current(samId, first)).toBe(true);
     expect(current(samId, second)).toBe(false);
+
+    db.update(rsvps).set({ hostAttestedVersion: ORGANISER_RSVP_ATTESTATION.version }).run();
+    const beside = await run(claimService.lookup("TESTTWO-OAK-BB22"));
+    expect(beside.rsvps.filter((r) => r.consentCurrent)).toEqual([]);
   });
 
   it("carries both fields on every organiser guest row", async () => {
@@ -1022,14 +1026,18 @@ describe("householdReplied in the claim payload", () => {
         consentSource: "organiser_attested",
         recordedByOsnProfileId: "osn-profile-host",
       });
-    const statusOnly = (guestId: string, eventId: string) =>
+    const statusOnly = (
+      guestId: string,
+      eventId: string,
+      status: RsvpInput["status"] = "declined",
+    ) =>
       run(
         rsvpService.recordStatus({
           weddingId: BOOTSTRAP_WEDDING_ID,
           familyId: bo.familyId,
           guestId,
           eventId,
-          status: "declined",
+          status,
           recordedByOsnProfileId: "osn-profile-host",
           plusOne: false,
         }),
@@ -1065,7 +1073,7 @@ describe("householdReplied in the claim payload", () => {
   it("keeps counting a household reply whose status a host changed, while it holds the household's dietary answer", async () => {
     const { bo, first, lookup, reply, statusOnly } = setUp();
     await reply(bo.id, first, { dietaryPresets: ["nuts"], dietaryConsent: true });
-    await statusOnly(bo.id, first);
+    await statusOnly(bo.id, first, "maybe");
     expect((await lookup()).householdReplied).toBe(true);
   });
 

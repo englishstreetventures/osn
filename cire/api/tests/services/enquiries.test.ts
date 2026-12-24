@@ -9,6 +9,7 @@ import {
   weddings,
 } from "@cire/db";
 import type { SendEmailInput } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Cause, Effect, Exit, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
@@ -46,6 +47,7 @@ import { type ZapChatClient, ZapChatRejected } from "../../src/services/zap-brid
 import { beforeStatement, recordStatements } from "../test-helpers";
 import { type BillingBindingCall, fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -66,8 +68,8 @@ function db0(): TestDb {
       phone: "0400000001",
       claimedByProfileId: VENDOR_PROFILE_ID,
       leadForwardEmail: null,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   db.insert(directoryVendors)
@@ -78,8 +80,8 @@ function db0(): TestDb {
       phone: "0400000002",
       claimedByProfileId: null,
       leadForwardEmail: "leads@wildflower.test",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   return db;
@@ -214,8 +216,8 @@ function seedCoupleEnquiry(db: TestDb, id: string, lastMessageAt: Date): void {
       directoryVendorId: `dv_${id}`,
       name: `Vendor ${id}`,
       category: "florist",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   db.insert(vendorEnquiries)
@@ -226,9 +228,9 @@ function seedCoupleEnquiry(db: TestDb, id: string, lastMessageAt: Date): void {
       vendorId,
       status: "open",
       createdBy: ORGANISER_PROFILE_ID,
-      lastMessageAt,
-      createdAt: now,
-      updatedAt: now,
+      lastMessageAt: instantOf(lastMessageAt),
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
 }
@@ -240,7 +242,13 @@ function inboxDb(): TestDb {
 function seedListing(db: TestDb, id: string, ownerOrgId: string): void {
   const now = new Date();
   db.insert(directoryVendors)
-    .values({ id, ownerOrgId, name: `Listing ${id}`, createdAt: now, updatedAt: now })
+    .values({
+      id,
+      ownerOrgId,
+      name: `Listing ${id}`,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
+    })
     .run();
 }
 
@@ -260,8 +268,8 @@ function seedVendorEnquiry(
       directoryVendorId: e.listing,
       name: `CRM ${e.wedding}`,
       category: "photography",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   db.insert(vendorEnquiries)
@@ -272,9 +280,9 @@ function seedVendorEnquiry(
       vendorId,
       status: "open",
       createdBy: ORGANISER_PROFILE_ID,
-      lastMessageAt: at(e.s),
-      createdAt: now,
-      updatedAt: now,
+      lastMessageAt: instantOf(at(e.s)),
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
 }
@@ -764,22 +772,41 @@ describe("enquiryService.addToBudget", () => {
     );
     const enq = readEnquiry(db, opened.value.id);
 
-    const res = await run(
-      db,
-      svc.addToBudget({ enquiry: enq, vendorName: "Bloom & Co", category: "florals" }),
-    );
+    db.update(vendors)
+      .set({ name: "Bloom & Co", category: "florals", quotedMinor: 999 })
+      .where(eq(vendors.id, enq.vendorId))
+      .run();
+
+    const res = await run(db, svc.addToBudget({ enquiry: enq }));
     if (!Exit.isSuccess(res)) throw new Error("addToBudget failed");
 
-    const item = db
-      .select()
-      .from(budgetItems)
-      .where(eq(budgetItems.id, res.value.budgetItemId))
-      .get();
+    expect(res.value.created).toBe(true);
+    const item = db.select().from(budgetItems).where(eq(budgetItems.id, res.value.item.id)).get();
     expect(item).toBeTruthy();
     expect(item!.name).toBe("Bloom & Co");
     expect(item!.category).toBe("florals");
     expect(item!.quotedMinor).toBe(250000);
     expect(item!.estimateMinor).toBeNull();
+    expect(item!.vendorId).toBe(enq.vendorId);
+  });
+
+  it("makes a line with no quote from an enquiry with none, whatever the vendor's own is", async () => {
+    const db = db0();
+    const svc = createEnquiryService({
+      zap: fakeZap().client,
+      sendEmail: fakeEmail().sendEmail,
+      threadBaseUrl: THREAD_BASE,
+    });
+    const opened = await run(db, svc.open(openInput()));
+    if (!Exit.isSuccess(opened)) throw new Error("open failed");
+    const enq = readEnquiry(db, opened.value.id);
+    db.update(vendors).set({ quotedMinor: 999 }).where(eq(vendors.id, enq.vendorId)).run();
+
+    const res = await run(db, svc.addToBudget({ enquiry: enq }));
+    if (!Exit.isSuccess(res)) throw new Error("addToBudget failed");
+
+    expect(enq.quotedMinor).toBeNull();
+    expect(res.value.item).toMatchObject({ vendorId: enq.vendorId, quotedMinor: null });
   });
 });
 
@@ -817,7 +844,13 @@ describe("flushBufferedEnquiry", () => {
       db,
       flushBufferedEnquiry(
         zap.client,
-        { id: "enq_x", createdBy: "usr_x", pendingBody: null, handoffChatId: null },
+        {
+          id: "enq_x",
+          createdBy: "usr_x",
+          pendingBody: null,
+          handoffChatId: null,
+          handoffUntil: null,
+        },
         VENDOR_PROFILE_ID,
       ),
     );
@@ -901,6 +934,45 @@ describe("flushBufferedEnquiry", () => {
     await run(db, flushBufferedEnquiry(flaky, readEnquiry(db, opened.value.id), VENDOR_PROFILE_ID));
     expect(readEnquiry(db, opened.value.id).handoffChatId).toBe("chat_kept");
   });
+
+  it.each([
+    { fails: "a transient failure", error: () => new Error("connection reset") },
+    { fails: "a refused chat", error: () => new ZapChatRejected(404, "gone") },
+  ])(
+    "leaves the claim and chat of the writer that took over when $fails comes after its own claim ran out",
+    async ({ error }) => {
+      const db = db0();
+      const zap = fakeZap();
+      const svc = createEnquiryService({
+        zap: zap.client,
+        sendEmail: fakeEmail().sendEmail,
+        threadBaseUrl: THREAD_BASE,
+      });
+      const opened = await run(db, svc.open(openInput({ directoryVendorId: UNCLAIMED_VENDOR_ID })));
+      if (!Exit.isSuccess(opened)) throw new Error("open failed");
+      const id = opened.value.id;
+      const claimedUntil = (until: Temporal.Instant, handoffChatId: string | null) =>
+        db
+          .update(vendorEnquiries)
+          .set({ handoffUntil: until, handoffChatId })
+          .where(eq(vendorEnquiries.id, id))
+          .run();
+      claimedUntil(instantOf(at(1_000)), null);
+      const late: ZapChatClient = {
+        ...zap.client,
+        sendC2bMessage: async () => {
+          claimedUntil(instantOf(at(2_000)), "chat_second");
+          throw error();
+        },
+      };
+
+      const res = await run(db, flushBufferedEnquiry(late, readEnquiry(db, id), VENDOR_PROFILE_ID));
+      expect(Exit.isSuccess(res) && res.value).toBe(false);
+      const after = readEnquiry(db, id);
+      expect(after.handoffChatId).toBe("chat_second");
+      expect(after.handoffUntil).toEqual(instantOf(at(2_000)));
+    },
+  );
 
   it("does not re-send when a delivered send is followed by a failure", async () => {
     const db = db0();
@@ -1269,7 +1341,7 @@ function ownedListing(
   };
   const now = new Date();
   db.insert(directoryVendors)
-    .values({ ...row, createdAt: now, updatedAt: now })
+    .values({ ...row, createdAt: instantOf(now), updatedAt: instantOf(now) })
     .run();
   return row;
 }
@@ -1343,6 +1415,7 @@ describe("enquiryService.open: the vendor gate", () => {
   });
 
   it("emails the whole enquiry to an organisation without vendor_pro, replying to the couple, with no Zap call", async () => {
+    const began = Math.floor(Date.now() / 1000) * 1000;
     const db = db0();
     const listing = ownedListing(db, "dv_owned");
     const { svc, zap, email, lookup } = routedService({ answers: ["no"] });
@@ -1364,7 +1437,8 @@ describe("enquiryService.open: the vendor gate", () => {
       emailAttempts: 1,
       emailFailedAt: null,
     });
-    expect(row!.emailedAt).not.toBeNull();
+    expect(row!.emailedAt!.epochMilliseconds).toBeGreaterThanOrEqual(began);
+    expect(row!.emailedAt!.epochMilliseconds).toBeLessThanOrEqual(Date.now());
     expect(email.sent).toEqual([
       {
         template: "enquiry-new",
@@ -1399,7 +1473,7 @@ describe("enquiryService.open: the vendor gate", () => {
       emailAttempts: 1,
       emailedAt: null,
     });
-    expect(row!.emailDueAt!.getTime()).toBeGreaterThanOrEqual(before + 15 * 60 * 1000);
+    expect(row!.emailDueAt!.epochMilliseconds).toBeGreaterThanOrEqual(before + 15 * 60 * 1000);
     expect(zap.provisionCalls).toEqual([]);
   });
 
@@ -1610,12 +1684,12 @@ describe("enquiryService.open: two opens of one listing at once", () => {
           zapChatId: null,
           pendingBody: "Are you free on our date?",
           routing,
-          emailDueAt: routing === "email" ? new Date(now.getTime() + 15 * 60 * 1000) : null,
+          emailDueAt: routing === "email" ? instantOf(now).add({ minutes: 15 }) : null,
           status: "open",
           createdBy: ORGANISER_PROFILE_ID,
-          lastMessageAt: now,
-          createdAt: now,
-          updatedAt: now,
+          lastMessageAt: instantOf(now),
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
     });
@@ -1797,10 +1871,40 @@ describe("enquiryService.open: an email enquiry opened again", () => {
     expect(await routedAs("thread", "reopen")).toBe(threads);
   });
 
+  it("posts nothing when a sweep claims the owed email while billing is being asked", async () => {
+    const { db, listing } = await emailEnquiry(VENDOR_PROFILE_ID, true);
+    db.update(vendorEnquiries)
+      .set({ emailDueAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60_000) })
+      .run();
+    const zap = fakeZap();
+    let claimed: ReturnType<typeof enquiryRows> = [];
+    const billing = fakeBillingBinding({
+      check: async () => {
+        db.update(vendorEnquiries)
+          .set({ emailDueAt: Temporal.Instant.fromEpochMilliseconds(Date.now() + 15 * 60_000) })
+          .run();
+        claimed = enquiryRows(db);
+        return { ok: true, allowed: true, reason: "subscription", status: "active", until: null };
+      },
+    });
+    const svc = createEnquiryService({
+      zap: zap.client,
+      sendEmail: fakeEmail().sendEmail,
+      threadBaseUrl: THREAD_BASE,
+      gate: { billing: createBillingClient(billing.binding, BILLING_ISSUER), enforced: true },
+      organiserEmail: fakeLookup().lookup,
+    });
+    await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(claimed).toHaveLength(1);
+    expect(enquiryRows(db)).toEqual(claimed);
+    expect(zap.provisionCalls).toEqual([]);
+    expect(zap.sendCalls).toEqual([]);
+  });
+
   it("opens its thread for an email still owed once its due time has passed, posts the message once, and owes nothing", async () => {
     const { db, listing } = await emailEnquiry(VENDOR_PROFILE_ID, true);
     db.update(vendorEnquiries)
-      .set({ emailDueAt: new Date(Date.now() - 60_000) })
+      .set({ emailDueAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60_000) })
       .run();
     const { svc, zap } = routedService({ answers: ["yes"] });
     await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
@@ -1816,7 +1920,7 @@ describe("enquiryService.open: an email enquiry opened again", () => {
   it("returns an owed email enquiry as it is while a send may still be in flight", async () => {
     const { db, listing } = await emailEnquiry(VENDOR_PROFILE_ID, true);
     const before = enquiryRows(db);
-    expect(before[0]!.emailDueAt!.getTime()).toBeGreaterThan(Date.now());
+    expect(before[0]!.emailDueAt!.epochMilliseconds).toBeGreaterThan(Date.now());
     const { svc, zap, billing } = routedService({ answers: ["yes"] });
     const exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
     expect(Exit.isSuccess(exit) && exit.value.routing).toBe("email");
@@ -1877,7 +1981,7 @@ describe("enquiryService.open: an email enquiry opened again", () => {
     const { db, listing } = await emailEnquiry();
     const zap = fakeZap();
     let swept = false;
-    let held: Date | null = null;
+    let held: Temporal.Instant | null = null;
     const racing: ZapChatClient = {
       ...zap.client,
       async provisionC2bChat(input) {
@@ -1903,7 +2007,7 @@ describe("enquiryService.open: an email enquiry opened again", () => {
     const started = Date.now();
     await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
     expect(swept).toBe(true);
-    expect(held!.getTime()).toBeGreaterThanOrEqual(started + 15 * 60 * 1000);
+    expect(held!.epochMilliseconds).toBeGreaterThanOrEqual(started + 15 * 60 * 1000);
     expect(zap.provisionCalls).toHaveLength(1);
     expect(zap.sendCalls.map((s) => s.body)).toEqual(["Are you free on our date?"]);
     expect(enquiryRows(db)[0]).toMatchObject({

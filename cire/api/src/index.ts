@@ -394,6 +394,16 @@ const handler: ExportedHandler<Env> = {
     );
     runSweep(() =>
       runCire(
+        maintenanceSweeps.sweepDeclinedDietary().pipe(
+          Effect.catch((err) =>
+            Effect.logError("scheduled declined dietary sweep failed", { reason: err.reason }),
+          ),
+          Effect.provide(dbLayer),
+        ),
+      ),
+    );
+    runSweep(() =>
+      runCire(
         sweepRealtimeSubscribeBudget(new Date()).pipe(
           Effect.catch(() => Effect.logError("scheduled realtime budget sweep failed")),
           Effect.provide(dbLayer),

@@ -25,8 +25,8 @@ const BRAND = {
     "--brand-wash": "oklch(42% 0.08 142 / 0.55)",
   },
   light: {
-    "--brand-ink": "oklch(44% 0.078 72)",
-    "--brand-wash": "oklch(64% 0.095 78 / 0.2)",
+    "--brand-ink": "oklch(44% 0.062 74)",
+    "--brand-wash": "oklch(77% 0.066 83 / 0.3)",
   },
 } as const satisfies Record<CireTheme, JSX.CSSProperties>;
 

@@ -50,6 +50,7 @@ const packageDir = fileURLToPath(new URL("../", import.meta.url));
 
 const SURFACE_WORKERS = [
   ["osn_api", "OsnApi"],
+  ["musubi_ai", "MusubiAi"],
   ["osn_social", "MusubiSocial"],
   ["musubi_landing", "MusubiLanding"],
 ] as const satisfies readonly (readonly [SurfaceKey, string])[];
@@ -86,10 +87,20 @@ describe("the musubi stack, evaluated offline", () => {
     const resources = resourcesOf(dev);
     expect(dev.fetches).toEqual([]);
     expect(Object.keys(resources).toSorted()).toEqual(
-      ["MusubiLanding", "MusubiSocial", "OsnApi", "OsnDb", "OsnDeletionRecords"].toSorted(),
+      [
+        "MusubiAi",
+        "MusubiAiDb",
+        "MusubiLanding",
+        "MusubiSocial",
+        "OsnApi",
+        "OsnDb",
+        "OsnDeletionRecords",
+      ].toSorted(),
     );
     expect(resources.OsnApi?.Props.name).toBe("osn-api-dev");
     expect(resources.OsnDb?.Props.name).toBe("osn-db-dev");
+    expect(resources.MusubiAi?.Props.name).toBe("musubi-ai-dev");
+    expect(resources.MusubiAiDb?.Props.name).toBe("musubi-ai-db-dev");
     expect(resources.OsnDeletionRecords?.Props.name).toBe("osn-deletion-records-dev");
     expect(resources.MusubiSocial?.Props.name).toBe("osn-social-dev");
     expect(resources.MusubiLanding?.Props.name).toBe("musubi-landing-dev");
@@ -154,6 +165,7 @@ describe("the musubi stack, evaluated offline", () => {
         (resource) => resource.Type === "Cloudflare.Worker",
       );
       expect(workers.map((worker) => worker.LogicalId).toSorted()).toEqual([
+        "MusubiAi",
         "MusubiLanding",
         "MusubiSocial",
         "OsnApi",

@@ -408,7 +408,7 @@ describe("the seating page under the stuck view bar", () => {
               : "[data-floor-frame] [role='button']",
           ),
         ];
-        window.scrollTo(0, 300);
+        window.scrollTo(0, 244);
         await frames();
         const foot = rect(bar).bottom;
         const target = targets.find((t) => rect(t).top > foot + 40);

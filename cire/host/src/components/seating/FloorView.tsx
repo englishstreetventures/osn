@@ -575,7 +575,6 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
   const planKey = createMemo(() => props.planKey);
   createEffect(planKey, () => {
     setMenu(null);
-    props.seating?.floor.clear();
   });
   createEffect(arranging, (on) => {
     if (!on) return;

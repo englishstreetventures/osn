@@ -356,11 +356,11 @@ describe("the palette's depth and a chosen design card", () => {
     const chosen = screen.getByRole("radio", { checked: true }).closest("div")!;
     await Promise.all(chosen.getAnimations().map((a) => a.finished));
     const style = getComputedStyle(chosen);
-    const gold = document.createElement("div");
-    gold.style.color = "var(--gold)";
-    document.body.append(gold);
-    expect(style.borderTopColor).toBe(getComputedStyle(gold).color);
-    gold.remove();
+    const mark = document.createElement("div");
+    mark.style.color = "var(--gold-mark)";
+    document.body.append(mark);
+    expect(style.borderTopColor).toBe(getComputedStyle(mark).color);
+    mark.remove();
     expect(style.boxShadow).toMatch(/0px 0px 0px 2px/);
     expect(style.backgroundColor).toBe("rgba(0, 0, 0, 0)");
     const idle = screen.getAllByRole("radio", { checked: false })[0]!.closest("div")!;

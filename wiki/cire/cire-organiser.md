@@ -48,7 +48,9 @@ in parallel by one `Promise.allSettled` as the view mounts
 contributes nothing to its widget (soft-fail) — the page never blanks. Events
 that fail leave the countdown on the month, as having none does. Settings that
 fail while no event is coming make the countdown say it could not load, since
-only settings that were read can say there is no month.
+only settings that were read can say there is no month. A budget that fails
+makes its card say so, and caches nothing, since My vendors and the inbox share
+that cache.
 
 ## Agenda merge rules (`overview-agenda.ts`)
 

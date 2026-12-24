@@ -27,6 +27,7 @@ import {
   setTier,
 } from "../test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
+import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -95,8 +96,8 @@ function buildAppAndDb({ tier = "crimson", extraListings = 0, billing }: BuildOp
       description: "Beautiful garden venue",
       locationText: "Sydney, NSW",
       listed: "live",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   db.insert(directoryVendorCategories)
@@ -110,8 +111,8 @@ function buildAppAndDb({ tier = "crimson", extraListings = 0, billing }: BuildOp
       description: "Seasonal florals",
       locationText: "Melbourne, VIC",
       listed: "live",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   db.insert(directoryVendorCategories)
@@ -124,8 +125,8 @@ function buildAppAndDb({ tier = "crimson", extraListings = 0, billing }: BuildOp
         id: `dv_extra_${i}`,
         name: `Extra Vendor ${String(i).padStart(3, "0")}`,
         listed: "live",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(directoryVendorCategories)
@@ -138,8 +139,8 @@ function buildAppAndDb({ tier = "crimson", extraListings = 0, billing }: BuildOp
       id: "dv_draft_1",
       name: "Draft Vendor",
       listed: "draft",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
 
@@ -341,8 +342,8 @@ function buildWriteFixture({ tier = "crimson" }: { tier?: Tier } = {}) {
       phone: "+61400000001",
       locationText: "Sydney, NSW",
       listed: "live",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   db.insert(directoryVendorCategories).values({ directoryVendorId: LA, category: "venue" }).run();
@@ -355,8 +356,8 @@ function buildWriteFixture({ tier = "crimson" }: { tier?: Tier } = {}) {
       id: LD,
       name: "Draft Hall",
       listed: "draft",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
 
@@ -481,8 +482,8 @@ describe("vendor directory write routes (add-from-directory)", () => {
             directoryVendorId: LA,
             name: "Apricot Hall",
             category: "venue",
-            createdAt: now,
-            updatedAt: now,
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .run();
       });

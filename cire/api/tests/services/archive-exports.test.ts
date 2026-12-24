@@ -97,8 +97,8 @@ const cases: {
           weddingId: W,
           name: `Vendor ${i}`,
           category: "florist",
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })),
       ),
     build: vendorExportService.vendorsCsv,
@@ -448,8 +448,8 @@ describe("each archive file prints every column from its own field", () => {
         category: "florals",
         status: "booked",
         sortOrder: 0,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       },
       {
         id: "ven_a",
@@ -463,8 +463,8 @@ describe("each archive file prints every column from its own field", () => {
         quotedMinor: 1_234_56,
         notes: "Has parking",
         sortOrder: 0,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       },
       {
         id: "ven_c",
@@ -473,8 +473,8 @@ describe("each archive file prints every column from its own field", () => {
         category: "unlisted",
         status: "contacted",
         sortOrder: 0,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       },
     ]);
     expect(await run(db, vendorExportService.vendorsCsv(W))).toBe(

@@ -124,7 +124,7 @@ function seedOrganiserSession(db: Db, osnProfileId: string): Promise<string> {
           displayName: "Organiser",
           avatarUrl: null,
         },
-        new Date(),
+        Temporal.Now.instant(),
       )
       .pipe(
         Effect.provideService(DbService, db),
@@ -825,10 +825,22 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/regenerate-
     const now = new Date();
     const future = new Date(now.getTime() + 60_000);
     db.insert(sessions)
-      .values({ id: "s1", familyId: fam.id, token: "h1", expiresAt: future, createdAt: now })
+      .values({
+        id: "s1",
+        familyId: fam.id,
+        token: "h1",
+        expiresAt: instantOf(future),
+        createdAt: instantOf(now),
+      })
       .run();
     db.insert(sessions)
-      .values({ id: "s2", familyId: fam.id, token: "h2", expiresAt: future, createdAt: now })
+      .values({
+        id: "s2",
+        familyId: fam.id,
+        token: "h2",
+        expiresAt: instantOf(future),
+        createdAt: instantOf(now),
+      })
       .run();
     expect(db.select().from(sessions).where(eq(sessions.familyId, fam.id)).all()).toHaveLength(2);
 
@@ -1009,8 +1021,8 @@ describe("POST /api/organiser/weddings/:weddingId/remint (C3)", () => {
         id: "s_remint",
         familyId: fam.id,
         token: "h_remint",
-        expiresAt: new Date(now.getTime() + 60_000),
-        createdAt: now,
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(now.getTime() + 60_000),
+        createdAt: instantOf(now),
       })
       .run();
 
@@ -1934,10 +1946,10 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
     );
     expect(res.headers.get("cache-control")).toContain("no-store");
     expect((await res.text()).split("\r\n")).toEqual([
-      "Kind,Category,Item,Estimate,Quoted,Actual,Price Per Guest,Guests,Payment,Amount,Due,Paid At,Currency,Notes",
-      "Budget line,Venue,Town hall,,4500.00,,,,,,,,AUD,",
-      "Payment,Venue,Town hall,,,,,,Deposit,1000.00,2026-12-01,,AUD,",
-      "Budget line,Florals,Peonies,800.00,,,,,,,,,AUD,'=ask the florist",
+      "Kind,Category,Item,Vendor,Estimate,Quoted,Actual,Price Per Guest,Guests,Payment,Amount,Due,Paid At,Currency,Notes",
+      "Budget line,Venue,Town hall,,,4500.00,,,,,,,,AUD,",
+      "Payment,Venue,Town hall,,,,,,,Deposit,1000.00,2026-12-01,,AUD,",
+      "Budget line,Florals,Peonies,,800.00,,,,,,,,,AUD,'=ask the florist",
     ]);
   });
 
@@ -2045,7 +2057,7 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
     const { app } = buildApp();
     const budget = await get(app, `${base}/budget.csv`, BOOTSTRAP_OWNER);
     expect(await budget.text()).toBe(
-      "Kind,Category,Item,Estimate,Quoted,Actual,Price Per Guest,Guests,Payment,Amount,Due,Paid At,Currency,Notes",
+      "Kind,Category,Item,Vendor,Estimate,Quoted,Actual,Price Per Guest,Guests,Payment,Amount,Due,Paid At,Currency,Notes",
     );
     const checklist = await get(app, `${base}/tasks.csv`, BOOTSTRAP_OWNER);
     expect(await checklist.text()).toBe("Timeframe,Task,Status,Due,Completed At,Notes");

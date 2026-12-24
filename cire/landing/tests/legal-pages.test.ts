@@ -98,6 +98,14 @@ describe("legal pages", () => {
     );
   });
 
+  it("the hosts' notice says an AI assistant a host runs can read the portal, apart from our providers", () => {
+    const shared = section(hosts, "Who we share it with");
+    const said = shared.indexOf(
+      "<p> An AI assistant you run in your own browser can read what the portal shows you, and can ask it for your guests, replies and tasks. You choose the assistant, and what it keeps is between you and whoever provides it. </p>",
+    );
+    expect(said).toBeGreaterThan(shared.indexOf("</ul>"));
+  });
+
   it("the hosts' notice says why a guest is mailed at a linked account's address, and that hosts never see it", () => {
     expect(flat(hosts)).toMatch(
       /at that account(’|&rsquo;)s address (—|&mdash;) your legitimate interest in reaching a guest where they use the account they linked\. We never show you that address, and you cannot remove the link\. If the guest stops the emails to that account, we tell you that they stopped your wedding(’|&rsquo;)s emails, but not the address\. If that address is on another guest, or you add it for one, the send can show it as sent when we sent it nothing or only asked them to confirm\./,
@@ -187,6 +195,32 @@ describe("legal pages", () => {
       expect(page).toContain("LEGAL_ENTITY.supportEmail");
       expect(page).not.toContain("LEGAL_ENTITY.privacyEmail");
     }
+  });
+
+  it.each([
+    ["the overview", privacy, "this site"],
+    ["the hosts' notice", hosts, "this site and the organiser portal"],
+    ["the vendors' notice", vendors, "this site and the vendor portal"],
+    ["the guests' notice", guestNotice, "this site"],
+  ])("%s names the cookie Cloudflare sets, in the approved words", (_name, page, hosted) => {
+    expect(flat(page)).toContain(
+      `<p> Cloudflare, which hosts ${hosted}, checks that visits come from people and not automated programs. It runs a short script in your browser and keeps the result in a cookie named cf_clearance for up to a year. We do not use it for advertising or to follow you to other sites. </p>`,
+    );
+  });
+
+  it("the overview says what the cookies are for", () => {
+    expect(flat(privacy)).toContain(
+      "use only the cookies the service needs to work and to keep out automated programs.</li>",
+    );
+  });
+
+  it.each([
+    ["hosts'", hosts, "organisers and guests"],
+    ["vendors'", vendors, "organisers, vendors and guests"],
+  ])("the %s notice says what its cookies are for", (_name, page, people) => {
+    expect(section(page, "Cookies")).toContain(
+      `<p> We use only the cookies the service needs to work (such as session cookies for signed-in ${people}) and to keep out automated programs. No advertising or cross-site tracking cookies. </p>`,
+    );
   });
 
   it("no page says a separate merchant of record sells the plans", () => {
@@ -302,6 +336,20 @@ describe("legal pages", () => {
     );
     expect(shared).toMatch(
       /including vendor claim invitations and the enquiries we email to vendors/,
+    );
+  });
+
+  it("both notices say an enquiry carries only the event details the couple chose", () => {
+    const collected = section(hosts, "What we collect");
+    expect(collected).toMatch(
+      /You can also choose to send the dates of your events, the names of those events, the area and about how many guests you expect\. We send none of these unless you choose it/,
+    );
+    expect(collected).toMatch(/name can say something about your faith or culture/);
+    expect(section(hosts, "Who we share it with")).toMatch(
+      /with any event dates, event names, area and guest number you chose to send/,
+    );
+    expect(section(vendors, "What we collect")).toMatch(
+      /with any event dates, event names, area and guest number the couple chose to send/,
     );
   });
 });

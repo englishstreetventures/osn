@@ -55,7 +55,7 @@ export default function WeddingSwitcher(props: {
         </span>
         <span
           aria-hidden="true"
-          class="text-text-faint group-hover:text-gold text-ui-xs transition-ui-colors shrink-0 duration-(--dur-fast) ease-(--ease-out)"
+          class="text-text-faint group-hover:text-gold-mark text-ui-xs transition-ui-colors shrink-0 duration-(--dur-fast) ease-(--ease-out)"
         >
           ▾
         </span>

@@ -378,12 +378,12 @@ describe("a dot-segment wedding id", () => {
 });
 
 describe("the RSVP page's event", () => {
-  const rsvps = (rsvpEvent?: string): DashboardRoute => ({
+  const rsvps = (pageEvent?: string): DashboardRoute => ({
     view: "weddings",
     weddingId: "wed_1",
     module: "guests",
     sub: "rsvps",
-    ...(rsvpEvent === undefined ? {} : { rsvpEvent }),
+    ...(pageEvent === undefined ? {} : { pageEvent }),
   });
 
   it("parses the event from #/w/<id>/guests/rsvps/<event>", () => {
@@ -424,7 +424,7 @@ describe("the RSVP page's event", () => {
         weddingId: "wed_1",
         module: "guests",
         sub: "list",
-        rsvpEvent: "evt_2",
+        pageEvent: "evt_2",
       }),
     ).toBe("#/w/wed_1/guests");
   });
@@ -432,6 +432,16 @@ describe("the RSVP page's event", () => {
   it("leaves the RSVP page's address as it was when no event is named", () => {
     expect(serializeRoute(rsvps())).toBe("#/w/wed_1/guests/rsvps");
     expect(parseRoute("#/w/wed_1/guests/rsvps")).toEqual(rsvps());
+  });
+
+  it("names the Questions page's event the same way, dot segments and all", () => {
+    const route: DashboardRoute = { ...rsvps("evt_2"), sub: "questions" } as DashboardRoute;
+    expect(parseRoute("#/w/wed_1/guests/questions/evt_2")).toEqual(route);
+    expect(serializeRoute(route)).toBe("#/w/wed_1/guests/questions/evt_2");
+    expect(parseRoute("#/w/wed_1/guests/questions/%2E%2E")).toEqual({
+      ...rsvps(),
+      sub: "questions",
+    });
   });
 });
 

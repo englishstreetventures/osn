@@ -6,7 +6,7 @@ related:
   - "[[contributing]]"
   - "[[testing-patterns]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # CLI Commands Reference
@@ -49,7 +49,7 @@ bun run test:e2e:stripe                   # one flow against a Stripe sandbox; n
 bun run test:e2e:perf                     # times the Guests views on a production build; gates locally
 ```
 
-When other sessions are busy on the same machine, run `bunx turbo test --continue --concurrency=2`: several suites boot Miniflare or a DOM, and at Turbo's default of ten tasks at once they pass their time limits. Run a package that still fails on its own before you read the failure as a defect.
+The root `test`, `test:d1`, `test:browser` and `test:scripts`, the end-to-end suite and mutation runs wait for their turn on the owner's Mac, so run them in the background: [[agent-tooling#The heavy test queue]]. When package runs from other sessions keep the machine busy all the same, use `bash scripts/heavy.sh bunx turbo test --continue --concurrency=2`: several suites boot Miniflare or a DOM, and at Turbo's default of ten tasks at once they pass their time limits. Run a package that still fails on its own before you read the failure as a defect.
 
 _Measured 2026-12-23 — one tree, 70 tasks: ten at once at a load average of 108, 9 failed; two at once at about 25, one failed, and it passed alone._
 
@@ -81,7 +81,7 @@ Pre-commit hooks (via lefthook) automatically run oxlint + bun fmt on staged fil
 Run these from the relevant package directory:
 
 ```bash
-bun run db:generate --name <snake_case>  # Write the next migration (osn, pulse, zap, cire)
+bun run db:generate --name <snake_case>  # Write the next migration (osn, pulse, zap, cire, musubi/ai)
 bun run db:migrate --name <snake_case>   # The same, in osn, pulse and zap
 bun run db:push          # Push schema changes to the local database
 bun run db:studio        # Open Drizzle Studio (visual DB browser)
@@ -106,7 +106,7 @@ migrations every deployed database has already run.
 
 CI proves the result. The lockstep tests replay each chain against its schema;
 `scripts/check-migration-orders.ts` replays a pull request's new files in the
-two orders a database can meet them, and refuses a new cire, osn or zap file
+two orders a database can meet them, and refuses a new cire, osn, zap, billing or Musubi AI file
 that sorts before a file already on `main`: Alchemy migrates those databases
 and from `2.0.0-beta.86` refuses a migration that sorts before one it applied. The fix is to rename
 the new file to the current UTC time, keeping the rest of its name; `scripts/guard-migration-history.ts`

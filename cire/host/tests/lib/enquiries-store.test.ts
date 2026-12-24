@@ -8,6 +8,7 @@ import {
   peekCachedEnquiries,
   setCachedEnquiries,
   invalidateEnquiries,
+  landVendorOnEnquiry,
   upsertCachedEnquiry,
   enquiriesNextCursor,
   loadMoreEnquiries,
@@ -402,6 +403,20 @@ describe("enquiries-store paging", () => {
     next.resolve(page([item({ id: "enq_a", lastMessageAt: 100_000 })]));
     expect(await pending).toBe(false);
     expect(peekCachedEnquiries("wed_1")?.map((e) => e.id)).toEqual(["enq_c", "enq_b"]);
+  });
+
+  it("drops a page asked for before the vendor on it was saved", async () => {
+    await loadPageOne();
+    const next = held<EnquiryPage>();
+    const pending = loadMoreEnquiries("wed_1", () => next.promise);
+    landVendorOnEnquiry("wed_1", { id: "v_1", name: "Fern", category: "venue" });
+    next.resolve(page([item({ id: "enq_a", lastMessageAt: 100_000 })]));
+    expect(await pending).toBe(false);
+    expect(hasCachedEnquiries("wed_1")).toBe(false);
+    expect(peekCachedEnquiries("wed_1")?.map((e) => [e.vendorName, e.category])).toEqual([
+      ["Fern", "venue"],
+      ["Fern", "venue"],
+    ]);
   });
 
   it("blanks the rows and the cursor and rethrows when the next page is refused", async () => {

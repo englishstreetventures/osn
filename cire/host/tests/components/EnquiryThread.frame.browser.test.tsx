@@ -29,7 +29,11 @@ const enquiry: EnquiryListItem = {
   category: "florals",
 };
 
-function Framed(props: { onFrame: (el: HTMLElement) => void }) {
+function Framed(props: {
+  onFrame: (el: HTMLElement) => void;
+  quotedMinor?: number;
+  asked?: boolean;
+}) {
   const size = createAutoSize();
   return (
     <div
@@ -41,7 +45,13 @@ function Framed(props: { onFrame: (el: HTMLElement) => void }) {
     >
       <div ref={size.content} class="flow-root">
         <EnquiryThread
-          enquiry={enquiry}
+          enquiry={{
+            ...enquiry,
+            quotedMinor: props.quotedMinor ?? null,
+            ...(props.quotedMinor && {
+              details: { events: [{ date: "2027-03-06" }], area: "Bowral", guestCount: 140 },
+            }),
+          }}
           messages={[
             {
               id: "msg_1",
@@ -57,7 +67,15 @@ function Framed(props: { onFrame: (el: HTMLElement) => void }) {
           canEdit
           onBack={() => {}}
           onSend={vi.fn().mockResolvedValue(undefined)}
-          onAddToBudget={vi.fn().mockResolvedValue(undefined)}
+          inBudget={null}
+          choice={props.asked ? { alike: [], other: [] } : null}
+          busy={false}
+          out={null}
+          refusal={null}
+          onAddToBudget={() => {}}
+          onLinkLine={() => {}}
+          onNewLine={() => {}}
+          onCancelChoice={() => {}}
         />
       </div>
     </div>
@@ -100,5 +118,25 @@ describe("EnquiryThread inside the module's auto-sized frame", () => {
     expect(frame!.getBoundingClientRect().height).toBe(
       frame!.firstElementChild!.getBoundingClientRect().height,
     );
+  });
+
+  it.each([
+    ["closed", false],
+    ["open", true],
+  ])("keeps 16px round the quote with the budget question %s", async (_, asked) => {
+    render(() => <Framed onFrame={() => {}} quotedMinor={480_000} asked={asked} />);
+    await document.fonts.ready;
+    await Promise.all(document.getAnimations().map((animation) => animation.finished));
+    const card = document.querySelector("[data-quote-card]")!;
+    const quote = card.parentElement!;
+    const box = (el: Element) => el.getBoundingClientRect();
+    const below = asked
+      ? document.querySelector("[data-line-choice] form")!
+      : quote.nextElementSibling!;
+    expect(box(card).top - box(quote.previousElementSibling!).bottom).toBeCloseTo(16, 0);
+    expect(box(below).top - box(card).bottom).toBeCloseTo(16, 0);
+    const details = quote.nextElementSibling!;
+    expect(details.textContent).toContain("Sent with your enquiry");
+    expect(box(details).top - box(quote).bottom).toBeCloseTo(16, 0);
   });
 });

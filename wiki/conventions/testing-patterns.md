@@ -104,7 +104,7 @@ CI runs the suite in two jobs, each on a runner of its own, one flow against Str
 | `E2E Stripe test mode` ([`e2e-stripe-test-mode.yml`](../../.github/workflows/e2e-stripe-test-mode.yml)) | `bun run test:e2e:stripe` once, after a preflight; skips, successfully, while its Environment holds neither value, and fails when it holds the account without the key ([[#A gift against Stripe's test mode]]) | Daily at 04:41 UTC, and by hand; never on a pull request, a push or a merge-queue group. Not a required check | `e2e-stripe-test-mode-artifacts`, when the preflight said run |
 | `E2E perf` ([`e2e-perf.yml`](../../.github/workflows/e2e-perf.yml)) | `bun run test:e2e:perf` once, with `PERF_GATE=0`: timings recorded, never gated ([[#Timing the Guests views]]) | Daily at 05:43 UTC, and by hand; never on a pull request, a push or a merge-queue group. Not a required check | `e2e-perf-artifacts`: all of `e2e-artifacts/`, `perf/timings.json` and the median traces with it |
 
-**The retry is the whole run, never one flow.** Each run boots the stack afresh, on newly seeded databases with empty in-memory rate-limit windows. The flows spend small windows that last the whole run — five osn-api sign-up begins a minute from the suite's one address, ten link confirms, five step-up email begins, ten profile lists, three recovery links an account a day — and seeded state a flow can use once, so a flow retried inside the run it failed in can fail again for that alone. Playwright's own `retries` stay at 0 (`tools/e2e/playwright.config.ts`). A pass on the second run is still a flake: the job passes, but shows a warning annotation and a line in its summary naming the failed run, and uploads that run's traces, screenshots and logs as `e2e-artifacts-attempt-1`. Read them before calling the change done.
+**The retry is the whole run, never one flow.** Each run boots the stack afresh, on newly seeded databases with empty in-memory rate-limit windows. The flows spend small windows that last the whole run — five osn-api sign-up begins a minute from the suite's one address, ten link confirms, five step-up email begins, ten profile lists, three recovery links an account a day — and seeded state a flow can use once, so a flow retried inside the run it failed in can fail again for that alone. Playwright's own `retries` stay at 0 (`tools/e2e/playwright.config.ts`). A pass on the second run is still a flake: the job passes, but shows a warning annotation and a line in its summary naming the failed run and the flows that failed in it (from `failed-flows.txt`, which the suite's reporter writes), and uploads that run's traces, screenshots and logs as `e2e-artifacts-attempt-1`. Read them before calling the change done.
 
 **A pull request runs the suite once.** Only the flows it adds or edits run again, three times, in a job of their own ([[#Changed tests run several times]]). The determinism job runs it twice, so it stays off pull requests and pushes. The cost: a flow that starts recording a value that differs between runs, through a change under `tools/e2e` or a page that starts doing something on a timer, is found by the next daily run, or by a person who runs `bun run test:e2e:repro`, not by the pull request that adds it. That is why a flow records only facts every run reproduces ([[#Reading the artifact]]), and why whoever adds or changes a flow reads its record for such values before the pull request opens ([[#Adding a flow]], step 9).
 
@@ -122,13 +122,15 @@ All three write to `test-artifacts/`, not `e2e-artifacts/`, which the suite clea
 
 Another runs in CI's D1 job, through `bun run test:d1`: [`tools/local-billing/tests/d1/purchase.test.ts`](../../tools/local-billing/tests/d1/purchase.test.ts) runs Cire's billing Worker, the bundle the cire stack deploys, in workerd against local Stripe ([[billing-worker#Running it locally]]), takes one wedding purchase through payment, refund, expiry by its webhook and expiry found by the cron, and takes one vendor subscription through a trial, a cancel, a paid checkout and a second cancel. It writes each purchase step's answer to `e2e-artifacts/billing-local/purchase.json`, with session ids and times replaced by names, and the fields each subscription step checks to `subscription.json`, whether the test passes or fails; the D1 job uploads both as `billing-local`. A local run of the E2E suite after it clears those files. A test that needs Stripe's answers to the billing Worker's calls takes [`@tools/local-stripe`](../../tools/local-stripe/src/index.ts): a Stripe that lives in the test's process, answers those calls as Stripe does, moves sessions, trials and periods by a clock the test can set, and signs and delivers its events, those a call or the clock sets off one at a time in the order it made them, retrying a refused one in the background. It makes no network call.
 
+A fourth runs there too: [`tools/local-ai/tests/d1/`](../../tools/local-ai/tests/d1) runs the Musubi AI Worker, the bundle the musubi stack deploys, in workerd against a stand-in for Anthropic, and writes `e2e-artifacts/musubi-ai/results.json`, uploaded as `musubi-ai-local` ([[ai-worker#Testing it]]).
+
 A test or launcher that starts `wrangler dev` passes `--inspector-port 0`, and `--port 0` too unless the origin must be fixed before the start; with `--port 0` it reads the port from Wrangler's `Ready on` line. A port the caller picks and passes in can be taken before workerd binds it, and Wrangler then exits with `Address already in use`; for the inspector port, the message names `socket "direct:1:default"`. Left unset, the inspector port is the first free one from 9229, which cire invites' `astro dev` also picks from. The observability test passes both; the E2E stack's Musubi keeps its fixed 1422 and passes `--inspector-port 0`. The guest route comparison picks a free port before it starts its child, because the Worker must know its own origin first, and the child starts Wrangler with no inspector (`inspector: false`).
 
 A script test that needs no install but waits out seconds is named out of `bun test ./scripts/` too, since that command runs its files one after another, and gets a root script and a step of its own in the Scripts job, not in Build & Test, whose time sets when the `ci` gate finishes on a cold turbo cache. The one such test is the relay's 13 s idle-timeout test, [`scripts/tests/guest-route-parity-relay-idle.slow.ts`](../../scripts/tests/guest-route-parity-relay-idle.slow.ts), run by `bun run test:scripts:relay-idle`.
 
 ### What one run does
 
-1. Refuses to start if any of its ports is taken, and names the port. It never reuses a server it did not start. Stop your `bun run dev` first. A refused run leaves the previous run's artifacts where they are. The ports are fixed for the whole machine, so two worktrees cannot run the suite at once: when another worktree's run holds them, `lsof -nP -iTCP:4000 -sTCP:LISTEN` names its process, and `lsof -p <pid>` its directory. Wait for that run to finish rather than stopping it, and start once the ports have stayed free for a minute or so, since a repro frees them for a moment between its two runs.
+1. Refuses to start if any of its ports is taken, and names the port. It never reuses a server it did not start. Stop your `bun run dev` first. A refused run leaves the previous run's artifacts where they are. The ports are fixed for the whole machine, so two worktrees cannot run the suite at once. Runs that go through [[agent-tooling#The heavy test queue]] take turns; when a dev server or another worktree's run holds them, `lsof -nP -iTCP:4000 -sTCP:LISTEN` names its process, and `lsof -p <pid>` its directory. Wait for that run to finish rather than stopping it, and start once the ports have stayed free for a minute or so, since a repro frees them for a moment between its two runs.
 2. Clears `e2e-artifacts/`, so nothing from an earlier run survives.
 3. Checks that the shared clock reaches a Bun child and a Node child: `Date.now()`, `new Date()` and `Date()` each, and `Temporal.Now.instant()`, `Temporal.Now.zonedDateTimeISO("UTC")` and `Temporal.Now.plainDateTimeISO("UTC")` wherever the runtime has `Temporal`. Bun must have it; Node 24 has none, and the polyfill there reads the shifted `Date.now()`.
 4. Builds fresh SQLite files from each package's `applySchema` and seeds fixed rows: Pulse and the cire organiser portal are registered with osn-api as first-party OIDC clients, and osn-api gets one profile with no passkey (`e2e_member`) and two organisations it owns (`e2e_other_org`, `e2e_declined_org`), for `musubi-org-detail` (`MUSUBI_ORG` in `config.ts`). A seeded person whose session a flow uses (`DELETION_PERSON`, its heir, `CIRE_REMOVAL_PERSON`) also holds a seeded passkey, since osn-api renews no ordinary session of an account with none ([[sessions#An ordinary session needs a passkey]]). Its key pair derives from the passkey's id (`tools/e2e/src/passkey.ts`): the seed writes the public half, and a flow that signs in or steps up with it gives its page's virtual authenticator the private half (`addVirtualAuthenticator(page).hold(passkeyId, passkeyUserId)`). A seeded passkey is stamped `webauthn`, as an account's first passkey is, so no 72-hour hold refuses its step-ups; a passkey a flow enrolled from an ordinary session would need a step-up and be held. `musubi-step-up-email` writes one for the dev principal the same way, with `writeRow`. osn-api also holds the public half of an ARC key for cire-api, made fresh each run with the `account:email-read` scope (`generateCireArcKey` in `src/seed.ts`), and cire-api gets the private half, so it can look up the owners' addresses for its owner notices. Each cire-api seeds its own file at boot (`CIRE_LOCAL_DB_PATH`).
@@ -836,19 +838,23 @@ After adding a test, `--incremental` re-tests only the mutants whose code or
 covering tests changed. Use it in the vitest packages only: the command-runner
 packages report no coverage, so Stryker would keep every earlier survivor.
 
-**`@cire/api` needs `--concurrency 3 -- --timeoutMS 60000`.** Each mutant runs
-every `STRYKER_TESTS` file, and nine at once starve each other past Stryker's
-default timeout. A timed-out mutant counts as killed, so such a run reports a
-high score that proves nothing: one seating run reported 368 of 461 mutants
-timed out and 92.6%, and the same run at three with a 60-second timeout had no
-timeouts, 123 survivors and 73.3%. Read the `# timeout` column before the score.
+**A run waits for its turn in [[agent-tooling#The heavy test queue]]**, then
+starts four test runners at a low CPU priority, each mutant with 30 seconds on
+top of its expected time. `@cire/infra` gets 60 seconds, and `@cire/api` three
+runners and 60 seconds: each mutant runs every `STRYKER_TESTS` file, and nine
+at once starve each other past Stryker's default timeout. A timed-out mutant
+counts as killed, so such a run reports a high score that proves nothing: one
+seating run at nine reported 368 of 461 mutants timed out and 92.6%, and the
+same run at three with a 60-second timeout had no timeouts, 123 survivors and
+73.3%. Read the `# timeout` column before the score, and raise `--concurrency`
+only on a machine doing nothing else.
 Leave `tests/routes/tier-gate-pairing.test.ts` out of `STRYKER_TESTS`: it
 parses the source files, which Stryker has instrumented, and fails the dry run.
 
 **`cire/invites/stryker/vitest.config.ts` turns `server.fs.strict` off.** The sandbox is a copy of the repository whose `node_modules` links still point at the original checkout, so a `?raw` import of a workspace file resolves outside the sandbox and Vite refuses it with "Denied ID". The config also drops the browser project, so a mutant that only a browser test kills shows as a survivor.
 
 *Measured 2026-10-26 — `bun run --cwd cire/api test:mutation --changed` on the
-seating plans branch, at the default concurrency and again with the flags above.*
+seating plans branch, at nine runners, then with `--concurrency 3 -- --timeoutMS 60000`.*
 
 **`cire/host/stryker/vitest.config.ts` sets `CIRE_MUTATION_RUN=1` in every
 project it keeps.** Stryker's coverage instrumentation slows the code many times
@@ -860,6 +866,18 @@ seating floor's 100-table layout runs in 13 ms plain and 382 ms instrumented,
 against a 200 ms budget (`tests/lib/seating-floor.test.ts`, G14).
 
 *Measured 2026-12-18 — `bunx --bun vitest run --project unit tests/lib/seating-floor.test.ts -t G14` in `cire/host`, and the dry run of `test:mutation --base feat/cire-seating-floor-view`.*
+
+**A Solid component's markup can fail the dry run.** Stryker wraps each mutated
+expression in a switch, and a conditional, logical or equality mutant inside
+JSX changes what Solid 2 compiles there: the unmutated component throws
+`[PRIMITIVE_IN_FORBIDDEN_SCOPE]` or draws an empty list, so `--changed` stops
+before its first mutant. Name the lines above the component's `return` with
+`--mutate 'src/components/QuestionForm.tsx:17-118'`, where every mutator works,
+and leave the markup to the browser tests and the flows.
+
+*Measured 2026-12-16 — `bun run --cwd cire/host test:mutation --dry-run` over
+five changed components, first with those mutators and the literal ones left
+out, then with each of the three let back in.*
 
 Run a long one in the background: the agent shell's foreground limit is ten
 minutes, and an interrupted run only wastes the time already spent. The report
@@ -1615,7 +1633,8 @@ browser leg fails, [`test-with-retry.sh`](../../scripts/test-with-retry.sh) runs
 tier once more. It does so on every event: pull request, merge queue and push
 to `main`. The `E2E` job, which runs on pull requests only, does the same
 through [`e2e-with-retry.sh`](../../scripts/e2e-with-retry.sh)
-([[#The end-to-end suite]]). When both runs fail, the merge desk decides
+([[#The end-to-end suite]]). When the second run passes, the merge desk counts
+a flake for each test the job's warning names. When both runs fail, it decides
 whether the job runs again and whether the test counts as a flake
 ([[agent-tooling#Red CI]]).
 
@@ -1695,8 +1714,8 @@ them, each run in new processes:
   that breaks only beside the whole suite can still pass here. Three runs catch
   a flow that fails one time in three about 70% of the time.
 
-Run it before a push with `bun scripts/repeat-changed-tests.ts --tier unit
---base origin/main`, once the tests are committed.
+Run it before a push with `bash scripts/heavy.sh bun scripts/repeat-changed-tests.ts
+--tier unit --base origin/main`, once the tests are committed.
 
 ### Budgets for tests that spawn processes
 

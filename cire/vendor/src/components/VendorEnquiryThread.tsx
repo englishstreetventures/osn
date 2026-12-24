@@ -1,5 +1,7 @@
+import type { EnquiryDetails } from "@cire/dietary/enquiry-details";
 import Button from "@cire/ui/button";
 import Card, { cardBoxClass } from "@cire/ui/card";
+import { EnquiryDetailsBox } from "@cire/ui/enquiry-details";
 import Eyebrow from "@cire/ui/eyebrow";
 import MessageThread, { type MessageThreadItem } from "@cire/ui/message-thread";
 import { useAuth } from "@shared/rp-auth/solid";
@@ -29,6 +31,8 @@ interface VendorEnquiryThreadProps {
   currency: string | undefined;
   /** False for a member who may only read. Unknown keeps the forms, and the API refuses. */
   canReply?: boolean;
+  /** What the couple chose to send, as the inbox row held it. */
+  details?: EnquiryDetails | undefined;
   ownProfileId: string;
   onBack: () => void;
   onQuoted?: () => void;
@@ -165,6 +169,10 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
         Enquiries aren't end-to-end encrypted. cire can read these messages to keep the marketplace
         safe — please don't share passwords or card details.
       </Notice>
+
+      <Show when={props.details}>
+        {(details) => <EnquiryDetailsBox title="From the couple" details={details()} nested />}
+      </Show>
 
       <MessageThread
         messages={thread()}

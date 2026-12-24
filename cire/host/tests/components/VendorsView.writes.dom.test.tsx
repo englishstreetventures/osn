@@ -5,6 +5,7 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import VendorsView from "../../src/components/VendorsView";
+import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
 import { __resetSettingsCache, setFreshSettings } from "../../src/lib/settings-store";
 import {
   __resetVendorsCache,
@@ -13,6 +14,7 @@ import {
   setCachedVendors,
   type VendorRow,
 } from "../../src/lib/vendors-store";
+import { NO_BUDGET } from "../test-support/vendor-budget-server";
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -53,6 +55,8 @@ const hold = (queue: Answer[]) => new Promise<Response>((resolve) => queue.push(
 
 beforeEach(() => {
   __resetVendorsCache();
+  __resetBudgetCache();
+  setCachedBudget("wed_1", NO_BUDGET);
   __resetSettingsCache();
   server = FLORIST;
   held = { reads: null, writes: null };

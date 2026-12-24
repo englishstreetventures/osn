@@ -214,7 +214,10 @@ CREATE TABLE IF NOT EXISTS rsvps (
   submitted_by_guest_id TEXT REFERENCES guests(id) ON DELETE SET NULL,
   submitted_via_link INTEGER NOT NULL DEFAULT 0,
   recorded_by_osn_profile_id TEXT,
-  dietary_attested_by_osn_profile_id TEXT
+  dietary_attested_by_osn_profile_id TEXT,
+  host_attested_at INTEGER,
+  host_attested_version TEXT,
+  host_attested_by_osn_profile_id TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS rsvps_guest_event_uniq ON rsvps(guest_id, event_id);
 CREATE INDEX IF NOT EXISTS rsvps_event_id_idx ON rsvps(event_id);
@@ -451,9 +454,11 @@ CREATE TABLE IF NOT EXISTS budget_items (
   notes TEXT,
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  vendor_id TEXT REFERENCES vendors(id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS budget_items_wedding_category_sort_idx ON budget_items(wedding_id, category, sort_order);
+CREATE INDEX IF NOT EXISTS budget_items_vendor_idx ON budget_items(vendor_id) WHERE vendor_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS payments (
   id TEXT PRIMARY KEY,
   budget_item_id TEXT NOT NULL REFERENCES budget_items(id) ON DELETE CASCADE,
@@ -550,6 +555,10 @@ CREATE TABLE IF NOT EXISTS vendor_enquiries (
   email_attempts INTEGER NOT NULL DEFAULT 0,
   email_failed_at INTEGER,
   handoff_until INTEGER,
+  shared_events TEXT,
+  shared_area TEXT,
+  shared_guest_count INTEGER CONSTRAINT vendor_enquiries_guest_count_ck CHECK (shared_guest_count IS NULL OR shared_guest_count BETWEEN 1 AND 10000),
+  shared_names_consent_version TEXT,
   CONSTRAINT vendor_enquiries_routing_ck CHECK (routing in ('thread','email')),
   CONSTRAINT vendor_enquiries_email_due_ck CHECK (email_due_at IS NULL OR routing = 'email'),
   CONSTRAINT vendor_enquiries_email_failed_ck CHECK (email_failed_at IS NULL OR (email_due_at IS NULL AND emailed_at IS NULL))
@@ -920,8 +929,7 @@ CREATE TABLE IF NOT EXISTS rsvp_household_answers (
   CONSTRAINT rsvp_household_answers_answered_by_ck CHECK (answered_by in ('guest','household','organiser')),
   CONSTRAINT rsvp_household_answers_one_value_ck CHECK ((option_id IS NOT NULL) + (text_value IS NOT NULL) + (bool_value IS NOT NULL) = 1)
 );
-CREATE INDEX IF NOT EXISTS rsvp_household_answers_family_idx ON rsvp_household_answers(family_id);
-CREATE INDEX IF NOT EXISTS rsvp_household_answers_event_idx ON rsvp_household_answers(event_id);
+CREATE INDEX IF NOT EXISTS rsvp_household_answers_family_event_idx ON rsvp_household_answers(family_id, event_id);
 CREATE TABLE IF NOT EXISTS wedding_replay_holds (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
   since INTEGER NOT NULL,
@@ -2088,7 +2096,7 @@ function seedE2eOrganiser(db: TestDb): void {
       emailHash: createHash("sha256").update("wed_e2e_emails:gus.second@e2e.test").digest("hex"),
       guestId: "gst_e2e_gus",
       reason: "guest_removed",
-      createdAt: now,
+      createdAt: Temporal.Instant.fromEpochMilliseconds(now.getTime()),
     })
     .run();
 
@@ -2331,6 +2339,7 @@ function seedE2eFund(db: TestDb, now: Date): void {
 }
 
 function seedE2eEnquiries(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddingId = "wed_e2e_enquiries";
   db.insert(schema.weddings)
     .values({
@@ -2355,8 +2364,8 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
         description: "Seasonal flowers, arranged loose.",
         locationText: "Sydney",
         listed: "live",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       },
       {
         id: "dir_e2e_enq_strings",
@@ -2366,8 +2375,8 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
         description: "A string quartet for the ceremony and the drinks after.",
         locationText: "Sydney",
         listed: "live",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       },
     ])
     .run();
@@ -2386,8 +2395,8 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
       category: "music_entertainment",
       status: "quoted",
       quotedMinor: 480_000,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.vendorEnquiries)
@@ -2400,14 +2409,15 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
       status: "quoted",
       createdBy: DEV_OWNER_PROFILE_ID,
       quotedMinor: 480_000,
-      lastMessageAt: now,
-      createdAt: now,
-      updatedAt: now,
+      lastMessageAt: at,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
 }
 
 function seedE2eVendorBilling(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddings = [
     { id: "wed_e2e_vendor_billing", slug: "email-enquiry-wedding", name: "Email Enquiry Wedding" },
     {
@@ -2446,8 +2456,8 @@ function seedE2eVendorBilling(db: TestDb, now: Date): void {
       email: "lumen@e2e.test",
       locationText: "Sydney",
       listed: "live",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.directoryVendorCategories)
@@ -2456,6 +2466,7 @@ function seedE2eVendorBilling(db: TestDb, now: Date): void {
 }
 
 function seedE2eVendorAvailability(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddings = [
     {
       id: "wed_e2e_availability",
@@ -2492,12 +2503,18 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
       name: "Garden Ceremony",
       start: "2027-03-06T08:00:00",
       end: "2027-03-06T10:00:00",
+      venue: "Centennial House",
+      address: "8 Kangaloon Road, Bowral NSW 2576",
+      map: "https://maps.example/centennial-house",
     },
     {
       id: "evt_e2e_availability_lunch",
       name: "Long Lunch",
       start: "2027-04-10T12:00:00",
       end: "2027-04-10T16:00:00",
+      venue: null,
+      address: null,
+      map: null,
     },
   ];
   for (const [index, event] of events.entries()) {
@@ -2511,6 +2528,9 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
         startAt: `${event.start}${offset}`,
         endAt: `${event.end}${offset}`,
         timezone: "Australia/Sydney",
+        venueName: event.venue,
+        address: event.address,
+        mapsUrl: event.map,
         sortOrder: index,
       })
       .run();
@@ -2525,8 +2545,8 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
       email: "bower@e2e.test",
       locationText: "Bowral",
       listed: "live",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.directoryVendorCategories)
@@ -2540,8 +2560,8 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
       name: "Bower Marquees",
       category: "venue",
       status: "contacted",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.vendorEnquiries)
@@ -2553,9 +2573,9 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
       zapChatId: "chat_e2e_bower",
       status: "open",
       createdBy: "usr_e2e_yuki",
-      lastMessageAt: now,
-      createdAt: now,
-      updatedAt: now,
+      lastMessageAt: at,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
 }

@@ -1,4 +1,4 @@
-import { directoryVendors, vendorEnquiries, vendors, weddings } from "@cire/db";
+import { directoryVendors, vendorEnquiries, weddings } from "@cire/db";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { and, eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
@@ -7,8 +7,6 @@ import { Elysia } from "elysia";
 import { DbService, dbQuery } from "../db";
 import type { Db } from "../db";
 import { parseEnquiryPage } from "../lib/enquiry-page";
-import { isServiceCategory } from "../lib/service-categories";
-import type { ServiceCategory } from "../lib/service-categories";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
@@ -16,8 +14,10 @@ import { weddingEditor } from "../middleware/wedding-editor";
 import { weddingMember } from "../middleware/wedding-member";
 import { weddingTier } from "../middleware/wedding-tier";
 import { runCire } from "../observability";
+import { EnquiryDetailsBody } from "../schemas/enquiry-details";
 import type { createDirectoryService, DirectoryVendorRow } from "../services/directory";
 import { type createEnquiryService, type EnquiryRow, routesByEmail } from "../services/enquiries";
+import { offerDetails } from "../services/enquiry-details";
 
 const manualParse = { parse: () => ({}) };
 
@@ -26,6 +26,8 @@ const OpenBody = Schema.Struct({
   category: Schema.String.check(Schema.isMinLength(1)),
   message: Schema.String.check(Schema.isMinLength(1)),
   repliesByEmailShown: Schema.optional(Schema.Boolean),
+  details: Schema.optionalKey(EnquiryDetailsBody),
+  nameConsentVersion: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
 });
 
 const ReplyBody = Schema.Struct({
@@ -104,7 +106,12 @@ const loadEnquiryInWedding = (
  * `weddingId` and answers 404 on a mismatch (cross-tenant hidden). Service
  * tagged errors map: EnquiryNotFound→404, EnquiryAwaitingVendor→409
  * `awaiting_vendor`, ZapUnavailable→503, EmailNotDisclosed→409
- * `replies_by_email`.
+ * `replies_by_email`, AlreadyEnquired→409 `already_enquired`,
+ * EventDetailsChanged→409 `event_details_changed`, AreaNamesPlace→400
+ * `area_names_place`, NamesConsentOutdated→422 `event_names_consent_outdated`.
+ *
+ * A send answers 201 with `created`: false when the wedding had already
+ * written to this vendor, so the message in the request went nowhere.
  */
 export const createOrganiserEnquiriesRoutes = (
   db: Db,
@@ -163,9 +170,25 @@ export const createOrganiserEnquiriesRoutes = (
           if (!weddingId) return internalSync(set);
           return runCire(
             Effect.gen(function* () {
-              const listing = yield* directoryService.getLiveListingReach(params.directoryVendorId);
-              if (!listing) return yield* listingNotFound(set);
-              const gate = yield* enquiryService.gateFor(listing);
+              const [listing, stored] = yield* Effect.all(
+                [
+                  directoryService.getListingReach(params.directoryVendorId),
+                  enquiryService.storedEnquiry(weddingId, params.directoryVendorId),
+                ],
+                { concurrency: 2 },
+              );
+              if (!listing || (listing.listed !== "live" && !stored)) {
+                return yield* listingNotFound(set);
+              }
+              const [gate, offer] = yield* Effect.all(
+                [
+                  enquiryService.gateFor(listing),
+                  stored
+                    ? Effect.succeed({ events: [], guestCountEstimate: null })
+                    : offerDetails(weddingId),
+                ],
+                { concurrency: 2 },
+              );
               yield* Effect.annotateCurrentSpan("gate", gate);
               const byEmail = routesByEmail(gate);
               const canReceive = !byEmail || Boolean(listing.email);
@@ -174,6 +197,10 @@ export const createOrganiserEnquiriesRoutes = (
                   id: listing.id,
                   repliesByEmail: byEmail && canReceive,
                   canReceive,
+                },
+                sharing: {
+                  enquired: stored ? enquiryService.secondSend(stored, listing, gate) : null,
+                  ...offer,
                 },
               };
             }).pipe(
@@ -196,49 +223,66 @@ export const createOrganiserEnquiriesRoutes = (
             Effect.gen(function* () {
               const body = yield* Schema.decodeUnknownEffect(OpenBody)(raw);
               const db_ = yield* DbService;
-              const [dv] = yield* dbQuery(() =>
-                db_
-                  .select({
-                    id: directoryVendors.id,
-                    ownerOrgId: directoryVendors.ownerOrgId,
-                    reviewOrgId: directoryVendors.reviewOrgId,
-                    email: directoryVendors.email,
-                    name: directoryVendors.name,
-                    phone: directoryVendors.phone,
-                    claimedByProfileId: directoryVendors.claimedByProfileId,
-                    leadForwardEmail: directoryVendors.leadForwardEmail,
-                    listed: directoryVendors.listed,
-                  })
-                  .from(directoryVendors)
-                  .where(eq(directoryVendors.id, body.directoryVendorId))
-                  .all(),
+              const [[dv], [wedding], stored] = yield* Effect.all(
+                [
+                  dbQuery(() =>
+                    db_
+                      .select({
+                        id: directoryVendors.id,
+                        ownerOrgId: directoryVendors.ownerOrgId,
+                        reviewOrgId: directoryVendors.reviewOrgId,
+                        email: directoryVendors.email,
+                        name: directoryVendors.name,
+                        phone: directoryVendors.phone,
+                        claimedByProfileId: directoryVendors.claimedByProfileId,
+                        leadForwardEmail: directoryVendors.leadForwardEmail,
+                        listed: directoryVendors.listed,
+                      })
+                      .from(directoryVendors)
+                      .where(eq(directoryVendors.id, body.directoryVendorId))
+                      .all(),
+                  ),
+                  dbQuery(() =>
+                    db_
+                      .select({ displayName: weddings.displayName })
+                      .from(weddings)
+                      .where(eq(weddings.id, weddingId))
+                      .all(),
+                  ),
+                  body.details
+                    ? enquiryService.storedEnquiry(weddingId, body.directoryVendorId)
+                    : Effect.succeed(undefined),
+                ],
+                { concurrency: 3 },
               );
               const dvRow = (dv as DirectoryVendorRow | undefined) ?? null;
-              const [wedding] = yield* dbQuery(() =>
-                db_
-                  .select({ displayName: weddings.displayName })
-                  .from(weddings)
-                  .where(eq(weddings.id, weddingId))
-                  .all(),
-              );
+              const details = yield* enquiryService.checkDetails({
+                weddingId,
+                listing: dvRow,
+                stored,
+                chosen: body.details,
+                nameConsentVersion: body.nameConsentVersion,
+              });
               const claim =
                 dvRow?.listed === "live"
                   ? yield* directoryService.issueClaimForListing(dvRow)
                   : null;
-              const enquiry = yield* enquiryService.open({
+              const { created, ...enquiry } = yield* enquiryService.open({
                 weddingId,
                 weddingName:
                   (wedding as { displayName: string } | undefined)?.displayName ?? "A couple",
                 directoryVendorId: body.directoryVendorId,
                 category: body.category,
                 message: body.message,
+                details,
+                nameConsentVersion: body.nameConsentVersion,
                 createdBy: osnProfileId,
                 listing: dvRow,
                 claimUrl: claim?.claimUrl ?? "",
                 repliesByEmailShown: body.repliesByEmailShown === true,
               });
               set.status = 201;
-              return { enquiry };
+              return { enquiry, created };
             }).pipe(
               Effect.provideService(DbService, db),
               Effect.catchTag("SchemaError", () =>
@@ -249,6 +293,26 @@ export const createOrganiserEnquiriesRoutes = (
               ),
               Effect.catchTags({
                 EnquiryNotFound: () => notFound(set),
+                AlreadyEnquired: () =>
+                  Effect.sync(() => {
+                    set.status = 409;
+                    return { error: "already_enquired" };
+                  }),
+                EventDetailsChanged: () =>
+                  Effect.sync(() => {
+                    set.status = 409;
+                    return { error: "event_details_changed" };
+                  }),
+                AreaNamesPlace: () =>
+                  Effect.sync(() => {
+                    set.status = 400;
+                    return { error: "area_names_place" };
+                  }),
+                NamesConsentOutdated: () =>
+                  Effect.sync(() => {
+                    set.status = 422;
+                    return { error: "event_names_consent_outdated" };
+                  }),
                 EnquiryAwaitingVendor: () =>
                   Effect.sync(() => {
                     set.status = 409;
@@ -337,36 +401,12 @@ export const createOrganiserEnquiriesRoutes = (
             Effect.gen(function* () {
               const enquiry = yield* loadEnquiryInWedding(weddingId, params.id);
               if (!enquiry) return yield* notFound(set);
-              const db_ = yield* DbService;
-              const [vendorRow] = yield* dbQuery(() =>
-                db_
-                  .select({ name: vendors.name, category: vendors.category })
-                  .from(vendors)
-                  .where(eq(vendors.id, enquiry.vendorId))
-                  .all(),
-              );
-              const row = vendorRow as { name: string; category: string } | undefined;
-              const vendorName = row?.name ?? "Vendor";
-              const category: ServiceCategory =
-                row && isServiceCategory(row.category) ? row.category : "other";
-              const result = yield* enquiryService.addToBudget({
-                enquiry,
-                vendorName,
-                category,
-              });
-              set.status = 201;
-              return result;
+              const { item, created } = yield* enquiryService.addToBudget({ enquiry });
+              set.status = created ? 201 : 200;
+              return { budgetItemId: item.id, created, item };
             }).pipe(
               Effect.provideService(DbService, db),
-              Effect.catchTags({
-                EnquiryNotFound: () => notFound(set),
-                EnquiryAwaitingVendor: () => notFound(set),
-                ZapUnavailable: () =>
-                  Effect.sync(() => {
-                    set.status = 503;
-                    return { error: "vendor_chat_unavailable" };
-                  }),
-              }),
+              Effect.catchTag("VendorNotInWedding", () => notFound(set)),
               Effect.catchDefect(() => internal(set)),
             ),
           );

@@ -81,6 +81,7 @@ token or identifier takes.
 | Accent    | `--ui-accent`, `--ui-accent-strong`                         | fills; what sits on them is what is measured    |
 |           | `--ui-accent-soft`                                           | a tint of the accent, **not** a neutral surface |
 |           | `--ui-accent-ink`                                            | 4.5:1 — the readable-on-a-ground variant        |
+|           | `--ui-accent-mark`                                           | 3:1 — falls back to `--ui-accent`               |
 |           | `--ui-on-accent`                                             | 4.5:1 against the accent it sits on             |
 | Status    | `--ui-success`, `--ui-warn`                                 | 4.5:1                                           |
 |           | `--ui-danger`, `--ui-on-danger`                             | fill and its ink                                |

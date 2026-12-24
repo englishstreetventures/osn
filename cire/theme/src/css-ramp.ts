@@ -10,7 +10,7 @@ import { parseColor, type Oklch } from "@shared/color";
 export function cssBlockBody(css: string, selector: string): string {
   const at = css.indexOf(selector);
   if (at === -1) throw new Error(`no block for \`${selector}\``);
-  const open = css.indexOf("{", at + selector.length);
+  const open = css.indexOf("{", at);
   let depth = 0;
   for (let index = open; index < css.length; index++) {
     if (css[index] === "{") depth++;

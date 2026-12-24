@@ -6,6 +6,8 @@ export const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 /** Everything a run writes. Wiped at the start of every run. */
 export const ARTIFACT_DIR = resolve(REPO_ROOT, "e2e-artifacts");
 export const RESULTS_FILE = resolve(ARTIFACT_DIR, "results.json");
+/** One line for each flow that failed; `scripts/e2e-with-retry.sh` reads it. */
+export const FAILED_FLOWS_FILE = resolve(ARTIFACT_DIR, "failed-flows.txt");
 export const SCREENSHOT_DIR = resolve(ARTIFACT_DIR, "screenshots");
 export const TRACE_DIR = resolve(ARTIFACT_DIR, "traces");
 export const LOG_DIR = resolve(ARTIFACT_DIR, "logs");
@@ -543,6 +545,14 @@ export const CIRE_ORGANISER = {
         "I agree to any dietary requirements, meal choices and answers above — for Ada and Bo — being stored for this wedding and shared with the couple, their caterers and the venue. I confirm that Pat agreed to this too. See our privacy notice (opens in a new tab).",
       guestConsent: "2026-12-15",
       plusOneConsent: "inviter-2026-12-15",
+      /** What the flow asks once the first two are retired, for a host to
+       *  record Cy's answer to over the phone. */
+      later: {
+        prompt: "What would you like for lunch?",
+        options: ["Roast chicken", "Garden risotto"],
+      },
+      cyDietary: "No shellfish",
+      hostConsent: "organiser-2026-12-15",
     },
   },
   /**
@@ -660,9 +670,21 @@ export const CIRE_ORGANISER = {
       name: "No Events Yet Wedding",
       enquiryId: "enq_e2e_bower",
     },
-    ceremony: { name: "Garden Ceremony", day: "2027-03-06" },
+    /** Held somewhere, which no enquiry may tell a vendor. */
+    ceremony: {
+      name: "Garden Ceremony",
+      day: "2027-03-06",
+      venue: "Centennial House",
+      street: "8 Kangaloon Road",
+      map: "maps.example",
+    },
     lunch: { name: "Long Lunch", day: "2027-04-10" },
-    listing: { id: "dir_e2e_bower_marquees", name: "Bower Marquees", orgId: "org_dev_bootstrap" },
+    listing: {
+      id: "dir_e2e_bower_marquees",
+      name: "Bower Marquees",
+      orgId: "org_dev_bootstrap",
+      email: "bower@e2e.test",
+    },
   },
   /**
    * On Crimson with the Wax seal envelope over a hero with a title, a subtitle

@@ -70,7 +70,7 @@ function liftPastPlanningHeading(container: HTMLElement): void {
   const events = rows.getByRole("button", { name: "Events" }).getBoundingClientRect();
   const checklist = rows.getByRole("button", { name: /^Checklist/ }).getBoundingClientRect();
   const shell = container.querySelector<HTMLElement>("div.\\@container\\/shell")!;
-  shell.style.marginTop = `${events.bottom - checklist.top + 2}px`;
+  shell.style.marginTop = `${events.bottom - checklist.top}px`;
 }
 
 function uncapRail(container: HTMLElement): void {

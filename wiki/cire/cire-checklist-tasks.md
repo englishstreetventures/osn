@@ -12,7 +12,7 @@ related:
   - "[[d1-limits]]"
   - "[[toast]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 # Checklist / Tasks
 
@@ -458,7 +458,8 @@ the organiser to sign in, and nothing more is sent.
 
 The first opening of a popover on a visit to the checklist reads the seats from
 the server unless the visit has read them already; later openings use that read.
-While they load the popover says it is finding the people; a read that fails
+While they load the popover draws two people hollow, unseen for the first
+300ms, and a hidden status says it is finding them; a read that fails
 says so inside it, until seats arrive or the next read starts.
 The co-host panel hands the checklist the seats it reads on opening, photos
 included, and marks them stale after each add, role change and removal. A
@@ -684,6 +685,17 @@ the nine tasks whose date has passed, none ticked; one is added and its `due_at`
 is NULL, What's next on the Overview leaves it out, and it stays undated when
 Settings moves the wedding three months later.
 
+## Booking a vendor
+
+When a vendor becomes Booked in My vendors, their row lists the open tasks the
+booking may finish ([`booking-tasks.ts`](../../cire/host/src/lib/booking-tasks.ts)).
+A task is matched by its starter key, never by its words: a vendor in Venue
+offers `book-venues`, and one in any other category offers `book-key-suppliers`
+and `book-other-suppliers`. Each has an unticked checkbox, and only a tick sends
+the task's `PATCH`; a second press unticks it. A typed task, a done task or a
+checklist with no match offers nothing. Renaming one of those three keys breaks
+the match as well as the starter's own memory of the item.
+
 ## Live refresh
 
 Every write that changes the checklist tells the wedding's open tabs, through
@@ -777,9 +789,10 @@ Public API:
 `completedAt`; `timeframeBucket` string key; `status: "open" | "done"`;
 `assigneeHostIds`, the holders' seat ids in the order they were put on the task,
 empty for nobody; and the six run-time fields, optional, absent from an API
-older than them and then read as untimed). The DTO's provenance fields
-(`templateId`, `templateItem`, `dueSource`) are left out of it: nothing in the
-portal reads them.
+older than them and then read as untimed). `templateItem` is optional too, and
+null for a task the couple typed; the starter list looks for its undated tasks by
+it, and [[#Booking a vendor]] matches on it. The DTO's `templateId` and
+`dueSource` are left out: nothing in the portal reads them.
 
 ## Deferred items
 
@@ -789,7 +802,7 @@ additively:
 | Item | Notes |
 |---|---|
 | Category taxonomy | Closed enum (e.g. venue / catering / flowers / admin); filter UI |
-| Vendor linkage | `tasks.vendor_id` → `vendors` (Phase 2); booking a vendor ticks matching tasks |
+| Vendor linkage | `tasks.vendor_id`, a key to `vendors`: which vendor a task is about. Booking a vendor offers matching tasks without it ([[#Booking a vendor]]) |
 | `skipped` status | Third status alongside `open`/`done` for tasks that don't apply |
 | Cross-bucket drag | Moving a task between buckets (currently reorder is within-bucket only) |
 

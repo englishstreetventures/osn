@@ -13,6 +13,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { SYSTEM_PATH } from "./xcode-git";
+
 const REAL = join(import.meta.dir, "..", "..", "tools", "bend");
 const PINNED = /^BEND_VERSION=(.+)$/m.exec(readFileSync(join(REAL, "bend.env"), "utf8"))![1]!;
 const LEAN = /^LEAN_VERSION=(.+)$/m.exec(readFileSync(join(REAL, "lean.env"), "utf8"))![1]!;
@@ -166,7 +168,7 @@ function bendSh(
       cwd: w.repo,
       encoding: "utf8",
       env: {
-        PATH: `${onPath ? `${w.bin}:` : ""}${lean ? `${w.leanBin}:` : ""}/usr/bin:/bin`,
+        PATH: `${onPath ? `${w.bin}:` : ""}${lean ? `${w.leanBin}:` : ""}${SYSTEM_PATH}`,
         HOME: w.home,
         ...env,
       },
