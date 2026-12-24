@@ -41,7 +41,7 @@ const exported = async (s: Scenario, input: Partial<ExportRowsInput> = {}): Prom
 const fundOf = async (s: Scenario, wallet: string): Promise<string> =>
   String((await s.rows("funds")).find(({ wallet_id }) => wallet_id === wallet)?.id);
 
-test("a wallet's funds, changes, permissions, free use and 2,001 calls come back over two pages, each call once and the oldest first", () =>
+test("a wallet's funds, changes, permissions, free use and 501 calls come back over two pages, each call once and the oldest first", () =>
   scenario("export: two pages", async (s) => {
     await s.givenWallet({ wallet: "wallet_a", profile: "profile_a", credits: 50_000 });
     await s.givenLoan({ wallet: "wallet_a", profile: "profile_a", group: "group_lent" });
@@ -60,7 +60,7 @@ test("a wallet's funds, changes, permissions, free use and 2,001 calls come back
       { profile_id: "profile_b", fund_id: fund, paid_by: "shared" },
       { profile_id: "profile_b", free_owner: "profile_a", paid_by: "included" },
     ];
-    const calls = Array.from({ length: 2_001 }, (_, index) => ({
+    const calls = Array.from({ length: 501 }, (_, index) => ({
       call_id: `call_${index}`,
       ...kinds[index % kinds.length],
       charged: index,
@@ -107,7 +107,7 @@ test("a wallet's funds, changes, permissions, free use and 2,001 calls come back
       permissions: [...first.permissions],
     });
     expect(first.freeUse).toEqual([{ product: "cire", profile: "profile_a", spent: 700 }]);
-    expect(first.calls).toHaveLength(2_000);
+    expect(first.calls).toHaveLength(500);
     expect(first.next).toEqual({ at: expect.any(Number), row: expect.any(Number) });
 
     const second = await exported(s, { after: first.next });
@@ -125,9 +125,9 @@ test("a wallet's funds, changes, permissions, free use and 2,001 calls come back
       .map(({ charged }) => charged);
     expect([...first.calls, ...second.calls].map(({ charged }) => charged)).toEqual(oldestFirst);
 
-    await s.execute("DELETE FROM calls WHERE call_id = 'call_2000'");
+    await s.execute("DELETE FROM calls WHERE call_id = 'call_500'");
     const whole = await exported(s);
-    expect(whole.calls).toHaveLength(2_000);
+    expect(whole.calls).toHaveLength(500);
     expect(whole.next).toBeNull();
     s.note(
       "calls on each page",
