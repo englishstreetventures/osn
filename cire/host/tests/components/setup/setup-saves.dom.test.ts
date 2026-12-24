@@ -20,7 +20,21 @@ import {
   ensureBudget,
   setCachedBudget,
 } from "../../../src/lib/budget-store";
+import {
+  __resetRegistryCache,
+  ensureRegistryLoaded,
+  hasCachedRegistry,
+  type RegistrySnapshot,
+  setCachedRegistry,
+} from "../../../src/lib/registry-store";
 import { settingsAccessor } from "../../../src/lib/settings-store";
+import {
+  __resetTasksCache,
+  hasCachedTasks,
+  setCachedTasks,
+  type TaskRow,
+  tasksAccessor,
+} from "../../../src/lib/tasks-store";
 import { FakeApi, held, inSetup, json, profile, wedding } from "../../test-support/setup-api";
 
 class AuthExpiredError extends Error {
@@ -36,6 +50,8 @@ const drop = () => {
 afterEach(() => {
   redirect.mockReset();
   __resetBudgetCache();
+  __resetRegistryCache();
+  __resetTasksCache();
 });
 
 const CALLS: [string, (api: FakeApi) => Promise<{ ok: boolean }>][] = [
@@ -158,6 +174,54 @@ describe("saveAnswers", () => {
     old.answer(budget(100));
     await reading;
     await vi.waitFor(() => expect(budgetAccessor("wed_a")()?.budgetTotalMinor).toBe(700));
+  });
+
+  describe("the checklist and the gift list already read", () => {
+    const task = (id: string) => ({ id, title: id }) as unknown as TaskRow;
+    const AUD = { currency: "AUD" } as RegistrySnapshot;
+    const answer = (api: FakeApi, answers: Parameters<typeof saveAnswers>[2]) =>
+      saveAnswers(api.fetch, "wed_a", answers);
+
+    it("has its due dates read again after a new month, there and then", async () => {
+      const api = new FakeApi({ weddings: [inSetup("month", { tier: "gold" })] });
+      setCachedTasks("wed_a", [task("old")]);
+      api.next("GET", /tasks/, () => json({ tasks: [task("new")] }));
+      await answer(api, { weddingMonth: "2027-04" });
+      await vi.waitFor(() => {
+        expect(tasksAccessor("wed_a")()?.map(({ id }) => id)).toEqual(["new"]);
+      });
+    });
+
+    it("reads no checklist that nobody has opened, and none for another answer", async () => {
+      const api = new FakeApi({ weddings: [inSetup("month", { tier: "gold" })] });
+      await answer(api, { weddingMonth: "2027-04" });
+      setCachedTasks("wed_a", [task("old")]);
+      await answer(api, { country: "GB" });
+      expect(hasCachedTasks("wed_a")).toBe(true);
+      expect(api.count("GET", /tasks/)).toBe(0);
+    });
+
+    it("is read again in a new currency, and kept in the same one", async () => {
+      const api = new FakeApi({ weddings: [inSetup("size", { tier: "gold" })] });
+      setCachedRegistry("wed_a", AUD);
+      await answer(api, { currency: "AUD" });
+      expect(hasCachedRegistry("wed_a")).toBe(true);
+      await answer(api, { currency: "GBP" });
+      expect(hasCachedRegistry("wed_a")).toBe(false);
+    });
+
+    it("drops a read of the gift list that went before the currency changed", async () => {
+      const api = new FakeApi({ weddings: [inSetup("size", { tier: "gold" })] });
+      let land!: (snapshot: RegistrySnapshot) => void;
+      const reading = ensureRegistryLoaded(
+        "wed_a",
+        () => new Promise<RegistrySnapshot>((resolve) => (land = resolve)),
+      );
+      await answer(api, { currency: "GBP" });
+      land(AUD);
+      expect(await reading).toBe(false);
+      expect(hasCachedRegistry("wed_a")).toBe(false);
+    });
   });
 
   it("hands back the reason a refusal names", async () => {

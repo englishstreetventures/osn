@@ -145,6 +145,31 @@ describe("the plan page", () => {
     expect(plan(/Gold/).checked).toBe(true);
   });
 
+  it("says so under a refused last press too, when that is found while the press is out", async () => {
+    const api = await open();
+    const saved = held();
+    api.next("POST", /upgrade\/session/, () => json({ error: "processing" }, 409));
+    api.next("PUT", /onboarding/, saved.response);
+    fireEvent.click(plan(/Gold/));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.click(button("Continue to payment"));
+    await vi.advanceTimersByTimeAsync(31_000);
+    fireEvent.click(plan(/Ivory/));
+    fireEvent.click(button("Start with Ivory for free"));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(screen.queryByText(/still not confirmed/)).toBeNull();
+    saved.answer(json({}, 500));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(screen.getByText(/still not confirmed/)).toBeTruthy();
+    expect(screen.getByText(/That was not saved/).closest('[role="alert"]')).toBeTruthy();
+    fireEvent.click(plan(/Gold/));
+    api.next("POST", /upgrade\/session/, () => json({}, 502));
+    fireEvent.click(button("Continue to payment"));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(screen.queryByText(/That was not saved/)).toBeNull();
+    expect(screen.getByText(/Could not start checkout/)).toBeTruthy();
+  });
+
   it("says a refused checkout and keeps the plan chosen", async () => {
     const api = await open();
     api.next("POST", /upgrade\/session/, () => json({}, 502));

@@ -8,9 +8,10 @@ import { __resetWeddingScope } from "../../src/lib/wedding-scope";
 import { FakeApi, said, serve, type World } from "./setup-api";
 import { resetViewCaches } from "./view-caches";
 
-/** Opens the portal at `address` on a history entry of its own, over `world`. */
-export function openPortal(address: string, world: Partial<World> = {}): FakeApi {
-  const api = serve(new FakeApi(world));
+/** Opens the portal at `address` on a history entry of its own, over `world`, or over
+ *  an API that has been told what to answer already. */
+export function openPortal(address: string, world: Partial<World> | FakeApi = {}): FakeApi {
+  const api = serve(world instanceof FakeApi ? world : new FakeApi(world));
   history.pushState(null, "", address);
   draw();
   return api;

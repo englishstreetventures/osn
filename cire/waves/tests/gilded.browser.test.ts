@@ -329,8 +329,8 @@ describe("a wave from behind its source", () => {
   it.each([0.15, 0.3, 0.65, 0.85])(
     "spreads the pulse's colours along the outline: the first is %s of the way round it",
     (share) => {
-      const LONG = { ...BEHIND, pill: { x: 400, y: 300, half: 140, round: 20 }, src: [400, 300] };
-      const stage = LONG as Stage;
+      const pill = { x: 400, y: 300, half: 140, round: 20 };
+      const stage: Stage = { ...BEHIND, pill, src: [400, 300] };
       const canvas = document.createElement("canvas");
       const overlay = createOverlay(canvas, "cloth")!;
       const dark = [0.2, 0, 0];
