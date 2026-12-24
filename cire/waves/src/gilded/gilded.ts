@@ -186,6 +186,13 @@ export class GildedWave {
     if (next.revealed !== prev.revealed) this.go(next.revealed);
   }
 
+  /** Makes the overlay and draws it once, unseen, so that the next wave starts on
+   *  time. Call it while the page is idle, some time before that wave. */
+  prepare(): void {
+    if (this.destroyed || this.overlay || !this.waves()) return;
+    this.ensureOverlay()?.warm(readColours(this.frame, true));
+  }
+
   get debug(): GildedDebug {
     const run = this.run;
     return {
@@ -243,12 +250,16 @@ export class GildedWave {
     );
   }
 
+  private waves(): boolean {
+    return !this.motionless() && typeof document.startViewTransition === "function";
+  }
+
   private go(to: boolean) {
     if (this.run) this.end(this.run);
     if (this.fade) this.settle(this.fade);
     if (this.frame.hidden !== to) return;
-    if (this.motionless() || typeof document.startViewTransition !== "function") this.fadeTo(to);
-    else this.wave(to);
+    if (this.waves()) this.wave(to);
+    else this.fadeTo(to);
   }
 
   private fadeTo(to: boolean) {

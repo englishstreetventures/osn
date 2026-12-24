@@ -1,5 +1,5 @@
 import { CLOTH } from "./cloth";
-import { dustAt, dustCount, WAVE, type Stage, type WaveFrame } from "./wave";
+import { dustAt, dustCount, WAVE, waveAt, type Stage, type WaveFrame } from "./wave";
 
 /** The overlay's colours: five for the band (OKLab), and the dust's two (sRGB). */
 export interface Colours {
@@ -18,6 +18,9 @@ export interface Overlay {
   resize(stage: Stage): void;
   draw(stage: Stage, w: WaveFrame, colours: Colours): void;
   clear(): void;
+  /** Draws a few pixels of each kind of wave and clears them, as the first use of a
+   *  shader is slow. */
+  warm(colours: Colours): void;
   dispose(): void;
 }
 
@@ -104,6 +107,9 @@ const DEEP = [0.5, 0.36, 0.15] as const;
 const SHINE = [1, 0.96, 0.84] as const;
 
 const MOST_DUST = Math.max(WAVE.dust, WAVE.pillDust);
+
+const SPECK: Stage = { W: 16, H: 16, vTop: 0, dpr: 1, src: [8, 8], tilt: 0 };
+const WARMING: readonly Stage[] = [SPECK, { ...SPECK, pill: { x: 8, y: 8, half: 2, round: 2 } }];
 
 function roomRound({ pill, W, H }: Stage): [number, number, number, number] {
   if (!pill) return [1, 1, 1, 1];
@@ -231,7 +237,7 @@ export function createOverlay(canvas: HTMLCanvasElement): Overlay | null {
     gl.uniform3fv(cloth.u("pal"), colours.palette);
   };
 
-  return {
+  const overlay: Overlay = {
     canvas,
     resize(stage) {
       if (canvas.width !== stage.W || canvas.height !== stage.H) {
@@ -239,6 +245,14 @@ export function createOverlay(canvas: HTMLCanvasElement): Overlay | null {
         canvas.height = stage.H;
       }
       gl.viewport(0, 0, stage.W, stage.H);
+    },
+    warm(colours) {
+      for (const stage of WARMING) {
+        overlay.resize(stage);
+        overlay.draw(stage, waveAt(stage, 0.3), colours);
+      }
+      overlay.clear();
+      gl.flush();
     },
     draw(stage, w, colours) {
       if (gl.isContextLost()) return;
@@ -275,4 +289,5 @@ export function createOverlay(canvas: HTMLCanvasElement): Overlay | null {
       release();
     },
   };
+  return overlay;
 }

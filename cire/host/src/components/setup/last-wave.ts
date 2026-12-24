@@ -13,8 +13,9 @@ export interface WaveEvents {
 
 /** The wave that takes setup's frame off the dashboard. */
 export interface LastWave {
-  /** Reads its code. Answers once that is there or has failed, and called again
-   *  after a failure it tries again. */
+  /** Reads its code, and draws the wave once, unseen, when the page is next idle.
+   *  Answers once the code is there or has failed, and called again after a failure
+   *  it tries again. */
   load: () => Promise<void>;
   /** The button it leaves from, and where along the window it was pressed, for the
    *  wave to lean to that side: null for a key press. The button may change its
@@ -27,13 +28,24 @@ export interface LastWave {
   destroy: () => void;
 }
 
+function whenIdle(work: () => void): () => void {
+  if (typeof requestIdleCallback === "function") {
+    const id = requestIdleCallback(work, { timeout: 2000 });
+    return () => cancelIdleCallback(id);
+  }
+  const id = setTimeout(work, 200);
+  return () => clearTimeout(id);
+}
+
 /** The wave over `frame`, which is asked for once its code has been read. */
 export function createLastWave(frame: () => HTMLElement): LastWave {
   let wave: GildedWave | null = null;
   let source: Element | null = null;
   let pressedAt: number | null = null;
   let gone = false;
+  let stopPreparing = () => {};
   const drop = () => {
+    stopPreparing();
     const was = wave;
     wave = null;
     was?.destroy();
@@ -43,6 +55,13 @@ export function createLastWave(frame: () => HTMLElement): LastWave {
     const { left, width } = source.getBoundingClientRect();
     return left + pressedAt * width;
   };
+  const prepare = () => {
+    try {
+      wave?.prepare();
+    } catch {
+      drop();
+    }
+  };
   const place = () => wave?.update({ revealed: true, source });
   return {
     load: async () => {
@@ -51,6 +70,7 @@ export function createLastWave(frame: () => HTMLElement): LastWave {
         if (wave || gone) return;
         wave = new Wave(frame());
         place();
+        stopPreparing = whenIdle(prepare);
       } catch {
         drop();
       }
@@ -61,6 +81,7 @@ export function createLastWave(frame: () => HTMLElement): LastWave {
       pressedAt = x === null ? null : (x - left) / width;
     },
     run: (events) => {
+      stopPreparing();
       if (!wave) return false;
       try {
         wave.update({ revealed: false, source, pressedX: pressedX(), fromBehind: true, ...events });
