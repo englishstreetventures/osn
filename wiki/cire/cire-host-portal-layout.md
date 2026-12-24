@@ -255,14 +255,15 @@ component was previously reading a container it did not live in.
   move while it holds none. A count follows every write
   to its cache: a reply the RSVP table records, a ticked task, a vendor's new
   status. `cire/host/DESIGN.md` §5 The rail's right edge holds the look.
-- **The rail's wedding card** (`ModuleSidebar`) — on every module but the
-  Overview a wedding card stands above the first row: the days to the next event
-  and its name, or the wedding's month when no event is coming, and the replies
-  bar. It sits in the rail's scrolling box and outside the box the sliding pill
-  is measured in (`pill.track`): anything that changes height above the rows
+- **The rail's wedding card** (`ModuleSidebar`) — a card stands above the first row on
+  every module. On the Overview it greets the host by name over today's date
+  (`hostName`, from the session in `OrganiserApp`); elsewhere it shows the days
+  to the next event and its name, or the wedding's month when no event is
+  coming, and the replies bar. It sits in the rail's scrolling box and outside
+  the box the sliding pill is measured in (`pill.track`): anything that changes height above the rows
   must stay out of that box, or a window too short for the rows leaves the pill
-  where they were. Its room is one fixed height, open or shut by the module
-  alone, so no read moves a row, and collapsing the rail moves no icon.
+  where they were. Its room is one fixed height on every module, so neither a
+  read nor a change of module moves a row, and collapsing the rail moves no icon.
   `ModuleShell` builds it (`src/lib/rail-card.ts`) from the replies above, the
   wedding's settings and its events, and hands it over once all three have
   answered or failed. The countdown is the Overview's, by the same rule

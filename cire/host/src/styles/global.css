@@ -982,9 +982,9 @@
 
 /* ── The rail's wedding card, arriving ──────────────────────────────────────
  * The card's room is held from the first paint, so its reads landing move
- * nothing: the card fades in where it stands, on `--dur-base`. The room's own
- * height is a plain transition on the element (`ModuleSidebar`), between two
- * fixed heights, so it glides shut with nothing left inside it.
+ * nothing: the card fades in where it stands, on `--dur-base`. Between the
+ * Overview and the other modules the box stays and only its words change, the
+ * new ones fading in the same way.
  */
 @keyframes rail-card-in {
   from {
