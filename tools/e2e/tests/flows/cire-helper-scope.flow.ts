@@ -677,10 +677,16 @@ test("cire-helper-scope", async ({ page, flow }) => {
     await expect(page.getByTestId("run-sheet-seat")).toBeVisible();
     await expect(sheetRow(page, RSH.programmes.id)).toBeVisible();
     await expect(page.getByText("Your tasks for the day")).toBeVisible();
-    const title = page.getByRole("heading", { level: 2, name: "Run sheet", exact: true });
+    const tabs = async (name: string) => {
+      const nav = page.getByRole("navigation", { name, exact: true });
+      await expect(nav.getByRole("button", { name: "Run sheet" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      return (await nav.getByRole("button").allInnerTexts()).join(", ");
+    };
+    const phoneTabs = await tabs("Main modules");
     const view = {
-      titleDrawn: ((await title.boundingBox())?.height ?? 0) > 10,
-      rules: await page.getByTestId("run-sheet-seat").locator("header > hr").count(),
       status: response.status(),
       raw,
       rows: await rowIds(page),
@@ -689,12 +695,16 @@ test("cire-helper-scope", async ({ page, flow }) => {
       programmesMentions: await mentionsIn(sheetRow(page, RSH.programmes.id)),
     };
     await shot(page, "run-sheet-helper");
-    return view;
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const railTabs = await tabs("Wedding modules");
+    await shot(page, "run-sheet-helper-rail");
+    await page.setViewportSize({ width: 390, height: 844 });
+    return { ...view, phoneTabs, railTabs };
   });
   flow.check(
-    "helper: the page, which has no rail, draws its title over one rule",
-    "true 1",
-    `${seat.titleDrawn} ${seat.rules}`,
+    "helper: the rail, and a phone's bottom bar, hold one tab, the open run sheet",
+    "Run sheet / Run sheet",
+    `${seat.railTabs} / ${seat.phoneTabs}`,
   );
   const helperPaper = await flow.step(
     "print and download the run sheet as the helper",

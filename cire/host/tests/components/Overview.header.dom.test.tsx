@@ -116,13 +116,13 @@ function namesOutsideNav(text: string): HTMLElement[] {
   return screen.queryAllByText(text).filter((el) => !rail.contains(el) && !bar.contains(el));
 }
 
-describe("Overview header", () => {
+describe("the module heading", () => {
   afterEach(() => {
     cleanup();
     resetAll();
   });
 
-  it("names the module once above the content", async () => {
+  it("names the module once outside the nav", async () => {
     routeEmpty();
     await renderShell("overview");
 

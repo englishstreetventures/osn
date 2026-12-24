@@ -284,7 +284,7 @@ hint or a tight stack of lines `leading-ui-snug` (1.4); `leading-ui-relaxed`
 (1.75) is the `md` `Notice` body's (its `sm` box takes 1.6, its `inline` line
 1.4). Words or figures in Cormorant are never set at a line height of 1, because
 its descenders need the room. A display line that keeps to one line — the
-helper seat's title, the wedding switcher's name — takes `leading-ui-none` (1.1); a title
+wedding switcher's name — takes `leading-ui-none` (1.1); a title
 that can wrap — a section heading, a popover's title, a wedding's name in the
 list — takes `leading-ui-tight` (1.2). Where a display line is clipped, as the
 switcher's name is by `truncate`, 1.1 is still short of Cormorant's g, j, p and
@@ -315,8 +315,8 @@ reader moving by headings needs it, and an in-app link that opens a module puts
 focus on it. The panel then wears the focus ring for it
 (`GuestsStack.browser.test.tsx`). The hint stays where it tells a reader
 what is behind a module before they open it: the rail's tooltip and collapsed
-label, and the command palette. The run sheet's helper seat has no rail and no
-bottom bar, so it keeps a title and the gilt rule
+label, and the command palette. A helper's page follows the same rule: its rail
+and its bottom bar hold the one tab a helper may open, Run sheet
 (`tools/e2e/tests/flows/cire-helper-scope.flow.ts`).
 
 **A word a card's label already says is not repeated on its rows** (the
@@ -1489,8 +1489,8 @@ column with the suite green.
 
 **Ornament.** `gilt-rule` — a rule that is a gradient rather than a flat line,
 brightest in the middle where the eye lands. The only place gold touches a
-full-width element. It is drawn once, under the title of the run sheet's helper
-seat, the one page of a wedding with no rail to name it.
+full-width element. The host portal draws none; the vendor portal draws it once,
+on its claim page (`cire/vendor/src/pages/claim.astro`).
 
 **Print sheet.** A view with a paper form — the seating chart, for the venue,
 and the run sheet, for whoever runs the day — renders it into a
@@ -2365,9 +2365,12 @@ It is read-only for every role. The decisions it settles:
   small), then "Download run sheet CSV". They keep to the row's end when nothing
   is at its start, as for a viewer. On a phone the pair drops to a line of its
   own and starts at the same edge as the first.
-- **A helper's seat** opens with the module's label and the gilt rule. A helper
-  has no rail and no bottom bar, so the title is what names the page; an owner's
-  run sheet draws neither (§3, A line earns its place).
+- **A helper's seat** has the portal's own nav with one tab in it, Run sheet,
+  lit as the open page: on the rail from a laptop's width, alone on the bottom
+  bar on a phone (the owner's choice: "run sheet should have its own sidebar
+  tab"). The rail keeps its collapse button. It has no group heads, wedding
+  card, plan or Settings, and the bar has no More, since a helper can open none
+  of them. The tab is never locked: below Gold the page says so itself, above.
 - **The clock never moves the focus.** "Coming up" is re-read on a timer set
   for the next flag change and when the tab becomes visible; nothing else
   changes on screen when it fires.
