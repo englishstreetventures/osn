@@ -475,16 +475,19 @@ Three rules, all cheap to get wrong:
   otherwise the order tests happen to run in decides what they measure.
 - **Render after the resize, not before.** A component rendered at the previous
   width plays its entry transition against a box that is about to change.
-- **Scroll only after a frame has drawn what you mounted, at its final size.**
-  A `window.scrollTo` made before that can move the page with no `scroll`
-  event, so code waiting for the first scroll never sees it and `scrollY`
-  reads as if it had. `page.viewport()` resolves before the frame's `resize`
-  is delivered, and one `requestAnimationFrame` is not enough: its callback
-  can run in the same frame as the mount, before that frame lays anything out.
-  Wait for the `resize`, mount, then await two frames, as `mountToScroll` in
-  `InviteHeader.browser.test.tsx` does.
+- **After a test that scrolls, wait for two frames at the top.** When a page
+  last drawn at 200px loses its content, falls to the top, gets new content and
+  is scrolled to 200px again before two frames have passed, Chromium moves the
+  page and fires `scrollend`, but no `scroll`. Code waiting for the first
+  scroll never hears it, and `scrollY` reads as if it had. A scroll test that
+  leaves the page at 200px therefore fails the next one that scrolls to 200px,
+  even with tests between them that draw no frame. `scrollY` reads 0 before
+  either frame, so waiting for it is not enough: in the `afterEach`, unmount,
+  scroll to the top, then await two `requestAnimationFrame`s, as
+  `InviteHeader.browser.test.tsx` does. A guest cannot meet this: the page has
+  to empty and come back to the same pixel within two frames.
 
-*Measured 2026-11-02 — `bunx --bun vitest run --project browser tests/designs/InviteHeader.browser.test.tsx` and `bun run --cwd cire/invites test:browser`, macOS on Apple silicon, Chromium 151 (revision 1234) and 156 (revision 1248). With the scroll straight after the mount, the gala scroll cue's first-scroll test failed in 1 of 3 full runs on 151 and 5 of 7 on 156. Probes in the failing test logged `scrollY` at 200 and no `scroll` event in 10 s, and in another run none in 3 s while `requestAnimationFrame` fired 136 times; a second `scrollTo` fired its event at once. Over 8 runs of the file each: waiting for the `resize` then one frame after the mount failed 8 of 8; two frames failed 0 of 8. With two frames, 10 full runs in a row passed, 344 of 344 each, on 156.*
+*Measured 2026-12-25 — throwaway tests in `cire/invites`, `bunx --no-install vitest run --project browser <file>`, macOS on Apple silicon, `chromium_headless_shell-1248`, 12 tries each. A 3000px block drawn at 200px, removed, put back and the page scrolled in one task: to 200px, no `scroll` in 12 of 12; to 150px, a `scroll` in 12 of 12. Awaiting one frame between the removal and the return still lost it in 12 of 12, two frames in 0 of 12. In `InviteHeader.browser.test.tsx` with no frames awaited anywhere, `--repeats=5` failed the reduced-motion scroll test in 3 of 3 runs; with the two in the `afterEach`, 3 of 3 runs passed at `--repeats=9`. With the CPU throttled tenfold the fault did not show in 4 runs, since frames then land between the tests.*
 
 And one that is not about the viewport at all but bites the same tests: **await
 `document.fonts.ready` before measuring anything text-shaped.** The invite's
