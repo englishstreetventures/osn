@@ -1,9 +1,9 @@
 # @cire/waves
 
-Two waves that open the invite builder's preview below its wide breakpoint
-(englishstreetventures/osn#2415, part of #1956). The builder picks one by
-`?preview-wave=gilded|distortion`, Gilded by default. Both are kept for use
-elsewhere in cire as well.
+Two waves for `cire/host`. Both open the invite builder's preview below its wide
+breakpoint: the builder picks one by `?preview-wave=gilded|distortion`, Gilded by
+default. Gilded also ends a wedding's setup, in the form that leaves from behind
+its button.
 
 - **`@cire/waves/gilded`** — `GildedWave`, ours. A fixed frame handed over to
   or from the page through a same-document View Transition, its picture cut by
@@ -11,7 +11,12 @@ elsewhere in cire as well.
   couple's gold over it: the band, a crest of light, the colour left on the
   frame's edges and the dust. It never pictures the page. Without WebGL 2 it
   runs the transition alone; without View Transitions, and under reduced
-  motion, it fades on `--dur-slow`. Source: `src/gilded/`.
+  motion, it fades on `--dur-slow`. `update({ fromBehind: true })` runs the other
+  kind: the gold gathers round the source's outline, with the source whole above
+  it, and runs out as one fold of cloth (`src/gilded/cloth.ts`).
+  `prepare({ fromBehind })` makes one kind ready, canvas and shader, while the
+  page is idle; each kind compiles only its own. The values are in
+  `cire/host/DESIGN.md` §4. Source: `src/gilded/`.
 - **`@cire/waves/distortion`** — `DistortionWave`, a Solid port of the React
   wrapper of Jakub Antalik's Distortion Waves, round its framework-free core,
   vendored unedited in `vendor/` (MIT; `vendor/README.md` holds the pin, the

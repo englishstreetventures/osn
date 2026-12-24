@@ -81,6 +81,25 @@ next one shows. The code is in `cire/host/src/components/setup/`.
 | `#/weddings/new` | The names page, over the list. Its first press creates the wedding |
 | `#/w/<id>/setup/<page>` | That page, over the wedding's Overview |
 
+| Page | Asks | Saves |
+|---|---|---|
+| `names` | The two names, or one wedding name | The wedding, titled "A & B"; later, a new title. The invite link never changes |
+| `partner` | The partner's Musubi handle | A seat as owner, once a dialog has asked |
+| `country` | Where they are based | `country`, and the currency that goes with it |
+| `month` | The month and year, or "We haven’t decided" | `weddingMonth` |
+| `size` | About how many guests, the budget and its currency | `guestCountEstimate`, `budgetTotalMinor`, `currency` |
+| `plan` | Ivory, Gold or Crimson | Nothing for Ivory; for the others a checkout, or a code |
+
+**The country gives the budget its currency.** `guessPlace` (`lib/place-words.ts`)
+offers a first guess from the browser's time zone, or else its languages, and the
+line under the field says it is one. The currency follows the country only while
+nobody has chosen another. Where this browser cannot show the country's own money
+the budget starts in US dollars, and the line says so. Text that names no country
+is refused at the field. If money gifts are already on, the currency stays as it
+is and the page says why. The lists are `@cire/places`, which the portal reads only
+in lazy chunks and cire-api checks each save against. Both answers are changed
+later in Settings › Profile, where neither moves the other.
+
 A page past the one reached shows the one reached. A wedding that is not in
 setup, or whose caller is not an owner, has its address replaced by `#/w/<id>`.
 
@@ -126,6 +145,16 @@ setup, or whose caller is not an owner, has its address replaced by `#/w/<id>`.
   step after it failed. It reads the settings again first and changes only an
   answer that is still one this page sent, so a co-owner's newer one stands. If
   that read fails it puts nothing back.
+- **The last press ends in a wave.** The envelope shuts while the save is out, is
+  sealed once it lands, and the Gilded wave (`@cire/waves`) uncovers the Overview:
+  `last-wave.ts` loads and runs it, and `beat.ts` keeps the time. The page beneath
+  is given back in the turn the frame hides, and the address becomes `#/w/<id>`
+  only when the dashboard has taken over, about 1.7 s after the wave leaves. Without
+  the wave's code, or under `prefers-reduced-motion`, the frame closes or fades
+  and the rest is the same. How it looks: `cire/host/DESIGN.md` §4, Setup's motion.
+- **The scene is a picture** (`setup/scene/`): hidden from assistive technology, its
+  files read as they are needed, and nothing waits for them. The season table
+  (`scene/calendar.ts`) and the pictures come from `cire/host/scripts/setup-scene/`.
 - **"Finish later"** goes to the Overview; from the names page of a new wedding,
   "Not now" goes to the list. `FinishSetupLink` then stands over every module,
   for an owner, until setup is finished.
@@ -200,6 +229,6 @@ them to `/login/?returnTo=/?name=…`, and `SignInPanel` returns them to that pa
 as it does any same-origin path. Tests: `setup/NamesPage.prefill.dom.test.tsx`
 and `SignInPanel.test.tsx` in `cire/host/tests/components/`, and the
 `cire-checklist-starter` E2E flow, which arrives at `/?name=Amara%20%26%20Sam`
-signed out and signs in from the `/login/?returnTo=` it is sent to. The
-marketing site's half, the link itself, is `cire-landing-home`'s
+signed out and signs in from the `/login/?returnTo=` it is sent to. It
+then goes through setup to the dashboard. The marketing site's half, the link itself, is `cire-landing-home`'s
 ([[cire-landing#Tests]]).

@@ -401,6 +401,10 @@ predicate every surface uses: each `MODULE_NAV` entry with a `lock` names its
   could not be read. `LOCKED_EXPORTS` in `cire/host/src/lib/locked-exports.ts`
   maps each module to its file. Settings lists the same downloads for an owner
   in one place (`LockedModuleDownloads.tsx`). See [[cire-host-portal-layout]].
+- **Setup's plan page** draws a card for Ivory and one for each plan the catalogue
+  sells, from the names, limits and lists in `@cire/ui/plans` and the catalogue's
+  prices. With nothing for sale setup has no plan page. It buys through the same
+  checkout ([[cire-upgrades#The portal]]).
 - **Guests → Questions** is not a locked module: below Gold it opens, shows the
   questions read only and offers an owner the upgrade
   ([[cire-rsvp-questions#The page that writes them]]).
