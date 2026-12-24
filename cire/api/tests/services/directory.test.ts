@@ -20,7 +20,7 @@ import {
   OrgAlreadyHasListing,
 } from "../../src/services/directory";
 import { VendorNotInWedding } from "../../src/services/vendors";
-import { refusal, recordStatements } from "../test-helpers";
+import { beforeStatement, refusal, recordStatements } from "../test-helpers";
 import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -232,6 +232,60 @@ describe("directoryService.upsertListingForOrg", () => {
       directoryService.upsertListingForOrg("org_dup", deltaBody("Dup", ["florals", "florals"])),
     );
     expect(Exit.isFailure(again)).toBe(true);
+  });
+
+  const rivalListing = (over: { ownerOrgId?: string; reviewOrgId?: string }) => ({
+    id: "dv_rival",
+    name: "Rival",
+    listed: "draft",
+    createdAt: Temporal.Now.instant(),
+    updatedAt: Temporal.Now.instant(),
+    ...over,
+  });
+  const beforeFirstSave = /^insert into "directory_vendors"/i;
+
+  it("saves onto the listing another first save made between its read and its insert", async () => {
+    const db = db0();
+    beforeStatement(db, beforeFirstSave, () => {
+      db.insert(directoryVendors)
+        .values(rivalListing({ ownerOrgId: "org_delta" }))
+        .run();
+    });
+    const res = await run(
+      db,
+      directoryService.upsertListingForOrg("org_delta", deltaBody("Delta", ["venue"])),
+    );
+    if (!Exit.isSuccess(res)) throw new Error("save failed");
+    expect(res.value).toMatchObject({ id: "dv_rival", name: "Delta", categories: ["venue"] });
+    const stored = db.select().from(directoryVendors).all();
+    expect(stored.map((row) => [row.id, row.name, row.listed])).toEqual([
+      ["dv_rival", "Delta", "live"],
+    ]);
+    expect(
+      db
+        .select()
+        .from(directoryVendorCategories)
+        .all()
+        .map((row) => [row.directoryVendorId, row.category]),
+    ).toEqual([["dv_rival", "venue"]]);
+  });
+
+  it("refuses a first save when the organisation redeemed a claim between its read and its insert", async () => {
+    const db = db0();
+    beforeStatement(db, beforeFirstSave, () => {
+      db.insert(directoryVendors)
+        .values(rivalListing({ reviewOrgId: "org_delta" }))
+        .run();
+    });
+    const res = await run(
+      db,
+      directoryService.upsertListingForOrg("org_delta", deltaBody("Delta", ["venue"])),
+    );
+    expect(failedWith(res, ListingAwaitingConfirmation)).toBe(true);
+    const stored = db.select().from(directoryVendors).all();
+    expect(stored.map((row) => [row.id, row.ownerOrgId, row.listed])).toEqual([
+      ["dv_rival", null, "draft"],
+    ]);
   });
 
   it("answers an update from the UPDATE itself, reading nothing back", async () => {

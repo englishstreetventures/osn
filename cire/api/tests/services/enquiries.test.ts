@@ -844,7 +844,13 @@ describe("flushBufferedEnquiry", () => {
       db,
       flushBufferedEnquiry(
         zap.client,
-        { id: "enq_x", createdBy: "usr_x", pendingBody: null, handoffChatId: null },
+        {
+          id: "enq_x",
+          createdBy: "usr_x",
+          pendingBody: null,
+          handoffChatId: null,
+          handoffUntil: null,
+        },
         VENDOR_PROFILE_ID,
       ),
     );
@@ -928,6 +934,45 @@ describe("flushBufferedEnquiry", () => {
     await run(db, flushBufferedEnquiry(flaky, readEnquiry(db, opened.value.id), VENDOR_PROFILE_ID));
     expect(readEnquiry(db, opened.value.id).handoffChatId).toBe("chat_kept");
   });
+
+  it.each([
+    { fails: "a transient failure", error: () => new Error("connection reset") },
+    { fails: "a refused chat", error: () => new ZapChatRejected(404, "gone") },
+  ])(
+    "leaves the claim and chat of the writer that took over when $fails comes after its own claim ran out",
+    async ({ error }) => {
+      const db = db0();
+      const zap = fakeZap();
+      const svc = createEnquiryService({
+        zap: zap.client,
+        sendEmail: fakeEmail().sendEmail,
+        threadBaseUrl: THREAD_BASE,
+      });
+      const opened = await run(db, svc.open(openInput({ directoryVendorId: UNCLAIMED_VENDOR_ID })));
+      if (!Exit.isSuccess(opened)) throw new Error("open failed");
+      const id = opened.value.id;
+      const claimedUntil = (until: Temporal.Instant, handoffChatId: string | null) =>
+        db
+          .update(vendorEnquiries)
+          .set({ handoffUntil: until, handoffChatId })
+          .where(eq(vendorEnquiries.id, id))
+          .run();
+      claimedUntil(instantOf(at(1_000)), null);
+      const late: ZapChatClient = {
+        ...zap.client,
+        sendC2bMessage: async () => {
+          claimedUntil(instantOf(at(2_000)), "chat_second");
+          throw error();
+        },
+      };
+
+      const res = await run(db, flushBufferedEnquiry(late, readEnquiry(db, id), VENDOR_PROFILE_ID));
+      expect(Exit.isSuccess(res) && res.value).toBe(false);
+      const after = readEnquiry(db, id);
+      expect(after.handoffChatId).toBe("chat_second");
+      expect(after.handoffUntil).toEqual(instantOf(at(2_000)));
+    },
+  );
 
   it("does not re-send when a delivered send is followed by a failure", async () => {
     const db = db0();
@@ -1822,6 +1867,36 @@ describe("enquiryService.open: an email enquiry opened again", () => {
     expect(zap.provisionCalls).toEqual([]);
     expect(zap.sendCalls).toEqual([]);
     expect(await routedAs("thread", "reopen")).toBe(threads);
+  });
+
+  it("posts nothing when a sweep claims the owed email while billing is being asked", async () => {
+    const { db, listing } = await emailEnquiry(VENDOR_PROFILE_ID, true);
+    db.update(vendorEnquiries)
+      .set({ emailDueAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60_000) })
+      .run();
+    const zap = fakeZap();
+    let claimed: ReturnType<typeof enquiryRows> = [];
+    const billing = fakeBillingBinding({
+      check: async () => {
+        db.update(vendorEnquiries)
+          .set({ emailDueAt: Temporal.Instant.fromEpochMilliseconds(Date.now() + 15 * 60_000) })
+          .run();
+        claimed = enquiryRows(db);
+        return { ok: true, allowed: true, reason: "subscription", status: "active", until: null };
+      },
+    });
+    const svc = createEnquiryService({
+      zap: zap.client,
+      sendEmail: fakeEmail().sendEmail,
+      threadBaseUrl: THREAD_BASE,
+      gate: { billing: createBillingClient(billing.binding, BILLING_ISSUER), enforced: true },
+      organiserEmail: fakeLookup().lookup,
+    });
+    await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(claimed).toHaveLength(1);
+    expect(enquiryRows(db)).toEqual(claimed);
+    expect(zap.provisionCalls).toEqual([]);
+    expect(zap.sendCalls).toEqual([]);
   });
 
   it("opens its thread for an email still owed once its due time has passed, posts the message once, and owes nothing", async () => {

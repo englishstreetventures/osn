@@ -827,6 +827,48 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     );
   });
 
+  it("keeps an email owed when its listing gains an address after the sweep read it", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [id] = buffer(db, "dv_free", 1);
+    owe(db, id!, hourAgo());
+    const due = enquiry(db, id!).emailDueAt;
+    const setEmail = (email: string | null) =>
+      db.update(directoryVendors).set({ email }).where(eq(directoryVendors.id, "dv_free")).run();
+    setEmail(null);
+    beforeStatement(db, /set "email_due_at" = \?, "email_failed_at" = \?/, () => {
+      setEmail("new@vendor.test");
+    });
+    const mail = delivery();
+    const options = { gate: gated("no").gate, emailOnly: mail.emailOnly };
+
+    const logs = await captureLogs(async () => {
+      await sweepWith(db, fakeZap().client, options);
+    });
+    expect(logs).not.toContain(ENDED_LINE);
+    expect(enquiry(db, id!).emailFailedAt).toBeNull();
+    expect(enquiry(db, id!).emailDueAt).toEqual(due);
+
+    await sweepWith(db, fakeZap().client, options);
+    expect(mail.sent.map((m) => m.to)).toEqual(["new@vendor.test"]);
+  });
+
+  it("does not email an enquiry whose hand-off another writer holds", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [id] = buffer(db, "dv_free", 1);
+    db.update(vendorEnquiries)
+      .set({ handoffUntil: instantOf(inAnHour()) })
+      .where(eq(vendorEnquiries.id, id!))
+      .run();
+    const before = enquiry(db, id!);
+    const mail = delivery();
+
+    await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: mail.emailOnly });
+    expect(mail.sent).toEqual([]);
+    expect(enquiry(db, id!)).toEqual(before);
+  });
+
   it("tries the owed email tried least recently first, so emails that keep failing cannot hold every slot", async () => {
     const db = db0();
     for (const dv of ["dv_a", "dv_b", "dv_c", "dv_d", "dv_e", "dv_ok"])

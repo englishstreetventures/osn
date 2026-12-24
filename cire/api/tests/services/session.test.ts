@@ -9,7 +9,6 @@ import { DbService } from "../../src/db";
 import { sessionService, SessionInvalid } from "../../src/services/session";
 import { TestDbLayer } from "../db/test-layer";
 import { effWith, mintSession } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 
 const withDb = effWith(TestDbLayer);
 
@@ -236,7 +235,7 @@ describe("sessionService.sweepExpired", () => {
           id: crypto.randomUUID(),
           familyId,
           token: hash,
-          expiresAt: expiresAt,
+          expiresAt,
           createdAt: expiresAt.subtract({ minutes: 1 }),
         })
         .run();

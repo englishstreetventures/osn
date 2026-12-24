@@ -18,7 +18,6 @@ import type { OsnProfileDisplay, OsnProfileDisplayResolver } from "../../src/ser
 import { TestDbLayer } from "../db/test-layer";
 import { effWith } from "../test-helpers";
 import { accountEmails, insertGuestAccountLink } from "../test-helpers/guest-account-link";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 
 const withDb = effWith(TestDbLayer);
