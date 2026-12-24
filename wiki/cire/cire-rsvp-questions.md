@@ -123,7 +123,9 @@ Guests → Questions (`cire/host/src/components/QuestionsView.tsx`), at `#/w/<we
 - **Wording and one new choice are saved together** with "Save question", one request after another. A refused one stops those after it and leaves what was typed. Everything else is sent as it is pressed: the order, retiring and restoring, and deleting, which can be undone while its toast is up.
 - **What the API would refuse is not offered.** A question someone has answered has no Delete and no field for its words, and a choice someone has chosen the same; the page says to retire it. Under such a choice stands how many answers the couple may read chose it, or "Someone chose this" when they may read none. At a limit, a sentence takes the control's place.
 - **A refusal that means the page is behind** (a 404 or a 409) reads the list again, so the row shows the answer that arrived.
-- **Writes to one question go one after another**, and a read that a write overtook is made again (`cire/host/src/lib/question-lists.ts`), so the list never falls back to an older state.
+- **Writes to one question go one after another**, and a read that a write overtook is made again (`cire/host/src/lib/question-lists.ts`), so the list never falls back to an older state. The view makes that second read as it makes the first: a failure offers "Try again", and an ended session goes to sign-in.
+- **An answer that lands late touches only what sent it.** A save that lands once another question is open changes its own row, and leaves the open form and the focus alone. A refusal whose event is no longer on screen is said in a toast that begins with the event's name.
+- **When the address names an event, its questions are read at once**, beside the list of events rather than after it.
 - Below Gold the list is read only. An owner gets the upgrade offer and an editor is told an owner can upgrade.
 
 ## One reply, for an organiser
@@ -194,6 +196,7 @@ It opens under the guest's row in the RSVPs table (`cire/host/src/components/Rec
 - **With no read, only a member's yes or maybe can be saved**, with dietary needs. A no, or any reply of a plus-one, waits for "Try again", since nothing could say what it deletes or whom it is about.
 - **`reply_changed` reads the reply again**, keeps what was typed, and says which parts the host left alone have changed. A change among answers the host may not see is never described. When everything the save sent is what is stored, an earlier try had landed, and the form closes as saved.
 - **A plus-one renamed since the page loaded** stops the form: a reply typed for one person is never saved for another.
+- **A save goes on when another guest's form closes this one.** Landed, it changes its own row and leaves the open form and the focus alone. Refused, or in need of a confirmation nobody can now give, it is lost, and a toast names the guest and says why, or to open the form and record it again.
 
 ## A no removes the answers
 
