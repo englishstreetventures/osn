@@ -188,6 +188,8 @@ export interface DrainOptions {
   readonly timeoutMs?: number;
   /** One seat's row alone, for the request that took the seat. */
   readonly only?: { readonly weddingId: string; readonly profileId: string };
+  /** Asked before each pass; the run ends, its rows kept, where it answers false. */
+  readonly mayRun?: Effect.Effect<boolean>;
 }
 
 const drainOnce = (
@@ -289,8 +291,10 @@ export const drainAiEndings = (
 ): Effect.Effect<DrainResult, never, DbService> =>
   Effect.gen(function* () {
     const nowMs = options.nowMs ?? Date.now();
+    const mayRun = options.mayRun ?? Effect.succeed(true);
     let total = NOTHING;
     for (let pass = 0; pass < ENDING_PASSES; pass += 1) {
+      if (!(yield* mayRun)) break;
       const done = yield* drainOnce(ai, { ...options, nowMs }).pipe(
         Effect.catch((error) =>
           Effect.logError("Musubi AI ending drain failed", { error: error._tag }).pipe(

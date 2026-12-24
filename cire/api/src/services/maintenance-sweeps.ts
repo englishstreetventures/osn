@@ -327,7 +327,7 @@ export const RETIRED_HAND_BACK_AFTER_S = 120 * 24 * 60 * 60;
  * batch, the read for a late connect and that connect's clear), the run one
  * read more, and a control read and call once a run: 20 queries and 7 calls
  * at the cap. The Musubi AI endings (`services/ai-endings.ts`) share its cron
- * trigger and add at most 3 queries, 20 calls to the Worker and one R2 read.
+ * trigger and add at most 15 statements, 15 calls to the Worker and 5 R2 reads.
  */
 export const HAND_BACKS_PER_RUN = 3;
 
