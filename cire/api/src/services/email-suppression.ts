@@ -770,12 +770,23 @@ export function confirmAddressStatement(
     );
 }
 
+/** Whether the seat `guestId` holds the address `emailHash` when the statement runs. */
+export const seatHolds = ({
+  guestId,
+  emailHash,
+}: {
+  readonly guestId: string;
+  readonly emailHash: string;
+}): SQL =>
+  sql`exists (select 1 from ${guests} where ${outerColumn(guests.id)} = ${guestId} and ${outerColumn(guests.emailHash)} = ${emailHash})`;
+
 /**
  * Undo the opt-outs of an address that `guestId` has just given again, in the
  * batch that stores it: the one that seat made, and one that binds the wedding
  * whose own guest has been deleted, since nobody else is left to undo it.
  * Another guest's opt-out stays theirs to undo, and an unsubscribe stays until
- * the mailbox confirms ({@link confirmAddressStatement}).
+ * the mailbox confirms ({@link confirmAddressStatement}). Nothing is undone
+ * unless the seat holds the address by then ({@link seatHolds}).
  */
 export function undoOptOutStatement(
   db: Db,
@@ -792,6 +803,7 @@ export function undoOptOutStatement(
           eq(emailSuppressions.guestId, row.guestId),
           and(isNull(emailSuppressions.guestId), not(isSeatOnly)),
         ),
+        seatHolds(row),
       ),
     );
 }

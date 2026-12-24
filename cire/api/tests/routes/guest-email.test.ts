@@ -1629,6 +1629,24 @@ describe("guest email writes against a seat that moved after it was read", () =>
     const cookie = await answeringAs(app, db, "Cleo");
     const cleo = guestId(db, "Cleo");
     const set = await changed("set");
+    const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, ADDRESS);
+    db.insert(emailSuppressions)
+      .values({
+        id: "sup_cleo",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        emailHash: addressKey(emailHash),
+        guestId: cleo,
+        reason: "guest_removed",
+        createdAt: Temporal.Instant.fromEpochMilliseconds(0),
+      })
+      .run();
+    db.insert(emailConfirmationAsks)
+      .values({
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        mailboxHash: mailboxKey(emailHash),
+        requests: 2,
+      })
+      .run();
     beforeStatement(db, /^update "guests"/i, () => {
       db.delete(guests).where(eq(guests.id, cleo)).run();
     });
@@ -1638,6 +1656,20 @@ describe("guest email writes against a seat that moved after it was read", () =>
     expect(res.status).toBe(409);
     expect(await jsonBody(res)).toEqual({ error: "member_required" });
     expect(await changed("set")).toBe(set);
+    expect(
+      db
+        .select()
+        .from(emailSuppressions)
+        .all()
+        .map(({ id }) => id),
+    ).toEqual(["sup_cleo"]);
+    expect(
+      db
+        .select()
+        .from(emailConfirmationAsks)
+        .all()
+        .map(({ requests }) => requests),
+    ).toEqual([2]);
   });
 
   it("answers a removal as for a seat it cannot find when the seat is removed first", async () => {

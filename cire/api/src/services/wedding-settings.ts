@@ -47,6 +47,8 @@ class RsvpDeadlineInPast extends Data.TaggedError("RsvpDeadlineInPast")<{
   readonly timezone: string | null;
 }> {}
 
+class RsvpDeadlineMoved extends Data.TaggedError("RsvpDeadlineMoved") {}
+
 /**
  * The patch would change the wedding's currency while money gifts are on and
  * the connected Stripe account settles in another currency, or has not said
@@ -121,7 +123,11 @@ export const weddingSettingsService = {
     updatedByOsnProfileId: string,
   ): Effect.Effect<
     WeddingProfile,
-    WeddingNotFound | SettingsWriteError | RsvpDeadlineInPast | CurrencyLockedByCashGifts,
+    | WeddingNotFound
+    | SettingsWriteError
+    | RsvpDeadlineInPast
+    | RsvpDeadlineMoved
+    | CurrencyLockedByCashGifts,
     DbService
   > {
     return weddingSettingsService
@@ -146,7 +152,11 @@ export const weddingSettingsService = {
     updatedByOsnProfileId: string,
   ): Effect.Effect<
     { wedding: WeddingProfile; tasksRedated: number },
-    WeddingNotFound | SettingsWriteError | RsvpDeadlineInPast | CurrencyLockedByCashGifts,
+    | WeddingNotFound
+    | SettingsWriteError
+    | RsvpDeadlineInPast
+    | RsvpDeadlineMoved
+    | CurrencyLockedByCashGifts,
     DbService
   > {
     return Effect.gen(function* () {
@@ -227,10 +237,12 @@ export const weddingSettingsService = {
         const deadlineMoved =
           now.rsvpDeadline !== current.rsvpDeadline ||
           now.rsvpDeadlineTimezone !== current.rsvpDeadlineTimezone;
-        if (!namesOneHalf || !deadlineMoved) return yield* new CurrencyLockedByCashGifts();
+        if (patch.currency !== undefined && !(namesOneHalf && deadlineMoved)) {
+          return yield* new CurrencyLockedByCashGifts();
+        }
         current = now;
       }
-      return yield* new SettingsWriteError({ reason: "deadline_moved" });
+      return yield* new RsvpDeadlineMoved();
     }).pipe(
       Effect.tap(() => Effect.sync(() => metricWeddingSettingsSaved("ok"))),
       Effect.tapErrorTag("SettingsWriteError", () =>

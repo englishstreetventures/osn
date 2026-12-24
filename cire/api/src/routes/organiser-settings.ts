@@ -119,6 +119,11 @@ export const createOrganiserSettingsRoutes = (
                       set.status = 400;
                       return { error: "rsvp_deadline_in_past" };
                     }),
+                  RsvpDeadlineMoved: () =>
+                    Effect.sync(() => {
+                      set.status = 409;
+                      return { error: "rsvp_deadline_moved" };
+                    }),
                   CurrencyLockedByCashGifts: () =>
                     Effect.sync(() => {
                       set.status = 409;

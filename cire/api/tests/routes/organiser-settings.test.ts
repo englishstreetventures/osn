@@ -663,9 +663,26 @@ describe("a save naming one half of the deadline while another save moves it", (
       rsvpDeadlineTimezone: "Europe/London",
     });
 
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "rsvp_deadline_moved" });
     expect(moves).toEqual([]);
     expect(pairOf(db)).toEqual({ ...SYDNEY, rsvpDeadline: "2027-04-01" });
+  });
+
+  it("writes when the deadline has moved away and back again", async () => {
+    const { app, db } = buildApp();
+    const store = (pair: typeof SYDNEY) =>
+      db.update(weddings).set(pair).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID)).run();
+    store(SYDNEY);
+    beforeStatement(db, /^update "weddings"/i, () => {
+      store({ rsvpDeadline: "2027-03-01", rsvpDeadlineTimezone: "Asia/Kolkata" });
+      beforeStatement(db, /^select .* from "weddings"/i, () => store(SYDNEY));
+    });
+    const res = await req(app, "PUT", SETTINGS_PATH, OWNER, {
+      rsvpDeadlineTimezone: "Europe/London",
+    });
+    expect(res.status).toBe(200);
+    expect(pairOf(db)).toEqual({ ...SYDNEY, rsvpDeadlineTimezone: "Europe/London" });
   });
 });
 
