@@ -6,7 +6,6 @@ import {
   derivePalette,
   FONT_CHOICES,
   FONT_STACKS,
-  fontChoiceHasStack,
   fontStack,
   formatOklch,
   isSafeCssColor,
@@ -633,7 +632,6 @@ describe("surface ordering", () => {
 describe("fonts", () => {
   test("every choice but `default` has a stack, and every stack is a choice", () => {
     for (const choice of FONT_CHOICES) {
-      expect(fontChoiceHasStack(choice), choice).toBe(true);
       if (choice !== "default") expect(fontStack(choice), choice).not.toBeNull();
     }
     expect(Object.keys(FONT_STACKS).toSorted()).toEqual(
