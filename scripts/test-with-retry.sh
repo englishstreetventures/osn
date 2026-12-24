@@ -26,6 +26,8 @@
 # counted. At most 40 are shown, and the
 # warning says how many there were. A step whose runs all failed gets a
 # summary of the last run's lines; retry.sh prints its ::error::.
+# scripts/merge-desk.ts reads the warning, "passed on run", "after run" and the
+# lines below it, to count each test as a flake.
 #
 # Exit: retry.sh's. 0 when a run passes, otherwise the last run's status (124
 # or 137 when it was cut at the limit); 2 for a usage error, before anything

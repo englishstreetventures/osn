@@ -21,8 +21,11 @@
 # removed first, so none is taken for this one's.
 #
 # A pass after a failed run is a flake, and stays visible: the script prints a
-# ::warning:: naming the failed runs and where their artifacts are, and adds
-# the same to $GITHUB_STEP_SUMMARY. A step whose runs all failed gets a
+# ::warning:: naming the failed runs, where their artifacts are and the flows
+# that failed (at most 40, from each run's failed-flows.txt, which
+# tools/e2e/src/reporter.ts writes), and adds the same to
+# $GITHUB_STEP_SUMMARY. scripts/merge-desk.ts reads that warning, "passed on
+# run", "after run" and the lines below it, to count the flake. A step whose runs all failed gets a
 # summary too; retry.sh prints its ::error::.
 #
 # Exit: retry.sh's. 0 when a run passes, otherwise the last run's status (124
@@ -33,6 +36,7 @@
 set -uo pipefail
 
 ARTIFACTS=e2e-artifacts
+SHOWN=40
 
 usage() {
   echo "usage: e2e-with-retry.sh <attempts> <seconds> <command> [args...]" >&2
@@ -82,17 +86,44 @@ else
   whose="runs'"
 fi
 names=""
+lists=()
 for i in $(seq 1 $((runs - 1))); do
   names="${names:+$names, }\`$ARTIFACTS-attempt-$i\`"
+  lists+=("$ARTIFACTS-attempt-$i/failed-flows.txt")
 done
+
+# The flows that failed in them, each once.
+failing=$(cat "${lists[@]}" 2>/dev/null | LC_ALL=C awk 'NF && !seen[$0]++')
+flows=""
+block=""
+if [ -n "$failing" ]; then
+  found=$(printf '%s\n' "$failing" | wc -l | tr -d ' ')
+  lines=$(printf '%s\n' "$failing" | LC_ALL=C awk -v n="$SHOWN" 'NR <= n')
+  flows=" Flows that failed:"
+  [ "$found" -le "$SHOWN" ] || flows=" Flows that failed, the first $SHOWN of $found:"
+  fence='```'
+  block=$'\n'"${fence}text"$'\n'"$lines"$'\n'"$fence"
+  flows="$flows"$'\n'"$lines"
+fi
+
+# Text as a workflow command's data: GitHub reads %, CR and LF there as
+# escapes and line ends, so they are escaped and the annotation stays one line.
+data() {
+  local text=$1
+  text=${text//'%'/%25}
+  text=${text//$'\r'/%0D}
+  text=${text//$'\n'/%0A}
+  printf '%s' "$text"
+}
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 
 if [ "$status" -eq 0 ]; then
-  echo "::warning::E2E passed on run $runs of $attempts after $earlier failed. A flow that fails only sometimes is still a bug: the failed $whose traces, screenshots and logs are in ${names//\`/}."
+  echo "::warning::$(data "E2E passed on run $runs of $attempts after $earlier failed. A flow that fails only sometimes is still a bug: the failed $whose traces, screenshots and logs are in ${names//\`/}.$flows")"
   {
     echo "### E2E passed on run $runs of $attempts"
     echo
     echo "$(echo "${earlier:0:1}" | tr '[:lower:]' '[:upper:]')${earlier:1} failed first. The failed $whose traces, screenshots and logs are in $names; the passing run's are in \`$ARTIFACTS\`. A flow that fails only sometimes is still a bug."
+    echo "$block"
   } >>"$summary"
 else
   {
