@@ -131,6 +131,17 @@ describe("an upload whose sheet has a header and no rows", () => {
   });
 
   it.each([
+    ["family", "1,Testfamily,,", "Guest First Name is required"],
+    ["first", "1,,Ada,", "Family Name is required"],
+    ["last", "1,,,Testfamily", "Family Name is required"],
+  ])("reads a row that holds a %s name alone", async (_, row, reason) => {
+    const { post } = build();
+    const res = await post("preview", { guestsCsv: `${GUESTS_HEADER}\n${row}` });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ reason, row: 2 });
+  });
+
+  it.each([
     ["events", EVENTS_HEADER],
     ["guests", GUESTS_HEADER],
   ] as const)("is refused at apply when the stored %s sheet has none", async (sheet, header) => {

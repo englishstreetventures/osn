@@ -156,3 +156,23 @@ describe("an upload that deletes no household", () => {
     expect(names()).toEqual(ALL);
   });
 });
+
+describe("an editor save that keeps households", () => {
+  it("applies whatever counts it sends, and deletes the ones it leaves out", async () => {
+    const { db, post, preview, names } = await seeded();
+    const kept = db.select().from(families).where(eq(families.familyName, "Rowe")).get()!;
+    const { changeId, clears } = await preview({
+      desiredState: {
+        events: [],
+        families: [{ id: kept.id, familyName: "Rowe", publicId: kept.publicId, guests: [] }],
+      },
+      scope: "guests",
+      removeManual: true,
+      baseRevision: "1",
+    });
+    expect(clears).toBeNull();
+    const res = await post("apply", { changeId, confirmClears: { events: 4, households: 9 } });
+    expect(res.status).toBe(200);
+    expect(names()).toEqual(["Rowe"]);
+  });
+});
