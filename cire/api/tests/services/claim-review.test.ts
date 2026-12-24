@@ -782,26 +782,32 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(later).not.toContain(ENDED_LINE);
   });
 
-  it("gives an owed email up at once when its listing has no address, without a send or a lookup", async () => {
-    const db = db0();
-    listing(db, "dv_free", VENDOR, null);
-    const [id] = buffer(db, "dv_free", 1);
-    owe(db, id!, hourAgo());
-    db.update(directoryVendors)
-      .set({ email: null })
-      .where(eq(directoryVendors.id, "dv_free"))
-      .run();
-    const mail = delivery();
+  it.each([
+    { address: "no address", email: null },
+    { address: "an empty address", email: "" },
+  ])(
+    "gives an owed email up at once when its listing has $address, without a send or a lookup",
+    async ({ email }) => {
+      const db = db0();
+      listing(db, "dv_free", VENDOR, null);
+      const [id] = buffer(db, "dv_free", 1);
+      owe(db, id!, hourAgo());
+      db.update(directoryVendors).set({ email }).where(eq(directoryVendors.id, "dv_free")).run();
+      const mail = delivery();
 
-    const logs = await captureLogs(async () => {
-      await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: mail.emailOnly });
-    });
-    expect(mail.sent).toEqual([]);
-    expect(mail.asked).toEqual([]);
-    expect(enquiry(db, id!)).toMatchObject({ emailDueAt: null, emailAttempts: 1 });
-    expect(enquiry(db, id!).emailFailedAt).not.toBeNull();
-    expect(logs.split("\n").filter((line) => line.includes(ENDED_LINE))).toHaveLength(1);
-  });
+      const logs = await captureLogs(async () => {
+        await sweepWith(db, fakeZap().client, {
+          gate: gated("no").gate,
+          emailOnly: mail.emailOnly,
+        });
+      });
+      expect(mail.sent).toEqual([]);
+      expect(mail.asked).toEqual([]);
+      expect(enquiry(db, id!)).toMatchObject({ emailDueAt: null, emailAttempts: 1 });
+      expect(enquiry(db, id!).emailFailedAt).not.toBeNull();
+      expect(logs.split("\n").filter((line) => line.includes(ENDED_LINE))).toHaveLength(1);
+    },
+  );
 
   it("does not give up an owed email another run claimed before this one could", async () => {
     const db = db0();
