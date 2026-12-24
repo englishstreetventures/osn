@@ -164,7 +164,7 @@ already validated it) degrades to the 402 rather than throwing.
 | Gold | `routes/seating.ts` | 4 | The seating chart's four groups: the read; making and deleting plans; choosing and renaming a plan; and every seat and table write with the room's layout ([[cire-seating]]) |
 | Gold | `routes/rsvp-questions.ts` | 1 | Every write to an RSVP question or option; the reads are open at any tier ([[cire-rsvp-questions]]) |
 | Crimson | `routes/budget.ts` | 1 | Linking a budget line to a vendor ([[cire-budget#A line's vendor]]) |
-| Crimson | `routes/vendors.ts` | 3 | The vendor CRM ([[cire-vendors]]), putting a vendor in the budget, and listing a vendor in the directory |
+| Crimson | `routes/vendors.ts` | 3 | The vendor CRM ([[cire-vendors]]), putting a vendor in the budget, and listing a vendor in the directory or sending its invite again |
 | Crimson | `routes/vendor-directory.ts` | 2 | Directory browse and add |
 | Crimson | `routes/organiser-enquiries.ts` | 3 | The couple's side of enquiries |
 

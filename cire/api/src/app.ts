@@ -314,7 +314,7 @@ export interface AppOptions {
   directoryLimiter?: RateLimiterBackend;
   /** Override the My vendors write rate limiter (useful for testing). */
   vendorWriteLimiter?: RateLimiterBackend;
-  /** Override the list-a-vendor-in-the-directory rate limiter (useful for testing). */
+  /** Override the rate limiter on listing a vendor and sending its invite again (useful for testing). */
   vendorListingLimiter?: RateLimiterBackend;
   /** R2 bucket binding for the organiser import flow. */
   r2?: R2Bucket;

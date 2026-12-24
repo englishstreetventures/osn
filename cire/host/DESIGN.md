@@ -611,7 +611,7 @@ heights, chosen by what the field does (the owner's choice):
   payment, Add to budget, the budget total's Save and Cancel and those of a
   budget item's vendor, Add task, Add table and a
   table's Save and Cancel, a seating plan's rename Save and Cancel, Add
-  vendor, List + invite and its Cancel, Add host, Find pictures, and on a
+  vendor, List + invite, Send invite and their Cancel, Add host, Find pictures, and on a
   household card Delete household (beside the name,
   or under it on a narrow panel) and Add guest at the card's foot. A
   borderless button (`link`, `subtle`, `bare`) draws no box and keeps its
@@ -1305,9 +1305,9 @@ time on a phone (§7, `MessageThread`), the name offered for a gift from its lin
 (§7), the form that edits a vendor or a task (§7, Changing a row in place), a
 vendor's budget panel, the question an enquiry asks about an older budget line
 and the tasks a booking may finish (§7, A vendor's budget), and the form that
-lists a vendor in the directory. A closed `Reveal` still takes the `gap` of the
-flex column it is in, so space above a panel goes inside it as padding, never as
-a gap beside it.
+lists a vendor in the directory or sends its invite again (§7, A vendor's
+invite). A closed `Reveal` still takes the `gap` of the flex column it is in, so
+space above a panel goes inside it as padding, never as a gap beside it.
 The owner chose `--dur-base` for the budget panels on 2026-11-11: one rung
 above `--dur-fast` (200ms on touch, 150ms at a desk), a little slower than the
 comparison page's fast defaults. `Reveal` opens on `--dur-base` unless its
@@ -2805,6 +2805,36 @@ what is due next, and where it goes
   are held for 300ms and said once out of sight, as every wait is (§4, Skeletons).
 
 `BudgetView.bench.browser.test.tsx` holds the widths, the move and the bar.
+
+### A vendor's invite
+
+A vendor's row has one `link` button for the directory, in one place between
+Budget and Enquire, and what it says follows the listing:
+
+- **No listing:** "List in directory".
+- **Listed, and nobody has claimed it:** "Send invite again".
+- **Any other listing:** no button. The row does not say why.
+
+Both open the same panel through `Reveal`, set in by the row form's hairline: the
+address, then the gold button and Cancel beside it, 34px. To list, the address
+starts from the vendor's own and the button says "List + invite". To send again,
+it starts from the address last used, the button says "Send invite", and a line
+of `text-ui-sm` in `--text-muted` under them says "If you change the address, the
+link sent to the old one stops working."
+
+- **One place for what went wrong.** A `warn` `Notice` above the address, with
+  the form still open and filled: the email did not send, the vendor can't be
+  invited again, or it has had its invites for the day. After a listing whose
+  email did not send, the button turns to "Send invite", so one press tries again.
+- **What went right** takes the form's place: one line that names the address,
+  and "Done". A long address breaks anywhere, here and in the notice.
+- **While a send is out** the button says "Sending…" (or "Listing…") and a second
+  press does nothing, in a panel closed and opened again too.
+- **Closing hands the focus back** to the button that opened it, or to the row's
+  Edit when that button has gone.
+
+`vendor-invite.browser.test.tsx` holds every state inside its row at 320, 390 and
+1280px in both ramps; its pictures go to `e2e-artifacts/cire-host/vendor-invite/`.
 
 ### A vendor's budget
 

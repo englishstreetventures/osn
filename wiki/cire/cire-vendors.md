@@ -79,7 +79,7 @@ Claim tokens. Minting one records the target email and the SHA-256 hash of a 256
 | `token_hash` | SHA-256 hash of the raw token, unique (the raw token is never stored) |
 | `email` | Address the claim was sent to (sole-trader PII) |
 | `created_at` | Timestamp |
-| `expires_at` | 7 days after minting |
+| `expires_at` | 7 days after minting, or the second before an organiser sent the invite to another address |
 | `consumed_at` | Null until consumed; a token is live while this is null and `expires_at` is in the future |
 
 ---
@@ -125,7 +125,7 @@ The claim flow lets an organiser assert "this CRM entry is the same business as 
    - Links the CRM row to a new listing id with an `UPDATE` that matches only while the row's `directory_vendor_id` is null. In the same batch it inserts the `listed = 'draft'` `directory_vendors` row from the request body, its categories, and a `vendor_claims` row holding the SHA-256 hash of a 256-bit token with a 7-day expiry. Each insert selects from the CRM row linked to that new id, so when the `UPDATE` matches nothing, nothing is written. A batch commits whole or not at all ([[d1-limits]]).
    - Answers 404 `vendor_not_found` when the wedding has no such vendor, and 409 `vendor_has_listing` when the vendor has a listing, which one added from the directory does too. Of two requests at once, one lists the vendor and the other gets the 409. Neither refusal sends an email.
 
-2. **The claim link goes to the vendor by email only.** cire-api sends the `@shared/email` `vendor-claim-invite` template, carrying `/claim/?token=<raw>`, to the address the organiser entered. The response never carries the link. Nothing checks that the address belongs to the vendor, so a claim proves control of that inbox and nothing more. The response is `{ directoryVendorId, invited }`, and the portal says "we emailed <address>" or, when `invited` is false, warns that the invite did not send. A couple's enquiry to a listing that is `live` and unclaimed mints a further token and emails it to the listing address (`issueClaimForListing`), so a listing can hold several live tokens at once.
+2. **The claim link goes to the vendor by email only.** cire-api sends the `@shared/email` `vendor-claim-invite` template, carrying `/claim/?token=<raw>`, to the address the organiser entered. The response never carries the link. Nothing checks that the address belongs to the vendor, so a claim proves control of that inbox and nothing more. The response is `{ directoryVendorId, invited }`, and the portal says "we emailed <address>" or, when `invited` is false, warns that the invite did not send. The organiser can send the invite again until the vendor claims the listing ([[#Sending the invite again]]). A couple's enquiry to a listing that is `live` and unclaimed mints a further token and emails it to the listing address (`issueClaimForListing`), so a listing can hold several live tokens at once.
 
 3. **Vendor consumes the claim.** The vendor navigates to `vendor.cireweddings.com/claim/?token=<raw>`, signs in with their OSN account, picks an OSN org they belong to (creating an org, if they have none, happens in the OSN app first — not the portal), and the portal calls `POST /api/vendor/claims/:token/consume` with the raw token in the path and `{ orgId }` in the body. cire-api:
    - **Burns the token first, in one statement that carries every check**: `UPDATE vendor_claims SET consumed_at = now WHERE token_hash = ? AND consumed_at IS NULL AND expires_at >= ? AND EXISTS (its listing, unowned and not pending) AND NOT EXISTS (a listing the picked org owns or waits on) RETURNING directory_vendor_id`. The hash is SHA-256 of the raw value presented. Of two concurrent requests, one changes the row and the other matches nothing. Expiry is compared to the millisecond: `expires_at` holds whole seconds, so the burn binds the ceiling of now.
@@ -138,9 +138,39 @@ The claim flow lets an organiser assert "this CRM entry is the same business as 
 
 ### Fail-soft email
 
-The `vendor-claim-invite` email template (`shared/email/src/templates/vendor-claim.ts`) is sent with the claim link and a brief call-to-action. A failed send never fails the request: `sendClaimInviteEmail` logs it (`Effect.logWarning`) and resolves to `false`, and the endpoint returns 200 with `invited: false`. Nothing sends that link again: the vendor is listed by then, so a second `list-in-directory` answers 409, and an enquiry mints a link only for a `live` listing. To invite the vendor again, the organiser deletes it from My vendors, adds it again and lists it: a new listing with a new link, while the old `draft` stays with nobody able to claim it once its links lapse. Deleting a vendor takes its enquiry with it and unlinks its budget lines.
+The `vendor-claim-invite` email template (`shared/email/src/templates/vendor-claim.ts`) is sent with the claim link and a brief call-to-action. A failed send never fails the request: `sendClaimInviteEmail` logs it (`Effect.logWarning`) and resolves to `false`, and the endpoint returns 200 with `invited: false`. The organiser then sends the invite again, as below.
 
 The claim page's preview (`GET /api/vendor/claims/:token`) returns 404 for a token that is spent or expired, or whose listing is gone, claimed or waiting on an operator.
+
+### Sending the invite again
+
+`POST /api/organiser/weddings/:weddingId/vendors/:vendorId/invite` takes `{ email }` and answers `{ invited }`. It mails a new link, good for 7 days, for the listing `list-in-directory` made. Use it when the first email failed, went to a wrong address or lapsed, or when an operator rejected the claim.
+
+**When it may go.** One rule, `invitable` in [`vendor-invitable.ts`](../../cire/api/src/services/vendor-invitable.ts), serves the write and the vendor list:
+
+- The listing is `draft`, with no owner, no claimant and no claim waiting for an operator.
+- The CRM row is no younger than its listing (`vendors.created_at <= directory_vendors.created_at`). `list-in-directory` makes the listing after the vendor, and an add from the directory makes the vendor after the listing, so a wedding can't invite someone to a listing it did not make. Both times hold whole seconds, and a tie passes, since a vendor can be listed in the second it was added.
+
+The write also refuses while one of the listing's links was used in the last 60 seconds. `consumeClaim` spends a link in one round trip and records the claim in the next, and an invite between the two would send a link that is already dead, and change the address the operator reads as evidence.
+
+**What it writes**, in one batch (`directoryService.inviteAgain`), each statement carrying the whole rule:
+
+1. The listing takes the typed address, and the vendor's current name from the CRM row, which the email greets. The CRM row's own `email` stays as it was.
+2. Links sent to another address, compared without case, expire at once. `consumed_at` stays null, since that column means a vendor used the link. Links to the same address keep working until they lapse, so a second send that fails loses nothing, and two co-hosts who send at once both send a link that works. A claim spends all of them.
+3. The new link's hash is stored.
+
+The email goes out after the batch commits.
+
+| Answer | When |
+|---|---|
+| 404 `vendor_not_found` | The wedding has no such vendor |
+| 409 `vendor_not_listed` | The vendor has no listing |
+| 409 `vendor_not_invitable` | The rule above refuses it. The answer never says which part |
+| 429 `invite_limit` | The listing has had 5 links in the last 24 hours, the first one included (`MAX_INVITES_A_DAY`) |
+
+A refusal writes nothing and sends nothing. The count is of the listing's `vendor_claims` rows.
+
+`GET …/vendors` carries `inviteEmail` on each vendor: the listing's address while the invite may go again, else null. It leaves out the 60 seconds and the daily count, and no other route answers it.
 
 ### Operator review of claims
 
@@ -176,7 +206,7 @@ bun scripts/cire-vendor-claim-review.ts reject  dv_… --env production --apply
 
 - **Before confirming**, decide whether the claimant is the business. The script prints the listing's email and website (both typed by the organiser, so not proof on their own) and, from the OSN D1, the claimant organisation's name and handle, the claiming profile's handle and role, and the email on the claimant's OSN account, with a line saying whether that email's domain matches the listing's website or email. A match is not proof either: the organiser typed those domains, and a mail provider anyone can sign up to matches nothing. Check the claimant against contact details for the business that you find yourself, and contact it that way when in doubt. Every stored string is printed quoted, with control characters escaped.
 - **Confirm** refuses a listing with no pending claim, one already owned, an org that already owns another listing, an org OSN does not have, and a profile that has left the org. It moves `review_org_id` and `review_profile_id` into `owner_org_id` and `claimed_by_profile_id` and sets `listed = 'live'`, in one UPDATE that repeats the checked state in its `WHERE`. New enquiries go straight to the vendor from then on.
-- **Reject** clears the `review_*` columns. The listing is unowned again, but nobody holds a link to it: the claim spent them all. While the listing is `live`, the next new enquiry mints one; for a `draft` one, the organiser invites the vendor again as [[#Fail-soft email]] says.
+- **Reject** clears the `review_*` columns. The listing is unowned again, but nobody holds a link to it: the claim spent them all. While the listing is `live`, the next new enquiry mints one; for a `draft` one, the organiser sends the invite again ([[#Sending the invite again]]).
 - **Record** each decision (listing id, confirm or reject, why) where the team keeps operator actions, per [[access-control#Internal admin actions on user data]].
 
 Every value the script puts in SQL is checked against a strict id pattern first (`wrangler d1 execute --command` takes no bound parameters), and writes use `RETURNING`, so a claim that changed between the check and the write reports zero rows rather than half-applying. Tests run its SQL against SQLite built from the real cire and OSN migrations (`scripts/tests/cire-vendor-claim-review.test.ts`).
@@ -199,23 +229,25 @@ Routes: `/api/organiser/weddings/:weddingId/vendors` — gated by `osnAuth()` + 
 
 | Method | Route | Gate | Description |
 |---|---|---|---|
-| `GET` | `/vendors` | `weddingMember()` | List every CRM entry |
+| `GET` | `/vendors` | `weddingMember()` | List every CRM entry, with `inviteEmail` on each |
 | `POST` | `/vendors` | `weddingEditor()` | Create CRM entry |
 | `POST` | `/vendors/reorder` | `weddingEditor()` | Set the order; the portal does not call it |
 | `PATCH` | `/vendors/:vendorId` | `weddingEditor()` | Change the fields the body names, `null` to clear one, and answer the whole row |
 | `DELETE` | `/vendors/:vendorId` | `weddingEditor()` | Delete the entry, and its enquiry by cascade. Its budget lines stay, linked to nobody |
 | `POST` | `/vendors/:vendorId/budget-lines` | `weddingEditor()` | Put the vendor in the budget: [[cire-budget#A line's vendor]] |
 | `POST` | `/vendors/:vendorId/list-in-directory` | `weddingEditor()` | Seed a draft directory listing and email the vendor a claim link, once per vendor: 409 `vendor_has_listing` after that |
+| `POST` | `/vendors/:vendorId/invite` | `weddingEditor()` | Send that claim link again: [[#Sending the invite again]] |
 
-**Per organiser.** Past the role and tier gates, every route here but the `GET` spends `vendorWriteLimiter`, 120 requests a minute (`defaultVendorWriteLimiter` in [`app.ts`](../../cire/api/src/app.ts)). `list-in-directory`, which sends email, also spends `vendorListingLimiter`, 10 a minute (`defaultVendorListingLimiter`). Past either, 429 with `retry-after: 60`. A request that answers 400, 404 or 409 counts. Each limit counts per OSN profile, in each isolate's memory.
+**Per organiser.** Past the role and tier gates, every route here but the `GET` spends `vendorWriteLimiter`, 120 requests a minute (`defaultVendorWriteLimiter` in [`app.ts`](../../cire/api/src/app.ts)). `list-in-directory` and `invite`, which send email, also spend one allowance of `vendorListingLimiter` between them, 10 a minute (`defaultVendorListingLimiter`). Past either, 429 with `retry-after: 60`. A request that answers 400, 404 or 409 counts. Each limit counts per OSN profile, in each isolate's memory. `invite` has a limit per listing too, counted in the database ([[#Sending the invite again]]).
 
 Service: `cire/api/src/services/vendors.ts` — `vendorsService` (Effect).
 
 ### In the portal
 
-[`VendorsView`](../../cire/host/src/components/VendorsView.tsx) lists the vendors by status. An owner or editor also gets the add form, and on each row a status, Edit, Budget, "List in directory" and a ✕, with Enquire on a vendor linked to a listing; a viewer gets none of them. How the edit form looks and behaves is in [`DESIGN.md`](../../cire/host/DESIGN.md) §7, Changing a row in place.
+[`VendorsView`](../../cire/host/src/components/VendorsView.tsx) lists the vendors by status. An owner or editor also gets the add form, and on each row a status, Edit, Budget and a ✕, with Enquire on a vendor linked to a listing; a viewer gets none of them. A vendor with no listing also has "List in directory". One whose invite can go again has "Send invite again" in its place, and any other listed vendor has neither. How the edit form looks and behaves is in [`DESIGN.md`](../../cire/host/DESIGN.md) §7, Changing a row in place.
 
-- **An edit sends only what changed.** [`vendor-words.ts`](../../cire/host/src/lib/vendor-words.ts) compares the form with the row as it stood when the form opened. A cleared field goes as `null`. The answer replaces the cached row. The list is read again only when a read was already out, because that one left before the change and would put the old row back. Status changes and saves to one row go one at a time ([`write-queue.ts`](../../cire/host/src/lib/write-queue.ts)), since each answer is a whole row: a save waits for a status change before it, a second status waits for the first, and the row shows the last status chosen throughout. Edit, Cancel and the status all wait while a save is out.
+- **An edit sends only what changed.** [`vendor-words.ts`](../../cire/host/src/lib/vendor-words.ts) compares the form with the row as it stood when the form opened. A cleared field goes as `null`. The answer goes over the cached row, and leaves the row's `inviteEmail`, which no write answers. The list is read again only when a read was already out, because that one left before the change and would put the old row back. Status changes and saves to one row go one at a time ([`write-queue.ts`](../../cire/host/src/lib/write-queue.ts)), since each answer is a whole row, and a listing or an invite takes its turn with them: a save waits for a status change before it, a second status waits for the first, and the row shows the last status chosen throughout. Edit, Cancel and the status all wait while a save is out.
+- **The invite panel holds one send at a time for a vendor.** It opens on the vendor's own email for a first listing, and on `inviteEmail` for a send again. The address and what to send are fixed at the press. When the email does not go, the form stays open and filled, and the next press sends the invite alone. A 409 leaves the form open and reads the list again. An answer that comes once another vendor's panel is open changes its own row and nothing on screen. The words are in [`vendor-invite.ts`](../../cire/host/src/lib/vendor-invite.ts).
 - **A quote goes through one function**, [`quote-entry.ts`](../../cire/host/src/lib/quote-entry.ts), in the add form and the edit form. It reads the typed amount in the wedding's own currency ([[cire-budget#Money]]), and refuses it when the currency has changed since the typing began. The check reads settings at most a minute old, so a co-host's change inside that minute is missed. A quote nobody touched is not sent. Until the currency is known the quote is disabled, and the other fields can still be saved.
 - **A delete waits for its undo toast** ([[toast]]). [`deleted-vendors.ts`](../../cire/host/src/lib/deleted-vendors.ts) holds the ids of the vendors being deleted, and the vendor and enquiry caches leave them out as they are read. So a read that lands in the undo window, or crosses the `DELETE`, brings nothing back, and Undo restores the row and its enquiry with no request. A refused `DELETE` restores them too, and reads the list again; it says so above the list, or in a toast when My vendors has been left. A 404 counts as deleted, since a co-host got there first. The toast names the enquiry when the inbox has been read, and otherwise says any enquiry goes too: `GET /vendors` does not say whether there is one. For a vendor with a budget line it adds that the line stays.
 - **A row shows the vendor's budget lines** in the Budget's own figures, read from the Budget's cache ([`budget-store.ts`](../../cire/host/src/lib/budget-store.ts)), and says where the two quotes differ. Its Budget button opens the panel that adds, links or unlinks a line. What each does is in [[cire-budget#A line's vendor]].
@@ -225,7 +257,7 @@ Service: `cire/api/src/services/vendors.ts` — `vendorsService` (Effect).
 - **The rail's count follows.** An enquiry to a vendor the list lacks, or an add whose answer carries no row, marks the vendor list stale and reads it again at once (`readVendors`), since the rail draws the cache and does not read on its own. A read that was out at the time is dropped.
 - **Enquiries follows.** An enquiry goes into the inbox if it is loaded. A read of its first page that is out at the time may lack the enquiry, so it is dropped ([`enquiries-store.ts`](../../cire/host/src/lib/enquiries-store.ts)). When the view is open it reads again, and otherwise it does so when it next opens.
 
-Tests: `VendorsView.dom.test.tsx`, `VendorsView.edit.dom.test.tsx`, `VendorsView.undo.dom.test.tsx`, `VendorsView.writes.dom.test.tsx`, `VendorsView.budget.dom.test.tsx`, `VendorsView.booking.dom.test.tsx`, `vendor-enquiry-lists.dom.test.tsx`, `row-editor.browser.test.tsx` and `vendor-budget.browser.test.tsx` in `cire/host/tests/components/`. The E2E money flow, `tools/e2e/tests/support/cire-vendor-quote.ts`, edits a vendor in a yen wedding, takes a delete back, and lets one go through, checking the `vendors` and `vendor_enquiries` rows; `cire-vendor-budget.ts` beside it follows a vendor's budget lines through both views.
+Tests: `VendorsView.dom.test.tsx`, `VendorsView.edit.dom.test.tsx`, `VendorsView.undo.dom.test.tsx`, `VendorsView.writes.dom.test.tsx`, `VendorsView.budget.dom.test.tsx`, `VendorsView.booking.dom.test.tsx`, `VendorsView.invite.dom.test.tsx`, `vendor-enquiry-lists.dom.test.tsx`, `row-editor.browser.test.tsx`, `vendor-invite.browser.test.tsx` and `vendor-budget.browser.test.tsx` in `cire/host/tests/components/`. The E2E money flow, `tools/e2e/tests/support/cire-vendor-quote.ts`, edits a vendor in a yen wedding, lists it, sends its invite again to another address, takes a delete back, and lets one go through, checking the `vendors`, `vendor_enquiries`, `directory_vendors` and `vendor_claims` rows; `cire-vendor-budget.ts` beside it follows a vendor's budget lines through both views.
 
 ---
 

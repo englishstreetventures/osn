@@ -1,7 +1,11 @@
 ---
 "@cire/api": patch
+"@cire/host": patch
+"@tools/e2e": patch
 ---
 
 An organiser can make 120 My vendors changes a minute and list 10 vendors in the directory a minute; past either, the answer is 429. A vendor is listed in the directory once: a second `list-in-directory` for it answers 409 `vendor_has_listing`, with nothing written or sent.
+
+An organiser can send a vendor's invite again from My vendors, to the same address or another, for as long as nobody has claimed the listing. The new link lasts 7 days and carries the vendor's current name. A link sent to a different address stops working. A listing takes 5 invites in 24 hours; past that, `POST …/vendors/:vendorId/invite` answers 429 `invite_limit`. `GET …/vendors` names the address an invite can go to again as `inviteEmail`. A vendor that is already listed no longer offers "List in directory".
 
 An organisation keeps one directory listing when two people save its first one at the same moment, or when a save and a claim for it land together: the later save updates the listing, or answers 409 while a claim waits, and a claim for an organisation that has just gained a listing answers 409 `org_has_listing`. A listing's details and its categories are saved together or not at all, and a category named twice in one save is stored once.
