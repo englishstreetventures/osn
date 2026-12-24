@@ -10,6 +10,7 @@ import { Effect, type Layer } from "effect";
 
 import { DbService } from "../../src/db";
 import type { TestDb } from "../../src/db/setup";
+import { cronRunOf, HOURLY_CRON } from "../../src/lib/crons";
 import { CIRE_METRICS } from "../../src/metrics";
 import { hashGuestEmail } from "../../src/services/email-suppression";
 import { guestCommsService } from "../../src/services/guest-comms";
@@ -917,7 +918,30 @@ describe("an own-save email that did not go", () => {
       const { keys } = await drained(db, later(hour * HOUR), hour < 31 ? tooFast : "hang");
       for (const key of new Set(keys)) calls.push([hour, key]);
     }
-    expect(calls.map(([hour]) => hour)).toEqual([1, 3, 7, 15, 31, 53]);
+    expect(calls.map(([hour]) => hour)).toEqual([1, 3, 7, 15, 31, 52]);
+    expect(calls[5]![1]).toBe(calls[4]![1]);
+    expect(waiting(db)).toEqual([]);
+  });
+
+  it("Q8f tries it again before the key is forgotten when only the hours that send guest email run", async () => {
+    const db = guestMailDb();
+    const saved = Temporal.Instant.from("2026-12-15T23:10:00Z");
+    await save(db, fakeKeyedEmail(() => tooFast).layer, emptySeat(db), ADA, saved);
+    const calls: [at: string, key: string][] = [];
+    for (let hour = 0; hour < 54; hour += 1) {
+      const at = Temporal.Instant.from("2026-12-16T00:30:00Z").add({ hours: hour });
+      if (cronRunOf(HOURLY_CRON, at) !== "hourly") continue;
+      const { keys } = await drained(db, at, calls.length < 4 ? tooFast : "hang");
+      for (const key of new Set(keys)) calls.push([at.toString(), key]);
+    }
+    expect(calls.map(([at]) => at)).toEqual([
+      "2026-12-16T00:30:00Z",
+      "2026-12-16T02:30:00Z",
+      "2026-12-16T06:30:00Z",
+      "2026-12-16T14:30:00Z",
+      "2026-12-17T06:30:00Z",
+      "2026-12-18T03:30:00Z",
+    ]);
     expect(calls[5]![1]).toBe(calls[4]![1]);
     expect(waiting(db)).toEqual([]);
   });

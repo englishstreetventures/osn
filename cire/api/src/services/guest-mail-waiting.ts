@@ -22,7 +22,7 @@ export const WAITING_TRIES_PER_RUN = 2;
 
 const LIFE = { hours: 72 };
 const SAME_KEY_LIFE = { hours: 23 };
-const LAST_SAME_KEY_TRY = { hours: 22 };
+const LAST_SAME_KEY_TRY = { hours: 21 };
 
 /** Own saves of one household that send an email in a UTC day, whatever came of the emails. */
 export const HOUSEHOLD_SAVES_PER_DAY = 10;
@@ -267,7 +267,8 @@ export const takeStatement = (db: Db, due: DueEmail, sendId: string, now: Tempor
 /**
  * Mark that a try at `email` may have gone, if the log row `logId` says that it is
  * about to. For the batch that counts the email, so that one marked is one counted.
- * The next try comes 22 hours on at the latest, while Resend still knows the key.
+ * The next try comes 21 hours on at the latest: two hourly runs then lie before the
+ * row is dropped at 23, and one hour of the day sends no guest email.
  */
 export const maybeGoneStatement = (
   db: Db,
