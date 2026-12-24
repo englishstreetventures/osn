@@ -290,6 +290,60 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # cire/host is then raised by 1952 B for the wedding month (englishstreetventures/osn#1305, 2026-12-22): the month field
 # in Settings, the countdown to the next event on the Overview and the rail's card, the shared events read, and what the
 # starter dialog says its dates count from. No dependency added. The threshold is the measured total.
+# cire/host is then raised by 385 B with What's next grouped by urgency (englishstreetventures/osn#3005, 2026-12-23):
+# the grouping and its headings, 376 B when measured on main at c9feaecbb. No dependency added. Measured with main at
+# beb594c46. The threshold is the measured total.
+# cire/host is then raised by 38 B for the schedule editor's rule on nights the clocks change
+# (englishstreetventures/osn#2892, 2026-12-23): it tries the offset a day earlier, then the one a day later. No
+# dependency added. Measured with main at 0cc5cf6ce. The threshold is the measured total.
+# cire/host is then raised for editing a vendor or a task in its row, and undoing a vendor's delete
+# (englishstreetventures/osn#3020, englishstreetventures/osn#1590, 2026-12-23): the edit form and its fields, the check
+# on a quote before it is sent, the queue that sends a row's writes in turn, and what a delete does at sign-out. It
+# adds no dependency. Its base, main at 058f8b223, measured 672434 B on this machine, 65 B over the line above from
+# main's own changes since, and the branch adds 4862 B. The threshold is the measured total.
+# cire/host is then raised for the late tasks at the top of the starter checklist (englishstreetventures/osn#3022,
+# 2026-12-24): the group and its words, the split of the ticked tasks into dated and undated, and the check that each
+# undated one landed. No dependency added. Its base, main at 600d497ba, measured 677528 B on this machine, 232 B over
+# the line above from main's own changes since, and the branch adds 242 B. The threshold is the measured total.
+# cire/host is then raised by 4141 B for the details a couple sends with an enquiry (englishstreetventures/osn#3024,
+# 2026-12-24): the dialog's fields and preview, the words it shares with the vendor portal, and the answers a refused
+# send gets. It adds no dependency, and the server's check for a place is not in it. Its base, main at 152100791,
+# measured the line above on this machine. The threshold is the measured total.
+# cire/host is then raised by 10194 B for a budget line's vendor (englishstreetventures/osn#1401, 2026-12-24): the
+# vendor row's budget lines and panel, the Budget's vendor picker, the question an enquiry asks before a second line,
+# the checklist tasks a booking offers, and the queue that sends a line's writes in turn. It adds no dependency. Its
+# base, main at c2b3ae56d, measured the line above on this machine. The threshold is the measured total.
+# cire/host is then raised by 673 B for an enquiry or an add to a vendor being deleted (2026-12-24): the wait for
+# that delete, what the composer says and offers after it, and the second reads of the vendor and enquiry lists. It
+# adds no dependency. The threshold is the measured total.
+# cire/host is then raised by 4069 B with the agent tools (englishstreetventures/osn#2209, 2026-12-24): the module that
+# registers three read-only WebMCP tools, picks and narrows their answers and words what they say. It adds no dependency;
+# webmcp-types is types alone. The line before it held 692778 B. Measured with main at 87021d49e, which was not built on
+# its own, so main's own changes since that line are in the 4069 B too. The threshold is the measured total.
+# cire/host is then raised by 20356 B for the couple's Questions page and the form a host records a reply in, with its
+# meal, answers and refusals (englishstreetventures/osn#1404, englishstreetventures/osn#1405, 2026-12-24): the page is a
+# lazy chunk of its own, and the form loads with the portal, since the RSVPs view opens it. It adds no dependency. Its
+# base, main at 3b1a78505, measured 694487 B on this machine. The threshold is the measured total.
+# cire/host is then raised by 2709 B for main's skeletons in every module (englishstreetventures/osn#3123, 2026-12-24)
+# and the hollow question the reply form waits with, measured together on the merge: 717552 B.
+# cire/host is then measured again with main's agent tools (englishstreetventures/osn#2209, 2026-12-24) merged in:
+# 720092 B. The threshold is the measured total.
+# cire/host is then raised by 6408 B for the Budget page's payments due and details beside the list
+# (englishstreetventures/osn#3118, 2026-12-24): the side column and the row that opens, the three figures and their bar,
+# the payments due, and the item's details, less the old rows and their drag handles. It adds no dependency. Its base,
+# main at 30b19ddb0, measured 720076 B on this machine. The threshold is the measured total.
+# cire/host is then raised by 867 B for the import's preview (2026-12-25): the confirmation of deleted events and
+# households and the line that says which tick is missing, the diff counts as lines in a narrow box, and the message for
+# a sheet with no rows. It adds no dependency. Its base, main at 95e55b450, measured 727067 B on this machine, 583 B over
+# the line above. The threshold is the measured total, which takes in both.
+# cire/host is then raised by 2085 B for the Checklist by due date (englishstreetventures/osn#3119, 2026-12-25): the
+# groups, the filter by person, the months ahead and a task's details beside the list, less the buckets, the drag
+# handles, the assign popover and the notes popover. It adds no dependency. Measured against main at 9eba92a49.
+# The threshold is the measured total on main at 3a936ac5d, which takes in 487 B main had gained since the line above.
+# cire/host is then raised by 5021 B for text that follows the browser's own size (2026-12-25): the classes for a window
+# under 20rem across the portal, Search in the phone's More menu, and breakpoints and height guesses measured from the
+# root's size. It adds no dependency. 3655 B is that branch's own: its base, main at 5d624f40c, measured 731872 B on
+# this machine. The threshold is the measured total.
 # cire/host is then raised by 385 B for the crop editor and the closing preview (2026-12-25): the editor's text on what
 # the invite does with a frame and who can open an image, the fit that runs as it opens and when its frame changes size,
 # and the preview's held box. It adds no dependency. Its base, main at 9a5972453, measured the line above on this
