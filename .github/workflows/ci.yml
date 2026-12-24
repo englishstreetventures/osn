@@ -1545,8 +1545,8 @@ jobs:
 
       - uses: ./.github/actions/e2e-setup
 
-      # One run takes 11 to 12 minutes, and over 15 on GitHub's slower
-      # runners; each is cut at eighteen. scripts/e2e-with-retry.sh says why
+      # One run takes 11 to 15 minutes (21 pull-request runs, 2026-12-25), and
+      # longer on a slow runner; each is cut at eighteen. e2e-with-retry.sh says why
       # the retry is the whole run and never one flow, and moves the failed
       # run's artifacts to e2e-artifacts-attempt-1/ before the next run clears
       # e2e-artifacts/.
