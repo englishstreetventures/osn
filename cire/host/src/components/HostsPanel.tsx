@@ -143,7 +143,7 @@ interface HostsPanelProps {
 
 /**
  * Hosts section of a wedding's dashboard. Lists everyone seated on the wedding,
- * owners first; owners alone add someone by OSN handle, change a role or remove
+ * owners first; owners alone add someone by Musubi handle, change a role or remove
  * a seat, and anyone seated here can leave.
  *
  * Owners are equals: any owner can make another, demote or remove one, or step
@@ -362,7 +362,7 @@ export default function HostsPanel(props: HostsPanelProps) {
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
       haptic("reject");
-      setAddError("Could not add that host. Is the API running?");
+      setAddError("Could not add them. Is the API running?");
     } finally {
       setAdding(false);
       done();
@@ -843,7 +843,8 @@ export default function HostsPanel(props: HostsPanelProps) {
                       {ROLE_COPY[promotion().to].label.toLowerCase()}?
                     </p>
                     <p class="font-body text-text-muted text-ui-sm leading-ui-normal">
-                      {ROLE_COPY[promotion().to].summary} You can change it back at any time.
+                      {ROLE_COPY[promotion().to].summary} You can change it back while you are an
+                      owner.
                     </p>
                   </>
                 }

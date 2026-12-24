@@ -27,7 +27,7 @@ export default function ConfirmOwner(props: {
           <div class="flex flex-col gap-4">
             <p class="font-display text-text text-ui-md font-light">Add @{name()} as an owner?</p>
             <p class="font-body text-text-muted text-ui-sm leading-ui-normal">
-              {ROLE_COPY.owner.summary} You can change it back at any time.
+              {ROLE_COPY.owner.summary} You can change it back while you are an owner.
             </p>
             <div class="flex flex-wrap justify-end gap-2">
               <Button variant="quiet" type="button" onClick={() => props.onCancel()}>

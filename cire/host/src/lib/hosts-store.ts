@@ -151,7 +151,7 @@ export interface HostPanelRow {
    *  response, which does not echo it. */
   hostId?: string;
   osnProfileId: string;
-  /** The person's OSN handle: echoed by the add response, and on the list when
+  /** The person's Musubi handle: echoed by the add response, and on the list when
    *  its lookup resolved one. A row without one shows the profile id. */
   handle?: string;
   /** The person's OSN display name, when the list's lookup resolved one. */

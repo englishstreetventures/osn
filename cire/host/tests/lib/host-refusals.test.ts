@@ -10,7 +10,12 @@ describe("addHostError", () => {
       { error: "No OSN account with that handle" },
       "No Musubi account found for @ghost.",
     ],
-    ["someone already seated", 409, { error: "already_host" }, "That person is already a host."],
+    [
+      "someone already seated",
+      409,
+      { error: "already_host" },
+      "They are already part of this wedding.",
+    ],
     [
       "a wedding with every seat taken",
       409,
@@ -29,8 +34,13 @@ describe("addHostError", () => {
       { error: "people_limit_reached" },
       "This wedding has reached its plan's limit of people.",
     ],
-    ["a conflict it does not know", 409, { error: "new_rule" }, "That person is already a host."],
-    ["a conflict with no body", 409, null, "That person is already a host."],
+    [
+      "a conflict it does not know",
+      409,
+      { error: "new_rule" },
+      "They are already part of this wedding.",
+    ],
+    ["a conflict with no body", 409, null, "They are already part of this wedding."],
     [
       "someone who is not an owner",
       403,
@@ -38,22 +48,17 @@ describe("addHostError", () => {
       "Only an owner can add someone to this wedding.",
     ],
     [
-      "a deployment that cannot look handles up",
+      "a service that cannot look handles up",
       503,
       { error: "Adding hosts is not available" },
-      "Adding hosts isn't available on this deployment yet.",
+      "You cannot add people just now. Try again later.",
     ],
-    [
-      "too many tries",
-      429,
-      { error: "rate_limited" },
-      "Could not add that host. Please try again.",
-    ],
+    ["too many tries", 429, { error: "rate_limited" }, "Could not add them. Please try again."],
     [
       "a service that is down",
       502,
       { error: "OSN handle lookup failed" },
-      "Could not add that host. Please try again.",
+      "Could not add them. Please try again.",
     ],
   ])("words the refusal of %s", (_, status, body, sentence) => {
     expect(addHostError(status, body, "ghost")).toBe(sentence);

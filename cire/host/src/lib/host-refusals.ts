@@ -1,12 +1,14 @@
 import { type PeopleLimit, peopleLimitMessage, readPeopleLimit } from "./people-limit";
 
+const ALREADY_HERE = "They are already part of this wedding.";
+
 const SEAT_REFUSALS: ReadonlyMap<unknown, string> = new Map([
   ["last_owner", "A wedding always keeps at least one owner. Make someone else an owner first."],
   ["host_cap_reached", "This wedding has as many hosts as it can hold, owners included."],
-  ["already_host", "That person is already a host."],
+  ["already_host", ALREADY_HERE],
   [
     "not_a_helper",
-    "They aren't a helper any more, so there is no run sheet to change. Reload to see their role.",
+    "They aren’t a helper any more, so there is no run sheet to change. Reload to see their role.",
   ],
 ]);
 
@@ -46,12 +48,12 @@ export function addHostError(status: number, body: RefusalBody | null, handle: s
     case 404:
       return `No Musubi account found for @${handle}.`;
     case 409:
-      return seatRefusalMessage(body) ?? "That person is already a host.";
+      return seatRefusalMessage(body) ?? ALREADY_HERE;
     case 403:
       return "Only an owner can add someone to this wedding.";
     case 503:
-      return "Adding hosts isn't available on this deployment yet.";
+      return "You cannot add people just now. Try again later.";
     default:
-      return "Could not add that host. Please try again.";
+      return "Could not add them. Please try again.";
   }
 }

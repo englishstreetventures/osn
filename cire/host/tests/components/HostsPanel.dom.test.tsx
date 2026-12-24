@@ -649,7 +649,7 @@ describe("HostsPanel", () => {
 
     typeHandle("bob");
     fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
-    await waitFor(() => expect(screen.getByText(/already a host/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/already part of this wedding/)).toBeTruthy());
   });
 
   it("explains when adding hosts is unavailable (503)", async () => {
@@ -660,9 +660,7 @@ describe("HostsPanel", () => {
 
     typeHandle("bob");
     fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
-    await waitFor(() =>
-      expect(screen.getByText(/isn't available on this deployment/i)).toBeTruthy(),
-    );
+    await waitFor(() => expect(screen.getByText(/cannot add people just now/)).toBeTruthy());
   });
 
   it("does not call the API when the handle is blank", async () => {
@@ -1096,7 +1094,7 @@ describe("HostsPanel", () => {
       pick("@bob", "own");
 
       await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
-      expect(String(toastError.mock.calls[0]![0])).toMatch(/aren't a helper any more/i);
+      expect(String(toastError.mock.calls[0]![0])).toMatch(/aren’t a helper any more/);
       expect(haptic).toHaveBeenLastCalledWith("reject");
       expect(scopeSelect("@bob").value).toBe("full");
       expect(toastSuccess).not.toHaveBeenCalled();
