@@ -303,8 +303,9 @@ export default function ImageCropModal(props: ImageCropModalProps) {
       <header class="flex flex-col gap-1">
         <h3 class="font-display text-text text-ui-lg font-light">Choose what guests see</h3>
         <p class="font-body text-text-muted text-ui-sm">
-          Drag to pan, drag a corner to zoom. Pick a shape below — guests see exactly this frame,
-          never stretched.
+          Drag to pan, drag a corner to zoom, and pick a shape below. The invite shows this frame,
+          never stretched. Guests who open the image itself still see all of it, so upload an edited
+          copy if something must not be seen.
         </p>
       </header>
 

@@ -10,6 +10,7 @@ vi.mock("../../src/lib/touch-feedback", () => ({ haptic }));
 
 import ImageCropModal from "../../src/components/ImageCropModal";
 import type { ImageCrop } from "../../src/lib/image-crop";
+import { setBrowserText } from "../test-support/browser-text";
 
 const ARTIFACTS = "../../.vitest/attachments/image-crop";
 
@@ -210,6 +211,44 @@ function expectStoppedAtRightEdge(box: DOMRect, img: DOMRect) {
 }
 
 describe("ImageCropModal in Chromium", () => {
+  it("says the crop frames the invite and the whole image can still be opened", async () => {
+    await page.viewport(1280, 900);
+    const { dialog } = open(await fixtureUrl());
+    settle(dialog);
+
+    expect(
+      screen
+        .getByText(/^Drag to pan/)
+        .textContent?.replace(/\s+/g, " ")
+        .trim(),
+    ).toBe(
+      "Drag to pan, drag a corner to zoom, and pick a shape below. The invite shows this frame, never stretched. Guests who open the image itself still see all of it, so upload an edited copy if something must not be seen.",
+    );
+  });
+
+  it.each([
+    [390, 24],
+    [320, 32],
+  ])("keeps those words inside the dialog at %ipx wide with %ipx text", async (width, text) => {
+    await page.viewport(width, 800);
+    await setBrowserText(text);
+    try {
+      const { dialog } = open(await fixtureUrl());
+      settle(dialog);
+      await boxOpened();
+
+      const words = screen.getByText(/^Drag to pan/);
+      expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth);
+      expect(words.getBoundingClientRect().right).toBeLessThanOrEqual(
+        dialog.getBoundingClientRect().right,
+      );
+      expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+      await page.screenshot({ path: `${ARTIFACTS}/words-${width}-${text}.png` });
+    } finally {
+      await setBrowserText(16);
+    }
+  });
+
   it("reads no layout while the box is dragged, refused moves included", async () => {
     await page.viewport(1280, 900);
     const { dialog } = open(await fixtureUrl());

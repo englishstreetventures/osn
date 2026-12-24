@@ -93,6 +93,16 @@ describe("organiser image-crop (mirror of cire/invites)", () => {
     expect(style!["background-position"]).toBe("50.0000% 50.0000%");
   });
 
+  it("escapes quotes and backslashes and drops control characters inside url()", () => {
+    const style = cropBackgroundStyle('a"b\\c\nd\re\u0000f\u001fg h', {
+      x: 0,
+      y: 0,
+      w: 0.5,
+      h: 0.5,
+    });
+    expect(style!["background-image"]).toBe('url("a\\"b\\\\cdefg h")');
+  });
+
   it("returns null for an out-of-range rectangle (caller keeps object-cover)", () => {
     expect(cropBackgroundStyle("u", { x: 0.8, y: 0, w: 0.5, h: 0.5 })).toBeNull();
   });
