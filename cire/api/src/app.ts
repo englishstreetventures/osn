@@ -420,7 +420,7 @@ export interface AppOptions {
    * of one reply to record answer 503, and no save may delete what a guest
    * gave; the cron sends no link either, from the same value.
    */
-  digestStopSecret?: string | null;
+  derivedKeySecret?: string | null;
   /** Override the digest stop-link rate limiter (useful for testing). */
   digestStopLimiter?: RateLimiterBackend;
   /**
@@ -759,7 +759,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     internalRevokeLimiter = defaultInternalRevokeLimiter,
     operatorErasureSecret = null,
     operatorErasureLimiter = defaultOperatorErasureLimiter,
-    digestStopSecret = null,
+    derivedKeySecret = null,
     digestStopLimiter = defaultDigestStopLimiter,
     guestLinkSecret = null,
     guestCommsLinkLimiter = defaultGuestCommsLinkLimiter,
@@ -991,7 +991,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     )
     .use(
       createRsvpDigestStopRoutes(db, {
-        key: digestStopSecret ? digestStopKeyOnce(digestStopSecret) : null,
+        key: derivedKeySecret ? digestStopKeyOnce(derivedKeySecret) : null,
         limiter: digestStopLimiter,
         deletionRecords,
       }),
@@ -1124,7 +1124,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         db,
         osnAuthOptions,
         { read: organiserRsvpReadLimiter, write: organiserRsvpLimiter },
-        rsvpBasisKeyFor(digestStopSecret),
+        rsvpBasisKeyFor(derivedKeySecret),
       ),
     )
     .use(createOrganiserRsvpChangeReadRoutes(db, osnAuthOptions))
