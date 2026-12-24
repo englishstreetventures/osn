@@ -1376,7 +1376,7 @@ on its base, `main` at `c9feaecbb`, 658542 B; the total again on 2026-12-23.*
 ### Text that follows the browser's own size
 
 Every cire page takes its root size from the browser, and under 20rem of window
-the layouts and `@cire/ui`'s Button and Card carry classes of their own
+the layouts and `@cire/ui`'s Button, Card and SegmentedTabs carry classes of their own
 ([[component-library]]). The classes are the whole growth; no dependency was
 added. Each threshold is the branch's measured total; `cire/invites`' shared limit
 is its total less 300 B a frame, plus 500 B.
