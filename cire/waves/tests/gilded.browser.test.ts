@@ -324,6 +324,16 @@ describe("a wave from behind its source", () => {
     expect(moved(middle, edge.bottom - 1)).toBeLessThan(6);
   });
 
+  it("spreads the pulse's colours along the outline, as much on its long sides as on its ends", async () => {
+    const { box } = await leaveFrom("left:120px;top:400px", launched(-0.15));
+    const now = await pixels();
+    const along = Array.from({ length: 13 }, (_, i) => now(box.left + 20 + i * 11.6, box.top - 6));
+    const steps = along.slice(1).map((px, i) => apart(px, along[i]!));
+    const total = steps.reduce((sum, v) => sum + v, 0);
+    expect(total).toBeGreaterThan(20);
+    expect(Math.max(...steps)).toBeLessThan(total * 0.3);
+  });
+
   it("draws no line on its front: one soft gradient from the button outward", async () => {
     const { box, edge } = await leaveFrom("left:120px;top:400px", launched(0.05));
     const now = await pixels();
@@ -414,23 +424,147 @@ describe("a wave from behind its source", () => {
     wave.update({ revealed: false, source, fromBehind: true });
     expect(wave.debug.stage!.pill).toBeUndefined();
   });
+
+  it("leaves from the middle of the frame, as any other, when its source has no size", async () => {
+    inside.style.display = "none";
+    wave.update({ revealed: true, source: inside });
+    releaseGilded();
+    await vi.waitFor(() => expect(wave.debug.mode).toBeNull(), { timeout: 5000 });
+    await holdGilded(0.1);
+    wave.update({ revealed: false, source: inside, fromBehind: true });
+    expect(wave.debug.stage!.pill).toBeUndefined();
+    expect(inside.style.viewTransitionName).toBe("");
+  });
+
+  it.each(["its colours are read", "the transition is asked for"])(
+    "leaves no class, variable or name when it throws as %s",
+    (at) => {
+      wave.destroy();
+      wave = new GildedWave(frame);
+      wave.update({ revealed: true, source: inside });
+      if (at === "the transition is asked for") {
+        vi.spyOn(document, "startViewTransition").mockImplementation(() => {
+          throw new Error("no transition");
+        });
+      } else {
+        const read = window.getComputedStyle.bind(window);
+        vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+          if (root.classList.contains("cire-gilded")) throw new Error("no style");
+          return read(el, pseudo);
+        });
+      }
+      expect(() => wave.update({ revealed: false, source: inside, fromBehind: true })).toThrow(
+        /^no (?:style|transition)$/,
+      );
+      expectCleared();
+      expect(root.style.getPropertyValue(FACE)).toBe("");
+      expect(inside.style.viewTransitionName).toBe("");
+      expect((overlayCanvas() as HTMLCanvasElement).style.display).toBe("none");
+      expect(wave.debug.mode).toBeNull();
+    },
+  );
+});
+
+describe("the two kinds of wave", () => {
+  const CLOTH_ONLY = "halfLen";
+  const BAND_ONLY = "barLum";
+  let inside: HTMLButtonElement;
+
+  beforeEach(() => {
+    inside = document.createElement("button");
+    inside.style.cssText = "position:absolute;left:20px;top:20px;width:120px;height:40px";
+    frame.append(inside);
+  });
+
+  const reveal = async () => {
+    await holdGilded(0.3);
+    wave.update({ revealed: true, source, onFinish: (r) => finishes.push(r) });
+    await vi.waitFor(() => expect(mask()).toContain("radial-gradient("));
+    const drawn = wave.debug.overlay;
+    releaseGilded();
+    await vi.waitFor(() => expect(finishes).toEqual([true]));
+    return drawn;
+  };
+  const leave = async () => {
+    await holdGilded(0.3);
+    wave.update({ revealed: false, source: inside, fromBehind: true });
+    await vi.waitFor(() => expect(mask()).toContain("radial-gradient("));
+    return wave.debug.overlay;
+  };
+  const sources = () => {
+    const set = vi.spyOn(WebGL2RenderingContext.prototype, "shaderSource");
+    return () => {
+      const all = set.mock.calls.map(([, text]) => text).join("\n");
+      return { band: all.includes(BAND_ONLY), cloth: all.includes(CLOTH_ONLY) };
+    };
+  };
+
+  it("each compile their own shader, as they are first run", async () => {
+    const compiled = sources();
+    await reveal();
+    expect(compiled()).toEqual({ band: true, cloth: false });
+    await leave();
+    expect(compiled()).toEqual({ band: true, cloth: true });
+  });
+
+  it("are each made ready by themselves", () => {
+    const compiled = sources();
+    wave.prepare({ fromBehind: true });
+    expect(compiled()).toEqual({ band: false, cloth: true });
+    wave.prepare();
+    expect(compiled()).toEqual({ band: true, cloth: true });
+  });
+
+  it.each([
+    ["the cloth", CLOTH_ONLY, [true, false]],
+    ["the band", BAND_ONLY, [false, true]],
+  ] as const)("lose only their own gold when %s does not compile", async (_which, one, drawn) => {
+    const { shaderSource } = WebGL2RenderingContext.prototype;
+    vi.spyOn(WebGL2RenderingContext.prototype, "shaderSource").mockImplementation(function (
+      this: WebGL2RenderingContext,
+      shader,
+      text,
+    ) {
+      shaderSource.call(this, shader, text.includes(one) ? "not a shader" : text);
+    });
+    expect([await reveal(), await leave()]).toEqual(drawn);
+  });
+
+  it("smooth their edges only for the band, since the cloth has none", async () => {
+    const contexts = vi.spyOn(HTMLCanvasElement.prototype, "getContext");
+    const smoothed = () =>
+      contexts.mock.calls.map(([, options]) => (options as { antialias: boolean }).antialias);
+    await reveal();
+    expect(smoothed()).toEqual([true]);
+    await leave();
+    expect(smoothed()).toEqual([true, false]);
+  });
 });
 
 describe("a wave prepared ahead of its press", () => {
   const seen = () => {
     const gl = WebGL2RenderingContext.prototype;
+    const { drawArrays } = gl;
+    const drawn = vi.spyOn(gl, "drawArrays");
+    const draws = new Promise<void>((resolve) => {
+      drawn.mockImplementation(function (this: WebGL2RenderingContext, ...args) {
+        drawArrays.apply(this, args);
+        resolve();
+      });
+    });
     return {
       contexts: vi.spyOn(HTMLCanvasElement.prototype, "getContext"),
       compiled: vi.spyOn(gl, "compileShader"),
-      drawn: vi.spyOn(gl, "drawArrays"),
+      drawn,
+      draws,
     };
   };
 
   it("has its overlay made, compiled and drawn once, unseen, and makes nothing more as it runs", async () => {
-    const { contexts, compiled, drawn } = seen();
+    const { contexts, compiled, draws } = seen();
     wave.prepare();
     expect(compiled).toHaveBeenCalled();
-    expect(drawn).toHaveBeenCalled();
+    await draws;
     expect((overlayCanvas() as HTMLCanvasElement).style.display).toBe("none");
     expect(frame.hidden).toBe(true);
     expectCleared();
@@ -443,6 +577,75 @@ describe("a wave prepared ahead of its press", () => {
     await vi.waitFor(() => expect(mask()).toMatch(/^radial-gradient\(/));
     expect(wave.debug.overlay).toBe(true);
     expect([contexts.mock.calls.length, compiled.mock.calls.length]).toEqual(made);
+  });
+
+  describe("where shaders compile beside the page", () => {
+    const COMPLETION = 0x91b1;
+    let done: boolean;
+    let asked: number[];
+
+    beforeEach(() => {
+      done = false;
+      asked = [];
+      const gl = WebGL2RenderingContext.prototype;
+      const { getExtension, getProgramParameter, getShaderParameter } = gl;
+      vi.spyOn(gl, "getExtension").mockImplementation(function (
+        this: WebGL2RenderingContext,
+        name: string,
+      ) {
+        if (name === "KHR_parallel_shader_compile") return { COMPLETION_STATUS_KHR: COMPLETION };
+        return (getExtension as (n: string) => unknown).call(this, name);
+      } as typeof getExtension);
+      vi.spyOn(gl, "getProgramParameter").mockImplementation(function (
+        this: WebGL2RenderingContext,
+        program,
+        name,
+      ) {
+        if (name === COMPLETION) return done;
+        asked.push(name);
+        return getProgramParameter.call(this, program, name) as unknown;
+      });
+      vi.spyOn(gl, "getShaderParameter").mockImplementation(function (
+        this: WebGL2RenderingContext,
+        shader,
+        name,
+      ) {
+        asked.push(name);
+        return getShaderParameter.call(this, shader, name) as unknown;
+      });
+    });
+
+    const aWhile = () => new Promise((resolve) => setTimeout(resolve, 80));
+
+    it("waits for them without holding the page, then draws once", async () => {
+      const { drawn, draws } = seen();
+      wave.prepare();
+      await aWhile();
+      expect(asked).toEqual([]);
+      expect(drawn).not.toHaveBeenCalled();
+      done = true;
+      await draws;
+    });
+
+    it("leaves a wave that began in the meantime as it is", async () => {
+      wave.prepare();
+      await holdGilded(0.3);
+      flip(true);
+      await vi.waitFor(() => expect(mask()).toMatch(/^radial-gradient\(/));
+      expect(wave.debug.overlay).toBe(true);
+      done = true;
+      await aWhile();
+      expect((overlayCanvas() as HTMLCanvasElement).width).toBe(wave.debug.stage!.W);
+    });
+
+    it("draws nothing once it is destroyed", async () => {
+      const { drawn } = seen();
+      wave.prepare();
+      wave.destroy();
+      done = true;
+      await aWhile();
+      expect(drawn).not.toHaveBeenCalled();
+    });
   });
 
   it("makes nothing where a fade stands in for the wave, or once it is destroyed", async () => {
