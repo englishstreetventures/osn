@@ -92,6 +92,7 @@ import {
   faqSampleBody,
   type ImageSlot,
   type InviteCustomisation,
+  isInviteCustomisation,
   sampleCopy,
   SLOT_LABELS,
   textPayload,
@@ -558,7 +559,9 @@ export default function InviteBuilder(props: InviteBuilderProps) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(body.error ?? `Upload failed (${res.status})`);
       }
-      await new Promise<void>((done) => onFlush(() => void refresh(data).finally(done)));
+      const answer: unknown = await res.json().catch(() => null);
+      if (isInviteCustomisation(answer)) commit(answer);
+      else await new Promise<void>((done) => onFlush(() => void refresh(data).finally(done)));
       toast.success(`${SLOT_LABELS[slot]} image updated`);
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();

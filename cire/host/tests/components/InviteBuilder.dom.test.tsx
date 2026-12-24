@@ -1596,9 +1596,66 @@ describe("InviteBuilder UX guards", () => {
     await waitFor(() => expect(inviteAccessor("wed_1")()).toBeNull());
   });
 
+  const HERO_LINK = "/api/invite/anita-ben/image/hero?v=abc";
+  const UPLOADED = {
+    ...EMPTY_CUSTOMISATION,
+    hero: { title: null, subtitle: null, imageUrl: HERO_LINK, imageCrop: null },
+  };
+  const OLDER_ANSWER = { slot: "hero", imageUrl: HERO_LINK };
+
+  async function uploadHeroOverUnsavedTitle() {
+    const { container } = render(() => <InviteBuilder {...WEDDING} />);
+    await waitFor(() => screen.getByText("Save invite"));
+    fireEvent.input(screen.getByLabelText("Couple title"), { target: { value: "A & B" } });
+    await waitFor(() => screen.getByText("Unsaved changes"));
+    const input = container.querySelector('#invite-hero input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", {
+      value: [new File(["x"], "hero.jpg", { type: "image/jpeg" })],
+    });
+    fireEvent.change(input);
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Hero image updated"));
+  }
+
+  const heroThumbnail = () =>
+    document.querySelector<HTMLImageElement>("#invite-hero img")?.getAttribute("src");
+
+  function expectUploadShownAndTitleKept() {
+    expect(heroThumbnail()).toBe(`https://api.test${HERO_LINK}&variant=card`);
+    expect((screen.getByLabelText("Couple title") as HTMLInputElement).value).toBe("A & B");
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+  }
+
+  it("shows an uploaded image from the upload's own answer, in one request", async () => {
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    authFetchMock.mockResolvedValueOnce(json(UPLOADED));
+
+    await uploadHeroOverUnsavedTitle();
+
+    await waitFor(expectUploadShownAndTitleKept);
+    expect(authFetchMock).toHaveBeenCalledTimes(2);
+    expect(inviteAccessor("wed_1")()?.hero.imageUrl).toBe(HERO_LINK);
+  });
+
+  it.each([
+    ["names the slot and link alone", () => json(OLDER_ANSWER)],
+    ["is not JSON", () => new Response("<html>", { status: 200 })],
+  ])("reloads the invite when the upload's answer %s", async (_, answer) => {
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    authFetchMock.mockResolvedValueOnce(answer());
+    authFetchMock.mockResolvedValueOnce(json(UPLOADED));
+
+    await uploadHeroOverUnsavedTitle();
+
+    await waitFor(expectUploadShownAndTitleKept);
+    expect(authFetchMock).toHaveBeenCalledTimes(3);
+    expect(String(authFetchMock.mock.calls[2]![0])).toBe(
+      "https://api.test/api/organiser/weddings/wed_1/invite",
+    );
+  });
+
   it("keeps the builder when the reload after an upload fails, and says so in the save bar", async () => {
     authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
-    authFetchMock.mockResolvedValueOnce(json({ ok: true }));
+    authFetchMock.mockResolvedValueOnce(json(OLDER_ANSWER));
     authFetchMock.mockResolvedValueOnce(json({ error: "boom" }, 500));
     const { container } = render(() => <InviteBuilder {...WEDDING} />);
     await waitFor(() => screen.getByText("Save invite"));
@@ -2500,9 +2557,8 @@ describe("InviteBuilder FAQ section (migration 0064)", () => {
     expect(within(panel()).getByText("Are children invited?")).toBeInTheDocument();
   });
 
-  it("keeps its entries when an image upload reloads the customisation", async () => {
+  it("keeps its entries when an image upload replaces the customisation", async () => {
     authFetchMock.mockResolvedValueOnce(json({ ...EMPTY_CUSTOMISATION, faqs: FAQS }));
-    authFetchMock.mockResolvedValueOnce(json({ ok: true }));
     authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
     const { container } = render(() => <InviteBuilder {...WEDDING} />);
     await waitFor(() => expect(document.getElementById("invite-faq")?.dataset.state).toBeTruthy());
@@ -2513,11 +2569,8 @@ describe("InviteBuilder FAQ section (migration 0064)", () => {
     });
     fireEvent.change(input);
 
-    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(3));
-    expect(String(authFetchMock.mock.calls[2]![0])).toBe(
-      "https://api.test/api/organiser/weddings/wed_1/invite",
-    );
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    expect(authFetchMock).toHaveBeenCalledTimes(2);
     expect(within(panel()).getByText("Is there parking?")).toBeInTheDocument();
     expect(state()).toBe("shown");
   });
