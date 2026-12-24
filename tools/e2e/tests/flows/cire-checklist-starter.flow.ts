@@ -1489,19 +1489,19 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       await expect(starterDialog.getByRole("alert")).toContainText(says);
       return `${await add.textContent()}, ${undecidedRows("1 = 1")} rows`;
     };
-    const moved = await addOnceMonthIs(LATE.month, "so these dates are new");
+    const chosen = await addOnceMonthIs(LATE.month, "so these dates are new");
     await shot("moved-under-the-dialog.png");
     const cleared = await addOnceMonthIs("", "so these tasks have no due dates");
     const answered = responseTo("POST", "tasks/templates/starter", undecidedUrl)();
     await add.click();
     expect((await answered).status(), "starter").toBe(200);
     await expect(starterDialog).toBeHidden();
-    return { moved, cleared };
+    return { chosen, cleared };
   });
   flow.check(
     "undecided: a month chosen under the dialog draws its dates and adds nothing",
     `Add ${offered - LATE.passed.length} tasks, 0 rows`,
-    undecided.moved,
+    undecided.chosen,
   );
   flow.check(
     "undecided: that month removed again draws none and adds nothing",
