@@ -332,7 +332,7 @@ function Payments(props: {
 
   return (
     <section aria-label="Payments" class="flex flex-col gap-2">
-      <div class="flex items-baseline justify-between gap-3">
+      <div class="flex flex-wrap items-baseline justify-between gap-x-3">
         <h4 class="text-text text-ui-md font-medium">Payments</h4>
         <Show when={props.payments.length > 0 && props.undated !== 0}>
           <span class="text-text-muted text-ui-sm text-right">
@@ -376,20 +376,20 @@ function Payments(props: {
                   {stateOf(payment()).text}
                 </span>
               </span>
-              <span class="text-text text-ui-base max-[20rem]:ml-auto">
-                {money(payment().amountMinor)}
+              <span class="flex max-w-full shrink-0 items-center gap-3 max-[20rem]:ml-auto">
+                <span class="text-text text-ui-base min-w-0">{money(payment().amountMinor)}</span>
+                <Show when={props.canEdit}>
+                  <Button
+                    variant="bareDanger"
+                    size="icon"
+                    type="button"
+                    aria-label={`Delete payment: ${payment().label}`}
+                    onClick={(e) => void remove(payment(), e.currentTarget)}
+                  >
+                    ✕
+                  </Button>
+                </Show>
               </span>
-              <Show when={props.canEdit}>
-                <Button
-                  variant="bareDanger"
-                  size="icon"
-                  type="button"
-                  aria-label={`Delete payment: ${payment().label}`}
-                  onClick={(e) => void remove(payment(), e.currentTarget)}
-                >
-                  ✕
-                </Button>
-              </Show>
             </li>
           )}
         </For>

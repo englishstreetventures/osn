@@ -51,6 +51,8 @@ export interface PageRoutes {
   tasks?: Body;
   /** `GET …/vendors`, which the shell reads for the rail's count on Crimson. */
   vendors?: Body;
+  /** `GET …/budget`. Left out, a budget that holds nothing. */
+  budget?: Body;
 }
 
 const json = (body: unknown) =>
@@ -85,7 +87,7 @@ export function routeFetch(authFetch: Mock, routes: PageRoutes): void {
     if (path.endsWith("/changes/head")) return json({ revision: routes.head ?? "rev_1" });
     if (path.endsWith("/tasks")) return answer(routes.tasks ?? { tasks: [] });
     if (path.endsWith("/vendors")) return answer(routes.vendors ?? { vendors: [] });
-    if (path.endsWith("/budget")) return json(NO_BUDGET);
+    if (path.endsWith("/budget")) return answer(routes.budget ?? NO_BUDGET);
     return json({});
   });
 }

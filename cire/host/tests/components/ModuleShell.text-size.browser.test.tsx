@@ -19,20 +19,29 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
   markRsvpChangesSeen: async () => {},
 }));
 
+import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetHouseholdsCache } from "../../src/lib/households-store";
+import type { RsvpQuestion } from "../../src/lib/rsvp-questions-api";
 import { setBrowserText } from "../test-support/browser-text";
 import { lettersOf, lettersShown, pastTheScreen } from "../test-support/cut-text";
 import { useFallbackFonts } from "../test-support/fonts";
 import { FULL } from "../test-support/guests-stack";
-import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
+import {
+  type PageOptions,
+  type PageRoutes,
+  renderOrganiserPage,
+  routeFetch,
+} from "../test-support/organiser-page";
+import { lineRow, NO_BUDGET, paymentRow } from "../test-support/vendor-budget-server";
 import { resetViewCaches } from "../test-support/view-caches";
 
 afterEach(async () => {
   cleanup();
   authFetch.mockReset();
   resetViewCaches();
+  __resetBudgetCache();
   __resetGuestsCache();
   __resetEventsCache();
   __resetHouseholdsCache();
@@ -48,15 +57,18 @@ const NARROW = [
   { width: 320, text: 32 },
 ];
 
-async function open(width: number, text: number, sub: string, onSearch = () => {}) {
+async function openPage(width: number, text: number, routes: PageRoutes, opts: PageOptions) {
   await page.viewport(width, 844);
   await setBrowserText(text);
   useFallbackFonts();
-  routeFetch(authFetch, FULL);
-  const view = renderOrganiserPage({ module: "guests", sub, onSearch });
+  routeFetch(authFetch, routes);
+  const view = renderOrganiserPage(opts);
   await document.fonts.ready;
   return view;
 }
+
+const open = (width: number, text: number, sub: string, onSearch = () => {}) =>
+  openPage(width, text, FULL, { module: "guests", sub, onSearch });
 
 const viewBar = () => document.querySelector<HTMLElement>("[data-view-bar]")!;
 const barRoom = () =>
@@ -189,4 +201,108 @@ describe("the Guests page on a phone, at the reader's text size", () => {
     await screen.findByRole("navigation", { name: "All wedding modules" });
     expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
   });
+});
+
+function brokenWords(el: Element): string[] {
+  const text = el.firstChild as Text;
+  return [...text.data.matchAll(/\S+/g)]
+    .filter((word) => {
+      const range = document.createRange();
+      range.setStart(text, word.index);
+      range.setEnd(text, word.index + word[0].length);
+      return range.getClientRects().length > 1;
+    })
+    .map((word) => word[0]);
+}
+
+describe("a budget line's payments on a phone, at the reader's text size", () => {
+  const budget = {
+    ...NO_BUDGET,
+    items: [lineRow()],
+    payments: [
+      paymentRow({ dueAt: "2020-01-10" }),
+      paymentRow({ id: "pay_2", label: "Second instalment", amountMinor: 1_234_500 }),
+    ],
+  };
+
+  it.each([{ width: 320, text: 16 }, { width: 320, text: 20 }, ...NARROW])(
+    "at $width px wide and $text px text, a payment's name stands by its tick and its amount by its remove button",
+    async ({ width, text }) => {
+      await openPage(width, text, { budget }, { module: "budget", sub: "" });
+      (await screen.findByRole("button", { name: "Flowers" })).click();
+      flush();
+      const heading = await screen.findByRole("heading", { name: "Payments" });
+      expect(brokenWords(heading)).toEqual([]);
+      const rows = [...document.querySelectorAll<HTMLElement>("[data-payment]")];
+      expect(rows).toHaveLength(2);
+      for (const [i, { label, amount }] of [
+        { label: "Deposit", amount: "A$1,000" },
+        { label: "Second instalment", amount: "A$12,345" },
+      ].entries()) {
+        const row = within(rows[i]!);
+        const name = row.getByText(label);
+        const price = row.getByText(amount);
+        expect(brokenWords(name)).toEqual([]);
+        expect(brokenWords(price)).toEqual([]);
+        expect(pastTheScreen(rows[i]!)).toEqual([]);
+
+        const tick = row.getByRole("checkbox").getBoundingClientRect();
+        const words = name.parentElement!.getBoundingClientRect();
+        expect(words.left).toBeGreaterThanOrEqual(tick.right);
+        expect(words.top).toBeLessThan(tick.top);
+        expect(words.bottom).toBeGreaterThan(tick.bottom);
+
+        const remove = row
+          .getByRole("button", { name: `Delete payment: ${label}` })
+          .getBoundingClientRect();
+        const paid = price.getBoundingClientRect();
+        expect(remove.left).toBeGreaterThanOrEqual(paid.right);
+        expect((remove.top + remove.bottom) / 2).toBeCloseTo((paid.top + paid.bottom) / 2, 0);
+        expect(remove.right).toBeCloseTo(rows[i]!.getBoundingClientRect().right, 0);
+      }
+    },
+  );
+});
+
+describe("a question's actions on a phone, at the reader's text size", () => {
+  const question: RsvpQuestion = {
+    id: "q_song",
+    eventId: "evt_1",
+    kind: "single_choice",
+    scope: "person",
+    prompt: "Which sitting would you like?",
+    sortOrder: 0,
+    rev: 0,
+    retired: false,
+    answerCount: 0,
+    retiredSelections: 0,
+    options: ["Early", "Late"].map((label, sortOrder) => ({
+      id: label,
+      label,
+      sortOrder,
+      retired: false,
+      chosen: false,
+      shownCount: 0,
+    })),
+  };
+
+  it.each(NARROW)(
+    "at $width px wide and $text px text, stay in its row",
+    async ({ width, text }) => {
+      await openPage(
+        width,
+        text,
+        { events: [{ id: "evt_1", name: "Ceremony" }], questions: { questions: [question] } },
+        { module: "guests", sub: "questions", pageEvent: "evt_1" },
+      );
+      const retire = await screen.findByRole("button", { name: /^Retire “/ });
+      const row = retire.closest<HTMLElement>("[data-question]")!;
+      const edge = row.getBoundingClientRect().right;
+      const actions = [within(row).getByRole("button", { name: /^Edit “/ }), retire];
+      for (const action of actions) {
+        expect(action.getBoundingClientRect().right).toBeLessThanOrEqual(edge + 0.5);
+      }
+      expect(pastTheScreen(row)).toEqual([]);
+    },
+  );
 });
