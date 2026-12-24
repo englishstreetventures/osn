@@ -7,10 +7,11 @@ import {
   type RateLimiterBackend,
 } from "@shared/rate-limit";
 import { eq } from "drizzle-orm";
-import { Data, Duration, Effect, Layer, Schema } from "effect";
+import { Data, Effect, Layer, Schema } from "effect";
 import { Elysia, t } from "elysia";
 import { Value } from "typebox/value";
 
+import { AiDone, AiRefused, askAi } from "../lib/ask-ai";
 import { refuseWithoutBearerSecret } from "../lib/bearer-secret";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { runSecretFor, type RunSecret } from "../lib/run-secret";
@@ -43,16 +44,9 @@ const WalletBody = t.Object(
   { additionalProperties: false },
 );
 
-const Refused = Schema.Struct({
-  ok: Schema.Literal(false),
-  error: Schema.String.check(Schema.isPattern(/^[a-z_]{1,40}$/)),
-});
-
-const Opened = Schema.Union([Schema.Struct({ ok: Schema.Literal(true) }), Refused]);
-
 const Approved = Schema.Union([
   Schema.Struct({ ok: Schema.Literal(true), permission: Schema.NonEmptyString }),
-  Refused,
+  AiRefused,
 ]);
 
 class NoSuchProfile extends Data.TaggedError("NoSuchProfile")<{}> {}
@@ -68,17 +62,7 @@ const ask = <Answer, Raw>(
   answer: Schema.Codec<Answer>,
   timeoutMs: number,
 ): Effect.Effect<Answer, WalletFailed> =>
-  Effect.tryPromise({ try: call, catch: () => failedAs("threw") }).pipe(
-    Effect.timeoutOrElse({
-      duration: Duration.millis(timeoutMs),
-      orElse: () => Effect.fail(failedAs("timed_out")),
-    }),
-    Effect.flatMap((raw) =>
-      Schema.decodeUnknownEffect(answer)(raw).pipe(
-        Effect.mapError(() => failedAs("answer_outside_contract")),
-      ),
-    ),
-  );
+  askAi(call, answer, timeoutMs).pipe(Effect.mapError(failedAs));
 
 const openApproved = (
   { ai, timeoutMs = WORKER_TIMEOUT_MS }: AiOperatorConfig,
@@ -100,7 +84,7 @@ const openApproved = (
         DatabaseError: () => Effect.fail(failedAs("database_failed")),
       }),
     );
-    const opened = yield* ask(() => ai.openWallet({ wallet }), Opened, timeoutMs);
+    const opened = yield* ask(() => ai.openWallet({ wallet }), AiDone, timeoutMs);
     if (!opened.ok) return yield* Effect.fail(failedAs(opened.error));
     const approved = yield* ask(
       () => ai.approve({ wallet, product: "cire", profile, monthlyLimit }),

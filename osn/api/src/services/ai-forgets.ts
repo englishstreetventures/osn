@@ -3,8 +3,9 @@ import { Db, type DbService } from "@osn/db/service";
 import { commitBatch } from "@shared/db-utils";
 import { Temporal } from "@shared/temporal";
 import { and, asc, eq, notExists, or, sql, type SQL } from "drizzle-orm";
-import { Duration, Effect, Schema } from "effect";
+import { Effect } from "effect";
 
+import { AiDone, askAi } from "../lib/ask-ai";
 import { bound } from "../lib/bound";
 import { now } from "../lib/clock";
 import {
@@ -99,14 +100,6 @@ export const queueProfileForgets = (
     )
     .onConflictDoUpdate(queuedAgain);
 
-const ForgetAnswer = Schema.Union([
-  Schema.Struct({ ok: Schema.Literal(true) }),
-  Schema.Struct({
-    ok: Schema.Literal(false),
-    error: Schema.String.check(Schema.isPattern(/^[a-z_]{1,40}$/)),
-  }),
-]);
-
 interface Queued {
   readonly kind: AiForgetKind;
   readonly id: string;
@@ -134,8 +127,6 @@ const NOTHING: DrainResult = { called: 0, cleared: 0, kept: 0 };
 
 const NOT_BOUND: Failure = { outcome: "unavailable", reason: "not_bound" };
 
-const failedAs = (reason: string): Failure => ({ outcome: "failed", reason });
-
 const idsOf = (rows: readonly Queued[], kind: AiForgetKind): readonly string[] =>
   rows.filter((row) => row.kind === kind).map((row) => row.id);
 
@@ -144,19 +135,12 @@ const send = (
   rows: readonly Queued[],
   timeoutMs: number,
 ): Effect.Effect<Sent> =>
-  Effect.tryPromise({
-    try: () => ai.forget({ wallets: idsOf(rows, "wallet"), profiles: idsOf(rows, "profile") }),
-    catch: () => failedAs("threw"),
-  }).pipe(
-    Effect.timeoutOrElse({
-      duration: Duration.millis(timeoutMs),
-      orElse: () => Effect.fail(failedAs("timed_out")),
-    }),
-    Effect.flatMap((raw) =>
-      Schema.decodeUnknownEffect(ForgetAnswer)(raw).pipe(
-        Effect.mapError(() => failedAs("answer_outside_contract")),
-      ),
-    ),
+  askAi(
+    () => ai.forget({ wallets: idsOf(rows, "wallet"), profiles: idsOf(rows, "profile") }),
+    AiDone,
+    timeoutMs,
+  ).pipe(
+    Effect.mapError((reason): Failure => ({ outcome: "failed", reason })),
     Effect.flatMap((answer) =>
       answer.ok
         ? Effect.succeed({ rows, failure: null })

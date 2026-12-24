@@ -3,8 +3,9 @@ import type { DbService } from "@osn/db/service";
 import { jsonEachIn } from "@shared/db-utils";
 import { and, asc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { Duration, Effect, Option, Schema } from "effect";
+import { Effect, Schema } from "effect";
 
+import { askAi, type AiCallFailure } from "../lib/ask-ai";
 import type { AiAccountBinding, AiExportCursor } from "../worker-app";
 import { appTarget, DELETION_APPS, type DeletionAppsConfig } from "./deletion-apps";
 
@@ -298,31 +299,20 @@ const AiPage = Schema.Struct({
   next: Schema.NullOr(Schema.Struct({ at: Whole, row: Whole })),
 });
 
-const AiRefusal = Schema.Struct({ ok: Schema.Literal(false) });
+const AiPageAnswer = Schema.Union([AiPage, Schema.Struct({ ok: Schema.Literal(false) })]);
 
 /** What the Worker answers for one page, decoded before any of it is written: a field this names is written, and no other. */
-export type AiExportAnswer = typeof AiPage.Type | typeof AiRefusal.Type;
+export type AiExportAnswer = typeof AiPageAnswer.Type;
 
-type AiMissing = "threw" | "timed_out" | "refused" | "answer_outside_contract";
+type AiMissing = AiCallFailure | "refused";
 
 const readAiPage = (
   call: () => Promise<AiExportAnswer>,
   timeoutMs: number,
 ): Promise<typeof AiPage.Type | AiMissing> =>
   Effect.runPromise(
-    Effect.tryPromise({ try: call, catch: () => "threw" as const }).pipe(
-      Effect.map((answer) =>
-        Schema.is(AiRefusal)(answer)
-          ? ("refused" as const)
-          : Option.getOrElse(
-              Schema.decodeUnknownOption(AiPage)(answer),
-              () => "answer_outside_contract" as const,
-            ),
-      ),
-      Effect.timeoutOrElse({
-        duration: Duration.millis(timeoutMs),
-        orElse: () => Effect.succeed("timed_out" as const),
-      }),
+    askAi(call, AiPageAnswer, timeoutMs).pipe(
+      Effect.map((answer) => (answer.ok ? answer : ("refused" as const))),
       Effect.catch((reason) => Effect.succeed(reason)),
     ),
   );
