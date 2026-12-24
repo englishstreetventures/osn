@@ -607,3 +607,28 @@ it("gives way in a short window that has the phone's layout, whatever the font s
   await page.viewport(1200, 450);
   await waitFor(() => expect(frame().hasAttribute("data-tight")).toBe(false));
 });
+
+const isOnTop = (el: Element) => {
+  const { left, top, width, height } = box(el);
+  return el.contains(document.elementFromPoint(left + 20, top + height / 2)) && width > 0;
+};
+
+it.each([390, 1280])("lays the people found over the page's foot at %i px", async (width) => {
+  await page.viewport(width, 844);
+  const api = new FakeApi({ weddings: [inSetup("partner")] });
+  const profiles = ["al", "ali", "alina"].map((handle) => ({
+    profileId: `usr_${handle}`,
+    handle,
+    displayName: "Alina Osei",
+  }));
+  api.next("GET", /handle-search/, () => json({ profiles }));
+  openPortal("/#/w/wed_a/setup/partner", api);
+  await question("Planning together?");
+  await userEvent.click(await screen.findByRole("combobox", { name: /Musubi handle/ }));
+  const rows = await screen.findAllByRole("option");
+  const foot = box(frame().querySelector("[data-setup-foot]")!);
+  expect(rows.some((row) => box(row).bottom > foot.top && box(row).top < foot.bottom)).toBe(true);
+  await waitFor(() => expect(rows.filter((row) => !isOnTop(row))).toEqual([]));
+  await userEvent.click(rows[0]!);
+  await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+});

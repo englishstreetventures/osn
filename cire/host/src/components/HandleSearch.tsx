@@ -264,7 +264,7 @@ export default function HandleSearch(props: HandleSearchProps) {
             />
             <Show when={listShown()}>
               <div
-                class={`${menuPanelClass("accent")} absolute top-full right-0 left-0 z-10 mt-1`}
+                class={`${menuPanelClass("accent")} absolute top-full right-0 left-0 z-11 mt-1`}
                 onMouseDown={(e) => e.preventDefault()}
                 onMouseLeave={() => setPointerActive(false)}
               >

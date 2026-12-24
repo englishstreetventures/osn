@@ -140,7 +140,7 @@ describe("arriving with ?name=", () => {
     const markup = '<img src="x" onerror="alert(1)">Amara';
     await arriveWith(markup);
     expect(names()).toBe(markup);
-    expect(document.querySelector("img")).toBeNull();
+    expect(document.querySelector('img:not([src*="/pictures/"]), [onerror]')).toBeNull();
   });
 
   it("never submits on its own; the organiser's press sends the names", async () => {
