@@ -546,13 +546,7 @@ describe("drainAiEndings", () => {
       "answer_outside_contract",
       1,
     ],
-    [
-      "refuses",
-      () => ({ ok: false, error: "bad_request" }),
-      "refused",
-      "bad_request",
-      ENDING_PASSES,
-    ],
+    ["refuses", () => ({ ok: false, error: "bad_request" }), "refused", "bad_request", 1],
     [
       "is unavailable",
       () => ({ ok: false, error: "unavailable" }),
@@ -715,7 +709,7 @@ describe("drainAiEndings", () => {
     expect(rowsOf(db)).toEqual([{ weddingId: "w_bad", profileId: P, failedAt: NOW_MS + DAY_MS }]);
   });
 
-  it("two bad ids among 200, one in each half of the first pass, leave themselves alone within 12 runs", async () => {
+  it("two bad ids among 200, one in each half of the first pass, are the only rows left within 12 runs", async () => {
     const db = createDb(":memory:");
     queueMany(db, "w", ENDINGS_PER_PASS);
     const bad: string[] = [];
