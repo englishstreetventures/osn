@@ -664,6 +664,17 @@ describe("an own-save email that did not go", () => {
     }
   });
 
+  it("Q14 reads and renews no hash of another seat", async () => {
+    const db = guestMailDb();
+    const other = emptySeat(db);
+    const older = (await hashGuestEmail(WEDDING, BO)).slice(0, 64);
+    db.update(guests).set({ email: BO, emailHash: older }).where(eq(guests.id, other)).run();
+    const { calls, layer } = fakeKeyedEmail();
+    await save(db, layer, emptySeat(db), ADA);
+    expect(sentTo(calls)).toEqual([ADA]);
+    expect(db.select().from(guests).where(eq(guests.id, other)).get()?.emailHash).toBe(older);
+  });
+
   it("logs what came of the later try on the seat, and no address", async () => {
     const db = guestMailDb();
     const ada = emptySeat(db);

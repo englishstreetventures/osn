@@ -332,7 +332,7 @@ export function planGuestMail(
 ): Effect.Effect<Planned, never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
-    const whole = "households" in request && request.households === "all";
+    const some = "households" in request && request.households !== "all";
     const [read, unsubscribes, older] = yield* Effect.promise(() =>
       commitBatchResults(db, [
         seatsQuery(db, request, toEpochSeconds(now), withAccountEmail),
@@ -352,18 +352,18 @@ export function planGuestMail(
               withAccountEmail ? undefined : sql`false`,
             ),
           ),
-        ...(whole ? [] : [outdatedHashesQuery(db, request.weddingId)]),
+        ...(some ? [outdatedHashesQuery(db, request.weddingId)] : []),
       ]),
     );
     const rows = read as readonly SeatRow[];
     // DEFER: renews hashes until englishstreetventures/osn#2897 lands.
-    const outdated = whole
-      ? rows.flatMap(({ guestId, email, emailHash }) =>
+    const outdated = some
+      ? (older as Parameters<typeof rehashed>[1])
+      : rows.flatMap(({ guestId, email, emailHash }) =>
           email !== null && emailHash?.length === OUTDATED_HASH_LENGTH
             ? [{ guestId, email, stored: emailHash }]
             : [],
-        )
-      : (older as Parameters<typeof rehashed>[1]);
+        );
     const rehash = yield* Effect.promise(() => rehashed(request.weddingId, outdated));
     const hashNow = new Map(rehash.map((r) => [r.guestId, r.hash]));
     const unsubscribed = Map.groupBy(unsubscribes as readonly Unsubscribed[], (r) => r.hash);
