@@ -274,16 +274,19 @@ describe("the last press", () => {
     "sends it from behind the button, which stays over the gold: %s by %s, the %s page",
     async (width, height, last, name) => {
       await page.viewport(width, height);
-      openPortal(`/#/w/wed_a/setup/${last}`, {
+      const api = openPortal(`/#/w/wed_a/setup/${last}`, {
         weddings: [inSetup(last)],
         upgrades: last === "plan" ? BOTH_PLANS : [],
       });
-      const go = await screen.findByRole("button", { name });
-      const box = go.getBoundingClientRect();
+      const saved = held();
+      api.next("PUT", /onboarding/, saved.response);
       void holdGilded(0.12);
-      await userEvent.click(go);
+      await userEvent.click(await screen.findByRole("button", { name }));
+      const box = (await screen.findByRole("button", { name: "Saving…" })).getBoundingClientRect();
+      saved.answer(json({ setup: null }));
       await midWave();
       const { stage } = (code.waves[0] as GildedWave).debug;
+      expect(stage!.tilt).toBeCloseTo(0, 2);
       const { x, y, half, round } = stage!.pill!;
       expect([x, y, half + round, round].map((v) => v / stage!.dpr)).toEqual(
         [box.left + box.width / 2, box.top + box.height / 2, box.width / 2, box.height / 2].map(

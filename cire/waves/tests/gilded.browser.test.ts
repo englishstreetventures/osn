@@ -264,6 +264,7 @@ describe("a wave from behind its source", () => {
     wave.destroy();
     wave = new GildedWave(frame);
     wave.update({ revealed: true, source: inside });
+    const boxes = { box: inside.getBoundingClientRect(), edge: frame.getBoundingClientRect() };
     await holdGilded(p);
     wave.update({
       revealed: false,
@@ -272,6 +273,7 @@ describe("a wave from behind its source", () => {
       onFinish: (r) => finishes.push(r),
     });
     await vi.waitFor(() => expect(mask()).toContain("radial-gradient("));
+    return boxes;
   };
 
   const pixels = async () => {
@@ -299,8 +301,7 @@ describe("a wave from behind its source", () => {
   });
 
   it("pulses on every side of the button, which stays whole over it, and is cut by no edge", async () => {
-    await leaveFrom("left:120px;bottom:12px", 0);
-    const box = inside.getBoundingClientRect();
+    const { box, edge } = await leaveFrom("left:120px;bottom:12px", 0);
     const still = await pixels();
     await holdGilded(0.15);
     const now = await pixels();
@@ -317,7 +318,7 @@ describe("a wave from behind its source", () => {
     ] as const) {
       expect(moved(x, y)).toBeGreaterThan(8);
     }
-    expect(moved(middle, innerHeight - 1)).toBeLessThan(6);
+    expect(moved(middle, edge.bottom - 1)).toBeLessThan(6);
   });
 
   it("cuts the frame on that outline as the front leaves, in parts that meet", async () => {
