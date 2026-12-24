@@ -2485,7 +2485,8 @@ tooltip layer reads (`data-tip` in the host portal); on an item it does the same
 for that item alone, so some choices can show as their marks beside a word that
 stays. `scroll` keeps the strip
 on one row and scrolls it sideways inside its box, the chosen choice and one
-the arrows reach kept in view without moving the page. `class` sets the
+the arrows reach kept in view without moving the page; a choice wider than the
+strip shows its start. `class` sets the
 strip's place in its row only.
 
 `GLASS_FILL` (`@cire/ui/lib/glass`) is the glass's look without its place, for

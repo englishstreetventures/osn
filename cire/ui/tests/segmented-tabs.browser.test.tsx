@@ -418,8 +418,21 @@ describe("a strip that scrolls", () => {
       return Math.round(box.left - strip.left);
     };
     expect(start()).toBe(4);
-    screen.getByRole("tab", { name: "Welcome" }).focus({ preventScroll: true });
-    await userEvent.keyboard("{ArrowLeft}");
+  });
+
+  it("shows the start of a too-wide choice the arrows reach", async () => {
+    render(() => <Strip scroll width="80px" initial="hero" />);
+    await settle();
+    const tab = screen.getByRole("tab", { name: "Our story" });
+    const start = () =>
+      Math.round(
+        tab.getBoundingClientRect().left -
+          tab.closest("[role=tablist]")!.parentElement!.getBoundingClientRect().left,
+      );
+    expect(start()).not.toBe(4);
+    screen.getByRole("tab", { name: "Hero" }).focus({ preventScroll: true });
+    await userEvent.keyboard("{ArrowRight}");
+    await settle();
     expect(start()).toBe(4);
   });
 });
