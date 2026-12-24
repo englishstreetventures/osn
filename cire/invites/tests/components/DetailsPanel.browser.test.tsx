@@ -3,7 +3,7 @@ import { cleanup, render, within } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { AddToCalendar } from "../../src/components/AddToCalendar";
 import { ConsentGate } from "../../src/components/consent/ConsentGate";
 import { EventSheet } from "../../src/components/EventSheet";

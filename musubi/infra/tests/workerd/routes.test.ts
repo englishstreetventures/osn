@@ -17,7 +17,6 @@ const FOREIGN_ORIGIN = "https://k11-foreign.example";
 const PUBLIC: Readonly<Record<Stage, readonly string[]>> = {
   dev: [
     "GET /",
-    "GET /.well-known/arc-jwks.json",
     "GET /.well-known/jwks.json",
     "GET /.well-known/openid-configuration",
     "GET /dev/login",
@@ -31,7 +30,6 @@ const PUBLIC: Readonly<Record<Stage, readonly string[]>> = {
   ],
   production: [
     "GET /",
-    "GET /.well-known/arc-jwks.json",
     "GET /.well-known/jwks.json",
     "GET /.well-known/openid-configuration",
     "GET /handle/:handle",

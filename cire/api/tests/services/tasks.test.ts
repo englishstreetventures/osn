@@ -1,12 +1,14 @@
 import { describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, tasks } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Cause, Effect, Exit, Option } from "effect";
 
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { tasksService, TaskNotInWedding } from "../../src/services/tasks";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -75,7 +77,10 @@ describe("tasksService", () => {
     if (!Exit.isSuccess(created)) throw new Error("create failed");
     const id = created.value.id;
     const FIRST_DONE = new Date(1_000_000);
-    db.update(tasks).set({ status: "done", completedAt: FIRST_DONE }).where(eq(tasks.id, id)).run();
+    db.update(tasks)
+      .set({ status: "done", completedAt: instantOf(FIRST_DONE) })
+      .where(eq(tasks.id, id))
+      .run();
 
     const again = await run(
       db,
@@ -103,7 +108,7 @@ describe("tasksService", () => {
     );
     if (!Exit.isSuccess(created)) throw new Error("create failed");
     const id = created.value.id;
-    const STALE = new Date(1_000_000);
+    const STALE = Temporal.Instant.fromEpochMilliseconds(1_000_000);
     for (const seeded of [
       { status: "open", completedAt: STALE },
       { status: "done", completedAt: null },

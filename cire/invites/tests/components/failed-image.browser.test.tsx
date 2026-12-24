@@ -6,7 +6,7 @@ import { EventCard } from "../../src/components/EventCard";
 import { InviteClosing } from "../../src/components/InviteClosing";
 import type { EventSummary } from "../../src/components/types";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 
 const serveImages = (commands as unknown as { serveImages: () => Promise<void> }).serveImages;
 
@@ -55,7 +55,7 @@ for (const viewport of VIEWPORTS) {
     await serveImages();
     const api = API;
     const { container } = render(() => (
-      <div class="flex flex-col gap-8 px-6 py-8">
+      <div class="flex flex-col gap-8 px-6" style={{ "padding-block": "2rem" }}>
         <EventCard
           event={EVENT}
           apiUrl={api}

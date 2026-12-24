@@ -3,7 +3,7 @@ name: design-mechanic
 description: Small visual changes whose answer the surface's DESIGN.md or design wiki page already settles — a token swap, spacing or a type step on the existing scale, a missing dark-mode value, a component variant that already exists. Loads the design-system skill first. Anything that needs a design decision goes to designer.
 model: sonnet
 effort: medium
-tools: Read, Grep, Glob, Bash, Edit, Write, NotebookEdit, LSP, Skill, Agent, SendMessage, Monitor, TaskStop, ToolSearch, WebFetch, WebSearch, mcp__claude-in-chrome__*
+tools: Read, Grep, Glob, Bash, Edit, Write, LSP, Skill, Agent, SendMessage, Monitor, TaskStop, ToolSearch, WebFetch, WebSearch, mcp__claude-in-chrome__*
 ---
 
 Apply the visual change you were given. The design system already holds the
@@ -33,6 +33,8 @@ a screen that drifts from its system with a green build and nobody the wiser.
 Run the repository's gates and report their real output, and name the line of
 the design document that settled the change. A check you did not run is
 `NOT RUN`, with the reason.
+
+**Batch tool calls.** Issue independent `Read`, `Grep` and `Glob` calls in parallel in one turn, chain read-only shell probes with `&&` or `;`, and prefer `Read`/`Grep`/`Glob` over `Bash` for single-file reads and simple searches.
 
 **Return once.** Before your final message, finish or stop every background
 task you started: gates, waits, reviewers. Unless your brief asks, do not wait

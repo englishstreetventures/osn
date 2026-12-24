@@ -53,7 +53,7 @@ async function allText(page: Page): Promise<string> {
   return page.evaluate(() => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
       acceptNode: (node) =>
-        node.parentElement?.closest("script, style, template, astro-dev-toolbar")
+        node.parentElement?.closest("script, style, template")
           ? NodeFilter.FILTER_REJECT
           : NodeFilter.FILTER_ACCEPT,
     });
@@ -91,6 +91,15 @@ async function visibleJourneyStep(page: Page): Promise<string> {
   return (await shown.getAttribute("data-step")) ?? "";
 }
 
+async function journeyPhoneDrawn(page: Page): Promise<string> {
+  const drawn = page.locator("#journey [data-step] .inv:visible");
+  await expect(drawn).toHaveCount(1);
+  return drawn.evaluate((phone) => phone.closest("[data-step]")?.getAttribute("data-step") ?? "");
+}
+
+const linkedStylesheetsIn = (page: Page): Promise<number> =>
+  page.evaluate(() => [...document.styleSheets].filter((sheet) => sheet.href !== null).length);
+
 async function claimPreview(page: Page): Promise<string> {
   return ((await page.locator("[data-claim-preview]").textContent()) ?? "").replace(/\s+/g, "");
 }
@@ -99,8 +108,45 @@ async function overflowsSideways(page: Page): Promise<boolean> {
   return page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
 }
 
+const navBrand = (page: Page): Locator =>
+  page.locator("[data-site-nav]").getByRole("link", { name: "Cire Weddings", exact: true });
+
+const visibleMarks = (page: Page): Promise<number> => navBrand(page).locator("svg:visible").count();
+
+async function navMarks(page: Page) {
+  return navBrand(page).evaluate((link) => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--color-gold)";
+    link.append(probe);
+    const gold = getComputedStyle(probe).color;
+    probe.remove();
+    const shapes = [...link.querySelectorAll("svg path")];
+    return {
+      heights: [...link.querySelectorAll("svg")]
+        .map((mark) => `${Math.round(mark.getBoundingClientRect().height)}px`)
+        .join(" and "),
+      gold: shapes.length > 0 && shapes.every((shape) => getComputedStyle(shape).fill === gold),
+    };
+  });
+}
+
+async function navRowFits(page: Page): Promise<boolean> {
+  const cta = page.locator("[data-site-nav]").getByRole("link", { name: "Create your invitation" });
+  const [brand, action, lines] = await Promise.all([
+    navBrand(page).boundingBox(),
+    cta.boundingBox(),
+    cta.evaluate((link) => {
+      const text = document.createRange();
+      text.selectNodeContents(link);
+      return new Set([...text.getClientRects()].map((line) => Math.round(line.top))).size;
+    }),
+  ]);
+  if (!brand || !action) return false;
+  const end = action.x + action.width;
+  return lines === 1 && brand.x + brand.width < action.x && end <= page.viewportSize()!.width;
+}
+
 async function readyForScreenshot(page: Page): Promise<void> {
-  await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
   await page.evaluate(() => {
     for (const el of document.querySelectorAll("[data-reveal]"))
       el.setAttribute("data-revealed", "");
@@ -116,6 +162,21 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
     await expect(
       page.getByRole("heading", { name: "Invitations worthy of the moment", level: 1 }),
     ).toBeVisible();
+    const brand = navBrand(page);
+    flow.check("the nav's brand link goes home", "/", (await brand.getAttribute("href")) ?? "");
+    flow.check(
+      "the nav's brand link draws the monogram and the lettering",
+      2,
+      await visibleMarks(page),
+    );
+    const marks = await navMarks(page);
+    flow.check("the nav's monogram and lettering are this tall", "44px and 26px", marks.heights);
+    flow.check("the nav's marks are painted in the page's gold", true, marks.gold);
+    flow.check(
+      "the page is the built site, not the dev server's",
+      0,
+      await page.locator('script[src*="/@vite/"]').count(),
+    );
     flow.check(
       "the page's sections, in order",
       SECTIONS.join(" "),
@@ -296,6 +357,14 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
       "the sealed invitation shows the guest site's button",
       true,
       sealedText.includes("Open Invitation"),
+    );
+    flow.check(
+      "the couple's names are sized to the phone's screen, in hundredths of its width",
+      "13.4",
+      await sealed.locator(".inv__names").evaluate((names) => {
+        const screen = names.closest(".phone__screen")!.getBoundingClientRect().width;
+        return ((parseFloat(getComputedStyle(names).fontSize) / screen) * 100).toFixed(1);
+      }),
     );
     flow.check(
       "the chips, in order",
@@ -520,6 +589,42 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
     await context.close();
   });
 
+  await flow.step("read the page with JavaScript off, each stylesheet last in turn", async () => {
+    const stylesheets = await page
+      .locator('link[rel="stylesheet"]')
+      .evaluateAll((links: HTMLLinkElement[]) => links.map((link) => link.href));
+    flow.check("the page links more than one stylesheet", true, stylesheets.length > 1);
+    for (const [index, last] of stylesheets.entries()) {
+      const when = `with JavaScript off and stylesheet ${index + 1} last`;
+      const context = await browser.newContext({
+        javaScriptEnabled: false,
+        viewport: { width: 1280, height: 900 },
+      });
+      const noScript = await context.newPage();
+      const held = Promise.withResolvers<void>();
+      await noScript.route(last, async (route) => {
+        await held.promise;
+        await route.continue();
+      });
+      await noScript.goto(HOME, { waitUntil: "domcontentloaded" });
+      await expect.poll(() => linkedStylesheetsIn(noScript)).toBe(stylesheets.length - 1);
+      // WARNING: this read is the test: without a layout before the last stylesheet, no phone can come up empty.
+      await noScript.locator("body").boundingBox();
+      held.resolve();
+      await noScript.waitForLoadState("load");
+      flow.check(`${when} the hero opens sealed`, "sealed", await visibleHeroState(noScript));
+      for (const step of JOURNEY) {
+        await noScript.locator(`#journey label[for="js-${step.id}"]`).click();
+        flow.check(
+          `${when} the ${step.label} tab draws its phone`,
+          step.id,
+          await journeyPhoneDrawn(noScript),
+        );
+      }
+      await context.close();
+    }
+  });
+
   await flow.step("ask for reduced motion", async () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.locator("#hero").scrollIntoViewIfNeeded();
@@ -537,6 +642,7 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
       page.getByRole("heading", { name: "Invitations worthy of the moment", level: 1 }),
     ).toBeVisible();
     flow.check("at 390 px nothing pans sideways", false, await overflowsSideways(page));
+    flow.check("at 390 px the nav's marks end before its action", true, await navRowFits(page));
     const middle = await page.locator('#hero [data-fan="centre"]').boundingBox();
     flow.check(
       "at 390 px the invitation phone sits inside the screen",
@@ -571,6 +677,23 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
     );
     await page.setViewportSize({ width: 768, height: 1024 });
     flow.check("at 768 px nothing pans sideways", false, await overflowsSideways(page));
+    await page.setViewportSize({ width: 320, height: 640 });
+    flow.check("at 320 px the nav's marks end before its action", true, await navRowFits(page));
+    flow.check("at 320 px the nav draws both marks", 2, await visibleMarks(page));
+    await page.addStyleTag({ content: "html { font-size: 200%; }" });
+    flow.check("at 320 px with text at 200% the nav draws one mark", 1, await visibleMarks(page));
+    flow.check(
+      "at 320 px with text at 200% the nav's action ends on the screen",
+      true,
+      await page
+        .locator("[data-site-nav] a")
+        .last()
+        .evaluate((link) => {
+          const text = document.createRange();
+          text.selectNodeContents(link);
+          return [...text.getClientRects()].every((line) => line.right <= innerWidth);
+        }),
+    );
   });
 
   await flow.step("screenshot the page, each hero state and each journey tab", async () => {

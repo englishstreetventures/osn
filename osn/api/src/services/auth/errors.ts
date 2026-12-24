@@ -68,7 +68,7 @@ export class AgeRestrictionError extends Data.TaggedError("AgeRestrictionError")
 
 /**
  * An `email_changed` security event asked to be acknowledged inside its hold
- * (`EMAIL_CHANGE_ACK_HOLD_SECONDS`). The route answers 403
+ * (`EMAIL_CHANGE_ACK_HOLD`). The route answers 403
  * `{ error: "email_change_held", holdEndsAt }`.
  */
 export class EmailChangeHeldError extends Data.TaggedError("EmailChangeHeldError")<{

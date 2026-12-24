@@ -7,13 +7,14 @@ import { createD1Db } from "@shared/db-utils";
 import { Layer, Logger } from "effect";
 import { Miniflare } from "miniflare";
 
+import { fromEpochSeconds } from "../../src/lib/clock";
 import { createDisplayNameSweepRoutes } from "../../src/routes/display-name-sweep";
 import { holdQueries } from "../helpers/held-query";
 
 setDefaultTimeout(30_000);
 
 const SECRET = "display-name-secret-for-tests-0123456789abcdef";
-const T0 = Date.UTC(2026, 11, 1) / 1_000;
+const T0 = 1_796_083_200;
 const NOW = T0 + 86_400;
 
 let mf: Miniflare;
@@ -43,7 +44,7 @@ beforeAll(async () => {
       }),
     ]),
     undefined,
-    { now: () => new Date(NOW * 1_000) },
+    { now: () => fromEpochSeconds(NOW) },
   );
 });
 

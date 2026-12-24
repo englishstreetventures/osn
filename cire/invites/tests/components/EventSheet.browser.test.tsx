@@ -4,7 +4,7 @@ import { createSignal, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { EventCard } from "../../src/components/EventCard";
 import { EventSheet, type EventPanel } from "../../src/components/EventSheet";
 import { applyPaletteToRoot } from "../../src/components/invite-theme";

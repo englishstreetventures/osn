@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Effect, Layer } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -21,11 +22,11 @@ afterEach(() => {
 });
 
 function advanceClock(ms: number) {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(Date.now() + ms);
+  vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+  vi.setSystemTime(epochMilliseconds() + ms);
 }
 
-const nowSec = () => Math.floor(Date.now() / 1000);
+const nowSec = () => Math.floor(epochMilliseconds() / 1000);
 
 function jwt(claims: { sub: string; iat?: number; exp?: number; n?: number }): string {
   const enc = (o: object) =>
@@ -35,7 +36,7 @@ function jwt(claims: { sub: string; iat?: number; exp?: number; n?: number }): s
 
 function token(sub: string, ms: number, n = 0): ProfileToken {
   const exp = nowSec() + Math.round(ms / 1000);
-  return { accessToken: jwt({ sub, iat: exp - 300, exp, n }), expiresAt: Date.now() + ms };
+  return { accessToken: jwt({ sub, iat: exp - 300, exp, n }), expiresAt: epochMilliseconds() + ms };
 }
 
 interface Seed {
@@ -47,12 +48,14 @@ interface StoredAccount {
   readonly hasSession: boolean;
   readonly activeProfileId: string;
   readonly signInId?: string;
+  readonly sessionEpoch?: string;
 }
 
 const storedFor = (active: string) => ({
   hasSession: true,
   activeProfileId: active,
   signInId: expect.any(String),
+  sessionEpoch: expect.any(String),
 });
 
 function json(status: number, body: unknown = {}): Response {
@@ -555,7 +558,7 @@ describe("authFetch on the page's runtime", () => {
     const exp = nowSec() + 12;
     const short = {
       accessToken: jwt({ sub: DEFAULT, iat: exp - 20, exp }),
-      expiresAt: Date.now() + 12_000,
+      expiresAt: epochMilliseconds() + 12_000,
     };
     const { runtime } = await harness({ active: DEFAULT, token: short });
 
@@ -707,13 +710,16 @@ describe("authFetch on the page's runtime", () => {
         const exp = nowSec() + 9;
         return {
           accessToken: jwt({ sub: DEFAULT, iat: exp - 20, exp }),
-          expiresAt: Date.now() + 9_000,
+          expiresAt: epochMilliseconds() + 9_000,
         };
       },
     },
     {
       name: "a token with no iat or exp and 20 s left (lead 30 s)",
-      stored: () => ({ accessToken: jwt({ sub: DEFAULT }), expiresAt: Date.now() + 20_000 }),
+      stored: () => ({
+        accessToken: jwt({ sub: DEFAULT }),
+        expiresAt: epochMilliseconds() + 20_000,
+      }),
     },
   ])("F29: $name is renewed before it is sent", async (c) => {
     const fetches = stubFetch({});
@@ -760,7 +766,7 @@ describe("authFetch on the page's runtime", () => {
         auth.setSession({
           accessToken: token(OTHER, 120_000).accessToken,
           idToken: null,
-          expiresAt: Date.now() + 120_000,
+          expiresAt: epochMilliseconds() + 120_000,
           scopes: [],
         }),
       ),
@@ -984,6 +990,72 @@ describe("authFetch on the page's runtime", () => {
 
     expect(errs.every(isAuthExpiredError)).toBe(true);
     expect(changes).toEqual([{ kind: "ended" }]);
+    expect(thrown).toEqual([fault]);
+  });
+
+  it("F48: onSessionOver runs as a sign-out begins, before its request goes, and sends no change", async () => {
+    const order: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        order.push(new URL(String(input)).pathname);
+        return json(200, {});
+      }),
+    );
+    const runtime = createOsnAuthRuntime(
+      { issuerUrl: ISSUER },
+      { storage: createEphemeralStorage(), onSessionOver: () => order.push("over") },
+    );
+    const changes: SessionChange[] = [];
+    runtime.onSessionChange((change) => changes.push(change));
+
+    expect(await runtime.run(Effect.flatMap(OsnAuth, (auth) => auth.logout()))).toBe(true);
+
+    expect(order).toEqual(["over", "/logout"]);
+    expect(changes).toEqual([]);
+  });
+
+  it("F49: onSessionOver runs once when the runtime ends the session, and on no other change", async () => {
+    const storage = createEphemeralStorage();
+    write(storage, { hasSession: true, activeProfileId: OTHER });
+    let answer: Route = (call) => grant(call, { sub: DEFAULT });
+    stubFetch({ token: (call) => answer(call) });
+    const over = vi.fn();
+    const runtime = createOsnAuthRuntime({ issuerUrl: ISSUER }, { storage, onSessionOver: over });
+    const changes: SessionChange[] = [];
+    runtime.onSessionChange((change) => changes.push(change));
+
+    expect(tagOf(await rejection(runtime.authFetch(API)))).toBe("ActiveProfileResetError");
+    expect(changes).toEqual([{ kind: "profile-reset", profileId: DEFAULT }]);
+    expect(over).not.toHaveBeenCalled();
+
+    answer = () => json(401, { error: "invalid_grant" });
+    await rejection(runtime.run(Effect.flatMap(OsnAuth, (auth) => auth.refreshSession())));
+    expect(changes.at(-1)).toEqual({ kind: "ended" });
+    expect(over).toHaveBeenCalledTimes(1);
+  });
+
+  it("F50: an onSessionOver that throws is reported apart and stops no sign-out", async () => {
+    const thrown: unknown[] = [];
+    vi.stubGlobal("queueMicrotask", (task: () => void) => {
+      Promise.resolve()
+        .then(task)
+        .catch((err: unknown) => thrown.push(err));
+    });
+    stubFetch({});
+    const fault = new Error("teardown fault");
+    const runtime = createOsnAuthRuntime(
+      { issuerUrl: ISSUER },
+      {
+        storage: createEphemeralStorage(),
+        onSessionOver: () => {
+          throw fault;
+        },
+      },
+    );
+
+    expect(await runtime.run(Effect.flatMap(OsnAuth, (auth) => auth.logout()))).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(thrown).toEqual([fault]);
   });
 });

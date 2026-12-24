@@ -248,11 +248,13 @@ describe("Arrange tables in the real module panel", () => {
         return json({});
       });
 
-      renderOrganiserPage({ module: "seating", sub: "" });
+      renderOrganiserPage({ module: "seating", sub: "list" });
       const summary = await screen.findByText("Arrange tables");
       await document.fonts.ready;
       for (let i = 0; i < 5; i++) await nextFrame();
       const frame = document.getElementById("subpanel-seating")!;
+      expect(frame.getAttribute("role")).toBe("tabpanel");
+      expect(screen.getByRole("tab", { name: /List/ }).getAttribute("aria-selected")).toBe("true");
       const content = frame.firstElementChild as HTMLElement;
       const details = summary.closest("details")!;
       const closed = details.getBoundingClientRect().height;

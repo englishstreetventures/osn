@@ -13,7 +13,7 @@ import { Effect } from "effect";
 
 import { type AppOptions, createApp } from "./app";
 import { createD1Db } from "./db";
-import { createSessionRoutedClient } from "./db/d1-session";
+import { createSessionRoutedClient, runInD1Session } from "./db/d1-session";
 import { effectDbFor } from "./db/effect-handle";
 import { parseWeddingIdList } from "./lib/account-linking";
 import { oidcConfigFromEnv } from "./lib/oidc";
@@ -24,7 +24,7 @@ import { runSecretOf } from "./lib/run-secret";
 import { siteOriginOptions } from "./lib/web-origin";
 import { runCire } from "./observability";
 import { createRealtimeRoute, type RealtimeRoute } from "./routes/realtime";
-import { type BillingBinding, vendorBillingFlags } from "./services/billing";
+import { type BillingBinding, sellsWeddingUpgrades, vendorBillingFlags } from "./services/billing";
 import {
   createAccountResolverFromEnv,
   createBlockCheckFromEnv,
@@ -81,10 +81,7 @@ export interface Env {
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_CONNECT_CLIENT_ID?: string;
-  STRIPE_PLATFORM_WEBHOOK_SECRET?: string;
-  STRIPE_UPGRADE_PRICE_GOLD?: string;
-  STRIPE_UPGRADE_PRICE_CRIMSON?: string;
-  STRIPE_UPGRADE_PRICE_CRIMSON_FROM_GOLD?: string;
+  WEDDING_UPGRADES_ENABLED?: string;
   STRIPE_ACCOUNT_COUNTRY?: string;
   RESEND_API_KEY?: string;
   RESEND_API_URL?: string;
@@ -292,13 +289,8 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     stripe,
     stripeConnectOAuth: oauth.oauth,
     stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET ?? null,
-    stripePlatformWebhookSecret: env.STRIPE_PLATFORM_WEBHOOK_SECRET ?? null,
-    requireDistinctStripeSecrets: isDeployedTier(env),
-    upgradePrices: {
-      gold: env.STRIPE_UPGRADE_PRICE_GOLD,
-      crimson: env.STRIPE_UPGRADE_PRICE_CRIMSON,
-      crimsonFromGold: env.STRIPE_UPGRADE_PRICE_CRIMSON_FROM_GOLD,
-    },
+    weddingUpgradesEnabled: sellsWeddingUpgrades(env),
+    settleFromPrimary: (read) => runInD1Session(d1, read),
     stripeAccountCountry: env.STRIPE_ACCOUNT_COUNTRY,
     flags,
     orgMembership,

@@ -169,7 +169,7 @@ describe("SiteFooter's styles", () => {
     expect(unmarkedTypeSizes(style)).toEqual([]);
   });
 
-  it("sets the couple's names in roman and the logotype in italic", () => {
+  it("sets the couple's names in roman and the site's own in italic", () => {
     expect(style).toMatch(/\.signoff\[data-face='wordmark'\] \{[^}]*font-style: italic;/);
     expect(style).not.toMatch(/\.signoff\[data-face='names'\] \{[^}]*italic/);
   });

@@ -565,7 +565,7 @@ it.effect("getEvent does not transition finished events", () =>
 it.effect("listTodayEvents returns transitioned statuses", () =>
   provide(
     Effect.gen(function* () {
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       vi.setSystemTime(new Date(2030, 5, 15, 12, 0, 0));
       const started = new Date(Date.now() - 60_000).toISOString();
       yield* seedEvent({ title: "Today Started", startTime: started });

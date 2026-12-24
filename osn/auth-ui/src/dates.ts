@@ -1,26 +1,26 @@
-const DAY_MS = 86_400_000;
+import { localTimeZone, Temporal } from "@shared/temporal";
 
-/** "Nov 14, 2023", in the reader's own order ("14 Nov 2023" in en-GB). */
-export function dayDate(unixSeconds: number): string {
-  return new Date(unixSeconds * 1000).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-}
+import { clockTime } from "./time-labels";
 
 const relativeDays = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 const relativeCount = new Intl.RelativeTimeFormat("en", { numeric: "always" });
-const clockTime = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+/**
+ * Now, in the reader's time zone. The sessions list reads it once and passes it
+ * to every row: the polyfill builds an `Intl` formatter each time it reads the zone.
+ */
+export function readerNow(): Temporal.ZonedDateTime {
+  return Temporal.Now.zonedDateTimeISO(localTimeZone());
+}
 
 /**
  * How many calendar days ago `unixSeconds` was, in words: "today",
  * "yesterday", "3 days ago", then "2 weeks ago", "5 months ago", "1 year ago"
- * — never "last week", which would read "Last used last week". Counted in the
- * reader's time zone, by calendar day, so 23:59 yesterday is "yesterday". A
- * time after `now` (a clock behind the server's) is "today".
+ * — never "last week", which would read "Last used last week". Counted by
+ * calendar day in `now`'s time zone, so 23:59 yesterday is "yesterday". A time
+ * after `now` (a clock behind the server's) is "today".
  */
-export function daysAgo(unixSeconds: number, now: Date = new Date()): string {
+export function daysAgo(unixSeconds: number, now: Temporal.ZonedDateTime = readerNow()): string {
   return dayWords(calendarDaysAgo(unixSeconds, now));
 }
 
@@ -32,14 +32,11 @@ function dayWords(days: number): string {
   return relativeCount.format(-Math.max(1, Math.floor(days / 365)), "year");
 }
 
-function calendarDaysAgo(unixSeconds: number, now: Date): number {
-  const then = new Date(unixSeconds * 1000);
-  const days = Math.round(
-    (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) -
-      Date.UTC(then.getFullYear(), then.getMonth(), then.getDate())) /
-      DAY_MS,
-  );
-  return Math.max(0, days);
+function calendarDaysAgo(unixSeconds: number, now: Temporal.ZonedDateTime): number {
+  const then = Temporal.Instant.fromEpochMilliseconds(
+    Math.trunc(unixSeconds * 1000),
+  ).toZonedDateTimeISO(now.timeZoneId);
+  return Math.max(0, then.toPlainDate().until(now.toPlainDate()).days);
 }
 
 /**
@@ -48,10 +45,10 @@ function calendarDaysAgo(unixSeconds: number, now: Date): number {
  * the words alone from a week back ("2 weeks ago"), where a time would name no
  * day.
  */
-export function daysAgoAt(unixSeconds: number, now: Date = new Date()): string {
+export function daysAgoAt(unixSeconds: number, now: Temporal.ZonedDateTime = readerNow()): string {
   const days = calendarDaysAgo(unixSeconds, now);
   const words = dayWords(days);
-  return days < 7 ? `${words} at ${clockTime.format(unixSeconds * 1000)}` : words;
+  return days < 7 ? `${words} at ${clockTime(unixSeconds)}` : words;
 }
 
 /** A row's "last used" line: how many days ago, never a time; "Never used" for none. */

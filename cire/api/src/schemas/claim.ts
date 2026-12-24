@@ -1,4 +1,5 @@
 import { RSVP_QUESTION_KINDS, RSVP_QUESTION_SCOPES } from "@cire/db";
+import { DIETARY_PRESETS } from "@cire/dietary";
 import { Schema } from "effect";
 
 import { GuestAnswer, ReplySubmitter } from "./rsvp";
@@ -50,10 +51,11 @@ export type MemberEmail = Schema.Schema.Type<typeof MemberEmail>;
  * `account`: the seat is linked to a Musubi account that was told the emails
  * go to it. It says nothing more, because the whole household reads it: not
  * whether cire holds that account's address, nor whether its emails are
- * stopped. `stopped`: someone in this household stopped emails to the seat's
- * own address.
+ * stopped. `stopped`: someone in this household removed or corrected the seat's
+ * own address. `unsubscribed`: they unsubscribed it, and it is gone until given
+ * again; only a confirmation from its mailbox starts its emails.
  */
-export const MailDelivery = Schema.Literals(["account", "stopped"]);
+export const MailDelivery = Schema.Literals(["account", "stopped", "unsubscribed"]);
 export type MailDelivery = Schema.Schema.Type<typeof MailDelivery>;
 
 export const DressSwatch = Schema.Struct({
@@ -127,7 +129,7 @@ const RsvpSummary = Schema.Struct({
   eventId: Schema.String,
   status: Schema.String,
   dietary: Schema.String,
-  dietaryPresets: Schema.Array(Schema.String),
+  dietaryPresets: Schema.Array(Schema.Literals(DIETARY_PRESETS)),
   consentCurrent: Schema.Boolean,
   submittedBy: Schema.optional(Schema.NullOr(ReplySubmitter)),
 });
@@ -219,6 +221,7 @@ export const OrganiserGuestRow = Schema.Struct({
   email: Schema.NullOr(Schema.String),
   emailSource: Schema.NullOr(Schema.Literals(["guest", "organiser_attested"])),
   emailOptedOut: Schema.Boolean,
+  emailUnsubscribed: Schema.Boolean,
 });
 export type OrganiserGuestRow = Schema.Schema.Type<typeof OrganiserGuestRow>;
 

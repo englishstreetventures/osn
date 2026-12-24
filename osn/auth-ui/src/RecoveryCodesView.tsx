@@ -18,8 +18,10 @@ import { createEffect, createSignal, createUniqueId, flush, For, onCleanup, Show
 import { AuthHeader } from "./AuthHeader";
 import { createCopy } from "./clipboard";
 import { LoadFailed } from "./LoadFailed";
+import { hasPendingStepUp } from "./pending-step-up";
 import { ownRead, writeEnd, type SettingsRead, type WriteEnd } from "./settings-read";
 import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
+import { dayDate } from "./time-labels";
 import { stepAction, ViewStep } from "./ViewParts";
 
 /**
@@ -97,6 +99,11 @@ export interface RecoveryCodesViewProps {
    */
   totpClient?: TotpClient;
   /**
+   * The active profile, which the step-up sheet keeps an emailed link's wait
+   * under: a reload comes back to that wait only on the same profile.
+   */
+  profileId?: string;
+  /**
    * The host cannot deliver mail: the step-up sheet offers no emailed link.
    * See `StepUpDialog.passkeyOnly`. No host passes it today.
    */
@@ -139,20 +146,14 @@ export function recoveryCodesFileName(productName: string): string {
   return slug ? `${slug}-recovery-codes.txt` : "recovery-codes.txt";
 }
 
-function formatDate(unixSeconds: number): string {
-  return new Date(unixSeconds * 1000).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-}
-
 export function RecoveryCodesView(props: RecoveryCodesViewProps) {
   const [codes, setCodes] = createSignal<string[] | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [acknowledged, setAcknowledged] = createSignal(false);
-  const [pending, setPending] = createSignal(false);
+  const [pending, setPending] = createSignal(
+    !props.passkeyOnly && hasPendingStepUp("recovery_generate", props.profileId),
+  );
   const [confirmRotate, setConfirmRotate] = createSignal(false);
   const [checking, setChecking] = createSignal(false);
   const clip = createCopy(COPY_FAILED);
@@ -381,7 +382,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
                       <p class="text-ui-sm leading-ui-snug text-ui-ink-secondary">
                         {s().active} of {s().total} codes unused
                         <Show when={s().generatedAt}>
-                          {(ts) => <> · created {formatDate(ts())}</>}
+                          {(ts) => <> · created {dayDate(ts())}</>}
                         </Show>
                       </p>
                       <Show when={s().active <= LOW_CODES}>
@@ -428,9 +429,9 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
         <Card variant="muted" radius="md" padding="sm">
           <ul
             translate="no"
-            class="font-ui-mono text-ui-sm text-ui-ink grid grid-cols-1 gap-2 md:grid-cols-2"
+            class="font-ui-mono text-ui-sm leading-ui-tight text-ui-ink grid grid-cols-1 gap-3"
           >
-            <For each={codes()!}>{(c) => <li class="whitespace-nowrap">{c}</li>}</For>
+            <For each={codes()!}>{(c) => <li class="text-balance wrap-break-word">{c}</li>}</For>
           </ul>
         </Card>
         <Show when={clip.failure()}>
@@ -527,6 +528,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
           onCancel={cancelStepUp}
           runPasskeyCeremony={props.runPasskeyCeremony}
           passkeyOnly={props.passkeyOnly}
+          profileId={props.profileId}
           totpClient={props.totpClient}
           reason="To generate recovery codes, confirm it's you."
           purpose="recovery_generate"

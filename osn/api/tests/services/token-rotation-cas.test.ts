@@ -6,12 +6,13 @@ import { and, eq, ne } from "drizzle-orm";
 import { Effect, Fiber, Layer } from "effect";
 import { beforeAll, vi } from "vitest";
 
+import { now, toEpochSeconds } from "../../src/lib/clock";
 import { ROTATION_RACE_MESSAGE } from "../../src/lib/grant-failure";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import * as metrics from "../../src/metrics";
 import { cancelErasure, requestErasure } from "../../src/services/account-erasure";
 import { createAuthService } from "../../src/services/auth";
-import { ROTATION_GRACE_MS } from "../../src/services/auth/constants";
+import { ROTATION_GRACE } from "../../src/services/auth/constants";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer, createTestLayerWithSqlite } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
@@ -116,7 +117,7 @@ describe("refresh rotation CAS 0-rows → benign race (family preserved)", () =>
         expect(before.length).toBe(1);
         const familyId = before[0]!.familyId;
 
-        const nowSec = Math.floor(Date.now() / 1000);
+        const nowSec = toEpochSeconds(now());
         yield* Effect.tryPromise(() =>
           realDb.insert(sessions).values({
             id: "sibling-session-hash",
@@ -277,9 +278,9 @@ describe("a rotation and the requests that land between its statements", () => {
       const insert = h.hold(/^insert into "sessions"/);
       const refresh = yield* Effect.forkChild(Effect.result(auth.refreshTokens(t1)));
       yield* Effect.promise(() => insert.reached);
-      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + ROTATION_GRACE_MS + 1_000);
+      vi.setSystemTime(now().add(ROTATION_GRACE).add({ seconds: 1 }).epochMilliseconds);
       yield* Effect.result(auth.refreshTokens(t0));
-      clock.mockRestore();
+      vi.useRealTimers();
       insert.release();
 
       expect((yield* Fiber.join(refresh))._tag).toBe("Failure");
@@ -372,7 +373,7 @@ describe("a rotation and the requests that land between its statements", () => {
       );
       expect(records).toEqual([]);
 
-      const startedAt = Date.now();
+      const startedAt = now().epochMilliseconds;
       const next = yield* auth.refreshTokens(refreshToken);
       yield* auth.verifyRefreshToken(next.refreshToken);
       const [record] = yield* Effect.promise(() =>

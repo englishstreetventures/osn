@@ -16,6 +16,7 @@ import { exportJWK } from "jose";
 import { Miniflare } from "miniflare";
 
 import { handler, type Env } from "../../src/index";
+import { now } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import { requestErasure } from "../../src/services/account-erasure";
 import { createAuthService } from "../../src/services/auth";
@@ -98,7 +99,7 @@ describe("the Worker entry's deletion replay", () => {
       );
     }
     const asker = await register("asker");
-    const since = Date.now() - 5_000;
+    const since = now().epochMilliseconds - 5_000;
     const at = since + 1;
     await run(
       r2DeletionRecordStore(bucket).write({
@@ -114,12 +115,12 @@ describe("the Worker entry's deletion replay", () => {
     );
     await bucket.put(SWEEP_STOP_KEY, "restore");
 
-    const started = Date.now();
+    const started = now().epochMilliseconds;
     const res = await replay(
-      { since, restoredAt: Date.now(), run: since + 2_000, dryRun: false },
+      { since, restoredAt: now().epochMilliseconds, run: since + 2_000, dryRun: false },
       env,
     );
-    const took = Date.now() - started;
+    const took = now().epochMilliseconds - started;
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
       ok: true,
@@ -147,7 +148,7 @@ describe("the Worker entry's deletion replay", () => {
 
   it("reads a window across R2's own pages", async () => {
     const store = r2DeletionRecordStore(bucket);
-    const since = Date.now() + 86_400_000;
+    const since = now().epochMilliseconds + 86_400_000;
     for (let i = 0; i < 5; i += 1) {
       // eslint-disable-next-line no-await-in-loop -- in order
       await Effect.runPromise(

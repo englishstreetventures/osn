@@ -20,17 +20,21 @@ const PREFIX = "/internal";
  * its full TTL whatever happens on the OSN side. osn-api calls this endpoint,
  * once per profile of the account, when the account signs out everywhere else,
  * revokes cire's connection, changes its email, disowns a recovery or asks for
- * its deletion, and once for a profile the account deletes
+ * its deletion, and for a profile deleted from an account that lives on
  * (`osn/api/src/services/cire-organiser-revoke.ts`),
  * without touching the normal 7-day sliding window. It maps 1:1 onto
  * `revokeAllForProfile`.
  *
- * The body is `{ osnProfileId, osnAccountId?, linksProfileId?, requestId? }`.
- * With the account id, the address kept for the account's guest links goes
- * whichever profile made them; without it, only where this profile made one.
- * For a deleted profile, whose account lives on, osn-api sends `linksProfileId`
- * in its place: the profile that holds the deleted one's guest links from now
- * on, with the address they hold.
+ * The body is `{ osnProfileId, osnAccountId?, links?, requestId? }`. With the
+ * account id, the address kept for the account's guest links goes whichever
+ * profile made them; without it, only where this profile made one. For one
+ * profile of an account that lives on, osn-api sends `links` in its place, and
+ * no address goes: `"delete"`, for a profile that is gone, deletes the guest
+ * links it made, and `"keep"` leaves them. A body with `linksProfileId` and no
+ * `links` is read as `"keep"` when it names the profile itself, and as
+ * `"delete"` when it names another. A body that names the account and says what
+ * becomes of the links, in either form, asks for two different things and
+ * answers 400.
  * `requestId` is a UUID, the same in every try of one request, so a try of a
  * request already carried out changes nothing; a request without one is always
  * new. A field the route does not know is ignored, because the two Workers
@@ -90,6 +94,7 @@ const ProfileId = Schema.String.check(
 
 const RevokeBody = Schema.Struct({
   osnProfileId: ProfileId,
+  links: Schema.optional(Schema.Literals(["delete", "keep"])),
   linksProfileId: Schema.optional(ProfileId),
   osnAccountId: Schema.optional(
     Schema.String.check(Schema.isMaxLength(64), Schema.isPattern(/^acc_[A-Za-z0-9_]+$/)),
@@ -134,10 +139,20 @@ export const createInternalRevokeRoutes = (
         return { error: "invalid_request" };
       }
       const { osnProfileId, osnAccountId, requestId, linksProfileId } = body.value;
+      let { links } = body.value;
+      // DEFER: bounded until englishstreetventures/osn#2865 lands.
+      if (linksProfileId !== undefined) {
+        links ??= linksProfileId === osnProfileId ? "keep" : "delete";
+      }
+      if (links !== undefined && osnAccountId !== undefined) {
+        metricOrganiserSessionRevoked("error");
+        set.status = 400;
+        return { error: "invalid_request" };
+      }
 
       const ok = await runCire(
         organiserSessionService
-          .revokeAllForProfile(osnProfileId, osnAccountId, requestId, linksProfileId)
+          .revokeAllForProfile(osnProfileId, osnAccountId, requestId, links)
           .pipe(
             Effect.as(true),
             Effect.provideService(DbService, db),

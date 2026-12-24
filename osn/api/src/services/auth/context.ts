@@ -1,30 +1,31 @@
 import { createHmac } from "node:crypto";
 
+import { duration } from "../../lib/clock";
 import { makeHeldHandleDigest } from "../../lib/handle-hold";
 import { createInMemoryRecoveryLockoutStore } from "../../lib/recovery-lockout-store";
 import type { AuthConfig } from "./config";
 import {
   EMAIL_CHANGE_BEGIN_PER_ACCOUNT_MAX,
-  EMAIL_CHANGE_BEGIN_PER_ACCOUNT_WINDOW_MS,
+  EMAIL_CHANGE_BEGIN_PER_ACCOUNT_WINDOW,
   LINK_RESENDS_PER_MAILBOX_MAX,
-  LINK_RESENDS_PER_MAILBOX_WINDOW_MS,
+  LINK_RESENDS_PER_MAILBOX_WINDOW,
   PROFILE_SWITCH_MAX,
-  PROFILE_SWITCH_WINDOW_MS,
+  PROFILE_SWITCH_WINDOW,
   RECOVERY_RESENDS_PER_ACCOUNT_MAX,
-  RECOVERY_RESENDS_PER_ACCOUNT_WINDOW_MS,
+  RECOVERY_RESENDS_PER_ACCOUNT_WINDOW,
   RECOVERY_LINKS_PER_ACCOUNT_CEILING,
-  RECOVERY_LINKS_PER_ACCOUNT_CEILING_WINDOW_MS,
+  RECOVERY_LINKS_PER_ACCOUNT_CEILING_WINDOW,
   RECOVERY_LINKS_PER_ADDRESS_MAX,
-  RECOVERY_LINKS_PER_ADDRESS_WINDOW_MS,
-  REGISTRATION_LINK_LOCKOUT_MS,
+  RECOVERY_LINKS_PER_ADDRESS_WINDOW,
+  REGISTRATION_LINK_LOCKOUT,
   REGISTRATION_LINK_LOCKOUT_THRESHOLD,
   REGISTRATION_FIRST_LINKS_MAX,
-  REGISTRATION_FIRST_LINKS_WINDOW_MS,
+  REGISTRATION_FIRST_LINKS_WINDOW,
   REGISTRATION_SENDS_PER_ADDRESS_MAX,
-  REGISTRATION_SENDS_PER_ADDRESS_WINDOW_MS,
+  REGISTRATION_SENDS_PER_ADDRESS_WINDOW,
   STEP_UP_LINKS_PER_ACCOUNT_CEILING,
-  STEP_UP_LINKS_PER_ACCOUNT_CEILING_WINDOW_MS,
-  TOTP_LOCKOUT_MS,
+  STEP_UP_LINKS_PER_ACCOUNT_CEILING_WINDOW,
+  TOTP_LOCKOUT,
   TOTP_LOCKOUT_THRESHOLD,
 } from "./constants";
 import { createServerMac } from "./server-mac";
@@ -36,10 +37,12 @@ import {
 } from "./stores";
 
 export function createAuthContext(config: AuthConfig) {
-  const accessTokenTtl = config.accessTokenTtl ?? 300;
-  const refreshTokenTtl = config.refreshTokenTtl ?? 2592000;
-  const otpTtl = config.otpTtl ?? 600;
-  const stepUpTokenTtl = config.stepUpTokenTtl ?? 300;
+  const accessTokenTtl = duration({ seconds: config.accessTokenTtl ?? 300 });
+  const refreshTokenTtl = duration({ seconds: config.refreshTokenTtl ?? 2592000 });
+  const otpTtl = duration({ seconds: config.otpTtl ?? 600 });
+  const stepUpTokenTtl = duration({ seconds: config.stepUpTokenTtl ?? 300 });
+  const accessTokenTtlSec = accessTokenTtl.total("seconds");
+  const stepUpTokenTtlSec = stepUpTokenTtl.total("seconds");
   const recoveryGenerateAllowedAmr = new Set<string>(
     config.recoveryGenerateAllowedAmr ?? ["webauthn", "otp", "totp"],
   );
@@ -58,34 +61,30 @@ export function createAuthContext(config: AuthConfig) {
 
   const stores = config.ceremonyStores ?? createDefaultCeremonyStores();
   const profileSwitchCap =
-    config.profileSwitchCap ??
-    createInMemoryAccountCap(PROFILE_SWITCH_MAX, PROFILE_SWITCH_WINDOW_MS);
+    config.profileSwitchCap ?? createInMemoryAccountCap(PROFILE_SWITCH_MAX, PROFILE_SWITCH_WINDOW);
   const emailChangeBeginCap =
     config.emailChangeBeginCap ??
     createInMemoryAccountCap(
       EMAIL_CHANGE_BEGIN_PER_ACCOUNT_MAX,
-      EMAIL_CHANGE_BEGIN_PER_ACCOUNT_WINDOW_MS,
+      EMAIL_CHANGE_BEGIN_PER_ACCOUNT_WINDOW,
     );
   const recoveryLinkAddressCap =
     config.recoveryLinkAddressCap ??
-    createInMemoryAccountCap(RECOVERY_LINKS_PER_ADDRESS_MAX, RECOVERY_LINKS_PER_ADDRESS_WINDOW_MS);
+    createInMemoryAccountCap(RECOVERY_LINKS_PER_ADDRESS_MAX, RECOVERY_LINKS_PER_ADDRESS_WINDOW);
   const recoveryResendCap =
     config.recoveryResendCap ??
-    createInMemoryAccountCap(
-      RECOVERY_RESENDS_PER_ACCOUNT_MAX,
-      RECOVERY_RESENDS_PER_ACCOUNT_WINDOW_MS,
-    );
+    createInMemoryAccountCap(RECOVERY_RESENDS_PER_ACCOUNT_MAX, RECOVERY_RESENDS_PER_ACCOUNT_WINDOW);
   const recoveryLinkCeiling =
     config.recoveryLinkCeiling ??
     createInMemoryAccountCap(
       RECOVERY_LINKS_PER_ACCOUNT_CEILING,
-      RECOVERY_LINKS_PER_ACCOUNT_CEILING_WINDOW_MS,
+      RECOVERY_LINKS_PER_ACCOUNT_CEILING_WINDOW,
     );
   const registrationSendCap =
     config.registrationSendCap ??
     createInMemoryAccountCap(
       REGISTRATION_SENDS_PER_ADDRESS_MAX,
-      REGISTRATION_SENDS_PER_ADDRESS_WINDOW_MS,
+      REGISTRATION_SENDS_PER_ADDRESS_WINDOW,
     );
   const recoveryLockoutStore = config.recoveryLockoutStore ?? createInMemoryRecoveryLockoutStore();
   const recoveryOtpLockoutStore =
@@ -94,27 +93,27 @@ export function createAuthContext(config: AuthConfig) {
     config.registrationLinkLockoutStore ??
     createInMemoryRecoveryLockoutStore({
       threshold: REGISTRATION_LINK_LOCKOUT_THRESHOLD,
-      lockoutMs: REGISTRATION_LINK_LOCKOUT_MS,
+      lockout: REGISTRATION_LINK_LOCKOUT,
     });
   const registrationFirstLinkCap =
     config.registrationFirstLinkCap ??
-    createInMemoryAccountCap(REGISTRATION_FIRST_LINKS_MAX, REGISTRATION_FIRST_LINKS_WINDOW_MS);
+    createInMemoryAccountCap(REGISTRATION_FIRST_LINKS_MAX, REGISTRATION_FIRST_LINKS_WINDOW);
   const stepUpLinkCeiling =
     config.stepUpLinkCeiling ??
     createInMemoryAccountCap(
       STEP_UP_LINKS_PER_ACCOUNT_CEILING,
-      STEP_UP_LINKS_PER_ACCOUNT_CEILING_WINDOW_MS,
+      STEP_UP_LINKS_PER_ACCOUNT_CEILING_WINDOW,
     );
   const linkResendCap =
     config.linkResendCap ??
-    createInMemoryAccountCap(LINK_RESENDS_PER_MAILBOX_MAX, LINK_RESENDS_PER_MAILBOX_WINDOW_MS);
+    createInMemoryAccountCap(LINK_RESENDS_PER_MAILBOX_MAX, LINK_RESENDS_PER_MAILBOX_WINDOW);
   const stepUpLinkLockoutStore =
     config.stepUpLinkLockoutStore ?? createInMemoryRecoveryLockoutStore();
   const totpLockoutStore =
     config.totpLockoutStore ??
     createInMemoryRecoveryLockoutStore({
       threshold: TOTP_LOCKOUT_THRESHOLD,
-      lockoutMs: TOTP_LOCKOUT_MS,
+      lockout: TOTP_LOCKOUT,
     });
   const hashIp = (ip: string): string | null => {
     const pepper = config.sessionIpPepper;
@@ -127,9 +126,11 @@ export function createAuthContext(config: AuthConfig) {
   return {
     config,
     accessTokenTtl,
+    accessTokenTtlSec,
     refreshTokenTtl,
     otpTtl,
     stepUpTokenTtl,
+    stepUpTokenTtlSec,
     recoveryGenerateAllowedAmr,
     passkeyDeleteAllowedAmr,
     passkeyRegisterAllowedAmr,

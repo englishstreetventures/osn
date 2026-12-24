@@ -7,8 +7,9 @@ import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, Match, onSettled, Show, Switch } from "solid-js";
 
-import { localDay, statusOf } from "../lib/account-deletion";
+import { statusOf } from "../lib/account-deletion";
 import { accountClient } from "../lib/authClients";
+import { localDay } from "../lib/local-day";
 import { createStepUp } from "../lib/step-up";
 import { createAccountData } from "./AccountDataActions";
 import { BackError, BackLabel } from "./DeletionWindowBack";
@@ -164,6 +165,8 @@ export default function DeletionWindow(props: DeletionWindowProps) {
       setKeeping(false);
     }
   }
+
+  stepUp.resume("account_restore", () => void keep());
 
   const busy = () => keeping() || data.downloading() || leaving();
   const level = () => (props.app ? 2 : 1);

@@ -4,6 +4,7 @@ import { passkeys, sessions } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { Effect } from "effect";
 
+import { now, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import type { createAuthService } from "../../src/services/auth";
 
 const hex12 = () => crypto.randomUUID().replace(/-/g, "").slice(0, 12);
@@ -21,7 +22,7 @@ export const holdInertPasskey = (accountId: string) =>
         credentialId: credentialId(),
         publicKey: "AAAA",
         counter: 0,
-        createdAt: new Date(),
+        createdAt: toDbDate(now()),
         provenanceAmr: "webauthn",
       }),
     );
@@ -31,7 +32,7 @@ export const holdInertPasskey = (accountId: string) =>
 export function holdInertPasskeyIn(sqlite: Database, accountId: string): void {
   sqlite.run(
     "INSERT INTO passkeys (id, account_id, credential_id, public_key, counter, created_at, provenance_amr) VALUES (?, ?, ?, 'AAAA', 0, ?, 'webauthn')",
-    [`pk_${hex12()}`, accountId, credentialId(), Math.floor(Date.now() / 1000)],
+    [`pk_${hex12()}`, accountId, credentialId(), toEpochSeconds(now())],
   );
 }
 
@@ -59,7 +60,7 @@ export const registerWithPasskey = (
 export const signUpCaller = (accountId: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const nowSec = Math.floor(Date.now() / 1000);
+    const nowSec = toEpochSeconds(now());
     const recoverySessionHash = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString(
       "hex",
     );

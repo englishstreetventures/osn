@@ -3,6 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 
+import { cancelButton } from "../../shared/ui/tests/test-support/browser-commands.ts";
 import {
   dropRealtime,
   emulateMedia,
@@ -35,10 +36,14 @@ function browserProject(name: string, include: string[], exclude: string[] = [])
       passWithNoTests: true,
       browser: {
         enabled: true,
-        provider: playwright(executablePath ? { launchOptions: { executablePath } } : {}),
+        // WARNING: without this flag Chromium can lose a wake-up while it paints ahead of a scroll, and the page freezes for good.
+        provider: playwright({
+          launchOptions: { args: ["--disable-best-effort-tasks"], executablePath },
+        }),
         headless: true,
         instances: [{ browser: "chromium" as const }],
         commands: {
+          cancelButton,
           emulateMedia,
           servePhotos,
           startRealtimeServer,
@@ -61,7 +66,6 @@ export default defineConfig({
           name: "unit",
           // WARNING: "node" here makes @solidjs/vite-plugin compile Solid for the server, where effects never re-run.
           environment: "happy-dom",
-          server: { deps: { inline: [/[\\/]node_modules[\\/]@solid-primitives[\\/]/] } },
           include: ["tests/**/*.test.{ts,tsx}"],
           exclude: [...unitExclude, "**/*.dom.test.{ts,tsx}", "**/*.node.test.{ts,tsx}"],
           env: unitEnv,
@@ -73,8 +77,9 @@ export default defineConfig({
         test: {
           name: "unit-dom",
           environment: "happy-dom",
-          server: { deps: { inline: [/[\\/]node_modules[\\/]@solid-primitives[\\/]/] } },
           include: ["tests/**/*.dom.test.{ts,tsx}"],
+          // WARNING: left to Node, UI SDK's plain modules load a second Solid, and a part cannot find its root's context.
+          server: { deps: { inline: [/@ui-sdk/] } },
           exclude: unitExclude,
           env: unitEnv,
           setupFiles: ["../../shared/test-config/no-jest-dom.ts"],

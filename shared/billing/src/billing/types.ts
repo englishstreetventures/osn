@@ -1,3 +1,4 @@
+import type { Temporal } from "@shared/temporal";
 import type { Effect } from "effect";
 
 import type {
@@ -127,8 +128,8 @@ export const DEFAULT_TUNING: Tuning = {
 export interface PaidPeriodStatus {
   /** `<subscription id>:<period start, unix seconds>` — stable across invoices for one period. */
   readonly id: string;
-  readonly start: Date;
-  readonly end: Date;
+  readonly start: Temporal.Instant;
+  readonly end: Temporal.Instant;
 }
 
 export interface SubscriptionStatus<PlanId extends string = string> {
@@ -142,10 +143,13 @@ export interface SubscriptionStatus<PlanId extends string = string> {
   /** The price's recurring interval as the provider reports it (`month`, `year`). */
   readonly interval: string | null;
   readonly currency: string;
-  readonly currentPeriod: { readonly start: Date; readonly end: Date } | null;
-  readonly trialEnd: Date | null;
+  readonly currentPeriod: {
+    readonly start: Temporal.Instant;
+    readonly end: Temporal.Instant;
+  } | null;
+  readonly trialEnd: Temporal.Instant | null;
   readonly cancelAtPeriodEnd: boolean;
-  readonly pastDueSince: Date | null;
+  readonly pastDueSince: Temporal.Instant | null;
   /**
    * The latest period an invoice confirmed paid. Never a trial (its invoice
    * line is 0), never a renewal whose invoice has not been paid yet.
@@ -159,7 +163,7 @@ export interface GrantStatus<FeatureId extends string = string> {
   readonly featureId: FeatureId;
   readonly source: "comp";
   readonly grantedBy: string;
-  readonly expiresAt: Date | null;
+  readonly expiresAt: Temporal.Instant | null;
 }
 
 export interface BillingStatus<PlanId extends string = string, FeatureId extends string = string> {
@@ -185,7 +189,7 @@ export interface AccessDecision<
    * your own copy when you call `forgetCustomer` and nothing depends on that.
    */
   readonly version: number;
-  readonly decidedAt: Date;
+  readonly decidedAt: Temporal.Instant;
 }
 
 export interface AccessHookContext {
@@ -243,7 +247,7 @@ export interface BillingOptions<
   readonly returnOrigins: readonly string[];
   readonly tax?: TaxOptions;
   readonly hooks?: BillingHooks<FeatureIdOf<Plans>, PlanIdOf<Plans>>;
-  readonly now?: () => Date;
+  readonly now?: () => Temporal.Instant;
   /** The portal configuration id `syncPlans` printed; Stripe's default when omitted. */
   readonly portalConfiguration?: string;
   readonly tuning?: Partial<Tuning>;
@@ -288,7 +292,7 @@ export interface GrantInput<FeatureId extends string> {
   readonly source: "comp";
   readonly grantedBy: string;
   /** `null` is a grant with no expiry. */
-  readonly expiresAt: Date | null;
+  readonly expiresAt: Temporal.Instant | null;
 }
 
 export interface SweepReport {
@@ -362,11 +366,25 @@ export interface PurchaseRef {
 }
 
 export interface PurchaseStarted {
+  /** The Checkout session behind `url`, at the provider. */
+  readonly sessionId: string;
   /** The Checkout page; the same page for every call on one reference while it is open. */
   readonly url: string;
   readonly reused: boolean;
   /** When the page closes. */
-  readonly expiresAt: Date;
+  readonly expiresAt: Temporal.Instant;
+}
+
+/** One product a consumer buys, with the amount the provider would charge for it. */
+export interface ProductOffer<ProductId extends string = string> {
+  readonly productId: ProductId;
+  readonly name: string;
+  /** Upper-case ISO. */
+  readonly currency: string;
+  /** Minor units, tax included when the product's price includes it; `null` when not `available`. */
+  readonly unitAmount: number | null;
+  /** False when `purchase` would refuse it with `ProductUnavailable`, or when its price names no amount. */
+  readonly available: boolean;
 }
 
 export interface PurchaseView<ProductId extends string = string> {
@@ -380,7 +398,7 @@ export interface PurchaseView<ProductId extends string = string> {
   readonly amountTotal: number | null;
   readonly amountTax: number | null;
   readonly amountRefundedByPerson: number;
-  readonly expiresAt: Date;
+  readonly expiresAt: Temporal.Instant;
 }
 
 export type RefundAnswer = "refunding" | "refunded" | "refund_failed" | "refunded_by_person";
@@ -405,6 +423,11 @@ export type ForgetError = ApplyError | BillingProviderError;
  * not exist to them.
  */
 export interface PurchaseCalls<ProductId extends string = string> {
+  /**
+   * Every product this consumer buys, priced by the check and the cache
+   * `purchase` uses, with at most one provider call. Empty when nothing is sold.
+   */
+  products(): Effect.Effect<readonly ProductOffer<ProductId>[], BillingProviderError>;
   /**
    * Opens, or answers again, the Checkout page for one purchase. One page per
    * reference: a retry answers the open page, and a reference whose page
@@ -515,7 +538,7 @@ export interface Billing<
    * first, and answers how many. A run that answers `limit` left more behind.
    */
   pruneWebhookEvents(input: {
-    readonly before: Date;
+    readonly before: Temporal.Instant;
     readonly limit: number;
   }): Effect.Effect<number, BillingStorageError>;
   /**

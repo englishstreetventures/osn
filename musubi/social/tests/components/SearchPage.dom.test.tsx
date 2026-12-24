@@ -1,5 +1,6 @@
 import { AuthExpiredError, GraphClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
@@ -38,7 +39,7 @@ function authedProvider(signedIn = true) {
     sessionError: () => undefined,
     session: asResource(
       signedIn
-        ? { accessToken: "tkn", idToken: null, expiresAt: Date.now() + 60_000, scopes: [] }
+        ? { accessToken: "tkn", idToken: null, expiresAt: epochMilliseconds() + 60_000, scopes: [] }
         : null,
     ),
     profiles: asResource([]),
@@ -99,6 +100,26 @@ afterEach(() => {
 });
 
 describe("<SearchPage />", () => {
+  it("draws /search's field as a handle field: the @ inside the box, before the input", () => {
+    renderPage();
+    const input = screen.getByRole("searchbox", { name: "Search people and organisations" });
+    expect(input.getAttribute("placeholder")).toBe("name or handle");
+    expect(input.getAttribute("autocomplete")).toBe("off");
+    const at = input.previousElementSibling;
+    expect(at?.textContent).toBe("@");
+    expect(at?.getAttribute("aria-hidden")).toBe("true");
+    expect(at?.parentElement).toBe(input.parentElement);
+  });
+
+  it.each(["@alice", "@@alice"])(
+    "drops the leading @ from %s as it lands, so /search's field shows one",
+    async (typed) => {
+      renderPage();
+      const input = (await type(typed)) as HTMLInputElement;
+      expect(input.value).toBe("alice");
+    },
+  );
+
   it("prompts before searching, and searches from the first character", async () => {
     renderPage();
     expect(screen.getByText(/Start typing to find people/)).toBeDefined();

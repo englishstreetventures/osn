@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { forgetRemoval, keepCode, keptCode } from "../../src/lib/account-removal";
 import { takeRemovalCode } from "../../src/lib/removal-code";
+import { forgetRemoval, keepCode, keptCode } from "../../src/lib/removal-storage";
 
 beforeEach(() => forgetRemoval());
 

@@ -1,12 +1,14 @@
 import { unlockCodeRedemptions, unlockCodes, weddings } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
+import { Temporal } from "@shared/temporal";
 import { and, eq, gt, inArray, isNull, lt, not, notExists, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { bound, commitBatchResults, DbService, outerColumn } from "../db";
 import type { Db } from "../db";
-import { epochSeconds, weddingIsLive } from "../db/live-wedding";
+import { weddingIsLive } from "../db/live-wedding";
 import { metricUnlockCodeRedemption } from "../metrics";
 import { isPaidTier, normaliseTier, tierRankSql } from "./tiers";
 import type { PaidTier, Tier } from "./tiers";
@@ -30,10 +32,10 @@ interface RedeemUnlockCode {
   readonly osnProfileId: string;
   /** What the owner typed. */
   readonly unlockCode: string;
-  readonly now?: Date;
+  readonly now?: Temporal.Instant;
 }
 
-function codeUsable(db: Db, hash: string, weddingId: string, now: Date): SQL {
+function codeUsable(db: Db, hash: string, weddingId: string, now: Temporal.Instant): SQL {
   return and(
     eq(unlockCodes.codeHash, hash),
     or(isNull(unlockCodes.expiresAt), gt(unlockCodes.expiresAt, now)),
@@ -75,8 +77,8 @@ export const unlockCodeService = {
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = input.now ?? new Date();
-      const nowS = epochSeconds(now);
+      const now = input.now ?? Temporal.Now.instant();
+      const nowS = toEpochSeconds(now);
       const { weddingId, osnProfileId } = input;
       const hash = hashRecoveryCode(input.unlockCode);
       const redemptionId = `ulr_${crypto.randomUUID()}`;

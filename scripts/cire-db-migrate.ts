@@ -13,7 +13,7 @@ const WRANGLER = resolve(CIRE_API_DIR, "node_modules/.bin/wrangler");
 const WRANGLER_CONFIG = resolve(CIRE_API_DIR, "wrangler.toml");
 export const MIGRATIONS_DIR = resolve(REPO_ROOT, "cire/db/migrations");
 export const ARCHIVE_DIR = resolve(REPO_ROOT, "cire/db/migrations-archive");
-/** Every migration a squash after the first moved out of MIGRATIONS_DIR, its first the previous baseline. */
+/** Every migration a squash after the first moved out of MIGRATIONS_DIR, its first the baseline dev and production recorded. */
 export const LONG_LIVED_DIR = resolve(ARCHIVE_DIR, "long-lived");
 
 /** The baseline's filename, which every deployed ledger already holds. */
@@ -33,6 +33,7 @@ export const CHAIN_STARTS: readonly string[] = [
   "0002_add_rsvp_dietary.sql",
   "0058_gift_summary_and_stripe_state.sql",
   "0082_unlock_codes.sql",
+  "20261119132712_registry_retired_accounts.sql",
 ];
 
 const QUERY_TIMEOUT_MS = 120_000;

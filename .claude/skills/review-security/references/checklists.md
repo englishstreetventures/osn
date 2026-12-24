@@ -1,10 +1,8 @@
 # The rest of the security checklist
 
-The sections here are the ones this repository's own review scenarios do not
-exercise, so they are kept out of `SKILL.md` to hold it under the token budget
-a skill is read at. They are not less important — several cover defects that
-would be critical if they appeared — they are simply not the ones a diff in
-this repo usually contains.
+The sections here are kept out of `SKILL.md` to keep it short. They are not
+less important — several cover defects that would be critical if they
+appeared — they are simply not the ones a diff in this repo usually contains.
 
 **Open this file when Step 1's routing table sends you here.** Work the section
 it names one bullet at a time, exactly as you would a section in `SKILL.md`:

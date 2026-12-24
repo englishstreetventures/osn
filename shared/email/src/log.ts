@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Effect, Layer } from "effect";
 
 import {
@@ -41,14 +42,22 @@ export function makeLogEmailLive(): LogEmailTransport {
   const layer = Layer.succeed(EmailService, {
     send: (input: SendEmailInput) =>
       Effect.gen(function* () {
-        const started = Date.now();
+        const started = Temporal.Now.instant().epochMilliseconds;
 
         let rendered: RenderedEmail;
         try {
           rendered = renderTemplate(input.template, input.data);
-          metricEmailRenderDuration((Date.now() - started) / 1000, input.template, "ok");
+          metricEmailRenderDuration(
+            (Temporal.Now.instant().epochMilliseconds - started) / 1000,
+            input.template,
+            "ok",
+          );
         } catch (cause) {
-          metricEmailRenderDuration((Date.now() - started) / 1000, input.template, "error");
+          metricEmailRenderDuration(
+            (Temporal.Now.instant().epochMilliseconds - started) / 1000,
+            input.template,
+            "error",
+          );
           return yield* Effect.fail(new EmailError({ reason: "render_failed", cause }));
         }
 
@@ -61,7 +70,7 @@ export function makeLogEmailLive(): LogEmailTransport {
           subject: rendered.subject,
           text: rendered.text,
           html: rendered.html,
-          at: Date.now(),
+          at: Temporal.Now.instant().epochMilliseconds,
         };
         ring.push(replyTo === undefined ? record : { ...record, replyTo });
 
@@ -70,7 +79,11 @@ export function makeLogEmailLive(): LogEmailTransport {
         );
 
         metricEmailSendAttempt(input.template, "skipped");
-        metricEmailSendDuration((Date.now() - started) / 1000, input.template, "skipped");
+        metricEmailSendDuration(
+          (Temporal.Now.instant().epochMilliseconds - started) / 1000,
+          input.template,
+          "skipped",
+        );
       }).pipe(Effect.withSpan("email.send", { attributes: { template: input.template } })),
   });
 

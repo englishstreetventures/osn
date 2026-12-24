@@ -11,7 +11,11 @@
   // route, flags and observability to this file.
   "name": "cire-invites",
   "compatibility_date": "2026-04-15",
-  "compatibility_flags": ["nodejs_compat"],
+  // `temporal` gives the Worker the `Temporal` global, which workerd turns on
+  // by default only from compatibility_date 2026-12-01. Code reaches it through
+  // `@shared/temporal` (wiki/shared/dates-and-times.md); drop the flag when the
+  // date reaches 2026-12-01.
+  "compatibility_flags": ["nodejs_compat", "temporal"],
   // Workers Logs are sampled at 100% (low guest-site volume). Mirrors
   // cire-api's logging posture. Invocation records are off: each stores the
   // request URL, and `/<slug>` carries the wedding slug (the couple's names).

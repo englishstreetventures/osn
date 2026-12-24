@@ -1,7 +1,8 @@
-import { VENDOR_STATUSES } from "@cire/db";
+import { VENDOR_AVAILABILITY_STATUSES, VENDOR_STATUSES } from "@cire/db";
 import { Schema } from "effect";
 
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
+import { CalendarDate } from "./settings";
 
 const CategoryKey = Schema.Literals(SERVICE_CATEGORIES.map((c) => c.key));
 const Status = Schema.Literals(VENDOR_STATUSES);
@@ -10,7 +11,8 @@ const OptText = Schema.optional(
   Schema.Union([Schema.String.check(Schema.isMaxLength(2000)), Schema.Null]),
 );
 const Email = Schema.String.check(Schema.isMinLength(3), Schema.isMaxLength(200));
-const Minor = Schema.Number.check(
+/** An amount in minor units, up to the most a money column takes from a request. */
+export const Minor = Schema.Number.check(
   Schema.isInt(),
   Schema.isGreaterThanOrEqualTo(0),
   Schema.isLessThanOrEqualTo(9_000_000_000_000),
@@ -84,4 +86,30 @@ export const ConsumeClaimBody = Schema.Struct({
 /** Organiser adds a directory listing to their wedding CRM under one category. */
 export const AddFromDirectoryBody = Schema.Struct({
   category: CategoryKey,
+});
+
+const MAX_AVAILABILITY_CHANGES = 200;
+
+const DayMark = Schema.Union([Schema.Literals(VENDOR_AVAILABILITY_STATUSES), Schema.Null]);
+
+/**
+ * Vendor marks days on its calendar, or clears them with a null status. A
+ * change that carries `from` applies only while the day still holds that.
+ */
+export const SetAvailabilityBody = Schema.Struct({
+  changes: Schema.Array(
+    Schema.Struct({
+      date: CalendarDate,
+      status: DayMark,
+      from: Schema.optional(DayMark),
+    }),
+  ).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_AVAILABILITY_CHANGES),
+    Schema.makeFilter((changes) =>
+      new Set(changes.map((change) => change.date)).size === changes.length
+        ? undefined
+        : "a day is named twice",
+    ),
+  ),
 });

@@ -53,8 +53,10 @@ export function rateLimitMiddleware(limiter: RateLimiterBackend, refused?: () =>
  * Elysia plugin enforcing per-USER rate limiting via @shared/rate-limit.
  * Keys on the `osnProfileId` that `osnAuth()` resolved rather than on the
  * client IP, so each authenticated organiser has their own independent bucket.
- * Mounted after `osnAuth()` and the route's role gate, so only a caller they
- * admit spends it. Returns 429 with Retry-After when the limit is exceeded.
+ * Mounted after `osnAuth()`. A group mounted after its role gate charges only
+ * callers the gate admits; one mounted before it (the seating, RSVP and RSVP
+ * question groups) charges every signed-in caller, so a refused one still
+ * spends. Returns 429 with Retry-After when the limit is exceeded.
  *
  * Fail-closed: if `osnProfileId` is absent (no upstream auth, or the plugin
  * runs before `osnAuth()`), the request is refused 401 rather than bucketed

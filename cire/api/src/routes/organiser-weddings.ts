@@ -1,3 +1,4 @@
+import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Schema } from "effect";
 import { Elysia } from "elysia";
@@ -6,6 +7,8 @@ import type { HTTPHeaders } from "elysia";
 import { DbService } from "../db";
 import type { Db } from "../db";
 import { EffectDbService, type EffectD1Db } from "../db/effect-handle";
+import { csvAttachment, exportDefect } from "../lib/csv-attachment";
+import { recordAfterWrite, runToTheEnd } from "../lib/deletion-records";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddleware, rateLimitMiddlewareByUser } from "../middleware/rate-limit";
@@ -13,13 +16,15 @@ import { weddingEditor } from "../middleware/wedding-editor";
 import { weddingMember } from "../middleware/wedding-member";
 import { weddingOwner } from "../middleware/wedding-owner";
 import { runCire } from "../observability";
-import { CreateWeddingBody, RemintBody } from "../schemas/wedding";
+import { CreateWeddingBody, MarkSharedBody, RemintBody } from "../schemas/wedding";
 import { cateringExportService } from "../services/catering-export";
 import { claimService } from "../services/claim";
+import type { CodeStyle } from "../services/family-code";
 import { familyDeactivateService } from "../services/family-deactivate";
 import { giftExportService } from "../services/gift-export";
 import { hostCodeService } from "../services/host-code";
 import { markSharedService } from "../services/mark-shared";
+import type { OsnProfileDisplayResolver } from "../services/osn-bridge";
 import { planningExportService } from "../services/planning-export";
 import { regenerateCodeService } from "../services/regenerate-code";
 import { remintCodesService } from "../services/remint-codes";
@@ -33,23 +38,6 @@ import { legacyEntitlementKeys, tierService } from "../services/tiers";
 import { weddingsService } from "../services/weddings";
 
 const manualParse = { parse: () => ({}) };
-
-const csvAttachment = (csv: string, filename: string) =>
-  new Response(csv, {
-    headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${filename}"`,
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
-
-const exportDefect = (set: { status?: number | string }, exportName: string, weddingId: string) =>
-  Effect.gen(function* () {
-    yield* Effect.logError("csv export failed", { export: exportName, weddingId });
-    set.status = 500;
-    return { error: "Internal error" };
-  });
 
 const onEffectDb = <A>(
   effectDb: EffectD1Db | undefined,
@@ -81,7 +69,8 @@ const noStore = (set: { headers: HTTPHeaders }) => {
  *    destructive. The CSV exports (owners only) + `/rsvps` view are in a
  *    sibling instance (`createOrganiserExportRoutes`) behind a per-user
  *    limiter.
- *  - CODE MANAGEMENT (`regenerate-code`, family deactivate/reactivate) uses
+ *  - CODE MANAGEMENT (family deactivate/reactivate here, and
+ *    `regenerate-code` in {@link createOrganiserRegenerateCodeRoute}) uses
  *    `weddingOwner()` — claim codes are the guest credential, so cutting one
  *    off or rotating it is owner-only.
  */
@@ -250,24 +239,62 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
             ),
           );
         }),
-    )
+    );
+
+/**
+ * One household's new code, split into its own instance behind a limiter keyed
+ * on the caller's profile, between sign-in and the owner gate: each new code
+ * writes one record outside the database, in `deletionRecords`, so that a
+ * restore of the database does not bring the old code back. The record is
+ * written once the code is, and also when that write failed, since it may have
+ * landed; the answer stands whether or not the record can be written.
+ */
+export const createOrganiserRegenerateCodeRoute = (
+  db: Db,
+  osnAuthOptions: OsnAuthOptions,
+  limiter: RateLimiterBackend,
+  deletionRecords?: DeletionRecordStore,
+) =>
+  new Elysia({ prefix: "/api/organiser" })
+    .use(osnAuth(osnAuthOptions))
+    .use(rateLimitMiddlewareByUser(limiter))
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingOwner(db))
-        .post("/families/:familyId/regenerate-code", ({ weddingId, params, set }) => {
+        .post("/families/:familyId/regenerate-code", ({ weddingId, params, request, set }) => {
           if (!weddingId) {
             set.status = 500;
             return { error: "Internal error" };
           }
-          return runCire(
-            regenerateCodeService.regenerate(weddingId, params.familyId).pipe(
+          const { familyId } = params;
+          const recordChange = ({ changedAt }: { readonly changedAt: number }, failed = false) =>
+            Effect.promise(() =>
+              recordAfterWrite(
+                deletionRecords,
+                { v: 1, kind: "household_code_replaced", at: changedAt, weddingId, familyId },
+                request,
+                { failed },
+              ),
+            );
+          return runToTheEnd(
+            request,
+            regenerateCodeService.regenerate(weddingId, familyId).pipe(
               Effect.provideService(DbService, db),
+              Effect.tap((code) => recordChange(code)),
+              Effect.tapError((error) =>
+                error._tag === "RegenerateWriteError" ? recordChange(error, true) : Effect.void,
+              ),
               Effect.map((r) => ({ familyId: r.familyId, publicId: r.publicId })),
               Effect.catchTags({
                 FamilyNotInWedding: () =>
                   Effect.sync(() => {
                     set.status = 404;
                     return { error: "family_not_found" };
+                  }),
+                CodeReplaced: () =>
+                  Effect.sync(() => {
+                    set.status = 409;
+                    return { error: "code_changed" };
                   }),
                 RegenerateWriteError: () =>
                   Effect.sync(() => {
@@ -287,19 +314,25 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
     );
 
 /**
- * CSV + JSON RSVP export routes, split into their own instance so the per-user
- * rate limiter gates only the export reads and not the dashboard's `/guests` +
- * `/events` reads above. A caller can trigger these reads in a loop and burn D1
- * read quota / Worker CPU on the Free tier — a modest per-user cap (~10/min)
- * bounds the amplifier while remaining transparent to normal hand-use. Same
- * sibling-instance pattern as the preview + remint routes.
+ * The wedding's downloads and the dashboard's RSVP view, split into their own
+ * instance so per-user rate limiters gate these reads and not the dashboard's
+ * `/guests` + `/events` reads above. A caller can trigger these reads in a loop
+ * and burn D1 read quota / Worker CPU on the Free tier, so each group answers
+ * to a per-user cap: the downloads and `/module-rows` to the export limiter
+ * (`limiter`, 10 a minute by default), `/rsvps` to its own read limiter
+ * (`rsvpsReadLimiter`, 60 a minute by default). Same sibling-instance pattern
+ * as the preview + remint routes.
  *
- * Two gates. Every CSV download is `weddingOwner()`: a file leaves the portal
- * and goes wherever its holder sends it, so taking the wedding's data away is
- * an owner's call, and editors and viewers read it on screen instead. The row
- * counts behind the budget, checklist, gift and seating downloads
- * (`/module-rows`) sit with them. The dashboard's RSVP view (`/rsvps`) is a screen read, so it stays
- * `weddingMember()`.
+ * Two gates. Every CSV download here is `weddingOwner()`: a file leaves the
+ * portal and goes wherever its holder sends it, so taking the wedding's data
+ * away is an owner's call, and editors and viewers read it on screen instead.
+ * The one file every reader may take is the run sheet's
+ * (`routes/run-sheet.ts`). The row counts behind the budget, checklist, gift
+ * and seating downloads (`/module-rows`) sit with them. The dashboard's RSVP
+ * view (`/rsvps`) is a screen read, so it stays `weddingMember()`, and it
+ * answers to a per-user read limiter of its own (`rsvpsReadLimiter`), not the
+ * export one: the portal reads it again while the host watches replies arrive,
+ * and that must not spend their downloads.
  *
  * The gift-log download is not here: it has an instance of its own
  * ({@link createOrganiserGiftExportRoutes}), where a tighter limiter answers
@@ -314,7 +347,9 @@ export const createOrganiserExportRoutes = (
   db: Db,
   osnAuthOptions: OsnAuthOptions,
   limiter: RateLimiterBackend,
+  rsvpsReadLimiter: RateLimiterBackend,
   effectDb: EffectD1Db | undefined,
+  resolveDisplays?: OsnProfileDisplayResolver,
 ) =>
   new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
@@ -380,7 +415,7 @@ export const createOrganiserExportRoutes = (
           }
           return runCire(
             Effect.gen(function* () {
-              const csv = yield* planningExportService.tasksCsv(weddingId);
+              const csv = yield* planningExportService.tasksCsv(weddingId, resolveDisplays);
               return csvAttachment(csv, `cire-tasks-${weddingSlug ?? weddingId}.csv`);
             }).pipe(
               Effect.provideService(DbService, db),
@@ -504,7 +539,7 @@ export const createOrganiserExportRoutes = (
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingMember(db))
-        .use(rateLimitMiddlewareByUser(limiter))
+        .use(rateLimitMiddlewareByUser(rsvpsReadLimiter))
         .get("/rsvps", ({ weddingId, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -530,7 +565,7 @@ export const createOrganiserExportRoutes = (
  * from the shared allowance; one it admits spends one of each. An owner's
  * exports therefore stay within the shared limit in all, and at most the gift
  * limit of them are gift downloads. Same gates in the same order as the other
- * CSV downloads: `osnAuth()`, then `weddingOwner()`, then the per-user limiters,
+ * owner's downloads: `osnAuth()`, then `weddingOwner()`, then the per-user limiters,
  * both keyed on `osnProfileId`.
  */
 export const createOrganiserGiftExportRoutes = (
@@ -682,11 +717,17 @@ export const createOrganiserPreviewRoutes = (
  *
  * One limiter, mounted ahead of osnAuth() and both gates, so a refused request
  * costs no session lookup, token verify or gate query.
+ *
+ * A re-mint leaves one record for the wedding outside the database, in
+ * `deletionRecords`, as one household's new code does
+ * ({@link createOrganiserRegenerateCodeRoute}). One that failed may have
+ * replaced some codes, so it leaves one too, which names no style.
  */
 export const createOrganiserRemintRoutes = (
   db: Db,
   osnAuthOptions: OsnAuthOptions,
   limiter: RateLimiterBackend,
+  deletionRecords?: DeletionRecordStore,
 ) =>
   new Elysia({ prefix: "/api/organiser" })
     .use(rateLimitMiddleware(limiter))
@@ -700,12 +741,34 @@ export const createOrganiserRemintRoutes = (
             return { error: "Internal error" };
           }
           const raw: unknown = await request.json().catch(() => null);
-          return runCire(
+          const recordChange = (changedAt: number, codeStyle: CodeStyle | null) =>
+            Effect.promise(() =>
+              recordAfterWrite(
+                deletionRecords,
+                {
+                  v: 1,
+                  kind: "household_codes_reminted",
+                  at: changedAt,
+                  weddingId,
+                  codeStyle,
+                  doneAt: Math.max(Date.now(), changedAt),
+                },
+                request,
+              ),
+            );
+          return runToTheEnd(
+            request,
             Effect.gen(function* () {
               const body = yield* Schema.decodeUnknownEffect(RemintBody)(raw);
               return yield* remintCodesService.remint(weddingId, body.codeStyle);
             }).pipe(
               Effect.provideService(DbService, db),
+              Effect.tap((r) => recordChange(r.changedAt, r.codeStyle)),
+              Effect.tapError((error) =>
+                error._tag === "RemintWriteError"
+                  ? recordChange(error.changedAt, null)
+                  : Effect.void,
+              ),
               Effect.map((r) => ({ codeStyle: r.codeStyle, reminted: r.reminted })),
               Effect.catchTag("SchemaError", () =>
                 Effect.sync(() => {
@@ -717,6 +780,12 @@ export const createOrganiserRemintRoutes = (
                 Effect.sync(() => {
                   set.status = 404;
                   return { error: "wedding_not_found" };
+                }),
+              ),
+              Effect.catchTag("CodesReplaced", () =>
+                Effect.sync(() => {
+                  set.status = 409;
+                  return { error: "code_changed" };
                 }),
               ),
               Effect.catchTag("RemintWriteError", () =>
@@ -738,34 +807,54 @@ export const createOrganiserRemintRoutes = (
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingEditor(db))
-        .post("/families/:familyId/mark-shared", ({ weddingId, params, set }) => {
-          if (!weddingId) {
-            set.status = 500;
-            return { error: "Internal error" };
-          }
-          return runCire(
-            markSharedService.markShared(weddingId, params.familyId).pipe(
-              Effect.provideService(DbService, db),
-              Effect.map((r) => ({ familyId: r.familyId, codeSharedAt: r.codeSharedAt })),
-              Effect.catchTag("FamilyNotInWedding", () =>
-                Effect.sync(() => {
-                  set.status = 404;
-                  return { error: "family_not_found" };
-                }),
+        .post(
+          "/families/:familyId/mark-shared",
+          manualParse,
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) {
+              set.status = 500;
+              return { error: "Internal error" };
+            }
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Schema.decodeUnknownEffect(MarkSharedBody)(raw).pipe(
+                Effect.flatMap(({ publicId }) =>
+                  markSharedService.markShared(weddingId, params.familyId, publicId),
+                ),
+                Effect.provideService(DbService, db),
+                Effect.map((r) => ({ familyId: r.familyId, codeSharedAt: r.codeSharedAt })),
+                Effect.catchTag("SchemaError", () =>
+                  Effect.sync(() => {
+                    set.status = 400;
+                    return { error: "Missing or invalid fields" };
+                  }),
+                ),
+                Effect.catchTag("CodeReplaced", () =>
+                  Effect.sync(() => {
+                    set.status = 409;
+                    return { error: "code_changed" };
+                  }),
+                ),
+                Effect.catchTag("FamilyNotInWedding", () =>
+                  Effect.sync(() => {
+                    set.status = 404;
+                    return { error: "family_not_found" };
+                  }),
+                ),
+                Effect.catchTag("MarkSharedWriteError", () =>
+                  Effect.sync(() => {
+                    set.status = 500;
+                    return { error: "Could not mark shared" };
+                  }),
+                ),
+                Effect.catchDefect(() =>
+                  Effect.sync(() => {
+                    set.status = 500;
+                    return { error: "Internal error" };
+                  }),
+                ),
               ),
-              Effect.catchTag("MarkSharedWriteError", () =>
-                Effect.sync(() => {
-                  set.status = 500;
-                  return { error: "Could not mark shared" };
-                }),
-              ),
-              Effect.catchDefect(() =>
-                Effect.sync(() => {
-                  set.status = 500;
-                  return { error: "Internal error" };
-                }),
-              ),
-            ),
-          );
-        }),
+            );
+          },
+        ),
     );

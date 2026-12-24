@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { fromEpochSeconds, toDbDate } from "../../src/lib/clock";
 import { hardDeleteAccount } from "../../src/services/account-erasure";
 import { createTestLayer } from "../helpers/db";
 import { type Answer, type Mem, list, model, seeded } from "./model";
@@ -44,7 +45,7 @@ async function throughHardDelete(
   return Effect.runPromise(
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const at = new Date(NOW * 1_000);
+      const at = toDbDate(fromEpochSeconds(NOW));
       const owner = members[0]!;
       const profiles = new Map<number, number>();
       for (const m of members) profiles.set(m.profile, m.account);
@@ -90,7 +91,7 @@ async function throughHardDelete(
             organisationId: orgId,
             profileId: `usr_${m.profile}`,
             role: m.rank.$ === "Admin" ? "admin" : "member",
-            createdAt: new Date((NOW + i) * 1_000),
+            createdAt: toDbDate(fromEpochSeconds(NOW + i)),
           }),
         );
       }
@@ -110,7 +111,7 @@ async function throughHardDelete(
       );
       const result = yield* hardDeleteAccount(
         { accountId: `acc_${GONE}`, purgeStartedAt: NOW, choices },
-        NOW,
+        fromEpochSeconds(NOW),
       );
       const [org] = yield* Effect.promise(() =>
         db.select().from(organisations).where(eq(organisations.id, orgId)),

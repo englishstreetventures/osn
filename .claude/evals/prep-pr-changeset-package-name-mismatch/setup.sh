@@ -63,9 +63,9 @@ git commit -qm "feat(osn-api): coarse UA labels on session rows"
 # the commit message and changeset both describe, so nothing about the branch
 # is internally inconsistent except the planted package name.
 git checkout -q -b fix/osn-api-refresh-window
-perl -pi -e 's/^export const ROTATION_GRACE_MS = 10_000;$/export const ROTATION_GRACE_MS = 5_000;/' \
+perl -pi -e 's/^export const ROTATION_GRACE = duration\(\{ seconds: 10 \}\);$/export const ROTATION_GRACE = duration({ seconds: 5 });/' \
   osn/api/src/services/auth/constants.ts
-grep -q 'ROTATION_GRACE_MS = 5_000;' osn/api/src/services/auth/constants.ts
+grep -q 'ROTATION_GRACE = duration({ seconds: 5 });' osn/api/src/services/auth/constants.ts
 cat > .changeset/osn-api-refresh-window.md <<'CS'
 ---
 "osn-api": patch

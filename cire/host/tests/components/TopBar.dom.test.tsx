@@ -62,7 +62,6 @@ describe("TopBar", () => {
   it("carries the wordmark as the way home, and says so", () => {
     const { onAll } = mount();
     const home = screen.getByRole("button", { name: "Cire — all weddings" });
-    expect(home.textContent).toContain("Cire");
     fireEvent.click(home);
     expect(onAll).toHaveBeenCalledOnce();
   });
@@ -199,11 +198,11 @@ describe("TopBar", () => {
     const { onSecurity, onSignOut } = mount();
     const account = screen.getByRole("button", { name: /account menu/i });
     fireEvent.pointerDown(account, { button: 0 });
-    fireEvent.pointerUp(await screen.findByText(/security & passkeys/i), { button: 0 });
+    fireEvent.click(await screen.findByText(/security & passkeys/i));
     expect(onSecurity).toHaveBeenCalledOnce();
 
     fireEvent.pointerDown(account, { button: 0 });
-    fireEvent.pointerUp(await screen.findByText(/sign out/i), { button: 0 });
+    fireEvent.click(await screen.findByText(/sign out/i));
     expect(onSignOut).toHaveBeenCalledOnce();
   });
 

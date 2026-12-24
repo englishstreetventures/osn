@@ -1,4 +1,7 @@
 import type { CoordinationClient } from "@shared/coordination";
+import { Temporal } from "@shared/temporal";
+
+import { now } from "../clock";
 
 const PROBE_TTL_MS = 60_000;
 
@@ -34,14 +37,14 @@ export function createCoordinationProbe(target: ProbeTarget): CoordinationProbe 
 
 /** A probe target in this process's memory, with the store's expiry rule. */
 export function createMemoryProbeTarget(): ProbeTarget {
-  const entries = new Map<string, { readonly value: string; readonly exp: number }>();
+  const entries = new Map<string, { readonly value: string; readonly exp: Temporal.Instant }>();
   const live = (key: string) => {
     const entry = entries.get(key);
-    return entry && entry.exp > Date.now() ? entry : undefined;
+    return entry && Temporal.Instant.compare(entry.exp, now()) > 0 ? entry : undefined;
   };
   return {
     async write(key, value, ttlMs) {
-      entries.set(key, { value, exp: Date.now() + ttlMs });
+      entries.set(key, { value, exp: now().add({ milliseconds: ttlMs }) });
     },
     async read(key) {
       return live(key)?.value ?? null;

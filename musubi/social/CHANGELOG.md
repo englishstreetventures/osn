@@ -1,5 +1,158 @@
 # @osn/social
 
+## 0.38.2
+
+### Patch Changes
+
+- Updated dependencies [ddb81e3]
+  - @shared/design-tokens@0.14.0
+  - @shared/ui@0.31.4
+  - @osn/auth-ui@7.8.22
+
+## 0.38.1
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @shared/design-tokens@0.13.1
+  - @shared/ui@0.31.3
+
+## 0.38.0
+
+### Minor Changes
+
+- 2c307d0: An account's oldest profile is its main profile, for good. Musubi marks it "Main profile" in Settings and in the account menu, and lists it first. No one can change which profile is main, and no one can delete a single profile for now: the Delete button is gone, `POST /profiles/:profileId/default` is removed, and `POST /profiles/delete` answers 409 `profile_delete_unavailable`. `GET /profiles/list` names the main profile as `mainProfileId`, and `@osn/client` exposes it. When an operator's replay after a database restore deletes a profile again, the profile's app consents and authorization codes go with it, and Cire deletes the guest links it made. If the account's consent to Cire named that profile, Cire also signs out the account's other profiles. A new profile is always younger than every other on its account, and creates sent together never take an account past its profile cap. When a profile is deleted while an app signs in as it, `GET /authorize` answers as for the account's current consent, or for none, and `POST /authorize/decision` answers 400 `invalid_request`. Cire refuses a revoke that names both an account and what becomes of a profile's guest links with 400 `invalid_request`.
+
+### Patch Changes
+
+- Updated dependencies [2c307d0]
+  - @osn/client@5.5.0
+  - @osn/auth-ui@7.8.21
+
+## 0.37.20
+
+### Patch Changes
+
+- Updated dependencies [6a0b785]
+  - @shared/ui@0.31.3
+  - @osn/auth-ui@7.8.20
+
+## 0.37.19
+
+### Patch Changes
+
+- Updated dependencies [7722c87]
+  - @shared/ui@0.31.2
+  - @osn/auth-ui@7.8.19
+
+## 0.37.18
+
+### Patch Changes
+
+- Updated dependencies [0f4c2f2]
+  - @osn/auth-ui@7.8.18
+
+## 0.37.17
+
+### Patch Changes
+
+- 44e82bf: The OSN client, the auth UI and Musubi read time through `@shared/temporal` instead of `Date`. Every label, stored value and expiry reads the same as before. The sign-up form, now a chunk of its own that signing in does not download, the security settings and the account deletion window load the Temporal polyfill, about 19 KB gzip; no other screen does. `@shared/temporal` gains `localTimeZone()`, which answers `UTC` where a browser cannot name its zone, and `@shared/temporal/iso`, which turns ISO text into epoch milliseconds and back without the polyfill.
+- Updated dependencies [44e82bf]
+  - @shared/temporal@0.3.0
+  - @osn/auth-ui@7.8.17
+  - @osn/client@5.4.3
+  - @shared/ui@0.31.1
+
+## 0.37.16
+
+### Patch Changes
+
+- 22219bb: Harden auth UX flows across OSN, Musubi, Cire, Pulse, and shared packages: bring every screen that waits on an emailed link back to it after a mobile reload, with a press to go on, and forget the wait when the person leaves the screen or the session ends, clarify sign-up and pending-deletion copy, distinguish WebAuthn cancel vs failure and surface conditional-UI autofill errors, forward `prompt=select_account` after explicit sign-out from any tab, link to sign-in from the sign-up wait, invalidate reactive RP sessions on 401 and distinguish transient session probe outages from signed-out state, keep sibling tabs signed in when the same account signs in again, from whichever profile, and keep Cire's 5-minute Musubi confirmation armed across guest-link and host-data removal.
+- Updated dependencies [22219bb]
+  - @osn/auth-ui@7.8.16
+  - @osn/client@5.4.2
+
+## 0.37.15
+
+### Patch Changes
+
+- f1a90ae: The rail's search and the `/search` page draw their field with `@shared/ui`'s `ProfileHandleInput`: the "@" sits inside the box, right against the typed text, muted until a character lands, and the placeholder reads "name or handle". Both fields drop a typed or pasted leading "@" as it lands, so the field never shows two. The create-organisation dialog's Handle draws with `UsernameInput`, so its "@" sits inside the box as on every other handle field. On a phone the "@" steps up to 16px with the text. `DESIGN.md` names the parts, the "@" strip and the clear "×" a search field draws.
+- Updated dependencies [771bcbd]
+- Updated dependencies [9e24c6c]
+  - @shared/ui@0.31.1
+  - @osn/auth-ui@7.8.15
+
+## 0.37.14
+
+### Patch Changes
+
+- Updated dependencies [8a3ddd1]
+  - @shared/ui@0.31.0
+  - @osn/auth-ui@7.8.14
+
+## 0.37.13
+
+### Patch Changes
+
+- Updated dependencies [7b60479]
+  - @shared/design-tokens@0.13.0
+  - @shared/ui@0.30.0
+
+## 0.37.12
+
+### Patch Changes
+
+- c231d41: Use 128-bit recovery codes with peppered HMAC storage, 256-bit OSN session tokens, strict `__Host-` HTTPS cookies across Cire and Pulse, and prior-session revocation on OIDC callback.
+- Updated dependencies [c231d41]
+  - @osn/auth-ui@7.8.13
+
+## 0.37.11
+
+### Patch Changes
+
+- Updated dependencies [805e158]
+  - @osn/auth-ui@7.8.12
+
+## 0.37.10
+
+### Patch Changes
+
+- Updated dependencies [97ef377]
+  - @shared/ui@0.30.0
+  - @osn/auth-ui@7.8.11
+
+## 0.37.9
+
+### Patch Changes
+
+- 76d47c6: Move 12 shared packages off `Date` to `@shared/temporal`: email, coordination, crypto, osn-auth-client, rp-auth, rate-limit, db-utils, realtime, feature-flags, and the tests of observability, infra and ui. Every clock read takes the integer `Date.now()` gave, so stored and sent values keep their bytes: server code through `Temporal.Now.instant().epochMilliseconds`, read once per call on the rate limiter, the ARC token cache, the JWKS cache and Resend's send metrics. `@shared/temporal` gains `@shared/temporal/now`, whose `epochMilliseconds()` reads the runtime's own `Temporal.Now` or else `Date.now()` and imports no polyfill; rp-auth and realtime's browser client read the clock through it, so cire/host, cire/vendor, cire/invites and pulse/web ship no temporal-polyfill and grow by at most 189 B gzip. `verifyTotpCode` takes `at?: Temporal.Instant`. `verifyArcToken` takes a required `expectedIssuer`, always pins `iss` to it, and refuses an empty one. `DeletionRecordBucket.head` and `readSweepStop` answer `uploaded: Pick<Date, "getTime">`, which R2's `Date` still fits; osn-api's and cire-api's replay services take the same type. Tests that fake `Date` fake `Temporal` too, and `house/fake-temporal-with-date` holds everywhere. The E2E suite clock shifts Bun's `Temporal.Now` beside `Date`, and its launcher checks `instant`, `zonedDateTimeISO` and `plainDateTimeISO`.
+- Updated dependencies [76d47c6]
+  - @shared/ui@0.29.2
+  - @osn/auth-ui@7.8.10
+  - @osn/client@5.4.1
+
+## 0.37.8
+
+### Patch Changes
+
+- 48ff5a6: Bump patch and minor dependency versions that have passed the release-age wait: Tailwind 4.3.5, Vite 8.4.2, oxlint 1.96, turbo 2.11.14, OpenTelemetry api 1.10 and semantic conventions 1.45, better-sqlite3 13.2, lucide 1.86, fflate 0.8.4, Cloudflare Workers types, fonts and type packages.
+- Updated dependencies [48ff5a6]
+  - @osn/auth-ui@7.8.9
+  - @shared/toast@0.4.3
+  - @shared/ui@0.29.1
+
+## 0.37.7
+
+### Patch Changes
+
+- 7205ea7: `@shared/ui`'s `DropdownMenu` runs on UI SDK's menu instead of Kobalte's, and keeps both looks, every row kind and `DropdownMenuHandle`. A trigger takes `render` in place of `as`; the menu takes `anchor` (an element, a point or anything with `getBoundingClientRect()`) in place of `getAnchorRect`, and `onOpenChangeComplete`, which runs once a close has finished; `DropdownMenuContent` takes `finalFocus` in place of `onCloseAutoFocus`. `@shared/ui/ui/exit-hold` leaves the exports: UI SDK keeps a closing panel drawn through its exit. A press outside only closes the menu; the page neither locks its scroll nor goes inert, and after a close, focus goes to `finalFocus`, else back to the trigger or what had focus before, unless another control has taken it. Tab is the exception: on a menu with a trigger, focus goes to the trigger and Tab moves on from there. The arrows, Home, End and typeahead pass over disabled rows, and letters no row starts with reach the page. The panel grows from the corner facing its trigger and, where the browser has the Popover API, paints in the top layer, so a dialog does not clip it. A separator is a `div` with `role="separator"`, a label a `span` naming its group, and a link row closes after the link's own click. `@cire/ui`'s message info opens on a right-click at the pointer, loads with the thread, closes when its message is deleted and gives focus back to the message, or once it has gone to the newest message left, else the reply box, else the line standing in for the messages (no messages yet, a failed read, or loading), which hands focus on to a message that arrives; its theme cross-fade drops a press on the page while it runs, ahead of any open menu; and it drops its `@kobalte/core` dependency. Cire's portal menus, musubi's account menu and theme toggle and the lab's stories move to the new props; `cire/vendor` takes UI SDK's layer stylesheet and depends on `@ui-sdk/core`. The token and stylesheet comments describe UI SDK's exit, and the end-to-end suite finds pulse's menu trigger by `aria-haspopup="menu"`.
+- 2349974: `@shared/ui`'s `Tabs` runs on UI SDK's tabs instead of Kobalte's, and no package in the monorepo, `@shared/ui` included, depends on `@kobalte/core`. `Tabs` takes `value`, `defaultValue` and `onValueChange`, in place of `onChange`, and `TabsList` takes `aria-label` or `aria-labelledby`; the parts keep their names and looks. The arrow keys, Home and End move and choose, wrapping at the ends, and a disabled tab takes the focus but is never chosen. A tab points `aria-controls` at its panel only while that panel is on the page. In a forced-colours theme the chosen tab is underlined. A disabled tab is dimmed to half and takes no hover fill, and a tab fades only its colour and background, on the fast motion step. A panel that takes focus from the keyboard shows the browser's focus ring, as a tab does. pulse's guest list names its tab row with the modal's title, and the lab's tab stories name theirs. `cire/host` drops the `global.css` rule that cancelled a padding scroll lock, which only Kobalte's lock needed, and it and `cire/vendor` stop scanning `@shared/ui`'s `tabs.tsx` for classes, since neither draws tabs. Every package's test config drops the `@solid-primitives` inline that Kobalte needed under happy-dom, and the tests and comments that named Kobalte name UI SDK.
+- Updated dependencies [7205ea7]
+- Updated dependencies [2349974]
+  - @shared/ui@0.29.0
+  - @shared/design-tokens@0.12.7
+  - @osn/auth-ui@7.8.8
+
 ## 0.37.6
 
 ### Patch Changes

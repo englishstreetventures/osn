@@ -55,13 +55,21 @@ function holdingSendLimits(ns: CoordinationNamespace) {
   return { ns: wrapped, release };
 }
 
-function harness(options: { holdSendLimits?: boolean } = {}) {
+function harness(
+  options: {
+    holdSendLimits?: boolean;
+    sessionIpPepper?: string;
+    sessionIpPepperPrevious?: string;
+  } = {},
+) {
   const fake = createFakeNamespace();
   const limits = holdingSendLimits(fake.ns);
   const bundle = createDurableCoordination(options.holdSendLimits ? limits.ns : fake.ns, () => {});
   const email = makeLogEmailLive();
   const auth = createAuthService({
     ...base,
+    sessionIpPepper: options.sessionIpPepper,
+    sessionIpPepperPrevious: options.sessionIpPepperPrevious,
     ceremonyStores: bundle.ceremonyStores,
     recoveryLockoutStore: bundle.recoveryLockoutStore,
     recoveryOtpLockoutStore: bundle.recoveryOtpLockoutStore,
@@ -299,6 +307,31 @@ describe("POST /login/recovery/complete", () => {
 
         expect(real.ops).toEqual(RECOVERY_CODE_REFUSED);
         expect(nobody).toEqual(real);
+      }).pipe(Effect.provide(h.layer));
+    },
+  );
+  it.live(
+    "makes the same store calls and 2 D1 statements on every refusal when peppered (including previous pepper)",
+    () => {
+      const h = harness({
+        sessionIpPepper: "p".repeat(32),
+        sessionIpPepperPrevious: "q".repeat(32),
+      });
+      return Effect.gen(function* () {
+        yield* h.auth.registerProfile("seq-rc-pep@example.com", "seqrcpep");
+        yield* h.auth.registerProfile("seq-rc-pep-lock@example.com", "seqrcpeplock");
+        for (let i = 0; i < RECOVERY_LOCKOUT_THRESHOLD; i++) {
+          yield* Effect.result(settle(h.auth.consumeRecoveryCode("seqrcpeplock", "wrong-code")));
+        }
+
+        const wrong = yield* h.record(h.auth.consumeRecoveryCode("seqrcpep", "wrong-code"));
+        const locked = yield* h.record(h.auth.consumeRecoveryCode("seqrcpeplock", "wrong-code"));
+        const nobody = yield* h.record(h.auth.consumeRecoveryCode("seqrcpepgone", "wrong-code"));
+
+        expect(wrong.ops).toEqual(RECOVERY_CODE_REFUSED);
+        expect(codeStatements(wrong.statements)).toHaveLength(2);
+        expect(locked).toEqual(wrong);
+        expect(nobody).toEqual(wrong);
       }).pipe(Effect.provide(h.layer));
     },
   );

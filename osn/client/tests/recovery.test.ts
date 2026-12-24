@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { createRecoveryClient, RecoveryError } from "../src/recovery";
@@ -113,7 +114,7 @@ describe("createRecoveryClient", () => {
 
       expect(result.profile).toEqual(sampleProfile);
       expect(result.session.accessToken).toBe("acc_abc");
-      expect(result.session.expiresAt).toBeGreaterThan(Date.now());
+      expect(result.session.expiresAt).toBeGreaterThan(epochMilliseconds());
 
       expect(calls[0]!.url).toBe("https://osn.example.com/login/recovery/complete");
       expect(calls[0]!.init?.method).toBe("POST");
@@ -243,7 +244,7 @@ describe("createRecoveryClient", () => {
 
       expect(result.profile).toEqual(sampleProfile);
       expect(result.session.accessToken).toBe("acc_abc");
-      expect(result.session.expiresAt).toBeGreaterThan(Date.now());
+      expect(result.session.expiresAt).toBeGreaterThan(epochMilliseconds());
 
       expect(calls[0]!.url).toBe(`https://osn.example.com${path}`);
       expect(calls[0]!.init?.method).toBe("POST");

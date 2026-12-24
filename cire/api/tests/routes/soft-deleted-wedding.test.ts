@@ -25,6 +25,7 @@ import type { StripeClient } from "../../src/services/stripe";
 import type { StripeConnectOAuth } from "../../src/services/stripe-connect-oauth";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, jsonBody } from "../test-helpers";
+import { type BillingBindingCall, fakeBillingBinding } from "../test-helpers/billing-binding";
 import {
   fullWeddingCode,
   fullWeddingKeys,
@@ -55,6 +56,7 @@ const LIMITER_OPTIONS = [
   "claimSessionLimiter",
   "accountLinkLimiter",
   "exportLimiter",
+  "rsvpsReadLimiter",
   "giftExportLimiter",
   "archiveLimiter",
   "inviteLimiter",
@@ -62,7 +64,6 @@ const LIMITER_OPTIONS = [
   "weddingCreateLimiter",
   "remintLimiter",
   "hostLimiter",
-  "guestLinkLimiter",
   "weddingLifecycleLimiter",
   "taskWriteLimiter",
   "handleSearchLimiter",
@@ -82,6 +83,7 @@ const LIMITER_OPTIONS = [
   "plusOneLimiter",
   "registryContributeLimiter",
   "upgradeLimiter",
+  "upgradePollLimiter",
   "unlockCodeLimiter",
   "registryStripeLimiter",
   "stripeOAuthCallbackLimiter",
@@ -102,12 +104,6 @@ const stripe: StripeClient = {
   retrieveAccount: unreached,
   createCheckoutSession: unreached,
   retrieveCheckoutSession: unreached,
-  createPlatformCheckoutSession: unreached,
-  retrievePlatformCheckoutSession: unreached,
-  expirePlatformCheckoutSession: unreached,
-  createPlatformRefund: unreached,
-  findPlatformRefund: unreached,
-  retrievePrice: unreached,
 };
 const stripeConnectOAuth: StripeConnectOAuth = {
   clientId: "ca_net",
@@ -122,6 +118,7 @@ type Fixture = {
   app: ReturnType<typeof createApp>;
   cookie: string;
   zapCalls: string[];
+  billingCalls: BillingBindingCall[];
 };
 
 async function fixture(deleted: boolean): Promise<Fixture> {
@@ -129,7 +126,7 @@ async function fixture(deleted: boolean): Promise<Fixture> {
   for (const statement of fullWeddingStatements(WID)) db.run(statement);
   const now = new Date();
   db.update(directoryVendors)
-    .set({ ownerOrgId: ORG })
+    .set({ ownerOrgId: ORG, claimedByProfileId: VENDOR_PROFILE })
     .where(eq(directoryVendors.id, LISTING))
     .run();
   db.update(vendorEnquiries)
@@ -152,6 +149,7 @@ async function fixture(deleted: boolean): Promise<Fixture> {
       return { messages: [] };
     },
   };
+  const billing = fakeBillingBinding();
   const assets = createAssetsStub();
   for (const key of fullWeddingKeys(WID).assets) {
     await assets.put(key, new Uint8Array([137, 80, 78, 71]), {
@@ -166,7 +164,8 @@ async function fixture(deleted: boolean): Promise<Fixture> {
     stripe,
     stripeConnectOAuth,
     stripeWebhookSecret: "whsec_net",
-    stripePlatformWebhookSecret: "whsec_net_platform",
+    billingBinding: billing.binding,
+    weddingUpgradesEnabled: true,
     assets,
     enquiryZapClient: zap,
     orgMembership: async (orgId, profileId) =>
@@ -181,7 +180,7 @@ async function fixture(deleted: boolean): Promise<Fixture> {
     body: JSON.stringify({ publicId: CODE }),
   });
   expect(claimed.status).toBe(200);
-  const cookie = `cire_session=${parseSessionToken(claimed.headers.get("Set-Cookie"))}`;
+  const cookie = `cire_session=${parseSessionToken(claimed.headers.get("Set-Cookie"), false)}`;
 
   if (deleted) {
     db.update(weddings)
@@ -189,7 +188,7 @@ async function fixture(deleted: boolean): Promise<Fixture> {
       .where(eq(weddings.id, WID))
       .run();
   }
-  return { db, app, cookie, zapCalls };
+  return { db, app, cookie, zapCalls, billingCalls: billing.calls };
 }
 
 function snapshot(f: Fixture): string {
@@ -201,6 +200,7 @@ function snapshot(f: Fixture): string {
     gifts: db.select().from(registryContributions).all(),
     enquiries: db.select().from(vendorEnquiries).all(),
     zap: f.zapCalls,
+    billing: f.billingCalls,
   });
 }
 
@@ -409,7 +409,7 @@ const REQUESTS: Record<string, Row> = {
     request: (f) =>
       send(f, "POST", `/api/vendor/enquiries/${ENQUIRY}/quote`, {
         as: VENDOR_PROFILE,
-        body: { amountMinor: 120_000 },
+        body: { amountMinor: 120_000, currency: "AUD" },
       }),
     live: status(201),
     deleted: status(404),
@@ -453,12 +453,12 @@ const NOT_WEDDING_SCOPED: Record<string, string> = {
   "GET /api/vendor/orgs": "a vendor's own orgs",
   "GET /api/vendor/orgs/:orgId/listing": "a vendor org's own listing",
   "PUT /api/vendor/orgs/:orgId/listing": "a vendor org's own listing",
+  "GET /api/vendor/orgs/:orgId/availability": "a vendor org's own calendar",
+  "PATCH /api/vendor/orgs/:orgId/availability": "a vendor org's own calendar",
   "POST /api/stripe/webhook":
     "money settles into a soft-deleted wedding by decision; tests/routes/stripe-webhook.test.ts",
   "GET /api/organiser/stripe/oauth/callback":
     "Stripe's redirect, which names a wedding only through a state its start minted, and refuses a deleted one before the exchange; tests/routes/registry-stripe-oauth.test.ts",
-  "POST /api/stripe/platform-webhook":
-    "an upgrade paid for a soft-deleted wedding is refunded, never granted, by decision; tests/routes/stripe-platform-webhook.test.ts",
   "GET /api/organiser/weddings":
     "the caller's own list; its live/deleted split is tests/services/weddings.test.ts",
   "POST /api/organiser/weddings": "creates a new wedding",
@@ -524,6 +524,13 @@ describe("a soft-deleted wedding, across every mounted route", () => {
         route.path !== `${ORGANISER_PREFIX}/restore`,
     );
     expect(organiserRoutes.length).toBeGreaterThan(90);
+    expect(organiserRoutes.map((route) => `${route.method} ${route.path}`)).toEqual(
+      expect.arrayContaining([
+        `GET ${ORGANISER_PREFIX}/upgrade/catalogue`,
+        `POST ${ORGANISER_PREFIX}/upgrade/session`,
+        `GET ${ORGANISER_PREFIX}/upgrade/purchases/:purchaseId`,
+      ]),
+    );
     const wrong: string[] = [];
     for (const route of organiserRoutes) {
       const path = route.path.replace(":weddingId", WID).replace(/:[^/]+/g, "x");
@@ -537,6 +544,7 @@ describe("a soft-deleted wedding, across every mounted route", () => {
       }
     }
     expect(wrong).toEqual([]);
+    expect(f.billingCalls).toEqual([]);
   });
 
   it("lets the owner through the organiser routes while the wedding is live", async () => {

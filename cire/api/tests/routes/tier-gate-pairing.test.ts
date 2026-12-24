@@ -241,14 +241,14 @@ describe("weddingTier mounts in cire/api/src", () => {
       scans.filter((scan) => scan.pairs > 0).map((scan) => [scan.path, scan.pairs]),
     );
     expect(inventory).toEqual({
-      "routes/budget.ts": 3,
+      "routes/budget.ts": 4,
       "routes/organiser-enquiries.ts": 3,
       "routes/registry-stripe-oauth.ts": 1,
       "routes/registry-stripe.ts": 1,
       "routes/registry.ts": 6,
       "routes/rsvp-questions.ts": 1,
-      "routes/run-sheet.ts": 1,
-      "routes/seating.ts": 3,
+      "routes/run-sheet.ts": 2,
+      "routes/seating.ts": 4,
       "routes/tasks.ts": 2,
       "routes/vendor-directory.ts": 2,
       "routes/vendors.ts": 2,

@@ -4,7 +4,7 @@ import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { EventCard } from "../../src/components/EventCard";
 import { applyPaletteToRoot } from "../../src/components/invite-theme";
 import type { EventSummary } from "../../src/components/types";

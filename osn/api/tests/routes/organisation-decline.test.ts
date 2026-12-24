@@ -6,6 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { Effect, type Layer } from "effect";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { fromEpochSeconds, now, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import {
   createDefaultOrgRateLimiters,
@@ -53,7 +54,7 @@ async function seed(limiter: RateLimiterBackend = allow, members = true) {
   const inherit = () =>
     db
       .update(organisations)
-      .set({ ownerInheritedAt: Math.floor(Date.now() / 1_000) })
+      .set({ ownerInheritedAt: toEpochSeconds(now()) })
       .where(eq(organisations.id, acme.id));
   await inherit();
   const tokenOf = async (profile: typeof alice) =>
@@ -241,7 +242,7 @@ describe("GET /organisations/:handle/decline-ownership", () => {
     const res = await h.standing("acme", await h.tokenOf(h.alice));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      declineUntil: new Date((inherited! + 30 * 24 * 60 * 60) * 1_000).toISOString(),
+      declineUntil: toDbDate(fromEpochSeconds(inherited! + 30 * 24 * 60 * 60)).toISOString(),
     });
     expect(await h.ownerOf()).toBe(h.alice.id);
     expect(await h.membership(h.alice.id)).toBe("admin");
@@ -282,7 +283,7 @@ describe("GET /organisations/:handle/decline-ownership", () => {
     const h = await seed();
     await h.db
       .update(organisations)
-      .set({ ownerInheritedAt: Math.floor(Date.now() / 1_000) - 30 * 24 * 60 * 60 - 1 })
+      .set({ ownerInheritedAt: toEpochSeconds(now()) - 30 * 24 * 60 * 60 - 1 })
       .where(eq(organisations.id, h.acme.id));
     const res = await h.standing("acme", await h.tokenOf(h.alice));
     expect(res.status).toBe(409);

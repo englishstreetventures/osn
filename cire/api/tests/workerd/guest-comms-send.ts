@@ -1,4 +1,4 @@
-import { emailConfirmations, families, guests, weddings } from "@cire/db";
+import { emailSuppressions, families, guests, weddings } from "@cire/db";
 import type { D1Database } from "@cloudflare/workers-types";
 import { insertManyViaJsonEach } from "@shared/db-utils";
 import {
@@ -9,7 +9,7 @@ import {
 
 import { createD1Db } from "../../src/db";
 import { DDL } from "../../src/db/setup";
-import { hashGuestEmail } from "../../src/services/email-suppression";
+import { hashGuestEmail, mailboxKey } from "../../src/services/email-suppression";
 import { ddlStatements } from "../test-helpers/ddl-statements";
 import type { SendReport } from "./fixtures/guest-comms-send.worker";
 
@@ -62,7 +62,7 @@ async function bundle(): Promise<{ script: string; date: string; flags: string[]
  * flags, over Miniflare's D1 and the real Resend transport. Its requests to
  * Resend are answered here, each address accepted, and kept in `posted`. `seed`
  * makes a wedding of `seats` guests, two to a household, each with an address
- * no other wedding has, and `send` mails all of it. With `inspect`, the Worker takes a
+ * no other wedding has, unsubscribed unless `mailed`, and `send` mails all of it. With `inspect`, the Worker takes a
  * debugger.
  */
 export async function bootGuestCommsSend(options: { readonly inspect?: boolean } = {}) {
@@ -85,7 +85,7 @@ export async function bootGuestCommsSend(options: { readonly inspect?: boolean }
   for (const statement of ddlStatements(DDL)) await d1.prepare(statement).run();
   const db = createD1Db(d1);
 
-  async function seed(weddingId: string, seats: number, confirmed: boolean): Promise<void> {
+  async function seed(weddingId: string, seats: number, mailed: boolean): Promise<void> {
     const now = new Date();
     const stamps = { createdAt: now, updatedAt: now };
     await db
@@ -113,6 +113,7 @@ export async function bootGuestCommsSend(options: { readonly inspect?: boolean }
           email,
           emailHash: await hashGuestEmail(weddingId, email),
           emailSource: "organiser_attested" as const,
+          emailConsentAt: now,
           ...stamps,
         };
       }),
@@ -120,11 +121,17 @@ export async function bootGuestCommsSend(options: { readonly inspect?: boolean }
     for (let i = 0; i < rows.length; i += 250) {
       const some = rows.slice(i, i + 250);
       await db.run(insertManyViaJsonEach(guests, some));
-      if (!confirmed) continue;
+      if (mailed) continue;
       await db.run(
         insertManyViaJsonEach(
-          emailConfirmations,
-          some.map((row) => ({ weddingId, emailHash: row.emailHash, confirmedAt: now })),
+          emailSuppressions,
+          some.map((row) => ({
+            id: `sup_${row.id}`,
+            weddingId,
+            emailHash: mailboxKey(row.emailHash),
+            reason: "unsubscribed" as const,
+            createdAt: new Date(now.getTime() - 60_000),
+          })),
         ),
       );
     }

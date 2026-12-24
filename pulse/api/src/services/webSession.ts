@@ -17,7 +17,7 @@ class WebSessionInvalid extends Data.TaggedError("WebSessionInvalid")<{
   reason: "missing" | "expired";
 }> {}
 
-class WebSessionWriteError extends Data.TaggedError("WebSessionWriteError")<{
+export class WebSessionWriteError extends Data.TaggedError("WebSessionWriteError")<{
   op: "insert" | "delete" | "deleteAllForProfile" | "sweep" | "refreshProfile";
   reason: string;
 }> {}

@@ -47,12 +47,16 @@ export function RsvpModal(props: {
           ×
         </ModalClose>
       </ModalHeader>
-      <GuestList event={props.event} currentProfileId={props.currentProfileId} />
+      <GuestList
+        event={props.event}
+        currentProfileId={props.currentProfileId}
+        labelledBy={titleId}
+      />
     </Modal>
   );
 }
 
-function GuestList(props: { event: Event; currentProfileId?: string | null }) {
+function GuestList(props: { event: Event; currentProfileId?: string | null; labelledBy: string }) {
   const [tab, setTab] = createSignal<Tab>("going");
   const source = createMemo(() => ({
     eventId: props.event.id,
@@ -81,8 +85,8 @@ function GuestList(props: { event: Event; currentProfileId?: string | null }) {
   return (
     <>
       <div class="border-border overflow-x-auto border-b p-2">
-        <Tabs value={tab()} onChange={(v) => setTab(v as Tab)}>
-          <TabsList>
+        <Tabs value={tab()} onValueChange={(v) => setTab(v as Tab)}>
+          <TabsList aria-labelledby={props.labelledBy}>
             <For each={tabs.filter((t) => t.show())}>
               {(t) => (
                 <TabsTrigger value={t.id} size="sm">

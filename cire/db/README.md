@@ -93,16 +93,16 @@ long-lived chain's migrations; `cire/api/tests/db/ddl-lockstep.test.ts` replays
 all three and fails if a single table, index or trigger differs. D1 bills a
 from-zero build per schema statement, even against empty tables. The original
 chain spends 351 of them, most on SQLite rebuilding whole tables for `ALTER
-TABLE ... DROP COLUMN`, and the long-lived chain 200; the baseline spends 150,
+TABLE ... DROP COLUMN`, and the long-lived chain 248; the baseline spends 182,
 one `CREATE` per table, index and trigger. `scripts/guard-d1-migration-cost.ts`
 prices the live chain against the free tier's 100,000 rows written a day.
 
-*Measured 2026-11-19 — `bun run scripts/guard-d1-migration-cost.ts --all` for
+*Measured 2026-12-18 — `bun run scripts/guard-d1-migration-cost.ts --all` for
 the baseline; each archive through the same script's `measureChain`.*
 
 **Only a new database runs it**: a local one, or an investigation stage's.
 Dev and production recorded the long-lived chain's own `0001_initial.sql`, the
-baseline before this one, by name and hash, so the cire stack hands them the
+October 2026 baseline, by name and hash, so the cire stack hands them the
 long-lived chain instead (below).
 
 **Do not rename it.** Wrangler skips any file already named in a local
@@ -133,7 +133,8 @@ the target's ledger before anything is applied:
 The archived migrations are both archives' names, in Wrangler's order. A chain
 starts at one of the names in `CHAIN_STARTS` in `scripts/cire-db-migrate.ts`:
 `0002`, where the original chain began, `0058`, the first migration after the
-first baseline, and `0082`, the first after the second. The ledger read gives
+first baseline, `0082`, the first after the second, and
+`20261119132712_registry_retired_accounts.sql`, the first after the third. The ledger read gives
 up after two minutes, so a stalled call fails instead of hanging.
 
 A bare `wrangler d1 migrations apply` makes no such check. A refused local
@@ -163,7 +164,7 @@ refuses one that does not).
 ### Squashing the chain
 
 When `scripts/guard-d1-migration-cost.ts --all` nears its line, squash the
-chain rather than raise the line. A squash changes nothing dev or production are
+chain before raising the line. A squash changes nothing dev or production are
 handed: the files it moves go into `migrations-archive/long-lived/` under the
 names and with the bytes their ledgers recorded, and the stack hands both
 databases that chain, so Alchemy finds every recorded name with its recorded
@@ -191,8 +192,10 @@ the long-lived chain, and the next release applies it as it would have.
    directory as the baseline alone, so a migration added after it never
    breaks them.
 6. Read the new cost from the guard. The line in
-   `scripts/d1-migration-cost-budgets.txt` is the owner's to set, and only ever
-   moves down at a squash; update the figures in `migrations-archive/README.md`,
+   `scripts/d1-migration-cost-budgets.txt` is the owner's to set. A squash
+   cannot go below the schema's own object count (one write per table, index
+   and trigger), so when the new baseline leaves less headroom than the next
+   migration needs, ask the owner whether to raise it. Update the figures in `migrations-archive/README.md`,
    this file, `wiki/conventions/bundle-size-guards.md` and
    `wiki/shared/free-tier-limits.md`.
 7. The pull request needs the `migrations:rewrite` label, or the migration
@@ -208,7 +211,7 @@ What a squash costs elsewhere:
 - **A local database that lags the long-lived chain** is refused by `db:push`;
   rebuild it with `db:reset`.
 - **Rebuilding `cire-db-dev` from nothing** replays the whole long-lived chain
-  (200 schema writes now, more after each squash), which the cost guard does not
+  (248 schema writes now, more after each squash), which the cost guard does not
   price. No job does that.
 
 ### How a migration is made

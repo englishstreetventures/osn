@@ -261,6 +261,7 @@ export function musubiProductionApis(input: {
         flags: [
           "nodejs_compat",
           "nodejs_compat_populate_process_env",
+          "temporal",
           "legacy_module_registry",
           "enable_weak_ref",
         ],
@@ -425,6 +426,7 @@ export function musubiDeclaration(input: {
         flags: [
           "nodejs_compat",
           "nodejs_compat_populate_process_env",
+          "temporal",
           "legacy_module_registry",
           "enable_weak_ref",
         ],

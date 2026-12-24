@@ -11,6 +11,7 @@ import {
   ReturnUrlRefused,
   UnknownProduct,
 } from "@shared/billing";
+import { Temporal } from "@shared/temporal";
 import { Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -24,6 +25,7 @@ import {
   completePurchase,
   forget,
   portal,
+  products,
   purchase,
   purchaseStatus,
   refundPurchase,
@@ -81,12 +83,12 @@ describe("check", () => {
 describe("status", () => {
   it("answers the organisation's subscriptions and what they open", async () => {
     const { db, deps } = await harness();
-    const now = Date.now();
+    const now = Temporal.Now.instant();
     await db.insert(billingCustomers).values({
       id: "bcus_status",
       customerRef: REF,
       providerCustomerId: "cus_status",
-      createdAt: new Date(now - DAY_MS),
+      createdAt: now.subtract({ milliseconds: DAY_MS }),
     });
     await db.insert(billingSubscriptions).values({
       providerSubscriptionId: "sub_status",
@@ -96,9 +98,9 @@ describe("status", () => {
       interval: "month",
       status: "active",
       currency: "AUD",
-      currentPeriodStart: new Date(now - DAY_MS),
-      currentPeriodEnd: new Date(now + 29 * DAY_MS),
-      fetchStartedAt: new Date(now - DAY_MS),
+      currentPeriodStart: now.subtract({ milliseconds: DAY_MS }),
+      currentPeriodEnd: now.add({ milliseconds: 29 * DAY_MS }),
+      fetchStartedAt: now.subtract({ milliseconds: DAY_MS }),
     });
     expect(await status(deps, REF)).toMatchObject({
       ok: true,
@@ -297,7 +299,7 @@ const seedPurchase = (
   db: Awaited<ReturnType<typeof harness>>["db"],
   row: { readonly consumer: string; readonly reference: string; readonly status?: "open" | "paid" },
 ) => {
-  const now = Date.now();
+  const now = Temporal.Now.instant();
   return db.insert(billingPurchases).values({
     id: `bpur_${row.consumer}_${row.reference}`,
     consumer: row.consumer,
@@ -308,9 +310,9 @@ const seedPurchase = (
     returnHash: "0000000000000000",
     automaticTax: true,
     status: row.status ?? "paid",
-    expiresAt: new Date(now + DAY_MS),
-    statusChangedAt: new Date(now),
-    createdAt: new Date(now),
+    expiresAt: now.add({ milliseconds: DAY_MS }),
+    statusChangedAt: now,
+    createdAt: now,
   });
 };
 
@@ -383,14 +385,66 @@ describe("purchase", () => {
   });
 });
 
+describe("products", () => {
+  it("answers each product the consumer buys with the amount Stripe holds", async () => {
+    const { deps } = await harness({ selling: true });
+    expect(await products(deps)).toEqual({
+      ok: true,
+      products: [
+        {
+          productId: "wedding_gold",
+          name: "Gold",
+          currency: "AUD",
+          unitAmount: 7900,
+          available: true,
+        },
+        {
+          productId: "wedding_crimson",
+          name: "Crimson",
+          currency: "AUD",
+          unitAmount: 14_900,
+          available: true,
+        },
+      ],
+    });
+  });
+
+  it("refuses while BILLING_PURCHASE_ENABLED is off, before Stripe is called", async () => {
+    const { deps, stripe } = await harness({ selling: true, purchaseEnabled: false });
+    expect(await products(deps)).toEqual({ ok: false, error: "purchase_disabled" });
+    expect(stripe.calls).toEqual([]);
+  });
+
+  it("answers unavailable when Stripe is down", async () => {
+    const { deps, stripe } = await harness({ selling: true });
+    stripe.setIntercept(() => new Response("upstream down", { status: 503 }));
+    expect(await products(deps)).toEqual({ ok: false, error: "unavailable" });
+  });
+});
+
+describe("the Checkout session a purchase answers", () => {
+  it("is the one Stripe opened, on the first call and on a retry", async () => {
+    const { db, deps } = await harness({ selling: true });
+    const started = await purchase(deps, purchaseInput());
+    const again = await purchase(deps, purchaseInput());
+    const [row] = await db.select().from(billingPurchases);
+    expect(row?.providerSessionId).toEqual(expect.stringMatching(/^cs_/));
+    expect([started, again]).toMatchObject([
+      { ok: true, sessionId: row?.providerSessionId, reused: false },
+      { ok: true, sessionId: row?.providerSessionId, reused: true },
+    ]);
+  });
+});
+
 describe("T12: the purchase answers", () => {
   it("carry their dates as epoch milliseconds, which survive a structured clone unchanged", async () => {
-    const { deps } = await harness({ selling: true });
+    const { db, deps } = await harness({ selling: true });
     const started = await purchase(deps, purchaseInput());
     const viewed = await purchaseStatus(deps, { reference: "upg_1" });
+    const [row] = await db.select().from(billingPurchases);
     for (const answer of [started, viewed]) {
       if (!answer.ok) throw new Error(`refused: ${answer.error}`);
-      expect(typeof answer.expiresAt).toBe("number");
+      expect(answer.expiresAt).toBe(row!.expiresAt.epochMilliseconds);
       expect(structuredClone(answer)).toEqual(answer);
     }
     expect(viewed).toEqual({
@@ -452,6 +506,7 @@ describe("the calls that settle a purchase", () => {
 
 describe("T3: every purchase call on a Worker that sells nothing", () => {
   it.each([
+    ["products", (deps: ServiceDepsOf) => products(deps)],
     ["purchase", (deps: ServiceDepsOf) => purchase(deps, purchaseInput())],
     ["purchaseStatus", (deps: ServiceDepsOf) => purchaseStatus(deps, { reference: "upg_1" })],
     ["completePurchase", (deps: ServiceDepsOf) => completePurchase(deps, { reference: "upg_1" })],
@@ -673,6 +728,7 @@ describe("T10: each refusal a purchase call can answer", () => {
       const { deps } = await harness({ selling: true });
       const { entries, run } = logged();
       const purchases = {
+        products: failing(error),
         purchase: failing(error),
         purchaseStatus: failing(error),
         completePurchase: failing(error),

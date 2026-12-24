@@ -1,4 +1,5 @@
 import { AuthContext } from "@osn/client/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -56,7 +57,7 @@ const restricted = (ms = 600_000) => ({
   session: {
     accessToken: "acc_recovery",
     idToken: null,
-    expiresAt: Date.now() + ms,
+    expiresAt: epochMilliseconds() + ms,
     scopes: [],
   },
   profile: {
@@ -314,7 +315,7 @@ describe("the emailed link's wait", () => {
       requestId: "recovery_000000000001",
       claimSecret: "c".repeat(64),
       pairingCode: "47",
-      expiresAt: Math.floor(Date.now() / 1000) + 600,
+      expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
     });
     mount();
     const dialog = await openRecovery();
@@ -337,7 +338,7 @@ describe("a held recovery session", () => {
       session: {
         accessToken: "acc_renewed",
         idToken: null,
-        expiresAt: Date.now() + 600_000,
+        expiresAt: epochMilliseconds() + 600_000,
         scopes: [],
       },
     });
@@ -572,7 +573,12 @@ describe("Turnstile on recovery-code and authenticator steps", () => {
         Object.assign(new Error("ts"), { status: 400, code: "turnstile_failed" }),
       )
       .mockResolvedValueOnce({
-        session: { accessToken: "acc", idToken: null, expiresAt: Date.now() + 300_000, scopes: [] },
+        session: {
+          accessToken: "acc",
+          idToken: null,
+          expiresAt: epochMilliseconds() + 300_000,
+          scopes: [],
+        },
         profile: {
           id: "usr_1",
           handle: "ada",
@@ -732,7 +738,7 @@ describe("each screen", () => {
         requestId: "recovery_000000000001",
         claimSecret: "c".repeat(64),
         pairingCode: "47",
-        expiresAt: Math.floor(Date.now() / 1000) + 600,
+        expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
       });
       const { setOpen } = mount();
 

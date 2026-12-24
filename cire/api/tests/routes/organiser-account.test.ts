@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { createHash } from "node:crypto";
 
 import {
@@ -33,6 +33,7 @@ import {
   MAX_LOWER_SEATS_PER_CALL,
   MAX_OWNED_WEDDINGS_PER_CALL,
 } from "../../src/services/account-erasure";
+import { accountRemovalService } from "../../src/services/account-removal";
 import type { OsnRemovalBridge } from "../../src/services/osn-bridge";
 import {
   appRequest,
@@ -44,6 +45,7 @@ import {
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { fullWeddingStatements } from "../test-helpers/full-wedding";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -184,7 +186,8 @@ async function setup(
     },
     ...appOverrides,
   });
-  return { db, app, sessions, log, mail, signalled };
+  const secure = (overrides.webOrigin ?? "").startsWith("https://");
+  return { db, app, sessions, log, mail, signalled, secure };
 }
 
 type Setup = Awaited<ReturnType<typeof setup>>;
@@ -195,8 +198,9 @@ const call = (
   path: string,
   opts: { session?: string | null; removal?: string | null; body?: unknown; origin?: string } = {},
 ) => {
+  const sessionName = h.secure ? "__Host-cire_org_session" : "cire_org_session";
   const cookies = [
-    opts.session === null ? null : `cire_org_session=${opts.session ?? h.sessions.person}`,
+    opts.session === null ? null : `${sessionName}=${opts.session ?? h.sessions.person}`,
     opts.removal ? opts.removal : null,
   ].filter((c): c is string => c !== null);
   const headers: Record<string, string> = {};
@@ -411,6 +415,44 @@ describe("a host's removal of their Cire data: refusals", () => {
     untouched(h.db);
   });
 
+  it("C5b: the refusal for an unanswered wedding is counted, and reads the sole-owned weddings once", async () => {
+    const h = await setup();
+    const cookie = await confirmation(h);
+    const counted = () =>
+      counterValue(CIRE_METRICS.accountRemovalRequests, { result: "open_actions" });
+    const before = await counted();
+    const statements = recordStatements(h.db);
+    const res = await remove(h, cookie, {});
+    expect(res.status).toBe(409);
+    expect(((await jsonBody(res)) as { error: string }).error).toBe("open_actions");
+    expect(await counted()).toBe(before + 1);
+    const reads = statements.filter((s) => /^select .* from "wedding_hosts"/i.test(s.sql));
+    expect(reads).toHaveLength(3);
+    untouched(h.db);
+  });
+
+  it("C5c: the removal reads the payout holds and the sole-owned weddings together", async () => {
+    const h = await setup();
+    const cookie = await confirmation(h);
+    const soleRead = Promise.withResolvers<"together">();
+    beforeStatement(h.db, /^select .* from "wedding_hosts"/i, () => soleRead.resolve("together"));
+    const order: string[] = [];
+    const holds = spyOn(accountRemovalService, "payoutHolds").mockImplementation(() =>
+      Effect.promise(async () => {
+        const apart = new Promise<"apart">((resolve) => setTimeout(() => resolve("apart"), 500));
+        order.push(await Promise.race([soleRead.promise, apart]));
+        return [];
+      }),
+    );
+    try {
+      expect((await remove(h, cookie, {})).status).toBe(409);
+    } finally {
+      holds.mockRestore();
+    }
+    expect(order).toEqual(["together"]);
+    untouched(h.db);
+  });
+
   it("C14: the routes share one per-person limit, and a refused call asks osn-api nothing", async () => {
     const h = await setup({
       accountRemovalLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
@@ -453,8 +495,8 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
         weddingId,
         stripeAccountId: `acct_${weddingId}`,
         stripeConnectedByOsnProfileId: profile,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }
@@ -559,6 +601,7 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
       unsettledWeddings: [],
       cleanUp: "not_run",
       finished: false,
+      doneAt: expect.any(Number),
     });
     expect(sessionsOf(h.db, P)).toBe(1);
     expect(sessionsOf(h.db, O)).toBe(1);
@@ -587,6 +630,7 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
       unsettledWeddings: [],
       cleanUp: "not_run",
       finished: false,
+      doneAt: expect.any(Number),
     });
 
     const noneStore = memoryDeletionRecordStore();
@@ -706,6 +750,7 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
       unsettledWeddings: [],
       cleanUp: "done",
       finished: true,
+      doneAt: expect.any(Number),
     });
   });
 
@@ -1067,9 +1112,16 @@ describe("a host's removal of their Cire data: the preview and the confirmation"
     ]) {
       expect(cleared).toMatch(attribute);
     }
-    const session = removed.headers.getSetCookie().find((c) => c.startsWith("cire_org_session=;"));
-    expect(session).toMatch(/; Secure/);
-    expect(session).toMatch(/Max-Age=0/);
+    const hostSession = removed.headers
+      .getSetCookie()
+      .find((c) => c.startsWith("__Host-cire_org_session=;"));
+    expect(hostSession).toMatch(/; Secure/);
+    expect(hostSession).toMatch(/Max-Age=0/);
+    const legacySession = removed.headers
+      .getSetCookie()
+      .find((c) => c.startsWith("cire_org_session=;"));
+    expect(legacySession).toMatch(/; Secure/);
+    expect(legacySession).toMatch(/Max-Age=0/);
   });
 
   it("C11: the confirmation keeps its secret in an HttpOnly cookie and sends osn-api only its hash, and the portal's own return address", async () => {
@@ -1122,6 +1174,7 @@ describe("a host's removal of their Cire data: the deletion record", () => {
         unsettledWeddings: [],
         cleanUp: "done",
         finished: true,
+        doneAt: expect.any(Number),
       },
     });
     expect(JSON.stringify(store.records())).not.toContain(O);
@@ -1156,6 +1209,7 @@ describe("a host's removal of their Cire data: the deletion record", () => {
       unsettledWeddings: [],
       cleanUp: "unsettled",
       finished: false,
+      doneAt: expect.any(Number),
     });
   });
 
@@ -1182,6 +1236,7 @@ describe("a host's removal of their Cire data: the deletion record", () => {
       unsettledWeddings: [],
       cleanUp: "done",
       finished: false,
+      doneAt: expect.any(Number),
     });
   });
 
@@ -1500,7 +1555,7 @@ describe("a guest's removal of their Cire data: what it removes", () => {
       status: 200,
       body: { removedLinks: 4, clearedReplies: 4 },
     });
-    expect(res.headers.get("set-cookie")).toMatch(/^cire_removal=;.*Max-Age=0/);
+    expect(res.headers.get("set-cookie")).toBeNull();
     expect(await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "done" })).toBe(
       before + 1,
     );
@@ -1549,6 +1604,29 @@ describe("a guest's removal of their Cire data: what it removes", () => {
     expect(replies(h.db)["gst_o"]?.viaLink).toBe(true);
   });
 
+  it("a store that breaks as the finish time is written leaves the answer done, and the failure is logged and names no one", async () => {
+    const h = await guestSetup({
+      deletionRecords: {
+        ...memoryDeletionRecordStore(),
+        rewrite: () => Effect.die(new Error(`broken for ${ACCOUNT}`)),
+      },
+    });
+    const removal = await confirmation(h);
+    let res: Response | undefined;
+    const logs = await captureLogs(async () => {
+      res = await removeGuestLinks(h, removal);
+    });
+
+    expect({ status: res!.status, body: await jsonBody(res!) }).toEqual({
+      status: 200,
+      body: { removedLinks: 4, clearedReplies: 4 },
+    });
+    expect(logs).toMatch(
+      /ERROR[^\n]*deletion record settle failed\s*\{"kind":"guest_links_removed"\}/,
+    );
+    expect(logs).not.toContain(ACCOUNT);
+  });
+
   it("F42: links another request removes between the count and the batch leave no record, and the answer is none", async () => {
     const store = memoryDeletionRecordStore();
     const h = await guestSetup({ deletionRecords: store });
@@ -1568,7 +1646,7 @@ describe("a guest's removal of their Cire data: what it removes", () => {
       status: 200,
       body: { removedLinks: 0, clearedReplies: 0 },
     });
-    expect(res.headers.get("set-cookie")).toMatch(/^cire_removal=;.*Max-Age=0/);
+    expect(res.headers.get("set-cookie")).toBeNull();
     expect(await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "none" })).toBe(
       none + 1,
     );
@@ -1800,7 +1878,7 @@ describe("a guest's removal of their Cire data: the routes' shared refusals", ()
     );
   });
 
-  it("F38: on an https tier the guest removal clears __Host-cire_removal", async () => {
+  it("F38: on an https tier guest removal keeps __Host-cire_removal armed so host removal can follow in the same 5-minute window", async () => {
     const origin = "https://cireweddings.test";
     const h = await guestSetup({ webOrigin: origin });
     const begun = await call(h, "POST", "/account/removal/confirmation", { origin });
@@ -1813,6 +1891,16 @@ describe("a guest's removal of their Cire data: the routes' shared refusals", ()
       origin,
     });
     expect(res.status).toBe(200);
-    expect(res.headers.get("set-cookie")).toMatch(/^__Host-cire_removal=;.*Max-Age=0/);
+    expect(res.headers.get("set-cookie")).toBeNull();
+
+    const hostRes = await call(h, "DELETE", "/account", {
+      removal: cookie,
+      body: { code: CODE, deleteEverything: true },
+      origin,
+    });
+    expect(hostRes.status).toBe(200);
+    expect(hostRes.headers.getSetCookie()).toContainEqual(
+      expect.stringMatching(/^__Host-cire_removal=;.*Max-Age=0/),
+    );
   });
 });

@@ -13,6 +13,11 @@ export async function picture(element: Element, scale: 1 | 2, pad = 4): Promise<
     scale,
     pad,
   });
+  return decoded(png, scale);
+}
+
+/** A PNG, as base64, as the pixels a canvas reads back from it. */
+export async function decoded(png: string, scale: number): Promise<Picture> {
   const image = new Image();
   image.src = `data:image/png;base64,${png}`;
   await image.decode();

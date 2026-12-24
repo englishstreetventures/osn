@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { beforeAll, vi } from "vitest";
 
+import { now, toEpochSeconds } from "../../src/lib/clock";
 import { createDurableJtiStore } from "../../src/lib/coordination/durable";
 import * as metrics from "../../src/metrics";
 import { createAuthService } from "../../src/services/auth";
@@ -178,7 +179,7 @@ describe("step-up by emailed link", () => {
       const profile = yield* registered("su-expiry@example.com", "suexpiry");
       const { familyId } = yield* mintingSession(profile.accountId);
       const { SignJWT } = yield* Effect.tryPromise(() => import("jose"));
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       const expired = yield* Effect.tryPromise(() =>
         new SignJWT({
           sub: profile.accountId,
@@ -219,7 +220,7 @@ describe("a used step-up token stays used for as long as it verifies", () => {
     it.effect(`${name}: presented again just inside the tolerance past exp, it is refused`, () => {
       const svc = createAuthService({ ...config, ...guard() });
       return Effect.gen(function* () {
-        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
         const profile = yield* svc.registerProfile(
           `su-late-${name.length}@example.com`,
           `sulate${name.length}`,
@@ -338,7 +339,7 @@ describe("verifyStepUpForExternalPurpose", () => {
   const HELD_PASSKEY = {
     id: "pk_aaaaaaaaaaaa",
     provenance: "webauthn",
-    createdAt: Math.floor(Date.now() / 1000) - 30 * 24 * 60 * 60,
+    createdAt: toEpochSeconds(now()) - 30 * 24 * 60 * 60,
   } as const;
 
   it.effect("returns the verified accountId for a matching purpose", () => {
@@ -397,7 +398,7 @@ describe("a step-up token is bound to the session family that minted it", () => 
     return { svc, claimed };
   };
 
-  const nowSec = () => Math.floor(Date.now() / 1000);
+  const nowSec = () => toEpochSeconds(now());
 
   const insertSession = (
     accountId: string,

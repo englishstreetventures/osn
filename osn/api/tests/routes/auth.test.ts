@@ -8,6 +8,7 @@ import { Effect, Layer } from "effect";
 import { SignJWT } from "jose";
 import { describe, it, expect, beforeEach, beforeAll } from "vitest";
 
+import { now, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import {
   createAuthRoutes as createAuthRoutesRaw,
   createDefaultAuthRateLimiters,
@@ -170,7 +171,7 @@ describe("auth routes", () => {
     it("rejects an under-13 birthdate with 422 and a generic message", async () => {
       const capture = buildEmailCapture(layer);
       const gatedApp = createAuthRoutes(config, capture.layer);
-      const twelveYearsAgo = new Date();
+      const twelveYearsAgo = toDbDate(now());
       twelveYearsAgo.setUTCFullYear(twelveYearsAgo.getUTCFullYear() - 12);
       const res = await settledHandle(
         gatedApp,
@@ -655,7 +656,7 @@ describe("auth routes", () => {
               credentialId,
               publicKey: "AAAA",
               counter: 0,
-              createdAt: new Date(),
+              createdAt: toDbDate(now()),
             }),
           );
         }).pipe(Effect.provide(layer)),
@@ -913,7 +914,7 @@ describe("auth routes", () => {
       })
         .setProtectedHeader({ alg: "ES256", kid: config.jwtKid })
         .setIssuedAt()
-        .setExpirationTime(Math.floor(Date.now() / 1000) + 300)
+        .setExpirationTime(toEpochSeconds(now()) + 300)
         .sign(config.jwtPrivateKey);
 
       const res = await app.handle(
@@ -957,7 +958,7 @@ describe("auth routes", () => {
               publicKey: "AAAA",
               counter: 0,
               transports: null,
-              createdAt: new Date(),
+              createdAt: toDbDate(now()),
               label: null,
               lastUsedAt: null,
               aaguid: null,
@@ -1009,8 +1010,8 @@ describe("auth routes", () => {
               handle: "wendy_alt",
               displayName: null,
               isDefault: false,
-              createdAt: new Date(),
-              updatedAt: new Date(),
+              createdAt: toDbDate(now()),
+              updatedAt: toDbDate(now()),
             }),
           );
         }).pipe(Effect.provide(layer)),
@@ -1375,6 +1376,60 @@ describe("auth routes", () => {
       expect(((await res.json()) as { maxProfiles: number }).maxProfiles).toBe(8);
     });
 
+    it("names the main profile and lists it first, then the others oldest first", async () => {
+      const { accessToken, profileId } = await getAccessToken();
+      const [first, lower, higher] = ["usr_000000000003", "usr_000000000001", "usr_000000000002"];
+      const list = async () => {
+        const res = await app.handle(
+          new Request("http://localhost/profiles/list", {
+            headers: { Authorization: `Bearer ${accessToken}` },
+          }),
+        );
+        expect(res.status).toBe(200);
+        const json = (await res.json()) as {
+          profiles: { id: string }[];
+          mainProfileId: string | null;
+        };
+        return { ids: json.profiles.map((p) => p.id), main: json.mainProfileId };
+      };
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const { db } = yield* Db;
+          const [main] = yield* Effect.promise(() =>
+            db.select().from(users).where(eq(users.id, profileId)),
+          );
+          const later = toDbDate(now().add({ minutes: 1 }));
+          for (const [id, createdAt] of [
+            [higher, later],
+            [lower, later],
+            [first, main!.createdAt],
+          ] as const) {
+            yield* Effect.promise(() =>
+              db.insert(users).values({
+                id: id!,
+                accountId: main!.accountId,
+                handle: id!.slice(4),
+                displayName: null,
+                isDefault: false,
+                createdAt,
+                updatedAt: createdAt,
+              }),
+            );
+          }
+        }).pipe(Effect.provide(layer)),
+      );
+
+      expect(await list()).toEqual({ ids: [profileId, first, lower, higher], main: profileId });
+
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const { db } = yield* Db;
+          yield* Effect.promise(() => db.update(users).set({ isDefault: false }));
+        }).pipe(Effect.provide(layer)),
+      );
+      expect((await list()).main).toBeNull();
+    });
+
     it("sets cache-control: private, no-store", async () => {
       const { accessToken } = await getAccessToken();
       const res = await app.handle(
@@ -1555,7 +1610,7 @@ describe("auth routes", () => {
       const json = (await res.json()) as { recoveryCodes: string[] };
       expect(json.recoveryCodes).toHaveLength(10);
       for (const c of json.recoveryCodes) {
-        expect(c).toMatch(/^[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}$/);
+        expect(c).toMatch(/^[0-9a-f]{4}(-[0-9a-f]{4}){7}$/);
       }
     });
 

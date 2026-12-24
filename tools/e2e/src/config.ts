@@ -96,10 +96,11 @@ export const ACCOUNT_DELETION_ADDRESS = "192.0.2.11";
 export const CIRE_REMOVAL_ADDRESS = "192.0.2.12";
 
 /**
- * The client address `musubi-step-up-email`'s Musubi tab reaches osn-api from
- * once it loads the app (TEST-NET-1, never routed), for the same reason as
- * {@link ACCOUNT_DELETION_ADDRESS}: the app's profile list, token grant,
- * step-up and email change spend their own windows.
+ * The client address `musubi-step-up-email`'s phone, and its Musubi tab once
+ * it loads the app, reach osn-api from (TEST-NET-1, never routed), for the same
+ * reason as {@link ACCOUNT_DELETION_ADDRESS}: the phone's confirms and the
+ * app's profile lists, token grants, step-ups and email change spend their own
+ * windows.
  */
 export const EMAIL_CHANGE_ADDRESS = "192.0.2.13";
 
@@ -112,12 +113,12 @@ export const EMAIL_CHANGE_ADDRESS = "192.0.2.13";
 export const CIRE_GUEST_REMOVAL_ADDRESS = "192.0.2.14";
 
 /**
- * The client address `cire-helper-scope`'s declined sign-in, and the sign-in
- * after it, reach cire-api's OIDC legs and osn-api from (TEST-NET-1, never
+ * The client address `cire-helper-scope`'s declined sign-in, and the two
+ * sign-ins after it, reach cire-api's OIDC legs and osn-api from (TEST-NET-1, never
  * routed). The other six organiser sign-ins spend twelve of cire-api's
  * fifteen redirect legs a minute from the suite's own address, so the
- * decline's two legs, its `/authorize` and `/authorize/decline`, and the
- * sign-in after it spend their own windows.
+ * decline's two legs, its `/authorize` and `/authorize/decline`, and the two
+ * sign-ins after it spend their own windows.
  */
 export const CIRE_DECLINE_ADDRESS = "192.0.2.15";
 
@@ -136,6 +137,7 @@ export const PORTS = {
   cireInvites: 4321,
   cireHost: 4322,
   cireLanding: 4323,
+  cireVendor: 4326,
   /** The Resend stand-in osn-api sends OTP mail to. Not a dev app. */
   mail: 4590,
   /** The Stripe stand-in every cire-api Stripe call goes to. Not a dev app. */
@@ -170,9 +172,6 @@ export const ORIGINS: Record<AppName, string> = Object.fromEntries(
   Object.entries(PORTS).map(([name, port]) => [name, `http://localhost:${port}`]),
 ) as Record<AppName, string>;
 
-/** `@cire/vendor`'s dev origin (`DEV_APPS`). Not booted; cire-api and the billing Worker are told it. */
-export const VENDOR_PORTAL_ORIGIN = "http://localhost:4326";
-
 /**
  * Cloudflare's Turnstile test sitekey that always passes and shows a visible
  * widget. The stack's Musubi build carries it, so its forms render Turnstile;
@@ -188,15 +187,9 @@ export const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
 export const E2E_RESEND_KEY = "re_e2e_local";
 
 /**
- * The secret cire-api checks a platform Stripe event's signature with, and the
- * Stripe stand-in signs the events the flows deliver with. Local only.
- */
-export const STRIPE_PLATFORM_WEBHOOK_SECRET = "whsec_e2e_platform_not_a_real_secret";
-
-/**
  * The Connect webhook's secret: cire-api checks a gift event's signature with
- * it, and the Stripe stand-in signs a connected account's events with it. Not
- * the platform's value, as no deployed tier may share one. Local only.
+ * it, and the Stripe stand-in signs a connected account's events with it.
+ * Local only.
  */
 export const STRIPE_CONNECT_WEBHOOK_SECRET = "whsec_e2e_connect_not_a_real_secret";
 
@@ -309,17 +302,21 @@ export const DEV_LOGIN_SECRET = "e2e-dev-login-secret-not-a-real-secret";
 /**
  * The organiser weddings cire-api adds when the stack sets
  * `CIRE_E2E_ORGANISER=1` (`seedE2eOrganiser` in `cire/api/src/db/setup.ts`,
- * which these values copy). Each is on Gold but `enquiries` and the three
- * `vendorBilling` weddings, on Crimson, and the two `upgrade` weddings and
- * `seatingLocked`, on Ivory, and `envelope`'s three have no seat; `profileId`,
+ * which these values copy). Each is on Gold but `enquiries`, the three
+ * `vendorBilling` weddings and the two `availability` ones, on Crimson, and the
+ * two `upgrade` weddings and `seatingLocked`, on Ivory, and `envelope`'s three have no seat; `profileId`,
  * the profile osn-api's `/dev/login` signs in as, owns every other one and is
- * a helper on `runSheetHelper`. The co-hosts
- * are bare
- * profile ids: the local cire-api resolves no names, so the portal shows the
- * ids, and a flow finds each person by theirs.
+ * a helper on `runSheetHelper`. The co-hosts are bare profile ids but for the
+ * dev profile and those in the removal and leaving weddings, who are real OSN
+ * profiles: the portal shows a real one by name and any other by its id, and a
+ * flow finds each person that way.
  */
 export const CIRE_ORGANISER = {
   profileId: "usr_dev_bootstrap_owner",
+  /** `profileId`'s handle and name (`DEV_PRINCIPAL` in
+   *  osn/api/src/routes/auth/dev-login.ts). */
+  handle: "dev_bootstrap",
+  name: "Dev Bootstrap",
   /** The address osn-api's `/dev/login` gives `profileId`'s account, where
    *  cire-api's owner notices to it land (`DEV_PRINCIPAL` in
    *  osn/api/src/routes/auth/dev-login.ts). */
@@ -333,16 +330,17 @@ export const CIRE_ORGANISER = {
     bought: { weddingId: "wed_e2e_upgrade", name: "Upgrade Wedding" },
     refunded: { weddingId: "wed_e2e_upgrade_refund", name: "Refund Wedding" },
   },
-  /** A wedding date and an empty checklist, for the starter checklist. */
+  /** A wedding month, no events and an empty checklist, for the starter
+   *  checklist. */
   checklist: {
     weddingId: "wed_e2e_checklist",
-    weddingDate: "2099-06-20",
-    /** The starter's first item, due a year before the wedding date. */
+    weddingMonth: "2099-06",
+    /** The starter's first item, due a year before the wedding month's 1st. */
     firstItem: {
       key: "agree-budget",
       title: "Agree on an overall budget",
       timeframeBucket: "12m",
-      dueAt: "2098-06-20",
+      dueAt: "2098-06-01",
     },
   },
   /** One open task nobody holds, an editor and a viewer, and a comped
@@ -379,6 +377,9 @@ export const CIRE_ORGANISER = {
       rings: { id: "tsk_e2e_rs_rings", title: "Bring the rings" },
       cards: { id: "tsk_e2e_rs_cards", title: "Order thank-you cards" },
     },
+    ownerSeatId: "whost_e2e_runsheet_owner",
+    /** A helper OSN has no profile for, so no name is ever known for them. */
+    nameless: { hostId: "whost_e2e_fay", profileId: "usr_e2e_fay" },
     /** The Reception's run of show as the run sheet reads it. */
     receptionRunOfShow: [
       "6:30 pm Entrée",
@@ -392,6 +393,13 @@ export const CIRE_ORGANISER = {
   runSheetHelper: {
     weddingId: "wed_e2e_rs_helper",
     seatId: "whost_e2e_rs_helper_me",
+    /** An editor who holds nothing, mentioned in the notes of `programmes`. */
+    mentioned: {
+      hostId: "whost_e2e_rsh_keeper",
+      profileId: "usr_e2e_keeper",
+      handle: "e2e_keeper",
+      name: "Keeper E2E",
+    },
     owner: { hostId: "whost_e2e_gus", profileId: "usr_e2e_gus" },
     arrival: { id: "evt_e2e_rsh_arrival", name: "Guest arrival", runOfShow: "Welcome drinks" },
     speeches: { id: "evt_e2e_rsh_speeches", name: "Speeches", runOfShow: "Best man" },
@@ -467,7 +475,7 @@ export const CIRE_ORGANISER = {
     kit: { hostId: "whost_wed_e2e_absent_kit", profileId: "usr_e2e_kit" },
   },
   /**
-   * A Gold wedding dated 2099-06-20, for counting what the portal reads as the
+   * A Gold wedding in June 2099, for counting what the portal reads as the
    * owner moves between views (`seedE2eCache` in cire/api/src/db/setup.ts): the
    * Ceremony and the Reception; household Alpha, Ada and Bo invited to both;
    * Ada attending the Ceremony, a change the owner has not seen; no tasks.
@@ -493,9 +501,30 @@ export const CIRE_ORGANISER = {
     /** The reception's two tables, and the name a flow gives a table it adds. */
     tables: { one: "Table 1", two: "Table 2", three: "Table 3" },
     party: { id: "evt_e2e_seating_party", name: "After party", table: "Front row" },
+    /**
+     * The reception's second plan, not in use: a real 12 × 8 m room with a
+     * long table, a round one 60 cm behind it, a top table, a 4 × 3 m dance
+     * floor level with the round table, and doors on the far wall, every one
+     * at a stored place, so the floor shows one spacing problem.
+     */
+    hall: {
+      plan: "Hall",
+      room: "12 m × 8 m room",
+      long: "Long table",
+      round: "Table 3",
+      top: "Top table",
+      dance: "Dance floor",
+      doors: "Doors",
+      problem: "Under 1 m to walk between Long table and Table 3",
+      /** A one-chair table the flow writes into Hall, too small for a party of two. */
+      nook: "Nook",
+    },
     ada: { guestId: "gst_e2e_seating_ada", name: "Ada Alpha" },
     bo: { guestId: "gst_e2e_seating_bo", name: "Bo Alpha" },
     cy: { guestId: "gst_e2e_seating_cy", name: "Cy Charlie" },
+    /** Cy's household's second guest, invited to the Reception: the flow
+     *  writes her in to seat the household in Hall, and deletes her after. */
+    di: { guestId: "gst_e2e_seating_di", name: "Di Charlie", household: "fam_e2e_seating_charlie" },
     /**
      * What the flow asks about the Reception, and the plus-one Ada's household
      * names to answer. The words and versions are `@cire/dietary`'s: the box
@@ -538,6 +567,21 @@ export const CIRE_ORGANISER = {
     sheetAddresses: { first: "gus.first@e2e.test", second: "gus.second@e2e.test" },
     /** The household a later sheet adds and Change history's Revert takes away. */
     reverted: { household: "Ito", firstName: "Kai" },
+    /**
+     * The wedding has no events until the flow writes this one, last. `kept` is
+     * added in the editor with nothing ticked; the sheet's household leaves
+     * every event cell blank.
+     */
+    noEvent: {
+      event: {
+        id: "evt_e2e_emails_dinner",
+        slug: "dinner",
+        name: "Dinner",
+        startAt: "2099-06-20T18:00:00+10:00",
+      },
+      kept: "Noa",
+      sheet: { household: "Lind", guests: ["Ada", "Bo", "Cy", "Di", "Ed", "Flo"] },
+    },
   },
   /**
    * Two households, Nguyen (whose code has been sent) and Patel, and two live
@@ -609,9 +653,42 @@ export const CIRE_ORGANISER = {
     },
   },
   /**
+   * Two Crimson weddings the dev profile owns alone, one with two events in
+   * different months and one with none, and a live listing owned by the
+   * organisation `/dev/login` makes the dev profile an admin of. The calendar
+   * starts with no day marked. The ceremony starts at 8am in Sydney, which is
+   * still the day before in UTC. `undated` keeps its money in yen and has an
+   * open enquiry to the listing, whose chat the Zap stand-in starts with
+   * (`YEN_CHAT` in `src/zap.ts`).
+   */
+  availability: {
+    dated: { weddingId: "wed_e2e_availability", name: "Two Day Wedding" },
+    undated: {
+      weddingId: "wed_e2e_availability_undated",
+      name: "No Events Yet Wedding",
+      enquiryId: "enq_e2e_bower",
+    },
+    /** Held somewhere, which no enquiry may tell a vendor. */
+    ceremony: {
+      name: "Garden Ceremony",
+      day: "2027-03-06",
+      venue: "Centennial House",
+      street: "8 Kangaloon Road",
+      map: "maps.example",
+    },
+    lunch: { name: "Long Lunch", day: "2027-04-10" },
+    listing: {
+      id: "dir_e2e_bower_marquees",
+      name: "Bower Marquees",
+      orgId: "org_dev_bootstrap",
+      email: "bower@e2e.test",
+    },
+  },
+  /**
    * On Crimson with the Wax seal envelope over a hero with a title, a subtitle
-   * and a cropped image, for `cire-invite-envelope`. No seat and no household:
-   * the flow only opens it as a guest.
+   * and a cropped image, for `cire-invite-envelope`; `cire-invite-first-paint`
+   * opens `noneSlug` too. No seat and no household: the flows only open them as
+   * a guest.
    */
   envelope: {
     weddingId: "wed_e2e_envelope",
@@ -631,10 +708,10 @@ export const CIRE_ORGANISER = {
     /** The locked Seating card's file, as the API names it. */
     fileName: "cire-seating-plans-seating-locked.csv",
     lines: [
-      "Event,Plan,In Use,Table,Capacity,Guest,Household,RSVP",
-      "Reception,Plan 1,Yes,Table 1,4,Ada Alpha,Alpha,Attending",
-      "Reception,Garden,No,Lawn,6,Ada Alpha,Alpha,Attending",
-      "Reception,Garden,No,Lawn,6,Bo Alpha,Alpha,Attending",
+      "Event,Plan,In Use,Table,Seat,Capacity,Guest,Household,RSVP",
+      "Reception,Plan 1,Yes,Table 1,1,4,Ada Alpha,Alpha,Attending",
+      "Reception,Garden,No,Lawn,1,6,Ada Alpha,Alpha,Attending",
+      "Reception,Garden,No,Lawn,2,6,Bo Alpha,Alpha,Attending",
     ],
   },
 } as const;

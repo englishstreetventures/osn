@@ -10,9 +10,10 @@ import {
 } from "@cire/db/seed";
 import type { EnvelopeId } from "@cire/envelope";
 import { GUEST_EMAIL_CONSENT, ORGANISER_EMAIL_ATTESTATION } from "@cire/guest-email";
-import type { DesignId } from "@cire/invite-designs";
+import type { FrameId } from "@cire/invite-frames";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { LOCAL_SQLITE_BUSY_TIMEOUT_MS } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, eq, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
@@ -23,6 +24,7 @@ import type { Db } from "./index";
 export { DEV_OWNER_PROFILE_ID, DEV_OWNER_SEAT_ID };
 
 // DEFER: DDL keeps tasks.assigned_host_id and its index until englishstreetventures/osn#1636 lands.
+// DEFER: DDL keeps email_confirmations and guests.email_confirm_after until englishstreetventures/osn#2872 lands.
 export const DDL = `
 CREATE TABLE IF NOT EXISTS weddings (
   id TEXT PRIMARY KEY,
@@ -45,7 +47,10 @@ CREATE TABLE IF NOT EXISTS weddings (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   deleted_at INTEGER,
-  deleted_by_osn_profile_id TEXT
+  deleted_by_osn_profile_id TEXT,
+  wedding_month TEXT CONSTRAINT weddings_wedding_month_ck CHECK (wedding_month IS NULL OR wedding_month GLOB '[0-9][0-9][0-9][0-9]-0[1-9]' OR wedding_month GLOB '[0-9][0-9][0-9][0-9]-1[0-2]'),
+  onboarding_step TEXT,
+  onboarding_completed_at INTEGER CONSTRAINT weddings_onboarding_completed_ck CHECK (onboarding_completed_at IS NULL OR onboarding_step IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS weddings_created_at_idx ON weddings(created_at);
 CREATE INDEX IF NOT EXISTS weddings_deleted_at_idx ON weddings(deleted_at) WHERE deleted_at IS NOT NULL;
@@ -71,6 +76,7 @@ CREATE TABLE IF NOT EXISTS families (
   family_name TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'guest',
   code_shared_at INTEGER,
+  code_changed_at INTEGER,
   first_opened_at INTEGER,
   deactivated_at INTEGER,
   source TEXT NOT NULL DEFAULT 'import',
@@ -341,7 +347,7 @@ CREATE TABLE IF NOT EXISTS wedding_invite_customisations (
   details_tone TEXT,
   welcome_tone TEXT,
   invite_message TEXT,
-  design_id TEXT NOT NULL DEFAULT 'classic',
+  frame_id TEXT NOT NULL DEFAULT 'classic',
   envelope_id TEXT,
   updated_at INTEGER NOT NULL,
   images_updated_at INTEGER,
@@ -444,9 +450,11 @@ CREATE TABLE IF NOT EXISTS budget_items (
   notes TEXT,
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  vendor_id TEXT REFERENCES vendors(id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS budget_items_wedding_category_sort_idx ON budget_items(wedding_id, category, sort_order);
+CREATE INDEX IF NOT EXISTS budget_items_vendor_idx ON budget_items(vendor_id) WHERE vendor_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS payments (
   id TEXT PRIMARY KEY,
   budget_item_id TEXT NOT NULL REFERENCES budget_items(id) ON DELETE CASCADE,
@@ -486,6 +494,13 @@ CREATE TABLE IF NOT EXISTS directory_vendor_categories (
   directory_vendor_id TEXT NOT NULL REFERENCES directory_vendors(id) ON DELETE CASCADE,
   category TEXT NOT NULL,
   PRIMARY KEY (directory_vendor_id, category)
+);
+CREATE TABLE IF NOT EXISTS vendor_availability (
+  directory_vendor_id TEXT NOT NULL REFERENCES directory_vendors(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  status TEXT NOT NULL,
+  PRIMARY KEY (directory_vendor_id, date),
+  CONSTRAINT vendor_availability_status_ck CHECK (status in ('available','tentative','booked','blocked'))
 );
 CREATE TABLE IF NOT EXISTS vendors (
   id TEXT PRIMARY KEY,
@@ -536,6 +551,10 @@ CREATE TABLE IF NOT EXISTS vendor_enquiries (
   email_attempts INTEGER NOT NULL DEFAULT 0,
   email_failed_at INTEGER,
   handoff_until INTEGER,
+  shared_events TEXT,
+  shared_area TEXT,
+  shared_guest_count INTEGER CONSTRAINT vendor_enquiries_guest_count_ck CHECK (shared_guest_count IS NULL OR shared_guest_count BETWEEN 1 AND 10000),
+  shared_names_consent_version TEXT,
   CONSTRAINT vendor_enquiries_routing_ck CHECK (routing in ('thread','email')),
   CONSTRAINT vendor_enquiries_email_due_ck CHECK (email_due_at IS NULL OR routing = 'email'),
   CONSTRAINT vendor_enquiries_email_failed_ck CHECK (email_failed_at IS NULL OR (email_due_at IS NULL AND emailed_at IS NULL))
@@ -699,7 +718,9 @@ CREATE TABLE IF NOT EXISTS wedding_upgrade_purchases (
   refund_id TEXT,
   created_by_osn_profile_id TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  billing_shape TEXT NOT NULL DEFAULT 'stripe_platform',
+  CONSTRAINT wedding_upgrade_purchases_billing_shape_ck CHECK (billing_shape in ('stripe_platform','billing_worker'))
 );
 CREATE INDEX IF NOT EXISTS wedding_upgrade_purchases_wedding_entitlement_idx ON wedding_upgrade_purchases(wedding_id, entitlement);
 CREATE INDEX IF NOT EXISTS wedding_upgrade_purchases_payment_intent_idx ON wedding_upgrade_purchases(payment_intent_id);
@@ -726,7 +747,9 @@ CREATE TABLE IF NOT EXISTS platform_refunds (
   owners_notified_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  CONSTRAINT platform_refunds_status_ck CHECK (status in ('refunding','auto_refunded','refunded','refund_failed'))
+  billing_shape TEXT NOT NULL DEFAULT 'stripe_platform',
+  CONSTRAINT platform_refunds_status_ck CHECK (status in ('refunding','auto_refunded','refunded','refund_failed')),
+  CONSTRAINT platform_refunds_billing_shape_ck CHECK (billing_shape in ('stripe_platform','billing_worker'))
 );
 CREATE INDEX IF NOT EXISTS platform_refunds_status_updated_idx ON platform_refunds(status, updated_at);
 CREATE TABLE IF NOT EXISTS link_thumb_transforms (
@@ -763,6 +786,9 @@ CREATE TABLE IF NOT EXISTS seating_plans (
   selected INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
+  room_ratio TEXT NOT NULL DEFAULT '3:2',
+  room_width_cm INTEGER,
+  room_length_cm INTEGER,
   FOREIGN KEY (event_id, wedding_id) REFERENCES events(id, wedding_id) ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS seating_plans_event_id_uniq ON seating_plans(event_id, id);
@@ -777,6 +803,12 @@ CREATE TABLE IF NOT EXISTS seating_tables (
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'round',
+  x_cm INTEGER,
+  y_cm INTEGER,
+  rotation INTEGER NOT NULL DEFAULT 0 CONSTRAINT seating_tables_rotation_ck CHECK(rotation BETWEEN 0 AND 359),
+  seats_a INTEGER CONSTRAINT seating_tables_seats_a_ck CHECK(seats_a IS NULL OR seats_a BETWEEN 0 AND 100),
+  renumber_token TEXT,
   FOREIGN KEY (event_id, wedding_id) REFERENCES events(id, wedding_id) ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS seating_tables_event_id_uniq ON seating_tables(event_id, id);
@@ -787,6 +819,7 @@ CREATE TABLE IF NOT EXISTS seating_assignments (
   event_id TEXT NOT NULL,
   guest_id TEXT NOT NULL,
   created_at INTEGER NOT NULL,
+  seat INTEGER CONSTRAINT seating_assignments_seat_ck CHECK(seat IS NULL OR seat >= 0),
   PRIMARY KEY (table_id, guest_id),
   FOREIGN KEY (table_id, event_id) REFERENCES seating_tables(id, event_id) ON DELETE CASCADE,
   FOREIGN KEY (table_id, plan_id) REFERENCES seating_tables(id, plan_id) ON DELETE CASCADE,
@@ -801,6 +834,35 @@ CREATE TABLE IF NOT EXISTS seating_copy_budget (
   PRIMARY KEY (day, wedding_id)
 );
 CREATE INDEX IF NOT EXISTS seating_copy_budget_wedding_idx ON seating_copy_budget(wedding_id);
+CREATE TABLE IF NOT EXISTS seating_layout_budget (
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  day TEXT NOT NULL,
+  spent INTEGER NOT NULL DEFAULT 0,
+  write_token TEXT,
+  PRIMARY KEY (day, wedding_id)
+);
+CREATE INDEX IF NOT EXISTS seating_layout_budget_wedding_idx ON seating_layout_budget(wedding_id);
+CREATE TABLE IF NOT EXISTS seating_features (
+  id TEXT PRIMARY KEY NOT NULL,
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  plan_id TEXT NOT NULL REFERENCES seating_plans(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  x_cm INTEGER NOT NULL,
+  y_cm INTEGER NOT NULL,
+  rotation INTEGER NOT NULL DEFAULT 0,
+  width_cm INTEGER NOT NULL,
+  length_cm INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  CONSTRAINT seating_features_kind_ck CHECK(kind in ('dance','stage','bar','doors')),
+  CONSTRAINT seating_features_name_ck CHECK(length(name) BETWEEN 1 AND 80),
+  CONSTRAINT seating_features_position_ck CHECK(x_cm BETWEEN 0 AND 12000 AND y_cm BETWEEN 0 AND 12000),
+  CONSTRAINT seating_features_rotation_ck CHECK(rotation BETWEEN 0 AND 359),
+  CONSTRAINT seating_features_size_ck CHECK(width_cm BETWEEN 50 AND 12000 AND length_cm BETWEEN 50 AND 12000)
+);
+CREATE INDEX IF NOT EXISTS seating_features_plan_idx ON seating_features(plan_id);
+CREATE INDEX IF NOT EXISTS seating_features_wedding_idx ON seating_features(wedding_id);
 CREATE TABLE IF NOT EXISTS rsvp_questions (
   id TEXT PRIMARY KEY NOT NULL,
   wedding_id TEXT NOT NULL,
@@ -911,6 +973,85 @@ WHEN NEW.plan_id IS NOT NULL AND NOT EXISTS (
 BEGIN
   SELECT RAISE(ABORT, 'seating table plan is not a plan of its event');
 END;
+CREATE TRIGGER IF NOT EXISTS seating_plans_room_known BEFORE INSERT ON seating_plans
+WHEN NEW.room_ratio NOT IN ('1:1', '4:3', '3:2', '16:9', '2:1')
+  OR (NEW.room_width_cm IS NULL) <> (NEW.room_length_cm IS NULL)
+  OR NEW.room_width_cm NOT BETWEEN 400 AND 12000
+  OR NEW.room_length_cm NOT BETWEEN 400 AND 12000
+BEGIN
+  SELECT RAISE(ABORT, 'seating room is not a known size');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_plans_room_known_update BEFORE UPDATE OF room_ratio, room_width_cm, room_length_cm ON seating_plans
+WHEN (NEW.room_ratio IS NOT OLD.room_ratio OR NEW.room_width_cm IS NOT OLD.room_width_cm OR NEW.room_length_cm IS NOT OLD.room_length_cm)
+  AND (NEW.room_ratio NOT IN ('1:1', '4:3', '3:2', '16:9', '2:1')
+  OR (NEW.room_width_cm IS NULL) <> (NEW.room_length_cm IS NULL)
+  OR NEW.room_width_cm NOT BETWEEN 400 AND 12000
+  OR NEW.room_length_cm NOT BETWEEN 400 AND 12000)
+BEGIN
+  SELECT RAISE(ABORT, 'seating room is not a known size');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_tables_layout_known BEFORE INSERT ON seating_tables
+WHEN NEW.kind NOT IN ('round', 'long', 'top')
+  OR (NEW.kind = 'long' AND NEW.seats_a IS NULL)
+  OR (NEW.x_cm IS NULL) <> (NEW.y_cm IS NULL)
+  OR NEW.x_cm NOT BETWEEN 0 AND 12000
+  OR NEW.y_cm NOT BETWEEN 0 AND 12000
+BEGIN
+  SELECT RAISE(ABORT, 'seating table layout is not a known shape or place');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_tables_layout_known_update BEFORE UPDATE OF kind, seats_a, x_cm, y_cm ON seating_tables
+WHEN (NEW.kind IS NOT OLD.kind OR NEW.seats_a IS NOT OLD.seats_a OR NEW.x_cm IS NOT OLD.x_cm OR NEW.y_cm IS NOT OLD.y_cm)
+  AND (NEW.kind NOT IN ('round', 'long', 'top')
+  OR (NEW.kind = 'long' AND NEW.seats_a IS NULL)
+  OR (NEW.x_cm IS NULL) <> (NEW.y_cm IS NULL)
+  OR NEW.x_cm NOT BETWEEN 0 AND 12000
+  OR NEW.y_cm NOT BETWEEN 0 AND 12000)
+BEGIN
+  SELECT RAISE(ABORT, 'seating table layout is not a known shape or place');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_features_plan_of_wedding BEFORE INSERT ON seating_features
+WHEN NOT EXISTS (
+  SELECT 1 FROM seating_plans seat_feature_plan
+  WHERE seat_feature_plan.id = NEW.plan_id AND seat_feature_plan.wedding_id = NEW.wedding_id
+)
+BEGIN
+  SELECT RAISE(ABORT, 'seating feature plan is not a plan of its wedding');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_features_plan_of_wedding_update BEFORE UPDATE OF plan_id, wedding_id ON seating_features
+WHEN NOT EXISTS (
+  SELECT 1 FROM seating_plans seat_feature_plan
+  WHERE seat_feature_plan.id = NEW.plan_id AND seat_feature_plan.wedding_id = NEW.wedding_id
+)
+BEGIN
+  SELECT RAISE(ABORT, 'seating feature plan is not a plan of its wedding');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_assignments_one_per_chair AFTER INSERT ON seating_assignments
+WHEN NEW.seat IS NOT NULL AND EXISTS (
+  SELECT 1 FROM seating_assignments seat_other
+  WHERE seat_other.table_id = NEW.table_id AND seat_other.seat = NEW.seat AND seat_other.guest_id <> NEW.guest_id
+)
+BEGIN
+  SELECT RAISE(ABORT, 'seating chair is taken');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_assignments_one_per_chair_update AFTER UPDATE OF seat ON seating_assignments
+WHEN NEW.seat IS NOT NULL AND EXISTS (
+  SELECT 1 FROM seating_assignments seat_other
+  WHERE seat_other.table_id = NEW.table_id AND seat_other.seat = NEW.seat AND seat_other.guest_id <> NEW.guest_id
+)
+BEGIN
+  SELECT RAISE(ABORT, 'seating chair is taken');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_assignments_move_drops_chair AFTER UPDATE OF table_id ON seating_assignments
+WHEN NEW.seat IS NOT NULL AND NEW.seat IS OLD.seat AND NEW.table_id IS NOT OLD.table_id AND (
+  NEW.seat >= (SELECT seat_moved_to.capacity FROM seating_tables seat_moved_to WHERE seat_moved_to.id = NEW.table_id)
+  OR EXISTS (
+    SELECT 1 FROM seating_assignments seat_other
+    WHERE seat_other.table_id = NEW.table_id AND seat_other.seat = NEW.seat AND seat_other.guest_id <> NEW.guest_id
+  )
+)
+BEGIN
+  UPDATE seating_assignments SET seat = NULL WHERE table_id = NEW.table_id AND guest_id = NEW.guest_id;
+END;
 CREATE TRIGGER IF NOT EXISTS wedding_upgrade_purchases_status_known BEFORE INSERT ON wedding_upgrade_purchases
 WHEN NEW.status NOT IN ('pending', 'succeeded', 'failed', 'expired', 'refunded', 'mismatch', 'refunding', 'auto_refunded', 'refund_failed')
 BEGIN
@@ -920,6 +1061,26 @@ CREATE TRIGGER IF NOT EXISTS wedding_upgrade_purchases_status_known_update BEFOR
 WHEN NEW.status NOT IN ('pending', 'succeeded', 'failed', 'expired', 'refunded', 'mismatch', 'refunding', 'auto_refunded', 'refund_failed')
 BEGIN
   SELECT RAISE(ABORT, 'upgrade purchase status is not one cire writes');
+END;
+CREATE TRIGGER IF NOT EXISTS weddings_code_style_value BEFORE INSERT ON weddings
+WHEN NEW.code_style NOT IN ('simple', 'secure')
+BEGIN
+  SELECT RAISE(ABORT, 'wedding code style is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS weddings_code_style_value_update BEFORE UPDATE OF code_style ON weddings
+WHEN NEW.code_style NOT IN ('simple', 'secure') AND NEW.code_style IS NOT OLD.code_style
+BEGIN
+  SELECT RAISE(ABORT, 'wedding code style is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS families_kind_value BEFORE INSERT ON families
+WHEN NEW.kind NOT IN ('guest', 'host')
+BEGIN
+  SELECT RAISE(ABORT, 'household kind is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS families_kind_value_update BEFORE UPDATE OF kind ON families
+WHEN NEW.kind NOT IN ('guest', 'host') AND NEW.kind IS NOT OLD.kind
+BEGIN
+  SELECT RAISE(ABORT, 'household kind is not a known value');
 END;
 CREATE TRIGGER IF NOT EXISTS rsvps_status_value BEFORE INSERT ON rsvps
 WHEN NEW.status NOT IN ('attending', 'declined', 'maybe')
@@ -1011,6 +1172,26 @@ BEGIN
     stripe_account_type = (SELECT s.stripe_account_type FROM registry_settings s WHERE s.wedding_id = NEW.wedding_id)
   WHERE id = NEW.id
     AND EXISTS (SELECT 1 FROM registry_settings s WHERE s.wedding_id = NEW.wedding_id AND s.stripe_account_id IS NOT NULL);
+END;
+CREATE TRIGGER IF NOT EXISTS weddings_onboarding_step_known BEFORE INSERT ON weddings
+WHEN NEW.onboarding_step NOT IN ('partner', 'month', 'size', 'plan')
+BEGIN
+  SELECT RAISE(ABORT, 'wedding onboarding step is not a known step');
+END;
+CREATE TRIGGER IF NOT EXISTS weddings_onboarding_step_known_update BEFORE UPDATE OF onboarding_step ON weddings
+WHEN NEW.onboarding_step IS NOT OLD.onboarding_step AND NEW.onboarding_step NOT IN ('partner', 'month', 'size', 'plan')
+BEGIN
+  SELECT RAISE(ABORT, 'wedding onboarding step is not a known step');
+END;
+CREATE TRIGGER IF NOT EXISTS weddings_date_sets_month AFTER UPDATE OF wedding_date ON weddings
+WHEN NEW.wedding_date IS NOT OLD.wedding_date AND substr(NEW.wedding_date, 1, 7) IS NOT NEW.wedding_month
+BEGIN
+  UPDATE weddings SET wedding_month = iif(date(substr(NEW.wedding_date, 1, 7) || '-01') = substr(NEW.wedding_date, 1, 7) || '-01', substr(NEW.wedding_date, 1, 7), NULL) WHERE id = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS weddings_month_sets_date AFTER UPDATE OF wedding_month ON weddings
+WHEN NEW.wedding_month IS NOT OLD.wedding_month AND substr(NEW.wedding_date, 1, 7) IS NOT NEW.wedding_month
+BEGIN
+  UPDATE weddings SET wedding_date = NEW.wedding_month || '-01' WHERE id = NEW.id;
 END;
 `;
 
@@ -1152,7 +1333,7 @@ export function repointDevOwnerSeat(db: TestDb, osnProfileId: string): void {
  * would read back as no deadline at all.
  */
 export function setSampleRsvpDeadline(db: TestDb, date: string): void {
-  if (resolveRsvpDeadline(date, DEFAULT_RSVP_DEADLINE_TIMEZONE, new Date()) === null) {
+  if (resolveRsvpDeadline(date, DEFAULT_RSVP_DEADLINE_TIMEZONE, Temporal.Now.instant()) === null) {
     throw new Error(`RSVP deadline is not a YYYY-MM-DD calendar date: "${date}"`);
   }
   db.update(schema.weddings)
@@ -1179,6 +1360,7 @@ const E2E_GIFT_OWNER = "usr_e2e_gift_owner";
 
 function seedE2eGiftList(db: TestDb): void {
   const now = new Date();
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddingId = "wed_e2e_gift_list";
   const eventId = "evt_e2e_gift_reception";
   const familyId = "fam_e2e_gift_list";
@@ -1274,8 +1456,8 @@ function seedE2eGiftList(db: TestDb): void {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.registryItems)
@@ -1287,8 +1469,8 @@ function seedE2eGiftList(db: TestDb): void {
         priceMinor: 32_000,
         category: "Kitchen",
         sortOrder: 0,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       },
       {
         id: "reg_e2e_gift_0002",
@@ -1298,8 +1480,8 @@ function seedE2eGiftList(db: TestDb): void {
         quantityWanted: 2,
         category: "Kitchen",
         sortOrder: 1,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       },
       {
         id: "reg_e2e_gift_0003",
@@ -1308,8 +1490,8 @@ function seedE2eGiftList(db: TestDb): void {
         priceMinor: null,
         category: null,
         sortOrder: 2,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       },
       {
         id: "reg_e2e_gift_fund",
@@ -1319,8 +1501,8 @@ function seedE2eGiftList(db: TestDb): void {
         description: "Trains, temples and a very good dinner.",
         targetMinor: 500_000,
         sortOrder: 3,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       },
     ])
     .run();
@@ -1354,11 +1536,12 @@ function seatDevOwner(db: TestDb, weddingId: string, seatId: string, now: Date):
 
 function seedE2eOrganiser(db: TestDb): void {
   const now = new Date();
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const wedding = (
     id: string,
     slug: string,
     displayName: string,
-    weddingDate?: string,
+    weddingMonth?: string,
     tier: "ivory" | "gold" = "gold",
   ) =>
     db
@@ -1370,13 +1553,13 @@ function seedE2eOrganiser(db: TestDb): void {
         tier,
         tierSource: tier === "ivory" ? null : "comp",
         tierGrantedBy: tier === "ivory" ? null : "script:e2e-seed",
-        weddingDate: weddingDate ?? null,
+        weddingMonth: weddingMonth ?? null,
         createdAt: now,
         updatedAt: now,
       })
       .run();
 
-  wedding("wed_e2e_checklist", "checklist-wedding", "Checklist Wedding", "2099-06-20");
+  wedding("wed_e2e_checklist", "checklist-wedding", "Checklist Wedding", "2099-06");
   seatDevOwner(db, "wed_e2e_checklist", "whost_e2e_checklist_owner", now);
 
   wedding("wed_e2e_leaver", "leaver-wedding", "Leaver Wedding");
@@ -1416,8 +1599,8 @@ function seedE2eOrganiser(db: TestDb): void {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
 
@@ -1476,7 +1659,7 @@ function seedE2eOrganiser(db: TestDb): void {
       timeframeBucket: "12m",
       status: "open",
       sortOrder: 0,
-      createdAt: now,
+      createdAt: at,
     })
     .run();
   db.insert(schema.weddingEntitlements)
@@ -1484,7 +1667,7 @@ function seedE2eOrganiser(db: TestDb): void {
       weddingId: "wed_e2e_holders",
       entitlement: "premium_templates",
       source: "comp",
-      grantedAt: now,
+      grantedAt: at,
       grantedBy: "e2e-seed",
     })
     .run();
@@ -1532,14 +1715,16 @@ function seedE2eOrganiser(db: TestDb): void {
     timeframeBucket: string,
     link: { eventId: string; runOffsetMinutes: number } | null,
     sortOrder: number,
+    notes: string | null = null,
   ): typeof schema.tasks.$inferInsert => ({
     id,
     weddingId,
     title,
+    notes,
     timeframeBucket,
     status: "open",
     sortOrder,
-    createdAt: now,
+    createdAt: at,
     eventId: link?.eventId ?? null,
     runOffsetMinutes: link?.runOffsetMinutes ?? null,
   });
@@ -1547,7 +1732,7 @@ function seedE2eOrganiser(db: TestDb): void {
     taskId,
     hostId,
     weddingId,
-    assignedAt: now,
+    assignedAt: at,
   });
 
   wedding("wed_e2e_runsheet", "run-sheet-wedding", "Run Sheet Wedding");
@@ -1656,6 +1841,14 @@ function seedE2eOrganiser(db: TestDb): void {
         runSheetScope: "own",
         createdAt: now,
       },
+      {
+        id: "whost_e2e_rsh_keeper",
+        weddingId: "wed_e2e_rs_helper",
+        osnProfileId: "usr_e2e_keeper",
+        addedByOsnProfileId: "usr_e2e_gus",
+        role: "editor",
+        createdAt: now,
+      },
     ])
     .run();
   db.insert(schema.events)
@@ -1694,6 +1887,7 @@ function seedE2eOrganiser(db: TestDb): void {
         "day_of",
         { eventId: "evt_e2e_rsh_arrival", runOffsetMinutes: -30 },
         0,
+        "Collect them from @[whost_e2e_rsh_keeper]",
       ),
       task(
         "tsk_e2e_rsh_cue",
@@ -1734,8 +1928,8 @@ function seedE2eOrganiser(db: TestDb): void {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.registryItems)
@@ -1747,8 +1941,8 @@ function seedE2eOrganiser(db: TestDb): void {
       description: "A week somewhere warm.",
       targetMinor: 500_000,
       sortOrder: 0,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.registryItems)
@@ -1761,8 +1955,8 @@ function seedE2eOrganiser(db: TestDb): void {
       description: "For slow Sunday mornings.",
       targetMinor: 120_000,
       sortOrder: 1,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.registryItems)
@@ -1775,8 +1969,8 @@ function seedE2eOrganiser(db: TestDb): void {
       description: null,
       targetMinor: 50_000,
       sortOrder: 2,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.families)
@@ -1808,8 +2002,8 @@ function seedE2eOrganiser(db: TestDb): void {
     currency: "AUD",
     stripeCheckoutSessionId: `cs_e2e_${id}`,
     stripePaymentIntentId: status === "pending" ? null : `pi_e2e_${id}`,
-    createdAt: now,
-    updatedAt: now,
+    createdAt: at,
+    updatedAt: at,
   });
   db.insert(schema.registryContributions)
     .values([
@@ -1834,8 +2028,8 @@ function seedE2eOrganiser(db: TestDb): void {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   wedding("wed_e2e_shared_to", "party-wedding", "Party Wedding");
@@ -1849,7 +2043,7 @@ function seedE2eOrganiser(db: TestDb): void {
   wedding("wed_e2e_upgrade_refund", "refund-wedding", "Refund Wedding", undefined, "ivory");
   seatDevOwner(db, "wed_e2e_upgrade_refund", "whost_e2e_upgrade_refund_owner", now);
   db.insert(schema.registrySettings)
-    .values({ weddingId: "wed_e2e_oauth", createdAt: now, updatedAt: now })
+    .values({ weddingId: "wed_e2e_oauth", createdAt: at, updatedAt: at })
     .run();
 
   wedding("wed_e2e_emails", "emails-wedding", "Emails Wedding");
@@ -1931,6 +2125,7 @@ function seedE2eOrganiser(db: TestDb): void {
   seedE2ePayoutAccounts(db, now);
   seedE2eEnquiries(db, now);
   seedE2eVendorBilling(db, now);
+  seedE2eVendorAvailability(db, now);
   seedE2eEnvelope(db, now);
   seedE2eLegacyEvent(db, now);
   seedE2eCreationBound(db, now);
@@ -1938,6 +2133,7 @@ function seedE2eOrganiser(db: TestDb): void {
 }
 
 function seedE2ePayoutAccounts(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const seeded = [
     {
       id: "wed_e2e_handover",
@@ -1991,14 +2187,15 @@ function seedE2ePayoutAccounts(db: TestDb, now: Date): void {
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
         stripeDefaultCurrency: "AUD",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       })
       .run();
   }
 }
 
 function seedE2eSettings(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddingId = "wed_e2e_settings";
   db.insert(schema.weddings)
     .values({
@@ -2049,7 +2246,7 @@ function seedE2eSettings(db: TestDb, now: Date): void {
         tier: "gold",
         maxRedemptions: 1,
         createdBy: "script:e2e-seed",
-        createdAt: now,
+        createdAt: at,
       },
       {
         id: "ulc_e2e_settings_crimson",
@@ -2057,13 +2254,14 @@ function seedE2eSettings(db: TestDb, now: Date): void {
         tier: "crimson",
         maxRedemptions: 1,
         createdBy: "script:e2e-seed",
-        createdAt: now,
+        createdAt: at,
       },
     ])
     .run();
 }
 
 function seedE2eFund(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddingId = "wed_e2e_fund";
   const eventId = "evt_e2e_fund_reception";
   db.insert(schema.weddings)
@@ -2131,8 +2329,8 @@ function seedE2eFund(db: TestDb, now: Date): void {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
 }
@@ -2262,6 +2460,120 @@ function seedE2eVendorBilling(db: TestDb, now: Date): void {
     .run();
 }
 
+function seedE2eVendorAvailability(db: TestDb, now: Date): void {
+  const weddings = [
+    {
+      id: "wed_e2e_availability",
+      slug: "two-day-wedding",
+      name: "Two Day Wedding",
+      currency: "AUD",
+    },
+    {
+      id: "wed_e2e_availability_undated",
+      slug: "no-events-yet-wedding",
+      name: "No Events Yet Wedding",
+      currency: "JPY",
+    },
+  ];
+  for (const wedding of weddings) {
+    db.insert(schema.weddings)
+      .values({
+        id: wedding.id,
+        slug: wedding.slug,
+        displayName: wedding.name,
+        currency: wedding.currency,
+        tier: "crimson",
+        tierSource: "comp",
+        tierGrantedBy: "script:e2e-seed",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    seatDevOwner(db, wedding.id, `whost_${wedding.id}_owner`, now);
+  }
+  const events = [
+    {
+      id: "evt_e2e_availability_ceremony",
+      name: "Garden Ceremony",
+      start: "2027-03-06T08:00:00",
+      end: "2027-03-06T10:00:00",
+      venue: "Centennial House",
+      address: "8 Kangaloon Road, Bowral NSW 2576",
+      map: "https://maps.example/centennial-house",
+    },
+    {
+      id: "evt_e2e_availability_lunch",
+      name: "Long Lunch",
+      start: "2027-04-10T12:00:00",
+      end: "2027-04-10T16:00:00",
+      venue: null,
+      address: null,
+      map: null,
+    },
+  ];
+  for (const [index, event] of events.entries()) {
+    const offset = index === 0 ? "+11:00" : "+10:00";
+    db.insert(schema.events)
+      .values({
+        id: event.id,
+        weddingId: "wed_e2e_availability",
+        slug: event.id,
+        name: event.name,
+        startAt: `${event.start}${offset}`,
+        endAt: `${event.end}${offset}`,
+        timezone: "Australia/Sydney",
+        venueName: event.venue,
+        address: event.address,
+        mapsUrl: event.map,
+        sortOrder: index,
+      })
+      .run();
+  }
+  db.insert(schema.directoryVendors)
+    .values({
+      id: "dir_e2e_bower_marquees",
+      ownerOrgId: "org_dev_bootstrap",
+      claimedByProfileId: DEV_OWNER_PROFILE_ID,
+      name: "Bower Marquees",
+      description: "Clear-roofed marquees for gardens and paddocks.",
+      email: "bower@e2e.test",
+      locationText: "Bowral",
+      listed: "live",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  db.insert(schema.directoryVendorCategories)
+    .values({ directoryVendorId: "dir_e2e_bower_marquees", category: "venue" })
+    .run();
+  db.insert(schema.vendors)
+    .values({
+      id: "vnd_e2e_bower",
+      weddingId: "wed_e2e_availability_undated",
+      directoryVendorId: "dir_e2e_bower_marquees",
+      name: "Bower Marquees",
+      category: "venue",
+      status: "contacted",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  db.insert(schema.vendorEnquiries)
+    .values({
+      id: "enq_e2e_bower",
+      weddingId: "wed_e2e_availability_undated",
+      directoryVendorId: "dir_e2e_bower_marquees",
+      vendorId: "vnd_e2e_bower",
+      zapChatId: "chat_e2e_bower",
+      status: "open",
+      createdBy: "usr_e2e_yuki",
+      lastMessageAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+}
+
 function seedE2eLegacyEvent(db: TestDb, now: Date): void {
   const weddingId = "wed_e2e_legacy_event";
   db.insert(schema.weddings)
@@ -2358,7 +2670,7 @@ function seedE2eEnvelope(db: TestDb, now: Date): void {
     slug: string,
     title: string,
     envelope: boolean,
-    designId: DesignId = "classic",
+    frameId: FrameId = "classic",
   ) => {
     db.insert(schema.weddings)
       .values({
@@ -2376,7 +2688,7 @@ function seedE2eEnvelope(db: TestDb, now: Date): void {
       .values({
         weddingId,
         heroTitle: title,
-        designId,
+        frameId,
         envelopeId: envelope ? ("wax-seal" satisfies EnvelopeId) : null,
         updatedAt: now,
       })
@@ -2414,6 +2726,7 @@ function seedE2eEnvelope(db: TestDb, now: Date): void {
 }
 
 function seedE2eCache(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddingId = "wed_e2e_cache";
   const ceremony = "evt_e2e_cache_ceremony";
   const reception = "evt_e2e_cache_reception";
@@ -2426,7 +2739,7 @@ function seedE2eCache(db: TestDb, now: Date): void {
       slug: "cache-wedding",
       displayName: "Cache Wedding",
       tier: "gold",
-      weddingDate: "2099-06-20",
+      weddingMonth: "2099-06",
       createdAt: now,
       updatedAt: now,
     })
@@ -2491,7 +2804,7 @@ function seedE2eCache(db: TestDb, now: Date): void {
       guestId: ada,
       eventId: ceremony,
       status: "attending",
-      createdAt: now,
+      createdAt: at,
     })
     .run();
   db.insert(schema.rsvpChanges)
@@ -2501,12 +2814,13 @@ function seedE2eCache(db: TestDb, now: Date): void {
       guestId: ada,
       eventId: ceremony,
       kind: "reply_new",
-      createdAt: now,
+      createdAt: at,
     })
     .run();
 }
 
 function seedE2eSeatingLocked(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddingId = "wed_e2e_seating_locked";
   const eventId = "evt_e2e_locked_rec";
   const familyId = "fam_e2e_locked_alpha";
@@ -2565,7 +2879,7 @@ function seedE2eSeatingLocked(db: TestDb, now: Date): void {
         guestId: person.id,
         eventId,
         status: "attending",
-        createdAt: now,
+        createdAt: at,
       })
       .run();
   });
@@ -2585,7 +2899,6 @@ function seedE2eSeatingLocked(db: TestDb, now: Date): void {
       seated: ["gst_e2e_locked_ada", "gst_e2e_locked_bo"],
     },
   ];
-  const later = new Date(now.getTime() + 60_000);
   for (const plan of plans) {
     db.insert(schema.seatingPlans)
       .values({
@@ -2594,8 +2907,8 @@ function seedE2eSeatingLocked(db: TestDb, now: Date): void {
         eventId,
         name: plan.name,
         selected: plan.selected,
-        createdAt: plan.selected ? later : now,
-        updatedAt: now,
+        createdAt: plan.selected ? at.add({ minutes: 1 }) : at,
+        updatedAt: at,
       })
       .run();
     db.insert(schema.seatingTables)
@@ -2607,19 +2920,20 @@ function seedE2eSeatingLocked(db: TestDb, now: Date): void {
         name: plan.table.name,
         capacity: plan.table.capacity,
         sortOrder: 0,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       })
       .run();
-    for (const guestId of plan.seated) {
+    plan.seated.forEach((guestId, seat) => {
       db.insert(schema.seatingAssignments)
-        .values({ tableId: plan.table.id, planId: plan.id, eventId, guestId, createdAt: now })
+        .values({ tableId: plan.table.id, planId: plan.id, eventId, guestId, seat, createdAt: at })
         .run();
-    }
+    });
   }
 }
 
 function seedE2eSeating(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddingId = "wed_e2e_seating";
   const reception = "evt_e2e_seating_rec";
   const party = "evt_e2e_seating_party";
@@ -2701,7 +3015,7 @@ function seedE2eSeating(db: TestDb, now: Date): void {
         guestId: person.id,
         eventId: reception,
         status: "attending",
-        createdAt: now,
+        createdAt: at,
       })
       .run();
   });
@@ -2713,8 +3027,8 @@ function seedE2eSeating(db: TestDb, now: Date): void {
       eventId: reception,
       name: "Plan 1",
       selected: true,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   const tables = [
@@ -2735,15 +3049,97 @@ function seedE2eSeating(db: TestDb, now: Date): void {
         name: table.name,
         capacity: 4,
         sortOrder,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       })
       .run();
-    for (const guestId of table.seated) {
+    table.seated.forEach((guestId, seat) => {
       db.insert(schema.seatingAssignments)
-        .values({ tableId: table.id, planId, eventId: reception, guestId, createdAt: now })
+        .values({ tableId: table.id, planId, eventId: reception, guestId, seat, createdAt: at })
         .run();
-    }
+    });
+  });
+  const hallId = "spl_e2e_seating_hall";
+  db.insert(schema.seatingPlans)
+    .values({
+      id: hallId,
+      weddingId,
+      eventId: reception,
+      name: "Hall",
+      selected: false,
+      roomRatio: "3:2",
+      roomWidthCm: 1200,
+      roomLengthCm: 800,
+      createdAt: at,
+      updatedAt: at,
+    })
+    .run();
+  const hallTables = [
+    {
+      id: "stb_e2e_seating_hall_long",
+      name: "Long table",
+      kind: "long",
+      capacity: 8,
+      seatsA: 4,
+      xCm: 400,
+      yCm: 300,
+    },
+    {
+      id: "stb_e2e_seating_hall_3",
+      name: "Table 3",
+      kind: "round",
+      capacity: 6,
+      seatsA: null,
+      xCm: 400,
+      yCm: 560,
+    },
+    {
+      id: "stb_e2e_seating_hall_top",
+      name: "Top table",
+      kind: "top",
+      capacity: 4,
+      seatsA: null,
+      xCm: 900,
+      yCm: 120,
+    },
+  ] as const;
+  hallTables.forEach((table, sortOrder) => {
+    db.insert(schema.seatingTables)
+      .values({
+        ...table,
+        weddingId,
+        eventId: reception,
+        planId: hallId,
+        sortOrder,
+        createdAt: at,
+        updatedAt: at,
+      })
+      .run();
+  });
+  const hallFeatures = [
+    {
+      id: "sft_e2e_seating_hall_dance",
+      kind: "dance",
+      name: "Dance floor",
+      xCm: 900,
+      yCm: 560,
+      widthCm: 400,
+      lengthCm: 300,
+    },
+    {
+      id: "sft_e2e_seating_hall_doors",
+      kind: "doors",
+      name: "Doors",
+      xCm: 600,
+      yCm: 775,
+      widthCm: 120,
+      lengthCm: 50,
+    },
+  ] as const;
+  hallFeatures.forEach((feature) => {
+    db.insert(schema.seatingFeatures)
+      .values({ ...feature, weddingId, planId: hallId, createdAt: at, updatedAt: at })
+      .run();
   });
   db.insert(schema.weddingInviteCustomisations)
     .values({

@@ -63,8 +63,33 @@ describe("zoneOffset", () => {
     expect(zoneOffset("America/St_Johns", "2026-11-14", "15:00")).toBe("-03:30");
   });
 
-  it("takes the LATER offset for the repeated hour at DST end", () => {
-    expect(zoneOffset("Australia/Sydney", "2026-04-05", "02:30")).toBe("+10:00");
+  it.each([
+    ["Australia/Sydney", "2027-04-04", "02:30", "+11:00"],
+    ["Europe/London", "2027-10-31", "01:30", "+01:00"],
+    ["America/New_York", "2027-11-07", "01:30", "-04:00"],
+    ["Australia/Lord_Howe", "2027-04-04", "01:45", "+11:00"],
+  ])("takes the first pass of an hour the clocks repeat, in %s", (zone, date, time, offset) => {
+    expect(zoneOffset(zone, date, time)).toBe(offset);
+  });
+
+  it.each([
+    ["Australia/Sydney", "2027-10-03", "02:30", "+10:00"],
+    ["Europe/London", "2027-03-28", "01:30", "+00:00"],
+    ["America/New_York", "2027-03-14", "02:30", "-05:00"],
+  ])("puts an hour the clocks skip after the gap, in %s", (zone, date, time, offset) => {
+    expect(zoneOffset(zone, date, time)).toBe(offset);
+  });
+
+  it("answers null for a year before standard time, and reads its first day", () => {
+    expect(zoneOffset("Australia/Sydney", "1026-11-14", "15:00")).toBeNull();
+    expect(zoneOffset("Australia/Sydney", "1895-02-01", "12:00")).toBe("+10:00");
+  });
+
+  it("reads the hours either side of a change on their own offset", () => {
+    expect(zoneOffset("America/New_York", "2027-03-14", "01:59")).toBe("-05:00");
+    expect(zoneOffset("America/New_York", "2027-03-14", "03:00")).toBe("-04:00");
+    expect(zoneOffset("America/New_York", "2027-11-07", "00:59")).toBe("-04:00");
+    expect(zoneOffset("America/New_York", "2027-11-07", "02:00")).toBe("-05:00");
   });
 
   it("shifts the NON-EXISTENT hour at DST start forward, rather than failing", () => {

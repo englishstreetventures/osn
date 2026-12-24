@@ -1,6 +1,6 @@
 {
   "name": "@tools/e2e",
-  "version": "0.2.1",
+  "version": "0.3.38",
   "private": true,
   "description": "End-to-end suite: boots the real stack on fixed ports, drives Chromium through each product's flows, writes a reproducible artifact",
   "license": "UNLICENSED",
@@ -11,10 +11,10 @@
   },
   "type": "module",
   "scripts": {
-    "e2e": "bun run src/launcher.ts",
-    "e2e:repro": "bun run src/repro.ts",
-    "e2e:stripe": "bun run src/stripe-test-mode-launcher.ts",
-    "e2e:perf": "bun run src/perf-launcher.ts",
+    "e2e": "bash ../../scripts/heavy.sh bun run src/launcher.ts",
+    "e2e:repro": "bash ../../scripts/heavy.sh bun run src/repro.ts",
+    "e2e:stripe": "bash ../../scripts/heavy.sh bun run src/stripe-test-mode-launcher.ts",
+    "e2e:perf": "bash ../../scripts/heavy.sh bun run src/perf-launcher.ts",
     "typecheck": "bun check --no-script",
     "test": "bun test"
   },
@@ -28,7 +28,7 @@
     "@playwright/test": "1.64.1",
     "@shared/realtime": "workspace:*",
     "@shared/typescript-config": "workspace:*",
-    "fflate": "0.8.3",
+    "fflate": "0.8.4",
     "typescript": "7.1.0-beta"
   }
 }

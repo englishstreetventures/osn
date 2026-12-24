@@ -1,6 +1,6 @@
 /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5
  * genre: editorial · theme: cire house, two ramps · scope: app shell
- * contrast: asserted in tokens.test.ts · motion: cut (CSS only) · nav: rail + sheet
+ * contrast: asserted in tokens.node.test.ts · motion: cut (CSS only) · nav: rail + sheet
  */
 @import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
@@ -15,6 +15,9 @@
 /* `@shared/design-tokens` scans `@shared/ui` for every app, but no portal page
    draws the orb. A page that draws `Orb` needs this line gone. */
 @source not "../../../../shared/ui/src/ui/orb.tsx";
+/* Nor `@shared/ui`'s `Tabs`: no page here draws it (cire's tabs are
+   `SegmentedTabs`). A page that draws `Tabs` needs this line gone. */
+@source not "../../../../shared/ui/src/ui/tabs.tsx";
 
 /* ── The two ramps ──────────────────────────────────────────────────────────
  * Every colour in the portal is one of the custom properties below, and every
@@ -32,7 +35,7 @@
  * Authored in OKLCH because the ramps are built by moving lightness at a fixed
  * hue; in sRGB hex the same moves shift hue and the greens drift blue.
  *
- * `styles/tokens.test.ts` asserts the contrast contract stated in each comment
+ * `styles/tokens.node.test.ts` asserts the contrast contract stated in each comment
  * below — including compositing the translucent tokens over their ground, which
  * a naive ratio would overstate.
  */
@@ -42,74 +45,75 @@
   /* Grounds. `bg` is the page; `bg-deep` is what the page recedes to behind a
      sticky bar or under a scrim. `surface` is a card, `surface-raised` a menu
      or popover above it, `surface-sunk` a well (an input, a code block). */
-  --bg: oklch(16.8% 0.026 148);
-  --bg-deep: oklch(13.2% 0.021 148);
-  --surface: oklch(20.6% 0.028 149);
-  --surface-raised: oklch(24.4% 0.032 149);
-  --surface-sunk: oklch(14.4% 0.022 148);
+  --bg: oklch(16.9% 0.025 142);
+  --bg-deep: oklch(12.3% 0.019 142);
+  --surface: oklch(20.8% 0.03 143);
+  --surface-raised: oklch(24.8% 0.036 143);
+  --surface-sunk: oklch(13.9% 0.021 142);
 
   /* Edges. `border` is a hairline — decoration, held to no contrast floor,
      because a card is told apart by its surface and not by its edge.
      `border-strong` is the visible boundary of a control that has no fill (an
      input, an outline button) and clears WCAG 3:1 against both grounds. */
-  --border: oklch(85% 0.06 145 / 0.11);
-  --border-strong: oklch(85% 0.06 145 / 0.44);
+  --border: oklch(88% 0.05 122 / 0.14);
+  --border-strong: oklch(88% 0.05 122 / 0.5);
 
   /* Ink. `text` and `text-muted` clear 4.5:1; `text-faint` clears 3:1 and is
      therefore for large text, ornament and disabled states only. */
-  --text: oklch(94.6% 0.011 90);
-  --text-muted: oklch(94.6% 0.011 90 / 0.58);
-  --text-faint: oklch(94.6% 0.011 90 / 0.4);
+  --text: oklch(94.4% 0.014 85);
+  --text-muted: oklch(94.4% 0.014 85 / 0.68);
+  --text-faint: oklch(94.4% 0.014 85 / 0.48);
 
-  /* Brand — #2F4B26. It is a *fill*: a task holder's tick when on.
+  /* Brand — green here, gold in light. It is a *fill*: a task holder's tick when on.
      `brand-ink` is the readable-on-a-ground variant (the reader's row bar), and
      `on-brand` is what sits on top of a brand fill. The primary button is gold
      (`--ui-accent`), not this (DESIGN.md §2). */
-  --brand: oklch(38% 0.072 141);
-  --brand-hi: oklch(46% 0.083 141);
-  --brand-ink: oklch(80% 0.098 143);
-  --brand-wash: oklch(38% 0.072 141 / 0.55);
-  --on-brand: oklch(96% 0.008 90);
+  --brand: oklch(42% 0.08 142);
+  --brand-hi: oklch(48% 0.085 142);
+  --brand-ink: oklch(83% 0.09 142);
+  --brand-wash: oklch(42% 0.08 142 / 0.55);
+  --on-brand: oklch(96% 0.012 85);
 
   /* Gold is metal, not ink: rules, ornament, the seal, a hairline gradient. It
      carries no contrast contract and must never be readable text — that is
      what `gold-ink` is for. It IS a fill, though, and `on-gold` is what sits on
-     it: a dark ink in both themes, because gold is mid-lightness in both. The
-     primary button spelled that as `text-bg`, which held in dark (8.5:1) and
-     did not in light, where the page ground is a pale beige — 2.4:1 on the one
+     it: a dark ink in both themes, because gold is light enough in both. The
+     primary button spelled that as `text-bg`, which held in dark (6.6:1) and
+     did not in light, where the page ground is ivory — 1.55:1 on the one
      control the portal most wants pressed. */
-  --gold: oklch(75% 0.085 82);
-  --gold-hi: oklch(82% 0.085 82);
-  --gold-dim: oklch(75% 0.085 82 / 0.3);
-  --gold-ink: oklch(84% 0.072 84);
-  --on-gold: oklch(16.8% 0.026 148);
+  --gold: oklch(68.2% 0.078 77);
+  --gold-hi: oklch(75% 0.078 78);
+  --gold-dim: oklch(68.2% 0.078 77 / 0.34);
+  --gold-ink: oklch(82% 0.072 80);
+  --gold-mark: oklch(68.2% 0.078 77);
+  --on-gold: oklch(16.9% 0.025 142);
 
   /* Status. Separate from the accent, as status colour always should be. */
-  --success: oklch(76% 0.142 147);
-  --warn: oklch(80% 0.125 78);
-  --error: oklch(68% 0.14 21);
+  --success: oklch(78% 0.14 145);
+  --warn: oklch(81% 0.125 78);
+  --error: oklch(72% 0.13 21);
 
   /* A warning mark: the toast's triangle, filled, and the "!" painted on it.
      The fill holds 3:1 on `surface-raised`, where a toast sits, and the ink
      4.5:1 on the fill. Dark's warn is amber already; light's is too dark to
      read as amber at this size, so light takes its own (the owner's call,
      englishstreetventures/osn#2644). */
-  --warn-mark: oklch(80% 0.125 78);
-  --warn-mark-ink: oklch(16.8% 0.026 148);
+  --warn-mark: oklch(81% 0.125 78);
+  --warn-mark-ink: oklch(16.9% 0.025 142);
 
   /* Reply marks: a filled circle and a glyph (DESIGN.md §Status marks).
      Attending is solid gold with `--on-gold` on it; Declined a deep muted red
      with a light glyph, never a red border; Maybe a gold tint. Each glyph
      clears 4.5:1 on its circle. No reply is a ring in `--text-faint`. */
-  --status-yes: oklch(75% 0.085 82);
-  --status-no: oklch(40% 0.1 22);
+  --status-yes: oklch(68.2% 0.078 77);
+  --status-no: oklch(42% 0.1 22);
   --status-no-ink: oklch(95% 0.015 22);
-  --status-maybe: oklch(36% 0.05 82);
-  --status-maybe-ink: oklch(84% 0.072 84);
+  --status-maybe: oklch(40% 0.05 80);
+  --status-maybe-ink: oklch(88% 0.06 82);
 
   /* The focus ring is its own token rather than an alias of gold: gold is
      unreadable on the light ground and a focus indicator has a 3:1 floor. */
-  --focus: oklch(75% 0.085 82);
+  --focus: oklch(75% 0.078 78);
 
   /* Depth. One inner highlight along the top edge of a raised surface — the
      single trick that makes a flat card read as a lit object rather than a
@@ -124,122 +128,136 @@
   /* The chosen glass's outer ring. On the light ramp glass and track are
      both pale, and the gold word needs a pale glass to read at 4.5:1, so the
      ring carries the 3:1 a chosen state owes its track (WCAG 1.4.11):
-     readable gold at 80% and 1px, the owner's choice, about 3.6:1; 1px since
+     readable gold at 80% and 1px, the owner's choice, about 3.8:1; 1px since
      a thinner ring paints at part coverage on a 1x screen. The dark ramp keeps the hairline at 0.5px, the owner's choice:
      there the gold-tinted glass stands about 1.4:1 off its track and the
      hairline 1.25:1, both short of 3:1, and the chosen word's medium weight
      carries the choice (DESIGN.md §7, SegmentedTabs). */
   --glass-ring: 0 0 0 0.5px var(--border);
-  --elev-2: var(--inner-lip), 0 12px 32px -8px oklch(0% 0 0 / 0.55);
+  /* `--lift-ink` is `--elev-2`'s shadow colour, its one home: the seating
+     floor's drag lift reads it alone, for an SVG drop shadow, which takes one
+     colour and no inset. */
+  --lift-ink: oklch(0% 0 0 / 0.55);
+  --elev-2: var(--inner-lip), 0 12px 32px -8px var(--lift-ink);
+  /* The seating floor's spacing outlines in Arrange room: `--warn-mark` here,
+     `--warn` on the light ramp, where `--warn-mark` reads 2.48:1 on the
+     floor (the owner's choice, DESIGN.md §The floor plan). */
+  --floor-flag: var(--warn-mark);
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
     color-scheme: light;
 
-    /* Warm, and deliberately below #DBDBDB: an unintended light mode at night
-       should not be a flashbang. The neutrals carry a trace of the accent's
-       hue rather than being a pure grey. */
-    --bg: oklch(88.6% 0.011 92);
-    --bg-deep: oklch(84.5% 0.014 92);
-    --surface: oklch(92.4% 0.009 92);
-    --surface-raised: oklch(95.2% 0.007 92);
-    --surface-sunk: oklch(85.8% 0.013 92);
+    /* The brand sheet's ivory, `#E5DED0`. The ink and the edges are its near-black
+       green, and gold is the one accent: `--brand` and `--focus` take gold values
+       here (DESIGN.md §2). */
+    --bg: oklch(90.2% 0.02 85);
+    --bg-deep: oklch(86.4% 0.022 85);
+    --surface: oklch(94.4% 0.014 85);
+    --surface-raised: oklch(96.6% 0.01 85);
+    --surface-sunk: oklch(87.6% 0.021 85);
 
-    --border: oklch(44% 0.022 340 / 0.18);
-    --border-strong: oklch(44% 0.022 340 / 0.74);
+    --border: oklch(22.1% 0.053 144 / 0.15);
+    --border-strong: oklch(22.1% 0.053 144 / 0.6);
 
-    --text: oklch(27% 0.018 340);
-    --text-muted: oklch(44% 0.022 340);
-    --text-faint: oklch(44% 0.022 340 / 0.74);
+    --text: oklch(20% 0.035 143);
+    --text-muted: oklch(41% 0.03 140);
+    --text-faint: oklch(41% 0.03 140 / 0.76);
 
-    --brand: oklch(38% 0.072 141);
-    --brand-hi: oklch(33% 0.066 141);
-    --brand-ink: oklch(36% 0.07 141);
-    --brand-wash: oklch(38% 0.072 141 / 0.12);
-    --on-brand: oklch(96% 0.008 90);
+    --brand: oklch(77% 0.066 83);
+    --brand-hi: oklch(80.5% 0.062 84);
+    --brand-ink: oklch(44% 0.062 74);
+    --brand-wash: oklch(77% 0.066 83 / 0.3);
+    --on-brand: oklch(16.9% 0.025 142);
 
-    --gold: oklch(64% 0.095 78);
-    --gold-hi: oklch(70% 0.095 78);
-    --gold-dim: oklch(64% 0.095 78 / 0.34);
-    --gold-ink: oklch(46% 0.082 74);
-    --on-gold: oklch(24% 0.018 340);
+    --gold: oklch(77% 0.066 83);
+    --gold-hi: oklch(80.5% 0.062 84);
+    --gold-dim: oklch(66% 0.066 80 / 0.4);
+    --gold-ink: oklch(45% 0.062 74);
+    --gold-mark: oklch(50% 0.068 76);
+    --on-gold: oklch(16.9% 0.025 142);
 
     --success: oklch(43% 0.115 148);
     --warn: oklch(45% 0.105 62);
     --error: oklch(46% 0.15 25);
 
     --warn-mark: oklch(63% 0.135 70);
-    --warn-mark-ink: oklch(24% 0.018 340);
+    --warn-mark-ink: oklch(16.9% 0.025 142);
 
-    --status-yes: oklch(64% 0.095 78);
+    --status-yes: oklch(77% 0.066 83);
     --status-no: oklch(47% 0.14 24);
     --status-no-ink: oklch(97% 0.01 24);
-    --status-maybe: oklch(80% 0.08 82);
-    --status-maybe-ink: oklch(36% 0.07 74);
+    --status-maybe: oklch(84% 0.045 84);
+    --status-maybe-ink: oklch(38% 0.055 76);
 
-    --focus: oklch(38% 0.072 141);
+    --focus: oklch(45% 0.062 74);
 
     --inner-lip: inset 0 1px 0 oklch(100% 0 0 / 0.6);
-    --elev-1: 0 1px 2px oklch(30% 0.02 340 / 0.12);
+    --elev-1: 0 1px 2px oklch(22.1% 0.053 144 / 0.12);
     --glass-edge: oklch(100% 0 0 / 0.7);
     --glass-ring: 0 0 0 1px color-mix(in srgb, var(--gold-ink) 80%, transparent);
-    --elev-2: var(--inner-lip), 0 12px 32px -8px oklch(30% 0.02 340 / 0.22);
+    --lift-ink: oklch(22.1% 0.053 144 / 0.22);
+    --elev-2: var(--inner-lip), 0 12px 32px -8px var(--lift-ink);
+    --floor-flag: var(--warn);
   }
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --bg: oklch(88.6% 0.011 92);
-  --bg-deep: oklch(84.5% 0.014 92);
-  --surface: oklch(92.4% 0.009 92);
-  --surface-raised: oklch(95.2% 0.007 92);
-  --surface-sunk: oklch(85.8% 0.013 92);
+  --bg: oklch(90.2% 0.02 85);
+  --bg-deep: oklch(86.4% 0.022 85);
+  --surface: oklch(94.4% 0.014 85);
+  --surface-raised: oklch(96.6% 0.01 85);
+  --surface-sunk: oklch(87.6% 0.021 85);
 
-  --border: oklch(44% 0.022 340 / 0.18);
-  --border-strong: oklch(44% 0.022 340 / 0.74);
+  --border: oklch(22.1% 0.053 144 / 0.15);
+  --border-strong: oklch(22.1% 0.053 144 / 0.6);
 
-  --text: oklch(27% 0.018 340);
-  --text-muted: oklch(44% 0.022 340);
-  --text-faint: oklch(44% 0.022 340 / 0.74);
+  --text: oklch(20% 0.035 143);
+  --text-muted: oklch(41% 0.03 140);
+  --text-faint: oklch(41% 0.03 140 / 0.76);
 
-  --brand: oklch(38% 0.072 141);
-  --brand-hi: oklch(33% 0.066 141);
-  --brand-ink: oklch(36% 0.07 141);
-  --brand-wash: oklch(38% 0.072 141 / 0.12);
-  --on-brand: oklch(96% 0.008 90);
+  --brand: oklch(77% 0.066 83);
+  --brand-hi: oklch(80.5% 0.062 84);
+  --brand-ink: oklch(44% 0.062 74);
+  --brand-wash: oklch(77% 0.066 83 / 0.3);
+  --on-brand: oklch(16.9% 0.025 142);
 
-  --gold: oklch(64% 0.095 78);
-  --gold-hi: oklch(70% 0.095 78);
-  --gold-dim: oklch(64% 0.095 78 / 0.34);
-  --gold-ink: oklch(46% 0.082 74);
-  --on-gold: oklch(24% 0.018 340);
+  --gold: oklch(77% 0.066 83);
+  --gold-hi: oklch(80.5% 0.062 84);
+  --gold-dim: oklch(66% 0.066 80 / 0.4);
+  --gold-ink: oklch(45% 0.062 74);
+  --gold-mark: oklch(50% 0.068 76);
+  --on-gold: oklch(16.9% 0.025 142);
 
   --success: oklch(43% 0.115 148);
   --warn: oklch(45% 0.105 62);
   --error: oklch(46% 0.15 25);
 
   --warn-mark: oklch(63% 0.135 70);
-  --warn-mark-ink: oklch(24% 0.018 340);
+  --warn-mark-ink: oklch(16.9% 0.025 142);
 
-  --status-yes: oklch(64% 0.095 78);
+  --status-yes: oklch(77% 0.066 83);
   --status-no: oklch(47% 0.14 24);
   --status-no-ink: oklch(97% 0.01 24);
-  --status-maybe: oklch(80% 0.08 82);
-  --status-maybe-ink: oklch(36% 0.07 74);
+  --status-maybe: oklch(84% 0.045 84);
+  --status-maybe-ink: oklch(38% 0.055 76);
 
-  --focus: oklch(38% 0.072 141);
+  --focus: oklch(45% 0.062 74);
 
   --inner-lip: inset 0 1px 0 oklch(100% 0 0 / 0.6);
-  --elev-1: 0 1px 2px oklch(30% 0.02 340 / 0.12);
+  --elev-1: 0 1px 2px oklch(22.1% 0.053 144 / 0.12);
   --glass-edge: oklch(100% 0 0 / 0.7);
   --glass-ring: 0 0 0 1px color-mix(in srgb, var(--gold-ink) 80%, transparent);
-  --elev-2: var(--inner-lip), 0 12px 32px -8px oklch(30% 0.02 340 / 0.22);
+  --lift-ink: oklch(22.1% 0.053 144 / 0.22);
+  --elev-2: var(--inner-lip), 0 12px 32px -8px var(--lift-ink);
+  --floor-flag: var(--warn);
 }
 
 /* ── Motion ─────────────────────────────────────────────────────────────────
- * Three durations, three easings, no animation library in this package by
+ * Four durations, three easings, no animation library in this package by
  * design. Every duration is `calc(… * var(--motion-scale))` so a reference
  * behaviour can be slowed to 0.1× and judged frame by frame. Nothing in the
  * app writes `--motion-scale`.
@@ -256,6 +274,7 @@
   --dur-fast: calc(120ms * var(--motion-scale));
   --dur-base: calc(200ms * var(--motion-scale));
   --dur-slow: calc(320ms * var(--motion-scale));
+  --dur-count: calc(455ms * var(--motion-scale));
 }
 
 @media (pointer: fine) {
@@ -263,6 +282,7 @@
     --dur-fast: calc(90ms * var(--motion-scale));
     --dur-base: calc(150ms * var(--motion-scale));
     --dur-slow: calc(200ms * var(--motion-scale));
+    --dur-count: calc(340ms * var(--motion-scale));
     --ui-modal-enter: var(--dur-slow);
     --ui-modal-exit: var(--dur-base);
   }
@@ -420,9 +440,9 @@
      defines `--font-ui` / `--font-flair` on :root (see astro.config.mjs); the
      aliases here are what components spell as `font-body` / `font-display`.
      Schibsted Grotesk carries the whole tool — a portal is read as data, not
-     as stationery — and Cormorant Garamond survives on exactly four things:
-     the wordmark, a wedding's name, an account's initial, and the invite
-     preview. */
+     as stationery — and Cormorant Garamond draws headings, dialog titles, the
+     name of a wedding, an event or a household, an account's initial and the
+     invite preview (DESIGN.md §3). */
   --font-body: var(--font-ui);
   --font-display: var(--font-flair);
   --default-font-family: var(--font-body);
@@ -497,6 +517,7 @@
   --color-gold-hi: var(--gold-hi);
   --color-gold-dim: var(--gold-dim);
   --color-gold-ink: var(--gold-ink);
+  --color-gold-mark: var(--gold-mark);
   --color-on-gold: var(--on-gold);
   --color-success: var(--success);
   --color-warn: var(--warn);
@@ -526,7 +547,7 @@
  * follows, and for the same reason: `data-theme` re-points the ramp, and every
  * `--ui-*` name follows it with no rebuild and no second mapping for light.
  *
- * ## The accent is gold, not the brand green
+ * ## The accent is gold, not the brand family
  *
  * cire carries two accent families and the contract has one role. Counted
  * across both portals' components, gold appears in 422 colour utilities and
@@ -536,7 +557,7 @@
  * and a `@cire/ui` Button the same button rather than two colours of one.
  *
  * `--ui-on-accent` is therefore `--on-gold`, a dark ink rather than a
- * near-white: gold is a mid-lightness fill in both themes, so what sits on it
+ * near-white: gold is light enough as a fill in both themes, so what sits on it
  * is dark in both.
  *
  * `--gold-hi` goes the opposite way from `--brand-hi` — lighter in BOTH themes,
@@ -565,6 +586,7 @@
   --ui-accent-strong: var(--gold-hi);
   --ui-accent-soft: var(--gold-dim);
   --ui-accent-ink: var(--gold-ink);
+  --ui-accent-mark: var(--gold-mark);
   --ui-on-accent: var(--on-gold);
 
   --ui-success: var(--success);
@@ -653,18 +675,6 @@
     /* The ramps swap instantly on a theme flip; nothing about a colour change
        should feel like it is loading. */
     background: var(--bg);
-  }
-
-  /* An overlay's scroll lock (Kobalte, through solid-prevent-scroll) pads the
-     root by the window's scrollbar width to stand in for the scrollbar it
-     hides. Where the gutter above holds that width, the padding would narrow
-     the page a second time. A browser without `scrollbar-gutter` keeps the
-     padding: there it is the only stand-in. Nothing else pads the root, and
-     `!important` is the one way a stylesheet beats the lock's inline style. */
-  @supports (scrollbar-gutter: stable) {
-    html {
-      padding-right: 0 !important;
-    }
   }
 
   body {
@@ -988,6 +998,64 @@
   animation: rail-label-in var(--dur-base) var(--ease-out);
 }
 
+/* ── The rail's wedding card, arriving ──────────────────────────────────────
+ * The card's room is held from the first paint, so its reads landing move
+ * nothing: the card fades in where it stands, on `--dur-base`. The room's own
+ * height is a plain transition on the element (`ModuleSidebar`), between two
+ * fixed heights, so it glides shut with nothing left inside it.
+ */
+@keyframes rail-card-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@utility rail-card-arrive {
+  animation: rail-card-in var(--dur-base) var(--ease-out);
+}
+
+/* ── A rail row's count, changing ──────────────────────────────────────────
+ * transitions.dev's "number subtle change" in this file's tokens: only the
+ * characters that changed cross-fade in place, the new one rising 0.14em into
+ * its slot and the old one leaving the other way (`--count-dir`, -1 when the
+ * number fell), with a 0.042em blur, on `--dur-count` and `--ease-out`.
+ * `RailCount` in `ModuleSidebar.tsx` wraps each changed character. Under
+ * reduced motion the switch above cuts both to 0.01ms, and the old character
+ * is never drawn.
+ */
+@keyframes rail-count-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(0.14em * var(--count-dir, 1)));
+    filter: blur(0.042em);
+  }
+}
+
+@keyframes rail-count-out {
+  to {
+    opacity: 0;
+    transform: translateY(calc(-0.14em * var(--count-dir, 1)));
+    filter: blur(0.042em);
+  }
+}
+
+@utility rail-count-new {
+  display: inline-block;
+  animation: rail-count-in var(--dur-count) var(--ease-out) both;
+}
+
+@utility rail-count-old {
+  position: absolute;
+  inset: 0;
+  text-align: center;
+  pointer-events: none;
+  animation: rail-count-out var(--dur-count) var(--ease-out) both;
+
+  @media (prefers-reduced-motion: reduce) {
+    display: none;
+  }
+}
+
 /* ── Attention glow ─────────────────────────────────────────────────────────
  * A slow gold breath around a box that wants to be noticed once — today, the
  * CSV format guide the first time an organiser meets an import panel. Three
@@ -1034,8 +1102,8 @@
     opacity: 0;
     will-change: opacity;
     box-shadow:
-      0 0 0 3px color-mix(in oklch, var(--gold) 34%, transparent),
-      0 0 18px 2px color-mix(in oklch, var(--gold) 20%, transparent);
+      0 0 0 3px color-mix(in oklch, var(--gold-mark) 34%, transparent),
+      0 0 18px 2px color-mix(in oklch, var(--gold-mark) 20%, transparent);
     animation: attention-glow calc(2.6s * var(--motion-scale)) var(--ease-in-out) 3;
   }
 }
@@ -1601,10 +1669,16 @@
  * every other child of <body> — the shell, the rail, the module chrome — is
  * hidden. The sheet stays hidden on screen for the moment it exists there.
  * Keyed on <html> rather than `body:has(...)`, which the Firefox floor in
- * `.browserslistrc` does not support. The seating chart is the one user.
+ * `.browserslistrc` does not support. `lib/print-sheet.ts` is the switch; the
+ * seating chart and the run sheet use it.
  *
  * Paper is light whatever the screen theme is: black ink on white, in the
- * portal's working face, with each table kept whole on a page where it fits.
+ * portal's working face. The root and its scheme turn light too: with background
+ * graphics on, a browser paints them wherever the sheet does not reach. A sheet's
+ * name, the line under it and its groups' heads are set once here, for every
+ * sheet. Nothing on paper rests on a fill or a grey: a browser drops fills unless
+ * asked, and a photocopier drops greys. Type, rules and the space above and
+ * below a row's words are in points, every other length in millimetres.
  */
 /* The sheet, never <html>, which carries the same attribute as its switch. */
 body > [data-print-sheet] {
@@ -1616,6 +1690,12 @@ body > [data-print-sheet] {
     display: none !important;
   }
 
+  /* The page's margins are painted in the scheme's own ground, not the root's. */
+  :root[data-print-sheet] {
+    color-scheme: light;
+  }
+
+  :root[data-print-sheet],
   :root[data-print-sheet] body {
     background: #fff;
   }
@@ -1626,26 +1706,26 @@ body > [data-print-sheet] {
     font-family: var(--font-ui), sans-serif;
   }
 
-  .seating-print-sheet h1 {
+  :where(body > [data-print-sheet]) h1 {
     margin: 0;
     font-size: 18pt;
     font-weight: 600;
   }
 
-  .seating-print-sheet h1 + p {
-    margin: 0 0 1rem;
+  :where(body > [data-print-sheet]) h1 + p {
+    margin: 0 0 4.23mm;
     font-size: 10pt;
+  }
+
+  :where(body > [data-print-sheet]) h2 {
+    margin: 0 0 1.06mm;
+    font-size: 12pt;
+    font-weight: 600;
   }
 
   .seating-print-sheet section {
     break-inside: avoid;
-    margin: 0 0 0.9rem;
-  }
-
-  .seating-print-sheet h2 {
-    margin: 0 0 0.25rem;
-    font-size: 12pt;
-    font-weight: 600;
+    margin: 0 0 3.81mm;
   }
 
   .seating-print-sheet h2 span {
@@ -1654,9 +1734,176 @@ body > [data-print-sheet] {
 
   .seating-print-sheet ol {
     margin: 0;
-    padding-left: 1.4rem;
-    list-style: decimal;
+    padding-left: 0;
+    list-style: none;
     font-size: 11pt;
     line-height: 1.4;
+  }
+
+  /* The run sheet: a table a day, read on a clipboard and ticked with a pen.
+     An event is told from a task by its heavy rule, its larger name and its
+     diamond; a task has a box to tick, ticked when it is done. */
+  .run-sheet-print {
+    /* Where a row's mark starts, and its words after it. */
+    --mark-start: 3mm;
+    --words-start: calc(var(--mark-start) + 5.5mm);
+    --mark-size: 11pt;
+    --title-size: 11pt;
+    --row-pad: 5pt;
+    --leading: 1.35;
+
+    page: run-sheet;
+    font-size: 10pt;
+    line-height: var(--leading);
+
+    h1 + p {
+      margin-block-end: 2mm;
+    }
+
+    section {
+      margin-block-start: 5mm;
+    }
+
+    /* Aligned digits are for the times: they space out a sentence's commas.
+       Borders are separate so that a row keeps its whole rule at the foot of a
+       page: a collapsed one is shared with the row after the break. */
+    table {
+      font-variant-numeric: normal;
+      inline-size: 100%;
+      table-layout: fixed;
+      border-collapse: separate;
+      border-spacing: 0;
+    }
+
+    .run-sheet-print-time {
+      inline-size: 26mm;
+    }
+
+    .run-sheet-print-who {
+      inline-size: 27%;
+    }
+
+    /* The day is in the table's head, so each page the table runs to names it.
+       A head never ends a page: its first row is on the same one. */
+    thead {
+      break-inside: avoid;
+      break-after: avoid;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 14pt;
+      break-after: avoid;
+    }
+
+    th {
+      padding: 1.5mm 0 3pt;
+      border-block-end: 1.5pt solid #000;
+      font-size: 9pt;
+      font-weight: 600;
+      text-align: start;
+
+      &:nth-child(2) {
+        padding-inline-start: var(--words-start);
+      }
+    }
+
+    tr {
+      break-inside: avoid;
+    }
+
+    /* A row draws the rule under it alone; the head's is over the first. */
+    tbody td {
+      padding-block: var(--row-pad);
+      border-block-end: 0.5pt solid #000;
+      vertical-align: baseline;
+      overflow-wrap: anywhere;
+
+      &:first-child {
+        font-variant-numeric: tabular-nums;
+      }
+
+      &:nth-child(2) {
+        position: relative;
+        padding-inline: var(--words-start) 5mm;
+      }
+
+      > svg {
+        position: absolute;
+        inset-inline-start: var(--mark-start);
+        /* The middle of the title's first line. */
+        inset-block-start: calc(
+          var(--row-pad) + (var(--leading) * var(--title-size) - var(--mark-size)) / 2
+        );
+        inline-size: var(--mark-size);
+        block-size: var(--mark-size);
+      }
+    }
+
+    [data-kind="event"] {
+      --title-size: 13pt;
+      --row-pad: 7pt;
+    }
+
+    [data-kind="event"] > td,
+    [data-before-event] > td {
+      border-block-end-width: 1.5pt;
+    }
+
+    .run-sheet-print-title {
+      font-size: var(--title-size);
+      font-weight: 600;
+    }
+
+    [data-done] .run-sheet-print-title {
+      font-weight: 400;
+    }
+
+    .run-sheet-print-strong {
+      font-weight: 600;
+    }
+
+    .run-sheet-print-notes {
+      white-space: pre-line;
+    }
+
+    ol {
+      margin-block-start: 3pt;
+      padding-inline-start: 3mm;
+      border-inline-start: 0.5pt solid #000;
+    }
+
+    li {
+      display: grid;
+      grid-template-columns: 19mm minmax(0, 1fr);
+      break-inside: avoid;
+
+      > :first-child {
+        font-variant-numeric: tabular-nums;
+      }
+    }
+  }
+}
+
+/* Room for a clipboard's clip and a hole punch. The foot is for a page that has
+   come loose: whose day it is, how old, and which page of how many. The page
+   reads `--run-sheet-foot` from <html>, the one element it inherits from, where
+   `RunSheetPrint` puts it. A browser that draws no margin boxes prints none. */
+@page run-sheet {
+  margin: 14mm 12mm 16mm;
+
+  @bottom-left {
+    content: var(--run-sheet-foot);
+    color: #000;
+    font-size: 8pt;
+    text-align: left;
+  }
+
+  @bottom-right {
+    content: "Page " counter(page) " of " counter(pages);
+    color: #000;
+    font-size: 8pt;
+    text-align: right;
+    white-space: nowrap;
   }
 }

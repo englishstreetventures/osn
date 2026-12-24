@@ -1,5 +1,8 @@
+import { mayHavePendingSignUp } from "@osn/auth-ui/pending-waits";
 import type { JSX } from "@solidjs/web";
 import { createContext, createEffect, createSignal, lazy, Show, useContext } from "solid-js";
+
+import { warmSignUp } from "../lib/sign-up";
 
 const ShellDialogSet = lazy(() =>
   import("./ShellDialogSet").then((m) => ({ default: m.ShellDialogSet })),
@@ -47,7 +50,9 @@ export function useShellDialogs(): ShellDialogs {
  * The chunk is fetched once `loadWhen` is true, at once when it is not given.
  * The shell passes "the session has settled with none", so a signed-in reader
  * does not fetch the sign-in code; a later `load` (a Sign in pressed, a shell
- * drawn after a failure) fetches it whenever it is wanted.
+ * drawn after a failure) fetches it whenever it is wanted. With a sign-up to
+ * come back to, which the dialogs open on by themselves, the create-account
+ * form is fetched beside it.
  *
  * Focus goes back where it came from. No dialog here has a `DialogTrigger`.
  * The element that had focus when a dialog opened takes it back when it
@@ -76,7 +81,9 @@ export function ShellDialogsProvider(props: {
   createEffect(
     () => props.loadWhen?.() ?? true,
     (wanted) => {
-      if (wanted && !ready()) load().catch(() => {});
+      if (!wanted || ready()) return;
+      if (mayHavePendingSignUp()) warmSignUp();
+      load().catch(() => {});
     },
   );
 

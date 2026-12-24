@@ -11,6 +11,8 @@ vi.mock("@shared/rp-auth/solid", async () => {
   const base = {
     authFetch: (...args: unknown[]) => authFetchMock(...args),
     logout: async () => {},
+    sessionError: () => null,
+    refresh: async () => null,
     session: () => ({
       osnProfileId: "usr_cohost",
       displayName: "Co Host",

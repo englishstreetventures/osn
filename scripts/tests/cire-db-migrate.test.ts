@@ -358,6 +358,33 @@ test("the real archive refuses a ledger that skipped the first file of a chain",
   });
 });
 
+const LAST_SQUASH_START = "20261119132712_registry_retired_accounts.sql";
+
+test("the real archive passes a database the November baseline built, with every migration after it", () => {
+  const afterNovember = archive.slice(archive.indexOf(LAST_SQUASH_START));
+  expect(checkLedger([BASELINE, ...afterNovember], archive)).toMatchObject({
+    ok: true,
+    baselineOnly: false,
+  });
+});
+
+test("the real archive refuses a November-baseline database that skipped its first follow-on, naming only it", () => {
+  const skipped = archive.slice(archive.indexOf(LAST_SQUASH_START) + 1);
+  expect(checkLedger([BASELINE, ...skipped], archive)).toMatchObject({
+    ok: false,
+    missing: [LAST_SQUASH_START],
+  });
+});
+
+test("the real archive refuses an unmerged local migration stamped inside the archived range", () => {
+  const afterNovember = archive.slice(archive.indexOf(LAST_SQUASH_START));
+  const stray = "20261210000000_local_experiment.sql";
+  expect(checkLedger([BASELINE, ...afterNovember, stray], archive)).toMatchObject({
+    ok: false,
+    missing: [stray],
+  });
+});
+
 test("the real archive refuses a stray migration that reused an archived number", () => {
   expect(checkLedger([BASELINE, "0058_myfeature.sql"], archive)).toMatchObject({
     ok: false,

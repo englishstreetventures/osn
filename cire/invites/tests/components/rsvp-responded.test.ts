@@ -14,6 +14,7 @@ import {
 } from "../../src/components/rsvp-responded";
 
 const GLOBAL_CSS = readFileSync(join(import.meta.dirname, "../../src/styles/global.css"), "utf8");
+const PAGE_CSS = readFileSync(join(import.meta.dirname, "../../src/styles/page.css"), "utf8");
 
 describe("Respond confirmation timing", () => {
   it("holds the filled state until the tick has finished drawing", () => {
@@ -29,7 +30,7 @@ describe("Respond confirmation timing", () => {
   });
 });
 
-describe("tick keyframe (global.css)", () => {
+describe("tick keyframe (page.css, timed by global.css)", () => {
   const shorthand = GLOBAL_CSS.match(/--animate-tick-draw:\s*([^;]+);/);
 
   it("defines the animation the tick's `animate-tick-draw` class resolves to", () => {
@@ -53,7 +54,7 @@ describe("tick keyframe (global.css)", () => {
   });
 
   it("draws the stroke by walking the dash offset to zero", () => {
-    const keyframes = GLOBAL_CSS.match(/@keyframes\s+tick-draw\s*\{[\s\S]*?\n\}/);
+    const keyframes = PAGE_CSS.match(/@keyframes\s+tick-draw\s*\{[\s\S]*?\n\}/);
     expect(keyframes).not.toBeNull();
     expect(keyframes![0]).toMatch(/from\s*\{[^}]*stroke-dashoffset:\s*20/);
     expect(keyframes![0]).toMatch(/to\s*\{[^}]*stroke-dashoffset:\s*0/);
@@ -71,6 +72,8 @@ describe("tick keyframe (global.css)", () => {
     const reduced = GLOBAL_CSS.match(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*$/);
     expect(reduced).not.toBeNull();
     expect(reduced![0]).not.toContain("tick-draw");
+    expect(PAGE_CSS).toContain("@keyframes tick-draw");
+    expect(PAGE_CSS).not.toMatch(/@media\s*\(prefers-reduced-motion/);
   });
 });
 

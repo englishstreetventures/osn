@@ -25,6 +25,8 @@ vi.mock("@shared/rp-auth/solid", async () => {
       activeProfileId: () => SESSION.osnProfileId,
       authFetch,
       logout: async () => {},
+      sessionError: () => null,
+      refresh: async () => SESSION,
     }),
   };
 });
@@ -60,7 +62,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const inDays = (days: number) => new Date(NOW + days * DAY).toISOString();
 
 beforeAll(() => {
-  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
   vi.setSystemTime(NOW);
 });
 afterAll(() => vi.useRealTimers());

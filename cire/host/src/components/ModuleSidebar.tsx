@@ -1,6 +1,9 @@
-import Button from "@cire/ui/button";
+import Button, { proseLinkClass } from "@cire/ui/button";
+import { cardBoxClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
 import { createSlidingPill } from "@cire/ui/sliding-pill";
+import { Chip } from "@shared/ui/ui/chip";
+import { Meter } from "@shared/ui/ui/meter";
 import {
   Popover,
   PopoverContent,
@@ -13,6 +16,7 @@ import { Portal, type JSX } from "@solidjs/web";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/solid/tooltip";
 import {
   createEffect,
+  createMemo,
   createSignal,
   createUniqueId,
   flush,
@@ -23,31 +27,58 @@ import {
   onCleanup,
   onSettled,
   Show,
+  untrack,
 } from "solid-js";
 
 import type { Module } from "../lib/dashboard-route";
+import { countdownWords, formatEventDay } from "../lib/event-day";
+import { followInApp, type InAppLink } from "../lib/link-click";
 import { type LockedExport as LockedExportSpec, lockedExportFor } from "../lib/locked-exports";
-import { isModuleLocked, MODULE_NAV, type ModuleDef, moduleDef } from "../lib/module-nav";
+import {
+  isModuleLocked,
+  MODULE_NAV,
+  MODULE_SECTIONS,
+  type ModuleDef,
+  moduleDef,
+  type ModuleSection,
+} from "../lib/module-nav";
 import { createPointerDwell } from "../lib/pointer-dwell";
+import type { RailCard } from "../lib/rail-card";
+import { type RailCounts, repliesWords } from "../lib/rail-counts";
 import { readRailCollapsed, writeRailCollapsed } from "../lib/rail-preference";
-import { type Tier, TIER_LABEL } from "../lib/tiers";
+import { isPaidTier, type PaidTier, type Tier, TIER_LABEL, TIERS } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
-import { LayoutGrid, Lock, PanelLeftClose, PanelLeftOpen } from "./icons";
+import { formatMonth } from "../lib/wedding-month";
+import {
+  CalendarOff,
+  CalendarPlus,
+  Gem,
+  LayoutGrid,
+  Lock,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from "./icons";
 import LockedExport from "./LockedExport";
 import ModuleIcon from "./ModuleIcon";
 import UpgradeDialog from "./UpgradeDialog";
 
 const MenuSheet = lazy(() => import("./MenuSheet"));
 
-const rowBase =
-  "font-body flex w-full items-center rounded-sm text-left tracking-ui-wider uppercase " +
-  "transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
+const rowLayout = "font-body flex w-full items-center tracking-ui-normal";
+
+const rowBase = `${rowLayout} rounded-sm text-left transition-ui-colors duration-(--dur-fast) ease-(--ease-out)`;
+
+const tipName = "font-body text-text text-ui-xs leading-ui-snug wrap-anywhere";
+
+const tipDetail = "font-body text-text-muted text-ui-xs leading-ui-snug";
 
 const rowIdle = "text-text-muted hover:text-text hover:bg-surface/50";
 
 const railActive = "text-gold-ink";
 
 const rowLocked = "text-text-faint cursor-default";
+
+const railCountClass = "font-ui-mono text-text-muted text-ui-xs whitespace-nowrap tabular-nums";
 
 const PHONE_TABS = ["overview", "guests", "events", "invite"] as const satisfies readonly Module[];
 
@@ -72,6 +103,56 @@ const menuTileActive = "border-gold-dim bg-gold/10 text-gold-ink font-semibold";
 
 const menuTileLocked = "border-border bg-transparent text-text-faint cursor-default";
 
+interface NavGroup {
+  section: ModuleSection;
+  modules: ModuleDef[];
+}
+
+const GROUPS: readonly NavGroup[] = MODULE_SECTIONS.map((section) => ({
+  section,
+  modules: MODULE_NAV.filter((mod) => mod.section === section.id),
+}));
+
+const RAIL_GROUPS = GROUPS.filter((group) => group.section.id !== "footer");
+
+const FOOTER_MODULES = GROUPS.find((group) => group.section.id === "footer")?.modules ?? [];
+
+const SHEET_GROUPS: readonly NavGroup[] = RAIL_GROUPS.map((group) =>
+  group.section.id === "start"
+    ? { ...group, modules: [...group.modules, ...FOOTER_MODULES] }
+    : group,
+);
+
+interface UpgradeOffer {
+  tier: PaidTier;
+  module: Module;
+  title: string;
+  blurb: string;
+}
+
+const lockOffer = (mod: ModuleDef): UpgradeOffer => ({
+  tier: mod.lock!.tier,
+  module: mod.id,
+  title: TIER_LABEL[mod.lock!.tier],
+  blurb: mod.lock!.blurb,
+});
+
+const listFormat = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
+
+const planOffer = (tier: PaidTier, from: Module): UpgradeOffer => ({
+  tier,
+  module: from,
+  title: TIER_LABEL[tier],
+  blurb: `Opens ${listFormat.format(
+    MODULE_NAV.filter((mod) => mod.lock?.tier === tier).map((mod) => mod.label),
+  )}.`,
+});
+
+const nextTier = (tier: Tier): PaidTier | undefined => {
+  const next = TIERS[TIERS.indexOf(tier) + 1];
+  return isPaidTier(next) ? next : undefined;
+};
+
 const DWELL_MS = 3000;
 
 const LEAVE_MS = 300;
@@ -80,13 +161,28 @@ const CARD_CONTROLS = "button:not(:disabled), a[href]";
 
 const TIP_DELAY_MS = 300;
 
+const TIP_GAP = 8;
+
+const CARD_TIP_DROP = 54;
+
+function shownPart(card: HTMLElement): DOMRect {
+  const { left, top, width, bottom } = card.getBoundingClientRect();
+  const box = card.closest("[data-rail-scroll]");
+  if (!box) return new DOMRect(left, top, width, bottom - top);
+  const edge = box.getBoundingClientRect().top + parseFloat(getComputedStyle(box).paddingTop);
+  const from = Math.min(Math.max(top, edge), bottom);
+  return new DOMRect(left, from, width, bottom - from);
+}
+
 const unreferenced = <T extends JSX.HTMLAttributes<HTMLElement>>(attrs: T) =>
   omit(attrs, "aria-describedby");
 
 function RailTip(props: {
   enabled: boolean;
-  label: string;
+  label?: string;
   detail?: JSX.Element;
+  card?: () => HTMLElement | undefined;
+  toggleable?: boolean;
   trigger?: () => HTMLElement | undefined;
   children: JSX.Element;
 }) {
@@ -101,30 +197,384 @@ function RailTip(props: {
     el.addEventListener("focusin", enter);
     return () => el.removeEventListener("focusin", enter);
   });
+  const beside = () => {
+    const card = props.card;
+    if (!card) return {};
+    return {
+      align: "start" as const,
+      alignOffset: CARD_TIP_DROP,
+      anchor: {
+        getBoundingClientRect: () => {
+          const el = card();
+          return el ? shownPart(el) : new DOMRect();
+        },
+      },
+    };
+  };
   return (
     <Tooltip
       open={shown()}
       onOpenChange={(next) => setOpen(next && props.enabled)}
       disabled={!props.enabled}
+      toggleable={props.toggleable}
       delay={TIP_DELAY_MS}
       closeDelay={TIP_DELAY_MS}
     >
       {props.children}
       <TooltipContent
         side="right"
-        sideOffset={8}
+        sideOffset={TIP_GAP}
+        {...beside()}
         aria-hidden="true"
         data-rail-tip={shown() ? "" : undefined}
-        class="rail-tip border-border bg-surface-raised z-50 flex max-w-64 flex-col gap-0.5 rounded-md border px-3 py-2 shadow-md"
+        class="rail-tip border-border bg-surface-raised z-50 max-w-64 rounded-md border px-3 py-2 shadow-md"
       >
         <Show when={shown()}>
-          <span class="font-body text-text text-ui-xs tracking-ui-wider uppercase">
-            {props.label}
+          <span aria-hidden="true" class="flex flex-col gap-0.5">
+            <Show when={props.label}>
+              <span class="font-body text-text text-ui-xs tracking-ui-wider uppercase">
+                {props.label}
+              </span>
+            </Show>
+            {props.detail}
           </span>
-          {props.detail}
         </Show>
       </TooltipContent>
     </Tooltip>
+  );
+}
+
+function RailHeading(props: { label: string; collapsed: boolean; fade: boolean }) {
+  return (
+    <div class="relative flex h-8 items-end px-3 pb-1.5">
+      <div class={props.collapsed ? "sr-only" : props.fade ? "rail-label" : ""}>
+        <Eyebrow as="h2" tone="muted">
+          {props.label}
+        </Eyebrow>
+      </div>
+      <span
+        aria-hidden="true"
+        data-rail-divider=""
+        class={`bg-border absolute top-1/2 left-3 h-px w-4.5 ${props.collapsed ? "" : "hidden"}`}
+      />
+    </div>
+  );
+}
+
+interface CountFrame {
+  text: string;
+  parts: { ch: string; old?: string; changed: boolean }[];
+  dir: 1 | -1;
+  version: number;
+}
+
+const leadingNumber = (text: string) => Number.parseInt(text, 10) || 0;
+
+function RailCount(props: { text: string; arrive: boolean }) {
+  const [ended, setEnded] = createSignal(-1);
+  const frame = createMemo<CountFrame>((prev) => {
+    const text = props.text;
+    if (prev === undefined) {
+      const changed = untrack(() => props.arrive);
+      return { text, parts: [...text].map((ch) => ({ ch, changed })), dir: 1, version: 0 };
+    }
+    if (prev.text === text) return prev;
+    const same = prev.text.length === text.length;
+    const midway = prev.parts.some((part) => part.changed) && untrack(ended) !== prev.version;
+    return {
+      text,
+      parts: [...text].map((ch, i) =>
+        same && prev.text[i] === ch
+          ? { ch, changed: false }
+          : { ch, old: same && !midway ? prev.text[i] : undefined, changed: true },
+      ),
+      dir: leadingNumber(text) >= leadingNumber(prev.text) ? 1 : -1,
+      version: prev.version + 1,
+    };
+  });
+  const moving = () => ended() !== frame().version;
+  return (
+    <span
+      aria-hidden="true"
+      data-rail-count=""
+      onAnimationEnd={() => setEnded(frame().version)}
+      style={{ "--count-dir": String(frame().dir) }}
+      class={railCountClass}
+    >
+      <For each={frame().parts}>
+        {(part) => (
+          <Show when={part.changed && moving()} fallback={part.ch}>
+            <span class="relative inline-block">
+              <Show when={part.old}>{(old) => <span class="rail-count-old">{old()}</span>}</Show>
+              <span class="rail-count-new">{part.ch}</span>
+            </span>
+          </Show>
+        )}
+      </For>
+    </span>
+  );
+}
+
+function RailPill(props: { style: JSX.CSSProperties }) {
+  return (
+    <span
+      aria-hidden="true"
+      class="bg-gold/10 pointer-events-none absolute top-0 left-0 rounded-sm"
+      style={props.style}
+    >
+      <span class="bg-gold-mark absolute inset-y-1 left-0 w-0.5 rounded-full" />
+    </span>
+  );
+}
+
+function RailWeddingCard(props: {
+  card: RailCard;
+  collapsed: boolean;
+  fade: boolean;
+  tips: boolean;
+  setMonthLink?: InAppLink;
+}) {
+  const coming = createMemo(() => {
+    const { countdown } = props.card;
+    if (countdown?.kind !== "event") return undefined;
+    const { name, date, days } = countdown;
+    return { name, day: formatEventDay(date), days, ...countdownWords(days) };
+  });
+  const month = () =>
+    props.card.countdown?.kind === "month" ? props.card.countdown.month : undefined;
+  const link = () => (props.card.countdown?.kind === "none" ? props.setMonthLink : undefined);
+  const headline = () => {
+    const next = coming();
+    if (next) return next.unit ? `${next.figure} ${next.unit}` : next.figure;
+    const chosen = month();
+    if (chosen) return formatMonth(chosen);
+    return props.setMonthLink ? "Set a month" : "No month yet";
+  };
+  const replied = () => (props.card.replies ? repliesWords(props.card.replies) : undefined);
+  const whole = () =>
+    [headline(), coming()?.name, coming()?.day, replied()].filter(Boolean).join(". ");
+
+  const countId = createUniqueId();
+  let cardEl: HTMLDivElement | undefined;
+
+  const Bar = (bar: { label: string }) => (
+    <Meter
+      value={props.card.replies?.responded ?? 0}
+      max={props.card.replies?.invited ?? 0}
+      label={bar.label}
+    />
+  );
+
+  const Tile = () => (
+    <Show
+      when={coming()}
+      fallback={
+        <Show
+          when={month()}
+          fallback={
+            <ModuleIcon
+              icon={props.setMonthLink ? CalendarPlus : CalendarOff}
+              class={props.setMonthLink ? "text-gold-ink" : "text-text-muted"}
+            />
+          }
+        >
+          {(chosen) => (
+            <>
+              <span aria-hidden="true" class="font-body text-text text-ui-sm">
+                {formatMonth(chosen()).slice(0, 3)}
+              </span>
+              <span aria-hidden="true" class="font-body text-text-muted text-ui-xs tabular-nums">
+                {chosen().slice(0, 4)}
+              </span>
+            </>
+          )}
+        </Show>
+      }
+    >
+      {(next) => (
+        <>
+          <span
+            aria-hidden="true"
+            class={`text-text ${next().days === 0 ? "font-body" : "font-ui-mono tabular-nums"} ${next().figure.length > 4 ? "text-ui-xs" : "text-ui-sm"}`}
+          >
+            {next().figure}
+          </span>
+          <Show when={next().days !== 0}>
+            <span aria-hidden="true" class="font-body text-text-muted text-ui-xs">
+              {next().days === 1 ? "day" : "days"}
+            </span>
+          </Show>
+        </>
+      )}
+    </Show>
+  );
+
+  const tileClass = "flex h-full w-10 flex-col items-center justify-center rounded-ui-lg";
+
+  return (
+    <Show when={props.card.countdown !== null || (!props.collapsed && props.card.replies)}>
+      <div
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: the card holds facts and a link, no form controls
+        role="group"
+        aria-label="Countdown and replies"
+        data-rail-card=""
+        ref={(el) => {
+          cardEl = el;
+        }}
+        class={`${cardBoxClass()} rail-card-arrive h-23`}
+      >
+        <Show
+          when={props.collapsed}
+          fallback={
+            <div
+              class={`flex h-full flex-col justify-center px-3 ${props.fade ? "rail-label" : ""}`}
+            >
+              <Show when={props.card.countdown !== null}>
+                <Show
+                  when={coming()}
+                  fallback={
+                    <p
+                      class={`font-body text-text text-ui-sm leading-ui-snug truncate ${link() ? "-m-1 p-1" : ""}`}
+                    >
+                      <Show when={link()} fallback={<span class="text-ui-md">{headline()}</span>}>
+                        {(to) => (
+                          <a
+                            href={to().href}
+                            onClick={(event) => followInApp(to())(event)}
+                            class={proseLinkClass()}
+                          >
+                            {headline()}
+                          </a>
+                        )}
+                      </Show>
+                    </p>
+                  }
+                >
+                  {(next) => (
+                    <RailTip
+                      enabled={props.tips}
+                      card={() => cardEl}
+                      toggleable
+                      detail={
+                        <>
+                          <span dir="auto" class={tipName}>
+                            {next().name}
+                          </span>
+                          <span class={tipDetail}>{next().day}</span>
+                        </>
+                      }
+                    >
+                      <TooltipTrigger
+                        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<img>`: the count, the name and the day are text, named as one thing
+                        role="img"
+                        tabindex={0}
+                        aria-labelledby={countId}
+                        class="cursor-default rounded-sm"
+                        render={(attrs) => <div {...unreferenced(attrs)} />}
+                      >
+                        <div id={countId}>
+                          <p class="font-body text-text text-ui-sm leading-ui-snug truncate">
+                            <span
+                              class={`text-ui-md ${next().days === 0 ? "" : "font-ui-mono tabular-nums"}`}
+                            >
+                              {next().figure}
+                            </span>{" "}
+                            <span class="text-text-muted">{next().unit}</span>
+                          </p>
+                          <p
+                            dir="auto"
+                            class="font-body text-text-muted text-ui-xs leading-ui-snug truncate text-left"
+                          >
+                            {next().name}
+                          </p>
+                          <span class="sr-only">{next().day}</span>
+                        </div>
+                      </TooltipTrigger>
+                    </RailTip>
+                  )}
+                </Show>
+              </Show>
+              <Show when={replied()}>
+                {(words) => (
+                  <div class={`flex flex-col gap-1 ${props.card.countdown === null ? "" : "mt-2"}`}>
+                    <Bar label={words()} />
+                    <RailCount text={words()} arrive={false} />
+                  </div>
+                )}
+              </Show>
+            </div>
+          }
+        >
+          <RailTip
+            enabled={props.tips}
+            label={headline()}
+            card={() => cardEl}
+            toggleable={!link()}
+            detail={
+              <>
+                <Show when={coming()}>
+                  {(next) => (
+                    <>
+                      <span dir="auto" class={tipName}>
+                        {next().name}
+                      </span>
+                      <span class={tipDetail}>{next().day}</span>
+                    </>
+                  )}
+                </Show>
+                <Show when={replied()}>
+                  {(words) => (
+                    <>
+                      <span class="my-1 flex">
+                        <Bar label={words()} />
+                      </span>
+                      <span class={tipDetail}>{words()}</span>
+                    </>
+                  )}
+                </Show>
+              </>
+            }
+          >
+            <Show
+              when={link()}
+              fallback={
+                <TooltipTrigger
+                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<img>`: the tile is drawn from text and an icon, named as one thing
+                  role="img"
+                  tabindex={0}
+                  aria-label={whole()}
+                  class={`${tileClass} cursor-default`}
+                  render={(attrs) => <div {...unreferenced(attrs)} />}
+                >
+                  <Tile />
+                </TooltipTrigger>
+              }
+            >
+              {(to) => (
+                <TooltipTrigger
+                  aria-label={headline()}
+                  class={`${tileClass} hover:bg-surface/50 transition-ui-colors duration-(--dur-fast) ease-(--ease-out)`}
+                  render={(attrs) => (
+                    <a
+                      {...unreferenced(attrs)}
+                      href={to().href}
+                      onClick={(event) => followInApp(to())(event)}
+                    >
+                      {attrs.children}
+                    </a>
+                  )}
+                >
+                  <Tile />
+                </TooltipTrigger>
+              )}
+            </Show>
+          </RailTip>
+          <Show when={link() && replied()}>
+            {(words) => <span class="sr-only">{words()}</span>}
+          </Show>
+        </Show>
+      </div>
+    </Show>
   );
 }
 
@@ -144,6 +594,7 @@ function LockedRow(props: {
   tip?: boolean;
   onCardChange?: (open: boolean) => void;
   onUpgrade: (row: HTMLElement) => void;
+  canUpgrade: boolean;
   weddingId: string;
   weddingSlug: string;
   lockedExport?: LockedExportSpec;
@@ -214,7 +665,7 @@ function LockedRow(props: {
         sideOffset={8}
         initialFocus={preview() ? "none" : CARD_CONTROLS}
         finalFocus={leaving() ? "none" : "trigger"}
-        focusRing={false}
+        focusRing={!props.canUpgrade}
         motion="menu-pop"
         variant="accent"
         padding="loose"
@@ -233,18 +684,20 @@ function LockedRow(props: {
         <PopoverDescription render={(attrs) => <LockBlurb {...attrs} />}>
           {lock().blurb}
         </PopoverDescription>
-        <Button
-          variant="quiet"
-          size="sm"
-          type="button"
-          onClick={() => {
-            setOpen(false);
-            if (row) props.onUpgrade(row);
-          }}
-          class="mt-1"
-        >
-          Upgrade to {TIER_LABEL[lock().tier]}
-        </Button>
+        <Show when={props.canUpgrade}>
+          <Button
+            variant="quiet"
+            size="sm"
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              if (row) props.onUpgrade(row);
+            }}
+            class="mt-1"
+          >
+            Upgrade to {TIER_LABEL[lock().tier]}
+          </Button>
+        </Show>
         <Show when={props.lockedExport}>
           {(spec) => (
             <LockedExport
@@ -267,13 +720,16 @@ function LockedRow(props: {
  * responds to the width it actually gets:
  *
  * - Wide container — a persistent vertical rail with a gold marker on the
- *   active module.
+ *   active module, its rows grouped under small-caps heads
+ *   ({@link MODULE_SECTIONS}), ending on a footer with the wedding's plan, an
+ *   owner's way to the next plan up, and Settings.
  * - Narrow container — a bar fixed to the foot of the screen, in reach of a
  *   thumb: Overview, Guests, Events and Invite, then More. More opens every
  *   module as a grid of tiles in a sheet that rises from the bar, all of them
- *   on one screen with no scrolling. The sheet is `@shared/ui`'s `Dialog`
- *   (`MenuSheet`), so focus trapping, escape-to-close, background scroll lock
- *   and `aria-modal` come from the library; focus goes back to More on close
+ *   on one screen with no scrolling, in the rail's groups. The sheet is
+ *   `@shared/ui`'s `Dialog` (`MenuSheet`), so focus trapping,
+ *   escape-to-close, background scroll lock and `aria-modal` come from the
+ *   library; focus goes back to More on close
  *   (`returnFocus`), or to the rail's open module when More has gone with the
  *   bar. When the open module is not one of the bar's four, More wears its
  *   icon and name.
@@ -297,11 +753,26 @@ export default function ModuleSidebar(props: {
   weddingSlug: string;
   /** The wedding's plan tier — what decides which rows are locked. */
   tier: Tier;
-  /** An owner of this wedding? Only an owner's locked cards offer a download:
-   *  every export is owner-only. */
+  /** An owner of this wedding? Only an owner is offered a purchase — the
+   *  footer's Upgrade and a locked card's "Upgrade to <Tier>" — and only an
+   *  owner's locked cards offer a download: those files are an owner's. */
   canManage: boolean;
+  /** Counts for the Guests, Checklist and Vendors rows (`lib/rail-counts.ts`);
+   *  a module with no entry shows none, and a locked row never does. */
+  counts?: RailCounts;
+  /** The wedding card's facts (`lib/rail-card.ts`), drawn on the rail above
+   *  its rows on every module but the Overview. `null` until its reads have
+   *  answered: the card's room is held, so no row moves when they do. */
+  card?: RailCard | null;
+  /** Where the month is set, for a member who may set it. Without it a wedding
+   *  with no month yet says so and offers nothing. */
+  setMonthLink?: InAppLink;
   onSelect: (module: Module) => void;
 }) {
+  const [settled, setSettled] = createSignal(false);
+  onSettled(() => {
+    setSettled(true);
+  });
   const [sheetOpen, setSheetOpen] = createSignal(false);
   const [narrow, setNarrow] = createSignal(true);
   const [probed, setProbed] = createSignal(typeof ResizeObserver === "undefined");
@@ -312,7 +783,7 @@ export default function ModuleSidebar(props: {
   onCleanup(() => {
     if (typeof document !== "undefined") document.documentElement.removeAttribute("data-tab-bar");
   });
-  const [upgrading, setUpgrading] = createSignal<ModuleDef | null>(null);
+  const [upgrading, setUpgrading] = createSignal<UpgradeOffer | null>(null);
   let upgradeOpener: HTMLElement | undefined;
   let sheetTrigger: HTMLButtonElement | undefined;
 
@@ -333,10 +804,12 @@ export default function ModuleSidebar(props: {
 
   const slideEnded = () => setSliding(false);
 
-  const offerUpgrade = (mod: ModuleDef, opener: HTMLElement | undefined) => {
+  const offerUpgrade = (offer: UpgradeOffer, opener: HTMLElement | undefined) => {
     upgradeOpener = opener;
-    setUpgrading(mod);
+    setUpgrading(offer);
   };
+
+  const offeredTier = () => (props.canManage ? nextTier(props.tier) : undefined);
 
   const endUpgrade = () => {
     setUpgrading(null);
@@ -358,12 +831,177 @@ export default function ModuleSidebar(props: {
   const lockedExport = (module: Module): LockedExportSpec | undefined =>
     props.canManage ? lockedExportFor(module) : undefined;
 
+  const roomOpen = () => props.active !== "overview";
+
   const pill = createSlidingPill(() => props.active);
+  const footerPill = createSlidingPill(() => props.active);
 
   const select = (module: Module) => {
     props.onSelect(module);
     setSheetOpen(false);
   };
+
+  const railRow = (mod: ModuleDef, note?: () => string) => {
+    const isActive = () => props.active === mod.id;
+    const locked = () => isModuleLocked(mod.id, props.tier);
+    const count = () => (locked() ? undefined : props.counts?.[mod.id]);
+    const hintId = createUniqueId();
+    const Body = () => (
+      <>
+        <span class="relative flex shrink-0">
+          <ModuleIcon
+            icon={mod.icon}
+            class={collapsed() ? "" : isActive() ? "text-gold-mark opacity-80" : "opacity-80"}
+          />
+          <Show when={collapsed() && count()}>
+            <span
+              aria-hidden="true"
+              data-rail-dot=""
+              class="bg-text absolute -top-0.5 -right-0.5 size-1.5 rounded-full"
+            />
+          </Show>
+        </span>
+        <span
+          data-rail-label=""
+          class={
+            collapsed()
+              ? "w-0 overflow-hidden whitespace-nowrap"
+              : `min-w-0 truncate ${moved() ? "rail-label" : ""} ${locked() ? "text-text-muted" : ""}`
+          }
+        >
+          {mod.label}
+        </span>
+        <Show when={!collapsed() && count()}>
+          {(c) => (
+            <span class={`ml-auto flex shrink-0 ${moved() ? "rail-label" : ""}`}>
+              <RailCount text={c().shown} arrive={settled() && !sliding()} />
+            </span>
+          )}
+        </Show>
+        <Show when={!collapsed() && locked() && mod.lock}>
+          {(lock) => (
+            <span class={`-my-0.5 ml-auto flex shrink-0 ${moved() ? "rail-label" : ""}`}>
+              <Chip variant="outline" data-rail-plan-pill="">
+                {TIER_LABEL[lock().tier]}
+              </Chip>
+            </span>
+          )}
+        </Show>
+      </>
+    );
+    const rowClass = () => `${rowBase} ${collapsed() ? "" : "gap-3"} relative px-3 py-2 text-ui-sm`;
+    return (
+      <Show
+        when={locked()}
+        fallback={
+          <RailTip
+            enabled={railTips()}
+            label={mod.label}
+            detail={
+              <>
+                <span class={tipDetail}>{mod.hint}</span>
+                <Show when={note}>{(text) => <span class={tipDetail}>{text()()}</span>}</Show>
+                <Show when={count()}>{(c) => <span class={tipDetail}>{c().spoken}</span>}</Show>
+              </>
+            }
+          >
+            <TooltipTrigger
+              ref={(mod.section === "footer" ? footerPill : pill).item(mod.id)}
+              aria-current={isActive() ? "page" : undefined}
+              aria-label={count() ? `${mod.label}, ${count()!.spoken}` : undefined}
+              title={collapsed() ? undefined : mod.hint}
+              onClick={() => props.onSelect(mod.id)}
+              class={`${rowClass()} ${isActive() ? railActive : rowIdle}`}
+              render={(attrs) => (
+                <button
+                  {...unreferenced(attrs)}
+                  aria-describedby={collapsed() ? hintId : undefined}
+                />
+              )}
+            >
+              <Body />
+              <Show when={collapsed()}>
+                <span id={hintId} hidden>
+                  {mod.hint}
+                </span>
+              </Show>
+            </TooltipTrigger>
+          </RailTip>
+        }
+      >
+        <LockedRow
+          mod={mod}
+          placement="right-start"
+          rowClass={`${rowClass()} ${rowLocked}`}
+          dwell={!collapsed()}
+          tip={railTips()}
+          onCardChange={setCardOpen}
+          onUpgrade={(row) => offerUpgrade(lockOffer(mod), row)}
+          canUpgrade={props.canManage}
+          weddingId={props.weddingId}
+          weddingSlug={props.weddingSlug}
+          lockedExport={lockedExport(mod.id)}
+        >
+          <Body />
+        </LockedRow>
+      </Show>
+    );
+  };
+
+  const sheetTile = (mod: ModuleDef) => {
+    const isActive = () => props.active === mod.id;
+    const locked = () => isModuleLocked(mod.id, props.tier);
+    const Body = () => (
+      <>
+        <Show when={locked()}>
+          <Lock aria-hidden="true" strokeWidth={1.75} class="absolute top-2 right-2 size-3" />
+        </Show>
+        <ModuleIcon
+          icon={mod.icon}
+          class={isActive() ? "text-gold-mark" : locked() ? "" : "text-gold-dim"}
+        />
+        <span data-rail-label="" class={locked() ? "text-text-muted" : ""}>
+          {mod.label}
+        </span>
+      </>
+    );
+    return (
+      <li class="flex">
+        <Show
+          when={locked()}
+          fallback={
+            <button
+              type="button"
+              aria-current={isActive() ? "page" : undefined}
+              onClick={() => select(mod.id)}
+              class={`${menuTile} ${isActive() ? menuTileActive : menuTileIdle}`}
+            >
+              <Body />
+            </button>
+          }
+        >
+          <LockedRow
+            mod={mod}
+            placement="top"
+            rowClass={`${menuTile} ${menuTileLocked}`}
+            dwell={false}
+            weddingId={props.weddingId}
+            weddingSlug={props.weddingSlug}
+            lockedExport={lockedExport(mod.id)}
+            onUpgrade={() => {
+              setSheetOpen(false);
+              offerUpgrade(lockOffer(mod), sheetTrigger);
+            }}
+            canUpgrade={props.canManage}
+          >
+            <Body />
+          </LockedRow>
+        </Show>
+      </li>
+    );
+  };
+
+  const planName = () => `${TIER_LABEL[props.tier]} plan`;
 
   let narrowProbe: HTMLElement | undefined;
   onSettled(() => {
@@ -386,11 +1024,11 @@ export default function ModuleSidebar(props: {
       <div
         data-rail=""
         onTransitionEnd={slideEnded}
-        class={`hidden shrink-0 flex-col @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+1.5rem)] @2xl/shell:flex @2xl/shell:self-start ${
+        class={`hidden shrink-0 flex-col [--rail-air:1.5rem] @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start ${
           sliding() ? "transition-[width] duration-(--dur-base) ease-(--ease-in-out)" : ""
         } ${collapsed() ? "w-10.5" : "w-52 @5xl/shell:w-56"}`}
       >
-        <div class="border-border mb-2 border-b pb-2">
+        <div class="border-border mb-2 shrink-0 border-b pb-2">
           <RailTip
             enabled={!cardOpen()}
             label={collapsed() ? "Expand sidebar" : "Collapse sidebar"}
@@ -407,97 +1045,90 @@ export default function ModuleSidebar(props: {
             </TooltipTrigger>
           </RailTip>
         </div>
-        <nav
-          id={navId}
-          ref={pill.track}
-          aria-label="Wedding modules"
-          class="relative flex flex-col gap-0.5"
-        >
-          <span
-            aria-hidden="true"
-            class="bg-gold/10 pointer-events-none absolute top-0 left-0 rounded-sm"
-            style={pill.style()}
+        <nav id={navId} aria-label="Wedding modules" class="flex min-h-0 flex-col">
+          <div
+            data-rail-scroll=""
+            class="scroll-edge-timeline -m-1 min-h-0 scroll-pt-1 scroll-pb-[calc(var(--ui-scroll-edge-size,1rem)+0.25rem)] [scrollbar-width:none] overflow-y-auto overscroll-contain p-1 [&::-webkit-scrollbar]:hidden"
           >
-            <span class="bg-gold absolute inset-y-1 left-0 w-0.5 rounded-full" />
-          </span>
-          <For each={MODULE_NAV}>
-            {(mod) => {
-              const isActive = () => props.active === mod.id;
-              const locked = () => isModuleLocked(mod.id, props.tier);
-              const hintId = createUniqueId();
-              const Body = () => (
-                <>
-                  <ModuleIcon
-                    icon={mod.icon}
-                    class={collapsed() ? "" : isActive() ? "text-gold opacity-80" : "opacity-80"}
+            <div
+              data-rail-card-room=""
+              class={`-m-1 overflow-clip p-1 transition-[height] duration-(--dur-base) ease-(--ease-out) ${roomOpen() ? "h-27" : "h-2"}`}
+            >
+              <Show when={roomOpen() && props.card}>
+                {(card) => (
+                  <RailWeddingCard
+                    card={card()}
+                    collapsed={collapsed()}
+                    fade={moved()}
+                    tips={!cardOpen()}
+                    setMonthLink={props.setMonthLink}
                   />
+                )}
+              </Show>
+            </div>
+            <div ref={pill.track} class="relative flex flex-col gap-0.5">
+              <RailPill style={pill.style()} />
+              <For each={RAIL_GROUPS}>
+                {(group) => (
+                  <>
+                    <Show when={group.section.heading}>
+                      {(heading) => (
+                        <RailHeading label={heading()} collapsed={collapsed()} fade={moved()} />
+                      )}
+                    </Show>
+                    <For each={group.modules}>{(mod) => railRow(mod)}</For>
+                  </>
+                )}
+              </For>
+            </div>
+            <div
+              aria-hidden="true"
+              data-rail-fade=""
+              class="bg-bg supports-[animation-timeline:scroll()]:after:scroll-edge-fade-end pointer-events-none sticky bottom-0 h-0"
+            />
+          </div>
+          <div class="border-border mt-2 shrink-0 border-t pt-2">
+            <div ref={footerPill.track} class="relative flex flex-col gap-0.5">
+              <RailPill style={footerPill.style()} />
+              <RailTip enabled={railTips()} label={planName()}>
+                <TooltipTrigger
+                  data-rail-plan=""
+                  class={`${rowLayout} ${collapsed() ? "" : "gap-3"} text-text-muted text-ui-sm cursor-default px-3 py-2`}
+                  render={(attrs) => <div {...unreferenced(attrs)} />}
+                >
+                  <ModuleIcon icon={Gem} class={collapsed() ? "" : "opacity-80"} />
                   <span
+                    data-rail-label=""
                     class={
                       collapsed()
                         ? "w-0 overflow-hidden whitespace-nowrap"
-                        : `min-w-0 truncate ${moved() ? "rail-label" : ""} ${locked() ? "text-text-muted" : ""}`
+                        : `flex min-w-0 items-center gap-1.5 whitespace-nowrap ${moved() ? "rail-label" : ""}`
                     }
                   >
-                    {mod.label}
-                  </span>
-                </>
-              );
-              const railRow = () =>
-                `${rowBase} ${collapsed() ? "" : "gap-3"} relative px-3 py-2 text-ui-sm`;
-              return (
-                <Show
-                  when={locked()}
-                  fallback={
-                    <RailTip
-                      enabled={railTips()}
-                      label={mod.label}
-                      detail={
-                        <span class="font-body text-text-muted text-ui-xs leading-ui-snug">
-                          {mod.hint}
-                        </span>
-                      }
-                    >
-                      <TooltipTrigger
-                        ref={pill.item(mod.id)}
-                        aria-current={isActive() ? "page" : undefined}
-                        title={collapsed() ? undefined : mod.hint}
-                        onClick={() => props.onSelect(mod.id)}
-                        class={`${railRow()} ${isActive() ? railActive : rowIdle}`}
-                        render={(attrs) => (
+                    {planName()}
+                    <Show when={!collapsed() && offeredTier()}>
+                      {(tier) => (
+                        <>
+                          <span aria-hidden="true">·</span>
                           <button
-                            {...unreferenced(attrs)}
-                            aria-describedby={collapsed() ? hintId : undefined}
-                          />
-                        )}
-                      >
-                        <Body />
-                        <Show when={collapsed()}>
-                          <span id={hintId} hidden>
-                            {mod.hint}
-                          </span>
-                        </Show>
-                      </TooltipTrigger>
-                    </RailTip>
-                  }
-                >
-                  <LockedRow
-                    mod={mod}
-                    placement="right-start"
-                    rowClass={`${railRow()} ${rowLocked}`}
-                    dwell={!collapsed()}
-                    tip={railTips()}
-                    onCardChange={setCardOpen}
-                    onUpgrade={(row) => offerUpgrade(mod, row)}
-                    weddingId={props.weddingId}
-                    weddingSlug={props.weddingSlug}
-                    lockedExport={lockedExport(mod.id)}
-                  >
-                    <Body />
-                  </LockedRow>
-                </Show>
-              );
-            }}
-          </For>
+                            type="button"
+                            aria-label={`Upgrade to the ${TIER_LABEL[tier()]} plan`}
+                            onClick={(event) =>
+                              offerUpgrade(planOffer(tier(), props.active), event.currentTarget)
+                            }
+                            class={proseLinkClass()}
+                          >
+                            Upgrade
+                          </button>
+                        </>
+                      )}
+                    </Show>
+                  </span>
+                </TooltipTrigger>
+              </RailTip>
+              <For each={FOOTER_MODULES}>{(mod) => railRow(mod, planName)}</For>
+            </div>
+          </div>
         </nav>
       </div>
 
@@ -562,66 +1193,32 @@ export default function ModuleSidebar(props: {
                       }}
                       returnFocus={returnFocus}
                     >
-                      <nav aria-label="All wedding modules" class="px-4 pt-3 pb-5">
-                        <ul class="grid grid-cols-3 gap-2 @md/menu:grid-cols-4">
-                          <For each={MODULE_NAV}>
-                            {(mod) => {
-                              const isActive = () => props.active === mod.id;
-                              const locked = () => isModuleLocked(mod.id, props.tier);
-                              const Body = () => (
-                                <>
-                                  <Show when={locked()}>
-                                    <Lock
-                                      aria-hidden="true"
-                                      strokeWidth={1.75}
-                                      class="absolute top-2 right-2 size-3"
-                                    />
-                                  </Show>
-                                  <ModuleIcon
-                                    icon={mod.icon}
-                                    class={
-                                      isActive() ? "text-gold" : locked() ? "" : "text-gold-dim"
-                                    }
-                                  />
-                                  <span class={locked() ? "text-text-muted" : ""}>{mod.label}</span>
-                                </>
-                              );
-                              return (
-                                <li class="flex">
-                                  <Show
-                                    when={locked()}
-                                    fallback={
-                                      <button
-                                        type="button"
-                                        aria-current={isActive() ? "page" : undefined}
-                                        onClick={() => select(mod.id)}
-                                        class={`${menuTile} ${isActive() ? menuTileActive : menuTileIdle}`}
-                                      >
-                                        <Body />
-                                      </button>
-                                    }
-                                  >
-                                    <LockedRow
-                                      mod={mod}
-                                      placement="top"
-                                      rowClass={`${menuTile} ${menuTileLocked}`}
-                                      dwell={false}
-                                      weddingId={props.weddingId}
-                                      weddingSlug={props.weddingSlug}
-                                      lockedExport={lockedExport(mod.id)}
-                                      onUpgrade={() => {
-                                        setSheetOpen(false);
-                                        offerUpgrade(mod, sheetTrigger);
-                                      }}
-                                    >
-                                      <Body />
-                                    </LockedRow>
-                                  </Show>
-                                </li>
-                              );
-                            }}
-                          </For>
-                        </ul>
+                      <nav
+                        aria-label="All wedding modules"
+                        class="flex flex-col gap-4 px-4 pt-3 pb-5"
+                      >
+                        <For each={SHEET_GROUPS}>
+                          {(group) => {
+                            const headId = createUniqueId();
+                            return (
+                              <div class="flex flex-col gap-2">
+                                <Show when={group.section.heading}>
+                                  {(heading) => (
+                                    <Eyebrow as="h3" tone="muted" id={headId} class="mx-1">
+                                      {heading()}
+                                    </Eyebrow>
+                                  )}
+                                </Show>
+                                <ul
+                                  aria-labelledby={group.section.heading ? headId : undefined}
+                                  class="grid grid-cols-4 gap-2"
+                                >
+                                  <For each={group.modules}>{(mod) => sheetTile(mod)}</For>
+                                </ul>
+                              </div>
+                            );
+                          }}
+                        </For>
                       </nav>
                     </MenuSheet>
                   </Loading>
@@ -633,15 +1230,15 @@ export default function ModuleSidebar(props: {
       </Show>
 
       <Show when={upgrading()}>
-        {(mod) => (
+        {(offer) => (
           <Portal>
             <UpgradeDialog
               open
               weddingId={props.weddingId}
-              tier={mod().lock!.tier}
-              module={mod().id}
-              title={TIER_LABEL[mod().lock!.tier]}
-              blurb={mod().lock!.blurb}
+              tier={offer().tier}
+              module={offer().module}
+              title={offer().title}
+              blurb={offer().blurb}
               onClose={endUpgrade}
             />
           </Portal>

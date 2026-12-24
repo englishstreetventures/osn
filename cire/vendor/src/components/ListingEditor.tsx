@@ -38,6 +38,8 @@ function Required() {
 interface ListingEditorProps {
   orgId: string;
   orgName: string;
+  /** A save went through: the listing exists now, whatever it was before. */
+  onSaved?: () => void;
 }
 
 export default function ListingEditor(props: ListingEditorProps) {
@@ -148,6 +150,7 @@ export default function ListingEditor(props: ListingEditorProps) {
       await putListing(authFetch, props.orgId, input);
       haptic("commit");
       toast.success("Listing saved");
+      props.onSaved?.();
     } catch (err) {
       haptic("reject");
       const message = friendlyError(err);

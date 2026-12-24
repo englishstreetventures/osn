@@ -70,7 +70,7 @@ let names = 0;
 const fresh = () => `test.${(names += 1)}`;
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
   vi.setSystemTime(1_000_000);
 });
 

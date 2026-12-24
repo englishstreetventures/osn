@@ -1,7 +1,7 @@
-import { clsx } from "clsx";
 import { Show, type Component, omit } from "solid-js";
 
-import { Input, type InputProps } from "./input";
+import type { InputProps } from "./input";
+import { ProfileHandleInput } from "./profile-handle-input";
 
 /** Availability/validation state of a typed username — mirrors the
  *  register/create-profile handle-check flow this component replaces. */
@@ -16,35 +16,53 @@ interface UsernameInputProps extends Omit<InputProps, "value" | "onInput" | "cla
   /** Shown when `status` is "invalid" — the format rule is the caller's
    *  (handles vs. some other username-shaped field), so there's no default. */
   invalidMessage?: string;
-  /** Class for the outer "@" + input row, not the input itself. */
+  /** Class for the field's box, which holds the "@" and the input, not the input itself. */
   class?: string;
 }
 
 /**
- * A username/handle field: a fixed "@" ahead of the box, wired to an optional
- * debounced-availability `status`. Used wherever OSN asks someone to type or
- * confirm a handle, so the leading "@" and the checking/available/taken/
- * invalid states look and behave the same on every form that asks for one.
+ * A username/handle field: {@link ProfileHandleInput} — the "@" inside the
+ * field's box, muted until a character is typed — wired to a controlled
+ * `value` and `onInput(value)` and an optional debounced-availability
+ * `status`. Used wherever OSN asks someone to type or confirm a handle, so the
+ * "@" and the checking/available/taken/invalid states look and behave the same
+ * on every form that asks for one.
+ *
+ * The "@" is `aria-hidden` and never part of the value. `class`, `size`,
+ * `fill` and `face` reach the box; `value` sets the input's value, `onInput`
+ * receives its new value, and `status` and `invalidMessage` draw the lines
+ * under the box. Every other prop lands on the `<input>`, the caller's `ref`
+ * included.
  */
 const UsernameInput: Component<UsernameInputProps> = (props) => {
-  const others = omit(props, "value", "onInput", "status", "invalidMessage", "class");
+  const others = omit(
+    props,
+    "value",
+    "onInput",
+    "status",
+    "invalidMessage",
+    "class",
+    "size",
+    "face",
+    "fill",
+    "placeholder",
+  );
   const status = () => props.status ?? "idle";
 
   return (
     <div class="base:flex base:flex-col base:gap-1">
-      <div class={clsx("base:flex base:items-center base:gap-2", props.class)}>
-        <span class="base:text-ui-ink-secondary" aria-hidden="true">
-          @
-        </span>
-        <Input
-          type="text"
-          autocomplete="username"
-          value={props.value}
-          onInput={(e) => props.onInput(e.currentTarget.value)}
-          class="flex-1"
-          {...others}
-        />
-      </div>
+      <ProfileHandleInput
+        type="text"
+        autocomplete="username"
+        value={props.value}
+        onInput={(e) => props.onInput(e.currentTarget.value)}
+        size={props.size}
+        face={props.face}
+        fill={props.fill}
+        class={props.class}
+        placeholder={props.placeholder}
+        {...others}
+      />
       <Show when={status() === "checking"}>
         <span class="base:text-ui-ink-secondary base:text-ui-sm">Checking…</span>
       </Show>

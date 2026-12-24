@@ -34,7 +34,7 @@ export const FULL: PageRoutes = {
 };
 
 export const EMPTY_CUSTOMISATION = {
-  designId: "classic",
+  frameId: "classic",
   hero: { title: null, subtitle: null, imageUrl: null },
   story: { eyebrow: null, heading: null, body: null, imageUrl: null },
   heroDisplay: { blur: 28, titleBackdrop: { opacity: 0, blur: 0 } },

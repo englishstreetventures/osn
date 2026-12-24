@@ -60,8 +60,13 @@ afterEach(() => {
   stderr.mockClear();
 });
 
-const typesOf = (sent: readonly Sent[]) =>
-  sent.map((delivery) => (JSON.parse(delivery.body) as { type: string }).type);
+const typeOf = (body: string) => (JSON.parse(body) as { type: string }).type;
+
+const typesOf = (sent: readonly Sent[]) => sent.map((delivery) => typeOf(delivery.body));
+
+const signedAt = (delivery: Sent) => Number(/^t=(\d+),/.exec(delivery.signature)?.[1]);
+
+const nextTimerTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 const eventsOf = (sent: readonly Sent[]) =>
   sent.map(
@@ -673,6 +678,92 @@ describe("@tools/local-stripe's background retries", () => {
     await stripe.idle();
     expect(calls).toBe(4);
     expect(String(stderr.mock.calls.at(-1)?.[0])).toMatch(/; local Stripe stopped/);
+  });
+});
+
+describe("@tools/local-stripe's queued events", () => {
+  const pastTrialEnd = SECONDS + 30 * DAY + 60;
+
+  test("two queued together go out one at a time: the second is signed only once the first is answered", async () => {
+    let clock = NOW;
+    let holding = false;
+    const sent: Sent[] = [];
+    const { stripe } = stripeWith({
+      now: () => clock,
+      deliver: async (body, signature) => {
+        if (holding && typeOf(body) === "customer.subscription.updated") {
+          await nextTimerTurn();
+          clock += 1000;
+        }
+        sent.push({ body, signature });
+        return 200;
+      },
+    });
+    const { subscription } = await subscribed(stripe, 30);
+    sent.length = 0;
+    holding = true;
+    clock = pastTrialEnd * 1000;
+    await stripe.handle(get(`/v1/subscriptions/${subscription}`));
+    await stripe.idle();
+    expect(typesOf(sent)).toEqual(["customer.subscription.updated", "invoice.paid"]);
+    expect(sent.map(signedAt)).toEqual([pastTrialEnd, pastTrialEnd + 1]);
+  });
+
+  test("one its first attempts did not deliver holds the next back for those attempts alone", async () => {
+    let clock = NOW;
+    const tries: string[] = [];
+    const paid = Promise.withResolvers<void>();
+    const { stripe } = stripeWith({
+      now: () => clock,
+      backoffMs: [60_000],
+      deliver: async (body) => {
+        const type = typeOf(body);
+        tries.push(type);
+        if (type === "invoice.paid") paid.resolve();
+        return type === "customer.subscription.updated" ? 500 : 200;
+      },
+    });
+    const { subscription } = await subscribed(stripe, 30);
+    tries.length = 0;
+    clock = pastTrialEnd * 1000;
+    await stripe.handle(get(`/v1/subscriptions/${subscription}`));
+    await paid.promise;
+    expect(tries).toEqual([
+      "customer.subscription.updated",
+      "customer.subscription.updated",
+      "customer.subscription.updated",
+      "customer.subscription.updated",
+      "invoice.paid",
+    ]);
+    stripe.close();
+    await stripe.idle();
+  });
+
+  test("one that cannot be sent is given up with one stderr line, and the next still goes out", async () => {
+    let clock = NOW;
+    let failNextSave = false;
+    const { stripe, sent } = stripeWith({
+      now: () => clock,
+      store: {
+        load: () => null,
+        save: () => {
+          if (!failNextSave) return;
+          failNextSave = false;
+          throw new Error("disk full");
+        },
+      },
+    });
+    const { subscription } = await subscribed(stripe, 30);
+    sent.length = 0;
+    clock = pastTrialEnd * 1000;
+    await stripe.handle(get(`/v1/subscriptions/${subscription}`));
+    failNextSave = true;
+    await stripe.idle();
+    expect(typesOf(sent)).toEqual(["invoice.paid"]);
+    expect(stderr).toHaveBeenCalledTimes(1);
+    expect(String(stderr.mock.calls[0]?.[0])).toMatch(
+      /^local-stripe: customer\.subscription\.updated not delivered; Error: disk full\n$/,
+    );
   });
 });
 

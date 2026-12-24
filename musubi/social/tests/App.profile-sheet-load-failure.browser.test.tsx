@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, screen, waitFor } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -19,7 +20,10 @@ vi.mock("@osn/client/solid", async () => {
   const claims = btoa(JSON.stringify({ sub: "usr_alice", handle: "alice" }));
   const signedIn = {
     sessionError: () => undefined,
-    session: resource({ accessToken: `e30.${claims}.sig`, expiresAt: Date.now() + 300_000 }),
+    session: resource({
+      accessToken: `e30.${claims}.sig`,
+      expiresAt: epochMilliseconds() + 300_000,
+    }),
     profiles: resource([
       { id: "usr_alice", handle: "alice", displayName: "Alice", avatarUrl: null },
     ]),
@@ -33,6 +37,7 @@ vi.mock("@osn/client/solid", async () => {
     createProfile: () => Promise.reject(new Error("not in this test")),
     deleteProfile: () => Promise.resolve(),
     maxProfiles: () => 5,
+    mainProfileId: () => null,
     profilesError: () => undefined,
     refetchProfiles: () => Promise.resolve(),
   };

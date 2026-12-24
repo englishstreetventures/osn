@@ -52,7 +52,7 @@ interface GuardOptions {
 }
 
 interface GuardResult {
-  readonly exitCode: number;
+  readonly exitCode: number | null;
   readonly stdout: string;
   readonly record: unknown;
 }
@@ -61,7 +61,7 @@ function withGuardFiles(
   log: string,
   state: LiveState,
   options: GuardOptions,
-  run: (args: readonly string[]) => { readonly exitCode: number; readonly stdout: string },
+  run: (args: readonly string[]) => { readonly exitCode: number | null; readonly stdout: string },
 ): GuardResult {
   const dir = mkdtempSync(join(tmpdir(), "musubi-plan-guard-"));
   try {

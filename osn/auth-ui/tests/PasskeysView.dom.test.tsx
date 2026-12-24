@@ -5,6 +5,7 @@ import {
   type StepUpClient,
   type StepUpToken,
 } from "@osn/client";
+import { Temporal } from "@shared/temporal";
 import { toast } from "@shared/toast";
 import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
 import { createSignal, flush, Loading } from "solid-js";
@@ -151,13 +152,17 @@ const LINK_REQUEST = {
 
 describe("PasskeysView", () => {
   beforeEach(() => {
+    sessionStorage.clear();
     pk = makePasskeys();
     su = makeStepUp();
     vi.mocked(toast.success).mockClear();
     vi.mocked(toast.error).mockClear();
   });
 
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    sessionStorage.clear();
+  });
 
   it("holds its place under a host's Loading while the list loads", async () => {
     pk.list.mockReturnValue(new Promise(() => {}));
@@ -867,8 +872,10 @@ describe("PasskeysView", () => {
   });
 
   describe("dates", () => {
-    const NOW = new Date(2026, 10, 30, 12, 0, 0);
-    const at = (daysAgo: number) => Math.floor(NOW.getTime() / 1000) - daysAgo * 86_400;
+    const NOW = Temporal.PlainDateTime.from("2026-11-30T12:00").toZonedDateTime(
+      Temporal.Now.timeZoneId(),
+    );
+    const at = (daysAgo: number) => Math.floor(NOW.epochMilliseconds / 1000) - daysAgo * 86_400;
     const row = (id: string, label: string, lastUsedAt: number | null) => ({
       ...passkeyRows[0]!,
       id,
@@ -878,8 +885,8 @@ describe("PasskeysView", () => {
     });
 
     beforeEach(() => {
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(NOW);
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+      vi.setSystemTime(NOW.epochMilliseconds);
     });
     afterEach(() => {
       vi.useRealTimers();
@@ -901,11 +908,11 @@ describe("PasskeysView", () => {
 
       const metaOf = (name: string) =>
         screen.getByRole("button", { name: `Rename ${name}` }).closest("li")!.textContent ?? "";
-      const added = new Date((at(40) + 37) * 1000).toLocaleDateString(undefined, {
+      const added = new Intl.DateTimeFormat(undefined, {
         year: "numeric",
         month: "short",
         day: "numeric",
-      });
+      }).format((at(40) + 37) * 1000);
       expect(metaOf("Today")).toContain(`Added ${added}`);
       expect(metaOf("Today")).toContain("Last used today");
       expect(metaOf("Yesterday")).toContain("Last used yesterday");

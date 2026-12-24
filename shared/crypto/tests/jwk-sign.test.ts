@@ -13,7 +13,7 @@ describe("signArcToken (Worker-safe ARC signer)", () => {
       kid: "kid-1",
     });
 
-    const payload = await verifyArcToken(token, publicKey, "osn-api", "graph:read");
+    const payload = await verifyArcToken(token, publicKey, "osn-api", "graph:read", "cire-api");
     expect(payload.iss).toBe("cire-api");
     expect(payload.aud).toBe("osn-api");
     expect(payload.scope).toBe("graph:read");
@@ -59,7 +59,37 @@ describe("signArcToken (Worker-safe ARC signer)", () => {
       scope,
       kid: "kid-hyphen",
     });
-    const payload = await verifyArcToken(token, publicKey, "osn-api", "app-enrollment:write");
+    const payload = await verifyArcToken(
+      token,
+      publicKey,
+      "osn-api",
+      "app-enrollment:write",
+      "pulse-api",
+    );
     expect(payload.scope).toBe(scope);
+  });
+
+  it("signs ML-DSA-65 tokens and verifies only when ML-DSA-65 is allowlisted", async () => {
+    const { privateKey, publicKey } = await generateArcKeyPair("ML-DSA-65");
+    const token = await signArcToken(privateKey, {
+      iss: "cire-api",
+      aud: "osn-api",
+      scope: "graph:read",
+      kid: "pq-kid-1",
+    });
+
+    const header = JSON.parse(Buffer.from(token.split(".")[0]!, "base64url").toString());
+    expect(header.kid).toBe("pq-kid-1");
+    expect(header.alg).toBe("ML-DSA-65");
+
+    await expect(
+      verifyArcToken(token, publicKey, "osn-api", "graph:read", "cire-api"),
+    ).rejects.toThrow("not permitted by allowlist");
+
+    const payload = await verifyArcToken(token, publicKey, "osn-api", "graph:read", "cire-api", {
+      algorithms: ["ES256", "ML-DSA-65"],
+    });
+    expect(payload.iss).toBe("cire-api");
+    expect(payload.scope).toBe("graph:read");
   });
 });

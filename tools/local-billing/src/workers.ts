@@ -8,6 +8,7 @@ const SERVICE_METHODS = {
   checkout: true,
   portal: true,
   catalogue: true,
+  products: true,
   purchase: true,
   purchaseStatus: true,
   completePurchase: true,

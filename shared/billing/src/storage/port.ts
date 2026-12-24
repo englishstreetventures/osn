@@ -1,3 +1,4 @@
+import type { Temporal } from "@shared/temporal";
 import type { Effect } from "effect";
 
 import type { BillingStorageError } from "../errors";
@@ -10,17 +11,17 @@ export interface PendingCheckout {
   readonly planId: string;
   readonly currency: string;
   readonly nonce: string;
-  readonly startedAt: Date;
+  readonly startedAt: Temporal.Instant;
 }
 
 export interface CustomerRecord {
   readonly id: string;
   readonly customerRef: string;
   readonly providerCustomerId: string | null;
-  readonly trialUsedAt: Date | null;
+  readonly trialUsedAt: Temporal.Instant | null;
   readonly pendingCheckout: PendingCheckout | null;
-  readonly nextAccessBoundaryAt: Date | null;
-  readonly accessLockUntil: Date | null;
+  readonly nextAccessBoundaryAt: Temporal.Instant | null;
+  readonly accessLockUntil: Temporal.Instant | null;
   readonly accessVersion: number;
   /** The access version the last completed application was decided at. */
   readonly accessAppliedVersion: number;
@@ -35,15 +36,21 @@ export interface SubscriptionRecord {
   readonly interval: string | null;
   readonly status: string;
   readonly currency: string;
-  readonly currentPeriodStart: Date | null;
-  readonly currentPeriodEnd: Date | null;
-  readonly trialEnd: Date | null;
-  readonly pastDueSince: Date | null;
+  readonly currentPeriodStart: Temporal.Instant | null;
+  readonly currentPeriodEnd: Temporal.Instant | null;
+  readonly trialEnd: Temporal.Instant | null;
+  readonly pastDueSince: Temporal.Instant | null;
   readonly cancelAtPeriodEnd: boolean;
-  readonly paidPeriodStart: Date | null;
-  readonly paidPeriodEnd: Date | null;
-  readonly fetchStartedAt: Date;
-  readonly reconciledAt: Date | null;
+  readonly paidPeriodStart: Temporal.Instant | null;
+  readonly paidPeriodEnd: Temporal.Instant | null;
+  readonly fetchStartedAt: Temporal.Instant;
+  readonly reconciledAt: Temporal.Instant | null;
+}
+
+/** A subscription's status before and after one write; `from` is `null` for a new row. */
+export interface StatusChange {
+  readonly from: string | null;
+  readonly to: string;
 }
 
 /** A fresh read from the provider. `pastDueSince` is the storage's to keep. */
@@ -57,12 +64,12 @@ export interface GrantRecord {
   readonly featureId: string;
   readonly source: "comp";
   readonly grantedBy: string;
-  readonly expiresAt: Date | null;
+  readonly expiresAt: Temporal.Instant | null;
 }
 
 /** A later due time for a row whose application failed, valid only at `version`. */
 export interface AccessRetry {
-  readonly until: Date;
+  readonly until: Temporal.Instant;
   readonly version: number;
 }
 
@@ -70,13 +77,13 @@ export type EventClaim = "claimed" | "done" | "held";
 export type EventOutcome = "processed" | "ignored";
 
 export interface ReconcileSelection {
-  readonly now: Date;
+  readonly now: Temporal.Instant;
   readonly limit: number;
   /** Rows attempted at or after this are skipped. */
-  readonly attemptedBefore: Date;
+  readonly attemptedBefore: Temporal.Instant;
   /** An active period that started inside [from, to) and is not yet confirmed paid is due too. */
-  readonly unconfirmedFrom: Date;
-  readonly unconfirmedTo: Date;
+  readonly unconfirmedFrom: Temporal.Instant;
+  readonly unconfirmedTo: Temporal.Instant;
 }
 
 export interface PurchaseRecord {
@@ -105,15 +112,15 @@ export interface PurchaseRecord {
   /** The last status the consumer acknowledged; cleared by every status change. */
   readonly acknowledgedStatus: PurchaseStatus | null;
   /** When the Checkout page closes, in whole seconds: exactly the `expires_at` sent to Stripe. */
-  readonly expiresAt: Date;
-  readonly statusChangedAt: Date;
+  readonly expiresAt: Temporal.Instant;
+  readonly statusChangedAt: Temporal.Instant;
   /** When the purchase's change was last handed to its consumer. */
-  readonly lastNotifiedAt: Date | null;
+  readonly lastNotifiedAt: Temporal.Instant | null;
   /** When the cron next checks it; meaningful while `open`, `refunding`, or `refund_failed` with a refund pending. */
-  readonly nextCheckAt: Date | null;
-  readonly refundRequestedAt: Date | null;
+  readonly nextCheckAt: Temporal.Instant | null;
+  readonly refundRequestedAt: Temporal.Instant | null;
   readonly refundAttempts: number;
-  readonly createdAt: Date;
+  readonly createdAt: Temporal.Instant;
 }
 
 /** A new purchase. It starts `open`, due for the cron at `expiresAt`. */
@@ -126,8 +133,8 @@ export interface PurchaseInsert {
   readonly priceId: string;
   readonly returnHash: string;
   readonly automaticTax: boolean;
-  readonly expiresAt: Date;
-  readonly now: Date;
+  readonly expiresAt: Temporal.Instant;
+  readonly now: Temporal.Instant;
 }
 
 /** Columns a status change writes in its own statement. An omitted one keeps its value. */
@@ -139,8 +146,8 @@ export interface PurchaseColumns {
   readonly amountTotal?: number;
   readonly amountTax?: number | null;
   readonly amountRefundedByPerson?: number;
-  readonly refundRequestedAt?: Date;
-  readonly nextCheckAt?: Date | null;
+  readonly refundRequestedAt?: Temporal.Instant;
+  readonly nextCheckAt?: Temporal.Instant | null;
 }
 
 export interface PurchaseTransition {
@@ -148,14 +155,14 @@ export interface PurchaseTransition {
   /** The statuses the purchase may move from; any other leaves it unchanged. */
   readonly from: readonly PurchaseStatus[];
   readonly to: PurchaseStatus;
-  readonly now: Date;
+  readonly now: Temporal.Instant;
   /** When given, the purchase moves only while this is its stored session; `null`, only while it has none. */
   readonly sessionId?: string | null;
   readonly set?: PurchaseColumns;
 }
 
 export interface ResendSelection {
-  readonly now: Date;
+  readonly now: Temporal.Instant;
   readonly limit: number;
   /** For this long after its status changed, a purchase is due `earlyGapMs` after its last send. */
   readonly earlyWindowMs: number;
@@ -165,12 +172,12 @@ export interface ResendSelection {
 }
 
 export interface DueSelection {
-  readonly now: Date;
+  readonly now: Temporal.Instant;
   readonly limit: number;
   /** Where an `open` purchase's check moves to before it is made. */
-  readonly openRetryAt: Date;
+  readonly openRetryAt: Temporal.Instant;
   /** Where a refund's check moves to before it is made. */
-  readonly refundRetryAt: Date;
+  readonly refundRetryAt: Temporal.Instant;
 }
 
 /**
@@ -232,7 +239,7 @@ export interface PurchaseStorage {
   recordRefundAttempt(input: {
     readonly id: string;
     readonly refundId: string | null;
-    readonly nextCheckAt: Date;
+    readonly nextCheckAt: Temporal.Instant;
   }): Effect.Effect<boolean, E>;
   /** Ends the cron's checks of a purchase, only while it holds `status`; nothing else changes. */
   stopPurchaseChecks(input: {
@@ -255,7 +262,7 @@ export interface BillingStorage {
   /** Present exactly when the consumer migrated the purchases table. */
   readonly purchases?: PurchaseStorage;
   /** The customer's row, created when absent. Concurrent calls agree on one row. */
-  ensureCustomer(customerRef: string, now: Date): Effect.Effect<CustomerRecord, E>;
+  ensureCustomer(customerRef: string, now: Temporal.Instant): Effect.Effect<CustomerRecord, E>;
   findCustomer(customerRef: string): Effect.Effect<CustomerRecord | null, E>;
   findCustomerByProviderId(providerCustomerId: string): Effect.Effect<CustomerRecord | null, E>;
   /** Sets the provider customer id only while it is unset. */
@@ -267,7 +274,7 @@ export interface BillingStorage {
     readonly nonce: string;
     readonly planId: string;
     readonly currency: string;
-    readonly now: Date;
+    readonly now: Temporal.Instant;
   }): Effect.Effect<boolean, E>;
   /** Records the session a pending checkout created, only while its nonce still holds. */
   setCheckoutSession(input: {
@@ -289,30 +296,44 @@ export interface BillingStorage {
     readonly customerId: string;
     readonly sessionId: string;
   }): Effect.Effect<void, E>;
-  markTrialUsed(customerId: string, at: Date): Effect.Effect<void, E>;
+  markTrialUsed(customerId: string, at: Temporal.Instant): Effect.Effect<void, E>;
 
   findSubscription(providerSubscriptionId: string): Effect.Effect<SubscriptionRecord | null, E>;
   listSubscriptions(customerRef: string): Effect.Effect<readonly SubscriptionRecord[], E>;
   /** Writes unless a stored fetch started later; then marks the customer dirty. */
-  upsertSubscription(write: SubscriptionWrite, now: Date): Effect.Effect<void, E>;
+  upsertSubscription(write: SubscriptionWrite, now: Temporal.Instant): Effect.Effect<void, E>;
+  /**
+   * {@link BillingStorage.upsertSubscription}, answering the status change it
+   * made, or `null` when it made none. It reads the status before in the
+   * write's own batch, one query more, so two deliveries of one change are not
+   * both told of it.
+   */
+  changeSubscription(
+    write: SubscriptionWrite,
+    now: Temporal.Instant,
+  ): Effect.Effect<StatusChange | null, E>;
   /** Moves the paid period forward only; then marks the customer dirty. */
   recordPaidPeriod(input: {
     readonly providerSubscriptionId: string;
     readonly customerRef: string;
-    readonly start: Date;
-    readonly end: Date;
-    readonly now: Date;
+    readonly start: Temporal.Instant;
+    readonly end: Temporal.Instant;
+    readonly now: Temporal.Instant;
   }): Effect.Effect<void, E>;
-  markReconciled(providerSubscriptionId: string, at: Date): Effect.Effect<void, E>;
+  markReconciled(providerSubscriptionId: string, at: Temporal.Instant): Effect.Effect<void, E>;
   listSubscriptionsToReconcile(
     selection: ReconcileSelection,
   ): Effect.Effect<readonly SubscriptionRecord[], E>;
 
   listGrants(customerRef: string): Effect.Effect<readonly GrantRecord[], E>;
   /** Writes or replaces the grant; then marks the customer dirty. */
-  upsertGrant(grant: GrantRecord, now: Date): Effect.Effect<void, E>;
+  upsertGrant(grant: GrantRecord, now: Temporal.Instant): Effect.Effect<void, E>;
   /** Removes the grant; then marks the customer dirty. Answers whether one existed. */
-  deleteGrant(customerRef: string, featureId: string, now: Date): Effect.Effect<boolean, E>;
+  deleteGrant(
+    customerRef: string,
+    featureId: string,
+    now: Temporal.Instant,
+  ): Effect.Effect<boolean, E>;
 
   /**
    * Claims an event: `done` when already processed, `held` while another
@@ -321,18 +342,22 @@ export interface BillingStorage {
   claimEvent(input: {
     readonly eventId: string;
     readonly type: string;
-    readonly now: Date;
-    readonly leaseUntil: Date;
+    readonly now: Temporal.Instant;
+    readonly leaseUntil: Temporal.Instant;
   }): Effect.Effect<EventClaim, E>;
   /** Records the outcome, only while the claim is still the one `token` names. */
-  finishEvent(eventId: string, outcome: EventOutcome, token: Date): Effect.Effect<void, E>;
+  finishEvent(
+    eventId: string,
+    outcome: EventOutcome,
+    token: Temporal.Instant,
+  ): Effect.Effect<void, E>;
   /**
    * Drops an unfinished claim so the next delivery can take it at once, only
    * while it is still the one `token` names.
    */
-  releaseEvent(eventId: string, token: Date): Effect.Effect<void, E>;
+  releaseEvent(eventId: string, token: Temporal.Instant): Effect.Effect<void, E>;
   /** Deletes up to `limit` events received before `before`, oldest first, finished or not. */
-  pruneEvents(before: Date, limit: number): Effect.Effect<number, E>;
+  pruneEvents(before: Temporal.Instant, limit: number): Effect.Effect<number, E>;
 
   /**
    * Takes the customer's access lease when free or expired, raising the access
@@ -342,8 +367,8 @@ export interface BillingStorage {
    */
   acquireAccess(input: {
     readonly customerRef: string;
-    readonly now: Date;
-    readonly until: Date;
+    readonly now: Temporal.Instant;
+    readonly until: Temporal.Instant;
   }): Effect.Effect<{ readonly version: number } | null, E>;
   /**
    * Frees the lease, writes the next boundary and records `version` as applied,
@@ -351,9 +376,9 @@ export interface BillingStorage {
    */
   completeAccess(input: {
     readonly customerRef: string;
-    readonly token: Date;
+    readonly token: Temporal.Instant;
     readonly version: number;
-    readonly boundary: Date | null;
+    readonly boundary: Temporal.Instant | null;
   }): Effect.Effect<boolean, E>;
   /**
    * Frees the lease if still held by `token`, leaving the row due at `dueAt` or
@@ -364,18 +389,18 @@ export interface BillingStorage {
    */
   releaseAccess(input: {
     readonly customerRef: string;
-    readonly token: Date;
-    readonly dueAt: Date;
+    readonly token: Temporal.Instant;
+    readonly dueAt: Temporal.Instant;
     readonly retry: AccessRetry | null;
   }): Effect.Effect<void, E>;
   /** Leaves the lease to expire on its own; only marks the row due, as `releaseAccess` does. */
   markAccessDue(input: {
     readonly customerRef: string;
-    readonly dueAt: Date;
+    readonly dueAt: Temporal.Instant;
     readonly retry: AccessRetry | null;
   }): Effect.Effect<void, E>;
   /** Customer refs whose boundary is due and whose lease is free, earliest first. */
-  listDueCustomers(now: Date, limit: number): Effect.Effect<readonly string[], E>;
+  listDueCustomers(now: Temporal.Instant, limit: number): Effect.Effect<readonly string[], E>;
 
   /**
    * Deletes the customer's grants, subscriptions and row together, children
@@ -386,7 +411,7 @@ export interface BillingStorage {
    */
   forgetCustomer(input: {
     readonly customerRef: string;
-    readonly token: Date;
+    readonly token: Temporal.Instant;
     readonly providerCustomerId: string | null;
   }): Effect.Effect<boolean, E>;
 }

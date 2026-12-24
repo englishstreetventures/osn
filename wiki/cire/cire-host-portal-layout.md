@@ -10,7 +10,7 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-24
 ---
 # Host Portal Layout System
 
@@ -36,7 +36,7 @@ wide-layout code unreachable.
 
 Two things follow:
 
-- **The overlay scroll lock must not pad the root.** Every modal Kobalte overlay (dropdown menus, `@shared/ui`'s `Dialog`) locks the page through `solid-prevent-scroll`, which pads `<html>` by `innerWidth − clientWidth` to stand in for the scrollbar it hides. Under a gutter that difference is the gutter, still there under `overflow: hidden`, so the padding would narrow the page twice and every right-aligned control would jump as a menu opens. `@supports (scrollbar-gutter: stable) { html { padding-right: 0 !important } }` cancels it; a browser without `scrollbar-gutter` (Safari before 18.2, on the support floor) keeps the padding, its only stand-in. Another app that takes a gutter needs the same pair. The command palette is UI SDK's `Dialog` ([[ui-sdk-pilot]]), whose own lock sets `overflow: hidden` and `scrollbar-gutter: stable` on the scroller and pads it only where the browser has no `scrollbar-gutter`, so it needs no override.
+- **The overlay scroll lock must not pad the root.** A lock that pads `<html>` by `innerWidth − clientWidth`, to stand in for the scrollbar it hides, pads it by the gutter, which is still there under `overflow: hidden`: the page would narrow twice and every right-aligned control would jump as the overlay opens. No overlay here pads it. `@shared/ui`'s `DropdownMenu` locks nothing (`modal="pointer"`), and UI SDK's lock, which `Dialog` and the command palette use ([[ui-sdk-pilot]]), sets `overflow: hidden` and `scrollbar-gutter: stable` on the scroller and pads it only where the browser has no `scrollbar-gutter` (Safari before 18.2, on the support floor), its only stand-in there.
 - **Nothing paints in the gutter.** A fixed box, a top-layer dialog and its `::backdrop`, and the root's own background all stop at it: Chromium on macOS draws it as an empty scrollbar track. On a short view a veil or a right-edge drawer ends 15px short of the window. Accepted: on a long page the live scrollbar already stood there.
 
 *Measured 2026-12-04 — throwaway browser test in `cire/host` under the classic-scrollbar wrapper ([[browser-tests#Width]], "Classic scrollbars on a Mac"), 600×400: a `position: fixed` box and a `showModal()` dialog laid out to 600px, a screenshot over the gutter showed neither, nor `html { background: lime }`; `::backdrop` 585px*
@@ -159,12 +159,16 @@ component was previously reading a container it did not live in.
 
 - **Module rail** (`ModuleSidebar`) — `@2xl/shell` swaps the phone's bottom bar for
   the rail, and the rail is `sticky self-start` from the same threshold, at
-  `top-[calc(var(--chrome-h)+1.5rem)]`: under the page's sticky top bar, whose
-  height is `--chrome-h`, plus 1.5rem of air.
+  `top-[calc(var(--chrome-h)+var(--rail-air))]`: under the page's sticky top
+  bar, whose height is `--chrome-h`, plus 1.5rem of air (`--rail-air`, set on
+  the rail).
   A smaller offset slides the rail's top rows under the bar once the page
   scrolls. Without `self-start` the flex row stretches it to the panel's height
-  and there is nothing left to slide against. Widening to `w-56` at
-  `@5xl/shell`.
+  and there is nothing left to slide against. It is never taller than the
+  window (`max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))]`): on a
+  short window its groups scroll inside it, with no scrollbar, and its footer
+  stays at its foot. Widening to `w-56`
+  at `@5xl/shell`.
   A toggle at the rail's top, above Overview and a hairline, collapses it to
   its icons (2.625rem, the row's own padding around the icon, so no icon moves)
   and back. It stays in one place in both states, and it is first in the tab
@@ -182,7 +186,11 @@ component was previously reading a container it did not live in.
   row included. `cire/host/DESIGN.md` §5 The
   rail, collapsed holds the design and its trade-offs.
   A row for a module the wedding's tier does not include stays on both the rail
-  and the phone's module menu, faded to `text-text-faint` and inert: it navigates nowhere, and
+  and the phone's module menu, its icon faded to `text-text-faint` and its name
+  in `text-text-muted`, and inert. On the expanded rail a small pill at its
+  right names the plan that opens it ("Gold", "Crimson": `@shared/ui`'s
+  `Chip`, outlined, neutral, small caps), and a phone's tile keeps its lock
+  instead. It navigates nowhere, and
   a press — click, tap, Enter or Space — opens a card (`@shared/ui`'s `Popover`)
   naming the tier that includes it — "Included with Gold", in `gold-ink` because
   it is small text that has to be read — with an **Upgrade to Gold** button.
@@ -228,6 +236,56 @@ component was previously reading a container it did not live in.
   is pinned in real Chromium by
   [`ModuleSidebar.keyboard.browser.test.tsx`](../../cire/host/tests/components/ModuleSidebar.keyboard.browser.test.tsx).
   See [[cire-entitlements]] and [[cire-upgrades]].
+  The Guests, Checklist and Vendors rows carry a count at the same right
+  edge, in muted text: Guests the replies over the invitations summed across
+  events ("84/120", the Overview's RSVP meter, `rsvpTotals` in
+  `src/lib/rsvps-store.ts`), shown once anyone is invited; Checklist the open
+  tasks due within 14 days, overdue ones included ("6 due"); Vendors those not
+  booked or declined ("3 to book"). Those two show nothing at zero, and a
+  locked row shows no count. Collapsed, a counted row shows a dot on its icon
+  and the count as its tooltip's last line. The row's name carries it
+  ("Guests, 84 of 120 replied"). `ModuleShell` builds the counts
+  (`src/lib/rail-counts.ts`) from the replies, tasks and vendors caches, and
+  asks each cache for its value as the wedding opens (`ensureReplies`,
+  `ensureTasks`, `ensureVendors`): a cache already holding a fresh value sends
+  nothing, and every reader joins a read already out, so the rail and the
+  Overview share one read of each. The rail never waits for them; a count
+  appears when its value does. It skips the replies when the wedding opens on
+  the RSVPs tab, whose own read fills the cache, and asks for them again on a
+  move while it holds none. A count follows every write
+  to its cache: a reply the RSVP table records, a ticked task, a vendor's new
+  status. `cire/host/DESIGN.md` §5 The rail's right edge holds the look.
+- **The rail's wedding card** (`ModuleSidebar`) — on every module but the
+  Overview a wedding card stands above the first row: the days to the next event
+  and its name, or the wedding's month when no event is coming, and the replies
+  bar. It sits in the rail's scrolling box and outside the box the sliding pill
+  is measured in (`pill.track`): anything that changes height above the rows
+  must stay out of that box, or a window too short for the rows leaves the pill
+  where they were. Its room is one fixed height, open or shut by the module
+  alone, so no read moves a row, and collapsing the rail moves no icon.
+  `ModuleShell` builds it (`src/lib/rail-card.ts`) from the replies above, the
+  wedding's settings and its events, and hands it over once all three have
+  answered or failed. The countdown is the Overview's, by the same rule
+  ([[cire-organiser#Widgets]]). As the wedding opens, and on each move while a
+  cache is empty, it asks for that cache's value (`ensureSettings`,
+  `ensureReplies`, `ensureEvents`), so a move between modules sends nothing once
+  all three are held; events a write marked stale are left to the next view that
+  reads them. When another host changes the schedule, the push marks the tasks
+  and the run sheet stale in an open tab (`checklistChanged` in
+  `OrganiserApp.tsx`) but not the events, so the countdown on the card and the
+  Overview stays as it was until the page reloads, the wedding is opened again,
+  or that tab opens the Events or Guests editor. No push marks the settings
+  either, so after another owner changes the month the starter dialog can show
+  the new due dates over a sentence about the old month, until the page
+  reloads or the Overview or Settings › Profile reads the settings again. The
+  card leaves Settings › Profile, the RSVPs tab and the Events and Guests editors to their own reads,
+  which fill the caches. Each cache also keeps whether its last read failed,
+  whichever view made it (`settingsFailedAccessor`, `rsvpsFailedAccessor`,
+  `eventsFailedAccessor`), and the shell reads that to know a read is over. An
+  editor whose read of the change head fails asks for no events, so it says so
+  itself (`noteEventsUnread`), unless a read of the events is already out. A value clears the mark, and a read dropped
+  before it failed never sets it.
+  `cire/host/DESIGN.md` §5 The rail's wedding card holds the look.
 - **Phone bottom bar** (`ModuleSidebar`) — below `@2xl/shell`, Overview, Guests,
   Events, Invite and More sit in a bar fixed to the foot of the screen; More
   opens every module as a grid of tiles in a sheet that rises from the bar, on
@@ -440,7 +498,10 @@ component was previously reading a container it did not live in.
   rows are grids on three lengths (`--rs-pad`, `--rs-time`, `--rs-gap`, in the
   `run-sheet-*` utilities of `global.css`), so every row's marker sits on the
   day's thread. At 36rem the time column widens from 4.5rem to 5.5rem and a
-  task's holders move from a line under its words to a third column. The look
+  task's holders move from a line under its words to a third column. At 32rem
+  Print and the CSV button move from a line of their own to the end of the row
+  above the day. Printing swaps the whole portal for the run sheet's paper form
+  (`lib/print-sheet.ts`, [[cire-run-sheet#Print and export]]). The look
   is in `cire/host/DESIGN.md` §7, the behaviour in [[cire-run-sheet#In the portal]].
 - **Checklist row** (`ChecklistView`) — the task's time on the day sits between
   the title and the holders' stack: an empty dotted slot or a pill for an owner
@@ -498,7 +559,10 @@ A cached wedding is in one of four states:
    reading the last-known rows behind an error banner. Dropping this branch
    — say, by collapsing the two-argument `.then(onOk, onErr)` back into a
    single `.then` with a trailing `.catch` — would keep serving that
-   organiser's stale, now-unauthorised data.
+   organiser's stale, now-unauthorised data. One reread is an exception: after
+   a write in My vendors or the inbox, `rereadBudget` keeps the budget's rows,
+   still stale, on any failure but a 401, 403 or 404, which blank them as here
+   ([[cire-budget#Client-Store Fetch-Lift]]).
 
 Both the success and the failure branch are **generation-guarded**:
 `invalidateXxx` bumps a per-wedding counter, and a load that settles —
@@ -512,7 +576,7 @@ Shared export surface, and what each does under a stale mark:
 | Export | Under a stale mark |
 |---|---|
 | `hasCachedXxx(id)` | `false` — the refetch trigger, not a render gate |
-| `xxxAccessor(id)` | Unchanged: the same signal, still holding the last-known rows |
+| `xxxAccessor(id)` | Unchanged: still the last-known rows. A list with undo deletes leaves out the rows being deleted |
 | `peekCachedXxx(id)` | Also still returns the last-known rows — deliberately does **not** consult the stale mark (see the gap below) |
 | `setCachedXxx(id, rows)` | Writes the signal. Does **not** clear the stale mark |
 | `invalidateXxx(id)` | Marks stale, bumps the generation, drops any inflight slot. Does **not** touch the signal |
@@ -566,8 +630,19 @@ its read is refused or fails, so nothing draws that value again. A value read mo
 `CACHE_MAX_AGE_MS` (one minute) ago counts as stale: the view draws it and reads
 again behind it. Guests, co-hosts and other organisers change this data, and
 only task and seat changes reach the portal as a push
-([[realtime]]), so a reply or a co-host's edit shows within a minute of the next
-visit. `setFresh` (a server's whole answer) restarts the age; `setCached` (a
+([[realtime]]), so a co-host's edit shows within a minute of the next
+visit. The RSVP replies are kept live instead: while a wedding is open,
+`watchReplies` (`rsvps-store.ts`, started by `ModuleShell`) reads them again
+every minute (`REPLIES_REFRESH_MS`) unless a view read them in the last half
+of that, and when the tab comes back to the front once they are ten seconds
+old (`REPLIES_FOCUS_FRESH_MS`); never while the tab is hidden, and a read
+already out is joined (`refresh` on the cache). An answer equal to the cached
+replies writes nothing, so no reader wakes and the RSVP table's badged read
+stays badged; a refresh that fails keeps the replies shown, unless it was
+answered 401, 403 or 404, which empties them as a refused read does. So a guest's reply on the
+invitation reaches the rail's Guests count within about a minute. `GET …/rsvps`
+has its own per-user limit, sixty a minute, apart from the export allowance
+([[cire-development#CSV exports]]). `setFresh` (a server's whole answer) restarts the age; `setCached` (a
 patch) keeps it.
 
 **A patch drops the load sent before it.** `setFresh`, `invalidate`, `refuse`
@@ -589,12 +664,13 @@ co-host's newer save. Both open on a read taken as they mount, never on the
 cache: Settings › Profile through `invalidateSettings` and
 `ensureSettingsLoaded`, so a budget total patched while its read is out stays,
 and the builder on its own read. Both still write every server answer they
-hold into the cache, for the Overview, the guest list and Getting started.
+hold into the cache, for the rail's wedding card, the Overview, the guest list
+and Getting started.
 
 | Cache | File | Read | Readers | Kept right by |
 |---|---|---|---|---|
-| Settings | `settings-store.ts` | `GET …/settings` | Overview (Settings › Profile reads on every visit and writes in) | the profile's read and save write their answers; the budget total patches it |
-| RSVP replies | `rsvps-store.ts` | `GET …/rsvps` | Overview tallies, the RSVP table | `guestListChanged`; a reply the table records is written in |
+| Settings | `settings-store.ts` | `GET …/settings` | the rail's wedding card, Overview, the starter dialog, which only reads what is held (Settings › Profile reads on every visit and writes in) | the profile's read and save write their answers; the budget total patches it |
+| RSVP replies | `rsvps-store.ts` | `GET …/rsvps` | the rail's Guests count and wedding card, Overview tallies, the RSVP table | `guestListChanged`; a reply the table records is written in; `watchReplies` reads again every minute and on the tab's return |
 | RSVP changes card | `rsvps-store.ts` | `GET …/rsvp-changes` | Overview card | the digest switch writes in; once the table's `seen` POST is saved, `noteRsvpChangesSeen` writes the card as nothing unseen (when the badge rows were under the API's 500-pair cap) and marks it stale |
 | Invite | `invite-store.ts` | `GET …/invite` | guest list (message), Getting started (the builder reads on every visit and writes in) | the builder writes every body it holds, read or saved, with its FAQs; any tier change marks it stale (`WeddingCacheScope`) |
 | Starter preview | `starter-store.ts` | `GET …/tasks/templates/starter` | the starter checklist dialog | every change `tasks-store.ts` learns of drops it |

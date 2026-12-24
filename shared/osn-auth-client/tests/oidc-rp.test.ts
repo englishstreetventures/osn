@@ -1,4 +1,5 @@
 import { sha256Base64Url } from "@shared/crypto/tokens";
+import { Temporal } from "@shared/temporal";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -131,13 +132,13 @@ describe("beginLogin", () => {
   });
 
   it("remembers the destination and expires the transaction in ten minutes", async () => {
-    const before = Date.now();
+    const before = Temporal.Now.instant().epochMilliseconds;
     const { started, tx } = await startLogin(issuer.config(), `${TEST_RETURN_ORIGIN}/home/x`);
     expect(tx.v).toBe(1);
     expect(tx.r).toBe(`${TEST_RETURN_ORIGIN}/home/x`);
     expect(started.txMaxAgeSeconds).toBe(600);
     expect(tx.x).toBeGreaterThanOrEqual(before + 600_000);
-    expect(tx.x).toBeLessThanOrEqual(Date.now() + 600_000);
+    expect(tx.x).toBeLessThanOrEqual(Temporal.Now.instant().epochMilliseconds + 600_000);
   });
 });
 
@@ -168,7 +169,14 @@ describe("readReturnTo", () => {
 });
 
 describe("tx cookie integrity (HMAC)", () => {
-  const state = { v: 1 as const, s: "st", n: "no", cv: "cv", r: TEST_RETURN_TO, x: Date.now() };
+  const state = {
+    v: 1 as const,
+    s: "st",
+    n: "no",
+    cv: "cv",
+    r: TEST_RETURN_TO,
+    x: Temporal.Now.instant().epochMilliseconds,
+  };
   const info = TEST_TX_HMAC_INFO;
 
   it("round-trips a freshly signed transaction", async () => {
@@ -250,7 +258,7 @@ describe("completeLogin — transaction checks", () => {
     const config = issuer.config();
     const { tx } = await startLogin(config);
     const stale = await encodeTx(
-      { ...tx, x: Date.now() - 1_000 },
+      { ...tx, x: Temporal.Now.instant().epochMilliseconds - 1_000 },
       config.clientSecret,
       config.txHmacInfo,
     );

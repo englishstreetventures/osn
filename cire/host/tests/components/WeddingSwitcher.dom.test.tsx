@@ -66,14 +66,14 @@ describe("WeddingSwitcher", () => {
   it("selecting a wedding reports that wedding", async () => {
     const { onSelect } = mount({});
     open();
-    fireEvent.pointerUp(await screen.findByText("Nell & Jo"), { button: 0 });
+    fireEvent.click(await screen.findByText("Nell & Jo"));
     expect(onSelect).toHaveBeenCalledWith(NELL);
   });
 
   it("selecting All weddings reports the way back", async () => {
     const { onSelect, onAll } = mount({});
     open();
-    fireEvent.pointerUp(await screen.findByText(/all weddings/i), { button: 0 });
+    fireEvent.click(await screen.findByText(/all weddings/i));
     expect(onAll).toHaveBeenCalledOnce();
     expect(onSelect).not.toHaveBeenCalled();
   });
@@ -84,7 +84,7 @@ describe("WeddingSwitcher", () => {
     const back = await screen.findByText(/all weddings/i);
     expect(screen.queryByText(/switch to/i)).toBeNull();
     expect(screen.getAllByRole("menuitem")).toHaveLength(1);
-    fireEvent.pointerUp(back, { button: 0 });
+    fireEvent.click(back);
     expect(onAll).toHaveBeenCalledOnce();
   });
 

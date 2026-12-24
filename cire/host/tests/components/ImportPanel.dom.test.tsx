@@ -882,7 +882,7 @@ describe("ImportPanel — download current data (round-trip export)", () => {
     expect(createdBlobs).toHaveLength(0);
   });
 
-  it("offers the download to an owner only: every export is owner-only", () => {
+  it("offers the download to an owner only", () => {
     render(() => <ImportPanel weddingId="wed_a" kind="guests" />);
     expect(screen.queryByRole("button", { name: /download current guests/i })).toBeNull();
     expect(screen.getByRole("button", { name: /download guests template/i })).toBeTruthy();

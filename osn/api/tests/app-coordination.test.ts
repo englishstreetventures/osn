@@ -13,6 +13,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { createApp } from "../src/app";
 import { buildAppDeps, type EnvVars } from "../src/build-deps";
+import { now as clockNow, toDbDate, toEpochSeconds } from "../src/lib/clock";
 import { createDurableCoordination } from "../src/lib/coordination/durable";
 import { osnLoggerLayer } from "../src/observability";
 import { createAuthService } from "../src/services/auth";
@@ -87,7 +88,7 @@ async function signedIn() {
 const HELD_PASSKEY = {
   id: "pk_aaaaaaaaaaaa",
   provenance: "webauthn",
-  createdAt: Math.floor(Date.now() / 1000) - 30 * 24 * 60 * 60,
+  createdAt: toEpochSeconds(clockNow()) - 30 * 24 * 60 * 60,
 } as const;
 
 const callsOn = (fake: FakeNamespace, store: string) =>
@@ -97,7 +98,7 @@ async function pulseVerifier(h: Awaited<ReturnType<typeof signedIn>>) {
   clearPublicKeyCache();
   const kp = await generateArcKeyPair();
   const keyId = crypto.randomUUID();
-  const now = new Date();
+  const now = toDbDate(clockNow());
   await Effect.runPromise(
     Effect.gen(function* () {
       const { db } = yield* Db;

@@ -61,7 +61,7 @@ web_modules/
 
 # TypeScript cache
 
-\*.tsbuildinfo
+*.tsbuildinfo
 
 # Optional npm cache directory
 
@@ -279,6 +279,8 @@ SECURITY-REVIEW.md
 STATE-REVIEW.md
 DESIGN-REVIEW.md
 DEPS-REVIEW.md
+# The pictures a design task leaves beside its plan.
+/.*-shots/
 # A one-off evaluation a workflow wrote for the owner to decide from. Same kind
 # of thing: what survives the decision goes to the wiki, not to the root.
 TSDOC-EVALUATION.md
@@ -296,6 +298,7 @@ stryker-setup-*.js
 e2e-artifacts/
 # A failed run's, set aside before the next run by scripts/e2e-with-retry.sh
 e2e-artifacts-attempt-*/
+repeat-e2e-artifacts/
 
 # What the script tests that run real tools leave for a reviewer (`bun run test:scripts:wrangler`)
 test-artifacts/

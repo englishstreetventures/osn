@@ -120,6 +120,20 @@
       "skillPath": "stageshow/SKILL.md",
       "computedHash": "92725a1d58ce8fbc9b80bd117b4a78feefa230e0feb24865b70c9ed1cfdb581b"
     },
+    "transitions-dev": {
+      "source": "Jakubantalik/transitions.dev",
+      "ref": "c9e195088f3d7018d29f859e0e6d1d7d8634355a",
+      "sourceType": "github",
+      "skillPath": "skills/transitions-dev/SKILL.md",
+      "computedHash": "06395fe0b7861bbbb3401fc5cbfa4f632b48842b88564727daae89bdc13f65aa"
+    },
+    "transitions-polish": {
+      "source": "Jakubantalik/transitions.dev",
+      "ref": "c9e195088f3d7018d29f859e0e6d1d7d8634355a",
+      "sourceType": "github",
+      "skillPath": "skills/transitions-polish/SKILL.md",
+      "computedHash": "3f0630020cdfd0ea3d582ac45201c1ad4bced2ef7d0a0145d4cc81ad25f57ec3"
+    },
     "webgpu-threejs-tsl": {
       "source": "dgreenheck/webgpu-claude-skill",
       "ref": "af2319bd01bb7cc881267a9ef42cafdaf5e9029d",

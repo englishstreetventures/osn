@@ -3,6 +3,7 @@ import {
   generateArcKeyPair,
   importKeyFromJwk,
   importPublicKeyFromJwk,
+  subtleSignAlgorithmOf,
   thumbprintKid,
 } from "@shared/crypto";
 import {
@@ -12,10 +13,13 @@ import {
 import type { DeletionRecordBucket } from "@shared/db-utils/deletion-replay";
 import type { EmailService } from "@shared/email";
 import { parseDeploymentEnvironment } from "@shared/observability/config";
+import type { Temporal } from "@shared/temporal";
 import { createTurnstileVerifier } from "@shared/turnstile";
+import type { COSEAlgorithmIdentifier } from "@simplewebauthn/server";
 import { Effect, Layer, ManagedRuntime } from "effect";
 
 import type { AppDeps } from "./app";
+import { duration } from "./lib/clock";
 import type { CookieSessionConfig } from "./lib/cookie-session";
 import type { CoordinationBuilder, CoordinationErrorReporter } from "./lib/coordination";
 import { assertCorsOriginsConfigured, resolveCorsOrigins } from "./lib/cors-config";
@@ -90,6 +94,7 @@ export type EnvVars = {
   readonly OSN_JWT_PRIVATE_KEY?: string;
   readonly OSN_JWT_PUBLIC_KEY?: string;
   readonly OSN_SESSION_IP_PEPPER?: string;
+  readonly OSN_SESSION_IP_PEPPER_PREVIOUS?: string;
   readonly OSN_TOTP_ENCRYPTION_KEY?: string;
   readonly OSN_TOTP_ENCRYPTION_KEY_PREVIOUS?: string;
   readonly OSN_PAIRWISE_SALT?: string;
@@ -107,6 +112,7 @@ export type EnvVars = {
   readonly CIRE_API_URL?: string;
   readonly CIRE_ORGANISER_ORIGIN?: string;
   readonly OSN_DELETION_ABSENT_APPS?: string;
+  readonly OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS?: string;
 };
 
 const isNonLocal = (env: EnvVars): boolean => !!env.OSN_ENV && env.OSN_ENV !== "local";
@@ -189,6 +195,16 @@ export async function loadJwtKeyPair(env: EnvVars) {
       );
     }
     const publicKey = await importPublicKeyFromJwk(atob(rawPub));
+    const probe = new TextEncoder().encode("osn-jwt-key-pair");
+    const signAlgorithm = subtleSignAlgorithmOf(privateKey);
+    const verifyAlgorithm = subtleSignAlgorithmOf(publicKey);
+    if (signAlgorithm.name !== verifyAlgorithm.name) {
+      throw new Error("OSN_JWT_PRIVATE_KEY and OSN_JWT_PUBLIC_KEY are not one key pair");
+    }
+    const signature = await crypto.subtle.sign(signAlgorithm, privateKey, probe);
+    if (!(await crypto.subtle.verify(verifyAlgorithm, publicKey, signature, probe))) {
+      throw new Error("OSN_JWT_PRIVATE_KEY and OSN_JWT_PUBLIC_KEY are not one key pair");
+    }
     const kid = await thumbprintKid(publicKey);
     const jwtPublicKeyJwk = await exportJWK(publicKey);
     return { privateKey, publicKey, kid, jwtPublicKeyJwk };
@@ -200,7 +216,34 @@ export async function loadJwtKeyPair(env: EnvVars) {
   return { privateKey, publicKey, kid, jwtPublicKeyJwk, ephemeral: true };
 }
 
-const DEFAULT_REFRESH_TOKEN_TTL_SEC = 2_592_000;
+const DEFAULT_ACCESS_TOKEN_TTL = duration({ minutes: 5 });
+
+const DEFAULT_REFRESH_TOKEN_TTL = duration({ hours: 30 * 24 });
+
+const parseTtlSeconds = (
+  variable: string,
+  raw: string | undefined,
+  fallback: Temporal.Duration,
+): number => {
+  if (raw === undefined || raw.trim() === "") return fallback.total("seconds");
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n) || n <= 0) {
+    throw new Error(
+      `${variable} must be a whole number of seconds above 0 (got ${JSON.stringify(raw)})`,
+    );
+  }
+  return n;
+};
+
+/**
+ * `OSN_ACCESS_TOKEN_TTL`: an access token's lifetime in whole seconds, 5
+ * minutes when unset or blank. Anything else throws at boot: the value is
+ * every access token's `exp` and the `expires_in` a grant answers, so a typo
+ * must stop the deploy rather than sign tokens with a lifetime nobody chose.
+ */
+export function parseAccessTokenTtl(raw: string | undefined): number {
+  return parseTtlSeconds("OSN_ACCESS_TOKEN_TTL", raw, DEFAULT_ACCESS_TOKEN_TTL);
+}
 
 /**
  * `OSN_REFRESH_TOKEN_TTL`: the session lifetime in whole seconds, 30 days when
@@ -209,14 +252,7 @@ const DEFAULT_REFRESH_TOKEN_TTL_SEC = 2_592_000;
  * deploy rather than fall back quietly.
  */
 export function parseRefreshTokenTtl(raw: string | undefined): number {
-  if (raw === undefined || raw.trim() === "") return DEFAULT_REFRESH_TOKEN_TTL_SEC;
-  const n = Number(raw);
-  if (!Number.isSafeInteger(n) || n <= 0) {
-    throw new Error(
-      `OSN_REFRESH_TOKEN_TTL must be a whole number of seconds above 0 (got ${JSON.stringify(raw)})`,
-    );
-  }
-  return n;
+  return parseTtlSeconds("OSN_REFRESH_TOKEN_TTL", raw, DEFAULT_REFRESH_TOKEN_TTL);
 }
 
 export function parseTrustedProxyCount(raw: string | undefined): number {
@@ -228,6 +264,36 @@ export function parseTrustedProxyCount(raw: string | undefined): number {
     );
   }
   return n;
+}
+
+/**
+ * Parses `OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS`, a comma-separated list of
+ * negative COSE algorithm identifiers (e.g. `"-8,-7,-257,-49"`). Returns
+ * `undefined` when unset or blank so `@simplewebauthn/server` uses its default.
+ * Throws at boot on any malformed or non-negative entry.
+ */
+export function parseWebAuthnSupportedAlgorithmIds(
+  raw: string | undefined,
+): readonly COSEAlgorithmIdentifier[] | undefined {
+  if (raw === undefined || raw.trim() === "") return undefined;
+  const parts = raw.split(",");
+  const ids: COSEAlgorithmIdentifier[] = [];
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed === "") {
+      throw new Error(
+        `OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS must be a comma-separated list of negative COSE algorithm IDs (got ${JSON.stringify(raw)})`,
+      );
+    }
+    const n = Number(trimmed);
+    if (!Number.isSafeInteger(n) || n >= 0) {
+      throw new Error(
+        `OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS must contain negative integer COSE algorithm IDs (got ${JSON.stringify(raw)})`,
+      );
+    }
+    if (!ids.includes(n)) ids.push(n);
+  }
+  return ids;
 }
 
 /**
@@ -342,10 +408,16 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
 
   const envNonLocal = isNonLocal(env);
 
-  const sessionIpPepper = env.OSN_SESSION_IP_PEPPER;
+  const sessionIpPepper = env.OSN_SESSION_IP_PEPPER || undefined;
   if (envNonLocal && (!sessionIpPepper || sessionIpPepper.length < 32)) {
     throw new Error(
       "OSN_SESSION_IP_PEPPER must be set to at least 32 bytes in non-local environments",
+    );
+  }
+  const sessionIpPepperPrevious = env.OSN_SESSION_IP_PEPPER_PREVIOUS || undefined;
+  if (envNonLocal && sessionIpPepperPrevious !== undefined && sessionIpPepperPrevious.length < 32) {
+    throw new Error(
+      "OSN_SESSION_IP_PEPPER_PREVIOUS must be at least 32 bytes when set in non-local environments",
     );
   }
 
@@ -400,15 +472,19 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     jwtPublicKey,
     jwtKid,
     jwtPublicKeyJwk,
-    accessTokenTtl: Number(env.OSN_ACCESS_TOKEN_TTL) || 300,
+    accessTokenTtl: parseAccessTokenTtl(env.OSN_ACCESS_TOKEN_TTL),
     refreshTokenTtl: parseRefreshTokenTtl(env.OSN_REFRESH_TOKEN_TTL),
     sessionIpPepper,
+    sessionIpPepperPrevious,
     totpEncryptionKeys,
     pairwiseSalt,
     authorizeUiUrl: env.OSN_AUTHORIZE_UI_URL,
     emailVerification: emailVerificationConfig(env),
     appStepUpReturn,
     clientAppOrigins: clientAppOrigins(env.CIRE_OIDC_CLIENT_ID, appStepUpReturn),
+    supportedAlgorithmIDs: parseWebAuthnSupportedAlgorithmIds(
+      env.OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS,
+    ),
   };
 
   const reportCoordinationError: CoordinationErrorReporter = (store, op, detail) => {

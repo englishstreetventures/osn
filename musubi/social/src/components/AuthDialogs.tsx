@@ -1,6 +1,5 @@
 import { hasPendingRecovery } from "@osn/auth-ui/pending-recovery";
 import { forgetDraft, forgetEnrolling, hasPendingSignUp } from "@osn/auth-ui/pending-sign-up";
-import { Register } from "@osn/auth-ui/Register";
 import { SignIn, type RecoveryHold } from "@osn/auth-ui/SignIn";
 import { useAuth } from "@osn/client/solid";
 import { Dialog } from "@shared/ui/ui/dialog";
@@ -8,9 +7,11 @@ import { createEffect, createSignal, onSettled } from "solid-js";
 
 import { PRODUCT_NAME, TURNSTILE_SITEKEY } from "../lib/auth";
 import { registrationClient, loginClient, recoveryClient } from "../lib/authClients";
+import { warmSignUp } from "../lib/sign-up";
 import { resolvedTheme } from "../lib/theme";
 import { runPasskeyRegistrationDeferred } from "../lib/webauthn-registration-deferred";
 import { ResponsiveDialogContent } from "./ResponsiveDialogContent";
+import { SignUp } from "./SignUp";
 
 /**
  * The Create-account and Sign-in dialogs, mounted once through
@@ -78,7 +79,7 @@ export function AuthDialogs(props: {
         onOpenChangeComplete={openAfterClose("signIn")}
       >
         <ResponsiveDialogContent initialFocus="content" finalFocus={finalFocus}>
-          <Register
+          <SignUp
             host="dialog"
             client={registrationClient}
             turnstileSiteKey={TURNSTILE_SITEKEY}
@@ -114,6 +115,7 @@ export function AuthDialogs(props: {
             onCancel={() => props.onShowSignInChange(false)}
             onSuccess={() => props.onShowSignInChange(false)}
             onCreateAccount={() => {
+              warmSignUp();
               swapTo = "register";
               props.onShowSignInChange(false);
             }}

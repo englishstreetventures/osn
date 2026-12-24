@@ -7,9 +7,11 @@ import {
   users,
 } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 import { beforeAll } from "vitest";
 
+import { now as clockNow, toDbDate, fromEpochSeconds } from "../../src/lib/clock";
 import { lookupProfileEmails } from "../../src/services/account-emails";
 import * as accountErasure from "../../src/services/account-erasure";
 import { exportLines } from "../../src/services/account-export";
@@ -39,7 +41,7 @@ const seedAccountWithProfiles = (count: number) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
     const accountId = `acc_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-    const now = new Date();
+    const now = toDbDate(clockNow());
     yield* Effect.promise(() =>
       db.insert(accounts).values({
         id: accountId,
@@ -96,7 +98,7 @@ describe("searchOrganisations", () => {
     return Effect.gen(function* () {
       const alice = yield* auth.registerProfile("alice@example.com", "alice");
       const { db } = yield* Db;
-      const now = new Date();
+      const now = toDbDate(clockNow());
       for (let i = 0; i < 61; i++) {
         yield* Effect.promise(() =>
           db.insert(organisations).values({
@@ -203,7 +205,9 @@ describe("account erasure and export", () => {
             }),
           );
           captured.length = 0;
-          const result = yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000 });
+          const result = yield* accountErasure.runHardDeleteSweep({
+            now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
+          });
           expect(result.purged).toBe(1);
           return captured.map((c) => [c.sql, c.params.length] as const);
         });
@@ -290,7 +294,7 @@ describe("drainOrganisationBilling", () => {
       );
       captured.length = 0;
 
-      const result = yield* drainOrganisationBilling(config, { nowSec: 100 });
+      const result = yield* drainOrganisationBilling(config, { now: fromEpochSeconds(100) });
 
       expect(result).toEqual({
         called: FORGETS_PER_PASS,

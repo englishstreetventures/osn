@@ -7,10 +7,10 @@ related:
   - "[[dsar]]"
   - "[[data-map]]"
   - "[[scope-matrix]]"
-last-reviewed: 2026-10-22
+last-reviewed: 2026-12-18
 ---
 
-# CCPA / CPRA
+# CCPA / CPRA + State Privacy Laws
 
 The CCPA + CPRA apply to OSN once we hit any of the thresholds:
 
@@ -51,9 +51,10 @@ ones, with their notable deltas, are:
 
 **Operational consequence:** treat universal opt-out signals (Global
 Privacy Control browser header, Sec-GPC: 1) as a CCPA opt-out from sale /
-share. Implementation: `@osn/api` middleware reads `Sec-GPC: 1` and sets a
-`gpc_opt_out` flag on the session. The flag also persists to a
-`consent_signals` table once the consent-records system lands.
+share. Planned implementation (not built yet): an `@osn/api` middleware
+will read `Sec-GPC: 1` and set a `gpc_opt_out` flag on the session. The flag
+will also persist to a `consent_signals` table once the consent-records
+system lands.
 
 ## Project changes required
 

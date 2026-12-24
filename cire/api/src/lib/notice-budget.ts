@@ -26,15 +26,14 @@ export const noticeBudgetKey = {
 /** The UTC day `owner_notice_budget` counts `at` in. */
 export const noticeBudgetDay = (at: Date): string => at.toISOString().slice(0, 10);
 
-/**
- * True for an `owner_notice_budget` row that counts one host profile's asks at one
- * mailbox, whichever: a range on the key, since `;` is the character after `:`
- * and no profile id holds either.
- */
-export const asksByHost = (osnProfileId: SQL): SQL =>
+const asksByHost = (osnProfileId: SQL): SQL =>
   sql`(${ownerNoticeBudget.key} > ${ASKS_BY_PREFIX} || ${osnProfileId} || ':' and ${ownerNoticeBudget.key} < ${ASKS_BY_PREFIX} || ${osnProfileId} || ';')`;
 
-/** True for an `owner_notice_budget` row that names one of `osnProfileIds`: what an erasure deletes. */
+/**
+ * True for an `owner_notice_budget` row that names one of `osnProfileIds`: what an
+ * erasure deletes. A profile's asks at one mailbox, whichever, are a range on the
+ * key, since `;` is the character after `:` and no profile id holds either.
+ */
 export const countsOnProfileOf = (osnProfileIds: readonly string[]): SQL => {
   const profiles = sql`json_each(${JSON.stringify(osnProfileIds)}) profile`;
   return sql`(${ownerNoticeBudget.key} in (select prefix.value || profile.value from json_each(${JSON.stringify(Object.values(PROFILE_PREFIXES))}) prefix, ${profiles}) or ${ownerNoticeBudget.key} in (select ${ownerNoticeBudget.key} from ${profiles} inner join ${ownerNoticeBudget} on ${asksByHost(sql`profile.value`)}))`;

@@ -1,5 +1,5 @@
 ---
-title: Cire invite design selector
+title: Cire invite frame selector
 tags: [systems, web, api, cire]
 related:
   - "[[cire-envelope]]"
@@ -14,76 +14,190 @@ related:
   - "[[cire-rsvp-deadline]]"
   - "[[component-library]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-24
 ---
-# Cire invite design selector
+# Cire invite frame selector
 
-A wedding's invite renders as one of several full template packs. The design id
-lives on `wedding_invite_customisations.design_id` (0045, default `classic`);
-the guest `[slug].astro` SSR fetch resolves it — same link, zero extra
+A wedding's invite renders as one of several full frame packs (`classic`, `gala`, `atelier`). The frame id
+lives on `wedding_invite_customisations.frame_id` (default `classic`);
+the guest `[slug].astro` and `/cire/invite` SSR fetches resolve it — same link, zero extra
 round-trips.
 
 ## Pieces
 
-- **Catalog** — `@cire/invite-designs`: `DESIGNS` (`{ id, name, tier }`),
-  `DesignId` union, `isDesignId`, `DEFAULT_DESIGN_ID`. Single source of truth
+- **Catalog** — `@cire/invite-frames`: `FRAMES` (`{ id, name, tier }`),
+  `FrameId` union, `isFrameId`, `DEFAULT_FRAME_ID`. Single source of truth
   for api validation, the organiser selector, and the web registry keys.
-- **API** — both invite GETs surface `designId`;
-  `PUT /api/organiser/weddings/:weddingId/invite/design` (weddingEditor)
-  validates against the catalog (unknown → 422) and refuses a `premium` design
-  (403 `premium_design`) unless the wedding is on the Crimson plan tier or
+- **API** — both invite GETs surface `frameId`;
+  `PUT /api/organiser/weddings/:weddingId/invite/frame` (weddingEditor)
+  validates against the catalog (unknown → 422) and refuses a `premium` frame
+  (403 `premium_frame`) unless the wedding is on the Crimson plan tier or
   holds the one-off `premium_templates` entitlement (`hasPremiumTemplates`,
   given the tier `weddingEditor` already read: no statement on Crimson, the
-  entitlement probe alone below it — see [[cire-entitlements]]). `inviteService.setDesign` bumps
+  entitlement probe alone below it — see [[cire-entitlements]]). `inviteService.setFrame` bumps
   `updatedAt` only — never `imagesUpdatedAt`.
-- **Web** — `cire/invites/src/designs/`: `registry.ts` maps `DesignId` →
-  per-design component tree (`classic/` holds the original layout);
-  `resolve.ts` (`resolveDesignId`) falls back to classic on unknown ids so a
-  guest invite never 500s. Registry imports `.astro`, so vitest tests target
-  `resolve.ts` only. Truly shared pieces (LoginSection, EventCard, EventSheet
+- **Web** — `cire/invites/src/frames/`: `registry.ts` maps `FrameId` → a loader
+  for that frame's `Document.astro` (`classic/` holds the original layout, `gala/` the asymmetric editorial layout, `atelier/` the architectural arch & double-border stationery frame);
+  `resolve.ts` (`resolveFrameId`) falls back to classic on unknown ids so a
+  guest invite never 500s; `sheets.ts` maps `FrameId` → the frame's stylesheet,
+  for the gift list. Registry imports `.astro`, so vitest tests target
+  `resolve.ts` only. See [One frame's files](#one-frames-files). Truly shared pieces (LoginSection, EventCard, EventSheet
   with its RsvpPanel and DetailsPanel, PulseAccountLink, invite-theme,
   invite-images) stay in `components/`.
-- **Organiser** — Design section in `InviteBuilder`; card per catalog entry,
-  lock badge on a premium design the wedding cannot use, instant save. The lock
+- **Organiser** — Frame section in `InviteBuilder`; card per catalog entry,
+  lock badge on a premium frame the wedding cannot use, instant save. The lock
   reads `premium_templates` from the wedding list's `entitlements`, which the
   API fills for a Crimson wedding as well as for one holding the row. **The live previews
-  follow the pack** (2026-08-06): `invite/design-layout.ts` names each pack's
+  follow the pack**: `invite/frame-layout.ts` names each pack's
   structural signature and `HeroSample`/`SectionSample` render it, so switching
-  designs visibly re-shapes the miniature. See [[cire-invite-builder]] §preview.
+  frames visibly re-shapes the miniature. See [[cire-invite-builder]] §preview.
+
+## One frame's files
+
+A guest downloads the wedding's own frame and nothing of another, and the Worker
+runs only that frame's code. Three rules keep it so, and each is checked:
+
+- **A frame imports nothing of another frame, and nothing outside
+  `src/frames/` imports a frame**, `import()`, `import.meta.glob` and CSS
+  `@source` included. Only the two invite routes read `registry.ts`, and only
+  the gift list reads `sheets.ts`, each in its server code.
+  `tests/frames/frame-imports.node.test.ts` reads every import in `src/`.
+- **A value that differs by frame lives in the frame's folder.** Shared code
+  takes it as a prop or a CSS variable, never as a table with a row for each
+  frame: such a table ships whole to every guest. The code panel's classes
+  (`login-panel.ts`) and the unlock reveal's times (`page.css`) are both held
+  this way.
+- **Each frame has its own stylesheet**, `frames/<id>/page.css`: the shared
+  `styles/page.css`, its own folder as a Tailwind source, and its own rules.
+  Tailwind reads only the folders that sheet and the shared one name.
+  `tests/frames/frame-sheets.browser.test.ts` compiles each and checks what it
+  holds and what it does not.
+
+A frame's sheet is a whole sheet, not a small one beside the shared one. Tailwind
+orders its utilities within one file, so with two linked, a shared `px-6` could
+land after a frame's `md:px-10` and undo it.
+
+The gift list links the sheet of its wedding's frame, so a guest who comes from
+the invite has the file already. The not-found page and the legal pages belong
+to no frame and link the shared sheet.
+
+On the built site `scripts/guard-first-load.ts` fails CI when a page can load
+another frame's file, now or later, or links another frame's sheet. `astro dev`
+does show requests for every frame's `page.css?url`: it links each stylesheet
+the module graph names, and answers these with a script holding the file's
+address, which the browser does not apply.
 
 ## The envelope above the pack
 
-A wedding may also have an envelope (`wedding_invite_customisations.envelope_id`),
-a choice apart from its design. The envelope opening sits above whichever pack
-renders the page: each pack's `Document.astro` renders the same head boot
-script and stylesheet, the `data-envelope-key` on `<html>`, the replay button
-above the footer, and calls `startEnvelope()` from its module script; the scene
-clones the pack's own hero section (`data-edge-hero`), so it needs nothing from
-the pack's styles. Each pack's hero carries `data-hero-backdrop` (its backdrop's
-load state, or `none` with no image), which the opening waits on, and takes the
-`Document`'s `imageCrossOrigin`: on a page with an envelope key the backdrop
-`<img>` gets `crossorigin`, and the crop layers render through `HeroCropLayer`
-as `<img>` elements, so the hero image is downloaded once
+A wedding may also have an envelope
+(`wedding_invite_customisations.envelope_id`), a choice apart from its design.
+The envelope opening sits above whichever pack renders the page. For an invite
+with an envelope key, each pack's `Document.astro` renders the same head boot
+script and stylesheet, the `data-envelope-key` on `<html>` and the replay button
+above the footer; without one it renders none of the four. Every pack calls
+`startEnvelope()` from its module script; the scene clones the pack's own hero
+section (`data-edge-hero`), so it needs nothing from the pack's styles. Each
+pack's hero carries `data-hero-backdrop` (its backdrop's load state, or `none`
+with no image), which the opening waits on, and takes the `Document`'s
+`imageCrossOrigin`: on a page with an envelope key the backdrop `<img>` gets
+`crossorigin`, and the crop layers render through `HeroCropLayer` as `<img>`
+elements, so the hero image is downloaded once
 ([[cire-envelope#The hero image, once]]). Each `Document.astro` also marks
-`<html>` with `data-design`, its pack's id. A new pack does the same. How the
+`<html>` with `data-frame`, its pack's id. A new pack does the same. How the
 opening works: [[cire-envelope]].
+
+## First paint
+
+An invite's first screen paints from its first response, before any stylesheet
+arrives. Three sheets make that work:
+
+| File in `cire/invites/src/` | Holds | Reaches the page as |
+|---|---|---|
+| `styles/global.css` | Tailwind, the tokens, the latin faces, the page's base rules, the contract | part of both below |
+| `frames/<id>/critical.css` | `global.css` with only the utilities the hero and the story use, through `styles/invite-critical.css` | `<style data-critical>` in `<head>` |
+| `frames/<id>/page.css` | everything this frame's pages use: `styles/page.css` (`global.css` with the shared components' utilities, the toast, the latin-ext faces, the unlock reveal's keyframes, the form controls), the frame's own utilities and its unlock times | `<link>` in `<body>`, right after the `InviteHeader` island |
+
+The hero fills the window, so what follows it starts below the first screen. The
+browser stops reading the page at the script Astro writes before the next island
+until `page.css` has loaded, so the code form and the footer never show
+unstyled. A preload in `<head>` asks for the sheet ahead of the fonts, without
+holding up the paint. The gift list links the same sheet in `<head>` instead,
+and the not-found page and the legal pages link `styles/page.css` there.
+
+- **Where a rule goes.** In `global.css` when the hero or the story reads it, in
+  `styles/page.css` when only what comes after them does, and in the frame's own
+  `page.css` when one frame alone does. Each plain rule in
+  `global.css` is in the HTML of every invite; a `@utility` or a `@theme` token
+  is there only when the hero or the story uses it. `scripts/guard-first-load.ts`
+  holds a basic invite to 14 KB, and one with an envelope to a limit of its own
+  ([[bundle-size-guards]]).
+- **A new class in the hero or the story** is picked up from the pack's
+  `InviteHeader.tsx`. A class from another file needs an `@source` line in
+  `styles/invite-critical.css`. `tests/frames/critical-css.browser.test.tsx` fails
+  when one is missing: it compares every computed style with and without
+  `page.css`. Seven words are blocked at the foot of that file, because its
+  sources' comments and props hold them: `visible`, `fixed`, `inline`, `table`,
+  `outline`, `blur` and `backdrop-filter`. Take one out of the list to use it as
+  a class.
+- **Safari needs a picture.** WebKit holds a page's first paint until one of
+  these is true: a picture of more than 32 by 32 px has loaded, more than 200
+  letters are laid out, or the page is read to its end with no stylesheet or
+  font still on its way. A title and a short story are too few letters, and a
+  hero photo is late on a slow line. So each `Document.astro` puts
+  `<FirstPaintPicture />` first in `<body>`: a clear 33 by 33 px picture, written
+  in the HTML and hidden from sight and from screen readers. It has to be an
+  `<img>`. The same picture as a CSS background or in `content` does not count
+  until the page's next layout, which is when the stylesheet lands. The
+  first-load guard refuses a pack without it.
+- **The hero photo waits for its own bytes, not for a script file.** It is
+  unseen until it has loaded, then fades in, so no guest sees it half drawn. A
+  script in the head starts that fade (`HERO_PHOTO_BOOT_SCRIPT` in
+  `components/hero-boot.ts`), whether or not the header island is running yet
+  ([[cire-invite-builder#Guest rendering (SSR)]]). Chromium counts the photo as
+  the page's largest paint when the fade ends: for a photo that loaded at
+  526ms, 1248ms.
+
+  *Measured 2026-12-24 — one `largest-contentful-paint` entry at 390x844 in
+  Playwright's Chromium 1248, on a page of the hero's shape served by a local
+  server that takes about 0.5s over the photo*
+- **A letter outside latin** in the couple's names paints in the fallback until
+  `page.css` brings the latin-ext faces, and the title may rewrap once as they
+  load.
+- **The scrollbar's room** is kept from the start (`scrollbar-gutter: stable` on
+  `<html>`) when the hero is shown, so the hero does not shift as the rest of
+  the page arrives. With the hero off the page may be short, and none is kept.
+
+First paint of the classic design on slow 4G, in milliseconds:
+
+| Invite | WebKit without the picture | WebKit | Chromium |
+|---|---:|---:|---:|
+| a title and a short story, no photo | 1548 | 223 | 240 |
+| a hero photo and a short story | 879 | 220 | 236 |
+| a 225-character story, no photo | 222 | 224 | 228 |
+
+*Measured 2026-12-22 — median of 5 `first-contentful-paint` entries at 390x844
+in Playwright's WebKit 2370 and Chromium 1248, which are not an iPhone; the
+built Worker and its files served from one local HTTP/1.1 server that shares
+1600 kbit/s among its responses and waits 150 ms before each*
 
 ## The claim and welcome panel
 
 Every pack draws the claim and welcome panel through one component,
 [`LoginSection`](../../cire/invites/src/components/LoginSection.tsx). A pack
-passes its data and a `layout`; it draws none of the panel's markup.
+passes its data and a `layout`, the class strings in its own `login-panel.ts`
+(`LoginPanelClasses`); it draws none of the panel's markup.
 
-| `layout` | Pack | Shape | Paints the welcome tone on |
+| Pack | Its word in the preview | Shape | Paints the welcome tone on |
 |---|---|---|---|
-| `band` (default) | classic | full-bleed section, centred column | the whole section |
-| `panel` | gala | 400px bordered card, centred on phones, flush with the page's left gutter from `md` up | the card only |
+| classic | `band` | full-bleed section, centred column | the whole section |
+| gala | `panel` | 400px bordered card, centred on phones, flush with the page's left gutter from `md` up | the card only |
+| atelier | `framed` | 540px double-bordered stationery card, centred at every width | the card only |
 
-The two words are the ones the organiser preview uses for the same section
-(`welcome` in `design-layout.ts`, see [[cire-invite-builder]]). A layout chooses
+The words are the ones the organiser preview uses for the same section
+(`welcome` in `frame-layout.ts`, see [[cire-invite-builder]]). A layout chooses
 class strings only — the frame, the heading size curve, the form width, the
 measure, and the greeting's gold: the metal `text-gold` only where the heading
-is large text (`band`, 2rem × 0.85 = 27.2px at the smallest heading scale),
+is large text (classic, 2rem × 0.85 = 27.2px at the smallest heading scale),
 `text-gold-ink` elsewhere. Headings follow the organiser's heading typography
 in every layout.
 
@@ -91,7 +205,8 @@ The code form's Turnstile challenge ([[turnstile]]) takes the welcome surface's
 scheme, never the device's. Each pack hands the panel
 `sectionScheme(theme, "welcome")`: the welcome tone's derived surface (`ground`,
 `card` or `raised`) is dark below half lightness in OKLCH, the same split the
-hero scrim makes (`toneScheme` in `@cire/theme`). It reads the tone's surface,
+hero scrim makes (`toneScheme` in `@cire/theme`). `invite-theme.ts` keeps the last theme's derived
+tokens, so this and the root's palette share one derivation. It reads the tone's surface,
 not the page ground, since a card can sit on the other side of that line.
 
 Before a claim the panel shows the code entry. After it, the greeting (see
@@ -138,13 +253,13 @@ claimed. The pack keeps the claim result, the reveal choreography
 (`revealed`, `welcomeRef`), the session restore and the events
 section.
 
-**What each pack's `InvitePage` keeps true** (`designs/classic/InvitePage.tsx`, `designs/gala/InvitePage.tsx`):
+**What each pack's `InvitePage` keeps true** (`frames/classic/InvitePage.tsx`, `frames/gala/InvitePage.tsx`):
 
 - `revealed` is the only owner of the code form's and the welcome's `display`. The unlock sequence reports through `onFormHidden` and never writes `display` itself: Solid compares against the last value it wrote, so one imperative write makes it skip later restores ([[frontend-patterns#A reveal's inline end state outlives it, and Solid will not clean it up]]).
 - On a session restore, `restoredSession`, `revealed` and `claimResult` are written in one synchronous run, which Solid applies in one flush, before the events section first renders. Otherwise the section paints at `opacity-0` with nothing queued to reveal it, or the form hides before a claim result exists.
 - The last write of `revealed` after the unlock sequence checks that the claim is still current. Sign-out can be pressed mid-sequence, and a write landing after its reset would hide the form again with `claimResult` null and no way back.
 - The RSVP-deadline verdict is a memo, not a plain accessor. Each RSVP save spreads a new claim result that keeps `rsvpDeadline` at the same object, so the memo's `===` check stops the deadline timer and its formatters rebuilding on every save.
-- Gala loads its post-claim UI with `lazy()`, declared at module scope so every render shares one chunk promise, and warms it at idle from `onSettled`; in the first chunk it competed with the hero image for Largest Contentful Paint. The preload promise gets a no-op `catch` at once, because the real handler in `awaitEventCards` attaches later and an offline guest would otherwise raise an unhandled-rejection report. The FAQ chunk is not warmed: most invites have no FAQ. The idle warm-up (`prefetch-idle.ts`) falls back to a timeout, and that is the common path: Safari before 17, much of the invite's traffic, has no `requestIdleCallback`, though `lib.dom` types it as always there.
+- Gala loads its post-claim UI with `lazy()`, declared at module scope so every render shares one chunk promise, and warms it at idle from `onSettled`; in the first chunk it competed with the hero image for Largest Contentful Paint. The preload promise gets a no-op `catch` at once, because the real handler in `awaitEventCards` attaches later and an offline guest would otherwise raise an unhandled-rejection report. The FAQ chunk is not warmed: most invites have no FAQ. The idle warm-up (`prefetch-idle.ts`) waits for the page's `load` event, then for an idle moment, or for the next task where the browser has no `requestIdleCallback`. That is a common path: Safari, much of the invite's traffic, has it off by default, though `lib.dom` types it as always there.
 - `InvitePage` repaints the root palette on a theme change, as `InviteHeader` does. With the hero hidden it is the only island whose browser-side retry (`invite-retry.ts`) can bring a theme in. That retry URL-encodes the slug, as the server's `fetchInvite` does, so a slug taken from the path stays one path segment on the API origin.
 - The RSVP sheet renders outside the themed section, so the pack sets the section's theme variables again on the modal panel.
 
@@ -177,8 +292,9 @@ The copy is the owner's, word for word:
 
 The organiser's own hero title is never replaced, and neither is their welcome
 message, which still follows the heading. The tab `<title>`
-(`lib/invite-title.ts`) does not change: the server renders it and never knows
-the household.
+(`lib/invite-title.ts`, "Anita & Ben · You're Invited") does not change: the
+server renders it and never knows the household. The link-preview tags reuse it
+([[cire-invite-builder]]).
 
 **Returning means the household replied itself.** The claim payload, from
 both the code entry and the session restore, carries one flag for the
@@ -267,7 +383,7 @@ claim payload"). In `@cire/invites`, `tests/components/invite-progress.test.ts`,
 `InvitePage.test.tsx` (a first-time guest's greeting survives their first
 reply), `tests/components/returning-household.test.ts` and its `.ssr` twin,
 `tests/components/HeroFallbackTitle.test.tsx`, both packs'
-`InviteHeader.test.tsx`, and `tests/designs/InviteHeader.ssr.test.tsx` (the
+`InviteHeader.test.tsx`, and `tests/frames/InviteHeader.ssr.test.tsx` (the
 server sends both strings, the welcome-back one hidden). In real Chromium,
 `InviteHeader.browser.test.tsx` checks that turning to the welcome-back title
 records no layout shift and moves neither the title block nor the subtitle, in
@@ -318,10 +434,10 @@ the guest the page carries on. A pack renders it as the last child of its hero
   answer, and once answered nothing is left over the hero; nothing it does
   moves the cue or shifts the page's layout.
 
-`tests/designs/InviteHeader.browser.test.tsx` measures all of this in both
+`tests/frames/InviteHeader.browser.test.tsx` measures all of this in both
 packs, at phone and desktop width, and the consent prompt over a two-name title
 at 320x568, 375x667, 390x844, 844x390 and 1440x900 ([[browser-tests]]).
-`tests/designs/InviteHeader.ssr.test.tsx` checks the cue is in each pack's
+`tests/frames/InviteHeader.ssr.test.tsx` checks the cue is in each pack's
 server HTML, and fails when the catalog gains a pack it does not list.
 
 ## Event card states
@@ -592,21 +708,20 @@ event and the panel to open on.
   page behind; the browser tier is Chromium only, and the footer's version
   ([[cire-invite-builder#The footer's version]]) is how a report from a phone
   names its build.
-- **Motion.** The arriving panel fades in while sliding the last 1.5rem from
-  its own side — the details from the start, the form from the end, the order
-  of the card's buttons — over `--dur-base` on `--ease-out` (200ms on touch,
-  150ms with a fine pointer; `animate-panel-from-*` in
-  `src/styles/global.css`). The panel the sheet opens on does not slide; it
-  arrives with the sheet, and one that arrived by a swipe does not slide
-  again: it springs from where the finger let go to rest, at the finger's
-  speed, before the switch. The badge's words move in step with both: with
-  the panels through a swipe and its spring, and on the same `--dur-base`
-  after a press. Until the slide ends the arriving panel takes no
-  pointer input, so the second tap of a double tap cannot land on a control it
-  has not shown yet, and the panels' wrapper clips sideways overflow, which
-  the sliding form's full-bleed action bar would otherwise cause. Outside a
-  switch nothing is clipped. Under reduced motion the global clamp makes the
-  switch instant.
+- **Motion.** The arriving panel fades in while sliding the last 1.5rem from its
+  own side — the details from the start, the form from the end, the order of the
+  card's buttons — over `--dur-base` on `--ease-out` (200ms on touch, 150ms with
+  a fine pointer; `animate-panel-from-*`, its keyframes in
+  `src/styles/page.css`). The panel the sheet opens on does not slide; it
+  arrives with the sheet, and one that arrived by a swipe does not slide again:
+  it springs from where the finger let go to rest, at the finger's speed, before
+  the switch. The badge's words move in step with both: with the panels through
+  a swipe and its spring, and on the same `--dur-base` after a press. Until the
+  slide ends the arriving panel takes no pointer input, so the second tap of a
+  double tap cannot land on a control it has not shown yet, and the panels'
+  wrapper clips sideways overflow, which the sliding form's full-bleed action
+  bar would otherwise cause. Outside a switch nothing is clipped. Under reduced
+  motion the global clamp makes the switch instant.
 - **The action bar says why a save was refused.** Cancel and Save sit in a bar
   stuck to the sheet's bottom edge. The refusal, and the lines saying what
   changed on another device, show inside it above the two buttons, so they are
@@ -896,10 +1011,10 @@ differs. On the guest site each corner paints:
 |---|---|
 | pill, `rounded-ui-control` | Respond, the RSVP sheet's Attending / Not attending pair, Cancel and Save, every `@cire/ui` `Button` action, the gift amount choices, and the focus ring of a hand-written text link, to match the ring `Button`'s borderless variants draw |
 | 14px, `rounded-ui-field` | every input and textarea (the code field, email, a plus-one's name, "Anything else", the gift fields); a framed picture and its crop box (the event photo, both packs' story photo, the map embed and drawn map card, the gift teaser and fund thumbnails); a gift fund row; the answer on file past the deadline, a value box standing where the answer pair would be |
-| 16px, `rounded-ui-lg` | the event card, gala's code-entry card, both packs' hero title panel, the gift money panel and the gift item card, whose `overflow-hidden` clips its picture to the corner |
+| 16px, `rounded-ui-lg` | the event card, gala's and atelier's code-entry cards, every pack's hero title panel, the gift money panel and the gift item card, whose `overflow-hidden` clips its picture to the corner |
 | 1.75rem, `rounded-t-ui-sheet` | the top corners of a bottom sheet (`Modal presentation="sheet"`) |
 | 10px, `rounded-md` | the link menu |
-| 6px, `rounded-sm` | notices — closed, preview mode, the RSVP deadline, "You reserved…", the gift page's payment, signed-out and preview notices, a legal page's draft banner — and the blocked-content placeholders (`MoodboardBlock`, `ConsentPlaceholder`); the link menu's rows, through `rounded-ui-menu-row`, which cire leaves to `sm`; a box nested in a modal (the RSVP sheet's member and household fieldsets, the consent sheet's switch rows) or in a card (the household boxes inside gala's card); the gift page's "Send gifts to" address box |
+| 6px, `rounded-sm` | notices — closed, preview mode, the RSVP deadline, "You reserved…", the gift page's payment, signed-out and preview notices, a legal page's draft banner — and the blocked-content placeholders (`MoodboardBlock`, `ConsentPlaceholder`); the link menu's rows, through `rounded-ui-menu-row`, which cire leaves to `sm`; a box nested in a modal (the RSVP sheet's member and household fieldsets, the consent sheet's switch rows) or in a card (the household boxes inside gala's and atelier's cards); the gift page's "Send gifts to" address box |
 | 2px, `--radius-hair` | nothing on the guest site: a legal page's inline placeholder (`.placeholder`) draws no highlight, so no box to round |
 | round, `rounded-full` | the "RSVPs closed" badge (`Chip`); the sheet's close cross (`Button` `round`, the `pill` step), the dress-code colour circles, avatars, the gift radio marks, the spinner, the map pin's shadow |
 
@@ -942,16 +1057,16 @@ differs. On the guest site each corner paints:
   fails on one (owner, 2026-10-29; `cire/host/DESIGN.md` §4, Checkboxes and
   radios). Every visible box is `@shared/ui`'s `Checkbox` with `box="native"`,
   which draws that box; the gift panel's choice radios are hidden under their
-  pills and drawn by `global.css`'s base layer. A consent statement is in body
+  pills and drawn by `styles/page.css`'s base layer. A consent statement is in body
   ink with its link in the label; the privacy choices' rows name each box by
   its title and describe it by its summary, both inside the label, with the
   vendor's line under it.
 - **The household's boxes take their corner from the layout.** The plus-one
   prompt, the email box and the account link draw no corner of their own; the
-  `box` field of `LoginSection`'s `LAYOUTS` sets it. On classic's band they sit
-  on the page and take the card corner, `rounded-ui-lg`. Inside gala's 16px
-  card they take `rounded-sm`: a box inside another takes the outer corner less
-  the padding between them, to the nearest step.
+  `box` field of the frame's `login-panel.ts` sets it. On classic's band they sit
+  on the page and take the card corner, `rounded-ui-lg`. Inside gala's
+  and atelier's 16px cards they take `rounded-sm`: a box inside another takes the
+  outer corner less the padding between them, to the nearest step.
 - **No gold tint under gold words.** `derivePalette` walks the readable gold
   (`--color-gold-ink`) to 4.5:1 against each ground alone, so a tint between
   the two is a backdrop nothing measures — the rule [[cire-rsvp-deadline]]
@@ -1085,27 +1200,28 @@ closes at once, the welcome rises while its heading shimmers, and a beat later
 the events rise, their cards one after another. The form never fades: it holds
 a live field and button, and a fading form would still take a tap or a key in
 a box that is going away. The motion is CSS keyframes (`unlock-rise` and
-`unlock-shimmer`, under "The unlock reveal" in `src/styles/global.css`), and
+`unlock-shimmer`, under "The unlock reveal" in `src/styles/page.css`), and
 [`components/unlock-reveal.ts`](../../cire/invites/src/components/unlock-reveal.ts)
 orders it: it marks each element with its step and its pack (`data-unlock`,
 `data-unlock-pack`), waits for the step to end, capped one second past that
 end, writes the end state inline and takes the marks off. Each pack keeps its
-own times, the same at a desk as on a phone, each scaled by `--motion-scale`;
+own times in its `page.css`, the same at a desk as on a phone, each scaled by
+`--motion-scale`;
 the sequence reads the scale off the root for the beat, which script times.
 Every step runs longer than `--dur-slow`, the cards are a stagger and the beat
 is a time script waits out, the cases [[house-lint-rules]] §Literal motion
 keeps a time for. Every rise runs on `--ease-out`:
 
-| Step | classic | gala |
-|---|---|---|
-| The welcome fades in, rising | 500ms, `--ease-out`, from 16px below | 400ms, `--ease-out`, from 10px below |
-| Its heading shimmers, alongside: opacity through four values on one ease-in-out | 1.2s, 0.4, 1, 0.85, 1 | 1s, 0.5, 1, 0.9, 1 |
-| The beat between the welcome's start and the events' | 200ms | 150ms |
-| The events section fades in, rising | 500ms, `--ease-out`, from 32px below | 400ms, `--ease-out`, from 20px below |
-| Card *n* (from 0) fades in, rising, after a delay | 450ms from 24px below, 150ms + *n* × 120ms | 350ms from 16px below, 100ms + *n* × 80ms |
+| Step | classic | gala | atelier |
+|---|---|---|---|
+| The welcome fades in, rising | 500ms, `--ease-out`, from 16px below | 400ms, `--ease-out`, from 10px below | 460ms, `--ease-out`, from 14px below |
+| Its heading shimmers, alongside: opacity through four values on one ease-in-out | 1.2s, 0.4, 1, 0.85, 1 | 1s, 0.5, 1, 0.9, 1 | 1.1s, 0.45, 1, 0.88, 1 |
+| The beat between the welcome's start and the events' | 200ms | 150ms | 180ms |
+| The events section fades in, rising | 500ms, `--ease-out`, from 32px below | 400ms, `--ease-out`, from 20px below | 460ms, `--ease-out`, from 26px below |
+| Card *n* (from 0) fades in, rising, after a delay | 450ms from 24px below, 150ms + *n* × 120ms | 350ms from 16px below, 100ms + *n* × 80ms | 400ms from 20px below, 120ms + *n* × 100ms |
 
 Under reduced motion the sequence starts no step and lands on the end state at
-once. `tests/designs/UnlockReveal.browser.test.ts` samples every frame of both
+once. `tests/frames/UnlockReveal.browser.test.ts` samples every frame of both
 packs' reveal against these numbers and fails a frame more than one frame off
 them, or a code form still in the layout on the first frame after the reveal
 starts.
@@ -1116,7 +1232,7 @@ Safari colours the status bar and the bottom toolbar from what is painted
 behind them. Each invite shell draws two fixed strips, one at each viewport
 edge, in the colour of the page there (issue #1700).
 
-- **Shells.** `designs/classic/Document.astro` and `designs/gala/Document.astro`
+- **Shells.** `frames/classic/Document.astro` and `frames/gala/Document.astro`
   set `viewport-fit=cover` and `body.invite-page`, and render the two
   `.edge-strip` divs. Without cover, iOS reports the safe-area insets as 0.
   The gift-registry, not-found and legal shells do not change.
@@ -1139,28 +1255,38 @@ edge, in the colour of the page there (issue #1700).
   so it paints over the strips. Behaviour on iOS Safari itself is not yet
   verified on a device.
 
-## Adding a design
+## Adding a frame
 
-1. Catalog entry in `@cire/invite-designs` (type error in the web registry
+1. Catalog entry in `@cire/invite-frames` (type error in the web registry
    until step 2 lands).
-2. New pack folder `cire/invites/src/designs/<id>/` + registry entry. Each pack's
-   `Document.astro` owns its font preloads and islands, so guests never
-   download another design's assets. The pack renders `<LoginSection>` with a
-   `layout`; a new panel shape is a new row in its `LAYOUTS` table, never
-   markup of the pack's own. Its hero ends with `<HeroScrollCue>` and keeps
+2. New pack folder `cire/invites/src/frames/<id>/`, a loader in `registry.ts`
+   and a line in `sheets.ts` (each a type error until it is there). Each pack's
+   `Document.astro` owns its font preloads and islands, and the pack imports
+   nothing from another frame's folder
+   (see [One frame's files](#one-frames-files)). It needs a `page.css` of its
+   own, holding the shared sheet, its folder as a source and its unlock times,
+   and a `login-panel.ts` for `<LoginSection>`'s `layout`; a new panel shape is
+   that file, never markup of the pack's own. Its hero ends with `<HeroScrollCue>` and keeps
    2.5rem of bottom padding under the title (see
    [The hero scroll cue](#the-hero-scroll-cue)); list the pack in
    `InviteHeader.ssr.test.tsx` and `InviteHeader.browser.test.tsx`. Its shell
-   also renders the edge strips and puts `data-edge-hero` on the hero root (see
-   [Edges in mobile Safari](#edges-in-mobile-safari)).
-3. Row in `cire/host/src/components/invite/design-layout.ts` describing how
+   also renders the edge strips and puts `data-edge-hero` on the hero root, with
+   `--hero-photo` in its style (see
+   [Edges in mobile Safari](#edges-in-mobile-safari)). It needs a `critical.css`
+   of its own, inlined in the head, `HERO_PHOTO_BOOT_SCRIPT` there too when the
+   page has a hero photo, `<FirstPaintPicture />` first in its body,
+   and the link to its `page.css` right after its header (see
+   [First paint](#first-paint)); the first-load guard refuses a pack without
+   them. The size guard counts the new frame by itself and needs no new number
+   ([[bundle-size-guards]]).
+3. Row in `cire/host/src/components/invite/frame-layout.ts` describing how
    the pack is SHAPED, so the builder's preview stops previewing it as Classic.
-   Not optional — `design-layout.test.ts` asserts every catalog id has its own
+   Not optional — `frame-layout.test.ts` asserts every catalog id has its own
    entry, so step 1 without this fails the organiser suite.
 4. Tier `premium` → gate already enforced; no api change.
 
 ## Testing seams
 
-- `AppOptions.inviteDesigns` / `createInviteOrganiserRoutes` 5th param inject
+- `AppOptions.inviteFrames` / `createInviteOrganiserRoutes` 5th param inject
   a test catalog (the launch catalog is all-free, so premium-gate tests add a
-  fixture design).
+  fixture frame).

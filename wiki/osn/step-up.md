@@ -317,7 +317,7 @@ ES256 JWT signed with the same key as access tokens (reuses `/.well-known/jwks.j
 
 TTL: 5 minutes. A used token's id stays claimed for the token's life, plus the
 verifier's 30-second tolerance past `exp` (`JWT_CLOCK_TOLERANCE_S`, beside
-`verifyJwt`), plus a minute (`STEP_UP_CLAIM_MARGIN_MS`), counted from its use —
+`verifyJwt`), plus a minute (`STEP_UP_CLAIM_MARGIN`), counted from its use —
 six and a half minutes — so the claim outlives every moment the token still
 verifies, whatever the verifying isolate's clock or the store's says.
 
@@ -381,7 +381,7 @@ single-use token, and exactly one outcome reaches
 when the passkey's hold ends (`PasskeyHeldError`), and Musubi's confirm page
 shows that day and time.
 
-Either window refuses; both are 72 hours (`RECOVERY_COOLDOWN_MS`).
+Either window refuses; both are 72 hours (`RECOVERY_COOLDOWN`).
 
 | Window | Source of truth | Refuses |
 |---|---|---|
@@ -524,7 +524,7 @@ the asymmetry itself.
 `email_changed` security event in the same batch as the change, and the notice
 (`email-changed`, [[email]]) goes to the previous address once the change is on
 record. No step-up factor can acknowledge the `email_changed` row for 7 days
-after the change (`EMAIL_CHANGE_ACK_HOLD_SECONDS`, the change cap's window): an
+after the change (`EMAIL_CHANGE_ACK_HOLD`, the change cap's window): an
 emailed link now goes to the new address, so for that week the row stays on the
 banner whoever holds it. Acknowledging it alone answers 403
 `email_change_held` with `holdEndsAt`; `ack-all` acknowledges every other row and

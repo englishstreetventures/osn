@@ -329,6 +329,13 @@ export const cireStack = (input: {
       }),
       secrets: apiSecrets,
     });
+    if (queues !== null && billingQueues.billingEvents !== undefined) {
+      yield* Cloudflare.Queues.Consumer("BillingEventsConsumer", {
+        queueId: billingQueues.billingEvents.queueId,
+        scriptName: cireApi.workerName,
+        settings: queues.eventsConsumer,
+      });
+    }
     const cireInvites = yield* apiWorker("CireInvites", {
       ...declared.cireInvites,
       secrets: invitesSecrets,

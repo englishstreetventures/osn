@@ -58,7 +58,10 @@ const REPORTING_ENDPOINT_NAME = "csp-endpoint" as const;
  *
  *  - `script-src` keeps `'unsafe-inline'`. Astro's SSR island hydration emits
  *    small inline `<script>` blocks (the `<astro-island>` custom-element
- *    definition + the per-directive `client:load` / `client:visible` bootstrap).
+ *    definition + the per-directive `client:load` / `client:visible` bootstrap),
+ *    and an invite's head carries up to three of its own, all constants:
+ *    `EDGE_BOOT_SCRIPT`, `HERO_PHOTO_BOOT_SCRIPT` with a hero photo, and
+ *    `ENVELOPE_BOOT_SCRIPT` with an envelope.
  *    These cannot be covered by a hash or nonce from a single response header
  *    (Astro's own CSP hashing only works via a `<meta>` tag that cannot express
  *    `frame-ancestors` and would conflict with this header). `'unsafe-inline'`
@@ -69,8 +72,9 @@ const REPORTING_ENDPOINT_NAME = "csp-endpoint" as const;
  *
  *  - `style-src` / `style-src-attr` keep `'unsafe-inline'`. The invite renders
  *    many element `style={{...}}` theme variables (governed by `style-src-attr`),
- *    Astro emits an inline `<style>` island reset, and Tailwind/Astro inject
- *    inline styles. Element style attributes needing `'unsafe-inline'` is
+ *    Astro emits an inline `<style>` island reset, each design pack writes the
+ *    hero's styles into its head (`data-critical`, which the first paint needs),
+ *    and Tailwind/Astro inject inline styles. Element style attributes needing `'unsafe-inline'` is
  *    expected and low-risk (they cannot execute script).
  *
  * Locked-down directives: `frame-ancestors 'none'` (clickjacking — note this is

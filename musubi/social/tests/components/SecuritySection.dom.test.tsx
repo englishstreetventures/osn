@@ -84,6 +84,13 @@ describe("SecuritySection", () => {
     expect(props.recoveryCodes.totpClient).toBe(clients.totpClient);
   });
 
+  it("names the profile a step-up is waited on under, on every surface that asks", () => {
+    renderSection();
+    for (const surface of [props.passkeys, props.totp, props.recoveryCodes]) {
+      expect(surface.profileId).toBe("prof_1");
+    }
+  });
+
   it("hands the session list its client, and signs the page out when a device signed out there was this one", async () => {
     renderSection();
     expect(props.sessions.client).toBe(clients.sessionsClient);

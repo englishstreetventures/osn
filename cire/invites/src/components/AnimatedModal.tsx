@@ -115,7 +115,9 @@ function CloseButton(props: { onClick: () => void }) {
  * `scrollbar-gutter: stable` for as long as the lock holds, and keeps its
  * width; a page showing none gets no gutter. On a short invite with classic
  * scrollbars a gutter would only narrow it, and an overlay scrollbar (a
- * phone's) has no gutter to reserve. The root also takes
+ * phone's) has no gutter to reserve. An invite with a hero is never short, so
+ * its document sets the gutter from the start (`Document.astro`), and this
+ * leaves that value in place. The root also takes
  * `overscroll-behavior: none`, so a drag that reaches the end of the sheet's
  * own scroll neither chains into the page nor rubber-bands it, where an
  * engine would do either. All three are put back as the sheet closes.

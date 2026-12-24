@@ -20,16 +20,16 @@ vi.mock("../../src/lib/api", async () => {
     redirectToLogin: () => {},
   };
 });
-vi.mock("@cire/invite-designs", () => ({
-  DESIGNS: [
+vi.mock("@cire/invite-frames", () => ({
+  FRAMES: [
     { id: "classic", name: "Classic", tier: "free" },
     { id: "gala", name: "Gala", tier: "free" },
-    { id: "garden", name: "Garden", tier: "free" },
+    { id: "atelier", name: "Atelier", tier: "free" },
     { id: "modern", name: "Modern", tier: "free" },
     { id: "rustic", name: "Rustic", tier: "free" },
     { id: "coastal", name: "Coastal", tier: "free" },
   ],
-  DEFAULT_DESIGN_ID: "classic",
+  DEFAULT_FRAME_ID: "classic",
 }));
 
 import InviteBuilder from "../../src/components/invite/InviteBuilder";
@@ -37,7 +37,7 @@ import InviteBuilder from "../../src/components/invite/InviteBuilder";
 const SHOTS = "../../../../e2e-artifacts/cire-host/invite-builder-save-bar";
 
 const CUSTOMISATION = {
-  designId: "classic",
+  frameId: "classic",
   hero: { title: null, subtitle: null, imageUrl: null },
   story: { eyebrow: null, heading: null, body: null, imageUrl: null },
   heroDisplay: { blur: 28, titleBackdrop: { opacity: 0, blur: 0 } },

@@ -10,6 +10,7 @@ import { Effect, Schema } from "effect";
 import { forkBackground } from "../../lib/background";
 import { canBatch } from "../../lib/batch";
 import { bound } from "../../lib/bound";
+import { now, toDbDate, toEpochSeconds, ttlUntil } from "../../lib/clock";
 import { handleArms, heldHandleRow } from "../../lib/handle-hold";
 import { UNIQUE_CONSTRAINT_ERROR } from "../../lib/unique-constraint";
 import { metricAuthHandleCheck, metricEmailLinkSend, withAuthRegister } from "../../metrics";
@@ -34,7 +35,6 @@ import {
   HandleSchema,
   logDevLink,
   mailboxKey,
-  now,
 } from "./helpers";
 import type { ProfilesModule } from "./profiles";
 import { storeCall } from "./store-call";
@@ -132,7 +132,7 @@ export function createRegistrationModule(
 
       const accountId = genId("acc_");
       const id = genId("usr_");
-      const ts = now();
+      const ts = toDbDate(now());
 
       yield* Effect.tryPromise({
         try: () =>
@@ -284,32 +284,34 @@ export function createRegistrationModule(
       const taken = yield* isTaken(normalisedEmail, handle);
 
       const key = taken ? serverMac.probeKey(normalisedEmail) : normalisedEmail;
-      const ttlMs = otpTtl * 1000;
+      const ttl = otpTtl;
       const signUp: PendingSignUp = taken
         ? DECOY_SIGN_UP
         : { email: normalisedEmail, handle, displayName: dn };
-      const opened = yield* links.openRetirable("registration", key, ttlMs, { signUp });
+      const opened = yield* links.openRetirable("registration", key, ttl, { signUp });
       const parked: PendingRegistration = {
         ...signUp,
         requestId: opened.requestId,
-        expiresAt: opened.expiresAt,
+        expiresAt: opened.expiresAt.epochMilliseconds,
       };
       const written = yield* storeCall(stores.pendingRegistrations, "swap", () =>
-        stores.pendingRegistrations.swap(key, null, parked, ttlMs),
+        stores.pendingRegistrations.swap(key, null, parked, ttl),
       );
       const answer = {
         requestId: opened.requestId,
         claimSecret: opened.claimSecret,
         retireSecret: opened.retireSecret,
         pairingCode: opened.pairingCode,
-        expiresAt: Math.floor(opened.expiresAt / 1000),
+        expiresAt: toEpochSeconds(opened.expiresAt),
       };
       if (verified && (yield* links.markVerified(opened, !taken && written))) return answer;
       if (taken || !written) return answer;
 
       yield* logDevLink("registration", opened.url);
 
-      yield* forkBackground(sendLink(normalisedEmail, handle, opened.url, otpTtl / 60, "first"));
+      yield* forkBackground(
+        sendLink(normalisedEmail, handle, opened.url, otpTtl.total("minutes"), "first"),
+      );
 
       return answer;
     }).pipe(withAuthRegister("begin"));
@@ -331,21 +333,16 @@ export function createRegistrationModule(
       const parked: PendingRegistration = {
         ...(resent.ended ? DECOY_SIGN_UP : (resent.signUp ?? DECOY_SIGN_UP)),
         requestId,
-        expiresAt: resent.expiresAt,
+        expiresAt: resent.expiresAt.epochMilliseconds,
       };
       yield* storeCall(stores.pendingRegistrations, "swap", () =>
-        stores.pendingRegistrations.swap(
-          key,
-          null,
-          parked,
-          Math.max(1, resent.expiresAt - Date.now()),
-        ),
+        stores.pendingRegistrations.swap(key, null, parked, ttlUntil(resent.expiresAt)),
       );
       const pending = yield* storeCall(stores.pendingRegistrations, "get", () =>
         stores.pendingRegistrations.get(key),
       );
       if (pending?.requestId === requestId && pending.email) {
-        const minutesLeft = Math.max(1, Math.ceil((resent.expiresAt - Date.now()) / 60_000));
+        const minutesLeft = Math.max(1, Math.ceil(now().until(resent.expiresAt).total("minutes")));
         yield* logDevLink("registration", resent.url);
         yield* forkBackground(
           sendLink(pending.email, pending.handle, resent.url, minutesLeft, "resend"),
@@ -361,11 +358,9 @@ export function createRegistrationModule(
     Effect.gen(function* () {
       if (isReservedHandle(signUp.handle)) return false;
       const { db } = yield* Db;
-      const ts = now();
+      const ts = toDbDate(now());
       const handleFree = and(
-        notExists(
-          heldHandleRow(db, heldHandleDigest, signUp.handle, Math.floor(Date.now() / 1000)),
-        ),
+        notExists(heldHandleRow(db, heldHandleDigest, signUp.handle, now())),
         notExists(
           db
             .select({ one: sql`1` })

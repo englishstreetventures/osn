@@ -149,8 +149,7 @@ const snakeCase = (key: string): string =>
  * The values the `dev-hosts` command writes, one GitHub step output each:
  * every host's origin as `<host_key>_origin`, then the URLs registered
  * outside the repository that name cire-api, built from its routes
- * (cire/api/src/index.ts OIDC callback, cire/api/src/routes/stripe-webhook.ts,
- * cire/api/src/routes/stripe-platform-webhook.ts).
+ * (cire/api/src/index.ts OIDC callback, cire/api/src/routes/stripe-webhook.ts).
  */
 export function devHostOutputs(domain: string, stage: string): ReadonlyMap<string, string> {
   const hosts = stageHosts(domain, stage);
@@ -162,6 +161,5 @@ export function devHostOutputs(domain: string, stage: string): ReadonlyMap<strin
     ]),
     ["oidc_redirect_uri", `${cireApi}/api/auth/oidc/callback`],
     ["stripe_webhook_url", `${cireApi}/api/stripe/webhook`],
-    ["stripe_platform_webhook_url", `${cireApi}/api/stripe/platform-webhook`],
   ]);
 }

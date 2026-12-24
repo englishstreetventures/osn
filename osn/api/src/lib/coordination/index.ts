@@ -27,7 +27,7 @@ export interface CoordinationStores {
   readonly graphRateLimiter: RateLimiterBackend;
   /** Per-user organisation writes; per-account invites and invite emails. */
   readonly orgRateLimiters: OrganisationRateLimiters;
-  /** Per-IP profile create, delete and set-default. */
+  /** Per-IP profile create, delete and rename. */
   readonly profileRateLimiters: ProfileRateLimiters;
   /** Per-user recommendation fan-out and search. */
   readonly recommendationRateLimiters: RecommendationRateLimiters;

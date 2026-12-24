@@ -383,7 +383,8 @@ export function probePaths(clientDir: string, publicDir: string): readonly strin
   ];
 }
 
-const withoutOrigin = (value: string, ownOrigin: string): string => value.replaceAll(ownOrigin, "");
+const withoutOrigins = (value: string, origins: readonly string[]): string =>
+  origins.reduce((rest, origin) => rest.replaceAll(origin, ""), value);
 
 const collapse = (text: string): string => text.replaceAll(/\s+/g, " ").trim();
 
@@ -404,8 +405,8 @@ const decode = (text: string): string =>
     return NAMED.get(name.toLowerCase()) ?? whole;
   });
 
-/** The landmarks of `html`, each value without `ownOrigin`. */
-export async function landmarks(html: string, ownOrigin: string): Promise<Landmarks> {
+/** The landmarks of `html`, each value without any of `origins`. */
+export async function landmarks(html: string, origins: readonly string[]): Promise<Landmarks> {
   let title = "";
   let inTitle = false;
   let lang = "";
@@ -479,7 +480,7 @@ export async function landmarks(html: string, ownOrigin: string): Promise<Landma
     })
     .transform(new Response(html))
     .text();
-  const clean = (value: string) => withoutOrigin(decode(value), ownOrigin);
+  const clean = (value: string) => withoutOrigins(decode(value), origins);
   const sorted = (values: Set<string>) => [...values].map(clean).toSorted();
   return {
     title: clean(collapse(title)),
@@ -494,12 +495,15 @@ export async function landmarks(html: string, ownOrigin: string): Promise<Landma
   };
 }
 
-/** What one answer shows, every value without the answering side's own origin. */
-export async function observe(response: Response, ownOrigin: string): Promise<Observation> {
+/** What one answer shows, every value without any of `origins`: the answering side's `strip` ({@link sides}). */
+export async function observe(
+  response: Response,
+  origins: readonly string[],
+): Promise<Observation> {
   const headers: Record<string, string> = {};
   for (const name of COMPARED_HEADERS) {
     const value = response.headers.get(name);
-    if (value !== null) headers[name] = withoutOrigin(value, ownOrigin);
+    if (value !== null) headers[name] = withoutOrigins(value, origins);
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (response.status >= 300 && response.status < 400) {
@@ -510,7 +514,7 @@ export async function observe(response: Response, ownOrigin: string): Promise<Ob
     return {
       status: response.status,
       headers,
-      body: { kind: "html", landmarks: await landmarks(html, ownOrigin) },
+      body: { kind: "html", landmarks: await landmarks(html, origins) },
     };
   }
   return {
@@ -867,6 +871,7 @@ export const RUN_CONTEXT: RunContext = {
 };
 
 const REQUEST_MS = 15_000;
+const DRAIN_MS = 1_000;
 
 class UsageError extends Error {}
 
@@ -944,6 +949,32 @@ function freePort(): Promise<number> {
   });
 }
 
+const PORT_TAKEN = "Address already in use";
+const PORT_RETRIES = 3;
+
+/** What one start of a child on a port came to. */
+export interface Start<T> {
+  readonly value: T;
+  /** Everything the child printed, set only when it exited before it served. */
+  readonly exitOutput?: string;
+}
+
+/**
+ * Starts a child on a port picked here, since another program can bind it
+ * before the child does. A child that exits saying the address is in use is
+ * started again on a fresh port, three times at most. Anything else it does is
+ * final.
+ */
+export async function startOnFreePort<T>(start: (port: number) => Promise<Start<T>>): Promise<T> {
+  let attempt = await start(await freePort());
+  for (let retry = 0; retry < PORT_RETRIES; retry++) {
+    if (!attempt.exitOutput?.includes(PORT_TAKEN)) break;
+    // eslint-disable-next-line no-await-in-loop
+    attempt = await start(await freePort());
+  }
+  return attempt.value;
+}
+
 const remaining = (deadline: number) => Math.max(0, deadline - Date.now());
 
 async function ask(
@@ -964,10 +995,42 @@ async function ask(
   }
 }
 
-interface Side {
+/** One side of the comparison: where it is asked, how, and the origins dropped from its answers. */
+export interface Side {
   readonly origin: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly edge: boolean;
+  readonly strip: readonly string[];
+}
+
+/** The two sides of one run. */
+export interface Sides {
+  readonly alchemy: Side;
+  readonly wrangler: Side;
+}
+
+/**
+ * The two sides. Each drops its own origin from what it answers. The Wrangler
+ * side also drops the guest site's origin, which the build bakes in as
+ * `PUBLIC_SITE_URL` and writes into absolute URLs such as `og:url`: the
+ * Alchemy side serves at that origin and drops it as its own, so without this
+ * the same baked value would read as a difference.
+ */
+export function sides(options: Pick<Options, "origin" | "access">, referenceOrigin: string): Sides {
+  return {
+    alchemy: {
+      origin: options.origin,
+      headers: { "user-agent": CI_USER_AGENT, ...options.access },
+      edge: true,
+      strip: [options.origin],
+    },
+    wrangler: {
+      origin: referenceOrigin,
+      headers: {},
+      edge: false,
+      strip: [referenceOrigin, options.origin],
+    },
+  };
 }
 
 type Seen = { readonly observation: Observation } | { readonly failure: string };
@@ -980,7 +1043,7 @@ async function look(side: Side, path: string, deadline: number): Promise<Seen> {
       const reason = blockedReason(url, response, "");
       if (reason !== undefined) return { failure: `${path}: ${reason}` };
     }
-    return { observation: await observe(response, side.origin) };
+    return { observation: await observe(response, side.strip) };
   } catch (error) {
     return {
       failure: `${path}: no answer from ${side.edge ? "the Alchemy upload" : "Wrangler"} (${error instanceof Error ? error.message : String(error)})`,
@@ -1032,13 +1095,15 @@ interface RelayHandle {
   readonly apiOrigin: string;
 }
 
-async function startReference(
+type Started = Reference | { readonly failure: string };
+
+async function startReferenceOn(
+  port: number,
   context: RunContext,
   deadline: number,
   relay: RelayHandle,
-): Promise<Reference | { readonly failure: string }> {
+): Promise<Start<Started>> {
   const paths = pathsUnder(context.root);
-  const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
   const scratch = mkdtempSync(join(tmpdir(), "guest-route-parity-"));
   const persist = join(scratch, "state");
@@ -1048,7 +1113,7 @@ async function startReference(
   writeFileSync(envFile, "");
   const leftover = join(paths.server, ".wrangler");
   const hadLeftover = existsSync(leftover);
-  const log: string[] = [];
+  let output = "";
   let exited: number | null | undefined;
   const child: ChildProcess = spawn(
     "node",
@@ -1074,14 +1139,17 @@ async function startReference(
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
-  const keep = (chunk: Buffer) => log.push(...chunk.toString().split("\n").filter(Boolean));
+  const keep = (chunk: Buffer) => {
+    output += chunk.toString();
+  };
   child.stdout?.on("data", keep);
   child.stderr?.on("data", keep);
+  const drained = new Promise<void>((done) => child.on("close", () => done()));
   child.on("exit", (code) => {
     exited = code;
   });
   child.on("error", (error) => {
-    log.push(error.message);
+    output += `\n${error.message}`;
     exited = -1;
   });
   const stop = () => {
@@ -1093,21 +1161,31 @@ async function startReference(
     rmSync(scratch, { recursive: true, force: true });
     if (!hadLeftover) rmSync(leftover, { recursive: true, force: true });
   };
-  const readyBy = Math.min(deadline, Date.now() + context.readyMs);
+  const lastLines = () =>
+    withoutLoopbackPorts(output.split("\n").filter(Boolean).slice(-5).join(" | "));
+  const waitMs = Math.min(context.readyMs, remaining(deadline));
+  const readyBy = Date.now() + waitMs;
   while (Date.now() < readyBy) {
     if (exited !== undefined) {
+      // eslint-disable-next-line no-await-in-loop
+      await Promise.race([drained, Bun.sleep(DRAIN_MS)]);
       stop();
       return {
-        failure: `the reference exited (${exited}) before it served the build: ${withoutLoopbackPorts(log.slice(-5).join(" | "))}`,
+        value: {
+          failure: `the reference exited (${exited}) before it served the build: ${lastLines()}`,
+        },
+        exitOutput: output,
       };
     }
     // eslint-disable-next-line no-await-in-loop
     const [ready] = await Promise.all([serves(`${origin}/robots.txt`), Bun.sleep(250)]);
-    if (ready) return { origin, stop };
+    if (ready) return { value: { origin, stop } };
   }
   stop();
   return {
-    failure: `the reference did not serve the build within ${context.readyMs / 1000} s: ${withoutLoopbackPorts(log.slice(-5).join(" | "))}`,
+    value: {
+      failure: `the reference did not serve the build within ${Math.round(waitMs / 100) / 10} s: ${lastLines()}`,
+    },
   };
 }
 
@@ -1164,11 +1242,10 @@ export async function run(options: Options, context: RunContext): Promise<Report
       relayed.push({ probe, try: at, expected: expectedApiStatus(probe), ...call });
     };
   });
-  const reference = await startReference(context, deadline, {
-    port: relay.port,
-    token,
-    apiOrigin: options.apiOrigin,
-  });
+  const relayHandle = { port: relay.port, token, apiOrigin: options.apiOrigin };
+  const reference = await startOnFreePort((port) =>
+    startReferenceOn(port, context, deadline, relayHandle),
+  );
   if ("failure" in reference) {
     relay.stop();
     control.push(...(await controlled));
@@ -1186,12 +1263,7 @@ export async function run(options: Options, context: RunContext): Promise<Report
   process.once("SIGINT", stopOnSignal);
   try {
     control.push(...(await controlled));
-    const alchemy: Side = {
-      origin: options.origin,
-      headers: { "user-agent": CI_USER_AGENT, ...options.access },
-      edge: true,
-    };
-    const wrangler: Side = { origin: reference.origin, headers: {}, edge: false };
+    const { alchemy, wrangler } = sides(options, reference.origin);
     const results: ProbeResult[] = [];
     for (const path of probes) {
       if (remaining(deadline) === 0) {

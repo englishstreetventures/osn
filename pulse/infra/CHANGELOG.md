@@ -1,5 +1,55 @@
 # @pulse/infra
 
+## 0.2.12
+
+### Patch Changes
+
+- Updated dependencies [9c163d5]
+  - @shared/infra@0.20.4
+
+## 0.2.11
+
+### Patch Changes
+
+- Updated dependencies [c231d41]
+  - @shared/infra@0.20.3
+
+## 0.2.10
+
+### Patch Changes
+
+- Updated dependencies [f0ef9f2]
+  - @shared/infra@0.20.2
+
+## 0.2.9
+
+### Patch Changes
+
+- Updated dependencies [76d47c6]
+  - @shared/infra@0.20.1
+
+## 0.2.8
+
+### Patch Changes
+
+- Updated dependencies [b7e26d6]
+  - @shared/infra@0.20.0
+
+## 0.2.7
+
+### Patch Changes
+
+- Updated dependencies [ca45152]
+  - @shared/infra@0.19.0
+
+## 0.2.6
+
+### Patch Changes
+
+- bf774ad: Make Temporal available everywhere. New `@shared/temporal` exports `Temporal` and a matching `DateTimeFormat` on every runtime: workerd's own in a Worker, else the runtime's global or temporal-polyfill's side-effect-free build, writing no global. Every deployed Worker gains the `temporal` compatibility flag, with tests that boot each one as Alchemy uploads it, and the root `workerd` override moves every Miniflare and Alchemy copy to 1.20261117.1. Lint refuses the global `Temporal` outside the package, and the new `house/no-date` and `house/fake-temporal-with-date` rules run at error outside the paths that still use `Date`.
+- Updated dependencies [bf774ad]
+  - @shared/infra@0.18.2
+
 ## 0.2.5
 
 ### Patch Changes

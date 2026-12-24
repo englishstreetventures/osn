@@ -420,7 +420,7 @@ export async function builderPreviewWave(
     flow.check(
       "preview wave (distortion): the form column is the wave's first view",
       1,
-      await page.locator(`${WAVE} [data-dw-layer="content"] #invite-design`).count(),
+      await page.locator(`${WAVE} [data-dw-layer="content"] #invite-frame`).count(),
     );
     const scrolledBefore = await page.evaluate(() => {
       window.scrollTo(0, 400);

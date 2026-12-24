@@ -1,5 +1,5 @@
 import { emailButton } from "./button";
-import { utcDate, utcDay } from "./date";
+import { inUtc, utcDate, utcDay } from "./date";
 import type { RenderedEmail } from "./index";
 
 /** One line of what the deletion does outside the account itself. */
@@ -90,9 +90,9 @@ const button = (url: string, label: string): string =>
   `${emailButton(url, label)}<p style="color:#666;word-break:break-all">${esc(url)}</p>`;
 
 const utcDateTime = (unixSeconds: number): string => {
-  const at = new Date(unixSeconds * 1_000);
-  const hh = String(at.getUTCHours()).padStart(2, "0");
-  const mm = String(at.getUTCMinutes()).padStart(2, "0");
+  const at = inUtc(unixSeconds);
+  const hh = String(at.hour).padStart(2, "0");
+  const mm = String(at.minute).padStart(2, "0");
   return `${utcDate(unixSeconds)} at ${hh}:${mm} UTC`;
 };
 

@@ -16,6 +16,7 @@ import {
   PLUS_ONE_DIETARY_ATTESTATION,
   PLUS_ONE_RSVP_ATTESTATION,
 } from "@cire/dietary";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -24,6 +25,7 @@ import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { organiserRsvpService } from "../../src/services/organiser-rsvp";
 import { dietaryConsentVersionFor, rsvpService } from "../../src/services/rsvp";
+import { instantOf } from "../test-helpers/instant";
 import { seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -108,7 +110,7 @@ describe("organiserRsvpService.record", () => {
         status: "declined",
         dietary: "",
         consentSource: "guest",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
 
@@ -292,10 +294,10 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         status: "attending",
         dietary: "No sesame",
         dietaryPresets: "halal,other",
-        dietaryConsentAt: consentAt,
+        dietaryConsentAt: instantOf(consentAt),
         dietaryConsentVersion: PLUS_ONE_RSVP_ATTESTATION.version,
         consentSource: "inviter_attested",
-        createdAt: consentAt,
+        createdAt: instantOf(consentAt),
       })
       .run();
     return { samId, hindu };
@@ -339,7 +341,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
       status: "maybe",
       dietary: "No sesame",
       presets: "halal,other",
-      at: consentAt,
+      at: instantOf(consentAt),
       version: PLUS_ONE_RSVP_ATTESTATION.version,
       source: "inviter_attested",
     });
@@ -373,7 +375,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         eventId: hindu,
         status: "attending",
         consentSource: "inviter_attested",
-        createdAt: consentAt,
+        createdAt: instantOf(consentAt),
       })
       .run();
 
@@ -407,10 +409,10 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         guestId: samId,
         eventId: hindu,
         status: "attending",
-        dietaryConsentAt: consentAt,
+        dietaryConsentAt: instantOf(consentAt),
         dietaryConsentVersion: PLUS_ONE_DIETARY_ATTESTATION.version,
         consentSource: "inviter_attested",
-        createdAt: consentAt,
+        createdAt: instantOf(consentAt),
       })
       .run();
 
@@ -525,10 +527,10 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         eventId: hindu,
         status: "attending",
         dietary: "Coeliac",
-        dietaryConsentAt: consentAt,
+        dietaryConsentAt: instantOf(consentAt),
         dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
         consentSource: "guest",
-        createdAt: consentAt,
+        createdAt: instantOf(consentAt),
       })
       .run();
 
@@ -551,7 +553,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         status: "maybe",
         dietary: "Coeliac",
         presets: "",
-        at: consentAt,
+        at: instantOf(consentAt),
         version: GUEST_RSVP_CONSENT.version,
         source: "guest",
       },
@@ -578,7 +580,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         status: "attending",
         dietary: "Coeliac",
         consentSource: "guest",
-        createdAt: consentAt,
+        createdAt: instantOf(consentAt),
       })
       .run();
 
@@ -600,7 +602,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
     expect(row?.presets).toBe("vegan");
     expect(row?.dietary).toBe("");
     expect(row?.source).toBe("organiser_attested");
-    expect(row?.at).toBeInstanceOf(Date);
+    expect(row?.at).toBeInstanceOf(Temporal.Instant);
     expect(row?.version).toBe(dietaryConsentVersionFor("organiser_attested"));
   });
 
@@ -625,7 +627,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
     expect(row?.presets).toBe("vegan");
     expect(row?.dietary).toBe("");
     expect(row?.source).toBe("organiser_attested");
-    expect(row?.at).toBeInstanceOf(Date);
+    expect(row?.at).toBeInstanceOf(Temporal.Instant);
     expect(row?.version).toBe(ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version);
     expect(row?.version).toBe(dietaryConsentVersionFor("organiser_attested", true));
 
@@ -785,7 +787,7 @@ describe("organiserRsvpService.record — which organiser wrote, and who atteste
         consentSource: "organiser_attested",
         recordedByOsnProfileId: ORGANISER,
         dietaryAttestedByOsnProfileId: ORGANISER,
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     await recordFor(SECOND, hindu, null);
@@ -907,10 +909,10 @@ describe("organiserRsvpService.record — the change log", () => {
         status: "attending",
         dietary: "No sesame",
         dietaryPresets: "",
-        dietaryConsentAt: new Date("2026-09-20T10:00:00Z"),
+        dietaryConsentAt: Temporal.Instant.from("2026-09-20T10:00:00Z"),
         dietaryConsentVersion: PLUS_ONE_DIETARY_ATTESTATION.version,
         consentSource: "inviter_attested",
-        createdAt: new Date("2026-09-20T10:00:00Z"),
+        createdAt: Temporal.Instant.from("2026-09-20T10:00:00Z"),
       })
       .run();
 

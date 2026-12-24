@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
+import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
@@ -40,7 +40,7 @@ async function openMenu() {
     />
   ));
   const trigger = await screen.findByRole("button", { name: /account menu/i });
-  fireEvent.pointerDown(trigger, { button: 0 });
+  await userEvent.click(trigger);
   const menu = await waitFor(() => screen.getByRole("menu"));
   await Promise.all(menu.getAnimations().map((a) => a.finished));
   return menu;
@@ -153,6 +153,8 @@ describe("a theme change cross-fades the page", () => {
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(dark.getAttribute("aria-checked")).toBe("true");
 
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(menu.isConnected).toBe(false));
     const later = new PointerEvent("pointerdown", { bubbles: true, cancelable: true });
     expect(document.documentElement.dispatchEvent(later), "press after the fades").toBe(true);
   });

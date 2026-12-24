@@ -9,6 +9,7 @@ import {
   rsvps,
   weddings,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Exit, Layer } from "effect";
 
@@ -359,7 +360,7 @@ describe("diff: scope — single-sheet (partial) changes", () => {
         guestId: ada!.id,
         eventId: CATHOLIC_ID,
         status: "attending",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     expect(
@@ -411,7 +412,7 @@ describe("diff: warning when removing a guest with non-default RSVP", () => {
         eventId: "9f7a2c14-1b3d-4e5f-8a01-000000000003",
         status: "attending",
         dietary: "vegan",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
 

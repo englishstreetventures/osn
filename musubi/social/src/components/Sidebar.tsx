@@ -4,6 +4,7 @@ import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { useLocation } from "@solidjs/router";
 import { createMemo, For, Show } from "solid-js";
 
+import { warmSignUp } from "../lib/sign-up";
 import { getTokenClaims } from "../lib/utils";
 import { AccountMenu } from "./AccountMenu";
 import { ProfileAvatar } from "./Avatars";
@@ -71,6 +72,8 @@ export function Sidebar() {
                 size="sm"
                 class="w-full"
                 data-dialog-return="register"
+                onPointerEnter={warmSignUp}
+                onFocus={warmSignUp}
                 onClick={() => dialogs.open("register")}
               >
                 Create account

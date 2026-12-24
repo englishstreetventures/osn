@@ -1,11 +1,12 @@
 import { StepUpDialog } from "@osn/auth-ui/StepUpDialog";
 import type { StepUpClient } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, page, userEvent } from "vitest/browser";
 
 import "../../src/App.css";
@@ -16,6 +17,7 @@ const fixture = vi.hoisted(() => ({
   holdList: false,
   releaseList: () => {},
   stepUp: false,
+  linkConfirmed: false,
   codes: 10,
 }));
 
@@ -53,7 +55,10 @@ vi.mock("../../src/lib/authClients", () => ({
         pairingCode: "47",
         expiresAt: 1_900_000_000,
       }),
-    emailStatus: () => new Promise(() => {}),
+    emailStatus: () =>
+      fixture.linkConfirmed
+        ? Promise.resolve({ status: "complete", token: { token: "stpup_x", expiresIn: 300 } })
+        : new Promise(() => {}),
   },
   totpClient: {
     status: () =>
@@ -110,6 +115,7 @@ function authValue() {
     session: resource(session),
     profiles: resource([]),
     maxProfiles: () => 5,
+    mainProfileId: () => null,
     activeProfileId: () => null,
   };
 }
@@ -153,13 +159,19 @@ beforeAll(async () => {
   await import("../../src/components/SecuritySection");
 });
 
+beforeEach(() => {
+  sessionStorage.clear();
+});
+
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   document.documentElement.classList.remove("dark");
   fixture.label = "Work laptop";
   fixture.lastUsedAt = 1_700_005_000;
   fixture.holdList = false;
   fixture.stepUp = false;
+  fixture.linkConfirmed = false;
   fixture.codes = 10;
 });
 
@@ -275,6 +287,40 @@ describe("the step-up sheet in Settings → Security", () => {
     await settle();
     await page.screenshot({ path: `${SHOTS}/step-up-sheet-email-390.png` });
   });
+
+  it.each([
+    ["light", 390],
+    ["dark", 390],
+    ["light", 320],
+    ["light", 1440],
+  ] as const)(
+    "says a link the tab came back to is confirmed, and waits for Continue (%s, %ipx)",
+    async (theme, width) => {
+      document.documentElement.classList.toggle("dark", theme === "dark");
+      await page.viewport(width, 844);
+      fixture.linkConfirmed = true;
+      sessionStorage.setItem(
+        "osn.step_up.pending",
+        JSON.stringify({
+          purpose: "passkey_register",
+          profileId: "prof_1",
+          requestId: "stepup_0123456789ab",
+          claimSecret: "c".repeat(64),
+          expiresAt: 1_900_000_000,
+        }),
+      );
+      renderSecurity();
+      const sheet = await waitFor(() => screen.getByRole("dialog", { name: "Confirm it's you" }));
+      const said = await within(sheet).findByText(
+        "You've confirmed it's you. Choose Continue to go on.",
+      );
+      await waitFor(() => expect(document.activeElement).toBe(said));
+      expect(footerRow(sheet)).toEqual(["Cancel", "Continue"]);
+      expectSheetLayout(sheet, width < 768 ? 40 : 32);
+      await settle();
+      await page.screenshot({ path: `${SHOTS}/step-up-confirmed-${width}-${theme}.png` });
+    },
+  );
 
   it.each(["light", "dark"])("gives the code row at least 260px at 320px (%s)", async (theme) => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -428,9 +474,9 @@ async function dragTitle(sheet: HTMLElement, dy: number) {
   const title = within(sheet).getByRole("heading", { level: 2 }).getBoundingClientRect();
   const x = title.left + title.width / 2;
   const y = title.top + title.height / 2;
-  let t = Date.now() / 1000 + 0.02;
+  let t = epochMilliseconds() / 1000 + 0.02;
   const send = async (type: "touchStart" | "touchMove" | "touchEnd", at?: number) => {
-    const ahead = t * 1000 - Date.now();
+    const ahead = t * 1000 - epochMilliseconds();
     if (ahead > 0) await new Promise((r) => setTimeout(r, ahead));
     await cdp().send("Input.dispatchTouchEvent", {
       type,

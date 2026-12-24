@@ -22,14 +22,9 @@ import {
 
 import {
   beginRemovalConfirmation,
-  forgetRemoval,
   type GuestPlan,
-  keepAnswers,
-  keptAnswers,
-  keptCode,
   loadGuestPlan,
   loadRemovalPlan,
-  type KeptAnswers,
   type RemovalAction,
   RemovalError,
   type RemovalFailure,
@@ -42,6 +37,13 @@ import {
 import { isAuthExpired, navigateTo, redirectToLogin } from "../lib/api";
 import { serializeRoute } from "../lib/dashboard-route";
 import { followInApp, type InAppLink } from "../lib/link-click";
+import {
+  forgetRemoval,
+  keepAnswers,
+  keptAnswers,
+  keptCode,
+  type KeptAnswers,
+} from "../lib/removal-storage";
 import { haptic } from "../lib/touch-feedback";
 
 type Phase =
@@ -153,15 +155,16 @@ export interface RemoveCireDataProps {
  * "Remove my Cire data": a host leaves Cire and keeps their Musubi account.
  * A person whose account is linked to guest seats sees a guest part first,
  * with its own button, which removes those links and the "signed in" note on
- * the replies the seats sent, and nothing of the host's: the confirmation is
- * shared, the removals are not, and the first to run spends it.
+ * the replies the seats sent, and nothing of the host's: one 5-minute
+ * confirmation covers removing guest links and then host data in the same
+ * session, while completing host removal clears the confirmation cookie.
  *
  * The screen lists every wedding the person holds a seat on and what removal
  * does to each, takes an answer for each wedding they alone own, sends them to
  * Musubi to confirm it is them, and on their return, with the code Musubi
  * sent, lists every profile of their account and removes. The person's
  * answers and the code wait in `sessionStorage` while they are away
- * (`lib/account-removal.ts`), so the trip to Musubi, a reload, or a visit to a
+ * (`lib/removal-storage.ts`), so the trip to Musubi, a reload, or a visit to a
  * wedding's settings to add an owner loses nothing.
  *
  * One state at a time (`Phase`), and one line about the whole screen under
@@ -328,16 +331,16 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     flush();
   }
 
-  async function load(restore: KeptAnswers | null, withGuest = true) {
+  async function load(restore: KeptAnswers | null) {
     setPhase({ kind: "loading" });
     const asked = code();
     try {
       const [next, nextGuest] = await Promise.all([
         loadRemovalPlan(authFetch, asked ?? undefined),
-        withGuest ? loadGuestPlan(authFetch, asked ?? undefined) : null,
+        loadGuestPlan(authFetch, asked ?? undefined),
       ]);
       if (disposed) return;
-      if (nextGuest !== null) setGuest(nextGuest);
+      setGuest(nextGuest);
       if (asked !== null && !next.confirmed) {
         dropCode();
         if (line() === null) {
@@ -422,9 +425,7 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     if (disposed) return;
     haptic("commit");
     setGuestPhase("done");
-    dropCode();
     queueMicrotask(() => guestHeading?.focus());
-    void load(keptAnswers(), false);
   }
 
   function wait(ms: number): Promise<boolean> {

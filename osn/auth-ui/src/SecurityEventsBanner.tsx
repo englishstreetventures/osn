@@ -10,7 +10,9 @@ import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
 import { createEffect, createSignal, For, Show } from "solid-js";
 
+import { hasPendingStepUp } from "./pending-step-up";
 import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
+import { dateTime } from "./time-labels";
 
 /**
  * Banner for out-of-band security events. Its host decides where it mounts —
@@ -62,6 +64,11 @@ export interface SecurityEventsBannerProps {
    * See `StepUpDialog.totpClient`.
    */
   totpClient?: TotpClient;
+  /**
+   * The active profile, which the step-up sheet keeps an emailed link's wait
+   * under: a reload comes back to that wait only on the same profile.
+   */
+  profileId?: string;
   /** Product name shown in this banner's copy — e.g. "Musubi". */
   productName: string;
   /**
@@ -82,10 +89,6 @@ export interface SecurityEventsBannerProps {
    * the banner behaves exactly as it does without it.
    */
   onVisibleCountChange?: (count: number) => void;
-}
-
-function formatTs(ts: number): string {
-  return new Date(ts * 1000).toLocaleString();
 }
 
 const HEADLINES = {
@@ -143,7 +146,9 @@ export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
   });
 
   const [error, setError] = createSignal<string | null>(null);
-  const [stepUpOpen, setStepUpOpen] = createSignal(false);
+  const [stepUpOpen, setStepUpOpen] = createSignal(
+    hasPendingStepUp("security_event_ack", props.profileId),
+  );
   const [busy, setBusy] = createSignal(false);
 
   async function onStepUpToken(token: { token: string }) {
@@ -182,7 +187,7 @@ export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
                     {headlineFor(event.kind, props.productName)}
                   </span>
                   <span class="text-ui-xs text-ui-ink-secondary">
-                    {formatTs(event.createdAt)}
+                    {dateTime(event.createdAt)}
                     <Show when={event.uaLabel}> · {event.uaLabel}</Show>
                   </span>
                 </div>
@@ -220,13 +225,14 @@ export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
           </div>
         </div>
       </Show>
-      <Show when={stepUpOpen()}>
+      <Show when={stepUpOpen() && visibleEvents().length > 0}>
         <StepUpDialog
           client={props.stepUpClient}
           onToken={onStepUpToken}
           onCancel={() => setStepUpOpen(false)}
           runPasskeyCeremony={props.runPasskeyCeremony}
           totpClient={props.totpClient}
+          profileId={props.profileId}
           reason="To acknowledge these alerts, confirm it's you."
           purpose="security_event_ack"
         />

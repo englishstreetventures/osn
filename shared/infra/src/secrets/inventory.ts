@@ -86,7 +86,11 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "OSN_TOTP_ENCRYPTION_KEY",
           "RESEND_API_KEY",
         ],
-        optional: ["CIRE_INTERNAL_REVOKE_SECRET", "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS"],
+        optional: [
+          "CIRE_INTERNAL_REVOKE_SECRET",
+          "OSN_SESSION_IP_PEPPER_PREVIOUS",
+          "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS",
+        ],
         forbidden: ["BILLING_HTTP_URL", "OSN_EMAIL_VERIFICATION_EMULATOR_URL", "RESEND_API_URL"],
       },
       production: {
@@ -107,6 +111,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "CIRE_INTERNAL_REVOKE_SECRET",
           "OSN_CHANGE_NOTICE_SECRET",
           "OSN_DELETION_REPLAY_SECRET",
+          "OSN_SESSION_IP_PEPPER_PREVIOUS",
           "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS",
         ],
         forbidden: [
@@ -151,7 +156,6 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "CIRE_OIDC_CLIENT_SECRET",
           "CIRE_OWNER_NOTICE_MARK_SECRET",
           "OSN_ARC_KID_SECRET",
-          "STRIPE_PLATFORM_WEBHOOK_SECRET",
           "STRIPE_SECRET_KEY",
           "STRIPE_WEBHOOK_SECRET",
         ],
@@ -196,6 +200,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "RESEND_API_URL",
           "STRIPE_API_URL",
           "STRIPE_CONNECT_URL",
+          "STRIPE_PLATFORM_WEBHOOK_SECRET",
         ],
       },
     },

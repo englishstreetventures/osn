@@ -84,7 +84,10 @@ export function readMail(value: unknown): MemberMail {
   const delivery = "delivery" in value ? value.delivery : null;
   return {
     email: "email" in value ? readEmail(value.email) : null,
-    delivery: delivery === "account" || delivery === "stopped" ? delivery : null,
+    delivery:
+      delivery === "account" || delivery === "stopped" || delivery === "unsubscribed"
+        ? delivery
+        : null,
   };
 }
 

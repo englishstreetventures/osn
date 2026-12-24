@@ -2,7 +2,9 @@ import type { JSX } from "@solidjs/web";
 import { createSignal } from "solid-js";
 
 import type { Module } from "../lib/dashboard-route";
-import { type Tier, TIERS } from "../lib/tiers";
+import type { RailCard } from "../lib/rail-card";
+import type { RailCounts } from "../lib/rail-counts";
+import { TIER_LABEL, type Tier, TIERS } from "../lib/tiers";
 import ModuleSidebar from "./ModuleSidebar";
 
 /**
@@ -45,6 +47,7 @@ export const meta = { title: "cire/host/ModuleSidebar", layout: "padded" as cons
 
 const RAIL_IN_LAB = `
   .lab-shell [data-rail] { display: flex; }
+  .lab-shell [data-rail] + span { display: none; }
 `;
 
 function Shell(props: { width: string; wide?: boolean; children: JSX.Element }) {
@@ -71,6 +74,21 @@ interface Args {
 }
 
 const controls = { tier: { kind: "select", options: TIERS } } as const;
+
+const COUNTS: RailCounts = {
+  guests: { shown: "84/120", spoken: "84 of 120 replied" },
+  checklist: { shown: "6 due", spoken: "6 tasks due within 14 days" },
+  vendors: { shown: "3 to book", spoken: "3 vendors to book" },
+};
+
+const CARD: RailCard = {
+  countdown: { kind: "event", days: 142, name: "Ceremony", date: "2027-03-20" },
+  replies: { responded: 84, invited: 120 },
+};
+
+const NO_COUNTDOWN: RailCard = { ...CARD, countdown: { kind: "none" } };
+
+const SET_MONTH = { href: "#set-a-month", onOpen: () => {} };
 
 /**
  * The wide surface. Every gated row starts locked, which is what a wedding on
@@ -106,12 +124,120 @@ export const Rail = {
             canManage={false}
             active={active()}
             tier={args.tier}
+            counts={COUNTS}
+            card={CARD}
             onSelect={setActive}
           />
           <div class="border-border text-text-muted font-body text-ui-sm tracking-ui-wider flex min-h-64 flex-1 items-center justify-center rounded-sm border border-dashed uppercase">
             {active()}
           </div>
         </Shell>
+      </div>
+    );
+  },
+};
+
+/**
+ * Every plan at once, expanded. A locked row names the plan that opens it in a
+ * small pill at its right (Gold, or Crimson for Vendors); an open Guests,
+ * Checklist or Vendors row shows its count there instead. A locked row never
+ * shows a count. Collapse any rail with its toggle: the pills go, and a
+ * counted row keeps a dot on its icon, its count in its tooltip.
+ */
+export const Tiers = {
+  render: () => {
+    const [active, setActive] = createSignal<Module>("overview");
+    return (
+      <div class="flex flex-col gap-5">
+        <Guidance>
+          Ivory, Gold and Crimson side by side. The pills name the plan each locked row needs; the
+          counts sit where a pill would on the rows the plan opens.
+        </Guidance>
+        <div class="flex gap-10">
+          {TIERS.map((tier) => (
+            <div class="flex flex-col gap-3">
+              <p class="font-body text-text-muted text-ui-sm">{TIER_LABEL[tier]}</p>
+              <Shell width="15rem" wide>
+                <ModuleSidebar
+                  weddingId={`wed_${tier}`}
+                  weddingSlug="test-wedding"
+                  canManage
+                  active={active()}
+                  tier={tier}
+                  counts={COUNTS}
+                  onSelect={setActive}
+                />
+              </Shell>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  },
+};
+
+/**
+ * The wedding card in each of its states, off the Overview. Open Overview on
+ * any rail: the card goes and the rows glide up into its room; open another
+ * module and they glide back. Collapse a rail: the card becomes the day count,
+ * or the month over its year, at the same height, so no icon moves, and says
+ * the rest in its tooltip.
+ */
+export const WeddingCard = {
+  render: () => {
+    const states: { name: string; card: RailCard | null; owner?: boolean }[] = [
+      { name: "An event ahead", card: CARD },
+      {
+        name: "A long event name",
+        card: {
+          ...CARD,
+          countdown: {
+            kind: "event",
+            days: 142,
+            name: "Ceremony and blessing at the old boathouse down by the river",
+            date: "2027-03-20",
+          },
+        },
+      },
+      { name: "Nobody invited", card: { ...CARD, replies: null } },
+      {
+        name: "Today",
+        card: {
+          ...CARD,
+          countdown: { kind: "event", days: 0, name: "Ceremony", date: "2027-03-20" },
+        },
+      },
+      {
+        name: "The month alone",
+        card: { ...CARD, countdown: { kind: "month", month: "2027-06" } },
+      },
+      { name: "No month, an owner", card: NO_COUNTDOWN, owner: true },
+      { name: "No month, a co-host", card: NO_COUNTDOWN },
+      { name: "Reads still out", card: null },
+    ];
+    return (
+      <div class="flex flex-wrap gap-10">
+        {states.map((state, i) => {
+          const [active, setActive] = createSignal<Module>("events");
+          return (
+            <div class="flex flex-col gap-3">
+              <p class="font-body text-text-muted text-ui-sm">{state.name}</p>
+              <Shell width="15rem" wide>
+                <ModuleSidebar
+                  weddingId={`wed_card_${i}`}
+                  weddingSlug="test-wedding"
+                  canManage={state.owner ?? false}
+                  active={active()}
+                  tier="gold"
+                  counts={COUNTS}
+                  card={state.card}
+                  setMonthLink={state.owner ? SET_MONTH : undefined}
+                  onSelect={setActive}
+                />
+              </Shell>
+            </div>
+          );
+        })}
       </div>
     );
   },

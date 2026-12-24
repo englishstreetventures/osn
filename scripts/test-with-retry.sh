@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# CI's Scripts and browser test steps (the `script-tests` and `browser` jobs in
+# CI's unit, Scripts and browser test steps (the `build-test`, `cire-api-tests`,
+# `cire-invites-tests`, `script-tests` and `browser` jobs in
 # .github/workflows/ci.yml): runs a test command once, and when the run fails,
 # runs the whole command again, at most <attempts> runs, each cut at
 # <seconds>, through scripts/retry.sh. A run that passes is never run again.
@@ -20,7 +21,9 @@
 # ::warning:: naming <label>, the failed runs and the lines of their output
 # that name a failing test, and adds the same to $GITHUB_STEP_SUMMARY. Those
 # lines are found by plain text once colour codes are stripped: bun test's
-# "(fail) ", and Vitest's " FAIL " and " × ". At most 40 are shown, and the
+# "(fail) ", and Vitest's "FAIL " and "× " opening a line, after turbo's task
+# prefix if there is one, so a passing test whose name holds either is not
+# counted. At most 40 are shown, and the
 # warning says how many there were. A step whose runs all failed gets a
 # summary of the last run's lines; retry.sh prints its ::error::.
 #
@@ -86,7 +89,7 @@ failing() {
   cat "$@" 2>/dev/null |
     LC_ALL=C tr -d '\r' |
     LC_ALL=C sed "s/$esc\[[0-9;]*[A-Za-z]//g" |
-    LC_ALL=C grep -E '\(fail\) |(^|[[:space:]])FAIL |(^|[[:space:]])× ' |
+    LC_ALL=C grep -E '\(fail\) |^([^[:space:]]+:[[:space:]])?[[:space:]]*(FAIL|×) ' |
     LC_ALL=C sed 's/[[:space:]][[:space:]]*/ /g; s/^ //' |
     LC_ALL=C awk '!seen[$0]++'
 }

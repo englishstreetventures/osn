@@ -1,6 +1,6 @@
 import { describe, it, expect } from "bun:test";
 
-import { compareEventsByStart } from "../../src/lib/event-order";
+import { eventsByStart } from "../../src/lib/event-order";
 import type { EventOrderKey } from "../../src/lib/event-order";
 
 const ev = (id: string, startAt: string, sortOrder = 0): EventOrderKey => ({
@@ -9,34 +9,45 @@ const ev = (id: string, startAt: string, sortOrder = 0): EventOrderKey => ({
   sortOrder,
 });
 
-describe("compareEventsByStart", () => {
-  it("orders by parsed epoch, not lexicographically (offsets diverge)", () => {
+const idsOf = (events: EventOrderKey[]) => eventsByStart(events).map((e) => e.id);
+
+describe("eventsByStart", () => {
+  it("orders by the moment, not the text (offsets diverge)", () => {
     const early = ev("b", "2026-11-25T21:00:00+11:00");
     const late = ev("a", "2026-11-25T09:00:00-13:00");
-    expect([late, early].toSorted(compareEventsByStart).map((e) => e.id)).toEqual(["b", "a"]);
+    expect(idsOf([late, early])).toEqual(["b", "a"]);
   });
 
-  it("sorts an unparseable start_at after every valid timestamp", () => {
-    const valid = ev("valid", "2026-10-31T10:00:00+11:00");
-    const broken = ev("broken", "not-a-date");
-    expect([broken, valid].toSorted(compareEventsByStart).map((e) => e.id)).toEqual([
-      "valid",
-      "broken",
-    ]);
-    expect(compareEventsByStart(broken, valid)).toBeGreaterThan(0);
-    expect(compareEventsByStart(valid, broken)).toBeLessThan(0);
+  it("sorts a start that names no time after every one that does", () => {
+    const valid = ev("valid", "2026-10-31T10:00:00+11:00", 2);
+    const broken = ev("broken", "not-a-date", 1);
+    expect(idsOf([broken, valid])).toEqual(["valid", "broken"]);
+    expect(idsOf([valid, broken])).toEqual(["valid", "broken"]);
+  });
+
+  it("places a date alone and a time with no offset by their UTC reading", () => {
+    const dateAlone = ev("date", "2026-11-14");
+    const noOffset = ev("bare", "2026-11-14T02:00");
+    const between = ev("between", "2026-11-14T12:00:00+11:00");
+    expect(idsOf([noOffset, between, dateAlone])).toEqual(["date", "between", "bare"]);
   });
 
   it("falls back to sortOrder on equal instants", () => {
     const a = ev("a", "2026-10-31T10:00:00+11:00", 2);
     const b = ev("b", "2026-10-30T23:00:00Z", 1);
-    expect([a, b].toSorted(compareEventsByStart).map((e) => e.id)).toEqual(["b", "a"]);
+    expect(idsOf([a, b])).toEqual(["b", "a"]);
   });
 
   it("falls back to id on equal instant + sortOrder (deterministic)", () => {
     const a = ev("evt_a", "2026-10-31T10:00:00+11:00", 1);
     const b = ev("evt_b", "2026-10-31T10:00:00+11:00", 1);
-    expect([b, a].toSorted(compareEventsByStart).map((e) => e.id)).toEqual(["evt_a", "evt_b"]);
-    expect(compareEventsByStart(a, a)).toBe(0);
+    expect(idsOf([b, a])).toEqual(["evt_a", "evt_b"]);
+    expect(idsOf([a, b])).toEqual(["evt_a", "evt_b"]);
+  });
+
+  it("gives back the rows it was given, and leaves their array alone", () => {
+    const rows = [ev("b", "2026-11-15T10:00:00Z"), ev("a", "2026-11-14T10:00:00Z")];
+    expect(eventsByStart(rows)[0]).toBe(rows[1]!);
+    expect(rows.map((e) => e.id)).toEqual(["b", "a"]);
   });
 });

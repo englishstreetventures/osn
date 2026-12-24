@@ -128,7 +128,13 @@ describe("webauthn chunk split", () => {
     for (const dialogModule of ["components/ShellDialogSet.tsx", "components/AuthDialogs.tsx"]) {
       expect(entry, `${dialogModule} is in the entry chunk`).not.toContain(dialogModule);
     }
-    expect([...entry].filter((specifier) => specifier.startsWith("@osn/auth-ui"))).toEqual([]);
+    expect([...entry].filter((specifier) => specifier.startsWith("@osn/auth-ui"))).toEqual([
+      "@osn/auth-ui/pending-waits",
+    ]);
+    const waits = readSource("../../../osn/auth-ui/src/pending-waits.ts");
+    expect(waits, "the one module of @osn/auth-ui in the entry chunk imports nothing").not.toMatch(
+      /\bimport\b[^\n]*["(]|\bfrom\s*"/,
+    );
 
     const provider = readSource("../src/components/ShellDialogs.tsx");
     expect([...provider.matchAll(/\bimport\(\s*"([^"]+)"\s*\)/g)].map((m) => m[1])).toEqual([

@@ -6,7 +6,7 @@ related:
   - "[[contributing]]"
   - "[[review-findings]]"
   - "[[commands]]"
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-22
 ---
 
 # Stacked PRs
@@ -187,9 +187,9 @@ Merging out of order, or closing a parent without merging, orphans the children:
 
 **An agent never rebases, restacks or merges `main` or a parent into an open pull request or stack on its own**, whatever the reason: a `DIRTY` or `BEHIND` badge, new commits on `main`, a red check, or a request to "resolve conflicts". `main` keeps moving while a stack waits, and each pass costs an agent run per branch, so a stack is restacked once, in a window the owner opens:
 
-1. **Report, then wait.** Send the owner one message: which pull requests are stale, the files that conflict (`queue-sim.sh`'s output), and that you will restack once, bottom-up, and ready the pull requests when they say nothing else will merge to `main` in between. A request to resolve conflicts gets this message, not a rebase. A draft stack nobody has asked to ready is left alone.
+1. **Report, then wait.** When a branch the pass would rebase is held by another session (its card's Held by carries a ref that is not yours), first send that session the question in `next-batch` §Message the holder, and put its reply, or "no reply", in the report: the reply informs the owner and never stands in for their word. Send the owner one message: which pull requests are stale, the files that conflict (`queue-sim.sh`'s output), and that you will restack once, bottom-up, and ready the pull requests when they say nothing else will merge to `main` in between. A request to resolve conflicts gets this message, not a rebase. A draft stack nobody has asked to ready is left alone.
 2. **One pass, on the green light.** The owner's word that nothing else will merge is the green light, and "at hand-off" means once it is given. Fetch `main` once and restack bottom-up onto that commit, as below.
-3. **Stop.** Report the new heads and `queue-sim.sh`'s output on them. If `main` moved during the pass anyway, say so: another pass needs another green light.
+3. **Stop.** Report the new heads and `queue-sim.sh`'s output on them. A merge that follows sends its notice as `next-batch` §Message the holder says. If `main` moved during the pass anyway, say so: another pass needs another green light.
 
 `BEHIND` alone needs nothing: the `main` ruleset does not require a branch to be up to date, and the merge queue tests each pull request on top of `main`. The one exception is a child's single merge of `main` once its parent has squash-merged, which the owner's go-ahead to queue the stack covers ([[#A whole stack]]).
 
@@ -237,6 +237,18 @@ Path-filtered jobs must diff against the PR's own base, not `main`, or a stacked
 Changeset checks behave the same way, and `.github/workflows/changeset-check.yml` was fixed to match on 2026-08-21. It had `on: pull_request: branches: [main]`, which matches the PR's *base* — so a stacked PR never triggered it at all. Because the check is **required**, that did not skip the gate, it left every stacked PR blocked on a status that could never report. It now has no `branches:` filter and diffs `origin/$BASE_REF...HEAD`.
 
 The consequence for authors: **each stacked PR needs a changeset in its own diff**, not just somewhere in the stack. The check sees only what that PR adds on top of its parent, which is the point — it is gating this PR, not the whole chain.
+
+### A conflict below stops the checks above
+
+In a registered stack, while one pull request conflicts with its base, a push to a pull request above it starts no checks. GitHub leaves the upper one's `mergeable` at `null` and builds no test merge for it, and every `pull_request` workflow runs on that merge. Closing and reopening it starts nothing either. `null` for a few seconds after a push is normal; `null` that stays means this:
+
+```bash
+gh api repos/englishstreetventures/osn/pulls/<number> --jq .mergeable
+```
+
+So push a stack bottom first, and push the next one up once the one below reads `true`. When the lower one has to wait for the owner's window ([[#Rebasing a stack]]) and the upper one needs its checks now, `gh stack unstack <stack-number>`, close and reopen the upper one, and link the stack again once its runs have started.
+
+*Seen 2026-12-22 — the upper of two linked pull requests, its parent `CONFLICTING`: `null` and no runs for 50 minutes, one close and reopen included. After `gh stack unstack` it read `true` in under 30 seconds, and a close and reopen started every run.*
 
 ## When to stack, and when not to
 

@@ -2,11 +2,14 @@ import { generateArcKeyPair } from "@shared/crypto";
 import { exportJWK } from "jose";
 import { describe, it, expect, beforeAll } from "vitest";
 
+import { createApp } from "../src/app";
 import {
   buildAppDeps,
   loadJwtKeyPair,
+  parseAccessTokenTtl,
   parseRefreshTokenTtl,
   parseTrustedProxyCount,
+  parseWebAuthnSupportedAlgorithmIds,
 } from "../src/build-deps";
 import { handler, type Env } from "../src/index";
 import { createInMemoryCoordination } from "../src/lib/coordination/memory";
@@ -68,6 +71,16 @@ describe("loadJwtKeyPair sign-usage guard", () => {
     ).rejects.toThrow(/expected a public key/i);
   });
 
+  it("throws when the private and public keys are halves of different pairs", async () => {
+    const other = await generateArcKeyPair();
+    await expect(
+      loadJwtKeyPair({
+        OSN_JWT_PRIVATE_KEY: privB64,
+        OSN_JWT_PUBLIC_KEY: b64(await exportJWK(other.publicKey)),
+      }),
+    ).rejects.toThrow(/are not one key pair/);
+  });
+
   it("accepts a genuine private key", async () => {
     const pair = await loadJwtKeyPair({
       OSN_JWT_PRIVATE_KEY: privB64,
@@ -75,6 +88,58 @@ describe("loadJwtKeyPair sign-usage guard", () => {
     });
     expect(pair.ephemeral).toBeUndefined();
     expect(pair.privateKey.usages).toContain("sign");
+  });
+
+  it("accepts an ML-DSA-65 AKP key pair, serves it on well-known routes, and rejects EC/ML-DSA mismatches", async () => {
+    const pq = await generateArcKeyPair("ML-DSA-65");
+    const pqPrivB64 = b64(await exportJWK(pq.privateKey));
+    const pqPubB64 = b64(await exportJWK(pq.publicKey));
+
+    await expect(
+      loadJwtKeyPair({ OSN_JWT_PRIVATE_KEY: privB64, OSN_JWT_PUBLIC_KEY: pqPubB64 }),
+    ).rejects.toThrow(/are not one key pair/);
+
+    const built = await buildAppDeps(
+      {
+        OSN_ISSUER_URL: "https://id.osn.test",
+        OSN_JWT_PRIVATE_KEY: pqPrivB64,
+        OSN_JWT_PUBLIC_KEY: pqPubB64,
+        OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS: "-8, -7, -257, -49",
+      },
+      nonLocalParts(),
+    );
+    expect(built.deps.authConfig.supportedAlgorithmIDs).toEqual([-8, -7, -257, -49]);
+
+    const app = createApp(built.deps);
+    const jwksRes = await app.handle(new Request("http://localhost/.well-known/jwks.json"));
+    expect(jwksRes.status).toBe(200);
+    const jwks = (await jwksRes.json()) as { keys: Record<string, unknown>[] };
+    expect(jwks.keys[0]).toMatchObject({
+      kty: "AKP",
+      alg: "ML-DSA-65",
+      use: "sig",
+      key_ops: ["verify"],
+    });
+    expect(typeof jwks.keys[0]!["pub"]).toBe("string");
+    expect(jwks.keys[0]!["priv"]).toBeUndefined();
+
+    const oidcRes = await app.handle(
+      new Request("http://localhost/.well-known/openid-configuration"),
+    );
+    expect(oidcRes.status).toBe(200);
+    const oidc = (await oidcRes.json()) as { id_token_signing_alg_values_supported: string[] };
+    expect(oidc.id_token_signing_alg_values_supported).toEqual(["ML-DSA-65"]);
+  });
+
+  it("parses and validates OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS", () => {
+    expect(parseWebAuthnSupportedAlgorithmIds(undefined)).toBeUndefined();
+    expect(parseWebAuthnSupportedAlgorithmIds("   ")).toBeUndefined();
+    expect(parseWebAuthnSupportedAlgorithmIds("-8, -7, -257, -49, -7")).toEqual([
+      -8, -7, -257, -49,
+    ]);
+    expect(() => parseWebAuthnSupportedAlgorithmIds("7")).toThrow(/negative integer/);
+    expect(() => parseWebAuthnSupportedAlgorithmIds("-7,")).toThrow(/comma-separated/);
+    expect(() => parseWebAuthnSupportedAlgorithmIds("abc")).toThrow(/negative integer/);
   });
 });
 
@@ -98,6 +163,64 @@ describe("buildAppDeps OSN_ORIGIN non-local guard", () => {
         nonLocalParts(),
       ),
     ).rejects.toThrow(/OSN_ORIGIN must be set in non-local environments/);
+  });
+
+  it("throws in non-local when OSN_SESSION_IP_PEPPER_PREVIOUS is shorter than 32 bytes (31-byte boundary)", async () => {
+    await expect(
+      buildAppDeps(
+        {
+          OSN_ENV: "production",
+          OSN_ISSUER_URL: "https://api.osn.test",
+          OSN_CORS_ORIGIN: "https://app.osn.test",
+          OSN_ORIGIN: "https://app.osn.test",
+          OSN_RP_ID: "osn.test",
+          OSN_JWT_PRIVATE_KEY: privB64,
+          OSN_JWT_PUBLIC_KEY: pubB64,
+          OSN_SESSION_IP_PEPPER: "x".repeat(32),
+          OSN_SESSION_IP_PEPPER_PREVIOUS: "q".repeat(31),
+          OSN_PAIRWISE_SALT: "p".repeat(32),
+          INTERNAL_SERVICE_SECRET: "i".repeat(32),
+          OSN_ARC_KID_SECRET: "k".repeat(32),
+          OSN_TOTP_ENCRYPTION_KEY: Buffer.from("t".repeat(32)).toString("base64"),
+        },
+        nonLocalParts(),
+      ),
+    ).rejects.toThrow(/OSN_SESSION_IP_PEPPER_PREVIOUS must be at least 32 bytes/);
+  });
+
+  it("accepts a 32-byte OSN_SESSION_IP_PEPPER_PREVIOUS and normalises empty string to undefined in production", async () => {
+    const baseProdEnv = {
+      OSN_ENV: "production",
+      OSN_ISSUER_URL: "https://api.osn.test",
+      OSN_CORS_ORIGIN: "https://app.osn.test",
+      OSN_ORIGIN: "https://app.osn.test",
+      OSN_RP_ID: "osn.test",
+      OSN_JWT_PRIVATE_KEY: privB64,
+      OSN_JWT_PUBLIC_KEY: pubB64,
+      OSN_SESSION_IP_PEPPER: "x".repeat(32),
+      OSN_PAIRWISE_SALT: "p".repeat(32),
+      INTERNAL_SERVICE_SECRET: "i".repeat(32),
+      OSN_ARC_KID_SECRET: "k".repeat(32),
+      OSN_TOTP_ENCRYPTION_KEY: Buffer.from("t".repeat(32)).toString("base64"),
+    };
+
+    const withPrev = await buildAppDeps(
+      { ...baseProdEnv, OSN_SESSION_IP_PEPPER_PREVIOUS: "q".repeat(32) },
+      nonLocalParts(),
+    );
+    expect(withPrev.deps.authConfig.sessionIpPepperPrevious).toBe("q".repeat(32));
+
+    const withEmpty = await buildAppDeps(
+      { ...baseProdEnv, OSN_SESSION_IP_PEPPER_PREVIOUS: "" },
+      nonLocalParts(),
+    );
+    expect(withEmpty.deps.authConfig.sessionIpPepperPrevious).toBeUndefined();
+  });
+
+  it("normalises empty OSN_SESSION_IP_PEPPER to undefined in local mode", async () => {
+    const built = await buildAppDeps({ OSN_SESSION_IP_PEPPER: "" }, nonLocalParts());
+    expect(built.deps.authConfig.sessionIpPepper).toBeUndefined();
+    expect(built.deps.authConfig.sessionIpPepperPrevious).toBeUndefined();
   });
 });
 
@@ -384,6 +507,28 @@ describe("parseRefreshTokenTtl", () => {
   it("refuses to boot with a malformed value", async () => {
     await expect(buildAppDeps({ OSN_REFRESH_TOKEN_TTL: "30d" }, nonLocalParts())).rejects.toThrow(
       /OSN_REFRESH_TOKEN_TTL must be a whole number/,
+    );
+  });
+});
+
+describe("parseAccessTokenTtl", () => {
+  it.each(["0", "-1", "300.5", "1e400", "x", "Infinity"])("throws on %j", (raw) => {
+    expect(() => parseAccessTokenTtl(raw)).toThrow(/OSN_ACCESS_TOKEN_TTL must be a whole number/);
+  });
+
+  it("defaults to 5 minutes when unset or blank", () => {
+    expect(parseAccessTokenTtl(undefined)).toBe(300);
+    expect(parseAccessTokenTtl("")).toBe(300);
+    expect(parseAccessTokenTtl("  ")).toBe(300);
+  });
+
+  it("parses a positive whole number of seconds", () => {
+    expect(parseAccessTokenTtl("600")).toBe(600);
+  });
+
+  it("refuses to boot with a fractional value, naming the setting", async () => {
+    await expect(buildAppDeps({ OSN_ACCESS_TOKEN_TTL: "300.5" }, nonLocalParts())).rejects.toThrow(
+      'OSN_ACCESS_TOKEN_TTL must be a whole number of seconds above 0 (got "300.5")',
     );
   });
 });

@@ -5,6 +5,7 @@ import {
   getEnquiryMessages,
   listEnquiries,
   replyToEnquiry,
+  QuoteCurrencyChanged,
   submitQuote,
 } from "../../src/lib/enquiries-store";
 
@@ -20,6 +21,7 @@ const baseEnquiry = {
   status: "open" as const,
   createdBy: "p1",
   quotedMinor: null,
+  currency: "AUD",
   lastMessageAt: 1700000000000,
   createdAt: 1700000000000,
   updatedAt: 1700000000000,
@@ -74,19 +76,27 @@ describe("enquiries-store", () => {
     expect(JSON.parse(call[1].body)).toEqual({ message: "Got it!" });
   });
 
-  it("submitQuote POSTs {amountMinor, note} when note is defined and returns body.enquiry", async () => {
+  it("submitQuote POSTs {amountMinor, currency, note} when note is defined and returns body.enquiry", async () => {
     const authFetch = vi
       .fn()
       .mockResolvedValue(
         jsonRes({ enquiry: { ...baseEnquiry, status: "quoted", quotedMinor: 150000 } }, 201),
       );
-    const result = await submitQuote(authFetch, "e1", 150000, "Includes setup");
+    const result = await submitQuote(authFetch, "e1", {
+      amountMinor: 150000,
+      currency: "AUD",
+      note: "Includes setup",
+    });
     expect(result.status).toBe("quoted");
     expect(result.quotedMinor).toBe(150000);
     const call = authFetch.mock.calls[0]!;
     expect(String(call[0])).toContain("/api/vendor/enquiries/e1/quote");
     expect(call[1].method).toBe("POST");
-    expect(JSON.parse(call[1].body)).toEqual({ amountMinor: 150000, note: "Includes setup" });
+    expect(JSON.parse(call[1].body)).toEqual({
+      amountMinor: 150000,
+      currency: "AUD",
+      note: "Includes setup",
+    });
   });
 
   it("submitQuote omits note when undefined", async () => {
@@ -95,10 +105,43 @@ describe("enquiries-store", () => {
       .mockResolvedValue(
         jsonRes({ enquiry: { ...baseEnquiry, status: "quoted", quotedMinor: 200000 } }, 201),
       );
-    await submitQuote(authFetch, "e1", 200000);
+    await submitQuote(authFetch, "e1", { amountMinor: 200000, currency: "AUD" });
     const body = JSON.parse(authFetch.mock.calls[0]![1].body);
-    expect(body).toEqual({ amountMinor: 200000 });
+    expect(body).toEqual({ amountMinor: 200000, currency: "AUD" });
     expect("note" in body).toBe(false);
+  });
+
+  it("submitQuote says which currency the wedding has now when the API refuses the quote's", async () => {
+    const authFetch = vi
+      .fn()
+      .mockResolvedValue(jsonRes({ error: "quote_currency_changed", currency: "JPY" }, 409));
+    const refused = await submitQuote(authFetch, "e1", { amountMinor: 1, currency: "AUD" }).catch(
+      (err: unknown) => err,
+    );
+    expect(refused).toBeInstanceOf(QuoteCurrencyChanged);
+    expect((refused as QuoteCurrencyChanged).currency).toBe("JPY");
+    expect(friendlyEnquiryError(refused)).toBe(
+      "The couple's currency is now JPY. Enter your quote in JPY.",
+    );
+  });
+
+  it("submitQuote reads another 409 as any other failure", async () => {
+    const authFetch = vi.fn().mockResolvedValue(jsonRes({ error: "awaiting_vendor" }, 409));
+    const refused = await submitQuote(authFetch, "e1", { amountMinor: 1, currency: "AUD" }).catch(
+      (err: unknown) => err,
+    );
+    expect(refused).not.toBeInstanceOf(QuoteCurrencyChanged);
+    expect((refused as Error).message).toBe("awaiting_vendor");
+  });
+
+  it("submitQuote says who may quote when the API refuses the sender", async () => {
+    const authFetch = vi.fn().mockResolvedValue(jsonRes({ error: "not_claimant" }, 403));
+    const refused = await submitQuote(authFetch, "e1", { amountMinor: 1, currency: "AUD" }).catch(
+      (err: unknown) => err,
+    );
+    expect(friendlyEnquiryError(refused)).toBe(
+      "Only the person who claimed this listing can reply or send a quote.",
+    );
   });
 
   it("listEnquiries throws the server error string on non-2xx", async () => {

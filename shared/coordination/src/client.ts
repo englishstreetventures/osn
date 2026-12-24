@@ -1,3 +1,5 @@
+import { Temporal } from "@shared/temporal";
+
 /** Longest key a caller may address. A longer one is refused before any call. */
 export const MAX_KEY_LENGTH = 256;
 
@@ -196,7 +198,7 @@ export function createCoordinationClient<S extends string>(
     run: (stub: CoordinationStub) => Promise<A>,
   ): Promise<A> {
     const name = objectName(key);
-    const started = Date.now();
+    const started = Temporal.Now.instant().epochMilliseconds;
     let retried = false;
     try {
       try {
@@ -209,7 +211,7 @@ export function createCoordinationClient<S extends string>(
     } catch (error) {
       onError?.(namespace, op, {
         retried,
-        durationMs: Date.now() - started,
+        durationMs: Temporal.Now.instant().epochMilliseconds - started,
         kind: coordinationErrorKind(error),
       });
       throw error;

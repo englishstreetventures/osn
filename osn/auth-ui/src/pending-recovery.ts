@@ -1,4 +1,5 @@
 import type { EmailRecoveryRequest } from "@osn/client";
+import { epochMilliseconds } from "@shared/temporal/now";
 
 /**
  * The email recovery this tab waits on: the request, and the address the
@@ -34,7 +35,7 @@ export function storedWait(): Waiting | null {
     typeof stored.claimSecret !== "string" ||
     typeof stored.email !== "string" ||
     typeof stored.expiresAt !== "number" ||
-    stored.expiresAt * 1000 <= Date.now()
+    stored.expiresAt * 1000 <= epochMilliseconds()
   ) {
     if (stored) writeStoredWait(null);
     return null;

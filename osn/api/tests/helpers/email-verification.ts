@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from "jose";
 
+import { now as clockNow, toEpochSeconds } from "../../src/lib/clock";
 import { DOH_ENDPOINT, type IssuerFetch } from "../../src/services/auth/email-verification-network";
 
 const TYPES: Record<string, number> = { A: 1, TXT: 16, AAAA: 28 };
@@ -100,7 +101,7 @@ export async function createFakeIssuer(
   };
 
   const mint = async (o: MintOptions): Promise<string> => {
-    const now = Math.floor(Date.now() / 1000);
+    const now = toEpochSeconds(clockNow());
     const holder = await generateKeyPair("Ed25519", { extractable: true });
     const holderJwk = { ...(await exportJWK(holder.publicKey)), alg: "Ed25519" };
     const evtJwt = await new SignJWT({

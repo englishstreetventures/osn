@@ -3,6 +3,7 @@
 import { appendFileSync } from "node:fs";
 
 import { PRODUCTION_SITE_MODES, type SiteSurface } from "../shared/infra/src/production-sites";
+import { contentDiff } from "./version-bump";
 
 export type Tier = "dev" | "production";
 
@@ -65,7 +66,7 @@ export const SURFACES: readonly Surface[] = [
   {
     key: "cire_api",
     paths:
-      /^(cire\/api\/|cire\/db\/|cire\/dietary\/|cire\/guest-email\/|cire\/envelope\/(src\/index\.ts|package\.json)$|cire\/invite-designs\/|cire\/theme\/|scripts\/(cire-db-|migration-files))/,
+      /^(cire\/api\/|cire\/db\/|cire\/dietary\/|cire\/guest-email\/|cire\/envelope\/(src\/index\.ts|package\.json)$|cire\/invite-frames\/|cire\/theme\/|scripts\/(cire-db-|migration-files))/,
     stack: "cire",
     production: { id: "record-cire-api", name: "Record cire/api — production" },
     dev: { id: "deploy-cire-api-dev", name: "Deploy cire/api — dev" },
@@ -73,7 +74,7 @@ export const SURFACES: readonly Surface[] = [
   {
     key: "cire_invites",
     paths:
-      /^(cire\/invites\/|cire\/build-tools\/|cire\/dietary\/|cire\/envelope\/|cire\/guest-email\/|cire\/invite-designs\/|cire\/theme\/|cire\/ui\/)/,
+      /^(cire\/invites\/|cire\/build-tools\/|cire\/dietary\/|cire\/envelope\/|cire\/guest-email\/|cire\/invite-frames\/|cire\/theme\/|cire\/ui\/)/,
     stack: "cire",
     production: { id: "record-cire-invites", name: "Record cire/invites — production" },
     dev: { id: "deploy-cire-invites-dev", name: "Deploy cire/invites — dev" },
@@ -88,7 +89,7 @@ export const SURFACES: readonly Surface[] = [
   {
     key: "cire_host",
     paths:
-      /^(cire\/host\/|cire\/build-tools\/|cire\/dietary\/|cire\/envelope\/(src\/index\.ts|package\.json)$|cire\/guest-email\/|cire\/invite-designs\/|cire\/theme\/|cire\/ui\/|cire\/waves\/)/,
+      /^(cire\/host\/|cire\/build-tools\/|cire\/dietary\/|cire\/envelope\/(src\/index\.ts|package\.json)$|cire\/guest-email\/|cire\/invite-frames\/|cire\/theme\/|cire\/ui\/|cire\/waves\/)/,
     stack: "cire",
     production: siteDeploy("cire_host", {
       id: "record-cire-host",
@@ -444,7 +445,7 @@ export function devStackDecisions(
 
 /**
  * `<key>=true|false` per dev surface, then `stack_<key>=true|false` per stack,
- * one per line, in the form $GITHUB_OUTPUT takes.
+ * then `any_stack=true|false`, one per line, in the form $GITHUB_OUTPUT takes.
  */
 export function outputLines(
   decisions: readonly Decision[],
@@ -453,6 +454,7 @@ export function outputLines(
   return [
     ...decisions.map((d) => `${d.key}=${d.deploy}\n`),
     ...stacks.map((s) => `stack_${s.key}=${s.deploy}\n`),
+    `any_stack=${stacks.some((s) => s.deploy)}\n`,
   ].join("");
 }
 
@@ -470,7 +472,7 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   const event = flag(args, "event");
   const base = event === "push" ? flag(args, "base") : "";
-  const files = event === "push" ? changedFiles(base, "HEAD", process.cwd()) : [];
+  const files = event === "push" ? contentDiff("HEAD", process.cwd())(base) : [];
   if (event === "push" && files === undefined) {
     process.stdout.write(`cannot diff against '${forLog(base)}' — deploying every dev surface\n`);
   } else if (files !== undefined && files.length > 0) {

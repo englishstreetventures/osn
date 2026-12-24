@@ -16,7 +16,6 @@ async function parsedSecretValues(): Promise<Record<string, string>> {
     OSN_API_URL: "https://osn.capture.invalid",
     STRIPE_SECRET_KEY: `sk_test_${randomHex(24)}`,
     STRIPE_WEBHOOK_SECRET: `whsec_${randomHex(24)}`,
-    STRIPE_PLATFORM_WEBHOOK_SECRET: `whsec_${randomHex(24)}`,
     STRIPE_CONNECT_CLIENT_ID: `ca_${randomHex(16)}`,
     CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS: "",
   };

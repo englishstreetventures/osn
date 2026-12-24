@@ -12,6 +12,8 @@ import { localD1Binding } from "../../src/db/local-d1";
 import { createDb, DEV_OWNER_PROFILE_ID, seedDb } from "../../src/db/setup";
 import type { StripeClient } from "../../src/services/stripe";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
+import { fakeBillingBinding } from "../test-helpers/billing-binding";
+import { instantOf } from "../test-helpers/instant";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
@@ -26,10 +28,6 @@ beforeAll(async () => {
 });
 
 const stripe = {
-  retrievePrice: () => Effect.succeed({ unitAmountMinor: 4900, currency: "AUD" }),
-  createPlatformCheckoutSession: () =>
-    Effect.succeed({ id: "cs_second", url: "https://pay.test/cs_second" }),
-  retrievePlatformCheckoutSession: () => Effect.succeed({ status: "expired" as const }),
   createAccount: () =>
     Effect.succeed({
       id: "acct_second",
@@ -77,7 +75,7 @@ function buildApp() {
       tier: "crimson",
       maxRedemptions: 1,
       createdBy: "script:ops",
-      createdAt: now,
+      createdAt: instantOf(now),
     })
     .run();
   const limiter = () => createRateLimiter({ maxRequests: 1000, windowMs: 60_000 });
@@ -86,8 +84,28 @@ function buildApp() {
     osnTestKey: auth.key,
     organiserOrigin: "https://host.test",
     stripe,
-    stripePlatformWebhookSecret: "whsec_second_owner_platform",
-    upgradePrices: { crimsonFromGold: "price_cg" },
+    billingBinding: fakeBillingBinding({
+      products: async () => ({
+        ok: true,
+        products: [
+          {
+            productId: "wedding_crimson_from_gold",
+            name: "Crimson, from Gold",
+            currency: "AUD",
+            unitAmount: 7000,
+            available: true,
+          },
+        ],
+      }),
+      purchase: async () => ({
+        ok: true,
+        sessionId: "cs_second",
+        url: "https://checkout.stripe.com/c/pay/cs_second",
+        reused: false,
+        expiresAt: 1_800_000_000_000,
+      }),
+    }).binding,
+    weddingUpgradesEnabled: true,
     upgradeLimiter: limiter(),
     unlockCodeLimiter: limiter(),
     resolveOsnProfileByHandle: async (handle) => ({
@@ -172,6 +190,13 @@ const OWNER_ROUTES: readonly OwnerRoute[] = [
     method: "PUT",
     path: () => "/settings",
     body: { displayName: "Renamed by the second owner" },
+    ok: 200,
+  },
+  {
+    name: "reach the setup save, on a wedding that is not in setup",
+    method: "PUT",
+    path: () => "/onboarding",
+    body: { step: "month" },
     ok: 200,
   },
   {
@@ -299,8 +324,11 @@ describe("a wedding's second owner on every owner-only route", () => {
 describe("marking a household's code shared", () => {
   it("is an editor's as well as an owner's: it records a send and changes no code", async () => {
     for (const caller of [EDITOR, SECOND]) {
-      const { app, familyId } = buildApp();
-      const res = await call(app, "POST", `/families/${familyId}/mark-shared`, caller);
+      const { app, db, familyId } = buildApp();
+      const code = db.select().from(families).where(eq(families.id, familyId)).get()!.publicId;
+      const res = await call(app, "POST", `/families/${familyId}/mark-shared`, caller, {
+        publicId: code,
+      });
       expect(res.status, caller).toBe(200);
     }
   });

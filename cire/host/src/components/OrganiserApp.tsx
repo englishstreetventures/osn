@@ -1,5 +1,6 @@
 import { proseLinkClass } from "@cire/ui/button";
 import Loading from "@cire/ui/loading";
+import RequireAuth from "@cire/ui/require-auth";
 import { LEGAL_ENTITY } from "@shared/legal";
 import type { SignalKind } from "@shared/realtime";
 import type { SignalEvent } from "@shared/realtime/client";
@@ -46,6 +47,7 @@ import { reportRealtimeFallback, weddingTopicUrl } from "../lib/realtime";
 import { takeRemovalCode } from "../lib/removal-code";
 import { markRunSheetStale } from "../lib/run-sheet-store";
 import { onScheduleChanged } from "../lib/schedule-changed";
+import { seatingOpensOnFloor } from "../lib/seating-device";
 import {
   clearStripeConnectParam,
   readStripeConnectReturn,
@@ -101,25 +103,8 @@ const withKnownRole = (wedding: WeddingSummary): WeddingSummary => ({
   role: normaliseWeddingRole(wedding.role),
 });
 
-function RequireAuth(props: ParentProps) {
-  const { session } = useAuth();
-
-  createEffect(session, (now) => {
-    if (now === null) redirectToLogin();
-  });
-
-  return (
-    <Show
-      when={session()}
-      fallback={
-        <div class="page-frame py-10">
-          <Loading label="Checking session…" />
-        </div>
-      }
-    >
-      {props.children}
-    </Show>
-  );
+function GateFrame(props: ParentProps) {
+  return <main class="page-frame py-10">{props.children}</main>;
 }
 
 function WeddingDashboard(props: {
@@ -219,6 +204,8 @@ function RunSheetSeat(props: {
         <LoadingBoundary fallback={<PanelLoading />}>
           <RunSheetView
             weddingId={props.weddingId}
+            weddingName={props.wedding.displayName}
+            weddingSlug={props.wedding.slug}
             tier={tierOf(props.wedding)}
             callerRole={props.wedding.role}
             canEdit={false}
@@ -482,7 +469,12 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
   function selectModule(module: Module, sub?: string) {
     const r = route();
     if (r.view !== "weddings" || r.weddingId === null) return;
-    const target = sub !== undefined && isSubOf(module, sub) ? sub : defaultSub(module);
+    const target =
+      sub !== undefined && isSubOf(module, sub)
+        ? sub
+        : module === "seating" && seatingOpensOnFloor()
+          ? "floor"
+          : defaultSub(module);
     setRoute({ view: "weddings", weddingId: r.weddingId, module, sub: target }, "push");
   }
 
@@ -929,7 +921,7 @@ export default function OrganiserApp() {
   return (
     <AuthProvider config={{ apiBase: CIRE_API_URL }}>
       <Show when={!removed()} fallback={<RemovalDone />}>
-        <RequireAuth>
+        <RequireAuth frame={GateFrame} onSignedOut={redirectToLogin}>
           <Dashboard removalCode={removalCode} onRemoved={() => setRemoved(true)} />
         </RequireAuth>
       </Show>

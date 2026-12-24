@@ -1,5 +1,17 @@
 # @shared/sortable
 
+## 0.4.2
+
+### Patch Changes
+
+- 03403db: Free drags can take their own drop rule, and drop zones can switch off. `DragDropProvider` takes `freeCollisionDetector`, used for a free item's drag (`createDraggable`) in place of `pointerWithin`; with none given, free drags behave as before, and sortable rows never use it. `createDroppable(id, { enabled })` reads `enabled()` at each drag start and leaves out a zone that answers `false`: it is not measured and cannot be the drop target. Drop-zone refs and `DragTarget.node` now take any `Element`, so an SVG shape can be a zone. `CollisionDetector` and `DroppableOptions` are exported.
+
+## 0.4.1
+
+### Patch Changes
+
+- 48ff5a6: Bump patch and minor dependency versions that have passed the release-age wait: Tailwind 4.3.5, Vite 8.4.2, oxlint 1.96, turbo 2.11.14, OpenTelemetry api 1.10 and semantic conventions 1.45, better-sqlite3 13.2, lucide 1.86, fflate 0.8.4, Cloudflare Workers types, fonts and type packages.
+
 ## 0.4.0
 
 ### Minor Changes

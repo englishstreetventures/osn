@@ -1,4 +1,5 @@
-import { budgetItems, tasks, weddings } from "@cire/db";
+import { budgetItems, tasks, weddingHosts, weddings } from "@cire/db";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -6,11 +7,13 @@ import { DbService, dbQuery } from "../db";
 import { TIMEFRAME_BUCKETS, TIMEFRAME_BUCKET_KEYS } from "../lib/checklist-buckets";
 import { serialiseCsv } from "../lib/csv";
 import { displayRank } from "../lib/display-rank";
+import { mentionedSeats, renderMentions, UNNAMED_MENTION } from "../lib/mentions";
 import { minorToDecimal } from "../lib/money";
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
 import { budgetService, lineEstimate } from "./budget";
 import type { PaymentDto } from "./budget";
 import { giftCountSql } from "./gift-export";
+import { type OsnProfileDisplayResolver, shownName } from "./osn-bridge";
 import { allPlansRowCount } from "./seating-export";
 
 /**
@@ -24,8 +27,8 @@ import { allPlansRowCount } from "./seating-export";
  * 10 ms of CPU per invocation, and building a file is dominated by
  * `serialiseCsv`, at roughly 6 ms for 2,000 gift rows.
  *
- * Half that figure, because these rows can be heavier. A budget row has the
- * same fourteen cells as a gift row, and the notes on both modules run to 2,000
+ * Half that figure, because these rows can be heavier. A budget row has fifteen
+ * cells to a gift row's fourteen, and the notes on both modules run to 2,000
  * characters against a gift note's 1,000; `serialiseCsv` scans every character.
  * Measured locally, 2,000 budget rows with 2,000-character notes take about
  * twice as long to serialise as 2,000 rows with short ones, so 1,000 of the
@@ -46,6 +49,7 @@ const BUDGET_HEADER = [
   "Kind",
   "Category",
   "Item",
+  "Vendor",
   "Estimate",
   "Quoted",
   "Actual",
@@ -64,7 +68,8 @@ const TASKS_HEADER = ["Timeframe", "Task", "Status", "Due", "Completed At", "Not
 const categoryLabel = new Map<string, string>(SERVICE_CATEGORIES.map((c) => [c.key, c.label]));
 const bucketLabel = new Map<string, string>(TIMEFRAME_BUCKETS.map((b) => [b.key, b.label]));
 
-const iso = (at: Date | number | null): string => (at === null ? "" : new Date(at).toISOString());
+const iso = (epochMs: number | null): string =>
+  epochMs === null ? "" : epochMillisecondsToIso(epochMs);
 
 function capRows(
   rows: string[][],
@@ -81,6 +86,44 @@ function capRows(
     }),
     Effect.as(rows.slice(0, MAX_PLANNING_EXPORT_ROWS)),
   );
+}
+
+function mentionNames(
+  weddingId: string,
+  notes: readonly (string | null)[],
+  resolveDisplays: OsnProfileDisplayResolver | undefined,
+): Effect.Effect<ReadonlyMap<string, string>, never, DbService> {
+  return Effect.gen(function* () {
+    const names = new Map<string, string>();
+    const mentioned = new Set(notes.flatMap(mentionedSeats));
+    if (mentioned.size === 0 || !resolveDisplays) return names;
+    const db = yield* DbService;
+    const rows = yield* dbQuery(() =>
+      db
+        .select({ hostId: weddingHosts.id, osnProfileId: weddingHosts.osnProfileId })
+        .from(weddingHosts)
+        .where(eq(weddingHosts.weddingId, weddingId))
+        .all(),
+    );
+    const seats = rows.filter((seat) => mentioned.has(seat.hostId));
+    if (seats.length === 0) return names;
+    const displays = yield* Effect.tryPromise(() =>
+      resolveDisplays(seats.map((seat) => seat.osnProfileId)),
+    ).pipe(
+      Effect.catch(() =>
+        Effect.logWarning("[planning-export] mention names unresolved").pipe(
+          Effect.annotateLogs({ weddingId }),
+          Effect.as(null),
+        ),
+      ),
+    );
+    for (const seat of seats) {
+      const display = displays?.get(seat.osnProfileId);
+      const name = display ? shownName(display) : null;
+      if (name) names.set(seat.hostId, name);
+    }
+    return names;
+  });
 }
 
 /**
@@ -123,6 +166,7 @@ export const planningExportService = {
       const rows: string[][] = [];
       for (const item of snapshot.items) {
         const category = categoryLabel.get(item.category) ?? item.category;
+        const vendor = snapshot.vendorNames.get(item.id) ?? "";
         const guests =
           item.headcount === null
             ? ""
@@ -131,6 +175,7 @@ export const planningExportService = {
           "Budget line",
           category,
           item.name,
+          vendor,
           money(lineEstimate(item, rsvpsClosed)),
           money(item.quotedMinor),
           money(item.actualMinor),
@@ -148,6 +193,7 @@ export const planningExportService = {
             "Payment",
             category,
             item.name,
+            vendor,
             "",
             "",
             "",
@@ -173,8 +219,14 @@ export const planningExportService = {
    * then the couple's order within it. The stored bucket key sorts as text in
    * a different order ("12m" before "1m" before "6m"), so the read orders by
    * the bucket's display position instead, and stops one row past the ceiling.
+   * A co-host mentioned in the notes prints as their name (`resolveDisplays`),
+   * or as "a co-host" when there is none to give. Notes that mention nobody
+   * cost no read and no lookup, and a failed lookup never fails the file.
    */
-  tasksCsv(weddingId: string): Effect.Effect<string, never, DbService> {
+  tasksCsv(
+    weddingId: string,
+    resolveDisplays?: OsnProfileDisplayResolver,
+  ): Effect.Effect<string, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const list = yield* dbQuery(() =>
@@ -198,13 +250,18 @@ export const planningExportService = {
           .limit(READ_AHEAD)
           .all(),
       );
+      const names = yield* mentionNames(
+        weddingId,
+        list.map((task) => task.notes),
+        resolveDisplays,
+      );
       const rows = list.map((task) => [
         bucketLabel.get(task.timeframeBucket) ?? task.timeframeBucket,
         task.title,
         task.status === "done" ? "Done" : "Open",
         task.dueAt ?? "",
-        iso(task.completedAt),
-        task.notes ?? "",
+        iso(task.completedAt?.epochMilliseconds ?? null),
+        renderMentions(task.notes ?? "", (hostId) => names.get(hostId) ?? UNNAMED_MENTION),
       ]);
 
       return serialiseCsv(TASKS_HEADER, yield* capRows(rows, weddingId, "tasks.csv"));

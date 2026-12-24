@@ -175,23 +175,6 @@ describe("the Stripe webhook is exempt by exact path", () => {
     expect(res.status).toBe(403);
   });
 
-  it("exempts the platform webhook path", async () => {
-    const guarded = new Elysia()
-      .use(originGuard(["http://localhost:4321"]))
-      .post("/api/stripe/platform-webhook", () => ({ reached: true }))
-      .post("/api/stripe/not-exempt", () => ({ reached: true }));
-
-    const res = await guarded.fetch(
-      new Request("http://localhost/api/stripe/platform-webhook", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{}",
-      }),
-    );
-    expect(res.status).toBe(200);
-    expect(await jsonBody(res)).toEqual({ reached: true });
-  });
-
   it("does not widen the exemption to a neighbouring stripe path", async () => {
     const guarded = new Elysia()
       .use(originGuard(["http://localhost:4321"]))

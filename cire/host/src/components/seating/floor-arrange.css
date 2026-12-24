@@ -1,0 +1,50 @@
+/* Arrange room on the seating floor (`FloorView.tsx`, DESIGN.md §The floor
+ * plan).
+ *
+ * The 1 m grid fades in while an item is dragged and out once it drops. The
+ * item under the pointer lifts on `--elev-2`'s shadow, as an SVG drop shadow
+ * whose offset and blur the floor sets in centimetres (`--lift-y`,
+ * `--lift-b`), so it reads the same at every scale; only that item carries a
+ * filter, which grows from `none`, so a floor at rest paints none. A dropped
+ * item settles on
+ * the 25 cm grid, and one put back slides home, on `--dur-base` with
+ * `--ease-out`. A new item scales in from 0.96 with a fade. A keyboard move
+ * does not animate. The settle and the arrival sit inside `no-preference`;
+ * the global switch cuts the rest under reduced motion.
+ */
+
+[data-floor-grid] {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+[data-dragging] [data-floor-grid] {
+  opacity: 0.5;
+}
+
+[data-floor-lift] {
+  transition: filter var(--dur-fast) var(--ease-out);
+}
+
+[data-floor-lift][data-lifted] {
+  filter: drop-shadow(0 var(--lift-y) var(--lift-b) var(--lift-ink));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-settling] {
+    transition: transform var(--dur-base) var(--ease-out);
+  }
+
+  [data-floor-lift][data-arriving] {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: floor-arrive var(--dur-base) var(--ease-out);
+  }
+}
+
+@keyframes floor-arrive {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}

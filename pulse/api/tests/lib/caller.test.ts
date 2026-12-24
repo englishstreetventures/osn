@@ -39,6 +39,7 @@ beforeEach(() => {
     runtime,
     verification: VERIFICATION,
     testKey: signer.publicKey,
+    secureCookies: false,
   });
 });
 
@@ -106,5 +107,18 @@ describe("makeCallerResolver", () => {
   it("rejects a token minted for another audience", async () => {
     const token = await signer.sign("usr_bob", { audience: "osn-step-up" });
     expect(await resolveCaller({ authorization: `Bearer ${token}` })).toBeNull();
+  });
+
+  it("reads only __Host-pulse_web_session when secureCookies is true", async () => {
+    const secureResolver = makeCallerResolver({
+      runtime,
+      verification: VERIFICATION,
+      testKey: signer.publicKey,
+      secureCookies: true,
+    });
+    const created = await runtime.runPromise(webSessionService.create(identity));
+    expect(await secureResolver({ cookie: `pulse_web_session=${created.token}` })).toBeNull();
+    const claims = await secureResolver({ cookie: `__Host-pulse_web_session=${created.token}` });
+    expect(claims?.profileId).toBe("usr_alice");
   });
 });

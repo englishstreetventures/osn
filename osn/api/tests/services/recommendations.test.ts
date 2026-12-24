@@ -5,6 +5,7 @@ import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { beforeAll } from "vitest";
 
+import { now as clockNow, toDbDate } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import { createAuthService } from "../../src/services/auth";
 import { createGraphService } from "../../src/services/graph";
@@ -371,7 +372,7 @@ describe("suggestConnections", () => {
         const smallTwoMember = yield* auth.registerProfile("s2@e.com", "smalltwo");
 
         const { db } = yield* Db;
-        const now = new Date();
+        const now = toDbDate(clockNow());
 
         yield* Effect.promise(async () => {
           await db.insert(organisations).values([

@@ -9,7 +9,7 @@ related:
   - "[[dsar]]"
   - "[[cire-gift-payout-laws]]"
   - "[[billing-worker]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-22
 ---
 
 # Account deletion laws
@@ -81,7 +81,7 @@ Each event in the model is one whole service call. Times are unix seconds; a job
 
 The model states two rules in a form of its own, and the agreement tests check they agree with the code on every state they reach: a cire host change is refused when it would leave no owner seat (the code counts owner seats), and a cancel names the job it read (the code reads the job itself).
 
-The model makes one assumption the code does not state: one clock that never goes back. Each osn-api call reads `Date.now()` for itself.
+The model makes one assumption the code does not state: one clock that never goes back. Each osn-api call reads the clock for itself.
 
 ## What the proofs and the tests do not show
 

@@ -24,7 +24,7 @@ function json(body: unknown, status = 200) {
 
 const authFetch = vi.fn(async (url: string) => {
   if (url.endsWith("/settings"))
-    return json({ wedding: { weddingDate: null, currency: "AUD", budgetTotalMinor: null } });
+    return json({ wedding: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null } });
   if (url.endsWith("/rsvps")) return json({ events: [] });
   if (url.endsWith("/tasks")) return json({ tasks: [] });
   if (url.endsWith("/events")) return json([]);
@@ -86,7 +86,7 @@ describe("Overview checklist widget", () => {
         : answer(url),
     );
     try {
-      render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={() => {}} />);
+      render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
       await waitFor(() => expect(viewerHostIdOf("wed_1")).toBe("whost_me"));
     } finally {
       authFetch.mockImplementation(answer);
@@ -95,13 +95,13 @@ describe("Overview checklist widget", () => {
 
   it("shows the N-of-M completion line", async () => {
     setCachedTasks("wed_1", [row({ id: "a", status: "open" }), row({ id: "b", status: "done" })]);
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={() => {}} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
     expect(await screen.findByText(/1 of 2 done/i)).toBeInTheDocument();
   });
 
   it("shows the live open-task count once tasks are cached", async () => {
     setCachedTasks("wed_1", [row({ id: "a", status: "open" }), row({ id: "b", status: "done" })]);
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={() => {}} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
     const countSpan = await screen.findByText("1", { selector: "span" });
     expect(countSpan).toBeInTheDocument();
     const p = countSpan.closest("p");
@@ -111,7 +111,7 @@ describe("Overview checklist widget", () => {
   it("cold: resolves off 'Loading your tasks…' once the tasks fetch completes", async () => {
     authFetch.mockImplementation(async (url: string) => {
       if (url.endsWith("/settings"))
-        return json({ wedding: { weddingDate: null, currency: "AUD", budgetTotalMinor: null } });
+        return json({ wedding: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null } });
       if (url.endsWith("/rsvps")) return json({ events: [] });
       if (url.endsWith("/tasks"))
         return json({
@@ -123,7 +123,7 @@ describe("Overview checklist widget", () => {
         return json({ items: [], payments: [], budgetTotalMinor: null, currency: "AUD" });
       return json({}, 404);
     });
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={() => {}} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
 
     const checklistCard = (await screen.findByText("Checklist")).closest("button")!;
     await waitFor(() =>
@@ -140,7 +140,7 @@ describe("Overview checklist widget — the open wedding's signals", () => {
     const [tasksChanged, setTasksChanged] = createSignal(0);
     render(() => (
       <TasksChangedContext value={tasksChanged}>
-        <Overview weddingId="wed_1" tier={tier} onNavigate={() => {}} />
+        <Overview weddingId="wed_1" tier={tier} canManage onNavigate={() => {}} />
       </TasksChangedContext>
     ));
     return () => setTasksChanged((n) => n + 1);

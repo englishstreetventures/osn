@@ -3,6 +3,7 @@ import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Layer } from "effect";
 import { Elysia, t } from "elysia";
 
+import { now } from "../lib/clock";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { createAuthService, type AuthConfig } from "../services/auth";
 import { createRecommendationService } from "../services/recommendations";
@@ -119,7 +120,10 @@ export function createRecommendationRoutes(
           const suggestions = await run(
             recommendations.suggestConnections(caller.profileId, limit),
           );
-          return { suggestions, generatedAt: new Date().toISOString() };
+          return {
+            suggestions,
+            generatedAt: now().toString({ smallestUnit: "millisecond" }),
+          };
         } catch {
           set.status = 500;
           return { error: "Request failed" };

@@ -4,6 +4,7 @@ import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, type Layer } from "effect";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { fromEpochSeconds, toDbDate } from "../../src/lib/clock";
 import * as metrics from "../../src/metrics";
 import { type AccountErasureRateLimiters } from "../../src/routes/account-erasure";
 import { createAuthService } from "../../src/services/auth";
@@ -100,7 +101,7 @@ async function seed(
   return { layer, auth, profile, app, authed, stepUp, send, mint, sent };
 }
 
-const KEPT_UNTIL = Date.UTC(2026, 11, 7) / 1_000;
+const KEPT_UNTIL = 1_796_601_600;
 
 function appsWithActions() {
   return appStandIns((call) => {
@@ -193,7 +194,7 @@ describe("DELETE /account sends the scheduled notice", () => {
     const [mail, ...more] = h.sent("account-deletion-scheduled");
     expect(more).toEqual([]);
     expect(mail!.to).toBe("eraser@example.com");
-    const when = new Date(scheduled_for * 1_000);
+    const when = toDbDate(fromEpochSeconds(scheduled_for));
     expect(mail!.text).toContain(`${when.getUTCDate()} `);
     expect(mail!.text).toContain("You own @acme.");
     expect(mail!.text).not.toContain("Acme");

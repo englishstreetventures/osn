@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { beforeAll } from "vitest";
 
+import { now, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import { createAuthService } from "../../src/services/auth";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
@@ -62,7 +63,7 @@ describe("session binding (osn_sid)", () => {
       );
       const { db } = yield* Db;
       const secondId = "usr_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-      const ts = new Date();
+      const ts = toDbDate(now());
       yield* Effect.promise(() =>
         db.insert(users).values({
           id: secondId,
@@ -98,7 +99,7 @@ describe("session binding (osn_sid)", () => {
       );
       const { db } = yield* Db;
       const secondId = "usr_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-      const ts = new Date();
+      const ts = toDbDate(now());
       yield* Effect.promise(() =>
         db.insert(users).values({
           id: secondId,
@@ -188,7 +189,7 @@ describe("session binding (osn_sid)", () => {
       );
       const { db } = yield* Db;
       const sid = auth.hashSessionToken(tokens.refreshToken);
-      const aged = Math.floor(Date.now() / 1000) - 100_000;
+      const aged = toEpochSeconds(now()) - 100_000;
       yield* Effect.promise(() =>
         db.update(sessions).set({ authenticatedAt: aged }).where(eq(sessions.id, sid)),
       );

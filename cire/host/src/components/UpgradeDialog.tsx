@@ -23,15 +23,15 @@ import { catalogueAccessor, setCatalogue } from "../lib/upgrade-store";
  * Buying the tier that opens a locked module.
  *
  * NOTHING HERE UNLOCKS ANYTHING. Pressing the button asks the API for a Stripe
- * page and sends the organiser to it; only a signature-verified webhook raises
- * the wedding's tier. The portal finds out when it comes back and polls.
+ * page and sends the organiser to it; only the API's settle of what the
+ * billing Worker reports raises the wedding's tier. The portal finds out when
+ * it comes back and polls.
  *
  * An empty catalogue is not an error. A deployment that sells no tier — no
- * Stripe key, or no platform webhook to grant one — has no upgrade routes at
- * all, and the honest thing to show there is "not available" rather than a
- * button that 404s. The same goes for a tier the catalogue does not offer this
- * wedding — Crimson to a wedding on Gold, where the deployment has no
- * upgrade-from-Gold price.
+ * billing Worker, or upgrades switched off — lists nothing or has no upgrade
+ * routes at all, and the honest thing to show there is "not available" rather
+ * than a button that 404s. The same goes for a tier the catalogue does not
+ * offer this wedding, whose product the billing Worker does not sell now.
  *
  * A `Modal` — the platform `<dialog>` — so focus moves in when it opens, Tab
  * stays inside, Escape and a backdrop click close it, and the page behind is
@@ -43,12 +43,15 @@ import { catalogueAccessor, setCatalogue } from "../lib/upgrade-store";
 interface UpgradeDialogProps {
   open: boolean;
   weddingId: string;
-  /** The tier this dialog sells: the lowest one that includes the module the
-   *  organiser asked for. */
+  /** The tier this dialog sells. From a locked row's card, the lowest one that
+   *  includes that module; from the rail footer's Upgrade, the plan above the
+   *  wedding's. */
   tier: PaidTier;
-  /** The module the organiser asked for. Stripe sends them back to it. */
+  /** The module to come back to: the locked row's, or the one open when the
+   *  footer's Upgrade was pressed. Stripe sends the organiser back to it. */
   module: Module;
-  /** Fallback copy, from the nav row, shown until the catalogue lands. */
+  /** Fallback copy, shown until the catalogue lands: the locked row's, or for
+   *  the footer the modules the tier opens. */
   title: string;
   blurb: string;
   onClose: () => void;
@@ -159,7 +162,7 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
           </Match>
           <Match when={entry()}>
             {(priced) => (
-              <p class="font-display text-text text-ui-xl font-light">
+              <p class="font-body text-text text-ui-xl font-light tabular-nums">
                 {formatMinor(priced().amountMinor, priced().currency)}
                 <span class="text-text-muted tracking-ui-widest text-ui-xs ml-2 uppercase">
                   one-off

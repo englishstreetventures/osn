@@ -14,12 +14,16 @@ interface Props {
 const { title } = Astro.props
 ---
 <LegalLayout title={title} siteName="Cire" back={{ href: '/', label: '← Back to Cire' }}>
-  {/* Both faces are above the fold — the page's heading is Cormorant, the copy
-      under it is Lato — so both preload. A bare `preload` ignores each face's
-      `unicode-range` and fetches every subset unconditionally — naming the
-      subset keeps the preload to what the page can actually use. */}
-  <Font slot="head" cssVariable="--font-cormorant" preload={[{ subset: "latin" }]} />
-  <Font slot="head" cssVariable="--font-lato" preload={[{ subset: "latin" }]} />
+  {/* The files a legal page's first screen draws: roman Cormorant for the
+      headings, Lato 400 for the copy and Lato 700 for the bold in it. A bare
+      `preload` ignores each face's `unicode-range` and fetches every subset,
+      style and weight unconditionally. */}
+  <Font slot="head" cssVariable="--font-cormorant" preload={[{ subset: "latin", style: "normal" }]} />
+  <Font
+    slot="head"
+    cssVariable="--font-lato"
+    preload={[{ subset: "latin", weight: 400 }, { subset: "latin", weight: 700 }]}
+  />
   <slot />
   <MarketingFooter slot="footer" />
 </LegalLayout>

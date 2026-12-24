@@ -53,6 +53,24 @@ export function applyTheme(resolved: Theme): void {
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
+let fading = 0;
+let holding = false;
+
+function holdPressesMidFade(): void {
+  if (holding || typeof window === "undefined") return;
+  holding = true;
+  // WARNING: added before any popup opens, so it hears a press ahead of the window listener a popup adds.
+  window.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (fading === 0 || event.target !== document.documentElement) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    },
+    true,
+  );
+}
+
 function crossfade(update: () => void): void {
   if (
     typeof document === "undefined" ||
@@ -63,14 +81,10 @@ function crossfade(update: () => void): void {
     update();
     return;
   }
-  const root = document.documentElement;
-  const hold = (event: PointerEvent) => {
-    if (event.target !== root) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
+  fading += 1;
+  const release = () => {
+    fading -= 1;
   };
-  window.addEventListener("pointerdown", hold, true);
-  const release = () => window.removeEventListener("pointerdown", hold, true);
   const transition = document.startViewTransition(update);
   transition.ready.catch(() => {});
   transition.finished.then(release, release);
@@ -122,7 +136,14 @@ export interface Preferences {
   initTheme(): () => void;
 }
 
+/**
+ * The portal's preferences, under its keys. In a browser the first call also
+ * starts the listener that drops a press on `<html>` while a fade runs; it
+ * must hear that press before any popup does, so call this before a popup
+ * can open, as a portal does at module scope.
+ */
 export function createPreferences(keys: PreferenceKeys): Preferences {
+  holdPressesMidFade();
   function readThemePreference(): ThemePreference {
     try {
       if (typeof localStorage === "undefined") return "system";

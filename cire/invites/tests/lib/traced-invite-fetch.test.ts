@@ -7,7 +7,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("fetchInviteForQueryRoute", () => {
   it("keeps the slug out of the outbound URL", async () => {
     const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
-      Response.json({ designId: "classic" }),
+      Response.json({ frameId: "classic" }),
     );
     vi.stubGlobal("fetch", fetchMock);
 
@@ -26,11 +26,11 @@ describe("fetchInviteForQueryRoute", () => {
   it("returns the invite payload for an existing wedding", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => Response.json({ designId: "classic" })),
+      vi.fn(async () => Response.json({ frameId: "classic" })),
     );
     expect(await fetchInviteForQueryRoute("existing-wedding")).toEqual({
       kind: "ok",
-      invite: { designId: "classic" },
+      invite: { frameId: "classic" },
     });
   });
 

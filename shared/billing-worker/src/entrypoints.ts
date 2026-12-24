@@ -66,6 +66,11 @@ export function billingEntrypoints<
       return deps === null ? Promise.resolve(UNAVAILABLE) : service.forget(deps, ref);
     }
 
+    products() {
+      const deps = worker.serviceDepsFor(this.env);
+      return deps === null ? Promise.resolve(UNAVAILABLE) : service.products(deps);
+    }
+
     purchase(input: service.PurchaseRequest<ProductId>) {
       const deps = worker.serviceDepsFor(this.env);
       return deps === null ? Promise.resolve(UNAVAILABLE) : service.purchase(deps, input);

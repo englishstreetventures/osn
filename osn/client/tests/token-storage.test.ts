@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Effect, Layer } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -17,7 +18,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const nowSec = () => Math.floor(Date.now() / 1000);
+const nowSec = () => Math.floor(epochMilliseconds() / 1000);
 
 function jwt(claims: { sub: string; n: number; aud?: string }): string {
   const enc = (o: object) =>
@@ -144,7 +145,7 @@ describe("the stored account", () => {
       auth.setSession({
         accessToken: signIn,
         idToken: signInId,
-        expiresAt: Date.now() - 1_000,
+        expiresAt: epochMilliseconds() - 1_000,
         scopes: ["openid"],
       }),
     );
@@ -164,6 +165,7 @@ describe("the stored account", () => {
         hasSession: true,
         activeProfileId: expect.any(String),
         signInId: expect.any(String),
+        sessionEpoch: expect.any(String),
       });
     }
   });
@@ -175,7 +177,9 @@ describe("the stored account", () => {
     write(storage, {
       hasSession: true,
       activeProfileId: DEFAULT,
-      profileTokens: { [DEFAULT]: { accessToken: stale, expiresAt: Date.now() + 120_000 } },
+      profileTokens: {
+        [DEFAULT]: { accessToken: stale, expiresAt: epochMilliseconds() + 120_000 },
+      },
       scopes: ["openid"],
       idToken: jwt({ sub: DEFAULT, n: -1, aud: "musubi" }),
     });
@@ -188,6 +192,7 @@ describe("the stored account", () => {
       hasSession: true,
       activeProfileId: DEFAULT,
       signInId: expect.any(String),
+      sessionEpoch: expect.any(String),
     });
     expect(fetches.to("/token")).toHaveLength(1);
     expect(bearer(fetches.api()[0])).not.toBe(`Bearer ${stale}`);
@@ -201,7 +206,7 @@ describe("the stored account", () => {
       auth.setSession({
         accessToken: jwt({ sub: DEFAULT, n: 0 }),
         idToken: null,
-        expiresAt: Date.now() + 120_000,
+        expiresAt: epochMilliseconds() + 120_000,
         scopes: [],
       }),
     );
@@ -257,16 +262,16 @@ describe("the stored account", () => {
     const fetches = stubFetch(() => json(503, { error: "upstream" }));
     const storage = createEphemeralStorage();
     write(storage, { hasSession: true, activeProfileId: DEFAULT });
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "Temporal"] });
 
     const loading = run(page(storage), (auth) => auth.loadSession());
     for (let turn = 0; turn < 100 && vi.getTimerCount() === 0; turn++) {
       await vi.advanceTimersByTimeAsync(0);
     }
     expect(fetches.to("/token")).toHaveLength(1);
-    const paused = Date.now();
+    const paused = epochMilliseconds();
     await vi.advanceTimersToNextTimerAsync();
-    expect(Date.now() - paused).toBeGreaterThan(0);
+    expect(epochMilliseconds() - paused).toBeGreaterThan(0);
 
     expect(await untilSettled(loading)).toBeNull();
     expect(fetches.to("/token")).toHaveLength(3);

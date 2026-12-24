@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { SignJWT, generateKeyPair, exportJWK } from "jose";
 import { describe, expect, it, beforeAll, beforeEach } from "vitest";
 
@@ -77,7 +78,7 @@ describe("extractClaims", () => {
   });
 
   it("returns null for expired token", async () => {
-    const past = Math.floor(Date.now() / 1000) - 120;
+    const past = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) - 120;
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid })
       .setSubject("usr_alice")
@@ -185,7 +186,7 @@ describe("extractClaims — negative + rotation paths", () => {
   });
 
   it("expired token → null with NO refresh fetch", async () => {
-    const past = Math.floor(Date.now() / 1000) - 120;
+    const past = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) - 120;
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
       .setSubject("usr_a")
@@ -339,7 +340,7 @@ describe("extractClaims — negative + rotation paths", () => {
   });
 
   it("token expired 10s ago → still accepted (within 30s clockTolerance)", async () => {
-    const now = Math.floor(Date.now() / 1000);
+    const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
       .setSubject("usr_a")
@@ -352,7 +353,7 @@ describe("extractClaims — negative + rotation paths", () => {
   });
 
   it("token issued 10s in the future → accepted (nbf/iat within 30s skew)", async () => {
-    const now = Math.floor(Date.now() / 1000);
+    const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
       .setSubject("usr_a")
@@ -366,7 +367,7 @@ describe("extractClaims — negative + rotation paths", () => {
   });
 
   it("token expired 60s ago → rejected (outside 30s clockTolerance)", async () => {
-    const now = Math.floor(Date.now() / 1000);
+    const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
       .setSubject("usr_a")
@@ -376,5 +377,31 @@ describe("extractClaims — negative + rotation paths", () => {
 
     const result = await extractClaims(`Bearer ${token}`, JWKS_URL);
     expect(result).toBeNull();
+  });
+
+  it("rejects an ML-DSA-65 token by default with zero JWKS fetch, and accepts when allowlisted", async () => {
+    const pq = await generateKeyPair("ML-DSA-65");
+    const pqKid = "pq-kid-1";
+    const pqJwk = { ...(await exportJWK(pq.publicKey)), kid: pqKid, alg: "ML-DSA-65", use: "sig" };
+    servedKeys = [keyA.jwk, pqJwk];
+
+    const token = await new SignJWT({ email: "pq@example.com" })
+      .setProtectedHeader({ alg: "ML-DSA-65", kid: pqKid })
+      .setSubject("usr_pq")
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(pq.privateKey);
+
+    expect(await extractClaims(`Bearer ${token}`, JWKS_URL)).toBeNull();
+    expect(fetchCount).toBe(0);
+
+    expect(await extractClaims(`Bearer ${token}`, JWKS_URL, { algorithms: [] })).toBeNull();
+    expect(fetchCount).toBe(0);
+
+    const claims = await extractClaims(`Bearer ${token}`, JWKS_URL, {
+      algorithms: ["ES256", "ML-DSA-65"],
+    });
+    expect(claims?.profileId).toBe("usr_pq");
+    expect(fetchCount).toBe(1);
   });
 });

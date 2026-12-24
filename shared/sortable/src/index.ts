@@ -17,10 +17,12 @@ export {
 export { createDraggable, createDroppable } from "./droppable";
 export { createSortable, maybeTransformStyle, SortableProvider } from "./sortable";
 export type {
+  CollisionDetector,
   DragActivators,
   DragEvent,
   DragTarget,
   Droppable,
+  DroppableOptions,
   Id,
   Sortable,
   Transform,

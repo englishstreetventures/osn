@@ -30,6 +30,7 @@ import { organiserSessionService } from "../../src/services/organiser-session";
 import { failStatements, recordStatements } from "../test-helpers";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { fullWeddingStatements } from "../test-helpers/full-wedding";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const NOW = new Date("2026-12-01T00:00:00.000Z");
@@ -37,6 +38,8 @@ const NOW_S = Math.floor(NOW.getTime() / 1000);
 const DAY_MS = 24 * 60 * 60 * 1000;
 const AT_MS = Date.parse("2026-11-28T09:30:15.789Z");
 const UNTIL_MS = NOW.getTime() + DAY_MS;
+const RESTORE_END = { beforeMs: UNTIL_MS, wideBeforeMs: UNTIL_MS, untilMs: UNTIL_MS };
+const REVOKED_BEFORE_MS = Date.now() + DAY_MS;
 const UNTIL = new Date(UNTIL_MS);
 const RESTORE_DAY = UNTIL.toISOString().slice(0, 10);
 const DAY_BEFORE_RESTORE = new Date(UNTIL_MS - DAY_MS).toISOString().slice(0, 10);
@@ -87,7 +90,9 @@ function seat(db: TestDb, weddingId: string, profile: string, role: Role, daysAg
 }
 
 function notice(db: TestDb, weddingId: string, profile: string, updatedAt = NOW): void {
-  db.insert(hostRsvpNotices).values({ weddingId, osnProfileId: profile, updatedAt }).run();
+  db.insert(hostRsvpNotices)
+    .values({ weddingId, osnProfileId: profile, updatedAt: instantOf(updatedAt) })
+    .run();
 }
 
 function signedIn(db: TestDb, profile: string): void {
@@ -109,8 +114,8 @@ function holds(db: TestDb, weddingId: string, profile: string): void {
       weddingId,
       stripeAccountId: `acct_${weddingId}`,
       stripeConnectedByOsnProfileId: profile,
-      createdAt: NOW,
-      updatedAt: NOW,
+      createdAt: instantOf(NOW),
+      updatedAt: instantOf(NOW),
     })
     .run();
 }
@@ -324,16 +329,16 @@ describe("replayRemoveSeats", () => {
   }
 
   const LISTED = [
-    { weddingId: "w_shared", profileId: P },
-    { weddingId: "w_shared", profileId: P2 },
-    { weddingId: "w_deleted", profileId: P },
-    { weddingId: "w_sole", profileId: P },
-    { weddingId: "w_sole", profileId: P2 },
-    { weddingId: "w_sole", profileId: P3 },
+    { weddingId: "w_shared", profileId: P, beforeMs: UNTIL_MS },
+    { weddingId: "w_shared", profileId: P2, beforeMs: UNTIL_MS },
+    { weddingId: "w_deleted", profileId: P, beforeMs: UNTIL_MS },
+    { weddingId: "w_sole", profileId: P, beforeMs: UNTIL_MS },
+    { weddingId: "w_sole", profileId: P2, beforeMs: UNTIL_MS },
+    { weddingId: "w_sole", profileId: P3, beforeMs: UNTIL_MS },
   ];
 
   const removeListed = (db: TestDb, dryRun: boolean) =>
-    run(db, replayRemoveSeats({ seats: LISTED, untilMs: UNTIL_MS, dryRun }));
+    run(db, replayRemoveSeats({ seats: LISTED, dryRun }));
 
   it("takes each listed seat and no other: beside an owner outside the list, below owner, on a deleted wedding", async () => {
     const db = makeDb();
@@ -363,8 +368,7 @@ describe("replayRemoveSeats", () => {
     const result = await run(
       db,
       replayRemoveSeats({
-        seats: [{ weddingId: "w_pair", profileId: P }],
-        untilMs: UNTIL_MS,
+        seats: [{ weddingId: "w_pair", profileId: P, beforeMs: UNTIL_MS }],
         dryRun: false,
       }),
     );
@@ -481,7 +485,7 @@ const cleanUp = (
   scope: "account" | "all_but_payout" | "host",
   dryRun = false,
   profileIds: ReadonlyArray<string> = PROFILES,
-) => run(db, replayCleanUp({ accountId: ACCOUNT, profileIds, scope, untilMs: UNTIL_MS, dryRun }));
+) => run(db, replayCleanUp({ accountId: ACCOUNT, profileIds, scope, ...RESTORE_END, dryRun }));
 
 function writtenBy(db: TestDb, w: string, profile: string, at: Date, day: string): void {
   const s = Math.floor(at.getTime() / 1000);
@@ -738,9 +742,19 @@ describe("replayEndSessions", () => {
     await run(db, organiserSessionService.revokeAllForProfile(P3));
     const before = snapshot(db);
 
-    expect(await run(db, replayEndSessions({ profileIds: PROFILES, dryRun: true }))).toBe(3);
+    expect(
+      await run(
+        db,
+        replayEndSessions({ profileIds: PROFILES, beforeMs: REVOKED_BEFORE_MS, dryRun: true }),
+      ),
+    ).toBe(3);
     expect(snapshot(db)).toBe(before);
-    expect(await run(db, replayEndSessions({ profileIds: PROFILES, dryRun: false }))).toBe(3);
+    expect(
+      await run(
+        db,
+        replayEndSessions({ profileIds: PROFILES, beforeMs: REVOKED_BEFORE_MS, dryRun: false }),
+      ),
+    ).toBe(3);
     expect(
       db
         .select({ p: organiserSessions.osnProfileId })
@@ -748,7 +762,12 @@ describe("replayEndSessions", () => {
         .all()
         .map((row) => row.p),
     ).toEqual([B]);
-    expect(await run(db, replayEndSessions({ profileIds: PROFILES, dryRun: false }))).toBe(0);
+    expect(
+      await run(
+        db,
+        replayEndSessions({ profileIds: PROFILES, beforeMs: REVOKED_BEFORE_MS, dryRun: false }),
+      ),
+    ).toBe(0);
   });
 });
 
@@ -763,13 +782,16 @@ describe("replayClearDeleters", () => {
     const before = snapshot(db);
 
     expect(
-      await run(db, replayClearDeleters({ profileIds: PROFILES, untilMs: UNTIL_MS, dryRun: true })),
+      await run(
+        db,
+        replayClearDeleters({ profileIds: PROFILES, beforeMs: UNTIL_MS, dryRun: true }),
+      ),
     ).toBe(1);
     expect(snapshot(db)).toBe(before);
     expect(
       await run(
         db,
-        replayClearDeleters({ profileIds: PROFILES, untilMs: UNTIL_MS, dryRun: false }),
+        replayClearDeleters({ profileIds: PROFILES, beforeMs: UNTIL_MS, dryRun: false }),
       ),
     ).toBe(1);
     expect(deletion(db, "w_del")).toEqual({ deletedAt: AT, deletedBy: null });
@@ -778,7 +800,7 @@ describe("replayClearDeleters", () => {
     expect(
       await run(
         db,
-        replayClearDeleters({ profileIds: PROFILES, untilMs: UNTIL_MS, dryRun: false }),
+        replayClearDeleters({ profileIds: PROFILES, beforeMs: UNTIL_MS, dryRun: false }),
       ),
     ).toBe(0);
   });
@@ -792,7 +814,7 @@ describe("replayClearDeleters", () => {
     });
     wedding(db, "w_since", { deletedAt: UNTIL, deletedBy: P, createdAt: UNTIL });
     const clear = (dryRun: boolean) =>
-      run(db, replayClearDeleters({ profileIds: PROFILES, untilMs: UNTIL_MS, dryRun }));
+      run(db, replayClearDeleters({ profileIds: PROFILES, beforeMs: UNTIL_MS, dryRun }));
 
     expect(await clear(true)).toBe(1);
     expect(await clear(false)).toBe(1);
@@ -833,7 +855,7 @@ describe("replayRemoveGuestLinks", () => {
       replayRemoveGuestLinks({
         accountId: ACCOUNT,
         profileIds: PROFILES,
-        untilMs: UNTIL_MS,
+        beforeMs: UNTIL_MS,
         dryRun,
       }),
     );
@@ -871,11 +893,11 @@ describe("replayRemoveGuestLinks", () => {
     expect(await removeLinks(db, false)).toEqual({ removedLinks: 0, clearedReplies: 0 });
   });
 
-  it("deletes a link a deleted profile handed to one the record does not name, and keeps one made since the restore", async () => {
+  it("deletes a link of the account made by a profile the record does not name, and keeps one made since the restore", async () => {
     const db = makeDb();
-    seedNamed(db, "w_moved", P, ACCOUNT);
+    seedNamed(db, "w_unnamed", P, ACCOUNT);
     seedNamed(db, "w_since", P, ACCOUNT, UNTIL);
-    await run(db, organiserSessionService.revokeAllForProfile(P, undefined, undefined, "usr_new"));
+    db.run(sql.raw("UPDATE guest_account_links SET osn_profile_id = 'usr_new'"));
     const links = () =>
       db
         .select({ id: guestAccountLinks.id, profile: guestAccountLinks.osnProfileId })
@@ -883,8 +905,8 @@ describe("replayRemoveGuestLinks", () => {
         .all()
         .toSorted((a, b) => a.id.localeCompare(b.id));
     expect(links()).toEqual([
-      { id: "gal_w_moved", profile: "usr_new" },
       { id: "gal_w_since", profile: "usr_new" },
+      { id: "gal_w_unnamed", profile: "usr_new" },
     ]);
 
     expect(await removeLinks(db, true)).toEqual({ removedLinks: 1, clearedReplies: 1 });
@@ -916,39 +938,38 @@ const replayCalls = (dryRun: boolean) => ({
   }),
   removeSeats: replayRemoveSeats({
     seats: [
-      { weddingId: "w_sole", profileId: P },
-      { weddingId: "w_theirs", profileId: P2 },
+      { weddingId: "w_sole", profileId: P, beforeMs: UNTIL_MS },
+      { weddingId: "w_theirs", profileId: P2, beforeMs: UNTIL_MS },
     ],
-    untilMs: UNTIL_MS,
     dryRun,
   }),
   cleanUpAccount: replayCleanUp({
     accountId: ACCOUNT,
     profileIds: PROFILES,
     scope: "account",
-    untilMs: UNTIL_MS,
+    ...RESTORE_END,
     dryRun,
   }),
   cleanUpAllButPayout: replayCleanUp({
     accountId: ACCOUNT,
     profileIds: PROFILES,
     scope: "all_but_payout",
-    untilMs: UNTIL_MS,
+    ...RESTORE_END,
     dryRun,
   }),
   cleanUpHost: replayCleanUp({
     accountId: ACCOUNT,
     profileIds: PROFILES,
     scope: "host",
-    untilMs: UNTIL_MS,
+    ...RESTORE_END,
     dryRun,
   }),
-  endSessions: replayEndSessions({ profileIds: PROFILES, dryRun }),
-  clearDeleters: replayClearDeleters({ profileIds: PROFILES, untilMs: UNTIL_MS, dryRun }),
+  endSessions: replayEndSessions({ profileIds: PROFILES, beforeMs: REVOKED_BEFORE_MS, dryRun }),
+  clearDeleters: replayClearDeleters({ profileIds: PROFILES, beforeMs: UNTIL_MS, dryRun }),
   removeGuestLinks: replayRemoveGuestLinks({
     accountId: ACCOUNT,
     profileIds: PROFILES,
-    untilMs: UNTIL_MS,
+    beforeMs: UNTIL_MS,
     dryRun,
   }),
 });
@@ -972,19 +993,16 @@ describe("a stop on a restored guest link", () => {
     seedNamed(db, id, B, account);
     db.run(sql`DELETE FROM email_suppressions WHERE wedding_id = ${id}`);
     db.run(
-      sql`UPDATE guests SET email = ${`${id}@example.com`}, email_hash = ${`hash_${id}`}, email_source = 'guest', email_consent_at = ${NOW_S}, email_consent_version = 'v1', email_attested_by_osn_profile_id = NULL WHERE id = ${`gst_${id}`}`,
+      sql`UPDATE guest_account_links SET osn_profile_id = 'usr_any', account_email = NULL, mail_stopped_at = ${STOPPED_S}, linked_at = ${linkedS} WHERE id = ${`gal_${id}`}`,
     );
-    db.run(
-      sql`UPDATE guest_account_links SET osn_profile_id = 'usr_any', mail_stopped_at = ${STOPPED_S}, linked_at = ${linkedS} WHERE id = ${`gal_${id}`}`,
-    );
+    for (const guest of [`gst_${id}`, null]) {
+      db.run(
+        sql`INSERT INTO email_suppressions (id, wedding_id, email_hash, guest_id, reason, created_at) VALUES (${`sup_${id}_${guest}`}, ${id}, ${`hash_${guest}`}, ${guest}, 'unsubscribed', ${STOPPED_S})`,
+      );
+    }
   }
 
-  const stopsOf = (db: TestDb) =>
-    db.all<{ guest: string; hash: string; reason: string; at: number }>(
-      sql`SELECT guest_id AS guest, email_hash AS hash, reason, created_at AS at FROM email_suppressions ORDER BY guest_id`,
-    );
-  const confirmAfter = (db: TestDb, id: string) =>
-    valueOf(db, "guests", "email_confirm_after", `id = 'gst_${id}'`);
+  const stopsOf = (db: TestDb) => db.all(sql`SELECT * FROM email_suppressions ORDER BY id`);
 
   const removals: Record<
     string,
@@ -994,7 +1012,7 @@ describe("a stop on a restored guest link", () => {
       replayRemoveGuestLinks({
         accountId: ACCOUNT,
         profileIds: PROFILES,
-        untilMs: UNTIL_MS,
+        beforeMs: UNTIL_MS,
         dryRun,
       }),
     "the account clean-up": (dryRun: boolean) =>
@@ -1002,7 +1020,7 @@ describe("a stop on a restored guest link", () => {
         accountId: ACCOUNT,
         profileIds: PROFILES,
         scope: "account",
-        untilMs: UNTIL_MS,
+        ...RESTORE_END,
         dryRun,
       }),
     "the all_but_payout clean-up": (dryRun: boolean) =>
@@ -1010,34 +1028,26 @@ describe("a stop on a restored guest link", () => {
         accountId: ACCOUNT,
         profileIds: PROFILES,
         scope: "all_but_payout",
-        untilMs: UNTIL_MS,
+        ...RESTORE_END,
         dryRun,
       }),
   };
 
   for (const [name, removal] of Object.entries(removals)) {
-    it(`${name} carries it to the seat, and leaves another account's link and one made since the restore`, async () => {
+    it(`${name} deletes the link and keeps what it unsubscribed, and leaves another account's link and one made since the restore`, async () => {
       const db = makeDb();
       stoppedLink(db, "w_stopped", ACCOUNT);
       stoppedLink(db, "w_bystander", BYSTANDER_ACCOUNT);
       stoppedLink(db, "w_since", ACCOUNT, SINCE_S);
       const before = snapshot(db);
+      const stops = stopsOf(db);
+      expect(stops).toHaveLength(6);
 
       const dry = await run(db, removal(true));
       expect(snapshot(db)).toBe(before);
       expect(await run(db, removal(false))).toEqual(dry);
 
-      expect(stopsOf(db)).toEqual([
-        {
-          guest: "gst_w_stopped",
-          hash: "hash_w_stopped",
-          reason: "account_stopped",
-          at: STOPPED_S,
-        },
-      ]);
-      expect(Number(confirmAfter(db, "w_stopped"))).toBeGreaterThan(0);
-      expect(confirmAfter(db, "w_bystander")).toBeNull();
-      expect(confirmAfter(db, "w_since")).toBeNull();
+      expect(stopsOf(db)).toEqual(stops);
       expect(
         db
           .select({ id: guestAccountLinks.id })
@@ -1048,62 +1058,6 @@ describe("a stop on a restored guest link", () => {
       ).toEqual(["gal_w_bystander", "gal_w_since"]);
     });
   }
-
-  for (const [name, removal] of Object.entries(removals)) {
-    it(`${name} does not suppress an address a guest gave since the restore unless the stop is later, and has every stopped seat confirm afresh`, async () => {
-      const db = makeDb();
-      for (const id of ["w_given", "w_given_then_stopped", "w_organiser", "w_given_before"]) {
-        stoppedLink(db, id, ACCOUNT);
-      }
-      db.run(
-        sql`UPDATE guests SET email_consent_at = ${SINCE_S} WHERE id IN ('gst_w_given', 'gst_w_given_then_stopped')`,
-      );
-      db.run(
-        sql`UPDATE guest_account_links SET mail_stopped_at = ${SINCE_S} WHERE id = 'gal_w_given_then_stopped'`,
-      );
-      db.run(
-        sql`UPDATE guests SET email_source = 'organiser_attested', email_consent_at = NULL, email_consent_version = NULL, email_attested_by_osn_profile_id = ${B} WHERE id = 'gst_w_organiser'`,
-      );
-      db.run(
-        sql`UPDATE guests SET email_consent_at = ${SINCE_S - 1} WHERE id = 'gst_w_given_before'`,
-      );
-
-      await run(db, removal(false));
-
-      expect(stopsOf(db).map((row) => row.guest)).toEqual([
-        "gst_w_given_before",
-        "gst_w_given_then_stopped",
-        "gst_w_organiser",
-      ]);
-      for (const id of ["w_given", "w_given_then_stopped", "w_organiser", "w_given_before"]) {
-        expect({ id, after: Number(confirmAfter(db, id)) }).toEqual({
-          id,
-          after: expect.any(Number),
-        });
-        expect(Number(confirmAfter(db, id))).toBeGreaterThan(0);
-      }
-      expect(db.select({ id: guestAccountLinks.id }).from(guestAccountLinks).all()).toEqual([]);
-    });
-  }
-
-  it("the host clean-up keeps the link and carries nothing", async () => {
-    const db = makeDb();
-    stoppedLink(db, "w_stopped", ACCOUNT);
-
-    await run(
-      db,
-      replayCleanUp({
-        accountId: ACCOUNT,
-        profileIds: PROFILES,
-        scope: "host",
-        untilMs: UNTIL_MS,
-        dryRun: false,
-      }),
-    );
-
-    expect(stopsOf(db)).toEqual([]);
-    expect(confirmAfter(db, "w_stopped")).toBeNull();
-  });
 
   it("the clean-up deletes every budget row of the account's from before the restore's day, the confirmation asks included", async () => {
     const db = makeDb();
@@ -1124,7 +1078,7 @@ describe("a stop on a restored guest link", () => {
         accountId: ACCOUNT,
         profileIds: PROFILES,
         scope: "host",
-        untilMs: UNTIL_MS,
+        ...RESTORE_END,
         dryRun: false,
       }),
     );
@@ -1187,9 +1141,9 @@ describe("REPLAY_ERASURE_COST", () => {
           dryRun,
         }),
         noDeletes: replayDeleteWeddings({ deletes: [], dryRun }),
-        removeSeats: replayRemoveSeats({ seats: [], untilMs: UNTIL_MS, dryRun }),
-        endSessions: replayEndSessions({ profileIds: [], dryRun }),
-        clearDeleters: replayClearDeleters({ profileIds: [], untilMs: UNTIL_MS, dryRun }),
+        removeSeats: replayRemoveSeats({ seats: [], dryRun }),
+        endSessions: replayEndSessions({ profileIds: [], beforeMs: REVOKED_BEFORE_MS, dryRun }),
+        clearDeleters: replayClearDeleters({ profileIds: [], beforeMs: UNTIL_MS, dryRun }),
       };
       const sent: Record<string, number> = {};
       for (const [name, effect] of Object.entries(empty)) sent[name] = await statementsOf(effect);
@@ -1245,7 +1199,7 @@ describe("REPLAY_ERASURE_COST", () => {
           accountId: ACCOUNT,
           profileIds: PROFILES,
           scope,
-          untilMs: UNTIL_MS,
+          ...RESTORE_END,
           dryRun: false,
         }),
       );

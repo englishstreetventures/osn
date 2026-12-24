@@ -1,11 +1,148 @@
 import type { JSX } from "@solidjs/web";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
-import { createEffect, createSignal, flush } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createEffect, createSignal, flush, onSettled } from "solid-js";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
 import { isModule, isSubOf, type Module } from "../../src/lib/dashboard-route";
+import {
+  __resetEventsCache,
+  ensureEventsLoaded,
+  invalidateEvents,
+  setCachedEvents,
+} from "../../src/lib/events-store";
+import { MODULE_NAV } from "../../src/lib/module-nav";
+import { __resetRsvpsCache, ensureRsvpsLoaded } from "../../src/lib/rsvps-store";
+import {
+  __resetSettingsCache,
+  ensureSettingsLoaded,
+  invalidateSettings,
+  setFreshSettings,
+  type WeddingSettings,
+} from "../../src/lib/settings-store";
+import { __resetTasksCache, setCachedTasks, type TaskRow } from "../../src/lib/tasks-store";
 import type { Tier } from "../../src/lib/tiers";
+import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
 import type { WeddingRole } from "../../src/lib/wedding-roles";
+
+const soon = () => {
+  const d = new Date();
+  d.setDate(d.getDate() + 3);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+const TASK: Omit<TaskRow, "dueAt"> = {
+  id: "tsk_1",
+  weddingId: "wed_1",
+  title: "Book the florist",
+  notes: null,
+  timeframeBucket: "3m",
+  status: "open",
+  sortOrder: 0,
+  createdAt: 0,
+  completedAt: null,
+  assigneeHostIds: [],
+};
+
+const VENDOR: VendorRow = {
+  id: "ven_1",
+  weddingId: "wed_1",
+  directoryVendorId: null,
+  name: "Petal & Stem",
+  category: "florist",
+  status: "quoted",
+  contactName: null,
+  email: null,
+  phone: null,
+  notes: null,
+  quotedMinor: null,
+  sortOrder: 0,
+  createdAt: 0,
+  updatedAt: 0,
+};
+
+const REPLY_EVENT = {
+  id: "evt_1",
+  name: "Ceremony",
+  invited: 4,
+  attending: 1,
+  declined: 0,
+  maybe: 0,
+  responded: 1,
+  noResponse: 3,
+  guests: [],
+  unresponded: [],
+};
+
+const startsIn = (days: number, name = "Ceremony") => {
+  const start = new Date();
+  start.setDate(start.getDate() + days);
+  start.setHours(15, 0, 0, 0);
+  return { id: `evt_${name}`, name, startAt: start.toISOString() } as never;
+};
+
+const SETTINGS: WeddingSettings = {
+  id: "wed_1",
+  slug: "r-and-v",
+  displayName: "R & V",
+  weddingMonth: "2099-06",
+  weddingDate: "2099-06-01",
+  guestCountEstimate: null,
+  currency: "AUD",
+  budgetTotalMinor: null,
+  rsvpDeadline: null,
+  rsvpDeadlineTimezone: null,
+};
+
+const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
+const auth = vi.hoisted(() => ({ redirect: vi.fn(), expired: new Error("session expired") }));
+vi.mock("../../src/lib/api", async () => {
+  const actual = await vi.importActual<typeof import("../../src/lib/api")>("../../src/lib/api");
+  return {
+    ...actual,
+    redirectToLogin: auth.redirect,
+    isAuthExpired: (err: unknown) => err === auth.expired,
+  };
+});
+vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
+
+const json = (body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+
+let pageRead: ((weddingId: string) => Promise<unknown>) | undefined;
+function PageRead(props: { weddingId: string }) {
+  onSettled(() => {
+    pageRead?.(props.weddingId).catch(() => {});
+  });
+  return null;
+}
+const readFails = () => Promise.reject(new Error("down"));
+
+beforeEach(() => {
+  pageRead = undefined;
+  auth.redirect.mockReset();
+  __resetEventsCache();
+  __resetRsvpsCache();
+  __resetSettingsCache();
+  __resetTasksCache();
+  __resetVendorsCache();
+  authFetch.mockReset();
+  authFetch.mockImplementation(async (input: unknown) => {
+    const path = String(input).split("?")[0]!;
+    if (path.endsWith("/tasks")) return json({ tasks: [{ ...TASK, dueAt: soon() }] });
+    if (path.endsWith("/vendors")) return json({ vendors: [VENDOR] });
+    if (path.endsWith("/rsvps")) return json({ events: [REPLY_EVENT] });
+    if (path.endsWith("/settings")) return json({ wedding: SETTINGS });
+    if (path.endsWith("/events")) return json([startsIn(12)]);
+    return json({});
+  });
+});
+
+const readsOf = (path: string) =>
+  authFetch.mock.calls.filter(([url]) => String(url).split("?")[0]!.endsWith(path)).length;
 
 vi.mock("../../src/components/LockedExport", () => ({
   default: (p: { weddingSlug: string; spec: { path: string } }) => (
@@ -29,10 +166,20 @@ vi.mock("../../src/components/EventTable", () => ({
   default: (p: { weddingId: string }) => <div data-testid="events">{p.weddingId}</div>,
 }));
 vi.mock("../../src/components/EventsEditor", () => ({
-  default: (p: { weddingId: string }) => <div data-testid="events-editor">{p.weddingId}</div>,
+  default: (p: { weddingId: string }) => (
+    <div data-testid="events-editor">
+      {p.weddingId}
+      <PageRead weddingId={p.weddingId} />
+    </div>
+  ),
 }));
 vi.mock("../../src/components/GuestsEditor", () => ({
-  default: (p: { weddingId: string }) => <div data-testid="guests-editor">{p.weddingId}</div>,
+  default: (p: { weddingId: string }) => (
+    <div data-testid="guests-editor">
+      {p.weddingId}
+      <PageRead weddingId={p.weddingId} />
+    </div>
+  ),
 }));
 vi.mock("../../src/components/GuestTable", () => ({
   default: (p: {
@@ -74,6 +221,7 @@ vi.mock("../../src/components/RsvpView", () => ({
     >
       {p.weddingId}
       <button onClick={() => p.onEvent?.("evt_9")}>rsvp-pick-event</button>
+      <PageRead weddingId={p.weddingId} />
     </div>
   ),
 }));
@@ -171,6 +319,7 @@ vi.mock("../../src/components/SettingsPanel", () => ({
     >
       {p.weddingId}
       <button onClick={() => p.exportPage?.onOpen()}>settings-open-export</button>
+      <PageRead weddingId={p.weddingId} />
     </div>
   ),
 }));
@@ -193,7 +342,11 @@ vi.mock("../../src/components/WeddingExport", () => ({
   ),
 }));
 vi.mock("../../src/components/VendorsView", () => ({
-  default: (p: { weddingId: string }) => <div data-testid="vendors">{p.weddingId}</div>,
+  default: (p: { weddingId: string; currency: string | null }) => (
+    <div data-testid="vendors" data-currency={p.currency ?? "unknown"}>
+      {p.weddingId}
+    </div>
+  ),
 }));
 vi.mock("../../src/components/RegistryView", () => ({
   default: (p: { weddingId: string; view: string; weddingSlug: string }) => (
@@ -234,7 +387,11 @@ vi.mock("../../src/components/RunSheetView", () => ({
   ),
 }));
 vi.mock("../../src/components/BudgetView", () => ({
-  default: (p: { weddingId: string }) => <div data-testid="budget">{p.weddingId}</div>,
+  default: (p: { weddingId: string; vendorsOpen?: boolean }) => (
+    <div data-testid="budget" data-vendors-open={String(p.vendorsOpen)}>
+      {p.weddingId}
+    </div>
+  ),
 }));
 vi.mock("../../src/components/SeatingView", () => ({
   default: (p: {
@@ -242,19 +399,25 @@ vi.mock("../../src/components/SeatingView", () => ({
     weddingSlug: string;
     canEdit: boolean;
     canManage: boolean;
+    view?: "list" | "floor";
   }) => (
     <div
       data-testid="seating"
       data-slug={p.weddingSlug}
       data-can-edit={String(p.canEdit)}
       data-can-manage={String(p.canManage)}
+      data-view={p.view ?? "absent"}
     >
       {p.weddingId}
     </div>
   ),
 }));
 vi.mock("../../src/components/EnquiriesView", () => ({
-  default: (p: { weddingId: string }) => <div data-testid="enquiries-view">{p.weddingId}</div>,
+  default: (p: { weddingId: string; currency: string | null }) => (
+    <div data-testid="enquiries-view" data-currency={p.currency ?? "unknown"}>
+      {p.weddingId}
+    </div>
+  ),
 }));
 
 import ModuleShell, { PANEL_LOADER_KEYS } from "../../src/components/ModuleShell";
@@ -275,6 +438,7 @@ function renderShell(opts: {
 }) {
   const [module, setModule] = createSignal<Module>(opts.module ?? "overview");
   const [sub, setSub] = createSignal(opts.sub ?? "index");
+  const [tier, setTier] = createSignal<Tier>(opts.tier ?? "ivory");
   const onModule = vi.fn((m: Module, next?: string) => {
     if (opts.refuseModule) return;
     setModule(m);
@@ -306,7 +470,7 @@ function renderShell(opts: {
       sub={sub()}
       onModule={onModule}
       onSub={onSub}
-      tier={opts.tier ?? "ivory"}
+      tier={tier()}
       entitlements={opts.entitlements ?? []}
       guestCap={opts.guestCap ?? 100}
       onLeftWedding={opts.onLeftWedding}
@@ -326,11 +490,412 @@ function renderShell(opts: {
       setSub(s);
       flush();
     },
+    setTier: (t: Tier) => {
+      setTier(t);
+      flush();
+    },
   };
 }
 
 describe("ModuleShell", () => {
   afterEach(() => cleanup());
+
+  describe("the rail's counts", () => {
+    const named = (name: string) => within(rail()).queryByRole("button", { name });
+
+    it("reads each count once as the wedding opens, and never again on a module switch", async () => {
+      const { setModule } = renderShell({ tier: "crimson" });
+      await waitFor(() => expect(named("Guests, 1 of 4 replied")).toBeTruthy());
+      await waitFor(() => expect(named("Checklist, 1 task due within 14 days")).toBeTruthy());
+      await waitFor(() => expect(named("Vendors, 1 vendor to book")).toBeTruthy());
+      for (const module of ["events", "invite", "settings", "overview"] as const) setModule(module);
+      expect([readsOf("/rsvps"), readsOf("/tasks"), readsOf("/vendors")]).toEqual([1, 1, 1]);
+    });
+
+    it("follows a ticked task and a booked vendor without reading again", async () => {
+      renderShell({ tier: "crimson" });
+      await waitFor(() => expect(named("Vendors, 1 vendor to book")).toBeTruthy());
+      await waitFor(() => expect(named("Checklist, 1 task due within 14 days")).toBeTruthy());
+      setCachedTasks("wed_1", [{ ...TASK, dueAt: soon(), status: "done" }]);
+      setCachedVendors("wed_1", [{ ...VENDOR, status: "booked" }]);
+      flush();
+      expect(named("Checklist")).toBeTruthy();
+      expect(named("Vendors")).toBeTruthy();
+      expect([readsOf("/tasks"), readsOf("/vendors")]).toEqual([1, 1]);
+    });
+
+    it("leaves the replies to the RSVP page when the wedding opens there", async () => {
+      renderShell({ tier: "crimson", module: "guests", sub: "rsvps" });
+      await waitFor(() => expect(readsOf("/tasks")).toBe(1));
+      expect(readsOf("/rsvps")).toBe(0);
+    });
+
+    it("reads the replies when the wedding opens on another Guests page", async () => {
+      renderShell({ tier: "crimson", module: "guests", sub: "list" });
+      await waitFor(() => expect(named("Guests, 1 of 4 replied")).toBeTruthy());
+      expect(readsOf("/rsvps")).toBe(1);
+    });
+
+    it("reads a module's count once when the plan rises to include it, and not again", async () => {
+      const { setTier } = renderShell({ tier: "ivory" });
+      await waitFor(() => expect(named("Guests, 1 of 4 replied")).toBeTruthy());
+      expect([readsOf("/tasks"), readsOf("/vendors")]).toEqual([0, 0]);
+      setTier("crimson");
+      await waitFor(() => expect(named("Vendors, 1 vendor to book")).toBeTruthy());
+      await waitFor(() => expect(named("Checklist, 1 task due within 14 days")).toBeTruthy());
+      setTier("crimson");
+      expect([readsOf("/tasks"), readsOf("/vendors")]).toEqual([1, 1]);
+    });
+
+    const answering = (path: string, status: number) => {
+      const answer = authFetch.getMockImplementation()!;
+      authFetch.mockImplementation(async (input: unknown) =>
+        String(input).split("?")[0]!.endsWith(path)
+          ? new Response("{}", { status })
+          : answer(input),
+      );
+    };
+
+    for (const [path, row] of [
+      ["/rsvps", "Guests"],
+      ["/tasks", "Checklist"],
+      ["/vendors", "Vendors"],
+    ] as const) {
+      it(`sends a signed-out organiser to sign in from the shell's ${path} read, and counts nothing`, async () => {
+        answering(path, 401);
+        renderShell({ tier: "crimson" });
+        await waitFor(() => expect(auth.redirect).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(readsOf(path)).toBe(1));
+        expect(named(row)).toBeTruthy();
+      });
+
+      it(`shows no ${row} count when the shell's ${path} read fails, and stays signed in`, async () => {
+        answering(path, 500);
+        renderShell({ tier: "crimson" });
+        await waitFor(() => expect(readsOf(path)).toBe(1));
+        await Promise.all(authFetch.mock.results.map((result) => result.value));
+        await new Promise<void>((resolve) => queueMicrotask(resolve));
+        flush();
+        expect(named(row)).toBeTruthy();
+        expect(auth.redirect).not.toHaveBeenCalled();
+      });
+    }
+
+    it("sends the organiser to sign in when the session expires under a read", async () => {
+      const answer = authFetch.getMockImplementation()!;
+      authFetch.mockImplementation(async (input: unknown) => {
+        if (String(input).endsWith("/rsvps")) throw auth.expired;
+        return answer(input);
+      });
+      renderShell({ tier: "ivory" });
+      await waitFor(() => expect(auth.redirect).toHaveBeenCalledTimes(1));
+      expect(named("Guests")).toBeTruthy();
+    });
+
+    it("reads nothing for a module the plan locks", async () => {
+      renderShell({ tier: "ivory" });
+      await waitFor(() => expect(named("Guests, 1 of 4 replied")).toBeTruthy());
+      expect([readsOf("/tasks"), readsOf("/vendors")]).toEqual([0, 0]);
+    });
+  });
+
+  describe("the rail's wedding card", () => {
+    const card = () =>
+      within(rail()).queryByRole("group", { name: "Countdown and replies" })?.textContent;
+    const setMonth = () => within(rail()).queryByRole("link", { name: "Set a month" });
+    const noEvents = () => answer("/events", () => json([]));
+    const UNDECIDED = { ...SETTINGS, weddingMonth: null, weddingDate: null };
+    const answer = (path: string, respond: () => Response | Promise<Response>) => {
+      const rest = authFetch.getMockImplementation()!;
+      authFetch.mockImplementation(async (input: unknown) =>
+        String(input).split("?")[0]!.endsWith(path) ? respond() : rest(input),
+      );
+    };
+    const held = () => {
+      let release!: (res: Response) => void;
+      const answered = new Promise<Response>((resolve) => {
+        release = resolve;
+      });
+      return { answered, release };
+    };
+    const settle = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      flush();
+    };
+
+    it("reads the settings and the events once on a deep link to a module, and never on a move after it", async () => {
+      const { setModule } = renderShell({ module: "events", sub: "list" });
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      expect(card()).toContain("Ceremony");
+      expect(card()).toContain("1 of 4 replied");
+      for (const module of ["guests", "invite", "overview", "events"] as const) {
+        setModule(module);
+        await settle();
+      }
+      expect([readsOf("/settings"), readsOf("/rsvps"), readsOf("/events")]).toEqual([1, 1, 1]);
+      expect(card()).toContain("12 days to go");
+    });
+
+    it("sends nothing on a move once the settings are a minute old", async () => {
+      const { setModule } = renderShell({ module: "events", sub: "list" });
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * 60_000);
+      setModule("invite");
+      await settle();
+      clock.mockRestore();
+      expect([readsOf("/settings"), readsOf("/events")]).toEqual([1, 1]);
+    });
+
+    it("moves to the next event when the day turns, with no new read", async () => {
+      vi.useFakeTimers({
+        now: new Date(2026, 9, 14, 23, 59),
+        toFake: ["Date", "Temporal", "setTimeout", "clearTimeout"],
+        shouldAdvanceTime: true,
+      });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const events = [startsIn(0, "Mehndi"), startsIn(5)];
+      answer("/events", () => json(events));
+      renderShell({ module: "events", sub: "list" });
+      await waitFor(() => expect(card()).toContain("Today"));
+      expect(card()).toContain("Mehndi");
+      vi.advanceTimersByTime(66_000);
+      flush();
+      expect(card()).toContain("4 days to go");
+      expect(card()).toContain("Ceremony");
+      expect(card()).not.toMatch(/Today|Mehndi/);
+      expect(readsOf("/events")).toBe(1);
+    });
+
+    it("keeps the replies when a later settings read fails, with no month made up", async () => {
+      noEvents();
+      renderShell({ module: "events", sub: "list" });
+      await waitFor(() => expect(card()).toContain("June 2099"));
+      invalidateSettings("wed_1");
+      await expect(
+        ensureSettingsLoaded("wed_1", () => Promise.reject(new Error("down"))),
+      ).rejects.toThrow("down");
+      flush();
+      expect(card()).toBe("1 of 4 replied");
+    });
+
+    it("shows the countdown once a refresh finds the replies cannot be read, on the RSVP page", async () => {
+      answer("/rsvps", () => new Response("{}", { status: 500 }));
+      renderShell({ module: "guests", sub: "rsvps" });
+      await waitFor(() => expect(readsOf("/settings")).toBe(1));
+      await settle();
+      expect(card()).toBeUndefined();
+      document.dispatchEvent(new Event("visibilitychange"));
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      expect(card()).not.toContain("replied");
+    });
+
+    it("shows the countdown alone when the RSVP page's own read fails, and reads the replies on a move off it", async () => {
+      pageRead = (id) => ensureRsvpsLoaded(id, readFails);
+      const { setModule } = renderShell({ module: "guests", sub: "rsvps" });
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      expect(card()).not.toContain("replied");
+      expect(readsOf("/rsvps")).toBe(0);
+      setModule("events");
+      await waitFor(() => expect(card()).toContain("1 of 4 replied"));
+      expect(card()).toContain("12 days to go");
+      setModule("checklist");
+      await settle();
+      expect(readsOf("/rsvps")).toBe(1);
+      expect(readsOf("/settings")).toBe(1);
+    });
+
+    it("still counts to the event when the Profile page's own settings read fails", async () => {
+      pageRead = (id) => ensureSettingsLoaded(id, readFails);
+      renderShell({ module: "settings", sub: "wedding" });
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      expect(card()).toContain("1 of 4 replied");
+      expect(readsOf("/settings")).toBe(0);
+      expect(auth.redirect).not.toHaveBeenCalled();
+    });
+
+    it.each(["events", "guests"] as const)(
+      "shows the month and the replies when the %s editor's own events read fails",
+      async (module) => {
+        pageRead = (id) => ensureEventsLoaded(id, readFails);
+        renderShell({ module, sub: "edit" });
+        await waitFor(() => expect(card()).toBe("June 20991 of 4 replied"));
+        expect(readsOf("/events")).toBe(0);
+        expect(auth.redirect).not.toHaveBeenCalled();
+      },
+    );
+
+    it("leaves the settings to the Profile page when the wedding opens there", async () => {
+      const { setSub } = renderShell({ module: "settings", sub: "wedding" });
+      await settle();
+      expect(readsOf("/settings")).toBe(0);
+      expect(card()).toBeUndefined();
+      setSub("hosts");
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      expect(readsOf("/settings")).toBe(1);
+    });
+
+    it("takes the month the Profile page read or saved, with no read of its own", async () => {
+      noEvents();
+      const { setSub } = renderShell({ module: "settings", sub: "wedding" });
+      await settle();
+      setFreshSettings("wed_1", { ...SETTINGS, weddingMonth: "2099-09" });
+      flush();
+      expect(card()).toContain("September 2099");
+      setFreshSettings("wed_1", UNDECIDED);
+      flush();
+      expect(setMonth()).toBeTruthy();
+      setSub("hosts");
+      await settle();
+      expect(readsOf("/settings")).toBe(0);
+    });
+
+    it.each([
+      ["/rsvps", { events: [REPLY_EVENT] }],
+      ["/settings", { wedding: SETTINGS }],
+      ["/events", [startsIn(12)]],
+    ])("draws nothing until %s has answered too, so nothing in it shifts", async (path, body) => {
+      const last = held();
+      answer(path, () => last.answered);
+      renderShell({ module: "events", sub: "list" });
+      await waitFor(() => expect(readsOf(path)).toBe(1));
+      await settle();
+      expect(card()).toBeUndefined();
+      expect(rail().textContent).not.toMatch(/Set a month|No month yet|June 2099/);
+      last.release(json(body));
+      await waitFor(() => expect(card()).toContain("1 of 4 replied"));
+      expect(card()).toContain("12 days to go");
+    });
+
+    it("shows the replies alone when the settings read fails and no event is coming, and tries again on the next move", async () => {
+      noEvents();
+      let status = 500;
+      answer("/settings", () =>
+        status === 200 ? json({ wedding: SETTINGS }) : new Response("{}", { status }),
+      );
+      const { setModule } = renderShell({ module: "events", sub: "list" });
+      await waitFor(() => expect(card()).toContain("1 of 4 replied"));
+      expect(card()).toBe("1 of 4 replied");
+      expect(auth.redirect).not.toHaveBeenCalled();
+      status = 200;
+      setModule("invite");
+      await waitFor(() => expect(card()).toContain("June 2099"));
+      expect(readsOf("/settings")).toBe(2);
+    });
+
+    it("still counts to the event when the settings read fails", async () => {
+      answer("/settings", () => new Response("{}", { status: 500 }));
+      renderShell({ module: "events", sub: "list" });
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      expect(card()).toContain("Ceremony");
+    });
+
+    it("shows the month and no number when the events read fails, and tries again on the next move", async () => {
+      let failing = true;
+      answer("/events", () =>
+        failing ? new Response("{}", { status: 500 }) : json([startsIn(12)]),
+      );
+      const { setModule } = renderShell({ module: "events", sub: "list" });
+      await waitFor(() => expect(card()).toBe("June 20991 of 4 replied"));
+      expect(auth.redirect).not.toHaveBeenCalled();
+      failing = false;
+      setModule("invite");
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      setModule("checklist");
+      await settle();
+      expect(readsOf("/events")).toBe(2);
+    });
+
+    it("follows the events another page reads or changes, and reads none for rows left stale", async () => {
+      const { setModule } = renderShell({ module: "events", sub: "list" });
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      invalidateEvents("wed_1");
+      setModule("invite");
+      await settle();
+      expect(card()).toContain("12 days to go");
+      setCachedEvents("wed_1", [startsIn(12), startsIn(5, "Mehndi")]);
+      flush();
+      expect(card()).toContain("5 days to go");
+      expect(card()).toContain("Mehndi");
+      setCachedEvents("wed_1", [startsIn(-3)]);
+      flush();
+      expect(card()).toContain("June 2099");
+      expect(card()).not.toMatch(/to go|ago/);
+      expect(readsOf("/events")).toBe(1);
+    });
+
+    it.each(["events", "guests"] as const)(
+      "asks for no events on the %s editor, and reads them on a move off it",
+      async (module) => {
+        const { setSub } = renderShell({ module, sub: "edit" });
+        await waitFor(() => expect(readsOf("/settings")).toBe(1));
+        await settle();
+        expect(readsOf("/events")).toBe(0);
+        expect(card()).toBeUndefined();
+        setSub("list");
+        await waitFor(() => expect(card()).toContain("12 days to go"));
+        expect(readsOf("/events")).toBe(1);
+      },
+    );
+
+    it("shows the countdown alone when the replies read fails", async () => {
+      answer("/rsvps", () => new Response("{}", { status: 500 }));
+      renderShell({ module: "events", sub: "list" });
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      expect(card()).not.toContain("replied");
+    });
+
+    it.each(["/settings", "/events"])(
+      "sends a signed-out organiser to sign in from the %s read",
+      async (path) => {
+        answer(path, () => new Response("{}", { status: 401 }));
+        renderShell({ module: "events", sub: "list" });
+        await waitFor(() => expect(auth.redirect).toHaveBeenCalled());
+      },
+    );
+
+    it.each(["/settings", "/events"])(
+      "sends the organiser to sign in when the session expires under the %s read",
+      async (path) => {
+        answer(path, () => {
+          throw auth.expired;
+        });
+        renderShell({ module: "events", sub: "list" });
+        await waitFor(() => expect(auth.redirect).toHaveBeenCalledTimes(1));
+      },
+    );
+
+    it("links an owner with no month to Settings, Profile", async () => {
+      noEvents();
+      answer("/settings", () => json({ wedding: UNDECIDED }));
+      const { onModule } = renderShell({ module: "events", sub: "list" });
+      await waitFor(() => expect(setMonth()).toBeTruthy());
+      expect(setMonth()!.getAttribute("href")).toBe("#/w/wed_1/settings");
+      fireEvent.click(setMonth()!);
+      expect(onModule.mock.calls).toEqual([["settings", "wedding"]]);
+    });
+
+    it("tells a co-host there is no month, and offers no link", async () => {
+      noEvents();
+      answer("/settings", () => json({ wedding: UNDECIDED }));
+      renderShell({ module: "events", sub: "list", canManage: false, canEdit: true });
+      await waitFor(() => expect(card()).toContain("No month yet"));
+      expect(setMonth()).toBeNull();
+    });
+
+    it("shows on every module but the Overview", async () => {
+      const { setModule } = renderShell({ tier: "crimson", module: "events", sub: "list" });
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      const without = MODULE_NAV.map(({ id }) => id).filter((id) => {
+        setModule(id);
+        return !card()?.includes("12 days to go");
+      });
+      expect(without).toEqual(["overview"]);
+      setModule("overview");
+      expect(card()).toBeUndefined();
+    });
+  });
 
   const rail = () => screen.getByRole("navigation", { name: /Wedding modules/i });
 
@@ -687,6 +1252,91 @@ describe("ModuleShell", () => {
     });
   });
 
+  describe("the currency vendor quotes are read in", () => {
+    const UNAVAILABLE = /Couldn't load your wedding's currency/;
+    const answerSettings = (respond: () => Response) => {
+      const rest = authFetch.getMockImplementation()!;
+      authFetch.mockImplementation(async (input: unknown) =>
+        String(input).endsWith("/settings") ? respond() : rest(input),
+      );
+    };
+    const inCurrency = (currency: string) => json({ wedding: { ...SETTINGS, currency } });
+    const down = () => new Response("{}", { status: 500 });
+    const settle = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      flush();
+    };
+    const currencyOf = (view: string) => screen.queryByTestId(view)?.dataset.currency;
+
+    beforeEach(() => {
+      setCachedBudget("wed_1", {
+        items: [],
+        payments: [],
+        budgetTotalMinor: null,
+        currency: "USD",
+      });
+    });
+    afterEach(() => {
+      __resetBudgetCache();
+      vi.restoreAllMocks();
+    });
+
+    it.each([
+      { sub: "index", view: "vendors" },
+      { sub: "enquiries", view: "enquiries-view" },
+    ])("comes from the settings, never the budget, on $view", async ({ sub, view }) => {
+      answerSettings(() => inCurrency("JPY"));
+      renderShell({ module: "vendors", sub, tier: "crimson" });
+      await waitFor(() => expect(currencyOf(view)).toBe("JPY"));
+      expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+    });
+
+    it("stays unknown and says so when the settings cannot be read, until a later view reads them", async () => {
+      let respond = down;
+      answerSettings(() => respond());
+      const { setSub } = renderShell({ module: "vendors", sub: "index", tier: "crimson" });
+      expect(await screen.findByText(UNAVAILABLE)).toBeTruthy();
+      expect(currencyOf("vendors")).toBe("unknown");
+
+      setSub("browse");
+      expect(await screen.findByTestId("directory-browse")).toBeTruthy();
+      expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+      await settle();
+
+      respond = () => inCurrency("KWD");
+      setSub("enquiries");
+      await waitFor(() => expect(currencyOf("enquiries-view")).toBe("KWD"));
+      expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+    });
+
+    it("is read again on a vendors view once it is a minute old, and a failed read keeps it", async () => {
+      let respond = () => inCurrency("AUD");
+      answerSettings(() => respond());
+      const { setSub } = renderShell({ module: "vendors", sub: "index", tier: "crimson" });
+      await waitFor(() => expect(currencyOf("vendors")).toBe("AUD"));
+      setSub("enquiries");
+      await waitFor(() => expect(currencyOf("enquiries-view")).toBe("AUD"));
+      expect(readsOf("/settings")).toBe(1);
+
+      const start = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(start + 2 * 60_000);
+      setSub("browse");
+      expect(await screen.findByTestId("directory-browse")).toBeTruthy();
+      expect(readsOf("/settings")).toBe(1);
+      respond = down;
+      setSub("index");
+      await waitFor(() => expect(readsOf("/settings")).toBe(2));
+      await settle();
+      expect(currencyOf("vendors")).toBe("AUD");
+      expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+
+      respond = () => inCurrency("JPY");
+      clock.mockReturnValue(start + 3 * 60_000);
+      setSub("enquiries");
+      await waitFor(() => expect(currencyOf("enquiries-view")).toBe("JPY"));
+    });
+  });
+
   describe("tier gating — vendors module (Crimson)", () => {
     it("renders Overview instead on Ivory", () => {
       renderShell({ module: "vendors", sub: "index", tier: "ivory" });
@@ -711,6 +1361,15 @@ describe("ModuleShell", () => {
       renderShell({ module: "vendors", sub: "index", tier: "gold" });
       expect(screen.getByTestId("overview")).toBeTruthy();
       expect(screen.queryByTestId("vendors")).toBeNull();
+    });
+
+    it.each([
+      ["gold", "false"],
+      ["crimson", "true"],
+    ] as const)("on %s the Budget is told that Vendors is open: %s", async (tier, open) => {
+      renderShell({ module: "budget", tier });
+      const budget = await screen.findByTestId("budget");
+      expect(budget.dataset["vendorsOpen"]).toBe(open);
     });
 
     it("headlines the coerced module as Overview rather than as Vendors", () => {
@@ -738,7 +1397,7 @@ describe("ModuleShell", () => {
 
   describe("tier gating — seating module (Gold)", () => {
     it("renders Overview instead on Ivory, and never asks for the chunk", () => {
-      renderShell({ module: "seating", sub: "index", tier: "ivory" });
+      renderShell({ module: "seating", sub: "list", tier: "ivory" });
       expect(screen.getByTestId("overview")).toBeTruthy();
       expect(screen.queryByTestId("seating")).toBeNull();
     });
@@ -751,7 +1410,7 @@ describe("ModuleShell", () => {
       ] as const) {
         const { unmount } = renderShell({
           module: "seating",
-          sub: "index",
+          sub: "list",
           tier: "gold",
           canEdit,
           canManage,
@@ -764,6 +1423,24 @@ describe("ModuleShell", () => {
         }).toEqual({ edit: String(canEdit), manage: String(canManage), slug: "r-and-v" });
         unmount();
       }
+    });
+
+    it("offers List and Floor, and hands the view to the one seating panel", async () => {
+      const { onSub } = renderShell({ module: "seating", sub: "floor", tier: "gold" });
+      expect(screen.getByRole("tab", { name: /List/ }).getAttribute("aria-selected")).toBe("false");
+      expect(screen.getByRole("tab", { name: /Floor/ }).getAttribute("aria-selected")).toBe("true");
+      const view = await screen.findByTestId("seating");
+      expect(view.getAttribute("data-view")).toBe("floor");
+
+      fireEvent.click(screen.getByRole("tab", { name: /List/ }));
+      expect(onSub).toHaveBeenCalledWith("list");
+      expect(screen.getByTestId("seating")).toBe(view);
+      expect(view.getAttribute("data-view")).toBe("list");
+    });
+
+    it("reads an old index route as the list", async () => {
+      renderShell({ module: "seating", sub: "index", tier: "gold" });
+      expect((await screen.findByTestId("seating")).getAttribute("data-view")).toBe("list");
     });
   });
 

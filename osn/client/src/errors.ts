@@ -10,13 +10,19 @@ import { Data } from "effect";
  * The session may still be alive, and a later attempt can succeed.
  *
  * `retryAfterMs` is the pause a 429's `Retry-After` asked for, when it gave
- * one in whole seconds.
+ * one in whole seconds; `0` is a server's own answer, never a marker.
+ *
+ * `reauthenticated` is true when the issuer refused a grant that carried the
+ * cookie another tab's sign-in to the same account has since replaced. The
+ * session is alive, and the next grant, which carries the new cookie, need
+ * not wait.
  */
 export class TokenRefreshError extends Data.TaggedError("TokenRefreshError")<{
   readonly cause: unknown;
   readonly refused?: boolean;
   readonly message?: string;
   readonly retryAfterMs?: number | undefined;
+  readonly reauthenticated?: boolean;
 }> {}
 
 export class StorageError extends Data.TaggedError("StorageError")<{

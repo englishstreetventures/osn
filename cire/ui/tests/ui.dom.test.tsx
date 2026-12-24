@@ -1,4 +1,3 @@
-import { Field } from "@shared/ui/ui/field";
 import "@testing-library/jest-dom/vitest";
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
@@ -20,7 +19,6 @@ import Card, {
 } from "../src/card";
 import { PULSE } from "../src/lib/pulse";
 import Loading from "../src/loading";
-import { UsernameInput } from "../src/username-input";
 
 afterEach(cleanup);
 
@@ -134,6 +132,7 @@ describe("Button — corners and case", () => {
       { variant: "quietDanger", corner: "base:rounded-ui-control" },
       { variant: "danger", corner: "base:rounded-ui-control" },
       { variant: "choice", corner: "base:rounded-ui-control" },
+      { variant: "toggle", corner: "base:rounded-ui-control" },
       { variant: "dashed", corner: "base:rounded-ui-control" },
       { variant: "chip", corner: "base:rounded-ui-pill" },
     ];
@@ -278,8 +277,8 @@ describe("Button — the variants that carry state or fill", () => {
   it("marks the chosen option whichever ARIA property the group uses", () => {
     const { getByRole } = render(() => <Button variant="choice">Phone</Button>);
     const cls = getByRole("button").className;
-    expect(cls).toContain("aria-pressed:border-ui-accent");
-    expect(cls).toContain("aria-checked:border-ui-accent");
+    expect(cls).toContain("aria-pressed:border-ui-accent-mark");
+    expect(cls).toContain("aria-checked:border-ui-accent-mark");
   });
 
   it("leaves the focus ring to the shared base rather than drawing its own", () => {
@@ -300,6 +299,7 @@ const EVERY_VARIANT = Object.keys({
   bar: true,
   quietDanger: true,
   choice: true,
+  toggle: true,
   glass: true,
   tile: true,
   dashed: true,
@@ -362,12 +362,11 @@ describe("Button — motion", () => {
   it("fades only what a hover or a press changes, so the focus ring shows at once", () => {
     const wrong = EVERY_VARIANT.filter((variant) => !CHOOSERS.has(variant)).filter((variant) => {
       const cls = buttonClass({ variant }).split(/\s+/);
-      return (
-        cls.includes("base:transition-colors") ||
-        !cls.includes(
-          "base:transition-[color,background-color,border-color,text-decoration-color,scale]",
-        )
-      );
+      const fades =
+        variant === "toggle"
+          ? "base:transition-[color,background-color,border-color,box-shadow,scale]"
+          : "base:transition-[color,background-color,border-color,text-decoration-color,scale]";
+      return cls.includes("base:transition-colors") || !cls.includes(fades);
     });
     expect(wrong).toEqual([]);
   });
@@ -481,10 +480,10 @@ describe("Button — choice, halfway and locked", () => {
   it("answers the pointer only when neither chosen nor locked, at zero specificity", () => {
     const hover = classes("choice").filter((c) => c.includes("hover:"));
     expect(hover).toEqual([
-      `${GATE}border-[color:color-mix(in_oklab,var(--ui-hairline),var(--ui-accent))]`,
+      `${GATE}border-[color:color-mix(in_oklab,var(--ui-hairline),var(--ui-accent-mark,var(--ui-accent)))]`,
       `${GATE}text-[color:color-mix(in_oklab,var(--ui-ink-secondary),var(--ui-accent-ink))]`,
       `${GATE}ring-1`,
-      `${GATE}ring-ui-accent/30`,
+      `${GATE}ring-ui-accent-mark/30`,
     ]);
   });
 });
@@ -703,36 +702,6 @@ describe("Card — motion", () => {
       ],
       ["base:transition-transform", "base:duration-(--dur-base,200ms)"],
     ]);
-  });
-});
-
-describe("UsernameInput", () => {
-  it("names the control by the label alone — the @ isn't part of it", () => {
-    const { getByRole } = render(() => (
-      <label>
-        OSN handle <UsernameInput />
-      </label>
-    ));
-    expect(getByRole("textbox")).toHaveAccessibleName("OSN handle");
-  });
-
-  it("wires up Field the same as a plain Input", () => {
-    const { getByRole } = render(() => (
-      <Field label="OSN handle" errors={["No account with that handle."]}>
-        {(field) => <UsernameInput {...field} />}
-      </Field>
-    ));
-    const input = getByRole("textbox");
-    expect(input).toHaveAccessibleName("OSN handle");
-    expect(input).toHaveAttribute("aria-invalid", "true");
-  });
-
-  it("puts the caller's class on the row of @ and box, not on the box", () => {
-    const { getByRole } = render(() => <UsernameInput class="w-40" />);
-    const input = getByRole("textbox");
-    const row = input.closest("div");
-    expect(row?.classList.contains("w-40")).toBe(true);
-    expect(input.classList.contains("w-40")).toBe(false);
   });
 });
 

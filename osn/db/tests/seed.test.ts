@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 
+import { asc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { describe, it, expect } from "vitest";
 
@@ -15,6 +16,7 @@ import {
   seedProfileRows,
 } from "../src/seed";
 import { applySchema } from "../src/testing";
+import { nowDate } from "./helpers/clock";
 
 function createTestDb() {
   const sqlite = new Database(":memory:");
@@ -24,7 +26,7 @@ function createTestDb() {
 
 describe("buildSeedUsers", () => {
   it("only one multi-account profile is default", () => {
-    const multiProfiles = buildSeedUsers(new Date()).filter((u) =>
+    const multiProfiles = buildSeedUsers(nowDate()).filter((u) =>
       u.id.startsWith("usr_seed_multi_"),
     );
     const defaults = multiProfiles.filter((u) => u.isDefault);
@@ -34,9 +36,32 @@ describe("buildSeedUsers", () => {
 });
 
 describe("seedProfileRows", () => {
+  it("makes every account's main profile its oldest", async () => {
+    const db = createTestDb();
+    const now = nowDate();
+    await db.insert(schema.accounts).values(buildSeedAccounts(now)).onConflictDoNothing();
+    await db.insert(schema.users).values(seedProfileRows(now)).onConflictDoNothing();
+
+    const rows = await db
+      .select({
+        id: schema.users.id,
+        accountId: schema.users.accountId,
+        isDefault: schema.users.isDefault,
+      })
+      .from(schema.users)
+      .orderBy(asc(schema.users.createdAt), asc(schema.users.id));
+    const oldest = new Map<string, string>();
+    for (const row of rows) {
+      if (!oldest.has(row.accountId)) oldest.set(row.accountId, row.id);
+    }
+    const main = rows.filter((row) => row.isDefault).map((row) => [row.accountId, row.id] as const);
+    expect(oldest.size).toBeGreaterThan(1);
+    expect(new Map(main)).toEqual(oldest);
+  });
+
   it("leaves a seeded default plain when its account already has another default", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = nowDate();
     await db.insert(schema.accounts).values(buildSeedAccounts(now)).onConflictDoNothing();
     await db.insert(schema.users).values({
       id: "usr_seed_multi_chosen",
@@ -94,7 +119,7 @@ describe("seedDisplayName", () => {
 describe("buildSeedConnections", () => {
   it("no duplicate pairs", () => {
     const pairs = new Set<string>();
-    for (const c of buildSeedConnections(new Date())) {
+    for (const c of buildSeedConnections(nowDate())) {
       const pair = `${c.requesterId}:${c.addresseeId}`;
       expect(pairs.has(pair)).toBe(false);
       pairs.add(pair);
@@ -105,7 +130,7 @@ describe("buildSeedConnections", () => {
 describe("seed idempotency", () => {
   it("inserting all seed data twice does not duplicate rows", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = nowDate();
 
     await db.insert(schema.accounts).values(buildSeedAccounts(now)).onConflictDoNothing();
     await db.insert(schema.users).values(buildSeedUsers(now)).onConflictDoNothing();

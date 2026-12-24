@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Miniflare } from "miniflare";
 
+import { now, toEpochSeconds, fromEpochSeconds, toDbDate } from "../../src/lib/clock";
 import { createAuthService } from "../../src/services/auth";
 import { createProfileService } from "../../src/services/profile";
 import { makeTestAuthConfig } from "../helpers/auth-config";
@@ -50,8 +51,8 @@ async function account(handle: string, displayName: string) {
     id: accountId,
     email: `${handle}@example.com`,
     passkeyUserId: crypto.randomUUID(),
-    createdAt: new Date(1_000),
-    updatedAt: new Date(1_000),
+    createdAt: toDbDate(fromEpochSeconds(1)),
+    updatedAt: toDbDate(fromEpochSeconds(1)),
   });
   const profileId = newId("usr_");
   await db.insert(users).values({
@@ -61,8 +62,8 @@ async function account(handle: string, displayName: string) {
     displayName,
     avatarUrl: null,
     isDefault: true,
-    createdAt: new Date(1_000),
-    updatedAt: new Date(1_000),
+    createdAt: toDbDate(fromEpochSeconds(1)),
+    updatedAt: toDbDate(fromEpochSeconds(1)),
   });
   return { accountId, profileId };
 }
@@ -99,7 +100,7 @@ describe("updateProfile on D1", () => {
     const { accountId, profileId } = await account("d1pending", "Ada");
     await db
       .update(accounts)
-      .set({ deletedAt: Math.floor(Date.now() / 1000) })
+      .set({ deletedAt: toEpochSeconds(now()) })
       .where(eq(accounts.id, accountId));
     const error = await run(Effect.flip(profiles.updateProfile(accountId, profileId, "Ada King")));
     expect(error._tag).toBe("AuthError");

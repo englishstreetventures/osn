@@ -54,13 +54,7 @@ describe("appSpecs in Stripe test mode", () => {
     const cire = byName["cireApi"] ?? {};
     expect(cire["STRIPE_SECRET_KEY"]).toBe(secretKey);
     expect(cire["STRIPE_WEBHOOK_SECRET"]).toBe(webhookSecret);
-    for (const unset of [
-      "STRIPE_API_URL",
-      "STRIPE_CONNECT_URL",
-      "STRIPE_CONNECT_CLIENT_ID",
-      "STRIPE_UPGRADE_PRICE_GOLD",
-      "STRIPE_PLATFORM_WEBHOOK_SECRET",
-    ]) {
+    for (const unset of ["STRIPE_API_URL", "STRIPE_CONNECT_URL", "STRIPE_CONNECT_CLIENT_ID"]) {
       expect(cire, unset).not.toHaveProperty(unset);
     }
   });
@@ -88,12 +82,23 @@ describe("appSpecs", () => {
     expect(billing?.command).toContain("--no-env-file");
   });
 
+  test("cire-api sells wedding upgrades, and the billing Worker posts each purchase change to it", () => {
+    const byName = Object.fromEntries(appSpecs().map((s) => [s.name, s.env]));
+    expect(byName["cireApi"]?.["WEDDING_UPGRADES_ENABLED"]).toBe("true");
+    expect(byName["cireApi"]?.["STRIPE_UPGRADE_PRICE_GOLD"]).toBeUndefined();
+    expect(byName["billing"]?.["BILLING_EVENTS_URL"]).toBe(
+      `http://127.0.0.1:${new URL(byName["cireApi"]?.["CIRE_API_ORIGIN"] ?? "").port}`,
+    );
+  });
+
   test("every frontend is told its API origin, so no .env file can redirect it", () => {
     const byName = Object.fromEntries(appSpecs().map((s) => [s.name, s.env]));
     expect(byName["musubi"]?.["VITE_OSN_ISSUER_URL"]).toBe("http://localhost:4000");
     expect(byName["pulseWeb"]?.["VITE_API_URL"]).toBe("http://localhost:3001");
     expect(byName["cireInvites"]?.["PUBLIC_API_URL"]).toBe("http://localhost:8787");
     expect(byName["cireHost"]?.["PUBLIC_CIRE_API_URL"]).toBe("http://localhost:8787");
+    expect(byName["cireVendor"]?.["PUBLIC_CIRE_API_URL"]).toBe("http://localhost:8787");
+    expect(byName["cireVendor"]?.["PUBLIC_OSN_ACCOUNT_URL"]).toBe("http://localhost:1422");
   });
 
   test("osn-api comes up before pulse-api, which registers its key with it at boot", () => {

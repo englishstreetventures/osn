@@ -40,13 +40,14 @@ vi.mock("../../src/lib/osn", () => ({
 import CommandPalette from "../../src/components/CommandPalette";
 import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
 import GettingStarted from "../../src/components/GettingStarted";
-import DesignPicker from "../../src/components/invite/DesignPicker";
+import FramePicker from "../../src/components/invite/FramePicker";
 import ModuleSidebar from "../../src/components/ModuleSidebar";
 import Overview from "../../src/components/Overview";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { __resetEventsCache, setCachedEvents } from "../../src/lib/events-store";
 import { __resetGuestsCache, setCachedGuests } from "../../src/lib/guests-store";
 import { __resetHouseholdsCache } from "../../src/lib/households-store";
+import { __resetRsvpsCache } from "../../src/lib/rsvps-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { EVENTS_300, GUESTS_300, HOUSEHOLDS_300, RSVPS_300 } from "../test-support/guests-300";
@@ -89,6 +90,7 @@ afterEach(() => {
   __resetHouseholdsCache();
   __resetTasksCache();
   __resetVendorsCache();
+  __resetRsvpsCache();
   localStorage.clear();
   delete document.documentElement.dataset.theme;
 });
@@ -104,10 +106,9 @@ function unreadable(words: Record<string, Element>): (readonly [string, number])
     .filter(([, r]) => r < WCAG_TEXT_MIN);
 }
 
-function todayIso(): string {
+function todayAtNoon(): string {
   const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12).toISOString();
 }
 
 const TASK = {
@@ -151,15 +152,15 @@ for (const theme of THEMES) {
       expect([theme, unreadable({ "tally Attending": attending })]).toEqual([theme, []]);
     });
 
-    it("reads the chosen design card's Current", async () => {
+    it("reads the chosen frame card's Current", async () => {
       document.documentElement.dataset.theme = theme;
       render(() => (
-        <DesignPicker
+        <FramePicker
           entitlements={[]}
           currentId="classic"
           saving={false}
           onSelect={() => {}}
-          previewHref={(id) => `https://guests.test/?design=${id}`}
+          previewHref={(id) => `https://guests.test/?frame=${id}`}
         />
       ));
       expect([theme, unreadable({ Current: screen.getByText("Current") })]).toEqual([theme, []]);
@@ -168,10 +169,11 @@ for (const theme of THEMES) {
     it("reads the overview's day, attending, open-task and vendor counts", async () => {
       document.documentElement.dataset.theme = theme;
       await page.viewport(1280, 800);
-      setCachedEvents("wed_1", [{ id: "e1", name: "Ceremony" } as never]);
+      const ceremony = { id: "e1", name: "Ceremony", startAt: todayAtNoon() };
+      setCachedEvents("wed_1", [ceremony as never]);
       setCachedGuests("wed_1", [{ familyId: "fam_a", firstName: "Al" } as never]);
       routes.value = {
-        settings: { wedding: { weddingDate: todayIso(), currency: "AUD", budgetTotalMinor: null } },
+        settings: { wedding: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null } },
         rsvps: {
           events: [
             {
@@ -188,12 +190,12 @@ for (const theme of THEMES) {
         },
         tasks: { tasks: [TASK] },
         vendors: { vendors: [{ id: "v1", name: "Bloom & Co" }] },
-        events: [{ id: "e1", name: "Ceremony" }],
+        events: [ceremony],
         guests: [],
         budget: { items: [], payments: [], budgetTotalMinor: null, currency: "AUD" },
       };
       routeByPath();
-      render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={() => {}} />);
+      render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
       const today = await vi.waitFor(() => screen.getByText("Today!"));
       const number = (pattern: RegExp) =>
         vi.waitFor(() => {
@@ -341,24 +343,24 @@ describe("the palette's depth and a chosen design card", () => {
     expect(shadows.some((s) => s.includes("12px 32px -8px"))).toBe(true);
   });
 
-  it("marks the chosen design with a gold edge and a 2px ring, no wash", async () => {
+  it("marks the chosen frame with a gold edge and a 2px ring, no wash", async () => {
     render(() => (
-      <DesignPicker
+      <FramePicker
         entitlements={[]}
         currentId="classic"
         saving={false}
         onSelect={() => {}}
-        previewHref={(id) => `https://guests.test/?design=${id}`}
+        previewHref={(id) => `https://guests.test/?frame=${id}`}
       />
     ));
     const chosen = screen.getByRole("radio", { checked: true }).closest("div")!;
     await Promise.all(chosen.getAnimations().map((a) => a.finished));
     const style = getComputedStyle(chosen);
-    const gold = document.createElement("div");
-    gold.style.color = "var(--gold)";
-    document.body.append(gold);
-    expect(style.borderTopColor).toBe(getComputedStyle(gold).color);
-    gold.remove();
+    const mark = document.createElement("div");
+    mark.style.color = "var(--gold-mark)";
+    document.body.append(mark);
+    expect(style.borderTopColor).toBe(getComputedStyle(mark).color);
+    mark.remove();
     expect(style.boxShadow).toMatch(/0px 0px 0px 2px/);
     expect(style.backgroundColor).toBe("rgba(0, 0, 0, 0)");
     const idle = screen.getAllByRole("radio", { checked: false })[0]!.closest("div")!;

@@ -1,4 +1,4 @@
-import { families, guestAccountLinks, guests, organiserSessions, rsvps } from "@cire/db";
+import { families, guestAccountLinks, guests, organiserSessions } from "@cire/db";
 import { parseGuestEmail } from "@cire/guest-email";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
@@ -6,11 +6,12 @@ import type { SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { commitBatch, commitBatchResults, DbService, dbQuery, driverErrorText } from "../db";
-import type { Db } from "../db";
 import { epochSeconds } from "../db/live-wedding";
 import { type GuestNames, namesGuest } from "../lib/guest-name-match";
 import type { AccountLinkMatchResult } from "../metrics";
-import { carryAccountStopStatements, confirmAfreshStatement } from "./email-suppression";
+import { hashGuestEmail } from "./email-suppression";
+import { resetAsksStatement } from "./guest-comms-log";
+import { clearViaLinkFor } from "./linked-account-email";
 import { organiserSessionService } from "./organiser-session";
 import type { ValidatedOrganiserSession } from "./organiser-session";
 import type { OsnAccountResolver, OsnProfileDisplayResolver } from "./osn-bridge";
@@ -20,8 +21,6 @@ const MEMBER_MATCH_RESOLVE_WAIT = "1 second";
 class GuestNotInFamily extends Data.TaggedError("GuestNotInFamily")<{
   reason: "unknown_guest";
 }> {}
-
-class GuestNotInWedding extends Data.TaggedError("GuestNotInWedding") {}
 
 class PlusOneSeatNotLinkable extends Data.TaggedError("PlusOneSeatNotLinkable") {}
 
@@ -144,31 +143,6 @@ interface AccountLinkByAccount {
  */
 export const accountLinksWhere = (accountId: string, profileIds: ReadonlyArray<string>): SQL =>
   sql`(${eq(guestAccountLinks.osnAccountId, accountId)} OR ${inArray(guestAccountLinks.osnProfileId, jsonEachIn(profileIds))})`;
-
-/**
- * The replies a seat linked by `linkWhere` sent with the "signed in" mark
- * (`rsvps.submitted_via_link`) on: the rows {@link clearViaLinkFor} changes,
- * and what a dry run of a deletion-record replay counts.
- */
-export const viaLinkRepliesWhere = (db: Db, linkWhere: SQL): SQL =>
-  sql`${and(
-    eq(rsvps.submittedViaLink, true),
-    inArray(
-      rsvps.submittedByGuestId,
-      db.select({ guestId: guestAccountLinks.guestId }).from(guestAccountLinks).where(linkWhere),
-    ),
-  )}`;
-
-/**
- * Clears the "signed in" mark (`rsvps.submitted_via_link`) on every reply a
- * seat linked by `linkWhere` sent. It reads the links, so it goes in the same
- * batch as their delete, ahead of it: after the batch no reply claims a
- * sign-in that has no link behind it. Only marked replies change, so the
- * statement's count is the replies it cleared. A mark on a reply whose seat
- * has no link it does not touch.
- */
-export const clearViaLinkFor = (db: Db, linkWhere: SQL) =>
-  db.update(rsvps).set({ submittedViaLink: false }).where(viaLinkRepliesWhere(db, linkWhere));
 
 /** What a guest's removal of their links did, counts only. */
 export interface RemovedLinks {
@@ -293,25 +267,29 @@ export const accountLinkService = {
         input.emailNoticeVersion !== null && input.signIn?.email
           ? parseGuestEmail(input.signIn.email)
           : null;
+      const emailHash =
+        address === null
+          ? null
+          : yield* Effect.promise(() => hashGuestEmail(seat.weddingId, address));
       yield* Effect.tryPromise({
         try: () =>
-          Promise.resolve(
-            db
-              .insert(guestAccountLinks)
-              .values({
-                id: `gal_${crypto.randomUUID()}`,
-                guestId: input.guestId,
-                familyId: input.familyId,
-                weddingId: seat.weddingId,
-                osnAccountId: input.osnAccountId,
-                osnProfileId: input.osnProfileId,
-                emailNoticeVersion: input.emailNoticeVersion,
-                accountEmail: sql`case when exists (select 1 from ${organiserSessions} where ${organiserSessions.id} = ${input.signIn?.id ?? null} and ${organiserSessions.expiresAt} > ${epochSeconds(now)}) then ${address} end`,
-                linkedAt: now,
-                updatedAt: now,
-              })
-              .run(),
-          ),
+          commitBatch(db, [
+            db.insert(guestAccountLinks).values({
+              id: `gal_${crypto.randomUUID()}`,
+              guestId: input.guestId,
+              familyId: input.familyId,
+              weddingId: seat.weddingId,
+              osnAccountId: input.osnAccountId,
+              osnProfileId: input.osnProfileId,
+              emailNoticeVersion: input.emailNoticeVersion,
+              accountEmail: sql`case when exists (select 1 from ${organiserSessions} where ${organiserSessions.id} = ${input.signIn?.id ?? null} and ${organiserSessions.expiresAt} > ${epochSeconds(now)}) then ${address} end`,
+              linkedAt: now,
+              updatedAt: now,
+            }),
+            ...(emailHash === null
+              ? []
+              : [resetAsksStatement(db, { weddingId: seat.weddingId, emailHash })]),
+          ]),
         catch: (e) => {
           const reason = conflictReason(driverErrorText(e));
           return reason
@@ -353,8 +331,9 @@ export const accountLinkService = {
 
   /**
    * How this request's musubi sign-in compares with `memberGuestId`'s link —
-   * what the RSVP write stamps as `submitted_via_link`. Never fails: any
-   * failure reads as `mismatch`, which claims no link.
+   * on a match, the RSVP write stamps `submitted_via_link` while the account's
+   * link still stands. Never fails: any failure reads as `mismatch`, which
+   * claims no link.
    */
   memberMatch(
     memberGuestId: string,
@@ -388,73 +367,30 @@ export const accountLinkService = {
 
   /**
    * Removes an invitee's account link, and the "signed in" mark on the
-   * replies that seat sent, in one batch that first carries a stop on the link
-   * to the seat ({@link carryAccountStopStatements}). Scoped to `(familyId, guestId)`
-   * so a session can only unlink invitees in its own household, and to
+   * replies that seat sent, in one batch. An address the account unsubscribed
+   * stays so: that is kept by its hash, not by the link. Scoped to
+   * `(familyId, guestId)` so a session can only unlink invitees in its own household, and to
    * `osnAccountId`, the account the caller checked, so a link another account
    * writes after that check matches nothing. Idempotent: removing a link that
-   * isn't there succeeds and clears nothing.
+   * isn't there succeeds and clears nothing. Answers the wedding of the link it
+   * removed, for the caller to record the unlink, or null when none went.
    */
   unlink(input: {
     familyId: string;
     guestId: string;
     osnAccountId: string;
-  }): Effect.Effect<void, AccountLinkWriteError, DbService> {
+  }): Effect.Effect<{ readonly weddingId: string } | null, AccountLinkWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const seat = sql`(${eq(guestAccountLinks.familyId, input.familyId)} AND ${eq(guestAccountLinks.guestId, input.guestId)} AND ${eq(guestAccountLinks.osnAccountId, input.osnAccountId)})`;
-      yield* Effect.tryPromise({
-        try: () =>
-          commitBatch(db, [
-            ...carryAccountStopStatements(db, seat, new Date()),
-            clearViaLinkFor(db, seat),
-            db.delete(guestAccountLinks).where(seat),
-          ]),
-        catch: (e) => new AccountLinkWriteError({ op: "delete", reason: String(e) }),
-      }).pipe(
-        Effect.tapError((err) =>
-          Effect.logError("account link delete failed", { reason: err.reason }),
-        ),
-      );
-    }).pipe(Effect.withSpan("cire.accountLink.unlink"));
-  },
-
-  /**
-   * A host's removal of the account on one seat of their wedding, in one batch
-   * with the "signed in" mark on the replies it sent. Whatever address the seat
-   * has, or is given later, has to be confirmed again before any other email
-   * ({@link confirmAfreshStatement}): an account's holder may have stopped the
-   * wedding's emails, and a host must neither undo that nor be told of it, so
-   * the person who reads that mailbox decides. No stop is carried, since a host
-   * sees the seat's opt-outs, and an unsubscribe already made at an address
-   * stays. Succeeds the same with a link, a stopped link and none; writes
-   * nothing for a seat with no link.
-   */
-  removeByHost(input: {
-    weddingId: string;
-    guestId: string;
-  }): Effect.Effect<void, GuestNotInWedding | AccountLinkWriteError, DbService> {
-    return Effect.gen(function* () {
-      const db = yield* DbService;
-      const seat = sql`(${eq(guestAccountLinks.weddingId, input.weddingId)} AND ${eq(guestAccountLinks.guestId, input.guestId)})`;
-      const [found] = yield* Effect.tryPromise({
+      const [, removed] = yield* Effect.tryPromise({
         try: () =>
           commitBatchResults(db, [
-            db
-              .select({ id: guests.id })
-              .from(guests)
-              .innerJoin(families, eq(families.id, guests.familyId))
-              .where(and(eq(guests.id, input.guestId), eq(families.weddingId, input.weddingId))),
-            confirmAfreshStatement(
-              db,
-              inArray(
-                guests.id,
-                db.select({ id: guestAccountLinks.guestId }).from(guestAccountLinks).where(seat),
-              ),
-              new Date(),
-            ),
             clearViaLinkFor(db, seat),
-            db.delete(guestAccountLinks).where(seat),
+            db
+              .delete(guestAccountLinks)
+              .where(seat)
+              .returning({ weddingId: guestAccountLinks.weddingId }),
           ]),
         catch: (e) => new AccountLinkWriteError({ op: "delete", reason: String(e) }),
       }).pipe(
@@ -462,16 +398,15 @@ export const accountLinkService = {
           Effect.logError("account link delete failed", { reason: err.reason }),
         ),
       );
-      if ((found as unknown[]).length === 0) return yield* Effect.fail(new GuestNotInWedding());
-      yield* Effect.logInfo("account link removed by a host");
-    }).pipe(Effect.withSpan("cire.accountLink.removeByHost"));
+      return (removed as ReadonlyArray<{ weddingId: string }>)[0] ?? null;
+    }).pipe(Effect.withSpan("cire.accountLink.unlink"));
   },
 
   /**
    * A guest's removal of their Cire data: every link of the account
    * ({@link accountLinksWhere}) and the "signed in" mark on every reply those
-   * seats sent, in one batch, the mark first, with each link's stop carried to
-   * its seat ({@link carryAccountStopStatements}). Answers how many links went
+   * seats sent, in one batch, the mark first. An address the account
+   * unsubscribed stays so. Answers how many links went
    * and how many replies lost the mark; an account with no links answers zeros
    * and writes nothing. No cap: an account holds a link per invitation.
    */
@@ -482,10 +417,9 @@ export const accountLinkService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const links = accountLinksWhere(input.accountId, input.profileIds);
-      const [, , cleared, deleted] = yield* Effect.tryPromise({
+      const [cleared, deleted] = yield* Effect.tryPromise({
         try: () =>
           commitBatchResults(db, [
-            ...carryAccountStopStatements(db, links, new Date()),
             clearViaLinkFor(db, links),
             db.delete(guestAccountLinks).where(links),
           ]),

@@ -90,15 +90,38 @@ describe("localBillingBinding", () => {
       plan: "vendor_pro_monthly",
     } as unknown as Parameters<typeof binding.checkout>[0];
     const portal = { ref: `${ISSUER}:org_a` } as unknown as Parameters<typeof binding.portal>[0];
+    const purchase = {
+      reference: "upg_a",
+      product: "wedding_gold",
+      successUrl: "https://host.test/?upgrade=upg_a",
+      cancelUrl: "https://host.test/",
+      replaces: "upg_old",
+    } as const;
     await binding.status(`${ISSUER}:org_a`);
     await binding.checkout(checkout);
     await binding.portal(portal);
     await binding.catalogue();
+    await binding.products();
+    await binding.purchase(purchase);
+    await binding.purchaseStatus({ reference: "upg_a" });
+    await binding.completePurchase({ reference: "upg_a" });
+    await binding.refundPurchase({ reference: "upg_a" });
+    await binding.acknowledgePurchase({ reference: "upg_a", status: "refunded" });
     expect(standIn.got).toEqual([
       { method: "POST", path: "/status", body: [`${ISSUER}:org_a`] },
       { method: "POST", path: "/checkout", body: [checkout] },
       { method: "POST", path: "/portal", body: [portal] },
       { method: "POST", path: "/catalogue", body: [] },
+      { method: "POST", path: "/products", body: [] },
+      { method: "POST", path: "/purchase", body: [purchase] },
+      { method: "POST", path: "/purchaseStatus", body: [{ reference: "upg_a" }] },
+      { method: "POST", path: "/completePurchase", body: [{ reference: "upg_a" }] },
+      { method: "POST", path: "/refundPurchase", body: [{ reference: "upg_a" }] },
+      {
+        method: "POST",
+        path: "/acknowledgePurchase",
+        body: [{ reference: "upg_a", status: "refunded" }],
+      },
     ]);
   });
 

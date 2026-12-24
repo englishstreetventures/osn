@@ -19,13 +19,13 @@ vi.mock("../../src/lib/api", async () => {
   return organiserApiMock();
 });
 
-vi.mock("@cire/invite-designs", () => ({
-  DESIGNS: [
+vi.mock("@cire/invite-frames", () => ({
+  FRAMES: [
     { id: "classic", name: "Classic", tier: "free" },
     { id: "test-premium", name: "Test Premium", tier: "premium" },
     { id: "gala", name: "Gala", tier: "free" },
   ],
-  DEFAULT_DESIGN_ID: "classic",
+  DEFAULT_FRAME_ID: "classic",
 }));
 
 vi.mock("../../src/components/ImageCropModal", () => ({
@@ -35,30 +35,34 @@ vi.mock("../../src/components/ImageCropModal", () => ({
     onSave: (crop: unknown) => Promise<void>;
     onReset: () => Promise<void>;
     onClose: () => void;
-  }) => (
-    <div data-testid="mock-crop-modal" data-slot={props.slot}>
-      <button
-        onClick={() => {
-          void props
-            .onSave({ x: 0.6, y: 0, w: 0.3, h: 0.9 })
-            .then(() => props.onClose())
-            .catch(() => {});
-        }}
-      >
-        mock-save
-      </button>
-      <button
-        onClick={() => {
-          void props.onReset().catch(() => {});
-        }}
-      >
-        mock-reset
-      </button>
-    </div>
-  ),
+  }) => {
+    const [refusal, setRefusal] = createSignal("");
+    return (
+      <div data-testid="mock-crop-modal" data-slot={props.slot}>
+        <p>{refusal()}</p>
+        <button
+          onClick={() => {
+            void props
+              .onSave({ x: 0.6, y: 0, w: 0.3, h: 0.9 })
+              .then(() => props.onClose())
+              .catch((err: Error) => setRefusal(err.message));
+          }}
+        >
+          mock-save
+        </button>
+        <button
+          onClick={() => {
+            void props.onReset().catch(() => {});
+          }}
+        >
+          mock-reset
+        </button>
+      </div>
+    );
+  },
 }));
 
-import InviteBuilder, { isDesignLocked } from "../../src/components/InviteBuilder";
+import InviteBuilder, { isFrameLocked } from "../../src/components/InviteBuilder";
 import type { InviteView } from "../../src/lib/dashboard-route";
 import { ensureInviteLoaded, inviteAccessor } from "../../src/lib/invite-store";
 import { confirmNavigation } from "../../src/lib/unsaved-guard";
@@ -98,7 +102,7 @@ function json(body: unknown, status = 200) {
 }
 
 const EMPTY_CUSTOMISATION = {
-  designId: "classic",
+  frameId: "classic",
   hero: { title: null, subtitle: null, imageUrl: null },
   story: { eyebrow: null, heading: null, body: null, imageUrl: null },
   heroDisplay: { blur: 28, titleBackdrop: { opacity: 0, blur: 0 } },
@@ -663,6 +667,32 @@ describe("InviteBuilder theme", () => {
     expect(sentBody("/theme")).toBeNull();
   });
 
+  it("after a saved text half and a failed theme half, the retry sends only the theme", async () => {
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    authFetchMock.mockResolvedValueOnce(json({ error: "Theme save broke" }, 500));
+
+    render(() => <InviteBuilder {...WEDDING} />);
+    await waitFor(() => screen.getByText("Save invite"));
+
+    fireEvent.input(screen.getByLabelText("Couple title"), { target: { value: "A & B" } });
+    fireEvent.change(screen.getByLabelText("Heading font"), { target: { value: "georgia" } });
+    const save = screen.getByText("Save invite") as HTMLButtonElement;
+    fireEvent.click(save);
+
+    await waitFor(() => expect(screen.getByText("Theme save broke")).toBeTruthy());
+    expect(authFetchMock).toHaveBeenCalledTimes(3);
+    await waitFor(() => expect(save.disabled).toBe(false));
+
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    fireEvent.click(save);
+
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(4));
+    expect(String(authFetchMock.mock.calls[3][0])).toMatch(/\/invite\/theme$/);
+    expect(lastSentBody("/theme")).toMatchObject({ headingFont: "georgia" });
+    await waitFor(() => expect(save.disabled).toBe(true));
+  });
+
   it("seeds the invite message field and sends it on Save invite (text half only)", async () => {
     authFetchMock.mockResolvedValueOnce(
       json({ ...EMPTY_CUSTOMISATION, inviteMessage: "See you in Goa!" }),
@@ -1045,29 +1075,29 @@ describe("InviteBuilder section states", () => {
   });
 });
 
-describe("isDesignLocked", () => {
-  it("never locks a free design", () => {
-    expect(isDesignLocked("free", [])).toBe(false);
+describe("isFrameLocked", () => {
+  it("never locks a free frame", () => {
+    expect(isFrameLocked("free", [])).toBe(false);
   });
 
-  it("locks a premium design without the entitlement", () => {
-    expect(isDesignLocked("premium", [])).toBe(true);
-    expect(isDesignLocked("premium", ["vendors"])).toBe(true);
+  it("locks a premium frame without the entitlement", () => {
+    expect(isFrameLocked("premium", [])).toBe(true);
+    expect(isFrameLocked("premium", ["vendors"])).toBe(true);
   });
 
-  it("unlocks a premium design with premium_templates", () => {
-    expect(isDesignLocked("premium", ["premium_templates"])).toBe(false);
+  it("unlocks a premium frame with premium_templates", () => {
+    expect(isFrameLocked("premium", ["premium_templates"])).toBe(false);
   });
 });
 
-describe("design selector", () => {
+describe("frame selector", () => {
   afterEach(() => {
     cleanup();
     resetOrganiserMocks();
     vi.restoreAllMocks();
   });
 
-  it("renders a card per catalog design with the active one marked", async () => {
+  it("renders a card per catalog frame with the active one marked", async () => {
     authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
 
     render(() => <InviteBuilder {...WEDDING} />);
@@ -1076,7 +1106,7 @@ describe("design selector", () => {
     expect(classic.getAttribute("aria-checked")).toBe("true");
   });
 
-  it("clicking the current design does not save", async () => {
+  it("clicking the current frame does not save", async () => {
     authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
 
     render(() => <InviteBuilder {...WEDDING} />);
@@ -1084,26 +1114,26 @@ describe("design selector", () => {
     const classic = await waitFor(() => screen.getByRole("radio", { name: /Classic/ }));
     fireEvent.click(classic);
 
-    expect(authFetchMock.mock.calls.some((c) => String(c[0]).endsWith("/design"))).toBe(false);
+    expect(authFetchMock.mock.calls.some((c) => String(c[0]).endsWith("/frame"))).toBe(false);
     expect(authFetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("clicking the classic design with missing designId does not save", async () => {
-    const { designId: _omitted, ...customisationWithoutDesignId } = EMPTY_CUSTOMISATION;
-    authFetchMock.mockResolvedValueOnce(json(customisationWithoutDesignId));
+  it("clicking the classic frame with missing frameId does not save", async () => {
+    const { frameId: _omitted, ...customisationWithoutFrameId } = EMPTY_CUSTOMISATION;
+    authFetchMock.mockResolvedValueOnce(json(customisationWithoutFrameId));
 
     render(() => <InviteBuilder {...WEDDING} />);
 
     const classic = await waitFor(() => screen.getByRole("radio", { name: /Classic/ }));
     fireEvent.click(classic);
 
-    expect(authFetchMock.mock.calls.some((c) => String(c[0]).endsWith("/design"))).toBe(false);
+    expect(authFetchMock.mock.calls.some((c) => String(c[0]).endsWith("/frame"))).toBe(false);
     expect(authFetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("selecting a different design PUTs and updates the builder", async () => {
-    authFetchMock.mockResolvedValueOnce(json({ ...EMPTY_CUSTOMISATION, designId: "other" }));
-    authFetchMock.mockResolvedValueOnce(json({ ...EMPTY_CUSTOMISATION, designId: "classic" }));
+  it("selecting a different frame PUTs and updates the builder", async () => {
+    authFetchMock.mockResolvedValueOnce(json({ ...EMPTY_CUSTOMISATION, frameId: "other" }));
+    authFetchMock.mockResolvedValueOnce(json({ ...EMPTY_CUSTOMISATION, frameId: "classic" }));
 
     render(() => <InviteBuilder {...WEDDING} />);
 
@@ -1113,7 +1143,7 @@ describe("design selector", () => {
     fireEvent.click(classic);
 
     await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
-    expect(sentBody("/design")).toEqual({ designId: "classic" });
+    expect(sentBody("/frame")).toEqual({ frameId: "classic" });
     await waitFor(() => expect(classic.getAttribute("aria-checked")).toBe("true"));
   });
 
@@ -1127,13 +1157,13 @@ describe("design selector", () => {
     const links = screen.getAllByRole("link", { name: /^Preview live/ });
     expect(links.length).toBe(2);
 
-    const galaLink = links.find((l) => l.getAttribute("href")?.includes("design=gala"));
+    const galaLink = links.find((l) => l.getAttribute("href")?.includes("frame=gala"));
     expect(galaLink).toBeDefined();
     expect(galaLink!.getAttribute("target")).toBe("_blank");
     expect(galaLink!.getAttribute("rel")).toBe("noopener noreferrer");
     expect(galaLink).toHaveAccessibleName("Preview live Gala (opens in a new tab)");
     expect(galaLink!.getAttribute("href")).toBe(
-      "http://localhost:4321/cire/invite?slug=anita-ben&design=gala",
+      "http://localhost:4321/cire/invite?slug=anita-ben&frame=gala",
     );
 
     const radio = screen.getByRole("radio", { name: /Gala/ });
@@ -1141,13 +1171,13 @@ describe("design selector", () => {
 
     galaLink!.addEventListener("click", (e) => e.preventDefault());
     fireEvent.click(galaLink!);
-    expect(authFetchMock.mock.calls.some((c) => String(c[0]).endsWith("/design"))).toBe(false);
+    expect(authFetchMock.mock.calls.some((c) => String(c[0]).endsWith("/frame"))).toBe(false);
     expect(authFetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("re-shapes the live preview when the design changes, not just the radio card", async () => {
+  it("re-shapes the live preview when the frame changes, not just the radio card", async () => {
     authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
-    authFetchMock.mockResolvedValueOnce(json({ ...EMPTY_CUSTOMISATION, designId: "gala" }));
+    authFetchMock.mockResolvedValueOnce(json({ ...EMPTY_CUSTOMISATION, frameId: "gala" }));
 
     render(() => <InviteBuilder {...WEDDING} />);
 
@@ -1157,19 +1187,19 @@ describe("design selector", () => {
     const pane = () => screen.getAllByLabelText("Invite preview")[0]!;
     expect(pane().querySelector("hr")).toBeNull();
     expect(pane().querySelector(".m-4")).toBeNull();
-    expect(screen.getAllByTestId("preview-design")[0]!.textContent).toContain("Classic");
+    expect(screen.getAllByTestId("preview-frame")[0]!.textContent).toContain("Classic");
 
     fireEvent.click(screen.getByRole("radio", { name: /Gala/ }));
 
     await waitFor(() =>
-      expect(screen.getAllByTestId("preview-design")[0]!.textContent).toContain("Gala"),
+      expect(screen.getAllByTestId("preview-frame")[0]!.textContent).toContain("Gala"),
     );
     expect(pane().querySelector(".text-left")).toBeTruthy();
     expect(pane().querySelector("hr")).toBeTruthy();
     expect(pane().querySelector(".m-4")).toBeTruthy();
   });
 
-  it("a failed design save keeps the current selection and toasts the error", async () => {
+  it("a failed frame save keeps the current selection and toasts the error", async () => {
     authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
     authFetchMock.mockResolvedValueOnce(json({}, 500));
 
@@ -1178,7 +1208,7 @@ describe("design selector", () => {
     const gala = await waitFor(() => screen.getByRole("radio", { name: /Gala/ }));
     fireEvent.click(gala);
 
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not update the design"));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not update the frame"));
     expect(screen.getByRole("radio", { name: /Classic/ }).getAttribute("aria-checked")).toBe(
       "true",
     );
@@ -1187,7 +1217,7 @@ describe("design selector", () => {
 
   it("ArrowRight lands on the locked card (perceivable, unselectable); the next step selects gala", async () => {
     authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
-    authFetchMock.mockResolvedValueOnce(json({ ...EMPTY_CUSTOMISATION, designId: "gala" }));
+    authFetchMock.mockResolvedValueOnce(json({ ...EMPTY_CUSTOMISATION, frameId: "gala" }));
 
     render(() => <InviteBuilder {...WEDDING} />);
 
@@ -1197,17 +1227,17 @@ describe("design selector", () => {
 
     fireEvent.keyDown(classic, { key: "ArrowRight" });
     await waitFor(() => expect(document.activeElement).toBe(premium));
-    expect(authFetchMock.mock.calls.some((c) => String(c[0]).endsWith("/design"))).toBe(false);
+    expect(authFetchMock.mock.calls.some((c) => String(c[0]).endsWith("/frame"))).toBe(false);
 
     fireEvent.keyDown(premium, { key: "ArrowRight" });
     await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
-    expect(sentBody("/design")).toEqual({ designId: "gala" });
+    expect(sentBody("/frame")).toEqual({ frameId: "gala" });
 
     const gala = screen.getByRole("radio", { name: /Gala/ });
     await waitFor(() => expect(document.activeElement).toBe(gala));
   });
 
-  it("clicking a locked design is a no-op (server-enforced; the card only signals)", async () => {
+  it("clicking a locked frame is a no-op (server-enforced; the card only signals)", async () => {
     authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
 
     render(() => <InviteBuilder {...WEDDING} />);
@@ -1215,14 +1245,14 @@ describe("design selector", () => {
     const premium = await waitFor(() => screen.getByRole("radio", { name: /Test Premium/ }));
     fireEvent.click(premium);
 
-    expect(authFetchMock.mock.calls.some((c) => String(c[0]).endsWith("/design"))).toBe(false);
+    expect(authFetchMock.mock.calls.some((c) => String(c[0]).endsWith("/frame"))).toBe(false);
     expect(authFetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("Home and End jump to the first and last unlocked cards", async () => {
     authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
-    authFetchMock.mockResolvedValueOnce(json({ ...EMPTY_CUSTOMISATION, designId: "gala" }));
-    authFetchMock.mockResolvedValueOnce(json({ ...EMPTY_CUSTOMISATION, designId: "classic" }));
+    authFetchMock.mockResolvedValueOnce(json({ ...EMPTY_CUSTOMISATION, frameId: "gala" }));
+    authFetchMock.mockResolvedValueOnce(json({ ...EMPTY_CUSTOMISATION, frameId: "classic" }));
 
     render(() => <InviteBuilder {...WEDDING} />);
 
@@ -1230,7 +1260,7 @@ describe("design selector", () => {
     fireEvent.keyDown(classic, { key: "End" });
 
     await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
-    expect(sentBody("/design")).toEqual({ designId: "gala" });
+    expect(sentBody("/frame")).toEqual({ frameId: "gala" });
 
     const gala = screen.getByRole("radio", { name: /Gala/ });
     await waitFor(() => expect(document.activeElement).toBe(gala));
@@ -1239,13 +1269,13 @@ describe("design selector", () => {
     fireEvent.keyDown(gala, { key: "Home" });
 
     await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(3));
-    expect(lastSentBody("/design")).toEqual({ designId: "classic" });
+    expect(lastSentBody("/frame")).toEqual({ frameId: "classic" });
     await waitFor(() => expect(document.activeElement).toBe(classic));
   });
 
   it("keeps exactly one card at tabindex 0, moving with keyboard nav", async () => {
     authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
-    authFetchMock.mockResolvedValueOnce(json({ ...EMPTY_CUSTOMISATION, designId: "gala" }));
+    authFetchMock.mockResolvedValueOnce(json({ ...EMPTY_CUSTOMISATION, frameId: "gala" }));
 
     render(() => <InviteBuilder {...WEDDING} />);
 
@@ -1349,6 +1379,37 @@ describe("InviteBuilder hero phone crop (migration 0046)", () => {
     );
     await waitFor(() => expect(inviteAccessor("wed_1")()?.hero.imageCrop).toEqual(crop));
   });
+
+  it.each([
+    [
+      "a refused crop save",
+      "Invalid crop",
+      () => authFetchMock.mockResolvedValueOnce(json({ error: "Invalid crop" }, 400)),
+    ],
+    [
+      "a crop save nothing answers",
+      "offline",
+      () => authFetchMock.mockRejectedValueOnce(new Error("offline")),
+    ],
+  ])(
+    "hands the reason of %s to the modal, keeping the crop and the session",
+    async (_, reason, fail) => {
+      authFetchMock.mockResolvedValueOnce(json(WITH_IMAGES));
+      fail();
+
+      render(() => <InviteBuilder {...WEDDING} />);
+      await openSection("Hero");
+      const cropButtons = await waitFor(() => screen.getAllByRole("button", { name: "Crop" }));
+      fireEvent.click(cropButtons[0]);
+      await waitFor(() => screen.getByTestId("mock-crop-modal"));
+      fireEvent.click(screen.getByRole("button", { name: "mock-save" }));
+
+      await waitFor(() => screen.getByText(reason));
+      expect(toastSuccess).not.toHaveBeenCalled();
+      expect(redirectSpy).not.toHaveBeenCalled();
+      expect(inviteAccessor("wed_1")()?.hero.imageCrop).toBeNull();
+    },
+  );
 
   it("crop reset PUTs an explicit null — desktop and phone nouns both toast", async () => {
     authFetchMock.mockResolvedValueOnce(json(WITH_IMAGES));
@@ -1515,7 +1576,7 @@ describe("InviteBuilder UX guards", () => {
   });
 
   it("sends a signed-out organiser to sign in from the first read", async () => {
-    authFetchMock.mockResolvedValueOnce(json({ error: "unauthorised" }, 401));
+    authFetchMock.mockRejectedValueOnce(new Error("AuthExpiredError"));
     render(() => (
       <Errored fallback={null}>
         <InviteBuilder {...WEDDING} />
@@ -1681,7 +1742,7 @@ describe("InviteBuilder UX guards", () => {
         .filter((card) => !(card as HTMLFieldSetElement).hidden)
         .map((card) => card.id);
 
-    expect(shown()).toEqual(["invite-design"]);
+    expect(shown()).toEqual(["invite-frame"]);
     expect(screen.getByText("Customise your invite")).toBeTruthy();
     expect(screen.queryByRole("tablist", { name: "Invite sections" })).toBeNull();
     setView("style");
@@ -1722,7 +1783,7 @@ describe("InviteBuilder UX guards", () => {
       expect(panel.getAttribute("role")).toBe("tabpanel");
       expect(panel.getAttribute("aria-labelledby")).toBe(tab.id);
     }
-    for (const id of ["invite-design", "invite-look", "invite-message"]) {
+    for (const id of ["invite-frame", "invite-look", "invite-message"]) {
       const card = document.getElementById(id)!;
       expect(card.hasAttribute("role")).toBe(false);
       expect(card.hasAttribute("aria-labelledby")).toBe(false);
@@ -1832,7 +1893,7 @@ describe("InviteBuilder on a phone", () => {
     expect(checked("Template")).toBe("true");
     expect(checked(/^Hero/)).toBe("false");
 
-    fireEvent.pointerUp(screen.getByRole("menuitemradio", { name: "Welcome" }), { button: 0 });
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Welcome" }));
     await waitFor(() => expect(view()).toBe("content"));
     expect(document.getElementById("invite-welcome")!.hidden).toBe(false);
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -1841,15 +1902,12 @@ describe("InviteBuilder on a phone", () => {
     await waitFor(() => expect(checked("Content")).toBe("true"));
     expect(checked("Welcome")).toBe("true");
     expect(checked("Template")).toBe("false");
-    fireEvent.pointerUp(screen.getByRole("menuitemradio", { name: "Style" }), { button: 0 });
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Style" }));
     await waitFor(() => expect(view()).toBe("style"));
     expect(document.getElementById("invite-look")!.hidden).toBe(false);
 
     await openMenu();
-    fireEvent.pointerUp(
-      await waitFor(() => screen.getByRole("menuitemradio", { name: "Content" })),
-      { button: 0 },
-    );
+    fireEvent.click(await waitFor(() => screen.getByRole("menuitemradio", { name: "Content" })));
     await waitFor(() => expect(view()).toBe("content"));
     expect(document.getElementById("invite-welcome")!.hidden).toBe(false);
   });
@@ -2044,6 +2102,93 @@ describe("InviteBuilder preview layer", () => {
 
     expect(screen.getByLabelText("Invite preview")).toBeInTheDocument();
     expect(inlinePreviewCount()).toBe(1);
+  });
+});
+
+describe("InviteBuilder with an expired session", () => {
+  afterEach(() => {
+    cleanup();
+    resetOrganiserMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const WITH_HERO_IMAGE = {
+    ...EMPTY_CUSTOMISATION,
+    hero: {
+      title: null,
+      subtitle: null,
+      imageUrl: "/api/organiser/weddings/wed_1/invite/image/hero?v=1",
+      imageCrop: null,
+    },
+  };
+  const expired = () => new Error("AuthExpiredError");
+
+  it("sends the organiser to sign in from a save, showing no error", async () => {
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    authFetchMock.mockRejectedValueOnce(expired());
+
+    render(() => <InviteBuilder {...WEDDING} />);
+    await waitFor(() => screen.getByText("Save invite"));
+    fireEvent.input(screen.getByLabelText("Couple title"), { target: { value: "A & B" } });
+    fireEvent.click(screen.getByText("Save invite"));
+
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("AuthExpiredError")).toBeNull();
+  });
+
+  it("sends the organiser to sign in from a frame change, with no error toast", async () => {
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    authFetchMock.mockRejectedValueOnce(expired());
+
+    render(() => <InviteBuilder {...WEDDING} />);
+    fireEvent.click(await waitFor(() => screen.getByRole("radio", { name: /Gala/ })));
+
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalledTimes(1));
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("sends the organiser to sign in from an upload, showing no error", async () => {
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    authFetchMock.mockRejectedValueOnce(expired());
+
+    const { container } = render(() => <InviteBuilder {...WEDDING} />);
+    await waitFor(() => screen.getByText("Save invite"));
+    const input = container.querySelector('#invite-hero input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", {
+      value: [new File(["x"], "hero.jpg", { type: "image/jpeg" })],
+    });
+    fireEvent.change(input);
+
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("AuthExpiredError")).toBeNull();
+  });
+
+  it("sends the organiser to sign in from an image removal, showing no error", async () => {
+    authFetchMock.mockResolvedValueOnce(json(WITH_HERO_IMAGE));
+    authFetchMock.mockRejectedValueOnce(expired());
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+
+    render(() => <InviteBuilder {...WEDDING} />);
+    await openSection("Hero");
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Remove" })));
+
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("AuthExpiredError")).toBeNull();
+  });
+
+  it("sends the organiser to sign in from a crop save, reporting no success", async () => {
+    authFetchMock.mockResolvedValueOnce(json(WITH_HERO_IMAGE));
+    authFetchMock.mockRejectedValueOnce(expired());
+
+    render(() => <InviteBuilder {...WEDDING} />);
+    await openSection("Hero");
+    const crop = await waitFor(() => screen.getByRole("button", { name: "Crop" }));
+    fireEvent.click(crop);
+    await waitFor(() => screen.getByTestId("mock-crop-modal"));
+    fireEvent.click(screen.getByRole("button", { name: "mock-save" }));
+
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalledTimes(1));
+    expect(toastSuccess).not.toHaveBeenCalled();
   });
 });
 

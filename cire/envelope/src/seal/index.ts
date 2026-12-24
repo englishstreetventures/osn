@@ -12,6 +12,7 @@ import {
 
 import type { BreakStyle } from "../index";
 import { sealFaceTextures } from "../scene/paint";
+import { SEAL_WAX, SEAL_WAX_SIDE } from "./colours";
 import { centroid, crumbs, type Outline, rim, splitHalves } from "./shapes";
 
 export interface Seal {
@@ -40,8 +41,6 @@ interface SealOptions {
   readonly font: string;
 }
 
-const WAX = "#7d1622";
-const WAX_SIDE = "#5e0f19";
 const GRAVITY = 2400;
 
 interface Piece {
@@ -57,7 +56,7 @@ export function buildSeal(options: SealOptions): Seal {
   const r = options.radius;
   const depth = r * 0.2;
   const bevel = r * 0.07;
-  const face = sealFaceTextures(WAX, "C", options.font);
+  const face = sealFaceTextures(SEAL_WAX, "C", options.font);
   const faceMaterial = new MeshStandardMaterial({
     map: face.map,
     bumpMap: face.bump,
@@ -67,7 +66,7 @@ export function buildSeal(options: SealOptions): Seal {
     transparent: true,
   });
   const sideMaterial = new MeshStandardMaterial({
-    color: WAX_SIDE,
+    color: SEAL_WAX_SIDE,
     roughness: 0.5,
     metalness: 0,
     transparent: true,

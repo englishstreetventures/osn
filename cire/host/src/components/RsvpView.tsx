@@ -972,14 +972,11 @@ export default function RsvpView(props: RsvpViewProps) {
               <span class="sr-only">{plusOneMarker(row)}</span>
             </span>
           </Show>
-          <Show when={provenance}>
-            {(p) =>
-              provenanceIcon(
-                p(),
-                p() === PROVENANCE.hostUpdated && !hasDietary(row) ? NO_DIETARY : undefined,
-              )
-            }
-          </Show>
+          {provenance &&
+            provenanceIcon(
+              provenance,
+              provenance === PROVENANCE.hostUpdated && !hasDietary(row) ? NO_DIETARY : undefined,
+            )}
           <Show when={household}>{provenanceIcon(PROVENANCE.household)}</Show>
           <Show when={row.submittedBy}>
             {(by) => (
@@ -1003,14 +1000,8 @@ export default function RsvpView(props: RsvpViewProps) {
     />
   );
 
-  const dietaryCell = (row: RsvpRow) => (
-    <Show
-      when={formatDietaryCell(row.dietaryPresets, row.dietary)}
-      fallback={<span class="text-text-muted">--</span>}
-    >
-      {(cell) => cell()}
-    </Show>
-  );
+  const dietaryCell = (row: RsvpRow) =>
+    formatDietaryCell(row.dietaryPresets, row.dietary) ?? <span class="text-text-muted">--</span>;
 
   const replyButton = (event: RsvpViewEvent, row: RsvpRow) => (
     <Button

@@ -324,9 +324,18 @@ describe("judge", () => {
     expect((await verdict(session, json({ error: "Not found" }, 404))).kind).toBe("wrong");
   });
 
-  test("a JWKS probe wants a 200 with an ES256 P-256 key", async () => {
+  test("a JWKS probe wants a 200 with an ES256 P-256 or ML-DSA AKP key", async () => {
     const jwks = probe("https://id.musubi.social/.well-known/jwks.json", { kind: "jwks" });
     expect(await verdict(jwks, JWKS())).toEqual({ kind: "pass" });
+    expect(
+      await verdict(
+        jwks,
+        json({ keys: [{ kty: "AKP", alg: "ML-DSA-65", pub: "abc", use: "sig", kid: "pq1" }] }),
+      ),
+    ).toEqual({ kind: "pass" });
+    expect(
+      (await verdict(jwks, json({ keys: [{ kty: "AKP", alg: "ML-DSA-65", use: "sig" }] }))).kind,
+    ).toBe("wrong");
     expect((await verdict(jwks, json({ keys: [] }))).kind).toBe("wrong");
     expect((await verdict(jwks, json({ keys: [{ kty: "RSA", alg: "RS256" }] }))).kind).toBe(
       "wrong",

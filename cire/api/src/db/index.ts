@@ -71,7 +71,7 @@ export const outerColumn = (column: AnyColumn): SQL => sql`${column}`;
  * `.values()` sends it and named for the column — for the select list of an
  * `INSERT … SELECT`, which writes every column of the table in its order.
  */
-export const bound = (value: unknown, column: AnySQLiteColumn) =>
+export const bound = <T extends AnySQLiteColumn>(value: T["_"]["data"] | null, column: T) =>
   sql`${sql.param(value, column)}`.as(column.name);
 
 /**

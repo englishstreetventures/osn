@@ -40,11 +40,11 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
   markRsvpChangesSeen: async () => {},
 }));
 
+import { mockViewport } from "../../../ui/tests/test-support/viewport";
 import RsvpView from "../../src/components/RsvpView";
-import { peekCachedRsvps } from "../../src/lib/rsvps-store";
+import { peekCachedRsvps, rsvpsFailedAccessor } from "../../src/lib/rsvps-store";
 import { authFetchMock, redirectSpy, resetOrganiserMocks, toastError } from "../test-support/mocks";
 import { BASIS, replyReadOf, type RsvpList } from "../test-support/reply-read";
-import { mockViewport } from "../test-support/viewport";
 
 let restoreViewport = () => {};
 
@@ -354,6 +354,7 @@ describe("RsvpView", () => {
     authFetchMock.mockResolvedValueOnce(json({ error: "boom" }, 500));
     render(() => <RsvpView weddingId="wed_a" />);
     await waitFor(() => expect(screen.getByText(/Could not load RSVPs/i)).toBeTruthy());
+    expect(rsvpsFailedAccessor("wed_a")()).toBe(true);
   });
 
   it("keeps one live region mounted, silent until it has something to say", async () => {
@@ -692,6 +693,31 @@ describe("RsvpView", () => {
       dietaryPresets: ["halal"],
       dietaryConsent: true,
       dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
+    });
+  });
+
+  it("editor on a wide viewport: a preset ticked in the popover reaches the attestation and the body", async () => {
+    restoreViewport = mockViewport(true);
+    serve(VIEW, json(saved("g3", "attending", "organiser_attested")));
+    render(() => <RsvpView weddingId="wed_a" canEdit />);
+
+    await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Record reply for Cleo Jones" }));
+
+    await screen.findByLabelText(/Anything else/i);
+    expect(screen.queryByRole("checkbox", { name: "Halal" })).toBeNull();
+    expect(screen.queryByLabelText(/I confirm the guest consented/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Add dietary requirements/i }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Halal" }));
+    fireEvent.click(await screen.findByLabelText(/I confirm the guest consented/i));
+    fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.url).toContain("/api/organiser/weddings/wed_a/guests/g3/rsvps/evt_1");
+    expect(sent[0]!.body).toMatchObject({
+      dietaryPresets: ["halal"],
+      dietaryConsent: true,
     });
   });
 

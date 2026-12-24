@@ -134,7 +134,7 @@ describe("the assign trigger while its popover is open", () => {
       paint("border-top-color", "var(--border-strong)"),
       paint("color", "var(--text-muted)"),
     ];
-    const open = [paint("border-top-color", "var(--gold)"), paint("color", "var(--gold-ink)")];
+    const open = [paint("border-top-color", "var(--gold-mark)"), paint("color", "var(--gold-ink)")];
     expect(open).not.toEqual(rest);
     expect(look()).toEqual(rest);
 
@@ -215,5 +215,43 @@ describe("which end of its trigger the assign popover hangs from", () => {
     const { align, x, width } = await opened(320, 250);
     expect(align).toBe("end");
     expect(x).toBeCloseTo(width, 0);
+  });
+});
+
+describe("the lit person on the assign popover", () => {
+  async function lit() {
+    await userEvent.click(holders());
+    const dialog = await screen.findByRole("dialog", { name: "Assign people" });
+    await userEvent.keyboard("{ArrowDown}");
+    const options = within(dialog).getAllByRole("option");
+    await waitFor(() =>
+      expect(within(dialog).getByRole("listbox").getAttribute("aria-activedescendant")).toBe(
+        options[0]!.id,
+      ),
+    );
+    return options;
+  }
+
+  it("is lit at once under the keys, and fades only under the pointer", async () => {
+    await page.viewport(1280, 800);
+    const options = await lit();
+    const fades = (el: Element) =>
+      getComputedStyle(el)
+        .transitionDuration.split(",")
+        .some((t) => Number.parseFloat(t) > 0);
+    expect(options.map(fades)).toEqual([false, false, false]);
+    await userEvent.hover(options[2]!);
+    await waitFor(() => expect(fades(options[2]!)).toBe(true));
+  });
+
+  it("is outlined in a contrast theme", async () => {
+    await page.viewport(1280, 800);
+    await commands.emulateMedia({ forcedColors: "active" });
+    const options = await lit();
+    expect(options.map((el) => getComputedStyle(el).outlineStyle)).toEqual([
+      "solid",
+      "none",
+      "none",
+    ]);
   });
 });

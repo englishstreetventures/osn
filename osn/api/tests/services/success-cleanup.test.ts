@@ -9,6 +9,7 @@ import { Effect, Fiber, Layer } from "effect";
 import { beforeAll } from "vitest";
 
 import { CurrentBackgroundSink } from "../../src/lib/background";
+import { now } from "../../src/lib/clock";
 import { createDurableCoordination } from "../../src/lib/coordination/durable";
 import { createAuthService } from "../../src/services/auth";
 import { TOTP_MAX_ENROLL_ATTEMPTS } from "../../src/services/auth/constants";
@@ -134,7 +135,7 @@ const withTotp = (auth: ReturnType<typeof createAuthService>, handle: string) =>
     const token = yield* mintStepUpToken(auth, profile.accountId, "passkey", "totp_enroll");
     const { totpSecret } = yield* auth.beginTotpEnrollment(profile.accountId, token);
     const secret = base32Decode(totpSecret);
-    const step = Math.floor(Date.now() / 1000 / STEP_SECONDS);
+    const step = Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS);
     const code = yield* Effect.promise(() => deriveTotpCode(secret, step));
     yield* auth.completeTotpEnrollment(profile.accountId, code, "Test phone");
     const next = yield* Effect.promise(() => deriveTotpCode(secret, step + 1));
@@ -143,7 +144,7 @@ const withTotp = (auth: ReturnType<typeof createAuthService>, handle: string) =>
 
 const totpCodeFor = (secret: string) =>
   Effect.promise(() =>
-    deriveTotpCode(base32Decode(secret), Math.floor(Date.now() / 1000 / STEP_SECONDS)),
+    deriveTotpCode(base32Decode(secret), Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS)),
   );
 
 describe("success paths answer without waiting on their cleanup", () => {

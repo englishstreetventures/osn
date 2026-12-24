@@ -4,7 +4,7 @@
 // answers on englishstreetventures/osn#1851):
 //
 //   the sign-off — the couple's names in roman on an invitation, the italic
-//     "Cire" logotype on the marketing site — and its tagline;
+//     "Cire" on the marketing site — and its tagline;
 //   a gold rule;
 //   the marketing site's section links;
 //   the legal row: the legal pages, and on the guest site the standing
@@ -29,9 +29,9 @@ interface Link {
 interface Props {
   /**
    * The sign-off over the rule. `names` sets a couple's names in roman, as an
-   * invitation's closing line is set; `wordmark` sets the italic logotype,
-   * which italic is kept for. Left out (legal pages, the 404), the footer
-   * starts at the legal row.
+   * invitation's closing line is set; `wordmark` sets the marketing site's
+   * "Cire" in italic, the one sign-off that is. Left out (legal pages, the
+   * 404), the footer starts at the legal row.
    */
   signoff?: { title: string; tagline: string; face: 'names' | 'wordmark' } | null
   /** The marketing site's section links, in a row above the legal one. */
@@ -54,7 +54,7 @@ const hasConsent = Astro.slots.has('consent')
   {
     signoff && (
       <>
-        {/* A name — a couple's, or the logotype — which a page translation must leave alone. */}
+        {/* A name — a couple's, or Cire's — which a page translation must leave alone. */}
         <p class="signoff" data-face={signoff.face} translate="no">
           {signoff.title}
         </p>
@@ -125,7 +125,7 @@ const hasConsent = Astro.slots.has('consent')
     padding-bottom: 0.15em;
   }
 
-  /* The logotype, the one place italic is kept. */
+  /* The marketing site's "Cire", the one place italic is kept. */
   .signoff[data-face='wordmark'] {
     font-weight: 400;
     font-style: italic;

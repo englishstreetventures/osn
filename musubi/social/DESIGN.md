@@ -240,10 +240,12 @@ rest at 3:1 and unwaived (§Choices).
   `OtpInput`'s digits read `--ui-text-md`, which is also `--text-title`, so
   they are 14px from 768px and 16px below, as `Input` is.
 - **Mobile input exception** — form controls (`input`, `select`, `textarea`)
-  render at **16px** below 768px (app-scoped rule in `App.css`). Mobile Safari
-  zooms the page when a focused control is under 16px; this is the one
-  sanctioned deviation from the four-size scale. Never fix the zoom with
-  `maximum-scale` — that breaks accessibility zoom.
+  render at **16px** below 768px (app-scoped rule in `App.css`), and so does
+  the box `@shared/ui`'s `ProfileHandleInput` draws, so its "@" stays the
+  typed text's size on a phone. Mobile Safari zooms the page when a focused
+  control is under 16px; this is the one sanctioned deviation from the
+  four-size scale. Never fix the zoom with `maximum-scale` — that breaks
+  accessibility zoom.
 - **Shared parts** — the contract has seven steps where the app has four.
   Musubi maps the four where they belong, puts `--ui-text-md` on the title
   step beside `--ui-text-base` (the size shared titles ask for), and fills the
@@ -335,10 +337,11 @@ written in sentence case, on the pill corner. Uses today: the roster's role
 ("Admin", "Member", from `ROLE_LABEL` in `OrgDetailPage.tsx`, never the API's
 raw value), "Member" on an organisation the searcher belongs to (`/search`
 and the rail's results panel, `SearchResultRows.tsx`), `/authorize`'s
-"Third-party app", "Active" on the profile in use in Settings' profiles
-(`ProfilesSection.tsx`), and "This device" on the current device's row in
-Settings → Security's session list (`@osn/auth-ui`'s `SessionsView`, which
-draws it as this tag in place of a Sign out, the owner's D20 A).
+"Third-party app", "Main profile" on the account's main profile and "Active"
+on the profile in use in Settings' profiles (`ProfilesSection.tsx`), and "This
+device" on the current device's row in Settings → Security's session list
+(`@osn/auth-ui`'s `SessionsView`, which draws it as this tag in
+place of a Sign out, the owner's D20 A).
 
 - **Not filled.** The filled neutral chip paints `--ui-surface` at 60%, which
   Musubi maps to `--card`: white on a white page, so its shape vanishes in
@@ -356,6 +359,10 @@ draws it as this tag in place of a Sign out, the owner's D20 A).
   consent screen's other mark (§Typography, Consent marks). The weight comes
   from a `font-medium` span inside the chip; `Chip`'s `class` is for layout
   only.
+- **Not in a menu row.** The account menu says "Main profile" in plain words,
+  `text-meta` in `text-muted-foreground`: a chip's 22px stands taller than the
+  row's 20px line, and its edge and padding take 18px from a name and a handle
+  that have about 90px between them (§Layout, The account menu).
 
 ## Icons
 
@@ -497,14 +504,15 @@ holds at 3:1. A focus mark appears at once, never animated.
   `data-dialog-return="sign-in" | "register"` (the shells' Sign in and Create
   account buttons). After a sign-in succeeds, or a removal takes the row that
   opened it, neither exists, and focus stays on the page.
-- **Where focus goes when a menu closes.** Back to its trigger, Kobalte's own
-  (`DropdownMenuTrigger`), choosing a profile in the account menu included:
-  the trigger stays while the switch runs. A menu open as the window crosses
-  768px goes with its shell, and focus falls to the page. "Add a profile"
-  opens its sheet only after the menu has handed focus back to the trigger,
-  so the sheet, as it closes, gives focus back to the trigger; if the shell
-  switched while the sheet was open, to the account trigger of the shell now
-  drawn.
+- **Where focus goes when a menu closes.** Back to its trigger
+  (`DropdownMenuTrigger`), after Escape, a chosen row or a press outside,
+  choosing a profile in the account menu included: the trigger stays while
+  the switch runs. A menu open as the window crosses 768px goes with its
+  shell, and focus falls to the page. "Add a profile" opens its sheet only
+  after the menu has closed and handed focus back to the trigger, so the
+  sheet, as it closes, gives focus back to the trigger; if the shell switched
+  while the sheet was open, to the account trigger of the shell now drawn.
+  Opening the menu again before it has left drops the sheet.
 - **Contrast themes.** Windows forced colours drop the ring and the fill, and
   `outline-hidden` there is a 2px system-colour outline, so a `Button` or a menu
   row still shows focus, and a drawn radio's outline is an outline already. `outline-none` removes that outline
@@ -522,14 +530,20 @@ behind an emailed link's Resend as it waits (below). The app draws no
 (`App.css`): Tailwind's `transition-colors` with `outline-color` left out, the
 same utility each cire app defines. Never `transition-colors` or
 `transition-all` on anything that takes focus: both fade the outline, so the
-focus mark arrives late. A loading placeholder is `@shared/ui`'s `Skeleton`
-(§Empty states and failed loads), which pulses in opacity and stands still
-under reduced motion. What replaces it arrives at once, with no fade, and so
-do an error line and a step that replaces another (a sign-in step, the
-authenticator's setup, a step-up's code, a step of the account's deletion): a
-fade would only hold back what the
-reader is waiting for, and the jump in height it leaves could be bridged only
-by spatial motion.
+focus mark arrives late. `@shared/ui`'s `ProfileHandleInput` — every handle
+field (§Form fields) and both search fields — fades its "@" from the
+placeholder ink to the text ink as the first character lands, and back when
+the field empties, over `--ui-dur-fast` (120ms) on `--ui-ease-out`; under
+reduced motion it turns at once. The clear "×" in a search field takes the
+text ink under the pointer on the same 120ms fade on `--ui-ease-out`, and at
+once under reduced motion: the owner's choice, so the "×" moves as the "@"
+does (#2930, comment 7904280877). A loading placeholder is `@shared/ui`'s
+`Skeleton` (§Empty states and failed loads), which pulses in opacity and
+stands still under reduced motion. What replaces it arrives at once, with no
+fade, and so do an error line and a step that replaces another (a sign-in
+step, the authenticator's setup, a step-up's code, a step of the account's
+deletion): a fade would only hold back what the reader is waiting for, and the
+jump in height it leaves could be bridged only by spatial motion.
 
 On the emailed-link page (`/verify/:requestId`) the loaded shape is the whole
 card, so the placeholder is one `Skeleton` standing for a card
@@ -606,18 +620,17 @@ finger on a critically damped spring with a 0.3s response, started at the
 sheet's speed, with no bounce. The spring is the release's alone: Cancel,
 Escape and the scrim keep the 200ms close on `--ui-ease-sheet` above. A sheet
 that cannot close — the step-up, "Create a new profile" and the
-delete-organisation and delete-profile confirmations while their call runs,
-and the sign-in sheet while it holds a recovery session — gives on the band
-both ways and comes back; a press on it while it springs back stops it under
-the finger once the finger moves, and a tap goes through. A sheet already on
-its way out is not caught: a close is final once let go, the owner's default
-on #2288. Under reduced
-motion the drag still follows the finger; let go, a close fades where the
-sheet was, and a return fades out where it is, moves to rest unseen and fades
-back in, over `--ui-dur-base` in all, so nothing moves by itself. From `md`
-the card never drags. Cancel, Escape and the scrim stay the ways out that
-need no drag; while the sign-in sheet holds a recovery session, Escape and
-a press on the scrim ask "Leave without a passkey?" first
+delete-organisation confirmation while its call runs, and the sign-in sheet
+while it holds a recovery session — gives on the band both ways and comes
+back; a press on it while it springs back stops it under the finger once the
+finger moves, and a tap goes through. A sheet already on its way out is not
+caught: a close is final once let go, the owner's default on #2288. Under
+reduced motion the drag still follows the finger; let go, a close fades where
+the sheet was, and a return fades out where it is, moves to rest unseen and
+fades back in, over `--ui-dur-base` in all, so nothing moves by itself. From
+`md` the card never drags. Cancel, Escape and the scrim stay the ways out that
+need no drag; while the sign-in sheet holds a recovery session, Escape and a
+press on the scrim ask "Leave without a passkey?" first
 (`osn/auth-ui/DESIGN.md` §6), and focus moving outside the sheet asks
 nothing. The owner chose it on #2288 (2026-11-23): "Soft spring,
 300-360ms", "Follows finger, fades on release", "Title row, plus body at its
@@ -722,7 +735,8 @@ its three motions that are not a colour or opacity change.
   deploy since the page loaded) leaves its frame in place with the
   failed-load line (§Empty states and failed loads): "Musubi could not finish
   loading. Reload and try again." The page beside it keeps working.
-- **The shell dialogs' chunk** (sign in and create account) loads beside the
+- **The shell dialogs' chunk** (sign in, and the create-account dialog around its
+  form) loads beside the
   shell, never in front of it: a shell draws on its own chunk, and its Sign
   in and Create account are `invisible` until the dialogs they open have
   loaded, holding their place, as a page's `SignedOutNote` does. The chunk is
@@ -732,6 +746,16 @@ its three motions that are not a colour or opacity change.
   that succeeds (the other shell's, after a crossing) shows the buttons and
   takes the line away. `tests/App.dialogs-load-failure.browser.test.tsx`
   holds it.
+- **The create-account form is a chunk of its own** (`SignUp`), so someone who
+  only signs in never downloads it. It is fetched when a Create account, or
+  `/authorize`'s "Create one", is pointed at or focused, and at the latest
+  when the form opens. Until it is in, the dialog stands open on the form's
+  title, its four fields as blocks and a Cancel that works, at the form's own
+  height before the human check draws. A sign-up picked up again (an email
+  wait, a passkey still to add) opens past the fields, so two line blocks stand
+  there instead, and the shell fetches the form beside the dialogs. If it fails, the failed-load line stands in the fields' place.
+  `/authorize` does the same with "Sign in instead" as the way out.
+  `tests/components/SignUp.browser.test.tsx` holds both.
 - Content column centered at `max-w-2xl`, `px-4 py-6 md:px-8 md:py-8` — every
   page's `main`, and the account banners above it at the same width and side
   padding. The legal pages use `max-w-2xl px-6 py-12`.
@@ -804,14 +828,22 @@ its three motions that are not a colour or opacity change.
   and the top bar's avatar) is also the profile switcher (the owner's choice
   on #2046, 2026-11-26: "Menu of menuitemradio"): under the identity label,
   one `DropdownMenuRadioItem` per profile — a 20px avatar, the display name
-  (or the handle), the handle after it in the secondary ink, truncated — the
-  active one checked; then "Add a profile", a plain row led by a 14px plus in
-  a 20px box so its words line up with the names above; then Sign out
-  (`src/lib/sign-out.ts`), which says "Signed out" in a toast once osn-api
-  has cleared its cookies. Otherwise the shell's line says so (§Empty states
-  and failed loads, A failed action): "We couldn't reach Musubi, so this
-  browser may still be signed in. Reload and sign out again." when it could
-  not be reached, since a reload can then sign the browser back in;
+  (or the handle), the handle after it in the secondary ink — the
+  active one checked. The account's main profile, the `mainProfileId` osn-api
+  sends with the list, says "Main profile" at the end of its row, at least 8px
+  after the handle and 6px before the check (`text-meta` in the secondary ink,
+  §Chips), so the words are part of the row's accessible name ("Alice @alice
+  Main profile"); while the list names none, no row says it. Every row is one
+  line in the 240px panel: where it runs short the handle gives way first,
+  down to 48px, then the name, each ending in an ellipsis, and the mark never
+  shrinks (`tests/components/AccountMenu.browser.test.tsx`). Then "Add a
+  profile", a plain row led by a 14px plus in a 20px box so its words line up
+  with the names above; then Sign out (`src/lib/sign-out.ts`), which says
+  "Signed out" in a toast once osn-api has cleared its cookies. Otherwise the
+  shell's line says so (§Empty states and failed loads, A failed action): "We
+  couldn't reach Musubi, so this browser may still be signed in. Reload and
+  sign out again." when it could not be reached, since a reload can then sign
+  the browser back in;
   "Couldn't sign out." and the copy map's sentence when the page could not
   forget the session. One toast or one line, whichever shell's menu ran it.
   Choosing another switches to it and
@@ -926,29 +958,18 @@ its three motions that are not a colour or opacity change.
   one profile, is not drawn either. `tests/App.profiles.browser.test.tsx`
   reads the line's ink, size, leading and weight against the section's
   intro line and its 12px gap under the list, at 390 and 1440px in both
-  schemes, and the card's absence at a cap of one. The profile in use carries the outline tag
-  "Active" and no Delete, as the current device's session row carries no
-  Sign out (the owner's D20 A); with no way to tell which profile is in use
-  (no active profile and no `sub` in the token), no row offers Delete. Every
-  other row carries Delete (`ghostDanger`, `sm`, `h-7 max-md:h-10`, named
-  "Delete @handle"), held while a profile switch runs, and only on an account
-  of more than one profile. Delete asks first in a confirmation sheet, since
-  osn-api asks for no step-up to delete a profile (the owner's D16 B):
-  "Delete @handle?", what goes with the profile, that the organisations it
-  owns must be handed over or deleted first (osn-api's own words for that
-  refusal), then Cancel and "Delete profile"
-  (`destructive`, busy "Deleting…"), all its words one `DialogDescription`.
-  The sheet keeps naming the profile while it closes, and its "Delete
-  profile" asks the same rules again as it is pressed, so a profile that
-  became the one in use meanwhile (a switch in another tab) is not deleted.
-  It says "Deleted @handle" in a toast; a refusal keeps the sheet open and
-  says "Couldn't delete @handle." and the copy map's sentence above its
-  buttons. While the list loads, one row's
-  placeholder holds its place (§Empty states and failed loads). The
-  Profile tab draws no display-name field until a profile can be edited.
-  `tests/App.profiles.browser.test.tsx` holds the rows, each refusal of
-  Delete, the confirmation and both outcomes, and shoots the tab and both
-  sheets at 320, 390 and 768px in both schemes.
+  schemes, and the card's absence at a cap of one. The account's main profile
+  carries the outline tag "Main profile" and the profile in use the outline tag
+  "Active" (§Chips), in that order, 4px apart, where one row carries both;
+  below `md` that row stacks them, "Main profile" on top, since side by side
+  at 320px they leave the name 29px. With no main profile named in the list no
+  row carries the first, and with no way to tell which profile is in use (no
+  active profile and no `sub` in the token) none carries the second. No row
+  offers Delete: osn-api refuses to delete a profile. While the list loads,
+  one row's placeholder holds its place (§Empty states and failed loads).
+  `tests/App.profiles.browser.test.tsx` holds the rows and both tags inside
+  the card at 320, 390 and 1440px, and shoots the tab, the menu and the create
+  sheet in both schemes.
 - **An organisation's page offers what the reader may do**, by the standing
   osn-api sends with the organisation (`caller`): Edit for an admin, Delete
   for the owner, Leave for every member but the owner (in Delete's place, so
@@ -1294,8 +1315,9 @@ in a `.ts`, `.tsx` or `.css` file, and an `@media`, `@custom-variant` or
   `a[href]`, `button` and `summary` not set inline, Chromium at 390×844
   (`tools/e2e` `musubi-passkey`, `phoneTargets`).*
 - **Text fields** take `Input`'s own sizes, with no height class: the rail's
-  search is `md`, 36px. One exception: `/search`'s field keeps `h-11`, 44px
-  at every width. `Input`'s `touch` size, the only one that tall, steps from
+  search is `md`, a 36px box (`ProfileHandleInput`, whose input fills the box
+  inside its edge). One exception: `/search`'s box keeps `h-11`, 44px at every
+  width. `Input`'s `touch` size, the only one that tall, steps from
   46px to 44px at 640px, a width this file's one breakpoint does not use.
   Where the emailed-link confirm page asks for the number to be typed, its
   field is `Input` at `size="touch"`: 46px with 16px type below 640px, 44px
@@ -1330,10 +1352,10 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   row is `row`, a card `card`, a heading or a status line `line`. It fills
   with the sunk well (`--muted`), pulses in opacity, and stands still under
   reduced motion. Never a "Loading…" line and never a block drawn by hand.
-  A row whose buttons grow to the touch height below `md` (§Responsive
-  layout) is taller on a phone, so its placeholder is
-  `src/components/ResponsiveSkeleton.tsx`: one block per width, each hidden
-  at the other, since `Skeleton` takes one height. Rows: a connection or a
+  A row that is taller below `md`, because its buttons grow to the touch height
+  (§Responsive layout) or its tags stack, has for its placeholder
+  `src/components/ResponsiveSkeleton.tsx`: one block per width, each hidden at
+  the other, since `Skeleton` takes one height. Rows: a connection or a
   member with Remove 56px and 60px below `md` (a roster's placeholder takes
   the Remove height only for a reader who is an admin or the owner, the only
   readers Remove shows to; a member's is 56px at both; the owner's is 104px
@@ -1341,9 +1363,9 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   of 56px, the owner's own), a Discover card 114px and
   126px, a connected app 70px and 74px, and 110px and 126px with its app's
   removal link (§Links); an organisation card is 74px at both; Settings'
-  profiles stand one row for the profile in use while the list loads, 70px at
-  both widths (17.5 spacing steps; that row carries no Delete), with
-  `aria-busy` on the list. Settings'
+  profiles stand one row for the profile in use while the list loads, 70px and
+  82px, with both tags on it (an account of one profile has no other row),
+  with `aria-busy` on the list. Settings'
   Security fallback stands for `@osn/auth-ui`'s passkey
   head, 32px and 40px below `md`, and one of its rows, 92px and 144px,
   copying the package's own placeholder, which it keeps internal; `/authorize`'s
@@ -1504,8 +1526,7 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
     listbox, which may hold only options, with a long handle breaking
     anywhere so the line stays inside the 215px panel;
   - a dialog's whose call runs inside it (the organisation dialogs' Create
-    and Save, Delete's sheets for an organisation and a profile, an
-    organisation's Leave and Hand over sheets) inside the
+    and Save, an organisation's Delete, Leave and Hand over sheets) inside the
     dialog above its buttons, 16px under the last field or 12px under the
     sheet's words, and the dialog stays open, keeping what was typed; the
     organisation forms read the map's sentence for a form of details
@@ -1624,7 +1645,7 @@ apart by its underline or by standing alone at 500.
   window screen and `/confirm/:requestId`, and the flow's "Sign in again".
   `PageErrorBoundary` can draw it because `@shared/ui/ui/notice` is already
   in the entry chunk, which names nothing from `@osn/auth-ui`
-  (`tests/webauthn-chunks.test.ts`). `link` would paint it the accent ink,
+  (`tests/webauthn-chunks.node.test.ts`). `link` would paint it the accent ink,
   and a call site may not recolour a `Button` (`shadcn/no-restyle`).
 
 ## Busy buttons
@@ -1679,9 +1700,8 @@ back…"), an organisation's Decline ("Declining…") and the Delete in
 its confirmation dialog ("Deleting…"), its Leave sheet's Leave ("Leaving…"),
 its Hand over sheet's "Send offer" ("Sending…") and the standing offer's
 "Withdraw offer" ("Withdrawing…"), an invite card's Join ("Joining…"),
-Accept ("Accepting…") and Decline ("Declining…"), "Delete profile" in Settings'
-profiles' confirmation ("Deleting…"), and Save on Settings' profile head
-("Saving…"). The
+Accept ("Accepting…") and Decline ("Declining…"), and Save on Settings'
+profile head ("Saving…"). The
 rail's results panel shows the same words as text, since
 a listbox option holds no button (`SearchResultRows.tsx`). The auth views' are
 in `osn/auth-ui/DESIGN.md` §6.
@@ -1709,12 +1729,38 @@ default look (the control step, 14px, at 500, full ink, the words as written)
   (`osn/auth-ui/DESIGN.md` §4).
 
 A field that asks for a handle is `@shared/ui`'s `UsernameInput` in the
-`Field`: an `aria-hidden` "@" in the secondary ink, at the row's own size,
-8px ahead of `Input`. One part draws every handle field, so the "@" cannot
-drift between them.
+`Field`, which draws `ProfileHandleInput`: an `aria-hidden` "@" inside the
+field's box at its left padding, right against the typed text, in the
+placeholder's secondary ink while the field is empty and the text ink once it
+holds a character (a colour fade, §Motion). One part draws every handle field
+— the create-organisation dialog's Handle, the deletion flow's "Your handle",
+and the auth views' Handle — so the "@" cannot drift between them. The value
+never carries the "@". The create-organisation Handle keeps its placeholder
+"my_org" (shown beside the muted "@"), lowercases what is typed and drops
+every character a handle cannot hold, and passes no `status`, since the
+dialog checks nothing before Create; it sets `autocomplete="off"`, because the
+handle names an organisation, not the reader's own account.
 
-Uses in the app: the create-organisation dialog (Handle, with its hint; Name;
-Description) and the edit dialog (Name, Description); the deletion flow's
+The two search fields take a name or a handle, so they draw the same "@":
+the rail's combobox (`GlobalSearch`) and `/search`'s field (`SearchPage`) are
+`ProfileHandleInput` with `type="search"`, the placeholder "name or handle",
+and the visually hidden label "Search people and organisations". Each drops a
+typed or pasted leading "@" (or several) from its value as it lands
+(`stripLeadingAt` in `lib/search.ts`), keeping the caret on the same
+character, so "@alice" shows as "alice" beside the one drawn "@" and searches
+as "alice".
+
+A search field's clear "×" is the one `@shared/ui` draws for
+`type="search"` (`controlSearchClearClass`), not the browser's: at the field's
+type size, in the placeholder's secondary ink at rest and the text ink with
+the pointer on it (§Motion), `CanvasText` in a forced-colours theme. The
+browser decides when it shows — in Chromium, on a focused or hovered field
+that holds text; in Safari, whenever it holds text; Firefox draws none. A
+press clears the field, which closes the rail's panel; Escape still clears
+from the keyboard.
+
+Uses in the app: the create-organisation dialog (Handle, `UsernameInput`
+with its hint; Name; Description) and the edit dialog (Name, Description); the deletion flow's
 "Your handle" (`UsernameInput`, with its hint "Type alice to confirm.") and
 "New owner" (a `Select`); in the auth views, every form field but those
 above.
@@ -1812,14 +1858,15 @@ the sign-in and create-account dialogs are named "Sign in to Musubi" and
 (§Responsive layout, Dialogs).
 
 Every control the views draw by hand takes Button's focus ring, not the base
-outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` (or
-`UsernameInput`), so each draws `Input`'s `--input` edge.
+outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` or
+`UsernameInput` (which draws `ProfileHandleInput`), so each draws `Input`'s
+`--input` edge.
 
 **Where each view mounts:**
 
 | View | Where | Host file |
 | --- | --- | --- |
-| `SignIn`, `Register` | The sign-in and create-account dialogs: a sheet as wide as the screen below `md`, a centred card capped at 384px above | `components/AuthDialogs.tsx`, mounted once above the shell switch by `ShellDialogs.tsx` |
+| `SignIn`, `Register` | The sign-in and create-account dialogs (`Register` through `components/SignUp.tsx`, §Layout): a sheet as wide as the screen below `md`, a centred card capped at 384px above | `components/AuthDialogs.tsx`, mounted once above the shell switch by `ShellDialogs.tsx` |
 | `SignIn`, `Register` | `/authorize`, unframed (`host="page"`), 24px under the client card, at the column's width with no side padding, the screen's notice slot above it (§Layout); "No account yet? Create one" sits 24px under `SignIn` and swaps to `Register`, whose Cancel reads "Sign in instead". The page's own Cancel, which declines, sits 24px under the panel on `SignIn`'s half. While a recovery session is held, "Create one", the title row's Cancel and the page's Cancel are hidden, since leaving the view would lose it. `AuthorizeSignIn` reports the half on screen and the hold to the page. While the panel's code loads, its placeholder takes the same shape (`SignInLoading`) | `components/AuthorizeSignIn.tsx`, in `pages/AuthorizePage.tsx` |
 | `CheckEmailView` | Inside `Register` once its link is sent, inside `RecoveryLoginForm` once a recovery link is, and inside `ChangeEmailForm` once the link to the new address is | — |
 | `ConfirmLinkPage` | `/verify/:requestId`, a bare route with no app shell: the wordmark above the card, in `AuthorizePage`'s `<main>` column. A sign-up link's page offers the numbers to pick; a recovery link's asks for the number typed (`typeNumber`). Its expired card also answers a link whose id names no flow | `pages/VerifyEmailLinkPage.tsx` |
@@ -1865,9 +1912,9 @@ The notice's Sign in opens the shell's sign-in dialog through
 `useShellDialogs()`, as the shells' own buttons do (§Responsive layout).
 
 A profile switch, a connection request, accept, decline, cancel, remove or
-unblock, an organisation's create, save, delete, decline or removal, and a
-profile's delete that fails says so in a line, never a toast (§Empty states
-and failed loads, A failed action); a session that ended reads the copy map's
+unblock, or an organisation's create, save, delete, decline or removal that
+fails says so in a line, never a toast (§Empty states and failed loads,
+A failed action); a session that ended reads the copy map's
 "Your session has ended. Sign in again." after the lead, as any other failure
 reads its sentence.
 

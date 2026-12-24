@@ -1,4 +1,4 @@
-import { CONTROL_HEIGHT, controlClass } from "@shared/ui/ui/control";
+import { CONTROL_HEIGHT, controlClass, controlSearchClearClass } from "@shared/ui/ui/control";
 import type { SafeProps } from "@shared/ui/ui/props";
 import { Select, type SelectProps } from "@shared/ui/ui/select";
 import { omit } from "solid-js";
@@ -30,7 +30,7 @@ export function FilterSearch(props: Omit<SafeProps<"input">, "size" | "class">) 
       />
       <input
         {...props}
-        class={`flex ${CONTROL_HEIGHT.sm} ${controlClass("sm", `ps-7.5 ${EDGE}`)}`}
+        class={`flex ${CONTROL_HEIGHT.sm} ${controlClass("sm", `${props.type === "search" ? `${controlSearchClearClass()} ` : ""}ps-7.5 ${EDGE}`)}`}
       />
     </span>
   );

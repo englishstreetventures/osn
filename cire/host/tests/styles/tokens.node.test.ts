@@ -62,7 +62,7 @@ function ratio(tokens: Map<string, Oklch>, fg: string, bg: string): number {
 describe.each([
   ["dark", DARK],
   ["light", LIGHT],
-] as const)("%s ramp — the brand green", (_name, tokens) => {
+] as const)("%s ramp — the brand family", (_name, tokens) => {
   it.each([
     ["brand-ink", "bg"],
     ["brand-ink", "surface"],
@@ -80,12 +80,25 @@ describe.each([
   ["dark", DARK],
   ["light", LIGHT],
 ] as const)("%s ramp — the warning mark", (_name, tokens) => {
+  it.each(["bg", "surface"] as const)("--warn on --%s clears 4.5:1", (bg) => {
+    expect(ratio(tokens, "warn", bg)).toBeGreaterThanOrEqual(4.5);
+  });
+
   it("--warn-mark on --surface-raised clears 3:1", () => {
     expect(ratio(tokens, "warn-mark", "surface-raised")).toBeGreaterThanOrEqual(3);
   });
 
   it("--warn-mark-ink on --warn-mark clears 4.5:1", () => {
     expect(ratio(tokens, "warn-mark-ink", "warn-mark")).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe.each([
+  ["dark", DARK],
+  ["light", LIGHT],
+] as const)("%s ramp — gold as a mark", (_name, tokens) => {
+  it.each(["bg", "surface", "surface-raised"] as const)("--gold-mark on --%s clears 3:1", (bg) => {
+    expect(ratio(tokens, "gold-mark", bg)).toBeGreaterThanOrEqual(3);
   });
 });
 

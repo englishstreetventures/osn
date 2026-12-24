@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-23
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -274,10 +274,11 @@ Dev steps:
 
 `OSN_SESSION_IP_PEPPER` is the HMAC key that hashes a request's IP into
 `security_events.ip_hash`, and it also keys the digests in
-`osn/api/src/services/auth/server-mac.ts` and the handle-hold digest
-([[account-deletion#Handle holds]]). No session stores an IP hash. In a non-local
-env it must be set and **≥32 bytes**, or the app throws
-(`osn/api/src/build-deps.ts:411-416`).
+`osn/api/src/services/auth/server-mac.ts`, the handle-hold digest
+([[account-deletion#Handle holds]]), and the domain-separated HMAC of stored
+`recovery_codes.code_hash` rows ([[recovery-codes]]). No session stores an IP
+hash. In a non-local env it must be set and **≥32 bytes**, or the app throws
+(`osn/api/src/build-deps.ts`).
 
 ```bash
 openssl rand -base64 48   # ≥32 bytes after decode; store as OSN_SESSION_IP_PEPPER
@@ -302,8 +303,12 @@ that no one can take a deleted account's handles for 30 days. So:
 
 A rotation also voids the passkey challenges, emailed sign-in links and Email
 Verification API nonces in flight, which live ten minutes at most
-(`server-mac.ts`), so a person part-way through signing in starts again; and a
-security event recorded after it carries an IP hash no earlier event's can match.
+(`server-mac.ts`), so a person part-way through signing in starts again; a
+security event recorded after it carries an IP hash no earlier event's can match;
+and **every peppered recovery code stops verifying unless the retiring secret is
+staged in `OSN_SESSION_IP_PEPPER_PREVIOUS`** (≥32 bytes) alongside the new
+`OSN_SESSION_IP_PEPPER`. Keep `OSN_SESSION_IP_PEPPER_PREVIOUS` set across a
+planned rotation so existing users' recovery codes keep working.
 
 ### 1.4 Workers Paid on the production account
 
@@ -560,7 +565,7 @@ bunx wrangler secret put TURNSTILE_SECRET_KEY        --env <staging|production>
 | `TURNSTILE_SECRET_KEY` | `wrangler secret put` | **Optional (key-optional)** | Cloudflare Turnstile secret. When set, `/register/begin` + `/login/passkey/begin` **require** a valid Turnstile token and **fail-closed** (reject on missing/invalid/duplicate; single-use enforced by Cloudflare). When unset, those gates are skipped and the flows behave as before — safe to leave unset until the widget exists. **Currently SET** on `osn-api-production` (#160), so the gates bite. Server half of the sitekey baked into the **musubi/social** build as `VITE_TURNSTILE_SITEKEY` (§3.3) — it was the organiser-portal build until the 2026-07-27 OIDC swap moved the ceremonies. Create the widget in §3.4. (`build-deps.ts` → `createTurnstileVerifier`). |
 | `TRUSTED_PROXY_COUNT` | `[env.<env>.vars]` | Optional | On Workers, Cloudflare sets `cf-connecting-ip`, so this is usually unneeded. Set only if a proxy sits in front and XFF must be trusted N hops. |
 | `OSN_RP_NAME` | `[env.<env>.vars]` | Optional | Display name in passkey prompts and the issuer label in authenticator apps (default: the instance name, `Musubi`). Display only: changing it leaves existing passkeys and authenticator codes working, since sign-in checks `OSN_RP_ID` and the TOTP secret, never the name. |
-| `OSN_ACCESS_TOKEN_TTL` / `OSN_REFRESH_TOKEN_TTL` | `[env.<env>.vars]` | Optional | Defaults 300s / 2592000s. A set `OSN_REFRESH_TOKEN_TTL` that is not a whole number of seconds above 0 fails the boot: it sets every session's expiry and how long a rotation record proves reuse (`build-deps.ts`). |
+| `OSN_ACCESS_TOKEN_TTL` / `OSN_REFRESH_TOKEN_TTL` | `[env.<env>.vars]` | Optional | Defaults 300s / 2592000s. A set value that is not a whole number of seconds above 0 fails the boot with an error naming the variable: the access TTL is every access token's `exp` and the `expires_in` a grant answers, and the refresh TTL sets every session's expiry and how long a rotation record proves reuse (`build-deps.ts`). |
 | `PULSE_API_URL` / `ZAP_API_URL` / `CIRE_API_URL` | `[env.production.vars]` (dev: the musubi stack) | `ZAP_API_URL` set: `https://zap.cireweddings.com`; `CIRE_API_URL` set: `https://api.cireweddings.com`; `PULSE_API_URL` unset | Where the account deletion's preview, fan-out and session end, and the account export, reach each app (`services/deletion-apps.ts`). No fallback: a deployed tier with neither an app's URL nor its name in `OSN_DELETION_ABSENT_APPS` holds every deletion (409 `could_not_check`), and a URL that is not `https:` fails the Worker's boot (503). [[account-deletion#The app contract]] |
 | `OSN_DELETION_ABSENT_APPS` | `[env.production.vars]` (dev: the musubi stack) | Set: `pulse` | Apps this tier does not run, comma-separated: the deletion skips them. A name that is no app fails the boot (503), and so does an app both given a URL and listed. pulse-api has no Worker on any tier. `musubi/infra/tests/deletion-apps.test.ts` holds the stack's values to the tier's hosts. |
 | `OSN_DELETION_FANOUT_MAX_JOBS` | `[env.production.vars]` | Set: `50` | Deletion jobs one fan-out pass reaches, and accounts one hard-delete pass erases, from 1 to 200 (`index.ts` `scheduled`). Unset, as on dev, it is 4, inside Workers Free's 50 D1 queries a cron run ([[free-tier-limits]]). |
@@ -903,7 +908,7 @@ minutes old, and an access token's `displayName` claim lasts as long as the toke
 
 ### 3.8 Stripe — gift contributions via Connect (cire-api)
 
-The registry's card contributions. **Both this and §3.9 are needed**, and they are two different Stripe relationships with two different endpoints and two different signing secrets — the step-by-step for creating either, running them locally and verifying a tier is in `wiki/cire/stripe-webhooks.md` ([[stripe-webhooks]]), which is the page to work from. What belongs on this checklist:
+The registry's card contributions. Upgrades are not sold this way (§3.9). The step-by-step for creating the endpoint, running it locally and verifying a tier is in `wiki/cire/stripe-webhooks.md` ([[stripe-webhooks]]), which is the page to work from. What belongs on this checklist:
 
 **One-time, in the Stripe dashboard:**
 
@@ -914,7 +919,7 @@ The registry's card contributions. **Both this and §3.9 are needed**, and they 
 
 ```bash
 cd cire/api
-bunx wrangler secret put STRIPE_SECRET_KEY --env production      # shared with §3.9
+bunx wrangler secret put STRIPE_SECRET_KEY --env production
 bunx wrangler secret put STRIPE_WEBHOOK_SECRET --env production  # THIS endpoint's
 ```
 
@@ -926,40 +931,25 @@ secret the inventory does not know and `secrets:check-live` fails on it (§5.9).
 
 **Optional — a Stripe account the couple already have (Connect OAuth).** In the dashboard, Settings › Connect › Onboarding options › OAuth: turn it on, copy the live `ca_…` client id, and register the redirect URI `https://api.cireweddings.com/api/organiser/stripe/oauth/callback` (built on `CIRE_API_ORIGIN`). Then add `STRIPE_CONNECT_CLIENT_ID` to cire-api's production row in `shared/infra/src/secrets/inventory.ts` and `bunx wrangler secret put STRIPE_CONNECT_CLIENT_ID --env production`. Unset ⇒ the portal offers no such choice; set but not a `ca_` id ⇒ the same, and the Worker logs `stripe connect oauth disabled: STRIPE_CONNECT_CLIENT_ID is not a ca_ id`. See [[stripe-webhooks#Turn on Connect OAuth]].
 
-**Fail-closed.** `STRIPE_SECRET_KEY` unset ⇒ neither the Connect routes nor the upgrade routes are mounted, so a deployment with no Stripe account has no payment surface rather than one that 500s. `STRIPE_WEBHOOK_SECRET` unset ⇒ `/api/stripe/webhook` does not exist and guests are offered no money gift at all, because nothing would record one; the Worker logs `money gifts disabled: STRIPE_SECRET_KEY is set without STRIPE_WEBHOOK_SECRET` when it builds the app. Set both, then deploy. Upgrades need a third value, `STRIPE_PLATFORM_WEBHOOK_SECRET`, with its own warning (§3.9).
+**Fail-closed.** `STRIPE_SECRET_KEY` unset ⇒ the Connect routes are not mounted, so a deployment with no Stripe account has no payment surface rather than one that 500s. `STRIPE_WEBHOOK_SECRET` unset ⇒ `/api/stripe/webhook` does not exist and guests are offered no money gift at all, because nothing would record one; the Worker logs `money gifts disabled: STRIPE_SECRET_KEY is set without STRIPE_WEBHOOK_SECRET` when it builds the app. Set both, then deploy. Production never takes `STRIPE_PLATFORM_WEBHOOK_SECRET` (§3.9).
 
 ---
 
 ### 3.9 Stripe — self-serve upgrades (cire-api)
 
-Separate from the Connect integration in §3.8, and the two must not be confused: gifts are DIRECT charges on a couple's connected account (they are the merchant), while an upgrade is a PLATFORM charge where **cire is the merchant of record**. Two Stripe endpoints, two signing secrets. See [[cire-upgrades]] for the system and [[stripe-webhooks]] for the dashboard steps, the local forwarders and the per-tier verification.
+Production sells no upgrade yet. Wedding upgrades are sold by Cire's billing
+Worker ([[cire-billing]]), which production cire-api does not bind, so its
+bundle holds no upgrade route ([[cire-upgrades#Buying through the billing Worker]]).
+There is nothing to set for upgrades on production cire-api: no Price var, no
+`WEDDING_UPGRADES_ENABLED`, and no upgrade webhook.
 
-**One-time, in the Stripe dashboard:**
+`STRIPE_PLATFORM_WEBHOOK_SECRET` is forbidden on production cire-api, which
+never reads it: a release refuses cire-api while it is set (§5.9). To clear it,
+`bunx wrangler secret delete STRIPE_PLATFORM_WEBHOOK_SECRET --name cire-api-production`.
 
-1. Create one product per paid plan tier — **Gold** and **Crimson** — each with a one-off **Price**, plus a **second Price on Crimson** for a wedding upgrading from Gold. Use **test-mode** Prices for the dev tier and **live-mode** ones for production: a test id in production fails at checkout.
-2. Add a **second webhook endpoint** pointed at `https://api.cireweddings.com/api/stripe/platform-webhook`, at the same API version, scoped to the **platform account** (not Connect), subscribed to the four events [[stripe-webhooks]] lists: `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_failed` and `refund.failed`. Copy its signing secret — it is **not** the same as the Connect endpoint's.
-
-**Then:**
-
-```bash
-# From cire/api/. The Price ids are ordinary vars, not secrets — put them in
-# wrangler.toml under [env.<env>.vars]; named envs inherit no vars, so each
-# tier declares its own.
-#   STRIPE_UPGRADE_PRICE_GOLD              = "price_..."
-#   STRIPE_UPGRADE_PRICE_CRIMSON           = "price_..."
-#   STRIPE_UPGRADE_PRICE_CRIMSON_FROM_GOLD = "price_..."
-
-bunx wrangler secret put STRIPE_PLATFORM_WEBHOOK_SECRET --env production
-```
-
-> [!warning]
-> The two secrets come from two different dashboard endpoints. Set the Connect endpoint's secret as `STRIPE_PLATFORM_WEBHOOK_SECRET` and cire-api sells no tier: it mounts no upgrade route and logs `upgrades disabled: STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET` when it builds the app. Any other wrong value passes that check, and then **every** delivery to the platform endpoint is refused with a 400 and Stripe retries for days, while nothing grants.
-
-**Fail-closed, per move.** A tier with no configured Price for the wedding's current tier is not for sale: absent from the catalogue and a 404 from checkout. With `STRIPE_UPGRADE_PRICE_CRIMSON_FROM_GOLD` unset a Gold wedding is not offered Crimson at all. Absent configuration never means free. The three vars sit commented out in every environment of `cire/api/wrangler.toml` until the Prices exist. With `STRIPE_PLATFORM_WEBHOOK_SECRET` unset or blank neither the endpoint nor the upgrade routes exist, so no tier is sold: nothing but that endpoint moves a purchase off `pending`, and a checkout there could be paid and never granted. The portal's dialog says upgrades are not available, and where a Price id is set the Worker logs `upgrades disabled: STRIPE_SECRET_KEY is set without STRIPE_PLATFORM_WEBHOOK_SECRET` when it builds the app. Set the secret, then deploy.
-
-**Smoke check after deploy:** as the owner of an Ivory wedding, open a locked module's nav row → **Upgrade to Gold** → pay with a Stripe test card → confirm you land back in the portal told the wedding is on Gold, with the Gold modules open, and that the wedding's row reads `tier = 'gold'`, `tier_source = 'purchase'`. The full version — the mounted-vs-404 curl, the `wrangler tail`, and the three D1 queries that prove the webhook granted it rather than the browser — is in [[stripe-webhooks]] §Verify a deployed tier.
-
-**Do dev first.** Both endpoints exist per tier and per mode; a sandbox secret will not verify a live delivery. Prove the flow on the dev cire-api host (`api.cire.<DEV_DOMAIN>`, [[dev-environment]]) with test-mode Prices before creating anything in live mode.
+Turning upgrades on in production is a later phase of englishstreetventures/osn#1180:
+it binds the billing Worker, declares its queues and sets the flag, and this
+section says how when it lands.
 
 ### 3.10 billing-api-cire (Cloudflare Worker)
 
@@ -1771,9 +1761,9 @@ dispatch it by hand, or open the scheduled one, and read the plan before approvi
 The cire stack job (`stack-cire-production`) deploys cire-api and the organiser portal
 in one Alchemy run, in no set order, and naming either surface in `surfaces` asks for
 the whole stack. So no release ships one without the other: every cire release deploys
-whatever `main` holds for both. When a change alters the contract between them — the
-plan tiers ([[cire-entitlements]]) are the case that exists — ship it in **two pull
-requests and two releases, host first**:
+whatever `main` holds for both. When a change alters the contract between them so that a
+pairing breaks — the plan tiers ([[cire-entitlements]]) are the case that exists —
+ship it in **two pull requests and two releases, host first**:
 
 1. Run the pre-flight queries below, before approving anything.
 2. Merge the portal side alone: the portal change that reads both shapes. Let dev
@@ -1787,8 +1777,14 @@ requests and two releases, host first**:
    migrations, then deploys the Worker.
 
 The plan summary warns on every release in which `cire_api` and `cire_host` both
-change. If such a release carries a contract change, reject it: the portal side has to
-reach production in a release that does not carry the API side.
+change. If such a release carries a contract change that breaks a pairing, reject it:
+the portal side has to reach production in a release that does not carry the API side.
+
+A contract change in which every pairing of old and new Worker, portal and database
+works may ship in one release. The wedding month does
+(`20261222215205_wedding_month_and_setup.sql`): each side reads either shape and sends
+both, and two triggers keep the old and new columns in step for a Worker from before
+the migration.
 
 The order matters because only one pairing breaks. The new portal reads either
 wedding-list shape: `tier` when the API sends it, the legacy entitlement keys

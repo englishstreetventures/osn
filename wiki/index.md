@@ -8,7 +8,7 @@ related:
   - "[[osn-and-musubi]]"
   - "[[monorepo-structure]]"
   - "[[compliance/index]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-22
 ---
 
 # OSN Wiki
@@ -27,10 +27,11 @@ Applies to every product: architecture, platform systems, observability, deploys
 - [[schema-layers]] — Elysia TypeBox (HTTP) vs Effect Schema (domain)
 - [[state-transitions]] — writes of a status, flag or lifecycle timestamp: the prior state in the WHERE, paired columns in one statement, first-time values, batches, unique-index races, triggers for a value set, and the tests that prove each guard
 - [[effect-v4-api]] — the v3 forms that no longer compile, and the v4 form to write instead
+- [[dates-and-times]] — `Temporal` from `@shared/temporal` on every runtime: which type for which value, formatting, the `temporal` flag on every Worker, fake timers, and the lint rules that refuse `Date` and the global
 - [[s2s-patterns]] — graphBridge, cross-package calls, ARC token flow
 - [[frontend-patterns]] — SolidJS, shared UI tokens, lazy loading
 - [[design-tokens]] — the `ui-*` contract every shared component reads, the scales under it, and the conformance harness
-- [[component-library]] — Zaidan/shadcn-style components in three layers (`@shared/ui` primitives, `@osn/auth-ui` ceremony views, `@cire/ui` house style), Kobalte primitives, CVA variants
+- [[component-library]] — Zaidan/shadcn-style components in three layers (`@shared/ui` primitives, `@osn/auth-ui` ceremony views, `@cire/ui` house style), UI SDK primitives, CVA variants
 - [[drag-and-drop]] — `@shared/sortable` for drag-to-reorder, multi-container lists, and the keyboard + announcement path it owns
 - [[rate-limiting]] — per-IP fixed-window rate limiting on auth endpoints
 - [[turnstile]] — Cloudflare Turnstile bot protection (key-optional, fail-closed; shipped inert)
@@ -132,7 +133,7 @@ Weddings: guest site, organiser portal, vendor portal, API.
 - [[cire-gift-payout-laws]] — the payout account's rules as a Bend model: the laws proved about it, the test that ties it to the code, and what it does not cover
 - [[cire-rsvp-deadline]] — the "respond by" date and how the invite locks past it
 - [[cire-plus-ones]] — a guest's plus-one: the organiser's permission, the household's naming, how the change pipeline treats them
-- [[cire-guest-comms]] — every email to a wedding's guests: who is mailed, the confirmation step, keyed sends and the comms log, the unsubscribe and confirm links, linked Musubi accounts
+- [[cire-guest-comms]] — every email to a wedding's guests: who is mailed, unsubscribing and confirming, keyed sends and the comms log, the unsubscribe and confirm links, linked Musubi accounts
 - [[cire-rsvp-changes]] — the RSVP change log, the organisers' daily digest email and the "since your last visit" card and badges
 - [[cire-rsvp-questions]] — the couple's own RSVP questions and meal choices: the API contract, the portal's page and reply form, one consent tick, who reads an answer, the caterer's files
 - [[cire-rsvp-table]] — the host portal's RSVP page: one event at a time, the event in the address, search and chips, sorting
@@ -165,7 +166,7 @@ How we work: tests, comments, commands, pull requests, agent tooling.
 - [[contributing]] — PR workflow, changesets, branching
 - [[stacked-prs]] — basing one PR on another with the gh CLI, and merging the stack
 - [[component-lab]] — the in-repo Storybook replacement: prototyping components, three.js and canvas
-- [[bundle-size-guards]] — the two rules any guard with a threshold obeys, and the guards that hold them: per-app Astro bundle size (which warns) and the public source-map refusal beside it, the src/pages test-route check, D1 migration-cost, and the monorepo-wide lint-warning ceiling
+- [[bundle-size-guards]] — the two rules any guard with a threshold obeys, and the guards that hold them: per-app Astro bundle size (which warns) and the public source-map refusal beside it, what each page downloads first (which fails CI for a wedding invite), the src/pages test-route check, D1 migration-cost, and the monorepo-wide lint-warning ceiling
 - [[wiki-search]] — the three ways to search this vault, which exist where, and the guard that stops a branch reading stale
 - [[house-lint-rules]] — the `house/*` oxlint rules this repo writes for itself, and the code rule each one enforces
 - [[agent-tooling]] — where agent sessions start, skills and their evals, third-party skills, subagent definitions, vendored trees
@@ -185,8 +186,8 @@ decided it — see [[decisions/README]] for what belongs here and what does not.
 - [[closing-band-width-bound-over-height-clip]] — the closing band takes the crop's aspect, and its height bound is applied to the width so nothing is clipped
 - [[d1-session-first-primary]] — one D1 session per request, `first-primary` Worker-wide, over a per-route constraint
 - [[coordination-store-on-durable-objects]] — why osn-api's shared state lives on one Durable Object per key; rotated sessions in D1, per-user minute limiters on native bindings, production on Workers Paid
-- [[one-account-with-profiles-over-osn-multi-profile]] — one account per person, managed profiles in OSN, personal alts in each app, per-app follows reported to OSN; decided, not built
-- [[ui-sdk-pilot]] — cire/host's colour picker and command palette on UI SDK, not Kobalte: two defects gone, lazy chunks heavier while both libraries ship, and the decision to move every Kobalte component to UI SDK
+- [[one-account-with-personal-and-managed-profiles]] — one account per person, personal and managed profiles in OSN, apps enabled per profile, per-app follows reported to OSN; decided, not built
+- [[ui-sdk-pilot]] — cire/host's colour picker and command palette on UI SDK, not Kobalte: two defects gone, the decision to move every Kobalte component to UI SDK, and what `cire/host` ships with Kobalte gone, against the Kobalte baseline
 
 ## Compliance
 

@@ -19,6 +19,7 @@ import {
   weddings,
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -32,6 +33,7 @@ import type { TestDb } from "../../src/db/setup";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import { appRequest, jsonBody, recordStatements, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { guestNamed, seedPlusOne } from "../test-helpers/plus-one";
@@ -56,6 +58,7 @@ function buildApp(opts: { withoutEffect?: boolean } = {}) {
     osnTestKey: auth.key,
     weddingCreateLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
     exportLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
+    rsvpsReadLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
     giftExportLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
     previewLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
     remintLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
@@ -202,7 +205,7 @@ describe("GET /api/organiser/weddings", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         entitlement,
         source: "comp",
-        grantedAt: new Date(),
+        grantedAt: Temporal.Now.instant(),
         grantedBy: "usr_admin",
         providerRef: null,
       })
@@ -741,10 +744,19 @@ describe("GET /api/organiser/weddings/:weddingId/events", () => {
   });
 });
 
-async function post(app: ReturnType<typeof buildApp>["app"], path: string, profileId?: string) {
+async function post(
+  app: ReturnType<typeof buildApp>["app"],
+  path: string,
+  profileId?: string,
+  body?: unknown,
+) {
   const headers: Record<string, string> = {};
   if (profileId) headers.Authorization = `Bearer ${await auth.sign(profileId)}`;
-  return appRequest(app, path, { method: "POST", headers });
+  return appRequest(app, path, {
+    method: "POST",
+    headers,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
 }
 
 describe("POST /api/organiser/weddings/:weddingId/families/:familyId/regenerate-code (C2)", () => {
@@ -1027,9 +1039,9 @@ describe("POST /api/organiser/weddings/:weddingId/remint (C3)", () => {
 });
 
 describe("POST /api/organiser/weddings/:weddingId/families/:familyId/mark-shared", () => {
-  function aBootstrapFamily(db: TestDb): { id: string } {
+  function aBootstrapFamily(db: TestDb): { id: string; publicId: string } {
     const row = db
-      .select({ id: families.id })
+      .select({ id: families.id, publicId: families.publicId })
       .from(families)
       .where(eq(families.weddingId, BOOTSTRAP_WEDDING_ID))
       .all()[0];
@@ -1040,34 +1052,34 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/mark-shared
   async function postMark(
     app: ReturnType<typeof buildApp>["app"],
     weddingId: string,
-    familyId: string,
+    fam: { id: string; publicId?: string },
     profileId?: string,
   ) {
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { "content-type": "application/json" };
     if (profileId) headers.Authorization = `Bearer ${await auth.sign(profileId)}`;
-    return appRequest(
-      app,
-      `/api/organiser/weddings/${weddingId}/families/${familyId}/mark-shared`,
-      { method: "POST", headers },
-    );
+    return appRequest(app, `/api/organiser/weddings/${weddingId}/families/${fam.id}/mark-shared`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ publicId: fam.publicId }),
+    });
   }
 
   it("returns 401 without a token", async () => {
     const { db, app } = buildApp();
-    const res = await postMark(app, BOOTSTRAP_WEDDING_ID, aBootstrapFamily(db).id);
+    const res = await postMark(app, BOOTSTRAP_WEDDING_ID, aBootstrapFamily(db));
     expect(res.status).toBe(401);
   });
 
   it("returns 403 for a non-owner", async () => {
     const { db, app } = buildApp();
-    const res = await postMark(app, BOOTSTRAP_WEDDING_ID, aBootstrapFamily(db).id, OTHER_OWNER);
+    const res = await postMark(app, BOOTSTRAP_WEDDING_ID, aBootstrapFamily(db), OTHER_OWNER);
     expect(res.status).toBe(403);
   });
 
   it("sets code_shared_at for the owner and surfaces it in the guest list", async () => {
     const { db, app } = buildApp();
     const fam = aBootstrapFamily(db);
-    const res = await postMark(app, BOOTSTRAP_WEDDING_ID, fam.id, BOOTSTRAP_OWNER);
+    const res = await postMark(app, BOOTSTRAP_WEDDING_ID, fam, BOOTSTRAP_OWNER);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { familyId: string; codeSharedAt: number };
     expect(body.familyId).toBe(fam.id);
@@ -1114,8 +1126,26 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/mark-shared
 
   it("returns 404 when the family does not belong to the wedding", async () => {
     const { app } = buildApp();
-    const res = await postMark(app, BOOTSTRAP_WEDDING_ID, "fam_other", BOOTSTRAP_OWNER);
+    const other = { id: "fam_other", publicId: "OTHER-CODE" };
+    const res = await postMark(app, BOOTSTRAP_WEDDING_ID, other, BOOTSTRAP_OWNER);
     expect(res.status).toBe(404);
+  });
+
+  it("returns 409 for a code the household no longer has, and 400 for none, marking nothing", async () => {
+    const { db, app } = buildApp();
+    const { id } = aBootstrapFamily(db);
+    const answers = [
+      await postMark(app, BOOTSTRAP_WEDDING_ID, { id, publicId: "OLD-CODE" }, BOOTSTRAP_OWNER),
+      await postMark(app, BOOTSTRAP_WEDDING_ID, { id }, BOOTSTRAP_OWNER),
+    ];
+    expect(answers.map(({ status }) => status)).toEqual([409, 400]);
+    expect(await answers[0]!.json()).toEqual({ error: "code_changed" });
+    const [stored] = db
+      .select({ codeSharedAt: families.codeSharedAt })
+      .from(families)
+      .where(eq(families.id, id))
+      .all();
+    expect(stored!.codeSharedAt).toBeNull();
   });
 });
 
@@ -1130,21 +1160,22 @@ describe("per-IP budgets on preview-code, remint and mark-shared", () => {
     seedDb(db);
     const app = createApp(db, { osnTestKey: auth.key, ...limiters });
     const family = db
-      .select({ id: families.id })
+      .select({ id: families.id, publicId: families.publicId })
       .from(families)
       .where(eq(families.weddingId, BOOTSTRAP_WEDDING_ID))
       .all()[0];
     if (!family) throw new Error("no bootstrap family seeded");
-    return { app, familyId: family.id };
+    return { app, familyId: family.id, publicId: family.publicId };
   }
 
   it("remint and mark-shared share one budget, and a failed sign-in spends it", async () => {
-    const { app, familyId } = appWith({
+    const { app, familyId, publicId } = appWith({
       remintLimiter: createRateLimiter({ maxRequests: 2, windowMs: 60_000 }),
     });
     expect((await post(app, `${base}/remint`)).status).toBe(401);
     expect(
-      (await post(app, `${base}/families/${familyId}/mark-shared`, BOOTSTRAP_OWNER)).status,
+      (await post(app, `${base}/families/${familyId}/mark-shared`, BOOTSTRAP_OWNER, { publicId }))
+        .status,
     ).toBe(200);
     expect((await post(app, `${base}/remint`, BOOTSTRAP_OWNER)).status).toBe(429);
   });
@@ -1320,7 +1351,7 @@ describe("GET /api/organiser/weddings/:weddingId/rsvps.csv", () => {
         eventId: link.eventId,
         status: "attending",
         dietary: "Gluten free",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   }
@@ -1516,6 +1547,7 @@ describe("organiser CSV exports read the wedding row once", () => {
     ["events.csv", "cire-events-cire-wedding.csv"],
     ["gifts.csv", "cire-gifts-cire-wedding.csv"],
     ["tasks.csv", "cire-tasks-cire-wedding.csv"],
+    ["run-sheet.csv", "cire-run-sheet-cire-wedding.csv"],
     ["rsvp-answers.csv", "cire-rsvp-answers-cire-wedding.csv"],
     ["catering.csv", "cire-catering-cire-wedding.csv"],
     ["catering-totals.csv", "cire-catering-totals-cire-wedding.csv"],
@@ -1526,6 +1558,7 @@ describe("organiser CSV exports read the wedding row once", () => {
   for (const [route, filename] of exportsByFilename) {
     it(`${route} names the file from the gate's read`, async () => {
       const { db, app } = buildApp();
+      setTier(db, BOOTSTRAP_WEDDING_ID, "gold");
       const statements = recordStatements(db);
       const res = await get(
         app,
@@ -1574,8 +1607,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         id: "ritem_pan",
         weddingId: BOOTSTRAP_WEDDING_ID,
         title: "Copper Pan",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryClaims)
@@ -1588,8 +1621,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         status: "purchased",
         note: "Bought the pair",
         displayName: "Auntie Ros",
-        createdAt: new Date(now.getTime() - 60_000),
-        updatedAt: now,
+        createdAt: instantOf(new Date(now.getTime() - 60_000)),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryContributions)
@@ -1602,8 +1635,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         amountMinor: 12_500,
         currency: "AUD",
         message: "For the honeymoon",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryContributions)
@@ -1616,8 +1649,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         amountMinor: 9_900,
         currency: "AUD",
         message: "Card declined here",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryItems)
@@ -1625,8 +1658,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         id: "ritem_other",
         weddingId: OTHER_WEDDING_ID,
         title: "Someone Elses Kettle",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryClaims)
@@ -1637,8 +1670,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         familyId: "fam_other",
         quantity: 1,
         status: "reserved",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }
@@ -1809,8 +1842,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           name: "Town hall",
           quotedMinor: 450_000,
           sortOrder: 0,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         },
         {
           id: "bit_flowers",
@@ -1820,8 +1853,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           estimateMinor: 80_000,
           notes: "=ask the florist",
           sortOrder: 0,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         },
         {
           id: "bit_other",
@@ -1829,8 +1862,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           category: "venue",
           name: "Someone elses barn",
           sortOrder: 0,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         },
       ])
       .run();
@@ -1841,7 +1874,7 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
         label: "Deposit",
         amountMinor: 100_000,
         dueAt: "2026-12-01",
-        createdAt: now,
+        createdAt: instantOf(now),
       })
       .run();
     db.insert(tasks)
@@ -1852,7 +1885,7 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           title: "Choose rings",
           timeframeBucket: "6m",
           sortOrder: 0,
-          createdAt: now,
+          createdAt: instantOf(now),
         },
         {
           id: "tsk_venue",
@@ -1861,8 +1894,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           timeframeBucket: "12m",
           status: "done",
           sortOrder: 0,
-          createdAt: now,
-          completedAt: now,
+          createdAt: instantOf(now),
+          completedAt: instantOf(now),
         },
         {
           id: "tsk_other",
@@ -1870,7 +1903,7 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           title: "Someone elses task",
           timeframeBucket: "6m",
           sortOrder: 0,
-          createdAt: now,
+          createdAt: instantOf(now),
         },
       ])
       .run();
@@ -1901,10 +1934,10 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
     );
     expect(res.headers.get("cache-control")).toContain("no-store");
     expect((await res.text()).split("\r\n")).toEqual([
-      "Kind,Category,Item,Estimate,Quoted,Actual,Price Per Guest,Guests,Payment,Amount,Due,Paid At,Currency,Notes",
-      "Budget line,Venue,Town hall,,4500.00,,,,,,,,AUD,",
-      "Payment,Venue,Town hall,,,,,,Deposit,1000.00,2026-12-01,,AUD,",
-      "Budget line,Florals,Peonies,800.00,,,,,,,,,AUD,'=ask the florist",
+      "Kind,Category,Item,Vendor,Estimate,Quoted,Actual,Price Per Guest,Guests,Payment,Amount,Due,Paid At,Currency,Notes",
+      "Budget line,Venue,Town hall,,,4500.00,,,,,,,,AUD,",
+      "Payment,Venue,Town hall,,,,,,,Deposit,1000.00,2026-12-01,,AUD,",
+      "Budget line,Florals,Peonies,,800.00,,,,,,,,,AUD,'=ask the florist",
     ]);
   });
 
@@ -1959,8 +1992,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
         id: "ritem_rows",
         weddingId: BOOTSTRAP_WEDDING_ID,
         title: "Teapot",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(registryClaims)
@@ -1971,8 +2004,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
         familyId: "fam_rows",
         quantity: 1,
         status: "purchased",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     for (const [id, status] of [
@@ -1987,8 +2020,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           status,
           amountMinor: 5_000,
           currency: "AUD",
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
     }
@@ -2012,7 +2045,7 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
     const { app } = buildApp();
     const budget = await get(app, `${base}/budget.csv`, BOOTSTRAP_OWNER);
     expect(await budget.text()).toBe(
-      "Kind,Category,Item,Estimate,Quoted,Actual,Price Per Guest,Guests,Payment,Amount,Due,Paid At,Currency,Notes",
+      "Kind,Category,Item,Vendor,Estimate,Quoted,Actual,Price Per Guest,Guests,Payment,Amount,Due,Paid At,Currency,Notes",
     );
     const checklist = await get(app, `${base}/tasks.csv`, BOOTSTRAP_OWNER);
     expect(await checklist.text()).toBe("Timeframe,Task,Status,Due,Completed At,Notes");
@@ -2150,7 +2183,7 @@ describe("GET /api/organiser/weddings/:weddingId/rsvps (read-only JSON view)", (
         eventId: link.eventId,
         status: "attending",
         dietary: "Nut allergy",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     return { guestId: guest.id, eventId: link.eventId };
@@ -2370,6 +2403,101 @@ describe("CSV export per-user rate limit", () => {
     expect((await get(app, ownerPath, BOOTSTRAP_OWNER)).status).toBe(200);
     expect((await get(app, ownerPath, BOOTSTRAP_OWNER)).status).toBe(429);
     expect((await get(app, otherPath, OTHER_OWNER)).status).toBe(200);
+  });
+});
+
+describe("the dashboard's RSVP read and its own per-user limit", () => {
+  const base = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}`;
+
+  function limitedApp(limits: { exportMax: number; rsvpsMax: number }) {
+    const db = createDb(":memory:");
+    seedDb(db);
+    seedOtherWedding(db);
+    return createApp(db, {
+      effectDb: effectDbFor(localD1Binding(db.$client), "fetch"),
+      osnTestKey: auth.key,
+      exportLimiter: createRateLimiter({ maxRequests: limits.exportMax, windowMs: 60_000 }),
+      rsvpsReadLimiter: createRateLimiter({ maxRequests: limits.rsvpsMax, windowMs: 60_000 }),
+    });
+  }
+
+  it("429s /rsvps once its own allowance is spent", async () => {
+    const app = limitedApp({ exportMax: 1_000, rsvpsMax: 2 });
+    expect((await get(app, `${base}/rsvps`, BOOTSTRAP_OWNER)).status).toBe(200);
+    expect((await get(app, `${base}/rsvps`, BOOTSTRAP_OWNER)).status).toBe(200);
+    const refused = await get(app, `${base}/rsvps`, BOOTSTRAP_OWNER);
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).toBe("60");
+    expect(await jsonBody(refused)).toEqual({ error: "Too many requests" });
+  });
+
+  it("spends none of the export allowance on /rsvps", async () => {
+    const app = limitedApp({ exportMax: 1, rsvpsMax: 1_000 });
+    for (let i = 0; i < 3; i++) {
+      expect((await get(app, `${base}/rsvps`, BOOTSTRAP_OWNER)).status).toBe(200);
+    }
+    expect((await get(app, `${base}/rsvps.csv`, BOOTSTRAP_OWNER)).status).toBe(200);
+    expect((await get(app, `${base}/rsvps.csv`, BOOTSTRAP_OWNER)).status).toBe(429);
+  });
+
+  it("keeps reading /rsvps once the export allowance is spent", async () => {
+    const app = limitedApp({ exportMax: 1, rsvpsMax: 1_000 });
+    expect((await get(app, `${base}/module-rows`, BOOTSTRAP_OWNER)).status).toBe(200);
+    expect((await get(app, `${base}/budget.csv`, BOOTSTRAP_OWNER)).status).toBe(429);
+    expect((await get(app, `${base}/rsvps`, BOOTSTRAP_OWNER)).status).toBe(200);
+  });
+
+  it("gives each caller one allowance across weddings, not one per wedding", async () => {
+    const cohost = "usr_rsvps_cohost";
+    const secondWedding = "wed_rsvps_second";
+    const db = createDb(":memory:");
+    seedDb(db);
+    insertWedding(db, {
+      id: secondWedding,
+      slug: "rsvps-second",
+      displayName: "RSVPs Second",
+      owners: [BOOTSTRAP_OWNER],
+    });
+    db.insert(weddingHosts)
+      .values({
+        id: "whost_rsvps_cohost",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        osnProfileId: cohost,
+        addedByOsnProfileId: BOOTSTRAP_OWNER,
+        role: "host",
+        createdAt: new Date(),
+      })
+      .run();
+    const app = createApp(db, {
+      effectDb: effectDbFor(localD1Binding(db.$client), "fetch"),
+      osnTestKey: auth.key,
+      rsvpsReadLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
+    });
+    expect((await get(app, `${base}/rsvps`, BOOTSTRAP_OWNER)).status).toBe(200);
+    expect((await get(app, `${base}/rsvps`, BOOTSTRAP_OWNER)).status).toBe(429);
+    expect((await get(app, `${base}/rsvps`, cohost)).status).toBe(200);
+    const second = `/api/organiser/weddings/${secondWedding}/rsvps`;
+    expect((await get(app, second, BOOTSTRAP_OWNER)).status).toBe(429);
+  });
+
+  it("admits sixty reads a minute by default", async () => {
+    const owner = "usr_rsvps_default_limit";
+    const weddingId = "wed_rsvps_default_limit";
+    const db = createDb(":memory:");
+    seedDb(db);
+    insertWedding(db, {
+      id: weddingId,
+      slug: "rsvps-default-limit",
+      displayName: "RSVPs Default Limit",
+      owners: [owner],
+    });
+    const app = createApp(db, {
+      effectDb: effectDbFor(localD1Binding(db.$client), "fetch"),
+      osnTestKey: auth.key,
+    });
+    const path = `/api/organiser/weddings/${weddingId}/rsvps`;
+    for (let i = 0; i < 60; i++) expect((await get(app, path, owner)).status).toBe(200);
+    expect((await get(app, path, owner)).status).toBe(429);
   });
 });
 

@@ -1,6 +1,12 @@
+import { Temporal } from "@shared/temporal";
 import { Data, Effect, Schema } from "effect";
 
-import { DeletionRecord, type DeletionRecordKind, type R2BucketLike } from "./deletion-records";
+import {
+  DeletionRecord,
+  type DeletionRecordKind,
+  type R2BucketLike,
+  readRecordKey,
+} from "./deletion-records";
 
 /** One page of a listing, as R2 answers it. */
 export interface DeletionRecordListing {
@@ -18,7 +24,7 @@ export interface DeletionRecordBucket extends R2BucketLike {
     limit?: number;
   }): Promise<DeletionRecordListing>;
   get(key: string): Promise<{ text(): Promise<string> } | null>;
-  head(key: string): Promise<{ readonly uploaded: Date } | null>;
+  head(key: string): Promise<{ readonly uploaded: Pick<Date, "getTime"> } | null>;
 }
 
 /**
@@ -27,10 +33,11 @@ export interface DeletionRecordBucket extends R2BucketLike {
  * server, which has no R2.
  */
 export function memoryDeletionRecordBucket(): DeletionRecordBucket {
-  const objects = new Map<string, { body: string; uploaded: Date }>();
+  const objects = new Map<string, { body: string; uploaded: Pick<Date, "getTime"> }>();
   return {
     put: async (key, value) => {
-      objects.set(key, { body: value, uploaded: new Date() });
+      const ms = Temporal.Now.instant().epochMilliseconds;
+      objects.set(key, { body: value, uploaded: { getTime: () => ms } });
       return {};
     },
     delete: async (key) => {
@@ -59,12 +66,18 @@ export function memoryDeletionRecordBucket(): DeletionRecordBucket {
 }
 
 /**
- * The most records one replay call reads. Each is one R2 read; with a call's
- * D1 statements and its few other R2 calls, a call stays near 750 of the
- * 1,000 subrequests to Cloudflare's services one invocation may make. A
- * larger window is refused rather than read in part.
+ * The most records one replay call reads. Each is one R2 read; with its
+ * listings ({@link REPLAY_MAX_LISTS}), its D1 statements and its few other R2
+ * calls, a call stays under 780 of the 1,000 subrequests to Cloudflare's
+ * services one invocation may make. A window that needs more is refused rather
+ * than read in part: steps of different subjects touch the same rows, so the
+ * window's end state comes only from all of it. The records of one subject
+ * whose newest alone decides count as one.
  */
 export const REPLAY_MAX_RECORDS = 700;
+
+/** The most listings of 1,000 keys one replay call makes; a longer window is refused. */
+export const REPLAY_MAX_LISTS = 20;
 
 /**
  * How far before the restore point the window starts. A record's time is
@@ -75,25 +88,30 @@ export const REPLAY_LOOKBACK_MS = 60_000;
 
 /**
  * How old a restore point a replay takes: 31 days, the records' lifecycle,
- * less the lookback minute and the operator workflow's 60-minute run, so no
+ * less the lookback minute and the operator workflow's 120-minute run, so no
  * record in the window reaches its lifecycle while a run reads it.
  */
-export const REPLAY_MAX_AGE_MS = 31 * 86_400_000 - REPLAY_LOOKBACK_MS - 60 * 60_000;
+export const REPLAY_MAX_AGE_MS = 31 * 86_400_000 - REPLAY_LOOKBACK_MS - 120 * 60_000;
 
 const LIST_PAGE = 1_000;
 const RECORDS = "records/";
-const KEY = /^records\/(\d{13})-([a-z_]+)-([0-9a-f]{32})\.json$/;
 
-/** One record in the window: read, or `record: null` when its body could not be read. */
+/**
+ * One record in the window: read, or `record: null` when its body could not be
+ * read. `older` counts the records of its subject before it that were not
+ * read, since the newest alone decides: whatever becomes of this record
+ * becomes of them.
+ */
 export interface WindowEntry {
   readonly key: string;
   /** The time and kind the key names, which a body that cannot be read still has. */
   readonly at: number;
   readonly kind: string;
   readonly record: DeletionRecord | null;
+  readonly older: number;
 }
 
-/** The window holds more records than one call reads. */
+/** The window needs more reads, or more listings, than one call makes. `records` is how many it had found. */
 export class ReplayWindowTooLarge extends Data.TaggedError("ReplayWindowTooLarge")<{
   readonly records: number;
 }> {}
@@ -119,10 +137,31 @@ function readBody(text: string, at: number, kind: string): DeletionRecord | null
   return record.value.at === at && record.value.kind === kind ? record.value : null;
 }
 
-const keyTime = (key: string): number | null => {
-  const parts = KEY.exec(key);
-  return parts === null ? null : Number(parts[1]);
-};
+interface SubjectInWindow {
+  readonly newest: string;
+  readonly older: ReadonlyArray<string>;
+}
+
+const readEntry = (
+  bucket: DeletionRecordBucket,
+  key: string,
+  older: number,
+): Effect.Effect<WindowEntry, ReplayStoreError> =>
+  Effect.gen(function* () {
+    const named = readRecordKey(key);
+    if (named === null) return { key, at: 0, kind: "", record: null, older };
+    const { at, kind } = named;
+    const object = yield* Effect.tryPromise({
+      try: () => bucket.get(key),
+      catch: () => new ReplayStoreError({ op: "get" }),
+    });
+    if (object === null) return { key, at, kind, record: null, older };
+    const text = yield* Effect.tryPromise({
+      try: () => object.text(),
+      catch: () => new ReplayStoreError({ op: "get" }),
+    });
+    return { key, at, kind, record: readBody(text, at, kind), older };
+  });
 
 /**
  * Every record from a minute before `sinceMs` to just before `untilMs` (the
@@ -133,17 +172,28 @@ const keyTime = (key: string): number | null => {
  * not JSON, not a record, or not the record its key names (another kind or
  * time) is kept with `record: null`, so the replay can name it to the
  * operator and hold what it might change.
+ *
+ * For the kinds whose newest record alone decides, only a subject's newest is
+ * read, with a count of those before it. When that one cannot be read, the one
+ * before it is read in its place, if the call has a read left; no further.
  */
 export const readReplayWindow = (
   bucket: DeletionRecordBucket,
   bounds: { readonly sinceMs: number; readonly untilMs: number },
-  options: { readonly pageSize?: number; readonly maxRecords?: number } = {},
+  options: {
+    readonly pageSize?: number;
+    readonly maxRecords?: number;
+    readonly maxLists?: number;
+  } = {},
 ): Effect.Effect<ReadonlyArray<WindowEntry>, ReplayWindowTooLarge | ReplayStoreError> =>
   Effect.gen(function* () {
     const pageSize = options.pageSize ?? LIST_PAGE;
     const maxRecords = options.maxRecords ?? REPLAY_MAX_RECORDS;
+    const maxLists = options.maxLists ?? REPLAY_MAX_LISTS;
     const startAfter = `${RECORDS}${pad13(bounds.sinceMs - REPLAY_LOOKBACK_MS)}`;
-    const keys: string[] = [];
+    const subjects = new Map<string, string[]>();
+    let listed = 0;
+    let lists = 0;
     let cursor: string | undefined;
     let past = false;
     do {
@@ -156,41 +206,42 @@ export const readReplayWindow = (
           ),
         catch: () => new ReplayStoreError({ op: "list" }),
       });
+      lists += 1;
       for (const object of page.objects) {
-        const at = keyTime(object.key);
-        if (at !== null && at >= bounds.untilMs) {
+        const named = readRecordKey(object.key);
+        if (named !== null && named.at >= bounds.untilMs) {
           past = true;
           break;
         }
-        keys.push(object.key);
-      }
-      if (keys.length > maxRecords) {
-        return yield* Effect.fail(new ReplayWindowTooLarge({ records: keys.length }));
+        const subject = named?.tag ?? object.key;
+        const keys = subjects.get(subject);
+        if (keys === undefined) subjects.set(subject, [object.key]);
+        else keys.push(object.key);
+        listed += 1;
       }
       cursor = !past && page.truncated ? page.cursor : undefined;
+      if (subjects.size > maxRecords || (cursor !== undefined && lists >= maxLists)) {
+        return yield* Effect.fail(new ReplayWindowTooLarge({ records: listed }));
+      }
     } while (cursor !== undefined);
 
-    return yield* Effect.forEach(
-      keys,
-      (key) =>
+    let readsLeft = maxRecords - subjects.size;
+    const read = yield* Effect.forEach(
+      [...subjects.values()].map((keys): SubjectInWindow => ({
+        newest: keys.at(-1)!,
+        older: keys.slice(0, -1),
+      })),
+      ({ newest, older }) =>
         Effect.gen(function* () {
-          const parts = KEY.exec(key);
-          const at = parts === null ? 0 : Number(parts[1]);
-          const kind = parts?.[2] ?? "";
-          if (parts === null) return { key, at, kind, record: null };
-          const object = yield* Effect.tryPromise({
-            try: () => bucket.get(key),
-            catch: () => new ReplayStoreError({ op: "get" }),
-          });
-          if (object === null) return { key, at, kind, record: null };
-          const text = yield* Effect.tryPromise({
-            try: () => object.text(),
-            catch: () => new ReplayStoreError({ op: "get" }),
-          });
-          return { key, at, kind, record: readBody(text, at, kind) };
+          const entry = yield* readEntry(bucket, newest, older.length);
+          const before = older.at(-1);
+          if (entry.record !== null || before === undefined || readsLeft <= 0) return [entry];
+          readsLeft -= 1;
+          return [yield* readEntry(bucket, before, older.length - 1), { ...entry, older: 0 }];
         }),
       { concurrency: 6 },
     );
+    return read.flat().toSorted(byKey);
   });
 
 /** A record read, with the key it is kept under. */
@@ -229,7 +280,7 @@ export function groupSubjects<R extends DeletionRecord>(
 
 /**
  * Where a call stopped: the key of the first record it did not evaluate. A
- * key names no one: a time, a kind and random hex.
+ * key holds no id: a time, a kind and hex, part of it a digest for some kinds.
  */
 export type ReplayCursor = string;
 
@@ -399,7 +450,7 @@ export const SWEEP_STOP_TIMEOUT_MS = 5_000;
 /** Whether the stop object is in the bucket, as the bucket answers. */
 export const readSweepStop = (
   bucket: Pick<DeletionRecordBucket, "head">,
-): Effect.Effect<{ readonly uploaded: Date } | null, ReplayStoreError> =>
+): Effect.Effect<{ readonly uploaded: Pick<Date, "getTime"> } | null, ReplayStoreError> =>
   Effect.tryPromise({
     try: () => bucket.head(SWEEP_STOP_KEY),
     catch: () => new ReplayStoreError({ op: "head" }),

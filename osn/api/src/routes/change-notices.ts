@@ -1,9 +1,11 @@
 import { type Db, DbLive } from "@osn/db/service";
 import { type ChangeNoticeData, EmailService, makeLogEmailLive } from "@shared/email";
+import type { Temporal } from "@shared/temporal";
 import { type Duration, Effect, Layer } from "effect";
 import { Elysia, t } from "elysia";
 
 import { refuseWithoutBearerSecret } from "../lib/bearer-secret";
+import { now as clockNow } from "../lib/clock";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import {
   type ChangeNotice,
@@ -40,8 +42,8 @@ export interface ChangeNoticeRouteConfig {
 }
 
 export interface ChangeNoticeRouteOptions {
-  /** Unix seconds. */
-  readonly now?: () => number;
+  /** Reads the clock. */
+  readonly now?: () => Temporal.Instant;
   readonly batchTimeout?: Duration.Input;
   readonly newKey?: (noticeId: string) => string;
 }
@@ -121,7 +123,7 @@ export function createChangeNoticeRoutes(
   } catch {
     notices = null;
   }
-  const now = options.now ?? (() => Math.floor(Date.now() / 1_000));
+  const now = options.now ?? clockNow;
   const newKey =
     options.newKey ?? ((noticeId: string) => `change-notice/${noticeId}/${crypto.randomUUID()}`);
   const hasKeyedBatch = Effect.gen(function* () {

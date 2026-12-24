@@ -27,6 +27,7 @@ import {
 } from "@cire/dietary";
 import { createRateLimiter } from "@shared/rate-limit";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -42,6 +43,7 @@ import {
   setTier,
 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -309,7 +311,7 @@ describe("PUT /api/organiser/weddings/:weddingId/guests/:guestId/rsvps/:eventId"
       .get();
     expect(row?.presets).toBe("vegetarian,nuts");
     expect(row?.dietary).toBe("");
-    expect(row?.at).toBeInstanceOf(Date);
+    expect(row?.at).toBeInstanceOf(Temporal.Instant);
   });
 
   it("returns 200 + persists consent record when dietary is attested", async () => {
@@ -332,7 +334,7 @@ describe("PUT /api/organiser/weddings/:weddingId/guests/:guestId/rsvps/:eventId"
       )
       .get();
     expect(row?.dietary).toBe("Coeliac");
-    expect(row?.at).toBeInstanceOf(Date);
+    expect(row?.at).toBeInstanceOf(Temporal.Instant);
     expect(row?.version).toBe(ORGANISER_DIETARY_ATTESTATION.version);
   });
 
@@ -396,10 +398,10 @@ describe("PUT …/rsvps/:eventId — a status-only reply over a guest's own answ
         status: "attending",
         dietary: "Coeliac",
         dietaryPresets: "gluten,other",
-        dietaryConsentAt: consentAt,
+        dietaryConsentAt: instantOf(consentAt),
         dietaryConsentVersion: GUEST_DIETARY_CONSENT.version,
         consentSource: "guest",
-        createdAt: consentAt,
+        createdAt: instantOf(consentAt),
       })
       .run();
 
@@ -421,7 +423,7 @@ describe("PUT …/rsvps/:eventId — a status-only reply over a guest's own answ
       status: "maybe",
       dietary: "Coeliac",
       presets: "gluten,other",
-      at: consentAt,
+      at: instantOf(consentAt),
       version: GUEST_DIETARY_CONSENT.version,
       source: "guest",
     });
@@ -477,10 +479,10 @@ describe("PUT …/rsvps/:eventId — a plus-one's reply", () => {
         eventId: hindu,
         status: "attending",
         dietaryPresets: "halal",
-        dietaryConsentAt: new Date(),
+        dietaryConsentAt: Temporal.Now.instant(),
         dietaryConsentVersion: PLUS_ONE_DIETARY_ATTESTATION.version,
         consentSource: "inviter_attested",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const stored = () =>
@@ -522,10 +524,10 @@ describe("PUT …/rsvps/:eventId — a plus-one's reply", () => {
         eventId: hindu,
         status: "attending",
         dietaryPresets: "halal",
-        dietaryConsentAt: new Date(),
+        dietaryConsentAt: Temporal.Now.instant(),
         dietaryConsentVersion: PLUS_ONE_DIETARY_ATTESTATION.version,
         consentSource: "inviter_attested",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
 
@@ -614,8 +616,8 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
       scope,
       prompt: id,
       rev: 1,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     });
     db.insert(rsvpQuestions)
       .values([
@@ -626,7 +628,13 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
       ])
       .run();
     db.insert(rsvpQuestionOptions)
-      .values({ id: BEEF, questionId: MEAL, label: "Beef", sortOrder: 0, createdAt: now })
+      .values({
+        id: BEEF,
+        questionId: MEAL,
+        label: "Beef",
+        sortOrder: 0,
+        createdAt: instantOf(now),
+      })
       .run();
     const stored = () => ({
       person: db.select().from(rsvpAnswers).all(),
@@ -796,7 +804,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
       dietaryConsentVersion: ORGANISER_RSVP_ATTESTATION.version,
       consentSource: "organiser_attested",
       dietaryAttestedByOsnProfileId: EDITOR,
-      dietaryConsentAt: expect.any(Date),
+      dietaryConsentAt: expect.any(Temporal.Instant),
     };
     const unattested = {
       dietaryConsentVersion: null,
@@ -838,7 +846,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
         dietaryConsentVersion: ORGANISER_RSVP_ATTESTATION.version,
         consentSource: "organiser_attested",
         dietaryAttestedByOsnProfileId: EDITOR,
-        dietaryConsentAt: expect.any(Date),
+        dietaryConsentAt: expect.any(Temporal.Instant),
       }),
     ]);
   });
@@ -861,7 +869,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
     const givenAt = new Date("2026-12-01T10:00:00Z");
     const guestConsent = (dietaryConsentVersion: string) => ({
       dietaryConsentVersion,
-      dietaryConsentAt: givenAt,
+      dietaryConsentAt: instantOf(givenAt),
       consentSource: "guest" as const,
       dietaryAttestedByOsnProfileId: null,
     });
@@ -873,7 +881,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
         status: "attending",
         dietary: "Halal",
         ...guestConsent(GUEST_RSVP_CONSENT.version),
-        createdAt: givenAt,
+        createdAt: instantOf(givenAt),
       })
       .run();
     const body = { status: "attending", ...ATTESTED_RSVP, answers: [mealAnswer] };
@@ -892,7 +900,9 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
         dietaryAttestedByOsnProfileId: EDITOR,
       }),
     ]);
-    expect(stored().replies[0]?.dietaryConsentAt?.getTime()).toBeGreaterThan(givenAt.getTime());
+    expect(stored().replies[0]?.dietaryConsentAt?.epochMilliseconds).toBeGreaterThan(
+      givenAt.getTime(),
+    );
   });
 
   it("drops the consent record with the last answer it stood for on a status-only reply, and keeps one that stands for anything else", async () => {
@@ -905,7 +915,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
     };
     const record = {
       dietaryConsentVersion: ORGANISER_RSVP_ATTESTATION.version,
-      dietaryConsentAt: expect.any(Date),
+      dietaryConsentAt: expect.any(Temporal.Instant),
       consentSource: "organiser_attested",
       dietaryAttestedByOsnProfileId: OWNER,
     };
@@ -947,12 +957,12 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
         eventId,
         status: "attending",
         dietary: "Halal",
-        dietaryConsentAt: at,
+        dietaryConsentAt: instantOf(at),
         dietaryConsentVersion: plusOne
           ? PLUS_ONE_RSVP_ATTESTATION.version
           : GUEST_RSVP_CONSENT.version,
         consentSource: plusOne ? "inviter_attested" : "guest",
-        createdAt: at,
+        createdAt: instantOf(at),
       })
       .run();
     db.insert(rsvpAnswers)
@@ -962,7 +972,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
         guestId,
         optionId: BEEF,
         answeredBy: plusOne ? "household" : "guest",
-        updatedAt: at,
+        updatedAt: instantOf(at),
       })
       .run();
   };
@@ -1087,7 +1097,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
         guestId: samId,
         textValue: "Any waltz",
         answeredBy: "household",
-        updatedAt: new Date(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
     const tick = { status: "attending", dietary: "", dietaryConsent: true };
@@ -1129,9 +1139,9 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
               eventId,
               status: "attending",
               dietary: guestId === cleo ? dietary : "",
-              dietaryConsentAt: at,
+              dietaryConsentAt: instantOf(at),
               dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
-              createdAt: at,
+              createdAt: instantOf(at),
             })
             .run();
         }
@@ -1147,7 +1157,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
             familyId,
             boolValue: true,
             answeredBy: "household",
-            updatedAt: at,
+            updatedAt: instantOf(at),
           })
           .run();
         const res = await put(app, path, EDITOR, {
@@ -1164,7 +1174,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
         }).toEqual(
           dietary === ""
             ? { dietary, version: null, at: null }
-            : { dietary, version: GUEST_RSVP_CONSENT.version, at },
+            : { dietary, version: GUEST_RSVP_CONSENT.version, at: instantOf(at) },
         );
       }
     }
@@ -1223,10 +1233,10 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
         guestId,
         eventId: eventBySlug(db, "reception"),
         status: "attending",
-        dietaryConsentAt: at,
+        dietaryConsentAt: instantOf(at),
         dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
         consentSource: "guest",
-        createdAt: at,
+        createdAt: instantOf(at),
         ...set,
       })
       .run();
@@ -1240,7 +1250,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
         guestId,
         optionId: BEEF,
         answeredBy: "guest",
-        updatedAt: new Date(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
   const busFor = (db: TestDb, guestId: string) => {
@@ -1256,7 +1266,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
         familyId,
         boolValue: true,
         answeredBy: "household",
-        updatedAt: new Date(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
   };
@@ -1449,7 +1459,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
         guestId,
         textValue,
         answeredBy: "guest",
-        updatedAt: new Date(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
   const expectUnconfirmed = async (res: Response, removes: Kind[]) => {
@@ -1929,7 +1939,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
   it("reads one reply for the form: the name, the reply, the live questions, the answers the couple may see and what each status would delete", async () => {
     const { db, app, path } = setUp();
     const bo = guestByName(db, "Bo");
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(rsvpQuestionOptions)
       .values([
         { id: "rqo_fish", questionId: MEAL, label: "Fish", sortOrder: 2, createdAt: now },
@@ -2110,7 +2120,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
         guestId: bo,
         textValue: "Left hand",
         answeredBy: "guest",
-        updatedAt: new Date(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
     expect(await opened(app, path)).toMatchObject({ reply: null, answers: [], hidden: [] });

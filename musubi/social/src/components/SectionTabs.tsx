@@ -12,8 +12,8 @@ import { For } from "solid-js";
  *
  * ## Why not `@shared/ui`'s `Tabs`
  *
- * That one is Kobalte's, and it is a *pill* tab: a filled accent chip, with its
- * own `Tabs.Content` structure and roving arrow-key focus. This is a different
+ * That one is a *pill* tab on UI SDK's tabs: a filled accent chip, with its own
+ * `TabsContent` panels and roving arrow-key focus. This is a different
  * visual and a different shape of page — Settings is deep-linked by URL
  * fragment and its sections are `<Show>` blocks, not panels owned by a tab
  * component. Reskinning the pill to look like an underline would leave one

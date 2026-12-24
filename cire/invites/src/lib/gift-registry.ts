@@ -415,7 +415,7 @@ export function formatGiftPrice(priceMinor: number | null, currency: string): st
  * the couple first, then where on their invitation you are.
  */
 export function giftPageTitle(heading: string, heroTitle: string | null | undefined): string {
-  return heroTitle ? `${heroTitle} — ${heading}` : heading;
+  return heroTitle ? `${heroTitle} · ${heading}` : heading;
 }
 
 /**

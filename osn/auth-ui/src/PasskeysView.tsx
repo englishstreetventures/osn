@@ -12,10 +12,11 @@ import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { createMemo, createSignal, createUniqueId, flush, For, onCleanup, Show } from "solid-js";
 
-import { dayDate, lastUsedLine } from "./dates";
+import { lastUsedLine } from "./dates";
 import { fieldError, plainError, type FieldError } from "./error-lines";
 import { LoadFailed } from "./LoadFailed";
 import { describePasskeyError } from "./passkey-errors";
+import { hasPendingStepUp } from "./pending-step-up";
 import { RowPlaceholder } from "./RowPlaceholder";
 import { ownRead, writeEnd, type SettingsRead, type WriteEnd } from "./settings-read";
 import { SettingsRow } from "./SettingsRow";
@@ -25,6 +26,7 @@ import {
   type RunPasskeyRegistration,
   type StepUpCause,
 } from "./StepUpDialog";
+import { dayDate } from "./time-labels";
 
 /**
  * Settings-panel surface for listing, renaming, and deleting the caller's
@@ -63,7 +65,9 @@ export interface PasskeysViewProps {
    * Profile ID used for passkey enrolment. Required to surface the "Add a
    * passkey" button; without it, enrolment stays hidden and only the
    * list / rename / remove surface renders. A write that answers after it
-   * changed raises no toast and moves no focus.
+   * changed raises no toast and moves no focus. The step-up sheet keeps an
+   * emailed link's wait under it: a reload comes back to that wait only on the
+   * same profile.
    */
   profileId?: string;
   /**
@@ -159,7 +163,12 @@ export function PasskeysView(props: PasskeysViewProps) {
   const [checking, setChecking] = createSignal<string | null>(null);
   const [editingId, setEditingId] = createSignal<string | null>(null);
   const [draftLabel, setDraftLabel] = createSignal("");
-  const [pending, setPending] = createSignal<PendingAction | null>(null);
+  const canAdd = () => Boolean(props.profileId && props.runPasskeyRegistration);
+  const [pending, setPending] = createSignal<PendingAction | null>(
+    canAdd() && !props.passkeyOnly && hasPendingStepUp("passkey_register", props.profileId)
+      ? { kind: "add" }
+      : null,
+  );
 
   function startEdit(p: PasskeySummary, field: () => HTMLInputElement | undefined) {
     setError(null);
@@ -237,7 +246,7 @@ export function PasskeysView(props: PasskeysViewProps) {
 
   function requestAdd() {
     if (locked()) return;
-    if (!props.profileId || !props.runPasskeyRegistration) return;
+    if (!canAdd()) return;
     setError(null);
     setPending({ kind: "add" });
   }
@@ -319,7 +328,7 @@ export function PasskeysView(props: PasskeysViewProps) {
         >
           Passkeys
         </h2>
-        <Show when={props.profileId && props.runPasskeyRegistration}>
+        <Show when={canAdd()}>
           <Button size="sm" class="max-md:h-10" onClick={requestAdd} disabled={locked()}>
             Add a passkey
           </Button>
@@ -525,6 +534,7 @@ export function PasskeysView(props: PasskeysViewProps) {
             runPasskeyCeremony={props.runPasskeyCeremony}
             passkeyOnly={props.passkeyOnly}
             totpClient={props.totpClient}
+            profileId={props.profileId}
             title={stepUpTitle(action())}
             {...stepUpCause(action())}
             purpose={action().kind === "add" ? "passkey_register" : "passkey_delete"}

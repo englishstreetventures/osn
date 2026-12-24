@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Cause, Data, Effect, Option } from "effect";
 
 import { parseTopic, type Signal, type SignalKind } from "../protocol";
@@ -66,7 +67,7 @@ export const publish = (
       );
     }
     if (!hub) return Effect.sync(() => metricSignalPublished(parsed.product, kind, "disabled"));
-    const signal: Signal = { topic, kind, at: Date.now() };
+    const signal: Signal = { topic, kind, at: Temporal.Now.instant().epochMilliseconds };
     const targets = { evict: options.evictSubjects ?? [], revoke: options.revokeSubjects ?? [] };
     const revoking = targets.revoke.length > 0;
     const send = Effect.tryPromise({

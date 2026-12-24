@@ -1,5 +1,5 @@
 import { ownerNoticeBudget, weddingHosts, weddings } from "@cire/db";
-import { EmailService } from "@shared/email";
+import { EmailError, EmailService } from "@shared/email";
 import type { EmailTemplateData, SendEmailInput } from "@shared/email";
 import { LEGAL_ENTITY } from "@shared/legal";
 import { and, eq, lt, sql } from "drizzle-orm";
@@ -12,7 +12,7 @@ import { runCire } from "../observability";
 import type { HostRole } from "../services/hosts";
 import type { OsnOrganiserEmailLookup, OsnProfileDisplayResolver } from "../services/osn-bridge";
 import type { RetireReason } from "../services/registry";
-import type { RefundNotice } from "../services/upgrades";
+import type { RefundNotice, RefundNoticeResult } from "../services/upgrades";
 import { getWaitUntil } from "./execution-ctx";
 import { formatMinor } from "./money";
 import { noticeBudgetDay, noticeBudgetKey } from "./notice-budget";
@@ -225,11 +225,17 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
       { concurrency: 2 },
     );
 
-  const sendAll = (inputs: readonly SendEmailInput[]) =>
+  const sendAll = (inputs: readonly SendEmailInput[], onNoneSent: () => void) =>
     Effect.gen(function* () {
       const email = yield* EmailService;
       if (email.sendBatch) {
-        yield* email.sendBatch(inputs);
+        yield* email
+          .sendBatch(inputs)
+          .pipe(
+            Effect.tapError((error) =>
+              refusedOutright(error) ? Effect.sync(onNoneSent) : Effect.void,
+            ),
+          );
         return;
       }
       yield* Effect.forEach(inputs, (input) => email.send(input), {
@@ -250,6 +256,7 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
     >,
   ): Effect.Effect<Delivery, never, DbService> => {
     const where = kind === "payout_holder_erased" ? { kind } : { weddingId, kind };
+    let maySend = false;
     return Effect.gen(function* () {
       const plan = yield* build();
       if (plan === "already_sent") return notSent("already_sent");
@@ -299,16 +306,23 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
         over_budget: inputs.length - allowed,
       });
 
-      yield* sendAll(budgeted.map(({ input }) => input));
+      maySend = true;
+      yield* sendAll(
+        budgeted.map(({ input }) => input),
+        () => {
+          maySend = false;
+        },
+      );
       return {
         result: "sent",
         sentTo: budgeted.flatMap(({ reaches }) => reaches),
+        unsure: false,
       } as const;
     }).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("owner notice failed").pipe(
           Effect.annotateLogs({ ...where, error: errorTag(Cause.squash(cause)) }),
-          Effect.as(notSent("failed")),
+          Effect.map(() => ({ ...notSent("failed"), unsure: maySend })),
         ),
       ),
       Effect.tap(({ result }: Delivery) =>
@@ -327,9 +341,6 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
       Effect.withSpan(`cire.ownerNotice.${kind}`),
     );
   };
-
-  const deliver = <A extends string>(...args: Parameters<typeof deliverTracked<A>>) =>
-    deliverTracked<A>(...args).pipe(Effect.map(({ result }) => result));
 
   const deliverVoid = <A extends string>(...args: Parameters<typeof deliverTracked<A>>) =>
     deliverTracked<A>(...args).pipe(Effect.asVoid);
@@ -586,8 +597,8 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
       );
     },
 
-    refundIssued(input: RefundNotice): Effect.Effect<boolean, never, DbService> {
-      return deliver("upgrade_refund", input.weddingId, "", new Date(), () =>
+    refundIssued(input: RefundNotice): Effect.Effect<RefundNoticeResult, never, DbService> {
+      return deliverTracked("upgrade_refund", input.weddingId, "", new Date(), () =>
         Effect.gen(function* () {
           const wedding = yield* weddingOwners(input.weddingId);
           if (!wedding) return null;
@@ -612,7 +623,11 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
           });
           return { recipients, named: [], render };
         }),
-      ).pipe(Effect.map((result) => result === "sent"));
+      ).pipe(
+        Effect.map(({ result, unsure }) =>
+          result === "sent" ? "sent" : unsure ? "unknown" : "not_sent",
+        ),
+      );
     },
   };
 }
@@ -628,12 +643,17 @@ function errorTag(error: unknown): string {
 interface Delivery {
   readonly result: OwnerNoticeResult;
   readonly sentTo: ReadonlyArray<string>;
+  readonly unsure: boolean;
 }
 
 const notSent = (result: Exclude<OwnerNoticeResult, "sent">): Delivery => ({
   result,
   sentTo: [],
+  unsure: false,
 });
+
+const refusedOutright = (error: EmailError): boolean =>
+  error.reason === "render_failed" || (error.status !== undefined && error.status < 500);
 
 type RenderFor<A extends string = Audience> = (
   recipient: Recipient<A>,

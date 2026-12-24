@@ -15,7 +15,20 @@ import {
 import { formatDietaryCell, parsePresets } from "@cire/dietary";
 import { isValidGuestEmail, normaliseGuestEmail } from "@cire/guest-email";
 import { jsonEachIn } from "@shared/db-utils";
-import { and, asc, eq, exists, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { Temporal } from "@shared/temporal";
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  notExists,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Effect, Data, type Types } from "effect";
@@ -56,8 +69,9 @@ import type {
   RunOfShowItem,
 } from "../schemas/import";
 import {
-  forgetConfirmationsStatement,
   hashGuestEmail,
+  leaveSeatsStatement,
+  NO_ADDRESS,
   sha256Hex,
   suppressedAmong,
 } from "./email-suppression";
@@ -74,6 +88,7 @@ import { resolvePinUrl } from "./pinterest-resolve";
 import { answersLoss, answersLossWarning, settleUninvited } from "./rsvp-answers";
 import { runOfShowColumn, runOfShowFrom, runOfShowStatements } from "./run-of-show";
 import { seatingLoss, seatingLossWarning } from "./seating";
+import { reanchorTemplateDueDates } from "./tasks";
 import {
   BASE_GUEST_CAP,
   CapacityExceeded,
@@ -262,11 +277,11 @@ export interface DiffOptions {
    */
   readonly createSource?: Provenance;
   /**
-   * Whether to read what only the preview shows: the RSVPs a removed guest
-   * would lose and the seats and tables the change clears. `true` (default)
-   * for the preview, which reads the two together. The apply and every revert
-   * pass `false`: they never read `plan.warnings`, so those reads would be
-   * thrown away.
+   * Whether to work out what only the preview shows: the RSVPs a removed guest
+   * would lose, the seats and tables the change clears, and the guests it
+   * leaves invited to no event. `true` (default) for the preview. The apply
+   * and every revert pass `false`: they never read `plan.warnings`, so those
+   * reads would be thrown away.
    */
   readonly warnings?: boolean;
   /**
@@ -392,6 +407,7 @@ function planEmailWrites(
     const attested: string[] = [];
     let withdrawn = 0;
     let readded = 0;
+    let unsubscribed = 0;
     planned.forEach(({ candidate, email }, i) => {
       const emailHash = hashes[i] ?? null;
       const write: Types.Mutable<GuestEmailWrite> = {
@@ -402,7 +418,7 @@ function planEmailWrites(
         emailSourceWas: candidate.storedSource,
       };
       if (mode === "restore" && email !== null) {
-        if (emailHash !== null && suppressed.has(emailHash, candidate.guestId)) {
+        if (emailHash !== null && suppressed.of(emailHash, candidate.guestId) !== null) {
           withdrawn += 1;
           return;
         }
@@ -414,9 +430,10 @@ function planEmailWrites(
               : record;
         }
       } else if (emailHash !== null) {
-        const isSuppressed = suppressed.has(emailHash, candidate.guestId);
-        if (isSuppressed) readded += 1;
-        attested.push(`${candidate.attestationKey}:${emailHash}:${isSuppressed ? 1 : 0}`);
+        const why = suppressed.of(emailHash, candidate.guestId);
+        if (why === "opted_out") readded += 1;
+        if (why === "unsubscribed") unsubscribed += 1;
+        attested.push(`${candidate.attestationKey}:${emailHash}:${why ?? ""}`);
       }
       writes.push(write);
     });
@@ -434,6 +451,11 @@ function planEmailWrites(
     if (readded > 0) {
       warnings.push(
         `${count(readded, "email address you are adding was", "email addresses you are adding were")} removed or replaced by the guest, who asked not to be emailed there: ${readded === 1 ? "it is" : "they are"} stored, and no wedding email will be sent to ${readded === 1 ? "it" : "them"}.`,
+      );
+    }
+    if (unsubscribed > 0) {
+      warnings.push(
+        `${count(unsubscribed, "email address you are adding was", "email addresses you are adding were")} unsubscribed from this wedding's emails. ${unsubscribed === 1 ? "It is" : "They are"} stored, but the guest has to confirm before any other wedding email goes to ${unsubscribed === 1 ? "it" : "them"}.`,
       );
     }
     if (withdrawn > 0 || unrecorded > 0) {
@@ -542,6 +564,55 @@ function withoutUnchangedRunOfShow(
   if (parsed.runOfShow === undefined || !sameRunOfShow(parsed.runOfShow, stored)) return parsed;
   const { runOfShow: _unchanged, ...rest } = parsed;
   return rest;
+}
+
+type GuestName = Pick<typeof guests.$inferSelect, "firstName" | "lastName">;
+
+function guestsLeftWithNoEvent(
+  weddingId: string,
+  removedEventIds: readonly string[],
+): Effect.Effect<GuestName[], never, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    return yield* dbQuery(() =>
+      db
+        .select({ firstName: guests.firstName, lastName: guests.lastName })
+        .from(guests)
+        .innerJoin(families, eq(guests.familyId, families.id))
+        .where(
+          and(
+            eq(families.weddingId, weddingId),
+            ne(families.kind, "host"),
+            isNull(guests.plusOneOfGuestId),
+            notExists(
+              db
+                .select({ one: sql`1` })
+                .from(guestEvents)
+                .where(
+                  and(
+                    eq(guestEvents.guestId, guests.id),
+                    notInArray(guestEvents.eventId, jsonEachIn(removedEventIds)),
+                  ),
+                ),
+            ),
+          ),
+        )
+        .orderBy(asc(families.familyName), asc(families.id), asc(guests.sortOrder), asc(guests.id))
+        .all(),
+    );
+  });
+}
+
+const NO_EVENT_NAMES_SHOWN = 5;
+
+function noEventWarning(uninvited: readonly GuestName[]): string | null {
+  const total = uninvited.length;
+  if (total === 0) return null;
+  const names = uninvited
+    .slice(0, NO_EVENT_NAMES_SHOWN)
+    .map((g) => `${g.firstName} ${g.lastName}`.trim());
+  if (total > NO_EVENT_NAMES_SHOWN) names.push(`${total - NO_EVENT_NAMES_SHOWN} more`);
+  return `Once applied, ${count(total, "guest on the list is", "guests on the list are")} invited to no event, whether or not this change touched them: ${listed(names)}.`;
 }
 
 export function diffAgainstDb(
@@ -986,6 +1057,20 @@ export function diffAgainstDb(
       });
     });
 
+    const listedGuestIds = new Set(guestIdByParsedIndex.flat());
+    const keptGuests = existingGuests.filter(
+      (g) => !listedGuestIds.has(g.id) && !removingGuestIds.has(g.id),
+    );
+    const keptGuestIds = new Set(keptGuests.map((g) => g.id));
+    const removedEventIds = new Set(eventRemoves.map((e) => e.id));
+    for (const link of existingLinks) {
+      if (!keptGuestIds.has(link.guestId) || removedEventIds.has(link.eventId)) continue;
+      desiredLinks.add(`${link.guestId}::${link.eventId}`);
+      const list = desiredEventsByGuest.get(link.guestId);
+      if (list) list.push(link.eventId);
+      else desiredEventsByGuest.set(link.guestId, [link.eventId]);
+    }
+
     for (const plusOne of existingPlusOnes) {
       if (removingGuestIds.has(plusOne.id)) continue;
       for (const eventId of desiredEventsByGuest.get(plusOne.plusOneOf) ?? []) {
@@ -999,7 +1084,6 @@ export function diffAgainstDb(
     }
 
     const removedGuestIds = new Set(guestRemoves.map((g) => g.id));
-    const removedEventIds = new Set(eventRemoves.map((e) => e.id));
     for (const link of existingLinks) {
       if (removedGuestIds.has(link.guestId)) continue;
       if (removedEventIds.has(link.eventId)) continue;
@@ -1092,6 +1176,29 @@ export function diffAgainstDb(
       if (seatingWarning) warnings.push(seatingWarning);
       const answersWarning = answersLossWarning(lostAnswers);
       if (answersWarning) warnings.push(answersWarning);
+
+      let uninvited: readonly GuestName[] = [];
+      if (manageGuests && eventIdByNorm.size > 0) {
+        const onList = guestFamilies.flatMap((family, familyIndex) =>
+          family.guests.map((guest, i) => ({
+            id: guestIdByParsedIndex[familyIndex]![i]!,
+            firstName: guest.firstName,
+            lastName: guest.lastName,
+          })),
+        );
+        uninvited = [...onList, ...keptGuests].filter((g) => !desiredEventsByGuest.has(g.id));
+      } else if (
+        !manageGuests &&
+        eventIdByNorm.size > 0 &&
+        (eventRemoves.length > 0 || existingEvents.length === 0)
+      ) {
+        uninvited = yield* guestsLeftWithNoEvent(
+          weddingId,
+          eventRemoves.map((e) => e.id),
+        );
+      }
+      const uninvitedWarning = noEventWarning(uninvited);
+      if (uninvitedWarning) warnings.push(uninvitedWarning);
     }
 
     let derivedCap: number | undefined;
@@ -1187,6 +1294,7 @@ function removedEventsGroup(
   now: Date,
 ): BatchItem<"sqlite">[] {
   const group: BatchItem<"sqlite">[] = [];
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const removed = jsonEachIn(eventIds);
   const removedHere = db
     .select({ id: events.id })
@@ -1208,7 +1316,7 @@ function removedEventsGroup(
               weddingId: tasks.weddingId,
               templateId: sql<string>`${tasks.templateId}`.as("template_id"),
               templateItem: sql<string>`${tasks.templateItem}`.as("template_item"),
-              dismissedAt: bound(now, taskTemplateDismissals.dismissedAt),
+              dismissedAt: bound(at, taskTemplateDismissals.dismissedAt),
             })
             .from(tasks)
             .where(and(doomed, isNotNull(tasks.templateId), isNotNull(tasks.templateItem))),
@@ -1232,49 +1340,13 @@ function removedEventsGroup(
         runTimezone: frozen("z"),
         eventId: null,
         runOffsetMinutes: null,
-        eventRemovedAt: now,
+        eventRemovedAt: at,
       })
       .where(and(eq(tasks.weddingId, weddingId), inArray(tasks.eventId, removed))),
     db.delete(rsvps).where(inArray(rsvps.eventId, removedHere)),
     db.delete(guestEvents).where(inArray(guestEvents.eventId, removedHere)),
     db.delete(events).where(and(inArray(events.id, removed), eq(events.weddingId, weddingId))),
   );
-  return group;
-}
-
-function removedSeatsGroup(
-  db: Db,
-  weddingId: string,
-  removed: {
-    readonly families: readonly string[];
-    readonly guests: readonly string[];
-    readonly readdressed: readonly string[];
-  },
-): BatchItem<"sqlite">[] {
-  if (removed.families.length + removed.guests.length + removed.readdressed.length === 0) return [];
-  const household = householdOf(db, weddingId, outerColumn(guests.familyId));
-  const seats = (ids: readonly string[]): SQL =>
-    sql`(${inArray(guests.id, jsonEachIn(ids))} and ${household})`;
-  const gone = sql`(${seats(removed.guests)} or (${inArray(guests.familyId, jsonEachIn(removed.families))} and ${household}))`;
-  const group: BatchItem<"sqlite">[] = [
-    forgetConfirmationsStatement(db, weddingId, {
-      leaving: sql`(${gone} or ${seats(removed.readdressed)})`,
-      deleted: gone,
-    }),
-  ];
-  if (removed.families.length > 0) {
-    group.push(
-      db
-        .delete(families)
-        .where(
-          and(
-            inArray(families.id, jsonEachIn(removed.families)),
-            eq(families.weddingId, weddingId),
-          ),
-        ),
-    );
-  }
-  if (removed.guests.length > 0) group.push(db.delete(guests).where(seats(removed.guests)));
   return group;
 }
 
@@ -1342,7 +1414,6 @@ export function applyImport(
 ): Effect.Effect<ImportSummary, ImportError | CapacityExceeded, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
-    const now = new Date();
 
     const resolvedPinByEventId = new Map<string, string | null>();
     yield* Effect.forEach(
@@ -1359,6 +1430,7 @@ export function applyImport(
         }),
       { concurrency: 4 },
     );
+    const now = new Date();
     const pinFor = (eventId: string, fallback: string | null): string | null =>
       resolvedPinByEventId.has(eventId) ? (resolvedPinByEventId.get(eventId) ?? null) : fallback;
 
@@ -1404,9 +1476,10 @@ export function applyImport(
     }
     const linkedTasks = plan.linkedTasks ?? [];
     const removing = new Set(options.removeLinkedTasks ?? []);
+    const onlyRemoves = plan.eventCreates.length + plan.eventUpdates.length === 0;
     if (plan.eventRemoves.length > 0) {
-      addGroup(
-        removedEventsGroup(
+      addGroup([
+        ...removedEventsGroup(
           db,
           weddingId,
           plan.eventRemoves.map((er) => er.id),
@@ -1414,7 +1487,8 @@ export function applyImport(
           removing,
           now,
         ),
-      );
+        ...(onlyRemoves ? [reanchorTemplateDueDates(db, weddingId)] : []),
+      ]);
     }
 
     const removedEventIds = new Set(plan.eventRemoves.map((er) => er.id));
@@ -1440,8 +1514,9 @@ export function applyImport(
       existingSlugRows.filter((r) => !removedEventIds.has(r.id)).map((r) => r.slug),
     );
 
+    const eventWrites: BatchItem<"sqlite">[] = [];
     for (const ec of plan.eventCreates) {
-      statements.push(
+      eventWrites.push(
         db.insert(events).values({
           id: ec.id,
           weddingId,
@@ -1488,13 +1563,17 @@ export function applyImport(
       if (eu.event.childrenPolicy !== undefined) set.childrenPolicy = eu.event.childrenPolicy;
       if (eu.event.plusOnePolicy !== undefined) set.plusOnePolicy = eu.event.plusOnePolicy;
       if (eu.event.guestPolicyNote !== undefined) set.guestPolicyNote = eu.event.guestPolicyNote;
-      statements.push(
+      eventWrites.push(
         db
           .update(events)
           .set(set)
           .where(and(eq(events.id, eu.id), eq(events.weddingId, weddingId))),
       );
     }
+
+    const lastEventWrite = eventWrites.pop();
+    statements.push(...eventWrites);
+    if (lastEventWrite) addGroup([lastEventWrite, reanchorTemplateDueDates(db, weddingId)]);
 
     const restated = plan.eventUpdates.filter((eu) => eu.event.runOfShow !== undefined);
     statements.push(
@@ -1511,11 +1590,32 @@ export function applyImport(
 
     const emailWrites = plan.emailWrites ?? [];
     const createdIds = new Set(plan.guestCreates.map((gc) => gc.id));
-    const removals = removedSeatsGroup(db, weddingId, {
-      families: plan.familyRemoves.map((fr) => fr.id),
-      guests: plan.guestRemoves.filter((gr) => gr.cascaded !== true).map((gr) => gr.id),
-      readdressed: emailWrites.filter((w) => !createdIds.has(w.guestId)).map((w) => w.guestId),
-    });
+    const removals: BatchItem<"sqlite">[] = [];
+    if (plan.guestRemoves.length > 0) {
+      const guestIds = plan.guestRemoves.map((gr) => gr.id);
+      removals.push(leaveSeatsStatement(db, { weddingId, guestIds }, now));
+    }
+    const removedFamilies = plan.familyRemoves.map((fr) => fr.id);
+    if (removedFamilies.length > 0) {
+      removals.push(
+        db
+          .delete(families)
+          .where(
+            and(
+              inArray(families.id, jsonEachIn(removedFamilies)),
+              eq(families.weddingId, weddingId),
+            ),
+          ),
+      );
+    }
+    const removedGuests = plan.guestRemoves.filter((gr) => gr.cascaded !== true).map((gr) => gr.id);
+    if (removedGuests.length > 0) {
+      removals.push(
+        db
+          .delete(guests)
+          .where(and(inArray(guests.id, jsonEachIn(removedGuests)), guestsHousehold)),
+      );
+    }
     if (removals.length > 0) addGroup(removals);
 
     for (const fc of plan.familyCreates) {
@@ -1549,14 +1649,7 @@ export function applyImport(
     }
     const emailColumns = (w: GuestEmailWrite): GuestEmailColumns =>
       w.email === null
-        ? {
-            email: null,
-            emailHash: null,
-            emailSource: null,
-            emailConsentAt: null,
-            emailConsentVersion: null,
-            emailAttestedByOsnProfileId: null,
-          }
+        ? NO_ADDRESS
         : w.record !== undefined
           ? {
               email: w.email,

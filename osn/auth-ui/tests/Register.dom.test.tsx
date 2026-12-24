@@ -1,3 +1,5 @@
+import { Temporal } from "@shared/temporal";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
 import { flush } from "solid-js";
 import { vi, describe, it, expect, beforeEach, afterEach, onTestFinished } from "vitest";
@@ -70,7 +72,7 @@ function begun(n = 1) {
     claimSecret: String(n).repeat(64),
     retireSecret: `${"f".repeat(63)}${n}`,
     pairingCode: `4${n}`,
-    expiresAt: Math.floor(Date.now() / 1000) + 600,
+    expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
   };
 }
 
@@ -103,7 +105,7 @@ let stub: ClientStub;
 const sampleSession = {
   accessToken: "acc_x",
   idToken: null,
-  expiresAt: Date.now() + 60_000,
+  expiresAt: epochMilliseconds() + 60_000,
   scopes: [],
 };
 
@@ -115,7 +117,7 @@ function jwtFor(sub: string, aud: string): string {
 const renewedSession = {
   accessToken: jwtFor("usr_abc", "osn-access"),
   idToken: null,
-  expiresAt: Date.now() + 300_000,
+  expiresAt: epochMilliseconds() + 300_000,
   scopes: [],
 };
 
@@ -304,9 +306,7 @@ describe("Register component", () => {
       ));
       fillEmail("alice@example.com");
       fillHandle("alice");
-      const tenYearsAgo = new Date();
-      tenYearsAgo.setUTCFullYear(tenYearsAgo.getUTCFullYear() - 10);
-      fillBirthdate(tenYearsAgo.toISOString().slice(0, 10));
+      fillBirthdate(Temporal.Now.plainDateISO("UTC").subtract({ years: 10 }).toString());
       await vi.advanceTimersByTimeAsync(350);
       await waitFor(() => {
         expect(screen.getByText(/13 and older/)).toBeTruthy();
@@ -461,13 +461,18 @@ describe("Register component", () => {
     await waitFor(() => expect(screen.getByText(/Check your email/)).toBeTruthy());
   }
 
-  function renderRegister(extra?: { onSuccess?: () => void; onCancel?: () => void }) {
+  function renderRegister(extra?: {
+    onSuccess?: () => void;
+    onCancel?: () => void;
+    onSignIn?: () => void;
+  }) {
     return render(() => (
       <Register
         host="page"
         client={asClient(stub)}
         onCancel={extra?.onCancel ?? (() => {})}
         onSuccess={extra?.onSuccess}
+        onSignIn={extra?.onSignIn}
         productName="Musubi"
         legal={LEGAL}
       />
@@ -475,6 +480,21 @@ describe("Register component", () => {
   }
 
   describe("waiting for the link", () => {
+    it("goes across to sign-in, leaving the request as Cancel does", async () => {
+      stub.beginRegistration.mockResolvedValue(begun());
+      stub.registrationStatus.mockResolvedValue({ status: "pending" });
+      const onSignIn = vi.fn();
+      renderRegister({ onSignIn });
+      await submitDetailsAs();
+      expect(sessionStorage.getItem("osn.signup.pending")).not.toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+      expect(onSignIn).toHaveBeenCalledTimes(1);
+      expect(sessionStorage.getItem("osn.signup.pending")).toBeNull();
+      expect(sessionStorage.getItem("osn.signup.previous")).not.toBeNull();
+    });
+
     it("begins with the form values and waits on the link, polling with the request it got", async () => {
       stub.beginRegistration.mockResolvedValue(begun());
       stub.registrationStatus.mockResolvedValue({ status: "pending" });
@@ -614,7 +634,7 @@ describe("Register component", () => {
       await submitDetailsAs();
       await vi.advanceTimersByTimeAsync(30_000);
       fireEvent.click(await screen.findByRole("button", { name: /^Resend link$/ }));
-      await waitFor(() => expect(screen.getByText(/We sent a new link/)).toBeTruthy());
+      await waitFor(() => expect(screen.getByText(/a new link is on its way/)).toBeTruthy());
       expect(stub.resendRegistrationLink).toHaveBeenCalledWith({
         requestId: begun().requestId,
         claimSecret: begun().claimSecret,
@@ -624,7 +644,7 @@ describe("Register component", () => {
       await vi.advanceTimersByTimeAsync(30_000);
       fireEvent.click(await screen.findByRole("button", { name: /^Resend link$/ }));
       await waitFor(() => expect(screen.getByText(/all the links we can/i)).toBeTruthy());
-      expect(screen.queryByText(/We sent a new link/)).toBeNull();
+      expect(screen.queryByText(/a new link is on its way/)).toBeNull();
       const calls = stub.registrationStatus.mock.calls.length;
       await vi.advanceTimersByTimeAsync(10_000);
       expect(stub.registrationStatus.mock.calls.length).toBeGreaterThan(calls);
@@ -645,7 +665,7 @@ describe("Register component", () => {
         fireEvent.click(await screen.findByRole("button", { name: /^Resend link$/ }));
         await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(sentence));
         expect(alertsText()).not.toContain("PLANTED");
-        expect(screen.queryByText(/We sent a new link/)).toBeNull();
+        expect(screen.queryByText(/a new link is on its way/)).toBeNull();
         expect(screen.queryByText(/Your link has expired/)).toBeNull();
         const calls = stub.registrationStatus.mock.calls.length;
         await vi.advanceTimersByTimeAsync(10_000);
@@ -864,7 +884,7 @@ describe("Register component", () => {
         "osn.signup.pending",
         JSON.stringify({
           ...begun(),
-          expiresAt: Math.floor(Date.now() / 1000) - 1,
+          expiresAt: Math.floor(epochMilliseconds() / 1000) - 1,
           email: "alice@example.com",
           handle: "alice",
         }),
@@ -935,7 +955,7 @@ describe("Register component", () => {
       return renderRegister();
     }
 
-    function seedLive(n: number, expiresAt = Math.floor(Date.now() / 1000) + 600) {
+    function seedLive(n: number, expiresAt = Math.floor(epochMilliseconds() / 1000) + 600) {
       localStorage.setItem(
         LIVE,
         JSON.stringify({
@@ -978,7 +998,7 @@ describe("Register component", () => {
       localStorage.removeItem(LIVE);
       await vi.advanceTimersByTimeAsync(30_000);
       fireEvent.click(await screen.findByRole("button", { name: /^Resend link$/ }));
-      await waitFor(() => expect(screen.getByText(/We sent a new link/)).toBeTruthy());
+      await waitFor(() => expect(screen.getByText(/a new link is on its way/)).toBeTruthy());
       check();
     });
 
@@ -999,7 +1019,7 @@ describe("Register component", () => {
     });
 
     it("removes an expired or malformed entry when the view opens, and never sends it", async () => {
-      seedLive(1, Math.floor(Date.now() / 1000) - 1);
+      seedLive(1, Math.floor(epochMilliseconds() / 1000) - 1);
       const expired = renderRegister();
       expect(localStorage.getItem(LIVE)).toBeNull();
       expired.unmount();
@@ -1069,7 +1089,7 @@ describe("Register component", () => {
       seedLive(3);
       await vi.advanceTimersByTimeAsync(30_000);
       fireEvent.click(await screen.findByRole("button", { name: /^Resend link$/ }));
-      await waitFor(() => expect(screen.getByText(/We sent a new link/)).toBeTruthy());
+      await waitFor(() => expect(screen.getByText(/a new link is on its way/)).toBeTruthy());
       expect(live()?.requestId).toBe(begun(3).requestId);
     });
 
@@ -1136,7 +1156,7 @@ describe("Register component", () => {
     });
 
     it("is removed by hasPendingSignUp once it has expired", () => {
-      seedLive(1, Math.floor(Date.now() / 1000) - 1);
+      seedLive(1, Math.floor(epochMilliseconds() / 1000) - 1);
       expect(hasPendingSignUp()).toBe(false);
       expect(localStorage.getItem(LIVE)).toBeNull();
     });
@@ -1145,13 +1165,21 @@ describe("Register component", () => {
       const ENROLLING = "osn.signup.enrolling";
       localStorage.setItem(
         ENROLLING,
-        JSON.stringify({ profileId: "usr_abc", handle: "alice", expiresAt: Date.now() + 60_000 }),
+        JSON.stringify({
+          profileId: "usr_abc",
+          handle: "alice",
+          expiresAt: epochMilliseconds() + 60_000,
+        }),
       );
       expect(hasPendingSignUp()).toBe(true);
 
       localStorage.setItem(
         ENROLLING,
-        JSON.stringify({ profileId: "usr_abc", handle: "alice", expiresAt: Date.now() - 1 }),
+        JSON.stringify({
+          profileId: "usr_abc",
+          handle: "alice",
+          expiresAt: epochMilliseconds() - 1,
+        }),
       );
       expect(hasPendingSignUp()).toBe(false);
       expect(localStorage.getItem(ENROLLING)).toBeNull();
@@ -1240,7 +1268,11 @@ describe("Register component", () => {
     it("a ran-out sign-up sends the person to the host's Cancel when no sign-in is given", async () => {
       localStorage.setItem(
         "osn.signup.enrolling",
-        JSON.stringify({ profileId: "usr_abc", handle: "alice", expiresAt: Date.now() + 60_000 }),
+        JSON.stringify({
+          profileId: "usr_abc",
+          handle: "alice",
+          expiresAt: epochMilliseconds() + 60_000,
+        }),
       );
       hoisted.refreshHeldSession.mockRejectedValue(
         Object.assign(new Error("refused"), { refused: true }),
@@ -1375,6 +1407,31 @@ describe("Register component", () => {
       expect(stub.passkeyRegisterComplete).toHaveBeenCalled();
     });
 
+    it("begins the new account with nothing left of another's emailed-link waits", async () => {
+      const waits = ["osn.step_up.pending", "osn.email_change.pending"];
+      await reachPasskey();
+      for (const key of waits) {
+        sessionStorage.setItem(
+          key,
+          JSON.stringify({
+            purpose: "account_delete",
+            email: "next@example.com",
+            phase: "check_email",
+            requestId: "stepup_0123456789ab",
+            claimSecret: "a".repeat(64),
+            expiresAt: Math.floor(epochMilliseconds() / 1000) + 300,
+          }),
+        );
+      }
+      stub.passkeyRegisterBegin.mockResolvedValue({ challenge: "ch" });
+      hoisted.startRegistration.mockResolvedValue({ id: "cred", rawId: "raw" });
+      stub.passkeyRegisterComplete.mockResolvedValue({ passkeyId: "pk_1" });
+      fireEvent.click(screen.getByRole("button", { name: /^Add a passkey$/ }));
+
+      await screen.findByText(/You.re all set/);
+      expect(waits.filter((key) => sessionStorage.getItem(key) !== null)).toEqual([]);
+    });
+
     it("does not fire onSuccess and surfaces an error when enrollment fails", async () => {
       const onSuccess = vi.fn();
       await reachPasskey({ onSuccess });
@@ -1408,7 +1465,11 @@ describe("Register component", () => {
     });
 
     describe("another account's marker", () => {
-      const other = { profileId: "usr_other", handle: "bob", expiresAt: Date.now() + 600_000 };
+      const other = {
+        profileId: "usr_other",
+        handle: "bob",
+        expiresAt: epochMilliseconds() + 600_000,
+      };
       const markerOwner = () =>
         (
           JSON.parse(localStorage.getItem("osn.signup.enrolling") ?? "null") as {
@@ -1559,9 +1620,7 @@ describe("Register component", () => {
       expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(hint.id);
       expect(field.getAttribute("aria-invalid")).toBeNull();
 
-      const tenYearsAgo = new Date();
-      tenYearsAgo.setUTCFullYear(tenYearsAgo.getUTCFullYear() - 10);
-      fillBirthdate(tenYearsAgo.toISOString().slice(0, 10));
+      fillBirthdate(Temporal.Now.plainDateISO("UTC").subtract({ years: 10 }).toString());
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toContain("Musubi is for users 13 and older");
       expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(alert.id);

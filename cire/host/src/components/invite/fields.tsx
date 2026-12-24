@@ -153,7 +153,7 @@ export function SliderField(props: {
         step={1}
         value={props.value}
         onInput={(e) => props.onInput(Number(e.currentTarget.value))}
-        class="accent-gold h-1.5 w-full cursor-pointer"
+        class="accent-gold-mark h-1.5 w-full cursor-pointer"
       />
       <Show when={props.hint}>
         <span class="font-body text-text-muted text-ui-xs italic">{props.hint}</span>

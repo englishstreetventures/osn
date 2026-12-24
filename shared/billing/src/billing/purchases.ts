@@ -1,5 +1,7 @@
+import { Temporal } from "@shared/temporal";
 import { Duration, Effect } from "effect";
 
+import { after, toEpochSeconds } from "../clock";
 import {
   AcknowledgementRefused,
   BillingProviderError,
@@ -27,8 +29,9 @@ import { isWaitingStatus, type AnyProduct, type PurchaseStatus } from "../produc
 import type { ProviderPrice, ProviderRefund, RefundStatus } from "../provider/port";
 import { allowedReturnUrl } from "../return-url";
 import type { PurchaseColumns, PurchaseRecord, PurchaseStorage } from "../storage/port";
-import { after, type BillingContext, type PurchaseChangesHook } from "./context";
+import type { BillingContext, PurchaseChangesHook } from "./context";
 import type {
+  ProductOffer,
   PurchaseCalls,
   PurchaseError,
   PurchaseInput,
@@ -54,7 +57,8 @@ const NO_SESSION_FLOOR_MS = 31 * 60_000;
 
 const newPurchaseId = () => `bpur_${crypto.randomUUID().replaceAll("-", "")}`;
 
-const wholeSeconds = (ms: number) => new Date(Math.floor(ms / 1000) * 1000);
+const wholeSeconds = (at: Temporal.Instant) =>
+  Temporal.Instant.fromEpochMilliseconds(toEpochSeconds(at) * 1000);
 
 const returnHashOf = (successUrl: string, cancelUrl: string) =>
   Effect.promise(async () => {
@@ -165,11 +169,13 @@ export const notify = (
     return sent;
   });
 
-const viewOf = (row: PurchaseRecord, now: Date): PurchaseView => ({
+const viewOf = (row: PurchaseRecord, now: Temporal.Instant): PurchaseView => ({
   reference: row.reference,
   productId: row.productId,
   status:
-    row.status === "open" && now.getTime() >= row.expiresAt.getTime() ? "expired" : row.status,
+    row.status === "open" && Temporal.Instant.compare(now, row.expiresAt) >= 0
+      ? "expired"
+      : row.status,
   acknowledgedStatus: row.acknowledgedStatus,
   currency: row.currency,
   amountTotal: row.amountTotal,
@@ -372,10 +378,9 @@ const isRefundAnswer = (status: string): status is RefundAnswer => REFUND_ANSWER
 
 const MONEY_MOVING: ReadonlySet<PurchaseStatus> = new Set(["open", "refunding"]);
 
-const checkPrice = (
-  product: AnyProduct,
-  prices: readonly ProviderPrice[],
-): ProviderPrice | ProductUnavailable["reason"] => {
+type PriceAnswer = ProviderPrice | ProductUnavailable["reason"];
+
+const checkPrice = (product: AnyProduct, prices: readonly ProviderPrice[]): PriceAnswer => {
   const price = prices.find((p) => p.active && p.lookupKey === product.lookupKey);
   if (price === undefined) return "missing";
   if (
@@ -394,6 +399,19 @@ const checkPrice = (
     return "currency";
   }
   return price;
+};
+
+const offerOf = (product: AnyProduct, answer: PriceAnswer | undefined): ProductOffer => {
+  const { currency } = product.price;
+  const offer = { productId: product.id, name: product.name, currency };
+  if (answer === undefined || typeof answer === "string") {
+    return { ...offer, unitAmount: null, available: false };
+  }
+  const unitAmount =
+    answer.currency === currency
+      ? answer.unitAmount
+      : (answer.currencyOptions[currency]?.unitAmount ?? null);
+  return { ...offer, unitAmount, available: unitAmount !== null };
 };
 
 const purchaseOutcome = (error: PurchaseError): PurchaseOutcome => {
@@ -432,22 +450,34 @@ export function createPurchases(ctx: BillingContext) {
       : Effect.succeed(allowed);
   };
 
-  const priceCache = new Map<
-    string,
-    { readonly at: number; readonly answer: ProviderPrice | ProductUnavailable["reason"] }
-  >();
+  const priceCache = new Map<string, { readonly at: number; readonly answer: PriceAnswer }>();
+
+  const pricesFor = (s: SellingContext, products: readonly AnyProduct[]) =>
+    Effect.gen(function* () {
+      const nowMs = s.now().epochMilliseconds;
+      const answers = new Map<string, PriceAnswer>();
+      const lacking: AnyProduct[] = [];
+      for (const product of products) {
+        const cached = priceCache.get(product.id);
+        if (cached !== undefined && nowMs - cached.at < s.tuning.catalogueTtlMs) {
+          answers.set(product.id, cached.answer);
+        } else {
+          lacking.push(product);
+        }
+      }
+      if (lacking.length === 0) return answers;
+      const prices = yield* s.provider.listPrices(lacking.map((product) => product.lookupKey));
+      for (const product of lacking) {
+        const answer = checkPrice(product, prices);
+        priceCache.set(product.id, { at: nowMs, answer });
+        answers.set(product.id, answer);
+      }
+      return answers;
+    });
 
   const priceFor = (s: SellingContext, product: AnyProduct) =>
     Effect.gen(function* () {
-      const nowMs = s.now().getTime();
-      const cached = priceCache.get(product.id);
-      let answer: ProviderPrice | ProductUnavailable["reason"];
-      if (cached !== undefined && nowMs - cached.at < s.tuning.catalogueTtlMs) {
-        answer = cached.answer;
-      } else {
-        answer = checkPrice(product, yield* s.provider.listPrices([product.lookupKey]));
-        priceCache.set(product.id, { at: nowMs, answer });
-      }
+      const answer = (yield* pricesFor(s, [product])).get(product.id) ?? "missing";
       if (typeof answer === "string") {
         return yield* Effect.fail(
           new ProductUnavailable({ productId: product.id, reason: answer }),
@@ -465,8 +495,8 @@ export function createPurchases(ctx: BillingContext) {
     Effect.gen(function* () {
       if (row.status === "expired") return yield* Effect.fail(new ReferenceUsed());
       if (row.status !== "open") return yield* Effect.fail(new PurchaseUnsettled());
-      const now = s.now().getTime();
-      if (now >= row.expiresAt.getTime()) return yield* Effect.fail(new ReferenceUsed());
+      const left = row.expiresAt.epochMilliseconds - s.now().epochMilliseconds;
+      if (left <= 0) return yield* Effect.fail(new ReferenceUsed());
       const sessionId = row.providerSessionId;
       if (sessionId !== null) {
         const session = yield* s.provider.retrieveCheckoutSession(sessionId);
@@ -475,11 +505,11 @@ export function createPurchases(ctx: BillingContext) {
           if (session.url === null) {
             return yield* Effect.fail(new BillingProviderError({ reason: "unexpected_payload" }));
           }
-          return { url: session.url, reused: true, expiresAt: row.expiresAt };
+          return { sessionId, url: session.url, reused: true, expiresAt: row.expiresAt };
         }
       } else {
         if (row.returnHash !== hash) return yield* Effect.fail(new ReferenceRetryChanged());
-        if (row.expiresAt.getTime() - now >= NO_SESSION_FLOOR_MS) return "create" as const;
+        if (left >= NO_SESSION_FLOOR_MS) return "create" as const;
       }
       const closed = yield* move(s, row, "expired", "purchase", {
         sessionId,
@@ -545,7 +575,12 @@ export function createPurchases(ctx: BillingContext) {
         if (created._tag === "Success") {
           const session = created.success;
           if (yield* s.purchases.setPurchaseSession({ id: row.id, sessionId: session.id })) {
-            return { url: session.url, reused: false, expiresAt: row.expiresAt };
+            return {
+              sessionId: session.id,
+              url: session.url,
+              reused: false,
+              expiresAt: row.expiresAt,
+            };
           }
           yield* s.provider.expireCheckoutSession(session.id).pipe(Effect.ignore);
           const fresh = yield* s.purchases.findPurchaseById(row.id);
@@ -613,7 +648,7 @@ export function createPurchases(ctx: BillingContext) {
             priceId: price.id,
             returnHash: hash,
             automaticTax: product.tax.automatic,
-            expiresAt: wholeSeconds(now.getTime() + sell.tuning.purchaseSessionMs),
+            expiresAt: wholeSeconds(after(now, sell.tuning.purchaseSessionMs)),
             now,
           });
           ours = row.id === id;
@@ -634,6 +669,16 @@ export function createPurchases(ctx: BillingContext) {
         ),
         Effect.withSpan("billing.purchase"),
       );
+
+    const products = () =>
+      Effect.gen(function* () {
+        if (sell === null) return [];
+        const own = [...ctx.productById.values()].filter(
+          (product) => product.consumer === consumer,
+        );
+        const prices = yield* pricesFor(sell, own);
+        return own.map((product) => offerOf(product, prices.get(product.id)));
+      }).pipe(Effect.withSpan("billing.products"));
 
     const rowFor = (input: PurchaseRef) =>
       Effect.gen(function* () {
@@ -733,6 +778,7 @@ export function createPurchases(ctx: BillingContext) {
       }).pipe(Effect.withSpan("billing.forget_purchase"));
 
     return {
+      products,
       purchase,
       purchaseStatus,
       completePurchase,

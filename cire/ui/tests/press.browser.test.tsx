@@ -24,6 +24,7 @@ const VARIANTS = Object.keys({
   bar: 1,
   quietDanger: 1,
   choice: 1,
+  toggle: 1,
   glass: 1,
   tile: 1,
   dashed: 1,

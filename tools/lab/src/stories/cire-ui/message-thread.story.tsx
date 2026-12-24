@@ -128,8 +128,6 @@ function RightClicked(props: { theme: CireTheme; children: JSX.Element }) {
     const lent = Object.entries({ ...cireStyle(props.theme), ...MOTION });
     for (const [name, value] of lent) document.body.style.setProperty(name, String(value));
     const target = wrap?.querySelectorAll<HTMLElement>("[data-message-id]").item(7);
-    const thread = target?.closest("ol")?.parentElement?.parentElement;
-    thread?.dispatchEvent(new PointerEvent("pointerenter"));
     window.setTimeout(() => {
       if (!target) return;
       const box = target.getBoundingClientRect();

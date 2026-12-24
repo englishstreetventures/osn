@@ -13,7 +13,8 @@ related:
   - "[[realtime]]"
   - "[[tracing]]"
   - "[[billing-worker]]"
-last-reviewed: 2026-12-16
+  - "[[sessions]]"
+last-reviewed: 2026-12-24
 ---
 
 # Testing Patterns
@@ -29,6 +30,22 @@ Three rules decide what kind of test a change gets. They come before every patte
 **Never write unit tests after the code.** A unit test written to cover code that already works describes what the code does, not what it must do. It goes green on the first run and stays green through the bugs that matter. Those tests are the low-signal kind this repo has deleted: constants asserted against themselves, mock echoes, "renders without crashing", snapshots of static markup, framework behaviour, types the compiler already checks.
 
 The bar for keeping any non-E2E test: **name the real bug it catches that no E2E test would.** No name, no test. One exception: a test that checks a refusal or a redaction (an authorisation gate, a permission table, a rate limit, a CSP, an input rejection, log redaction) stays unless a named, existing test checks the same refusal. "An E2E test could catch it" is not enough; one has to exist. [[#Assertions that cannot fail]] lists the shapes that fail that bar most often.
+
+### Locked tests
+
+Tests written before the code are locked once they fail for the right reason, so the code cannot pass by bending them. Commit them, then add the lock to `NEW-FEAT.md`:
+
+```markdown
+## Locked tests
+
+Locked tests: <commit sha>
+- `tools/e2e/tests/flows.test.ts`
+- `cire/api/tests/routes/rsvp.test.ts`
+```
+
+From then on, [[agent-tooling#The Stop check]] fails while `git diff <sha>` removes or changes an assertion line (`expect`, `assert`, `test`, `it`, `describe`) in a listed file. Added cases, an import that grows and a reflowed line holding no assertion pass, so a mutation run or a review can still add cases; the lock survives a rebase, since it diffs against the commit's content. A reflowed assertion counts as changed: when the formatter splits a locked `expect(…)` over several lines, the check fails and the owner moves the lock. It also fails when the lock names no commit in this repository, lists no path, or lists a path the commit does not hold. Blank lines between the lock line and its list are fine. A plan may hold several `Locked tests:` lines, each with its own list — an earlier phase's lock and this one's, say — and the check holds every one.
+
+Put new locked tests in files of their own, never as new cases in a test file the suite already has: a lock on a shared file also locks its old cases, so any later change to them, planned or not, fails the check. When the plan says an existing test changes with the code (a status it expects, a field it compares), make that edit before the lock commit, so the lock never needs the owner to move it. Name a migration's locked test for what the migration does (`migration-wedding-month.test.ts`), with no timestamp in the file name or in a test's title: the migration takes a later timestamp whenever another one merges first, and a lock on the old name then needs the owner. Only the owner unlocks: a test that turns out wrong, or one `review-tests` says to delete, goes to them, and they move the lock to a new commit or remove the line. The lock lives in an ignored, agent-written file, so it catches slips, not a session set on getting past it.
 
 ### Cutting tests
 
@@ -53,7 +70,7 @@ Size and speed follow from the bar above, not from a ratio of test lines to sour
 - **It holds what the cuts held together.** When two cuts name one cover, check what the two cases hold together that the cover lacks, not only what each holds alone. Anything found keeps one of them.
 - **No wiki row names the case.** A row that lists the case as coverage, such as one in [[browser-tests#Current coverage]], is edited in the same pull request, or the case stays.
 
-**A flow step is a cover a merge waits on, at pull-request time only.** The `main` ruleset requires `CI`, and the `CI` job in [`ci.yml`](../../.github/workflows/ci.yml) needs `E2E`, so a pull request cannot merge while a flow is red ([[#The end-to-end suite]]). The merge queue and the push to `main` skip `E2E`, so no flow runs on the commit that lands: two pull requests that each pass alone can break a flow together in one queue group, and a pull request whose last run was against an older `main`, a stacked child retargeted to `main` without its merge of `main` among them ([[stacked-prs#One pull request at a time]]), can land a break against the newer one. A test in the cut case's own package runs again in the queue, since every other job the gate needs, Build & Test, the `@cire/api` unit tests and the browser legs among them, runs on every queue group, and that package's mutation run sees it, where the package has one; a flow step does neither. So a case whose only cover is a flow step is cut only where the plan says so and the pull request lists it, and that flow is proved against the break like any other cover ([[#What to do with a survivor]], item 4). These go only against a named test that checks the same thing and is seen to fail, never against a flow step ([[#What to test, and when]]): a refusal or role gate, a redaction, a per-currency money case (a flow proves one currency), and a drift guard for something the type checker cannot see (a renamed key that silently stops a prefetch). A flow that proves a deleted case's behaviour joins an existing flow's sign-in: the suite caps organiser sign-ins at seven (`tools/e2e/tests/flows.test.ts`), a cap its OIDC rate limits set.
+**A flow step is a cover a merge waits on, at pull-request time only.** The `main` ruleset requires `CI`, and the `CI` job in [`ci.yml`](../../.github/workflows/ci.yml) needs `E2E`, so a pull request cannot merge while a flow is red ([[#The end-to-end suite]]). The merge queue and the push to `main` skip `E2E`, so no flow runs on the commit that lands: two pull requests that each pass alone can break a flow together in one queue group, and a pull request whose last run was against an older `main`, a stacked child retargeted to `main` without its merge of `main` among them ([[stacked-prs#One pull request at a time]]), can land a break against the newer one. A test in the cut case's own package runs again in the queue, since every other job the gate needs, Build & Test, the `@cire/api` and `@cire/invites` unit tests and the browser legs among them, runs on every queue group, and that package's mutation run sees it, where the package has one; a flow step does neither. So a case whose only cover is a flow step is cut only where the plan says so and the pull request lists it, and that flow is proved against the break like any other cover ([[#What to do with a survivor]], item 4). These go only against a named test that checks the same thing and is seen to fail, never against a flow step ([[#What to test, and when]]): a refusal or role gate, a redaction, a per-currency money case (a flow proves one currency), and a drift guard for something the type checker cannot see (a renamed key that silently stops a prefetch). A flow that proves a deleted case's behaviour joins an existing flow's sign-in: the suite caps organiser sign-ins at seven (`tools/e2e/tests/flows.test.ts`), a cap its OIDC rate limits set.
 
 **Proving it.** A cover is proved, not read. Before a case is cut, break the source line it guards, by hand ([[#Commit before you red-proof]]) or with `test:mutation --mutate <src>` where the package has it, and see the named cover go red with the case deleted; a cover that stays green is not a cover, and the case stays. Covers named by reading failed in every trim that checked them: 3 of 8 in `@shared/billing`, 5 of 31 in `@shared/infra`, at least 3 of 47 in `@tools/pr-metrics` and 4 of about 50 across fifteen small packages.
 
@@ -89,20 +106,21 @@ CI runs the suite in two jobs, each on a runner of its own, one flow against Str
 
 **The retry is the whole run, never one flow.** Each run boots the stack afresh, on newly seeded databases with empty in-memory rate-limit windows. The flows spend small windows that last the whole run — five osn-api sign-up begins a minute from the suite's one address, ten link confirms, five step-up email begins, ten profile lists, three recovery links an account a day — and seeded state a flow can use once, so a flow retried inside the run it failed in can fail again for that alone. Playwright's own `retries` stay at 0 (`tools/e2e/playwright.config.ts`). A pass on the second run is still a flake: the job passes, but shows a warning annotation and a line in its summary naming the failed run, and uploads that run's traces, screenshots and logs as `e2e-artifacts-attempt-1`. Read them before calling the change done.
 
-**A pull request runs the suite once.** The determinism job runs it twice, so it stays off pull requests and pushes. The cost: a flow that starts recording a value that differs between runs, through a change under `tools/e2e` or a page that starts doing something on a timer, is found by the next daily run, or by a person who runs `bun run test:e2e:repro`, not by the pull request that adds it. That is why a flow records only facts every run reproduces ([[#Reading the artifact]]), and why whoever adds or changes a flow reads its record for such values before the pull request opens ([[#Adding a flow]], step 9).
+**A pull request runs the suite once.** Only the flows it adds or edits run again, three times, in a job of their own ([[#Changed tests run several times]]). The determinism job runs it twice, so it stays off pull requests and pushes. The cost: a flow that starts recording a value that differs between runs, through a change under `tools/e2e` or a page that starts doing something on a timer, is found by the next daily run, or by a person who runs `bun run test:e2e:repro`, not by the pull request that adds it. That is why a flow records only facts every run reproduces ([[#Reading the artifact]]), and why whoever adds or changes a flow reads its record for such values before the pull request opens ([[#Adding a flow]], step 9).
 
 **Nothing runs the suite on the commit that lands.** The merge queue and the push to `main` skip `E2E`, so the determinism run is the suite's only run on `main`, and GitHub starts it hours after its cron. A break that lands, from two pull requests that pass alone or from one last run against an older `main`, turns every open pull request's `E2E` red until a fix merges; the fix's own run passes, since it runs on `main` with the fix. So when `E2E` fails on a flow the pull request does not touch, check `main` before the branch: the same flow red on other pull requests opened since, or on the latest determinism run, puts the break on `main`. [[#Cutting tests]] says what this means for a flow step used as a cover.
 
 *Measured 2026-11-25 — `gh run list --repo englishstreetventures/osn --workflow e2e-repro.yml --event schedule -L 10 --json startedAt`: the ten scheduled runs from 2026-11-15 to 2026-11-24 started between 12:44 and 15:57 UTC, against a 05:17 UTC cron*
 
-Two E2E tests live outside it, both on real Wrangler under Node, both needing no stack, only an install and Node, and both run by CI's Build & Test job:
+These E2E tests live outside it. Each needs no stack, only an install and Node. CI's Build & Test job runs the two on real Wrangler, and its Type Check job runs the third:
 
 - [`scripts/tests/guest-route-parity-wrangler.e2e.ts`](../../scripts/tests/guest-route-parity-wrangler.e2e.ts), run by `bun run test:scripts:wrangler`. It runs the guest route comparison's Node child on a fixture Worker ([[infrastructure-as-code#The guest route comparison]]). Its `.e2e.ts` name keeps it out of `bun test ./scripts/`, since the Scripts job installs nothing. Its artifact, the fake origins' request logs with ports and paths normalised, goes to `test-artifacts/guest-route-parity-wrangler.json`.
 - [`shared/observability/tests/wrangler/workers-observability.e2e.ts`](../../shared/observability/tests/wrangler/workers-observability.e2e.ts), run by `bun run --cwd shared/observability test:wrangler`. It starts `wrangler dev` on a fixture Worker that composes the shared logger and the Workers trace mirror as osn-api and cire-api do, sends two overlapping requests, and reads their spans and logs back through wrangler's local explorer (`POST /cdn-cgi/local/explorer/api/local/observability/query`) ([[tracing#Effect spans in Workers traces]]). Its `.e2e.ts` name keeps it out of vitest's `tests/**/*.test.ts`; it is not in `test:d1`, which gates the dev deploy and every production release. Its artifact, each request's spans and log lines with ids, times and ports removed, goes to `test-artifacts/observability-workers.json`.
+- [`scripts/tests/astro-typecheck.e2e.ts`](../../scripts/tests/astro-typecheck.e2e.ts), run by `bun run test:scripts:astro-typecheck`. It runs the Astro sites' type check on a fixture site with planted errors ([[frontend-patterns#Type-checking .astro files]]). Its `.e2e.ts` name keeps it out of `bun test ./scripts/`. Its artifact, each run's page, output and exit code with paths and timings removed, goes to `test-artifacts/astro-typecheck.json`.
 
-Both write to `test-artifacts/`, not `e2e-artifacts/`, which the suite clears.
+All three write to `test-artifacts/`, not `e2e-artifacts/`, which the suite clears.
 
-A third runs in CI's D1 job, through `bun run test:d1`: [`tools/local-billing/tests/d1/purchase.test.ts`](../../tools/local-billing/tests/d1/purchase.test.ts) runs Cire's billing Worker, the bundle the cire stack deploys, in workerd against local Stripe ([[billing-worker#Running it locally]]), takes one wedding purchase through payment, refund, expiry by its webhook and expiry found by the cron, and takes one vendor subscription through a trial, a cancel, a paid checkout and a second cancel. It writes each purchase step's answer to `e2e-artifacts/billing-local/purchase.json`, with session ids and times replaced by names, and the fields each subscription step checks to `subscription.json`, whether the test passes or fails; the D1 job uploads both as `billing-local`. A local run of the E2E suite after it clears those files. A test that needs Stripe's answers to the billing Worker's calls takes [`@tools/local-stripe`](../../tools/local-stripe/src/index.ts): a Stripe that lives in the test's process, answers those calls as Stripe does, moves sessions, trials and periods by a clock the test can set, and signs and delivers its events, retrying a refused one in the background. It makes no network call.
+Another runs in CI's D1 job, through `bun run test:d1`: [`tools/local-billing/tests/d1/purchase.test.ts`](../../tools/local-billing/tests/d1/purchase.test.ts) runs Cire's billing Worker, the bundle the cire stack deploys, in workerd against local Stripe ([[billing-worker#Running it locally]]), takes one wedding purchase through payment, refund, expiry by its webhook and expiry found by the cron, and takes one vendor subscription through a trial, a cancel, a paid checkout and a second cancel. It writes each purchase step's answer to `e2e-artifacts/billing-local/purchase.json`, with session ids and times replaced by names, and the fields each subscription step checks to `subscription.json`, whether the test passes or fails; the D1 job uploads both as `billing-local`. A local run of the E2E suite after it clears those files. A test that needs Stripe's answers to the billing Worker's calls takes [`@tools/local-stripe`](../../tools/local-stripe/src/index.ts): a Stripe that lives in the test's process, answers those calls as Stripe does, moves sessions, trials and periods by a clock the test can set, and signs and delivers its events, those a call or the clock sets off one at a time in the order it made them, retrying a refused one in the background. It makes no network call.
 
 A test or launcher that starts `wrangler dev` passes `--inspector-port 0`, and `--port 0` too unless the origin must be fixed before the start; with `--port 0` it reads the port from Wrangler's `Ready on` line. A port the caller picks and passes in can be taken before workerd binds it, and Wrangler then exits with `Address already in use`; for the inspector port, the message names `socket "direct:1:default"`. Left unset, the inspector port is the first free one from 9229, which cire invites' `astro dev` also picks from. The observability test passes both; the E2E stack's Musubi keeps its fixed 1422 and passes `--inspector-port 0`. The guest route comparison picks a free port before it starts its child, because the Worker must know its own origin first, and the child starts Wrangler with no inspector (`inspector: false`).
 
@@ -110,16 +128,16 @@ A script test that needs no install but waits out seconds is named out of `bun t
 
 ### What one run does
 
-1. Refuses to start if any of its ports is taken, and names the port. It never reuses a server it did not start. Stop your `bun run dev` first. A refused run leaves the previous run's artifacts where they are. The ports are fixed for the whole machine, so two worktrees cannot run the suite at once: when another worktree's run holds them, `lsof -nP -iTCP:4000 -sTCP:LISTEN` names its process, and `lsof -p <pid>` its directory. Wait for that run to finish rather than stopping it, and start once the ports have stayed free for a minute or so, since a repro frees them for a moment between its two runs.
+1. Refuses to start if any of its ports is taken, and names the port. It never reuses a server it did not start. Stop your `bun run dev` first. A refused run leaves the previous run's artifacts where they are. The ports are fixed for the whole machine, so two worktrees cannot run the suite at once. Runs that go through [[agent-tooling#The heavy test queue]] take turns; when a dev server or another worktree's run holds them, `lsof -nP -iTCP:4000 -sTCP:LISTEN` names its process, and `lsof -p <pid>` its directory. Wait for that run to finish rather than stopping it, and start once the ports have stayed free for a minute or so, since a repro frees them for a moment between its two runs.
 2. Clears `e2e-artifacts/`, so nothing from an earlier run survives.
-3. Checks that the shared clock reaches a Bun child and a Node child: `Date.now()`, `new Date()` and `Date()` each.
+3. Checks that the shared clock reaches a Bun child and a Node child: `Date.now()`, `new Date()` and `Date()` each, and `Temporal.Now.instant()`, `Temporal.Now.zonedDateTimeISO("UTC")` and `Temporal.Now.plainDateTimeISO("UTC")` wherever the runtime has `Temporal`. Bun must have it; Node 24 has none, and the polyfill there reads the shifted `Date.now()`.
 4. Builds fresh SQLite files from each package's `applySchema` and seeds fixed rows: Pulse and the cire organiser portal are registered with osn-api as first-party OIDC clients, and osn-api gets one profile with no passkey (`e2e_member`) and two organisations it owns (`e2e_other_org`, `e2e_declined_org`), for `musubi-org-detail` (`MUSUBI_ORG` in `config.ts`). A seeded person whose session a flow uses (`DELETION_PERSON`, its heir, `CIRE_REMOVAL_PERSON`) also holds a seeded passkey, since osn-api renews no ordinary session of an account with none ([[sessions#An ordinary session needs a passkey]]). Its key pair derives from the passkey's id (`tools/e2e/src/passkey.ts`): the seed writes the public half, and a flow that signs in or steps up with it gives its page's virtual authenticator the private half (`addVirtualAuthenticator(page).hold(passkeyId, passkeyUserId)`). A seeded passkey is stamped `webauthn`, as an account's first passkey is, so no 72-hour hold refuses its step-ups; a passkey a flow enrolled from an ordinary session would need a step-up and be held. `musubi-step-up-email` writes one for the dev principal the same way, with `writeRow`. osn-api also holds the public half of an ARC key for cire-api, made fresh each run with the `account:email-read` scope (`generateCireArcKey` in `src/seed.ts`), and cire-api gets the private half, so it can look up the owners' addresses for its owner notices. Each cire-api seeds its own file at boot (`CIRE_LOCAL_DB_PATH`).
 5. Starts a stand-in for the Resend API (port 4590), which osn-api and cire-api both send to, one for Stripe (port 4591, `tools/e2e/src/stripe.ts`), one for the Email Verification API's mail provider (port 4592, `tools/e2e/src/issuer.ts`) and one for Zap's internal chat routes (port 4596, `tools/e2e/src/zap.ts`), then every app at once except pulse-api. Cire's billing Worker is one of them, the deployed bundle in workerd against local Stripe ([[billing-worker#Running it locally]]), its database, Stripe state and bundle in `e2e-artifacts/state/billing`. Once it answers, the launcher subscribes each organisation in `BILLING_ACTIVE_AT_BOOT` (`config.ts`) through a real checkout (`subscribe` in `tools/e2e/src/billing.ts`), and no flow starts before that. cire-api enforces the vendor gate against it ([[cire-vendor-billing#End to end]]), and osn-api sends it each deleted organisation's `forget` ([[account-deletion#Organisation billing]]); the Zap stand-in holds the one seeded vendor chat, `SEEDED_CHAT`. pulse-api registers two keys with osn-api at boot, its graph-bridge key and its leave-app key, so it starts once osn-api answers, and counts as ready once both are in osn-api's database (`pulseKeysRegistered` in `tools/e2e/src/launcher.ts`). A wait that runs out says how many arrived: pulse-api keeps running when its leave-app registration fails. An app with a build step (Musubi) runs it to the end first, into its own log; a build that fails stops the run.
 6. Stops the run, naming each API that answers, if any API accepts a connection at the machine's first IPv4 address that is not loopback (`apisOnLoopbackAlone` in `tools/e2e/src/launcher.ts`). A machine with no such address skips the check and says so.
 7. Runs Playwright, serially and with no retries. CI's retry runs the launcher again, so a second run starts from step 1.
 8. Stops every process group, the Playwright runner's included, whether the run passed, failed or was interrupted. A `SIGINT` or `SIGTERM` sent to the launcher alone stops them too.
 
-Each server runs in a process group of its own and writes to its log file (`tools/e2e/src/processes.ts`): a pipe nobody reads fills up and blocks the server mid-request, and a group can be stopped whole, so no grandchild keeps a port. pulse-api starts after osn-api, because it registers its two service keys with osn-api once, at boot. The suite clock (`tools/e2e/src/clock.mjs`) wraps `Date` in a `Proxy` rather than a subclass, so a date made anywhere keeps the native prototype and `instanceof Date` holds.
+Each server runs in a process group of its own and writes to its log file (`tools/e2e/src/processes.ts`): a pipe nobody reads fills up and blocks the server mid-request, and a group can be stopped whole, so no grandchild keeps a port. pulse-api starts after osn-api, because it registers its two service keys with osn-api once, at boot. The suite clock (`tools/e2e/src/clock.mjs`) wraps `Date` in a `Proxy` rather than a subclass, so a date made anywhere keeps the native prototype and `instanceof Date` holds. Where `Temporal` is native (Bun), it replaces the `Temporal.Now` functions that read the time in place with ones read off the shifted `Date.now()`, and leaves `timeZoneId` and the classes alone ([[dates-and-times#Fake timers]]).
 
 | App | Port | Started as |
 |---|---|---|
@@ -133,13 +151,16 @@ Each server runs in a process group of its own and writes to its log file (`tool
 | Pulse web | 1420 | `bun run dev:app` |
 | cire invites | 4321 | `bun run dev:app --ignore-lock` |
 | cire host (the organiser portal) | 4322 | `bun run dev:app --ignore-lock` |
-| cire landing | 4323 | `bun run dev:app --ignore-lock` |
+| cire landing | 4323 | `bunx --bun astro build`, then `bunx --bun astro preview --ignore-lock` |
+| cire vendor (the vendor portal) | 4326 | `bun run dev:app --ignore-lock` |
 
-cire landing and cire host reach the internet as they start: their Astro font pipelines fetch Google Fonts (`fonts` in each package's `astro.config.mjs`) and cache them under the package's `.astro/`. With no network each logs `No data found for font family …` and serves pages in fallback faces, so the stack still boots. The portal runs under `astro dev`, which serves no Content Security Policy (the build writes it into `dist/_headers`), so the browser tier keeps the CSP checks.
+cire landing, cire host and cire vendor reach the internet as they start: their Astro font pipelines fetch Google Fonts (`fonts` in each package's `astro.config.mjs`). Each portal's dev server caches them under its package's `.astro/`, the landing's build under its `node_modules/.astro/`. With no network each logs `No data found for font family …` and serves pages in fallback faces, so the stack still boots. The landing's build downloads every font file and fails, and the run with it, when Google lists the fonts but one file will not download, so the E2E jobs restore the font cache `ci.yml` saves (`.github/actions/e2e-setup/action.yml`). Both portals run under `astro dev`, which serves no Content Security Policy (the build writes it into `dist/_headers`), so the browser tier keeps the CSP checks.
 
 **Musubi runs as it deploys.** Its build writes the Content-Security-Policy into `dist/_headers` ([[social#Response headers]]), and only a server that reads that file sends it, so the stack builds Musubi and serves the build through Wrangler's local asset server, which applies `_headers` and answers deep links with the single-page fallback as the deployed Worker does (`musubi-social.wrangler.jsonc`). The build carries Cloudflare's always-pass Turnstile test sitekey (`TURNSTILE_TEST_SITEKEY` in `config.ts`), so its sign-in and registration forms load the widget, and osn-api, holding no secret, checks no token, as on the dev tier. A flow that sets the `turnstile` fixture option gets a stand-in for Turnstile at its real script and frame URLs (`standInForTurnstile` in `tests/support/fixtures.ts`), so the page loads both through the policy, and the fixture counts what it served. It is an option, not the default, because any `route` in a browser context turns off that context's HTTP cache, which `cire-invite-envelope` counts on. The fixture records every Content-Security-Policy refusal twice over: the browser's `securitypolicyviolation` event, filed under the document it happened in whichever script caused it, and the console line, filed under the page; each Musubi flow checks that none happened on a Musubi page, and `musubi-passkey` checks the policy it is served. A change to Musubi needs no dev server restart between runs: each run builds afresh.
 
-*Measured 2026-10-20 — `astro dev` for `@cire/landing` with `NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:9`: `/privacy` answered 200 after 4.2 s.*
+**cire landing runs as it deploys, bar its headers.** The stack builds it and serves the build, because an island that fails to hydrate in a build prints nothing ([[frontend-patterns#The toolchain]]): only a flow that presses its buttons notices, and only on the build. `astro preview` applies no `_headers`.
+
+*Measured 2026-12-22 — `bunx --bun astro build` in `cire/landing` in a sandbox that refused every host, with `.astro/` and `node_modules/.astro/` removed: exit 0.*
 
 *Measured 2026-10-20 — `astro dev` for `@cire/host` with the same two variables, `PORT=4322`, in a sandbox whose egress proxy refused `fonts.google.com`: `/login` answered 200 after 8.9 s, its log saying `No data found for font family Schibsted Grotesk`.*
 
@@ -147,7 +168,7 @@ The ports are the `PORTLESS=0` ones from `DEV_APPS` in `@shared/dev-urls`, and `
 
 **The APIs listen on loopback alone.** Every API in the stack listens on `127.0.0.1`, as the stand-ins do: the secrets the stack hands them (`DEV_LOGIN_SECRET`, `INTERNAL_SERVICE_SECRET`, the OIDC client secrets, the Stripe webhook secrets) are committed placeholders, so no other machine on the network may reach them. Each package's `src/local.ts` reads the address from its own variable, `OSN_LOCAL_HOSTNAME`, `PULSE_LOCAL_HOSTNAME` or `CIRE_LOCAL_HOSTNAME`, which the stack sets to `API_HOSTNAME` in `tools/e2e/src/stack.ts`; unset, as under `bun run dev`, the server listens on every interface. Clients still reach every API at `http://localhost:<port>`. `tools/e2e/tests/stack.test.ts` holds each API spec to loopback and each `local.ts` to reading its variable, so an API new to the stack needs its variable there too, and step 6 above checks on every run that each server binds what it reads.
 
-**The clock.** Every server but the billing Worker, and every browser page, starts at `2026-10-01T00:00:00Z` and then ticks in real time. The APIs load `tools/e2e/src/clock.mjs` with `--preload`. Vite and Astro load it through `NODE_OPTIONS`. Each page gets `page.clock.install`. The date is fixed so that seeded deadlines and "must be in the future" checks resolve the same way whatever the real date is. Time still moves so that debounces and timers in the UI still fire. The billing Worker and local Stripe run on the real clock, since workerd loads no preload, so a flow never compares a billing time with one of the suite's. Each flow checks that the rows it wrote carry a timestamp on the suite clock, so a server that missed the preload fails on the day it breaks, not on the day a seeded deadline passes.
+**The clock.** Every server but the billing Worker, and every browser page, starts at `2026-10-01T00:00:00Z` and then ticks in real time. The APIs load `tools/e2e/src/clock.mjs` with `--preload`, which shifts `Date` and Bun's `Temporal.Now`. Vite and Astro load it through `NODE_OPTIONS`; Node has no `Temporal`, and the polyfill follows the shifted `Date`. Each page gets `page.clock.install` before it navigates, which moves `Date`, native `Temporal` and the polyfill alike. The date is fixed so that seeded deadlines and "must be in the future" checks resolve the same way whatever the real date is. Time still moves so that debounces and timers in the UI still fire. The billing Worker and local Stripe run on the real clock, since workerd loads no preload, so a flow never compares a billing time with one of the suite's. Each flow checks that the rows it wrote carry a timestamp on the suite clock, so a server that missed the preload fails on the day it breaks, not on the day a seeded deadline passes.
 
 **A deadline the browser can pass.** cire-api's sample wedding carries the RSVP deadline `CIRE_RSVP_DEADLINE` (`2099-01-01`, from `tools/e2e/src/config.ts`), which `cire/api/src/local.ts` reads as `CIRE_E2E_RSVP_DEADLINE`. It is far past the suite clock, so the server takes replies on every run. A flow that needs the closed invite moves only its own page past it, with `page.clock.setSystemTime(Date.parse(CIRE_RSVP_CLOSED_ISO))` and a reload, as `cire-rsvp-after-deadline.flow.ts` does; the invite decides "closed" from the browser's clock. What the server refuses past a deadline is proven in cire-api's own tests, not here.
 
@@ -159,13 +180,15 @@ The ports are the `PORTLESS=0` ones from `DEV_APPS` in `@shared/dev-urls`, and `
 
 **An organiser, signed in.** cire-host signs in through cire-api's OIDC routes, and osn-api is the provider. The seed registers cire as a first-party client (`CIRE_OIDC` in `config.ts`, `seedOsn` in `src/seed.ts`), and the stack gives cire-api its id, secret, issuer and API origin, which `cire/api/src/local.ts` builds into the client config. The stack also starts osn-api with `DEV_LOGIN_SECRET`, which mounts `GET /dev/login` (`osn/api/src/routes/auth/dev-login.ts`, local and dev tiers only). That route signs in as the fixed dev principal, whose profile owns cire's sample wedding and whose account holds a passkey no authenticator holds, written by the route, so its session renews and signs in at `/authorize`; its `DEV_LOGIN_RETURN_ORIGINS` is the host's origin. A flow opens the form at `/dev/login?return_to=<host>/login/?returnTo=<hash route>`, types the secret and submits it, waits for the login page's `GET /api/auth/session`, then presses "Continue with musubi". With a session and a first-party client, osn-api issues the code straight back to cire-api, so Musubi's `/authorize` page never loads. `cire-event-details.flow.ts` does this: the organiser edits an event in the drawer (its details, run of show, getting-there notes and guest policy), saves, reverts a second save, round-trips the events sheet through the spreadsheet door, reads the event back in the Events list, and allows Eli a plus-one. On its own weddings it then fixes an event saved before the editor checked one, and reads the dashboard's warning of the guest-data sweep's three years from creation, near and past, until the save that dates the event clears it. Last it previews the invitation and opens Eli's to see the policy that household is shown. It edits Kitchen Tea and Eli's household, which no other flow reads.
 
-**Organiser flows on their own weddings.** The checklist, run-sheet, money-gift and seating flows sign in with `signInToCireHost(flow, page)` (`tools/e2e/tests/support/fixtures.ts`) instead. It posts the secret to `/dev/login/form` with the page's own request client, so the cookie lands in the browser's jar, then makes the sign-in a host makes from the portal's `/login/`: "Continue with musubi", cire-api's `/api/auth/oidc/start`, osn-api's `/authorize` with no screen, and cire-api's callback, which sets `cire_org_session`. The portal then settles on `/#/weddings`. Given `{ arriveAt }` as a third argument, a portal-root address with a query the portal reads and drops (`/?name=…`), the fixture opens that address signed out first, checks the `/login/?returnTo=` the portal sends it to carries it, and signs in from there; the callback lands on it. Given `"login-page"`, it presses "Continue with musubi" on the `/login/` the page already shows, with no navigation. `cire-helper-scope` uses that after `declineCireHostSignIn`, which runs before any OSN session exists: it opens the portal root signed out, presses "Continue with musubi", waits for the conditional `POST /login/passkey/begin` Musubi's signed-out form sends as it settles (so the line is in the record on every run), presses Cancel, and checks the portal's `/login/` shows "Error: Sign-in was cancelled. Nothing was shared with Cire." with no `auth_error` or `returnTo` left in the address. Musubi's form needs the Turnstile stand-in, so that flow sets `test.use({ turnstile: true })`. The fixture checks that Musubi's `/authorize` page never loads, that the cookie is HttpOnly, and that the dev profile, `usr_dev_bootstrap_owner`, holds one more `organiser_sessions` row. The stack starts cire-api with `CIRE_E2E_ORGANISER=1`, which adds twenty-four weddings with a seat for that profile, each on Gold but four on Crimson and five on Ivory, and three with no seat for the envelope flow below (`seedE2eOrganiser` in `cire/api/src/db/setup.ts`; the ids are written out again as `CIRE_ORGANISER` in `tools/e2e/src/config.ts`). That profile owns twenty-three of the twenty-four: one dated 2099-06-20 with an empty checklist (`cire-checklist-starter`, which signs in from `/?name=Amara%20%26%20Sam`, the address the marketing site's claim link sends a couple to, finds the names in the create form and cancels it with nothing sent, and on the same sign-in then collapses the module rail, reloads to find it still collapsed, and opens and closes the locked Vendors card from it; last, it deletes three of the starter's tasks, one taken back with Undo, one whose toast runs out, and one as the page is left, and reads cire's database for each), one dated the same with two events, one household and a reply its owner has not seen (`cire-checklist-starter` again, after its delete steps: the portal's request log, below), one with an open task, an editor, a viewer and a comped `premium_templates` row, which opens the premium envelope on Gold (`cire-checklist-holders`, which on the same sign-in then picks the Wax seal in the invite builder, reloads to find it held, reads the hero notes and sets None again with Home, so no later flow meets an envelope), one with two households, Nguyen's code already sent, and two live unlock codes, a Gold one and a Crimson one (`cire-checklist-holders` again, last on its sign-in: a code naming nothing is refused 404, the Gold code 409 and left unspent, the Crimson code moves the wedding to Crimson; then the re-mint warns of the sent code and rotates both, compared with the seeded codes in the database and never recorded; then the owner deletes the wedding, finds it under "Recently deleted" with its row marked deleted, and restores it, so no shared wedding is re-minted or deleted), one with a helper (`cire-helper-scope`'s scope steps), one whose day, 2026-10-01 in Sydney, has events with runs of show and tasks linked to them (`cire-helper-scope`'s run-sheet steps, which hold the page clock at `CLOCK_T0` plus five minutes so a task twenty minutes away reads "Coming up" on every run), one whose settings take money, with a cash fund and two group gifts (`cire-registry-money`, which checks the portal says this stack takes money gifts; on a second page it then adds a budget line there, records its cost, sets a total it runs over, ticks a deposit paid and deletes the line once its Undo toast runs out), three more it owns alone, one holding a Stripe account it connected, one with no registry yet, and one with an open registry and no account (`cire-registry-money`'s Stripe steps), one with a published, empty gift list, money gifts on, an account its other owner connected, and one household of one guest (`cire-registry-money`'s fund steps, **A guest's gift to a cash fund** below), two on Ivory (`cire-checklist-starter`'s upgrade steps, **An upgrade bought and refunded** below), one on Crimson with two live directory listings, a florist's, made in the vendor portal with no vendor profile on it, and a claimed string quartet's, whose enquiry already has a quote (`cire-registry-money` again: an enquiry to the florist, whose organisation subscribes, waits on the listing and mints no claim link, and the quartet's quote goes to the budget with Add to budget, with that thread's messages read from the Zap stand-in), three more on Crimson with one live listing a claimed photographer's organisation owns (`cire-registry-money`'s vendor billing steps: two enquiries sent by email while the organisation does not subscribe, the first refused until the composer has said so and the second told as it opens, and one that opens a thread once it does), one whose first event was saved before the editor checked one (`cire-event-details`), two created close to three years before the suite's clock, one whose Ceremony's Start holds a date and no time, which the guest-data sweep cannot read, and one with no events (`cire-event-details` again, which reads the warning on both, moves the first's creation past the three years with `writeRow`, and dates its Ceremony from the warning's own button), one with a single household, of a guest with no email address and a guest with her own (`cire-seating`'s guest-email steps, which share its sign-in and run before the seating steps; they end with a sheet that adds a household, which the owner reverts from Change history), one with a reception whose one seating plan seats three guests and an after party with no plan (`cire-seating`, which copies, changes, renames, uses and deletes plans there, starts a blank plan, and checks where the keyboard focus lands after each plan control; before its downloads it asks two RSVP questions there, answers them on the invite's form as the household, reads the meals back, opens the same form in the couple's preview and puts everything as it was), and one on Ivory that kept two seating plans (`cire-seating`'s last step, the locked module's download, so its screenshot is that wedding's Settings page). On the twenty-fourth it is a helper who sees their own tasks, so the same sign-in reads the run sheet as such a helper. The local cire-api resolves no OSN names, so co-hosts show, and are found, by profile id. `cire-registry-money` then signs the dev account out everywhere else through osn-api (`POST /token`, then `POST /sessions/revoke-all-other`, each with Musubi's `Origin`), polls cire-api's `GET /api/auth/session` until the cookie the browser holds signs nobody in, finds no `organiser_sessions` row left for the dev profile, sees the gift list read with that cookie answer 401, and opens the portal again to land on `/login/`: osn-api reaches cire-api's `POST /internal/revoke-organiser-sessions` with the `CIRE_INTERNAL_REVOKE_SECRET` the stack gives both ([[sessions#Sign out everywhere else reaches cire]]). Those steps share that flow's sign-in, after its budget and enquiry steps, and come last in it because they end it; a later flow signs in afresh. It polls over HTTP rather than reading cire's database, because cire-api is writing the revoke while it waits. A sign-in, through the fixture or a flow's own `/dev/login?…` link, spends two of cire-api's OIDC redirect legs (15 a minute per address), one `/dev/login` (10 a minute) and one osn-api `/authorize` (20 a minute, which the Pulse flow's two sign-ins share), so `flows.test.ts` counts both kinds and fails above seven sign-ins in the run (seven today, `cire-soft-shapes` among them; a new organiser flow joins one that already signs in, or the budget is raised with the limits it rests on). The cap counts every call, but `cire-helper-scope`'s sign-in, like its decline, goes from `CIRE_DECLINE_ADDRESS` (below), so the suite's own address spends twelve of the fifteen redirect legs a minute and six osn-api `/authorize`. The count also reads `tests/support/`, so a doc comment there that writes the fixture's name followed by a parenthesis counts as a sign-in. A Musubi sign-in as the dev profile, `signInToMusubiAsDev`, spends one `/dev/login` and nothing else; the same test counts it with the organiser sign-ins against the ten dev logins a minute (eight today). `musubi-org-detail` signs in that way, and its OSN session lands after `cire-registry-money` has counted the dev account's sessions, because flows run in name order.
+**Organiser flows on their own weddings.** The checklist, run-sheet, money-gift and seating flows sign in with `signInToCireHost(flow, page)` (`tools/e2e/tests/support/fixtures.ts`) instead. It posts the secret to `/dev/login/form` with the page's own request client, so the cookie lands in the browser's jar, then makes the sign-in a host makes from the portal's `/login/`: "Continue with musubi", cire-api's `/api/auth/oidc/start`, osn-api's `/authorize` with no screen, and cire-api's callback, which sets `cire_org_session`. The portal then settles on `/#/weddings`. Given `{ arriveAt }` as a third argument, a portal-root address with a query the portal reads and drops (`/?name=…`), the fixture opens that address signed out first, checks the `/login/?returnTo=` the portal sends it to carries it, and signs in from there; the callback lands on it. Given `"login-page"`, it presses "Continue with musubi" on the `/login/` the page already shows, with no navigation. `cire-helper-scope` uses that after `declineCireHostSignIn`, which runs before any OSN session exists: it opens the portal root signed out, presses "Continue with musubi", waits for the conditional `POST /login/passkey/begin` Musubi's signed-out form sends as it settles (so the line is in the record on every run), presses Cancel, and checks the portal's `/login/` shows "Error: Sign-in was cancelled. Nothing was shared with Cire." with no `auth_error` or `returnTo` left in the address. Musubi's form needs the Turnstile stand-in, so that flow sets `test.use({ turnstile: true })`. The fixture checks that Musubi's `/authorize` page never loads, that the cookie is HttpOnly, and that the dev profile, `usr_dev_bootstrap_owner`, holds one more `organiser_sessions` row. The stack starts cire-api with `CIRE_E2E_ORGANISER=1`, which adds twenty-six weddings with a seat for that profile, each on Gold but six on Crimson and five on Ivory, and three with no seat for the envelope flow below (`seedE2eOrganiser` in `cire/api/src/db/setup.ts`; the ids are written out again as `CIRE_ORGANISER` in `tools/e2e/src/config.ts`). That profile owns twenty-five of the twenty-six: one in June 2099 with no events and an empty checklist (`cire-checklist-starter`, which signs in from `/?name=Amara%20%26%20Sam`, the address the marketing site's claim link sends a couple to, finds the names in the create form and cancels it with nothing sent, and on the same sign-in then collapses the module rail, reloads to find it still collapsed, and opens and closes the locked Vendors card from it; it then deletes three of the starter's tasks, one taken back with Undo, one whose toast runs out, and one as the page is left, and reads cire's database for each, and changes the title and then the date of the task it took back, which stops following the wedding only at the second; after the request-log steps below, it chooses another month in Settings, adds an event in that month and removes it again, and reads the first task's due date on the checklist after each, so the wedding ends with no events, as it began), one in the same month with two events, one household and a reply its owner has not seen (`cire-checklist-starter` again, after its delete steps: the portal's request log, below), one with an open task, an editor, a viewer and a comped `premium_templates` row, which opens the premium envelope on Gold (`cire-checklist-holders`, which on the same sign-in then picks the Wax seal in the invite builder, reloads to find it held, reads the hero notes and sets None again with Home, so no later flow meets an envelope), one with two households, Nguyen's code already sent, and two live unlock codes, a Gold one and a Crimson one (`cire-checklist-holders` again, last on its sign-in: a code naming nothing is refused 404, the Gold code 409 and left unspent, the Crimson code moves the wedding to Crimson; then the re-mint warns of the sent code and rotates both, compared with the seeded codes in the database and never recorded; then the owner deletes the wedding, finds it under "Recently deleted" with its row marked deleted, and restores it, so no shared wedding is re-minted or deleted), one with a helper (`cire-helper-scope`'s scope steps), one whose day, 2026-10-01 in Sydney, has events with runs of show and tasks linked to them (`cire-helper-scope`'s run-sheet steps, which hold the page clock at `CLOCK_T0` plus five minutes so a task twenty minutes away reads "Coming up" on every run), one whose settings take money, with a cash fund and two group gifts (`cire-registry-money`, which checks the portal says this stack takes money gifts; on a second page it then adds a budget line there, records its cost, sets a total it runs over, ticks a deposit paid and deletes the line once its Undo toast runs out), three more it owns alone, one holding a Stripe account it connected, one with no registry yet, and one with an open registry and no account (`cire-registry-money`'s Stripe steps), one with a published, empty gift list, money gifts on, an account its other owner connected, and one household of one guest (`cire-registry-money`'s fund steps, **A guest's gift to a cash fund** below), two on Ivory (`cire-checklist-starter`'s upgrade steps, **An upgrade bought and refunded** below), one on Crimson with two live directory listings, a florist's, made in the vendor portal with no vendor profile on it, and a claimed string quartet's, whose enquiry already has a quote (`cire-registry-money` again: an enquiry to the florist, whose organisation subscribes, waits on the listing and mints no claim link, and the quartet's quote goes to the budget with Add to budget, with that thread's messages read from the Zap stand-in), three more on Crimson with one live listing a claimed photographer's organisation owns (`cire-registry-money`'s vendor billing steps: two enquiries sent by email while the organisation does not subscribe, the first refused until the composer has said so and the second told as it opens, and one that opens a thread once it does), two more on Crimson, one with two events and one with none, beside a live listing the dev profile's own organisation owns (`cire-registry-money`'s vendor availability steps: the vendor portal, on the same session since cookies on localhost ignore the port, marks and clears days, and the directory answers for each event; and its vendor quote steps: the one with no events keeps its money in yen and has an open enquiry to that listing; on it the couple then change the vendor they added by hand, take back a delete of the one who quoted, and let a second delete go, which takes the enquiry with it), one whose first event was saved before the editor checked one (`cire-event-details`), two created close to three years before the suite's clock, one whose Ceremony's Start holds a date and no time, which the guest-data sweep cannot read, and one with no events (`cire-event-details` again, which reads the warning on both, moves the first's creation past the three years with `writeRow`, and dates its Ceremony from the warning's own button), one with a single household, of a guest with no email address and a guest with her own (`cire-seating`'s guest-email steps, which share its sign-in and run before the seating steps; they end with a sheet that adds a household, which the owner reverts from Change history), one with a reception whose one seating plan seats three guests and an after party with no plan (`cire-seating`, which copies, changes, renames, uses and deletes plans there, starts a blank plan, and checks where the keyboard focus lands after each plan control; before its downloads it asks two RSVP questions there, answers them on the invite's form as the household, reads the meals back, opens the same form in the couple's preview and puts everything as it was), and one on Ivory that kept two seating plans (`cire-seating`'s last step, the locked module's download, so its screenshot is that wedding's Settings page). On the twenty-fourth it is a helper who sees their own tasks, so the same sign-in reads the run sheet as such a helper. That flow ends on three parts of the portal's session: a session check answered 503 and its Try again, a sign-out followed by Musubi's account screen, and a role change refused 401 on a session whose row is gone. The local cire-api resolves no OSN names, so co-hosts show, and are found, by profile id. `cire-registry-money` then signs the dev account out everywhere else through osn-api (`POST /token`, then `POST /sessions/revoke-all-other`, each with Musubi's `Origin`), polls cire-api's `GET /api/auth/session` until the cookie the browser holds signs nobody in, finds no `organiser_sessions` row left for the dev profile, sees the gift list read with that cookie answer 401, and opens the portal again to land on `/login/`: osn-api reaches cire-api's `POST /internal/revoke-organiser-sessions` with the `CIRE_INTERNAL_REVOKE_SECRET` the stack gives both ([[sessions#Sign out everywhere else reaches cire]]). Those steps share that flow's sign-in, after its budget and enquiry steps, and come last in it because they end it; a later flow signs in afresh. It polls over HTTP rather than reading cire's database, because cire-api is writing the revoke while it waits. A sign-in, through the fixture or a flow's own `/dev/login?…` link, spends two of cire-api's OIDC redirect legs (15 a minute per address), one `/dev/login` (10 a minute) and one osn-api `/authorize` (20 a minute, which the Pulse flow's two sign-ins share), so `flows.test.ts` counts both kinds and fails above seven sign-ins in the run (seven today, `cire-soft-shapes` among them; a new organiser flow joins one that already signs in, or the budget is raised with the limits it rests on). The cap counts every call, but `cire-helper-scope`'s sign-in, like its decline, goes from `CIRE_DECLINE_ADDRESS` (below), so the suite's own address spends twelve of the fifteen redirect legs a minute and six osn-api `/authorize`. The count also reads `tests/support/`, so a doc comment there that writes the fixture's name followed by a parenthesis counts as a sign-in. A Musubi sign-in as the dev profile, `signInToMusubiAsDev`, spends one `/dev/login` and nothing else; the same test counts it with the organiser sign-ins against the ten dev logins a minute (eight today). `musubi-org-detail` signs in that way, and its OSN session lands after `cire-registry-money` has counted the dev account's sessions, because flows run in name order.
 
-**The organiser's downloads share one allowance.** cire-api allows one organiser ten exports a minute (`defaultExportLimiter` in `cire/api/src/app.ts`), and `GET …/rsvps` and `GET …/module-rows`, which the portal reads on its own, spend it too. The suite signs in as one organiser, so a download added to a flow can be answered `429` on a fast run while the flow passes alone: `cire-checklist-holders`, `cire-checklist-starter` and `cire-event-details` spend all ten between them. So do `cire-seating`, with seven, and `cire-soft-shapes`, which needs three and runs straight after it: `cire-seating` keeps the tab it took the RSVP sheet from open and records its replies there, rather than read the table again. A wedding download (`POST …/archive`) spends one however many files it holds, so a flow that needs several files reads them from one download, as `cire-seating` does.
+**The organiser's downloads share one allowance.** cire-api allows one organiser ten exports a minute (`defaultExportLimiter` in `cire/api/src/app.ts`), and `GET …/module-rows`, which the portal reads on its own, spends it too. The suite signs in as one organiser, so a download added to a flow can be answered `429` on a fast run while the flow passes alone. A locked module's card that offers a download, or an owner's Settings below Gold, reads `…/module-rows`. So `cire-checklist-starter`'s upgrade journeys open each page from Events, through Run sheet's card, which offers no download, and the flow fails if the two journeys send any request on the allowance. A wedding download (`POST …/archive`) spends one however many files it holds, so a flow that needs several files reads them from one download, as `cire-seating` and `cire-helper-scope` do; `cire-helper-scope` spends three in all, the archive and the run sheet's own file as an owner and as a helper. `GET …/rsvps` answers to its own limit, sixty a minute (`defaultRsvpsReadLimiter`), which the portal spends on every wedding open where nothing has read the replies yet, on the Overview and the RSVPs tab, and on its refresh while the tab is in front. `cire-checklist-holders`, `cire-checklist-starter` and `cire-event-details` run inside one minute: they spend none, none and one of the export allowance (`cire-event-details`' `events.csv`), and read `…/rsvps` 4, 15 and 9 times.
+
+*Measured 2026-12-22 — requests to `…/rsvps`, `…/module-rows`, `*.csv` and `…/archive` in each flow's trace under `e2e-artifacts/traces/`, one run of `bun run test:e2e`*
 
 **The organiser claims from its own address.** A flow that previews calls `claimFromOrganiserAddress(context)` (`tools/e2e/tests/support/fixtures.ts`), which sends that context's claims with `cf-connecting-ip: ORGANISER_ADDRESS` (TEST-NET-1, from `config.ts`), as an organiser on their own network would. The route stays for the rest of the flow: while any route is installed Playwright pauses every request in the context, and removing it while the page still loads strands the request paused at that moment, so a module import the claim's reveal waits on never settles. The stack starts cire-api with `CIRE_E2E_CLIENT_ADDRESS=1`, the one case where the local server keeps a client address the request sends (`localClientAddress` in `cire/api/src/lib/local-client-address.ts`); any other local cire-api replaces it with the socket peer. Those claims count in the organiser's window, also at most five (five today: two in `cire-event-details`, the preview household and Eli's, two in `cire-seating`, the household that answers the couple's questions and the preview household, and one in `cire-soft-shapes`, Ada's), and such a flow may claim only through a `code=` link: a press in a second, unrouted context would spend the guests' window while being counted in the organiser's. A second test in `flows.test.ts` checks the stack sets the flag and `local.ts` reads it.
 
-**The account-deletion flow reaches osn-api from its own address.** osn-api's per-address limiters are shared by the whole run from the suite's own address, and the Musubi flows run inside one minute: `musubi-passkey`, `musubi-org-detail` and `musubi-recovery` between them spend all ten of `/profiles/list`'s ten a minute ([[#Adding a flow]], step 6; `profileList` in `osn/api/src/routes/auth/limiters.ts`). `musubi-account-deletion` therefore calls `callOsnApiFrom(context, ACCOUNT_DELETION_ADDRESS)` (`tools/e2e/tests/support/fixtures.ts`) on each context it opens, which sends every osn-api request with `cf-connecting-ip: 192.0.2.11`. The stack starts osn-api with `OSN_E2E_CLIENT_ADDRESS=1`, which makes its local Bun server keep a well-formed sent address (`keepSentClientAddress`, `osn/api/src/lib/local-client-address.ts`); without the flag the local server keys on the socket peer, and the deployed Worker trusts only the header Cloudflare sets. `tools/e2e/tests/flows.test.ts` holds the flag on. `musubi-step-up-email` does the same from `EMAIL_CHANGE_ADDRESS` (192.0.2.13) once it loads Musubi for the change of email; the calls its tab made before that, through the page's request client, are not routed and go from the suite's address. `declineCireHostSignIn` calls `callOsnApiFrom` and `routeOidcLegsFrom(context, ORIGINS.cireApi, …)` from `CIRE_DECLINE_ADDRESS` (192.0.2.15), so the decline's two cire-api legs, its `/authorize`, `/authorize/decline` and the form's calls, and the sign-in after it, spend that address's windows. Playwright routes only the first request of a redirect chain, so the routed-leg count after that sign-in is three, not four: its callback follows `/authorize`'s redirect, carrying the header with it. A decline and the sign-in after it spend four of that address's fifteen cire-api legs a minute, and `flows.test.ts` fails when the decline calls would spend more than fifteen. cire-api's `GET /api/auth/session` probes and `/dev/login/form`, sent by the page's request client, stay on the suite's address.
+**The account-deletion flow reaches osn-api from its own address.** osn-api's per-address limiters are shared by the whole run from the suite's own address, and the Musubi flows run inside one minute: `musubi-passkey`, `musubi-org-detail` and `musubi-recovery` between them spend all ten of `/profiles/list`'s ten a minute ([[#Adding a flow]], step 6; `profileList` in `osn/api/src/routes/auth/limiters.ts`). `musubi-account-deletion` therefore calls `callOsnApiFrom(context, ACCOUNT_DELETION_ADDRESS)` (`tools/e2e/tests/support/fixtures.ts`) on each context it opens, which sends every osn-api request with `cf-connecting-ip: 192.0.2.11`. The stack starts osn-api with `OSN_E2E_CLIENT_ADDRESS=1`, which makes its local Bun server keep a well-formed sent address (`keepSentClientAddress`, `osn/api/src/lib/local-client-address.ts`); without the flag the local server keys on the socket peer, and the deployed Worker trusts only the header Cloudflare sets. `tools/e2e/tests/flows.test.ts` holds the flag on. `musubi-step-up-email` does the same from `EMAIL_CHANGE_ADDRESS` (192.0.2.13) once it loads Musubi for the change of email; the calls its tab made before that, through the page's request client, are not routed and go from the suite's address. `declineCireHostSignIn` calls `callOsnApiFrom` and `routeOidcLegsFrom(context, ORIGINS.cireApi, …)` from `CIRE_DECLINE_ADDRESS` (192.0.2.15), so the decline's two cire-api legs, its `/authorize`, `/authorize/decline` and the form's calls, and the two sign-ins after it, spend that address's windows. Playwright routes only the first request of a redirect chain, so the routed-leg count after that sign-in is three, not four: its callback follows `/authorize`'s redirect, carrying the header with it. A decline, the sign-in after it and the sign-in after a sign-out spend six of that address's fifteen cire-api legs a minute, and `flows.test.ts` fails when the decline calls would spend more than fifteen. cire-api's `GET /api/auth/session` probes and `/dev/login/form`, sent by the page's request client, stay on the suite's address.
 
 **One flow changes the sample wedding's design.** `cire-soft-shapes` switches the sample wedding to the Gala design to picture its corners, then back to Classic, as seeded. The switch back also runs when a Gala step fails, but there its own failure is dropped so that the Gala step's error is the one reported: when both fail, a flow that runs after it finds the wedding on Gala.
 
@@ -173,7 +196,7 @@ The ports are the `PORTLESS=0` ones from `DEV_APPS` in `@shared/dev-urls`, and `
 
 **The portal's request log.** `cire-checklist-starter`, on the same sign-in, moves between the views of `CIRE_ORGANISER.cache` and logs what the portal asks cire-api for each view (`tools/e2e/tests/support/request-log.ts`). `logApiCalls`, added before the sign-in so every document the page loads has it, wraps `fetch` in the page. `visit` watches `document.body` with a `MutationObserver`, whose callback runs before the page paints, and notes how many calls had been sent when the view's own content first entered the document; then it waits for every call to answer. The reads sent before that moment, sorted, are a check per visit in `results.json`, so a view that waits on a read, or sends one as it mounts, shows there, and a read sent after the view drew does not; the whole log, after-draw reads and writes included, is `e2e-artifacts/request-logs/cire-checklist-starter.json`. A second visit inside a minute reads nothing before it draws, except Settings › Profile and the invite builder, which read on every visit ([[cire-host-portal-layout#View caches: one factory, one minute]]). The page's time holds still for the section (`page.clock.setFixedTime`, which keeps timers running), so no cached value ages however slow the run, and moves again from the suite clock (`setSystemTime(suiteNow())`) before the upgrade steps; the age itself is tested in `cire/host/tests/lib/wedding-cache.test.ts`. Each view's content is named by something only it draws (a household's code cell, a guest's remove button, a reply's Edit button), never by a heading the view draws before its rows.
 
-**An upgrade bought and refunded.** The stack's cire-api has a Gold Price (`STRIPE_STANDIN_GOLD_PRICE`) and the platform webhook's secret (`STRIPE_PLATFORM_WEBHOOK_SECRET` in `config.ts`), so it sells Gold and nothing else ([[cire-upgrades]]). The Stripe stand-in serves the Price, a platform Checkout session, `POST /v1/refunds` and the reads cire-api makes of them, with Stripe's idempotency. A session's URL is on `https://checkout.stripe.com`, which the flow routes to a blank page. `POST /__e2e/stripe/checkout/<id>/pay` is the buyer paying there: the session completes and the stand-in answers its `success_url` and the `checkout.session.completed` event, signed with the secret at the suite clock's time, which the flow delivers to `/api/stripe/platform-webhook` itself. `cire-checklist-starter`, already signed in, runs both journeys in `tools/e2e/tests/support/cire-upgrade.ts` on its own page after its rail steps. First it opens a Gold checkout for `wed_e2e_upgrade_refund`, then sets the wedding's `deleted_at` straight in cire-api's database (`writeRow` in `fixtures.ts`), because the portal refuses that delete while a checkout is payable. The payment is refunded once, under the purchase's key, the refund's record reads `auto_refunded` with its reason, the dev profile's address (`dev@seed.osn.dev`) gets one refund mail, and a redelivery of the event refunds and mails nothing. Then it buys Gold for `wed_e2e_upgrade`: back on the portal before the event lands, the first poll reads `pending`, and once it lands the poll ends on "Upgrade complete — this wedding is on Gold." with the row on `gold` and one sale. The Crimson check earlier in the flow reads the catalogue's empty answer for a Gold wedding.
+**An upgrade bought and refunded.** The stack's cire-api has `BILLING_HTTP_URL` naming the local billing Worker and `WEDDING_UPGRADES_ENABLED=true`, and the Worker has `BILLING_EVENTS_URL` naming cire-api's loopback port, so the Worker's purchase changes reach cire-api's local route as the queue's would on dev ([[cire-upgrades#Local development]]). Gold is the Worker's `wedding_gold` at 79.00. A page's URL is on `https://checkout.stripe.com`, which the flow routes to a blank page; local Stripe pays it at `POST /__local/stripe/sessions/<id>/complete` on the Worker's origin and closes it unpaid, telling the Worker nothing, at `…/expire-quietly` (`payCheckout` and `expireCheckoutQuietly` in `tools/e2e/src/billing.ts`). `cire-checklist-starter`, already signed in, runs both journeys in `tools/e2e/tests/support/cire-upgrade.ts` on its own page after its rail steps. It opens each page from the wedding's Events module, through Run sheet's locked card. First it opens a Gold page for `wed_e2e_upgrade_refund`, checks the row is `pending` and the Worker's, then sets the wedding's `deleted_at` straight in cire-api's database (`writeRow` in `fixtures.ts`), because the portal refuses that delete while a page is payable, and pays. It waits on state, never on a clock: for the refund record's `owners_notified_at` and the mail, then for the Worker's `acknowledgedStatus` to read `refunded`. The record reads `auto_refunded` with reason `wedding_not_live`, the dev profile's address (`dev@seed.osn.dev`) gets one refund mail, and the same paid change posted to cire-api again answers 204 and changes and mails nothing. Then, for `wed_e2e_upgrade`, it opens a page, closes it quietly, and opens another: cire-api settles the first as `expired` and opens a new one. It goes to `about:blank`, pays, and polls `/__local/events` until the paid change shows cire-api's 204; the wedding is on `gold` with no poll from the portal. Back on the success URL the portal says "Upgrade complete — this wedding is on Gold." (`screenshots/cire-checklist-starter/upgrade-granted.png`), with one sale of 7900. The Worker's deliveries for the two weddings go to `e2e-artifacts/cire-upgrade/events.json` as `{ wedding, status, answer }`, a repeated `(wedding, status)` keeping its last answer. The Crimson check earlier in the flow reads the catalogue's one offer for a Gold wedding, Crimson at 70.00.
 
 **A guest's gift to a cash fund.** The Stripe stand-in also serves a Checkout session on a connected account (`Stripe-Account`), priced inline with `price_data` as cire-api's contribute route asks; its `pay` answer for such a session is the `checkout.session.completed` a Connect event is, naming the account in `account` and signed with the Connect webhook's secret. `cire-registry-money`, already signed in, runs the journey in `tools/e2e/tests/support/cire-fund-gift.ts` on its second page after its enquiry steps and before its sign-out, on `wed_e2e_fund` (`CIRE_ORGANISER.fund`): Gold, a published list with nothing on it, money gifts on, an Express account its other owner connected, so no other wedding of the dev profile is offered it, and one household of one guest, Pia. The owner adds a cash fund through the gift list's form, and the flow records the request's keys, so the run crosses the portal's own request shape. Pia, in a browser context of her own, opens the invitation at her household's link, chooses the fund in the gift page's money panel, types an amount, a name and a note, and presses "Continue to payment": cire-api answers with the stand-in's Checkout URL, which the flow routes to a blank page. The flow pays there, delivers the event to `/api/stripe/webhook` itself, and checks one `registry_contributions` row for the household, `succeeded`, under the fund's id and name, the guest thanked back on the gift page, and the owner's gift log showing the gift received. It also checks that the guest's browser asked nothing of any host but localhost, bar the Checkout page the flow answered. The money panel, the fund chosen, is `screenshots/cire-registry-money/guest-money-panel.png`. The fund's, the gift's and the session's ids are compared, never recorded. A second press inside five minutes would ask the stand-in to read the session back, which it does not serve, so the flow presses once; that path is in cire-api's route tests.
 
@@ -260,7 +283,7 @@ The flow's check `stripe: the event is in the API version cire-api pins` needs t
 - **Refusals.** The job's first step, `--preflight`, needs no install. With neither value set it writes a notice and a line in the job summary and the job succeeds, skipping the rest. The account with no key fails it, naming the key and saying the setup is half undone, so a key deleted after the run has worked turns the job red instead of quietly skipping it. A key that is not a test-mode one, a key with a missing or malformed account id, or an Environment whose deployment branches are anything but the `main` branch alone, fails it too, all before anything installs; the run itself refuses everything but the branch rule again. No message names a value. The preflight cannot see where a secret lives, so the key is stored in the Environment alone: at repository or organisation scope, `secrets.` would hand it to any branch's job. Which secrets a job in this Environment reads is held by `shared/infra/tests/secrets/environments.test.ts`, where it is declared outside the tier model ([[infrastructure-as-code#GitHub Environment secrets]]).
 - **The clock.** The run starts the suite clock at the real now (`E2E_REAL_CLOCK_T0`, read once by `tools/e2e/src/config.ts`): Stripe refuses a Checkout session that closes less than 30 minutes after real now, and cire-api an event signed more than five minutes from its own now. The entry loads nothing that reaches `config.ts` before it sets the value, which a test holds, and the flow checks its organiser session row's time against the runner's real clock.
 - **The install.** The job sets up through `.github/actions/e2e-setup` with `cache: "false"`: it runs the installed packages and Chromium holding the key, so bun fetches each package against the lockfile's integrity hashes and Playwright downloads its pinned Chromium, rather than restoring caches any workflow on `main` can write. The browser is launched without the key (`tools/e2e/playwright.stripe-test-mode.config.ts`); only the worker, which calls Stripe, holds it.
-- **The stack.** osn-api, cire-api, the billing Worker, cire host and cire invites, beside the stand-ins. The billing Worker talks to local Stripe alone and is never given the test key. cire-api holds the key and the listen secret and nothing else of Stripe's: no stand-in URL, Gold Price, Connect client id or platform webhook.
+- **The stack.** osn-api, cire-api, the billing Worker, cire host and cire invites, beside the stand-ins. The billing Worker talks to local Stripe alone and is never given the test key. cire-api holds the key and the listen secret and nothing else of Stripe's: no stand-in URL, Gold Price or Connect client id.
 - **The webhook.** Before the apps start, the run starts `stripe listen --events checkout.session.completed --events-from @accounts --forward-connect-to http://127.0.0.1:8787/api/stripe/webhook --format JSON` with a home of its own, and gives cire-api the signing secret it prints. The CLI holds a connection to Stripe open, so no public address is needed ([Stripe CLI `listen`](https://docs.stripe.com/cli/listen)). Its output goes to `logs/stripe-listen.log` with every secret redacted and any other account's events left out.
 - **The flow.** It points Fund Wedding's settings at the account with charges off and no currency, so the portal's settings page asks Stripe for the account through cire-api. The owner adds a fund, and Pia chooses it as in `cire-registry-money`, through the same steps (`addFund` and `chooseTheFund` in `tests/support/cire-fund-gift.ts`). cire-api opens the session at Stripe, and her browser opens Stripe's own Checkout page (`screenshots/cire-fund-gift-stripe-test-mode/stripe-checkout.png`, taken once the page's script has loaded the session through `/v1/payment_pages/<id>/init`). The flow pays with the test card `tok_visa` through the calls `stripe trigger checkout.session.completed` makes (`/v1/payment_pages/<id>/confirm`), since Stripe's pages are built to stop automated testing ([Stripe: automated testing](https://docs.stripe.com/automated-testing)). It confirms the amount due in Stripe's answer to that `init`: [Adaptive Pricing](https://docs.stripe.com/payments/currencies/localize-prices/adaptive-pricing) shows a guest their own currency, chosen from where the browser is, so a runner in the US pays in US dollars, and Stripe refuses any other amount with `checkout_amount_mismatch`. A refusal reaches the check as Stripe's code, parameter and message, with its secrets redacted. It waits for the forwarded event and cire-api's answer, checks the event carries the gift's amount in the wedding's currency, and checks one row for the household, `succeeded`, under the fund's id and name. It then compares the stand-in's account, open session and paid event with Stripe's, field by field, in `stripe-fields.json` (paths and types, no values), and checks the event is in cire-api's pinned API version. Whatever check fails, it refunds the payment whenever Stripe reads the session as paid.
 
@@ -288,6 +311,8 @@ osn/api/
     helpers/db.ts                  # createTestLayer() for osn/db (accounts, profiles, passkeys, sessions)
     services/auth.test.ts          # Effect service tests
     routes/auth.test.ts            # HTTP integration tests
+    tear/refresh-rotation.tear.ts  # tear model test -- see Model tests
+    tear/gated-db.ts               # its statement gates and planted bugs
 pulse/db/
   tests/
     schema.test.ts                 # Schema smoke tests
@@ -327,9 +352,26 @@ osn/auth-ui/
     PasskeysView.dom.test.tsx           # passkey management
 ```
 
+### Which runner
+
+A package's `test` script says which runner it uses. Both run test files that import from `vitest`: `bun test` answers that import with its own copy, so most files move between them unedited. A file that imports `@effect/vitest` does not: the package reads `it.only` as it loads, and `bun test` refuses that when `CI` is set, so in CI the file fails to load.
+
+| Runner | Packages |
+|---|---|
+| `bun test --isolate` | `@osn/db`, `@pulse/db`, `@zap/db`, `@tools/metrics`, and in `shared/`: `color`, `coordination`, `db-utils`, `design-tokens`, `dev-urls`, `feature-flags`, `observability`, `openapi-tools`, `osn-auth-client`, `rate-limit`, `turnstile` |
+| `bun test` | `@cire/api`, `@cire/db`, `@cire/dietary`, `@cire/guest-email`, `@cire/theme`, `@tools/e2e`, `@tools/local-billing`, `@tools/local-stripe`, `@tools/oxlint-house`, `@tools/pr-metrics`, `@tools/stryker` |
+| Vitest | the rest: packages that need a Vite plugin, a DOM project or a browser tier, cire packages that Stryker tests through its Vitest runner, and those whose tests fail under `bun test`: `@shared/infra`, and the packages that use `@effect/vitest` (`@osn/api`, `@osn/client`, `@pulse/api`, `@zap/api`, `@shared/crypto`, `@shared/email`) |
+
+- **Plain `bun test` runs every file in one process**, with one `process.env` and one `globalThis`. `--isolate` gives each file fresh ones, as Vitest does by default, and `--parallel` does the same over several processes. A package that moves off Vitest takes one of the two.
+- **Try a move with `CI=true`.** `bun test` refuses `.only` there, and a suite that passes without it can fail to load.
+- **`bun test` passes a file, or a `describe`, that holds no test; Vitest fails it.** The lint rule `house/no-empty-suite` ([[house-lint-rules]]) reports both. It reads the source, so it cannot see tests built from a list that turns out empty: keep a plain `it` beside those.
+- **`bun test` runs in UTC unless `TZ` is set**, where Vitest takes the machine's zone. UTC hides a zone bug, so a package whose source reads the local date sets `TZ` in its script.
+- **Types.** A package on `bun test` drops `vitest` and lists `"bun-types/vitest"` beside `"bun-types"` in the `types` of the tsconfig that covers its tests, which declares only what Bun implements.
+- **A package whose tests need the Solid plugin stays on Vitest.** `@tools/metrics` tests plain functions only; its first component test needs a Vitest config again.
+
 ### Test environments
 
-A test file's name sets its Vitest environment. No file carries a
+This section is about the packages on Vitest. A test file's name sets its Vitest environment. No file carries a
 `@vitest-environment` pragma: `landmines-style/no-comments` reports it
 ([[code-comments]]).
 
@@ -361,7 +403,7 @@ purpose, and `cire/waves`' `unit` project, which loads no Solid plugin, stays on
 
 ### Tests that read files outside their package
 
-turbo caches a package's `test` on the package's own files. A test that also reads files elsewhere in the repository — another package's source, a workflow, `bun.lock` — needs those files as inputs, or it serves a stale green. Put such tests in a vitest project of their own and run it as the root `test:repo` task: the package's `turbo.json` names the outside files as `test:repo` inputs and makes `test` depend on `test:repo`, so `bun run test` runs both. turbo folds a dependency's hash into the task that depends on it, so a change to an outside file reruns the package's whole `test` too, not only `test:repo`. A package that runs `bun test` leaves them out of `test` with `--path-ignore-patterns` and runs them by path in `test:repo`. A package with no `test:repo` script runs nothing for it. Examples: `@shared/infra` ([[infrastructure-as-code#Testing]]) and `@cire/landing` ([[cire-landing#Tests]]). A test that reads a file its own package holds, such as the deletion model's agreement tests reading their package's `laws/` ([[account-deletion-laws]]), needs none of this. A test whose result depends on the installed dependency tree alone, not on other packages' files, takes a task of its own whose inputs are the lockfile and the root manifest, so it does not rerun on every source edit `test:repo` sees: `@shared/infra`'s `test:alchemy`, which runs the Alchemy CLI.
+turbo caches a package's `test` on the package's own files. A test that also reads files elsewhere in the repository — another package's source, a workflow, `bun.lock` — needs those files as inputs, or it serves a stale green. In a Vitest package, put such tests in a project of their own and run it as the root `test:repo` task: the package's `turbo.json` names the outside files as `test:repo` inputs and makes `test` depend on `test:repo`, so `bun run test` runs both. turbo folds a dependency's hash into the task that depends on it, so a change to an outside file reruns the package's whole `test` too, not only `test:repo`. A package that runs `bun test` leaves them out of `test` with `--path-ignore-patterns` and runs them by path in `test:repo`. A package with no `test:repo` script runs nothing for it. Examples: `@shared/infra` ([[infrastructure-as-code#Testing]]) and `@cire/landing` ([[cire-landing#Tests]]). A test that reads a file its own package holds, such as the deletion model's agreement tests reading their package's `laws/` ([[account-deletion-laws]]), needs none of this. A test whose result depends on the installed dependency tree alone, not on other packages' files, takes a task of its own whose inputs are the lockfile and the root manifest, so it does not rerun on every source edit `test:repo` sees: `@shared/infra`'s `test:alchemy`, which runs the Alchemy CLI.
 
 ## Service Test Pattern
 
@@ -449,6 +491,31 @@ describe("events routes", () => {
 });
 ```
 
+## Model tests
+
+A model test drives real code through thousands of seeded sequences of actions and checks named invariants after every step. It is for a state machine whose bugs need two requests to overlap or the clock to land on an edge, which no E2E flow can steer into. The tool is [tear](https://github.com/anomalyco/tear) (`@anomaly/tear`, pinned exactly). A failure shrinks to the fewest steps that still fail and prints a replay token that reproduces it.
+
+The one model test is `osn/api/tests/tear/refresh-rotation.tear.ts`, over refresh-token rotation ([[sessions#Refresh-token rotation chain (C2)]]):
+
+```bash
+bun run --cwd osn/api test:tear                       # 200 trials, statement order chosen by tear
+bunx --bun --no-install tear test tests/tear/refresh-rotation.tear.ts --bug-name keep-lost-row   # from osn/api
+bunx --bun --no-install tear test tests/tear/refresh-rotation.tear.ts --replay <token> --twice   # reproduce
+```
+
+The rules a model test follows here:
+
+- **Files** live under `tests/tear/` and end `.tear.ts`, so Vitest, which reads only `*.test.ts`, never runs them. `tsconfig.json` still type-checks them.
+- **Name every assertion.** The name is the failure's identity; tear shrinks and groups by it.
+- **Every invariant has a planted bug that turns it red**, applied by the test's own host (for rotation, the database wrapper in `tests/tear/gated-db.ts`), never by a switch in `src/`. A `--bug-name` run must fail on that invariant before the invariant counts. An invariant with no bug that breaks it is removed.
+- **Statement order is tear's choice.** On bun:sqlite each request's statements otherwise finish in one go and never interleave. The wrapper makes each statement wait at a `DbGates` gate named `<slot>:<kind>`, the host's `round` gives each action of a round its slot (`s0`, `s1`), and signatures go through the same gates. SQL the wrapper does not recognise is recorded and fails the `known-sql` check, so a changed query fails the run even where the code under test swallows the error.
+- **Sign with Ed25519 in a model test.** Under its virtual clock on Bun, tear refuses ECDSA signing and EC key generation, which it cannot seed. `signJwt` and `verifyJwt` take their algorithm from the key, so the test's Ed25519 key signs `EdDSA` while production keys, P-256 only, sign `ES256`.
+- **Run tear with `bunx --bun --no-install`.** Without `--no-install`, a checkout whose install is missing makes `bunx` fetch the unrelated npm package named `tear`.
+- **Replies are labels**, never tokens or other secrets: tear prints replies and the last 64 KiB of host output in every failure.
+- **A race a model test finds in auth code is a security finding**: it goes to the private tracker, and its output stays out of public CI logs.
+
+The rotation test runs the bun:sqlite path. Production's D1 path sends the same statements as one atomic batch, which this test does not cover.
+
 ## Rules
 
 - **All tests use in-memory SQLite** -- no file DB, no migrations needed. Each test gets a fresh database via `createTestLayer()`.
@@ -461,9 +528,9 @@ describe("events routes", () => {
 
 - **OSN auth routes use `createAuthRoutes(authConfig, dbLayer?)`.** The `authConfig` parameter is required (no global default). `dbLayer` defaults to `DbLive`.
 
-- **Use `bunx --bun vitest`** (not plain `vitest`) when you call Vitest yourself -- the flag is required for `bun:sqlite` module access. A package's own `test` and `test:run` scripts already carry the flags its tests need: most of those that run Vitest say `bunx --bun vitest`, and the few whose tests never load `bun:sqlite` call plain `vitest`.
+- **Use `bunx --no-install --bun vitest`** (not plain `vitest`) when you call Vitest yourself, in a package that lists `vitest` -- the flag is required for `bun:sqlite` module access. A package's own `test` and `test:run` scripts already carry the flags its tests need: most of those that run Vitest say `bunx --bun vitest`, and the few whose tests never load `bun:sqlite` call plain `vitest`.
 
-- **Use future dates for test events.** For example, `2030-06-01T10:00:00.000Z`. The default `listEvents` implementation filters out past events, so tests with past dates will produce confusing empty results. A fixed date a few days or weeks ahead expires, and a view that shows only a window ahead of today (cire's overview agenda: today to 90 days on) has no date that stays inside it. There, pin the clock: `vi.useFakeTimers({ toFake: ["Date"] })` and `vi.setSystemTime(...)` in `beforeEach`, `vi.useRealTimers()` in `afterEach`, at a moment derived from the fixture's own dates so the two cannot drift (`NOW` in `cire/host/tests/components/skeletons.browser.test.tsx`). A case that reads the time of day (a greeting, a date that turns over at midnight) fails on any run that crosses the boundary; pin the clock there too.
+- **Use future dates for test events.** For example, `2030-06-01T10:00:00.000Z`. The default `listEvents` implementation filters out past events, so tests with past dates will produce confusing empty results. A fixed date a few days or weeks ahead expires, and a view that shows only a window ahead of today (cire's overview agenda: today to 90 days on) has no date that stays inside it. There, pin the clock: `vi.useFakeTimers({ toFake: ["Date", "Temporal"] })` and `vi.setSystemTime(...)` in `beforeEach`, `vi.useRealTimers()` in `afterEach`, at a moment derived from the fixture's own dates so the two cannot drift (`NOW` in `cire/host/tests/components/skeletons.browser.test.tsx`). A case that reads the time of day (a greeting, a date that turns over at midnight) fails on any run that crosses the boundary; pin the clock there too.
 
 - **Never hand-write a DDL mirror.** Test databases are built from the live Drizzle schema via `applySchema()` (`@osn/db/testing`, `@pulse/db/testing`, `@zap/db/testing`) — never a `CREATE TABLE` string in a helper or a test file. A hand-written mirror makes constraint tests tautological: they assert the `UNIQUE` the author typed a few lines above, not the one the schema declares, so dropping `.unique()` from `src/schema` leaves them green. Triggers, which Drizzle cannot declare, are the one exception. See [[#Schema-derived test databases]].
 
@@ -471,15 +538,17 @@ describe("events routes", () => {
 
 - **Wait on the event, never on a fixed sleep.** A test that sleeps 10 ms for a forked fiber fails whenever a loaded CI runner takes longer. Have the forked effect resolve a `Promise.withResolvers()` promise and await that; if the work never runs, the test fails on Vitest's timeout ("is a no-op reference outside a request" in `osn/api/tests/lib/background.test.ts`). Polling a spy, `vi.waitFor(() => expect(spy).toHaveBeenCalled())`, races its deadline the same way: have the spy's implementation resolve the promise, await it, then assert the call count once (`nextCall` in `osn/auth-ui/tests/RecoveryLoginForm.dom.test.tsx`). Under fake timers `vi.waitFor` also moved the clock 50 ms before each look, so a test that relied on that time advances it itself. `landmines-testing/no-fixed-sleep` and `no-unsignaled-poll` report the inline forms of both. A sleep behind a helper, testing-library's `waitFor` on a spy, and any file that uses fake timers get past them, and the rule holds there all the same ([[house-lint-rules#Landmines]]).
 
-- **Freeze the clock before the first read when asserting whole seconds.** Code that stamps a deadline in unix seconds, followed by a test that reads the real clock again to move time forward, gives a different answer whenever a second boundary falls between the two reads. Call `vi.useFakeTimers({ toFake: ["Date"] })` and `vi.setSystemTime(base)` before the code under test first reads the clock, then move by whole seconds ("a rotation late in the window" in `osn/api/tests/services/recovery-session.test.ts`). Fake only `Date`: faking every timer stalls Effect's scheduler.
+- **A wait whose length is the input under test is not a sleep.** When the code's answer turns on how much time passed, wait that long, past the threshold by a stated margin, and name the helper for the threshold: `sleepPastTheSecond` in `cire/db/tests/migration-flow.test.ts` waits 1.1 s because migration files are stamped to the second, and `holdPastUiSdkPressHold` in `cire/host/tests/components/SeatingView.browser.test.tsx` holds a press 250 ms because UI SDK reads a press shorter than 200 ms as a click (`menu-api.js`). Everything else in the test still waits on its event.
+
+- **Freeze the clock before the first read when asserting whole seconds.** Code that stamps a deadline in unix seconds, followed by a test that reads the real clock again to move time forward, gives a different answer whenever a second boundary falls between the two reads. Call `vi.useFakeTimers({ toFake: ["Date", "Temporal"] })` and `vi.setSystemTime(base)` before the code under test first reads the clock, then move by whole seconds ("a rotation late in the window" in `osn/api/tests/services/recovery-session.test.ts`). Fake only `Date` and `Temporal`: faking every timer stalls Effect's scheduler. To move the clock without fake timers, as a spy on `Date.now` did, call `vi.setSystemTime` alone; it moves `Date` and `Temporal` together and `vi.useRealTimers` restores both ([[dates-and-times#Fake timers]]).
 
 - **Fake only the timers the code waits on.** Effect's sleeps wait on `setTimeout`, so to skip a retry pause fake `setTimeout` and `clearTimeout` and leave `setImmediate` real: Effect's scheduler yields on it, and faking it stops every fiber (`fakeSleeps` in `osn/client/tests/helpers/fake-sleeps.ts`). `TestClock` cannot reach such a sleep when the code starts its own `Effect.runPromise`, which runs on its own default clock. A list that fakes `setInterval` fakes `clearInterval` with it: testing-library's `waitFor` polls on `setInterval`, a real `clearInterval` cannot clear a fake interval, and the poll outlives the wait.
 
 - **Move a `TestClock` only once the sleep has started.** `TestClock.adjust` wakes only the sleeps already waiting. A sleep that starts after a promise settles has not started when the test adjusts at once, and then never wakes. Wait, by macrotask turns rather than by time, until the fiber has started the sleep, then adjust (`onTestClock` in `shared/realtime/tests/server/publish.test.ts`).
 
-- **Every Solid Vitest config names `shared/test-config/no-jest-dom.ts` in `setupFiles`.** `@solidjs/vite-plugin` prepends `@testing-library/jest-dom/vitest` to `setupFiles` whenever it can resolve `@testing-library/jest-dom` from the package, and only three things stop it: one of your own `setupFiles` paths matching the regex `/jest-dom/` (`getJestDomExport` in the plugin's `dist/esm/index.mjs`), a browser-mode project, whose assertions carry the matchers already, or a project whose `environment` is `node`, which it compiles for the server. That file is a marker whose whole job is to match the regex. It exports nothing and must stay that way; a package that wants real shared setup adds a second entry of its own. All 20 configs that import the plugin carry it, and `bun run check:jest-dom-markers` (the `Scripts` CI job) fails the build if one loses it. The guard is per **file**, not per project: a DOM project that leaves `setupFiles` out of a config that names the marker elsewhere still takes the injection.
+- **Every Solid Vitest config names `shared/test-config/no-jest-dom.ts` in `setupFiles`.** `@solidjs/vite-plugin` prepends `@testing-library/jest-dom/vitest` to `setupFiles` whenever it can resolve `@testing-library/jest-dom` from the package, and only three things stop it: one of your own `setupFiles` paths matching the regex `/jest-dom/` (`getJestDomExport` in the plugin's `dist/esm/index.mjs`), a browser-mode project, whose assertions carry the matchers already, or a project whose `environment` is `node`, which it compiles for the server. That file is a marker whose whole job is to match the regex. It exports nothing and must stay that way; a package that wants real shared setup adds a second entry of its own. All 19 configs that import the plugin carry it, and `bun run check:jest-dom-markers` (the `Scripts` CI job) fails the build if one loses it. The guard is per **file**, not per project: a DOM project that leaves `setupFiles` out of a config that names the marker elsewhere still takes the injection.
 
-- **A Vitest config that names `exclude` spreads `configDefaults.exclude` into it.** Naming `exclude` replaces Vitest's default list rather than adding to it (`shared/coordination/vitest.config.ts`). A Solid package's config also keeps `@solidjs/vite-plugin` on its DOM projects: there the plugin compiles Solid for the browser and inlines `solid-js` and `@solidjs/web`, so their browser builds load, where effects run; the server build never runs them again (`shared/realtime/vitest.config.ts`, [[#Test environments]]).
+- **A Vitest config that names `exclude` spreads `configDefaults.exclude` into it.** Naming `exclude` replaces Vitest's default list rather than adding to it (`osn/api/vitest.config.ts`). A Solid package's config also keeps `@solidjs/vite-plugin` on its DOM projects: there the plugin compiles Solid for the browser and inlines `solid-js` and `@solidjs/web`, so their browser builds load, where effects run; the server build never runs them again (`shared/realtime/vitest.config.ts`, [[#Test environments]]).
 
 - **When tests need a wider type surface than the shipped source, give them `tests/tsconfig.json`.** It extends `../tsconfig.json`, widens what the tests need (`bun-types`, a later `lib`), and the package's `typecheck` script runs it, with `bun check`, after the main config. The package's own `tsconfig.json` then covers only shipped source, so the compiler rejects what the runtime lacks. Name it `tests/tsconfig.json`, not `tsconfig.test.json` beside the main one: the editor looks for a file named `tsconfig.json` in the nearest ancestor directory, so a sibling config leaves test files on the repo-root `tsconfig.json`, which has no JSX or DOM settings. `cire/api`, `cire/invites`, `cire/dietary`, `cire/theme`, `shared/color`, `shared/db-utils`, `shared/design-tokens` and `shared/ui` use it — [[cire-development#Type-check configs]].
 
@@ -491,7 +560,7 @@ describe("events routes", () => {
 
 ## Solid component tests
 
-Every Solid package renders its components in tests with `@tools/solid-testing`
+Every Solid package that tests a component renders it with `@tools/solid-testing`
 ([`tools/solid-testing/src/index.ts`](../../tools/solid-testing/src/index.ts)),
 the repository's own helper over `@testing-library/dom`, declared as a
 `workspace:*` dev dependency. It is written for Solid 2, which applies a write
@@ -515,13 +584,6 @@ import the main one. The routed page tests in `@musubi/social` and
   `fireEvent` needs no call; one dispatched by hand (`el.dispatchEvent`) does.
   A `waitFor` gets there too, a poll later, but a `flush()` says what the test
   waits for.
-- **A happy-dom project that renders Kobalte inlines `@solid-primitives`.**
-  The plugin runs through Vite only the Solid packages it finds in the test
-  package's own dependencies, so Node loads Kobalte's `@solid-primitives/*`
-  against `@solidjs/web`'s server build, where `isServer` holds: no Escape,
-  focus trap, scroll lock or hiding of the page outside. Each such project
-  sets `server: { deps: { inline: [/[\\/]node_modules[\\/]@solid-primitives[\\/]/] } }`
-  (`shared/ui/vitest.config.ts`).
 - **happy-dom misreads an unquoted attribute.** The compiler leaves the
   quotes off a template attribute where HTML allows it, and happy-dom parses
   `<a href=/>` as `href=""`. A package whose tests read a link's `href`
@@ -570,9 +632,9 @@ Two rules follow:
   newer, break the tie on an id the code already returns, not on the timestamp.
   A test that seeds two rows and expects a particular one to win must make the
   ordering explicit rather than hope the clock separates them.
-- **Pass one `Date`, not two `new Date()` calls.** A tie test that calls
-  `new Date()` twice is hoping both land in the same second. Build the value
-  once and hand it to both seeds.
+- **Read the clock once, not once per seed.** A tie test that reads the clock
+  twice is hoping both reads land in the same second. Build the value once and
+  hand it to both seeds.
 
 And where a comparison could flip — `<` against `<=` — seed the exact-equal
 case. That is the only row on which the two operators disagree.
@@ -654,8 +716,8 @@ in one branch.
 ### An out-of-type fixture that fails the comparison anyway
 
 Feeding garbage to a clamp only tests the clamp if the garbage would otherwise
-be visible. `clampNum` in the invite headers drops a non-number to a default,
-and the panel it feeds renders only when the value is `> 0`:
+be visible. `titleBackdropOf` (`cire/invites/src/components/hero-display.ts`) drops a non-number to a default,
+and the panel it feeds in the invite headers renders only when the value is `> 0`:
 
 ```ts
 // Green with the clamp, and green with the clamp deleted: "abc" > 0 is false,
@@ -697,7 +759,7 @@ shows the form.
 
 ### A route the app never mounted
 
-A test POSTed to `/api/stripe/platform-webhook` on an app that did not mount it, and asserted the response was not 403. An Elysia `onBeforeHandle` hook never runs for a path the router does not match, so an unmatched POST returns 404 with or without the exemption under test. The assertion passed on the 404.
+A test POSTed to a webhook path on an app that did not mount it, and asserted the response was not 403. An Elysia `onBeforeHandle` hook never runs for a path the router does not match, so an unmatched POST returns 404 with or without the exemption under test. The assertion passed on the 404.
 *Instead:* mount a stub route at the real path on a bare origin guard, as `cire/api/tests/lib/origin-guard.test.ts` does, so the hook is reached.
 
 ### Hand-written input where the driver's output should be
@@ -719,6 +781,11 @@ A test passed a literal error string containing an index name to the classifier 
 
 A fake `ResizeObserver` whose `fire()` calls every live observer, whatever each was asked to observe, stays green when the code's `observe(el)` call is deleted: the callback runs either way.
 *Instead:* record the elements `observe()` receives, and fire only the observers watching the element the test resizes.
+
+### `toEqual` skips an `undefined` array item
+
+`expect(entries.map((e) => e.tier)).toEqual(["gold"])` passed with a junk string in `entries`: the junk mapped to `undefined`, and `toEqual`, in bun as in Jest, treats an `undefined` array item as absent. The catalogue test in `cire/api/tests/services/upgrade-shop.test.ts` let a mutant that returned `["Stryker was here"]` survive this way.
+*Instead:* compare a mapped array with `toStrictEqual`, which counts every item.
 
 Each of these was caught the same way: revert the fix and watch the test go red. Two cautions. A revert made by text substitution must be confirmed applied before the result is trusted: `bun fmt` reflows code, so a multi-line pattern captured before formatting can fail to match, and the "mutation" never happens while the test stays green. And restore the fix before committing.
 
@@ -769,19 +836,34 @@ After adding a test, `--incremental` re-tests only the mutants whose code or
 covering tests changed. Use it in the vitest packages only: the command-runner
 packages report no coverage, so Stryker would keep every earlier survivor.
 
-**`@cire/api` needs `--concurrency 3 -- --timeoutMS 60000`.** Each mutant runs
-every `STRYKER_TESTS` file, and nine at once starve each other past Stryker's
-default timeout. A timed-out mutant counts as killed, so such a run reports a
-high score that proves nothing: one seating run reported 368 of 461 mutants
-timed out and 92.6%, and the same run at three with a 60-second timeout had no
-timeouts, 123 survivors and 73.3%. Read the `# timeout` column before the score.
+**A run waits for its turn in [[agent-tooling#The heavy test queue]]**, then
+starts four test runners at a low CPU priority, each mutant with 30 seconds on
+top of its expected time. `@cire/infra` gets 60 seconds, and `@cire/api` three
+runners and 60 seconds: each mutant runs every `STRYKER_TESTS` file, and nine
+at once starve each other past Stryker's default timeout. A timed-out mutant
+counts as killed, so such a run reports a high score that proves nothing: one
+seating run at nine reported 368 of 461 mutants timed out and 92.6%, and the
+same run at three with a 60-second timeout had no timeouts, 123 survivors and
+73.3%. Read the `# timeout` column before the score, and raise `--concurrency`
+only on a machine doing nothing else.
 Leave `tests/routes/tier-gate-pairing.test.ts` out of `STRYKER_TESTS`: it
 parses the source files, which Stryker has instrumented, and fails the dry run.
 
 **`cire/invites/stryker/vitest.config.ts` turns `server.fs.strict` off.** The sandbox is a copy of the repository whose `node_modules` links still point at the original checkout, so a `?raw` import of a workspace file resolves outside the sandbox and Vite refuses it with "Denied ID". The config also drops the browser project, so a mutant that only a browser test kills shows as a survivor.
 
 *Measured 2026-10-26 — `bun run --cwd cire/api test:mutation --changed` on the
-seating plans branch, at the default concurrency and again with the flags above.*
+seating plans branch, at nine runners, then with `--concurrency 3 -- --timeoutMS 60000`.*
+
+**`cire/host/stryker/vitest.config.ts` sets `CIRE_MUTATION_RUN=1` in every
+project it keeps.** Stryker's coverage instrumentation slows the code many times
+over, so a wall-clock budget fails the dry run and the whole run stops. A case
+that times code skips on that variable
+(`it.skipIf(process.env.CIRE_MUTATION_RUN === "1")`) and asserts nothing else;
+what the timed code returns goes in a case of its own, which still runs. The
+seating floor's 100-table layout runs in 13 ms plain and 382 ms instrumented,
+against a 200 ms budget (`tests/lib/seating-floor.test.ts`, G14).
+
+*Measured 2026-12-18 — `bunx --bun vitest run --project unit tests/lib/seating-floor.test.ts -t G14` in `cire/host`, and the dry run of `test:mutation --base feat/cire-seating-floor-view`.*
 
 **A Solid component's markup can fail the dry run.** Stryker wraps each mutated
 expression in a switch, and a conditional, logical or equality mutant inside
@@ -829,12 +911,16 @@ cire/dietary/src/index.ts:224:7
    then edits both. A jsdom test is the answer only where no browser test
    reaches the behaviour: a path the browser tier's Chromium never takes, such
    as a browser without the popover API.
-4. **Or name the E2E step that kills it.** Stryker never runs the E2E suite,
-   so code only a flow reaches reports as a survivor or `NoCoverage`. Apply
-   the mutant by hand, run that flow alone
-   (`bun run test:e2e -- --grep <flow>`), restore the file and check its hash,
-   then name the failing `flow.check` in the pull request beside the survivor.
-   Do not add a jsdom test for a path the flow already proves.
+4. **Or name the E2E step, or the D1-tier test, that kills it.** Stryker runs
+   neither the E2E suite nor `test:d1`, so code only a flow or real D1 reaches
+   reports as a survivor or `NoCoverage`. Apply the mutant by hand, run that
+   flow alone (`bun run test:e2e -- --grep <flow>`) or that D1-tier file,
+   restore the file and check its hash, then name the failing `flow.check` or
+   test in the pull request beside the survivor. Do not add a jsdom test for a
+   path the flow already proves. In `@cire/api`, a statement batch is one such
+   path: on bun:sqlite, `commitBatchResults` awaits each item in turn, so a
+   junk entry in the batch passes the fast tier, and only D1's `batch()`
+   refuses it.
 5. **`NoCoverage` is worse than a survivor.** No test even ran the line.
    In a vitest package, a run that stops with `No tests were executed` is the
    same verdict for a whole file: Stryker runs only the tests that import the
@@ -916,25 +1002,24 @@ What the configs depend on, and what breaks without it:
   fails on whatever the `ref` set up, though the plain suite passes.
   `SeatingView`'s print-sheet portal takes `ref={markPrintSheet}` for this.
 
-## Kobalte overlays and the tests after them
+## Writes queued past a test's end
 
-The Kobalte menus behind `@shared/ui`'s `DropdownMenu` (see
-[[component-library]]) mark everything outside themselves `aria-hidden` while
-open and clear it when they close. Both writes run from a zero-delay
-`setTimeout` that then requests an animation frame. Under happy-dom, and in a
-real browser when a frame falls between the two writes, they can still be
-queued when the test that opened the overlay ends, and land in a later,
-unrelated test. `<body>` then carries `aria-hidden="true"`, and every
-`getByRole` in that test fails with "There are no accessible roles". Whether a
-test fails depends on where it sits in the file, so it shows up when someone
-adds or moves a test, far from the overlay that caused it.
+A component can queue a write on a timer or a frame — an overlay's
+`aria-hidden` or `inert` on the page around it, a history entry — and the test
+that drew it can end before the write runs. It then lands in a later,
+unrelated test: `<body>` carries `aria-hidden="true"` and every `getByRole`
+fails with "There are no accessible roles", or a spy counts a call that test
+never made. Whether a test fails depends on where it sits in the file, so it
+shows up when someone adds or moves a test, far from the code that caused it.
+`@shared/ui`'s `DropdownMenu` writes nothing outside its panel: under its
+default `modal="pointer"` UI SDK neither hides nor locks the page around it.
 
-A suite that opens an overlay lets both writes run before the next test starts. Name the drain for the path it follows, a timer turn and then a frame, and call it from the hook:
+A suite whose components queue such writes lets them run before the next test starts. Name the drain for the path it follows, a timer turn and then a frame, and call it from the hook:
 
 ```ts
-/** Lets Kobalte's zero-delay `aria-hidden` writes, and the frame each one
+/** Lets writes queued on a zero-delay timer, and the frame each one
  *  requests, run before the next test starts. */
-function drainOverlayWrites() {
+function drainQueuedWrites() {
   return new Promise<void>((resolve) => {
     setTimeout(() => requestAnimationFrame(() => resolve()), 0);
   });
@@ -942,26 +1027,25 @@ function drainOverlayWrites() {
 
 afterEach(async () => {
   cleanup();
-  await drainOverlayWrites();
+  await drainQueuedWrites();
 });
 ```
 
-`cire/host/tests/components/OrganiserApp.dom.test.tsx` drains its profile-menu
-tests this way, written inline; lint passes it only because the file calls `vi.useFakeTimers()`, which exempts the whole file ([[house-lint-rules#Landmines]]). `@shared/ui`'s browser tier does it for every file, twice
-over, in the setup file its config names
-([[browser-tests#Putting the page back]]). Prove a fix like this with
+`cire/host/tests/components/OrganiserApp.dom.test.tsx` drains this way,
+written inline; lint passes it only because the file calls `vi.useFakeTimers()`, which exempts the whole file ([[house-lint-rules#Landmines]]). `@shared/ui`'s browser tier needs none: no test
+there leaves an `aria-hidden` or `inert` write on `<html>` or `<body>` for the
+next ([[browser-tests#Putting the page back]]). Prove a fix like this with
 `--sequence.shuffle` under several seeds, not with one green run in file
-order. Without the drain, that
-suite failed in file order and under two of three seeds.
+order. Without the drain, `OrganiserApp.dom.test.tsx` fails under two of three
+seeds.
 
-`landmines-testing/no-fixed-sleep` reports `await new Promise((r) => setTimeout(r, 0))` written inline in a hook or test. The named drain above does not trip it, and it should not: it waits for one turn of the timer queue and one frame, the path the overlay's writes take, and guesses no length of time. Write it that way in a new suite rather than adding an allow-map entry, which the allowlist guard refuses ([[house-lint-rules#The allowlist guard]]). A zero delay is the only delay this form allows: a drain that waits a number of milliseconds is a guess; wait on a signal instead.
+`landmines-testing/no-fixed-sleep` reports `await new Promise((r) => setTimeout(r, 0))` written inline in a hook or test. The named drain above does not trip it, and it should not: it waits for one turn of the timer queue and one frame, the path a queued write takes, and guesses no length of time. Write it that way in a new suite rather than adding an allow-map entry, which the allowlist guard refuses ([[house-lint-rules#The allowlist guard]]). A zero delay is the only delay this form allows: a drain that waits a number of milliseconds is a guess; wait on a signal instead.
 
-*Measured 2026-10-02 — drain removed, in `cire/host`: `bunx --bun vitest run --project unit tests/components/OrganiserApp.dom.test.tsx --sequence.shuffle --sequence.seed=<1|7|42>`; seeds 1 and 7 failed, 42 passed*
+*Measured 2026-12-16 — drain removed, in `cire/host`: `bunx --bun vitest run --project unit-dom tests/components/OrganiserApp.dom.test.tsx --sequence.shuffle --sequence.seed=<1|7|42>`; seeds 1 and 7 failed "writes a chosen RSVP event into the address without a new history entry" (`pushState` called twice), 42 and file order passed*
 
 A closed overlay leaves the page at once under happy-dom, which runs no
-animation. UI SDK finds none on a closing `Dialog`, `Popover` or `Tooltip` and
-lets it go, and `@shared/ui`'s exit hold (`shared/ui/src/ui/exit-hold.ts`)
-lets a closing `DropdownMenu` go, as on the reduced-motion path.
+animation: UI SDK finds none on a closing `Dialog`, `DropdownMenu`, `Popover`
+or `Tooltip` and lets it go, as on the reduced-motion path.
 A test of what happens while an exit runs makes one that never ends:
 `exitThatNeverEnds` in `osn/auth-ui/tests/helpers/motion.ts` gives every
 dialog an animation that starts as it closes and whose `finished` never
@@ -1174,8 +1258,9 @@ which is the one failure a metric test exists to catch.
 > closure. A provider installed after that point is never consulted again for
 > that counter. `bun test` runs every file in one process, so "first use" is
 > process-wide: one earlier file's `.inc()` freezes the NoOp instrument in for
-> every file after it. CI's `Unit tests (@cire/api)` job adds `--parallel`,
-> which spreads the files over one worker process per core; each worker loads
+> every file after it. CI's `Unit tests (@cire/api)` job, and the deploy and
+> release workflows' `Test @cire/api` steps, add `--parallel`, which spreads
+> the files over one worker process per core; each worker loads
 > the preload before its files, so the same holds per worker.
 
 `@cire/api` solves that with a **preload**, not an import — its `test` script is
@@ -1243,14 +1328,15 @@ yet; their metric suites today assert only that a call does not throw.
 
 ## The D1 integration lane
 
-Each API package has a `tests/d1/d1-integration.test.ts` (cire's is `tests/db/d1-integration.test.ts`) that runs against a real workerd-backed D1 via Miniflare. They are the only coverage of the **asynchronous** D1 driver that dev/staging/prod actually use, as opposed to the synchronous `bun:sqlite` every other suite runs on. `shared/realtime` joins this lane too, though its `tests/d1/hub.test.ts` covers `TopicHub` on workerd rather than D1 — the hibernation API it exercises exists only in the runtime, so it needs the same Miniflare tier for the same reason. `shared/coordination` joins for that reason too: `tests/d1/store.test.ts` covers `CoordinationStore`, whose synchronous storage API exists only on workerd. `shared/billing` joins with `tests/d1/storage.test.ts`, the storage contract its vitest suite runs on bun:sqlite, run again on D1 under `bun test` ([[billing]]). And osn/api's lane holds `tests/d1/worker-e2e.test.ts`, osn-api end to end on workerd ([[#osn-api on workerd, end to end]]), and pulse/api's holds `tests/d1/worker-arc-registration.test.ts`, its Worker's ARC key registration on workerd ([[#pulse-api's ARC keys on workerd]]).
+Each API package has a `tests/d1/d1-integration.test.ts` (cire's is `tests/db/d1-integration.test.ts`) that runs against a real workerd-backed D1 via Miniflare. They are the only coverage of the **asynchronous** D1 driver that dev/staging/prod actually use, as opposed to the synchronous `bun:sqlite` every other suite runs on. `shared/realtime` joins this lane too, though its `tests/d1/hub.test.ts` covers `TopicHub` on workerd rather than D1 — the hibernation API it exercises exists only in the runtime, so it needs the same Miniflare tier for the same reason. `shared/coordination` joins for that reason too: `tests/d1/store.test.ts` covers `CoordinationStore`, whose synchronous storage API exists only on workerd. `shared/billing` joins with `tests/d1/storage.test.ts`, the storage contract its unit suite runs on bun:sqlite, run again on D1 under `bun test` ([[billing]]). And osn/api's lane holds `tests/d1/worker-e2e.test.ts`, osn-api end to end on workerd ([[#osn-api on workerd, end to end]]), and pulse/api's holds `tests/d1/worker-arc-registration.test.ts`, its Worker's ARC key registration on workerd ([[#pulse-api's ARC keys on workerd]]).
 
 How the fast tier avoids these files differs by runner, and the difference is worth knowing before you read a CI log:
 
 | Package | Fast-tier runner | Does `bun run test` load the D1/Miniflare file? |
 |---|---|---|
-| `osn/api`, `pulse/api`, `zap/api`, `shared/realtime`, `shared/coordination`, `shared/billing` | vitest | **No** — the configs `exclude: ["tests/d1/**"]`. Vitest cannot load these files at all: they import `bun:test`. |
-| `cire/api` | bare `bun test` | **No.** The `test` script passes `--path-ignore-patterns` for `tests/db/d1-integration.test.ts` and `tests/workerd/**`, which bun applies only to the files it discovers: `test:d1` names each file, so it still runs them, and a mutation run reaches one whenever `STRYKER_TESTS` lists it. A new test under `tests/workerd/` runs nowhere until `test:d1` names it. Other files in the fast tier still boot workerd: see [[#Miniflare in cire's fast tier]]. `tests/db/migrate-wrapper.test.ts`, which runs real wrangler, skips unless `CIRE_D1_TIER=1`, which only `test:d1` sets. |
+| `shared/coordination` | `bun test` | **No.** Its `test` script passes `--path-ignore-patterns='tests/d1/**'`. |
+| `osn/api`, `pulse/api`, `zap/api`, `shared/realtime`, `shared/billing` | vitest | **No** — the configs `exclude: ["tests/d1/**"]`. Vitest cannot load these files at all: they import `bun:test`. |
+| `cire/api` | bare `bun test` | **No.** The `test` script passes `--path-ignore-patterns` for `tests/db/d1-integration.test.ts` and `tests/workerd/**`, which also drops a file named by path. `test:d1` carries no such flag, so it runs them. A new test under `tests/workerd/` runs nowhere until `test:d1` names it. Other files in the fast tier still boot workerd: see [[#Miniflare in cire's fast tier]]. `tests/db/migrate-wrapper.test.ts`, which runs real wrangler, skips unless `CIRE_D1_TIER=1`, which only `test:d1` sets. |
 
 See [[realtime]] for what `hub.test.ts` covers.
 
@@ -1379,9 +1465,8 @@ The route tests for the upgrade checkout and the vendor directory's add use both
 ## Testing an oxlint rule
 
 `tools/oxlint/house` holds the repo's own oxlint rules. Its tests lint fixtures
-instead of calling a function, and its `test` script is `bun test`, not vitest:
-like every package whose `test` script is `bun test`, run them with
-`bun run --cwd tools/oxlint/house test`, not `test:run`.
+instead of calling a function, and its `test` script is `bun test`. It has no
+`test:run`, so run them with `bun run --cwd tools/oxlint/house test`.
 
 `@oxlint/plugins` ships no `RuleTester` — the package is four files and exports
 `definePlugin`, `defineRule` and `eslintCompatPlugin`, nothing else. So a rule
@@ -1452,7 +1537,9 @@ code passes a suite that covers only the pure half.
   loopback port and passes it to a child, as `guest-route-parity.ts` does for
   its Wrangler reference, races every other test's port-0 server for it: the
   child fails to listen, or the run takes another test's answers for its own.
-  Such a file runs its tests one at a time, as
+  The script starts a child that exits with "Address already in use" again on a
+  new port, three times at most (`startOnFreePort`); a port taken by a server
+  that answers is not caught. Such a file runs its tests one at a time, as
   [guest-route-parity.cli.test.ts](../../scripts/tests/guest-route-parity.cli.test.ts)
   does. A test that needs a port nothing answers holds a server that drops each
   connection, rather than closing one and hoping no one else is given it.
@@ -1539,24 +1626,29 @@ therefore no `test:browser` to run.
 
 The merge queue tests a pull request on the commit it would land as, often on a
 busy runner, and drops the pull request when a check fails there. So CI runs
-each test tier once, and when a run of the Scripts tier or of a browser leg
-fails, [`test-with-retry.sh`](../../scripts/test-with-retry.sh) runs the whole
+each test tier once, and when a run of the unit tests, the Scripts tier or a
+browser leg fails, [`test-with-retry.sh`](../../scripts/test-with-retry.sh) runs the whole
 tier once more. It does so on every event: pull request, merge queue and push
 to `main`. The `E2E` job, which runs on pull requests only, does the same
 through [`e2e-with-retry.sh`](../../scripts/e2e-with-retry.sh)
-([[#The end-to-end suite]]).
+([[#The end-to-end suite]]). When both runs fail, the merge desk decides
+whether the job runs again and whether the test counts as a flake
+([[agent-tooling#Red CI]]).
 
 | Step (`.github/workflows/ci.yml`) | Runs | Each run cut at |
 |---|---|---|
+| `Build & Test`, "Test" | `bun run test` for every package but `@cire/api` and `@cire/invites` | 8 minutes |
+| `Unit tests (@cire/api)` and `Unit tests (@cire/invites)`, "Test" | that package's `test` | 5 minutes |
 | `Scripts`, "Test the scripts" | `bun run test:scripts` | 5 minutes |
-| `Browser tests (<leg>)`, "Browser tests" | `turbo run test:browser` with the leg's filters | 10 minutes |
+| `Browser tests (<leg>)`, "Browser tests" | `turbo run test:browser` with the leg's filters | 7 minutes |
 
 - **Only after a failure.** A run that passes never runs again, and no step
   repeats tests that passed (`--rerun-each`, `--repeats`) or shuffles them
   (`--randomize`). The owner decided that a test runs twice only when it failed
-  once, so an always-repeat on pull requests is not used.
-  `deploy-workflows.test.ts` PR3 fails when any workflow step carries one of
-  those flags.
+  once, with one exception: the test files a pull request adds or edits
+  ([[#Changed tests run several times]]). `deploy-workflows.test.ts` PR3 fails
+  when any workflow step carries one of those flags, or when a second step
+  runs the repeat script.
 - **The whole tier, on new processes.** The second run starts every process
   afresh, so a browser test file gets a new page. Under turbo, each package
   that passed replays from turbo's cache, and only a failed package runs again.
@@ -1573,6 +1665,56 @@ through [`e2e-with-retry.sh`](../../scripts/e2e-with-retry.sh)
 - **Both runs failing** fails the step with the last run's status (124 when
   the run was cut at its limit), and the summary lists the last run's failing
   lines.
+
+`deploy.yml` and `production-release.yml` run their unit steps once, with no
+second run.
+
+### Changed tests run several times
+
+The `Repeat changed tests` job in `ci.yml` runs the test files a pull request
+adds or edits several times over, so a test that fails only sometimes stops the
+pull request that brings it. It runs on pull requests only, one runner per tier,
+and starts nothing when no test file changed.
+[`changed-test-files.sh`](../../scripts/changed-test-files.sh) lists the files
+and [`repeat-changed-tests.ts`](../../scripts/repeat-changed-tests.ts) runs
+them, each run in new processes:
+
+| Tier | Runs | How | Each run cut at |
+|---|---|---|---|
+| unit | 10 | once alone, then three copies at a time; `@cire/invites` and `tools/oxlint/house` one at a time | 5 minutes |
+| browser | 10 | one at a time | 7 minutes |
+| E2E flow | 3 | one at a time, a new stack each | 15 minutes |
+
+- **A red run is the branch's to fix**, even when the test was flaky before the
+  branch edited its file. Never rerun the job to get it green. The error names
+  the test, how many runs failed, and whether it failed only beside copies of
+  itself, which points at a shared path, a shared port or a tight time limit.
+- **"The stack did not start"** and **"did not build"** are not flakes of the
+  test. Read the run's output in the log; a runner fault may be rerun once.
+- **A file whose tests never ran is named in a notice**, never counted as a
+  pass: D1 and workerd files, which skip themselves outside `test:d1`, are the
+  usual case. The job reads each run's report for this, not the file's path. A
+  file that ran once and then runs no test fails.
+- **Tests with a command of their own are not repeated**, and no notice names
+  them: `*.test.sh`, `*.e2e.ts`, `*.slow.ts`, `*.tear.ts`, and the E2E flows
+  outside `tools/e2e/tests/flows/`.
+- **A failure in a test of auth, sessions, tokens, single-use challenges or
+  rate limits may be a race in the code.** Treat it as one first: reproduce it
+  locally, file it in the private tracker if the code is at fault, and never
+  loosen the assertion. The rule for the model test above holds here too: what
+  such a race prints stays out of public text.
+- **After ten minutes no new round starts**, and the job says how many ran. A
+  file whose run was cut, and a test that failed all of its first four runs or
+  more, is not run again. At 25 minutes the script ends itself: a file whose
+  first run had not ended fails, and a later round is dropped.
+- **It does not see every flake.** A few files make little load, so a time limit
+  that breaks only beside the whole suite can still pass here. Three runs catch
+  a flow that fails one time in three about 70% of the time.
+
+Run it before a push with `bash scripts/heavy.sh bun scripts/repeat-changed-tests.ts
+--tier unit --base origin/main`, once the tests are committed.
+
+### Budgets for tests that spawn processes
 
 A test that spawns a shell or a process for each case in a loop takes one test
 per case (`test.each`), so each case has its own budget: one test that loops

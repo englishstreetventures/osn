@@ -3,6 +3,7 @@ import { describe, it, expect } from "bun:test";
 import { BOOTSTRAP_WEDDING_ID, events, families, guestEvents, guests, rsvps } from "@cire/db";
 import { events as eventsSeed } from "@cire/db/seed";
 import { serialisePresets, type DietaryPreset } from "@cire/dietary";
+import { Temporal } from "@shared/temporal";
 import { and, eq, inArray } from "drizzle-orm";
 import { Cause, Effect, Exit } from "effect";
 
@@ -15,6 +16,7 @@ import { createDb, seedDb } from "../../src/db/setup";
 import { rsvpExportService, toCsv, sanitiseCsvCell } from "../../src/services/rsvp-export";
 import type { RsvpView } from "../../src/services/rsvp-export";
 import { failingReadOf, loggingBinding, runWithFailingRead } from "../test-helpers/d1-bindings";
+import { instantOf } from "../test-helpers/instant";
 import { allowPlusOne, guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -54,7 +56,7 @@ function rsvp(
       dietary,
       dietaryPresets: serialisePresets(presets),
       consentSource,
-      createdAt: new Date(),
+      createdAt: Temporal.Now.instant(),
     })
     .run();
 }
@@ -720,7 +722,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
         eventId: HINDU,
         status,
         consentSource: "inviter_attested",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
 
@@ -753,7 +755,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
         eventId: HINDU,
         status: "attending",
         consentSource: "inviter_attested",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const replied = hindu(await run(rsvpExportService.buildView(BOOTSTRAP_WEDDING_ID)));
@@ -867,7 +869,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
         eventId: eventsSeed.reception.id,
         status: "declined",
         consentSource: "organiser_attested",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const data = await run(rsvpExportService.build(BOOTSTRAP_WEDDING_ID));
@@ -885,7 +887,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
           eventId: HINDU,
           status: "declined",
           consentSource: "organiser_attested",
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         },
         {
           id: "r_sam_reception",
@@ -893,7 +895,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
           eventId: eventsSeed.reception.id,
           status: "attending",
           consentSource: "inviter_attested",
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         },
       ])
       .run();
@@ -940,7 +942,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
         dietary: "No nuts",
         consentSource: "guest",
         recordedByOsnProfileId: "usr_cohost",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const data = await run(rsvpExportService.build(BOOTSTRAP_WEDDING_ID));
@@ -965,7 +967,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
       status: "attending" as const,
       consentSource,
       recordedByOsnProfileId,
-      createdAt: new Date(),
+      createdAt: instantOf(new Date()),
     });
     db.insert(rsvps)
       .values([
@@ -992,7 +994,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
           status: "declined",
           consentSource: "inviter_attested",
           recordedByOsnProfileId: "usr_cohost",
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         },
         {
           id: "r_sam_reception",
@@ -1001,7 +1003,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
           status: "attending",
           consentSource: "organiser_attested",
           recordedByOsnProfileId: "usr_cohost",
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         },
       ])
       .run();

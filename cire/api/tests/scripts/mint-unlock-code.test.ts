@@ -10,6 +10,7 @@ import { mintUnlockCode, parseMintArgs, unlockCodeToSql } from "../../scripts/mi
 import { DbService } from "../../src/db";
 import { DDL } from "../../src/db/setup";
 import { unlockCodeService } from "../../src/services/unlock-codes";
+import { instantOf } from "../test-helpers/instant";
 
 const NOW = new Date("2026-10-08T09:30:00.000Z");
 const args = (line: string) => line.split(" ").filter(Boolean);
@@ -69,7 +70,7 @@ describe("mintUnlockCode", () => {
     const req = parseMintArgs(args("--tier gold --by ops"), NOW);
     const a = mintUnlockCode(req, NOW);
     const b = mintUnlockCode(req, NOW);
-    expect(a.code).toMatch(/^[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}$/);
+    expect(a.code).toMatch(/^[0-9a-f]{4}(-[0-9a-f]{4}){7}$/);
     expect(a.code).not.toBe(b.code);
     expect(a.id).toMatch(/^ulc_[0-9a-f-]{36}$/);
     expect(a.codeHash).toBe(hashRecoveryCode(a.code));
@@ -125,7 +126,7 @@ describe("unlockCodeToSql", () => {
           weddingId: "wed_a",
           osnProfileId: "usr_owner",
           unlockCode: minted.code.toUpperCase(),
-          now: NOW,
+          now: instantOf(NOW),
         })
         .pipe(Effect.provideService(DbService, db)),
     );
@@ -147,7 +148,7 @@ describe("the command", () => {
     expect(result.exitCode).toBe(0);
     const [codeLine, sqlLine] = result.stdout.toString().trim().split("\n");
     const code = /^code: (\S+)$/.exec(codeLine ?? "")?.[1];
-    expect(code).toMatch(/^[0-9a-f]{4}(-[0-9a-f]{4}){3}$/);
+    expect(code).toMatch(/^[0-9a-f]{4}(-[0-9a-f]{4}){7}$/);
     expect(sqlLine).toStartWith("sql: INSERT INTO unlock_codes");
     expect(sqlLine).toContain(hashRecoveryCode(code!));
   });

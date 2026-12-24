@@ -12,7 +12,7 @@ related:
   - "[[passkey-primary]]"
   - "[[sessions]]"
   - "[[musubi-identity-migration]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-22
 ---
 
 # Authorize UI — the OIDC consent screen
@@ -358,6 +358,8 @@ link: no "Go to Musubi" and no Terms and Privacy foot.
   profiles. `<SignIn>` needs the provider, so the provider moved into
   `AuthorizeSignIn`, a `lazy()` island that loads only when a ceremony is
   actually required. The signed-in path — the common one — touches neither.
+  Its registration half is a further chunk (`SignUp.tsx`), which the page
+  fetches at once when it opens on registration.
 - A logo URL from the client record is untrusted input: it is rendered as
   an `<img src>` through `safeAvatarUrl` with `referrerpolicy="no-referrer"`
   and nowhere else.

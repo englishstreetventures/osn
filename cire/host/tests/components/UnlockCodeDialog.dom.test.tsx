@@ -29,6 +29,8 @@ function open(onRedeemed = vi.fn()) {
 
 const useButton = () => screen.getByRole("button", { name: "Use code" });
 
+const SAMPLE_CODE = "3f9a-0c1b-77de-a001-4e2c-8b1d-9a0f-55e1";
+
 describe("UnlockCodeDialog", () => {
   afterEach(() => {
     cleanup();
@@ -40,8 +42,20 @@ describe("UnlockCodeDialog", () => {
     expect(useButton()).toBeDisabled();
     fireEvent.input(input, { target: { value: "   " } });
     expect(useButton()).toBeDisabled();
-    fireEvent.input(input, { target: { value: "3f9a-0c1e-b7d2-48aa" } });
+    fireEvent.input(input, { target: { value: SAMPLE_CODE } });
     expect(useButton()).toBeEnabled();
+  });
+
+  it("submits a full 128-bit unlock code without truncation and invokes onRedeemed", async () => {
+    authFetchMock.mockResolvedValueOnce(json({ tier: "gold" }, 200));
+    const { input, onRedeemed } = open();
+    fireEvent.input(input, { target: { value: SAMPLE_CODE } });
+    fireEvent.click(useButton());
+
+    await waitFor(() => expect(onRedeemed).toHaveBeenCalledWith("gold"));
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = authFetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({ unlockCode: SAMPLE_CODE });
   });
 
   it("shows a refusal beside the field, stays open, and clears it on the next keystroke", async () => {

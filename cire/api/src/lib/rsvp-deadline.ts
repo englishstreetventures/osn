@@ -1,22 +1,24 @@
+import { Temporal } from "@shared/temporal";
+
+import { isCalendarDay } from "./calendar-day";
+
 /** Zone assumed when a wedding carries a deadline date but no zone. */
 export const DEFAULT_RSVP_DEADLINE_TIMEZONE = "UTC";
-
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Canonical form of an IANA zone identifier, or `null` if this runtime's ICU
  * data can't resolve it. `Intl` accepts more than the settings schema means by
  * "IANA identifier" — `"+05:30"`, `"utc"` and `"AUSTRALIA/sydney"` all construct
- * — so a bare try/catch would let three problems through:
+ * — so a bare try/catch would let two problems through:
  *  - a FIXED-OFFSET zone never applies DST, so a deadline stored as `"+05:30"`
  *    silently drifts an hour against the organiser's real zone across a
  *    transition;
- *  - the same zone could be stored under many spellings, so equal deadlines
- *    wouldn't compare equal;
- *  - and only canonical values ever reaching the hot path is what keeps
- *    `offsetFormatter`'s cache bounded (see below).
+ *  - and the same zone could be stored under many spellings, so equal deadlines
+ *    wouldn't compare equal.
  * Resolving through `resolvedOptions()` collapses the aliases and casing;
- * rejecting a leading `+`/`-` drops the offset forms.
+ * rejecting a leading `+`/`-` drops the offset forms. The name must resolve in
+ * `Temporal` too, which does every sum on it: workerd's `Intl` knows a few,
+ * `Factory` among them, that its `Temporal` throws on.
  *
  * Deliberately NOT cached: it takes organiser-supplied strings at the settings
  * boundary, and caching by INPUT would let case variants of one real zone grow
@@ -27,7 +29,9 @@ export function canonicalTimeZone(timezone: string): string | null {
     const resolved = new Intl.DateTimeFormat("en-US", {
       timeZone: timezone,
     }).resolvedOptions().timeZone;
-    return /^[+-]/.test(resolved) ? null : resolved;
+    if (/^[+-]/.test(resolved)) return null;
+    Temporal.Instant.fromEpochMilliseconds(0).toZonedDateTimeISO(resolved);
+    return resolved;
   } catch {
     return null;
   }
@@ -38,80 +42,32 @@ export function isValidTimeZone(timezone: string): boolean {
   return canonicalTimeZone(timezone) !== null;
 }
 
-const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
-
-function offsetFormatter(timezone: string): Intl.DateTimeFormat | null {
-  const cached = offsetFormatters.get(timezone);
-  if (cached) return cached;
+function effectiveZone(timezone: string | null | undefined): string {
+  if (!timezone) return DEFAULT_RSVP_DEADLINE_TIMEZONE;
   try {
-    const formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: timezone,
-      hour12: false,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
-    offsetFormatters.set(timezone, formatter);
-    return formatter;
+    Temporal.Instant.fromEpochMilliseconds(0).toZonedDateTimeISO(timezone);
+    return timezone;
   } catch {
-    return null;
+    return DEFAULT_RSVP_DEADLINE_TIMEZONE;
   }
 }
 
-function zoneOffsetMs(instant: number, formatter: Intl.DateTimeFormat): number {
-  const parts = formatter.formatToParts(new Date(instant));
-
-  const field = (type: Intl.DateTimeFormatPartTypes): number => {
-    const part = parts.find((p) => p.type === type);
-    return part ? Number(part.value) : 0;
-  };
-
-  const hour = field("hour") % 24;
-  const milliseconds = ((instant % 1000) + 1000) % 1000;
-  const wallClock = Date.UTC(
-    field("year"),
-    field("month") - 1,
-    field("day"),
-    hour,
-    field("minute"),
-    field("second"),
-    milliseconds,
-  );
-  return wallClock - instant;
-}
-
 /**
- * Epoch ms of `YYYY-MM-DDT23:59:59.999` **in `timezone`**.
- *
- * Two passes: the first offset is read at the UTC-interpreted instant, which is
- * up to a day away from the real one and so can sample the wrong side of a DST
- * transition; re-reading the offset at the corrected instant settles it. (A
- * third pass can never differ — the correction after pass two is under an hour
- * and end-of-day is never within an hour of a transition that matters here.)
- *
- * On the two ambiguous local times DST creates, this lands on the later/earlier
- * side by however the runtime resolves the sampled offset — a sub-hour wobble
- * on the last millisecond of a day, which no RSVP deadline cares about.
+ * The last millisecond of the calendar day `date` in `timezone`, a zone the
+ * runtime knows: the start of the next day less one. That holds on the nights
+ * the clocks change at midnight too, when the day's last hour comes twice or
+ * the next day starts at one.
  */
-export function rsvpDeadlineEndsAt(date: string, timezone: string): number {
-  const formatter = offsetFormatter(timezone) ?? offsetFormatter(DEFAULT_RSVP_DEADLINE_TIMEZONE)!;
-  const asUtc = Date.parse(`${date}T23:59:59.999Z`);
-  const firstPass = asUtc - zoneOffsetMs(asUtc, formatter);
-  return asUtc - zoneOffsetMs(firstPass, formatter);
+export function rsvpDeadlineEndsAt(date: string, timezone: string): Temporal.Instant {
+  return Temporal.PlainDate.from(date)
+    .add({ days: 1 })
+    .toZonedDateTime(timezone)
+    .toInstant()
+    .subtract({ milliseconds: 1 });
 }
 
-function isCalendarDate(date: string): boolean {
-  if (!ISO_DATE.test(date)) return false;
-  const parsed = Date.parse(`${date}T00:00:00Z`);
-  return !Number.isNaN(parsed) && new Date(parsed).toISOString().slice(0, 10) === date;
-}
-
-function effectiveZone(timezone: string | null | undefined): string {
-  return timezone && offsetFormatter(timezone) !== null ? timezone : DEFAULT_RSVP_DEADLINE_TIMEZONE;
-}
+const isPast = (endsAt: Temporal.Instant, now: Temporal.Instant): boolean =>
+  now.epochMilliseconds > endsAt.epochMilliseconds;
 
 /** A wedding's deadline, resolved to one instant and one open/closed answer. */
 interface ResolvedRsvpDeadline {
@@ -139,9 +95,9 @@ interface ResolvedRsvpDeadline {
 export function resolveRsvpDeadline(
   date: string | null | undefined,
   timezone: string | null | undefined,
-  now: Date,
+  now: Temporal.Instant,
 ): ResolvedRsvpDeadline | null {
-  if (!date || !isCalendarDate(date)) return null;
+  if (!date || !isCalendarDay(date)) return null;
 
   const zone = effectiveZone(timezone);
   const endsAt = rsvpDeadlineEndsAt(date, zone);
@@ -149,8 +105,8 @@ export function resolveRsvpDeadline(
   return {
     date,
     timezone: zone,
-    closesAt: new Date(endsAt).toISOString(),
-    closed: now.getTime() > endsAt,
+    closesAt: endsAt.toString(),
+    closed: isPast(endsAt, now),
   };
 }
 
@@ -158,16 +114,15 @@ export function resolveRsvpDeadline(
  * The write gates' predicate: are RSVPs closed right now?
  *
  * Computes the instant directly instead of going through
- * `resolveRsvpDeadline`, whose `closesAt` string this caller never reads — a
- * `Date` allocation and an ISO serialisation per RSVP submit, for nothing.
- * Both still route through the same `rsvpDeadlineEndsAt`, so the
+ * `resolveRsvpDeadline`, whose `closesAt` string this caller never reads. Both
+ * still route through the same `rsvpDeadlineEndsAt`, so the
  * server's 403 and the claim payload's `closesAt` cannot drift apart.
  */
 export function isRsvpClosed(
   date: string | null | undefined,
   timezone: string | null | undefined,
-  now: Date,
+  now: Temporal.Instant,
 ): boolean {
-  if (!date || !isCalendarDate(date)) return false;
-  return now.getTime() > rsvpDeadlineEndsAt(date, effectiveZone(timezone));
+  if (!date || !isCalendarDay(date)) return false;
+  return isPast(rsvpDeadlineEndsAt(date, effectiveZone(timezone)), now);
 }

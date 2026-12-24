@@ -1,5 +1,86 @@
 # @osn/crypto
 
+## 0.20.5
+
+### Patch Changes
+
+- Updated dependencies [c2b3ae5]
+  - @shared/observability@0.30.7
+
+## 0.20.4
+
+### Patch Changes
+
+- @osn/db@0.35.2
+
+## 0.20.3
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @osn/db@0.35.1
+  - @shared/observability@0.30.6
+
+## 0.20.2
+
+### Patch Changes
+
+- Updated dependencies [2c307d0]
+  - @osn/db@0.35.0
+  - @shared/observability@0.30.5
+
+## 0.20.1
+
+### Patch Changes
+
+- Updated dependencies [44e82bf]
+  - @shared/temporal@0.3.0
+  - @shared/observability@0.30.4
+  - @osn/db@0.34.8
+
+## 0.20.0
+
+### Minor Changes
+
+- d5258a4: Add post-quantum algorithm agility (RFC 9964 `AKP` / `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`) across `@shared/crypto`, `@shared/osn-auth-client`, `@osn/api`, and `@zap/api` while keeping the default verifier allowlist at `["ES256"]`; retire the unpaginated full-list fallback on `GET /.well-known/arc-jwks.json` (requiring `?kid=`); raise `EMAIL_VERIFICATION_TOKEN_MAX` to 20480 with `AKP` support; and make WebAuthn `supportedAlgorithmIDs` configurable via `OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS`.
+
+## 0.19.2
+
+### Patch Changes
+
+- c231d41: Use 128-bit recovery codes with peppered HMAC storage, 256-bit OSN session tokens, strict `__Host-` HTTPS cookies across Cire and Pulse, and prior-session revocation on OIDC callback.
+- Updated dependencies [c231d41]
+  - @osn/db@0.34.7
+  - @shared/observability@0.30.4
+
+## 0.19.1
+
+### Patch Changes
+
+- Updated dependencies [805e158]
+  - @osn/db@0.34.6
+
+## 0.19.0
+
+### Minor Changes
+
+- 76d47c6: Move 12 shared packages off `Date` to `@shared/temporal`: email, coordination, crypto, osn-auth-client, rp-auth, rate-limit, db-utils, realtime, feature-flags, and the tests of observability, infra and ui. Every clock read takes the integer `Date.now()` gave, so stored and sent values keep their bytes: server code through `Temporal.Now.instant().epochMilliseconds`, read once per call on the rate limiter, the ARC token cache, the JWKS cache and Resend's send metrics. `@shared/temporal` gains `@shared/temporal/now`, whose `epochMilliseconds()` reads the runtime's own `Temporal.Now` or else `Date.now()` and imports no polyfill; rp-auth and realtime's browser client read the clock through it, so cire/host, cire/vendor, cire/invites and pulse/web ship no temporal-polyfill and grow by at most 189 B gzip. `verifyTotpCode` takes `at?: Temporal.Instant`. `verifyArcToken` takes a required `expectedIssuer`, always pins `iss` to it, and refuses an empty one. `DeletionRecordBucket.head` and `readSweepStop` answer `uploaded: Pick<Date, "getTime">`, which R2's `Date` still fits; osn-api's and cire-api's replay services take the same type. Tests that fake `Date` fake `Temporal` too, and `house/fake-temporal-with-date` holds everywhere. The E2E suite clock shifts Bun's `Temporal.Now` beside `Date`, and its launcher checks `instant`, `zonedDateTimeISO` and `plainDateTimeISO`.
+
+### Patch Changes
+
+- Updated dependencies [76d47c6]
+  - @shared/temporal@0.2.0
+  - @shared/observability@0.30.3
+  - @osn/db@0.34.5
+
+## 0.18.12
+
+### Patch Changes
+
+- Updated dependencies [48ff5a6]
+  - @osn/db@0.34.4
+  - @shared/observability@0.30.2
+
 ## 0.18.11
 
 ### Patch Changes

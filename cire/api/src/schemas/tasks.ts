@@ -80,9 +80,14 @@ export const ReorderTasksBody = Schema.Struct({
 });
 export type ReorderTasksBody = Schema.Schema.Type<typeof ReorderTasksBody>;
 
+const TemplateItemKeys = Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(64))).check(
+  Schema.isMaxLength(100),
+);
+
+/** `items` get their due date and `undated` get none. A key in both is added
+ *  once, undated. */
 export const ApplyTemplateBody = Schema.Struct({
-  items: Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(64))).check(
-    Schema.isMaxLength(100),
-  ),
+  items: TemplateItemKeys,
+  undated: Schema.optional(TemplateItemKeys),
 });
 export type ApplyTemplateBody = Schema.Schema.Type<typeof ApplyTemplateBody>;

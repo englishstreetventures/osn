@@ -1,12 +1,13 @@
 import { Effect } from "effect";
 
+import { after } from "../clock";
 import { MAX_EVENT_BYTES, readBoundedText } from "../http/webhook-body";
 import { metricTransition, metricWebhook, type WebhookOutcome } from "../metrics";
 import { productIdFor } from "../plans";
 import type { PaidPeriod, ProviderEvent, ProviderSubscription } from "../provider/port";
 import type { EventOutcome } from "../storage/port";
 import { applyAccess } from "./access";
-import { after, type BillingContext } from "./context";
+import type { BillingContext } from "./context";
 import {
   handlePurchaseEvent,
   isPurchaseEvent,
@@ -41,21 +42,18 @@ const syncSubscription = (
     const fetchStartedAt = ctx.now();
     const sub = yield* ctx.provider.retrieveSubscription(subscriptionId);
     if (sub === null) return "ignored" satisfies EventOutcome;
-    const [customer, existing] = yield* Effect.all(
-      [ctx.storage.findCustomerByProviderId(sub.customerId), ctx.storage.findSubscription(sub.id)],
-      { concurrency: 2 },
-    );
+    const customer = yield* ctx.storage.findCustomerByProviderId(sub.customerId);
     if (customer === null) return "ignored" satisfies EventOutcome;
     const planId = planIdFor(ctx, sub);
     if (planId === null) {
-      if (existing === null) {
+      if ((yield* ctx.storage.findSubscription(sub.id)) === null) {
         yield* Effect.logWarning("billing: subscription price maps to no plan; not stored");
         return "ignored" satisfies EventOutcome;
       }
       yield* Effect.logWarning("billing: subscription price maps to no plan; it grants nothing");
     }
     const now = ctx.now();
-    yield* ctx.storage.upsertSubscription(
+    const change = yield* ctx.storage.changeSubscription(
       {
         providerSubscriptionId: sub.id,
         customerRef: customer.customerRef,
@@ -72,10 +70,7 @@ const syncSubscription = (
       },
       now,
     );
-    if (existing === null || existing.fetchStartedAt.getTime() <= fetchStartedAt.getTime()) {
-      if ((existing?.status ?? null) !== sub.status)
-        metricTransition(existing?.status ?? null, sub.status);
-    }
+    if (change !== null) metricTransition(change.from, change.to);
     if (sub.trialEnd !== null && customer.trialUsedAt === null)
       yield* ctx.storage.markTrialUsed(customer.id, now);
     if (paidPeriod !== null) {
@@ -153,7 +148,7 @@ export const handleWebhook = (
   Effect.suspend(() => {
     let eventType = "";
     return Effect.gen(function* () {
-      const receivedAt = ctx.now().getTime();
+      const receivedAt = ctx.now().epochMilliseconds;
       const declared = Number.parseInt(request.headers.get("content-length") ?? "", 10);
       if (Number.isFinite(declared) && declared > MAX_EVENT_BYTES) return result(400, "too_large");
       const payload = yield* Effect.promise(() => readBoundedText(request, MAX_EVENT_BYTES));

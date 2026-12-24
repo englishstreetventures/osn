@@ -14,7 +14,7 @@ related:
   - "[[review-findings]]"
   - "[[testing-patterns]]"
   - "[[cire-development]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-24
 ---
 
 # State transitions
@@ -88,13 +88,14 @@ That line, in `shared/billing/src/storage/sqlite.ts`, keeps the first time a sub
 
 ### First-time values with `COALESCE`, bound in the column's unit
 
-`COALESCE(col, now)` keeps a value once set; `CASE WHEN <state> THEN col ELSE now END` keeps it while a state holds. **Inside raw `sql` the value bypasses the column's Drizzle mapping**, so bind the number the column stores, not a `Date`:
+`COALESCE(col, now)` keeps a value once set; `CASE WHEN <state> THEN col ELSE now END` keeps it while a state holds. **Inside raw `sql` the value bypasses the column's Drizzle mapping**, so bind the number the column stores, not a `Date` or an `Instant`:
 
-- `integer(…, { mode: "timestamp" })` stores seconds: bind `Math.floor(Date.now() / 1_000)`.
-- `integer(…, { mode: "timestamp_ms" })` stores milliseconds: bind `Date.now()` or `getTime()`, as `shared/billing/src/storage/sqlite.ts` does.
+- `integer(…, { mode: "timestamp" })` stores seconds: bind whole seconds, `toEpochSeconds(now())` in `osn/api` ([[dates-and-times#In the identity API]]).
+- `@cire/db`'s `instant` column stores seconds too: bind `toEpochSeconds(at)` from `@cire/db/instant` ([[dates-and-times#In Cire's API]]).
+- Billing's instant column stores milliseconds, as `integer(…, { mode: "timestamp_ms" })` does: bind an `Instant`'s `.epochMilliseconds`, as `shared/billing/src/storage/sqlite.ts` does ([[dates-and-times#In shared billing]]).
 - A plain `integer` column stores whatever its comment says; read it.
 
-`bun:sqlite` refuses a `Date` there (`Binding expected string, TypedArray, boolean, number, bigint or null`), and milliseconds bound into a seconds column read back as a date some 50,000 years away. A plain `.set({ completedAt: new Date() })` is mapped, and needs none of this.
+`bun:sqlite` refuses a `Date` there (`Binding expected string, TypedArray, boolean, number, bigint or null`), and milliseconds bound into a seconds column read back as a date some 50,000 years away. A plain `.set({ completedAt })` goes through the column and needs none of this: hand it what the column holds, a `Date` for `mode: "timestamp"` and an `Instant` for an instant column.
 
 ### Several statements: one batch, or guarded steps
 
@@ -139,7 +140,7 @@ BEGIN
 END;
 ```
 
-`cire/db/migrations/20261215092243_rsvp_value_sets.sql` holds `rsvps.status` and `rsvps.consent_source` this way. `NULL NOT IN (…)` is not true, so a NULL passes the trigger and meets the column's own `NOT NULL`. Rows already stored are not checked. Where one might hold a value outside the set, the update trigger's `WHEN` adds ``AND NEW.`status` IS NOT OLD.`status` ``, as that migration does, so an update that leaves the value as it is still passes. In cire the test DDL in `cire/api/src/db/setup.ts` gets the same triggers ([[cire-development]], three DDL surfaces).
+`cire/db/migrations-archive/long-lived/20261215092243_rsvp_value_sets.sql` holds `rsvps.status` and `rsvps.consent_source` this way. `NULL NOT IN (…)` is not true, so a NULL passes the trigger and meets the column's own `NOT NULL`. Rows already stored are not checked. Where one might hold a value outside the set, the update trigger's `WHEN` adds ``AND NEW.`status` IS NOT OLD.`status` ``, as that migration does, so an update that leaves the value as it is still passes. In cire the test DDL in `cire/api/src/db/setup.ts` gets the same triggers ([[cire-development]], three DDL surfaces).
 
 ### Refusal order
 

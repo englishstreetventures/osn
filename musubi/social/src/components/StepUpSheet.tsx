@@ -1,5 +1,6 @@
 import { StepUpDialog, type StepUpCause } from "@osn/auth-ui/StepUpDialog";
 import type { StepUpPurpose, StepUpToken } from "@osn/client";
+import { useAuth } from "@osn/client/solid";
 
 import { stepUpClient, totpClient } from "../lib/authClients";
 import { runPasskeyCeremony } from "../lib/webauthn-ceremony";
@@ -18,9 +19,11 @@ export type StepUpSheetProps = {
  * ceremony's code is fetched by those who use it.
  */
 export default function StepUpSheet(props: StepUpSheetProps) {
+  const { activeProfileId } = useAuth();
   return (
     <StepUpDialog
       {...props}
+      profileId={activeProfileId() ?? undefined}
       client={stepUpClient}
       totpClient={totpClient}
       runPasskeyCeremony={runPasskeyCeremony}

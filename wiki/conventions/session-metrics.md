@@ -14,7 +14,7 @@ related:
   - "[[shared/observability/metrics]]"
   - "[[conventions/review-findings]]"
   - "[[conventions/stacked-prs]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-22
 ---
 
 # Session Metrics
@@ -374,9 +374,9 @@ Six things about it worth keeping:
   machine's 363 subagent files, 8.3% of subagent spend, and every one of those
   parents is a sibling `subagents/*.jsonl` rather than the session file.
 - **A child with no marker inherits its parent's branch.** Depth-2 prompts are
-  written by `stress-plan`, `prep-pr` and
-  `superpowers:subagent-driven-development` — the last a plugin this repository
-  cannot edit — so requiring a marker everywhere would lose their spend.
+  written by `stress-plan`, `prep-pr` and the agent running a large phase, and
+  any of them can leave the marker out, so requiring one everywhere would lose
+  that spend.
 - **Nothing enforces the marker.** It is a line a skill instructs an agent to
   write, so `card` counts the subagent files that resolve to nothing under a
   `main`/`HEAD` session and warns. A forgotten marker shows up on the next card

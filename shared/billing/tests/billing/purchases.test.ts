@@ -1,9 +1,10 @@
 import { inspect } from "node:util";
 
+import { Temporal } from "@shared/temporal";
 import { Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { BILLING_METRICS, DEFAULT_TUNING, type PurchaseStorage } from "../../src";
+import { BILLING_METRICS, DEFAULT_TUNING, type AnyProduct, type PurchaseStorage } from "../../src";
 import {
   APP_ORIGIN,
   badge,
@@ -253,6 +254,14 @@ describe("purchase refusals", () => {
 });
 
 describe("purchase", () => {
+  it("stores the whole second it sent Stripe as the page's end", async () => {
+    const h = await sellingHarness();
+    h.advance(789);
+    await run(h.cire.purchase(buy()));
+    const row = (await find(h))!;
+    expect(String(row.expiresAt.epochMilliseconds / 1000)).toBe(creates(h)[0]!.form.expires_at);
+  });
+
   it("opens a card-only payment page with exactly the purchase's parameters and key", async () => {
     const h = await sellingHarness();
     const counted = await counterDelta(BILLING_METRICS.purchaseStarted, { outcome: "created" });
@@ -284,14 +293,15 @@ describe("purchase", () => {
       submit_type: "pay",
     });
     expect(started).toEqual({
+      sessionId: row.providerSessionId,
       url: `https://checkout.stripe.test/${row.providerSessionId}`,
       reused: false,
-      expiresAt: new Date(expiresAt * 1000),
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(expiresAt * 1000),
     });
     expect([row.status, row.expiresAt, row.nextCheckAt, row.priceId, row.automaticTax]).toEqual([
       "open",
-      new Date(expiresAt * 1000),
-      new Date(expiresAt * 1000),
+      Temporal.Instant.fromEpochMilliseconds(expiresAt * 1000),
+      Temporal.Instant.fromEpochMilliseconds(expiresAt * 1000),
       "price_gold",
       true,
     ]);
@@ -546,12 +556,27 @@ describe("purchase", () => {
     expect(creates(h)).toHaveLength(0);
   });
 
+  it("opens a page for a purchase with none and exactly 31 minutes left, and closes it a millisecond later", async () => {
+    for (const [late, outcome] of [
+      [0, "Success"],
+      [1, "ReferenceUsed"],
+    ] as const) {
+      const h = await sellingHarness();
+      failFirstCreate(h);
+      await flip(h.cire.purchase(buy()));
+      const row = (await find(h))!;
+      h.setNow(row.expiresAt.add({ milliseconds: late - 31 * 60_000 }));
+      const result = await run(Effect.result(h.cire.purchase(buy())));
+      expect(result._tag === "Success" ? result._tag : result.failure._tag).toBe(outcome);
+    }
+  });
+
   it("closes a purchase with no page and under 31 minutes left, with no call", async () => {
     const h = await sellingHarness();
     failFirstCreate(h);
     await flip(h.cire.purchase(buy()));
     const row = (await find(h))!;
-    h.setNow(new Date(row.expiresAt.getTime() - 30 * 60_000));
+    h.setNow(row.expiresAt.subtract({ milliseconds: 30 * 60_000 }));
     const calls = h.stripe.calls.length;
     const error = await flip(h.cire.purchase(buy()));
     expect(error._tag).toBe("ReferenceUsed");
@@ -562,6 +587,117 @@ describe("purchase", () => {
       calls,
       [],
     ]);
+  });
+});
+
+describe("products", () => {
+  const fromGold: AnyProduct = {
+    ...crimson,
+    id: "wedding_crimson_from_gold",
+    name: "Crimson, from Gold",
+    lookupKey: "crimson_from_gold_v1",
+  };
+  const lookups = (h: Harness) => h.stripe.callsTo("GET", "/v1/prices");
+
+  it("lists the consumer's products alone, from one price lookup, with one whose price is missing or another product's unavailable", async () => {
+    const h = await sellingHarness();
+    const cire = h.rebuild([gold, crimson, badge, fromGold]).forConsumer("cire");
+    editPrice(h, "price_crimson", { metadata: { product_id: "wedding_gold" } });
+    expect(await run(cire.products())).toEqual([
+      {
+        productId: "wedding_gold",
+        name: "Gold",
+        currency: "AUD",
+        unitAmount: 7900,
+        available: true,
+      },
+      {
+        productId: "wedding_crimson",
+        name: "Crimson",
+        currency: "AUD",
+        unitAmount: null,
+        available: false,
+      },
+      {
+        productId: "wedding_crimson_from_gold",
+        name: "Crimson, from Gold",
+        currency: "AUD",
+        unitAmount: null,
+        available: false,
+      },
+    ]);
+    expect(
+      lookups(h).map((call) =>
+        [...call.query].flatMap(([key, value]) => (key.startsWith("lookup_keys[") ? [value] : [])),
+      ),
+    ).toEqual([["wedding_gold_v1", "crimson_v1", "crimson_from_gold_v1"]]);
+  });
+
+  it("shares the price cache with purchase: it looks up only what the cache lacks, and again once it lapses", async () => {
+    const h = await sellingHarness();
+    await run(h.cire.purchase(buy()));
+    const listed = await run(h.cire.products());
+    expect(listed.map((product) => product.available)).toEqual([true, true]);
+    expect(lookups(h).at(-1)?.query.get("lookup_keys[0]")).toBe("crimson_v1");
+    expect(lookups(h)).toHaveLength(2);
+    await run(h.cire.purchase(buy({ reference: "upg_2", productId: "wedding_crimson" })));
+    expect(await run(h.cire.products())).toEqual(listed);
+    expect(lookups(h)).toHaveLength(2);
+    h.advance(DEFAULT_TUNING.catalogueTtlMs);
+    await run(h.cire.products());
+    expect(lookups(h)).toHaveLength(3);
+  });
+
+  it("answers the amount in the product's currency when the price's own currency is another", async () => {
+    const h = await sellingHarness();
+    editPrice(h, "price_gold", {
+      currency: "usd",
+      unit_amount: 5500,
+      currency_options: {
+        usd: { unit_amount: 5500, tax_behavior: "inclusive" },
+        aud: { unit_amount: 7900, tax_behavior: "inclusive" },
+      },
+    });
+    const [listed] = await run(h.cire.products());
+    expect(listed).toMatchObject({ currency: "AUD", unitAmount: 7900, available: true });
+  });
+
+  it.each([
+    ["its own currency", { unit_amount: null }],
+    [
+      "the currency it is offered in",
+      {
+        currency: "usd",
+        unit_amount: 5500,
+        currency_options: { aud: { unit_amount: null, tax_behavior: "inclusive" } },
+      },
+    ],
+  ])("lists a product as unavailable when its price names no amount in %s", async (_, price) => {
+    const h = await sellingHarness();
+    editPrice(h, "price_gold", price);
+    const [listed] = await run(h.cire.products());
+    expect(listed).toMatchObject({
+      productId: "wedding_gold",
+      unitAmount: null,
+      available: false,
+    });
+  });
+
+  it("fails while Stripe is down, and lists every product once it is back", async () => {
+    const h = await sellingHarness();
+    h.stripe.setIntercept(() => new Response("upstream down", { status: 503 }));
+    expect((await flip(h.cire.products()))._tag).toBe("BillingProviderError");
+    h.stripe.setIntercept(() => undefined);
+    expect((await run(h.cire.products())).map((product) => product.available)).toEqual([
+      true,
+      true,
+    ]);
+  });
+
+  it("lists nothing, calling no one, on a billing that sells nothing", async () => {
+    const h = await createHarness();
+    expect(await run(h.cire.products())).toEqual([]);
+    expect(h.stripe.calls).toEqual([]);
   });
 });
 
@@ -705,7 +841,7 @@ describe("purchaseStatus", () => {
   it("answers open one millisecond before the page closes", async () => {
     const h = await sellingHarness();
     const started = await run(h.cire.purchase(buy()));
-    h.setNow(new Date(started.expiresAt.getTime() - 1));
+    h.setNow(started.expiresAt.subtract({ milliseconds: 1 }));
     const view = await run(h.cire.purchaseStatus({ reference: "upg_1" }));
     expect(view.status).toBe("open");
   });
@@ -820,7 +956,7 @@ describe("refundPurchase", () => {
     const row = (await find(h))!;
     expect([row.status, row.nextCheckAt, row.refundAttempts, h.changes]).toEqual([
       "refunding",
-      new Date(h.now().getTime() + HOUR),
+      h.now().add({ milliseconds: HOUR }),
       1,
       [],
     ]);
@@ -882,7 +1018,7 @@ describe("acknowledgePurchase", () => {
   const resendable = (h: Harness) =>
     run(
       h.purchases.claimPurchasesToResend({
-        now: new Date(h.now().getTime() + 24 * HOUR),
+        now: h.now().add({ milliseconds: 24 * HOUR }),
         limit: 10,
         earlyWindowMs: 2 * HOUR,
         earlyGapMs: HOUR / 4,

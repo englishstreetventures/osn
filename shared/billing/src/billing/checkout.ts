@@ -1,5 +1,6 @@
 import { Duration, Effect } from "effect";
 
+import { msSince } from "../clock";
 import {
   AlreadySubscribed,
   CheckoutInFlight,
@@ -78,7 +79,7 @@ export function createCatalogue(ctx: BillingContext) {
 
   const catalogue = (): Effect.Effect<readonly CatalogueEntry[], BillingProviderError> =>
     Effect.suspend(() => {
-      const nowMs = ctx.now().getTime();
+      const nowMs = ctx.now().epochMilliseconds;
       if (cached !== null && nowMs - cached.at < ctx.tuning.catalogueTtlMs) {
         return Effect.succeed(cached.entries);
       }
@@ -235,7 +236,7 @@ export function createCheckout(ctx: BillingContext, catalogue: ReturnType<typeof
             }
             return yield* create(customer, nonce);
           }
-        } else if (ctx.now().getTime() - pending.startedAt.getTime() > tuning.pendingStaleMs) {
+        } else if (msSince(ctx.now(), pending.startedAt) > tuning.pendingStaleMs) {
           const nonce = yield* replace(customer, pending.nonce);
           if (nonce !== null) return yield* create(customer, nonce);
         } else if (!matches(pending)) {

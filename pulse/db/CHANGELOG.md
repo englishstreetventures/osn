@@ -1,5 +1,43 @@
 # @pulse/db
 
+## 0.20.44
+
+### Patch Changes
+
+- Updated dependencies [9e04756]
+- Updated dependencies [53e845b]
+- Updated dependencies [d5ea041]
+  - @shared/db-utils@0.16.3
+
+## 0.20.43
+
+### Patch Changes
+
+- 341325e: Run the unit tests of these packages with `bun test` instead of Vitest. A lint rule reports a test file or a `describe` that holds no test, which `bun test` passes.
+- Updated dependencies [341325e]
+  - @shared/db-utils@0.16.2
+
+## 0.20.42
+
+### Patch Changes
+
+- @shared/db-utils@0.16.1
+
+## 0.20.41
+
+### Patch Changes
+
+- Updated dependencies [76d47c6]
+  - @shared/db-utils@0.16.0
+
+## 0.20.40
+
+### Patch Changes
+
+- 48ff5a6: Bump patch and minor dependency versions that have passed the release-age wait: Tailwind 4.3.5, Vite 8.4.2, oxlint 1.96, turbo 2.11.14, OpenTelemetry api 1.10 and semantic conventions 1.45, better-sqlite3 13.2, lucide 1.86, fflate 0.8.4, Cloudflare Workers types, fonts and type packages.
+- Updated dependencies [48ff5a6]
+  - @shared/db-utils@0.15.4
+
 ## 0.20.39
 
 ### Patch Changes

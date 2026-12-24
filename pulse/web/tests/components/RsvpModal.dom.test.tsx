@@ -75,6 +75,7 @@ describe("RsvpModal", () => {
       <RsvpModal open event={baseEvent} currentProfileId="usr_dan" onClose={() => {}} />
     ));
     await screen.findByText("Ana Going");
+    expect(screen.getByRole("tablist", { name: "Guest list" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("tab", { name: "Not going" }));
     await waitFor(() => expect(screen.getByText("Loading…")).toBeTruthy());

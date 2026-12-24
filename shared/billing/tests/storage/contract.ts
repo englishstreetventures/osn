@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import type { PurchaseStatus } from "../../src/products";
@@ -34,8 +35,8 @@ export interface Runner {
 }
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
-const T0 = new Date("2030-06-01T00:00:00.000Z").getTime();
-const at = (ms: number) => new Date(T0 + ms);
+const T0 = Temporal.Instant.from("2030-06-01T00:00:00.000Z").epochMilliseconds;
+const at = (ms: number) => Temporal.Instant.fromEpochMilliseconds(T0 + ms);
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
@@ -594,6 +595,55 @@ export function storageContract(
       expect((await run(storage.findSubscription("sub_1")))!.status).toBe("canceled");
     });
 
+    it("answers the status change a subscription write made, and null when it made none", async () => {
+      const storage = await fresh();
+      const write = (status: string, fetched: number) =>
+        run(
+          storage.changeSubscription(
+            subscriptionWrite({ status, fetchStartedAt: at(fetched) }),
+            at(fetched),
+          ),
+        );
+      expect(await write("active", 10)).toEqual({ from: null, to: "active" });
+      expect(await write("active", 11)).toBeNull();
+      expect(await write("canceled", 10)).toBeNull();
+      expect(await write("past_due", 11)).toEqual({ from: "active", to: "past_due" });
+      const stored = (await run(storage.findSubscription("sub_1")))!;
+      expect([stored.status, stored.pastDueSince]).toEqual(["past_due", at(11)]);
+    });
+
+    it("keeps the first moment a customer used a trial", async () => {
+      const storage = await fresh();
+      const { id } = (await run(storage.findCustomer("org_1")))!;
+      await run(storage.markTrialUsed(id, at(1)));
+      await run(storage.markTrialUsed(id, at(2)));
+      expect((await run(storage.findCustomer("org_1")))!.trialUsedAt).toEqual(at(1));
+    });
+
+    it("reads a stored fraction cut to the millisecond, and a stored value that is no moment as the epoch", async () => {
+      const { storage, raw } = await setup();
+      const grant = { customerRef: "org_1", featureId: "workspace" };
+      await run(storage.ensureCustomer("org_1", at(0)));
+      await run(
+        storage.upsertGrant(
+          { ...grant, source: "comp", grantedBy: "ops", expiresAt: at(1) },
+          at(0),
+        ),
+      );
+      for (const [stored, read] of [
+        ["1798761600000.5", 1_798_761_600_000],
+        ["'2027-01-01T00:00:00Z'", 0],
+        ["1798761600000000000", 0],
+      ] as const) {
+        await raw(`UPDATE "billing_grants" SET "expires_at" = ${stored}`);
+        const [held] = await run(storage.listGrants("org_1"));
+        expect([stored, held!.expiresAt]).toEqual([
+          stored,
+          Temporal.Instant.fromEpochMilliseconds(read),
+        ]);
+      }
+    });
+
     it("marks the customer dirty on every write access depends on, from a NULL boundary too", async () => {
       const storage = await fresh();
       const before = (await run(storage.findCustomer("org_1")))!;
@@ -1030,7 +1080,7 @@ export function storageContract(
           ),
         );
       }
-      const forget = (token: Date, providerCustomerId: string | null) =>
+      const forget = (token: Temporal.Instant, providerCustomerId: string | null) =>
         run(storage.forgetCustomer({ customerRef: "org_1", token, providerCustomerId }));
       const left = async () => [
         (await run(storage.listGrants("org_1"))).length,

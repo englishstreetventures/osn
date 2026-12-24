@@ -54,7 +54,11 @@ describe("the default menu", () => {
     await openByKeyboard();
     expect(screen.getByRole("menu").getAttribute("class")).toBe(
       "base:bg-ui-surface-raised base:text-ui-ink base:border-ui-hairline base:z-50 base:min-w-32 base:rounded-ui-md base:border base:p-1 base:shadow-md base:outline-none " +
-        "base:origin-(--kb-popper-content-transform-origin) base:data-[expanded]:animate-in base:data-[closed]:animate-out base:data-[closed]:fade-out-0 base:data-[expanded]:fade-in-0 base:data-[closed]:zoom-out base:data-[expanded]:zoom-in w-52",
+        "base:data-[side=bottom]:data-[align=center]:origin-top base:data-[side=bottom]:data-[align=start]:origin-top-left base:data-[side=bottom]:data-[align=end]:origin-top-right " +
+        "base:data-[side=top]:data-[align=center]:origin-bottom base:data-[side=top]:data-[align=start]:origin-bottom-left base:data-[side=top]:data-[align=end]:origin-bottom-right " +
+        "base:data-[side=left]:data-[align=center]:origin-right base:data-[side=left]:data-[align=start]:origin-top-right base:data-[side=left]:data-[align=end]:origin-bottom-right " +
+        "base:data-[side=right]:data-[align=center]:origin-left base:data-[side=right]:data-[align=start]:origin-top-left base:data-[side=right]:data-[align=end]:origin-bottom-left " +
+        "base:data-[open]:animate-in base:data-[ending-style]:animate-out base:data-[ending-style]:fade-out-0 base:data-[open]:fade-in-0 base:data-[ending-style]:zoom-out base:data-[open]:zoom-in w-52",
     );
     expect(screen.getByRole("menuitem", { name: "Switch profile" }).getAttribute("class")).toBe(
       "base:relative base:flex base:cursor-pointer base:select-none base:items-center base:rounded-ui-menu-row base:px-2 base:py-1.5 base:text-ui-base base:outline-none " +
@@ -122,7 +126,7 @@ describe("the default menu", () => {
     expect(getComputedStyle(row).borderTopLeftRadius).toBe("9px");
   });
 
-  it("portals to the document's body, and claims no top layer, with no modal open", async () => {
+  it("portals to the document's body with no modal open", async () => {
     render(() => <AccountMenu />);
     await openByKeyboard();
     const panel = screen.getByRole("menu");
@@ -134,7 +138,6 @@ describe("the default menu", () => {
       false,
     );
     expect(panel.closest("dialog")).toBeNull();
-    expect(panel.hasAttribute("data-kb-top-layer")).toBe(false);
   });
 });
 

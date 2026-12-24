@@ -13,7 +13,7 @@ related:
   - "[[cire-auth]]"
   - "[[dev-environment]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-23
 ---
 
 # Free-Tier Limits & Unavailability Runbook
@@ -46,7 +46,7 @@ last-reviewed: 2026-12-15
 | **Cloudflare D1** | `osn-db-prod` (osn-api), `billing-db-prod` (billing-api-cire), `cire-db` (cire-api), `zap-db-prod` (zap-api) | — |
 | **Cloudflare Pages** | nothing: every production site is a Worker | the Workers |
 | **Cloudflare Rate Limiting binding** (Workers, not WAF) | **cire-api** `CLAIM_RATE_LIMITER` (the pre-auth `/api/claim` edge limiter) and the other bindings in its `wrangler.toml`; **osn-api**'s one-minute limiters, `RL_AUTH_IP_*` and `RL_USER_*` ([[rate-limiting]]) | — |
-| **Cloudflare Queues** | dev only: `billing-api-cire-dev` sends purchase changes to `billing-events-cire-dev` (no consumer yet) and drops a tick on `billing-tick-dev`, which it consumes itself ([[billing-worker#The tick]]) | production, until wedding upgrades go live; cire-api, osn-api, zap-api |
+| **Cloudflare Queues** | dev only: `billing-api-cire-dev` sends purchase changes to `billing-events-cire-dev`, which cire-api consumes ([[cire-upgrades#Settling a purchase the billing Worker holds]]), and drops a tick on `billing-tick-dev`, which it consumes itself ([[billing-worker#The tick]]) | production, until wedding upgrades go live; osn-api, zap-api |
 | **Cloudflare Durable Objects** | **cire-api** `REALTIME_HUB` (`TopicHub`, realtime push — [[realtime]]); **osn-api** `COORDINATION` (`CoordinationStore`, the limiters longer than a minute, ceremonies, single-use claims and lockouts — [[coordination-store]]) | zap-api |
 | **Turnstile** (widget live; the cire gate is inert — see the 2026-07-20 incident below) | osn-api register + passkey-login, cire-api guest claim + RSVP — gated only while the Worker secret is set | — |
 
@@ -74,6 +74,7 @@ is on Workers Paid (see Upgrade path below).
 | CPU time | **10 ms / invocation** |
 | External subrequests | **50 / invocation** |
 | Subrequests to CF services (D1/R2/KV) | **1,000 / invocation** |
+| Worker invocations one run may start through [service bindings](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/) | **32**, each call counting as one; the same on Workers Paid |
 | Worker size | **3 MB / Worker, compressed** |
 | WebSocket connections | each connection to a Worker is **one request**; messages over it are **not** requests |
 | Cron Triggers | **5 / account** (Workers Paid: 1,000 / account) |
@@ -106,9 +107,9 @@ together gzip past 3 MiB ([[bundle-size-guards]]):
 
 | Worker | Modules, gzip | Source maps, gzip | Together |
 |---|---|---|---|
-| cire-invites | 189,154 B (37 files) | 809,812 B (32 files) | 998,966 B |
+| cire-invites | 260,833 B (40 files) | 1,069,872 B (33 files) | 1,330,705 B |
 
-*Measured 2026-10-23 at commit cbddd6558 — `ASTRO_KEY=<key> bun run --cwd cire/invites build`, then `planPrebuiltStage()` and `writePrebuiltStage()` from `@shared/infra` over `cire/invites/dist/server`, summing `node:zlib` gzip at its default level file by file over the staged copy. The guard's own `gzip -n` reading of the same build is 187,350 B of modules and 805,221 B of maps.*
+*Measured 2026-12-22 — `bun run --cwd cire/invites build`, whose guard prints both totals from `dist/server`. The copy the cire stack stages reads about 1% higher than the guard: 998,966 B against 992,571 B on one build, 2026-10-23, by `planPrebuiltStage()` and `writePrebuiltStage()` from `@shared/infra` and `node:zlib` gzip file by file.*
 
 **WebSocket connections.** [workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) — "WebSocket connections made to a Worker are charged as a request … WebSocket messages routed through a Worker do not count as requests."
 
@@ -156,7 +157,7 @@ release checklist confirms the plan before a release ([[production-deploy]]
 | Message size | 128 KB |
 | Consumer wall clock | 15 minutes / invocation |
 
-Only the dev account declares queues, and only on the `dev` stage; an investigation stage declares none, so it sells nothing ([[cire-billing#Queues]]). `billing-api-cire-dev` drops one tick on `billing-tick-dev` each 15-minute cron run and consumes it itself: 96 messages and about **288 operations a day**, 3% of the allowance. It sends each purchase change to `billing-events-cire-dev`, which has no consumer until cire-api takes it: each message costs a write and, 24 hours later, a delete. Dev keeps `BILLING_PURCHASE_ENABLED` off, so it starts no purchase and sends no change. With purchases on and no consumer, nothing acknowledges a change, so a waiting purchase is sent again at each 15-minute tick for 2 hours and then every 6 hours: at most 13 sends and 26 operations its first day, and 8 operations each day after. The Worker sets the early gap to 14 minutes (`PURCHASE_TUNING`), so a run that starts a little earlier past its schedule than the last still sends it ([[billing-worker#The tick]]).
+Only the dev account declares queues, and only on the `dev` stage; an investigation stage declares none, so it sells nothing ([[cire-billing#Queues]]). `billing-api-cire-dev` drops one tick on `billing-tick-dev` each 15-minute cron run and consumes it itself: 96 messages and about **288 operations a day**, 3% of the allowance. It sends each purchase change to `billing-events-cire-dev`, which cire-api consumes: each message costs a write, a read and a delete, and one more read for each retry, five at most. Dev keeps `BILLING_PURCHASE_ENABLED` off, so it starts no purchase and sends no change. With purchases on, a payment cire cannot place is never acknowledged, so it is sent again at each 15-minute tick for 2 hours and then every 6 hours: at most 13 sends and 39 operations its first day, and 12 operations each day after. The Worker sets the early gap to 14 minutes (`PURCHASE_TUNING`), so a run that starts a little earlier past its schedule than the last still sends it ([[billing-worker#The tick]]).
 
 **The stack never declares `messageRetentionPeriod`.** Workers Free refuses a change to it, so a queue that declared one would fail its deploy.
 
@@ -190,7 +191,9 @@ Two kinds of subscribe come on top of a tab's first. The hub closes, at the next
 
 Pings are not counted (below), so a helper who keeps a phone open on the day costs about one request a connection, plus one for each reconnect. A helper's screen is the run sheet ([[cire-run-sheet]]), and every `tasks-changed` or `members-changed` sends each open one to read `GET …/run-sheet` again: one cire-api request with three D1 round trips — the session lookup, the seat lookup (which carries the tier) and one batch of four statements, six statements in all — bounded per organiser at 120 a minute by its limiter. A read whose answer names anyone also asks osn-api over ARC for the names the Worker isolate has not cached in the last five minutes: that is a second Worker request on the same account, with osn-api's own D1 reads. Within five minutes of a first read, a burst of publishes costs no ARC call in that isolate.
 
-*Counted from the code on 2026-10-21 (`osnAuth`, `weddingRunSheet`, `runSheetService.read`, `createRunSheetRoutes` and `cacheProfileDisplayResolver`), not measured.*
+Downloading `run-sheet.csv` costs the same six statements and the same name lookup once per press, never on a publish, and spends the 10 a minute every CSV download shares.
+
+*Counted from the code on 2026-10-21, and the file's read on 2026-12-22 (`osnAuth`, `weddingRunSheet`, `runSheetService.read`, `runSheetExportService.csv`, `createRunSheetRoutes` and `cacheProfileDisplayResolver`), not measured.*
 
 | Limit | Free value, the dev account (re-verify) | Workers Paid, the production account (re-verify) |
 |---|---|---|
@@ -282,7 +285,7 @@ No job rebuilds a database from zero. The dev stacks migrate each dev database
 forward, as production does, and import a seed only when its file changes. A
 new investigation stage's database replays the squashed baseline once; a
 rebuilt `cire-db-dev` would replay the chain dev and production ran,
-`cire/db/migrations-archive/long-lived/` (200 schema writes), which the guard
+`cire/db/migrations-archive/long-lived/` (248 schema writes), which the guard
 below does not price ([[dev-environment]]).
 
 **The number to watch is per-deploy, not per-day.** Any job that rebuilds a
@@ -291,16 +294,17 @@ the amount of data, and that number only grows. Before adding one, work out its
 cost against 100K/day. `scripts/guard-d1-migration-cost.ts` works the cire chain
 out on every pull request — replaying it offline into an in-memory SQLite and
 failing when the estimate passes the budget in
-`scripts/d1-migration-cost-budgets.txt`. The chain is **150 schema writes**,
-the baseline squashed on 2026-11-19, against a line of 200; priced at 27 rows
-each that is about 4,050 written and roughly 24 replays a day, but the price
+`scripts/d1-migration-cost-budgets.txt`. The chain is **182 schema writes**,
+the baseline squashed on 2026-12-18, against a line of 250; priced at 27 rows
+each that is about 4,914 written and roughly 20 replays a day, but the price
 per schema write is only pinned to about 22–27, so read the row figure as
 indicative and the schema-write count as exact. When the chain reaches the
-line, a squash brings it back to its baseline (`cire/db/README.md`).
+line, a squash brings it back to its baseline, one write per table, index and
+trigger (`cire/db/README.md`).
 Method, calibration and how to re-baseline: [[bundle-size-guards]], which also
 sets out why the "89% / 11%" split above cannot be read as a share of one
 rebuild.
-*Measured 2026-11-19 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
+*Measured 2026-12-18 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
 
 **Seating plan copies have a daily ceiling.** One copy of a seating plan writes
 the plan, up to 100 tables and a seat for every guest seated in it, and D1
@@ -312,6 +316,49 @@ most 3,000 tables and seats a UTC day (`MAX_COPIED_ROWS_PER_DAY` in
 checked in the copy's own INSERT, so one wedding's copies write at most about
 12,000 rows a day, whichever isolate serves them; deleting a plan removes only
 rows that were written first ([[cire-seating]]).
+
+**Seating writes have a daily ceiling.** Arranging a room saves the
+room, tables and features that moved in one batch: at most the room, 100
+tables and 20 features, 121 rows, and no index covers a position or size
+column, so each is one row written. A room change moves every placed table and
+feature, so it is the batch that reaches that bound. Seating guests writes
+more a request: a seats batch moves up to 100 guests, a table put back seats
+up to 100, and a chair-count change renumbers every guest at the table. The
+layout limiter allows each person 120 writes a minute
+(`defaultSeatingLayoutLimiter` in `cire/api/src/app.ts`), on every seat and
+table write: the layout batch, features, table adds, edits, reorders and
+deletes, and every seat, one guest or a batch. It is each isolate's own, so it
+bounds a burst, not a day. The day is bounded per wedding
+(`MAX_LAYOUT_ROWS_PER_DAY` in `cire/api/src/schemas/seating.ts`, counted in D1
+in `seating_layout_budget`): every request of the layout group is charged what
+D1 bills for the most it can write (`cire/api/src/services/seating-budget.ts`)
+— one row a moved table, feature or room, or a table named in a reorder; four for a
+table, feature or cascaded seat made or deleted (the row and its three index
+entries, the D1 pricing page above); five for a seat, each guest of a seats
+batch or of a table put back, and each guest a chair-count change renumbers
+(their row, its three index entries, and the chair cleared first); one for the
+count's own row — landed or refused, and refused 409 past 20,000, writing
+nothing. So a seat costs 5, a seats batch of 100 guests 501, a table put back
+with 100 guests 505, a chair-count change at a full 100-chair table 502, and a
+reorder of 100 tables 101. The limiter alone would let one person spend
+120 × 505 = 60,600 a minute, but the ceiling is checked inside each request's
+own batch, so one wedding's seating writes at most about 20,000 billed rows a
+day, a fifth of Workers Free's 100,000, whichever isolates serve it; the first
+charge of a day adds the count's two index entries, an event's first table
+writes its plan (4) uncharged, and the delete of earlier days' counts (3 a
+row) is charged to nobody. The ceiling is about 160 room changes on a full
+plan, 4,000 seats, or 39 full seats batches. A chair-count change that would
+send guests back to Not seated is refused 409 `capacity_below_seated` and
+charged 2; the same change sent again with `unseat` is charged 2 again, then
+five a guest, so the pair pays the first step twice. Reads: the layout save
+reads about four rows a named row: its guard, each row at its old place or its
+new one, once inside the charge, then the writes' own lookups — about 480 for
+a full 121-row save. The guard does not run for a wedding past the ceiling,
+whose requests read only their gates and the count's row and are bounded by
+the limiter alone. Choosing and renaming a plan sit outside both the limiter
+and the ceiling ([[cire-seating]]).
+
+*Unverified — reads computed from the statements, not measured: the guard and the writes each walk the `json_each` lists and seek each row, `2 × (1 + 2N + 2M)` for N tables and M features.*
 
 **Every osn-api token refresh writes about eight more rows.** A refresh inserts
 one `rotated_sessions` record in the batch that inserts the new session
@@ -349,19 +396,15 @@ A quiet run costs 10 calls, 11 in an isolate whose key is new or due for replace
 
 **Every osn-api isolate writes its outbound ARC key.** Each isolate writes its key after its first request, whatever the route, and a replacement every two hours it lives ([[arc-tokens#osn-api as issuer — published outbound keys]]): one batch, about 3 rows written (the row and its two index entries), plus the delete of rows a day past expiry. On dev's 100,000 rows a day that is about 33,000 isolate starts. The served check before a call signs reads at most 1,001 rows of the expiry index and the key's own row by its primary key, at most once every 30 seconds an isolate.
 
-**An app's ask for one key is at most one primary-key read.** `GET /.well-known/arc-jwks.json?kid=` reads one key down the primary key's index: 2 rows read for a key that is there, 1 for one that is not, with a thousand keys published. A kid osn-api verifies is read at most once a minute per isolate however often it is asked, and an ask no osn-api could have minted a kid for reads nothing. A kid osn-api cannot verify reads on every ask whose key is not held, under 30 a minute per app zone in each Cloudflare location and per address ([[rate-limiting]]); a key it finds is held, an absence never. So the asks read at most about 2 rows per request that reaches them: on dev, whose account serves 100,000 Worker requests a day across every Worker, at most about 200,000 rows. None calls the coordination store.
+**An app's ask for one key is at most one primary-key read.** `GET /.well-known/arc-jwks.json?kid=` requires `kid` (bare requests return `422`; there is no whole-list endpoint) and reads one key down the primary key's index: 2 rows read for a key that is there, 1 for one that is not, with a thousand keys published. A kid osn-api verifies is read at most once a minute per isolate however often it is asked, and an ask no osn-api could have minted a kid for reads nothing. A kid osn-api cannot verify reads on every ask whose key is not held, under 30 a minute per app zone in each Cloudflare location and per address ([[rate-limiting]]); a key it finds is held, an absence never. So the asks read at most about 2 rows per request that reaches them: on dev, whose account serves 100,000 Worker requests a day across every Worker, at most about 200,000 rows. None calls the coordination store.
 
 *Measured 2026-11-26 — `bun run --cwd osn/api test:d1`: `keyById` in `e2e-artifacts/osn-api-workerd/results.json`, `meta.rows_read` of the read on Miniflare's D1 with 1,000 keys seeded, and its query plan, `SEARCH arc_outbound_keys USING INDEX sqlite_autoindex_arc_outbound_keys_1 (key_id>? AND key_id<?)`.*
 
-**The whole list reads up to about 2,000 rows a call.** `GET /.well-known/arc-jwks.json` without `kid` reads at most 1,001 rows of the expiry index (`PUBLISHED_OUTBOUND_KEYS_BOUND` + 1), plus each of those rows for its key: about 2,000 rows read, answering about 232 KB, when the set is at the bound, and about two rows for each live key below it. Every address shares one budget of 60 reads an hour, so direct callers together read at most about 60 × 24 × 2,002 ≈ 2,880,000 rows a day with the set at the bound, about 145,000 at a set of 50 keys. Each configured app zone has 60 an hour of its own, which only apps on the code before key-by-id spend, while a release runs. Each call inside the minute budget costs one coordination-store request (the hour check) and about one row written, until the hour budget refuses its key; an isolate then remembers that refusal for a minute, so a key costs each isolate at most 60 store requests an hour it is admitted and one a minute while refused, while the isolate remembers it (up to 4,096 keys; past that, a refused key asks the store on every call the minute budget admits).
+**The daily cire cron shares one invocation.** Its jobs (`cire/api/src/index.ts` `scheduled`) all count against the same queries-per-invocation ceiling: 50 on Workers Free (dev), 1,000 on Workers Paid. Read from the code, a quiet day costs about 13 D1 calls and a busy one 23 or more (two of them, on every tier, count the upgrade refunds waiting for a person and the refunded upgrades whose wedding still has the tier), before the vendor claim sweep (`cire/api/src/services/claim-review.ts`) adds 3 reads, one claim for its hand-offs and one write per hand-off, capped at `HANDOFFS_PER_RUN` = 10, and at most 5 writes for enquiries it sends as email, however many (two claims, one clear, one give-up, one move to the back): at most 19, and one more for each hand-off whose own write fails. With `VENDOR_BILLING_ENFORCED` on it also makes up to 10 billing calls (one per organisation), one osn-api lookup and up to 15 Resend calls, in place of the 2 zap-api calls of each enquiry it sends as email, and the purge of soft-deleted weddings adds one batch of 2 reads, plus one 7-statement batch per wedding, capped at `MAX_PURGES_PER_RUN` = 3 (`cire/api/src/services/maintenance-sweeps.ts`); a purged wedding with a Standard Stripe account of its own, or one it retired that cire still holds, adds one read and, for each account nothing else holds, one subrequest to Stripe to hand it back, at most `PURGE_HAND_BACKS` = 2 a wedding, so at most 6 Stripe calls a run. Before the purge the run makes one R2 `head` of `sweep/stop` in `cire-deletion-records`, and skips the purge while it stands ([[backup-dr#cire-api, after a restore of cire-db]]); a replay's hold on a wedding rides the purge's existing reads, so the purge's D1 count is unchanged. The RSVP digest makes the same `head` once more before its first read, on a run that has osn-api and Resend to send with, and does nothing else while the stop stands. The purge's rows written are the cascade of each wedding it deletes — mostly rows the 1-year guest sweep would delete anyway (measured below). The two R2 orphan reconcilers each list at most 1,000 objects in at most 3 `list()` calls a run (`ASSET_LIST_LIMITS` in `cire/api/src/services/asset-reconcile.ts`, `SHEET_LIST_LIMITS` in `cire/api/src/services/sheet-reconcile.ts`), resuming where the last run stopped, and make no D1 call when nothing they listed is old enough to delete. Otherwise `cire-assets` makes one read, of every key its three tables hold, and `cire-sheets` two: one row of `imports`, then one lookup of the keys it listed, sent as one bound parameter of about 65 KB at most. D1 still scans `imports` for that lookup, since no index covers the key columns, and returns one row: the table's row count, for the hold on a halving of rows, and the matching rows' keys as one JSON value, both from that one scan. The run settles no upgrade: the billing Worker's queue does that ([[cire-upgrades#Settling a purchase the billing Worker holds]]).
 
-*Counted from the code and the schema (`osn/db/src/schema/index.ts`, `arcOutboundKeys`) on 2026-11-25; the 232 KB is measured: 232,010 bytes for 1,000 keys from `createArcJwksRoutes` on a bun:sqlite test layer, 2026-11-25.*
+**One purge writes about 2,100 rows.** Hard-deleting dev's sample wedding — 200 households, 495 guests, 1,136 guest-event rows and 168 replies among 2,096 rows in 22 tables — wrote **2,096 rows**, one for each row the cascade deleted, and read 9,346, in 19 ms of SQL time. The six reads in the same batch (four of R2 keys, two of Stripe account ids) write nothing. That is about 4 rows written per guest. A whole daily run over the same data made **10 queries**, and 11 with the wedding to purge, with no Stripe key, mail or R2 bucket bound; in that run the purge is one query for its candidate reads and one per wedding for its batch. The counts of upgrade refunds waiting for a person and of refunded upgrades that still hold their tier, which that run did not make, add one each. A wedding with a Standard Stripe account to hand back adds one read.
 
-**The daily cire cron shares one invocation.** Its jobs (`cire/api/src/index.ts` `scheduled`) all count against the same queries-per-invocation ceiling: 50 on Workers Free (dev), 1,000 on Workers Paid. Read from the code, a quiet day costs about 11 D1 calls and a busy one 21 or more, before the vendor claim sweep (`cire/api/src/services/claim-review.ts`) adds 3 reads, one claim for its hand-offs and one write per hand-off, capped at `HANDOFFS_PER_RUN` = 10, and at most 5 writes for enquiries it sends as email, however many (two claims, one clear, one give-up, one move to the back): at most 19, and one more for each hand-off whose own write fails. With `VENDOR_BILLING_ENFORCED` on it also makes up to 10 billing calls (one per organisation), one osn-api lookup and up to 15 Resend calls, in place of the 2 zap-api calls of each enquiry it sends as email, and the purge of soft-deleted weddings adds one batch of 2 reads, plus one 7-statement batch per wedding, capped at `MAX_PURGES_PER_RUN` = 3 (`cire/api/src/services/maintenance-sweeps.ts`); a purged wedding with a Standard Stripe account of its own, or one it retired that cire still holds, adds one read and, for each account nothing else holds, one subrequest to Stripe to hand it back, at most `PURGE_HAND_BACKS` = 2 a wedding, so at most 6 Stripe calls a run. Before the purge the run makes one R2 `head` of `sweep/stop` in `cire-deletion-records`, and skips the purge while it stands ([[backup-dr#cire-api, after a restore of cire-db]]); a replay's hold on a wedding rides the purge's existing reads, so the purge's D1 count is unchanged. The purge's rows written are the cascade of each wedding it deletes — mostly rows the 1-year guest sweep would delete anyway (measured below). The two R2 orphan reconcilers each list at most 1,000 objects in at most 3 `list()` calls a run (`ASSET_LIST_LIMITS` in `cire/api/src/services/asset-reconcile.ts`, `SHEET_LIST_LIMITS` in `cire/api/src/services/sheet-reconcile.ts`), resuming where the last run stopped, and make no D1 call when nothing they listed is old enough to delete. Otherwise `cire-assets` makes one read, of every key its three tables hold, and `cire-sheets` two: one row of `imports`, then one lookup of the keys it listed, sent as one bound parameter of about 65 KB at most. D1 still scans `imports` for that lookup, since no index covers the key columns, and returns one row: the table's row count, for the hold on a halving of rows, and the matching rows' keys as one JSON value, both from that one scan. The upgrade reconciliation, which runs wherever there is a `STRIPE_SECRET_KEY`, makes three reads on a day with nothing to finish (its two indexed candidate reads, refund records and stale checkouts, and a count of refunds waiting for a person); with two rows to finish (`RECONCILE_PER_RUN` = 2 in `cire/api/src/services/upgrades.ts`) it makes at most 19 D1 calls and 8 subrequests, or 23 calls and 10 subrequests when a delete or a comp races a grant. Each refund it lands mails the wedding's owners in the same run, which is 4 of those D1 calls (the notice's read, the owners, the email budget and the `owners_notified_at` write) and 2 of the subrequests (osn-api's address lookup and Resend). A day on which that lands beside the busiest figures above can pass the 50-query ceiling.
-
-**One purge writes about 2,100 rows.** Hard-deleting dev's sample wedding — 200 households, 495 guests, 1,136 guest-event rows and 168 replies among 2,096 rows in 22 tables — wrote **2,096 rows**, one for each row the cascade deleted, and read 9,346, in 19 ms of SQL time. The six reads in the same batch (four of R2 keys, two of Stripe account ids) write nothing. That is about 4 rows written per guest. A whole daily run over the same data made **10 queries**, and 11 with the wedding to purge, with no Stripe key, mail or R2 bucket bound; in that run the purge is one query for its candidate reads and one per wedding for its batch. A wedding with a Standard Stripe account to hand back adds one read.
-
-So the purge at its cap of 3 spends at most 1 + 2 × 3 = 7 queries and writes about 3 × 2,100 = 6,300 rows, 6% of dev's 100,000 a day. On dev, which has no Resend key, so no RSVP digest, and no Zap origin, so no enquiry hand-off, the busiest bounded day is at most the measured 10, the upgrade reconciliation's 23, the reconcilers' 3 and 6 more for the purge: 42 of the 50, before the retention sweep's extra calls on a day it deletes guest data. Production's ceiling is 1,000 and it has no daily row cap. The cap stays at 3 for those 8 queries of headroom on dev; on rows alone it could be far higher.
+So the purge at its cap of 3 spends at most 1 + 2 × 3 = 7 queries and writes about 3 × 2,100 = 6,300 rows, 6% of dev's 100,000 a day. On dev, which has no Resend key, so no RSVP digest, and no Zap origin, so no enquiry hand-off, the busiest bounded day is at most the measured 10, 2 for the two counts of upgrades that need a person, the reconcilers' 3 and 6 more for the purge: 21 of the 50, before the retention sweep's extra calls on a day it deletes guest data. Production's ceiling is 1,000 and it has no daily row cap. The cap stays at 3, which leaves 29 queries of headroom on dev; on rows alone it could be far higher.
 
 *Measured 2026-12-01 — with the dev account's credentials and no wrangler config: `wrangler d1 export cire-db-dev --remote`; then one `wrangler d1 execute cire-db-dev --remote --json --command "…"` that soft-deletes `wed_bootstrap` 8 days back and runs `purgeOne`'s 7-statement batch with its parameters filled in, reading `meta.rows_written`, `rows_read` and `duration` of the DELETE, which `wrangler d1 insights cire-db-dev --time-period=1d --sort-by=writes` lists with the same three figures; then, with no Deploy run in progress, since a restore discards every write made after its bookmark, a deploy's migrations included, `wrangler d1 time-travel restore cire-db-dev --bookmark=<the bookmark from time-travel info before>`, after which a second export matched the first byte for byte. Miniflare's D1, loaded with that export, gave the same 2,096 and 9,346 for the real `maintenanceSweeps.purgeDeletedWeddings`; the query counts are from a throwaway script, not kept, that wrapped the D1 binding in a counter and ran `scheduled` (the `0 4 * * *` branch) on Miniflare over the export, counting each `run`, `all` and `raw` as one query and each `batch` as one.*
 
@@ -381,15 +424,64 @@ The run's CPU time against Free's 10 ms an invocation is not measured: it parses
 
 *Unverified — no tick run has been deployed yet; the figure comes from Workers Logs after the first dev deploy.*
 
-**One erasure call from osn-api is one cire-api invocation.** `POST /internal/account-deleted` makes at most 1 read of the weddings the person owns, 1 statement ending the person's organiser sessions, 3 statements for each of at most `MAX_OWNED_WEDDINGS_PER_CALL` = 3 of them, and the 24-statement account batch on the call that finishes: 35 of the 50, counting every statement singly (`cire/api/src/services/account-erasure.ts`). A wedding whose payout account holder the call takes, with another owner left, adds the owners' email in the same invocation: the owners' read and the email budget's 2-statement batch, and 2 subrequests (osn-api's address lookup and Resend). At the cap that is 44 of the 50, and 6 subrequests, 7 when the isolate has yet to fetch osn-api's ARC key. A person who owns more weddings takes one more call per three, and one with more than 200 seats below owner one more call per 200 (`MAX_LOWER_SEATS_PER_CALL`), since osn-api calls again on its next pass. The call's deletion record adds two R2 writes to the bucket bound as `DELETION_RECORDS`, the record before the erasure and its outcome after, and a third when the outcome's write is tried again ([[backup-dr#Deletion records outside the databases]]). Each email to a wedding's remaining owners adds two R2 calls to the same bucket, a read of its mark before the send and a write after, and a second read when the first fails: 6 at the cap, 9 when every first read fails. When the mark already holds every owner, the notice makes only the owners' read, 1 statement, and no lookup, budget or send. R2 calls count against the 1,000 subrequests to Cloudflare services, not the 50 external.
+**cire-api's purchase-change run is an invocation of its own.** Its `queue` handler settles at most four messages (`eventsConsumer.batchSize` in `cire/infra/src/declaration.ts`), against two limits: the same 50 queries, and 32 Worker invocations, of which the run is one and each call to the billing Worker another. The table counts every statement a batch holds; D1 counts a batch as one query, so a real run has more room than it shows:
 
-*Counted by `cire/api/tests/services/account-erasure.test.ts` ("a call at the cap stays inside the 50 D1 queries…"), which records every statement one call runs on bun:sqlite; the 35 and, by the same file's "a call at the cap that mails the owners of each wedding stays inside 44 of the 50 D1 queries", the 44 again on 2026-12-15, once the account batch carries a stop to the seat before it deletes guest links; the 6 R2 calls and the marked notice's 1 statement read from the code (`cire/api/src/lib/owner-notice-email.ts`, `payoutHolderErased`) on 2026-12-02. Not measured on D1.*
+| What the four messages are | Queries | Worker invocations |
+|---|---|---|
+| Payments that upgrade the wedding | 16 | 9 |
+| Payments it cannot grant, claimed for refund | 16 | 13 |
+| Refunds that landed, each mailing the wedding's two owners | 28 | 9 |
+| Refunds that failed | 12 | 9 |
+| Refunds a person made | 16 | 9 |
+| Checkouts that expired | 8 | 5 |
+| A refund that fails while it is acknowledged, then lands, its email refused | 44 | 17 |
+| Every write lost to another settle, three rounds each | **48** | 13 |
+| Every acknowledgement overtaken, three rounds each | 36 | **25** |
 
-**A host's removal of their Cire data is one cire-api invocation a call.** `DELETE /api/organiser/account` makes the organiser session's read, the read of weddings whose payout account the person holds, and the deletion preview's read (the full list of seats is read only for a refusal, which erases nothing), then one erasure call with the `host` scope: at most 1 read, 3 statements for each of 3 owned weddings and the 19-statement account batch (the account batch less its vendor-listing statement and its four guest-link statements), and 3 statements for each owner notice (the wedding's owners, the budget's two writes), one per owner seat of the account's that goes: 41 with one such seat on each of the 3 weddings, and at most 50 of the 50, counting every statement singly, with two on each (two profiles of the account owning the same three weddings). Its outbound calls are osn-api's verify and cire's own account lookup, sent at once, and for each notice the address lookup, the names and the send: at most 11. A person who owns more weddings is answered `not_finished` and the portal calls again with the same confirmation. `cire/api/tests/routes/organiser-account.test.ts` (C13) holds the worst case at 50 statements or fewer on bun:sqlite.
+At worst a message costs 12 queries and 6 calls, so five messages would pass the first limit, and six the second. Workers Paid raises only the first, so there the second sets the batch. Each refund mail is also two external subrequests (osn-api's address lookup and Resend), so eight a batch.
+
+*Measured 2026-12-17 — `bun test tests/index.test.ts -t "purchase-change queue"` in `cire/api`, which counts every statement one batch of four sends to Miniflare's D1 and every call to a stand-in billing Worker, for each row of the table.*
+
+Its CPU time depends most on whether the isolate is new:
+
+| One run | CPU, the first run of a fresh isolate, median (range) | CPU, later runs, median (most) |
+|---|---|---|
+| One message nobody can read | 5 ms (4 to 6) | 1 ms (1) |
+| One upgrade | 10 ms (9 to 12) | 2 ms (5) |
+| Two upgrades | 12 ms (11 to 18) | 3 ms (6) |
+| Three upgrades | 14 ms (13 to 15) | 4 ms (9) |
+| Four upgrades | 16 ms (15 to 18) | 5 ms (8) |
+
+*Measured 2026-12-17 — `bun cire/api/tests/workerd/upgrade-queue.measure.ts`, run twice: the bundle the dev `cire-api` deploys, on workerd over Miniflare's D1, with a stand-in billing Worker that answers `paid` at once (Apple M2 Pro, 7 isolates a row and 15 later runs in each). The method and its limits are those of the guest send's table below: V8's profile of cire-api alone, without D1's SQLite or the billing Worker, and a scale, not a bill.*
+
+Workers Free allows 10 ms, lets an isolate pass it now and then, and ends the runs of a Worker that keeps passing it. The messages an ended run had not acknowledged come back after a minute, up to five times, and settling one again completes what the first run began, all but an owners' email it had already claimed ([[cire-upgrades#Settling a purchase the billing Worker holds]]). Only dev is on Workers Free, and only dev has the queue.
+
+*Unverified — no purchase change has reached a deployed `cire-api`. Its CPU time there is `cloudflare.cpu_time_ms` on the root span of the `queue` run's trace; dev writes no invocation log. A message with an unknown reference costs one read and one call, so it gives the least a run can cost; the figure to record here comes from four paid purchases in one batch, once purchases start through the Worker.*
+
+**An upgrade's start and its return poll each settle inside the request.** A start can settle the wedding's open purchase once before it opens a page, and a poll settles a pending purchase before it answers ([[cire-upgrades#Buying through the billing Worker]]). Each is one invocation, against the same 50 queries and 32 Worker invocations. The most each can send, every statement of a batch counted on its own and the access gate included, is:
+
+| Request | Statements | Calls to the billing Worker |
+|---|---|---|
+| `POST /upgrade/session` | 17 | 9 |
+| `GET /upgrade/purchases/:id` | 15 | 6 |
+
+The two columns peak on different paths. A start sends 17 statements where a reused page is refused, the settle's writes never land and a replacement page opens; it makes 9 calls where the settle's three acknowledgements are all overtaken before the replacement. A poll sends 15 where the settle's third grant lands and the poll reads the row again; it makes 6 calls where the three acknowledgements are overtaken. A start's batch holds at most two statements: the insert, and the close of the row the Worker replaced.
+
+*Measured 2026-12-17 — `bun test tests/routes/upgrade.test.ts -t "32\."` in `cire/api`, which records every statement the app sends to its database and every call to a stand-in billing Worker on each of those paths, and fails above 50 or 32.*
+
+Neither request's CPU time is measured: read the `cpuTime` of `POST /upgrade/session` and `GET /upgrade/purchases/:id` in Workers Logs after the first dev deploy and record it here.
+
+*Unverified — no start through the billing Worker has run on dev yet.*
+
+**One erasure call from osn-api is one cire-api invocation.** `POST /internal/account-deleted` makes at most 1 read of the weddings the person owns, 1 statement ending the person's organiser sessions, 3 statements for each of at most `MAX_OWNED_WEDDINGS_PER_CALL` = 3 of them, and the 22-statement account batch on the call that finishes: 33 of the 50, counting every statement singly (`cire/api/src/services/account-erasure.ts`). A wedding whose payout account holder the call takes, with another owner left, adds the owners' email in the same invocation: the owners' read and the email budget's 2-statement batch, and 2 subrequests (osn-api's address lookup and Resend). At the cap that is 42 of the 50, and 6 subrequests, 7 when the isolate has yet to fetch osn-api's ARC key. A person who owns more weddings takes one more call per three, and one with more than 200 seats below owner one more call per 200 (`MAX_LOWER_SEATS_PER_CALL`), since osn-api calls again on its next pass. The call's deletion record adds two R2 writes to the bucket bound as `DELETION_RECORDS`, the record before the erasure and its outcome after, and a third when the outcome's write is tried again ([[backup-dr#Deletion records outside the databases]]). Each email to a wedding's remaining owners adds two R2 calls to the same bucket, a read of its mark before the send and a write after, and a second read when the first fails: 6 at the cap, 9 when every first read fails. When the mark already holds every owner, the notice makes only the owners' read, 1 statement, and no lookup, budget or send. R2 calls count against the 1,000 subrequests to Cloudflare services, not the 50 external.
+
+*Counted by `cire/api/tests/services/account-erasure.test.ts` ("a call at the cap stays inside the 50 D1 queries…"), which records every statement one call runs on bun:sqlite; the 33 and, by the same file's "a call at the cap that mails the owners of each wedding stays inside 42 of the 50 D1 queries", the 42 again on 2026-12-17; the 6 R2 calls and the marked notice's 1 statement read from the code (`cire/api/src/lib/owner-notice-email.ts`, `payoutHolderErased`) on 2026-12-02. Not measured on D1.*
+
+**A host's removal of their Cire data is one cire-api invocation a call.** `DELETE /api/organiser/account` makes the organiser session's read, the read of weddings whose payout account the person holds, and the deletion preview's read (the full list of seats is read only for a refusal, which erases nothing), then one erasure call with the `host` scope: at most 1 read, 3 statements for each of 3 owned weddings and the 19-statement account batch (the account batch less its vendor-listing statement and its two guest-link statements), and 3 statements for each owner notice (the wedding's owners, the budget's two writes), one per owner seat of the account's that goes: 41 with one such seat on each of the 3 weddings, and at most 50 of the 50, counting every statement singly, with two on each (two profiles of the account owning the same three weddings). Its outbound calls are osn-api's verify and cire's own account lookup, sent at once, and for each notice the address lookup, the names and the send: at most 11. A person who owns more weddings is answered `not_finished` and the portal calls again with the same confirmation. `cire/api/tests/routes/organiser-account.test.ts` (C13) holds the worst case at 50 statements or fewer on bun:sqlite.
 
 *Read from the code on 2026-11-25 (`cire/api/src/routes/organiser-account.ts`, `services/account-erasure.ts`, `lib/owner-notice-email.ts`); counted 41 and 50 statements in `cire/api/tests/routes/organiser-account.test.ts` (C13, C13b) on bun:sqlite; not measured on D1.*
 
-**A guest's removal of their links is one small invocation.** `DELETE /api/organiser/account/guest-links` makes the organiser session's read, one count of the account's links and, when there are any, one 4-statement batch (the two that carry a stopped link's stop to its seat, the "signed in" mark's clear, then the links' delete), with one R2 write for its deletion record and the same two outbound calls as the host removal; a second R2 write deletes the record when another request removed the links first. Its preview makes the session's read and one read of the links. Every one of these statements, and the erasure's, reaches the links through the indexes on `osn_account_id` and `osn_profile_id`, so the rows read grow with the person's links, not with every guest's.
+**A guest's removal of their links is one small invocation.** `DELETE /api/organiser/account/guest-links` makes the organiser session's read, one count of the account's links and, when there are any, one 2-statement batch (the "signed in" mark's clear, then the links' delete), with two R2 writes for its deletion record, one before the batch and one after it with the time it finished, and, on a repeat, one delete for each older record of it the Worker instance wrote, at most 50, and the same two outbound calls as the host removal; the second write deletes the record instead when another request removed the links first. Its preview makes the session's read and one read of the links. Every one of these statements, and the erasure's, reaches the links through the indexes on `osn_account_id` and `osn_profile_id`, so the rows read grow with the person's links, not with every guest's.
 
 *Read from the code on 2026-12-05 (`cire/api/src/routes/organiser-account.ts`, `services/account-link.ts`, `services/account-removal.ts`); the index use checked on 2026-12-05 by `cire/api/tests/db/guest-account-links-index.test.ts`, which reads SQLite's query plan for each statement on bun:sqlite; not measured on D1.*
 
@@ -401,24 +493,24 @@ The run's CPU time against Free's 10 ms an invocation is not measured: it parses
 
 | One send | D1 calls | Statements, counted singly | Rows read | Rows written | CPU, median | CPU, most |
 |---|---|---|---|---|---|---|
-| 100 asked to confirm | 3 | 9 | 3,703 | 1,703 | 9 ms | 29 ms |
-| 200 asked to confirm | 4 | 14 | 7,407 | 3,404 | 11 ms | 12 ms |
-| 1,000 asked to confirm | 12 | 54 | 37,040 | 17,012 | 46 ms | 53 ms |
-| 100 mailed | 3 | 6 | 2,401 | 500 | 5 ms | 6 ms |
-| 200 mailed | 4 | 8 | 4,801 | 1,000 | 8 ms | 10 ms |
-| 1,000 mailed | 12 | 24 | 24,003 | 5,000 | 30 ms | 32 ms |
+| 100 asked to confirm | 3 | 7 | 4,999 | 1,703 | 8 ms | 28 ms |
+| 200 asked to confirm | 4 | 12 | 10,002 | 3,404 | 11 ms | 17 ms |
+| 1,000 asked to confirm | 12 | 52 | 50,030 | 17,012 | 50 ms | 56 ms |
+| 100 mailed | 3 | 4 | 2,500 | 500 | 5 ms | 9 ms |
+| 200 mailed | 4 | 6 | 5,000 | 1,000 | 7 ms | 11 ms |
+| 1,000 mailed | 12 | 22 | 25,002 | 5,000 | 33 ms | 42 ms |
 
-*Measured 2026-12-15 — `bun cire/api/tests/workerd/guest-comms-send.measure.ts`, on workerd with a stubbed Resend (Apple M2 Pro, 7 runs a row, compatibility date as cire-api's). CPU is the Worker's own, from a V8 profile, without D1's SQLite, which runs in the same process here and not on Cloudflare; a gap between samples is counted as waiting, so a short stall reads as a wait. Cloudflare's machines are not this one: read the figures as a scale, not a bill. The calls for 1,000 are also pinned by "D1 sends 1,000 unconfirmed addresses in 12 D1 calls and 10 keyed batches" in `cire/api/tests/db/d1-integration.test.ts` (`bun run --cwd cire/api test:d1`).*
+*Measured 2026-12-17 — `bun cire/api/tests/workerd/guest-comms-send.measure.ts`, on workerd with a stubbed Resend (Apple M2 Pro, 7 runs a row, compatibility date as cire-api's). CPU is the Worker's own, from a V8 profile, without D1's SQLite, which runs in the same process here and not on Cloudflare; a gap between samples is counted as waiting, so a short stall reads as a wait. Cloudflare's machines are not this one: read the figures as a scale, not a bill. The calls for 1,000 are also pinned by "D1 asks 1,000 unsubscribed addresses in 12 D1 calls and 10 keyed batches" in `cire/api/tests/db/d1-integration.test.ts` (`bun run --cwd cire/api test:d1`).*
 
 - **CPU is what stops it on dev.** Workers Free allows 10 ms an invocation ([limits](https://developers.cloudflare.com/workers/platform/limits/), re-verify): a send of 1,000 takes three to five times that, and the first send in a fresh isolate passes it at 100. A caller on dev passes `households` in slices, one request each, of 100 addresses or fewer. Dev holds no Resend key today, so it seals and sends nothing.
 - **Rows written** count each index entry: 5 for an address mailed (a log row, its key and two indexes, then the settle) and 17 for one asked (two log rows, the ask's row with its key, the settle, and the day's two counts for the mailbox, each with its key and an index). The first notice or send with asks on a later day deletes those counts. With delivery off a send still writes its log, 4 and 8. Dev's 100,000 rows a day, shared by every database on the account, is under 6 sends of 1,000 asks, or 12 with delivery off, so a route that calls `send` needs a limiter that counts sends with delivery off too.
 - The log grows by one or two rows for each seat a send reaches, so the guest-data sweep and the purge delete that many more for each send a wedding made.
 
-**One replay call after a restore is one invocation.** osn-api's, zap-api's and cire-api's `POST /internal/deletion-records/replay` make at most 40 D1 statements for their steps, counted singly (`REPLAY_STATEMENT_BUDGET`, `ZAP_REPLAY_STATEMENT_BUDGET`, `CIRE_REPLAY_STATEMENT_BUDGET`), and osn-api's and cire-api's at most three more for their holds, the same on both: one placing them, on every live call and on a dry run's first; one reading them, on a live run's first call; and one reading them again, on its last. A call that is both first and last spends all three, and 43 still fits inside the 50 a Free invocation may make, so a dev drill runs. On osn-api a step that writes nothing costs nothing, and a dry run reads every account in one statement, so it ends in one call. cire-api charges each subject its whole cost before it starts, live or dry, and never splits one across calls: 3 for a wedding or a guest, up to 29 for an account whose records delete weddings once, so a dry run takes as many calls as a live one. Each call reads every record in its window again, at most 700 (`REPLAY_MAX_RECORDS`), with up to two listings, three operator-list reads or writes and one `head` of the sweep stop, and on cire-api up to two writes of `operator/holds.json`: under 800 of the 1,000 subrequests to Cloudflare's services. osn-api's cron makes one more R2 call a run, the `head` of `sweep/stop`, and so does cire-api's 04:00 UTC run, before the wedding purge ([[backup-dr#Runbook: replay the deletion records after a restore]]).
+**One replay call after a restore is one invocation.** osn-api's, zap-api's and cire-api's `POST /internal/deletion-records/replay` make at most 40 D1 statements for their steps, counted singly (`REPLAY_STATEMENT_BUDGET`, `ZAP_REPLAY_STATEMENT_BUDGET`, `CIRE_REPLAY_STATEMENT_BUDGET`), and osn-api's and cire-api's at most three more for their holds, the same on both: one placing them, on every live call and on a dry run's first; one reading them, on a live run's first call; and one reading them again, on its last. cire-api's live run also signs everyone out: two statements on its first call and three on its last, one read on a dry run's first. A call that is both first and last spends all of them, 43 on osn-api and 48 on cire-api, inside the 50 a Free invocation may make, so a dev drill runs. On osn-api a step that writes nothing costs nothing, and a dry run reads every account in one statement, so it ends in one call. There a profile's deletion is the dearest step, 14 statements at most, so one live call deletes at most two profiles; an account's deletion is 12, so it schedules at most three, each with its account's read. It starts an account only while that read and the account's own first step fit what is left. Two profile deletions send cire-api at most 10 requests at the default cap of five profiles, 30 with every retry, of the 50 external ones a call may make. cire-api charges each subject its whole cost before it starts and never splits one across calls: 3 for a wedding, 4 for a guest, 11 for an unsubscribe from an email to an account and 7 for one to an address, 1 for a stopped RSVP digest, 2 for a guest's unlink, 3 for a wedding's new codes, and up to 29 for an account. A dry run charges only its reads, 1 for any subject but an account and at most 7 for an account. Each call reads its window again: at most 700 records (`REPLAY_MAX_RECORDS`; of the records of one subject whose newest alone decides, the newest), with at most 20 listings (`REPLAY_MAX_LISTS`), three operator-list reads or writes and one `head` of the sweep stop, and on cire-api up to two writes of `operator/holds.json`: under 800 of the 1,000 subrequests to Cloudflare's services. osn-api's cron makes one more R2 call a run, the `head` of `sweep/stop`, and so does cire-api's 04:00 UTC run, before the wedding purge, and a second before the RSVP digest ([[backup-dr#Runbook: replay the deletion records after a restore]]).
 
-*Read from the code on 2026-12-09: the budgets and the cap in `osn/api/src/services/deletion-replay.ts`, `zap/api/src/services/deletionReplay.ts`, `cire/api/src/services/deletion-replay.ts` and `shared/db-utils/src/deletion-replay.ts`, and how a call spends its budget in `shared/db-utils/src/replay-engine.ts`. cire-api's bound of 43 is held on Miniflare D1 by `cire/api/tests/db/deletion-replay-entry.test.ts` (`bun run --cwd cire/api test:d1`), which counts every statement of a full first-and-last live call. Not measured on deployed D1.*
+*Read from the code on 2026-12-09, cire-api's costs and the window's bounds again on 2026-12-23, and osn-api's profile deletion (`REPLAY_STEP_COST`) on 2026-12-22: the budgets and the cap in `osn/api/src/services/deletion-replay.ts`, `zap/api/src/services/deletionReplay.ts`, `cire/api/src/services/deletion-replay.ts` and `shared/db-utils/src/deletion-replay.ts`, and how a call spends its budget in `shared/db-utils/src/replay-engine.ts`. cire-api's bound of 48 is held on Miniflare D1 by `cire/api/tests/db/deletion-replay-entry.test.ts` (`bun run --cwd cire/api test:d1`), which counts every statement of a full first-and-last live call. Not measured on deployed D1.*
 
-*Unverified — the reconciliation's figures counted from the code on 2026-11-06, a batch as one call, with the refund record and the owners' mail. Earlier figures estimated from reading the code on 2026-10-01, plus both R2 reconcilers on 2026-10-02, counting a batch as one call, as D1 does; neither reconciler's CPU time has been measured.*
+*Unverified — figures estimated from reading the code on 2026-10-01, plus both R2 reconcilers on 2026-10-02, counting a batch as one call, as D1 does; neither reconciler's CPU time has been measured.*
 
 **User-visible symptom:** 503 / "service unavailable" across the app until the
 daily counter resets at **UTC midnight**, or storage is freed.
@@ -553,7 +645,6 @@ table, don't guess.**
 |---|---|---|---|---|---|
 | **Coordination store** (osn-api's `COORDINATION` Durable Object) failing, or the dev account's Durable Object allowance spent | The auth limiters longer than a minute, the per-account export, deletion and restore limiters, the per-account caps | **fail-CLOSED** — a failed `increment` denies (`createCoordinationRateLimiter`, `shared/coordination/src/client.ts`) | 429 on recovery-code generate and sign-in, emailed-recovery begin, email-change begin, OIDC client registration, account export and deletion | `coordination store call failed` in osn-api's logs; `osn.auth.rate_limited` spike | Wait out a blip; on dev, the 00:00 UTC reset. **Do not** flip to fail-open. |
 | ″ | The organisation invite email budget (`orgInviteEmail`) | **fail-CLOSED** — a failed check counts as over budget (`allowedBy`, `osn/api/src/routes/organisation.ts`) | The invite or ownership offer is written and answers 201, and no email goes; the invited person still sees it in the app | `osn.org.invite.email_skipped`; `organisation invite email skipped` at info | Restore the store. A skipped email is never sent later. |
-| ″ | The hour budget of the whole list at `GET /.well-known/arc-jwks.json` | **fail-CLOSED** — a failed check refuses (`osn/api/src/routes/arc-jwks.ts`) | 429 on the whole list. Apps ask for one key by kid, which never calls the store, so only an app on the code before key-by-id, while a release runs, refuses osn-api's call for a key id it has not cached: a deletion preview shows the app as "could not check", the fan-out retries the job on the next cron run, an export marks that app's section degraded | `coordination store call failed` in osn-api's logs, beside `osn.arc.jwks.refused` with reason `hour` and the warning `osn.arc key list refused a caller over its budget` | Restore the store; each isolate keeps a refusal for a minute and an app fetches again 30 s after one, so the apps recover within about 90 s of the store. |
 | ″ | Ceremony stores and their guess counts | **fail-CLOSED** — a failed call is a `CoordinationError`, answered with a generic 503 (`osn/api/src/services/auth/store-call.ts`) | Passkey sign-in and registration, step-up, recovery, email change, TOTP enrolment, cross-device sign-in and the `/authorize` hand-off answer 503 | `coordination store call failed`; `GET /health/coordination` answers 503 | The user-facing one: restore it first. |
 | ″ | Step-up token guard | **fail-CLOSED** — a failed `claim` refuses the token as "could not be verified" (`osn/api/src/services/auth/step-up.ts`) | Step-up-gated actions refused | `osn.auth.step_up.verified` drop | Same — the posture is intentional. |
 | ″ | Lockout counters (recovery code, emailed recovery link, TOTP) | **fail-CLOSED** — `status` and `recordFailure` answer `"unknown"`; the caller refuses (a recovery link's right number with a 503 that keeps the request; the others with their generic error) and writes no security event (`osn/api/src/lib/coordination/durable.ts`) | Recovery-code sign-in, emailed recovery and TOTP checks refused | `osn.auth.recovery.lockout{result="unavailable"}`, `osn.auth.totp.lockout{result="unavailable"}` | Restore promptly — the owner's own recovery is refused. |

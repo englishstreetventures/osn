@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -311,9 +312,11 @@ describe("the operator's lists", () => {
 describe("the sweep stop", () => {
   it("is off with no object, on with one, and on when the store fails or does not answer in time", async () => {
     const bucket = memoryDeletionRecordBucket();
-    expect(await run(sweepStopState(bucket, Date.now()))).toEqual({ stopped: false });
+    expect(await run(sweepStopState(bucket, Temporal.Now.instant().epochMilliseconds))).toEqual({
+      stopped: false,
+    });
     await bucket.put(SWEEP_STOP_KEY, "restore");
-    const now = Date.now() + 3 * 86_400_000;
+    const now = Temporal.Now.instant().epochMilliseconds + 3 * 86_400_000;
     expect(await run(sweepStopState(bucket, now))).toEqual({ stopped: true, ageDays: 3 });
     const broken = { ...bucket, head: () => Promise.reject(new Error("r2 down")) };
     expect(await run(sweepStopState(broken, now))).toEqual({ stopped: true, ageDays: null });

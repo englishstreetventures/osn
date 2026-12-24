@@ -147,7 +147,7 @@ function expectPanelFocused(dialog: HTMLElement) {
 }
 
 function expectNobodyLit(dialog: HTMLElement) {
-  const listbox = within(dialog).getByRole("listbox", { name: "People" });
+  const listbox = within(dialog).getByRole("listbox", { name: "Co-hosts" });
   expect(listbox.hasAttribute("aria-activedescendant")).toBe(false);
   const search = within(dialog).queryByRole("combobox");
   expect(search?.hasAttribute("aria-activedescendant") ?? false).toBe(false);
@@ -222,7 +222,7 @@ describe("a row's popover opens with nothing focused or highlighted", () => {
       await userEvent.keyboard("{Enter}");
       expect(authFetch.mock.calls.some(([, init]) => (init as RequestInit)?.method)).toBe(false);
 
-      const listbox = within(dialog).getByRole("listbox", { name: "People" });
+      const listbox = within(dialog).getByRole("listbox", { name: "Co-hosts" });
       const options = within(listbox).getAllByRole("option");
       expect(document.activeElement).toBe(listbox);
       expect(listbox.hasAttribute("aria-activedescendant")).toBe(false);
@@ -268,7 +268,7 @@ describe("a row's popover opens with nothing focused or highlighted", () => {
     expectNobodyLit(dialog);
 
     await userEvent.keyboard("{End}");
-    const listbox = within(dialog).getByRole("listbox", { name: "People" });
+    const listbox = within(dialog).getByRole("listbox", { name: "Co-hosts" });
     expect(document.activeElement).toBe(listbox);
     expect(listbox.getAttribute("aria-activedescendant")).toBe(
       within(listbox).getAllByRole("option").at(-1)!.id,

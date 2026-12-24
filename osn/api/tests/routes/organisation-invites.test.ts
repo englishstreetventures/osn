@@ -199,6 +199,30 @@ describe("an invite, joined and then left, over HTTP", () => {
     });
   });
 
+  it("writes an invite's expiry as the same ISO string Date.toISOString gave, milliseconds included", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+    vi.setSystemTime(1_767_225_600_789);
+    try {
+      const h = harness();
+      const alice = await h.person("alice");
+      const bob = await h.person("bob");
+      await h.createOrg(alice.token, "acme", "Acme");
+      await h.call("POST", "/acme/invites/bob", alice.token, { role: "member" });
+
+      const mine = (await h.call("GET", "", bob.token)).body.invites as { expiresAt: string }[];
+      expect(mine.map((invite) => invite.expiresAt)).toEqual(["2026-01-31T00:00:00.000Z"]);
+      const listed = (await h.call("GET", "/acme/invites", alice.token)).body.invites as {
+        expiresAt: string;
+        createdAt: string;
+      }[];
+      expect(listed.map(({ expiresAt, createdAt }) => [expiresAt, createdAt])).toEqual([
+        ["2026-01-31T00:00:00.000Z", "2026-01-01T00:00:00.000Z"],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a declined or withdrawn invite answers 404 to the invitee", async () => {
     const h = harness();
     const alice = await h.person("alice");

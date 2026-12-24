@@ -1,5 +1,6 @@
 import { GraphClientError, OrgClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import type { RouteDefinition } from "@solidjs/router";
 import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
@@ -52,7 +53,7 @@ function auth() {
     session: resource({
       accessToken: `e30.${claims}.sig`,
       idToken: null,
-      expiresAt: Date.now() + 60_000,
+      expiresAt: epochMilliseconds() + 60_000,
       scopes: [],
     }),
     profiles: resource([]),

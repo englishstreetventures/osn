@@ -130,6 +130,11 @@
   --color-ui-accent-strong: var(--ui-accent-strong, #000000);
   --color-ui-accent-soft: var(--ui-accent-soft, #e4e4e7);
   --color-ui-accent-ink: var(--ui-accent-ink, #18181b);
+  /* `accent-mark` is the accent drawn as an edge or a glyph that says something
+   * by itself: a chosen answer's edge, a switch that is on, a focused field's
+   * border. It owes 3:1. It falls back to `accent`, so only an app whose accent
+   * is too pale to be an edge maps it. */
+  --color-ui-accent-mark: var(--ui-accent-mark, var(--ui-accent, #18181b));
   --color-ui-on-accent: var(--ui-on-accent, #ffffff);
 
   /* ── Status ───────────────────────────────────────────────────────────────
@@ -192,8 +197,8 @@
   --radius-ui-sheet: var(--ui-radius-sheet, var(--ui-radius-lg, 10px));
 
   /* `menu-row` is the fourth role radius: the corner of a row inside a menu
-   * panel — `DropdownMenu`'s rows in both looks, and the touch rows of a menu
-   * drawn without Kobalte (`menu-classes.ts`, `menu-touch-classes.ts`). It is
+   * panel — `DropdownMenu`'s rows in both looks, and the touch rows of the
+   * guest site's own link menu (`menu-classes.ts`, `menu-touch-classes.ts`). It is
    * apart from `sm` because `sm` is also the corner of small marks, and the
    * drawn `Checkbox`'s 16px box reads it: an app that wants its menu rows at
    * its list rows' corner, larger than `sm`, would turn its checkboxes round
@@ -349,8 +354,8 @@
  * Enter/exit utilities for `@shared/ui`'s overlays.
  *
  * `Dialog`, `DropdownMenu`, `Popover` and `Tooltip` spell their transitions
- * the way shadcn/ui does — `data-[open]:animate-in` (`data-[expanded]` on
- * Kobalte's `DropdownMenu`), `fade-out-0` — with
+ * the way shadcn/ui does — `data-[open]:animate-in`,
+ * `data-[ending-style]:animate-out`, `fade-out-0` — with
  * class names from the `tailwindcss-animate` plugin, which this repository
  * does not install. They are defined here instead: one mechanism, built on the
  * motion tokens above, with no dependency and nothing for an app to install.
@@ -373,17 +378,14 @@
  * `--ui-ease-out` and an exit's is `--ui-ease-exit`, so an app that maps its
  * arrivals onto its own curve leaves its exits where they were.
  *
- * Kobalte unmounts a closed panel at once. `@shared/ui`'s exit hold
- * (`exit-hold.ts`) keeps a Kobalte panel (`DropdownMenu`) drawn while its own
- * animations and transitions run, and lets it go when they end. `Dialog`,
- * `Popover` and `Tooltip` are UI SDK's, which holds the panel in
- * `data-ending-style` while the exit it starts runs.
+ * All four run on UI SDK, which holds a closing panel in `data-ending-style`
+ * while the exit it starts runs, and lets it go when that ends.
  *
  * Reduced motion has one home: the block after the utilities switches
  * `--ui-enter-animation` and `--ui-exit-animation` to `none`, which the two
  * `animation-name`s read. Every overlay drawn with these utilities stops
  * moving with nothing written on its own class string, and with nothing
- * running on a closing panel the exit hold, or UI SDK, lets it go at once. A `Dialog`
+ * running on a closing panel UI SDK lets it go at once. A `Dialog`
  * sheet below `md` is the one exception: the same block turns its slide into
  * a fade (below).
  *
@@ -405,14 +407,16 @@
 @keyframes ui-enter {
   from {
     opacity: var(--ui-enter-opacity, 1);
-    transform: scale(var(--ui-enter-scale, 1)) translate3d(var(--ui-enter-x, 0), var(--ui-enter-y, 0), 0);
+    transform: scale(var(--ui-enter-scale, 1))
+      translate3d(var(--ui-enter-x, 0), var(--ui-enter-y, 0), 0);
   }
 }
 
 @keyframes ui-exit {
   to {
     opacity: var(--ui-exit-opacity, 1);
-    transform: scale(var(--ui-exit-scale, 1)) translate3d(var(--ui-exit-x, 0), var(--ui-exit-y, 0), 0);
+    transform: scale(var(--ui-exit-scale, 1))
+      translate3d(var(--ui-exit-x, 0), var(--ui-exit-y, 0), 0);
   }
 }
 
@@ -527,6 +531,46 @@
   animation-fill-mode: both;
   animation-timeline: --ui-scroll-edge;
   animation-range: 0px var(--ui-scroll-edge-size, 1rem);
+}
+
+/*
+ * The same edge at a box's foot: a 16px band of the fill of what it hangs
+ * from, fading to clear upwards, over the content that scrolls on below a part
+ * stuck to the bottom of the box. `scroll-edge-fade-end` goes on that part's
+ * `::after` (or a zero-height part stuck to the foot), inside the box that
+ * carries `scroll-edge-timeline`. It is whole while there is more than 16px
+ * of scroll left below, and fades out over the last 16px, so it is gone at
+ * the end; a box whose content fits has an inactive timeline and the band's
+ * own `opacity: 0`. Same `@supports` rule, same timing, and the same pass
+ * through reduced motion as `scroll-edge-fade`. The cire host's module rail
+ * draws it above its footer (the owner's choice on #2943).
+ */
+@keyframes ui-scroll-edge-end {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@utility scroll-edge-fade-end {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: var(--ui-scroll-edge-size, 1rem);
+  background-color: inherit;
+  mask-image: linear-gradient(transparent, black);
+  pointer-events: none;
+  opacity: 0;
+  animation-name: ui-scroll-edge-end;
+  /* motion-literal: on a scroll timeline a time only scales to the scroll range; Firefox runs none at 0s or auto */
+  animation-duration: 1ms;
+  /* motion-literal: the band's opacity tracks the distance scrolled, one to one */
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-timeline: --ui-scroll-edge;
+  animation-range: calc(100% - var(--ui-scroll-edge-size, 1rem)) 100%;
 }
 
 /*

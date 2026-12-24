@@ -2,8 +2,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { inflateSync } from "node:zlib";
 
+import monogram from "@cire/ui/brand/monogram.svg?raw";
 import { API } from "typescript/sync";
 import { describe, expect, it } from "vitest";
+
+import { LINK_PREVIEW_IMAGE_PATH, LINK_PREVIEW_IMAGE_SIZE } from "../../src/lib/link-preview";
 
 const appRoot = resolve(import.meta.dirname, "../..");
 const publicDir = join(appRoot, "public");
@@ -127,11 +130,31 @@ function oklchBgHex(css: string): string {
     .join("")}`;
 }
 
+const drawingIn = (svg: string) => /<svg\b[^>]*>(.*)<\/svg>/s.exec(svg)?.[1]?.trim() ?? "";
+const cropOf = (svg: string) => /<svg\b[^>]*\sviewBox="([^"]+)"/.exec(svg)?.[1];
+
 describe("public/favicon.svg", () => {
   it("fills the guest site's page background, --color-bg", () => {
     const css = readFileSync(join(appRoot, "src/styles/global.css"), "utf8");
     const svg = readFileSync(join(publicDir, "favicon.svg"), "utf8");
     expect(svgGround(svg)).toBe(oklchBgHex(css));
+  });
+
+  it("draws @cire/ui's whole monogram, as `bun run --cwd cire/invites favicon` writes it", () => {
+    const mark = drawingIn(monogram);
+    expect(mark).toContain("<path");
+    expect(readFileSync(join(publicDir, "favicon.svg"), "utf8")).toContain(mark);
+  });
+
+  it("crops it as that file does", () => {
+    const placed = readFileSync(join(publicDir, "favicon.svg"), "utf8").split("<rect")[1]!;
+    expect(cropOf(monogram)).toMatch(/^0 0 /);
+    expect(cropOf(placed)).toBe(cropOf(monogram));
+  });
+
+  it.each(["landing", "host", "vendor"])("is the same file as cire/%s's", (site) => {
+    const theirs = readFileSync(join(appRoot, "..", site, "public/favicon.svg"), "utf8");
+    expect(theirs).toBe(readFileSync(join(publicDir, "favicon.svg"), "utf8"));
   });
 });
 
@@ -153,12 +176,27 @@ describe("public/favicon.ico", () => {
     const svg = readFileSync(join(publicDir, "favicon.svg"), "utf8");
     const image = readIco(readFileSync(file)).find((i) => i.width === 32);
     if (!image) throw new Error("no 32 px image");
-    expect(pngPixel(image.data, 2, 16)).toBe(svgGround(svg));
+    expect(pngPixel(image.data, 0, 16)).toBe(svgGround(svg));
   });
 
   it("holds the 16 and 32 px images tabs and bookmarks use", () => {
     const sizes = readIco(readFileSync(file)).map((image) => image.width);
     expect(sizes).toEqual(expect.arrayContaining([16, 32]));
+  });
+});
+
+describe("public/link-preview.png", () => {
+  const png = readFileSync(join(publicDir, LINK_PREVIEW_IMAGE_PATH));
+
+  it("is a PNG of the size the og:image:width and og:image:height tags state", () => {
+    expect(png.subarray(0, 8).equals(PNG_SIGNATURE)).toBe(true);
+    expect({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) }).toEqual(
+      LINK_PREVIEW_IMAGE_SIZE,
+    );
+  });
+
+  it("stays under the 300 KB messaging apps fetch for a preview", () => {
+    expect(png.length).toBeLessThan(300 * 1024);
   });
 });
 

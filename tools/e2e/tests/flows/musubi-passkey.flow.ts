@@ -63,7 +63,7 @@ const PHONE = "Chrome on Android";
 const ACCOUNT_KEY = "@osn/client:account_session";
 
 const STORED_ACCOUNT =
-  /^\{"hasSession":true,"activeProfileId":"usr_[a-z0-9_]+","signInId":"[0-9a-f-]{36}"\}$/;
+  /^\{"hasSession":true,"activeProfileId":"usr_[a-z0-9_]+","signInId":"[0-9a-f-]{36}","sessionEpoch":"[0-9a-f-]{36}"\}$/;
 
 const JWT = /eyJ[\w-]+\.[\w-]+\./;
 
@@ -349,8 +349,15 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   flow.check("the new waiting screen shows a two-digit number", true, /^\d{2}$/.test(secondCode));
 
   await flow.step("register: a reload returns to the same wait", async () => {
+    const dialogs = /\/ShellDialogSet-[\w-]+\.js$/;
+    const form = page.waitForRequest(/\/Register-[\w-]+\.js$/);
+    await page.route(dialogs, async (route) => {
+      await form;
+      await route.continue();
+    });
     await page.reload();
     await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+    await page.unroute(dialogs);
   });
   flow.check(
     "the reloaded waiting screen shows the same number",
@@ -497,7 +504,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
       await page.getByRole("button", { name: "Continue" }).click();
       await expect(dialogAlert).toContainText(WAIT);
       await expect(identifierField).toHaveAccessibleDescription(
-        `Error: ${WAIT} Lost your passkey?`,
+        `Account scheduled for deletion? Sign in with its email address. Error: ${WAIT} Lost your passkey?`,
       );
       rateLimitedLine = (await dialogLine.textContent()) ?? "";
       const lineId = (await dialogLine.getAttribute("id")) ?? "";
@@ -564,7 +571,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     (await storedValues()).some((v) => JWT.test(v)),
   );
   flow.check(
-    "the stored account is its two fields",
+    "the stored account is its four fields",
     true,
     STORED_ACCOUNT.test(await storedAccount()),
   );
@@ -1233,7 +1240,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   flow.check("no Security GET refused", 0, sum(securityGets(" 401")) - refusedGetsBefore);
   flow.check("the grant answered before any GET left", "grant", seen[0] ?? "");
 
-  const code = page.getByRole("listitem").filter({ hasText: /^[0-9a-f]{4}(-[0-9a-f]{4}){3}$/ });
+  const code = page.getByRole("listitem").filter({ hasText: /^[0-9a-f]{4}(-[0-9a-f]{4}){7}$/ });
   const where = () => {
     const url = new URL(page.url());
     return `${url.pathname}${url.hash}`;
@@ -1287,7 +1294,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     false,
     (await storedValues()).some((v) => JWT.test(v)),
   );
-  flow.check("still the stored account's three fields", true, STORED_ACCOUNT.test(signedInAccount));
+  flow.check("still the stored account's four fields", true, STORED_ACCOUNT.test(signedInAccount));
 
   await flow.step("authorise Pulse through the API", async () => {
     const request = new URLSearchParams({

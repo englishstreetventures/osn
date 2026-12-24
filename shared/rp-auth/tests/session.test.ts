@@ -1,17 +1,22 @@
+import { Temporal } from "@shared/temporal";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   AuthExpiredError,
+  clearAccountSelection,
   clearAuthError,
   createAuthFetch,
   fetchSession,
   isAuthExpired,
+  onAuthExpired,
+  probeSession,
   readAuthError,
   resumeSession,
   signInUrl,
   signOut,
   startCreateAccount,
   startSignIn,
+  wantsAccountSelection,
   type RpAuthConfig,
 } from "../src/index";
 
@@ -147,6 +152,7 @@ describe("signOut", () => {
     expect(stub.calls[0]!.url).toBe(`${API_BASE}/api/auth/signout`);
     expect(stub.calls[0]!.init?.method).toBe("POST");
     expect(stub.calls[0]!.init?.credentials).toBe("include");
+    expect(stub.calls[0]!.init?.keepalive).toBe(true);
   });
 
   it("asks for every device when told to", async () => {
@@ -299,7 +305,9 @@ describe("resumeSession", () => {
 
   it("does not ping-pong when the app bounces straight back", async () => {
     const navigate = vi.fn();
-    const store = memoryStore({ "rp-auth.resumed-at": String(Date.now()) });
+    const store = memoryStore({
+      "rp-auth.resumed-at": String(Temporal.Now.instant().epochMilliseconds),
+    });
     const { fetch } = stubFetch(json(SIGNED_IN));
 
     const moved = await resumeSession(config({ fetch }), { home: HOME, storage: store, navigate });
@@ -310,7 +318,9 @@ describe("resumeSession", () => {
 
   it("carries a deliberate return visit through once the cooldown has passed", async () => {
     const navigate = vi.fn();
-    const store = memoryStore({ "rp-auth.resumed-at": String(Date.now() - 60_000) });
+    const store = memoryStore({
+      "rp-auth.resumed-at": String(Temporal.Now.instant().epochMilliseconds - 60_000),
+    });
     const { fetch } = stubFetch(json(SIGNED_IN));
 
     const moved = await resumeSession(config({ fetch }), { home: HOME, storage: store, navigate });
@@ -320,7 +330,9 @@ describe("resumeSession", () => {
   });
 
   it("forgets an earlier resume once the visitor is signed out", async () => {
-    const store = memoryStore({ "rp-auth.resumed-at": String(Date.now()) });
+    const store = memoryStore({
+      "rp-auth.resumed-at": String(Temporal.Now.instant().epochMilliseconds),
+    });
     const { fetch } = stubFetch(json({ signedIn: false }));
 
     await resumeSession(config({ fetch }), { home: HOME, storage: store, navigate: vi.fn() });
@@ -389,5 +401,140 @@ describe("readAuthError / clearAuthError", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("probeSession", () => {
+  it("distinguishes signed_in, signed_out, and transient outage reasons", async () => {
+    expect(await probeSession(config({ fetch: stubFetch(json(SIGNED_IN)).fetch }))).toEqual({
+      status: "signed_in",
+      session: {
+        osnProfileId: "usr_organiser",
+        email: "organiser@example.test",
+        handle: "organiser",
+        displayName: "Test Organiser",
+        avatarUrl: "https://cdn.test.invalid/a.png",
+        expiresAt: "2026-08-03T00:00:00.000Z",
+      },
+    });
+    expect(
+      await probeSession(config({ fetch: stubFetch(json({ signedIn: false })).fetch })),
+    ).toEqual({ status: "signed_out" });
+    expect(
+      await probeSession(config({ fetch: stubFetch(json({ error: "unauth" }, 401)).fetch })),
+    ).toEqual({ status: "signed_out" });
+    expect(
+      await probeSession(config({ fetch: stubFetch(json({ error: "slow" }, 429)).fetch })),
+    ).toEqual({ status: "unavailable", reason: "rate_limited" });
+    expect(
+      await probeSession(config({ fetch: stubFetch(json({ error: "boom" }, 503)).fetch })),
+    ).toEqual({ status: "unavailable", reason: "server" });
+    const offline = (() => Promise.reject(new TypeError("offline"))) as unknown as typeof fetch;
+    expect(await probeSession(config({ fetch: offline }))).toEqual({
+      status: "unavailable",
+      reason: "network",
+    });
+    const invalidJson = (() =>
+      Promise.resolve(new Response("{not json", { status: 200 }))) as unknown as typeof fetch;
+    expect(await probeSession(config({ fetch: invalidJson }))).toEqual({
+      status: "unavailable",
+      reason: "server",
+    });
+    expect(
+      await probeSession(config({ fetch: stubFetch(json({ signedIn: true })).fetch })),
+    ).toEqual({ status: "unavailable", reason: "server" });
+  });
+});
+
+describe("account selection after signOut & onAuthExpired", () => {
+  const memoryStorage = () => {
+    const map = new Map<string, string>();
+    return {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v);
+      },
+      removeItem: (k: string) => {
+        map.delete(k);
+      },
+    };
+  };
+  const openTab = (localStorage: ReturnType<typeof memoryStorage>) =>
+    vi.stubGlobal("window", { localStorage, sessionStorage: memoryStorage() });
+
+  it("marks account selection on signOut, keeps it across signed_out and outages, and clears it once a live session is probed", async () => {
+    openTab(memoryStorage());
+    try {
+      clearAccountSelection();
+      expect(wantsAccountSelection()).toBe(false);
+      await signOut(config({ fetch: stubFetch(json({ ok: true })).fetch }));
+      expect(wantsAccountSelection()).toBe(true);
+      await probeSession(config({ fetch: stubFetch(json({ signedIn: false })).fetch }));
+      expect(wantsAccountSelection()).toBe(true);
+      await probeSession(config({ fetch: stubFetch(json({ error: "down" }, 503)).fetch }));
+      expect(wantsAccountSelection()).toBe(true);
+      await probeSession(config({ fetch: stubFetch(json(SIGNED_IN)).fetch }));
+      expect(wantsAccountSelection()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("asks for the account in a new tab too, until any tab's probe finds a live session", async () => {
+    const shared = memoryStorage();
+    openTab(shared);
+    try {
+      await signOut(config({ fetch: stubFetch(json({ ok: true })).fetch }));
+      openTab(shared);
+      expect(wantsAccountSelection()).toBe(true);
+      await probeSession(config({ fetch: stubFetch(json(SIGNED_IN)).fetch }));
+      expect(wantsAccountSelection()).toBe(false);
+      openTab(shared);
+      expect(wantsAccountSelection()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps the mark when the answer of a probe sent before the sign-out lands after it", async () => {
+    openTab(memoryStorage());
+    try {
+      let answer!: (res: Response) => void;
+      const slow = stubFetch(() => new Promise<Response>((resolve) => (answer = resolve)));
+      const probing = probeSession(config({ fetch: slow.fetch }));
+      await signOut(config({ fetch: stubFetch(json({ ok: true })).fetch }));
+      answer(json(SIGNED_IN));
+      await probing;
+      expect(wantsAccountSelection()).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reads as unmarked where storage is refused, and still signs out", async () => {
+    vi.stubGlobal("window", {
+      get localStorage(): Storage {
+        throw new Error("denied");
+      },
+    });
+    try {
+      expect(await signOut(config({ fetch: stubFetch(json({ ok: true })).fetch }))).toBe(true);
+      expect(wantsAccountSelection()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("notifies onAuthExpired listeners subscribed to the same config on 401", async () => {
+    const stub = stubFetch(json({ error: "unauthorized" }, 401));
+    const cfg = config({ fetch: stub.fetch });
+    const fired = vi.fn();
+    const unsub = onAuthExpired(cfg, fired);
+    const authFetch = createAuthFetch(cfg);
+    await expect(authFetch(`${API_BASE}/api/events`)).rejects.toThrow(AuthExpiredError);
+    expect(fired).toHaveBeenCalledTimes(1);
+    unsub();
+    await expect(authFetch(`${API_BASE}/api/events`)).rejects.toThrow(AuthExpiredError);
+    expect(fired).toHaveBeenCalledTimes(1);
   });
 });

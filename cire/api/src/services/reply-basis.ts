@@ -1,4 +1,5 @@
 import { guests, rsvpAnswers, rsvpHouseholdAnswers, rsvpQuestions, rsvps } from "@cire/db";
+import type { Temporal } from "@shared/temporal";
 import { or, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { alias } from "drizzle-orm/sqlite-core";
@@ -151,7 +152,7 @@ export function refuseIfMoved(
   db: Db,
   ref: ReplyRef,
   asRead: ReplyAsRead,
-  now: Date,
+  now: Temporal.Instant,
 ): BatchItem<"sqlite"> | null {
   const moved: SQL[] = [];
   if (asRead.replyText !== undefined) moved.push(sql`${replyText(ref)} IS NOT ${asRead.replyText}`);

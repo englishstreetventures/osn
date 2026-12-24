@@ -44,6 +44,14 @@ workspace. `LSP` is for following a call inside a package — `goToDefinition`,
 `incomingCalls`, `hover` for a type. Rules: `wiki/conventions/agent-tooling.md`
 §Code search.
 
+**Batch tool calls.** Issue independent `Read`, `Grep` and `Glob` calls in parallel in one turn, chain read-only shell probes with `&&` or `;`, and prefer `Read`/`Grep`/`Glob` over `Bash` for single-file reads and simple searches.
+
 Report findings, not encouragement, each with its finding ID and a file and
 line. A branch with nothing wrong is a finding too — say what you checked to
 reach it.
+
+Style and naming count. A name that misleads, a spelling that differs from the
+code around it, or a pattern the neighbouring files do not use is a nit: list
+every one in the report's nits, with a file and line, and give none of them a
+finding ID or a tier, since an `S-`, `P-` or `C-` ID would send it to the
+tracker. There is no cap on nits.

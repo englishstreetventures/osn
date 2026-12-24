@@ -10,6 +10,7 @@ import { Effect } from "effect";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
 import { requireArc } from "../../src/lib/arc-middleware";
+import { now as clockNow, toDbDate } from "../../src/lib/clock";
 import { createTestLayer } from "../helpers/db";
 
 const verifications = vi.hoisted(() => [] as Array<[string, string]>);
@@ -143,7 +144,7 @@ describe("requireArc — a key answers only for the issuer it is registered unde
     const kp = await generateArcKeyPair();
     const pubJwk = await exportKeyToJwk(kp.publicKey);
     const keyId = crypto.randomUUID();
-    const now = new Date();
+    const now = toDbDate(clockNow());
     await run(
       Effect.gen(function* () {
         const { db } = yield* Db;

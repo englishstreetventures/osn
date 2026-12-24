@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-24
 ---
 
 # Cire development guide
@@ -120,8 +120,9 @@ never reaches. Its reasons and cost are in [[cire-auth]] §Guest path. A per-use
 `rateLimitMiddlewareByUser` keys on `osnProfileId`, so it mounts after
 `osnAuth`. Most routes mount it after the role gate, and after a tier gate
 where there is one, so a wedding below the tier is answered 402 first. The
-organiser RSVP write mounts it before its role gate, so a refused request
-costs no gate query; the budget is the caller's own either way.
+organiser RSVP write, the RSVP digest switch, the RSVP questions, the seating
+writes and `regenerate-code` mount it before their role gate, so a refused
+request costs no gate query; the budget is the caller's own either way.
 `cire/api/tests/app.test.ts` holds a table of every per-IP limited route that
 checks a credential, with the contribute route's reversed order pinned in its
 own block beside it; add a row for a new one.
@@ -150,10 +151,10 @@ on one fluent Elysia chain. Where a new route goes:
 | Where | What goes there |
 |---|---|
 | Before `originGuard` | A route no browser session authenticates, whose callers do not all send an allowed `Origin`: the CSP collector, the internal revoke back-channel, osn-api's two account-deletion calls and its account-export call (ARC, [[cire-auth#osn-api's ARC calls (account deletion)]]), the RSVP digest's stop link, guest email's unsubscribe and confirm links ([[cire-guest-comms#Links]]) and the invite lookup. A global `onBeforeHandle` covers only what is mounted after it, so these skip the guard with no entry in `EXEMPT_PATHS` |
-| After the chain | The Stripe mounts: the Connect webhook, the upgrade routes and the platform webhook. The upgrade routes and the platform webhook share one upgrade service and mount together, only with both a Stripe client and the platform webhook secret (on a deployed tier, one that differs from the Connect secret): the early return skips both otherwise, since only that webhook grants what the routes sell. No type limit keeps the two webhooks here |
+| After the chain | The Stripe Connect webhook and the upgrade routes. The upgrade routes mount wherever the `BILLING` binding is, and sell only with `WEDDING_UPGRADES_ENABLED` ([[cire-upgrades#Buying through the billing Worker]]). No type limit keeps the webhook here |
 | Anywhere else | Inside the chain, after the guard. A route that exists only under a setting mounts as `setting ? routes : new Elysia()`, as Connect onboarding does |
 
-The two Stripe webhooks sit after the guard and skip it by exact path instead —
+The Stripe webhook sits after the guard and skips it by exact path instead —
 [[cire-auth#CSRF origin guard]].
 
 **Every response the app builds carries `X-Content-Type-Options: nosniff`.**
@@ -219,13 +220,21 @@ webhooks deliberately settle into a deleted wedding — see [[cire-auth]].
 
 Every organiser CSV export (`createOrganiserExportRoutes` in
 `cire/api/src/routes/organiser-weddings.ts`) is owner-only, rate-limited per
-user, and built with `serialiseCsv` (`cire/api/src/lib/csv.ts`). The exports
+user, and built with `serialiseCsv` (`cire/api/src/lib/csv.ts`). One file is not:
+`run-sheet.csv` (`cire/api/src/routes/run-sheet.ts`) goes to everyone who can
+read the run sheet, narrowed to what each of them reads, and spends the same
+limiter ([[cire-run-sheet#`GET /run-sheet.csv`]]). The exports
 share one per-user limiter (`exportLimiter`, 10 a minute). `gifts.csv`, the
 heaviest, sits in its own instance (`createOrganiserGiftExportRoutes`), where a
 tighter limiter (`giftExportLimiter`, 3 a minute) answers before the shared
 one: a gift download it refuses spends nothing from the shared allowance, and
 one it admits spends one of each, so an owner's exports stay at 10 a minute in
-all. `GET …/rsvps` and `GET …/module-rows` spend the shared allowance too. Both count in memory, per Worker isolate. A new export joins the shared
+all. `GET …/module-rows` spends the shared allowance too. `GET …/rsvps`, the
+dashboard's reply view, answers to a per-user read limiter of its own
+(`rsvpsReadLimiter`, 60 a minute, the size of `rsvpQuestionReadLimiter`): the
+portal reads it again while a host is watching replies arrive
+([[cire-host-portal-layout#View caches: one factory, one minute]]), and that
+must not spend their downloads. Every one of these counts in memory, per Worker isolate. A new export joins the shared
 limiter; one that reads far more than the others adds a tighter limiter in
 front of it, the same way. A new one
 also needs a **row ceiling enforced in the read**, not after it: order in SQL
@@ -236,8 +245,9 @@ order that is not the stored key's text order goes into the `ORDER BY` with
 `displayRank` (`cire/api/src/lib/display-rank.ts`). `giftsCsv`
 (`services/gift-export.ts`), `budgetCsv`/`tasksCsv`
 (`services/planning-export.ts`), `seatingCsv` (`services/seating-export.ts`),
-`answersCsv` (`services/rsvp-answers-view.ts`) and `cateringCsv`
-(`services/catering-export.ts`) are the patterns, and their tests read the statements back to pin the row
+`answersCsv` (`services/rsvp-answers-view.ts`), `cateringCsv`
+(`services/catering-export.ts`) and `runSheetExportService.csv`
+(`services/run-sheet-export.ts`) are the patterns, and their tests read the statements back to pin the row
 count each read returns. A file a locked module's card offers also needs its
 count in `GET …/module-rows` and an entry in the portal's `LOCKED_EXPORTS`.
 
@@ -252,14 +262,14 @@ start one. Its own limiter answers first (`archiveLimiter`, 10 a day per
 owner, in memory), then the shared one, which it spends too. What it keeps to:
 
 - **Every D1 read before the first byte.** `read()` runs each exporter and the
-  file list (32 statements for a wedding with every module filled, the gates
+  file list (36 statements for a wedding with every module filled, the gates
   included, under D1's 50 a request on Workers Free, and one more when the RSVP
-  answers or the catering file reached its ceiling, to count what it holds
-  uncut); a failure is the route's 500. R2 objects are read while the archive streams, one per pull
+  answers, the catering file or the run sheet reached its ceiling, to count what
+  it holds uncut, and one more when a task's notes mention a co-host, to read the seats); a failure is the route's 500. R2 objects are read while the archive streams, one per pull
   (`highWaterMark: 0`), each whole before its entry is written; one that is
   missing or fails is left out and named in the manifest.
 
-  *Measured 2026-12-15 — `recordStatements` (`cire/api/tests/test-helpers.ts`) over one `POST …/archive` for a `fullWeddingStatements` wedding, signed in with an organiser-session cookie, on bun:sqlite*
+  *Measured 2026-12-22 — `recordStatements` (`cire/api/tests/test-helpers.ts`) over one `POST …/archive` for a `fullWeddingStatements` wedding, signed in with an organiser-session cookie, on bun:sqlite*
 
 - **R2 limits.** At most 900 objects (each read is one of the 1,000 calls to
   Cloudflare services an invocation may make) and 256 MiB of them (the portal
@@ -295,16 +305,14 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
   under `cire/api/tests/workerd/`, run on their own with
   `bun run --cwd cire/api test:d1`. The package's ordinary `test` script leaves
   out the first and the `workerd` folder with `--path-ignore-patterns`, as the
-  vitest packages exclude theirs by path, but workerd still boots there for the
+  other packages leave out theirs, but workerd still boots there for the
   index, D1 session, query error and R2 reconcile tests.
-- **Exercising the upgrade checkout locally** needs TWO `stripe listen`
-  forwarders, because there are two endpoints: `--forward-connect-to` for gift
-  events (which happen on a couple's connected account) and `--forward-to` for
-  the platform's own (an upgrade, where cire is the merchant). One `stripe
-  listen` prints ONE signing secret for everything it forwards, so locally
-  `STRIPE_WEBHOOK_SECRET` and `STRIPE_PLATFORM_WEBHOOK_SECRET` carry the same
-  value; deployed tiers have two dashboard endpoints and two different secrets.
-  The full command is in `wiki/cire/cire-upgrades.md`.
+- **Exercising the upgrade checkout locally** needs no Stripe account: `bun run
+  dev` starts the local billing Worker, which sells the upgrades through local
+  Stripe and posts each purchase change to cire-api's Bun server
+  ([[cire-upgrades#Local development]]). The gift webhook takes
+  `stripe listen --forward-connect-to`, whose signing secret goes in
+  `STRIPE_WEBHOOK_SECRET` ([[stripe-webhooks#Local development]]).
 - **Integration tests run against a local D1 in Miniflare (`bun run test:d1`) —
   do not mock the database.**
 - **`*.ssr.test.tsx` renders an island through Solid's server build**, the way
@@ -333,42 +341,25 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
 
 Four cire packages check their shipped source under a narrower config than their
 tests, so the compiler rejects what the runtime lacks. Each package's `typecheck`
-script runs both configs with `bun check`, and the test config sits at `tests/tsconfig.json` so
+script runs both configs with `bun check` (`@cire/invites` checks its source
+through `scripts/astro-typecheck.ts`), and the test config sits at `tests/tsconfig.json` so
 the editor finds it for test files (see [[testing-patterns#Rules]]).
 
 | Package | `tsconfig.json` (shipped source) | `tests/tsconfig.json` |
 |---|---|---|
-| `@cire/api` | The Worker: Workers types and `node` types (the `node:` modules `nodejs_compat` serves), never Bun's; `lib` ES2023 plus `ES2024.Collection` and `ESNext.TypedArrays`. Leaves out `src/local.ts`, `src/db/setup.ts` and `src/db/local-d1.ts`, which only run under Bun. `declaration` off ([[#Declaration output is off in cire-api]]) | Swaps `node` for `bun-types`; includes the tests, `src/local.ts`, `src/db/setup.ts` and `src/aot-globals.d.ts`; inherits `declaration` off |
-| `@cire/invites` | `lib` ES2022 + DOM, set in the file rather than inherited, which the browser floor in the root `.browserslistrc` implements (see [[frontend-patterns#Supported browsers]]) | `lib` ES2023, for `toSorted` and `toReversed` in tests; also includes `scripts/`, whose scripts (such as `scripts/favicon.ts`) are run by hand under Bun, never in the Worker |
+| `@cire/api` | The Worker: Workers types and `node` types (the `node:` modules `nodejs_compat` serves), never Bun's; `lib` ES2023 plus `ES2024.Collection` and `ESNext.TypedArrays`. Leaves out `src/local.ts`, `src/db/setup.ts` and `src/db/local-d1.ts`, which only run under Bun. `declaration` off ([[#Declaration output is off]]) | Swaps `node` for `bun-types`; includes the tests, `src/local.ts`, `src/db/setup.ts` and `src/aot-globals.d.ts`; inherits `declaration` off |
+| `@cire/invites` | `lib` ES2022 + DOM, set in the file rather than inherited, which the browser floor in the root `.browserslistrc` implements (see [[frontend-patterns#Supported browsers]]) | `lib` ES2023, for `toSorted` and `toReversed` in tests; also includes `scripts/`, whose scripts (such as `scripts/favicon.ts` and `scripts/link-preview.ts`, `bun run link-preview`) are run by hand under Bun, never in the Worker |
 | `@cire/dietary`, `@cire/theme` | `lib` ES2022 and no ambient types, the guest site's floor (see [[#The guest site's packages]]) | `lib` ES2023 and `bun-types`, for `bun:test`, `node:fs` and `toSorted` in tests |
 
-### Declaration output is off in cire-api
+No config adds `ESNext`, `ESNext.Date`, `ESNext.Intl` or `ESNext.Temporal` to `lib`: `Temporal` and its types come from `@shared/temporal`, and with no global type a `Temporal` used without the import fails type-check ([[dates-and-times#Types]]).
 
-`cire/api/tsconfig.json` sets `declaration` and `declarationMap` to `false`
-over `shared/typescript-config/base.json`, and `tests/tsconfig.json` inherits
-it. Nothing imports cire-api's types, and no config in the repository emits
-(`noEmit` is on in `base.json`), so `declaration` would only add declaration
-diagnostics. With it on, `bun check` prints the inferred Elysia type of every
-exported route factory (`createUpgradeRoutes` and the other 72). Bun gives each
-checking task a fixed 3 MB of stack, and in some task orders printing one of
-those types runs past it: Bun reports `ran out of stack in <file>. This is a
-bug in Bun: errors in this file may be missing.` and exits 1. Which file depends
-on how Bun's threads reach the types, so the name moves between runs
-(`upgrade.ts`, `vendor-portal.ts`, `organiser-settings.ts`, `rsvp.ts`), and a
-run with fewer threads hits it more often. Before turning `declaration` back
-on, give the exported route factories explicit return types.
+### Declaration output is off
 
-With `declaration` on, `bun check --no-script --threads=2` in `cire/api` ran
-out of stack in **6, 11 and 13 runs of 30** in three sets; with it off, in
-**0 of 30** in each of three sets. A file holding only
-`export const probe = createUpgradeRoutes(db, o, d)` runs out of stack on every
-run with it on, `--threads=1` included, and passes with it off, at 107 KB of
-stack.
-
-*Measured 2026-12-16 — Bun 1.4.5 on macOS arm64; the on runs with
-`--declaration=true --declarationMap=true` added, the off runs on the branch's
-config or with `--declaration=false --declarationMap=false`; `--timing` prints
-the stack figure*
+`shared/typescript-config/base.json` leaves `declaration` and `declarationMap`
+off, and `@cire/api` inherits that. No script in the repository emits
+declarations and `noEmit` is on in `base.json`, so `declaration` would only add
+diagnostics: TS2883 on an export whose inferred type names a package the
+importing project cannot name, most often `temporal-spec`. Leave it off.
 
 CI's Type Check job runs both of its steps through
 [`scripts/surface-out-of-stack.sh`](../../scripts/surface-out-of-stack.sh):
@@ -378,8 +369,8 @@ summary.
 
 ### The guest site's packages
 
-The guest site's `typecheck` is one `tsc` program ([[frontend-patterns#Type-checking .astro files]])
-that loads the source of every workspace package the site imports, `.astro`
+The guest site's shipped source is checked as one `bun check` program
+([[frontend-patterns#Type-checking .astro files]]) that loads the source of every workspace package the site imports, `.astro`
 files included, and checks it at the site's `lib`. Each package also checks
 itself with `bun check` under its own tsconfig, which states the site's `lib`
 rather than inheriting it from a preset and loads no ambient types: `bun-types`
@@ -623,7 +614,8 @@ the chain still has it. This works only for a nullable column or one with a
 `DEFAULT`: every insert the Worker sends leaves the column out, and SQLite fills
 it with NULL or the default. A `NOT NULL` column with no default cannot be
 retired this way, since each insert would fail, and needs its own plan; the same
-test fails on one. The drop comes once the first release is in production:
+test fails on one. A whole table goes the same way, listed in `UNDECLARED_TABLES`
+there; no insert names it, so its columns need no default. The drop comes once the first release is in production:
 `db:generate --custom`, then `DROP INDEX` and `DROP COLUMN` as above.
 `tasks.assigned_host_id` is the example: `0091_task_assignees.sql` keeps it, and
 englishstreetventures/osn#1636 drops it.
@@ -638,7 +630,12 @@ the migration can serve, drops the trigger and makes the column refuse NULL.
 `20261026040620_seating_plans.sql` is the example (`seating_tables_adopt_plan`,
 `seating_assignments_adopt_plan`), `migration-20261026040620.test.ts` replays
 the old Worker's statements against it, and englishstreetventures/osn#1658
-drops the triggers.
+drops the triggers. A rebuild of `seating_tables` or `seating_assignments`
+then carries every column `20261218011039_seating_floor.sql` added (`kind`,
+`x_cm`, `y_cm`, `rotation`, `seats_a`, `renumber_token`, `seat`, with their
+named CHECKs) and re-creates its triggers: the `layout_known` pair, the two
+`one_per_chair` guards and `move_drops_chair`. Dropping a table drops its
+triggers, and nothing else holds one chair to one guest.
 
 **A table nothing cascades from may be rebuilt by hand.** The rule against a
 copy-and-swap guards the tables whose `DROP` would cascade. A leaf table, one
@@ -785,7 +782,7 @@ than as a blocked API on a deployed tier:
 - The tier is `production` and the origin is not `https://api.cireweddings.com`
 
 So write only the production origin in `public/_headers`, never a dev or
-loopback one; `tests/lib/headers.test.ts` in each portal fails on either.
+loopback one; `tests/lib/headers.node.test.ts` in each portal fails on either.
 
 **Both portals enforce their policy.** Each file's `/*` rule sends one
 `Content-Security-Policy`. The browser blocks whatever it does not allow and
@@ -805,7 +802,7 @@ from a host it chose. The organiser portal needs `blob:` because it reads every
 registry picture through `authFetch` into an object URL, the shop link picker's
 candidates included: cire-api fetches and re-encodes each one (see
 [[cire-registry]], "Thumbnails"), so the browser never loads a shop's host.
-`tests/lib/headers.test.ts` pins the whole policy and fails if a report-only
+`tests/lib/headers.node.test.ts` pins the whole policy and fails if a report-only
 header comes back.
 
 A profile avatar can come from any https host, and both portals block and
@@ -1004,6 +1001,14 @@ cross-app mechanism — where it runs, why it runs twice, every app's current
 threshold — lives in [[bundle-size-guards]]. What stays here is what is
 genuinely cire/invites-only: WHY its bundle is shaped the way it is.
 
+This is the size of the Worker, which no guest downloads. What a guest's phone
+fetches is held by `scripts/guard-first-load.ts`, and a basic invite over 14 KB
+to first paint or 150 KB of first load fails CI
+([[bundle-size-guards#`scripts/guard-first-load.ts` — what a page downloads first]]).
+The two pull apart: an invite's first-paint CSS is written into its HTML
+([[cire-invite-designs#First paint]]), which makes the Worker bigger so the
+guest's first screen can come sooner.
+
 In `worker` mode the script sums the gzip size of each file under
 `cire/invites/dist/server` on its own, because `no_bundle: true` ships each
 chunk as its own module. It leaves out only the adapter's top-level
@@ -1011,6 +1016,9 @@ chunk as its own module. It leaves out only the adapter's top-level
 after that parses as a source map. Any other `.map`-named file is counted, so
 the total can run above what wrangler uploads but never below it. A total
 over the app's budget is a warning, not a failure ([[bundle-size-guards]]).
+The budget is in two parts, the code every frame shares and one frame's own
+chunks, and a frame with no chunk of its own fails the build
+([[bundle-size-guards#`cire/invites` is counted by frame]]).
 It prints the source maps' own total beside it, and fails when modules and
 maps together pass Workers Free's 3 MiB, since both uploads send the maps. It
 fails if a source map turns up under `dist/client`, which is served publicly

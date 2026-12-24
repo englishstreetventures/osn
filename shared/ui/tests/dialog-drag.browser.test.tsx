@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { createSignal, flush, For } from "solid-js";
@@ -48,11 +49,11 @@ function toTop(p: Point): Point {
 let clock = 0;
 
 function finger() {
-  let t = Math.max(Date.now() / 1000, clock + 0.05);
+  let t = Math.max(Temporal.Now.instant().epochMilliseconds / 1000, clock + 0.05);
   let at: Point = { x: 0, y: 0 };
   const send = async (type: "touchStart" | "touchMove" | "touchEnd", point?: Point) => {
     clock = t;
-    const ahead = t * 1000 - Date.now();
+    const ahead = t * 1000 - Temporal.Now.instant().epochMilliseconds;
     if (ahead > 0) await wait(ahead);
     return cdp().send("Input.dispatchTouchEvent", {
       type,
@@ -966,7 +967,7 @@ describe("a drag the browser takes back", () => {
     const one = handle(el);
     const two = { x: one.x + 60, y: one.y };
     const point = (p: Point, id: number) => ({ ...toTop(p), id, radiusX: 1, radiusY: 1, force: 1 });
-    const t0 = Math.max(Date.now() / 1000, clock + 0.05) - 1;
+    const t0 = Math.max(Temporal.Now.instant().epochMilliseconds / 1000, clock + 0.05) - 1;
     const touch = (type: "touchStart" | "touchMove", points: [Point, number][], dt: number) =>
       cdp().send("Input.dispatchTouchEvent", {
         type,

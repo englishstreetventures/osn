@@ -1,0 +1,20 @@
+/* The Atelier invite's whole stylesheet: what every page shares, then the
+   classes this folder names. One sheet, not two, because Tailwind settles which
+   class wins by its order within a sheet. */
+@import "../../styles/page.css";
+@source "../atelier";
+
+/* The unlock reveal's times (`styles/page.css`, "The unlock reveal"). */
+[data-unlock-pack="atelier"] {
+  --unlock-welcome-time: calc(460ms * var(--motion-scale));
+  --unlock-welcome-y: 14px;
+  --unlock-shimmer-time: calc(1.1s * var(--motion-scale));
+  --unlock-shimmer-from: 0.45;
+  --unlock-shimmer-dip: 0.88;
+  --unlock-section-time: calc(460ms * var(--motion-scale));
+  --unlock-section-y: 26px;
+  --unlock-card-time: calc(400ms * var(--motion-scale));
+  --unlock-card-y: 20px;
+  --unlock-card-start: calc(120ms * var(--motion-scale));
+  --unlock-card-step: calc(100ms * var(--motion-scale));
+}

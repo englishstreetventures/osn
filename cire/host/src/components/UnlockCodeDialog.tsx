@@ -96,6 +96,7 @@ export default function UnlockCodeDialog(props: {
             {(field) => (
               <Input
                 size="form"
+                face="code"
                 {...field}
                 name="unlockCode"
                 value={code()}
@@ -103,7 +104,7 @@ export default function UnlockCodeDialog(props: {
                 autocapitalize="off"
                 spellcheck="false"
                 maxlength={64}
-                placeholder="xxxx-xxxx-xxxx-xxxx"
+                placeholder="xxxx-xxxx-xxxx-xxxx-…"
                 onInput={(e) => {
                   setCode(e.currentTarget.value);
                   setError(null);

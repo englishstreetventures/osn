@@ -1,6 +1,7 @@
 import { it as effectIt } from "@effect/vitest";
 import { serviceAccounts, serviceAccountKeys } from "@osn/db";
 import { Db } from "@osn/db/service";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -25,6 +26,9 @@ import {
   exportKeyToJwk,
   importKeyFromJwk,
   importPublicKeyFromJwk,
+  signingAlgorithmOf,
+  subtleSignAlgorithmOf,
+  thumbprintKid,
   ArcTokenError,
 } from "../src/jwk";
 import { createTestLayer } from "./helpers/db";
@@ -62,6 +66,57 @@ describe("exportKeyToJwk / importKeyFromJwk", () => {
     const badJwk = JSON.stringify({ kty: "EC", crv: "P-256" });
     await expect(importKeyFromJwk(badJwk)).rejects.toThrow("missing x or y");
   });
+
+  it("round-trips an ML-DSA-65 AKP key pair and thumbprint", async () => {
+    const { privateKey, publicKey } = await generateArcKeyPair("ML-DSA-65");
+    expect(signingAlgorithmOf(publicKey)).toBe("ML-DSA-65");
+    expect(subtleSignAlgorithmOf(privateKey)).toEqual({ name: "ML-DSA-65" });
+
+    const pubJwk = await exportKeyToJwk(publicKey);
+    const parsedPub = JSON.parse(pubJwk);
+    expect(parsedPub.kty).toBe("AKP");
+    expect(parsedPub.alg).toBe("ML-DSA-65");
+    expect(typeof parsedPub.pub).toBe("string");
+    expect(parsedPub.priv).toBeUndefined();
+
+    const importedPub = await importPublicKeyFromJwk(pubJwk);
+    expect(signingAlgorithmOf(importedPub)).toBe("ML-DSA-65");
+    expect(await thumbprintKid(importedPub)).toBe(await thumbprintKid(publicKey));
+
+    const privJwk = await exportKeyToJwk(privateKey);
+    const importedPriv = await importKeyFromJwk(privJwk);
+    expect(signingAlgorithmOf(importedPriv)).toBe("ML-DSA-65");
+  });
+
+  it("rejects malformed or disallowed AKP and mixed EC/AKP JWKs", async () => {
+    const { publicKey } = await generateArcKeyPair("ML-DSA-65");
+    const pubJwk = JSON.parse(await exportKeyToJwk(publicKey)) as Record<string, unknown>;
+
+    await expect(importPublicKeyFromJwk(pubJwk, { algorithms: ["ES256"] })).rejects.toThrow(
+      'algorithm "ML-DSA-65" is not allowed',
+    );
+    await expect(importPublicKeyFromJwk({ ...pubJwk, pub: "" })).rejects.toThrow(
+      "missing AKP pub material",
+    );
+    await expect(importPublicKeyFromJwk({ ...pubJwk, alg: "ML-DSA-99" })).rejects.toThrow(
+      "unsupported AKP alg",
+    );
+    await expect(importPublicKeyFromJwk({ ...pubJwk, crv: "P-256" })).rejects.toThrow(
+      "AKP key carries EC members",
+    );
+    await expect(
+      importPublicKeyFromJwk({
+        kty: "EC",
+        crv: "P-256",
+        x: "abc",
+        y: "def",
+        alg: "ML-DSA-65",
+      }),
+    ).rejects.toThrow("mismatched alg");
+    await expect(importKeyFromJwk(pubJwk, { algorithms: [] })).rejects.toThrow(
+      "Invalid algorithm allowlist",
+    );
+  });
 });
 
 describe("importPublicKeyFromJwk", () => {
@@ -82,6 +137,12 @@ describe("importPublicKeyFromJwk", () => {
   it("rejects a JWK carrying a priv parameter", async () => {
     const { publicKey } = await generateArcKeyPair();
     const jwk = { ...JSON.parse(await exportKeyToJwk(publicKey)), priv: "secret" };
+    await expect(importPublicKeyFromJwk(jwk)).rejects.toThrow("expected a public key");
+  });
+
+  it("rejects an ML-DSA private AKP JWK on public import", async () => {
+    const { privateKey } = await generateArcKeyPair("ML-DSA-65");
+    const jwk = await exportKeyToJwk(privateKey);
     await expect(importPublicKeyFromJwk(jwk)).rejects.toThrow("expected a public key");
   });
 });
@@ -107,7 +168,7 @@ describe("createArcToken / verifyArcToken", () => {
     expect(typeof token).toBe("string");
     expect(token.split(".")).toHaveLength(3);
 
-    const payload = await verifyArcToken(token, publicKey, "osn-core");
+    const payload = await verifyArcToken(token, publicKey, "osn-core", undefined, "pulse-api");
     expect(payload.iss).toBe("pulse-api");
     expect(payload.aud).toBe("osn-core");
     expect(payload.scope).toBe("graph:read");
@@ -120,7 +181,7 @@ describe("createArcToken / verifyArcToken", () => {
       { iss: "pulse-api", aud: "osn-core", scope: "graph:read", kid: "test-kid" },
       60,
     );
-    const payload = await verifyArcToken(token, publicKey, "osn-core");
+    const payload = await verifyArcToken(token, publicKey, "osn-core", undefined, "pulse-api");
     expect(payload.exp - payload.iat).toBeLessThanOrEqual(61);
     expect(payload.exp - payload.iat).toBeGreaterThanOrEqual(59);
   });
@@ -163,9 +224,9 @@ describe("createArcToken / verifyArcToken", () => {
       kid: "test-kid",
     });
 
-    await expect(verifyArcToken(token, publicKey, "wrong-service")).rejects.toThrow(
-      "ARC token verification failed",
-    );
+    await expect(
+      verifyArcToken(token, publicKey, "wrong-service", undefined, "pulse-api"),
+    ).rejects.toThrow("ARC token verification failed");
   });
 
   it("rejects token signed with a different key", async () => {
@@ -177,7 +238,7 @@ describe("createArcToken / verifyArcToken", () => {
       kid: "evil-kid",
     });
 
-    await expect(verifyArcToken(token, publicKey, "osn-core")).rejects.toThrow(
+    await expect(verifyArcToken(token, publicKey, "osn-core", undefined, "evil")).rejects.toThrow(
       "ARC token verification failed",
     );
   });
@@ -190,12 +251,12 @@ describe("createArcToken / verifyArcToken", () => {
       kid: "test-kid",
     });
 
-    const payload = await verifyArcToken(token, publicKey, "osn-core", "graph:read");
+    const payload = await verifyArcToken(token, publicKey, "osn-core", "graph:read", "pulse-api");
     expect(payload.scope).toBe("graph:read");
 
-    await expect(verifyArcToken(token, publicKey, "osn-core", "graph:write")).rejects.toThrow(
-      "missing required scope: graph:write",
-    );
+    await expect(
+      verifyArcToken(token, publicKey, "osn-core", "graph:write", "pulse-api"),
+    ).rejects.toThrow("missing required scope: graph:write");
   });
 
   it("supports comma-separated scopes", async () => {
@@ -206,10 +267,10 @@ describe("createArcToken / verifyArcToken", () => {
       kid: "test-kid",
     });
 
-    const payload = await verifyArcToken(token, publicKey, "osn-core", "graph:read");
+    const payload = await verifyArcToken(token, publicKey, "osn-core", "graph:read", "pulse-api");
     expect(payload.scope).toBe("graph:read,graph:write");
 
-    const payload2 = await verifyArcToken(token, publicKey, "osn-core", "graph:write");
+    const payload2 = await verifyArcToken(token, publicKey, "osn-core", "graph:write", "pulse-api");
     expect(payload2.scope).toBe("graph:read,graph:write");
   });
 
@@ -220,7 +281,7 @@ describe("createArcToken / verifyArcToken", () => {
       scope: "Graph:Read",
       kid: "test-kid",
     });
-    const payload = await verifyArcToken(token, publicKey, "osn-core", "graph:read");
+    const payload = await verifyArcToken(token, publicKey, "osn-core", "graph:read", "pulse-api");
     expect(payload.scope).toBe("graph:read");
   });
 
@@ -253,15 +314,48 @@ describe("createArcToken / verifyArcToken", () => {
     ).rejects.toThrow("ARC token verification failed");
   });
 
-  it("does not enforce iss when expectedIssuer is omitted (backward compatible)", async () => {
+  it("refuses an empty expectedIssuer rather than leave iss unchecked", async () => {
     const token = await createArcToken(privateKey, {
-      iss: "any-issuer",
+      iss: "pulse-api",
       aud: "osn-core",
       scope: "graph:read",
       kid: "test-kid",
     });
-    const payload = await verifyArcToken(token, publicKey, "osn-core", "graph:read");
-    expect(payload.iss).toBe("any-issuer");
+    const refused = verifyArcToken(token, publicKey, "osn-core", "graph:read", "");
+    await expect(refused).rejects.toBeInstanceOf(ArcTokenError);
+    await expect(refused).rejects.toThrow("ARC token verification needs an expected issuer");
+  });
+
+  it("fails closed on empty or unknown algorithm allowlists and cross-algorithm verification", async () => {
+    const mldsa = await generateArcKeyPair("ML-DSA-65");
+    const mldsaToken = await createArcToken(mldsa.privateKey, {
+      iss: "pulse-api",
+      aud: "osn-core",
+      scope: "graph:read",
+      kid: "pq-kid",
+    });
+
+    await expect(
+      verifyArcToken(mldsaToken, mldsa.publicKey, "osn-core", "graph:read", "pulse-api", {
+        algorithms: [],
+      }),
+    ).rejects.toThrow("valid algorithm allowlist");
+
+    await expect(
+      verifyArcToken(mldsaToken, publicKey, "osn-core", "graph:read", "pulse-api", {
+        algorithms: ["ES256", "ML-DSA-65"],
+      }),
+    ).rejects.toThrow("ARC token verification failed");
+
+    const ok = await verifyArcToken(
+      mldsaToken,
+      mldsa.publicKey,
+      "osn-core",
+      "graph:read",
+      "pulse-api",
+      { algorithms: ["ML-DSA-65"] },
+    );
+    expect(ok.iss).toBe("pulse-api");
   });
 });
 
@@ -302,7 +396,7 @@ describe("getOrCreateArcToken", () => {
   it("cached token is valid", async () => {
     const claims = { iss: "pulse-api", aud: "osn-core", scope: "graph:read", kid: "test-kid" };
     const token = await getOrCreateArcToken(privateKey, claims);
-    const payload = await verifyArcToken(token, publicKey, "osn-core");
+    const payload = await verifyArcToken(token, publicKey, "osn-core", undefined, "pulse-api");
     expect(payload.iss).toBe("pulse-api");
   });
 
@@ -433,6 +527,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "test-key-1";
 
@@ -471,7 +566,9 @@ describe("resolvePublicKey", () => {
           kid: keyId,
         }),
       );
-      const payload = yield* Effect.promise(() => verifyArcToken(token, resolvedKey, "osn-core"));
+      const payload = yield* Effect.promise(() =>
+        verifyArcToken(token, resolvedKey, "osn-core", undefined, "pulse-api"),
+      );
       expect(payload.iss).toBe("pulse-api");
     }).pipe(Effect.provide(createTestLayer())),
   );
@@ -489,6 +586,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "limited-key-1";
 
@@ -529,6 +627,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "revoked-key-1";
 
@@ -550,7 +649,7 @@ describe("resolvePublicKey", () => {
             publicKeyJwk: jwk,
             registeredAt: now,
             expiresAt: null,
-            revokedAt: Math.floor(Date.now() / 1000) - 60,
+            revokedAt: Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) - 60,
           }),
         catch: (e) => new ArcTokenError({ message: "insert key failed", cause: e }),
       });
@@ -566,6 +665,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "expired-key-1";
 
@@ -586,7 +686,7 @@ describe("resolvePublicKey", () => {
             serviceId: "expired-svc",
             publicKeyJwk: jwk,
             registeredAt: now,
-            expiresAt: Math.floor(Date.now() / 1000) - 60,
+            expiresAt: Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) - 60,
             revokedAt: null,
           }),
         catch: (e) => new ArcTokenError({ message: "insert key failed", cause: e }),
@@ -603,6 +703,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "cache-hit-scope-key";
 
@@ -643,6 +744,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "evict-cache-key";
 
@@ -676,7 +778,7 @@ describe("resolvePublicKey", () => {
         try: () =>
           db
             .update(serviceAccountKeys)
-            .set({ revokedAt: Math.floor(Date.now() / 1000) })
+            .set({ revokedAt: Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) })
             .where(eq(serviceAccountKeys.keyId, keyId)),
         catch: (e) => new ArcTokenError({ message: "revoke failed", cause: e }),
       });
@@ -696,6 +798,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "shared-kid";
 
@@ -743,6 +846,7 @@ describe("publicKeyCache LRU eviction", () => {
 
     const kp = await generateArcKeyPair();
     const jwk = await exportKeyToJwk(kp.publicKey);
+    // oxlint-disable-next-line house/no-date -- drizzle takes a Date
     const now = new Date();
 
     await run(
@@ -916,6 +1020,7 @@ describe("publicKeyCache LRU eviction", () => {
 
     const layer = createTestLayer();
     const privateJwk = await exportKeyToJwk(privateKey);
+    // oxlint-disable-next-line house/no-date -- drizzle takes a Date
     const now = new Date();
     await Effect.runPromise(
       Effect.gen(function* () {

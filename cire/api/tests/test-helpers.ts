@@ -1,10 +1,11 @@
-import { weddings } from "@cire/db";
+import { families, weddings } from "@cire/db";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import type { Db } from "../src/db";
-import { driverErrorText } from "../src/db";
+import { DbService, driverErrorText } from "../src/db";
 import type { TestDb } from "../src/db/setup";
+import { sessionService } from "../src/services/session";
 import type { Tier } from "../src/services/tiers";
 
 /** Default `cf-connecting-ip` injected for tests — simulates the Cloudflare edge
@@ -332,6 +333,25 @@ export function beforeStatement(db: TestDb, pattern: RegExp, write: () => void):
     },
   });
 }
+
+/** A session for `familyId` on the code it has now, as a claim of that code mints it. */
+export const mintSession = (
+  familyId: string,
+  ...rest: [ttlSeconds?: number, memberGuestId?: string | null]
+) =>
+  Effect.gen(function* () {
+    const db = yield* DbService;
+    const row = yield* Effect.promise(() =>
+      Promise.resolve(
+        db
+          .select({ publicId: families.publicId })
+          .from(families)
+          .where(eq(families.id, familyId))
+          .get(),
+      ),
+    );
+    return yield* sessionService.create({ familyId, publicId: row?.publicId ?? "" }, ...rest);
+  });
 
 /**
  * How many parameters a recorded statement binds. Drizzle's SQLite dialect

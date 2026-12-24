@@ -155,3 +155,91 @@ export const paintedBox = defineBrowserCommand<[{ selector: string; scale: 1 | 2
     }
   },
 );
+
+interface CdpNode {
+  readonly nodeId: number;
+  readonly attributes?: readonly string[];
+  readonly children?: readonly CdpNode[];
+  readonly shadowRoots?: readonly CdpNode[];
+  readonly contentDocument?: CdpNode;
+}
+
+function* nodesOf(node: CdpNode): Generator<CdpNode> {
+  yield node;
+  for (const child of node.children ?? []) yield* nodesOf(child);
+  for (const root of node.shadowRoots ?? []) yield* nodesOf(root);
+  if (node.contentDocument) yield* nodesOf(node.contentDocument);
+}
+
+/** What `cancelButton` reads off a search field's clear button. */
+export interface CancelButton {
+  /** The computed value of each property asked for, by name. */
+  readonly style: Readonly<Record<string, string>>;
+  /** The border box, in whole CSS pixels, as the protocol rounds it. */
+  readonly width: number;
+  readonly height: number;
+  /** With `picture`, a PNG, as base64, of what the page paints over the border box, one device pixel per CSS pixel. */
+  readonly png?: string;
+}
+
+/**
+ * The clear button Chromium draws inside a search field — the user-agent
+ * shadow node whose `pseudo` is `-webkit-search-cancel-button` — as its
+ * computed `properties` and its border box, read through the DevTools protocol.
+ * `getComputedStyle(input, "::-webkit-search-cancel-button")` returns the
+ * input's own style, not the button's, and a page cannot reach a user-agent
+ * shadow root, so neither the style nor the box is readable from the test.
+ *
+ * With `hover`, the real pointer moves to the centre of the button before the
+ * style is read; a test that reads the colour it ends on emulates reduced
+ * motion first, so no fade is under way. With `picture`, the page is shot over
+ * the button's box, which the button's position inside the field places.
+ */
+export const cancelButton = defineBrowserCommand<
+  [{ selector: string; properties: readonly string[]; hover?: boolean; picture?: boolean }]
+>(async (ctx, { selector, properties, hover = false, picture = false }): Promise<CancelButton> => {
+  const input = ctx.iframe.locator(selector).first();
+  const probe = `cancel-${Math.random().toString(36).slice(2)}`;
+  await input.evaluate((el, p) => el.setAttribute("data-cancel-probe", p), probe);
+  const session = await ctx.page.context().newCDPSession(ctx.page);
+  try {
+    await session.send("DOM.enable");
+    await session.send("CSS.enable");
+    const { root } = await session.send("DOM.getDocument", { depth: -1, pierce: true });
+    const field = [...nodesOf(root as CdpNode)].find((n) => n.attributes?.includes(probe));
+    if (!field) throw new Error(`no field: ${selector}`);
+    const button = [...nodesOf(field)].find((n) => {
+      const a = n.attributes ?? [];
+      const at = a.indexOf("pseudo");
+      return at % 2 === 0 && a[at + 1] === "-webkit-search-cancel-button";
+    });
+    if (!button) throw new Error(`no clear button: ${selector}`);
+    const { model } = await session.send("DOM.getBoxModel", { nodeId: button.nodeId });
+    const own = await session.send("DOM.getBoxModel", { nodeId: field.nodeId });
+    const frame = await input.boundingBox();
+    if (!frame) throw new Error(`nothing to point at: ${selector}`);
+    const [bx, by, , , cx, cy] = model.border;
+    const [fx, fy] = own.model.border;
+    const left = frame.x + bx! - fx!;
+    const top = frame.y + by! - fy!;
+    if (hover) {
+      await ctx.page.mouse.move(left + (cx! - bx!) / 2, top + (cy! - by!) / 2);
+    }
+    const { computedStyle } = await session.send("CSS.getComputedStyleForNode", {
+      nodeId: button.nodeId,
+    });
+    const style = Object.fromEntries(
+      computedStyle.filter((p) => properties.includes(p.name)).map((p) => [p.name, p.value]),
+    );
+    const shot = picture
+      ? await session.send("Page.captureScreenshot", {
+          format: "png",
+          clip: { x: left, y: top, width: model.width, height: model.height, scale: 1 },
+        })
+      : undefined;
+    return { style, width: model.width, height: model.height, png: shot?.data };
+  } finally {
+    await session.detach();
+    await input.evaluate((el) => el.removeAttribute("data-cancel-probe"));
+  }
+});

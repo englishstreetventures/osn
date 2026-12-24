@@ -7,7 +7,7 @@ related:
   - "[[email-links]]"
   - "[[account-recovery-factors]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-11-17
+last-reviewed: 2026-12-22
 ---
 
 # Email Verification API status
@@ -73,7 +73,7 @@ The flag is **`OSN_EMAIL_VERIFICATION_API`**, an osn-api variable, **off** unles
 
 **What a token must pass.** It follows `index.bs` §Verifier Processing Model and draft-02 §2.8, §3, §5.3 and §6.5:
 
-1. Two parts, EVT and KB-JWT, at most 8 KiB, and nothing between them (no selective disclosures).
+1. Two parts, EVT and KB-JWT, at most 20 KiB (`EMAIL_VERIFICATION_TOKEN_MAX = 20480`, accommodating ML-DSA-65/87 pairs), and nothing between them (no selective disclosures).
 2. The nonce secret the tab sends was minted here, has not expired, and hashes to the KB-JWT's `nonce`. A token is accepted once: the nonce is claimed in the coordination store `email_verification_nonce` after every other check passes.
 3. The KB-JWT's `aud` is the sign-up origin, `frontendOrigin(config)` in `helpers.ts` (the origin of `OSN_AUTHORIZE_UI_URL`, else the first WebAuthn origin); its `sd_hash` is the EVT's hash; its signature verifies under the EVT's `cnf.jwk`.
 4. The EVT's `email` is the sign-up address, both ASCII, compared lowercased; `email_verified` is true; both `iat`s are within the last 10 minutes and not more than 60 seconds ahead; any `exp` has not passed.
@@ -86,7 +86,7 @@ The flag is **`OSN_EMAIL_VERIFICATION_API`**, an osn-api variable, **off** unles
 **Departures from the text read.** Each fails closed, to the emailed link:
 
 - The nonce is bound to the tab by `nonceSecret`, which the tab holds in memory, not by a session: sign-up has none.
-- `iss` may be the issuer's origin (draft-02) or its bare host (draft-00 deployments); the EVT's `typ` may be `evt+jwt` (the drafts) or `evp-sd-jwt` (the WICG explainer's example); `alg` may be `EdDSA`, `Ed25519` or `ES256`. A real Gmail token verified on the dev tier on 2026-11-16 and 2026-11-17.
+- `iss` may be the issuer's origin (draft-02) or its bare host (draft-00 deployments); the EVT's `typ` may be `evt+jwt` (the drafts) or `evp-sd-jwt` (the WICG explainer's example); `alg` defaults to `EdDSA`, `Ed25519` or `ES256` and also supports RFC 9964 `AKP` ML-DSA (`ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`) when allowlisted in `allowedAlgorithms`. A real Gmail token verified on the dev tier on 2026-11-16 and 2026-11-17.
 - DNSSEC is not required: the resolver is reached over HTTPS, and `gmail.com` is unsigned.
 
 **Observability.** Span `auth.email_verification.verify`, with the check's `outcome` as an attribute; counter `osn.auth.email_verification.tokens{outcome}`. `outcome` is `verified`, `malformed`, `issuer`, `signature`, `binding`, `email`, `expired`, `replayed` or `unavailable`. The counter reaches no exporter yet ([[metrics]]), so the dev tier's Workers traces are where an outcome can be read; production's API Workers trace nothing. Our code puts neither the token, the address nor the issuer in a log line or an attribute; `emailVerificationToken` and `nonceSecret` are on the log redaction list. Cloudflare's own outbound-fetch spans do record each lookup's URL ([[tracing]]), so on dev, where osn-api traces every request, a trace holds the issuer's host names and can hold the address's domain, which is in the resolver query; whether dev's `redactQueryString` also covers outbound fetches is unchecked. Cloudflare keeps traces for seven days.
@@ -116,7 +116,7 @@ You need desktop Chrome 150 or later, a Chrome profile signed in to a Gmail acco
 | `outcome` | What it means |
 |---|---|
 | `verified` | Every check passed and the nonce was claimed: the address is proven, and no email goes |
-| `malformed` | The token's shape: not two parts, over 8 KiB, a part that does not decode, an EVT `alg` other than `EdDSA`, `Ed25519` or `ES256`, a `typ` not listed under the departures above, or no `iss`, `email`, `email_verified: true` or `cnf.jwk`. Gmail's real token differs from the drafts we read |
+| `malformed` | The token's shape: not two parts, over 20 KiB, a part that does not decode, an EVT or KB-JWT `alg` outside the allowlist (default `EdDSA`, `Ed25519` or `ES256`), a `typ` not listed under the departures above, or no `iss`, `email`, `email_verified: true` or `cnf.jwk`. Gmail's real token differs from the drafts we read |
 | `email` | The token's address is not the one typed, compared lowercased, or either is not ASCII |
 | `binding` | The nonce secret was not minted here; the KB-JWT's `aud` is not `https://musubi.esv.tools`, its `nonce` is not the tab's, or its `sd_hash` does not match; or the KB-JWT's signature fails under the EVT's `cnf` key |
 | `expired` | The nonce is over 10 minutes old, an `iat` is more than 10 minutes back or 60 seconds ahead, or the EVT's `exp` has passed |

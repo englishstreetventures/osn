@@ -24,6 +24,14 @@
 @source not "../../../ui/src/sign-in-card.astro";
 @source not "../../../ui/src/sign-in-card-class.ts";
 @source not "../../../ui/src/sign-in-press.ts";
+/* Nor the portals' availability marks and calendar. A page that draws
+   `AvailabilityMark` or `AvailabilityCalendar` needs these two lines gone. */
+@source not "../../../ui/src/availability-mark.tsx";
+@source not "../../../ui/src/availability-calendar.tsx";
+/* Nor the portals' session gate. A page that draws `RequireAuth` or
+   `SessionOutage` needs these two lines gone. */
+@source not "../../../ui/src/require-auth.tsx";
+@source not "../../../ui/src/session-outage.tsx";
 /* Nor a person's avatar or its account trigger. A page that draws
    `PersonAvatar` or `avatarTriggerClass` needs the matching line gone. */
 @source not "../../../ui/src/person-avatar.tsx";
@@ -88,7 +96,7 @@
 }
 
 /* ── Motion ─────────────────────────────────────────────────────────────────
- * The portals' ladder, value for value: three durations, two easings, no
+ * The portals' ladder, value for value: four durations, two easings, no
  * animation library. The spring easing is `cire/host`'s alone: it declares one
  * only where an animation reads it. Every duration is `calc(… * var(--motion-scale))` so a
  * reference behaviour can be slowed to 0.1× and judged frame by frame. Nothing
@@ -104,6 +112,7 @@
   --dur-fast: calc(120ms * var(--motion-scale));
   --dur-base: calc(200ms * var(--motion-scale));
   --dur-slow: calc(320ms * var(--motion-scale));
+  --dur-count: calc(455ms * var(--motion-scale));
 }
 
 @media (pointer: fine) {
@@ -111,6 +120,7 @@
     --dur-fast: calc(90ms * var(--motion-scale));
     --dur-base: calc(150ms * var(--motion-scale));
     --dur-slow: calc(200ms * var(--motion-scale));
+    --dur-count: calc(340ms * var(--motion-scale));
     --ui-modal-enter: var(--dur-slow);
     --ui-modal-exit: var(--dur-base);
   }
@@ -287,7 +297,7 @@
   /* Display headings are ROMAN by default (italic headers are the single most
      reliable AI tell). Emphasis is carried by weight, the gold accent, or a
      drawn rule — never by tilting the whole heading. Italic survives only on the
-     wordmark logotype and inside running body copy. */
+     footer's "Cire" sign-off and inside running body copy. */
   .display {
     font-family: var(--font-display);
     font-style: normal;

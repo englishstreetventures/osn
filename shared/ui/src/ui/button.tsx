@@ -91,9 +91,10 @@ type Variant = NonNullable<VariantProps<typeof buttonVariants>["variant"]>;
 
 /**
  * Each member names `variant`, `size` and `busy`, so a wrapper that `Omit`s
- * keys from the union (Kobalte's `as={Button}`) keeps all three, if widened.
- * The rules the union carries — `inline` only with `link`, no `busy` on `icon`
- * or `inline` — hold where `Button` is used directly.
+ * keys from the union keeps all three, if widened. The rules the union
+ * carries — `inline` only with `link`, no `busy` on `icon` or `inline` — hold
+ * where `Button` is used directly, a trigger's
+ * `render={(attrs) => <Button {...attrs} />}` included.
  */
 type ButtonProps = ComponentProps<"button"> &
   (

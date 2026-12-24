@@ -82,3 +82,59 @@ export function parseCookie(cookieHeader: string | null, name: string): string |
   }
   return null;
 }
+
+/**
+ * Cookie name for a host-scoped cookie: `__Host-<baseName>` when `secure` is
+ * true (HTTPS tiers), or `<baseName>` over plain HTTP (browsers reject
+ * `__Host-` without `Secure`).
+ */
+export function hostCookieName(baseName: string, secure: boolean): string {
+  return secure ? `__Host-${baseName}` : baseName;
+}
+
+/** Single `Set-Cookie` header using {@link hostCookieName}. */
+export function buildHostCookie(
+  baseName: string,
+  value: string,
+  opts: SessionCookieOptions,
+): string {
+  return buildCookie(hostCookieName(baseName, opts.secure), value, opts);
+}
+
+/**
+ * `Set-Cookie` header(s) establishing a host-prefixed cookie. When `secure` is
+ * true, sets `__Host-<baseName>` and emits an expiring clear header for any
+ * pre-migration unprefixed `<baseName>` cookie; when false, sets `<baseName>`
+ * alone.
+ */
+export function buildHostCookieSet(
+  baseName: string,
+  value: string,
+  opts: SessionCookieOptions,
+): string[] {
+  const primary = buildCookie(hostCookieName(baseName, opts.secure), value, opts);
+  return opts.secure ? [primary, buildClearCookie(baseName, { secure: true })] : [primary];
+}
+
+/**
+ * Expiring `Set-Cookie` header(s) for a host-prefixed cookie. When `secure` is
+ * true, clears both `__Host-<baseName>` and any legacy unprefixed `<baseName>`;
+ * when false, clears `<baseName>` alone.
+ */
+export function buildClearHostCookies(baseName: string, opts: { secure: boolean }): string[] {
+  const primary = buildClearCookie(hostCookieName(baseName, opts.secure), opts);
+  return opts.secure ? [primary, buildClearCookie(baseName, { secure: true })] : [primary];
+}
+
+/**
+ * Strict reader matching {@link hostCookieName}: reads only `__Host-<baseName>`
+ * when `secure` is true (never falling back to an unprefixed cookie that a
+ * sibling subdomain could toss), and only `<baseName>` when `secure` is false.
+ */
+export function parseHostCookie(
+  cookieHeader: string | null,
+  baseName: string,
+  secure: boolean,
+): string | null {
+  return parseCookie(cookieHeader, hostCookieName(baseName, secure));
+}

@@ -4,7 +4,7 @@ import {
   metricArcPublicKeyCacheMiss,
   metricArcTokenVerification,
 } from "@shared/crypto/arc-metrics";
-import { importPublicKeyFromJwk } from "@shared/crypto/jwk";
+import { importPublicKeyFromJwk, isMldsaAlgorithm } from "@shared/crypto/jwk";
 import { commitBatchResults } from "@shared/db-utils";
 import {
   OSN_ARC_ISSUER,
@@ -188,6 +188,15 @@ function normaliseScopesList(raw: string): string[] {
   return out;
 }
 
+interface RawPublicJwk {
+  readonly kty?: unknown;
+  readonly crv?: unknown;
+  readonly x?: unknown;
+  readonly y?: unknown;
+  readonly alg?: unknown;
+  readonly pub?: unknown;
+}
+
 function canonicalisePublicJwk(raw: string): string | null {
   let parsed: unknown;
   try {
@@ -196,23 +205,26 @@ function canonicalisePublicJwk(raw: string): string | null {
     return null;
   }
   if (typeof parsed !== "object" || parsed === null) return null;
-  if (!("kty" in parsed) || !("crv" in parsed) || !("x" in parsed) || !("y" in parsed)) {
-    return null;
+  const obj = parsed as RawPublicJwk;
+  if (obj.kty === "EC") {
+    if (obj.crv !== "P-256" || typeof obj.x !== "string" || typeof obj.y !== "string") {
+      return null;
+    }
+    return JSON.stringify({
+      kty: "EC",
+      crv: "P-256",
+      x: obj.x,
+      y: obj.y,
+    });
   }
-  if (
-    typeof parsed.kty !== "string" ||
-    typeof parsed.crv !== "string" ||
-    typeof parsed.x !== "string" ||
-    typeof parsed.y !== "string"
-  ) {
-    return null;
+  if (obj.kty === "AKP") {
+    const { alg, pub } = obj;
+    if (!isMldsaAlgorithm(alg) || typeof pub !== "string" || pub.length === 0) {
+      return null;
+    }
+    return JSON.stringify({ kty: "AKP", alg, pub });
   }
-  return JSON.stringify({
-    kty: parsed.kty,
-    crv: parsed.crv,
-    x: parsed.x,
-    y: parsed.y,
-  });
+  return null;
 }
 
 /**

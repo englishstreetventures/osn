@@ -1,9 +1,12 @@
+import { Temporal } from "@shared/temporal";
+
 import {
   CEREMONY_STORE_MAX,
   createInMemoryCeremonyStore,
   type CeremonyStore,
   type CeremonyStoreOp,
 } from "../../lib/ceremony-store";
+import { now } from "../../lib/clock";
 import type { CeremonyStoreName } from "../../lib/coordination/names";
 import { metricCeremonyStoreOp } from "../../metrics";
 import type { PasskeyProvenance } from "./types";
@@ -359,7 +362,7 @@ export interface PendingAuthorizeRequest {
   expiresAt: number;
 }
 
-const consumedStepUpTokens = new Map<string, number>();
+const consumedStepUpTokens = new Map<string, Temporal.Instant>();
 
 /**
  * Single-flight guard interface for step-up token `jti` consumption.
@@ -376,23 +379,23 @@ export interface StepUpJtiStore {
   /**
    * Returns `true` if the jti was consumed for the FIRST time (allow the
    * step-up verification to proceed). Returns `false` on replay (deny).
-   * `ttlMs` must outlast every moment the token still verifies — its life
+   * `ttl` must outlast every moment the token still verifies — its life
    * plus the verifier's clock tolerance past `exp` — so a replay inside that
    * tolerance still finds the claim.
    */
-  consume(jti: string, ttlMs: number): Promise<boolean>;
+  consume(jti: string, ttl: Temporal.Duration): Promise<boolean>;
 }
 
 /** Default in-memory jti store — single-process only. */
 export function createInMemoryJtiStore(): StepUpJtiStore {
   return {
-    async consume(jti, ttlMs) {
-      const cutoff = Date.now() - ttlMs;
-      for (const [k, ts] of consumedStepUpTokens) {
-        if (ts < cutoff) consumedStepUpTokens.delete(k);
+    async consume(jti, ttl) {
+      const cutoff = now().subtract(ttl);
+      for (const [k, at] of consumedStepUpTokens) {
+        if (Temporal.Instant.compare(at, cutoff) < 0) consumedStepUpTokens.delete(k);
       }
       if (consumedStepUpTokens.has(jti)) return false;
-      consumedStepUpTokens.set(jti, Date.now());
+      consumedStepUpTokens.set(jti, now());
       return true;
     },
   };
@@ -414,8 +417,8 @@ export interface ChallengeClaimStore {
    * Verification API token to the sign-up tab, so a token is accepted once.
    */
   readonly namespace: ChallengeClaimStoreName;
-  /** True for the first claim of `nonce` within `ttlMs`; false for every later one. */
-  claim(nonce: string, ttlMs: number): Promise<boolean>;
+  /** True for the first claim of `nonce` within `ttl`; false for every later one. */
+  claim(nonce: string, ttl: Temporal.Duration): Promise<boolean>;
 }
 
 /** The coordination stores that hold single-use claims by nonce. */
@@ -425,19 +428,19 @@ export type ChallengeClaimStoreName = "passkey_challenge_claim" | "email_verific
 export function createInMemoryChallengeClaimStore(
   namespace: ChallengeClaimStoreName = "passkey_challenge_claim",
 ): ChallengeClaimStore {
-  const claimed = new Map<string, number>();
+  const claimed = new Map<string, Temporal.Instant>();
   return {
     namespace,
-    async claim(nonce, ttlMs) {
-      const nowMs = Date.now();
+    async claim(nonce, ttl) {
+      const at = now();
       if (claimed.size >= CEREMONY_STORE_MAX) {
         for (const [key, expiresAt] of claimed) {
-          if (expiresAt <= nowMs) claimed.delete(key);
+          if (Temporal.Instant.compare(expiresAt, at) <= 0) claimed.delete(key);
         }
       }
       const held = claimed.get(nonce);
-      if (held !== undefined && held > nowMs) return false;
-      claimed.set(nonce, nowMs + ttlMs);
+      if (held !== undefined && Temporal.Instant.compare(held, at) > 0) return false;
+      claimed.set(nonce, at.add(ttl));
       return true;
     },
   };
@@ -494,14 +497,17 @@ export function createDefaultCeremonyStores(): CeremonyStores {
  * `RateLimiterBackend` so the same `check(key)` contract is satisfied by the
  * coordination-store limiter a deployed Worker injects.
  */
-export function createInMemoryAccountCap(maxRequests: number, windowMs: number): AccountCapLimiter {
-  const buckets = new Map<string, { count: number; resetAt: number }>();
+export function createInMemoryAccountCap(
+  maxRequests: number,
+  window: Temporal.Duration,
+): AccountCapLimiter {
+  const buckets = new Map<string, { count: number; resetAt: Temporal.Instant }>();
   return {
     async check(key: string): Promise<boolean> {
-      const nowMs = Date.now();
+      const at = now();
       const bucket = buckets.get(key);
-      if (!bucket || nowMs >= bucket.resetAt) {
-        buckets.set(key, { count: 1, resetAt: nowMs + windowMs });
+      if (!bucket || Temporal.Instant.compare(at, bucket.resetAt) >= 0) {
+        buckets.set(key, { count: 1, resetAt: at.add(window) });
         return true;
       }
       if (bucket.count >= maxRequests) return false;

@@ -26,11 +26,12 @@ than assuming either, and name both in your sentence.
 
 | Definition | Give it |
 |---|---|
-| `implementer` | Anything that designs something. New behaviour, a schema change, a major version bump, auth or session work, a bug whose cause is unknown. The default. |
-| `designer` | UI work that needs a design decision: a new page or component, a layout, a redesign, a token the design system does not have yet. It loads the `design-system` skill, which maps each surface to its `DESIGN.md` and says which design skill fits. UI logic with no visual change stays with `implementer`. |
+| `implementer` | Novel design, cross-package contracts, schema migrations with new invariants, major version bumps, auth/session/token/crypto work, or a bug whose cause is unknown. The default when the rubric does not settle the tier. |
+| `designer` | UI work that needs a design decision: a new page or component, a layout, a redesign, a token the design system does not have yet. It loads the `design-system` skill, which maps each surface to its `DESIGN.md` and says which design skill fits. UI logic with no visual change stays with `implementer` (or `mechanic` when it mirrors an existing pattern). |
 | `design-mechanic` | A small visual change the surface's `DESIGN.md` already settles: a token swap, spacing or a type step on the existing scale, a missing dark-mode value, a variant that already exists. Same `design-system` skill; hands back anything that needs a choice. |
-| `mechanic` | Work whose answer is fixed before it starts: patch and minor dependency sweeps, renames, changesets, a known pattern applied across files, and skill-text, docs or test-only edits whose issue already states the change. |
-| `reviewer` | Reviewing a branch or a pull request through one lens — `review-tests`, `review-security`, `review-performance`, `review-state`, `review-design`, `review-docs`, or a whole branch against its plan — or, on `prep-pr`'s light tier, several in one pass. Reports findings; fixes nothing. Reviewing *and fixing* an open pull request is whole-task work: `implementer`, or `designer` when the pull request changes how a screen looks. A design audit is a review: name the `review-design` skill in the brief, with `--full <surface path>` for a whole surface; it finds the surface's `DESIGN.md` through the `design-system` skill's map. `reviewer` has no `WebFetch`, so `web-design-guidelines` is not for it, and fetching its rules another way is not either. |
+| `mechanic` | Non-visual work on Sonnet (`high` effort): all `complexity: 1–2` tasks by default (patch and minor dependency sweeps, renames, changesets, known-cause fixes, skill-text, docs or test edits) and `complexity: 3` single-package tasks that follow an existing repository pattern (a route, test, script, or helper mirroring a reference implementation). Hands back novel architecture, unknown causes, auth/security design, or major bumps to `implementer`. |
+| `reviewer` | Full-tier reviews (`complexity > 3`, unrated, or security-sensitive diffs) through one lens — `review-tests`, `review-security` (`xhigh`), `review-performance`, `review-state`, `review-design`, `review-docs`, or a whole branch against its plan. Reports findings; fixes nothing. Reviewing *and fixing* an open pull request is whole-task work: `implementer`, or `designer` when the pull request changes how a screen looks. A design audit is a review: name the `review-design` skill in the brief, with `--full <surface path>` for a whole surface; it finds the surface's `DESIGN.md` through the `design-system` skill's map. `reviewer` has no `WebFetch`, so `web-design-guidelines` is not for it, and fetching its rules another way is not either. |
+| `reviewer-light` | Light-tier combined reviews (`prep-pr` Step 4 when `complexity <= 3` and non-security), `trivial-tests`, `review-docs`, and the review of one task inside a large phase (`orchestrate` `references/task-by-task.md`), on Sonnet (`high` effort). Same read-only rules and `tools:` as `reviewer`; flags any diff that warrants escalation to `reviewer`. |
 | `explorer` | Read-only orientation. Returns `file:line`, proposes nothing. |
 | `shepherd` | Reading a pull request's red CI and returning the decisive line, or polling it to a terminal state. |
 | `attacker` | Attacking a plan, cold, in a fresh context. |
@@ -40,8 +41,8 @@ before work started, which is exactly why it is worth something:
 
 | Declared | Usually |
 |---|---|
-| 1–2 | `mechanic`, unless the cause is unknown or a version bump crosses a major |
-| 3 | `implementer` |
+| 1–2 | `mechanic` by default, unless the cause is unknown, it touches auth/sessions/crypto, or a version bump crosses a major |
+| 3 | `mechanic` when single-package and following an existing repository pattern (route, test, script, known-cause fix); `implementer` when novel design, unknown cause, or auth/security |
 | 5–8 | `implementer`, and consider splitting the task before dispatching at all |
 
 A task that changes how a screen looks goes to one of the two design agents at
@@ -56,7 +57,7 @@ made by backfill, or after the work had begun, with its cost already in view.
 A rating with no such label was made from the issue body before work began,
 by the owner or by an agent rating on their behalf. The session-metrics
 tooling leaves unconfirmed ratings out so its charts cannot be circular
-(`tools/metrics/src/shape.ts:153`) — and a dispatch is the most
+(`complexity()` in `tools/metrics/src/shape.ts`) — and a dispatch is the most
 consequential thing anyone acts on. Treat an unconfirmed rating as no rating,
 and say you chose from the task text alone.
 
@@ -67,21 +68,14 @@ sent from an `implementer` therefore runs at the implementer's settings because
 of who sent it, not because anyone chose them, and it carries none of the
 definition's rules — `reviewer`'s ban on changing the checkout, for one.
 
-Review, plan-attack and whole-task work always go to their definition. Over
-September and October 2026, about half of all dispatches in this repository went
-to `general-purpose`, most of them `prep-pr` reviews, with plan attacks and
-whole-task hand-offs making up most of the rest; `analyse-sessions` gives the
-current split. `general-purpose` is right only for one-off research, a probe of
-the harness, or a skill's own eval run — work no definition describes.
+Review, plan-attack and whole-task work always go to their definition;
+`analyse-sessions` shows where `general-purpose` dispatches still happen.
+`general-purpose` is right only for one-off research, a probe of the harness,
+or a skill's own eval run — work no definition describes.
 
-A plugin skill's dispatch template is not a licence either.
-`superpowers:subagent-driven-development` hard-codes `general-purpose` and picks
-a model per task. Send an implementer prompt it would put on its cheapest tier —
-the plan holds the complete code — to `mechanic`, every other implementer prompt
-to `implementer`, and its final whole-branch review to `reviewer`, none with a
-`model`. Its per-task reviews and re-reviews are the one exception: they keep
-the plugin's own `general-purpose` dispatch and model choice, because routing
-each of them to `reviewer` would run every small review at `high`.
+A plugin skill's dispatch template is not a licence either: send its builder
+prompts to `mechanic`, `implementer` or one of the design agents by the rubric
+above, and its reviews to `reviewer-light` or `reviewer`, none with a `model`.
 
 ## A session older than the definition
 
@@ -90,7 +84,11 @@ before a definition existed rejects its name. Dispatch the definition on the
 same tier instead — `implementer` for `designer`, `mechanic` for
 `design-mechanic` — with everything below the chosen definition's frontmatter
 pasted into the brief. It carries the rules but runs at the stand-in's
-settings; say so in your sentence.
+settings; say so in your sentence. `reviewer` and `attacker` have no stand-in.
+Reviewers may share a worktree because their definitions grant no `Edit` and
+forbid changing the checkout; a stand-in pasted from another definition keeps
+the rule but not the tool limit, and the read-only `explorer` and `shepherd`
+cannot run a review skill. Start a new session instead.
 
 ## Pass no `model` and no `effort`
 
@@ -110,9 +108,9 @@ Frontmatter `effort` overrides the session's effort level, but not the
 
 ## How much the effort levels are worth here is not measured
 
-Session cards now record dispatches at every level from `low` to `xhigh`, so the
-data to compare them exists. Nobody has yet compared outcome against effort on
-this codebase, so the levels in the definitions are reasoned defaults, not
+Session cards record dispatches at every level from `low` to `xhigh`, so the
+data to compare them exists. No comparison of outcome against effort on this
+codebase backs the levels in the definitions: they are reasoned defaults, not
 measured optima. Two consequences:
 
 - **Say when you are guessing.** A caller that knows the recommendation is a
@@ -167,8 +165,9 @@ other dispatch sites are fixed by role and name their definition directly:
 | `orchestrate` Step 1 | `explorer` |
 | `orchestrate` Step 5 rebases and check-failure fixes | `implementer` |
 | `orchestrate` Step 5 reading a red check | `shepherd` |
-| `prep-pr` Steps 4 and 6 | `reviewer` |
+| `prep-pr` Steps 4 and 6 | `reviewer-light` (light tier, `trivial-tests`, `review-docs`), `reviewer` (full tier) |
 | `review-pr` reviews | `reviewer` |
+| `orchestrate` `references/task-by-task.md` | builders by the rubric above; each task's review `reviewer-light`, or `reviewer` for the areas `stress-plan` Step 0 never skips; the whole-branch review `reviewer` |
 | `stress-plan` Step 2 | `attacker` |
 | `new-feat` Step 2 | the built-in `Plan` agent |
 

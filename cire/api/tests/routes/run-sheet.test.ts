@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 
 import { events, runOfShowItems, taskAssignees, tasks, weddingHosts, weddings } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
@@ -11,6 +11,7 @@ import { CIRE_METRICS } from "../../src/metrics";
 import type { OsnProfileDisplay } from "../../src/services/osn-bridge";
 import { appRequest, failStatements, jsonBody, recordStatements, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -133,7 +134,7 @@ function build(tier: "ivory" | "gold" = "gold") {
     notes: `Notes ${id}`,
     timeframeBucket: bucket,
     sortOrder,
-    createdAt: now,
+    createdAt: instantOf(now),
     ...run,
   });
   db.insert(tasks)
@@ -149,7 +150,7 @@ function build(tier: "ivory" | "gold" = "gold") {
       task("cake", "6m", {
         runAt: "2099-06-20T17:00:00+10:00",
         runTimezone: "Australia/Sydney",
-        eventRemovedAt: now,
+        eventRemovedAt: instantOf(now),
       }),
       task("thanks", "1m"),
     ])
@@ -158,7 +159,10 @@ function build(tier: "ivory" | "gold" = "gold") {
     `INSERT INTO tasks (id, wedding_id, title, timeframe_bucket, created_at, event_id, run_offset_minutes) VALUES ('stray', '${WED}', 'Title stray', 'day_of', 1, 'evt_theirs', 5)`,
   );
   const hold = (taskId: string, hostId: string) =>
-    db.insert(taskAssignees).values({ taskId, hostId, weddingId: WED, assignedAt: now }).run();
+    db
+      .insert(taskAssignees)
+      .values({ taskId, hostId, weddingId: WED, assignedAt: instantOf(now) })
+      .run();
   hold("programmes", SEAT.helper);
   hold("rings", SEAT.helper);
   hold("rings", SEAT.gus);
@@ -190,6 +194,7 @@ async function get(app: ReturnType<typeof buildApp>, who: string | undefined, pa
 type Sheet = {
   scope: "own" | "full";
   viewerHostId: string;
+  readAt: string;
   items: Array<{ kind: "event" | "task"; id: string } & Record<string, unknown>>;
   people: Array<{ hostId: string } & Record<string, unknown>>;
 };
@@ -367,8 +372,47 @@ describe("GET /run-sheet: what each reader is given", () => {
       return new Map();
     };
     const sheet = await sheetFor(IDLE, build(), resolver);
-    expect(sheet).toEqual({ scope: "own", viewerHostId: SEAT.idle, items: [], people: [] });
+    expect(sheet).toEqual({
+      scope: "own",
+      viewerHostId: SEAT.idle,
+      readAt: expect.any(String),
+      items: [],
+      people: [],
+    });
     expect(asked).toEqual([]);
+  });
+
+  it("says when it was read, by the server's clock, before the read", async () => {
+    const before = Date.now();
+    const { readAt } = await sheetFor(OWNER);
+    expect(new Date(readAt).toISOString()).toBe(readAt);
+    expect(Date.parse(readAt)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(readAt)).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("does not claim a change made while it was being read", async () => {
+    const db = build();
+    const app = buildApp(db);
+    const began = new Date();
+    const later = new Date(began.getTime() + 3_600_000);
+    let reads = 0;
+    const watch = failStatements(db, (sql) => {
+      if (sql.startsWith('select "id", "wedding_id", "title"')) {
+        reads += 1;
+        setSystemTime(later);
+      }
+      return false;
+    });
+    try {
+      setSystemTime(began);
+      const { readAt } = (await (await get(app, OWNER)).json()) as Sheet;
+      expect(reads).toBe(1);
+      expect(Date.now()).toBeGreaterThanOrEqual(later.getTime());
+      expect(Date.parse(readAt)).toBeLessThan(began.getTime() + 60_000);
+    } finally {
+      setSystemTime();
+      watch.restore();
+    }
   });
 
   it("lists a done task in its slot", async () => {
@@ -526,7 +570,7 @@ describe("GET /run-sheet: gates", () => {
 
 describe("GET /run-sheet: failure and counting", () => {
   const counted = (scope: string, result: string) =>
-    counterValue(CIRE_METRICS.runSheetReadCompleted, { scope, result });
+    counterValue(CIRE_METRICS.runSheetReadCompleted, { scope, result, output: "view" });
 
   it("counts each read by the scope it served", async () => {
     const app = buildApp(build());
@@ -592,10 +636,10 @@ describe("GET /run-sheet: what it reads", () => {
     }
   });
 
-  it("reads, for a helper scoped to their own tasks, only rows they could be shown", async () => {
+  it("reads, for a helper scoped to their own tasks, only their tasks, with every seat", async () => {
     const reads = await readsFor(HELPER);
     expect([reads.tasks.rows, reads.holders.rows, reads.events.rows, reads.seats.rows]).toEqual([
-      3, 4, 1, 2,
+      3, 4, 1, 7,
     ]);
   });
 

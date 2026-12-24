@@ -10,6 +10,7 @@ import {
   seatingPlans,
   seatingTables,
 } from "@cire/db";
+import type { Temporal } from "@shared/temporal";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -60,9 +61,14 @@ export const allPlansRowCount = (weddingId: string) =>
     Number,
   );
 
+const chairShown = sql<
+  number | null
+>`CASE WHEN ${seatingAssignments.seat} < ${seatingTables.capacity} THEN ${seatingAssignments.seat} + 1 END`;
+
 const HEADER = [
   "Event",
   "Table",
+  "Seat",
   "Capacity",
   "Guest",
   "Household",
@@ -72,7 +78,17 @@ const HEADER = [
   "Dietary Notes",
 ];
 
-const PLANS_HEADER = ["Event", "Plan", "In Use", "Table", "Capacity", "Guest", "Household", "RSVP"];
+const PLANS_HEADER = [
+  "Event",
+  "Plan",
+  "In Use",
+  "Table",
+  "Seat",
+  "Capacity",
+  "Guest",
+  "Household",
+  "RSVP",
+];
 
 const RSVP_LABEL = {
   attending: "Attending",
@@ -85,6 +101,7 @@ interface PlanSeatRow {
   planName: string | null;
   selected: boolean | null;
   tableName: string;
+  seat: number | null;
   capacity: number;
   firstName: string | null;
   lastName: string | null;
@@ -106,6 +123,7 @@ const replyLabel = (row: {
 interface SeatRow {
   eventName: string;
   tableName: string;
+  seat: number | null;
   capacity: number;
   firstName: string;
   lastName: string;
@@ -114,7 +132,7 @@ interface SeatRow {
   deactivatedAt: Date | null;
   mealQuestionId: string | null;
   mealLabel: string | null;
-  mealRetiredAt: Date | null;
+  mealRetiredAt: Temporal.Instant | null;
   dietary: string;
   dietaryPresets: string;
 }
@@ -123,7 +141,7 @@ export const seatingExportService = {
   /**
    * The wedding's seating chart as one CSV for the venue: every guest seated
    * in each event's selected plan, in event order, then table order, then
-   * household and guest order. Seated guests only — the file is who sits
+   * chair (a guest with none last), then household and guest order. Seated guests only — the file is who sits
    * where — and no other plan: the venue gets the plan the couple chose. A
    * guest whose household was
    * withdrawn after being seated prints with the reply `Invite withdrawn`, so
@@ -143,6 +161,7 @@ export const seatingExportService = {
         .select({
           eventName: events.name,
           tableName: seatingTables.name,
+          seat: chairShown,
           capacity: seatingTables.capacity,
           firstName: guests.firstName,
           lastName: guests.lastName,
@@ -186,6 +205,8 @@ export const seatingExportService = {
           asc(seatingTables.sortOrder),
           asc(seatingTables.createdAt),
           asc(seatingTables.id),
+          sql`${chairShown} IS NULL`,
+          asc(chairShown),
           asc(families.familyName),
           asc(guests.familyId),
           ...guestOrder(),
@@ -204,6 +225,7 @@ export const seatingExportService = {
           [
             row.eventName,
             row.tableName,
+            row.seat === null ? "" : String(row.seat),
             String(row.capacity),
             `${row.firstName} ${row.lastName}`.trim(),
             row.familyName,
@@ -240,6 +262,7 @@ export const seatingExportService = {
           planName: seatingPlans.name,
           selected: seatingPlans.selected,
           tableName: seatingTables.name,
+          seat: chairShown,
           capacity: seatingTables.capacity,
           firstName: guests.firstName,
           lastName: guests.lastName,
@@ -273,6 +296,8 @@ export const seatingExportService = {
           asc(seatingTables.sortOrder),
           asc(seatingTables.createdAt),
           asc(seatingTables.id),
+          sql`${chairShown} IS NULL`,
+          asc(chairShown),
           asc(families.familyName),
           asc(guests.familyId),
           ...guestOrder(),
@@ -294,6 +319,7 @@ export const seatingExportService = {
             row.planName ?? "",
             row.selected ? "Yes" : "No",
             row.tableName,
+            seated && row.seat !== null ? String(row.seat) : "",
             String(row.capacity),
             seated ? `${row.firstName} ${row.lastName ?? ""}`.trim() : "",
             seated ? (row.familyName ?? "") : "",

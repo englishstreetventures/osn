@@ -8,7 +8,7 @@ import {
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { describePasskeyError } from "../src/passkey-errors";
+import { describePasskeyError, describeSignInPasskeyError } from "../src/passkey-errors";
 
 const RP_ID = "example.com";
 const MARKER = "zq-marker-91c2";
@@ -205,5 +205,22 @@ describe("describePasskeyError", () => {
     expect(sentence).toBe(describeAuthError(new OsnApiError("x", 0)));
     expect(sentence.toLowerCase()).toContain("connect");
     expect(sentence).not.toBe(GENERAL);
+  });
+
+  it("W8: maps ERROR_CEREMONY_ABORTED to AbortError and classifies sign-in errors centrally", () => {
+    const aborted = Object.assign(new Error("PLANTED abort"), { code: "ERROR_CEREMONY_ABORTED" });
+    expect(describePasskeyError(aborted, "authentication")).toBe(PINNED.AbortError);
+    expect(describeSignInPasskeyError(aborted)).toEqual({
+      kind: "abort",
+      text: "Sign-in was cancelled. Check your email or handle and try again.",
+    });
+    expect(describeSignInPasskeyError(new DOMException("PLANTED", "NotAllowedError"))).toEqual({
+      kind: "not_allowed",
+      text: "That passkey didn't work, or the prompt was cancelled. Check your email or handle and try again.",
+    });
+    expect(describeSignInPasskeyError(new DOMException("PLANTED", "SecurityError"))).toEqual({
+      kind: "other",
+      text: PINNED.SecurityError,
+    });
   });
 });

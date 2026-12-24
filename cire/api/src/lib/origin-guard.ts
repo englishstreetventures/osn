@@ -4,7 +4,7 @@ import { metricOriginGuardRejection } from "../metrics";
 
 const STATE_CHANGING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-const EXEMPT_PATHS = new Set(["/api/stripe/webhook", "/api/stripe/platform-webhook"]);
+const EXEMPT_PATHS = new Set(["/api/stripe/webhook"]);
 
 function pathnameOf(url: string): string {
   const start = url.indexOf("/", url.indexOf("//") + 2);

@@ -1,9 +1,11 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Button } from "@shared/ui/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, Match, onCleanup, onSettled, Show, Switch } from "solid-js";
 
 import { isPairingCode } from "./pairing-code";
+import { SwitchLine } from "./ViewParts";
 
 /**
  * The screen a flow shows after it has emailed a link: "Check your email".
@@ -53,9 +55,12 @@ import { isPairingCode } from "./pairing-code";
  * - **Focus.** The heading takes focus when the view appears, because the form
  *   that sent the link has just gone, and again when a send ends with Resend
  *   holding focus and the wait disabling it, so focus never falls to the page.
- * - **Recovery promises nothing.** Recovery answers every address the same way,
- *   so its sentences say a link is on its way only if the address has an
- *   account.
+ * - **Sign-up and recovery promise nothing.** Both answer every address the
+ *   same way, so recovery says a link is on its way only if the address has an
+ *   account, and sign-up says so only if the address isn't already registered,
+ *   with a quiet way to sign in for a person who already has an account:
+ *   "Already have an account? Sign in" where the host gives `onSignIn`, else
+ *   the same advice as a plain line.
  * - **Where a missing email may be.** For sign-up and recovery, once the first
  *   wait ends, a line above Resend says to look in the junk or spam folder for
  *   an email about the product, so a person checks there before spending a
@@ -100,6 +105,13 @@ export interface CheckEmailViewProps {
    * no button: step-up mails the account's own address.
    */
   onChangeEmail?: () => void;
+  /**
+   * Sign-up only: takes the person to the host's sign-in. Given, the wait says
+   * "Already have an account? Sign in", outside the live region and refused
+   * while Resend sends. Absent, a plain line stands in, for a host whose own
+   * Cancel already goes there.
+   */
+  onSignIn?: () => void;
   /**
    * Seconds before Resend unlocks, after the view appears and after each
    * press. Defaults to 30. Anything that is not a positive number means no wait.
@@ -186,7 +198,7 @@ export function CheckEmailView(props: CheckEmailViewProps) {
   }
 
   function tick(): number {
-    const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    const left = Math.max(0, Math.ceil((deadline - epochMilliseconds()) / 1000));
     setRemaining(left);
     if (left === 0) {
       setWaited(true);
@@ -198,7 +210,7 @@ export function CheckEmailView(props: CheckEmailViewProps) {
   function startWait() {
     stopWait();
     waitLength = waitSeconds(props.resendWaitSeconds) * 1000;
-    deadline = Date.now() + waitLength;
+    deadline = epochMilliseconds() + waitLength;
     if (tick() > 0) timer = setInterval(tick, 1000);
   }
 
@@ -233,7 +245,7 @@ export function CheckEmailView(props: CheckEmailViewProps) {
   const counting = createMemo(() => remaining() > 0);
 
   const waitCue = (): JSX.Element => {
-    const gone = waitLength - Math.max(0, deadline - Date.now());
+    const gone = waitLength - Math.max(0, deadline - epochMilliseconds());
     return (
       <span
         aria-hidden="true"
@@ -300,6 +312,12 @@ export function CheckEmailView(props: CheckEmailViewProps) {
             <Switch>
               <Match when={pending()}>Sending a new link…</Match>
               <Match when={expired()}>Ask for a new link to {address()}.</Match>
+              <Match when={props.purpose === "sign-up"}>
+                <Show when={props.email} fallback="If that address isn't already registered, ">
+                  If {address()} isn&apos;t already registered,{" "}
+                </Show>
+                {linkWord()} is on its way.{checkNumber()}
+              </Match>
               <Match when={props.purpose === "recovery"}>
                 <Show when={props.email} fallback="If that address has an account, ">
                   If {address()} has an account,{" "}
@@ -344,6 +362,26 @@ export function CheckEmailView(props: CheckEmailViewProps) {
             We can send up to {limit()} {limit() === 1 ? "link" : "links"} for this request.
           </p>
         )}
+      </Show>
+
+      <Show when={props.purpose === "sign-up" && !expired()}>
+        <Show
+          when={props.onSignIn}
+          fallback={
+            <p class="text-ui-sm text-ui-ink-secondary leading-ui-snug">
+              Try signing in if you already have an account.
+            </p>
+          }
+        >
+          {(onSignIn) => (
+            <SwitchLine
+              lead="Already have an account?"
+              action="Sign in"
+              onClick={onSignIn()}
+              disabled={pending()}
+            />
+          )}
+        </Show>
       </Show>
 
       <Show when={SAYS_JUNK[props.purpose] && waited() && !expired()}>

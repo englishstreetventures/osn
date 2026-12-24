@@ -1,5 +1,129 @@
 # @musubi/infra
 
+## 0.12.17
+
+### Patch Changes
+
+- @shared/crypto@0.20.5
+
+## 0.12.16
+
+### Patch Changes
+
+- @osn/db@0.35.2
+  - @shared/crypto@0.20.4
+
+## 0.12.15
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @osn/db@0.35.1
+  - @shared/crypto@0.20.3
+
+## 0.12.14
+
+### Patch Changes
+
+- Updated dependencies [2c307d0]
+  - @osn/db@0.35.0
+  - @shared/crypto@0.20.2
+
+## 0.12.13
+
+### Patch Changes
+
+- 9c163d5: Move to Bun 1.5.0 and bun-types 1.5.0. The shared tsconfig no longer asks for declaration output, which no package emits, and the guest site's test type check runs the Astro content mapper. The host portal writes event dates as "Sat, 14 Nov 2026" whatever locale data the browser has.
+- Updated dependencies [9c163d5]
+  - @shared/infra@0.20.4
+  - @osn/db@0.34.8
+  - @shared/crypto@0.20.1
+
+## 0.12.12
+
+### Patch Changes
+
+- @shared/crypto@0.20.1
+  - @shared/infra@0.20.3
+  - @osn/db@0.34.8
+
+## 0.12.11
+
+### Patch Changes
+
+- e8f462c: K9 lists `OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS` as unset on dev, so `main`'s CI passes again.
+
+## 0.12.10
+
+### Patch Changes
+
+- d5258a4: Add post-quantum algorithm agility (RFC 9964 `AKP` / `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`) across `@shared/crypto`, `@shared/osn-auth-client`, `@osn/api`, and `@zap/api` while keeping the default verifier allowlist at `["ES256"]`; retire the unpaginated full-list fallback on `GET /.well-known/arc-jwks.json` (requiring `?kid=`); raise `EMAIL_VERIFICATION_TOKEN_MAX` to 20480 with `AKP` support; and make WebAuthn `supportedAlgorithmIDs` configurable via `OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS`.
+- Updated dependencies [d5258a4]
+  - @shared/crypto@0.20.0
+
+## 0.12.9
+
+### Patch Changes
+
+- Updated dependencies [c231d41]
+  - @osn/db@0.34.7
+  - @shared/crypto@0.19.2
+  - @shared/infra@0.20.3
+
+## 0.12.8
+
+### Patch Changes
+
+- Updated dependencies [805e158]
+  - @osn/db@0.34.6
+  - @shared/crypto@0.19.1
+
+## 0.12.7
+
+### Patch Changes
+
+- Updated dependencies [f0ef9f2]
+  - @shared/infra@0.20.2
+
+## 0.12.6
+
+### Patch Changes
+
+- Updated dependencies [76d47c6]
+  - @shared/crypto@0.19.0
+  - @shared/infra@0.20.1
+  - @osn/db@0.34.5
+
+## 0.12.5
+
+### Patch Changes
+
+- Updated dependencies [b7e26d6]
+  - @shared/infra@0.20.0
+
+## 0.12.4
+
+### Patch Changes
+
+- Updated dependencies [48ff5a6]
+  - @osn/db@0.34.4
+  - @shared/crypto@0.18.12
+
+## 0.12.3
+
+### Patch Changes
+
+- Updated dependencies [ca45152]
+  - @shared/infra@0.19.0
+
+## 0.12.2
+
+### Patch Changes
+
+- bf774ad: Make Temporal available everywhere. New `@shared/temporal` exports `Temporal` and a matching `DateTimeFormat` on every runtime: workerd's own in a Worker, else the runtime's global or temporal-polyfill's side-effect-free build, writing no global. Every deployed Worker gains the `temporal` compatibility flag, with tests that boot each one as Alchemy uploads it, and the root `workerd` override moves every Miniflare and Alchemy copy to 1.20261117.1. Lint refuses the global `Temporal` outside the package, and the new `house/no-date` and `house/fake-temporal-with-date` rules run at error outside the paths that still use `Date`.
+- Updated dependencies [bf774ad]
+  - @shared/infra@0.18.2
+
 ## 0.12.1
 
 ### Patch Changes

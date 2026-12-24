@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { PERMITTED_HEADINGS } from "../validate-pr-body";
+
 const root = join(import.meta.dir, "..", "..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 
@@ -39,6 +41,10 @@ describe("PR body skeleton", () => {
 
   test("prep-pr's skeleton carries exactly the same six headings, in order", () => {
     expect(prepPrSkeleton()).toEqual(writePrSkeleton());
+  });
+
+  test("validate-pr-body.ts carries the exact same six headings, in order", () => {
+    expect<readonly string[]>(PERMITTED_HEADINGS).toEqual(SIX);
   });
 
   test("every shape check names the six headings, and the same six", () => {

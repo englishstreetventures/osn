@@ -8,6 +8,7 @@ import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { FAQ_LIMITS } from "../../src/schemas/invite-faq";
 import { FaqLimitReached, FaqNotInWedding, inviteFaqService } from "../../src/services/invite-faq";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -90,7 +91,7 @@ describe("inviteFaqService", () => {
     expect(raw!.created_at).toBeLessThanOrEqual(after);
     expect(raw!.updated_at).toBe(raw!.created_at);
     const [row] = db.select().from(weddingFaqs).where(eq(weddingFaqs.id, e.id)).all();
-    expect(Math.abs(row!.createdAt.getTime() - Date.now())).toBeLessThan(5_000);
+    expect(Math.abs(row!.createdAt.epochMilliseconds - Date.now())).toBeLessThan(5_000);
   });
 
   it(`refuses an entry past ${FAQ_LIMITS.maxEntries} and writes nothing`, async () => {
@@ -224,8 +225,8 @@ describe("inviteFaqService", () => {
           question: "B",
           answer: "b",
           sortOrder: 0,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         },
         {
           id: "faq_a",
@@ -233,8 +234,8 @@ describe("inviteFaqService", () => {
           question: "A",
           answer: "a",
           sortOrder: 0,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         },
       ])
       .run();

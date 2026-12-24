@@ -2,7 +2,7 @@ import { render } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { EventCard } from "../../src/components/EventCard";
 import { HeroScrollCue } from "../../src/components/HeroScrollCue";
 import {
@@ -67,7 +67,7 @@ function celebratingCard() {
 
 function scrollCue() {
   const { container } = render(() => (
-    <section class="relative h-96">
+    <section class="relative" style={{ height: "24rem" }}>
       <HeroScrollCue />
     </section>
   ));

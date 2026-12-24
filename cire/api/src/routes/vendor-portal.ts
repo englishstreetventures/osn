@@ -4,13 +4,15 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
 import { runCire } from "../observability";
-import { ConsumeClaimBody, UpsertListingBody } from "../schemas/vendors";
+import { ConsumeClaimBody, SetAvailabilityBody, UpsertListingBody } from "../schemas/vendors";
 import type { createDirectoryService } from "../services/directory";
 import type { OsnOrgMembershipResolver, OsnProfileOrgsResolver } from "../services/osn-bridge";
+import { saveVendorCalendar, vendorCalendar } from "../services/vendor-availability";
 
 const manualParse = { parse: () => ({}) };
 
@@ -38,11 +40,22 @@ const awaitingConfirmation = (set: { status?: number | string }) =>
     return { error: "listing_awaiting_confirmation" };
   });
 
+const listingNotFound = (set: { status?: number | string }) =>
+  Effect.sync(() => {
+    set.status = 404;
+    return { error: "listing_not_found" };
+  });
+
 const internal = (set: { status?: number | string }) =>
   Effect.sync(() => {
     set.status = 500;
     return { error: "Internal error" };
   });
+
+const availabilityFailed = (set: { status?: number | string }, action: "read" | "save") =>
+  Effect.logError("vendor availability failed", { action }).pipe(Effect.andThen(internal(set)));
+
+const MAX_AVAILABILITY_BYTES = 16 * 1024;
 
 function unauthorisedSync(set: { status?: number | string }) {
   set.status = 401;
@@ -73,6 +86,8 @@ export interface VendorPortalDeps {
  *   GET  /api/vendor/orgs                       — the caller's OSN orgs (osnAuth)
  *   GET  /api/vendor/orgs/:orgId/listing        — read listing (osnAuth + org member gate)
  *   PUT  /api/vendor/orgs/:orgId/listing        — upsert listing; 409 while a claim is held (osnAuth + org member gate)
+ *   GET  /api/vendor/orgs/:orgId/availability   — the listing's calendar, null with no listing (osnAuth + org member gate)
+ *   PATCH /api/vendor/orgs/:orgId/availability  — mark or clear days; any member may (osnAuth + org member gate)
  *
  * Mounted at /api/vendor (NOT under the wedding group — these are org-scoped,
  * not wedding-scoped). The claim preview is deliberately unauthenticated so the
@@ -192,6 +207,51 @@ export function createVendorPortalRoutes(
             Effect.catchTag("SchemaError", () => badRequest(set)),
             Effect.catchTag("ListingAwaitingConfirmation", () => awaitingConfirmation(set)),
             Effect.catchDefect(() => internal(set)),
+          ),
+        );
+      },
+    )
+    .get("/orgs/:orgId/availability", async ({ params, set, osnProfileId: profileId }) => {
+      if (!profileId) return unauthorisedSync(set);
+
+      const role = await orgMembership(params.orgId, profileId);
+      if (!role) return forbiddenNotMember(set);
+
+      return runCire(
+        vendorCalendar(params.orgId).pipe(
+          Effect.provideService(DbService, db),
+          Effect.map((availability) => ({ availability })),
+          Effect.catchDefect(() => availabilityFailed(set, "read")),
+        ),
+      );
+    })
+    .patch(
+      "/orgs/:orgId/availability",
+      manualParse,
+      async ({ params, request, set, osnProfileId: profileId }) => {
+        if (!profileId) return unauthorisedSync(set);
+
+        const role = await orgMembership(params.orgId, profileId);
+        if (!role) return forbiddenNotMember(set);
+
+        const raw = await readBoundedJson(request, MAX_AVAILABILITY_BYTES);
+        if (raw === null) {
+          set.status = 413;
+          return PAYLOAD_TOO_LARGE;
+        }
+
+        return runCire(
+          Effect.gen(function* () {
+            const body = yield* Schema.decodeUnknownEffect(SetAvailabilityBody)(raw.value);
+            const { changes } = body;
+            return { availability: yield* saveVendorCalendar(params.orgId, changes) };
+          }).pipe(
+            Effect.provideService(DbService, db),
+            Effect.catchTag("SchemaError", () => badRequest(set)),
+            Effect.catchTag("DayPastCalendar", () => badRequest(set)),
+            Effect.catchTag("ListingNotFound", () => listingNotFound(set)),
+            Effect.catchTag("ListingAwaitingConfirmation", () => awaitingConfirmation(set)),
+            Effect.catchDefect(() => availabilityFailed(set, "save")),
           ),
         );
       },

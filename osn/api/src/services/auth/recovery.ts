@@ -3,15 +3,17 @@ import { Db } from "@osn/db/service";
 import {
   generateRecoveryCodes as cryptoGenerateRecoveryCodes,
   hashRecoveryCode,
+  hashRecoveryCodeCandidates,
   RECOVERY_CODE_COUNT,
 } from "@shared/crypto";
 import { commitBatch } from "@shared/db-utils";
 import { EmailService } from "@shared/email";
 import type { SecurityEventKind } from "@shared/observability/metrics";
-import { and, count, eq, isNull, sql } from "drizzle-orm";
+import { and, count, eq, isNull, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { forkBackground } from "../../lib/background";
+import { now, toEpochSeconds } from "../../lib/clock";
 import { RECOVERY_LOCKOUT_THRESHOLD } from "../../lib/recovery-lockout-store";
 import {
   metricRecoveryCodeConsumed,
@@ -40,6 +42,8 @@ export function createRecoveryModule(
   const { config, recoveryLockoutStore, hashIp, serverMac } = ctx;
   const { resolveIdentifier } = profiles;
   const { issueTokens } = tokens;
+  const pepper = config.sessionIpPepper || undefined;
+  const previousPepper = config.sessionIpPepperPrevious || undefined;
 
   const generateRecoveryCodesForAccount = (
     accountId: string,
@@ -48,11 +52,11 @@ export function createRecoveryModule(
     Effect.gen(function* () {
       const { db } = yield* Db;
       const codes = cryptoGenerateRecoveryCodes(RECOVERY_CODE_COUNT);
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       const rows = codes.map((code) => ({
         id: genId("rec_"),
         accountId,
-        codeHash: hashRecoveryCode(code),
+        codeHash: hashRecoveryCode(code, pepper),
         usedAt: null,
         createdAt: nowSec,
       }));
@@ -118,20 +122,23 @@ export function createRecoveryModule(
       const template =
         kind === "recovery_code_generate" ? "recovery-generated" : "recovery-consumed";
       const email = yield* EmailService;
-      const start = Date.now();
+      const startMs = now().epochMilliseconds;
       yield* email
         .send({ template, to: recipientEmail, data: { instanceName: config.instanceName } })
         .pipe(
           Effect.mapError(() => new AuthError({ message: "notify_dispatch_failed" })),
           Effect.tap(() =>
             Effect.sync(() => {
-              metricSecurityEventNotifyDuration((Date.now() - start) / 1000, "ok");
+              metricSecurityEventNotifyDuration((now().epochMilliseconds - startMs) / 1000, "ok");
               metricSecurityEventNotified(kind, "sent");
             }),
           ),
           Effect.tapError(() =>
             Effect.sync(() => {
-              metricSecurityEventNotifyDuration((Date.now() - start) / 1000, "error");
+              metricSecurityEventNotifyDuration(
+                (now().epochMilliseconds - startMs) / 1000,
+                "error",
+              );
               metricSecurityEventNotified(kind, "failed");
             }),
           ),
@@ -144,7 +151,7 @@ export function createRecoveryModule(
   ): Effect.Effect<void, never, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       yield* Effect.tryPromise({
         try: () =>
           db.insert(securityEvents).values({
@@ -177,9 +184,13 @@ export function createRecoveryModule(
       const profile = yield* resolveIdentifier(identifier);
       const { db } = yield* Db;
       const probe = serverMac.probeKey(normalised);
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
 
-      const codeHash = hashRecoveryCode(code);
+      const candidateHashes = hashRecoveryCodeCandidates(code, [pepper, previousPepper]);
+      const codeHashMatch =
+        candidateHashes.length === 1
+          ? eq(recoveryCodes.codeHash, candidateHashes[0]!)
+          : or(...candidateHashes.map((h) => eq(recoveryCodes.codeHash, h)))!;
 
       const tryConsume = (accountId: string) =>
         Effect.tryPromise({
@@ -190,7 +201,7 @@ export function createRecoveryModule(
               .where(
                 and(
                   eq(recoveryCodes.accountId, accountId),
-                  eq(recoveryCodes.codeHash, codeHash),
+                  codeHashMatch,
                   isNull(recoveryCodes.usedAt),
                 ),
               )
@@ -204,9 +215,7 @@ export function createRecoveryModule(
             db
               .select({ usedAt: recoveryCodes.usedAt })
               .from(recoveryCodes)
-              .where(
-                and(eq(recoveryCodes.accountId, accountId), eq(recoveryCodes.codeHash, codeHash)),
-              )
+              .where(and(eq(recoveryCodes.accountId, accountId), codeHashMatch))
               .limit(1),
           catch: (cause) => new DatabaseError({ cause }),
         });

@@ -1,0 +1,175 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/profile-handle-input",
+    "base_sha": "8b1315e51af529134841f0b77215f87ef20e60ac",
+    "head_sha": "ac3e8fdcfb87e59dd57dfa62c1521742889ee539",
+    "generated_at": "2026-12-21T07:07:18.403Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2930,
+    "type": null,
+    "labels": [
+      "product:shared",
+      "complexity:5"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-21T03:51:20.089Z",
+    "last_ts": "2026-12-21T07:04:13.240Z",
+    "span_seconds": 11573,
+    "active_seconds": 2921,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 27.242854000000026,
+    "tokens": {
+      "input": 768,
+      "output": 243697,
+      "thinking": 106021,
+      "cache_write_5m": 1179664,
+      "cache_write_1h": 0,
+      "cache_read": 41168805
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 768,
+          "output": 243697,
+          "thinking": 106021,
+          "cache_write_5m": 1179664,
+          "cache_write_1h": 0,
+          "cache_read": 41168805
+        },
+        "usd_equivalent": 27.242854000000026,
+        "messages": 377
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 768,
+          "output": 243697,
+          "thinking": 106021,
+          "cache_write_5m": 1179664,
+          "cache_write_1h": 0,
+          "cache_read": 41168805
+        },
+        "usd_equivalent": 27.242854000000026,
+        "messages": 377
+      }
+    },
+    "effort": {
+      "high": 354,
+      "xhigh": 23
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 5,
+      "docs": 2,
+      "config": 0,
+      "source": 5
+    },
+    "loc": {
+      "generated": {
+        "added": 10,
+        "deleted": 0
+      },
+      "test": {
+        "added": 120,
+        "deleted": 9
+      },
+      "docs": {
+        "added": 66,
+        "deleted": 35
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 54,
+        "deleted": 42
+      }
+    },
+    "packages": [
+      "musubi/social",
+      "tools/e2e"
+    ],
+    "touches_migration": false,
+    "commits": 6
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 357,
+      "Read": 13,
+      "Skill": 10,
+      "SubagentHandback": 7,
+      "Write": 2,
+      "ToolSearch": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 1
+    },
+    "skills": {
+      "design-system": 2,
+      "emil-design-eng": 1,
+      "apple-design": 1,
+      "find-animation-opportunities": 1,
+      "review-design": 1,
+      "review-performance": 1,
+      "review-security": 1,
+      "review-tests": 1,
+      "review-docs": 1
+    },
+    "subagents": {},
+    "requests": {
+      "main": 0,
+      "subagent": 377,
+      "with_tools": 375,
+      "with_one_tool": 363,
+      "context_median": 113918,
+      "context_p90": 162104
+    }
+  },
+  "review": {
+    "reports": 2,
+    "findings": 6,
+    "located": 6,
+    "acted_on": 6,
+    "paired": 6,
+    "acted_on_paired": 6,
+    "control_changed": 0,
+    "acted_on_by_test": 2,
+    "acted_on_paired_by_test": 2
+  }
+}

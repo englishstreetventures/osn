@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 
+import { isMldsaAlgorithm, type MldsaAlgorithm } from "@shared/crypto/jwk";
+import { Temporal } from "@shared/temporal";
 import { Effect, Schema } from "effect";
 import { SignJWT, jwtVerify } from "jose";
+
+import { now, toEpochSeconds } from "../../lib/clock";
 
 export function genId(prefix: string): string {
   return prefix + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
@@ -79,10 +83,6 @@ const DISOWN_LOOKUP_ID = /^rdt_[0-9a-f]{12}$/;
  * input.
  */
 export const MAX_IDENTIFIER_LENGTH = 255;
-
-export function now(): Date {
-  return new Date();
-}
 
 /**
  * A user access token (`aud: "osn-access"`). P6 invariant: `accountId` is
@@ -203,6 +203,17 @@ type VerifiedJwtClaims = {
   readonly osn_fam?: unknown;
 };
 
+export type JwtAlgorithm = "ES256" | "EdDSA" | MldsaAlgorithm;
+
+/** Derives the JWS `alg` identifier for a signing or verifying `CryptoKey`. */
+export function jwtAlgorithmOf(key: CryptoKey): JwtAlgorithm {
+  const algorithm = key.algorithm as { readonly name: string; readonly namedCurve?: string };
+  if (algorithm.name === "ECDSA" && algorithm.namedCurve === "P-256") return "ES256";
+  if (algorithm.name === "Ed25519") return "EdDSA";
+  if (isMldsaAlgorithm(algorithm.name)) return algorithm.name;
+  throw new TypeError(`No JWT algorithm for a ${algorithm.name} key`);
+}
+
 export async function signJwt(
   payload: SignedJwtClaims,
   privateKey: CryptoKey,
@@ -211,10 +222,11 @@ export async function signJwt(
   issuer: string,
   typ?: string,
 ): Promise<string> {
-  const issuedAt = Math.floor(Date.now() / 1000);
+  const alg = jwtAlgorithmOf(privateKey);
+  const issuedAt = toEpochSeconds(now());
 
   return new SignJWT(payload)
-    .setProtectedHeader(typ ? { alg: "ES256", kid, typ } : { alg: "ES256", kid })
+    .setProtectedHeader(typ ? { alg, kid, typ } : { alg, kid })
     .setIssuedAt(issuedAt)
     .setIssuer(issuer)
     .setExpirationTime(issuedAt + ttl)
@@ -247,7 +259,7 @@ export async function verifyJwt(
   issuer: string,
 ): Promise<VerifiedJwtClaims> {
   const { payload } = await jwtVerify(token, publicKey, {
-    algorithms: ["ES256"],
+    algorithms: [jwtAlgorithmOf(publicKey)],
     issuer,
     clockTolerance: JWT_CLOCK_TOLERANCE_S,
     requiredClaims: ["exp"],
@@ -306,12 +318,12 @@ export function frontendOrigin(config: {
 }
 
 /**
- * Generates an opaque session token: 20 random bytes (160-bit entropy),
+ * Generates an opaque session token: 32 random bytes (256-bit entropy),
  * hex-encoded with a `ses_` prefix for developer ergonomics.
  * The raw token is held by the client; the server stores only its SHA-256 hash.
  */
 export function generateSessionToken(): string {
-  const bytes = new Uint8Array(20);
+  const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
   return "ses_" + Buffer.from(bytes).toString("hex");
 }
@@ -319,7 +331,7 @@ export function generateSessionToken(): string {
 /**
  * SHA-256 hash of the raw session token. This is what gets stored in the
  * sessions table as the primary key. A DB leak does not expose valid tokens
- * because the token has 160 bits of entropy — brute-forcing the preimage
+ * because the token has 256 bits of entropy — brute-forcing the preimage
  * of SHA-256 is infeasible.
  */
 export function hashSessionToken(token: string): string {
@@ -334,7 +346,7 @@ export function hashSessionToken(token: string): string {
  *
  * Two properties matter:
  *
- * 1. **One-way.** `sessionHash` is itself the SHA-256 of a 160-bit random
+ * 1. **One-way.** `sessionHash` is itself the SHA-256 of a 256-bit random
  *    token, so a leaked `osn_sid` yields nothing usable — it can't be turned
  *    back into a session id, let alone the token.
  * 2. **Per-profile.** The profile id is mixed in, so the same session seen
@@ -374,6 +386,9 @@ export const HandleSchema = Schema.String.check(
   ),
 );
 
+const utcToday = (at: Temporal.Instant): Temporal.PlainDate =>
+  at.toZonedDateTimeISO("UTC").toPlainDate();
+
 /**
  * Registration birthdate. Accepts a strict `YYYY-MM-DD` calendar date
  * that round-trips (rejecting non-dates like `2021-02-30`) and is not in the
@@ -386,10 +401,14 @@ export const BirthdateSchema = Schema.String.check(
   Schema.makeFilter((s) => {
     const invalid = "Invalid birthdate";
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return invalid;
-    const d = new Date(`${s}T00:00:00.000Z`);
-    if (Number.isNaN(d.getTime())) return invalid;
-    if (d.toISOString().slice(0, 10) !== s) return invalid;
-    return d.getTime() <= Date.now() ? undefined : invalid;
+    let date: Temporal.PlainDate;
+    try {
+      date = Temporal.PlainDate.from(s, { overflow: "reject" });
+    } catch {
+      return invalid;
+    }
+    if (date.toString() !== s) return invalid;
+    return Temporal.PlainDate.compare(date, utcToday(now())) <= 0 ? undefined : invalid;
   }),
 );
 
@@ -399,14 +418,8 @@ export const BirthdateSchema = Schema.String.check(
  * Used only for the registration age gate; the input is expected to have
  * already passed `BirthdateSchema`.
  */
-export function ageInYears(birthdate: string, at: Date = new Date()): number {
-  const b = new Date(`${birthdate}T00:00:00.000Z`);
-  let age = at.getUTCFullYear() - b.getUTCFullYear();
-  const monthDelta = at.getUTCMonth() - b.getUTCMonth();
-  if (monthDelta < 0 || (monthDelta === 0 && at.getUTCDate() < b.getUTCDate())) {
-    age -= 1;
-  }
-  return age;
+export function ageInYears(birthdate: string, at: Temporal.Instant = now()): number {
+  return Temporal.PlainDate.from(birthdate).until(utcToday(at), { largestUnit: "years" }).years;
 }
 
 /**

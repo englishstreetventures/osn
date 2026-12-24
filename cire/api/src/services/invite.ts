@@ -144,7 +144,7 @@ export interface InviteCustomisation {
   theme: InviteTheme;
   visibility: Record<VisibilitySection, boolean>;
   inviteMessage: string | null;
-  designId: string;
+  frameId: string;
   envelopeId: EnvelopeId | null;
 }
 
@@ -177,7 +177,7 @@ const EMPTY: InviteCustomisation = {
   theme: EMPTY_THEME,
   visibility: { hero: true, story: true, faq: true, footer: true },
   inviteMessage: null,
-  designId: "classic",
+  frameId: "classic",
   envelopeId: null,
 };
 
@@ -383,7 +383,7 @@ function toCustomisation(
     faqVisible: boolean | null;
     footerVisible: boolean | null;
     inviteMessage: string | null;
-    designId: string | null;
+    frameId: string | null;
     envelopeId: string | null;
     updatedAt: Date | null;
     imagesUpdatedAt: Date | null;
@@ -455,7 +455,7 @@ function toCustomisation(
     },
     visibility: visibilityOf(c),
     inviteMessage: c.inviteMessage,
-    designId: c.designId ?? "classic",
+    frameId: c.frameId ?? "classic",
     envelopeId: isEnvelopeId(c.envelopeId) ? c.envelopeId : null,
   };
 }
@@ -535,7 +535,7 @@ const customisationColumns = {
   footerVisible: weddingInviteCustomisations.footerVisible,
   faqVisible: weddingInviteCustomisations.faqVisible,
   inviteMessage: weddingInviteCustomisations.inviteMessage,
-  designId: weddingInviteCustomisations.designId,
+  frameId: weddingInviteCustomisations.frameId,
   envelopeId: weddingInviteCustomisations.envelopeId,
   updatedAt: weddingInviteCustomisations.updatedAt,
   imagesUpdatedAt: weddingInviteCustomisations.imagesUpdatedAt,
@@ -804,16 +804,16 @@ export const inviteService = {
   },
 
   /**
-   * Set which design pack the wedding's invite renders as. The id has already
+   * Set which frame pack the wedding's invite renders as. The id has already
    * passed catalog + entitlement checks at the route boundary. Bumps
-   * `updatedAt` only — NEVER `imagesUpdatedAt` — a design switch changes no
+   * `updatedAt` only — NEVER `imagesUpdatedAt` — a frame switch changes no
    * stored image bytes, so the guest image transform caches stay warm.
    * Answers with the customisation as written.
    */
-  setDesign(
+  setFrame(
     weddingId: string,
     slug: string,
-    designId: string,
+    frameId: string,
   ): Effect.Effect<InviteCustomisation, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
@@ -821,18 +821,18 @@ export const inviteService = {
       const rows = yield* dbQuery(() =>
         db
           .insert(weddingInviteCustomisations)
-          .values({ weddingId, designId, updatedAt: now })
+          .values({ weddingId, frameId, updatedAt: now })
           .onConflictDoUpdate({
             target: weddingInviteCustomisations.weddingId,
-            set: { designId, updatedAt: now },
+            set: { frameId, updatedAt: now },
           })
           .returning()
           .all(),
       );
-      yield* Effect.logInfo("invite design saved", { weddingId, designId });
+      yield* Effect.logInfo("invite frame saved", { weddingId, frameId });
       yield* Effect.sync(() => metricInviteSaved("ok"));
       return fromWritten(slug, rows);
-    }).pipe(Effect.withSpan("cire.invite.setDesign"));
+    }).pipe(Effect.withSpan("cire.invite.setFrame"));
   },
 
   /**

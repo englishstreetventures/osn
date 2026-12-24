@@ -12,7 +12,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[cire-plus-ones]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-23
 ---
 
 # DPIA — Cire guest data (special-category dietary)
@@ -61,8 +61,9 @@ final sign-off now turns only on the residual retention gaps below.
   "Answered by {first name}", and a "linked musubi" mark where
   `submitted_via_link` is set. Ids only, kept as long as the row they sit on.
   The mark goes when the seat's account link goes (the guest's unlink, their
-  removal from "Remove my Cire data", or an account deletion's erasure); the
-  cases where a mark outlives its link are englishstreetventures/osn#2689.
+  removal from "Remove my Cire data", the deletion of the profile that made
+  it, or an account deletion's erasure), and a
+  reply sent while the link goes takes none; the cases where a mark outlives its link are englishstreetventures/osn#2689.
   Deleting a member nulls the id on `rsvps` and `sessions`; on `rsvp_changes`
   it stays, with no foreign key, until the row ages out at 90 days
   ([[retention]]). Basis Art. 6(1)(f), wedding administration, as
@@ -176,7 +177,7 @@ final sign-off now turns only on the residual retention gaps below.
   anyone holding the code who picks that member sees it — the household trust
   model that already shows every member's dietary answers. `guest` therefore
   means "given on a household session for this seat"; nothing verifies the
-  inbox, and double opt-in is left to the sending work. Every door stores an
+  inbox. Every door stores an
   address in one form, trimmed, lower-cased and in printable ASCII only, so
   one mailbox has one stored value and one hash. A guest's Remove
   clears the address and its record and writes a row to the suppression list
@@ -191,45 +192,70 @@ final sign-off now turns only on the residual retention gaps below.
   stops mail to that address for every seat holding it; only the seat that
   made a row can clear it, by giving the address again, which it may do even
   at its cap of 10 opt-outs. Once that guest has been deleted, any seat of the
-  wedding that gives the address again clears it, and the address must be
-  confirmed afresh before any other email. A host may re-add a withdrawn address — on any
+  wedding that gives the address again clears it. A host may re-add a withdrawn address — on any
   seat after a wedding-wide row, on that seat after a seat-only one; the
   preview warns first, and it is stored, shown as opted out, and not mailed
   there. Hosts
   cannot change an address a guest gave themselves, only remove it from the
   editor; a spreadsheet or a revert never touches one, and a revert never
   restores an address a guest withdrew. Plus-ones have none. See [[data-map]].
-- **Sending to guests (2026-12-15).** Every email a wedding sends its guests
-  goes through one service ([[cire-guest-comms]]). Before the first one to an
-  address, the guest is asked to confirm it (at most 3 times, at least 7 days
-  apart, counted by mailbox; the guest saving the address on the invitation
-  starts the 3 again), and nothing else goes until they do: that is the double
-  opt-in the address record leaves to sending. One mailbox gets at most 5 of these a day from every
-  wedding together, at most 2 of them from one host profile. One profile's sends
-  ask at most 1,000 mailboxes a day, over all its weddings. The email shows the
+- **Sending to guests (2026-12-17).** Every email a wedding sends its guests
+  goes through one service ([[cire-guest-comms]]). An address gets the
+  wedding's emails on the consent recorded with it, the guest's own or the one
+  a host attests to, and is not asked to confirm first. Every email carries a
+  one-click unsubscribe. In an email to an address on the guest list, it
+  deletes the address, with its consent record, from every guest of the
+  wedding who has it, and keeps its hash on the suppression
+  list as an `unsubscribed` row, for every spelling of its mailbox at the few
+  providers known to treat spellings as one mailbox. Whoever
+  gives the address again, it then gets one thing: an email that asks whether
+  its reader wants the wedding's emails (at most 3 times, at least 7 days
+  apart, counted by mailbox; a guest who saves the address on the invitation,
+  or links the account it belongs to, starts the 3 again). Only the link in
+  that email lifts the unsubscribe. One mailbox gets at most 5 of these a day
+  from every wedding together, at most 2 of them from one host profile, and
+  one profile's sends ask at most 1,000 mailboxes a day. That email shows the
   wedding's name only when it is a plain name, so it carries no link, address
-  or number a host typed. Every email carries a one-click unsubscribe, which
-  writes a wedding-wide `unsubscribed` row to the suppression list; the seat
-  saving the address again undoes it, as for any other row of its own. A seat linked to a Musubi account is
-  mailed at the account's address instead, only when the guest linked after
-  the link box told them so (the link keeps that wording's version), and that
-  address is kept on the link, refreshed when a profile that made one of
-  the account's links signs in to cire, and cleared when Musubi revokes cire's
-  access or the account's email changes. The basis is the hosts' legitimate interest in reaching a guest where they use the account
-  they linked (Art. 6(1)(f)), weighed in §2. An account links only to the guest it names, or after the
-  person confirms the seat is theirs; a host can take a link off a seat, which
-  tells them nothing about the account. The unsubscribe in an email sent there
-  sets a time on every link of the account in the wedding rather than a hashed
-  row of its address, and hosts see only "linked account" for such a seat, so
-  nothing tells a host the account's address or lets anyone test a guess at it.
-  When the link goes, the stop stays with the seat's own address, and any other
-  address the seat is given must be confirmed afresh. After a host takes a link
-  off, stopped or not, the guest must confirm their own address again before any
-  other email. So must a linked guest who is deleted and added again, except at
-  an earlier address another guest of the wedding still has at the delete. A log
-  (`guest_comms_log`) records what came of each email per
+  or number a host typed. Hosts see that an address was unsubscribed, and no
+  more. A seat linked to a Musubi account is mailed at the account's address
+  instead, only when the guest linked after the link box told them so (the
+  link keeps that wording's version), and that address is kept on the link,
+  refreshed when a profile that made one of the account's links signs in to
+  cire, and cleared when Musubi revokes cire's access or the account's email
+  changes. The basis is the hosts' legitimate interest in reaching a guest
+  where they use the account they linked (Art. 6(1)(f)), weighed in §2. An
+  account links only to the guest it names, or after the person confirms the
+  seat is theirs, and only that account removes the link. The unsubscribe in
+  an email sent there deletes the account's address from every link of the
+  account in the wedding and keeps the hash of the address the email went
+  to; no guest loses an address.
+  Any other address of one of those seats stays on it and gets nothing there
+  (`account_stopped`), and another guest who has it keeps their emails. A
+  later sign-in to cire stores no address on those links. Hosts are told
+  that the account's own seats stopped their emails, and never see
+  the account's address. One who gives any seat the account's address, or
+  finds it on one already, sees no warning and no mark on the guest list;
+  the address gets the request to confirm and nothing else, and a preview
+  and a send read for that seat as for an address nobody stopped, `sent`
+  included, so a host learns nothing of the stop by guessing the address.
+  An unsubscribe from an email to an address also stops every link that
+  keeps it, and the hosts are told nothing of that: the seat reads as linked,
+  and gets nothing while the link stands. A log (`guest_comms_log`) records what came of each email per
   guest, with no address; it goes with the guest data. No guest email is sent
   until cire-api holds a `RESEND_API_KEY`.
+- **Records kept outside the database.** So that a restore of the database
+  cannot undo a guest's choice, or bring back a code the hosts replaced, cire
+  keeps one object in its deletion-record bucket for up to 31 days after each.
+  An unsubscribe's holds the wedding, the
+  mailbox's hash and, when the email went to a linked account, that account's
+  id; an unlink's holds the wedding, the guest's id and the account's id; a
+  removal of links from "Remove my Cire data" holds the account, the ids of
+  its profiles and the times; a new household code's holds the wedding, the
+  household's id and the time, or, when every household got one, the wedding,
+  the codes' style and the times, and never a code. No name, address or reply is in one, and only
+  cire-api can read the bucket. The guest privacy notice says so. See
+  [[data-map]], [[retention]] and
+  [[backup-dr#Deletion records outside the databases]].
 - **Data classes.** Family + guest names, RSVP status, the guest claim code
   (a credential), the guest session, each guest's email address with its
   consent record and the wedding's suppression list, and — the focus of this
@@ -323,7 +349,9 @@ final sign-off now turns only on the residual retention gaps below.
   - **`own`** — the tasks their seat holds (title, notes, status, time); for
     each person who holds those tasks with them, their seat id (a random key
     that names nothing outside this wedding) and the handle, display name and
-    photo URL OSN gives them, and never their OSN profile id or role; and the
+    photo URL OSN gives them, and never their OSN profile id or role; for
+    each person on the wedding mentioned in those tasks' notes who holds none
+    of them, the seat id, handle and display name, and no photo; and the
     events those tasks are linked to: name, start, end, time zone, venue
     name, **full address** and **run of show** (each item's time and label).
     The owner chose (2026-10-21) to give an `own` helper the address, since
@@ -332,11 +360,29 @@ final sign-off now turns only on the residual retention gaps below.
     each event's run of show, and that an `own` helper gets it only for the
     events their tasks link to. A run-of-show label is organiser free text
     written for guests, and may name a person ("Speeches by Sam"); it is
-    already read by every invited household of the event. Nothing of any
-    task, event or person not linked to their own tasks.
-  - **`full`** — every task on the run sheet and who holds it (the same fields
-    for each person), and every event of the wedding with the same fields,
+    already read by every invited household of the event. The owner chose
+    (2026-12-22) that an `own` helper is given the name of a co-host an
+    organiser mentions in the notes of the helper's own task, holder or not:
+    the organiser wrote that name for whoever does the task, and "ask a
+    co-host for the keys" helps nobody. A mention names only someone seated on
+    the same wedding, never a guest, and stops naming them when their seat
+    goes. Nothing of any task, event or person not linked to their own tasks.
+  - **`full`** — every task on the run sheet, who holds it and who its notes
+    mention (the same fields for each person, with no photo for one only
+    mentioned), and every event of the wedding with the same fields,
     addresses and runs of show included.
+
+  **Everyone who reads the run sheet may keep a copy of it.** The owner chose
+  (2026-12-22) that an owner, editor, viewer or helper can print the run sheet
+  and download it as `run-sheet.csv`, each holding only what the same person's
+  screen does, and that both carry the tasks' notes. So the free text assessed
+  above, a guest's dietary or health detail an organiser typed into it
+  included, can leave cire on paper or in a file that outlives the wedding's
+  own deletion ([[retention]]). Accepted: whoever reads the screen can already
+  copy or photograph it; the day has to run where the portal cannot be opened;
+  the server narrows the file exactly as it narrows the screen; and neither
+  copy carries a photo or a profile id. Both say when they were made, that they
+  are a snapshot, and, for an `own` helper, that they are not the whole day.
 
   Never the guest list, an RSVP, a dietary answer or a claim code, and no
   event field beyond those named (no description, dress code, getting-there
@@ -387,12 +433,14 @@ final sign-off now turns only on the residual retention gaps below.
       to, at an address they did not give the hosts. Cire keeps a copy of it
       for longer than the 7-day sign-in it came from.
     - **Safeguards.** The notice comes before the link. Every email has a stop
-      link, which ends this wedding's emails at the account's address and at
-      the seat's own, for every seat the account is linked to. The guest can
-      unlink on the invitation or in the portal, and a host can take a wrong
-      link off. Hosts never see the address, and see no stop while the link
-      is there. The copy goes with the link, when Musubi revokes cire's access,
-      when the account's email changes, and with the guest data ([[retention]]).
+      link, which deletes the copy and ends this wedding's emails there, and at
+      every seat the account is linked to, until the mailbox confirms that it
+      wants them. The guest can unlink on the invitation or in the portal. Hosts
+      never see the address; they are told only that the seat stopped its
+      emails. The copy also goes
+      with the link,
+      when Musubi revokes cire's access, when the account's email changes, and
+      with the guest data ([[retention]]).
 
     The emails are few, expected and easy to stop, so the guest's interests do
     not outweigh the hosts'. How to object is in
@@ -498,7 +546,7 @@ final sign-off now turns only on the residual retention gaps below.
     stands (409 `removal_unconfirmed`, `reply_changed`;
     [[cire-rsvp-questions#The save]]): a guest's newer reply or answer is
     never deleted unseen (Art. 5(1)(d) and (f)). Migration
-    `20261216053157_clear_declined_dietary` emptied the dietary answers of
+    `20261224001411_clear_declined_dietary` emptied the dietary answers of
     replies already declined, and each of their consent records with nothing
     left under it.
     The RSVP export leaves the dietary cell blank for any declined reply, so
@@ -639,6 +687,7 @@ final sign-off now turns only on the residual retention gaps below.
 |---|---|---|---|
 | Special-category data collected without a valid Art. 9(2)(a) consent affordance | **Low (residual)** | High | **RESOLVED — PR #123.** The RSVP form now shows an explicit, unticked opt-in checkbox once dietary text is entered, the API rejects (422) any non-empty dietary without consent, and a server-stamped consent record (`rsvps.dietary_consent_at` / `dietary_consent_version`) evidences the Art. 9(2)(a) condition. Collection is now lawful. |
 | A couple's own question draws out health, faith or other special-category data, or a guest volunteers it in a free-text answer | Medium | Medium | Any answer needs the same explicit tick as dietary needs, under a wording that names answers; the hosts see answers only while the guest is coming and the consent record stands; a no deletes them, and the rest go with the guest data at one year. The wording of a question is the couple's, as joint controllers, and is not checked: the owner chose consent over a word list, which cannot tell a needed question from a prying one |
+| An event's name, sent to a vendor with an enquiry, reveals the couple's religion or ethnic origin | Medium | Medium | Outside the guest data this assessment covers, and recorded here because it is special-category data cire passes on. The couple's enquiry can carry an event's date, and its name only on a second, unticked choice whose words say that a name can show faith or culture; the composer shows the exact words before Send. The enquiry keeps the version of the words beside that choice (`shared_names_consent_version`), and a name sent under words the API does not know is refused. The vendor then holds them as its own controller, and nothing recalls them. See [[data-map]] §S4 |
 | Dietary free-text reveals more than intended (religion, medical condition) | Medium | Medium | Free-text invites over-disclosure; mitigated by form copy + minimisation guidance, not technically enforceable. |
 | Indefinite retention of guest PII + raw CSVs (incl. across reverts) | High | Medium | Mitigated: the 1-year guest-data sweep (rows and their sheets) and the purge of a deleted wedding (every row, both R2 buckets); a sheet whose delete failed is reaped by the daily `cire-sheets` reconciler within one pass over the bucket ([[retention]]). Residuals: browser copies of public images can live a year, the couple's Stripe Express account and Zap enquiry chats outlive the purge, and while an operator has the reconcilers stopped (a `reconcile/stop` object or `CIRE_R2_RECONCILE_DISABLED`, around a database restore) orphaned sheets wait for them — emailed to the operator daily, 14 days at most by the runbook. |
 | A wedding with an event whose date the sweep cannot read loses its guest data three years after it was created, before a readable event of it still ahead, and loses whatever guest data is added after that at the next daily run | Low | Medium | Both write doors refuse an unreadable Start, so it needs a revert to old rows and a wedding planned more than three years out. The hosts' notice states the rule and that fixing the event's date puts the wedding back on the one-year rule, and the events editor asks the hosts to fix such a date. **Accepted by the owner, 2026-11-18** ([[retention]]). From 90 days before the three years, and after them, the organiser portal warns the wedding's owners and editors from what day its guest list goes and which events to date (osn#2416; [the portal's design](../../../cire/host/DESIGN.md#a-weddings-guest-list-close-to-its-three-years)). |
@@ -649,9 +698,9 @@ final sign-off now turns only on the residual retention gaps below.
 | A plus-one's name and reply held on another guest's word, and they may never see the notice | Medium | Low–Medium | The household names the plus-one; the plus-one never holds the claim code. Mitigated: dietary data on a plus-one's reply is stored only under an attestation that speaks of the plus-one — the household's, or the organiser's for a phone or paper reply — each in its own wording, pinned by its own version and to the name the plus-one carries now; a household rename clears the plus-one's dietary answers; the capture copy asks the household to pass on the privacy notice, which has a section for them, and the portal asks an organiser recording a plus-one's dietary answer to pass on cireweddings.com/privacy, which leads to it; an editor can correct the name at any time; the household can remove the plus-one until the RSVP deadline and the organiser at any time (permission off with the remove flag); swept with the household by the guest-data sweep ([[retention]]). |
 | A member's reply attributed to the wrong person on a shared device | Low | Low | Anyone holding the household code can pick any member's name — the household trust model the claim has always had. Mitigated by "Not you?" (clears the member and ends the browser's musubi sign-in), by the invite naming the member answering — the write refuses a reply when the session's member is no longer the one the page showed (409 `member_changed`), so another tab's choice never takes over this tab's answers — and, where account linking is on, by musubi always showing the signed-in account before a link (`prompt=select_account`). There `submitted_via_link` lets the organisers tell "signed in as" from "picked from a list"; where it is off, every attribution is "picked from a list". |
 | One household member relays another adult's dietary consent | Medium | Medium | Existing gap, now visible in the record (which member ticked the box for whom). Accepted: the consent gate is unchanged and the household relays consent on its own word; revisit on request. |
-| A guest's email address used without their agreement — an organiser attests falsely, or one household member gives another's address | Medium | Medium | Every address carries who supplied it and the consent behind it: the guest's own tick, or the attestation of a named owner or editor under a versioned wording that also commits them to passing on the notice. The guest sees a host-added address on the invite, labelled as the hosts', with Remove; Remove stops mail to it for the wedding. Residuals: an attestation is the organiser's word, not proof; an address is never verified, so a mistyped or someone else's address is stored as given until sending adds confirmation. |
+| A guest's email address used without their agreement — an organiser attests falsely, or one household member gives another's address | Medium | Medium | Every address carries who supplied it and the consent behind it: the guest's own tick, or the attestation of a named owner or editor under a versioned wording that also commits them to passing on the notice. The guest sees a host-added address on the invite, labelled as the hosts', with Remove; Remove stops mail to it for the wedding. Once emails are sent, whoever reads a wrong mailbox can stop them with one click: that deletes the address from the wedding's guest list, and nobody but they can start them again. Residuals: an attestation is the organiser's word, not proof; an address is never verified, so a mistyped or someone else's address gets the wedding's emails until its reader stops them (the owner's decision on englishstreetventures/osn#2471). |
 | A guest's address disclosed to the wrong person in the household | Low | Low–Medium | The household receives only the chosen member's own address, never a list, and only on its own session. Anyone holding the household code who picks that member's name sees it — the household trust model the dietary answers already rest on. Accepted. |
-| A withdrawn address mailed anyway, or a withdrawal undone by someone else | Low | Medium | A removal writes a suppression row, in the same batch as the clear and decided on and naming the address the row held then, that sending must check: for the wedding when the hosts added the address, for the guest's own seat when they typed it; so does a guest's replacement of an address the hosts added, for the replaced one, for the wedding. A wedding-wide row suppresses the address for every seat; a seat-only row for its own seat. Only the seat that withdrew it can clear its row, so another household saving the same address cannot undo it. A revert never restores a withdrawn address, and a host re-adding one where it is withdrawn is warned before attesting — an apply whose addresses or withdrawals differ from its preview's is refused for a fresh preview — and sees it marked opted out. A seat gives a new address only while it holds fewer than 10 opt-outs, and may always give back one it withdrew. Removing an address the guest gave themselves binds no other seat, so a household cannot block an address for the wedding by adding then removing it. Residual: a seat can still block for the wedding an address the hosts put on it, which fails safe, since nobody is mailed — an operator deletes the row by hand on request ([[dsar]]); and another seat may give the address a guest typed and removed, which is that seat's own consent. Whether an address must first prove its inbox is the sending work's question (englishstreetventures/osn#481). |
+| A withdrawn address mailed anyway, or a withdrawal undone by someone else | Low | Medium | A removal writes a suppression row, in the same batch as the clear and decided on and naming the address the row held then, that sending must check: for the wedding when the hosts added the address, for the guest's own seat when they typed it; so does a guest's replacement of an address the hosts added, for the replaced one, for the wedding. A wedding-wide row suppresses the address for every seat; a seat-only row for its own seat. Only the seat that withdrew it can clear its row, so another household saving the same address cannot undo it. A revert never restores a withdrawn address, and a host re-adding one where it is withdrawn is warned before attesting — an apply whose addresses or withdrawals differ from its preview's is refused for a fresh preview — and sees it marked opted out. A seat gives a new address only while it holds fewer than 10 opt-outs, and may always give back one it withdrew. Removing an address the guest gave themselves binds no other seat, so a household cannot block an address for the wedding by adding then removing it. Residual: a seat can still block for the wedding an address the hosts put on it, which fails safe, since nobody is mailed — an operator deletes the row by hand on request ([[dsar]]); and another seat may give the address a guest typed and removed, which is that seat's own consent. An unsubscribe is stronger than a removal: it binds the address for the whole wedding, and only a link sent to that mailbox lifts it. It comes from a link in an email to that address. The link in an email to a linked account binds another address its seat has for that seat, so typing another guest's address and stopping one's own account does not stop theirs. |
 | The suppression hash reversed by guessing | Low | Low | It is an unkeyed SHA-256 of the wedding id and the address, so anyone holding the database and a candidate address can test it. It keeps the plain address out of the table and needs no secret whose rotation would drop every opt-out. Accepted while the change history in R2 still holds addresses in plain text for up to a year. |
 | Addresses left in copies after a guest removes theirs | Medium | Low | The uploads, editor drafts, previews and before-images in `cire-sheets` keep the addresses their rows held, until the 1-year sweep, the 7-day preview sweep, the 10-change prune or the purge deletes them ([[retention]]). Not reachable from any guest-facing path. Accepted, and stated in the data map. |
 | Guest claim code (`public_id`) leaking — it is a credential | Low–Medium | Medium | Rate-limited claim endpoint; redacted in logs. Still a shared, low-entropy-looking string. |

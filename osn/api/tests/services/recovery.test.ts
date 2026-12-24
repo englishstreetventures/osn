@@ -1,6 +1,8 @@
 import { it, expect, describe } from "@effect/vitest";
 import { recoveryCodes } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
+import { hashRecoveryCode } from "@shared/crypto";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { beforeAll } from "vitest";
@@ -28,7 +30,7 @@ const registered = (email: string, handle: string) =>
   });
 
 describe("generateRecoveryCodesForAccount", () => {
-  it.effect("returns a fresh 10-code batch, format xxxx-xxxx-xxxx-xxxx", () =>
+  it.effect("returns a fresh 10-code batch, format xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx", () =>
     Effect.gen(function* () {
       const profile = yield* registered("alice@example.com", "alice");
       const { recoveryCodes: codes } = yield* auth.generateRecoveryCodesForAccount(
@@ -36,7 +38,7 @@ describe("generateRecoveryCodesForAccount", () => {
       );
       expect(codes).toHaveLength(10);
       for (const c of codes) {
-        expect(c).toMatch(/^[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}$/);
+        expect(c).toMatch(/^[0-9a-f]{4}(-[0-9a-f]{4}){7}$/);
       }
       const active = yield* auth.countActiveRecoveryCodes(profile.accountId);
       expect(active.active).toBe(10);
@@ -404,6 +406,127 @@ describe("recovery-code lockout store unavailable", () => {
       }
       const { events } = yield* svc.listUnacknowledgedSecurityEvents(profile.accountId);
       expect(events.some((e) => e.kind === "recovery_code_lockout")).toBe(false);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+});
+
+describe("peppered recovery code hashing and legacy read compatibility", () => {
+  const PEPPER = "p".repeat(32);
+  const PREVIOUS_PEPPER = "q".repeat(32);
+
+  it.effect(
+    "stores HMAC-peppered hashes when sessionIpPepper is configured and consumes them",
+    () =>
+      Effect.gen(function* () {
+        const svc = createAuthService({ ...config, sessionIpPepper: PEPPER });
+        const profile = yield* svc.registerProfile("peppered@example.com", "peppered");
+        const { recoveryCodes: codes } = yield* svc.generateRecoveryCodesForAccount(
+          profile.accountId,
+        );
+
+        const { db } = yield* Db;
+        const rows = yield* Effect.promise(() =>
+          db
+            .select({ codeHash: recoveryCodes.codeHash })
+            .from(recoveryCodes)
+            .where(eq(recoveryCodes.accountId, profile.accountId)),
+        );
+        const storedHashes = new Set(rows.map((r) => r.codeHash));
+        expect(storedHashes.has(hashRecoveryCode(codes[0]!, PEPPER))).toBe(true);
+        expect(storedHashes.has(hashRecoveryCode(codes[0]!))).toBe(false);
+
+        const { profile: consumed } = yield* svc.consumeRecoveryCode(
+          "peppered@example.com",
+          codes[0]!,
+        );
+        expect(consumed.id).toBe(profile.id);
+      }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect(
+    "consumes legacy unsalted SHA-256 rows (64-bit and 128-bit) once and rejects replay",
+    () =>
+      Effect.gen(function* () {
+        const svc = createAuthService({ ...config, sessionIpPepper: PEPPER });
+        const profile = yield* svc.registerProfile("legacy-rc@example.com", "legacyrc");
+        const legacy64 = "abcd-1234-5678-ef00";
+        const legacy128 = "0123-4567-89ab-cdef-fedc-ba98-7654-3210";
+        const nowSec = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
+        const { db } = yield* Db;
+        yield* Effect.promise(() =>
+          db.insert(recoveryCodes).values([
+            {
+              id: "rec_legacy640001",
+              accountId: profile.accountId,
+              codeHash: hashRecoveryCode(legacy64),
+              usedAt: null,
+              createdAt: nowSec,
+            },
+            {
+              id: "rec_legacy128001",
+              accountId: profile.accountId,
+              codeHash: hashRecoveryCode(legacy128),
+              usedAt: null,
+              createdAt: nowSec,
+            },
+          ]),
+        );
+
+        const r1 = yield* svc.consumeRecoveryCode("legacy-rc@example.com", legacy64);
+        expect(r1.profile.id).toBe(profile.id);
+
+        const replay = yield* Effect.flip(
+          svc.consumeRecoveryCode("legacy-rc@example.com", legacy64),
+        );
+        expect(replay._tag).toBe("AuthError");
+        expect(replay.message).toBe("Invalid request");
+
+        const r2 = yield* svc.consumeRecoveryCode("legacy-rc@example.com", legacy128);
+        expect(r2.profile.id).toBe(profile.id);
+      }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect(
+    "accepts codes hashed under sessionIpPepperPrevious during rotation and rejects unknown peppers",
+    () =>
+      Effect.gen(function* () {
+        const before = createAuthService({ ...config, sessionIpPepper: PREVIOUS_PEPPER });
+        const profile = yield* before.registerProfile("rot-rc@example.com", "rotrc");
+        const { recoveryCodes: codes } = yield* before.generateRecoveryCodesForAccount(
+          profile.accountId,
+        );
+
+        const withoutPrevious = createAuthService({ ...config, sessionIpPepper: PEPPER });
+        const rejected = yield* Effect.flip(
+          withoutPrevious.consumeRecoveryCode("rot-rc@example.com", codes[0]!),
+        );
+        expect(rejected._tag).toBe("AuthError");
+
+        const withPrevious = createAuthService({
+          ...config,
+          sessionIpPepper: PEPPER,
+          sessionIpPepperPrevious: PREVIOUS_PEPPER,
+        });
+        const { profile: consumed } = yield* withPrevious.consumeRecoveryCode(
+          "rot-rc@example.com",
+          codes[0]!,
+        );
+        expect(consumed.id).toBe(profile.id);
+      }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("treats empty string sessionIpPepper as unset without throwing", () =>
+    Effect.gen(function* () {
+      const svc = createAuthService({ ...config, sessionIpPepper: "" });
+      const profile = yield* svc.registerProfile("empty-pep@example.com", "emptypep");
+      const { recoveryCodes: codes } = yield* svc.generateRecoveryCodesForAccount(
+        profile.accountId,
+      );
+      const { profile: consumed } = yield* svc.consumeRecoveryCode(
+        "empty-pep@example.com",
+        codes[0]!,
+      );
+      expect(consumed.id).toBe(profile.id);
     }).pipe(Effect.provide(createTestLayer())),
   );
 });

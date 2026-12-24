@@ -3,8 +3,8 @@
 cire's own component layer: the chrome `@shared/ui` should not carry, because it is
 this product's house style rather than anything a second product would want.
 
-Eighteen components: `Button`, `Card`, `Disclosure`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
-`SegmentedTabs`, `SignInPanel`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal`, and a combobox-shaped `UsernameInput`. Everything a cire surface needs that is not house style —
+Twenty-two components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
+`RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover` and `Reveal`. Everything a cire surface needs that is not house style —
 `Field`, `Notice`, `EmptyState`, `Chip`, `Stat`, `Meter`, `Table`, `Modal`,
 `SafeProps` — is in `@shared/ui`, because none of it is cire-specific; it was
 only cire-_located_.
@@ -33,14 +33,16 @@ guest and marketing sites import none of them. `setThemePreference(next,
 portal's stylesheet times (`cire/host/DESIGN.md` §4); without `fade` the theme
 changes at once.
 
-Four names here are also `@shared/ui` parts. `Button` and `Card` are the house
-style above.
+`AvailabilityCalendar` is a vendor's month of days, marked or read, and
+`AvailabilityMark` the disc and word for one of them. They are two files so a
+page that draws a mark alone, such as the host's directory card, does not load
+UI SDK's calendar: import the calendar only from a lazy chunk. The guest and
+marketing sites draw neither and leave both files out of their Tailwind scan.
+`wiki/shared/component-library.md` §cire's `AvailabilityCalendar` has the
+rules.
 
-`UsernameInput` differs in its API rather than its styling: `@shared/ui`'s is
-controlled and renders its own debounced availability status, this one spreads
-raw input props because its single call site (`cire/host`'s add-host combobox)
-drives `aria-expanded`, `aria-activedescendant` and a suggestion list onto the
-box. The full argument is in `src/username-input.tsx`.
+Three names here are also `@shared/ui` parts: `Button`, `Card` and `Skeleton`.
+`Button` and `Card` are the house style above.
 
 `Skeleton` differs in its look: cire's paints `--ui-surface`, at full strength
 for a card or a row and at 60% for a field or a pill, with the corners of
@@ -50,6 +52,11 @@ cire's own stand-ins, and pulses on `PULSE`, which follows `--motion-scale`.
 The two share the words `row` and `card` but not the default or the corner
 of a row; `wiki/shared/component-library.md` §`Skeleton` sets them side by
 side.
+
+`src/brand/` holds the brand's two SVG drawings, the monogram and its lettering,
+and its own README, with the steps for replacing them. `Wordmark` draws both in
+the portals' top bars, cire/landing's nav draws them itself, and every Cire
+favicon draws the monogram.
 
 ## It is written against the token contract
 

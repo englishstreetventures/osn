@@ -59,6 +59,7 @@ async function openDialog(which: "signIn" | "register", width: number, theme: st
   ));
   const name = which === "signIn" ? "Sign in to Musubi" : "Create your Musubi account";
   const sheet = await waitFor(() => screen.getByRole("dialog", { name }));
+  await waitFor(() => expect(sheet.querySelector("[aria-busy]")).toBeNull());
   await settle();
   return sheet;
 }

@@ -269,9 +269,9 @@ import { ORGANISER_URL } from '../../lib/site'
     display: flex;
     flex-direction: column;
     height: 100%;
-    padding: 15cqi 5cqi 6cqi;
+    padding: calc(15 * var(--screen-u)) calc(5 * var(--screen-u)) calc(6 * var(--screen-u));
     font-family: var(--font-body);
-    font-size: 5cqi;
+    font-size: calc(5 * var(--screen-u));
     line-height: 1.4;
   }
 
@@ -279,17 +279,17 @@ import { ORGANISER_URL } from '../../lib/site'
   .thread__messages {
     display: flex;
     flex-direction: column;
-    gap: 3cqi;
+    gap: calc(3 * var(--screen-u));
     margin-top: auto;
   }
 
   .thread__compose {
-    margin-top: 5cqi;
-    padding: 2.6cqi 4.5cqi;
+    margin-top: calc(5 * var(--screen-u));
+    padding: calc(2.6 * var(--screen-u)) calc(4.5 * var(--screen-u));
     border: 1px solid var(--color-border-strong);
     border-radius: var(--ui-radius-pill);
     color: var(--color-text-muted);
-    font-size: 4.2cqi;
+    font-size: calc(4.2 * var(--screen-u));
   }
 
   .thread p {
@@ -300,68 +300,68 @@ import { ORGANISER_URL } from '../../lib/site'
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 1.5cqi;
-    margin-bottom: 3cqi;
-    padding-bottom: 4cqi;
+    gap: calc(1.5 * var(--screen-u));
+    margin-bottom: calc(3 * var(--screen-u));
+    padding-bottom: calc(4 * var(--screen-u));
     border-bottom: 1px solid var(--color-border);
     color: var(--color-text);
-    font-size: 3.8cqi;
+    font-size: calc(3.8 * var(--screen-u));
   }
 
   .thread__avatar {
     display: grid;
     place-items: center;
-    width: 12cqi;
+    width: calc(12 * var(--screen-u));
     aspect-ratio: 1;
     border-radius: var(--ui-radius-pill);
     background: var(--color-surface-raised);
     color: var(--color-gold);
     font-family: var(--font-display);
-    font-size: 6cqi;
+    font-size: calc(6 * var(--screen-u));
   }
 
   .thread__card {
     display: flex;
     flex-direction: column;
-    gap: 0.6cqi;
+    gap: calc(0.6 * var(--screen-u));
     align-self: flex-end;
     width: 84%;
-    padding: 3cqi 4cqi;
+    padding: calc(3 * var(--screen-u)) calc(4 * var(--screen-u));
     border: 1px solid var(--color-border);
-    border-radius: 4cqi 4cqi 1cqi 4cqi;
+    border-radius: calc(4 * var(--screen-u)) calc(4 * var(--screen-u)) var(--screen-u) calc(4 * var(--screen-u));
     background: var(--color-surface-raised);
   }
 
   .thread__host {
     color: var(--color-text-muted);
-    font-size: 3.2cqi;
+    font-size: calc(3.2 * var(--screen-u));
   }
 
   .thread__card-title {
     color: var(--color-text);
     font-family: var(--font-display);
-    font-size: 6cqi;
+    font-size: calc(6 * var(--screen-u));
     line-height: 1.1;
   }
 
   .thread__card-line {
     color: var(--color-text-muted);
-    font-size: 3.6cqi;
+    font-size: calc(3.6 * var(--screen-u));
   }
 
   .bubble {
     display: flex;
     flex-direction: column;
-    gap: 1.6cqi;
+    gap: calc(1.6 * var(--screen-u));
     max-width: 84%;
-    padding: 3cqi 4cqi;
-    border-radius: 4cqi;
+    padding: calc(3 * var(--screen-u)) calc(4 * var(--screen-u));
+    border-radius: calc(4 * var(--screen-u));
   }
 
   .bubble--out {
     align-self: flex-end;
-    margin-top: -1.6cqi;
-    border-top-right-radius: 1cqi;
+    margin-top: calc(-1.6 * var(--screen-u));
+    border-top-right-radius: var(--screen-u);
     background: color-mix(in oklch, var(--color-gold) 22%, var(--color-surface));
     color: var(--color-text);
   }
@@ -380,7 +380,7 @@ import { ORGANISER_URL } from '../../lib/site'
 
   .bubble--in {
     align-self: flex-start;
-    border-top-left-radius: 1cqi;
+    border-top-left-radius: var(--screen-u);
     background: var(--color-surface-raised);
     color: var(--color-text);
   }

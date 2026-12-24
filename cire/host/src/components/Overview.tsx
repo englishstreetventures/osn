@@ -3,24 +3,25 @@ import Eyebrow from "@cire/ui/eyebrow";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Meter } from "@shared/ui/ui/meter";
+import { Notice } from "@shared/ui/ui/notice";
 import { Stat } from "@shared/ui/ui/stat";
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+  untrack,
+} from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
-import {
-  type BudgetSnapshot,
-  ensureBudgetLoaded,
-  peekCachedBudget,
-  spentSoFar,
-  upcomingPayments,
-} from "../lib/budget-store";
+import { budgetAccessor, ensureBudget, spentSoFar, upcomingPayments } from "../lib/budget-store";
 import type { Module } from "../lib/dashboard-route";
-import {
-  ensureEventsLoaded,
-  type EventRow,
-  eventsAccessor,
-  hasCachedEvents,
-} from "../lib/events-store";
+import { createDayClock } from "../lib/day-clock";
+import { countdownWords } from "../lib/event-day";
+import { ensureEvents, type EventRow, eventsAccessor, hasCachedEvents } from "../lib/events-store";
 import {
   ensureGuestsLoaded,
   guestsAccessor,
@@ -29,55 +30,39 @@ import {
 } from "../lib/guests-store";
 import { isModuleLocked, moduleDef } from "../lib/module-nav";
 import { formatMinor } from "../lib/money";
-import { buildAgenda, type AgendaItem, toLocalDateKey } from "../lib/overview-agenda";
+import { type AgendaItem, buildAgenda, groupAgenda, toLocalDateKey } from "../lib/overview-agenda";
 import { fetchRsvpChanges, type RsvpChanges } from "../lib/rsvp-changes";
 import {
+  ensureReplies,
   ensureRsvpChangesLoaded,
-  ensureRsvpsLoaded,
-  type RsvpEvent,
   rsvpChangesAccessor,
   rsvpsAccessor,
+  type RsvpTotals,
+  rsvpTotals,
   setCachedRsvpChanges,
 } from "../lib/rsvps-store";
-import {
-  ensureSettingsLoaded,
-  settingsAccessor,
-  type WeddingSettings,
-} from "../lib/settings-store";
+import { ensureSettings, settingsAccessor, type WeddingSettings } from "../lib/settings-store";
 import { useTasksChanged } from "../lib/tasks-changed";
 import {
-  ensureTasksLoaded,
-  peekCachedTasks,
-  readTaskList,
+  ensureTasks,
+  fetchTasks,
   rereadTasks,
-  type TaskList,
   taskCounts,
+  tasksAccessor,
 } from "../lib/tasks-store";
 import type { Tier } from "../lib/tiers";
-import { ensureVendorsLoaded, vendorCount, type VendorRow } from "../lib/vendors-store";
+import { ensureVendors, vendorCount } from "../lib/vendors-store";
+import { formatMonth, weddingCountdown, type WeddingCountdown } from "../lib/wedding-month";
 import GettingStarted from "./GettingStarted";
 import ModuleIcon from "./ModuleIcon";
 import RsvpChangesCard from "./RsvpChangesCard";
 
-type WeddingProfile = Pick<
-  WeddingSettings,
-  "weddingDate" | "guestCountEstimate" | "currency" | "budgetTotalMinor"
->;
+type WeddingProfile = Pick<WeddingSettings, "guestCountEstimate" | "currency" | "budgetTotalMinor">;
 
 interface RsvpEventBreakdown {
   id: string;
   name: string;
   attending: number;
-}
-
-interface RsvpTotals {
-  invited: number;
-  attending: number;
-  declined: number;
-  maybe: number;
-  responded: number;
-  noResponse: number;
-  eventCount: number;
 }
 
 interface OverviewData {
@@ -86,18 +71,6 @@ interface OverviewData {
   rsvpEvents: RsvpEventBreakdown[];
   events: EventRow[];
   guests: OrganiserGuestRow[];
-}
-
-function daysUntil(isoDate: string, nowMs: number = Date.now()): number | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
-  if (!m) return null;
-  const [, y, mo, d] = m;
-  const target = new Date(Number(y), Number(mo) - 1, Number(d));
-  if (Number.isNaN(target.getTime())) return null;
-  const now = new Date(nowMs);
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const MS_PER_DAY = 24 * 60 * 60 * 1000;
-  return Math.round((target.getTime() - today.getTime()) / MS_PER_DAY);
 }
 
 const AGENDA_MODULE = {
@@ -112,20 +85,6 @@ function fmtAgendaDate(dateKey: string): string {
   return new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short" }).format(
     new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])),
   );
-}
-
-function formatWeddingDate(isoDate: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
-  if (!m) return isoDate;
-  const [, y, mo, d] = m;
-  const date = new Date(Number(y), Number(mo) - 1, Number(d));
-  if (Number.isNaN(date.getTime())) return isoDate;
-  return new Intl.DateTimeFormat("en-AU", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(date);
 }
 
 const sampleAgendaItem = (
@@ -152,7 +111,14 @@ const SAMPLE_AGENDA: readonly AgendaItem[] = [
   sampleAgendaItem("task", "2027-02-19", "Choose the menu"),
 ];
 
-const SAMPLE_COUNTDOWN = { date: "2027-03-20", days: 135 } as const;
+const SAMPLE_NOW = new Date(2027, 0, 8).getTime();
+
+const SAMPLE_COUNTDOWN = {
+  kind: "event",
+  days: 135,
+  name: "Ceremony",
+  date: "2027-03-20",
+} as const satisfies WeddingCountdown;
 
 const SAMPLE_RSVPS: Pick<OverviewData, "rsvps" | "rsvpEvents"> = {
   rsvps: {
@@ -183,6 +149,11 @@ export default function Overview(props: {
    *  locked module back to Overview, so a card linking to one would be a click
    *  that visibly does nothing. */
   tier: Tier;
+  /** An owner, the one seat that can save the wedding's month. */
+  canManage: boolean;
+  /** The day clock the shell already runs, so one midnight timer serves the
+   *  rail and the Overview; the Overview starts its own when rendered alone. */
+  today?: () => number;
   /** Jump to another module (+ optional sub) — wired to the shell's navigation
    *  so an Overview card can send the organiser to the right place. */
   onNavigate: (
@@ -199,15 +170,7 @@ export default function Overview(props: {
   const rsvpChanges = rsvpChangesAccessor(props.weddingId);
   const setRsvpChanges = (next: RsvpChanges) => setCachedRsvpChanges(props.weddingId, next);
 
-  const loadTasks = async () => {
-    const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/tasks")));
-    if (res.status === 401) {
-      redirectToLogin();
-      return [];
-    }
-    if (!res.ok) throw new Error(`tasks ${res.status}`);
-    return readTaskList(props.weddingId, (await res.json()) as TaskList);
-  };
+  const loadTasks = () => fetchTasks(props.weddingId, authFetch);
 
   createEffect(
     useTasksChanged(),
@@ -224,6 +187,8 @@ export default function Overview(props: {
   const replies = rsvpsAccessor(props.weddingId);
   const eventRows = eventsAccessor(props.weddingId);
   const guestRows = guestsAccessor(props.weddingId);
+  const budget = budgetAccessor(props.weddingId);
+  const tasks = tasksAccessor(props.weddingId);
 
   const read = async <T,>(path: string): Promise<T> => {
     const res = await authFetch(apiUrl(weddingPath(props.weddingId, path)));
@@ -235,6 +200,8 @@ export default function Overview(props: {
     return (await res.json()) as T;
   };
 
+  const [budgetFailed, setBudgetFailed] = createSignal(false);
+
   const loads = (async () => {
     const results = await Promise.allSettled([
       ensureRsvpChangesLoaded(props.weddingId, async () => {
@@ -242,34 +209,18 @@ export default function Overview(props: {
         if (!changes) throw new Error("rsvp-changes unavailable");
         return changes;
       }),
-      ensureSettingsLoaded(props.weddingId, async () => {
-        return (await read<{ wedding: WeddingSettings }>("/settings")).wedding;
-      }),
-      ensureRsvpsLoaded(props.weddingId, async () => ({
-        events: (await read<{ events: RsvpEvent[] }>("/rsvps")).events,
-        withBadges: false,
-      })),
-      ensureEventsLoaded(props.weddingId, () => read<EventRow[]>("/events")),
+      ensureSettings(props.weddingId, authFetch),
+      ensureReplies(props.weddingId, authFetch),
+      ensureEvents(props.weddingId, authFetch),
       ensureGuestsLoaded(props.weddingId, () => read<OrganiserGuestRow[]>("/guests")),
-      checklistLocked() ? Promise.resolve() : ensureTasksLoaded(props.weddingId, loadTasks),
+      checklistLocked() ? Promise.resolve() : ensureTasks(props.weddingId, authFetch),
       budgetLocked()
         ? Promise.resolve()
-        : ensureBudgetLoaded(props.weddingId, async () => {
-            const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/budget")));
-            if (res.status === 401) {
-              redirectToLogin();
-              return { items: [], payments: [], budgetTotalMinor: null, currency: "AUD" };
-            }
-            if (!res.ok) {
-              return { items: [], payments: [], budgetTotalMinor: null, currency: "AUD" };
-            }
-            return (await res.json()) as BudgetSnapshot;
+        : ensureBudget(props.weddingId, authFetch).catch((err: unknown) => {
+            setBudgetFailed(true);
+            throw err;
           }),
-      vendorsLocked()
-        ? Promise.resolve()
-        : ensureVendorsLoaded(props.weddingId, async () => {
-            return (await read<{ vendors: VendorRow[] }>("/vendors")).vendors;
-          }),
+      vendorsLocked() ? Promise.resolve() : ensureVendors(props.weddingId, authFetch),
     ]);
     for (const result of results) {
       if (result.status === "rejected" && isAuthExpired(result.reason)) redirectToLogin();
@@ -296,28 +247,7 @@ export default function Overview(props: {
       name: e.name,
       attending: e.attending,
     }));
-    const rsvps = body
-      ? body.events.reduce<RsvpTotals>(
-          (acc, e) => ({
-            invited: acc.invited + e.invited,
-            attending: acc.attending + e.attending,
-            declined: acc.declined + e.declined,
-            maybe: acc.maybe + e.maybe,
-            responded: acc.responded + e.responded,
-            noResponse: acc.noResponse + e.noResponse,
-            eventCount: acc.eventCount + 1,
-          }),
-          {
-            invited: 0,
-            attending: 0,
-            declined: 0,
-            maybe: 0,
-            responded: 0,
-            noResponse: 0,
-            eventCount: 0,
-          },
-        )
-      : null;
+    const rsvps = body ? rsvpTotals(body.events) : null;
     return { rsvps, rsvpEvents };
   });
   const data = (): OverviewData => ({
@@ -336,48 +266,19 @@ export default function Overview(props: {
 
   const isFresh = createMemo(() => eventCount() === 0 && householdCount() === 0);
 
-  const weddingDate = createMemo(() => data()?.profile?.weddingDate ?? null);
+  const budgetCurrency = () => budget()?.currency ?? data()?.profile?.currency ?? "AUD";
 
-  const budgetCurrency = () =>
-    peekCachedBudget(props.weddingId)?.currency ?? data()?.profile?.currency ?? "AUD";
+  const nowMs = props.today ?? createDayClock();
 
-  const [nowMs, setNowMs] = createSignal(Date.now());
-  if (typeof window !== "undefined") {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const scheduleMidnight = () => {
-      const now = new Date();
-      const next = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate() + 1,
-        0,
-        0,
-        5,
-      ).getTime();
-      timer = setTimeout(
-        () => {
-          setNowMs(Date.now());
-          scheduleMidnight();
-        },
-        Math.max(1000, next - now.getTime()),
-      );
-    };
-    scheduleMidnight();
-    onCleanup(() => {
-      if (timer !== undefined) clearTimeout(timer);
-    });
-  }
-
-  const countdown = createMemo(() => {
-    const iso = weddingDate();
-    return iso ? daysUntil(iso, nowMs()) : null;
-  });
+  const countdown = createMemo(() =>
+    weddingCountdown({ settings: settings(), events: eventRows(), now: nowMs() }),
+  );
 
   const agenda = createMemo(() =>
     buildAgenda({
       events: (eventRows() ?? []).map((e) => ({ id: e.id, name: e.name, startAt: e.startAt })),
-      payments: budgetLocked() ? [] : (peekCachedBudget(props.weddingId)?.payments ?? []),
-      tasks: checklistLocked() ? [] : (peekCachedTasks(props.weddingId) ?? []),
+      payments: budgetLocked() ? [] : (budget()?.payments ?? []),
+      tasks: checklistLocked() ? [] : (tasks() ?? []),
       now: nowMs(),
       currency: budgetCurrency(),
       horizonDays: 90,
@@ -391,7 +292,7 @@ export default function Overview(props: {
 
   const spentSoFarMemo = createMemo(() => spentSoFar(props.weddingId));
 
-  const whatsNext = (items: () => readonly AgendaItem[]) => (
+  const whatsNext = (items: () => readonly AgendaItem[], now: () => number) => (
     <Card class="overview-agenda @container/agenda">
       <Eyebrow>What&rsquo;s next</Eyebrow>
       <Show
@@ -402,86 +303,132 @@ export default function Overview(props: {
           </p>
         }
       >
-        <ul class="grid gap-x-8 @3xl/agenda:grid-cols-2">
-          <For each={items()}>
-            {(item) => (
-              <li class="border-border/40 border-t">
-                <button
-                  type="button"
-                  data-skeleton="text"
-                  onClick={() => props.onNavigate(AGENDA_MODULE[item.kind])}
-                  class="hover:bg-surface/40 transition-ui-colors flex w-full items-center gap-3 py-2 text-left duration-(--dur-fast) ease-(--ease-out)"
+        <div class="flex flex-col gap-4">
+          <For each={groupAgenda(items(), now())} keyed={(group) => group.key}>
+            {(group) => (
+              <div
+                class={
+                  group().key === "overdue" ? "bg-error/10 rounded-ui-md -mx-3 px-3 pt-2.5" : ""
+                }
+              >
+                <p
+                  id={`agenda-${group().key}`}
+                  class={`font-body text-ui-sm pb-1.5 font-medium ${
+                    group().key === "overdue" ? "text-error" : "text-text-muted"
+                  }`}
                 >
-                  <span class="text-text-muted text-ui-sm font-ui-mono w-14 shrink-0 tabular-nums">
-                    {fmtAgendaDate(item.date)}
-                  </span>
-                  <ModuleIcon icon={moduleDef(AGENDA_MODULE[item.kind]).icon} />
-                  <span class="text-text text-ui-base grow truncate">{item.label}</span>
-                  <Show when={item.overdue}>
-                    <span class="font-body text-error text-ui-xs tracking-ui-wider shrink-0 uppercase">
-                      overdue
-                    </span>
-                  </Show>
-                  <Show when={item.detail}>
-                    <span class="text-text-muted text-ui-sm font-ui-mono shrink-0 tabular-nums">
-                      {item.detail}
-                    </span>
-                  </Show>
-                </button>
-              </li>
+                  {group().heading}
+                </p>
+                <ul
+                  aria-labelledby={`agenda-${group().key}`}
+                  class="grid grid-cols-1 gap-x-8 @3xl/agenda:grid-cols-2"
+                >
+                  <For each={group().items}>
+                    {(item) => (
+                      <li
+                        class={`border-t ${item.overdue ? "border-error/20" : "border-border/40"}`}
+                      >
+                        <button
+                          type="button"
+                          data-skeleton="text"
+                          onClick={() => props.onNavigate(AGENDA_MODULE[item.kind])}
+                          class="hover:bg-surface/40 transition-ui-colors flex w-full items-start gap-3 py-2.5 text-left duration-(--dur-fast) ease-(--ease-out)"
+                        >
+                          <ModuleIcon icon={moduleDef(AGENDA_MODULE[item.kind]).icon} />
+                          <span class="flex min-w-0 grow flex-wrap gap-x-3 gap-y-1">
+                            <span class="min-w-32 grow basis-0">
+                              <span
+                                dir="auto"
+                                class="text-text text-ui-base leading-ui-snug line-clamp-2 text-left wrap-anywhere"
+                              >
+                                {item.label}
+                              </span>
+                              <time
+                                datetime={item.date}
+                                class="text-text-muted text-ui-xs leading-ui-snug block"
+                              >
+                                {fmtAgendaDate(item.date)}
+                              </time>
+                            </span>
+                            <Show when={item.detail}>
+                              <span class="text-text text-ui-sm font-ui-mono max-w-full wrap-anywhere tabular-nums">
+                                {item.detail}
+                              </span>
+                            </Show>
+                          </span>
+                        </button>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </div>
             )}
           </For>
-        </ul>
+        </div>
       </Show>
     </Card>
   );
 
-  const countdownBlock = (date: () => string | null, daysLeft: () => number | null) => (
-    <div class="flex flex-col gap-3">
-      <Eyebrow>Countdown</Eyebrow>
-      <Show
-        when={date()}
-        fallback={
-          <>
-            <p class="font-body text-text text-ui-xl leading-ui-tight font-light">No date yet</p>
-            <CardCtaButton onClick={() => props.onNavigate("settings", "wedding")}>
-              Set your wedding date
-            </CardCtaButton>
-          </>
-        }
-      >
-        {(iso) => (
-          <>
-            <Show
-              when={daysLeft() !== null}
-              fallback={
-                <p class="font-body text-text text-ui-xl leading-ui-tight font-light">
-                  {formatWeddingDate(iso())}
-                </p>
-              }
-            >
-              {(() => {
-                const days = daysLeft()!;
-                if (days === 0 || days === 1) {
-                  return (
+  const countdownBlock = (counted: () => WeddingCountdown | null) => {
+    const event = () => {
+      const now = counted();
+      return now?.kind === "event" ? { ...now, ...countdownWords(now.days) } : undefined;
+    };
+    const month = () => {
+      const now = counted();
+      return now?.kind === "month" ? now.month : undefined;
+    };
+    return (
+      <div class="flex flex-col gap-3">
+        <Eyebrow>{event() ? "Countdown" : "Wedding month"}</Eyebrow>
+        <Switch
+          fallback={
+            <Notice tone="danger" size="sm">
+              Couldn't load your wedding month. Refresh to try again.
+            </Notice>
+          }
+        >
+          <Match when={event()}>
+            {(next) => (
+              <>
+                <Show
+                  when={next().days > 1}
+                  fallback={
                     <p class="font-body text-gold-ink text-ui-2xl leading-ui-none font-light">
-                      {days === 0 ? "Today!" : "Tomorrow!"}
+                      {next().days === 0 ? "Today!" : "Tomorrow!"}
                     </p>
-                  );
-                }
-                const abs = Math.abs(days);
-                const unit = abs === 1 ? "day" : "days";
-                return (
-                  <Stat size="lg" value={abs} label={days > 0 ? `${unit} to go` : `${unit} ago`} />
-                );
-              })()}
+                  }
+                >
+                  <Stat size="lg" value={next().figure} label={next().unit} />
+                </Show>
+                <p
+                  dir="auto"
+                  class="font-body text-text-muted text-ui-sm leading-ui-snug text-left wrap-anywhere"
+                >
+                  {next().name}
+                </p>
+              </>
+            )}
+          </Match>
+          <Match when={month()}>
+            {(chosen) => (
+              <p class="font-body text-text text-ui-xl leading-ui-tight font-light">
+                {formatMonth(chosen())}
+              </p>
+            )}
+          </Match>
+          <Match when={counted()?.kind === "none"}>
+            <p class="font-body text-text text-ui-xl leading-ui-tight font-light">No month yet</p>
+            <Show when={props.canManage}>
+              <CardCtaButton onClick={() => props.onNavigate("settings", "wedding")}>
+                Set your wedding month
+              </CardCtaButton>
             </Show>
-            <p class="font-body text-text-muted text-ui-sm">{formatWeddingDate(iso())}</p>
-          </>
-        )}
-      </Show>
-    </div>
-  );
+          </Match>
+        </Switch>
+      </div>
+    );
+  };
 
   const repliesBlock = (summary: () => Pick<OverviewData, "rsvps" | "rsvpEvents"> | undefined) => (
     <div class="@container/replies flex flex-col gap-3">
@@ -533,13 +480,12 @@ export default function Overview(props: {
   );
 
   const briefing = (
-    date: () => string | null,
-    daysLeft: () => number | null,
+    counted: () => WeddingCountdown | null,
     summary: () => Pick<OverviewData, "rsvps" | "rsvpEvents"> | undefined,
   ) => (
     <Card tone="accent" padding="lg">
       <div class="grid gap-6 @3xl/panel:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @3xl/panel:gap-0">
-        <div class="@3xl/panel:pr-8">{countdownBlock(date, daysLeft)}</div>
+        <div class="@3xl/panel:pr-8">{countdownBlock(counted)}</div>
         <div class="border-border border-t pt-6 @3xl/panel:border-t-0 @3xl/panel:border-l @3xl/panel:pt-0 @3xl/panel:pl-8">
           {repliesBlock(summary)}
         </div>
@@ -558,7 +504,9 @@ export default function Overview(props: {
           <For each={summary()!.rsvpEvents.slice(0, 5)}>
             {(e) => (
               <li class="border-border/40 flex items-baseline justify-between gap-3 border-t py-1.5 first:border-t-0 first:pt-0">
-                <span class="min-w-0 truncate">{e.name}</span>
+                <span dir="auto" class="min-w-0 truncate text-left">
+                  {e.name}
+                </span>
                 <span class="text-text font-ui-mono shrink-0 whitespace-nowrap tabular-nums">
                   {e.attending}
                 </span>
@@ -608,12 +556,14 @@ export default function Overview(props: {
         <SkeletonOutline>
           <div class="flex flex-col gap-4">
             {briefing(
-              () => SAMPLE_COUNTDOWN.date,
-              () => SAMPLE_COUNTDOWN.days,
+              () => SAMPLE_COUNTDOWN,
               () => SAMPLE_RSVPS,
             )}
             <div class={BODY}>
-              {whatsNext(() => SAMPLE_AGENDA)}
+              {whatsNext(
+                () => SAMPLE_AGENDA,
+                () => SAMPLE_NOW,
+              )}
               <div class="overview-side flex flex-col gap-4">
                 {byEvent(() => SAMPLE_RSVPS)}
                 {guestsCard(
@@ -641,10 +591,10 @@ export default function Overview(props: {
 
         <Show when={!isFresh()}>
           <div class="flex flex-col gap-4">
-            {briefing(weddingDate, countdown, replySummary)}
+            {briefing(countdown, replySummary)}
 
             <div class={BODY}>
-              {whatsNext(agenda)}
+              {whatsNext(agenda, nowMs)}
               <div class="overview-side flex flex-col gap-4">
                 <RsvpChangesCard
                   weddingId={props.weddingId}
@@ -726,12 +676,17 @@ export default function Overview(props: {
                     <Eyebrow>Budget</Eyebrow>
                     <Show
                       when={spentSoFarMemo() !== null}
-                      fallback={<p class="text-text-muted text-ui-sm">Loading your budget…</p>}
+                      fallback={
+                        <p class="text-text-muted text-ui-sm">
+                          {budgetFailed()
+                            ? "Couldn't load your budget. Open it to try again."
+                            : "Loading your budget…"}
+                        </p>
+                      }
                     >
                       <Show
                         when={
-                          (peekCachedBudget(props.weddingId)?.budgetTotalMinor ??
-                            data()?.profile?.budgetTotalMinor) != null
+                          (budget()?.budgetTotalMinor ?? data()?.profile?.budgetTotalMinor) != null
                         }
                         fallback={
                           <p class="text-text-muted text-ui-sm">
@@ -748,16 +703,14 @@ export default function Overview(props: {
                           <span class="text-text-muted">
                             of{" "}
                             {formatMinor(
-                              (peekCachedBudget(props.weddingId)?.budgetTotalMinor ??
-                                data()?.profile?.budgetTotalMinor)!,
+                              (budget()?.budgetTotalMinor ?? data()?.profile?.budgetTotalMinor)!,
                               budgetCurrency(),
                             )}
                           </span>
                         </p>
                         {(() => {
                           const cap =
-                            peekCachedBudget(props.weddingId)?.budgetTotalMinor ??
-                            data()?.profile?.budgetTotalMinor;
+                            budget()?.budgetTotalMinor ?? data()?.profile?.budgetTotalMinor;
                           const spent = spentSoFarMemo() ?? 0;
                           return (
                             <Show when={cap != null}>

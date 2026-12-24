@@ -6,6 +6,7 @@ import {
   type RateLimiterBackend,
   type WorkersRateLimitBinding,
 } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { describe, it, expect } from "vitest";
 
 import { createInMemoryCoordination } from "../../src/lib/coordination/memory";
@@ -19,7 +20,7 @@ import {
   selectOsnLimiters,
 } from "../../src/lib/native-rate-limiters";
 import type { AuthRateLimiters } from "../../src/routes/auth";
-import { AUTH_RATE_LIMITS, MINUTE_MS, OSN_RATE_LIMITS } from "../../src/routes/auth/limiters";
+import { AUTH_RATE_LIMITS, MINUTE, OSN_RATE_LIMITS } from "../../src/routes/auth/limiters";
 
 function fallbackBundle(): AuthRateLimiters {
   const rl = () => createRateLimiter({ maxRequests: 999, windowMs: 60_000 });
@@ -60,7 +61,7 @@ describe("readOsnRateLimitBindings", () => {
 describe("the budget table decides where each auth limiter runs", () => {
   it("gives every one-minute auth budget a native tier with that limit", () => {
     const minute = (Object.keys(AUTH_RATE_LIMITS) as (keyof AuthRateLimiters)[]).filter(
-      (key) => AUTH_RATE_LIMITS[key].windowMs === MINUTE_MS,
+      (key) => Temporal.Duration.compare(AUTH_RATE_LIMITS[key].window, MINUTE) === 0,
     );
     const expected = Object.fromEntries(
       minute.map((key) => [
@@ -205,7 +206,6 @@ describe("selectOsnLimiters — graph, organisation, recommendation and profile 
     await selected.recommendationRateLimiters.search.check("usr_1");
     await selected.profileRateLimiters.profileCreate.check("9.9.9.9");
     await selected.profileRateLimiters.profileDelete.check("9.9.9.9");
-    await selected.profileRateLimiters.profileSetDefault.check("9.9.9.9");
     await selected.profileRateLimiters.profileUpdate.check("9.9.9.9");
     await selected.healthProbeLimiter.check("9.9.9.9");
     await selected.accountExportIpLimiter.check("9.9.9.9");
@@ -223,7 +223,6 @@ describe("selectOsnLimiters — graph, organisation, recommendation and profile 
       "profile.delete:9.9.9.9",
     ]);
     expect(tiers.RL_AUTH_IP_10_60!.keys).toEqual([
-      "profile.set_default:9.9.9.9",
       "profile.update:9.9.9.9",
       "health.coordination:9.9.9.9",
     ]);
@@ -251,8 +250,8 @@ describe("selectOsnLimiters — graph, organisation, recommendation and profile 
 
   it("runs each limiter on the tier whose limit is its budget", () => {
     for (const [budget, tier] of Object.entries(NATIVE_BINDING_FOR_OSN_LIMITER)) {
-      const { maxRequests, windowMs } = OSN_RATE_LIMITS[budget as keyof typeof OSN_RATE_LIMITS];
-      expect(windowMs).toBe(MINUTE_MS);
+      const { maxRequests, window } = OSN_RATE_LIMITS[budget as keyof typeof OSN_RATE_LIMITS];
+      expect(window.total("milliseconds")).toBe(MINUTE.total("milliseconds"));
       expect(tier.endsWith(`_${maxRequests}_60`)).toBe(true);
     }
   });

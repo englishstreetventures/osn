@@ -196,13 +196,19 @@ describe("the consent wordings", () => {
 describe("guestMailbox", () => {
   it.each([
     ["ada@example.test", "ada@example.test"],
-    ["ada+wedding@example.test", "ada@example.test"],
-    ["ada+a+b@example.test", "ada@example.test"],
+    ["ada+wedding@example.test", "ada+wedding@example.test"],
     ["a.d.a@example.test", "a.d.a@example.test"],
+    ["ada+wedding@outlook.com", "ada@outlook.com"],
+    ["ada+a+b@proton.me", "ada@proton.me"],
+    ["a.d.a+x@hotmail.com", "a.d.a@hotmail.com"],
+    ["ada+x@live.com", "ada@live.com"],
+    ["ada+x@fastmail.com", "ada@fastmail.com"],
+    ["ada+x@protonmail.com", "ada@protonmail.com"],
+    ["ada+x@outlook.co.uk", "ada+x@outlook.co.uk"],
     ["a.d.a+x@gmail.com", "ada@gmail.com"],
     ["a.da@googlemail.com", "ada@gmail.com"],
     ["a.da@mail.gmail.com", "a.da@mail.gmail.com"],
-    ["+tag@example.test", "+tag@example.test"],
+    ["+tag@fastmail.com", "+tag@fastmail.com"],
     ["..@gmail.com", "..@gmail.com"],
   ])("reads %s as %s", (address, mailbox) => {
     expect(guestMailbox(address)).toBe(mailbox);

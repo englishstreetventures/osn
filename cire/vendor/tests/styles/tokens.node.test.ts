@@ -63,7 +63,7 @@ function ratio(tokens: Map<string, Oklch>, fg: string, bg: string): number {
 describe.each([
   ["dark", DARK],
   ["light", LIGHT],
-] as const)("%s ramp — the brand green", (_name, tokens) => {
+] as const)("%s ramp — the brand family", (_name, tokens) => {
   it.each([
     ["brand-ink", "bg"],
     ["brand-ink", "surface"],
@@ -134,7 +134,13 @@ describe("ramp shape", () => {
       );
     const dark = shadows(CSS, ":root {\n  color-scheme: dark;");
     const light = shadows(CSS, ':root[data-theme="light"]');
-    expect(Object.keys(dark)).toEqual(["--inner-lip", "--elev-1", "--glass-ring", "--elev-2"]);
+    expect(Object.keys(dark)).toEqual([
+      "--inner-lip",
+      "--elev-1",
+      "--glass-ring",
+      "--elev-2",
+      "--floor-flag",
+    ]);
     expect(shadows(HOST, ":root {\n  color-scheme: dark;")).toEqual(dark);
     expect(shadows(HOST, ':root[data-theme="light"]')).toEqual(light);
     expect(shadows(CSS, ":root:not([data-theme])")).toEqual(light);
@@ -161,7 +167,7 @@ describe("one shape and one pace across cire", () => {
   const SURFACES = {
     host: readSheet("host"),
     vendor: CSS,
-    invites: readSheet("invites"),
+    invites: readSheet("invites") + readCire("invites/src/styles/page.css"),
     landing: readSheet("landing"),
   } as const;
 
@@ -217,7 +223,7 @@ describe("one shape and one pace across cire", () => {
 
   it("every cire surface carries one motion ladder", () => {
     const ladders = mapSurfaces((css) => ladder(declarations(css)));
-    expect(Object.values(ladders.host).map((lines) => lines.length)).toEqual([4, 3, 2, 3, 4]);
+    expect(Object.values(ladders.host).map((lines) => lines.length)).toEqual([5, 4, 2, 3, 4]);
     expect(ladders.host.easing).toContain("--default-transition-timing-function: var(--ease-out)");
     const noSpring = { ...ladders.host, spring: [] };
     expect(ladders).toEqual({
@@ -268,8 +274,47 @@ describe("one shape and one pace across cire", () => {
       .map((d) => `${d.name}: ${d.value.replace(/\s+/g, "")}`);
     expected.sort();
     copy.sort();
-    expect(expected).toHaveLength(9);
+    expect(expected).toHaveLength(10);
     expect(copy).toEqual(expected);
+  });
+
+  it("@cire/ui's test stylesheet and the lab's Button story carry the host's brand ink and wash, both ramps", () => {
+    const brand = (css: string, scope: string) => {
+      const found = declarations(css)
+        .filter(
+          (d) =>
+            d.path.length === 1 &&
+            d.path[0] === scope &&
+            (d.name === "--brand-ink" || d.name === "--brand-wash"),
+        )
+        .map((d) => `${d.name}: ${d.value.replace(/\s+/g, " ")}`);
+      found.sort();
+      return found;
+    };
+    const host = {
+      dark: brand(SURFACES.host, ":root"),
+      light: brand(SURFACES.host, ':root[data-theme="light"]'),
+    };
+    const copy = readCire("ui/tests/test-support/tailwind.css");
+    expect(host.dark).toHaveLength(2);
+    expect(host.light).toHaveLength(2);
+    expect({ dark: brand(copy, ":root"), light: brand(copy, '[data-ramp="light"]') }).toEqual(host);
+
+    const story = readFileSync(
+      fileURLToPath(
+        new URL("../../../../tools/lab/src/stories/cire-ui/button.story.tsx", import.meta.url),
+      ),
+      "utf8",
+    );
+    const storyRamp = (name: "dark" | "light") => {
+      const body = new RegExp(`${name}: \\{([^}]*)\\}`).exec(story)?.[1] ?? "";
+      const found = [...body.matchAll(/"(--brand-[\w-]+)": "([^"]+)"/g)].map(
+        (m) => `${m[1]}: ${m[2]}`,
+      );
+      found.sort();
+      return found;
+    };
+    expect({ dark: storyRamp("dark"), light: storyRamp("light") }).toEqual(host);
   });
 
   it("the lab's cire stories set only motion values the host declares", () => {

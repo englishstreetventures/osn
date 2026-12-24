@@ -1,6 +1,7 @@
 import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
+import { WordmarkPlaceholder } from "@cire/ui/wordmark";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
-import { flush } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
@@ -26,10 +27,14 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 }));
 
 import ModuleShell from "../../src/components/ModuleShell";
+import ModuleSidebar from "../../src/components/ModuleSidebar";
+import type { Module } from "../../src/lib/dashboard-route";
+import type { RailCounts } from "../../src/lib/rail-counts";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import type { Tier } from "../../src/lib/tiers";
 import { rangeTotal } from "../test-support/reveal";
 import { eventPayload, guestList } from "../test-support/rsvp-guests";
+import { resetViewCaches } from "../test-support/view-caches";
 
 const EXPANDED = 224;
 const COLLAPSED = 42;
@@ -55,7 +60,7 @@ function renderPage(guests = 12, tier: Tier = "gold") {
           class="border-border bg-bg/95 sticky top-0 z-30 border-b backdrop-blur-md"
         >
           <div class="page-frame flex h-[calc(var(--chrome-h)-1px)] items-center gap-2">
-            <span class="font-display text-text text-ui-md leading-none font-light">Cire</span>
+            <WordmarkPlaceholder />
           </div>
         </header>
         <main class="page-frame @container/page flex flex-col gap-8 py-8 @2xl/frame:py-10">
@@ -110,7 +115,7 @@ const tip = () => document.querySelector<HTMLElement>("[data-rail-tip]");
 const width = (el: Element) => el.getBoundingClientRect().width;
 const box = (el: Element) => el.getBoundingClientRect();
 const glyph = (el: Element) => el.querySelector("svg")!;
-const labelOf = (el: Element) => el.querySelector("span")!;
+const labelOf = (el: Element) => el.querySelector("[data-rail-label]")!;
 const marks = () =>
   [...rail().querySelectorAll("svg")].map((svg) => {
     const { left, top } = svg.getBoundingClientRect();
@@ -118,6 +123,11 @@ const marks = () =>
   });
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+async function restOffTiles(sheet: HTMLElement) {
+  await userEvent.hover(within(sheet).getByRole("heading", { level: 3, name: "Planning" }));
+  expect(sheet.querySelector("li button:hover")).toBeNull();
+}
 
 async function slide(to: number) {
   await userEvent.click(toggle());
@@ -232,6 +242,189 @@ afterEach(async () => {
   await commands.emulateMedia({ reducedMotion: "no-preference" });
 });
 
+describe("the right of a row: counts and plans", () => {
+  const COUNTS = {
+    guests: { shown: "84/120", spoken: "84 of 120 replied" },
+    checklist: { shown: "6 due", spoken: "6 tasks due within 14 days" },
+  };
+
+  function mountRail(tier: Tier = "gold") {
+    const [counts, setCounts] = createSignal<RailCounts>(COUNTS);
+    render(() => (
+      <div class="@container/shell" style={{ width: "1200px" }}>
+        <ModuleSidebar
+          weddingId="wed_1"
+          weddingSlug="rosa-and-viktor"
+          canManage={false}
+          active="overview"
+          tier={tier}
+          counts={counts()}
+          onSelect={() => {}}
+        />
+      </div>
+    ));
+    return (next: RailCounts) => {
+      setCounts(next);
+      flush();
+    };
+  }
+
+  const countOf = (el: Element) => el.querySelector<HTMLElement>("[data-rail-count]");
+  const pillOf = (el: Element) => el.querySelector<HTMLElement>("[data-rail-plan-pill]");
+  const dotOf = (el: Element) => el.querySelector<HTMLElement>("[data-rail-dot]");
+
+  for (const theme of ["light", "dark"] as const) {
+    it(`sets the count and the plan at the row's right, every row one height, ${theme}`, async () => {
+      document.documentElement.dataset.theme = theme;
+      await page.viewport(1280, 800);
+      mountRail("ivory");
+      await document.fonts.ready;
+      const guests = row(/^Guests/);
+      const checklist = row(/^Checklist/);
+      const overview = row("Overview");
+      expect(box(guests).right - box(countOf(guests)!).right).toBeCloseTo(12, 0);
+      expect(countOf(checklist)).toBeNull();
+      expect(pillOf(checklist)?.textContent).toBe("Gold");
+      expect(box(checklist).right - box(pillOf(checklist)!).right).toBeCloseTo(12, 0);
+      expect(pillOf(vendors())?.textContent).toBe("Crimson");
+      expect(getComputedStyle(pillOf(checklist)!).textTransform).toBe("uppercase");
+      for (const el of [guests, checklist, vendors()]) {
+        expect(box(el).height).toBe(box(overview).height);
+      }
+      expect(box(labelOf(guests)).right).toBeLessThanOrEqual(box(countOf(guests)!).left);
+      await page.screenshot({ path: shot(`${theme}-1280-counts-ivory`) });
+    });
+
+    it(`puts a dot on a counted icon when collapsed, and the count in its tooltip, ${theme}`, async () => {
+      document.documentElement.dataset.theme = theme;
+      await page.viewport(1280, 800);
+      mountRail("gold");
+      const before = marks();
+      await slide(COLLAPSED);
+      expect(marks()).toEqual(before.map(([, top]) => [box(glyph(row("Overview"))).left, top]));
+      const guests = row(/^Guests/);
+      expect(countOf(guests)).toBeNull();
+      expect(pillOf(vendors())).toBeNull();
+      const dot = dotOf(guests)!;
+      const icon = box(glyph(guests));
+      expect(box(dot).width).toBe(6);
+      expect(box(dot).right).toBeCloseTo(icon.right + 2, 0);
+      expect(box(dot).top).toBeCloseTo(icon.top - 2, 0);
+      expect(dotOf(row("Overview"))).toBeNull();
+      await userEvent.hover(guests);
+      const label = await openTip();
+      expect([...label.querySelectorAll("span")].map((el) => el.textContent).at(-1)).toBe(
+        "84 of 120 replied",
+      );
+      await page.screenshot({ path: shot(`${theme}-1280-counts-collapsed`) });
+    });
+  }
+
+  it("fits every name beside its plan or its largest count on the narrow rail, on the label's baseline", async () => {
+    await page.viewport(1000, 800);
+    const worst = {
+      guests: { shown: "4999/5000", spoken: "4999 of 5000 replied" },
+      checklist: { shown: "999 due", spoken: "999 tasks due within 14 days" },
+      vendors: { shown: "99 to book", spoken: "99 vendors to book" },
+    };
+    const baseline = (el: Element) => {
+      const probe = document.createElement("span");
+      probe.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+      el.append(probe);
+      const y = probe.getBoundingClientRect().top;
+      probe.remove();
+      return y;
+    };
+    for (const tier of ["ivory", "crimson"] as const) {
+      const { unmount } = render(() => (
+        <div class="@container/shell" style={{ width: "900px" }}>
+          <ModuleSidebar
+            weddingId="wed_1"
+            weddingSlug="rosa-and-viktor"
+            canManage={false}
+            active="overview"
+            tier={tier}
+            counts={worst}
+            onSelect={() => {}}
+          />
+        </div>
+      ));
+      await document.fonts.ready;
+      expect(width(rail())).toBe(208);
+      const marked = [...nav().querySelectorAll<HTMLElement>("button")].filter((el) =>
+        el.querySelector("[data-rail-count], [data-rail-plan-pill]"),
+      );
+      expect(marked.length).toBeGreaterThan(2);
+      for (const el of marked) {
+        const label = labelOf(el) as HTMLElement;
+        const right = el.querySelector("[data-rail-count], [data-rail-plan-pill]")!;
+        expect(label.scrollWidth, `${tier} ${label.textContent} truncated`).toBeLessThanOrEqual(
+          label.clientWidth,
+        );
+        expect(box(right).left - box(label).right).toBeGreaterThanOrEqual(8);
+      }
+      const offsets = marked
+        .map((el) => [el.querySelector("[data-rail-count]"), labelOf(el)] as const)
+        .filter(([count]) => count !== null)
+        .map(([count, label]) => Math.abs(baseline(count!) - baseline(label)));
+      expect(offsets.length).toBeGreaterThan(0);
+      expect(Math.max(...offsets)).toBeLessThanOrEqual(1);
+      if (tier === "crimson") await page.screenshot({ path: shot("light-900-counts-worst") });
+      unmount();
+    }
+  });
+
+  it("cross-fades only the characters that changed, and draws no old one under reduced motion", async () => {
+    await page.viewport(1280, 800);
+    const setCounts = mountRail("gold");
+    const guests = row(/^Guests/);
+    expect(guests.querySelector(".rail-count-new")).toBeNull();
+    setCounts({ ...COUNTS, guests: { shown: "85/120", spoken: "85 of 120 replied" } });
+    const changed = [...guests.querySelectorAll(".rail-count-new")].map((el) => el.textContent);
+    expect(changed).toEqual(["5"]);
+    expect([...guests.querySelectorAll(".rail-count-old")].map((el) => el.textContent)).toEqual([
+      "4",
+    ]);
+    const motion = guests.querySelector(".rail-count-new")!.getAnimations() as CSSAnimation[];
+    expect(motion.map((animation) => animation.animationName)).toEqual(["rail-count-in"]);
+    expect(getComputedStyle(countOf(guests)!).getPropertyValue("--count-dir")).toBe("1");
+    expect(guests.getAttribute("aria-label")).toBe("Guests, 85 of 120 replied");
+    await Promise.all(motion.map((animation) => animation.finished));
+    await expect.poll(() => countOf(guests)!.querySelector(".rail-count-old")).toBeNull();
+    expect(countOf(guests)!.textContent).toBe("85/120");
+
+    await commands.emulateMedia({ reducedMotion: "reduce" });
+    setCounts({ ...COUNTS, guests: { shown: "84/120", spoken: "84 of 120 replied" } });
+    expect(getComputedStyle(countOf(guests)!).getPropertyValue("--count-dir")).toBe("-1");
+    expect(getComputedStyle(guests.querySelector(".rail-count-old")!).display).toBe("none");
+  });
+
+  it("draws no old character for a change that lands while the last one is still moving", async () => {
+    await page.viewport(1280, 800);
+    const setCounts = mountRail("gold");
+    const guests = row(/^Guests/);
+    setCounts({ ...COUNTS, guests: { shown: "85/120", spoken: "85 of 120 replied" } });
+    expect(guests.querySelectorAll(".rail-count-old")).toHaveLength(1);
+    setCounts({ ...COUNTS, guests: { shown: "86/120", spoken: "86 of 120 replied" } });
+    expect(guests.querySelectorAll(".rail-count-old")).toHaveLength(0);
+    expect([...guests.querySelectorAll(".rail-count-new")].map((el) => el.textContent)).toEqual([
+      "6",
+    ]);
+  });
+
+  it("fades a count in when it arrives after the rail has drawn", async () => {
+    await page.viewport(1280, 800);
+    const setCounts = mountRail("gold");
+    setCounts({ checklist: COUNTS.checklist });
+    expect(countOf(row(/^Guests/))).toBeNull();
+    await nextFrame();
+    setCounts(COUNTS);
+    const arrived = [...countOf(row(/^Guests/))!.querySelectorAll(".rail-count-new")];
+    expect(arrived.map((el) => el.textContent).join("")).toBe("84/120");
+    expect(countOf(row(/^Guests/))!.querySelector(".rail-count-old")).toBeNull();
+  });
+});
+
 describe("the collapsed rail at desktop width", () => {
   for (const theme of ["light", "dark"] as const) {
     it(`shows a row's label beside it, on top, readable, in the ${theme} theme`, async () => {
@@ -271,7 +464,7 @@ describe("the collapsed rail at desktop width", () => {
           `${each.getAttribute("aria-label") ?? each.textContent} icon measured ${measured.toFixed(2)}:1`,
         ).toBeGreaterThanOrEqual(WCAG_UI_MIN);
       }
-      expect(getComputedStyle(glyph(row("Guests"))).color).not.toBe(
+      expect(getComputedStyle(glyph(row(/^Guests/))).color).not.toBe(
         getComputedStyle(glyph(row("Overview"))).color,
       );
       await userEvent.hover(heading());
@@ -306,6 +499,57 @@ describe("the collapsed rail at desktop width", () => {
         WCAG_TEXT_MIN,
       );
       expectOnTop(tip()!, "the Vendors label");
+    });
+  }
+
+  for (const theme of ["light", "dark"] as const) {
+    it(`heads the sections in small caps and thins them to a rule when collapsed, ${theme}`, async () => {
+      document.documentElement.dataset.theme = theme;
+      await page.viewport(1280, 800);
+      await ready(renderPage());
+      const plan = within(nav()).getByRole("heading", { level: 2, name: "Planning" });
+      const dividers = () => [...nav().querySelectorAll<HTMLElement>("[data-rail-divider]")];
+      expect(getComputedStyle(plan).textTransform).toBe("uppercase");
+      expect(getComputedStyle(labelOf(row(/^Guests/))).textTransform).toBe("none");
+      expect(getComputedStyle(labelOf(row(/^Guests/))).letterSpacing).toBe("normal");
+      expect(dividers().every((rule) => !rule.checkVisibility())).toBe(true);
+      const footer = nav().querySelector<HTMLElement>("[data-rail-plan]")!;
+      expect(footer.textContent).toBe("Gold plan·Upgrade");
+      await userEvent.hover(heading());
+      const upgradeLink = within(footer).getByRole("button", {
+        name: "Upgrade to the Crimson plan",
+      });
+      expect(upgradeLink.matches(":hover")).toBe(false);
+      expect(getComputedStyle(upgradeLink).textDecorationLine).toBe("underline");
+      expect(box(row("Settings")).top).toBeGreaterThan(box(footer).bottom);
+      const rule = getComputedStyle(footer.parentElement!.parentElement!);
+      expect(rule.borderTopWidth).toBe("1px");
+      await page.screenshot({ path: shot(`${theme}-1280-sections`) });
+
+      await userEvent.click(toggle());
+      await nextFrame();
+      await nextFrame();
+      expect(width(rail()), "the rail is mid-slide").toBeGreaterThan(COLLAPSED);
+      expect(width(rail())).toBeLessThan(EXPANDED);
+      for (const each of dividers()) expect(width(each), "a rule mid-slide").toBe(18);
+      await expect.poll(() => width(rail())).toBe(COLLAPSED);
+      expect(box(plan).width).toBeLessThanOrEqual(1);
+      expect(dividers()).toHaveLength(2);
+      for (const each of dividers()) {
+        expect(each.checkVisibility()).toBe(true);
+        expect(box(each).height).toBe(1);
+        expect(box(each).left).toBe(box(glyph(row("Overview"))).left);
+        expect(box(each).right).toBe(box(glyph(row("Overview"))).right);
+      }
+      expect(screen.queryByRole("button", { name: /^Upgrade to the/ })).toBeNull();
+      expect(box(labelOf(footer)).width).toBe(0);
+      expect(footer.scrollWidth).toBeLessThanOrEqual(footer.clientWidth);
+      expect(footer.textContent).toBe("Gold plan");
+      expect(box(glyph(footer)).left).toBe(box(glyph(row("Settings"))).left);
+      await userEvent.hover(footer);
+      await vi.waitFor(() => expect(tip()?.textContent).toBe("Gold plan"));
+      expectOnTop(tip()!, "the plan's label");
+      await page.screenshot({ path: shot(`${theme}-1280-sections-collapsed`) });
     });
   }
 
@@ -548,7 +792,149 @@ describe("on a phone", () => {
         .focus();
       await pause(400);
       expect(tip()).toBeNull();
+      await restOffTiles(sheet);
       await page.screenshot({ path: shot(`${theme}-390-sheet`) });
+    });
+  }
+});
+
+describe("the rail on a short window", () => {
+  afterEach(() => resetViewCaches());
+  const scroller = () => rail().querySelector<HTMLElement>("[data-rail-scroll]")!;
+  const fade = () =>
+    Number(getComputedStyle(rail().querySelector("[data-rail-fade]")!, "::after").opacity);
+
+  for (const [theme, w, h] of [
+    ["light", 1366, 657],
+    ["light", 1280, 600],
+    ["dark", 1366, 657],
+    ["dark", 1280, 600],
+  ] as const) {
+    it(`keeps the footer in the window at ${w}×${h}, the rows scrolling above it under a fade, ${theme}`, async () => {
+      document.documentElement.dataset.theme = theme;
+      await page.viewport(w, h);
+      resetViewCaches();
+      await ready(renderPage(300));
+      const footer = nav().querySelector<HTMLElement>("[data-rail-plan]")!;
+      expect(scroller().scrollHeight).toBeGreaterThan(scroller().clientHeight);
+      for (const at of [0, 0.5]) {
+        window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * at);
+        await nextFrame();
+        expect(box(footer).top, `plan line at ${at}`).toBeGreaterThanOrEqual(0);
+        expect(box(row("Settings")).bottom, `Settings at ${at}`).toBeLessThanOrEqual(innerHeight);
+      }
+      await expect.poll(fade).toBe(1);
+      const band = getComputedStyle(rail().querySelector("[data-rail-fade]")!, "::after");
+      expect(band.backgroundColor, "the band is the page's ground").toBe(
+        getComputedStyle(document.body).backgroundColor,
+      );
+      await page.screenshot({ path: shot(`${theme}-${w}x${h}-rail-fade`), element: rail() });
+
+      scroller().scrollTop = scroller().scrollHeight;
+      await expect.poll(fade).toBe(0);
+      expect(box(row("Registry")).bottom).toBeLessThanOrEqual(box(footer).top);
+      await page.screenshot({ path: shot(`${theme}-${w}x${h}-rail-end`), element: rail() });
+    });
+  }
+
+  it("shows no scrollbar on the scrolled rail, even where scrollbars take room", async ({
+    annotate,
+  }) => {
+    await page.viewport(1280, 600);
+    resetViewCaches();
+    await ready(renderPage(300));
+    const control = document.createElement("div");
+    control.style.cssText =
+      "position: fixed; top: 0; left: 0; width: 100px; height: 50px; overflow-y: scroll";
+    control.innerHTML = "<div style='height: 200px'></div>";
+    document.body.append(control);
+    const gutter = control.offsetWidth - control.clientWidth;
+    control.remove();
+    await annotate(`this engine's scrollbar takes ${gutter}px`);
+    expect(scroller().scrollHeight).toBeGreaterThan(scroller().clientHeight);
+    expect(getComputedStyle(scroller()).scrollbarWidth).toBe("none");
+    expect(scroller().offsetWidth - scroller().clientWidth).toBe(0);
+    expect(box(row(/^Guests/)).width).toBe(box(row("Settings")).width);
+  });
+
+  it("draws no fade and no scrollbar where the rail fits, at 1280×800", async () => {
+    document.documentElement.dataset.theme = "light";
+    await page.viewport(1280, 800);
+    resetViewCaches();
+    await ready(renderPage(300));
+    expect(scroller().scrollHeight).toBeLessThanOrEqual(scroller().clientHeight);
+    expect(scroller().offsetWidth - scroller().clientWidth).toBe(0);
+    expect(fade()).toBe(0);
+    await page.screenshot({ path: shot("light-1280x800-rail"), element: rail() });
+  });
+});
+
+describe("the pill across the groups", () => {
+  it("lands on the open row in each group and in the footer", async () => {
+    await page.viewport(1280, 800);
+    const [active, setActive] = createSignal<Module>("overview");
+    render(() => (
+      <div class="@container/shell" style={{ width: "1200px" }}>
+        <ModuleSidebar
+          weddingId="wed_1"
+          weddingSlug="rosa-and-viktor"
+          canManage={false}
+          active={active()}
+          tier="crimson"
+          onSelect={setActive}
+        />
+      </div>
+    ));
+    const pill = () =>
+      [...nav().querySelectorAll<HTMLElement>("span[aria-hidden='true'][style]")].find(
+        (each) => each.style.opacity === "1",
+      )!;
+    for (const name of ["Budget", "Registry", "Settings", "Events"]) {
+      await userEvent.click(row(name));
+      await vi.waitFor(() => {
+        expect(row(name).getAttribute("aria-current")).toBe("page");
+        const at = box(pill());
+        const want = box(row(name));
+        expect(Math.round(at.top)).toBe(Math.round(want.top));
+        expect(Math.round(at.height)).toBe(Math.round(want.height));
+      });
+    }
+  });
+});
+
+describe("the menu on a narrow phone", () => {
+  for (const [w, h] of [
+    [320, 568],
+    [375, 667],
+  ] as const) {
+    it(`fits every group on one screen at ${w}×${h}, each tile's word whole`, async () => {
+      await page.viewport(w, h);
+      await ready(renderPage());
+      await userEvent.click(screen.getByRole("button", { name: /open wedding navigation$/ }));
+      const sheet = await vi.waitFor(() => screen.getByRole("dialog", { name: "Wedding modules" }));
+      await expect.poll(() => sheet.hasAttribute("data-starting-style")).toBe(false);
+      await Promise.all(sheet.getAnimations().map((animation) => animation.finished));
+      for (const list of within(sheet).getAllByRole("list")) {
+        const tops = new Set(
+          [...list.querySelectorAll("li")].map((li) => Math.round(li.getBoundingClientRect().top)),
+        );
+        expect(tops.size, "one row per group").toBe(1);
+      }
+      for (const tile of within(sheet)
+        .getAllByRole("button")
+        .filter((b) => b.closest("li"))) {
+        const word = labelOf(tile);
+        expect(word.scrollWidth, `${word.textContent} spills`).toBeLessThanOrEqual(
+          word.clientWidth,
+        );
+      }
+      const tiles = within(sheet)
+        .getAllByRole("button")
+        .filter((b) => b.closest("li"));
+      expect(box(tiles.at(-1)!).bottom).toBeLessThanOrEqual(window.innerHeight);
+      expect(box(sheet).top).toBeGreaterThanOrEqual(0);
+      await restOffTiles(sheet);
+      await page.screenshot({ path: shot(`light-${w}-sheet`) });
     });
   }
 });

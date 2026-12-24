@@ -1,7 +1,7 @@
 ---
 // The guest site's legal pages (`/privacy`, `/terms`): `@cire/ui`'s legal
 // layout under this site's stylesheet, ending on the guest footer.
-import '../styles/global.css'
+import pageStylesheet from '../styles/page.css?url'
 import LegalLayout from '@cire/ui/legal-layout.astro'
 import GuestFooter from '../components/GuestFooter.astro'
 import { ConsentBanner } from '../components/consent/ConsentBanner'
@@ -13,6 +13,7 @@ interface Props {
 const { title } = Astro.props
 ---
 <LegalLayout title={title}>
+  <link slot="head" rel="stylesheet" href={pageStylesheet} />
   <slot />
   <GuestFooter slot="footer" />
   {/* Site-wide consent surface. `client:idle` so it never competes with the

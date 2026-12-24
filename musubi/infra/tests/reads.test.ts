@@ -41,6 +41,8 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
   OSN_REFRESH_TOKEN_TTL: "defaults to 30 days (build-deps.ts); production sets none either",
   OSN_ROTATED_SESSION_SWEEP_MAX_CHUNKS:
     "dev is on Workers Free: unset, the sweep keeps its default of 10 chunks (services/auth/tokens.ts), inside the 50 D1 queries one cron run may make",
+  OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS:
+    "unset, passkeys offer @simplewebauthn/server's default algorithm list (build-deps.ts); production sets none either",
   PORT: "read only by src/local.ts, the Bun dev server",
   PULSE_API_URL:
     "dev runs no pulse-api; OSN_DELETION_ABSENT_APPS names Pulse instead (tests/deletion-apps.test.ts)",

@@ -10,7 +10,7 @@ A pull request has three readers. The owner reads it today to decide whether to 
 This skill owns the **title and the body**. `prep-pr` owns the gates that feed them — base branch, changeset, builds, reviews, findings filed — and hands over at its Step 8. Two things this skill does not own:
 
 - **An issue**, including a finding filed during the work: `write-issue`.
-- **The session-metrics block.** `retro` renders its `<details>` block, and `prep-pr` Step 9 appends it to the body file before the pull request opens. Leave no placeholder for it, and put nothing after it.
+- **The session-metrics block.** `retro` / `retro-v2` renders its `<details>` block, and `prep-pr` Step 9 appends it to the body file before the pull request opens. Leave no placeholder for it, and put nothing after it.
 
 A worked body, before and after, is in `references/examples.md`.
 
@@ -92,74 +92,13 @@ The first thing anyone reads, and the reason the pull request exists. One to thr
 
 ### Screenshots, for a change you can see
 
-A pull request that changes how any screen looks or behaves shows it: screenshots straight after the Impact text, before any owner action. The owner reviews on a 34-inch monitor and must see each row whole, side by side, without scrolling.
-
-- **Host them on a branch of their own**, `assets/<branch slug>`, an orphan branch holding only the images, and link each by its raw URL: `https://raw.githubusercontent.com/englishstreetventures/osn/assets/<slug>/<file>.png`. Never commit them to the feature branch.
-- **Side by side, in one HTML table per comparison**, a caption over each image. Two to three images to a row; a row is at most 1000px wide.
-- **Size by `width`, so nothing renders taller than 800px.** A phone shot (390px at 2×) takes `width="360"`; a desktop shot (1280–1440px) takes `width="480"`, two to a row. Never paste an image with no `width`: a 2× phone shot then renders about 1700px tall.
-- **Pair what the reviewer compares**: light beside dark, before beside after, the narrow viewport beside the wide one.
-
-```html
-<table><tr><th>Musubi dark, device light</th><th>Musubi light, device dark</th></tr>
-<tr><td><img src="https://raw.githubusercontent.com/englishstreetventures/osn/assets/osn-2058-challenge-shots/musubi-dark-device-light.png" alt="Musubi dark, device light" width="360"></td>
-<td><img src="https://raw.githubusercontent.com/englishstreetventures/osn/assets/osn-2058-challenge-shots/musubi-light-device-dark.png" alt="Musubi light, device dark" width="360"></td></tr></table>
-```
-
-A tracker fix shows only what the screen now does, under the same rule as its Impact.
+A pull request that changes how any screen looks or behaves shows screenshots straight after the Impact text, before any owner action: hosted on an orphan `assets/<branch slug>` branch (never the feature branch), side by side in an HTML `<table>`, every `<img>` carrying `width` (`360` phone, `480` desktop; never bare markdown raw URLs). A tracker fix shows only what the screen now does. Full recipe and HTML template: `references/screenshots-and-faults.md`.
 
 ### Artifacts, for evidence too long for the body
 
-A pull request has an **Artifacts** tab: Markdown or HTML documents attached to it, each version tied to a commit. Use it for evidence a reviewer may want to open but the body cannot hold whole. The body still carries everything the owner needs to merge: GitHub grants the tab per user while it is in preview, so a reader may not see it at all.
+Use the PR **Artifacts** tab only for long evidence the body cannot hold whole: `e2e-results` (`generic`), `measurements` (`generic`), or `screens` (`embedded_html`). The body must still carry every number and screenshot needed to merge.
 
-| Artifact name | Holds | Type |
-|---|---|---|
-| `e2e-results` | Each flow the run went through: its name, its status, its step names, and each assertion's name with pass or fail, built by the command below and by nothing else | `generic` |
-| `measurements` | The raw output of each command this run ran for a number in `## Impact` or a `###` decision: bundle sizes, query counts, timings | `generic` |
-| `screens` | Every screenshot the run took of the dev stack, when the body's table holds only the pairs the reviewer compares; one page, each image inlined as a `data:` URL | `embedded_html` |
-
-Publish only these names. Never publish:
-
-- **Anything from a branch that touches a tracker finding**: one that fixes a tracker issue or leaves one open, whether or not its `Closes` line made it into the body; a pull request stacked on or under such a branch; or a branch whose review filed one after its artifacts went up, which then deletes them (below). Evidence shows the defect as surely as prose does.
-- **A review report, or any number taken from one.** The security and performance reports carry tracker findings. A number in `measurements` comes from a command this run ran for the body, never from a reviewer's output.
-- **Failure output, logs or request lines.** A failing assertion's expected and actual values, a Playwright error and the files under `e2e-artifacts/logs/` carry tokens, seeded addresses and local paths. A failure goes in the body's test plan, in your own words.
-- **Anything from production**, and nothing that holds an email address, a token or a person's data.
-
-The repository is public, and so is every artifact on its pull requests. Write each artifact under `/tmp/artifacts-<branch slug>/`, never in the checkout, where a `git add -A` would stage it. Build `e2e-results` with:
-
-```bash
-jq -r '.flows[] | "## \(.flow): \(.status)\n\n" + (.steps | map("- " + .) | join("\n")) + "\n\n" + (.assertions | map("- \(if .pass then "pass" else "FAIL" end): \(.name)") | join("\n")) + "\n"' e2e-artifacts/results.json
-```
-
-Before each publish, this prints nothing for a Markdown file; a line it prints means that file is not published until the line is gone:
-
-```bash
-grep -niE '(^|[^a-z0-9])[spc][-‐‑–][a-z][0-9]+|tracker|[a-z0-9._%+-]+(@|%40|&#64;)[a-z0-9.-]+\.[a-z]{2,}|bearer |eyJ[A-Za-z0-9_-]{10,}|/Users/|/home/' <artifact file>
-```
-
-The grep cannot read an image. Before publishing `screens`, look at every image in it: each must show only the dev stack's seeded data, and no address bar, profile or notification from your own machine.
-
-Publish once the pull request exists and its branch is pushed, tied to the pull request's head as GitHub reports it, which must be the commit the evidence came from:
-
-```bash
-HEAD_SHA=$(gh api "repos/englishstreetventures/osn/pulls/<n>" --jq .head.sha)
-[ "$HEAD_SHA" = "$(git rev-parse HEAD)" ] || echo "head moved: rebuild the evidence first"
-gh api -X PUT "repos/englishstreetventures/osn/pulls/<n>/artifacts/<name>" \
-  -f type=<generic|embedded_html> -f commit_oid="$HEAD_SHA" -F body=@<artifact file> \
-  --jq '"\(.number) \(.name) \(.commit_oid)"'
-```
-
-- `type` is `generic` for `e2e-results` and `measurements`, and `embedded_html` for `screens`, on every publish: GitHub fixes it when the name is first used, and refuses a later publish of an HTML artifact that leaves it out.
-- Content is UTF-8 text; GitHub refuses binary. An image goes inside the HTML page as a `data:` URL; attaching one to a Markdown artifact needs the `gh pr-artifact` extension, which this repository does not use.
-- **Publishing again keeps every earlier version readable** in the artifact's history. It updates evidence; it never takes a leak back.
-- **A leak is taken back only by deleting the artifact**, which removes every version and cannot be undone. Delete it at once, before anything else, and tell the owner what it held:
-
-  ```bash
-  gh api -X DELETE "repos/englishstreetventures/osn/pulls/<n>/artifacts/<name>"
-  ```
-
-- **A version describes one commit.** GitHub's tab lists, by default, the versions tied to the pull request's head, so after a push one tied to an older commit drops out of view. After any push, run again the command behind each artifact and publish the new output; publish nothing the new commit has not been through.
-
-A test-plan row whose full output is in an artifact says so in **Result**, once the publish has printed its number: `7 flows pass, 0 fail — every flow in artifact e2e-results`. When a publish fails, the row names no artifact, and the report quotes GitHub's error.
+**Never publish any artifact** on a branch that fixes or leaves open a tracker finding (or stacks on/under one), never publish a review report or numbers from one, and never publish logs, failures, tokens, personal data, or production data. If a branch touches none of those three, publish nothing. Full build, scrub, `PUT` and `DELETE` commands: `references/artifacts.md`.
 
 ### Owner actions, at the end of Impact
 
@@ -296,74 +235,25 @@ A table, one row per gate, every row from a command you ran in this worktree:
 5. **Wiki by repo path**, never a `[[wikilink]]`, which does not resolve on GitHub.
 6. **Nothing personal**: no email address or account detail that is not already in the code.
 
-## The faults, by name
+## Step 6 — Validate, open, or edit
 
-Each of these has shipped in this repository's pull requests.
+Validate `PR-BODY.md` in one call (checks the 6 headings in order, non-empty `## Impact`, finding-ID redaction across title/branch/commits/body, tracker before-and-after wording across body/changeset/wiki/commits without flagging Mermaid arrows, screenshot `width=`, draft `**Do not merge until**` placement and privacy, and duplicate issue refs). On checkouts without the script, fall back to the inline shape check:
 
-| Fault | Looks like | Instead |
-|---|---|---|
-| Says it closes nothing | `This branch closes no issue.` above two closing lines appended after the metrics block | Every closing line in `## Issues`, and the section agreeing with them |
-| No issue at all | A body with no `Closes` and no `Part of` on a branch that started from an issue | Step 4, Issues rule 1 |
-| Last part left as `Part of` | Every pull request for an issue writes `Part of #N`, the last one included, with the rest of its Done when handed to another issue, so no merge closes it and its card sits In Progress for weeks | Step 4, Issues rule 4: read its Done when and its timeline; the part that finishes it is `Closes` |
-| Said three times | A table, a comma-joined `Closes #1, closes #2` line and four single lines for the same four issues | One `Closes` line per issue |
-| Closed and raised | Four tracker issues as `Closes` lines and the same four again under **Raised against this branch**, so the merge looks as if it leaves work behind | A fixed issue is its `Closes` line only; **Raised** holds what stays open (Issues rule 6) |
-| Tracker finding in public | A tracker reference beside its finding ID; a decision headed by a finding ID; prose saying how the fixed defect was reached | The bare reference; the rest in the tracker issue |
-| Gate with no commit | A test plan that never says which commit it ran on | The `Commit` column |
-| Gate left to CI | "`ci.yml` runs it on this PR" as a result | `NOT RUN — left to CI` |
-| No test plan | Five sections and no `## Test plan` | The skeleton, first |
-| Buried owner action | Production migrations in a `## Follow-ups` section at the bottom; a post-merge workflow run in the middle of the Summary | At the end of `## Impact`, as a bold lead-in |
-| Change without why | "Adds a `resend` route and an `INVITE_RESEND_KEY` secret", and nothing on who needed it | `## Impact`: who is better off, and by how much |
-| Next steps with no issue | "Note for whoever lands second: rebase that paragraph and recount"; a `## Follow-ups` list | An issue number; a check nobody has made yet is an unverified line under the test plan |
-| File-list summary | A Summary built from function and file names | What changes, for whom, and why |
-| Personal detail | The owner's email address in a public body | Leave it out |
-| Evidence only in an artifact | An Impact number, a failing test or a screenshot the owner must see, shown only in the Artifacts tab | In the body; the artifact holds the rest of the output (Step 4 §Artifacts) |
-| Stale artifact | An artifact from before a review-fix push, describing a commit the branch has moved past | Run its command on the new head and publish it again |
-| Component with no way to see it | A pull request that adds or changes a `@shared/ui` component and names no story, so the owner reads the diff to picture it | `### Lab stories` at the end of `## Summary` |
-
-## Step 6 — Open it, or edit it
-
-Check before sending:
-
-- [ ] `grep -c '^## \(Impact\|Summary\|Workspaces affected\|Issues\|Decisions\|Test plan\)$' PR-BODY.md` and `grep -c '^## ' PR-BODY.md` both print `6`.
-- [ ] `## Impact` is not `None`, says who is better off, and carries a number wherever the change has one — unless the body closes a tracker issue, where it says only what the code now does. Then this prints nothing:
-
-  ```bash
-  grep -niE 'down from|no longer|previously|used to|→|->|was exposed' PR-BODY.md
-  ```
-
-- [ ] No count in the body comes from production data.
-- [ ] Owner actions, if any, at the end of `## Impact`.
-- [ ] A change to a screen carries screenshots after the Impact text, side by side in a table, each `<img>` with a `width` (Step 4 §Screenshots). This prints nothing:
-
-  ```bash
-  perl -ne 'print "$.: $_" if /!\[[^]]*\]\(https:\/\/raw\.githubusercontent|<img (?![^>]*width=)/' PR-BODY.md
-  ```
-- [ ] If it waits on the owner (`prep-pr` Step 9), it opens as a draft and a `**Do not merge until**` line, starting its own line, says what for: the first command prints at least `1`. No such line names a tracker issue: the second prints nothing.
-
-  ```bash
-  grep -cE '^\*\*Do not merge until\*\*' PR-BODY.md
+```bash
+if [ -f scripts/validate-pr-body.ts ] && command -v bun >/dev/null 2>&1; then
+  bun run scripts/validate-pr-body.ts PR-BODY.md --title "<title>" --base "${DIFF_BASE:-refs/remotes/origin/main}"   # add --draft if draft, --tracker if classifier refused tracker lines
+else
+  grep -c '^## \(Impact\|Summary\|Workspaces affected\|Issues\|Decisions\|Test plan\)$' PR-BODY.md
+  grep -c '^## ' PR-BODY.md
+  { echo "<title>"; git branch --show-current; git log --format=%B "${DIFF_BASE:-refs/remotes/origin/main}"..HEAD; cat PR-BODY.md; } | grep -niE '(^|[^A-Za-z0-9])[SPC][-‐‑–][A-Z][0-9]+'
   grep -niE 'do not merge until.*osn-tracker' PR-BODY.md
-  ```
+  if grep -q 'osn-tracker#' PR-BODY.md; then
+    grep -niE 'down from|no longer|previously|used to|→|->|was exposed' PR-BODY.md
+  fi
+fi
+```
 
-- [ ] One plain `Closes` line per fixed issue, in `## Issues`, tracker lines last and bare; `Part of` only while an item of the issue's **Done when** stays open after the merge (Issues rule 4); no closing keyword in prose before an issue the branch does not close.
-- [ ] No issue is listed twice — a `Closes` issue is not also under **Raised against this branch** or under **Out of scope** at the end of `## Decisions`. This prints nothing:
-
-  ```bash
-  awk '/^## Issues$/{f=1;next} /^\*\*Out of scope\*\*/{f=1} /^## /{f=0} f' PR-BODY.md \
-    | grep -oE '([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[0-9]+' \
-    | sed 's#^englishstreetventures/osn\##\##' | sort | uniq -d
-  ```
-- [ ] No finding ID in the title, the branch name, a commit message or the body — these four print nothing:
-
-  ```bash
-  echo "<title>"                               | grep -nE '(^|[^A-Za-z0-9])[SPC]-[A-Z][0-9]+'
-  git branch --show-current                    | grep -nE '(^|[^A-Za-z0-9])[SPC]-[A-Z][0-9]+'
-  git log --format=%B "$DIFF_BASE"..HEAD       | grep -nE '(^|[^A-Za-z0-9])[SPC]-[A-Z][0-9]+'
-  grep -nE '(^|[^A-Za-z0-9])[SPC]-[A-Z][0-9]+' PR-BODY.md
-  ```
-
-- [ ] Every test-plan row has a command, a commit and what it printed, or `NOT RUN` and why.
-- [ ] Each artifact the body names is one Step 4 §Artifacts allows, its file passed that section's grep, and its publish printed a number. A branch that fixes or leaves open a tracker finding names none.
+The fallback heading counts both must print `6`. Also confirm by eye: no count comes from production data, every `## Test plan` row has a command, commit and printed result (or `NOT RUN` with reason), and any artifact named is allowed and published. Common body mistakes to avoid: `references/screenshots-and-faults.md`.
 
 Push the branch first (`git push -u origin HEAD`, never `--no-verify`), then open the pull request through REST, from the body file:
 
@@ -393,11 +283,7 @@ gh api -X PATCH repos/englishstreetventures/osn/pulls/<n> -F body=@PR-BODY.md --
 
 The API replaces the whole body. Once `retro` has appended its block the local file is behind: fetch the live body first (`gh api repos/englishstreetventures/osn/pulls/<n> --jq .body > PR-BODY.md`), edit that, and send it back.
 
-Publish the artifacts once it is open, and again after any push (Step 4 §Artifacts). The same merged-or-closed check comes first: a merged pull request's artifacts are part of its record too. List what the head has, with the commit each version describes:
-
-```bash
-gh api "repos/englishstreetventures/osn/pulls/<n>/artifacts" --jq '.[] | "\(.number) \(.name) \(.commit_oid)"'
-```
+Publish any artifacts once open, and again after any push (`references/artifacts.md`). The same merged-or-closed check comes first.
 
 ### Check the closes registered
 

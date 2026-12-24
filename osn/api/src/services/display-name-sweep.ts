@@ -2,11 +2,13 @@ import { DISPLAY_NAME_MAX_LENGTH, displayNameRefusal, trimDisplayName } from "@o
 import { displayNameSweeps, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { rowsChanged } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import { and, asc, eq, exists, gt, isNotNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Data, Effect } from "effect";
 
 import { canBatch } from "../lib/batch";
+import { toDbDate } from "../lib/clock";
 import { type DisplayNameSweepOutcome, metricDisplayNameSweepNames } from "../metrics";
 
 /** The most profiles one call reads. */
@@ -56,7 +58,7 @@ export interface DisplayNameSweepRequest {
   readonly dryRun: boolean;
   /** The run to go on with; absent, a new run starts and ends every earlier one. */
   readonly runId?: string;
-  readonly now: Date;
+  readonly now: Temporal.Instant;
   /** A new run's id. */
   readonly newRunId: () => string;
 }
@@ -152,7 +154,7 @@ const startRun = (dryRun: boolean, runId: string) =>
 const stepRun = (
   runId: string,
   dryRun: boolean,
-  now: Date,
+  now: Temporal.Instant,
 ): Effect.Effect<DisplayNameSweepCall, DisplayNameSweepDbError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -206,7 +208,7 @@ const stepRun = (
       : changes.map(({ id, decision }) =>
           db
             .update(users)
-            .set({ displayName: decision.to, updatedAt: now })
+            .set({ displayName: decision.to, updatedAt: toDbDate(now) })
             .where(
               and(
                 eq(users.id, id),

@@ -3,6 +3,7 @@ import {
   type FeatureDefinitions,
   type SavedGroupsValues,
 } from "@growthbook/growthbook";
+import { Temporal } from "@shared/temporal";
 
 const REGISTRY = {
   "cire.account-linking": false,
@@ -140,7 +141,7 @@ export interface FeatureFlagsConfig {
   ttlSeconds?: number;
   /** Test seam; defaults to the instrumented fetch. */
   fetchImpl?: FetchLike;
-  /** Test seam for the cache clock; defaults to `Date.now`. */
+  /** Test seam for the cache clock, in epoch milliseconds; defaults to `Temporal.Now`. */
   now?: () => number;
 }
 
@@ -183,7 +184,7 @@ export function createFeatureFlags(config: FeatureFlagsConfig): FeatureFlags {
   const fetchImpl = config.fetchImpl ?? globalFetch;
   const kv = config.kv ?? null;
   const ctx = config.ctx ?? null;
-  const clock = config.now ?? Date.now;
+  const clock = config.now ?? (() => Temporal.Now.instant().epochMilliseconds);
   const url = `${apiHost}/api/features/${clientKey}`;
 
   let memo: CachedPayload | null = null;

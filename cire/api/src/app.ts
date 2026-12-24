@@ -1,4 +1,4 @@
-import type { DesignMeta } from "@cire/invite-designs";
+import type { FrameMeta } from "@cire/invite-frames";
 import { cors } from "@elysia/cors";
 import { arcKidMacSecret } from "@shared/crypto/arc-kid";
 import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
@@ -52,8 +52,8 @@ import {
   createInviteResolveRoutes,
 } from "./routes/invite";
 import { createInviteFaqRoutes } from "./routes/invite-faq";
+import { createOnboardingRoutes } from "./routes/onboarding";
 import { createOrganiserAccountRoutes } from "./routes/organiser-account";
-import { createOrganiserAccountLinkRoutes } from "./routes/organiser-account-link";
 import { createOrganiserChangeRoutes } from "./routes/organiser-changes";
 import { createOrganiserEnquiriesRoutes } from "./routes/organiser-enquiries";
 import { createOrganiserHandleSearchRoutes } from "./routes/organiser-handle-search";
@@ -76,6 +76,7 @@ import {
   createOrganiserExportRoutes,
   createOrganiserGiftExportRoutes,
   createOrganiserPreviewRoutes,
+  createOrganiserRegenerateCodeRoute,
   createOrganiserRemintRoutes,
   createOrganiserWeddingCreateRoute,
   createOrganiserWeddingsRoutes,
@@ -110,7 +111,6 @@ import { createRsvpDigestStopRoutes } from "./routes/rsvp-digest-stop";
 import { createRsvpQuestionRoutes } from "./routes/rsvp-questions";
 import { createRunSheetRoutes } from "./routes/run-sheet";
 import { createSeatingRoutes } from "./routes/seating";
-import { createStripePlatformWebhookRoutes } from "./routes/stripe-platform-webhook";
 import { createStripeWebhookRoutes } from "./routes/stripe-webhook";
 import { createTaskReadRoutes, createTaskWriteRoutes } from "./routes/tasks";
 import { createUnlockCodeRoutes } from "./routes/unlock-code";
@@ -147,8 +147,7 @@ import type { R2Bucket } from "./services/r2-imports";
 import { createWeddingSignals } from "./services/realtime";
 import type { StripeClient } from "./services/stripe";
 import type { StripeConnectOAuth } from "./services/stripe-connect-oauth";
-import { createUpgradeCatalogue, type UpgradePriceConfig } from "./services/upgrade-catalogue";
-import { createUpgradeService } from "./services/upgrades";
+import { createBillingUpgradeShop } from "./services/upgrade-shop";
 import type { ZapChatClient } from "./services/zap-bridge";
 
 const defaultClaimLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
@@ -162,12 +161,13 @@ const defaultExportLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_0
 const defaultGiftExportLimiter = createRateLimiter({ maxRequests: 3, windowMs: 60_000 });
 const defaultArchiveLimiter = createRateLimiter({ maxRequests: 10, windowMs: 86_400_000 });
 const defaultHostLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
-const defaultGuestLinkLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultOrganiserRsvpLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultOrganiserRsvpReadLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
+const defaultRsvpDigestLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultTaskWriteLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultRunSheetReadLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultSeatingPlanLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
+const defaultSeatingLayoutLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultRsvpQuestionLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultRsvpQuestionReadLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultWeddingLifecycleLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
@@ -191,6 +191,7 @@ const defaultPlusOneLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_
 const defaultRegistryStripeLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultStripeOAuthCallbackLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultUpgradeLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
+const defaultUpgradePollLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultUnlockCodeLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
 const defaultRegistryContributeLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultOidcStartLimiter = createRateLimiter({ maxRequests: 15, windowMs: 60_000 });
@@ -235,8 +236,15 @@ export interface AppOptions {
   claimSessionLimiter?: RateLimiterBackend;
   /** Override the account-link rate limiter (useful for testing). */
   accountLinkLimiter?: RateLimiterBackend;
-  /** Override the CSV + JSON RSVP export per-user rate limiter (useful for testing). */
+  /** Override the per-user export limiter (useful for testing): every CSV
+   *  download, `GET …/module-rows`, and a share of each gift download and
+   *  archive spend it. */
   exportLimiter?: RateLimiterBackend;
+  /** Override the dashboard's RSVP read (`GET …/rsvps`) per-user rate limiter
+   *  (useful for testing). The default, 60 a minute, is made per app, so each
+   *  app a test builds counts on its own; the Worker builds one app an
+   *  isolate. */
+  rsvpsReadLimiter?: RateLimiterBackend;
   /** Override the gift-log download's own per-user rate limiter (useful for testing). */
   giftExportLimiter?: RateLimiterBackend;
   /** Per-user limiter for the whole-wedding archive, before the shared export one. */
@@ -262,8 +270,8 @@ export interface AppOptions {
   realtimeFallbackLimiter?: RateLimiterBackend;
   /** Override the invite-builder write rate limiter (useful for testing). */
   inviteLimiter?: RateLimiterBackend;
-  /** Test seam: override the invite design catalog (e.g. to add a premium fixture). */
-  inviteDesigns?: readonly DesignMeta[];
+  /** Test seam: override the invite frame catalog (e.g. to add a premium fixture). */
+  inviteFrames?: readonly FrameMeta[];
   /** Override the host preview-code rate limiter (useful for testing). */
   previewLimiter?: RateLimiterBackend;
   /** Override the wedding-create rate limiter (useful for testing). */
@@ -272,8 +280,6 @@ export interface AppOptions {
   remintLimiter?: RateLimiterBackend;
   /** Override the co-host add/remove rate limiter (useful for testing). */
   hostLimiter?: RateLimiterBackend;
-  /** Override the host's removal-of-a-guest's-account-link rate limiter (useful for testing). */
-  guestLinkLimiter?: RateLimiterBackend;
   /** Override the wedding delete + restore rate limiter (useful for testing). */
   weddingLifecycleLimiter?: RateLimiterBackend;
   /** Override the removal-of-a-host's-data rate limiter (useful for testing). */
@@ -282,12 +288,16 @@ export interface AppOptions {
   organiserRsvpLimiter?: RateLimiterBackend;
   /** Override the limiter on reads of one reply to record (useful for testing). */
   organiserRsvpReadLimiter?: RateLimiterBackend;
+  /** Override the daily RSVP digest switch's rate limiter (useful for testing). */
+  rsvpDigestLimiter?: RateLimiterBackend | undefined;
   /** Override the checklist write rate limiter (useful for testing). */
   taskWriteLimiter?: RateLimiterBackend;
   /** Override the run-sheet read rate limiter (useful for testing). */
   runSheetReadLimiter?: RateLimiterBackend;
   /** Override the seating plan create + delete rate limiter (useful for testing). */
   seatingPlanLimiter?: RateLimiterBackend;
+  /** Override the seating layout, room-feature and table create + delete rate limiter (useful for testing). */
+  seatingLayoutLimiter?: RateLimiterBackend;
   /** Override the RSVP question write rate limiter (useful for testing). */
   rsvpQuestionLimiter?: RateLimiterBackend;
   /** Override the RSVP questions and answers read rate limiter (useful for testing). */
@@ -303,10 +313,12 @@ export interface AppOptions {
   /** R2 bucket binding for the organiser import flow. */
   r2?: R2Bucket;
   /**
-   * Where each erasure request and withdrawal cire accepts is recorded
-   * outside the database (`lib/deletion-records.ts`): the
-   * `cire-deletion-records` bucket on Workers, memory on the Bun entry and in
-   * tests. Absent, every such route answers 503.
+   * Where each erasure request and withdrawal cire accepts, and each guest's
+   * unsubscribe or unlink and host's stopped RSVP digest, is recorded outside
+   * the database (`lib/deletion-records.ts`): the `cire-deletion-records`
+   * bucket on Workers, memory on the Bun entry and in tests. Absent, every
+   * erasure route answers 503, and an unsubscribe, an unlink and a digest stop
+   * go ahead unrecorded.
    */
   deletionRecords?: DeletionRecordStore;
   /**
@@ -587,40 +599,26 @@ export interface AppOptions {
    */
   stripe?: StripeClient | null;
   stripeWebhookSecret?: string | null;
-  /**
-   * Signing secret for the PLATFORM webhook — upgrade purchases, where cire is
-   * the merchant. A DIFFERENT secret from `stripeWebhookSecret`, because they
-   * are different Stripe endpoints: that one is Connect-scoped and hears about
-   * gifts on a couple's account. Absent or blank ⇒ the platform route is not
-   * mounted, for the same reason as the other: nothing could be verified.
-   *
-   * Upgrades need BOTH this and `stripe`: the client opens the checkout and
-   * only this webhook grants the tier. With the client alone an owner would
-   * pay and the purchase would stay `pending` for good, so the upgrade routes
-   * exist only with both, and building the app logs a warning when the client
-   * and a Price id come without the secret.
-   */
-  stripePlatformWebhookSecret?: string | null;
-  /**
-   * True on a deployed tier, where the two webhooks are two Stripe dashboard
-   * endpoints and each signs with its own secret: one value in both
-   * variables means one endpoint verifies nothing, so the upgrade routes are
-   * not mounted and building the app logs an error. False locally, where one
-   * `stripe listen` signs for both and the same value is right.
-   */
-  requireDistinctStripeSecrets?: boolean;
   /** Country for a newly created connected account (`AU` unless overridden). */
   stripeAccountCountry?: string;
   /**
-   * Stripe Price ids for the self-serve tier upgrades. A tier with no Price
-   * here is not for sale in this deployment: it never appears in the catalogue
-   * and the checkout route 404s for it. cire-api holds no money amount: the
-   * price is read back from Stripe. The marketing site's published offer
-   * (`cire/landing/src/lib/plans.ts`) is checked against these by hand.
+   * `WEDDING_UPGRADES_ENABLED`: the upgrade catalogue lists the billing
+   * Worker's products and the start opens a page. Off, the catalogue lists
+   * nothing and the start 404s, while the poll and the queue keep settling.
    */
-  upgradePrices?: UpgradePriceConfig;
-  /** Override the upgrade purchase limiter (useful for testing). */
+  weddingUpgradesEnabled?: boolean;
+  /** Override the upgrade catalogue and start limiter (useful for testing). */
   upgradeLimiter?: RateLimiterBackend;
+  /** Override the upgrade return poll's own limiter (useful for testing). */
+  upgradePollLimiter?: RateLimiterBackend;
+  /**
+   * Runs a read in a fresh D1 session, so it sees every commit made before
+   * it, as the first read of a `first-primary` session does. The settle a
+   * person waits on reads through it, and so does the read after that settle.
+   * Called only while a request runs, never while the app is built. Absent
+   * where the database has no replicas.
+   */
+  settleFromPrimary?: <A>(read: () => Promise<A>) => Promise<A>;
   /** Override the unlock-code redemption limiter (useful for testing). */
   unlockCodeLimiter?: RateLimiterBackend;
   /** Override the Stripe onboarding limiter (useful for testing). */
@@ -656,8 +654,9 @@ export interface AppOptions {
   /**
    * The `BILLING` service binding to Cire's billing Worker
    * (`@cire/billing`). The app builds its billing client from it and
-   * the OSN issuer. KEY-OPTIONAL: omitted, the billing routes are not mounted,
-   * and the enquiry gate, when enforced, finds billing unavailable.
+   * the OSN issuer. KEY-OPTIONAL: omitted, the vendor billing and upgrade
+   * routes are not mounted, and the enquiry gate, when enforced, finds
+   * billing unavailable.
    */
   billingBinding?: BillingBinding;
   /** `VENDOR_BILLING_CHECKOUT_ENABLED`: mount the vendor billing routes (with a binding). */
@@ -693,6 +692,7 @@ export function organiserAuthOptions(
     audience: options.osnAudience ?? "osn-access",
     _testKey: options.osnTestKey,
     db,
+    secureCookies: Boolean(options.webOrigin?.startsWith("https://")),
   };
 }
 
@@ -714,22 +714,24 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     claimSessionLimiter = defaultClaimSessionLimiter,
     accountLinkLimiter = defaultAccountLinkLimiter,
     exportLimiter = defaultExportLimiter,
+    rsvpsReadLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 }),
     giftExportLimiter = defaultGiftExportLimiter,
     archiveLimiter = defaultArchiveLimiter,
     inviteLimiter = defaultInviteLimiter,
-    inviteDesigns,
+    inviteFrames,
     previewLimiter = defaultPreviewLimiter,
     weddingCreateLimiter = defaultWeddingCreateLimiter,
     remintLimiter = defaultRemintLimiter,
     hostLimiter = defaultHostLimiter,
-    guestLinkLimiter = defaultGuestLinkLimiter,
     weddingLifecycleLimiter = defaultWeddingLifecycleLimiter,
     accountRemovalLimiter = defaultAccountRemovalLimiter,
     organiserRsvpLimiter = defaultOrganiserRsvpLimiter,
     organiserRsvpReadLimiter = defaultOrganiserRsvpReadLimiter,
+    rsvpDigestLimiter = defaultRsvpDigestLimiter,
     taskWriteLimiter = defaultTaskWriteLimiter,
     runSheetReadLimiter = defaultRunSheetReadLimiter,
     seatingPlanLimiter = defaultSeatingPlanLimiter,
+    seatingLayoutLimiter = defaultSeatingLayoutLimiter,
     rsvpQuestionLimiter = defaultRsvpQuestionLimiter,
     rsvpQuestionReadLimiter = defaultRsvpQuestionReadLimiter,
     handleSearchLimiter = defaultHandleSearchLimiter,
@@ -789,15 +791,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     registryContributeLimiter = defaultRegistryContributeLimiter,
     stripe = null,
     stripeWebhookSecret = null,
-    stripePlatformWebhookSecret = null,
-    requireDistinctStripeSecrets = false,
     stripeAccountCountry,
     registryStripeLimiter = defaultRegistryStripeLimiter,
     stripeConnectOAuth = null,
     stripeOAuthCallbackLimiter = defaultStripeOAuthCallbackLimiter,
+    weddingUpgradesEnabled = false,
     upgradeLimiter = defaultUpgradeLimiter,
+    upgradePollLimiter = defaultUpgradePollLimiter,
+    settleFromPrimary,
     unlockCodeLimiter = defaultUnlockCodeLimiter,
-    upgradePrices = {},
     registryLinkPreviewOptions,
     realtimeHub,
     realtimeFallbackLimiter = defaultRealtimeFallbackLimiter,
@@ -805,9 +807,9 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   } = options;
   const corsOrigins = allowedOrigins ?? [webOrigin];
   const corsOriginSet = new Set(corsOrigins);
+  const secureCookies = webOrigin.startsWith("https://");
 
   const connectWebhookSecret = stripeWebhookSecret?.trim() || null;
-  const platformWebhookSecret = stripePlatformWebhookSecret?.trim() || null;
   const giftStripe = connectWebhookSecret ? stripe : null;
   const takesPayments = giftStripe !== null;
   const oauthDeps =
@@ -991,12 +993,14 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       createRsvpDigestStopRoutes(db, {
         key: digestStopSecret ? digestStopKeyOnce(digestStopSecret) : null,
         limiter: digestStopLimiter,
+        deletionRecords,
       }),
     )
     .use(
       createGuestCommsLinkRoutes(db, {
         keys: guestLinkKeysFor(guestLinkSecret),
         limiter: guestCommsLinkLimiter,
+        deletionRecords,
       }),
     )
     .use(createInviteResolveRoutes(db))
@@ -1005,7 +1009,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     .use(
       createAuthOidcRoutes(db, {
         oidc,
-        secureCookies: webOrigin.startsWith("https://"),
+        secureCookies,
         loginFallbackUrl: `${organiserOrigin.replace(/\/+$/, "")}/login/`,
         portalOrigins: [new URL(organiserOrigin).origin, new URL(vendorPortalOrigin).origin],
         startLimiter: oidcStartLimiter,
@@ -1034,14 +1038,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         limiter: claimSessionLimiter,
         accountLinking,
         deletionRecords,
+        secureCookies,
       }),
     )
-    .use(createRsvpRoutes(db, { limiter: rsvpLimiter, accountLinking }))
-    .use(createPlusOneRoutes(db, { limiter: plusOneLimiter, accountLinking }))
+    .use(createRsvpRoutes(db, { limiter: rsvpLimiter, accountLinking, secureCookies }))
+    .use(createPlusOneRoutes(db, { limiter: plusOneLimiter, accountLinking, secureCookies }))
     .use(createRegistryGuestImageRoutes(db, { assets, images, takesPayments }))
-    .use(createRegistryGuestListRoutes(db, { takesPayments }))
-    .use(createRegistryGuestMineRoutes(db))
-    .use(createRegistryGuestClaimRoutes(db, { limiter: registryGuestLimiter }))
+    .use(createRegistryGuestListRoutes(db, { takesPayments, secureCookies }))
+    .use(createRegistryGuestMineRoutes(db, secureCookies))
+    .use(createRegistryGuestClaimRoutes(db, { limiter: registryGuestLimiter, secureCookies }))
     .use(
       giftStripe
         ? createRegistryContributeRoutes(db, {
@@ -1052,7 +1057,16 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         : new Elysia(),
     )
     .use(createOrganiserWeddingsRoutes(db, osnAuthOptions))
-    .use(createOrganiserExportRoutes(db, osnAuthOptions, exportLimiter, options.effectDb))
+    .use(
+      createOrganiserExportRoutes(
+        db,
+        osnAuthOptions,
+        exportLimiter,
+        rsvpsReadLimiter,
+        options.effectDb,
+        resolveOsnProfileDisplays,
+      ),
+    )
     .use(
       createOrganiserGiftExportRoutes(
         db,
@@ -1067,13 +1081,22 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         archiveLimiter,
         exportLimiter,
         effectDb: options.effectDb,
+        resolveDisplays: resolveOsnProfileDisplays,
         assets,
         sheets: r2,
       }),
     )
     .use(createOrganiserWeddingCreateRoute(db, osnAuthOptions, weddingCreateLimiter))
     .use(createOrganiserPreviewRoutes(db, osnAuthOptions, previewLimiter))
-    .use(createOrganiserRemintRoutes(db, osnAuthOptions, remintLimiter))
+    .use(createOrganiserRemintRoutes(db, osnAuthOptions, remintLimiter, deletionRecords))
+    .use(
+      createOrganiserRegenerateCodeRoute(
+        db,
+        osnAuthOptions,
+        createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
+        deletionRecords,
+      ),
+    )
     .use(createOrganiserHostsReadRoutes(db, osnAuthOptions, resolveOsnProfileDisplays))
     .use(
       createOrganiserHostsWriteRoutes(
@@ -1105,12 +1128,20 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       ),
     )
     .use(createOrganiserRsvpChangeReadRoutes(db, osnAuthOptions))
-    .use(createOrganiserRsvpChangeWriteRoutes(db, osnAuthOptions))
+    .use(
+      createOrganiserRsvpChangeWriteRoutes(db, osnAuthOptions, rsvpDigestLimiter, deletionRecords),
+    )
     .use(createOrganiserPlusOneRoutes(db, osnAuthOptions))
-    .use(createOrganiserAccountLinkRoutes(db, osnAuthOptions, guestLinkLimiter))
     .use(createTaskReadRoutes(db, osnAuthOptions))
     .use(createTaskWriteRoutes(db, osnAuthOptions, taskWriteLimiter, weddingSignals))
-    .use(createRunSheetRoutes(db, osnAuthOptions, runSheetReadLimiter, runSheetDisplays))
+    .use(
+      createRunSheetRoutes(
+        db,
+        osnAuthOptions,
+        { read: runSheetReadLimiter, export: exportLimiter },
+        runSheetDisplays,
+      ),
+    )
     .use(createBudgetReadRoutes(db, osnAuthOptions))
     .use(createBudgetWriteRoutes(db, osnAuthOptions))
     .use(
@@ -1179,10 +1210,18 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         directoryService: vendorDirectoryService,
       }),
     )
-    .use(createInvitePublicRoutes(db, assets, images))
-    .use(createInviteOrganiserRoutes(db, assets, osnAuthOptions, inviteLimiter, inviteDesigns))
+    .use(createInvitePublicRoutes(db, assets, images, secureCookies))
+    .use(createInviteOrganiserRoutes(db, assets, osnAuthOptions, inviteLimiter, inviteFrames))
     .use(createInviteFaqRoutes(db, osnAuthOptions, inviteLimiter))
-    .use(createAccountLinkRoutes(db, accountLinkLimiter, accountLinking))
+    .use(
+      createAccountLinkRoutes(
+        db,
+        accountLinkLimiter,
+        accountLinking,
+        secureCookies,
+        deletionRecords,
+      ),
+    )
     .use(
       createAccountLinkPostRoute(
         db,
@@ -1225,7 +1264,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         limiter: enquiryLimiter,
       }),
     )
-    .use(createSeatingRoutes(db, osnAuthOptions, seatingPlanLimiter))
+    .use(createSeatingRoutes(db, osnAuthOptions, seatingPlanLimiter, seatingLayoutLimiter))
     .use(
       createRsvpQuestionRoutes(
         db,
@@ -1260,65 +1299,32 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         ownerNotices,
         signals: weddingSignals,
         organiserOrigin,
-        secureCookies: webOrigin.startsWith("https://"),
+        secureCookies,
         deletionRecords,
       }),
     )
     .use(createUnlockCodeRoutes(db, osnAuthOptions, unlockCodeLimiter))
+    .use(createOnboardingRoutes(db, osnAuthOptions))
     .use(createRealtimeFallbackRoutes({ limiter: realtimeFallbackLimiter }));
   const rootApp: AnyElysia = app;
   const withStripeWebhook: AnyElysia = connectWebhookSecret
     ? rootApp.use(createStripeWebhookRoutes(db, { webhookSecret: connectWebhookSecret }))
     : rootApp;
-  const sharesConnectSecret =
-    requireDistinctStripeSecrets &&
-    platformWebhookSecret !== null &&
-    platformWebhookSecret === connectWebhookSecret;
-  if (stripe && sharesConnectSecret) {
-    runCireSync(
-      Effect.logError(
-        "upgrades disabled: STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET",
-        {
-          detail:
-            "each Stripe endpoint signs with its own secret; set the platform endpoint's and redeploy the Worker",
-        },
-      ),
-    );
-  } else if (
-    stripe &&
-    !platformWebhookSecret &&
-    Object.values(upgradePrices).some((priceId) => Boolean(priceId?.trim()))
-  ) {
-    runCireSync(
-      Effect.logWarning(
-        "upgrades disabled: STRIPE_SECRET_KEY is set without STRIPE_PLATFORM_WEBHOOK_SECRET",
-        {
-          detail:
-            "no plan tier is offered until the platform webhook secret is set and the Worker redeployed",
-        },
-      ),
-    );
-  }
-  if (!stripe || !platformWebhookSecret || sharesConnectSecret) return withStripeWebhook;
-  const upgradeCatalogue = createUpgradeCatalogue({ stripe, prices: upgradePrices });
-  const upgrades = createUpgradeService({
-    stripe,
-    catalogue: upgradeCatalogue,
-    notifyRefund: ownerNotices?.refundIssued,
-  });
-  return withStripeWebhook
-    .use(
-      createUpgradeRoutes(db, osnAuthOptions, {
-        catalogue: upgradeCatalogue,
-        upgrades,
-        limiter: upgradeLimiter,
-        organiserOrigin,
-      }),
-    )
-    .use(
-      createStripePlatformWebhookRoutes(db, {
-        webhookSecret: platformWebhookSecret,
-        upgrades,
-      }),
-    );
+  const upgradeShop = billingBinding
+    ? createBillingUpgradeShop(billingBinding, {
+        notifyRefund: ownerNotices?.refundIssued,
+        fromPrimary: settleFromPrimary,
+      })
+    : null;
+  return withStripeWebhook.use(
+    upgradeShop
+      ? createUpgradeRoutes(db, osnAuthOptions, {
+          shop: upgradeShop,
+          limiter: upgradeLimiter,
+          pollLimiter: upgradePollLimiter,
+          organiserOrigin,
+          selling: weddingUpgradesEnabled,
+        })
+      : new Elysia(),
+  );
 }

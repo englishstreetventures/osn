@@ -5,7 +5,7 @@ description: Use when driving one or more tasks end to end from the local bare r
 
 Orchestrate `$ARGUMENTS` end to end. If it is empty, or asks what to work on next, run the `next-batch` skill first: it reads the project board and returns the task list.
 
-You are the orchestrator: you order the work and drive the loop, and you **do not plan or write the implementation of any task** — a subagent does that through `new-feat`. Your context is the scarce one; theirs is disposable.
+You are the orchestrator: you order the work and drive the loop, and you **do not plan or write the implementation of any task** — a subagent does that through `new-feat`. The spec, phase plans and outlines of Step 00 are the one planning you do. Your context is the scarce one; theirs is disposable.
 
 ## What this run must produce
 
@@ -30,8 +30,8 @@ session records look like afterwards. A bare repo has no checked-out branch, so
 Claude Code stamps every record of a session started there with
 `gitBranch: "HEAD"` — an anonymous bucket that no card and no report can name.
 From `main/` the same records read `main`, which is a label you can measure and
-subtract. 64% of this repository's recorded token spend currently sits in that
-anonymous `HEAD` pool, and moving the orchestrator is most of the fix.
+subtract. An orchestrator started at the root puts its own spend, and that of
+every subagent dispatched without a `TASK-BRANCH:` line, in that anonymous pool.
 
 Anywhere else — the remote environment, a container, or inside a *task*
 worktree — **stop** and say: "orchestrate needs the local bare repo so it can
@@ -68,7 +68,10 @@ this run; the deliverable is merged pull requests.
 
 Write `ORCHESTRATE.md` in the `main` worktree — outside every *task* worktree, so
 no `.gitignore` governs it and no worktree can stage it, which is the point: one
-file for a run that spans several branches. Rewrite it at every step
+file for a run that spans several branches. Other runs keep their blocks in it
+too, so change only your own, with Edit, and never write the whole file again
+(`references/close-out.md` §3 holds the one exception).
+Bring your blocks up to date at every step
 boundary — a task dispatched, a gate run, a commit made, a PR opened. A long run
 gets compacted, and what survives a compaction is what was written down, not what
 you were holding in context. Read it first after any compaction, before touching a
@@ -76,6 +79,7 @@ worktree. One block per task:
 
 ```markdown
 ## task 3 — vendor enquiry weddingName
+project:     vendor-enquiries (the <feature> in its HANDOFF file), or none
 issue:       englishstreetventures/osn#812
 claimed:     osn#812 item 264995573 from <Status name> <option id> held "<Held by value>"
 agent:       implementer — new field on a route response plus its test; rating unconfirmed, chosen from the text
@@ -89,6 +93,7 @@ branch:      feat/vendor-enquiry-name (base origin/main)
 pr:          not opened
 running:     a3f9 implementer (hand-off; ends when it reports) · b71c wait-pr.sh 845 (terminal state or 30 min)
 gates:       check ok · lint ok · test:run NOT RUN · fmt:check NOT RUN
+compactions: 0
 findings:    plan 1 · brief 0 · worker 2
 next:        stress-plan finding #2 still open — the DoD names a command that runs nothing
 ```
@@ -120,9 +125,9 @@ Classify the input before ordering anything.
 
 **The design phase is interactive; the build loop is not.** Do it with the user, synchronously, before any subagent exists:
 
-1. `superpowers:brainstorming` turns the idea into an approved spec at `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`. It has a hard gate — no worktree, no plan, no implementation until the user approves — and a feature spanning independent subsystems comes out as sub-project specs, which become your phases.
-2. `superpowers:writing-plans` turns each approved spec into a task-by-task plan at `docs/superpowers/plans/YYYY-MM-DD-<name>.md`, one per phase. Note each plan's **Global Constraints**; they go into every dispatch.
-3. Run the `stress-plan` skill on each phase's plan before dispatching that phase, in that phase's own session (§One phase per session). A wrong assumption in a plan is copied faithfully by a good implementer and comes back as a clean diff doing the wrong thing; no downstream review catches it, because every downstream review checks the work against the plan rather than the plan against the repo. Every finding is closed before Step 2 cuts the worktree: fixed in the plan, rejected in writing only when you can name the fact it got wrong, or escalated to the user when its facts stand and the choice is theirs. An escalated finding waits for the answer.
+1. Turn the idea into an approved spec at `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`, as `references/design-phase.md` §The spec says. It is a hard gate — no worktree, no plan, no implementation until the user approves — and a feature spanning independent subsystems comes out as one spec each, which become your phases.
+2. Write phase 1's task-by-task plan at `docs/superpowers/plans/YYYY-MM-DD-<name>.md`, as `references/design-phase.md` §The plan says. For each later phase, write only an outline, at the path its plan will take: its title, then a `Status: outline` line, which is how a later session knows it is one, then the phase's scope, the files it touches, its **Global Constraints** and its place in the order. A full plan written this early has drifted from `main` by the time its phase starts. Note each plan's Global Constraints, an outline's too; they go into every dispatch. The user approves the plan and the outlines. They and the spec become the first commit of phase 1's branch when Step 2 cuts it (`references/design-phase.md` §Committing the spec and the plans).
+3. Each phase's session readies its own plan before dispatching that phase (§One phase per session). When the plan is an outline, it first writes the full plan over it (`references/design-phase.md` §The plan), at the same path and without the `Status: outline` line, against `main` as the phases before it left it. The full plan keeps the outline's scope and Global Constraints, which the owner approved; within them it needs no fresh approval, and Step 3 sets how it runs. A change to that scope or those constraints is the owner's choice, put to them as an escalated `stress-plan` finding is. Then it runs the `stress-plan` skill on the plan, and only then Step 1. A wrong assumption in a plan is copied faithfully by a good implementer and comes back as a clean diff doing the wrong thing; no downstream review catches it, because every downstream review checks the work against the plan rather than the plan against the repo. Every finding is closed before Step 2 cuts the worktree: fixed in the plan, rejected in writing only when you can name the fact it got wrong, or escalated to the user when its facts stand and the choice is theirs. An escalated finding waits for the answer.
 4. The ordered phases are the tasks Step 0 orders — one phase, one branch, one PR, one session. Inside a phase, the plan's tasks are the subagent's work, not yours.
 
 Point every dispatch and every reviewer at the phase's **plan file path** and its Global Constraints. The plan is the single source of requirements; do not paste task detail into a dispatch.
@@ -133,11 +138,11 @@ For a feature with more phases than prose can hold, a `.canvas` beside the plan 
 
 A session finishes **at most one phase**, then hands off and stops. A long session pays again for every token it has read on each turn it takes, so a three-phase run in one session costs far more than three one-phase sessions. This holds whether the owner is watching or away, and a subagent this session dispatches counts as this session: no dispatch here starts the next phase.
 
-**The design phase is a phase.** The session that runs Step 00 ends once the spec and every phase's plan are approved. It does not run `stress-plan` on the plans; each phase's session does that for its own plan, against `main` as the phases before it left it.
+**The design phase is a phase.** The session that runs Step 00 ends once the spec, phase 1's plan and the later phases' outlines are approved. It does not run `stress-plan`; each phase's session does that for its own plan, after writing it in full from its outline when it is one, against `main` as the phases before it left it.
 
 **A phase ends** when its pull request has reached one of these:
 
-- merged, and its worktree removed (Step 5);
+- merged, and its worktree removed or left to the merge desk (Step 5);
 - parked as a draft that waits on the owner (Step 5);
 - queued, or waiting on a pull request ahead of it, with nothing left for this session to do but wait. The handoff then names that wait, and the merge watch and teardown, as the next session's first step.
 
@@ -151,24 +156,24 @@ A phase stopped short — a usage limit near, an owner question with no answer �
    ```markdown
    # HANDOFF — <feature>
 
-   Spec: docs/superpowers/specs/<file>.md
+   Spec: docs/superpowers/specs/<file>.md (on <branch>, or untracked in main/ until phase 1's worktree is cut)
    Run log: ORCHESTRATE.md (look things up there; do not read it whole)
 
    ## Phases
    1. <name> — plan <path> — PR #<n>, merged <sha>
-   2. <name> — plan <path> — next
-   3. <name> — plan <path> — not started
+   2. <name> — outline <path> — next
+   3. <name> — outline <path> — not started
 
    ## Done this session
    Phase 1: PR #<n> (<one line>), its state, anything it left for the owner.
 
    ## Next phase
    Phase 2: <name>
-   Plan: <path>; Global Constraints: <copied from the plan>
-   Issue: #<n> (claimed: <the claimed: line>)
+   Plan: <path> (an outline, or the full plan); Global Constraints: <copied from it>
+   Issue: #<n> (claimed: <the claimed: line>), one line for each card this work holds
    Base: origin/main (or the parent branch, for a stacked phase)
-   First steps: <wait or teardown left from the last phase, if any>; then stress-plan
-   on the plan, then Step 1 of orchestrate for it.
+   First steps: your session's ref onto each claimed card (next-batch §Claim, Carrying on); <wait or teardown left from the last phase, if any>; then, for an
+   outline, the full plan written over it (orchestrate Step 00 item 3); then stress-plan on the plan, then Step 1 of orchestrate for it.
 
    ## Owner decisions in force
    - <each standing rule or answer the owner gave in this run, in their words>
@@ -177,11 +182,19 @@ A phase stopped short — a usage limit near, an owner question with no answer �
    - <each draft, decision or action still open>
    ```
 
-   Rewrite the file each phase; it states where the work stands now. The last phase's session deletes it once its closing summary is sent.
+   Rewrite the file each phase; it states where the work stands now. After the last phase, §Close out a project says what to do in place of steps 2 and 3.
 3. Start the next session: `bash scripts/next-session.sh /Users/ac/.work/osn.git/main/HANDOFF-<feature>.md <name>`. The session always starts the next one itself; it never asks the owner first. `<name>` is the session's display name, and the owner picks sessions by it: kebab-case, at most 48 characters, the feature and what the next phase does — `musubi-design-totp-org-errors`, `cire-rsvp-phase3-questions-api`. Never a name that fits any phase (`next-batch`, `next-phase`, `continue`, `handoff`); the script refuses those. It starts a background session in the `main` worktree with `claude --bg`, pointed at the file, and prints `started <id>`; the owner opens it with `claude attach <id>`. It never opens a Rex session, even when Rex is running, and no session starts the next one any other way. Exit 2 means it could not start one: it prints a fish command instead, which goes to the owner word for word.
 4. Send the closing summary, naming the new session's id (and `claude attach <id>` for a background one) or the command the owner must run, and stop. Start no further work in this session, even when the owner is present: the new session is where they carry on.
 
 A ready task list with no phases is not split this way. One `orchestrate` run of independent tasks still keeps Step 0's limit of four stacked pull requests.
+
+## Close out a project
+
+The session that finishes a project's last phase closes out its `HANDOFF-*.md` and `ORCHESTRATE-*.md` files, and its blocks in `ORCHESTRATE.md`, as `references/close-out.md` says: unfinished work becomes an issue, the little that belongs in the wiki goes there, and the files move to a dated archive folder. A project is finished when every phase's pull request has merged or been dropped, so what the last phase's session does depends on where its own stands:
+
+- **Merged or dropped:** close out now. Write no handoff and start no session.
+- **Queued:** wait for the merge in this session (Step 5), then close out.
+- **Parked as a draft that waits on the owner:** rewrite the handoff so that `## Next phase` reads "once #<n> has merged or been dropped, close out (`orchestrate` §Close out a project)", start no session, and stop. The merge desk wakes this session after the merge (Step 5), and it closes out then. Give the owner `bash scripts/next-session.sh <that file> <feature>-close-out` as well, for a draft they drop or a day the desk is not running.
 
 ## Step 0 — Order the work
 
@@ -195,14 +208,7 @@ Parse the input into discrete tasks and plan **structure only**:
 - **A task with no clear acceptance criteria is not dispatched.** Ask the user to clarify before a subagent guesses at scope; if it needs product direction, that is Step 00.
 - **A list from `next-batch` arrives triaged**, ordered, and grouped by the files each task touches. Keep its order and its limit on agents running at once.
 
-**A frontend stack.** A component in `@shared/ui`, `@cire/ui` or `@osn/auth-ui` that only the feature uses is part of the feature task. A change to one another feature or app already uses, or a new one two or more features will use, is a task of its own: one per such component, then the feature task last, stacked in that order. `wiki/conventions/stacked-prs.md` §Frontend: when a component gets its own pull request is the rule; what changes in this loop when a stack results:
-
-- **Step 00 always runs**, since choosing the components is design. Its plan names each component, new or changed, and which get their own pull request; at most three do, or the issue splits.
-- **Step 1**: a component task's contract is its plan task. Only the feature task quotes the issue's Done when.
-- **Step 2**: claim the issue once, at the first cut. Name branches `<prefix>/<slug>-<component>` and the feature `<prefix>/<slug>`. Cut each from the branch below once that has commits, set `gh-merge-base`, and write `base: <git merge-base parent child>` into the task's block. Rewrite that line after every rebase.
-- **Step 4**: every pull request in the stack opens as a draft. A component's `**Do not merge until**` line names the feature pull request being marked ready by the owner. Link the stack with `gh stack link` as each one opens. Move the card to In Review when the feature pull request opens, not before.
-- **Step 5**: when parking the stack, record every pull request's head commit in its block. The owner approves the whole stack by marking the feature pull request ready, and that approval covers those heads only. Before releasing anything, check every head against its record. If any moved, run `gh pr ready --undo <feature>`, record the new heads and park again. Then run `bash scripts/queue-sim.sh --stack <n>`, edit each component's line out, mark each component ready, and merge the stack whole with `gh stack merge <stack> --squash --yes` (`stacked-prs.md` §A whole stack). Never `gh pr merge --auto` on one of its pull requests: GitHub refuses it for any pull request in a registered stack. When a round stops on a conflict, dispatch an `implementer` to merge `main` into that child once, as that section says: if it resolved a conflict by hand, run `gh pr ready --undo <feature>` and park again. A review fix after the feature was marked ready also gets `gh pr ready --undo <feature>`.
-- **A review fix** to a component goes to that component's worktree. An `implementer` carries it up one branch at a time (`stacked-prs.md` §Carrying a change up), only at hand-off, and never into a branch whose subagent is still working. Nothing else in a stack is rebased: a `DIRTY` or `BEHIND` draft is left as it is, and a restack waits for the owner's green light (`stacked-prs.md` §Rebasing a stack).
+**A frontend stack.** A component in `@shared/ui`, `@cire/ui` or `@osn/auth-ui` that only the feature uses ships in the feature task. A change to one another feature or app already uses, or a new one two or more features will use, gets its own PR stacked below the feature (`wiki/conventions/stacked-prs.md` §Frontend: when a component gets its own pull request). Read `references/frontend-stack.md` before cutting any branch for the Step 00–5 rules (draft opening, head-SHA locking, `gh stack merge`, and carry-up rules).
 
 State the ordered list and which tasks get their own branch in one short message, then start. Do not describe how any task will be built.
 
@@ -280,7 +286,7 @@ Dispatch **one** subagent that owns the task. Give it the task, the Step 1 point
 
 **Which one: apply the `pick-agent` skill to every hand-off and every re-dispatch of it**, and write its answer on the task's `agent:` line before sending. Load it once per run, and again after a compaction; its text does not change between dispatches. Its §The rubric table and its complexity table decide — `implementer` for anything that designs something, `designer` or `design-mechanic` for work that changes how a screen looks, `mechanic` for work whose answer is fixed before it starts — and it says why a `complexity:unconfirmed` rating counts for nothing. Three cases decide most hand-offs:
 
-- A skill-text, docs or test-only task whose issue already states the change — the wording, the test — goes to `mechanic`, once Step 1's third check has passed: a `mechanic` applies the issue's words exactly, so they must be the owner's.
+- A `complexity: 1–2` non-visual task (by default, unless unknown cause, auth/security, or major bump), or a `complexity: 3` single-package task following an existing repository pattern (including skill-text, docs or test edits whose issue states the change once Step 1's third check has passed), goes to `mechanic` (Sonnet, `high`).
 - Reviewing and fixing an open pull request is whole-task work and goes to `implementer`, or to `designer` when the pull request changes how a screen looks. A review that fixes nothing goes to `reviewer`, a plan attack to `attacker`; neither ever goes to `implementer` or `general-purpose`.
 - Anything the rubric does not settle goes to `implementer`: defaulting up is recoverable, and defaulting down produces a subagent that does a worse job and reports success. Unsure means the rubric did not settle it, not that it was not run.
 
@@ -293,9 +299,8 @@ gets followed to the letter. Every dispatch carries:
   hand-off, Step 4's fix subagents, Step 5's shepherd, and every re-dispatch.
   A subagent's `gitBranch` is the *orchestrator session's*, captured once at
   session start and inherited, so without this line its spend is attributed to
-  `main` and lands on no card. It is 85.8% of subagent spend today. The
-  collector reads the marker back out of this prompt
-  (`tools/pr-metrics/index.ts`, `resolveDispatchBranch`); a subagent that
+  `main` and lands on no card. The collector reads the marker back out of this
+  prompt (`tools/pr-metrics/index.ts`, `resolveDispatchBranch`); a subagent that
   dispatches further work does not need to repeat it, because a child with no
   marker inherits its parent's. A Workflow script that starts agents puts the
   same line first in the task text it hands each one; the collector reads it
@@ -354,30 +359,11 @@ Then the instructions themselves, for an `implementer` or `designer` hand-off:
 
 Do not re-implement or second-guess its design. Its final message is a report to you, not to the user.
 
-**A `mechanic` hand-off does not run `new-feat`.** The definition applies a change
-whose answer the brief already holds, so the brief carries that answer: the
-issue's Fix and Done when, verbatim, the files the issue names and the command
-that proves the change. You are not designing it — the issue states it, which is
-what made the task mechanical. Its instructions: apply the change exactly,
-commit on the branch, do not push, and return `NEEDS INPUT` the moment the
-change needs a decision nobody has made. A `NEEDS INPUT` from a `mechanic` is
-answered by re-dispatching the task to an `implementer` with the question in
-its brief, and the `agent:` line changes to say so.
+**A `mechanic` hand-off does not run `new-feat`.** For fixed-answer tasks (renames, patch/minor sweeps, changesets, issues that already specify the exact files and diff), carry the issue's Fix and Done when verbatim. For a pattern-following `complexity: 3` single-package task, point `mechanic` at the reference implementation and let it write its short plan to `NEW-FEAT.md` before coding. Either way: commit on the branch, do not push, and return `NEEDS INPUT` the moment the change needs novel architecture, an ambiguous root-cause investigation, or auth/security design — re-dispatch that to `implementer` and update `agent:`.
 
-For a **large phase** — a plan with many independent tasks — tell the subagent to run `superpowers:subagent-driven-development` against the plan file instead of `new-feat`: a fresh implementer per task, a review per task, a review of the whole branch, all inside the one branch. Still one PR; `prep-pr` runs once at the end. That plugin's templates dispatch `general-purpose` with a `model`; tell the subagent to route them as `pick-agent` §Never `general-purpose` says — cheapest-tier implementer prompts to `mechanic`, the rest to `implementer`, the final whole-branch review to `reviewer`, per-task reviews left as the plugin dispatches them.
+For a **large phase** — a plan with many independent tasks — tell the `implementer` to follow `.claude/skills/orchestrate/references/task-by-task.md` against the plan file instead of `new-feat`: a fresh builder per task, a review per task, a review of the whole branch, all inside the one branch. Still one PR; `prep-pr` runs once at the end.
 
-**A builder that a Workflow script starts has no `Agent` tool.** It cannot dispatch `stress-plan`'s `attacker` or `prep-pr`'s `reviewer` agents, so its plan attack and its reviews would be its own. When a script runs the task, the script runs those passes as stages of their own, each an agent with its definition set, and splits the builder around them. Each builder stage picks up from the worktree's `NEW-FEAT.md`. The stages keep `prep-pr`'s order:
-
-1. The builder runs `new-feat` up to its Step 3 and returns once `NEW-FEAT.md` holds the plan.
-2. An `attacker` stage attacks `NEW-FEAT.md` with `stress-plan` Step 2's prompt.
-3. The builder writes that report to `PLAN-REVIEW.md`, closes each finding as `stress-plan` Step 3 says, builds, and runs `prep-pr` Steps 0 to 5 without dispatching Step 4's review. It returns the verdict `scripts/review-scope.ts` printed and, for stage 4's brief, the head commit and the diff base as commits (`git rev-parse HEAD`, `git rev-parse "$DIFF_BASE"`). On `trivial` it runs the gates inline, as `prep-pr` Step 4 says, and the task goes to stage 6.
-4. A `reviewer` stage runs `review-tests` as `prep-pr` Step 4 dispatches it: on the full tier, unless the verdict is `trivial-tests`, in a worktree of its own (`opts.isolation: 'worktree'`) with the brief that step gives it; otherwise alone in the task's worktree.
-5. `reviewer` stages run the Step 6 reviews the verdict calls for, at the same time as stage 4 and not alone in the task's worktree, each with the effort `prep-pr` Step 6 gives it. `trivial-tests` calls for none.
-6. When stage 4 ran in a worktree of its own, the builder first copies its report and removes that worktree and its branch, with the checks `prep-pr` Step 4 gives, from the path and branch that stage's result names, which the script passes on. It then writes the tests the test review reports missing, runs the design review's `unmeasured` checks and fixes every finding, as `prep-pr` Steps 4 and 6 say, and runs `prep-pr` from Step 7, pushing and opening the pull request itself.
-
-On the light tier there is no stage 2, stage 4 is the one combined review, and stage 5 does not run.
-
-Each builder brief names the passes that run outside it, so it neither skips them nor runs them on itself; `prep-pr` takes the task's word that its reviews have run. The split stands in for this step's no-push rule and for Step 4's `prep-pr` run, for that task only.
+**A builder that a Workflow script starts has no `Agent` tool.** Split the task into Workflow stages (builder → `attacker` → builder → `reviewer` stages → final builder) as detailed in `references/workflow-stages.md`.
 
 ### Step 4 — `prep-pr`, with findings fixed
 
@@ -402,8 +388,10 @@ Three rules for anything you dispatch into a worktree:
   what the app emits.
 - **One E2E run on the machine at a time.** The suite's ports are fixed for the
   whole machine (`PORTS` in `tools/e2e/src/config.ts`), so two worktrees
-  cannot run it at once. Before a gate or a brief runs `bun run test:e2e`,
-  check `lsof -nP -iTCP:4000 -sTCP:LISTEN`; while another run holds the port,
+  cannot run it at once. The heavy test queue makes runs take turns
+  (`wiki/conventions/agent-tooling.md` §The heavy test queue), but a dev
+  server, or a worktree older than the queue, can still hold the ports. Before
+  a gate or a brief runs `bun run test:e2e`, check `lsof -nP -iTCP:4000 -sTCP:LISTEN`; while another run holds the port,
   wait, and never stop it (`wiki/conventions/testing-patterns.md` §What one
   run does).
 - **One code-writing agent per worktree**, and never a review alongside your own
@@ -415,7 +403,7 @@ Three rules for anything you dispatch into a worktree:
 
 **A task split into Workflow stages (Step 3) has been through `prep-pr` already,** and its last builder stage opened the pull request. Run the checks above on it, then move its card as the end of this step says; the rest of this step is for every other task.
 
-Run the `prep-pr` skill on the branch. Its own steps validate the changeset, build and test, and review: on the full tier, `review-tests` in a worktree of its own and the performance and security reviews, all started together, with the state review beside them when the diff writes state and the design review when it changes how a screen looks; on the light tier, one combined pass. `prep-pr` Steps 4 and 6 write the missing tests and fix every finding in the task's scope themselves; read the finding tally in its report rather than dispatching fixes again. A small fix outside the task's scope becomes a new task in this run's list: cut its worktree with Step 2 and dispatch it with Step 3 — one per task, batching every such fix the task found, one commit each — and it merges with the rest. **Critical and High are not deferrable at all**: fix them here, or open the follow-up pull request immediately and link it before either merges — see `wiki/conventions/review-findings.md`. An issue is left open only for work out of the feature's scope, something unrelated found mid-task, or a larger piece of work. When a task leaves more than two open that no pull request will close, check each against those three yourself from the tally, and send the subagent back once, naming the issue that fits none; one that fits stays open. Review depth follows the issue's complexity, as `prep-pr` Step 4's tiers set it. A restack or a merge of `main` changes nothing a review read, so no review runs again after one; a later commit that changes code gets a delta review of that commit alone, through the lens its area calls for. Then the PR body with the `write-pr` skill, the session-metrics card, the push, and the PR. `prep-pr` Step 9 runs `retro` before its push, so the card goes out with the work and CI runs once. Under this skill the metrics card matters more than anywhere else: an orchestrated task's spend sits in subagent transcripts, and the card is the only place it is ever added up. Skip it and the task's own cost is unrecoverable once Step 5 tears the worktree down. Once it is open, move the issue's card to In Review (`next-batch` §Claim, step 4); in a frontend stack, only once the feature pull request is open.
+Run the `prep-pr` skill on the branch. Its own steps validate the changeset, build and test, and review: on the full tier, `review-tests` in a worktree of its own and the performance and security reviews, all started together, with the state review beside them when the diff writes state and the design review when it changes how a screen looks; on the light tier, one combined pass. `prep-pr` Steps 4 and 6 write the missing tests and fix every finding in the task's scope themselves; read the finding tally in its report rather than dispatching fixes again. A small fix outside the task's scope becomes a new task in this run's list: cut its worktree with Step 2 and dispatch it with Step 3 — one per task, batching every such fix the task found, one commit each — and it merges with the rest. **Critical and High are not deferrable at all**: fix them here, or open the follow-up pull request immediately and link it before either merges — see `wiki/conventions/review-findings.md`. An issue is left open only for work out of the feature's scope, something unrelated found mid-task, or a larger piece of work. When a task leaves more than two open that no pull request will close, check each against those three yourself from the tally, and send the subagent back once, naming the issue that fits none; one that fits stays open. Review depth follows the issue's complexity, as `prep-pr` Step 4's tiers set it. A restack or a merge of `main` changes nothing a review read, so no review runs again after one; a later commit that changes code gets at most **one** delta review of that commit alone. **Churn circuit-breaker:** track `compactions:` in `ORCHESTRATE.md` (incrementing after each compaction resume); if a task hits `3` compactions or new defects still emerge after its one delta review, stop grinding, write `HANDOFF-<feature>.md` and hand off to a fresh session via `scripts/next-session.sh` (from `main/` only; never open a public draft on an unfixed `critical`/`high` finding). Then the PR body with the `write-pr` skill, the session-metrics card, the push, and the PR. `prep-pr` Step 9 runs `retro` before its push, so the card goes out with the work and CI runs once. Under this skill the metrics card matters more than anywhere else: an orchestrated task's spend sits in subagent transcripts, and the card is the only place it is ever added up. Skip it and the task's own cost is unrecoverable once Step 5 tears the worktree down. Once it is open, move the issue's card to In Review (`next-batch` §Claim, step 4); in a frontend stack, only once the feature pull request is open.
 
 ### Step 5 — Watch, merge, tear down
 
@@ -469,14 +457,17 @@ precisely because it is not the thing making that call. Then you act on what the
 line and the shepherd report:
 
 - **Before any `gh pr ready` or merge, read the body**: `gh api repos/englishstreetventures/osn/pulls/<n> --jq .body | grep -iE '^[[:space:]>*-]*\*\*do not merge until'`, which matches the bold lead-in at the start of a line, in a list or a quote too, and not prose that only mentions it. While a line it prints stands, the pull request is not marked ready and not queued. On a draft every such line waits on the owner: the draft is parked, below. On a pull request the owner has marked ready, the line has been answered, and the session that merges it removes it. On any other ready pull request, a line that waits on the owner holds until their own words answer it (`wiki/conventions/review-findings.md` §What counts as the owner's answer). A line whose condition this run can see end — a pull request ahead of it in this run's merge queue (`bash scripts/wait-pr.sh --until-merged <m> 60` in the background), or a release workflow run already in progress, until `status: completed` — you wait for, then edit out of the body (`write-pr` Step 6) and go on. Park anything else as a waiting draft is parked, its `next:` naming the condition.
-- A draft that waits on the owner, all checks green → park it. Write `next:` in `ORCHESTRATE.md` naming what it waits on, leave its card In Review, remove the worktree this run created once the branch is pushed and `git -C <dir> status --porcelain` prints nothing, and name the draft in the closing summary. Once the owner has answered (`wiki/conventions/review-findings.md` §What counts as the owner's answer), a later run applies the answer through an `implementer` in a worktree of its own, cut from the branch (`git worktree add <dir> <branch>`), which keeps the pull request a draft, rewords its line to say the answer is applied, and tells the owner it is theirs to mark ready. Once they have, it merges as below.
+- A draft that waits on the owner, all checks green → park it. Write `next:` in `ORCHESTRATE.md` naming what it waits on, leave its card In Review, remove the worktree this run created once the branch is pushed and `git -C <dir> status --porcelain` prints nothing, and name the draft in the closing summary. Once the owner has answered (`wiki/conventions/review-findings.md` §What counts as the owner's answer), a later run, having first sent the question in `next-batch` §Message the holder when the draft's card carries another session's ref, applies the answer through an `implementer` in a worktree of its own, cut from the branch (`git worktree add <dir> <branch>`), which keeps the pull request a draft, rewords its line to say the answer is applied, and tells the owner it is theirs to mark ready. Once they have, it merges as below.
 - All checks green, `mergeStateStatus: CLEAN` and no line from the body check still holding → **you** hand it to the merge queue, without asking anyone, with `gh pr merge <n> --squash --auto` (in a remote session, which has no GraphQL, the GitHub MCP `enable_pr_auto_merge` tool with the squash method). With the `main` ruleset's merge queue on, that queues it, and the queue re-runs CI on the pull request together with the ones ahead of it; without the queue, `--auto` merges once the required checks pass. A pull request in a registered stack is never queued with `--auto`: GitHub refuses it (`GraphQL: Auto-merge is not supported for stacked pull requests.`). A linked stack whose pull requests all meet these three conditions is queued whole instead, with `gh stack merge <stack> --squash --yes` as `wiki/conventions/stacked-prs.md` §A whole stack says, once `bash scripts/queue-sim.sh --stack <n>` prints no `CONFLICT`: each pull request's mergeable badge compares it with its parent branch, not with `main`, so it proves nothing about the queue. A `CONFLICT` takes the `DIRTY` rule below. A frontend stack is queued only once the owner has marked its feature pull request ready (Step 0 §A frontend stack). Then wait for the merge itself, in the background: `bash scripts/wait-pr.sh --until-merged <n> 60`. For a whole stack, `<n>` is the highest pull request one round can land, `max_entries_to_build` up from the bottom; then queue the next round as that page says. Exit 0 is `MERGED`; exit 1 with "left the merge queue" means the group failed. Read that group's failing check as for any red check: a migration that clashes with one that merged first is regenerated on the new `main` (`wiki/conventions/commands.md` §Migrations), then pushed and queued again.
-- `DIRTY` or `BEHIND` → change nothing on your own (`AGENTS.md` §How work runs). `BEHIND` alone needs nothing: the merge queue tests the pull request on top of `main`. On `DIRTY`, run `bash scripts/queue-sim.sh <n>` (`--stack <n>` for a stack) and send the owner one message: what is stale, the conflicting files, and that you will restack once, bottom-up, and ready the pull requests when they say nothing else will merge to `main` in between. Write `next:` naming that wait, and work on something else. On the green light, dispatch one **`implementer`** for one pass (`stacked-prs.md` §Rebasing a stack: onto `origin/main` at the bottom, onto its parent branch above): it resolves conflicts (sibling PRs that merged first are usually additive — keep both sides; for changeset or version churn from the release workflow, take the regenerated state), runs the changed packages' tests, pushes with the lease pinned to the head it recorded before the pass (`--force-with-lease=<branch>:<head> --force-if-includes`) and runs `queue-sim.sh` on the result. Conflict resolution is a judgement call and a force-push is not recoverable, so neither belongs to the polling agent. The one exception, which the owner's go-ahead to queue the stack covers: a child whose parent has just squash-merged gets one plain merge of `main` (`stacked-prs.md` §A whole stack).
+- `DIRTY` or `BEHIND` → change nothing on your own (`AGENTS.md` §How work runs). `BEHIND` alone needs nothing: the merge queue tests the pull request on top of `main`. On `DIRTY`, run `bash scripts/queue-sim.sh <n>` (`--stack <n>` for a stack). When a branch the pass would rebase is on a card with another session's ref, send that session the question in `next-batch` §Message the holder first, and put its reply, or "no reply", in the message. Then send the owner one message: what is stale, the conflicting files, and that you will restack once, bottom-up, and ready the pull requests when they say nothing else will merge to `main` in between. Write `next:` naming that wait, and work on something else. On the green light, dispatch one **`implementer`** for one pass (`stacked-prs.md` §Rebasing a stack: onto `origin/main` at the bottom, onto its parent branch above): it resolves conflicts (sibling PRs that merged first are usually additive — keep both sides; for changeset or version churn from the release workflow, take the regenerated state), runs the changed packages' tests, pushes with the lease pinned to the head it recorded before the pass (`--force-with-lease=<branch>:<head> --force-if-includes`) and runs `queue-sim.sh` on the result. Conflict resolution is a judgement call and a force-push is not recoverable, so neither belongs to the polling agent. The one exception, which the owner's go-ahead to queue the stack covers: a child whose parent has just squash-merged gets one plain merge of `main` (`stacked-prs.md` §A whole stack).
+- A red check while the merge desk is running (the `Once MERGED` bullet says how to tell) → read `status` before you act. The desk reruns a failed job once, queues a pull request again after a failure that is not its own, and while `main` is red holds the queue and starts the one fix session (`wiki/conventions/agent-tooling.md` §Red CI). Do none of those three by hand. A failure of the branch's own is still yours: go on below, without waiting for the desk to wake you.
 - A check failure → first find out whose it is: a test or error line that also fails on `main`, or one the branch never touches that passes on a rerun, is not this branch's to fix (`review-pr` Step 4 has the commands). A real failure of the branch's → dispatch an `implementer` fix subagent, push, re-poll. Never merge red.
-- A flake → not this branch's, but not nobody's: a check that fails for reasons the change does not cause, and ejects merge-queue groups, is fixed, not only rerun. The first time, rerun it once (`review-pr` Step 4). The second time this run sees the same flake, find its issue (`gh issue list --repo englishstreetventures/osn --state open --search "<job or test name>"`) or file one with `write-issue`, add this run's evidence — the job, the decisive line, the run link — and put its fix next in Step 0's order, ahead of the remaining feature work.
-- Once `MERGED`, **you** remove the worktree this run created and delete the local branch: `git -C <dir> status --porcelain` must print nothing first, since `--force` would take uncommitted work with it, then `git worktree remove --force <dir>`. Never leave one of those behind. A worktree another tool or session made — an adopted pull request's — stays where it is, and the closing summary names it.
+- `Repeat changed tests` red → this branch's, whatever the test did before: dispatch an `implementer` to fix it, and never rerun the job to get it green. In a test of auth, sessions, tokens, single-use challenges or rate limits it looks for a race in the code first (`review-pr` Step 4).
+- A flake → not this branch's, but not nobody's: a check that fails for reasons the change does not cause, and ejects merge-queue groups, is fixed, not only rerun. When the merge desk is running it does the rest of this bullet itself: it counts flakes over 7 days, files the issue and starts the fix session. When it is not, the first time, rerun it once (`review-pr` Step 4). The second time this run sees the same flake, find its issue (`gh issue list --repo englishstreetventures/osn --state open --search "<job or test name>"`) or file one with `write-issue`, add this run's evidence — the job, the decisive line, the run link — and put its fix next in Step 0's order, ahead of the remaining feature work.
+- Once `MERGED`, leave the worktree, its branch and the `Closes` lines to the merge desk when it is running: `bun scripts/merge-desk.ts status` prints a `last good pass` less than ten minutes old (`wiki/conventions/agent-tooling.md` §The merge desk). It removes the worktree itself, whoever made it. When the desk is not running, in a remote session for one, **you** remove the worktree this run created and delete the local branch: `git -C <dir> status --porcelain` must print nothing first, since `--force` would take uncommitted work with it, then `git worktree remove --force <dir>`. Never leave one of those behind. A worktree another tool or session made — an adopted pull request's — stays where it is, and the closing summary names it.
+- Once `MERGED`, send the notice in `next-batch` §Message the holder to each session whose open pull request the merge added a conflict to, and name those pull requests to the owner.
 - Once `MERGED`, run `next-batch` §Claim step 5 for each `claimed:` line of that task, and send the owner its **Issues taken** block at once, not only in the closing summary. A task dropped or parked gets the same step.
-- Once `MERGED`, read the state of every issue a `Closes` line in the body names, in either repository, whatever the subagent reported: a tracker issue a public pull request closes can stay open after the merge even when GitHub listed it as a closing reference before. Close each one still open with `gh api -X PATCH repos/englishstreetventures/<repo>/issues/<n> -f state=closed -f state_reason=completed`, and name it in the **Issues taken** block. Carry into the closing summary only what that call could not close — tracker lines the classifier refused, a stacked pull request's closes that never registered (`write-pr` Step 6): those stay open until the owner closes them by hand.
+- Once `MERGED`, and the desk is not running, read the state of every issue a `Closes` line in the body names, in either repository, whatever the subagent reported: a tracker issue a public pull request closes can stay open after the merge even when GitHub listed it as a closing reference before. Close each one still open with `gh api -X PATCH repos/englishstreetventures/<repo>/issues/<n> -f state=closed -f state_reason=completed`, and name it in the **Issues taken** block. Carry into the closing summary only what that call could not close — tracker lines the classifier refused, a stacked pull request's closes that never registered (`write-pr` Step 6): those stay open until the owner closes them by hand.
 
   ```bash
   gh api repos/englishstreetventures/osn/pulls/<n> --jq .body | grep -oE '^Closes (englishstreetventures/osn-tracker)?#[0-9]+' \
@@ -530,31 +521,7 @@ agent watching its own CI:
 
 ## Adopting an open pull request
 
-"Review and fix PR #N" hands you a branch, a pull request and usually a
-worktree that already exist, often made by another tool. The `review-pr` skill
-holds the procedure; this run changes around it as follows.
-
-- **Step 1** as usual, and the premises include the PR's head branch and
-  repository, the issue it closes, and its worktree:
-  `git worktree list | grep -F "[<branch>]"`.
-- **The claim.** The open pull request already holds its issue in `next-batch`
-  §Claim's terms; the owner's request is what lets you take it. Write
-  `claimed: <repo>#<n> item <item> from <Status name> <option id> held "<Held by value>" (adopting PR #N at the owner's request)` and leave the
-  card in, or move it to, In Review. If the issue is In Progress and you did
-  not move it there, another session may be working on it: ask the owner.
-- **Step 2 is skipped.** The branch's own worktree replaces it; `review-pr`
-  makes one only when none exists, and then this run owns it.
-- **Step 3** dispatches an `implementer` whose brief says to invoke `review-pr`
-  on PR #N in that worktree, not `new-feat`. The pull request already exists,
-  so the hand-off pushes and rewrites the body itself: the usual "do not push"
-  instruction does not apply. It stops after the push and reports; the CI wait
-  is Step 5's.
-- **Step 4.** `review-pr` has already run `prep-pr`'s gates and reviews and
-  rewritten the body. Do the mechanical checks and read the diff and its
-  report as usual; do not run `prep-pr` again — its Step 9 would open a second
-  pull request.
-- **Step 5** as usual, except the teardown: remove the worktree only if this
-  run created it, and name any other in the closing summary.
+"Review and fix PR #N" hands you an existing branch, PR, and usually a worktree. Skip Step 2, dispatch `implementer` (or `designer` for visual changes) with `review-pr` instead of `new-feat`, skip Step 4's `prep-pr`, and remove the worktree in Step 5 only if this run created it. Full Step 1–5 overrides and claim line: `references/adopting-pr.md`.
 
 ## When a subagent dies mid-task
 
@@ -565,13 +532,13 @@ tell them from the tree.
 
 1. `git -C <worktree> status --porcelain` and `git log --oneline <base>..HEAD`.
    Committed work is salvage; an uncommitted tree is a draft with no author.
-2. Read the partial diff yourself. Decide one of three things and write the
-   decision into `ORCHESTRATE.md`: finish it yourself, re-dispatch with a brief
-   that names what is already done, or `git restore` and start the task over.
+2. Read the partial diff yourself. Decide one of two things and write the
+   decision into `ORCHESTRATE.md`: re-dispatch with a brief that names what is
+   already done, or set the work aside with `git stash push -u -m <task>` and start the task over (drop that stash entry, found by its tag, once the restarted task merges).
    A task dropped for good gets `next-batch` §Claim step 5, which puts the card back where it was.
-3. Re-dispatching wins only when the remaining work is large and separable. Below
-   roughly a file's worth, finishing it yourself is cheaper than writing a brief
-   that describes someone else's half-finished tree.
+3. You do not finish it yourself, however small the rest is: the orchestrator
+   writes no task's code. When the partial tree is hard to describe in a brief,
+   set it aside and start the task over.
 4. A limit that resets on a clock is a wait, not a failure. Park the task in
    `ORCHESTRATE.md` with `next:` filled in and pick up a task that touches no file
    this one touches. Once it resets, resume the stage rather than restart it:

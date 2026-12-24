@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -7,9 +8,9 @@ import { counting, createHarness, DAY, HOUR, run, T0, unix } from "../support/bi
 import { invoiceJson, subscriptionJson } from "../support/fake-stripe";
 
 type Harness = Awaited<ReturnType<typeof createHarness>>;
-const later = (ms: number) => new Date(T0.getTime() + ms);
+const later = (ms: number) => T0.add({ milliseconds: ms });
 
-async function subscribed(h: Harness, ref: string, end: Date, id = `sub_${ref}`) {
+async function subscribed(h: Harness, ref: string, end: Temporal.Instant, id = `sub_${ref}`) {
   const customer = await run(h.storage.ensureCustomer(ref, h.now()));
   await run(h.storage.setProviderCustomerId(customer.id, `cus_${ref}`));
   await run(
@@ -17,7 +18,7 @@ async function subscribed(h: Harness, ref: string, end: Date, id = `sub_${ref}`)
       subscriptionWrite({
         providerSubscriptionId: id,
         customerRef: ref,
-        currentPeriodStart: new Date(end.getTime() - 30 * DAY),
+        currentPeriodStart: end.subtract({ milliseconds: 30 * DAY }),
         currentPeriodEnd: end,
         fetchStartedAt: h.now(),
       }),
@@ -32,7 +33,7 @@ async function subscribed(h: Harness, ref: string, end: Date, id = `sub_${ref}`)
       customerRef: ref,
       token: later(1),
       version: lease!.version,
-      boundary: new Date(end.getTime() + 48 * HOUR),
+      boundary: end.add({ milliseconds: 48 * HOUR }),
     }),
   );
 }
@@ -143,8 +144,8 @@ describe("reconcile", () => {
         subscriptionWrite({
           providerSubscriptionId: "sub_org_a",
           customerRef: "org_a",
-          currentPeriodStart: new Date(start * 1000),
-          currentPeriodEnd: new Date((start + 30 * 86_400) * 1000),
+          currentPeriodStart: Temporal.Instant.fromEpochMilliseconds(start * 1000),
+          currentPeriodEnd: Temporal.Instant.fromEpochMilliseconds((start + 30 * 86_400) * 1000),
           fetchStartedAt: later(1),
         }),
         h.now(),
@@ -191,6 +192,40 @@ describe("reconcile", () => {
     expect([sub.currentPeriodPaid, sub.paidPeriod]).toEqual([false, null]);
   });
 
+  it("confirms the renewal after a period already confirmed paid", async () => {
+    const h = await createHarness();
+    const first = await renewalAwaitingInvoice(h, "paid");
+    const start = unix(first.currentPeriod!.end);
+    const lines = [{ amount: 4900, start, end: start + 30 * 86_400 }];
+    h.stripe.subscriptions.set(
+      "sub_org_a",
+      subscriptionJson({
+        id: "sub_org_a",
+        customer: "cus_org_a",
+        periodStart: start,
+        periodEnd: start + 30 * 86_400,
+        latestInvoice: "in_2",
+      }),
+    );
+    h.stripe.invoices.set("in_2", invoiceJson({ id: "in_2", subscription: "sub_org_a", lines }));
+    h.advance(30 * DAY);
+    await run(h.billing.reconcile({ limit: 10 }));
+    const [renewed] = (await run(h.billing.status("org_a"))).subscriptions;
+    expect([renewed!.currentPeriodPaid, renewed!.paidPeriod!.start]).toEqual([
+      true,
+      first.currentPeriod!.end,
+    ]);
+  });
+
+  it("reads no invoice again for a period already confirmed paid", async () => {
+    const h = await createHarness();
+    const sub = await renewalAwaitingInvoice(h, "paid");
+    expect(sub.currentPeriodPaid).toBe(true);
+    h.advance(30 * DAY);
+    expect(await run(h.billing.reconcile({ limit: 10 }))).toMatchObject({ refreshed: 1 });
+    expect(h.stripe.callsTo("GET", "/v1/invoices/in_1")).toHaveLength(1);
+  });
+
   it("skips ended subscriptions, marks a vanished one canceled, and does not let a failing row block the others", async () => {
     const h = await createHarness();
     for (const ref of ["org_a", "org_b"]) await subscribed(h, ref, later(DAY));
@@ -230,7 +265,7 @@ describe("sweepAccess counts", () => {
     const h = await createHarness();
     await subscribed(h, "org_a", later(DAY));
     h.advance(4 * DAY);
-    const until = new Date(h.now().getTime() + 60_000);
+    const until = h.now().add({ milliseconds: 60_000 });
     await run(h.storage.acquireAccess({ customerRef: "org_a", now: h.now(), until }));
     expect(await run(h.billing.sweepAccess({ limit: 10 }))).toEqual({
       visited: 0,
@@ -253,7 +288,7 @@ describe("sweepAccess counts", () => {
                 inner.acquireAccess({
                   customerRef,
                   now,
-                  until: new Date(now.getTime() + 60_000),
+                  until: now.add({ milliseconds: 60_000 }),
                 }),
               ),
             ),

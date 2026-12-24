@@ -66,7 +66,10 @@ interface Job {
   readonly "continue-on-error"?: boolean | string;
   readonly strategy?: {
     readonly "fail-fast"?: boolean;
-    readonly matrix?: { readonly include?: readonly Record<string, string | number>[] };
+    readonly matrix?: {
+      readonly include?: readonly Record<string, string | number>[];
+      readonly tier?: string;
+    };
   };
 }
 
@@ -105,10 +108,33 @@ const stepsOf = (job: Job | undefined): readonly Step[] =>
 const checkoutsOf = (job: Job | undefined) =>
   stepsOf(job).filter((step) => step.uses?.startsWith("actions/checkout@") === true);
 
+const actionOf = (uses: string | undefined): string | undefined =>
+  uses?.startsWith("./") ? uses : uses?.replace(/@[0-9a-f]{40}$/, "");
+const isAction = (step: Step | undefined, name: string): boolean => actionOf(step?.uses) === name;
+
 const environmentOf = (job: Job) =>
   typeof job.environment === "string" ? job.environment : job.environment?.name;
 const needsOf = (job: Job) =>
   typeof job.needs === "string" ? [job.needs] : [...(job.needs ?? [])];
+const filterNames = (filter: string, dir: string, name: string) => {
+  const bare = filter.replace(/^\.\.\.|\.\.\.$/g, "").replace(/^\{(.*)\}$/, "$1");
+  return new Bun.Glob(bare).match(name) || new Bun.Glob(bare.replace(/^\.\//, "")).match(dir);
+};
+const runsUnitTests = (run: string, dir: string, name: string) =>
+  run
+    .replace(/\\\n\s*/g, " ")
+    .split("\n")
+    .some((line) => {
+      if (new RegExp(`(^|\\s)bun run --cwd (\\./)?${dir} test(\\s|$)`).test(line)) return true;
+      if (!/(^|\s)(bun run test|turbo (run )?test)(\s|$)/.test(line)) return false;
+      const filters = [...line.matchAll(/--filter[= ]['"]?([^'"\s]+)/g)].map((m) => m[1] ?? "");
+      const kept = filters.filter((filter) => !filter.startsWith("!"));
+      const dropped = filters.filter((filter) => filter.startsWith("!")).map((f) => f.slice(1));
+      return (
+        (kept.length === 0 || kept.some((filter) => filterNames(filter, dir, name))) &&
+        !dropped.some((filter) => filterNames(filter, dir, name))
+      );
+    });
 const jobsIn = (workflow: Workflow, environment: string) =>
   Object.entries(workflow.jobs).filter(([, job]) => environmentOf(job) === environment);
 
@@ -235,7 +261,7 @@ const BUILD = /\bbun run build --filter=(\S+)/;
 const buildsOf = (job: Job) => stepsOf(job).filter((step) => BUILD.test(step.run ?? ""));
 
 interface ShellRun {
-  readonly exitCode: number;
+  readonly exitCode: number | null;
   readonly output: string;
   readonly bunCalls: readonly string[];
 }
@@ -270,7 +296,11 @@ function runChromiumAptKey(
   step: Step | undefined,
   image: Readonly<Record<string, string>>,
   version = "Version 1.64.1\n",
-): { readonly exitCode: number; readonly stdout: string; readonly outputs: readonly string[] } {
+): {
+  readonly exitCode: number | null;
+  readonly stdout: string;
+  readonly outputs: readonly string[];
+} {
   const dir = mkdtempSync(join(tmpdir(), "chromium-apt-key-"));
   try {
     writeFileSync(join(dir, "version"), version);
@@ -335,11 +365,20 @@ describe("deploy.yml deploys dev only", () => {
     );
   });
 
-  test("the changes job outputs every dev surface and every stack", () => {
+  test("the changes job outputs every dev surface, every stack, and any_stack", () => {
     const outputs = dev.jobs.changes?.outputs ?? {};
-    const keys = [...SURFACES.map((s) => s.key), ...STACKS.map((s) => `stack_${s.key}`)];
+    const keys = [
+      ...SURFACES.map((s) => s.key),
+      ...STACKS.map((s) => `stack_${s.key}`),
+      "any_stack",
+    ];
     expect(Object.keys(outputs).toSorted()).toEqual(keys.toSorted());
     for (const key of keys) expect(outputs[key]).toBe(`\${{ steps.filter.outputs.${key} }}`);
+  });
+
+  test("the build job runs only when at least one stack deploys", () => {
+    expect(needsOf(dev.jobs.build!)).toEqual(["changes"]);
+    expect(dev.jobs.build?.if).toBe("needs.changes.outputs.any_stack == 'true'");
   });
 
   test("the changes job diffs the push with the surface map, over full history", () => {
@@ -482,7 +521,7 @@ describe("each stack job builds, deploys and checks its whole stack", () => {
       expect(turbo).toHaveLength(1);
       const [cache] = turbo;
       const lock = "${{ hashFiles('bun.lock') }}";
-      expect(cache?.uses).toBe("actions/cache@v4");
+      expect(actionOf(cache?.uses)).toBe("actions/cache");
       expect(cache?.with).toEqual({
         path: ".turbo",
         key: `\${{ runner.os }}-turbo-dev-${key}-${lock}-\${{ github.sha }}`,
@@ -764,7 +803,7 @@ describe("PR1: the cire stack job compares the guest site's routes with Wrangler
 
   test("keeps the report as an artifact whenever the comparison ran, failed or not", () => {
     const upload = steps[stepIndex(job, "parity_cire_invites") + 1];
-    expect(upload?.uses).toBe("actions/upload-artifact@v4");
+    expect(actionOf(upload?.uses)).toBe("actions/upload-artifact");
     expect(upload?.if).toBe(
       "${{ !cancelled() && steps.parity_cire_invites.outcome != 'skipped' }}",
     );
@@ -787,7 +826,7 @@ const rootScripts = (): Readonly<Record<string, string>> =>
     }
   ).scripts;
 
-describe("PR3: ci.yml runs the scripts and browser tiers once, and the whole tier once more only when it fails, on every event", () => {
+describe("PR3: ci.yml runs the unit, scripts and browser tiers once, and the whole tier once more only when it fails, on every event", () => {
   const ci = load(".github/workflows/ci.yml");
   const PER_RUN_EXTRA = 10 + 10;
 
@@ -827,12 +866,29 @@ describe("PR3: ci.yml runs the scripts and browser tiers once, and the whole tie
     );
   });
 
-  test("each browser leg runs its turbo `test:browser` through test-with-retry.sh, at most two runs of ten minutes, with no `--force`", () => {
+  test("each browser leg runs its turbo `test:browser` through test-with-retry.sh, at most two runs of seven minutes, with no `--force`, streaming each test and the logs of failed tests only", () => {
     throughTheWrapper(
       "browser",
       /\bturbo run test:browser\b(?!.*--dry)/,
-      'bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser',
+      'bash scripts/test-with-retry.sh 2 420 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize --log-order=stream -- --reporter=verbose --silent=passed-only',
     );
+  });
+
+  test.each([
+    [
+      "build-test",
+      `bash scripts/test-with-retry.sh 2 480 "Build & Test" bun run test --filter='!@cire/api' --filter='!@cire/invites' --summarize --log-order=stream`,
+    ],
+    [
+      "cire-api-tests",
+      'bash scripts/test-with-retry.sh 2 300 "Unit tests (@cire/api)" bun run test --filter=@cire/api --cache-dir=.turbo/cire-api --summarize --log-order=stream -- --parallel',
+    ],
+    [
+      "cire-invites-tests",
+      'bash scripts/test-with-retry.sh 2 300 "Unit tests (@cire/invites)" bun run test --filter=@cire/invites --cache-dir=.turbo/cire-invites --summarize --log-order=stream',
+    ],
+  ])("%s runs its unit tests through test-with-retry.sh, at most two runs", (id, wrapped) => {
+    throughTheWrapper(id, /\bbun run test(\s|$)/, wrapped);
   });
 
   test("the E2E step keeps its own wrapper, which sets the failed run's artifacts aside, and does not go through test-with-retry.sh", () => {
@@ -841,7 +897,7 @@ describe("PR3: ci.yml runs the scripts and browser tiers once, and the whole tie
     expect(steps.filter((step) => step.run?.includes("test-with-retry.sh"))).toEqual([]);
   });
 
-  test("no step in any workflow runs a test again after it passed: none carries --rerun-each, --repeats or --randomize", () => {
+  test("no step in any workflow runs a test again after it passed, but the one that repeats a pull request's changed tests: none carries --rerun-each, --repeats or --randomize", () => {
     const workflows = Array.from(
       new Bun.Glob(".github/workflows/*.yml").scanSync({ cwd: root }),
     ).toSorted();
@@ -854,6 +910,16 @@ describe("PR3: ci.yml runs the scripts and browser tiers once, and the whole tie
       ),
     );
     expect(repeating).toEqual([]);
+    const repeats = workflows.flatMap((path) =>
+      Object.entries(load(path).jobs).flatMap(([id, job]) =>
+        stepsOf(job)
+          .filter((step) => step.run?.includes("repeat-changed-tests.ts"))
+          .map((step) => `${path} ${id}: ${step.run}`),
+      ),
+    );
+    expect(repeats).toEqual([
+      '.github/workflows/ci.yml repeat-changed-tests: bun scripts/repeat-changed-tests.ts --tier "$TIER"',
+    ]);
   });
 });
 
@@ -875,7 +941,7 @@ describe("PR2: ci.yml's Build & Test job runs the guest route comparison's refer
 
   test("the step after it keeps test-artifacts/ whether the test passed or not", () => {
     const upload = steps[at + 1];
-    expect(upload?.uses).toBe("actions/upload-artifact@v4");
+    expect(actionOf(upload?.uses)).toBe("actions/upload-artifact");
     expect(upload?.if).toBe("${{ !cancelled() }}");
     expect(upload?.with?.path).toBe("test-artifacts/");
   });
@@ -884,7 +950,7 @@ describe("PR2: ci.yml's Build & Test job runs the guest route comparison's refer
     const scripts = rootScripts();
     expect(scripts["test:scripts:wrangler"]).toBe(`bun test ./${WRANGLER_TEST}`);
     expect(existsSync(join(root, WRANGLER_TEST))).toBe(true);
-    expect(scripts["test:scripts"]).toBe("bun test ./scripts/");
+    expect(scripts["test:scripts"]).toBe("bash scripts/heavy.sh bun test ./scripts/");
     expect(WRANGLER_TEST).not.toMatch(BUN_TEST_NAME);
   });
 });
@@ -895,8 +961,9 @@ describe("ci.yml's Build & Test job checks the cire sites' links to their direct
   const at = steps.findIndex((step) => step.run === RUN);
 
   test("a step of its own runs the check after the build, and fails the job when it fails", () => {
-    expect(at).toBeGreaterThan(steps.findIndex((one) => one.run === "bun run build"));
-    expect(steps.findIndex((one) => one.run === "bun run build")).toBeGreaterThan(-1);
+    const buildAt = steps.findIndex((one) => /^bun run build(\s|$)/.test(one.run ?? ""));
+    expect(buildAt).toBeGreaterThan(-1);
+    expect(at).toBeGreaterThan(buildAt);
     expect(steps[at]?.if).toBeUndefined();
     expect(steps[at]?.["continue-on-error"]).toBeUndefined();
   });
@@ -952,7 +1019,7 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
         id,
         "continue-on-error": undefined,
       });
-      for (const step of stepsOf(job).filter((one) => one.uses !== "actions/cache/save@v4")) {
+      for (const step of stepsOf(job).filter((one) => !isAction(one, "actions/cache/save"))) {
         const name = step.name ?? step.uses;
         expect({ id, name, "continue-on-error": step["continue-on-error"] }).toEqual({
           id,
@@ -963,22 +1030,57 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
     }
   });
 
-  test("`@cire/api`'s unit tests are left out of Build & Test by the name of a real workspace, and run in their own job", () => {
-    const runsOf = (id: string) => stepsOf(ci.jobs[id]).map((step) => step.run ?? "");
-    const name = (
-      JSON.parse(readFileSync(join(root, "cire/api/package.json"), "utf8")) as { name: string }
-    ).name;
-    expect(name).toBe("@cire/api");
-    expect(runsOf("build-test")).toContain(`bun run test --filter='!${name}'`);
-    expect(runsOf("cire-api-tests")).toContain(
-      `bun run test --filter=${name} --cache-dir=.turbo/cire-api -- --parallel`,
-    );
+  test.each([
+    ["cire/api", "cire-api-tests", " -- --parallel"],
+    ["cire/invites", "cire-invites-tests", ""],
+  ])(
+    "%s's unit tests are left out of Build & Test by the name of a real workspace, and run in their own job alone",
+    (dir, job, extra) => {
+      const workspaceName = (path: string) =>
+        (JSON.parse(readFileSync(join(root, path, "package.json"), "utf8")) as { name: string })
+          .name;
+      const name = workspaceName(dir);
+      expect(name).toBe(`@${dir}`);
+      const own = dir.replace("/", "-");
+      const excluded = ["cire/api", "cire/invites"]
+        .map((one) => `--filter='!${workspaceName(one)}'`)
+        .join(" ");
+      const runsOf = (id: string) => stepsOf(ci.jobs[id]).map((step) => step.run ?? "");
+      expect(runsOf("build-test")).toContain(
+        `bash scripts/test-with-retry.sh 2 480 "Build & Test" bun run test ${excluded} --summarize --log-order=stream`,
+      );
+      expect(runsOf(job)).toContain(
+        `bash scripts/test-with-retry.sh 2 300 "Unit tests (${name})" bun run test --filter=${name} --cache-dir=.turbo/${own} --summarize --log-order=stream${extra}`,
+      );
+      const running = Object.entries(ci.jobs).flatMap(([id, one]) =>
+        stepsOf(one)
+          .filter((step) => runsUnitTests(step.run ?? "", dir, name))
+          .map(() => id),
+      );
+      expect(running).toEqual([job]);
+    },
+  );
+
+  test.each([
+    ["bun run test --filter='!@cire/api'", true],
+    ["bun run test --filter='!@cire/api' --filter='!@cire/invites'", false],
+    ["bun run test --filter=@cire/api --cache-dir=.turbo/cire-api -- --parallel", false],
+    ["bun run --cwd cire/invites test", true],
+    ["bun run --cwd cire/invites test:browser", false],
+    ["bunx --no-install turbo run test --filter=@cire/invites", true],
+    ["bunx --no-install turbo run test:browser --filter=@cire/invites", false],
+    ["bun run test --filter='@cire/*'", true],
+    ["bun run test --filter=./cire/invites", true],
+    ["bun run build\nbun run test \\\n  --filter=@cire/invites", true],
+    ["bash scripts/test-with-retry.sh 2 300 Scripts bun run test:scripts", false],
+  ])("the one-job check reads %j as running @cire/invites' unit tests: %p", (run, expected) => {
+    expect(runsUnitTests(run, "cire/invites", "@cire/invites")).toBe(expected);
   });
 
   test("no actions/cache/save step runs on a merge-queue run", () => {
     const saves = Object.values(ci.jobs)
       .flatMap((job) => stepsOf(job))
-      .filter((step) => step.uses === "actions/cache/save@v4");
+      .filter((step) => isAction(step, "actions/cache/save"));
     expect(saves.length).toBeGreaterThan(0);
     for (const step of saves) {
       expect({ path: step.with?.path, if: step.if }).toEqual({
@@ -997,9 +1099,9 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
       ["~/.cache/chromium-apt", "chromium-apt", "Install Chromium's system libraries"],
     ] as const) {
       const restore = at(
-        (step) => step.uses === "actions/cache/restore@v4" && step.with?.path === path,
+        (step) => isAction(step, "actions/cache/restore") && step.with?.path === path,
       );
-      const save = at((step) => step.uses === "actions/cache/save@v4" && step.with?.path === path);
+      const save = at((step) => isAction(step, "actions/cache/save") && step.with?.path === path);
       const installed = at((step) => step.name === install);
       expect({
         path,
@@ -1028,7 +1130,7 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
         .filter((step) => step.with?.path === "~/.cache/chromium-apt")
         .map((step) => ({
           id,
-          uses: step.uses,
+          uses: actionOf(step.uses),
           key: step.with?.key,
           fallback: step.with?.["restore-keys"],
         })),
@@ -1036,25 +1138,37 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
     expect(onCache).toEqual([
       {
         id: "browser",
-        uses: "actions/cache/restore@v4",
+        uses: "actions/cache/restore",
         key: "${{ steps.chromium-apt-key.outputs.key }}",
         fallback: "${{ steps.chromium-apt-key.outputs.prefix }}",
       },
       {
         id: "browser",
-        uses: "actions/cache/save@v4",
+        uses: "actions/cache/save",
         key: "${{ steps.chromium-apt.outputs.cache-primary-key }}",
         fallback: undefined,
       },
       {
         id: "e2e",
-        uses: "actions/cache/restore@v4",
+        uses: "actions/cache/restore",
         key: "${{ steps.chromium-apt-key.outputs.key }}",
         fallback: "${{ steps.chromium-apt-key.outputs.prefix }}",
       },
       {
         id: "e2e",
-        uses: "actions/cache/save@v4",
+        uses: "actions/cache/save",
+        key: "${{ steps.chromium-apt.outputs.cache-primary-key }}",
+        fallback: undefined,
+      },
+      {
+        id: "repeat-changed-tests",
+        uses: "actions/cache/restore",
+        key: "${{ steps.chromium-apt-key.outputs.key }}",
+        fallback: "${{ steps.chromium-apt-key.outputs.prefix }}",
+      },
+      {
+        id: "repeat-changed-tests",
+        uses: "actions/cache/save",
         key: "${{ steps.chromium-apt.outputs.cache-primary-key }}",
         fallback: undefined,
       },
@@ -1134,7 +1248,7 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
           return { id, seconds: 60 * Number(step["timeout-minutes"] ?? minutes ?? 0) };
         }),
     );
-    expect(limits.map((limit) => limit.id)).toEqual(["browser", "e2e"]);
+    expect(limits.map((limit) => limit.id)).toEqual(["browser", "e2e", "repeat-changed-tests"]);
     for (const limit of limits) expect(longest, limit.id).toBeLessThanOrEqual(limit.seconds);
   });
 
@@ -1149,16 +1263,16 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
       step.run?.includes('bash scripts/install-gitleaks.sh "$HOME/.cache/gitleaks" "$RUNNER_TEMP"'),
     );
     const save = steps.findIndex(
-      (step) => step.uses === "actions/cache/save@v4" && step.with?.path === "~/.cache/gitleaks",
+      (step) => isAction(step, "actions/cache/save") && step.with?.path === "~/.cache/gitleaks",
     );
     expect({
-      restore: steps[restore]?.uses,
+      restore: actionOf(steps[restore]?.uses),
       path: steps[restore]?.with?.path,
       key: steps[restore]?.with?.key,
       fallback: steps[restore]?.with?.["restore-keys"],
       saveKey: steps[save]?.with?.key,
     }).toEqual({
-      restore: "actions/cache/restore@v4",
+      restore: "actions/cache/restore",
       path: "~/.cache/gitleaks",
       key: "gitleaks-${{ env.GITLEAKS_VERSION }}-linux_x64-${{ env.GITLEAKS_SHA256 }}",
       fallback: undefined,
@@ -1183,13 +1297,22 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
         "browser",
         "build-test",
         "cire-api-tests",
+        "cire-invites-tests",
         "d1",
         "e2e",
         "migration-flow",
+        "openapi-freshness",
+        "repeat-changed-tests",
+        "typecheck",
       ].toSorted(),
     );
     for (const [id, job] of grouped) {
-      const [key, extra] = id === "browser" ? [`${id}-{1}`, ", matrix.leg"] : [id, ""];
+      const [key, extra] =
+        id === "browser" || id === "d1"
+          ? [`${id}-{1}`, ", matrix.leg"]
+          : id === "repeat-changed-tests"
+            ? [`${id}-{1}`, ", matrix.tier"]
+            : [id, ""];
       expect({ id, concurrency: job.concurrency }).toEqual({
         id,
         concurrency: {
@@ -1246,6 +1369,41 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
   });
 });
 
+describe("deploy.yml's and production-release.yml's Build & Test jobs test `@cire/invites` and `@cire/api` each in a step of its own, after every other package", () => {
+  test.each([
+    ["deploy.yml", dev],
+    ["production-release.yml", production],
+  ] as const)("%s", (_file, workflow) => {
+    const nameOf = (dir: string) =>
+      (JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8")) as { name: string }).name;
+    const invites = nameOf("cire/invites");
+    const api = nameOf("cire/api");
+    expect([invites, api]).toEqual(["@cire/invites", "@cire/api"]);
+    const steps = stepsOf(workflow.jobs.build);
+    const runs = steps.map((step) => step.run ?? "");
+    const rest = runs.indexOf(`bun run test --filter='!${invites}' --filter='!${api}' --summarize`);
+    const invitesAlone = runs.indexOf(`bun run test --filter=${invites} --summarize`);
+    const apiAlone = runs.indexOf(`bun run test --filter=${api} --summarize -- --parallel`);
+    expect(rest).toBeGreaterThanOrEqual(0);
+    expect(invitesAlone).toBeGreaterThan(rest);
+    expect(apiAlone).toBeGreaterThan(rest);
+    for (const step of [steps[rest], steps[invitesAlone], steps[apiAlone]]) {
+      expect({ if: step?.if, "continue-on-error": step?.["continue-on-error"] }).toEqual({
+        if: undefined,
+        "continue-on-error": undefined,
+      });
+    }
+    const running = (dir: string, pkg: string) =>
+      Object.entries(workflow.jobs).flatMap(([id, job]) =>
+        stepsOf(job).flatMap((step, index) =>
+          runsUnitTests(step.run ?? "", dir, pkg) ? [`${id}#${index}`] : [],
+        ),
+      );
+    expect(running("cire/invites", invites)).toEqual([`build#${invitesAlone}`]);
+    expect(running("cire/api", api)).toEqual([`build#${apiAlone}`]);
+  });
+});
+
 describe("bendtt-release.yml publishes the BendTT kernel only from main, by hand, and replaces nothing", () => {
   const release = load(".github/workflows/bendtt-release.yml");
   const text = readFileSync(join(root, ".github/workflows/bendtt-release.yml"), "utf8");
@@ -1271,7 +1429,7 @@ describe("bendtt-release.yml publishes the BendTT kernel only from main, by hand
     expect(runs).not.toMatch(
       /install-bend|install-lean|bend\.sh (kernel|verdict|check|prove|build|hook)/,
     );
-    const download = steps.find((step) => step.uses === "actions/download-artifact@v4");
+    const download = steps.find((step) => isAction(step, "actions/download-artifact"));
     expect(download?.with).toEqual({ name: "bendtt", path: "${{ runner.temp }}/bendtt-artifact" });
     expect(runs).toContain('if [ "$(ls -A "$artifact")" != "bendtt" ]; then');
     expect(runs).toContain("sha256sum -c -");
@@ -1281,8 +1439,8 @@ describe("bendtt-release.yml publishes the BendTT kernel only from main, by hand
     expect(runs).toMatch(/^\s*2\) gh release create /m);
     expect(text).not.toContain("--clobber");
     expect(text).not.toMatch(/gh release (delete|edit)/);
-    const upload = stepsOf(release.jobs.build).find(
-      (step) => step.uses === "actions/upload-artifact@v4",
+    const upload = stepsOf(release.jobs.build).find((step) =>
+      isAction(step, "actions/upload-artifact"),
     );
     expect(upload?.with?.path).toBe("${{ runner.temp }}/bendtt/bendtt");
   });
@@ -1295,6 +1453,7 @@ describe("ci.yml skips its build, test and E2E jobs for a prose-only change, and
     "browser",
     "build-test",
     "cire-api-tests",
+    "cire-invites-tests",
     "d1",
     "e2e",
     "migration-flow",
@@ -1306,7 +1465,12 @@ describe("ci.yml skips its build, test and E2E jobs for a prose-only change, and
     const waiting = Object.entries(ci.jobs)
       .filter(([, job]) => needsOf(job).includes("changes"))
       .map(([id]) => id);
-    expect(waiting.toSorted()).toEqual([...SKIPPABLE, "bend-proofs", "ci"].toSorted());
+    expect(waiting.toSorted()).toEqual(
+      [...SKIPPABLE, "bend-proofs", "ci", "repeat-changed-tests"].toSorted(),
+    );
+    expect(ci.jobs["repeat-changed-tests"]?.if).toBe(
+      `github.event_name == 'pull_request' && ${SKIP} && needs.changes.outputs.repeat-tiers != '[]'`,
+    );
     expect(ci.jobs["bend-proofs"]?.if).toBe("needs.changes.outputs.bend == 'true'");
     for (const id of SKIPPABLE) {
       expect({ id, if: ci.jobs[id]?.if }).toEqual({
@@ -1336,7 +1500,7 @@ describe("ci.yml skips its build, test and E2E jobs for a prose-only change, and
     event: (shas: readonly string[]) => Record<string, string>,
     { classifierOnBase = true } = {},
   ): {
-    readonly exitCode: number;
+    readonly exitCode: number | null;
     readonly output: string;
     readonly verdict: string;
     readonly bend: string;
@@ -1520,7 +1684,7 @@ describe("CI's E2E job runs the suite once and retries the whole run only when i
     expect(stepMinutes * 60).toBeGreaterThan(attempts * (seconds + 30 + 10));
     expect(e2e?.["timeout-minutes"] ?? 0).toBeGreaterThan(stepMinutes);
     const uploads = steps
-      .filter((one) => one.uses === "actions/upload-artifact@v4")
+      .filter((one) => isAction(one, "actions/upload-artifact"))
       .map((one) => ({ if: one.if, name: one.with?.name, path: one.with?.path }));
     expect(uploads).toEqual([
       ...Array.from({ length: attempts - 1 }, (_, i) => ({
@@ -1544,7 +1708,7 @@ describe("CI's E2E job runs the suite once and retries the whole run only when i
     ).toEqual(["bun run test:e2e:repro"]);
   });
 
-  test("of the workflows a pull request, a push or a merge-queue group starts, only CI's E2E step runs the suite, and nothing runs test:e2e:repro", () => {
+  test("of the workflows a pull request, a push or a merge-queue group starts, only CI's E2E step runs the whole suite, and nothing runs test:e2e:repro", () => {
     const CHANGE_EVENTS = new Set(["pull_request", "pull_request_target", "push", "merge_group"]);
     const workflows = Array.from(
       new Bun.Glob(".github/workflows/*.{yml,yaml}").scanSync({ cwd: root }),
@@ -1568,8 +1732,8 @@ describe("CI's E2E job runs the suite once and retries the whole run only when i
 
   test("both jobs set up through the one shared action, straight after the checkout", () => {
     for (const job of [e2e, repro.jobs.repro]) {
-      expect((job?.steps ?? []).slice(0, 2).map((step) => step.uses)).toEqual([
-        "actions/checkout@v4",
+      expect((job?.steps ?? []).slice(0, 2).map((step) => actionOf(step.uses))).toEqual([
+        "actions/checkout",
         SETUP,
       ]);
     }
@@ -1611,29 +1775,37 @@ describe("the Stripe test-mode job runs nightly and by hand, and holds its key i
     const after = steps.slice(at + 1);
     expect(after.length).toBeGreaterThan(0);
     for (const step of after) {
-      if (step.uses === "actions/upload-artifact@v4") {
+      if (isAction(step, "actions/upload-artifact")) {
         expect(step.if).toBe(`always() && ${PREFLIGHT_SAID_RUN}`);
       } else {
         expect(step.if, step.name ?? step.uses).toBe(PREFLIGHT_SAID_RUN);
       }
     }
-    expect(after.filter((step) => step.uses === "actions/upload-artifact@v4")).toHaveLength(1);
+    expect(after.filter((step) => isAction(step, "actions/upload-artifact"))).toHaveLength(1);
   });
 
-  test("installs without the shared bun and Chromium caches, and bounds the Stripe CLI download", () => {
+  test("installs without any shared cache, and bounds the Stripe CLI download", () => {
     const setups = steps.filter((step) => step.uses === "./.github/actions/e2e-setup");
     expect(setups.map((step) => step.with?.cache)).toEqual(["false"]);
     const action = Bun.YAML.parse(
       readFileSync(join(root, ".github/actions/e2e-setup/action.yml"), "utf8"),
     ) as CompositeAction;
-    const onCaches = (action.runs.steps ?? []).filter(
+    const setUp = action.runs.steps ?? [];
+    const onCaches = setUp.filter(
       (step) =>
-        ["~/.bun/install/cache", "~/.cache/ms-playwright", "~/.cache/chromium-apt"].includes(
-          String(step.with?.path),
-        ) || step.id === "chromium-apt-key",
+        /cache/i.test(step.uses ?? "") ||
+        /\.bun\/install\/cache|ms-playwright|chromium-apt|\.astro/.test(
+          String(step.with?.path ?? ""),
+        ) ||
+        step.id === "chromium-apt-key",
     );
+    const fonts = load(".github/workflows/ci.yml").jobs["build-test"]?.steps?.find(
+      (step) => step.name === "Restore Astro font metadata",
+    );
+    expect(fonts?.with?.path).toContain("cire/landing/node_modules/.astro");
     expect(onCaches.map((step) => step.with?.path ?? step.id)).toEqual([
       "~/.bun/install/cache",
+      fonts?.with?.path,
       "~/.cache/ms-playwright",
       "chromium-apt-key",
       "~/.cache/chromium-apt",
@@ -1643,8 +1815,57 @@ describe("the Stripe test-mode job runs nightly and by hand, and holds its key i
       expect(step.if?.split(" && "), step.name).toContain("inputs.cache != 'false'");
       expect(step.if, step.name).not.toContain("||");
     }
+    expect(setUp.find((step) => step.name === "Restore Astro font metadata")?.with).toEqual(
+      fonts?.with,
+    );
+    expect(
+      setUp
+        .filter((step) => isAction(step, "oven-sh/setup-bun"))
+        .map((step) => step.with?.["no-cache"]),
+    ).toEqual(["${{ inputs.cache == 'false' }}"]);
     const cli = steps.find((step) => step.name === "Install the Stripe CLI");
     expect(cli?.["timeout-minutes"]).toBeLessThanOrEqual(5);
+  });
+});
+
+describe("a job that reads a secret downloads Bun and never restores it", () => {
+  const SECRET = /\bsecrets\s*(?:\.(?!GITHUB_TOKEN\b)|\[|\))/;
+  const jobs = readdirSync(join(root, ".github/workflows"))
+    .filter((file) => /\.ya?ml$/.test(file))
+    .flatMap((file) => {
+      const workflow = load(`.github/workflows/${file}`);
+      return Object.entries(workflow.jobs).map(([name, job]) => ({
+        name: `${file} ${name}`,
+        steps: job.steps ?? [],
+        reads: SECRET.test(JSON.stringify([workflow.env ?? {}, job])),
+      }));
+    })
+    .filter((job) => job.reads);
+
+  test("every setup-bun step in such a job turns its cache off", () => {
+    const setUps = jobs.flatMap((job) =>
+      job.steps
+        .filter((step) => /setup-bun@/i.test(step.uses ?? ""))
+        .map((step) => ({ job: job.name, noCache: step.with?.["no-cache"] })),
+    );
+    expect(setUps.map((step) => step.job)).toContain("release.yml release");
+    expect(setUps.map((step) => step.job)).toContain("production-release.yml alchemy-plan");
+    expect(setUps.filter((step) => step.noCache !== true)).toEqual([]);
+  });
+
+  test('and such a job passes the shared setup action `cache: "false"`', () => {
+    const setUps = jobs.flatMap((job) =>
+      job.steps
+        .filter((step) => step.uses?.startsWith("./"))
+        .map((step) => ({ job: job.name, uses: step.uses, cache: step.with?.cache })),
+    );
+    expect(setUps).toEqual([
+      {
+        job: "e2e-stripe-test-mode.yml stripe",
+        uses: "./.github/actions/e2e-setup",
+        cache: "false",
+      },
+    ]);
   });
 });
 
@@ -1665,6 +1886,23 @@ describe("ci.yml's browser legs run every package with a `test:browser` script, 
       .toSorted();
     expect(withScript.length).toBeGreaterThan(0);
     expect(legs.flatMap(named).toSorted()).toEqual(withScript);
+  });
+
+  test("every package's `test:browser` script runs `vitest run`, which takes the Vitest flags the legs pass through turbo", () => {
+    const readJson = <T>(path: string) => JSON.parse(readFileSync(join(root, path), "utf8")) as T;
+    const scripts = readJson<{ workspaces: string[] }>("package.json")
+      .workspaces.flatMap((pattern) =>
+        Array.from(new Bun.Glob(`${pattern}/package.json`).scanSync({ cwd: root })),
+      )
+      .map((path) => readJson<{ name: string; scripts?: Record<string, string> }>(path))
+      .flatMap((pkg) => {
+        const script = pkg.scripts?.["test:browser"];
+        return script === undefined ? [] : [[pkg.name, script] as const];
+      });
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const [name, script] of scripts) {
+      expect({ [name]: /(^|\s)vitest run(\s|$)/.test(script) }).toEqual({ [name]: true });
+    }
   });
 
   test("each leg's `expect` is the number of packages its filters name", () => {
@@ -1998,7 +2236,7 @@ describe("PW4: the sites job builds each production site, and the guest site's W
   test("builds nothing else, and keeps every build with its hidden files", () => {
     expect(buildsOf(sitesJob)).toHaveLength(builds.length);
     const steps = stepsOf(sitesJob);
-    const upload = steps.find((step) => step.uses === "actions/upload-artifact@v4");
+    const upload = steps.find((step) => isAction(step, "actions/upload-artifact"));
     expect(upload?.with).toEqual({
       name: "production-sites",
       path: ["production-sites.txt", ...builds.map(([, , directory]) => directory), ""].join("\n"),
@@ -2094,7 +2332,7 @@ describe("PW2: alchemy-plan, the first approval, plans each shipping stack and g
       expect(order).toEqual(order.toSorted((a, b) => a - b));
     }
     const upload = steps.at(-1);
-    expect(upload?.uses).toBe("actions/upload-artifact@v4");
+    expect(actionOf(upload?.uses)).toBe("actions/upload-artifact");
     expect(upload?.with).toEqual({
       name: "alchemy-plan",
       path: "${{ runner.temp }}/alchemy-plan/",
@@ -2333,7 +2571,7 @@ describe("PW-A: a job that holds a credential lets in only the site builds of th
   const PLACE = 'bun run scripts/production-sites-artifact.ts "$RUNNER_TEMP/production-sites"';
   const downloads = Object.entries(production.jobs).flatMap(([id, job]) =>
     stepsOf(job).flatMap((step, at) =>
-      step.uses === "actions/download-artifact@v4" && step.with?.name === "production-sites"
+      isAction(step, "actions/download-artifact") && step.with?.name === "production-sites"
         ? [{ id, job, at }]
         : [],
     ),
@@ -2547,26 +2785,41 @@ describe("installs", () => {
     );
     const cached = files.flatMap((file) =>
       Object.entries(load(`.github/workflows/${file}`).jobs).flatMap(([id, job]) => {
-        const caches = stepsOf(job).filter((step) => step.with?.path === "~/.bun/install/cache");
-        if (caches.length === 0) return [];
-        const installs = stepsOf(job)
-          .map((step) => step.run ?? "")
-          .filter((run) => /\bbun install\b/.test(run));
-        return [{ job: `${file} ${id}`, caches, installs }];
+        const UNIT = "matrix.tier == 'unit'";
+        const steps = stepsOf(job);
+        const branches = steps.some((step) => step.if === UNIT)
+          ? [
+              steps.filter((step) => step.if === UNIT),
+              stepsOf({ ...job, steps: job.steps?.filter((step) => step.if !== UNIT) }),
+            ]
+          : [steps];
+        return branches.flatMap((branch) => {
+          const caches = branch.filter((step) => step.with?.path === "~/.bun/install/cache");
+          if (caches.length === 0) return [];
+          const installs = branch
+            .map((step) => step.run ?? "")
+            .filter((run) => /\bbun install\b/.test(run));
+          return [{ job: `${file} ${id}`, caches, installs }];
+        });
       }),
     );
     expect(cached.length).toBeGreaterThan(0);
     for (const { job, caches, installs } of cached) {
-      expect({ job, caches: caches.length, installs: installs.length }).toEqual({
+      const restoreCaches = caches.filter((step) => !isAction(step, "actions/cache/save"));
+      const saveCaches = caches.filter((step) => isAction(step, "actions/cache/save"));
+      expect({ job, restoreCaches: restoreCaches.length, installs: installs.length }).toEqual({
         job,
-        caches: 1,
+        restoreCaches: 1,
         installs: 1,
       });
+      expect(saveCaches.length).toBeLessThanOrEqual(1);
       const filter = /--filter (.+)$/.exec(installs[0] ?? "")?.[1] ?? "";
       const prefix = PREFIX[filter];
       expect({ job, filter, known: prefix !== undefined }).toEqual({ job, filter, known: true });
-      expect(["actions/cache@v4", "actions/cache/restore@v4"]).toContain(caches[0]?.uses ?? "");
-      expect({ job, with: caches[0]?.with }).toEqual({
+      expect(["actions/cache", "actions/cache/restore"]).toContain(
+        actionOf(restoreCaches[0]?.uses) ?? "",
+      );
+      expect({ job, with: restoreCaches[0]?.with }).toEqual({
         job,
         with: {
           path: "~/.bun/install/cache",
@@ -2740,5 +2993,179 @@ describe("ci-swift.yml's change filter", () => {
     expect(ios).toBe("true");
     expect(log).toContain("  - ::warning::forged\n");
     expect(log.split("\n").filter((line) => line.trimStart().startsWith("::"))).toEqual([]);
+  });
+});
+
+describe("ci.yml's D1 legs run every package with a `test:d1` script, once", () => {
+  const legs = load(".github/workflows/ci.yml").jobs.d1?.strategy?.matrix?.include ?? [];
+  const named = (leg: Record<string, string | number>) =>
+    [...String(leg.filters ?? "").matchAll(/--filter=(\S+)/g)].map((match) => match[1] ?? "");
+
+  test("the legs' filters name exactly the workspace packages that have the script", () => {
+    const readJson = <T>(path: string) => JSON.parse(readFileSync(join(root, path), "utf8")) as T;
+    const withScript = readJson<{ workspaces: string[] }>("package.json")
+      .workspaces.flatMap((pattern) =>
+        Array.from(new Bun.Glob(`${pattern}/package.json`).scanSync({ cwd: root })),
+      )
+      .map((path) => readJson<{ name: string; scripts?: Record<string, string> }>(path))
+      .filter((pkg) => pkg.scripts?.["test:d1"] !== undefined)
+      .map((pkg) => pkg.name)
+      .toSorted();
+    expect(withScript.length).toBeGreaterThan(0);
+    expect(legs.flatMap(named).toSorted()).toEqual(withScript);
+  });
+
+  test("each leg's `expect` is the number of packages its filters name", () => {
+    expect(legs.length).toBeGreaterThan(0);
+    for (const leg of legs) {
+      expect({ leg: leg.leg, expect: Number(leg.expect) }).toEqual({
+        leg: leg.leg,
+        expect: named(leg).length,
+      });
+    }
+  });
+});
+
+describe("workflow supply-chain and timeout invariants", () => {
+  const workflowFiles = readdirSync(join(root, ".github/workflows"))
+    .filter((file) => /\.ya?ml$/.test(file))
+    .toSorted();
+
+  test("every external action reference in every workflow and composite action is pinned to a 40-char commit SHA", () => {
+    const unpinned: string[] = [];
+    for (const file of workflowFiles) {
+      const wf = load(`.github/workflows/${file}`);
+      for (const [id, job] of Object.entries(wf.jobs)) {
+        for (const step of stepsOf(job)) {
+          if (step.uses === undefined || step.uses.startsWith("./")) continue;
+          if (!/@[0-9a-f]{40}$/.test(step.uses)) unpinned.push(`${file} ${id}: ${step.uses}`);
+        }
+      }
+    }
+    expect(unpinned).toEqual([]);
+  });
+
+  test("every job across all workflows declares timeout-minutes", () => {
+    const unbounded: string[] = [];
+    for (const file of workflowFiles) {
+      const wf = load(`.github/workflows/${file}`);
+      for (const [id, job] of Object.entries(wf.jobs)) {
+        if (job["timeout-minutes"] === undefined) unbounded.push(`${file} ${id}`);
+      }
+    }
+    expect(unbounded).toEqual([]);
+  });
+
+  test("every checkout across all workflows sets persist-credentials: false", () => {
+    const persisting: string[] = [];
+    for (const file of workflowFiles) {
+      const wf = load(`.github/workflows/${file}`);
+      for (const [id, job] of Object.entries(wf.jobs)) {
+        for (const step of checkoutsOf(job)) {
+          if (step.with?.["persist-credentials"] !== false) persisting.push(`${file} ${id}`);
+        }
+      }
+    }
+    expect(persisting).toEqual([]);
+  });
+
+  test("release.yml installs frozen without scripts and passes RELEASE_TOKEN only to the commit/push step", () => {
+    const release = load(".github/workflows/release.yml");
+    const steps = stepsOf(release.jobs.release);
+    const installs = steps.filter((step) => /\bbun install\b/.test(step.run ?? ""));
+    expect(installs.map((step) => step.run)).toEqual([
+      "bun install --frozen-lockfile --ignore-scripts",
+    ]);
+    const tokenSteps = steps
+      .filter((step) => JSON.stringify(step).includes("RELEASE_TOKEN"))
+      .map((step) => step.name);
+    expect(tokenSteps).toEqual(["Commit and push if changed"]);
+  });
+
+  test("ci.yml runs test:tear without printing failure details to the public log", () => {
+    const ci = load(".github/workflows/ci.yml");
+    const step = stepsOf(ci.jobs["build-test"]).find((s) => (s.run ?? "").includes("test:tear"));
+    expect(step).toBeDefined();
+    expect(step?.run).toContain("--json --out");
+    expect(step?.run).toContain(">/dev/null 2>&1");
+  });
+});
+
+describe("ci.yml repeats a pull request's changed test files in a job of their own", () => {
+  const ci = load(".github/workflows/ci.yml");
+  const listing = stepsOf(ci.jobs.changes).find((step) => step.id === "repeat");
+  const job = ci.jobs["repeat-changed-tests"];
+
+  const listed = (setup: string) => {
+    const at = mkdtempSync(join(tmpdir(), "ci-repeat-"));
+    const output = join(at, "github-output");
+    mkdirSync(join(at, "scripts"));
+    writeFileSync(
+      join(at, "scripts/changed-test-files.sh"),
+      readFileSync(join(root, "scripts/changed-test-files.sh"), "utf8"),
+    );
+    const git = "git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false";
+    const script = `git init -q && ${git} commit -q --allow-empty -m one
+${setup.replaceAll("COMMIT", `git add . && ${git} commit -q --allow-empty -m two`)}
+${listing?.run ?? "exit 9"}`;
+    const result = Bun.spawnSync(
+      ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+      {
+        cwd: at,
+        env: { PATH: process.env.PATH ?? "", GITHUB_OUTPUT: output },
+      },
+    );
+    const written = existsSync(output) ? readFileSync(output, "utf8") : "";
+    rmSync(at, { recursive: true, force: true });
+    return { exitCode: result.exitCode, written };
+  };
+
+  test("the changes job lists them on a pull request only, after its prose verdict", () => {
+    const ids = stepsOf(ci.jobs.changes).map((step) => step.id);
+    expect(ids.indexOf("repeat")).toBeGreaterThan(ids.indexOf("classify"));
+    expect(listing?.if).toBe("github.event_name == 'pull_request'");
+    expect(listed("mkdir -p a/tests && touch a/tests/b.test.ts && COMMIT")).toEqual({
+      exitCode: 0,
+      written: 'repeat-files={"unit":["a/tests/b.test.ts"]}\nrepeat-tiers=["unit"]\n',
+    });
+    expect(listed("touch a.ts && COMMIT")).toEqual({
+      exitCode: 0,
+      written: "repeat-files={}\nrepeat-tiers=[]\n",
+    });
+  });
+
+  test("a list that cannot be made gives the tier `error`, which the job fails on", () => {
+    expect(listed("true")).toEqual({
+      exitCode: 0,
+      written: 'repeat-files={}\nrepeat-tiers=["error"]\n',
+    });
+    const stop = stepsOf(job).find((step) => step.if === "matrix.tier == 'error'");
+    expect(stop?.run).toContain("exit 1");
+  });
+
+  test("the file list reaches the runner through the environment, never inside the script", () => {
+    const step = stepsOf(job).find((one) => one.run?.includes("repeat-changed-tests.ts"));
+    expect(step?.if).toBeUndefined();
+    expect(job?.strategy?.matrix).toEqual({
+      tier: "${{ fromJSON(needs.changes.outputs.repeat-tiers) }}",
+    });
+    expect(ci.jobs.changes?.outputs).toMatchObject({
+      "repeat-tiers": "${{ steps.repeat.outputs.repeat-tiers }}",
+      "repeat-files": "${{ steps.repeat.outputs.repeat-files }}",
+    });
+    const upload = stepsOf(job).find((one) => one.with?.path === "repeat-e2e-artifacts/");
+    expect(upload?.if).toBe("always() && matrix.tier == 'e2e'");
+    expect(step?.run).not.toContain("${{");
+    expect(step?.env).toEqual({
+      TIER: "${{ matrix.tier }}",
+      REPEAT_FILES: "${{ needs.changes.outputs.repeat-files }}",
+    });
+    expect(job?.["timeout-minutes"] ?? 0).toBeGreaterThan(step?.["timeout-minutes"] ?? 0);
+  });
+
+  test("Build & Test runs the runner's own test on real Vitest", () => {
+    expect(stepsOf(ci.jobs["build-test"]).map((step) => step.run)).toContain(
+      "bun test ./scripts/tests/repeat-changed-tests-vitest.e2e.ts",
+    );
   });
 });

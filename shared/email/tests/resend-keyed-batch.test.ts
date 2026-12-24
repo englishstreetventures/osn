@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Effect, Logger, References, Result } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -39,7 +40,7 @@ const notice = (to: string): SendEmailInput => ({
     instanceName: "Acme",
     document: "privacy notice",
     changes: ["We now keep sign-in records for 12 months."],
-    takesEffect: Date.UTC(2027, 0, 1) / 1_000,
+    takesEffect: Temporal.Instant.from("2027-01-01T00:00:00Z").epochMilliseconds / 1_000,
     url: "https://app.example.test/privacy",
   },
 });

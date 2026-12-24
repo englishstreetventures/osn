@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { createApp } from "../src/app";
 import { buildAppDeps } from "../src/build-deps";
+import { now as clockNow, toDbDate } from "../src/lib/clock";
 import { createInMemoryCoordination } from "../src/lib/coordination/memory";
 import { osnLoggerLayer } from "../src/observability";
 import { DEV_PRINCIPAL } from "../src/routes/auth/dev-login";
@@ -291,7 +292,7 @@ describe("dev-login", () => {
 
   it("fails the sign-in when another account holds the principal's credential id", async () => {
     const { app, db } = await build(LOCAL);
-    const now = new Date();
+    const now = toDbDate(clockNow());
     await db.insert(accounts).values({
       id: "acc_dev_squatter",
       email: "squatter@example.com",
@@ -319,7 +320,7 @@ describe("dev-login", () => {
     await db.delete(organisationMembers);
     await db.delete(organisations);
     await db.delete(users);
-    const now = new Date();
+    const now = toDbDate(clockNow());
     await db.insert(users).values({
       id: "usr_dev_other0001",
       accountId: DEV_PRINCIPAL.accountId,
@@ -411,7 +412,7 @@ describe("dev-login", () => {
 
   it("answers 500 when provisioning cannot land the principal", async () => {
     const { app, db } = await build(LOCAL);
-    const now = new Date();
+    const now = toDbDate(clockNow());
     db.insert(accounts)
       .values({
         id: "acc_squatter",

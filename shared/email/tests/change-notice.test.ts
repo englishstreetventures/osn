@@ -1,8 +1,9 @@
+import { Temporal } from "@shared/temporal";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { renderTemplate, type ChangeNoticeData } from "../src/templates";
 
-const TAKES_EFFECT = Date.UTC(2027, 0, 1) / 1_000;
+const TAKES_EFFECT = Temporal.Instant.from("2027-01-01T00:00:00Z").epochMilliseconds / 1_000;
 
 const notice: ChangeNoticeData = {
   instanceName: "Acme",

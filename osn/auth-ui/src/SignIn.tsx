@@ -12,14 +12,17 @@ import {
   createSignal,
   createUniqueId,
   flush,
+  onCleanup,
   Show,
   onSettled,
 } from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
 import { describedBy, fieldError, plainError, type FieldError } from "./error-lines";
-import { describePasskeyError } from "./passkey-errors";
+import { IDENTIFIER_HINT } from "./handle-copy";
+import { describePasskeyError, describeSignInPasskeyError } from "./passkey-errors";
 import { forgetDraft, forgetEnrolling } from "./pending-sign-up";
+import { clearPendingWaits } from "./pending-waits";
 import { hasPendingRecovery, RecoveryLoginForm, type RecoveryHold } from "./RecoveryLoginForm";
 import type { RunPasskeyRegistration } from "./StepUpDialog";
 import { TurnstileWidget, turnstileEnabled } from "./TurnstileWidget";
@@ -100,6 +103,10 @@ export function SignIn(props: SignInProps) {
   const client = props.client;
 
   const [webauthnSupported, setWebauthnSupported] = createSignal(false);
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+  });
   onSettled(() => {
     const supported = browserSupportsWebAuthn();
     setWebauthnSupported(supported);
@@ -177,14 +184,15 @@ export function SignIn(props: SignInProps) {
     show("recovery");
   }
 
-  function forgetSignUp() {
+  function forgetPendingFlows() {
     forgetDraft();
     forgetEnrolling();
+    clearPendingWaits();
   }
 
   async function finishWithSession(session: Parameters<typeof adoptSession>[0]) {
     await adoptSession(session);
-    forgetSignUp();
+    forgetPendingFlows();
     setSignedIn(true);
     toast.success("Signed in");
     props.onSuccess?.();
@@ -217,10 +225,23 @@ export function SignIn(props: SignInProps) {
       const { session } = await client.passkeyComplete({ identifier: trimmed, assertion });
       await finishWithSession(session);
     } catch (err) {
-      setError({
-        ...fieldError(describePasskeyError(err, "authentication"), err),
-        passkey: true,
-      });
+      const described = describeSignInPasskeyError(err);
+      if (described.kind === "abort") {
+        setError({
+          ...plainError(described.text),
+          passkey: false,
+        });
+      } else if (described.kind === "not_allowed") {
+        setError({
+          ...plainError(described.text),
+          passkey: true,
+        });
+      } else {
+        setError({
+          ...fieldError(described.text, err),
+          passkey: true,
+        });
+      }
     } finally {
       setBusy(false);
     }
@@ -228,28 +249,59 @@ export function SignIn(props: SignInProps) {
 
   async function startConditionalPasskey() {
     if (typeof window === "undefined") return;
+    const superseded = () => disposed || busy() || signedIn() || view() !== "passkey";
     const PKC: {
       isConditionalMediationAvailable?: () => Promise<boolean>;
     } = window.PublicKeyCredential ?? {};
     if (typeof PKC.isConditionalMediationAvailable !== "function") return;
+    let beginResult: {
+      options: Parameters<typeof startAuthentication>[0]["optionsJSON"];
+      challengeId?: string;
+    };
     try {
       const available = await PKC.isConditionalMediationAvailable();
-      if (!available) return;
-      const beginResult = (await client.passkeyBegin()) as {
-        options: Parameters<typeof startAuthentication>[0]["optionsJSON"];
-        challengeId?: string;
-      };
-      if (!beginResult.challengeId) return;
-      const assertion = await startAuthentication({
+      if (!available || superseded()) return;
+      beginResult = (await client.passkeyBegin()) as typeof beginResult;
+    } catch {
+      return;
+    }
+    if (!beginResult.challengeId || superseded()) return;
+
+    let assertion: Awaited<ReturnType<typeof startAuthentication>>;
+    try {
+      assertion = await startAuthentication({
         optionsJSON: beginResult.options,
         useBrowserAutofill: true,
       });
+    } catch (err) {
+      if (superseded()) return;
+      const described = describeSignInPasskeyError(err);
+      if (described.kind === "abort" || described.kind === "not_allowed") return;
+      setError({
+        ...plainError(described.text),
+        passkey: true,
+      });
+      return;
+    }
+    if (superseded()) return;
+
+    setBusy(true);
+    setError(null);
+    try {
       const { session } = await client.passkeyComplete({
         challengeId: beginResult.challengeId,
         assertion,
       });
       await finishWithSession(session);
-    } catch {}
+    } catch (err) {
+      if (disposed || view() !== "passkey" || signedIn()) return;
+      setError({
+        ...plainError(describePasskeyError(err, "authentication")),
+        passkey: true,
+      });
+    } finally {
+      if (!disposed) setBusy(false);
+    }
   }
 
   const title = () =>
@@ -315,7 +367,7 @@ export function SignIn(props: SignInProps) {
               </>
             }
           >
-            <Field labelTreatment="plain" label="Email or @handle">
+            <Field labelTreatment="plain" label="Email or @handle" hint={IDENTIFIER_HINT}>
               {(field) => (
                 <>
                   <Input
@@ -398,7 +450,7 @@ export function SignIn(props: SignInProps) {
           turnstileTheme={props.turnstileTheme}
           productName={props.productName}
           onSuccess={() => {
-            forgetSignUp();
+            forgetPendingFlows();
             setSignedIn(true);
             props.onSuccess?.();
           }}

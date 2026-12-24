@@ -1,6 +1,5 @@
 import {
   emailConfirmationAsks,
-  emailConfirmations,
   emailSuppressions,
   events,
   families,
@@ -19,6 +18,7 @@ import {
   weddings,
 } from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, asc, count, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Cause, Data, Effect } from "effect";
@@ -404,7 +404,7 @@ export const retentionService = {
           Number,
         );
       const kept = sql<number>`(${undated} and not ${dueByCreation})`.mapWith(Number);
-      const holdsGuestData = sql`(exists (select 1 from ${families} where ${outerColumn(families.weddingId)} = ${outerColumn(weddings.id)}) or exists (select 1 from ${imports} where ${outerColumn(imports.weddingId)} = ${outerColumn(weddings.id)}) or exists (select 1 from ${emailSuppressions} where ${outerColumn(emailSuppressions.weddingId)} = ${outerColumn(weddings.id)}) or exists (select 1 from ${emailConfirmations} where ${outerColumn(emailConfirmations.weddingId)} = ${outerColumn(weddings.id)}) or exists (select 1 from ${emailConfirmationAsks} where ${outerColumn(emailConfirmationAsks.weddingId)} = ${outerColumn(weddings.id)}))`;
+      const holdsGuestData = sql`(exists (select 1 from ${families} where ${outerColumn(families.weddingId)} = ${outerColumn(weddings.id)}) or exists (select 1 from ${imports} where ${outerColumn(imports.weddingId)} = ${outerColumn(weddings.id)}) or exists (select 1 from ${emailSuppressions} where ${outerColumn(emailSuppressions.weddingId)} = ${outerColumn(weddings.id)}) or exists (select 1 from ${emailConfirmationAsks} where ${outerColumn(emailConfirmationAsks.weddingId)} = ${outerColumn(weddings.id)}))`;
       const rows = yield* dbQuery(() =>
         db
           .select({
@@ -561,9 +561,6 @@ export const retentionService = {
                   .delete(emailSuppressions)
                   .where(inArray(emailSuppressions.weddingId, jsonEachIn(ids))),
                 db
-                  .delete(emailConfirmations)
-                  .where(inArray(emailConfirmations.weddingId, jsonEachIn(ids))),
-                db
                   .delete(emailConfirmationAsks)
                   .where(inArray(emailConfirmationAsks.weddingId, jsonEachIn(ids))),
                 db.delete(guestCommsLog).where(inArray(guestCommsLog.weddingId, jsonEachIn(ids))),
@@ -627,7 +624,13 @@ export const retentionService = {
               return commitBatchResults(db, [
                 ...stmts,
                 db.delete(imports).where(inArray(imports.weddingId, jsonEachIn(ids))),
-                ...(toStore.size > 0 ? storeGiftSummaries(db, toStore, now) : []),
+                ...(toStore.size > 0
+                  ? storeGiftSummaries(
+                      db,
+                      toStore,
+                      Temporal.Instant.fromEpochMilliseconds(now.getTime()),
+                    )
+                  : []),
               ]);
             },
             catch: (e) => new RetentionWriteError({ op: "sweep", reason: String(e) }),
@@ -1179,7 +1182,7 @@ export function packGiftSummaries(
 function storeGiftSummaries(
   db: Db,
   summaries: ReadonlyMap<string, GiftSummary>,
-  now: Date,
+  now: Temporal.Instant,
 ): BatchItem<"sqlite">[] {
   return packGiftSummaries(summaries).map(({ weddingIds, payload }) =>
     db

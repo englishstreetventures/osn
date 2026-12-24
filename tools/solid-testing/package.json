@@ -1,6 +1,6 @@
 {
   "name": "@tools/solid-testing",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "license": "UNLICENSED",
   "author": "English Street Ventures Pty Ltd",
@@ -19,7 +19,7 @@
     "test:run": "bunx --bun vitest run"
   },
   "dependencies": {
-    "@testing-library/dom": "^10.4.1"
+    "@testing-library/dom": "^10.4.2"
   },
   "devDependencies": {
     "@shared/typescript-config": "workspace:*",
@@ -28,7 +28,7 @@
     "@solidjs/web": "^2.0.5",
     "happy-dom": "^21.0.4",
     "solid-js": "^2.0.5",
-    "vite": "8.4.1",
+    "vite": "8.4.2",
     "vitest": "5.1.2"
   },
   "peerDependencies": {

@@ -1,5 +1,515 @@
 # @cire/host
 
+## 0.87.0
+
+### Minor Changes
+
+- 59e9ab9: Every Cire site shows the whole monogram, crest and all, in the browser tab, and the host and vendor portals have a favicon for the first time. `bun run --cwd cire/invites favicon` writes all four `favicon.svg` files from `@cire/ui/brand/monogram.svg`, and each portal's is cached for a day. `@cire/ui/brand/monogram-small.svg` is gone.
+
+### Patch Changes
+
+- 04895de: Seating: a household or guest picked before the floor plan has finished loading stays picked when the plan appears. A change of plan or event still drops the pick.
+- Updated dependencies [59e9ab9]
+  - @cire/ui@0.13.0
+
+## 0.86.0
+
+### Minor Changes
+
+- ddb81e3: The host and vendor portals' light mode takes a pale, soft gold, champagne, for filled buttons, reply marks and progress bars. Dark mode does not change.
+
+  The token contract gains `--ui-accent-mark`: the accent drawn as an edge or a glyph that says something by itself. It owes 3:1 and falls back to `--ui-accent`. `@shared/ui`'s switch, radio, checkbox and focused field, and `@cire/ui`'s `choice` button and dietary pills, draw with it. The portals map it to a deeper gold, `--gold-mark`, which also draws the open module's icon and bar, chosen cards, today in the date picker and a drop target.
+
+  `cssBlockBody` in `@cire/theme` reads the block a selector names when the selector carries its own brace, so both portals' dark contrast tests measure the dark palette.
+
+### Patch Changes
+
+- Updated dependencies [ddb81e3]
+  - @shared/design-tokens@0.14.0
+  - @cire/ui@0.12.1
+  - @cire/theme@0.3.18
+  - @shared/ui@0.31.4
+
+## 0.85.1
+
+### Patch Changes
+
+- ea5c70c: An enquiry or an add from Browse to a vendor the couple has just deleted waits for the delete to finish, so the vendor and the enquiry both stay. Before, the delete could take the enquiry with it after the portal had said "Enquiry sent".
+
+  After an enquiry, Browse shows its vendor as added, and the count of vendors to book in the side rail includes them at once. An enquiry sent while the Enquiries list is still loading is in it.
+
+## 0.85.0
+
+### Minor Changes
+
+- cd7c0ab: A budget line can be linked to one of the wedding's vendors. My vendors shows each vendor's lines with the Budget's own quote, actual and payments, and the Budget names each line's vendor. A line can be linked or unlinked from either side, and My vendors or an enquiry can add one. Deleting the vendor leaves the line and its payments.
+
+  Adding a vendor to the budget makes one line however often it is pressed, from an enquiry or from My vendors. A further line needs its own name and starts with no quote. When an unlinked line in the vendor's category is already there, the portal asks whether it is theirs before it makes another.
+
+  When a vendor's quote and their line's differ, both are shown, and the line takes the vendor's only when the couple press the button that says so.
+
+  Marking a vendor as Booked offers the starter checklist's booking tasks that are still open, none of them ticked.
+
+  The owner's budget download has a Vendor column.
+
+## 0.84.0
+
+### Minor Changes
+
+- c2b3ae5: A couple can send a vendor the facts they need with an enquiry: the dates of any of their events, the events' names, the area and a guest number. Nothing is chosen for them, and the composer shows exactly what the vendor will get before Send. The vendor reads it in the inbox row, on the enquiry and in the enquiry email, as it was when it was sent; a detail left out is not mentioned. The portal never adds an event's venue, address or map link, and stops one typed as the area. A send that finds a co-host has already written to that vendor now says so. The enquiry records which wording the couple saw when they chose to send an event's name. Both privacy notices say what an enquiry sends.
+
+### Patch Changes
+
+- Updated dependencies [c2b3ae5]
+  - @cire/dietary@0.3.0
+  - @cire/ui@0.12.0
+  - @shared/realtime@0.3.12
+
+## 0.83.0
+
+### Minor Changes
+
+- 728fc47: Cire's starter checklist leads with the tasks a late couple may have missed.
+
+  When a wedding is close enough that the usual date of some starter tasks has passed, the dialog lists those tasks first, under "Check these first". None is ticked. One the couple ticks is added with no due date, so it never shows as overdue, and moving the wedding later or earlier never gives it one.
+
+  For API callers: `POST …/tasks/templates/:templateId` takes an optional `undated`, keys to add with no due date, beside `items`. A key in both is added once, with none. A body without it works as before.
+
+## 0.82.3
+
+### Patch Changes
+
+- Updated dependencies [ac4c88f]
+  - @cire/theme@0.3.17
+
+## 0.82.2
+
+### Patch Changes
+
+- 60a6e09: The claim response's RSVP summary declares its dietary presets as the same closed list the RSVP schemas use.
+
+  The three suites that drive the dietary picker share one viewport stub.
+
+  The invite builder's first read and crop save send the organiser to sign in when the session has ended, as its other saves do.
+
+- Updated dependencies [60a6e09]
+  - @cire/ui@0.11.8
+
+## 0.82.1
+
+### Patch Changes
+
+- 77595bc: "Email me a daily summary" on the Overview is a switch, not a checkbox: it saves as you press it, and it keeps keyboard focus while it saves. The pages behind the email's stop link say "turn on" and "turn off" to match.
+- d5ea041: A household code an owner replaced stays replaced after a restore of the database. `families.code_changed_at` holds when a code was last replaced; a new code for one household, and a re-mint, each leave a record outside the database once written, or when the write failed. The replay after a restore gives a household whose restored code is older than its record a new code, shown as not yet sent, and moves the wedding to the re-mint's style. One profile can give households new codes 10 times a minute in each Worker instance. A sign-in, a "sent" mark, an "opened" mark and a new code each take effect only on the code they were made for, and the later of two re-mints decides every household's code and the wedding's style. Copying a household's message in the portal says so when that household has a new code, and shows the new one. Removes the unused script that re-minted legacy codes. The database refuses a code style or a household kind outside the values cire writes.
+- Updated dependencies [d5ea041]
+- Updated dependencies [53e845b]
+- Updated dependencies [9e04756]
+- Updated dependencies [9e04756]
+- Updated dependencies [53e845b]
+- Updated dependencies [d5ea041]
+  - @cire/ui@0.11.7
+  - @shared/db-utils@0.16.3
+
+## 0.82.0
+
+### Minor Changes
+
+- 9acb191: An owner or editor can change a vendor's name, category, contact, email, phone, quote and notes from its row, and a checklist task's title and due date from the task's title. Only what changed is sent, so a new title leaves a starter task's date following the wedding's month and events. The form for adding a vendor takes a phone number and notes, and a vendor's notes show on its row.
+
+  Deleting a vendor can be undone for five seconds. The toast says that any enquiry goes with the vendor, and Undo brings back both.
+
+  Signing out sends any delete still waiting on its undo toast before the session ends, on every list that offers Undo. A page closed in the meantime signs out as it goes, and the sign-out request outlives the page. A delete the server refuses says so in a toast when the couple have moved to another screen, and a row someone else has already deleted counts as deleted. Changes to one vendor or one task reach the server one at a time, in the order they were made. The vendors' privacy notice lists the notes a couple write about a vendor.
+
+### Patch Changes
+
+- Updated dependencies [9acb191]
+  - @shared/rp-auth@0.3.5
+  - @cire/ui@0.11.6
+
+## 0.81.5
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @shared/db-utils@0.16.2
+  - @shared/design-tokens@0.13.1
+  - @cire/theme@0.3.16
+  - @cire/waves@0.2.2
+  - @cire/ui@0.11.5
+  - @shared/ui@0.31.3
+  - @shared/realtime@0.3.11
+
+## 0.81.4
+
+### Patch Changes
+
+- f44f333: Cire: times on the nights the clocks change now follow one rule in every zone, in the spreadsheet import, the schedule editor and a task's clock time. An event typed at 2:30 in an hour that comes twice is the first 2:30; one typed in an hour that is skipped moves past the gap (in the Americas it was stored an hour early). An RSVP deadline in Santiago, Nuuk and Scoresbysund stays open for the whole of its last day on the night the clocks go back. Undoing a change leaves an event's stored time as it was.
+- @shared/realtime@0.3.10
+
+## 0.81.3
+
+### Patch Changes
+
+- 5c446be: The host portal's browser tests no longer freeze partway through a long list: their Chromium runs without low-priority background work, where a Chromium bug could stop a page for good.
+
+## 0.81.2
+
+### Patch Changes
+
+- 9c163d5: Move to Bun 1.5.0 and bun-types 1.5.0. The shared tsconfig no longer asks for declaration output, which no package emits, and the guest site's test type check runs the Astro content mapper. The host portal writes event dates as "Sat, 14 Nov 2026" whatever locale data the browser has.
+- @cire/dietary@0.2.1
+  - @cire/envelope@0.1.10
+  - @cire/guest-email@0.1.1
+  - @cire/invite-frames@0.3.0
+  - @cire/theme@0.3.15
+  - @cire/ui@0.11.4
+  - @cire/waves@0.2.1
+  - @shared/db-utils@0.16.1
+  - @shared/design-tokens@0.13.0
+  - @shared/legal@0.2.3
+  - @shared/realtime@0.3.9
+  - @shared/rp-auth@0.3.4
+  - @shared/sortable@0.4.2
+  - @shared/toast@0.4.3
+  - @shared/ui@0.31.3
+
+## 0.81.1
+
+### Patch Changes
+
+- dbfbb2e: The browser test for a helper's run-sheet scope changes the dropdown by typing an option's first letter, which works on macOS as well as Linux.
+
+## 0.81.0
+
+### Minor Changes
+
+- a60e4b0: The overview's What's next card groups its rows into Overdue, This week and Later. Each name has room to be read, with its date under it, and long names and amounts stay inside the card on a phone. Payments also reach the card when the budget is the last thing on the overview to load.
+
+## 0.80.0
+
+### Minor Changes
+
+- 3c45f58: A wedding has a month in place of a date. In Settings the couple choose a month and a year, or leave it "Not decided".
+
+  The starter checklist's due dates count from the first event in or after that month, or from the month's 1st until there is one. With no month they count from the first event of any kind. Saving the month, or adding, moving or removing an event, moves the open tasks whose dates the couple have not set. When this ships, the dates already on such tasks move once to match.
+
+  The Overview and the rail's wedding card count down to the next event of any kind and name it. With no event ahead they show the month. A wedding with neither shows "No month yet", and an owner gets a way to set it. An event's name in Arabic or Hebrew reads from its own side in both places.
+
+  For API callers: `GET` and `PUT …/settings` carry `weddingMonth` (`YYYY-MM`, or null for not decided), and the starter preview answers `countsFrom`, the day its dates count from. `weddingDate` is still answered and accepted for now: settings answer it as the month's 1st, a save that sends it alone sets the month it falls in, and the preview answers it with the value of `countsFrom`. The settings file in a wedding's download has the row "Wedding month" in place of "Wedding date".
+
+  New for owners: `PUT /api/organiser/weddings/:weddingId/onboarding` saves how far a couple is through setup, and `GET /api/organiser/weddings` answers `setup` for a wedding in setup. No page uses either yet.
+
+## 0.79.1
+
+### Patch Changes
+
+- Updated dependencies [6a0b785]
+  - @shared/ui@0.31.3
+  - @cire/ui@0.11.4
+
+## 0.79.0
+
+### Minor Changes
+
+- 7722c87: Cire host and vendor portals: the new brand's colours. Dark mode takes the brand sheet's near-black green and its gold. Light mode takes its ivory, with near-black green ink, and gold replaces the greens that acted as accents: attending chairs, picked households, pressed buttons, holder ticks, the run sheet's own-row bar and the focus ring.
+
+### Patch Changes
+
+- Updated dependencies [7722c87]
+  - @cire/ui@0.11.3
+  - @shared/ui@0.31.2
+
+## 0.78.0
+
+### Minor Changes
+
+- 5cffeed: When a gift on the list has a link and no name, the portal offers the linked page's title as a button under the name. Pressing it fills the name in, ready to edit; nothing is filled in without the press. The offer is in the add form and the edit form. A link used for both the name and the picture is read once.
+
+## 0.77.1
+
+### Patch Changes
+
+- 3d7f92b: Vendor quotes are read and shown in the wedding currency's own minor unit in the organiser and vendor portals: a quote of 50,000 yen is stored as 50,000, not 5,000,000. A vendor's quote names its currency, and cire-api refuses one the couple has since changed. Neither portal takes or prints a quote until it knows the currency. The hosts' and vendors' privacy notices say the vendor sees the wedding's currency.
+
+## 0.77.0
+
+### Minor Changes
+
+- c56c46c: The guest editor marks a guest who is invited to no event, in words, and counts them. Pressing the count goes to the next one, and so does a button in the row it went to. The preview of a save and of a spreadsheet import says how many guests are invited to nothing and names the first five. Nothing is ticked for the host, and saving works as before.
+
+  A spreadsheet import that leaves a hand-added guest in place keeps their invitations, and their plus-one's.
+
+  The guest editor's bar keeps Add household clear of the sub-tabs at every panel width.
+
+## 0.76.0
+
+### Minor Changes
+
+- 4795c74: Rename Cire invitation designs to frames across the catalog, database, API, guest site, host portal, landing page and E2E flows, and add the free Atelier frame alongside Classic and Gala.
+
+### Patch Changes
+
+- Updated dependencies [4795c74]
+  - @cire/invite-frames@0.3.0
+  - @cire/theme@0.3.15
+
+## 0.75.1
+
+### Patch Changes
+
+- @shared/db-utils@0.16.1
+  - @shared/realtime@0.3.9
+  - @shared/rp-auth@0.3.4
+  - @shared/ui@0.31.1
+  - @cire/ui@0.11.2
+
+## 0.75.0
+
+### Minor Changes
+
+- b86b34c: Everyone who can read a run sheet can print it and download it as a CSV file. The page and the file hold only what that person sees on screen, say when they were made and that they are a snapshot, and give every time on its own clock. The wedding archive holds the run sheet as `run-sheet.csv` too. The hosts' privacy notice says that a teammate can keep a copy.
+- 92ca632: Owners and editors can edit a checklist task's notes from its row, and type @ to mention someone on the wedding. The checklist and the run sheet show the mention as that person's name and mark the reader's own with "(you)". `tasks.csv` and the wedding archive print the name too. A helper who sees only their own tasks is given the names of people mentioned in those tasks' notes.
+
+## 0.74.1
+
+### Patch Changes
+
+- Updated dependencies [a79ea92]
+  - @cire/theme@0.3.14
+  - @cire/ui@0.11.1
+
+## 0.74.0
+
+### Minor Changes
+
+- d806f5a: Vendors mark the days they are available, tentative, booked or blocked on a calendar in the vendor portal, and couples see in the directory whether each vendor is free for each of their events. Opening a listing shows the vendor's calendar with the couple's event days marked. Booked and blocked days both reach a couple as Unavailable.
+
+### Patch Changes
+
+- Updated dependencies [d806f5a]
+  - @cire/ui@0.11.0
+
+## 0.73.0
+
+### Minor Changes
+
+- 4a6eccf: Cire's new brand replaces the star and the word "Cire". The host and vendor top bars draw the monogram with the "CIRE / WEDDINGS" lettering beside it, and the monogram alone on a phone. The landing nav draws both, and its link is named "Cire Weddings". The favicons on the landing and invite sites are the monogram's C and W. The artwork is three SVG files in `cire/ui/src/brand`, traced from the brand sheet until the vector files replace them. The host and landing pages preload only the font files their first screens draw. The upgrade dialog shows its price in the portal's working face with tabular numerals.
+
+### Patch Changes
+
+- Updated dependencies [4a6eccf]
+  - @cire/ui@0.10.0
+
+## 0.72.0
+
+### Minor Changes
+
+- 80a92ef: The host portal's module rail opens with a wedding card on every page but the Overview: the days to go, the wedding date, and how many invitations have a reply, as a bar and its count. A wedding with no date shows an owner "Set a date", which opens Settings, and anyone else "No date yet". Collapsed, the rail keeps the day count, with the rest in its tooltip. The phone's bar does not carry it. A host who opens the portal on a page other than the Overview now reads the wedding's settings once.
+
+## 0.71.3
+
+### Patch Changes
+
+- 22219bb: Harden auth UX flows across OSN, Musubi, Cire, Pulse, and shared packages: bring every screen that waits on an emailed link back to it after a mobile reload, with a press to go on, and forget the wait when the person leaves the screen or the session ends, clarify sign-up and pending-deletion copy, distinguish WebAuthn cancel vs failure and surface conditional-UI autofill errors, forward `prompt=select_account` after explicit sign-out from any tab, link to sign-in from the sign-up wait, invalidate reactive RP sessions on 401 and distinguish transient session probe outages from signed-out state, keep sibling tabs signed in when the same account signs in again, from whichever profile, and keep Cire's 5-minute Musubi confirmation armed across guest-link and host-data removal.
+- Updated dependencies [22219bb]
+  - @cire/ui@0.9.2
+  - @shared/rp-auth@0.3.3
+
+## 0.71.2
+
+### Patch Changes
+
+- 1088c1e: The Seating view's test file loads the floor's module before its tests run, so the first test that draws the floor no longer spends its one-second wait on a cold import.
+
+## 0.71.1
+
+### Patch Changes
+
+- f8568c2: Eliminate Solid strict-read untracked warnings in `StatusMark` and `RsvpView` that flooded browser test logs, relax the contended `seating-floor` timing threshold, and enforce `check-astro-fonts` on `@musubi/landing` and `@pulse/landing` builds.
+
+## 0.71.0
+
+### Minor Changes
+
+- 2135816: The host portal's module rail names the plan on each locked row and counts what needs the host on the Guests, Checklist and Vendors rows. The replies, tasks and vendors each come from one shared read, and the replies stay live while the tab is in front. cire-api's `GET …/rsvps` now has its own per-user read limit of sixty a minute, apart from the export allowance. The other cire apps, and `@cire/ui`'s test stylesheet, gain the `--dur-count` motion token.
+
+### Patch Changes
+
+- Updated dependencies [2135816]
+  - @cire/ui@0.9.1
+
+## 0.70.0
+
+### Minor Changes
+
+- 9855965: Seating: arrange the room on the floor. Editors switch the floor to Arrange room to drag, nudge and turn tables and features, add tables (several round tables at once), a dance floor, stage, bar or doors, resize the room, and undo or redo each layout change. Arrange room is offered on any device with a fine pointer or a screen wider than a phone's, whatever the zoom. Several tables arrive in one request and leave in one on undo. Spacing problems show as outlines on the floor and in every status line, the daily arranging limit gets its own words without a reload, and deleting a table asks first in a dialog and keeps a table someone sat at meanwhile. The API gains an all-or-nothing layout batch, feature routes, shaped and placed table creation, bulk table create and empty-table delete routes, an `ifEmpty` table delete, a per-user layout limiter, and a per-wedding daily budget of 20,000 D1 rows for room arranging, refused 409 `layout_budget`. `@cire/db` adds the `seating_layout_budget` table (migration `20261220154621_seating_layout_budget.sql`). `@cire/vendor` takes the same `--lift-ink` and `--floor-flag` tokens, so its ramps stay identical to the host portal's.
+- 03403db: Seating: seat guests on the floor. `PUT /seating/plans/:planId/seats` moves up to 100 guests of one plan in one all-or-nothing batch, each entry naming where the guest stood, and refuses a stale batch with 409 `seating_changed`. Seat, reorder and table edits now spend the wedding's daily layout budget and the per-user layout limiter. A deleted table can be put back with its guests (`POST /seating/plans/:planId/tables` with `seats`, answering the guests it could not seat again in `notReseated`), a table delete can name who sits there (`{expect}` body; `?expect=1` says one was sent, so a body that is lost or cannot be read is refused 400 rather than read as none), and the chart sends the wedding's households and each guest's `householdId`.
+
+  The portal's seating libraries take the new API: the chart's households, a seat at a named chair, several seats at once, a table put back with its guests, and a delete that names who sits there. Seat, seats, table delete and put-back, list adds and table order join the one undo history with the floor's changes, each refused write put back on screen with its reason, and a table put back under a new id is followed by every step and every write still waiting, table moves and feature deletes included. A redo of a table delete is one delete naming the guests at their chairs (`?expect=1` beside the body), and a single seat's undo goes to where the guest was saved. New pure helpers find a household's party, the best run of neighbouring free chairs, the tables that fit it best, and the guests to offer beside one just seated; Seating opens on Floor on a device that can arrange in a window at least 720 px wide. The daily-limit message now says "seating changes".
+
+  On the floor, an editor now seats guests in Seat guests: the selected table's chairs are buttons (arrow keys go round, Enter opens a chair's menu to move, replace or take off its guest, or to seat someone on an empty chair; a bottom sheet on a touch phone), guests drag onto a chair or a table, and Not seated groups guests by household, each headed by the household's name as typed, with "Seat N together", which picks the household, previews the chairs it would take, tags the tables that fit it and dims those that cannot, and suggests up to three tables in a banner that floats over the floor's card, so the floor never moves. After one guest of a household is seated, a quiet "Seat Di beside Cy" offer follows the status words. One Undo and Redo pair sits at the right of the status row for List, Seat guests and Arrange room, and Ctrl/Cmd+Z works across the page. The delete dialog now says Undo brings the table back.
+
+  `@cire/ui`'s `Button` gains a `toggle` variant for a pill that is on or off by itself: `quiet`'s rest unpressed, and pressed (`aria-pressed="true"`) a `--brand-wash` ground, a `--brand-ink` edge and the body ink. The wash is an inset shadow, so it moves with the edge and the ink on `--dur-fast`; where an app sets neither brand token the edge falls back to the accent ink and no wash is drawn. The household toggle in Seat guests uses it.
+
+  The seating flow now opens Seating from the sidebar on Floor, seats a household on Hall's floor (a drag onto a chosen chair, the offer beside a guest just seated, "Seat 2 together" previewed from a chosen chair, a keyboard swap, undo and redo of each, a table deleted and put back with its guests), reloads and reads the chairs back from the database, and saves `cire-seating--together-preview.png` and `cire-seating--seated.png`. List's seat, move and add steps read the status words those writes now give.
+
+### Patch Changes
+
+- Updated dependencies [03403db]
+- Updated dependencies [03403db]
+  - @cire/ui@0.9.0
+  - @shared/sortable@0.4.2
+
+## 0.69.2
+
+### Patch Changes
+
+- 9e24c6c: The guest-list and RSVP search boxes draw their clear "×" in the filter's secondary ink, turning to the body ink under the pointer.
+- 771bcbd: `@cire/ui` drops its `UsernameInput` and the `./username-input` export; use `ProfileHandleInput` from `@shared/ui/ui/profile-handle-input`. `@cire/host`'s add-host field renders `ProfileHandleInput`, which looks as before; its suggestion list now draws the portal menu's panel and eyebrow label, and the active suggestion takes the command palette's gold wash at the 6px corner, fading only under the pointer, with a 2px inset focus ring while the arrow keys move it or once the pointer leaves the list. The arrow keys scroll the active suggestion into view. `@shared/ui`'s `ProfileHandleInput` browser tests also check the ink fill's type floor, the claim face's type size and a press on either side of the box firing `onFocus` once each.
+- Updated dependencies [771bcbd]
+- Updated dependencies [9e24c6c]
+  - @cire/ui@0.8.0
+  - @shared/ui@0.31.1
+
+## 0.69.1
+
+### Patch Changes
+
+- Updated dependencies [8a3ddd1]
+  - @shared/ui@0.31.0
+  - @cire/ui@0.7.16
+
+## 0.69.0
+
+### Minor Changes
+
+- 7b60479: The module rail groups its rows under Planning and People heads, which collapse to a hairline, and ends on a footer with the wedding's plan, an owner's Upgrade to the next plan (underlined, as a link that ends a line of words is), and Settings. A locked row's card offers its upgrade to an owner alone. Its rows are in sentence case. On a window shorter than the rail, its groups scroll inside it under a fade and the footer stays in view. The phone's module menu shows the same groups, four tiles to a row.
+
+### Patch Changes
+
+- Updated dependencies [7b60479]
+- Updated dependencies [7b60479]
+  - @cire/ui@0.7.15
+  - @shared/design-tokens@0.13.0
+  - @shared/ui@0.30.0
+
+## 0.68.1
+
+### Patch Changes
+
+- c231d41: Use 128-bit recovery codes with peppered HMAC storage, 256-bit OSN session tokens, strict `__Host-` HTTPS cookies across Cire and Pulse, and prior-session revocation on OIDC callback.
+- @shared/realtime@0.3.8
+
+## 0.68.0
+
+### Minor Changes
+
+- 2e1e73e: Cire seating gains a Floor view beside List in the host portal: the plan on screen drawn as a room, read-only. Tables sit at their stored places, or where an automatic layout finds room; each chair shows its guest's reply, first names show on hover or selection, and a panel under the room lists the chosen table's chairs in words. Spacing problems (overlaps, anything past the wall and, in a room with real sizes, walkways under 1 m) are listed in words. List and Floor swap through a view transition that keeps the parts both views share in place, and every control in the view clears the stuck view bar when it takes focus. The E2E seed gains a second plan in a real-size room, and the seating flow checks the floor.
+
+## 0.67.1
+
+### Patch Changes
+
+- 4a7946e: UsernameInput shows its @ inside the field, muted until the person types. Its wrapper is now the field's box, so the add-host handle field reads `@flora212` as one word at the form field's 34px height and 14px corner, and the box carries the focus ring, the danger edge and the disabled look. `class`, `size`, `fill` and `face` reach the box; the combobox's `role`, `aria-*`, handlers and `ref` still land on the input. The lab gains a `cire/ui/UsernameInput` story: empty, filled, invalid and disabled on both ramps.
+- Updated dependencies [4a7946e]
+  - @cire/ui@0.7.14
+
+## 0.67.0
+
+### Minor Changes
+
+- f0ef9f2: Cire seating gives every seated guest a chair. One migration adds the room's shape and size to plans, kind, place, rotation and side split to tables, a chair to each seat and a table of room features, with triggers that hold one guest to a chair. Seating takes the lowest free chair or the one named; a capacity change renumbers the chairs and, once the host confirms, sends the guests past it back to Not seated. Both seating CSVs gain a Seat column, the portal and print sheet show "Seat N", and a copied plan keeps its chairs, layout and features.
+
+## 0.66.25
+
+### Patch Changes
+
+- Updated dependencies [97ef377]
+  - @shared/ui@0.30.0
+  - @cire/ui@0.7.13
+
+## 0.66.24
+
+### Patch Changes
+
+- 76d47c6: Move 12 shared packages off `Date` to `@shared/temporal`: email, coordination, crypto, osn-auth-client, rp-auth, rate-limit, db-utils, realtime, feature-flags, and the tests of observability, infra and ui. Every clock read takes the integer `Date.now()` gave, so stored and sent values keep their bytes: server code through `Temporal.Now.instant().epochMilliseconds`, read once per call on the rate limiter, the ARC token cache, the JWKS cache and Resend's send metrics. `@shared/temporal` gains `@shared/temporal/now`, whose `epochMilliseconds()` reads the runtime's own `Temporal.Now` or else `Date.now()` and imports no polyfill; rp-auth and realtime's browser client read the clock through it, so cire/host, cire/vendor, cire/invites and pulse/web ship no temporal-polyfill and grow by at most 189 B gzip. `verifyTotpCode` takes `at?: Temporal.Instant`. `verifyArcToken` takes a required `expectedIssuer`, always pins `iss` to it, and refuses an empty one. `DeletionRecordBucket.head` and `readSweepStop` answer `uploaded: Pick<Date, "getTime">`, which R2's `Date` still fits; osn-api's and cire-api's replay services take the same type. Tests that fake `Date` fake `Temporal` too, and `house/fake-temporal-with-date` holds everywhere. The E2E suite clock shifts Bun's `Temporal.Now` beside `Date`, and its launcher checks `instant`, `zonedDateTimeISO` and `plainDateTimeISO`.
+- Updated dependencies [76d47c6]
+  - @shared/db-utils@0.16.0
+  - @shared/rp-auth@0.3.2
+  - @shared/realtime@0.3.7
+  - @shared/ui@0.29.2
+  - @cire/ui@0.7.12
+
+## 0.66.23
+
+### Patch Changes
+
+- b7e26d6: Retire Cire's own Stripe path for wedding upgrades; the billing Worker sells and settles every one. cire-api no longer mounts `POST /api/stripe/platform-webhook` whatever it holds, and `createApp` loses the `stripePlatformWebhookSecret` and `requireDistinctStripeSecrets` options and the `platform webhook not mounted: …` log. The daily cron no longer reconciles upgrades on Cire's own Stripe account and runs 13 sweeps with or without a Stripe key. The old upgrade service, its price catalogue (`upgrade-catalogue.ts`, `PURCHASABLE_TIERS`) and the six Stripe calls only it made go; the session body takes its tiers from `PAID_TIERS`. An upgrade start that finds an open purchase on Cire's own Stripe account answers 409 `processing` and logs `upgrade start held by a purchase on Cire's own Stripe account` at error, rather than closing it; the daily `upgrade refunds waiting for a person` count also counts such a refund still `refunding`. `cire.upgrade.purchase.settled` loses the `unpaid` and `failed` outcomes.
+
+  `@cire/db` gives both `billing_shape` columns an app-side default of `billing_worker`; the SQL default and the CHECK are unchanged, so there is no migration. `@shared/infra` drops `STRIPE_PLATFORM_WEBHOOK_SECRET` from dev cire-api's secrets (production still forbids it) and `stripe_platform_webhook_url` from `dev-hosts`. `@cire/infra` and `@tools/e2e` stop setting the secret. `@cire/host` and `@cire/landing` change comments only.
+
+## 0.66.22
+
+### Patch Changes
+
+- cf13059: The first guest email a wedding sends to an address is the email itself: no address is asked to confirm before it.
+
+  An unsubscribe from an email to an address deletes the address from every guest of that wedding who has it, and keeps only its hash. At Gmail it also takes the same address spelled with dots or a `+tag`, and at Outlook.com, Hotmail, Live.com, Fastmail and Proton the same with a `+tag`; anywhere else, only that exact address. `guestMailbox` in `@cire/guest-email` folds spellings at those providers alone, for the unsubscribe and for the limits on asking. Whoever adds the address again, the next thing it gets is an email that asks it to confirm, and nothing else until someone who reads that mailbox does. The invitation tells the guest that the address was unsubscribed and has to be confirmed, and the guest list, the guest editor and the spreadsheet import tell the hosts. A linked musubi account that keeps that address stops too, and the hosts are told nothing of it: the guest reads as linked, and gets nothing while the link stands.
+
+  An unsubscribe from an email to a linked musubi account deletes the address cire keeps from the account and stops every email about the wedding to that guest. It takes no address off the guest list, and the address the email went to gets nothing but a request to confirm, wherever it is. Signing in to cire does not start the emails again. Another address on the guest's invitation stays there and gets nothing until someone gives it again and it is confirmed; another guest who has it keeps their emails. The hosts are told that the guest stopped their emails, on the account's own guests alone, and never see the account's address: a host who finds it on a guest, or types it on one, gets no warning, and a preview and a send read for that guest as for any address. A send reads `linked_account` for a guest mailed at a linked account, whatever holds that address.
+
+  A confirmation lifts the stop of a guest's own address, made from an email to their linked account, only when it was asked for that guest. A guest's cap on opt-outs counts no row kept for a stopped link. A send reads each guest's suppression rows once, and the host guest list returns one row per guest.
+
+  Hosts cannot remove the link between a guest and their musubi account (`DELETE /api/organiser/weddings/:weddingId/guests/:guestId/account-link` is gone). The guest still can.
+
+  Nothing reads or writes `guests.email_confirm_after` or the `email_confirmations` table, and a later release drops them.
+
+- Updated dependencies [cf13059]
+- Updated dependencies [cf13059]
+  - @cire/ui@0.7.11
+  - @cire/guest-email@0.1.1
+
+## 0.66.21
+
+### Patch Changes
+
+- 48ff5a6: Bump patch and minor dependency versions that have passed the release-age wait: Tailwind 4.3.5, Vite 8.4.2, oxlint 1.96, turbo 2.11.14, OpenTelemetry api 1.10 and semantic conventions 1.45, better-sqlite3 13.2, lucide 1.86, fflate 0.8.4, Cloudflare Workers types, fonts and type packages.
+- Updated dependencies [48ff5a6]
+  - @cire/ui@0.7.10
+  - @cire/waves@0.2.1
+  - @shared/db-utils@0.15.4
+  - @shared/realtime@0.3.6
+  - @shared/rp-auth@0.3.1
+  - @shared/sortable@0.4.1
+  - @shared/toast@0.4.3
+  - @shared/ui@0.29.1
+
+## 0.66.20
+
+### Patch Changes
+
+- Updated dependencies [c19c5a2]
+  - @cire/envelope@0.1.10
+
+## 0.66.19
+
+### Patch Changes
+
+- Updated dependencies [bf774ad]
+  - @shared/realtime@0.3.5
+
+## 0.66.18
+
+### Patch Changes
+
+- 7205ea7: `@shared/ui`'s `DropdownMenu` runs on UI SDK's menu instead of Kobalte's, and keeps both looks, every row kind and `DropdownMenuHandle`. A trigger takes `render` in place of `as`; the menu takes `anchor` (an element, a point or anything with `getBoundingClientRect()`) in place of `getAnchorRect`, and `onOpenChangeComplete`, which runs once a close has finished; `DropdownMenuContent` takes `finalFocus` in place of `onCloseAutoFocus`. `@shared/ui/ui/exit-hold` leaves the exports: UI SDK keeps a closing panel drawn through its exit. A press outside only closes the menu; the page neither locks its scroll nor goes inert, and after a close, focus goes to `finalFocus`, else back to the trigger or what had focus before, unless another control has taken it. Tab is the exception: on a menu with a trigger, focus goes to the trigger and Tab moves on from there. The arrows, Home, End and typeahead pass over disabled rows, and letters no row starts with reach the page. The panel grows from the corner facing its trigger and, where the browser has the Popover API, paints in the top layer, so a dialog does not clip it. A separator is a `div` with `role="separator"`, a label a `span` naming its group, and a link row closes after the link's own click. `@cire/ui`'s message info opens on a right-click at the pointer, loads with the thread, closes when its message is deleted and gives focus back to the message, or once it has gone to the newest message left, else the reply box, else the line standing in for the messages (no messages yet, a failed read, or loading), which hands focus on to a message that arrives; its theme cross-fade drops a press on the page while it runs, ahead of any open menu; and it drops its `@kobalte/core` dependency. Cire's portal menus, musubi's account menu and theme toggle and the lab's stories move to the new props; `cire/vendor` takes UI SDK's layer stylesheet and depends on `@ui-sdk/core`. The token and stylesheet comments describe UI SDK's exit, and the end-to-end suite finds pulse's menu trigger by `aria-haspopup="menu"`.
+- 2349974: `@shared/ui`'s `Tabs` runs on UI SDK's tabs instead of Kobalte's, and no package in the monorepo, `@shared/ui` included, depends on `@kobalte/core`. `Tabs` takes `value`, `defaultValue` and `onValueChange`, in place of `onChange`, and `TabsList` takes `aria-label` or `aria-labelledby`; the parts keep their names and looks. The arrow keys, Home and End move and choose, wrapping at the ends, and a disabled tab takes the focus but is never chosen. A tab points `aria-controls` at its panel only while that panel is on the page. In a forced-colours theme the chosen tab is underlined. A disabled tab is dimmed to half and takes no hover fill, and a tab fades only its colour and background, on the fast motion step. A panel that takes focus from the keyboard shows the browser's focus ring, as a tab does. pulse's guest list names its tab row with the modal's title, and the lab's tab stories name theirs. `cire/host` drops the `global.css` rule that cancelled a padding scroll lock, which only Kobalte's lock needed, and it and `cire/vendor` stop scanning `@shared/ui`'s `tabs.tsx` for classes, since neither draws tabs. Every package's test config drops the `@solid-primitives` inline that Kobalte needed under happy-dom, and the tests and comments that named Kobalte name UI SDK.
+- Updated dependencies [7205ea7]
+- Updated dependencies [2349974]
+  - @shared/ui@0.29.0
+  - @shared/design-tokens@0.12.7
+  - @cire/ui@0.7.9
+
 ## 0.66.17
 
 ### Patch Changes

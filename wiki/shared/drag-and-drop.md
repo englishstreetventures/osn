@@ -13,7 +13,7 @@ related:
   - "[[component-lab]]"
   - "[[cire-seating]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-24
 ---
 
 # Drag and drop — `@shared/sortable`, and the keyboard path it owns
@@ -175,7 +175,7 @@ dragged, and false again on drop or cancel.
   overflow.
 - **The keyboard path is the consumer's.** Choosing a container is a choice
   from a list, which a menu or a native `<select>` already does completely; the
-  seating chart uses a Kobalte menu per guest. A touch drag cannot scroll the
+  seating chart uses a house `DropdownMenu` per guest. A touch drag cannot scroll the
   page mid-gesture either, so that menu is also the phone path.
 
 `shared/sortable/tests/droppable.dom.test.tsx` holds one test per way the zone path
@@ -444,12 +444,13 @@ Two rules every consumer follows, both found converting those three:
   nothing renumbers the rest) that is every row past the gap, until the reorder
   stores a dense order again. `<For>` keys by object identity, so iterating the
   row objects would rebuild all of them and lose whatever is open in them — an
-  inline editor's caret, a half-typed payment. The gift list, checklist, budget
+  inline editor's caret, a half-typed payment. The gift list, budget
   and the seating chart's tables therefore iterate ids and look each row up through a memo whose
   `equals` is `sameButOrder` (`cire/host/src/lib/sortable-rows.ts`), inside a
   `<Show keyed>`: an order-only change keeps the old object and `<For>` moves the
-  node; any other change is a new object and rebuilds the row, as an edit always
-  has. Focus survives a keyboard move because the moved row keeps its grip, and
+  node; any other change is a new object and rebuilds the row. The checklist's
+  memo compares the id alone and its rows read the live task, so no change to a
+  task rebuilds its row or closes a popover open on it. Focus survives a keyboard move because the moved row keeps its grip, and
   `move` writes the cache synchronously before the list focuses it.
 
 A failed save calls `clearAnnouncement()` before reloading the old order, so the

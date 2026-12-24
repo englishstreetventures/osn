@@ -18,6 +18,7 @@ vi.mock("../../src/lib/authClients", () => ({
 }));
 vi.mock("../../src/lib/email-link", () => ({
   emailLinkSecret: () => link.secret,
+  clearEmailLinkSecret: () => {},
 }));
 
 const SIGN_UP = "/verify/signup_0123456789ab";

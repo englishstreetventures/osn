@@ -10,6 +10,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect, Layer } from "effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { now } from "../../src/lib/clock";
 import {
   createInMemoryRecoveryLockoutStore,
   type RecoveryLockoutStore,
@@ -18,7 +19,7 @@ import * as metrics from "../../src/metrics";
 import { createAuthService, type AuthConfig } from "../../src/services/auth";
 import {
   RECOVERY_TOKEN_AUDIENCE,
-  TOTP_LOCKOUT_MS,
+  TOTP_LOCKOUT,
   TOTP_LOCKOUT_THRESHOLD,
 } from "../../src/services/auth/constants";
 import { makeTestAuthConfig } from "../helpers/auth-config";
@@ -85,7 +86,10 @@ async function enrolTotp(
     json("/totp/enroll/complete", {
       method: "POST",
       body: JSON.stringify({
-        code: await deriveTotpCode(secret, Math.floor(Date.now() / 1000 / STEP_SECONDS)),
+        code: await deriveTotpCode(
+          secret,
+          Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS),
+        ),
       }),
       headers: { authorization: `Bearer ${accessToken}` },
     }),
@@ -118,7 +122,7 @@ describe("POST /login/recovery/totp/complete", () => {
 
   it("mints a restricted session from a code, by handle", async () => {
     const { app, secret } = await seedEnrolled("rt-ok@example.com", "rtok");
-    const step = Math.floor(Date.now() / 1000 / STEP_SECONDS) + 1;
+    const step = Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS) + 1;
 
     const res = await app.handle(
       json("/login/recovery/totp/complete", {
@@ -134,7 +138,7 @@ describe("POST /login/recovery/totp/complete", () => {
 
   it("mints a restricted session from a code, by EMAIL ADDRESS", async () => {
     const { app, secret } = await seedEnrolled("rt-byemail@example.com", "rtbyemail");
-    const step = Math.floor(Date.now() / 1000 / STEP_SECONDS) + 1;
+    const step = Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS) + 1;
 
     const res = await app.handle(
       json("/login/recovery/totp/complete", {
@@ -152,7 +156,7 @@ describe("POST /login/recovery/totp/complete", () => {
 
   it("sends the recovery-used notice, exactly as the email factor does", async () => {
     const { app, secret, recorded } = await seedEnrolled("rt-notice@example.com", "rtnotice");
-    const step = Math.floor(Date.now() / 1000 / STEP_SECONDS) + 1;
+    const step = Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS) + 1;
 
     const res = await settledHandle(
       app,
@@ -173,7 +177,7 @@ describe("POST /login/recovery/totp/complete", () => {
 
   it("refuses a replayed code", async () => {
     const { app, tokens, secret } = await seedEnrolled("rt-replay@example.com", "rtreplay");
-    const step = Math.floor(Date.now() / 1000 / STEP_SECONDS) + 1;
+    const step = Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS) + 1;
     const code = await deriveTotpCode(secret, step);
 
     const spent = await app.handle(
@@ -202,11 +206,11 @@ describe("POST /login/recovery/totp/complete", () => {
   });
 
   it("refuses a second TOTP recovery inside the cooldown", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     const cooldown = vi.spyOn(metrics, "metricRecoveryCooldown");
     try {
       const { app, secret } = await seedEnrolled("rt-again@example.com", "rtagain");
-      const step = Math.floor(Date.now() / 1000 / STEP_SECONDS) + 1;
+      const step = Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS) + 1;
 
       const first = await app.handle(
         json("/login/recovery/totp/complete", {
@@ -217,7 +221,7 @@ describe("POST /login/recovery/totp/complete", () => {
       expect(first.status).toBe(200);
       expect(cooldown).not.toHaveBeenCalled();
 
-      vi.setSystemTime(Date.now() + STEP_SECONDS * 1000);
+      vi.setSystemTime(now().epochMilliseconds + STEP_SECONDS * 1000);
       const second = await app.handle(
         json("/login/recovery/totp/complete", {
           method: "POST",
@@ -245,7 +249,7 @@ describe("POST /login/recovery/totp/complete", () => {
       .set({ confirmedAt: null })
       .where(eq(totpCredentials.accountId, profile.accountId));
     await seed("rt-none@example.com", "rtnone");
-    const step = Math.floor(Date.now() / 1000 / STEP_SECONDS) + 1;
+    const step = Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS) + 1;
 
     const notEnrolled = await app.handle(
       json("/login/recovery/totp/complete", {
@@ -290,7 +294,7 @@ describe("POST /login/recovery/totp/complete", () => {
       expect(res.status).toBe(400);
     }
 
-    const step = Math.floor(Date.now() / 1000 / STEP_SECONDS) + 1;
+    const step = Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS) + 1;
     const stepUp = await app.handle(
       json("/step-up/totp/complete", {
         method: "POST",
@@ -368,7 +372,7 @@ function makeCountingApp(options: { readonly lockoutsUnreachable?: boolean } = {
       },
       lockoutStore({
         threshold: TOTP_LOCKOUT_THRESHOLD,
-        lockoutMs: TOTP_LOCKOUT_MS,
+        lockout: TOTP_LOCKOUT,
       }),
     ),
     recoveryLockoutStore: countingLockout(() => {

@@ -44,7 +44,7 @@ export const accounts = sqliteTable("accounts", {
    * again once the owner has cleaned up.
    *
    * The recovery-CODE path writes this column but is never refused by the
-   * window it opens. A recovery code is a 64-bit secret handed to the user
+   * window it opens. A recovery code is a 128-bit secret handed to the user
    * once; capping that path would shut the owner's only unauthenticated door
    * for three days, and it is the one door a mailbox holder cannot open.
    *
@@ -396,7 +396,7 @@ export const recoveryCodes = sqliteTable(
     accountId: text("account_id")
       .notNull()
       .references(() => accounts.id),
-    /** SHA-256(normalised raw code), hex-encoded */
+    /** HMAC-SHA-256(pepper, "osn-recovery-code\0" + normalised code) hex, or legacy SHA-256 hex */
     codeHash: text("code_hash").notNull().unique(),
     /** Unix seconds. Set when the code is consumed; remains for audit purposes. */
     usedAt: integer("used_at"),

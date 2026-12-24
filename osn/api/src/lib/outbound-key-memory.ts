@@ -1,3 +1,6 @@
+import { Temporal } from "@shared/temporal";
+
+import { duration, now as clockNow } from "./clock";
 import type { PublishedArcKey } from "./outbound-arc";
 
 /** The most keys one isolate holds: above the 1,000 keys the published list serves. */
@@ -7,13 +10,13 @@ export const KEY_MEMORY_MAX = 1_024;
 export const ABSENT_MEMORY_MAX = 128;
 
 /** How long a key found is answered without reading again, from when its read started. */
-export const FOUND_KEY_HELD_MS = 60_000;
+export const FOUND_KEY_HELD = duration({ seconds: 60 });
 
 /** How long a key not found is answered as absent without reading again. */
-export const ABSENT_KEY_HELD_MS = 30_000;
+export const ABSENT_KEY_HELD = duration({ seconds: 30 });
 
 /** How long asks wait on a read another ask started before starting their own. */
-export const READ_SHARED_MS = 5_000;
+export const READ_SHARED = duration({ seconds: 5 });
 
 /** A key, or null when none is published, and whether answering it read the database. */
 export interface KeyMemoryAnswer {
@@ -25,7 +28,7 @@ export interface KeyMemoryAnswer {
 
 interface Reading {
   readonly promise: Promise<{ key: PublishedArcKey | null; full: boolean }>;
-  readonly startedAt: number;
+  readonly startedAt: Temporal.Instant;
 }
 
 /** One isolate's memory of its published keys. */
@@ -33,52 +36,64 @@ export function createOutboundKeyMemory(
   max: number = KEY_MEMORY_MAX,
   absentMax: number = ABSENT_MEMORY_MAX,
 ) {
-  const found = new Map<string, { readonly key: PublishedArcKey; readonly until: number }>();
-  const absent = new Map<string, number>();
+  const found = new Map<
+    string,
+    { readonly key: PublishedArcKey; readonly until: Temporal.Instant }
+  >();
+  const absent = new Map<string, Temporal.Instant>();
   const reading = new Map<string, Reading>();
 
-  const heldFor = (id: string, now: number): { key: PublishedArcKey | null } | undefined => {
+  const heldFor = (
+    id: string,
+    now: Temporal.Instant,
+  ): { key: PublishedArcKey | null } | undefined => {
     const key = found.get(id);
     if (key) {
-      if (key.until > now) return { key: key.key };
+      if (Temporal.Instant.compare(key.until, now) > 0) return { key: key.key };
       found.delete(id);
     }
     const until = absent.get(id);
     if (until !== undefined) {
-      if (until > now) return { key: null };
+      if (Temporal.Instant.compare(until, now) > 0) return { key: null };
       absent.delete(id);
     }
     return undefined;
   };
 
-  const prune = <V>(entries: Map<string, V>, until: (value: V) => number, now: number): void => {
-    for (const [id, value] of entries) if (until(value) <= now) entries.delete(id);
+  const prune = <V>(
+    entries: Map<string, V>,
+    until: (value: V) => Temporal.Instant,
+    now: Temporal.Instant,
+  ): void => {
+    for (const [id, value] of entries) {
+      if (Temporal.Instant.compare(until(value), now) <= 0) entries.delete(id);
+    }
   };
 
   const hold = (
     id: string,
     key: PublishedArcKey | null,
-    startedAt: number,
+    startedAt: Temporal.Instant,
     holdAbsence: boolean,
   ): boolean => {
-    const now = Date.now();
+    const now = clockNow();
     if (key) {
       absent.delete(id);
       if (found.size >= max && !found.has(id)) prune(found, (entry) => entry.until, now);
       if (found.size >= max && !found.has(id)) return true;
-      found.set(id, { key, until: startedAt + FOUND_KEY_HELD_MS });
+      found.set(id, { key, until: startedAt.add(FOUND_KEY_HELD) });
       return false;
     }
     if (!holdAbsence) return false;
     if (absent.size >= absentMax && !absent.has(id)) prune(absent, (until) => until, now);
     if (absent.size >= absentMax && !absent.has(id)) return false;
-    absent.set(id, startedAt + ABSENT_KEY_HELD_MS);
+    absent.set(id, startedAt.add(ABSENT_KEY_HELD));
     return false;
   };
 
   return {
     held(id: string): { key: PublishedArcKey | null } | undefined {
-      return heldFor(id, Date.now());
+      return heldFor(id, clockNow());
     },
 
     async answer(
@@ -86,11 +101,11 @@ export function createOutboundKeyMemory(
       read: () => Promise<PublishedArcKey | null>,
       holdAbsence: boolean,
     ): Promise<KeyMemoryAnswer> {
-      const now = Date.now();
+      const now = clockNow();
       const held = heldFor(id, now);
       if (held) return { key: held.key, read: false, full: false };
       const running = reading.get(id);
-      if (running && now - running.startedAt < READ_SHARED_MS) {
+      if (running && Temporal.Instant.compare(now, running.startedAt.add(READ_SHARED)) < 0) {
         const shared = await running.promise;
         return { key: shared.key, read: false, full: false };
       }

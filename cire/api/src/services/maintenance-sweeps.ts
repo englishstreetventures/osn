@@ -12,7 +12,9 @@ import {
   weddings,
   weddingUpgradePurchases,
 } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import { and, asc, count, eq, isNotNull, isNull, lt, lte, min, not, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Cause, Clock, Data, Effect } from "effect";
@@ -101,7 +103,9 @@ export const REPLAY_HOLD_OVERDUE_S = 7 * 24 * 60 * 60;
  * A `disputed` gift holds however old it is: a dispute reaches the platform's
  * balance, and its close must find the row. An upgrade refund cire still owes
  * does not hold: its record (`platform_refunds`) is outside the cascade, and
- * the daily reconciliation completes it from there.
+ * the settle of the billing Worker's next purchase change completes it from
+ * there. An old-shape record still `refunding` has nothing to complete it; the
+ * daily count reports it to a person.
  *
  * The one definition of the money and change hold: an account's erasure reads
  * it too, to report the deleted weddings it leaves held (`account-erasure.ts`).
@@ -600,12 +604,12 @@ export const maintenanceSweeps = {
    * is released on the next run, by the refusal path.
    */
   handBackRetiredAccounts(
-    now: Date,
+    now: Temporal.Instant,
     stripe: HandBackStripe,
   ): Effect.Effect<HandBackRunResult, MaintenanceSweepError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const nowS = epochSeconds(now);
+      const nowS = toEpochSeconds(now);
       const failRead = (e: unknown) =>
         new MaintenanceSweepError({ op: "hand_back_retired_accounts", reason: String(e) });
       const dueAccounts = (limit: number, accountId?: string) =>

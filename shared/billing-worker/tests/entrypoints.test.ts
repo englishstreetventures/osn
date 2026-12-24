@@ -23,6 +23,7 @@ describe("BillingErasure", () => {
         "completePurchase",
         "forget",
         "portal",
+        "products",
         "purchase",
         "purchaseStatus",
         "refundPurchase",

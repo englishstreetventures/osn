@@ -73,7 +73,10 @@ export default function ProfileMenu(props: {
   };
   return (
     <DropdownMenu placement="bottom-end" gutter={8}>
-      <DropdownMenuTrigger as={AvatarButton} aria-label="Account menu">
+      <DropdownMenuTrigger
+        render={(attrs) => <AvatarButton {...attrs} />}
+        aria-label="Account menu"
+      >
         <PersonAvatar
           fallback="initial"
           name={name()}

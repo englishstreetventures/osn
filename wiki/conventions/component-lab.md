@@ -8,7 +8,7 @@ related:
   - "[[frontend-patterns]]"
   - "[[commands]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-22
 ---
 
 # Component Lab
@@ -41,7 +41,7 @@ carry the variants and states, and all eight story files live together in
 | `shared/ui` | `overview.story.tsx` | Everything, one state each |
 | `shared/ui/Button` | `button.story.tsx` | `Variants`; `Inline` (a link inside a sentence at two type sizes, beside a standalone link, and a narrow paragraph whose `<a>` wraps, to Tab onto); `Busy` (every labelled variant and size busy, and a button that starts a two-second wait when pressed: from the keyboard it stays at full strength, ring and all, while it waits); `Press` (hold the mouse or Space on a button: every variant, `sm`, `lg`, `icon` and a link wearing `buttonVariants` scale to 0.97, while disabled, busy, `aria-disabled` and a link inside a sentence do not); `Playground` (label, variant, size, disabled, busy — busy only at a size that takes it) |
 | `shared/ui/display` | `display.story.tsx` | Badge (`Badges`, every variant in both treatments, with a playground; `BadgeWeights`, every badge with `--ui-weight-title: initial` on its column, the contract default whatever the lab's stylesheet maps, and under `--ui-weight-title: 500`, each column captioned with the weight the browser computed), Avatar, Card (`CardTitleWeights`: a card with `--ui-weight-title: initial` on its wrapper, the contract default whatever the lab's stylesheet maps, beside one at 500, each captioned with the weight the browser computed; `CardPaddings`: a bare card at `sm`, `md`, `lg` and `section`, each captioned with the padding the browser painted, `section`'s read again as the window crosses 768px), CopyGlyph (`CopyGlyphs`: the glyph alone in each tone, `current` and `tertiary`, then leading an outline `Button`'s words, enabled and disabled; the light · dark toggle shows both inks) |
-| `shared/ui/forms` | `forms.story.tsx` | Input, Label, Textarea, Select (every size, the ink fill on three guest palettes, the chevron), Field (`Fields` in the default label; `PlainLabels`, the sign-up form in the plain label beside the default; `FieldPlayground`, every combination of treatment, hint, errors and hidden label), Fieldset, Checkbox and RadioGroup (each state, drawn under the lab's mapping and native under cire's), UsernameInput, OtpInput (`Otp` with a column, label and autofocus to set; `OtpStates`, each state named by its label, the error described by an inline alert; `OtpNarrow`, 212, 260, 300 and 400px columns) |
+| `shared/ui/forms` | `forms.story.tsx` | Input, Label, Textarea, Select (every size, the ink fill on three guest palettes, the chevron), Field (`Fields` in the default label; `PlainLabels`, the sign-up form in the plain label beside the default; `FieldPlayground`, every combination of treatment, hint, errors and hidden label), Fieldset, Checkbox and RadioGroup (each state, drawn under the lab's mapping and native under cire's), UsernameInput (`Username`: an empty field and a filled one on the ground and ink fills, each at the default field corner and as a pill, with the availability status to set), ProfileHandleInput (`ProfileHandle`: empty beside a placeholder, filled, invalid, disabled and as a combobox, on the ground and ink fills, each at the default field corner and as a pill), OtpInput (`Otp` with a column, label and autofocus to set; `OtpStates`, each state named by its label, the error described by an inline alert; `OtpNarrow`, 212, 260, 300 and 400px columns) |
 | `shared/ui/feedback` | `feedback.story.tsx` | Notice, NoticeAction (`NoticeActions`: the action ending a line in each tone, under a field, in a `warn` box and on a 240px line that wraps, with a press count to try the keyboard), Chip, EmptyState, Stat, Skeleton (`Skeletons`, each `standsFor` value at its sizes; `SkeletonGrounds`, each one on the page and inside a `Card`, to judge in both themes; `SkeletonInPlace`, Musubi's placeholders inside `aria-busy` regions; `SkeletonPlayground`) |
 | `shared/ui/data` | `data.story.tsx` | Table, Meter |
 | `shared/ui/Orb` | `orb.story.tsx` | `States` (the nine states at 64 and 20px on the page's ground, ink in the text colour, so it follows the light · dark toggle), `InButtons` (the 20px orb inside a `Button` of each variant at full strength, to judge its ink, and the nine states in the default one; a busy `Button` draws it dimmed, in `shared/ui/Button` → `Busy`), `Playground` (state, size) |
@@ -108,10 +108,12 @@ And in `tools/lab/src/stories/cire-ui/`:
 | `cire/ui/SegmentedTabs` | `segmented-tabs.story.tsx` | Each meaning in cire's dark and light mapping, with the host portal's glide, lip, lift and glass edge set on the panel: `TwoItems` (`current`, the vendor's views), `FiveItems` (`tabs`, a hidden section's eye), `Icons` (with icons, and icon-only), `Radio` (one choice refused), `Counts` (counts and a "New" mark, scrolling sideways in a narrow box), `Marks` (an RSVP reply filter as radios with counts, then as a phone draws it: the replies as their dots, "All" keeping its word); each strip works, so the glass can be watched gliding |
 | `cire/ui/PersonAvatar` | `person-avatar.story.tsx` | `Photo` (a drawn fixture in `tools/lab/public/fixtures/`, shown when the lab is served over https), `FailedBlank`, `FailedInitial` (captioned with each letter's painted size and weight), `Ring` (three faces and a count), `Trigger` (live: point at it and Tab to it), each in cire's dark and light mapping |
 | `cire/ui/Prose link` | `prose-link.story.tsx` | `proseLinkClass` in each tone inside a sentence, captioned with the painted colour and underline; each tone wrapping in a 10rem paragraph; the accent tone inside a warn and an accent `Notice`; the focus ring by Tab |
+| `cire/ui/SessionOutage` | `session-outage.story.tsx` | One story per reason: `Network` and `Server` (danger) and `RateLimit` (warn). "Try again" shows "Checking…" for 1.2 s and nothing moves; the stub then fails again |
 | `cire/ui/SignInPanel` | `sign-in-panel.story.tsx` | The sign-in page's body in its card on both ramps, with a stub sign-in that never leaves the page: `Idle`, `Connecting` (press it to see "Connecting to musubi…" hold), `Declined`, `Failed`, `Unavailable` and `UnknownMarker` |
 | `cire/ui/Skeleton` | `skeleton.story.tsx` | `Card`, `Row`, `Field` and `Pill`, each in cire's dark and light mapping with the apps' `--motion-scale` and `--ease-in-out` on the panel, captioned with the painted corner and fill; `InPlace`, the RSVP page's view bar (divider, then the pill), its filter row and its rows, and a grid of cards; `Playground` (`standsFor`, a height from a fixed list of `h-*` classes, the pulse at 1× or 4× slower) |
 | `cire/ui/SkeletonOutline` | `skeleton-outline.story.tsx` | Each beside the same markup loaded, in cire's dark and light mapping with the apps' motion tokens: `Bars` (a legend line, a sentence that wraps), `TableInPlace` (a framed table's rows: blocks for a pill and a status disc, a sortable head drawn as words and a glyph), `PhoneInPlace` (a stacked row with a switch's track as one block); `Playground` (theme, width, the pulse at 1× or 4× slower, loaded or loading) |
-| `cire/ui/Wordmark` | `wordmark.story.tsx` | `AtRest` in a mock top bar, captioned with the star's painted ink and the corner; `States`, live: point at it for the wash and Tab to it for the ring, captioned with the ring's gap to the divider; `Placeholder`, the boot bar's still copy laid over the real mark in red, captioned with both left edges |
+| `cire/ui/Handle field` | `handle-field.story.tsx` | The add-host field, `@shared/ui`'s `ProfileHandleInput` in cire's light and dark mapping, one story per state at the `form` size: `Empty` (the "alice" placeholder beside the muted "@"; type to see the "@" take the text's ink), `Filled` ("@flora212" in one ink), `Invalid` (the danger edge on the box) and `Disabled` (the box at half strength) |
+| `cire/ui/Wordmark` | `wordmark.story.tsx` | `AtRest` in two mock top bars, a 42rem frame with the monogram and the lettering and a 20rem one with the monogram alone, captioned with the painted ink and the corner; `States`, live: point at it for the wash and Tab to it for the ring, captioned with the ring's gap to the divider; `Placeholder`, the boot bar's still copy laid over the real mark in red, captioned with both left edges |
 
 `shared/toast` and `shared/sortable` are benches rather than catalogues: they
 exist for the behaviour no test tier can reach. Their unit suites assert the
@@ -156,7 +158,9 @@ Every new or changed component in `@osn/auth-ui` or `@cire/ui` gets stories
 under `tools/lab/src/stories/osn-auth-ui/` or `tools/lab/src/stories/cire-ui/`:
 one per state. They live in the lab, not beside the component, for two reasons.
 Their fixtures stay out of app source, and cire's mutation run, which mutates
-every file under a cire package's `src/`, never sees them.
+every file under a cire package's `src/`, never sees them. `stories/cire-ui/`
+also holds a `@shared/ui` component a cire surface draws, in cire's mapping:
+`handle-field.story.tsx` is the add-host field's `ProfileHandleInput`.
 
 - **Packages.** `tools/lab` depends on the workspace packages its stories
   import: `@shared/ui`, `@cire/ui`, `@osn/auth-ui`, `@osn/client`,
@@ -316,9 +320,7 @@ every other Solid package uses, see [[testing-patterns]]. The lab's projects
 follow the Solid default ([[testing-patterns#Test environments]]): `unit`
 runs `registry.test.ts` under happy-dom, `unit-dom` runs
 `stories.dom.test.tsx`, and `unit-node` runs `cire-mapping.node.test.ts`,
-which reads files, under Node. Both DOM projects inline `@solid-primitives`
-so Kobalte's primitives run their browser code
-([[testing-patterns#Solid component tests]]).
+which reads files, under Node.
 
 ## HTML in canvas
 
@@ -381,7 +383,8 @@ worked out in `src/lab/three.tsx`:
 `tools/` by path (`tools/lab`, `tools/oxlint/house`) rather than globbing
 `tools/*`. The glob would sweep in `tools/oxlint/anti-slop`, which is vendored
 upstream source with no package.json of its own.
-`scripts/validate-changesets.sh` scans `tools/` alongside the product directories
-so a changeset naming `@tools/lab` validates; `fmt` and `fmt:check` list the two
+`scripts/validate-changesets.sh` reads the root `workspaces` entries, so a
+changeset naming `@tools/lab` validates and one naming the unlisted
+`@tools/bend` fails; `fmt` and `fmt:check` list the two
 workspace paths explicitly, for the same reason, so the vendored tree is never
 reformatted.

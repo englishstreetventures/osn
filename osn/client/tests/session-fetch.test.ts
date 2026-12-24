@@ -1,4 +1,5 @@
 import { it, expect } from "@effect/vitest";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Effect, Layer } from "effect";
 import { afterEach, describe, vi } from "vitest";
 
@@ -88,7 +89,7 @@ function createFakeNativeTransport() {
 const cachedSession = () => ({
   accessToken: accessToken(1),
   idToken: null,
-  expiresAt: Date.now() + 60_000,
+  expiresAt: epochMilliseconds() + 60_000,
   scopes: ["openid", "profile"],
 });
 

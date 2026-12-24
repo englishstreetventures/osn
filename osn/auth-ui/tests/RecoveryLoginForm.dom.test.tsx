@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
 import { flush } from "solid-js";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -24,6 +25,7 @@ vi.mock("@simplewebauthn/browser", () => ({
 import type { RecoveryClient, RegistrationClient } from "@osn/client";
 import { Dialog, DialogContent } from "@shared/ui/ui/dialog";
 
+import { hasPendingRecovery } from "../src/pending-recovery";
 import { RecoveryLoginForm } from "../src/RecoveryLoginForm";
 import { enterCode, expectTied } from "./helpers/code";
 import {
@@ -80,14 +82,14 @@ const ACCESS_TOKEN = "acc_recovery";
 const restrictedSession = {
   accessToken: ACCESS_TOKEN,
   idToken: null,
-  expiresAt: Date.now() + 300_000,
+  expiresAt: epochMilliseconds() + 300_000,
   scopes: [],
 };
 
 const sampleSession = {
   accessToken: "acc_x",
   idToken: null,
-  expiresAt: Date.now() + 60_000,
+  expiresAt: epochMilliseconds() + 60_000,
   scopes: [],
 };
 
@@ -183,6 +185,21 @@ describe("RecoveryLoginForm — typed identifiers", () => {
   });
 });
 
+describe("RecoveryLoginForm — an account scheduled for deletion", () => {
+  it.each([["Use a recovery code"], ["Use your authenticator app"]])(
+    "%s: the identifier field says to use the account's email address",
+    (factor) => {
+      mountFull();
+      fireEvent.click(screen.getByRole("button", { name: factor }));
+      const field = screen.getByLabelText(/Email or @handle/i);
+      const hint = screen.getByText(
+        "Account scheduled for deletion? Sign in with its email address.",
+      );
+      expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(hint.id);
+    },
+  );
+});
+
 describe("RecoveryLoginForm — recovery code", () => {
   it("submit button is disabled until both fields are populated", () => {
     mountFull();
@@ -195,7 +212,7 @@ describe("RecoveryLoginForm — recovery code", () => {
     fill(/Email or @handle/i, "alice@example.com");
     expect(submit.disabled).toBe(true);
 
-    fill(/Recovery code/i, "abcd-1234-5678-ef00");
+    fill(/Recovery code/i, "abcd-1234-5678-ef00-0123-4567-89ab-cdef");
     expect(submit.disabled).toBe(false);
   });
 
@@ -210,13 +227,13 @@ describe("RecoveryLoginForm — recovery code", () => {
     openRecoveryCode();
 
     fill(/Email or @handle/i, "alice@example.com");
-    fill(/Recovery code/i, "abcd-1234-5678-ef00");
+    fill(/Recovery code/i, "abcd-1234-5678-ef00-0123-4567-89ab-cdef");
     fireEvent.click(screen.getByRole("button", { name: /Sign in with recovery code/i }));
 
     await waitFor(() => {
       expect(stub.loginWithRecoveryCode).toHaveBeenCalledWith({
         identifier: "alice@example.com",
-        code: "abcd-1234-5678-ef00",
+        code: "abcd-1234-5678-ef00-0123-4567-89ab-cdef",
       });
       expect(hoisted.adoptSession).toHaveBeenCalledWith(sampleSession);
       expect(onSuccess).toHaveBeenCalledTimes(1);
@@ -233,13 +250,13 @@ describe("RecoveryLoginForm — recovery code", () => {
     openRecoveryCode();
 
     fill(/Email or @handle/i, "  alice  ");
-    fill(/Recovery code/i, "  abcd-1234-5678-ef00  ");
+    fill(/Recovery code/i, "  abcd-1234-5678-ef00-0123-4567-89ab-cdef  ");
     fireEvent.click(screen.getByRole("button", { name: /Sign in with recovery code/i }));
 
     await waitFor(() => {
       expect(stub.loginWithRecoveryCode).toHaveBeenCalledWith({
         identifier: "alice",
-        code: "abcd-1234-5678-ef00",
+        code: "abcd-1234-5678-ef00-0123-4567-89ab-cdef",
       });
     });
   });
@@ -252,7 +269,7 @@ describe("RecoveryLoginForm — recovery code", () => {
     openRecoveryCode();
 
     fill(/Email or @handle/i, "nobody@example.com");
-    fill(/Recovery code/i, "wrng-wrng-wrng-wrng");
+    fill(/Recovery code/i, "wrng-wrng-wrng-wrng-wrng-wrng-wrng-wrng");
     fireEvent.click(screen.getByRole("button", { name: /Sign in with recovery code/i }));
 
     await waitFor(() => {
@@ -261,7 +278,7 @@ describe("RecoveryLoginForm — recovery code", () => {
     expect(screen.queryByText(/User does not exist/)).toBeNull();
     expect(hoisted.adoptSession).not.toHaveBeenCalled();
 
-    fill(/Recovery code/i, "abcd-1234-5678-ef00");
+    fill(/Recovery code/i, "abcd-1234-5678-ef00-0123-4567-89ab-cdef");
     const submit = screen.getByRole("button", {
       name: /Sign in with recovery code/i,
     }) as HTMLButtonElement;
@@ -659,7 +676,7 @@ describe("RecoveryLoginForm — email recovery", () => {
     requestId: "recovery_0123456789ab",
     claimSecret: "c".repeat(64),
     pairingCode: "42",
-    expiresAt: Math.floor(Date.now() / 1000) + 600,
+    expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
   };
 
   async function sendLinkTo(address: string) {
@@ -688,6 +705,24 @@ describe("RecoveryLoginForm — email recovery", () => {
       expect(sessionStorage.getItem(key)).not.toContain('"42"');
       expect(sessionStorage.getItem(key)).not.toContain("pairingCode");
     }
+    sessionStorage.clear();
+  });
+
+  it.each([
+    ["a minute left", 60, true],
+    ["run out", 0, false],
+  ])("a stored wait with %s (%i s) after a reload: kept is %s", (_name, left, kept) => {
+    sessionStorage.setItem(
+      "osn.recovery.pending",
+      JSON.stringify({
+        requestId: begun.requestId,
+        claimSecret: begun.claimSecret,
+        email: "alice@example.com",
+        expiresAt: Math.floor(epochMilliseconds() / 1000) + left,
+      }),
+    );
+    expect(hasPendingRecovery()).toBe(kept);
+    expect(sessionStorage.getItem("osn.recovery.pending") !== null).toBe(kept);
     sessionStorage.clear();
   });
 
@@ -823,7 +858,7 @@ describe("RecoveryLoginForm — the restricted session", () => {
     vi.useFakeTimers();
     try {
       stub.totpRecoveryComplete.mockResolvedValue({
-        session: { ...restrictedSession, expiresAt: Date.now() },
+        session: { ...restrictedSession, expiresAt: epochMilliseconds() },
         profile: sampleProfile,
       });
       const answered = nextCall(stub.totpRecoveryComplete);
@@ -867,7 +902,7 @@ describe("RecoveryLoginForm — keeping the restricted session alive", () => {
   const LEAD_MS = 30_000;
 
   function sessionExpiringIn(ms: number, token = ACCESS_TOKEN) {
-    return { accessToken: token, idToken: null, expiresAt: Date.now() + ms, scopes: [] };
+    return { accessToken: token, idToken: null, expiresAt: epochMilliseconds() + ms, scopes: [] };
   }
 
   function heldSessionExpiringIn(ms: number, token = ACCESS_TOKEN) {
@@ -1214,7 +1249,7 @@ describe("RecoveryLoginForm in a dialog", () => {
       requestId: "recovery_0123456789ab",
       claimSecret: "c".repeat(64),
       pairingCode: "42",
-      expiresAt: Math.floor(Date.now() / 1000) + 600,
+      expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
     });
     stub.emailRecoveryStatus.mockReturnValue(new Promise(() => {}));
     sessionStorage.clear();
@@ -1249,7 +1284,12 @@ describe("RecoveryLoginForm — a held session", () => {
   const LEAD_MS = 30_000;
 
   function sessionExpiringIn(ms: number) {
-    return { accessToken: ACCESS_TOKEN, idToken: null, expiresAt: Date.now() + ms, scopes: [] };
+    return {
+      accessToken: ACCESS_TOKEN,
+      idToken: null,
+      expiresAt: epochMilliseconds() + ms,
+      scopes: [],
+    };
   }
 
   function deferred<T>() {
@@ -1446,7 +1486,7 @@ describe("RecoveryLoginForm — a held session", () => {
       requestId: "recovery_0123456789ab",
       claimSecret: "c".repeat(64),
       pairingCode: "42",
-      expiresAt: Math.floor(Date.now() / 1000) + 600,
+      expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
     });
     stub.emailRecoveryStatus.mockReturnValue(poll.promise);
     const polled = nextCall(stub.emailRecoveryStatus);
@@ -1485,7 +1525,7 @@ describe("RecoveryLoginForm — a held session", () => {
       requestId: "recovery_0123456789ab",
       claimSecret: "c".repeat(64),
       pairingCode: "42",
-      expiresAt: Math.floor(Date.now() / 1000) + 600,
+      expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
     });
     stub.emailRecoveryStatus.mockReturnValue(poll.promise);
     const polled = nextCall(stub.emailRecoveryStatus);

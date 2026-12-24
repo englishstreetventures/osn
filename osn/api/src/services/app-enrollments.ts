@@ -6,6 +6,7 @@ import { and, eq, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { bound } from "../lib/bound";
+import { now, toEpochSeconds } from "../lib/clock";
 import { metricAppEnrollmentJoined, metricAppEnrollmentLeft } from "../metrics";
 
 class AppEnrollmentDbError extends Data.TaggedError("AppEnrollmentDbError")<{
@@ -42,7 +43,7 @@ export const joinApp = (
 ): Effect.Effect<{ enrolled: boolean }, AppEnrollmentDbError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const now = Math.floor(Date.now() / 1_000);
+    const nowSec = toEpochSeconds(now());
     const inserted = yield* Effect.tryPromise({
       try: () =>
         db.insert(appEnrollments).select(
@@ -51,7 +52,7 @@ export const joinApp = (
               id: bound(enrollmentId(), appEnrollments.id),
               accountId: bound(accountId, appEnrollments.accountId),
               app: bound(app, appEnrollments.app),
-              joinedAt: bound(now, appEnrollments.joinedAt),
+              joinedAt: bound(nowSec, appEnrollments.joinedAt),
               leftAt: bound(null, appEnrollments.leftAt),
             })
             .from(accounts)
@@ -104,7 +105,7 @@ export const leaveApp = (
 ): Effect.Effect<{ closed: boolean }, AppEnrollmentDbError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const now = Math.floor(Date.now() / 1_000);
+    const nowSec = toEpochSeconds(now());
     const closedByDeletion = inArray(
       appEnrollments.leftAt,
       db
@@ -117,7 +118,7 @@ export const leaveApp = (
         db
           .update(appEnrollments)
           .set({
-            leftAt: sql`CASE WHEN ${appEnrollments.leftAt} IS NULL THEN ${now} ELSE max(${now}, ${appEnrollments.leftAt} + 1) END`,
+            leftAt: sql`CASE WHEN ${appEnrollments.leftAt} IS NULL THEN ${nowSec} ELSE max(${nowSec}, ${appEnrollments.leftAt} + 1) END`,
           })
           .where(
             and(

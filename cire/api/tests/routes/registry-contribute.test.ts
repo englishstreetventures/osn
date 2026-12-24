@@ -24,6 +24,7 @@ import {
   type StripeClient,
 } from "../../src/services/stripe";
 import { appRequest, jsonBody, recordStatements, setTier, TEST_ORIGIN } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const SLUG = "cire-wedding";
@@ -45,13 +46,6 @@ function stripeStub(
     createAccount: () => Effect.fail(new StripeError({ reason: "not used here" })),
     createAccountLink: () => Effect.fail(new StripeError({ reason: "not used here" })),
     retrieveAccount: () => Effect.fail(new StripeError({ reason: "not used here" })),
-    createPlatformCheckoutSession: () => Effect.fail(new StripeError({ reason: "not used here" })),
-    retrievePlatformCheckoutSession: () =>
-      Effect.fail(new StripeError({ reason: "not used here" })),
-    expirePlatformCheckoutSession: () => Effect.fail(new StripeError({ reason: "not used here" })),
-    createPlatformRefund: () => Effect.fail(new StripeError({ reason: "not used here" })),
-    findPlatformRefund: () => Effect.fail(new StripeError({ reason: "not used here" })),
-    retrievePrice: () => Effect.fail(new StripeError({ reason: "not used here" })),
     createCheckoutSession(input) {
       sessions.push(input);
       options.onCreate?.();
@@ -125,8 +119,8 @@ function buildApp({
       stripeChargesEnabled: chargesEnabled,
       stripePayoutsEnabled: chargesEnabled,
       stripeDefaultCurrency: settlementCurrency,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   const app = createApp(db, {
@@ -153,7 +147,7 @@ function insertItem(
 ) {
   const now = new Date();
   db.insert(registryItems)
-    .values({ id, weddingId, kind, title, createdAt: now, updatedAt: now })
+    .values({ id, weddingId, kind, title, createdAt: instantOf(now), updatedAt: instantOf(now) })
     .run();
 }
 
@@ -164,9 +158,9 @@ async function guestCookie(app: App, publicId = FAMILY): Promise<string> {
     body: JSON.stringify({ publicId }),
   });
   expect(res.status).toBe(200);
-  const token = /cire_session=([^;]+)/.exec(res.headers.get("set-cookie") ?? "")?.[1];
+  const token = /__Host-cire_session=([^;]+)/.exec(res.headers.get("set-cookie") ?? "")?.[1];
   expect(token).toBeTruthy();
-  return `cire_session=${token}`;
+  return `__Host-cire_session=${token}`;
 }
 
 function contribute(app: App, cookie: string | null, body: unknown, slug = SLUG) {
@@ -683,6 +677,30 @@ describe("what reaches Stripe, and what does not", () => {
     expect(rows[0]?.stripeCheckoutSessionId).toBe("cs_1");
   });
 
+  it.each([
+    ["five minutes on", 300_000, 1],
+    ["a second past five minutes", 301_000, 2],
+  ])("the same gift given again %s", async (_when, wait, pages) => {
+    const start = new Date("2026-11-19T10:00:00Z");
+    setSystemTime(start);
+    try {
+      const stripe = stripeStub();
+      const { app, db } = buildApp({ stripe: stripe.client });
+      const cookie = await guestCookie(app);
+      await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
+
+      setSystemTime(new Date(start.getTime() + wait));
+      const again = await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
+
+      expect(again.status).toBe(200);
+      expect(stripe.sessions).toHaveLength(pages);
+      expect(stripe.retrieved).toHaveLength(2 - pages);
+      expect(db.select().from(registryContributions).all()).toHaveLength(pages);
+    } finally {
+      setSystemTime();
+    }
+  });
+
   it("never hands a fund gift the page of a general one, or the reverse", async () => {
     for (const order of [
       [null, "reg_fund"],
@@ -765,8 +783,8 @@ describe("what reaches Stripe, and what does not", () => {
         stripeAccountId: ACCOUNT,
         message: null,
         displayName: null,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
 

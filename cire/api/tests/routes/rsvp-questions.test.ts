@@ -21,6 +21,7 @@ import {
   MAX_QUESTIONS_PER_EVENT,
 } from "@cire/dietary";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { asc, eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -30,6 +31,7 @@ import { CIRE_METRICS } from "../../src/metrics";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -221,9 +223,9 @@ function seedQuestions(
         scope: "person",
         prompt: `Seeded ${i}`,
         sortOrder: 100 + i,
-        retiredAt: opts.retired ? now : null,
-        createdAt: now,
-        updatedAt: now,
+        retiredAt: opts.retired ? instantOf(now) : null,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }
@@ -238,8 +240,8 @@ function seedOptions(db: TestDb, questionId: string, count: number, prefix: stri
         questionId,
         label: `Retired ${i}`,
         sortOrder: 100 + i,
-        retiredAt: now,
-        createdAt: now,
+        retiredAt: instantOf(now),
+        createdAt: instantOf(now),
       })
       .run();
   }
@@ -257,7 +259,7 @@ function personAnswer(
       eventId: REC,
       guestId,
       answeredBy: "guest",
-      updatedAt: new Date(),
+      updatedAt: Temporal.Now.instant(),
       ...value,
     })
     .run();
@@ -275,7 +277,7 @@ function householdAnswer(
       eventId: REC,
       familyId,
       answeredBy: "household",
-      updatedAt: new Date(),
+      updatedAt: Temporal.Now.instant(),
       ...value,
     })
     .run();
@@ -855,8 +857,13 @@ describe("rsvp questions — order and retirement", () => {
       );
     await retire();
     const retiredAt = new Date("2026-06-01T00:00:00Z");
-    db.update(rsvpQuestions).set({ retiredAt }).run();
-    db.update(rsvpQuestionOptions).set({ retiredAt }).where(eq(rsvpQuestionOptions.id, lamb)).run();
+    db.update(rsvpQuestions)
+      .set({ retiredAt: instantOf(retiredAt) })
+      .run();
+    db.update(rsvpQuestionOptions)
+      .set({ retiredAt: instantOf(retiredAt) })
+      .where(eq(rsvpQuestionOptions.id, lamb))
+      .run();
     const before = { stored: snapshot(db), retirements: await retirements() };
     await retire();
     expect({ stored: snapshot(db), retirements: await retirements() }).toEqual(before);

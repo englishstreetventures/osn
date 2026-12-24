@@ -9,7 +9,17 @@ compatibility_date = "2025-03-01"
 # kids osn-api signs with. The declaration that deploys this Worker sets its own
 # flags and must carry this one too. enable_weak_ref: Elysia 2 needs `WeakRef`,
 # which workerd hides before 2025-05-05.
-compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env", "enable_weak_ref"]
+# `temporal` gives the Worker the `Temporal` global, which workerd turns on by
+# default only from compatibility_date 2026-12-01. Code reaches it through
+# `@shared/temporal` (wiki/shared/dates-and-times.md); drop the flag when the
+# date reaches 2026-12-01. No test holds this file to a stack: no stack deploys
+# pulse-api.
+compatibility_flags = [
+  "nodejs_compat",
+  "nodejs_compat_populate_process_env",
+  "temporal",
+  "enable_weak_ref",
+]
 
 # No top-level binding on purpose: the `local` environment runs on bun:sqlite via
 # `bun run dev` (src/local.ts), not on Workers. The D1-backed environments are

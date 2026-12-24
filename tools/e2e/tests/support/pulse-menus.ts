@@ -20,7 +20,7 @@ const MODAL_RISE_ENTER = 24;
 const PULSE_ROW_CORNER = "6px";
 
 /** The avatar trigger, the last menu trigger in the page's header. */
-export const trigger = (page: Page) => page.locator('header button[aria-haspopup="true"]').last();
+export const trigger = (page: Page) => page.locator('header button[aria-haspopup="menu"]').last();
 
 async function dark(page: Page, on: boolean): Promise<void> {
   await page.evaluate((value) => document.documentElement.classList.toggle("dark", value), on);

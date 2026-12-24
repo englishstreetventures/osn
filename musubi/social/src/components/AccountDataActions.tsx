@@ -70,6 +70,8 @@ export function createAccountData(): AccountData {
     }
   }
 
+  stepUp.resume("account_export", () => void download());
+
   async function sendLink() {
     if (sending()) return;
     setFailure(null);

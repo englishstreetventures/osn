@@ -1,3 +1,7 @@
+import { Temporal } from "@shared/temporal";
+
+import { instantOrNull } from "./clock";
+
 /** Every subscription status Stripe documents for the pinned API version. */
 export const KNOWN_STATUSES = [
   "incomplete",
@@ -39,15 +43,15 @@ export interface SubscriptionFacts {
   readonly status: string;
   /** Feature ids the subscription's plan includes. */
   readonly features: readonly string[];
-  readonly currentPeriodEnd: Date | null;
-  readonly trialEnd: Date | null;
-  readonly pastDueSince: Date | null;
+  readonly currentPeriodEnd: Temporal.Instant | null;
+  readonly trialEnd: Temporal.Instant | null;
+  readonly pastDueSince: Temporal.Instant | null;
 }
 
 export interface GrantFacts {
   readonly featureId: string;
   /** `null` is a grant with no expiry. */
-  readonly expiresAt: Date | null;
+  readonly expiresAt: Temporal.Instant | null;
 }
 
 /** One feature's answer for one customer. */
@@ -57,23 +61,23 @@ export interface FeatureAccess {
   /** The deciding subscription's status, or `null` when no subscription bears on it. */
   readonly status: string | null;
   /** When the access ends (exclusive); `null` when denied or open-ended. */
-  readonly until: Date | null;
+  readonly until: Temporal.Instant | null;
 }
 
 interface SubscriptionDecision {
   readonly allowed: boolean;
   readonly reason: Exclude<AccessReason, "grant">;
-  readonly until: Date | null;
+  readonly until: Temporal.Instant | null;
   readonly unknownStatus: boolean;
 }
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
-const plus = (date: Date | null, ms: number): Date | null =>
-  date === null ? null : new Date(date.getTime() + ms);
+const plus = (at: Temporal.Instant | null, ms: number): Temporal.Instant | null =>
+  at === null ? null : instantOrNull(at.epochMilliseconds + ms);
 
-function accessEnd(facts: SubscriptionFacts, policy: AccessPolicy): Date | null {
+function accessEnd(facts: SubscriptionFacts, policy: AccessPolicy): Temporal.Instant | null {
   const leeway = policy.periodLeewayHours * HOUR_MS;
   switch (facts.status) {
     case "trialing": {
@@ -103,11 +107,11 @@ const reasonFor = (status: string): SubscriptionDecision["reason"] =>
 export function decideSubscription(
   facts: SubscriptionFacts,
   policy: AccessPolicy,
-  now: Date,
+  now: Temporal.Instant,
 ): SubscriptionDecision {
   const unknownStatus = !isKnownStatus(facts.status);
   const end = accessEnd(facts, policy);
-  if (end === null || !(end.getTime() > now.getTime())) {
+  if (end === null || Temporal.Instant.compare(end, now) <= 0) {
     return { allowed: false, reason: "none", until: null, unknownStatus };
   }
   return {
@@ -118,15 +122,15 @@ export function decideSubscription(
   };
 }
 
-const grantLive = (grant: GrantFacts, now: Date) =>
-  grant.expiresAt === null || grant.expiresAt.getTime() > now.getTime();
+const grantLive = (grant: GrantFacts, now: Temporal.Instant) =>
+  grant.expiresAt === null || Temporal.Instant.compare(grant.expiresAt, now) > 0;
 
 export function decideFeature(input: {
   readonly featureId: string;
   readonly subscriptions: readonly SubscriptionFacts[];
   readonly grants: readonly GrantFacts[];
   readonly policy: AccessPolicy;
-  readonly now: Date;
+  readonly now: Temporal.Instant;
 }): FeatureAccess {
   const relevant = input.subscriptions.filter((s) => s.features.includes(input.featureId));
   const status = relevant[0]?.status ?? null;
@@ -135,16 +139,20 @@ export function decideFeature(input: {
     (g) => g.featureId === input.featureId && grantLive(g, input.now),
   );
   if (grants.length > 0) {
-    const open = grants.some((g) => g.expiresAt === null);
-    const latest = Math.max(...grants.map((g) => g.expiresAt?.getTime() ?? 0));
-    return { allowed: true, reason: "grant", status, until: open ? null : new Date(latest) };
+    const ends = grants.map((g) => g.expiresAt).filter((end) => end !== null);
+    const open = ends.length < grants.length;
+    const latest = ends.toSorted(Temporal.Instant.compare).at(-1) ?? null;
+    return { allowed: true, reason: "grant", status, until: open ? null : latest };
   }
 
   let best: { decision: SubscriptionDecision; status: string } | null = null;
   for (const facts of relevant) {
     const decision = decideSubscription(facts, input.policy, input.now);
     if (!decision.allowed) continue;
-    if (best === null || (decision.until?.getTime() ?? 0) > (best.decision.until?.getTime() ?? 0)) {
+    if (
+      best === null ||
+      (decision.until?.epochMilliseconds ?? 0) > (best.decision.until?.epochMilliseconds ?? 0)
+    ) {
       best = { decision, status: facts.status };
     }
   }
@@ -166,17 +174,16 @@ export function nextBoundary(input: {
   readonly subscriptions: readonly SubscriptionFacts[];
   readonly grants: readonly GrantFacts[];
   readonly policy: AccessPolicy;
-  readonly now: Date;
-}): Date | null {
-  const nowMs = input.now.getTime();
-  const candidates: number[] = [];
+  readonly now: Temporal.Instant;
+}): Temporal.Instant | null {
+  const candidates: Temporal.Instant[] = [];
   for (const facts of input.subscriptions) {
     const end = accessEnd(facts, input.policy);
-    if (end !== null) candidates.push(end.getTime());
+    if (end !== null) candidates.push(end);
   }
   for (const grant of input.grants) {
-    if (grant.expiresAt !== null) candidates.push(grant.expiresAt.getTime());
+    if (grant.expiresAt !== null) candidates.push(grant.expiresAt);
   }
-  const future = candidates.filter((ms) => ms > nowMs);
-  return future.length === 0 ? null : new Date(Math.min(...future));
+  const future = candidates.filter((end) => Temporal.Instant.compare(end, input.now) > 0);
+  return future.toSorted(Temporal.Instant.compare).at(0) ?? null;
 }

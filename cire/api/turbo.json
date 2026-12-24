@@ -14,6 +14,12 @@
     // build bundle cire-api through the cire stack's own AOT build, so they
     // hash the stack, the helper and everything the bundle reaches.
     //
+    // tests/workerd/upgrade-queue.test.ts also boots @tools/local-billing, so
+    // `test:d1` hashes it, the local Stripe it runs against and the migration
+    // splitter it reads. That test writes its results outside this package, to
+    // the repository's e2e-artifacts/, which CI uploads; declared here, a
+    // cached run restores the file.
+    //
     // Only tests/laws/ reads laws/, and only the compiled model.mjs and its
     // types there, never a .bend file. So `test` and the type check (which
     // reads the tests) leave the .bend files out, and the build and the D1
@@ -35,7 +41,7 @@
         "$TURBO_ROOT$/cire/dietary/src/**",
         "$TURBO_ROOT$/cire/envelope/src/**",
         "$TURBO_ROOT$/cire/guest-email/src/**",
-        "$TURBO_ROOT$/cire/invite-designs/src/**",
+        "$TURBO_ROOT$/cire/invite-frames/src/**",
         "$TURBO_ROOT$/cire/theme/src/**",
         "$TURBO_ROOT$/shared/*/src/**",
         "$TURBO_ROOT$/shared/billing-worker/migrations/**",
@@ -62,7 +68,7 @@
         "$TURBO_ROOT$/cire/dietary/src/**",
         "$TURBO_ROOT$/cire/envelope/src/**",
         "$TURBO_ROOT$/cire/guest-email/src/**",
-        "$TURBO_ROOT$/cire/invite-designs/src/**",
+        "$TURBO_ROOT$/cire/invite-frames/src/**",
         "$TURBO_ROOT$/cire/theme/src/**",
         "$TURBO_ROOT$/shared/*/src/**",
         "$TURBO_ROOT$/shared/billing-worker/migrations/**",
@@ -70,15 +76,22 @@
         "$TURBO_ROOT$/cire/billing/src/**",
         "$TURBO_ROOT$/cire/billing/package.json",
         "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts",
+        "$TURBO_ROOT$/tools/local-billing/src/**",
+        "$TURBO_ROOT$/tools/local-billing/package.json",
+        "$TURBO_ROOT$/tools/local-stripe/src/**",
+        "$TURBO_ROOT$/tools/local-stripe/package.json",
+        "$TURBO_ROOT$/scripts/migration-files.ts",
         "$TURBO_ROOT$/patches/**",
         "$TURBO_ROOT$/bun.lock"
-      ]
+      ],
+      "outputs": ["$TURBO_ROOT$/e2e-artifacts/cire-settle/**"]
     },
     "test": {
       "inputs": [
         "$TURBO_DEFAULT$",
         "!**/*.md",
         "!tests/db/d1-integration.test.ts",
+        "!tests/db/d1-seating-seats.test.ts",
         "!tests/workerd/**",
         "!laws/**/*.bend",
         "$TURBO_ROOT$/shared/infra/src/hosts.ts",

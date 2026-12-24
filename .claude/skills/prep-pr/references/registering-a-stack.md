@@ -4,7 +4,7 @@ Reference for `prep-pr`'s final step.
 
 ### Register the stack
 
-A correct base gives a correct diff. It does **not** make GitHub render a stack — that is a separate object, and skipping this step is why stacks used to get built by hand in the web UI.
+A correct base gives a correct diff. It does **not** make GitHub render a stack — that is a separate object, and this step creates it.
 
 Only when `$BASE` is not `main`, i.e. this PR sits on top of another:
 
@@ -18,4 +18,4 @@ gh stack checkout <stack-number>                         # confirm — number th
 
 If the extension is missing and cannot be installed (a remote environment with no network), say so and stop there. The base chain is already correct, so the diffs and merge order hold; the stack can be registered later from any machine.
 
-Merge order and rebase rules are in `[[wiki/conventions/stacked-prs]]`.
+Merge order and rebase rules are in `wiki/conventions/stacked-prs.md`.

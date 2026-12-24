@@ -17,7 +17,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-upgrades]]"
   - "[[cire-organiser]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-22
 ---
 
 # Cire Landing
@@ -52,7 +52,7 @@ site Worker. **Motion is CSS alone**: transitions and one
 keyframe animation on cire's motion ladder ([[#Corners, labels and motion]]),
 no motion library. `motion` and `three` are not
 dependencies, and the bundle guard's threshold (`scripts/bundle-size-budgets.txt`)
-sits at the measured build plus the usual headroom, so adding either trips the
+is the measured build, with no headroom, so adding either trips the
 guard's over-budget warning ([[bundle-size-guards]]). The reduced-motion block in `src/styles/global.css` snaps every
 transition and animation off; the demo sheet's `Modal` (`@shared/ui`) checks the
 same media query itself. `html` sets `color-scheme: dark`, so the browser's own
@@ -63,8 +63,8 @@ controls and scrollbars match the one dark palette, and `scroll-padding-top:
 screen is a finished invitation, and the page sells the product by showing it
 from both sides: what a guest holds, and what the couple run it from. Display
 headings are **roman** (`.display` in `global.css`): italic stays on the
-wordmark logotype, the seal's monogram and inside running body copy only. The
-whole page uses one eyebrow, the hero's: "Digital wedding invitations" is the
+footer's "Cire" sign-off, the seal's monogram and inside running body copy only.
+The whole page uses one eyebrow, the hero's: "Digital wedding invitations" is the
 first screen's only line saying what Cire makes, since the heading and the lede
 never say "wedding". "See it live" carries none, because its lede and the demo's
 frame already say the invitation is live (`cire/host/DESIGN.md` §3, "An eyebrow
@@ -76,7 +76,8 @@ node, hidden states included).
 **Brand parity is deliberate**: `src/styles/global.css` keeps
 the `@theme` token block **byte-identical** to `cire/invites/src/styles/global.css`
 (deep-green oklch palette, gold accent, Cormorant Garamond display + Lato body)
-and self-hosts the same faces. A visitor sees on the marketing page exactly
+and self-hosts the same faces (the guest site keeps its latin-ext ones in
+`faces-latin-ext.css`). A visitor sees on the marketing page exactly
 what their guests will see when they open the invite, so the site sells the
 product by *being* a piece of it. **If you change a brand token in one, change it
 in the other.**
@@ -103,7 +104,7 @@ renders on the page today; the demo's dietary choices are `@cire/ui` chips.
 | The journey's tabs and plan badge (`Journey.astro`, `.tab`, `.panel__tier`) | the tabs none: a 2px gold underline marks the chosen one; the "Included in Gold" badge a pill, `var(--ui-radius-pill)` | the tabs small caps, a tab row as the privacy row is; the badge small caps at `--ui-tracking-wider`, as `Chip`'s caps | the tabs' colour and underline on `--dur-fast` |
 | The plan cards (`Pricing.astro`, `.plan`) | 16px, `var(--ui-radius-lg)`, a card set on the page | — | — |
 | The closing field (`FinalCta.astro`, `.claim__input`) | the 14px field corner, `var(--ui-radius-field)`, as the guest site's ink field | — | its edge on `--dur-fast` |
-| The product drawings (`components/mock/`, the journey's dashboard, the closing thread) | their own, drawn at the phone's scale in `cqi` or as the portal draws its 10px module card; a round end `var(--ui-radius-pill)` | their own ([[#Product views]]) | — |
+| The product drawings (`components/mock/`, the journey's dashboard, the closing thread) | their own, drawn at the phone's scale in `--screen-u` or as the portal draws its 10px module card; a round end `var(--ui-radius-pill)` | their own ([[#Product views]]) | — |
 | The masthead link, `.site-nav__cta` (`SiteNav.astro`) | none: an underlined link with no box, which a corner would curl | sentence case at 0.875rem, the footer links' size, no medium weight | `--dur-fast`; the masthead's scrolled wash on `--dur-slow` |
 | The photo (`Figure.astro`) | the 14px field corner, as a framed picture takes; the credit badge 6px, a text badge set in from the frame | — | the credit's fade on `--dur-fast` |
 | The demo invitation (`DemoRsvp.tsx`) | its frame and its two event cards 16px, as the guest event card is; the preview notice and member fieldset 6px, as in the guest sheet; Attending / Not attending pills, `@cire/ui` `Button` `choice` at the 44px floor as on the guest sheet — the chosen one with a 2px gold ring, side by side above 16rem and stacked below | sentence case | the pair on `--dur-base`, the field on `--dur-fast` |
@@ -149,16 +150,32 @@ an invitation" in the footer. The footer's section links go to `/#journey`,
 
 The footer (`MarketingFooter.astro`, filling `@cire/ui`'s `site-footer.astro`,
 the one the guest site ends on too) is one centred stack: the italic "Cire"
-logotype and "Invitations worthy of the moment.", a gold rule, the section
+sign-off and "Invitations worthy of the moment.", a gold rule, the section
 links, the legal row (`/privacy/`, `/terms/`, `/refunds/`; the legal pages are
 review drafts), "© 2026 Cire. Made with care." and the build's version — the
 first seven characters of `PUBLIC_BUILD_SHA`, which the deploy workflows set to
 the commit, or "local" for a build without it. Every link keeps the word's size
 and takes a 44px hit area laid over it.
 
-A minimal fixed masthead (`SiteNav.astro`) — wordmark + the one primary CTA —
-sits over the hero and gains a hairline + blurred wash once scrolled (toggled by
-an `IntersectionObserver` sentinel, no per-frame scroll handler).
+A minimal fixed masthead (`SiteNav.astro`) — the brand's monogram and lettering,
+in the site's gold, and the one primary CTA — sits over the hero and gains a
+hairline + blurred wash once scrolled (toggled by an `IntersectionObserver`
+sentinel, no per-frame scroll handler). The monogram is 2.75rem high and the
+lettering 1.625rem, 0.3125rem apart, the brand sheet's own spacing. Both show at
+every screen wider than 288px; a row of 15rem or less, as a phone with its text at
+200% has, draws the monogram alone, so the action stays on the screen. The drawings are `@cire/ui`'s brand files, set inline with
+`set:html` and `aria-hidden`; their link is named "Cire Weddings", the words they
+draw. The `cire-landing-home` flow holds the marks' heights and gold, and the
+row at 390 and 320px. `public/favicon.svg` is written by
+`bun run --cwd cire/invites favicon`, never by hand, and `public/_headers` caches
+it for a day. How to replace the artwork is in [[component-library]], under
+cire's `Wordmark`.
+
+`BaseLayout.astro` preloads the three font files the first screen draws: roman
+Cormorant for the heading, and Lato at 300 and 400. Italic Cormorant, whose one
+reader there is the seal's "A&S", and Lato 700 load when the page asks for them.
+`LegalPage.astro`, under the terms, the refunds and the privacy pages, preloads
+roman Cormorant and Lato at 400 and 700, the weights their first screens draw.
 
 ### Chips and tabs without script
 
@@ -202,10 +219,19 @@ carries only synthetic data.
   style a child component's root; a parent positions a wrapper of its own.
 - **`InviteScreen.astro`** draws one guest screen (`sealed`, `opened`, `rsvp`,
   `replied`, `on-the-day`, `gifts`), in the guest site's own words where it has
-  them ("Open Invitation", "Send RSVP"). The phone's screen is a size container
-  and the type is set in `cqi`, so the screen scales with the phone at every
-  breakpoint. Buttons and fields are `<span>`s: nothing on the page offers a
+  them ("Open Invitation", "Send RSVP"). Its type and spacing are multiples of
+  `--screen-u`, a hundredth of the screen's width that `PhoneFrame` works out
+  from `--phone-w`, so the screen scales with the phone at every breakpoint. The
+  screen's own width is 100 of the unit, so the two agree at every zoom, where a
+  1px border is not always 1px wide.
+  Buttons and fields are `<span>`s: nothing on the page offers a
   press that does nothing.
+- **The phone's screen is never a size container.** With JavaScript off the
+  browser parses the body before the page's two stylesheets are in. If the
+  sections' file lands first and Chrome reads a style before the tokens' file
+  lands, as it does for the page's text field, a `container-type` on the screen
+  can leave everything inside it with no box: an empty phone. The flow holds back
+  each stylesheet in turn to check this.
 - **`SealMark.astro`** is the CSS wax seal (a gold disc, unevenly round, with a
   monogram), sized by `--seal-size`.
 - **Hidden from assistive technology.** Every phone is `aria-hidden`; the hero's
@@ -246,10 +272,11 @@ so the page cannot quote two prices for one plan.
 - **Guest caps and the tier list are tested.** `tests/lib/plans.test.ts` reads
   `TIERS` and `TIER_GUEST_CAP` out of `cire/api/src/services/tiers.ts` and fails
   when a cap, a tier or their order differs, or when it cannot find them.
-- **Prices are not.** What a host is charged is the Stripe Price the deployment
-  configures, read back from Stripe; the amounts here are the published offer,
-  checked by hand against those Prices before a release. Change a Price, change
-  `plans.ts`.
+- **Prices are not.** What a host is charged is the billing Worker's product
+  price in [`cire/billing/src/products.ts`](../../cire/billing/src/products.ts)
+  ([[cire-billing#Products]]); the amounts here are the published offer,
+  checked by hand against those products before a release. Change a product,
+  change `plans.ts`.
 - **Legal pages lag.** `/terms` and `/refunds` do not describe these tiers yet;
   englishstreetventures/osn#1317 holds that decision.
 
@@ -407,7 +434,7 @@ fonts are self-hosted for the same reason (`astro.config.mjs`).
   service. The credit, "Photo: Jonathan Borba / Unsplash", shows on hover.
 - **CSP.** `img-src 'self' data:` in `public/_headers`;
   `tests/self-hosted-images.test.ts` fails if another origin is added.
-  `astro dev`, which the E2E stack runs, applies no `_headers`, so the
+  `astro preview`, which the E2E stack runs, applies no `_headers`, so the
   `cire-landing-home` flow checks the photo loads from the landing's own origin.
 - **Cache.** `/images/*` is `public, max-age=86400`: the file names carry no
   content hash, so a replaced image reaches every browser within a day.
@@ -514,12 +541,17 @@ platform is a product decision, not a migration — see [[cire]].
   mouse and arrow keys and by the caption a screen reader hears; the demo
   sending nothing; the journey tabs; the plans' prices and caps, and the FAQ
   giving each plan the same; the craft photo loading from the site's own
-  origin; the page with JavaScript off and under reduced motion; and the layout
+  origin; the page with JavaScript off, once as it loads and once with each
+  stylesheet arriving last, and under reduced motion; and the layout
   at 390 and 768 px. It never loads the portal, whose API calls would make
   `results.json` differ between runs: Enter in the claim field lands on a page
   the flow serves at the portal's address. The portal's half is
   `cire-checklist-starter`'s ([[cire-organiser#Arriving from the marketing site]]).
   Screenshots land in `e2e-artifacts/screenshots/cire-landing-home/`.
+- **The E2E suite runs the built site**, `astro build` then `astro preview`, not
+  `astro dev` ([[testing-patterns#The end-to-end suite]]). An island that fails to
+  hydrate in a build prints nothing, so the flow's reply to the demo invitation is
+  what notices.
 - **The `repo` project.** `tests/lib/plans.test.ts`, `tests/lib/slug-preview.test.ts`
   and `tests/styles/design-token-contract.test.ts` read files in other packages.
   They run as the vitest `repo` project (`test:repo`), which

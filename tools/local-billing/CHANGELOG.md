@@ -1,5 +1,158 @@
 # @tools/local-billing
 
+## 0.4.15
+
+### Patch Changes
+
+- Updated dependencies [14f7643]
+  - @cire/infra@0.10.7
+
+## 0.4.14
+
+### Patch Changes
+
+- @cire/billing@0.2.9
+  - @cire/infra@0.10.6
+
+## 0.4.13
+
+### Patch Changes
+
+- @cire/billing@0.2.8
+  - @cire/infra@0.10.6
+
+## 0.4.12
+
+### Patch Changes
+
+- @cire/billing@0.2.7
+  - @cire/infra@0.10.6
+
+## 0.4.11
+
+### Patch Changes
+
+- @cire/billing@0.2.6
+  - @cire/infra@0.10.6
+
+## 0.4.10
+
+### Patch Changes
+
+- Updated dependencies [9c163d5]
+  - @shared/infra@0.20.4
+  - @cire/billing@0.2.5
+  - @cire/infra@0.10.6
+  - @tools/local-stripe@0.1.1
+
+## 0.4.9
+
+### Patch Changes
+
+- @cire/billing@0.2.5
+
+## 0.4.8
+
+### Patch Changes
+
+- Updated dependencies [4795c74]
+  - @cire/infra@0.10.5
+
+## 0.4.7
+
+### Patch Changes
+
+- @cire/infra@0.10.4
+  - @shared/infra@0.20.3
+  - @cire/billing@0.2.4
+
+## 0.4.6
+
+### Patch Changes
+
+- Updated dependencies [c231d41]
+  - @cire/infra@0.10.4
+  - @shared/infra@0.20.3
+  - @cire/billing@0.2.3
+
+## 0.4.5
+
+### Patch Changes
+
+- Updated dependencies [f0ef9f2]
+  - @shared/infra@0.20.2
+  - @cire/billing@0.2.2
+  - @cire/infra@0.10.3
+
+## 0.4.4
+
+### Patch Changes
+
+- Updated dependencies [76d47c6]
+  - @shared/infra@0.20.1
+  - @cire/infra@0.10.2
+  - @cire/billing@0.2.2
+
+## 0.4.3
+
+### Patch Changes
+
+- Updated dependencies [b7e26d6]
+  - @shared/infra@0.20.0
+  - @cire/infra@0.10.1
+  - @cire/billing@0.2.1
+
+## 0.4.2
+
+### Patch Changes
+
+- Updated dependencies [f4ff675]
+  - @tools/local-stripe@0.1.1
+
+## 0.4.1
+
+### Patch Changes
+
+- Updated dependencies [48ff5a6]
+  - @cire/billing@0.2.1
+  - @cire/infra@0.10.0
+
+## 0.4.0
+
+### Minor Changes
+
+- ca45152: Sell wedding upgrades through Cire's billing Worker. cire-api's upgrade routes mount wherever the `BILLING` binding is and sell only while `WEDDING_UPGRADES_ENABLED` is `"true"`: the catalogue lists the Worker's products (Gold 79.00, Crimson 149.00, Crimson from Gold 70.00), and the start opens, reuses or replaces a page through the Worker's `purchase`, settling the wedding's open purchase first when the Worker says its page cannot go out, all within one 20-second budget. The return poll settles a pending purchase before it answers and has its own limiter, 30 a minute per organiser. The `upgradePrices` option and the `STRIPE_UPGRADE_PRICE_*` vars are gone; the platform webhook mounts on its own condition and only settles purchases sold before, logging `platform webhook not mounted: …` when its secret equals the Connect one on a deployed tier. On the Bun server, `POST /` takes the local billing Worker's purchase changes as JSON from a loopback peer, under a `Host` that names the server.
+
+  `@cire/infra` turns `BILLING_PURCHASE_ENABLED` and `WEDDING_UPGRADES_ENABLED` on for dev (off for an investigation stage). `@shared/infra` forbids `STRIPE_PLATFORM_WEBHOOK_SECRET` on production cire-api. `@shared/dev-urls` gives the local billing Worker `BILLING_EVENTS_URL` and cire-api the flag under portless with TLS. `@tools/local-billing` takes an `https://*.localhost` `BILLING_EVENTS_URL`. `@tools/e2e` buys and refunds Gold through the local billing Worker, opening each page where the portal spends none of the organiser's shared export allowance, and drops the Stripe stand-in's platform checkout.
+
+### Patch Changes
+
+- Updated dependencies [ca45152]
+  - @cire/infra@0.10.0
+  - @shared/infra@0.19.0
+  - @cire/billing@0.2.0
+
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies [bf774ad]
+  - @shared/infra@0.18.2
+  - @cire/infra@0.9.1
+  - @cire/billing@0.2.0
+
+## 0.3.0
+
+### Minor Changes
+
+- 99ff893: Cire settles a wedding upgrade the billing Worker holds the payment for. On dev, cire-api consumes the Worker's purchase changes and grants the tier, or claims the refund, and tells the Worker what it recorded. Each purchase and refund record says who holds its payment. A daily count logs the refunded upgrades whose wedding still holds the tier, so a person can lower it. The billing package and Worker answer the Checkout session's id when a purchase starts, and list the products on sale with their prices; one whose price names no amount is listed as not available. Nothing starts a purchase through the Worker yet.
+
+### Patch Changes
+
+- Updated dependencies [99ff893]
+  - @cire/billing@0.2.0
+  - @cire/infra@0.9.0
+
 ## 0.2.1
 
 ### Patch Changes

@@ -1,5 +1,4 @@
 import {
-  emailSuppressions,
   families,
   guestAccountLinks,
   guests,
@@ -12,6 +11,7 @@ import {
 import { parsePresets } from "@cire/dietary";
 import { isSafeCssColor } from "@cire/theme";
 import { jsonEachIn } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { eq, and, asc, count, getTableColumns, inArray, ne, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Effect, Data, type Types } from "effect";
@@ -37,7 +37,12 @@ import type {
 import type { ChildrenPolicy, PlusOnePolicy, RunOfShowItem } from "../schemas/import";
 import { decodeCrop, type ImageCrop } from "../schemas/invite";
 import { type LinkFacts, linkStateFor, readLinkFacts } from "./account-link";
-import { bindsSeat } from "./email-suppression";
+import {
+  accountStoppedSeat,
+  ADDRESS_STOP,
+  storedAddressStops,
+  unsubscribedSeat,
+} from "./email-suppression";
 import { eventImagePath, versionFromKey } from "./event-image";
 import { type MemberMail, memberMailColumns, memberMailFrom } from "./guest-email";
 import { inviteFaqService } from "./invite-faq";
@@ -506,7 +511,7 @@ function buildInvite(family: FamilyRow): Effect.Effect<
       rsvpDeadline: resolveRsvpDeadline(
         wedding?.rsvpDeadline,
         wedding?.rsvpDeadlineTimezone,
-        new Date(),
+        Temporal.Now.instant(),
       ),
       closing: {
         visible: closingVisible,
@@ -559,7 +564,13 @@ export const claimService = {
             db
               .update(families)
               .set({ firstOpenedAt: openedAt, updatedAt: openedAt })
-              .where(and(eq(families.id, family.id), isNull(families.firstOpenedAt)))
+              .where(
+                and(
+                  eq(families.id, family.id),
+                  eq(families.publicId, publicId),
+                  isNull(families.firstOpenedAt),
+                ),
+              )
               .run(),
           ),
         ).pipe(
@@ -721,52 +732,40 @@ export const claimService = {
             deactivatedAt: families.deactivatedAt,
             email: guests.email,
             emailSource: guests.emailSource,
-            emailOptedOut:
-              sql<number>`exists (select 1 from ${emailSuppressions} where ${emailSuppressions.weddingId} = ${outerColumn(families.weddingId)} and ${emailSuppressions.emailHash} = ${outerColumn(guests.emailHash)} and ${bindsSeat(outerColumn(guests.id))})`.mapWith(
+            mailStops: sql<number>`${storedAddressStops}`.mapWith(Number),
+            unsubscribedAway:
+              sql<number>`(${unsubscribedSeat(sql`0`)} or (${guests.emailHash} is null and ${accountStoppedSeat}))`.mapWith(
                 Number,
               ),
-            eventId: guestEvents.eventId,
+            events: sql<string>`(select json_group_array(${guestEvents.eventId}) from ${guestEvents} where ${guestEvents.guestId} = ${guests.id})`,
           })
           .from(guests)
           .innerJoin(families, eq(guests.familyId, families.id))
-          .leftJoin(guestEvents, eq(guestEvents.guestId, guests.id))
           .where(and(eq(families.weddingId, weddingId), ne(families.kind, "host")))
           .orderBy(asc(guests.sortOrder))
           .all(),
       );
 
-      const byGuest = new Map<
-        string,
-        Omit<{ -readonly [K in keyof OrganiserGuestRow]: OrganiserGuestRow[K] }, "events"> & {
-          events: string[];
-        }
-      >();
-      for (const row of rows) {
-        let entry = byGuest.get(row.guestId);
-        if (!entry) {
-          entry = {
-            guestId: row.guestId,
-            familyId: row.familyId,
-            publicId: row.publicId,
-            familyName: row.familyName,
-            firstName: row.firstName,
-            lastName: row.lastName,
-            nickname: row.nickname,
-            events: [],
-            plusOneAllowed: row.plusOneAllowed,
-            plusOneOf: row.plusOneOf,
-            codeSharedAt: row.codeSharedAt === null ? null : row.codeSharedAt.getTime(),
-            firstOpenedAt: row.firstOpenedAt === null ? null : row.firstOpenedAt.getTime(),
-            deactivatedAt: row.deactivatedAt === null ? null : row.deactivatedAt.getTime(),
-            email: row.email,
-            emailSource: row.email === null ? null : row.emailSource,
-            emailOptedOut: Boolean(row.emailOptedOut),
-          };
-          byGuest.set(row.guestId, entry);
-        }
-        if (row.eventId !== null) entry.events.push(row.eventId);
-      }
-      return Array.from(byGuest.values());
+      return rows.map((row) => ({
+        guestId: row.guestId,
+        familyId: row.familyId,
+        publicId: row.publicId,
+        familyName: row.familyName,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        nickname: row.nickname,
+        events: (JSON.parse(row.events) as string[]).toSorted(),
+        plusOneAllowed: row.plusOneAllowed,
+        plusOneOf: row.plusOneOf,
+        codeSharedAt: row.codeSharedAt === null ? null : row.codeSharedAt.getTime(),
+        firstOpenedAt: row.firstOpenedAt === null ? null : row.firstOpenedAt.getTime(),
+        deactivatedAt: row.deactivatedAt === null ? null : row.deactivatedAt.getTime(),
+        email: row.email,
+        emailSource: row.email === null ? null : row.emailSource,
+        emailOptedOut: (row.mailStops & ADDRESS_STOP.optedOut) !== 0,
+        emailUnsubscribed:
+          row.unsubscribedAway === 1 || (row.mailStops & ADDRESS_STOP.unsubscribedShown) !== 0,
+      }));
     }).pipe(Effect.withSpan("cire.claim.getAllGuests"));
   },
 

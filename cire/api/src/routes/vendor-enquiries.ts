@@ -1,4 +1,4 @@
-import { directoryVendors, vendorEnquiries, vendors, weddings } from "@cire/db";
+import { directoryVendors, vendorEnquiries } from "@cire/db";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { and, eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
@@ -12,6 +12,8 @@ import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
 import { runCire } from "../observability";
+import { Currency } from "../schemas/settings";
+import { Minor } from "../schemas/vendors";
 import type { createEnquiryService, EnquiryRow, QuoteEnquiryInput } from "../services/enquiries";
 import type { OsnOrgMembershipResolver, OsnProfileOrgsResolver } from "../services/osn-bridge";
 
@@ -22,8 +24,9 @@ const ReplyBody = Schema.Struct({
 });
 
 const QuoteBody = Schema.Struct({
-  amountMinor: Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0)),
-  note: Schema.optional(Schema.String),
+  amountMinor: Minor.check(Schema.isGreaterThan(0)),
+  currency: Currency,
+  note: Schema.optional(Schema.String.check(Schema.isMaxLength(2000))),
 });
 
 export interface VendorEnquiryRoutesDeps {
@@ -79,6 +82,18 @@ const awaitingVendor = (set: { status?: number | string }) =>
     return { error: "awaiting_vendor" };
   });
 
+const quoteCurrencyChanged = (set: { status?: number | string }, currency: string) =>
+  Effect.sync(() => {
+    set.status = 409;
+    return { error: "quote_currency_changed", currency };
+  });
+
+const notClaimant = (set: { status?: number | string }) =>
+  Effect.sync(() => {
+    set.status = 403;
+    return { error: "not_claimant" };
+  });
+
 const badRequest = (set: { status?: number | string }) =>
   Effect.sync(() => {
     set.status = 400;
@@ -91,29 +106,44 @@ const catchEnquiryTags = (set: { status?: number | string }) => ({
   ZapUnavailable: () => zapUnavailable(set),
 });
 
+interface VendorEnquiry {
+  enquiry: EnquiryRow;
+  canReply: boolean;
+}
+
+const mayReply = (
+  zapChatId: string | null,
+  claimedByProfileId: string | null,
+  profileId: string,
+): boolean => zapChatId === null || claimedByProfileId === profileId;
+
 const loadEnquiryForVendor = (
   db: Db,
   orgMembership: OsnOrgMembershipResolver,
   enquiryId: string,
   profileId: string,
-): Effect.Effect<EnquiryRow | null, never, DbService> =>
+): Effect.Effect<VendorEnquiry | null, never, DbService> =>
   Effect.gen(function* () {
     const [row] = yield* dbQuery(() =>
       db
         .select({
           enquiry: vendorEnquiries,
           ownerOrgId: directoryVendors.ownerOrgId,
+          claimedByProfileId: directoryVendors.claimedByProfileId,
         })
         .from(vendorEnquiries)
         .innerJoin(directoryVendors, eq(vendorEnquiries.directoryVendorId, directoryVendors.id))
         .where(and(eq(vendorEnquiries.id, enquiryId), weddingIdIsLive(vendorEnquiries.weddingId)))
         .all(),
     );
-    const found = row as { enquiry: EnquiryRow; ownerOrgId: string | null } | undefined;
+    const found = row as
+      | { enquiry: EnquiryRow; ownerOrgId: string | null; claimedByProfileId: string | null }
+      | undefined;
     if (!found || !found.ownerOrgId) return null;
     const role = yield* Effect.promise(() => orgMembership(found.ownerOrgId!, profileId));
     if (!role) return null;
-    return found.enquiry;
+    const canReply = mayReply(found.enquiry.zapChatId, found.claimedByProfileId, profileId);
+    return { enquiry: found.enquiry, canReply };
   });
 
 /**
@@ -129,6 +159,11 @@ const loadEnquiryForVendor = (
  *
  * Tagged-error mapping (same as the couple-side routes): EnquiryNotFound→404,
  * EnquiryAwaitingVendor→409 `awaiting_vendor`, ZapUnavailable→503, parse→400.
+ * A quote names the `currency` its amount is in; QuoteCurrencyChanged→409
+ * `quote_currency_changed` with the wedding's `currency`, and nothing stored.
+ * Any member of the owning org reads a thread; only the profile that claimed the
+ * listing replies or quotes in it, and anyone else gets 403 `not_claimant`. Each
+ * inbox row's `canReply` says which the caller is.
  */
 export function createVendorEnquiriesRoutes(
   db: Db,
@@ -148,10 +183,18 @@ export function createVendorEnquiriesRoutes(
         Effect.gen(function* () {
           const callerOrgs = yield* Effect.promise(() => profileOrgs(profileId));
           if (callerOrgs.length === 0) return { enquiries: [], nextCursor: null };
-          return yield* enquiryService.vendorInbox(
+          const { enquiries, nextCursor } = yield* enquiryService.vendorInbox(
             callerOrgs.map((o) => o.id),
             page,
           );
+          return {
+            enquiries: enquiries.map(({ claimedByProfileId, ...row }) =>
+              Object.assign(row, {
+                canReply: mayReply(row.zapChatId, claimedByProfileId, profileId),
+              }),
+            ),
+            nextCursor,
+          };
         }).pipe(
           Effect.provideService(DbService, db),
           Effect.catchDefect(() => internal(set)),
@@ -163,9 +206,9 @@ export function createVendorEnquiriesRoutes(
 
       return runCire(
         Effect.gen(function* () {
-          const enquiry = yield* loadEnquiryForVendor(db, orgMembership, params.id, profileId);
-          if (!enquiry) return yield* notFound(set);
-          const messages = yield* enquiryService.getMessages(enquiry);
+          const found = yield* loadEnquiryForVendor(db, orgMembership, params.id, profileId);
+          if (!found) return yield* notFound(set);
+          const messages = yield* enquiryService.getMessages(found.enquiry);
           return { messages };
         }).pipe(
           Effect.provideService(DbService, db),
@@ -185,8 +228,10 @@ export function createVendorEnquiriesRoutes(
         return runCire(
           Effect.gen(function* () {
             const body = yield* Schema.decodeUnknownEffect(ReplyBody)(raw);
-            const enquiry = yield* loadEnquiryForVendor(db, orgMembership, params.id, profileId);
-            if (!enquiry) return yield* notFound(set);
+            const found = yield* loadEnquiryForVendor(db, orgMembership, params.id, profileId);
+            if (!found) return yield* notFound(set);
+            const { enquiry } = found;
+            if (!found.canReply) return yield* notClaimant(set);
             const message = yield* enquiryService.reply({
               enquiry,
               senderProfileId: profileId,
@@ -216,36 +261,16 @@ export function createVendorEnquiriesRoutes(
         return runCire(
           Effect.gen(function* () {
             const body = yield* Schema.decodeUnknownEffect(QuoteBody)(raw);
-            const enquiry = yield* loadEnquiryForVendor(db, orgMembership, params.id, profileId);
-            if (!enquiry) return yield* notFound(set);
-            const [[vendorRow], [weddingRow]] = yield* Effect.all(
-              [
-                dbQuery(() =>
-                  db
-                    .select({ name: vendors.name })
-                    .from(vendors)
-                    .where(eq(vendors.id, enquiry.vendorId))
-                    .all(),
-                ),
-                dbQuery(() =>
-                  db
-                    .select({ currency: weddings.currency })
-                    .from(weddings)
-                    .where(eq(weddings.id, enquiry.weddingId))
-                    .all(),
-                ),
-              ],
-              { concurrency: "unbounded" },
-            );
-            const vendorName = (vendorRow as { name: string } | undefined)?.name ?? "Vendor";
-            const currency = (weddingRow as { currency: string } | undefined)?.currency ?? "AUD";
+            const found = yield* loadEnquiryForVendor(db, orgMembership, params.id, profileId);
+            if (!found) return yield* notFound(set);
+            const { enquiry } = found;
+            if (!found.canReply) return yield* notClaimant(set);
             const quoteInput: QuoteEnquiryInput = {
               enquiry,
               senderProfileId: profileId,
               amountMinor: body.amountMinor,
               coupleEmail: null,
-              vendorName,
-              currency,
+              currency: body.currency,
             };
             if (body.note !== undefined) quoteInput.note = body.note;
             const enquiryDto = yield* enquiryService.quote(quoteInput);
@@ -254,6 +279,9 @@ export function createVendorEnquiriesRoutes(
           }).pipe(
             Effect.provideService(DbService, db),
             Effect.catchTag("SchemaError", () => badRequest(set)),
+            Effect.catchTag("QuoteCurrencyChanged", ({ currency }) =>
+              quoteCurrencyChanged(set, currency),
+            ),
             Effect.catchTags(catchEnquiryTags(set)),
             Effect.catchDefect(() => internal(set)),
           ),

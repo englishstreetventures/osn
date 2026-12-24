@@ -3,6 +3,7 @@ import { handleHolds } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { Effect, Logger } from "effect";
 
+import { now, toEpochSeconds } from "../../src/lib/clock";
 import { NO_DELETION_APPS } from "../../src/services/deletion-apps";
 import { runLocalSweeps } from "../../src/services/sweeps";
 import { createTestLayerWithSqlite } from "../helpers/db";
@@ -17,7 +18,7 @@ describe("runLocalSweeps", () => {
     ]);
     const { layer, sqlite } = createTestLayerWithSqlite();
     sqlite.run("DROP TABLE deletion_jobs");
-    const nowSec = Math.floor(Date.now() / 1_000);
+    const nowSec = toEpochSeconds(now());
     sqlite.run(
       `INSERT INTO accounts (id, email, passkey_user_id, created_at, updated_at)
        VALUES ('acc_inv', 'inv@example.com', 'pk-user-inv', 0, 0)`,

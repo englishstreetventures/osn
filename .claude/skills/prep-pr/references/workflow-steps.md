@@ -1,9 +1,8 @@
 # The steps that need a repository, a network, or a person
 
-These four are lifted out of `SKILL.md` to hold it under the token budget a
-skill is read at. Each is a real part of preparing a pull request; none can run
-in a sandbox with no network, no package manager and nobody to answer a
-question, which is where this skill is measured.
+These four live here to keep `SKILL.md` short. Each is a real part of preparing
+a pull request, and none can run with no network, no package manager or nobody
+to answer a question.
 
 **Open this file when you reach the step, if its prerequisites are actually
 available.** If they are not, the rule in `SKILL.md` still applies: do the
@@ -36,6 +35,8 @@ Proceed when the user confirms the scope is intentional or agrees to split the w
 
 ---
 
+## Step 7 — File the findings as issues
+
 ### Findings fixed on this branch
 
 Do not close its issue by hand, and do not edit a checkbox. Put a bare `Closes englishstreetventures/osn-tracker#<n>` line in the PR body (Step 8, `write-pr`) and let the merge close it.
@@ -62,7 +63,7 @@ No longer a file to prune. Move the issue's **Status** field in the **OSN Platfo
 
 ### Docs
 
-**Invoke the `write-wiki` skill before writing any page under `wiki/`.** It loads `obsidian:obsidian-markdown` for the syntax, and adds what this vault needs on top: edit with Edit/Write in this worktree, keep anything a GitHub reader needs in tables and mermaid, and write measured numbers with their command and date.
+**Invoke the `write-wiki` skill before writing any page under `wiki/`.** It holds the vault's core Obsidian/GitHub syntax (loading `obsidian:obsidian-markdown` only for embeds, block IDs, `.base`, `.canvas` or mermaid note links), edit-in-worktree rules, frontmatter, and measured-number formatting.
 
 Two things to check, both in the same PR as the code:
 
@@ -104,4 +105,8 @@ gh stack checkout <stack-number>                       # confirm
 
 Why `checkout` and not `view` confirms it, and what to do with no network: `references/registering-a-stack.md`.
 
-Report the PR number, its base branch, whether it is a draft and what it waits on, whether the stack is registered, the issues it closes, and any close it could not make.
+### Publish the evidence (PR Artifacts tab)
+
+Once open (and again after any later push), publish long evidence the body cannot hold whole (`write-pr` `references/artifacts.md`): `e2e-results`, `measurements`, or `screens`. Never publish any artifact on a branch that fixes or leaves open a tracker finding (or stacks on/under one), and never publish a review report or numbers from one. If Step 7 files a tracker finding after artifacts went up, delete them immediately (`gh api -X DELETE`). When none of the three applies or there is no network, publish nothing and say so in the report.
+
+Report the PR number, its base branch, whether it is a draft and what it waits on, whether the stack is registered, the artifacts published (or why none), the issues it closes, and any close it could not make.

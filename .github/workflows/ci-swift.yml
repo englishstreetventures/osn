@@ -32,27 +32,27 @@ jobs:
   changes:
     name: detect Swift/Xcode changes
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       ios: ${{ steps.filter.outputs.ios }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
+          fetch-depth: 2
           persist-credentials: false
 
       - id: filter
         env:
           EVENT_NAME: ${{ github.event_name }}
           BEFORE_SHA: ${{ github.event.before }}
-          BASE_REF: ${{ github.base_ref }}
         run: |
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            # The PR's own base, not `main` — on a stacked PR those differ, and
-            # diffing against `main` would attribute every commit from the
-            # branches below to this PR.
-            base="origin/$BASE_REF"
+            base=$(git rev-parse HEAD^1) || base=""
           else
             base="$BEFORE_SHA"
+          fi
+          if [ -n "$base" ] && ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$base" || base=""
           fi
 
           # A diff that cannot be computed must mean "run", not "skip". GitHub
@@ -61,7 +61,7 @@ jobs:
           # both. Swallowing that into an empty diff would silently skip both
           # Swift jobs and let a broken build reach main under a green tick.
           # One wasted macOS run costs money; a false negative costs correctness.
-          if changed=$(git diff --name-only "$base" HEAD 2>&1); then
+          if [ -n "$base" ] && changed=$(git diff --no-renames --name-only "$base" HEAD 2>&1); then
             # Each name after `- `: the runner reads a log line that starts
             # with `::`, once trimmed, as a workflow command, and a pull
             # request names its own files.
@@ -92,11 +92,25 @@ jobs:
     name: swift test + xcodebuild (Pulse)
     needs: changes
     if: needs.changes.outputs.ios == 'true'
+    concurrency:
+      group: ${{ format('ci-swift-{0}', github.event_name == 'pull_request' && github.ref || github.run_id) }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+
+      - name: Cache SwiftPM checkouts
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            shared/swift/OSNShared/.build
+            ${{ runner.temp }}/DerivedData/SourcePackages
+          key: ${{ runner.os }}-spm-${{ hashFiles('**/Package.resolved', '**/Package.swift', 'pulse/ios/project.yml', 'osn/ios/project.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-spm-
 
       - name: Toolchain / SDK info
         run: |

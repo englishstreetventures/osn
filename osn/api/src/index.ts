@@ -10,6 +10,7 @@ import { Compiled } from "elysia";
 import "./aot-capture";
 import { appOrigins, INSTANCE_NAME } from "./build-deps";
 import { withBackgroundSink } from "./lib/background";
+import { now } from "./lib/clock";
 import { selectEmailLayer } from "./lib/email-layer";
 import { USER_TIERS } from "./lib/native-rate-limiters";
 import { publishOutboundKeyInBackground } from "./lib/outbound-arc";
@@ -201,7 +202,7 @@ export const handler: OsnWorkerHandler = {
       env.DELETION_RECORDS ??
       (isNonLocal(env) ? { head: () => Promise.reject(new Error("no bucket bound")) } : undefined);
     const stopped: Promise<boolean> = runOsn(
-      sweepStopState(stopBucket, Date.now()).pipe(
+      sweepStopState(stopBucket, now().epochMilliseconds).pipe(
         Effect.tap((stop) =>
           !stop.stopped
             ? Effect.void

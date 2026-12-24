@@ -1,6 +1,12 @@
 import { checkArcKid, type ArcKidSecrets } from "@shared/crypto/arc-kid";
 import { classifyArcVerifyError, metricArcTokenVerification } from "@shared/crypto/arc-metrics";
-import { normaliseScopes } from "@shared/crypto/jwk";
+import {
+  DEFAULT_ALLOWED_ALGORITHMS,
+  normaliseAllowedAlgorithms,
+  normaliseScopes,
+  type SigningAlgorithm,
+} from "@shared/crypto/jwk";
+import { Temporal } from "@shared/temporal";
 import { decodeJwt, decodeProtectedHeader, errors, jwtVerify } from "jose";
 
 import { resolvePublicKeyForKid } from "./jwks-cache";
@@ -26,6 +32,8 @@ export const OSN_ARC_KEY_TTL_MS = 4 * 60 * 1000;
 export interface OsnArcVerification extends ArcKidSecrets {
   /** osn-api's origin: the issuer the app pins for access tokens. */
   readonly osnIssuer: string;
+  /** Allowed JWS algorithms. Defaults to `["ES256"]`. */
+  readonly algorithms?: readonly SigningAlgorithm[];
 }
 
 /** What one route admits. */
@@ -92,11 +100,19 @@ export async function verifyOsnArcToken(
   const token = tokenOf(authorization);
   if (!token) return refuse("malformed");
 
+  const allowed = normaliseAllowedAlgorithms(verification.algorithms ?? DEFAULT_ALLOWED_ALGORITHMS);
+  if (!allowed) return refuse("malformed");
+
   let kid: string;
   let issuer: unknown;
   try {
     const header = decodeProtectedHeader(token);
-    if (header.alg !== "ES256" || typeof header.kid !== "string" || header.kid === "") {
+    if (
+      typeof header.alg !== "string" ||
+      !(allowed as readonly string[]).includes(header.alg) ||
+      typeof header.kid !== "string" ||
+      header.kid === ""
+    ) {
       return refuse("malformed");
     }
     kid = header.kid;
@@ -109,7 +125,11 @@ export async function verifyOsnArcToken(
   const scope = expected.scope.trim().toLowerCase();
   if (!expected.allowedScopes.has(scope)) return refuse("scope_denied", OSN_ARC_ISSUER);
 
-  const lookup = await checkArcKid(kid, verification, Math.floor(Date.now() / 1000));
+  const lookup = await checkArcKid(
+    kid,
+    verification,
+    Math.floor(Temporal.Now.instant().epochMilliseconds / 1000),
+  );
   if (!lookup) return refuse("unknown_issuer", OSN_ARC_ISSUER);
 
   const jwksUrl = `${verification.osnIssuer}${OSN_ARC_JWKS_PATH}`;
@@ -129,7 +149,7 @@ export async function verifyOsnArcToken(
   let granted: unknown;
   try {
     const { payload } = await jwtVerify(token, key, {
-      algorithms: ["ES256"],
+      algorithms: [...allowed],
       issuer: OSN_ARC_ISSUER,
       audience: expected.audience,
       requiredClaims: ["exp", "iat", "iss", "aud"],

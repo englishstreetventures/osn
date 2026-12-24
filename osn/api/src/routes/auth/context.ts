@@ -25,6 +25,7 @@ import {
   type CireSessionRevokeTrigger,
 } from "../../metrics";
 import { createAuthService, type AuthConfig } from "../../services/auth";
+import { jwtAlgorithmOf } from "../../services/auth/helpers";
 import {
   revokeCireOrganiserSessions,
   type CireOrganiserRevokeConfig,
@@ -82,7 +83,7 @@ export function createAuthRouteContext(deps: AuthRouteDeps) {
       {
         ...authConfig.jwtPublicKeyJwk,
         use: "sig",
-        alg: "ES256",
+        alg: jwtAlgorithmOf(authConfig.jwtPublicKey),
         kid: authConfig.jwtKid,
         key_ops: ["verify"],
       },

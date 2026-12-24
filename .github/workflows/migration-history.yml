@@ -46,7 +46,7 @@ jobs:
 
       # main's guard and its Bun pin. Cone-mode sparse checkout: scripts/ and
       # the files at the root, nothing else.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: github.event_name == 'pull_request'
         with:
           ref: refs/heads/main
@@ -56,14 +56,14 @@ jobs:
 
       # Two commits deep: on the pull request's merge commit, `HEAD^1` is the
       # base it merges into, so `git diff HEAD^1 HEAD` is exactly its change.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: github.event_name == 'pull_request'
         with:
           path: pr
           fetch-depth: 2
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: github.event_name == 'pull_request'
         with:
           bun-version-file: guard-base/.bun-version

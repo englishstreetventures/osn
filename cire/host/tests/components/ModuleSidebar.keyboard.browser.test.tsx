@@ -56,13 +56,25 @@ function mountAt(width: number, opts: { canManage?: boolean } = {}) {
       <ModuleSidebar
         weddingId="wed_test"
         weddingSlug="our-day"
-        canManage={opts.canManage ?? false}
+        canManage={opts.canManage ?? true}
         active="overview"
         tier="ivory"
         onSelect={() => {}}
       />
     </div>
   ));
+}
+
+function liftPastPlanningHeading(container: HTMLElement): void {
+  const rows = within(container.querySelector<HTMLElement>("nav[aria-label='Wedding modules']")!);
+  const events = rows.getByRole("button", { name: "Events" }).getBoundingClientRect();
+  const checklist = rows.getByRole("button", { name: /^Checklist/ }).getBoundingClientRect();
+  const shell = container.querySelector<HTMLElement>("div.\\@container\\/shell")!;
+  shell.style.marginTop = `${events.bottom - checklist.top + 2}px`;
+}
+
+function uncapRail(container: HTMLElement): void {
+  container.querySelector<HTMLElement>("[data-rail]")!.style.maxHeight = "none";
 }
 
 async function tabTo(target: Element, limit = 12): Promise<void> {
@@ -144,6 +156,127 @@ describe("on the rail", () => {
     expect(focused()).toBe(lockedRow(container, "Vendors"));
   });
 
+  it("moves a co-host's focus onto a card with no upgrade, and Escape gives it back to the row", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200, { canManage: false });
+    const row = lockedRow(container, "Checklist");
+    await tabTo(row);
+    await userEvent.keyboard("{Enter}");
+
+    const card = await vi.waitFor(() => {
+      const open = document.querySelector<HTMLElement>('[role="dialog"][data-open]');
+      expect(open?.textContent).toContain("Planning checklist");
+      return open!;
+    });
+    await expect.poll(focused).toBe(card);
+    expect(upgradeButton()).toBeNull();
+
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => card.isConnected).toBe(false);
+    await expect.poll(focused).toBe(row);
+  });
+
+  it("keeps every row Tab reaches on the scrolled rail clear of the box's edges and the fade", async () => {
+    await page.viewport(1280, 600);
+    const { container } = mountAt(1200);
+    const scroller = container.querySelector<HTMLElement>("[data-rail-scroll]")!;
+    const fade = container.querySelector<HTMLElement>("[data-rail-fade]")!;
+    expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
+    const band = () => {
+      const after = getComputedStyle(fade, "::after");
+      return { opacity: Number(after.opacity), height: Number.parseFloat(after.height) };
+    };
+    const RING = 4;
+    // WARNING: scroll offsets snap to whole pixels, so an edge can land up to 1px past a fractional row.
+    const check = async (direction: string) => {
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const row = document.activeElement as HTMLElement;
+      const at = row.getBoundingClientRect();
+      const edge = scroller.getBoundingClientRect();
+      const { opacity, height } = band();
+      const floor = edge.bottom - (opacity > 0.1 ? height : 0);
+      const name = `${row.textContent} (${direction}, band ${opacity.toFixed(2)})`;
+      expect(at.top - RING, `${name}: ring below the box's top`).toBeGreaterThanOrEqual(
+        edge.top - 1,
+      );
+      expect(at.bottom + RING, `${name}: ring above the fade`).toBeLessThanOrEqual(floor + 1);
+    };
+
+    const visited: string[] = [];
+    (document.activeElement as HTMLElement | null)?.blur();
+    for (let i = 0; i < 16; i++) {
+      await userEvent.tab();
+      if (!scroller.contains(document.activeElement)) {
+        if (visited.length > 0) break;
+        continue;
+      }
+      visited.push(document.activeElement!.textContent ?? "");
+      await check("down");
+    }
+    expect(visited).toHaveLength(11 - 1);
+    for (let i = 0; i < 16; i++) {
+      await userEvent.tab({ shift: true });
+      if (!scroller.contains(document.activeElement)) continue;
+      await check("up");
+      if (document.activeElement!.textContent === "Overview") break;
+    }
+  });
+
+  it("opens a locked card from the scrolled rail without scrolling it, lined up with its row", async () => {
+    await page.viewport(1280, 640);
+    const { container } = mountAt(1200);
+    const scroller = container.querySelector<HTMLElement>("[data-rail-scroll]")!;
+    expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
+    const row = lockedRow(container, "Registry");
+    await tabTo(row, 16);
+    const at = scroller.scrollTop;
+    expect(at).toBeGreaterThan(0);
+    const before = row.getBoundingClientRect();
+
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(focused).toBe(upgradeButton());
+    const card = cardOf(upgradeButton()!);
+    await Promise.all(card.getAnimations().map((a) => a.finished));
+
+    expect(scroller.scrollTop).toBe(at);
+    expect(row.getBoundingClientRect().top).toBe(before.top);
+    const placed = card.getBoundingClientRect();
+    const level = Math.min(
+      Math.abs(placed.top - before.top),
+      Math.abs(placed.bottom - before.bottom),
+    );
+    expect(level, "the card's top or foot level with the row's").toBeLessThan(1);
+    expect(placed.bottom, "the card reaches below the rail's scroll box").toBeGreaterThan(
+      scroller.getBoundingClientRect().bottom,
+    );
+    await page.screenshot({
+      path: "__screenshots__/ModuleSidebar.keyboard.browser.test.tsx/rail-scrolled-locked-card.png",
+    });
+  });
+
+  it("outlines a co-host's focused card, which holds no control, in a contrast theme", async () => {
+    await commands.emulateMedia({ forcedColors: "active" });
+    try {
+      await page.viewport(1280, 900);
+      const { container } = mountAt(1200, { canManage: false });
+      const row = lockedRow(container, "Checklist");
+      await tabTo(row);
+      await userEvent.keyboard("{Enter}");
+      const card = await vi.waitFor(() => {
+        const open = document.querySelector<HTMLElement>('[role="dialog"][data-open]');
+        expect(open).not.toBeNull();
+        return open!;
+      });
+      await expect.poll(focused).toBe(card);
+      expect(card.matches(":focus-visible")).toBe(true);
+      expect(getComputedStyle(card).outlineStyle).not.toBe("none");
+      expect(Number.parseFloat(getComputedStyle(card).outlineWidth)).toBeGreaterThan(0);
+    } finally {
+      await commands.emulateMedia({ forcedColors: "none" });
+    }
+  });
+
   it("closes the card on Escape and gives focus back to the row", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
@@ -177,6 +310,24 @@ describe("on the rail", () => {
 
     await expect.poll(() => screen.queryByRole("dialog", { name: /upgrade: gold/i })).toBeNull();
     await expect.poll(focused).toBe(row);
+  });
+
+  it("gives focus back to the footer's Upgrade when its dialog closes", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const upgrade = within(rail(container)).getByRole("button", {
+      name: "Upgrade to the Gold plan",
+    });
+    await tabTo(upgrade, 16);
+    await userEvent.keyboard("{Enter}");
+
+    const dialog = await screen.findByRole("dialog", { name: /upgrade: gold/i });
+    await expect.poll(focused).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await userEvent.keyboard("{Escape}");
+
+    await expect.poll(() => screen.queryByRole("dialog", { name: /upgrade: gold/i })).toBeNull();
+    await expect.poll(focused).toBe(upgrade);
   });
 
   it("gives focus back to the row when the dialog's Cancel is pressed", async () => {
@@ -260,6 +411,7 @@ describe("on the rail", () => {
   it("lines the card up with the row's foot when the window ends below the row", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
+    uncapRail(container);
     const foot = lockedRow(container, "Vendors").getBoundingClientRect().bottom;
     await page.viewport(1280, Math.ceil(foot) + 48);
     const row = lockedRow(container, "Vendors");
@@ -296,6 +448,7 @@ describe("on the rail", () => {
   it("lines the card up with the row's foot once its own foot would come within 8px of the window's", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
+    uncapRail(container);
     const at = await measure(container, "Vendors");
     const height = Math.ceil(at.top + at.height + 4);
     expect(height).toBeLessThan(at.top + at.bottom);
@@ -307,6 +460,8 @@ describe("on the rail", () => {
   it("keeps the card level with a row in the window's top half, even when its foot passes the window's", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
+    uncapRail(container);
+    liftPastPlanningHeading(container);
     const at = await measure(container, "Checklist");
     const height = Math.ceil(at.top + at.bottom);
     expect(at.top + at.height).toBeGreaterThan(height - 8);
@@ -318,6 +473,7 @@ describe("on the rail", () => {
   it("keeps the card level with a row in the window's bottom half when the card fits below it", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
+    uncapRail(container);
     const at = await measure(container, "Vendors");
     const height = Math.round((at.top + at.height + 8 + at.top + at.bottom) / 2);
     expect(at.top + at.height + 8).toBeLessThan(height);
@@ -340,6 +496,8 @@ describe("on the rail", () => {
       });
     };
     const { container } = mountAt(1200, { canManage: true });
+    uncapRail(container);
+    liftPastPlanningHeading(container);
     const opened = await openAt(container, "Budget", 900);
     await screen.findByRole("button", { name: "Download as CSV" });
     const tall = cardOf(upgradeButton()!);
@@ -464,6 +622,22 @@ describe("on the rail", () => {
     });
     expect(focused()).toBe(overview);
     expect(tip.contains(focused())).toBe(false);
+  });
+
+  it("names the wedding's plan in the collapsed Settings row's tooltip on focus", async () => {
+    localStorage.setItem(RAIL_PREFERENCE_KEY, "collapsed");
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const settings = within(rail(container)).getByRole("button", { name: "Settings" });
+
+    await tabTo(settings, 16);
+
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-rail-tip]")?.textContent).toBe(
+        "SettingsProfile, budget, co-hosts, and exportIvory plan",
+      ),
+    );
+    expect(focused()).toBe(settings);
   });
 
   it("keeps a card the pointer opened once the keyboard has gone into it", async () => {

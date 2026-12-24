@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import type { MockInstance } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -248,14 +249,14 @@ describe("verifyTotpCode — RFC 6238 Appendix B", () => {
     const accepted = await verifyTotpCode({
       secret: RFC_SEED,
       code: vector.eightDigit.slice(-6),
-      at: new Date(vector.seconds * 1000),
+      at: Temporal.Instant.fromEpochMilliseconds(vector.seconds * 1000),
     });
     expect(accepted).not.toBeNull();
   });
 });
 
 describe("verifyTotpCode — drift window", () => {
-  const at = new Date(1_111_111_111 * 1000);
+  const at = Temporal.Instant.fromEpochMilliseconds(1_111_111_111 * 1000);
   const counter = counterAt(1_111_111_111);
 
   it("accepts the previous, current and next step at window 1", async () => {
@@ -275,7 +276,7 @@ describe("verifyTotpCode — drift window", () => {
   });
 
   it("reports a step of 0 as a match rather than as a falsy miss", async () => {
-    const at0 = new Date(0);
+    const at0 = Temporal.Instant.fromEpochMilliseconds(0);
     const code = await deriveTotpCode(RFC_SEED, 0);
     const matched = await verifyTotpCode({ secret: RFC_SEED, code, at: at0, window: 0 });
     expect(matched).toEqual({ step: 0 });
@@ -317,7 +318,7 @@ describe("verifyTotpCode — drift window", () => {
 });
 
 describe("verifyTotpCode — the same work wherever the match is", () => {
-  const at = new Date(1_111_111_111 * 1000);
+  const at = Temporal.Instant.fromEpochMilliseconds(1_111_111_111 * 1000);
   const counter = counterAt(1_111_111_111);
   const WINDOW = 1;
   const CANDIDATES = WINDOW * 2 + 1;
@@ -380,7 +381,7 @@ describe("verifyTotpCode — the same work wherever the match is", () => {
 });
 
 describe("verifyTotpCode — the code guard runs before any HMAC", () => {
-  const at = new Date(1_111_111_111 * 1000);
+  const at = Temporal.Instant.fromEpochMilliseconds(1_111_111_111 * 1000);
 
   let signatures: MockInstance<SubtleCrypto["sign"]>;
 
@@ -399,7 +400,7 @@ describe("verifyTotpCode — the code guard runs before any HMAC", () => {
 });
 
 describe("verifyTotpCode — malformed input", () => {
-  const at = new Date(1_111_111_111 * 1000);
+  const at = Temporal.Instant.fromEpochMilliseconds(1_111_111_111 * 1000);
 
   it.each(["12345", "1234567", "12a456", "", "12 456", "12345 ", "123456\n", "１２３４５６"])(
     "rejects %j without throwing",
@@ -408,14 +409,13 @@ describe("verifyTotpCode — malformed input", () => {
     },
   );
 
-  it("returns null for an invalid date rather than throwing", async () => {
-    const code = await deriveTotpCode(RFC_SEED, counterAt(1_111_111_111));
-    expect(await verifyTotpCode({ secret: RFC_SEED, code, at: new Date("not a date") })).toBeNull();
-  });
-
   it("returns null for a pre-1970 date, whose step counter is negative", async () => {
     expect(
-      await verifyTotpCode({ secret: RFC_SEED, code: HOTP_VECTORS[0], at: new Date(-1000) }),
+      await verifyTotpCode({
+        secret: RFC_SEED,
+        code: HOTP_VECTORS[0],
+        at: Temporal.Instant.fromEpochMilliseconds(-1000),
+      }),
     ).toBeNull();
   });
 

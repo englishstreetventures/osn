@@ -1,4 +1,30 @@
+import { untrack } from "solid-js";
+
+import { createSharedSignal } from "./shared-signal";
 import { CACHE_MAX_AGE_MS, createWeddingCache } from "./wedding-cache";
+
+/** What a couple is told of a vendor's day. */
+export type CoupleDayStatus = "available" | "tentative" | "unavailable";
+
+/** One of the couple's events, on the local day it starts, `YYYY-MM-DD`. */
+export interface EventDay {
+  eventId: string;
+  eventName: string;
+  day: string;
+}
+
+/** An event whose day the vendor has marked. */
+export interface EventAvailability extends EventDay {
+  status: CoupleDayStatus;
+}
+
+/** A listing's calendar as a couple sees it, with their events to come, marked or not. */
+export interface CoupleCalendar {
+  first: string;
+  last: string;
+  days: { date: string; status: CoupleDayStatus }[];
+  events: EventDay[];
+}
 
 export interface BrowseListing {
   id: string;
@@ -14,6 +40,12 @@ export interface BrowseListing {
   email: string | null;
   phone: string | null;
   inWedding: boolean;
+  /**
+   * The couple's events on days this vendor has marked, by day. Optional
+   * because the portal can deploy before the API that sends it; absent, the
+   * listing shows nothing of its calendar.
+   */
+  availability?: EventAvailability[];
 }
 
 export interface DirectoryPage {
@@ -32,8 +64,23 @@ export function freshDirectoryPage(weddingId: string): DirectoryPage | null {
 export const setFreshDirectoryPage = (weddingId: string, page: DirectoryPage) =>
   cache.setFresh(weddingId, page);
 
+const [left, setLeft] = createSharedSignal<ReadonlyMap<string, symbol>>(new Map());
+const placeOf = (weddingId: string, listingId: string) => `${weddingId}:${listingId}`;
+
+/**
+ * Whether the wedding deleted this listing's vendor in this tab. A Browse page
+ * read before the delete still marks the listing as in the wedding. Reactive.
+ */
+export const hasLeftWedding = (weddingId: string, listingId: string): boolean =>
+  left().has(placeOf(weddingId, listingId));
+
 /** The wedding now has this listing's vendor. */
 export function markDirectoryListingAdded(weddingId: string, listingId: string): void {
+  setLeft((places) => {
+    const rest = new Map(places);
+    rest.delete(placeOf(weddingId, listingId));
+    return rest;
+  });
   const page = cache.peek(weddingId);
   if (!page) return;
   cache.setCached(weddingId, {
@@ -44,10 +91,44 @@ export function markDirectoryListingAdded(weddingId: string, listingId: string):
   });
 }
 
-/** A vendor left the wedding: a listing may no longer be in it. */
+/** What the page says of the wedding is out of date. */
 export const invalidateDirectoryPage = (weddingId: string) => cache.invalidate(weddingId);
+
+/** A vendor left the wedding, and with it its listing, when it has one. */
+export function markDirectoryListingLeft(weddingId: string, listingId: string | null): void {
+  if (listingId) setLeft((places) => new Map(places).set(placeOf(weddingId, listingId), Symbol()));
+  invalidateDirectoryPage(weddingId);
+}
+
+/**
+ * A directory read is going out. Call what this returns with the listings it
+ * brings, and keep what comes back. A read made after a vendor left knows of
+ * it, and of a co-host who has added the listing again since, so it is
+ * believed. One that was out when the vendor left is not: that listing comes
+ * back as out of the wedding, so no copy of it outlives the mark.
+ */
+export function beginDirectoryRead(
+  weddingId: string,
+): (listings: BrowseListing[]) => BrowseListing[] {
+  const before = untrack(left);
+  return (listings) => {
+    const brought = new Set(listings.map(({ id }) => placeOf(weddingId, id)));
+    const marks = untrack(left);
+    const leftSince = (place: string) => marks.has(place) && marks.get(place) !== before.get(place);
+    setLeft(
+      (places) => new Map([...places].filter(([place]) => !brought.has(place) || leftSince(place))),
+    );
+    return listings.map((l) =>
+      l.inWedding && leftSince(placeOf(weddingId, l.id)) ? { ...l, inWedding: false } : l,
+    );
+  };
+}
+
 /** A directory read was refused: the cached page is not drawn again. */
 export const refuseDirectoryPage = (weddingId: string) => cache.refuse(weddingId);
 export const dropDirectoryPage = (weddingId: string) => cache.drop(weddingId);
 /** Test-only. */
-export const __resetDirectoryCache = () => cache.reset();
+export const __resetDirectoryCache = () => {
+  setLeft(new Map<string, symbol>());
+  cache.reset();
+};

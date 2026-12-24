@@ -28,6 +28,7 @@ import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { EmailService, type EmailServiceImpl, type SendEmailInput } from "@shared/email";
 import type { KeptAfterDeletion } from "@shared/email/templates";
 import type { AppEnrollmentApp } from "@shared/observability/metrics";
+import { Temporal } from "@shared/temporal";
 import {
   and,
   asc,
@@ -51,6 +52,7 @@ import { Cause, Data, Effect, Option, Result } from "effect";
 
 import { canBatch, commitNamedBatch } from "../lib/batch";
 import { bound } from "../lib/bound";
+import { duration, now, toDbDate, toEpochSeconds } from "../lib/clock";
 import type { HeldHandleDigest } from "../lib/handle-hold";
 import {
   metricAccountDeletionCompleted,
@@ -79,14 +81,14 @@ import {
 import { jobPredatesRestoreRecord } from "./deletion-job-shape";
 import { queueBillingForgets } from "./organisation-billing";
 import { dropInvitesOfAccount } from "./organisation-invite-rules";
-import { OWNERSHIP_DECLINE_WINDOW_SECONDS, successorRow } from "./organisation-succession";
+import { OWNERSHIP_DECLINE_WINDOW, successorRow } from "./organisation-succession";
 
-const ACCOUNT_DELETION_GRACE_SECONDS = 7 * 24 * 60 * 60;
+const ACCOUNT_DELETION_GRACE = duration({ hours: 7 * 24 });
 
-const HANDLE_HOLD_AFTER_ERASURE_SECONDS = 30 * 24 * 60 * 60;
+const HANDLE_HOLD_AFTER_ERASURE = duration({ hours: 30 * 24 });
 
-/** The window in seconds, for the date a preview tells apps the fan-out will run. */
-export const DELETION_WINDOW_SECONDS = ACCOUNT_DELETION_GRACE_SECONDS;
+/** The window, for the date a preview tells apps the fan-out will run. */
+export const DELETION_WINDOW = ACCOUNT_DELETION_GRACE;
 
 const markDone = (column: AnySQLiteColumn): SQL => sql`coalesce(${column}, 0) > 0`;
 
@@ -305,8 +307,8 @@ export const requestErasure = <E = never>(
       replay,
     } = input;
     const { db } = yield* Db;
-    const nowMs = replay?.at ?? Date.now();
-    const now = Math.floor(nowMs / 1_000);
+    const at = replay ? Temporal.Instant.fromEpochMilliseconds(replay.at) : now();
+    const nowSec = toEpochSeconds(at);
 
     const rows = yield* Effect.tryPromise({
       try: () =>
@@ -339,9 +341,9 @@ export const requestErasure = <E = never>(
     const handles = rows.flatMap((row) => (row.handle === null ? [] : [row.handle]));
     const held = handles.map(heldHandleDigest);
 
-    const hardDeleteAt = replay?.hardDeleteAt ?? now + ACCOUNT_DELETION_GRACE_SECONDS;
+    const hardDeleteAt = replay?.hardDeleteAt ?? toEpochSeconds(at.add(ACCOUNT_DELETION_GRACE));
     const jobId = replay?.jobId ?? newJobId();
-    yield* beforeWrite({ jobId, at: nowMs, hardDeleteAt });
+    yield* beforeWrite({ jobId, at: at.epochMilliseconds, hardDeleteAt });
     const storedChoices =
       !deleteEverything && choices !== undefined && Object.keys(choices).length > 0
         ? JSON.stringify(choices)
@@ -361,7 +363,7 @@ export const requestErasure = <E = never>(
           db
             .select({
               accountId: bound(accountId, deletionJobs.accountId),
-              softDeletedAt: bound(now, deletionJobs.softDeletedAt),
+              softDeletedAt: bound(nowSec, deletionJobs.softDeletedAt),
               hardDeleteAt: bound(hardDeleteAt, deletionJobs.hardDeleteAt),
               pulseDoneAt: bound(null, deletionJobs.pulseDoneAt),
               zapDoneAt: bound(null, deletionJobs.zapDoneAt),
@@ -412,7 +414,7 @@ export const requestErasure = <E = never>(
           handle: redactedHandle,
           displayName: null,
           avatarUrl: null,
-          updatedAt: new Date(),
+          updatedAt: toDbDate(now()),
         })
         .where(and(eq(users.accountId, accountId), jobStands)),
 
@@ -425,7 +427,7 @@ export const requestErasure = <E = never>(
             handle: sql<string>`held.value`.as("handle"),
             accountId: bound(accountId, handleHolds.accountId),
             releaseAt: bound(null, handleHolds.releaseAt),
-            createdAt: bound(now, handleHolds.createdAt),
+            createdAt: bound(nowSec, handleHolds.createdAt),
           })
           .from(sql`json_each(${JSON.stringify(held)}) held`)
           .where(jobStands),
@@ -463,7 +465,7 @@ export const requestErasure = <E = never>(
             id: bound(newId("sev_"), securityEvents.id),
             accountId: bound(accountId, securityEvents.accountId),
             kind: bound("account_deletion_scheduled", securityEvents.kind),
-            createdAt: bound(now, securityEvents.createdAt),
+            createdAt: bound(nowSec, securityEvents.createdAt),
             acknowledgedAt: bound(null, securityEvents.acknowledgedAt),
           })
           .from(deletionJobs)
@@ -472,14 +474,14 @@ export const requestErasure = <E = never>(
 
       leaveApps: db
         .update(appEnrollments)
-        .set({ leftAt: now })
+        .set({ leftAt: nowSec })
         .where(
           and(eq(appEnrollments.accountId, accountId), isNull(appEnrollments.leftAt), jobStands),
         ),
 
       tombstone: db
         .update(accounts)
-        .set({ deletedAt: now })
+        .set({ deletedAt: nowSec })
         .where(and(eq(accounts.id, accountId), jobStands)),
 
       dropInvites: dropInvitesOfAccount(db, accountId, jobStands),
@@ -585,15 +587,15 @@ export const cancelErasure = <E = never>(
     if (!existing[0]) return { cancelled: false };
     if (only !== undefined && existing[0].jobId !== only.jobId) return { cancelled: false };
 
-    const nowMs = only?.asOf ?? Date.now();
-    const now = Math.floor(nowMs / 1_000);
+    const at = only ? Temporal.Instant.fromEpochMilliseconds(only.asOf) : now();
+    const nowSec = toEpochSeconds(at);
 
-    if (existing[0].hardDeleteAt <= now || existing[0].purgeStartedAt !== null) {
+    if (existing[0].hardDeleteAt <= nowSec || existing[0].purgeStartedAt !== null) {
       return { cancelled: false };
     }
 
     const { softDeletedAt, jobId, restore: record } = existing[0];
-    yield* beforeWrite({ jobId, at: nowMs });
+    yield* beforeWrite({ jobId, at: at.epochMilliseconds });
     const jobGone = notExists(
       db
         .select({ one: sql`1` })
@@ -607,7 +609,7 @@ export const cancelErasure = <E = never>(
           ? eq(deletionJobs.jobId, jobId)
           : and(isNull(deletionJobs.jobId), eq(deletionJobs.softDeletedAt, softDeletedAt)),
         isNull(deletionJobs.purgeStartedAt),
-        gt(deletionJobs.hardDeleteAt, now),
+        gt(deletionJobs.hardDeleteAt, nowSec),
         exists(
           db
             .select({ one: sql`1` })
@@ -628,7 +630,7 @@ export const cancelErasure = <E = never>(
             id: bound(cancelEventId(accountId, jobId ?? softDeletedAt), securityEvents.id),
             accountId: bound(accountId, securityEvents.accountId),
             kind: bound("account_deletion_cancelled", securityEvents.kind),
-            createdAt: bound(now, securityEvents.createdAt),
+            createdAt: bound(nowSec, securityEvents.createdAt),
             acknowledgedAt: bound(null, securityEvents.acknowledgedAt),
           })
           .from(accounts)
@@ -647,7 +649,7 @@ export const cancelErasure = <E = never>(
             handle,
             displayName: restoredField(ruledDisplayNames(record), "displayName"),
             avatarUrl: restoredField(record, "avatarUrl"),
-            updatedAt: new Date(now * 1_000),
+            updatedAt: toDbDate(at),
           })
           .where(
             and(
@@ -1125,11 +1127,11 @@ const markAppDone = (
 ): Effect.Effect<boolean, AccountErasureDbError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const now = Math.floor(Date.now() / 1_000);
+    const nowSec = toEpochSeconds(now());
     const values: SQLiteUpdateSetSource<typeof deletionJobs> = {
       appOutcomes: sql`json_set(coalesce(${deletionJobs.appOutcomes}, '{}'), ${outcomePath(entry.app)}, json(${JSON.stringify(outcome)}))`,
     };
-    values[entry.doneKey] = now;
+    values[entry.doneKey] = nowSec;
     const marked = yield* Effect.tryPromise({
       try: () =>
         db
@@ -1141,14 +1143,17 @@ const markAppDone = (
     return rowsChanged(marked) === 1;
   });
 
-const stampFanOutFailure = (accountId: string, nowSec: number): Effect.Effect<void, never, Db> =>
+const stampFanOutFailure = (
+  accountId: string,
+  at: Temporal.Instant,
+): Effect.Effect<void, never, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
     yield* Effect.tryPromise({
       try: () =>
         db
           .update(deletionJobs)
-          .set({ fanoutFailedAt: nowSec })
+          .set({ fanoutFailedAt: toEpochSeconds(at) })
           .where(eq(deletionJobs.accountId, accountId)),
       catch: (cause) => new AccountErasureDbError({ cause }),
     });
@@ -1163,7 +1168,7 @@ const stampFanOutFailure = (accountId: string, nowSec: number): Effect.Effect<vo
 
 const claimPurge = (
   accountId: string,
-  nowSec: number,
+  at: Temporal.Instant,
   {
     appsDone = false,
     skipped = [],
@@ -1171,6 +1176,7 @@ const claimPurge = (
 ): Effect.Effect<boolean, AccountErasureDbError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
+    const nowSec = toEpochSeconds(at);
     const values: SQLiteUpdateSetSource<typeof deletionJobs> = { purgeStartedAt: nowSec };
     if (skipped.length > 0) {
       values.appOutcomes = sql`json_set(coalesce(${deletionJobs.appOutcomes}, '{}'), ${sql.join(
@@ -1270,7 +1276,7 @@ const markOf = (job: FanOutJob, entry: DeletionAppEntry): number | null => job[e
 const runFanOut = (
   job: FanOutJob,
   config: DeletionAppsConfig,
-  nowSec: number,
+  at: Temporal.Instant,
 ): Effect.Effect<void, AccountErasureDbError | StoredChoicesUnreadable, Db> =>
   Effect.gen(function* () {
     const body: FanOutJobBody = {
@@ -1282,7 +1288,7 @@ const runFanOut = (
     let pending = DELETION_APPS.filter((entry) => isPending(markOf(job, entry)));
     if (job.purgeStartedAt === null) {
       const skipped = pending.filter((entry) => appTarget(config, entry.app).kind === "skip");
-      if (!(yield* claimPurge(job.accountId, nowSec, { skipped }))) return;
+      if (!(yield* claimPurge(job.accountId, at, { skipped }))) return;
       yield* Effect.forEach(skipped, recordSkipped, { discard: true });
       pending = pending.filter((entry) => !skipped.includes(entry));
     }
@@ -1290,7 +1296,7 @@ const runFanOut = (
       pending.map((entry) => finishApp(config, entry, body)),
       { concurrency: "unbounded" },
     );
-    if (finished.some((done) => !done)) yield* stampFanOutFailure(job.accountId, nowSec);
+    if (finished.some((done) => !done)) yield* stampFanOutFailure(job.accountId, at);
   });
 
 /** What a hard delete did. */
@@ -1353,7 +1359,11 @@ const failureSummary = (cause: Cause.Cause<unknown>) => ({
   ...safeErrorSummary(Cause.squash(cause)),
 });
 
-const recordHardDeleteFailure = (accountId: string, nowSec: number, cause: Cause.Cause<unknown>) =>
+const recordHardDeleteFailure = (
+  accountId: string,
+  at: Temporal.Instant,
+  cause: Cause.Cause<unknown>,
+) =>
   Effect.gen(function* () {
     yield* Effect.logError("account.deletion hard delete failed", failureSummary(cause));
     metricAccountDeletionCompleted("hard_failed", "sweeper");
@@ -1362,7 +1372,7 @@ const recordHardDeleteFailure = (accountId: string, nowSec: number, cause: Cause
       try: () =>
         db
           .update(deletionJobs)
-          .set({ hardDeleteFailedAt: nowSec })
+          .set({ hardDeleteFailedAt: toEpochSeconds(at) })
           .where(eq(deletionJobs.accountId, accountId)),
       catch: (stampCause) => new AccountErasureDbError({ cause: stampCause }),
     }).pipe(
@@ -1450,7 +1460,7 @@ const sendHardDeleteNotices = (
     readonly appOutcomes: string | null;
   },
   owned: ReadonlyArray<OwnedAtHardDelete>,
-  nowSec: number,
+  at: Temporal.Instant,
 ): Effect.Effect<void> =>
   Effect.gen(function* () {
     const notSent = (template: string) => (cause: unknown) =>
@@ -1467,7 +1477,7 @@ const sendHardDeleteNotices = (
             data: {
               instanceName: notices.instanceName,
               handles: heldHandles(row.restore),
-              handlesHeldUntil: nowSec + HANDLE_HOLD_AFTER_ERASURE_SECONDS,
+              handlesHeldUntil: toEpochSeconds(at.add(HANDLE_HOLD_AFTER_ERASURE)),
               kept: keptByApps(row.appOutcomes),
               organisations: owned.map((org) => ({
                 handle: org.handle,
@@ -1494,7 +1504,7 @@ const sendHardDeleteNotices = (
         instanceName: notices.instanceName,
         organisationHandle: heir.handle,
         declineUrl: `${notices.appUrl}/organisations/${encodeURIComponent(heir.handle)}?decline=1`,
-        declineUntil: nowSec + OWNERSHIP_DECLINE_WINDOW_SECONDS,
+        declineUntil: toEpochSeconds(at.add(OWNERSHIP_DECLINE_WINDOW)),
         cause: "owner_deleted",
       },
     }));
@@ -1532,12 +1542,13 @@ const sendHardDeleteNotices = (
  * each account is processed in its own batch, after its own claim.
  */
 export const runHardDeleteSweep = (
-  opts: { batchSize?: number; nowMs?: number; notices?: DeletionNotices } = {},
+  opts: { batchSize?: number; now?: Temporal.Instant; notices?: DeletionNotices } = {},
 ): Effect.Effect<{ purged: number }, AccountErasureDbError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
     const batchSize = opts.batchSize ?? 100;
-    const nowSec = Math.floor((opts.nowMs ?? Date.now()) / 1_000);
+    const at = opts.now ?? now();
+    const nowSec = toEpochSeconds(at);
     const mailer = yield* Effect.serviceOption(EmailService);
 
     const ready = yield* Effect.tryPromise({
@@ -1571,10 +1582,10 @@ export const runHardDeleteSweep = (
         });
         break;
       }
-      const outcome = yield* hardDeleteWithOutcome(row, nowSec).pipe(
+      const outcome = yield* hardDeleteWithOutcome(row, at).pipe(
         Effect.map((done) => ({ failed: false, done: done.result, notice: done })),
         Effect.catchCause((cause) =>
-          recordHardDeleteFailure(row.accountId, nowSec, cause).pipe(
+          recordHardDeleteFailure(row.accountId, at, cause).pipe(
             Effect.as({ failed: true, done: NOTHING_DELETED, notice: null }),
           ),
         ),
@@ -1586,7 +1597,7 @@ export const runHardDeleteSweep = (
         opts.notices !== undefined &&
         Option.isSome(mailer)
       ) {
-        yield* sendHardDeleteNotices(mailer.value, opts.notices, row, outcome.notice.owned, nowSec);
+        yield* sendHardDeleteNotices(mailer.value, opts.notices, row, outcome.notice.owned, at);
       }
       metricAccountDeletionCompleted("hard", "sweeper");
       if (outcome.done.transfers.length > 0) {
@@ -1607,7 +1618,7 @@ export const runHardDeleteSweep = (
  * `wiki/compliance/retention.md`).
  *
  * A job the sweep read unclaimed is claimed first ({@link claimPurge}), at
- * `nowSec`, the sweep's clock; if a cancel landed since the sweep read it,
+ * `at`, the sweep's clock; if a cancel landed since the sweep read it,
  * the claim answers false and nothing is deleted. Nothing else is read
  * before the batch: every statement names the account's profiles by a
  * subquery on the account id, so the statement count and the bound
@@ -1630,24 +1641,21 @@ export const runHardDeleteSweep = (
  */
 export const hardDeleteAccount = (
   job: Pick<DeletionJob, "accountId" | "purgeStartedAt" | "choices">,
-  nowSec: number,
+  at: Temporal.Instant,
 ): Effect.Effect<HardDeleteResult, AccountErasureDbError | ErasureChoicesError, Db> =>
-  hardDeleteWithOutcome(job, nowSec).pipe(Effect.map((outcome) => outcome.result));
+  hardDeleteWithOutcome(job, at).pipe(Effect.map((outcome) => outcome.result));
 
 const successorAccount = alias(accounts, "successor_account");
 
 const hardDeleteWithOutcome = (
   job: Pick<DeletionJob, "accountId" | "purgeStartedAt" | "choices">,
-  nowSec: number,
+  at: Temporal.Instant,
 ): Effect.Effect<HardDeleteOutcome, AccountErasureDbError | ErasureChoicesError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
     const { accountId } = job;
     const { named, deletes } = yield* readStoredChoices(job.choices);
-    if (
-      job.purgeStartedAt === null &&
-      !(yield* claimPurge(accountId, nowSec, { appsDone: true }))
-    ) {
+    if (job.purgeStartedAt === null && !(yield* claimPurge(accountId, at, { appsDone: true }))) {
       return { result: NOTHING_DELETED, owned: [], accountRemoved: false };
     }
 
@@ -1698,8 +1706,8 @@ const hardDeleteWithOutcome = (
       .update(organisations)
       .set({
         ownerId: successorOf(organisations.id, accountId, namedJson),
-        ownerInheritedAt: nowSec,
-        updatedAt: new Date(nowSec * 1_000),
+        ownerInheritedAt: toEpochSeconds(at),
+        updatedAt: toDbDate(at),
       })
       .where(
         and(
@@ -1709,7 +1717,7 @@ const hardDeleteWithOutcome = (
         ),
       )
       .returning({ orgId: organisations.id, ownerProfileId: organisations.ownerId });
-    const queueForgets = queueBillingForgets(db, inArray(organisations.ownerId, profiles), nowSec);
+    const queueForgets = queueBillingForgets(db, inArray(organisations.ownerId, profiles), at);
     const stillOwned = db
       .select({ id: organisations.id })
       .from(organisations)
@@ -1764,7 +1772,10 @@ const hardDeleteWithOutcome = (
       appEnrollments: db.delete(appEnrollments).where(eq(appEnrollments.accountId, accountId)),
       releaseHolds: db
         .update(handleHolds)
-        .set({ accountId: null, releaseAt: nowSec + HANDLE_HOLD_AFTER_ERASURE_SECONDS })
+        .set({
+          accountId: null,
+          releaseAt: toEpochSeconds(at.add(HANDLE_HOLD_AFTER_ERASURE)),
+        })
         .where(eq(handleHolds.accountId, accountId)),
       deletionJob: db
         .delete(deletionJobs)
@@ -1772,7 +1783,7 @@ const hardDeleteWithOutcome = (
       oauthClients: db
         .update(oauthClients)
         .set({
-          disabledAt: sql`COALESCE(${oauthClients.disabledAt}, ${Math.floor(Date.now() / 1_000)})`,
+          disabledAt: sql`COALESCE(${oauthClients.disabledAt}, ${toEpochSeconds(now())})`,
           ownerAccountId: null,
         })
         .where(eq(oauthClients.ownerAccountId, accountId)),
@@ -1812,11 +1823,14 @@ export const deletionSweepMaxJobs = (raw: string | undefined): number | "invalid
   return Number.isInteger(parsed) && parsed >= 1 && parsed <= 200 ? parsed : "invalid";
 };
 
-const FANOUT_OVERDUE_SECONDS = 86_400;
+const FANOUT_OVERDUE = duration({ hours: 24 });
 
-const recordOldestPending = (nowSec: number): Effect.Effect<void, AccountErasureDbError, Db> =>
+const recordOldestPending = (
+  at: Temporal.Instant,
+): Effect.Effect<void, AccountErasureDbError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
+    const nowSec = toEpochSeconds(at);
     const rows = yield* Effect.tryPromise({
       try: () =>
         db
@@ -1846,7 +1860,7 @@ const recordOldestPending = (nowSec: number): Effect.Effect<void, AccountErasure
       const due = oldest[entry.app];
       const age = typeof due === "number" ? Math.max(0, nowSec - due) : 0;
       metricAccountDeletionFanoutOldestAge(entry.app, age);
-      if (age > FANOUT_OVERDUE_SECONDS) {
+      if (age > FANOUT_OVERDUE.total("seconds")) {
         yield* Effect.logWarning("account.deletion fan-out overdue", {
           app: entry.app,
           ageSeconds: age,
@@ -1872,12 +1886,13 @@ const recordOldestPending = (nowSec: number): Effect.Effect<void, AccountErasure
 export const runFanOutRetrySweep = (opts: {
   readonly config: DeletionAppsConfig;
   readonly maxJobs?: number;
-  readonly nowMs?: number;
+  readonly now?: Temporal.Instant;
 }): Effect.Effect<{ retried: number }, AccountErasureDbError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
     const maxJobs = opts.maxJobs ?? DELETION_SWEEP_DEFAULT_MAX_JOBS;
-    const nowSec = Math.floor((opts.nowMs ?? Date.now()) / 1_000);
+    const at = opts.now ?? now();
+    const nowSec = toEpochSeconds(at);
 
     const [pending] = yield* Effect.all(
       [
@@ -1903,7 +1918,7 @@ export const runFanOutRetrySweep = (opts: {
               .limit(maxJobs),
           catch: (cause) => new AccountErasureDbError({ cause }),
         }),
-        recordOldestPending(nowSec),
+        recordOldestPending(at),
       ],
       { concurrency: "unbounded" },
     );
@@ -1911,10 +1926,10 @@ export const runFanOutRetrySweep = (opts: {
     yield* Effect.forEach(
       pending,
       (job) =>
-        runFanOut(job, opts.config, nowSec).pipe(
+        runFanOut(job, opts.config, at).pipe(
           Effect.catchCause((cause) =>
             Effect.logError("account.deletion fan-out of a job failed", failureSummary(cause)).pipe(
-              Effect.andThen(stampFanOutFailure(job.accountId, nowSec)),
+              Effect.andThen(stampFanOutFailure(job.accountId, at)),
             ),
           ),
         ),

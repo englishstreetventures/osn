@@ -1,5 +1,7 @@
+import type { EnquiryDetails } from "@cire/dietary/enquiry-details";
 import { type Accessor, type Setter } from "solid-js";
 
+import { withoutDeleted } from "./deleted-vendors";
 import { createSharedSignal } from "./shared-signal";
 import { isWeddingClosed } from "./wedding-scope";
 
@@ -34,6 +36,8 @@ export interface EnquiryListItem {
   updatedAt: number;
   vendorName: string;
   category: string;
+  /** What the couple chose to send with it, as it was then. Absent when they chose nothing. */
+  details?: EnquiryDetails;
 }
 
 /** One page of the inbox. `nextCursor` continues after its last row; `null` on the last page. */
@@ -78,8 +82,10 @@ export function enquiriesNextCursor(weddingId: string): Accessor<string | null> 
   return entryFor(weddingId).nextCursor;
 }
 
+/** The inbox, without the enquiry of a vendor that is being deleted. */
 export function enquiriesAccessor(weddingId: string): Accessor<EnquiryListItem[] | null> {
-  return entryFor(weddingId).enquiries;
+  const { enquiries } = entryFor(weddingId);
+  return () => withoutDeleted(enquiries(), (enquiry) => enquiry.vendorId);
 }
 
 /** Subscribes only when the entry already exists — a read from a cold cache
@@ -113,17 +119,51 @@ const generationOf = (weddingId: string) => generation.get(weddingId) ?? 0;
 
 const stale = new Set<string>();
 
+/**
+ * Fold one row the server just returned into the rows loaded, if any are. A
+ * read of page one that is out may have gone before the write, so it is
+ * dropped, and whoever waits for it reads again.
+ */
 export function upsertCachedEnquiry(weddingId: string, next: EnquiryListItem): void {
   const cur = peekCachedEnquiries(weddingId);
-  if (cur == null) return;
-  const without = cur.filter((e) => e.id !== next.id);
-  setCachedEnquiries(weddingId, [next, ...without].toSorted(byNewestFirst));
+  if (cur != null) {
+    const without = cur.filter((e) => e.id !== next.id);
+    setCachedEnquiries(weddingId, [next, ...without].toSorted(byNewestFirst));
+  }
+  if (inflight.has(weddingId)) invalidateEnquiries(weddingId);
+}
+
+/**
+ * A vendor's name and category as they were just saved, on their enquiry too.
+ * A read that is out may answer with the old ones, so it is dropped, and the
+ * inbox reads again when it next opens.
+ */
+export function landVendorOnEnquiry(
+  weddingId: string,
+  vendor: { id: string; name: string; category: string },
+): void {
+  const cur = peekCachedEnquiries(weddingId);
+  if (cur?.some((e) => e.vendorId === vendor.id)) {
+    setCachedEnquiries(
+      weddingId,
+      cur.map((e) =>
+        e.vendorId === vendor.id
+          ? Object.assign({}, e, { vendorName: vendor.name, category: vendor.category })
+          : e,
+      ),
+    );
+  }
+  if (inflight.has(weddingId) || moreInflight.has(weddingId)) invalidateEnquiries(weddingId);
 }
 
 const inflight = new Map<string, Promise<boolean>>();
 const moreInflight = new Map<string, Promise<boolean>>();
 
-/** Page one: the rows, and the cursor that continues after them. */
+/**
+ * Page one: the rows, and the cursor that continues after them. Resolves
+ * `false` when the read was dropped, so nothing came of it: a view that waits
+ * for the rows asks again, unless the wedding is closed.
+ */
 export function ensureEnquiriesLoaded(
   weddingId: string,
   fetcher: () => Promise<EnquiryPage>,

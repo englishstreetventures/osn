@@ -1,6 +1,6 @@
 ---
 name: analyse-sessions
-description: Use when reading the session-performance cards to find where agent effort is going — running the report over `.claude/metrics/`, interpreting it without the traps that have already produced two wrong findings, and reporting what is actually supported. Also the step before proposing any change to how work is dispatched.
+description: Use when reading the session-performance cards to find where agent effort is going — running the report over `.claude/metrics/`, interpreting it without the known traps that turn a number read out of context into a wrong finding, and reporting what is actually supported. Also the step before proposing any change to how work is dispatched.
 ---
 
 Analyse the session cards for `$ARGUMENTS`. If it is empty, analyse the whole

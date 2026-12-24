@@ -9,6 +9,5 @@ export default {
   ),
   testRunner: "command",
   commandRunner: { command: `cd ${pkg} && bunx --bun vitest run` },
-  concurrency: 4,
   timeoutMS: 60_000,
 };

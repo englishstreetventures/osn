@@ -1,5 +1,43 @@
 # @utils/db
 
+## 0.16.3
+
+### Patch Changes
+
+- 9e04756: Adds two deletion records, `rsvp_digest_stopped` (a wedding and a profile) and `guest_unlinked` (a wedding, a guest and an account). Like a withdrawal, a put of either that answers too late is kept once it lands. An erasure outcome and a `guest_links_removed` record can also say when the call finished (`doneAt`); a record without it still reads.
+- 53e845b: Adds the `guest_unsubscribed` deletion record: a wedding, the mailbox's 64-hex hash and the account, or none. Like a withdrawal, a put of it that answers too late is kept once it lands.
+- d5ea041: Adds the `household_code_replaced` and `household_codes_reminted` deletion records. For the kinds whose newest record alone decides, a record's key carries a tag its subject's records share: `readReplayWindow` reads the newest of each and counts the older ones with it, in at most 700 reads and 20 listings, and a store's new optional `accepted` deletes the older ones it wrote once a repeat is accepted. A replay product's `metric` gets a count. `recordKey` takes a tag.
+
+## 0.16.2
+
+### Patch Changes
+
+- 341325e: Run the unit tests of these packages with `bun test` instead of Vitest. A lint rule reports a test file or a `describe` that holds no test, which `bun test` passes.
+
+## 0.16.1
+
+### Patch Changes
+
+- Updated dependencies [44e82bf]
+  - @shared/temporal@0.3.0
+
+## 0.16.0
+
+### Minor Changes
+
+- 76d47c6: Move 12 shared packages off `Date` to `@shared/temporal`: email, coordination, crypto, osn-auth-client, rp-auth, rate-limit, db-utils, realtime, feature-flags, and the tests of observability, infra and ui. Every clock read takes the integer `Date.now()` gave, so stored and sent values keep their bytes: server code through `Temporal.Now.instant().epochMilliseconds`, read once per call on the rate limiter, the ARC token cache, the JWKS cache and Resend's send metrics. `@shared/temporal` gains `@shared/temporal/now`, whose `epochMilliseconds()` reads the runtime's own `Temporal.Now` or else `Date.now()` and imports no polyfill; rp-auth and realtime's browser client read the clock through it, so cire/host, cire/vendor, cire/invites and pulse/web ship no temporal-polyfill and grow by at most 189 B gzip. `verifyTotpCode` takes `at?: Temporal.Instant`. `verifyArcToken` takes a required `expectedIssuer`, always pins `iss` to it, and refuses an empty one. `DeletionRecordBucket.head` and `readSweepStop` answer `uploaded: Pick<Date, "getTime">`, which R2's `Date` still fits; osn-api's and cire-api's replay services take the same type. Tests that fake `Date` fake `Temporal` too, and `house/fake-temporal-with-date` holds everywhere. The E2E suite clock shifts Bun's `Temporal.Now` beside `Date`, and its launcher checks `instant`, `zonedDateTimeISO` and `plainDateTimeISO`.
+
+### Patch Changes
+
+- Updated dependencies [76d47c6]
+  - @shared/temporal@0.2.0
+
+## 0.15.4
+
+### Patch Changes
+
+- 48ff5a6: Bump patch and minor dependency versions that have passed the release-age wait: Tailwind 4.3.5, Vite 8.4.2, oxlint 1.96, turbo 2.11.14, OpenTelemetry api 1.10 and semantic conventions 1.45, better-sqlite3 13.2, lucide 1.86, fflate 0.8.4, Cloudflare Workers types, fonts and type packages.
+
 ## 0.15.3
 
 ### Patch Changes

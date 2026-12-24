@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { BOOTSTRAP_WEDDING_ID, families, guests, rsvps, weddings } from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -43,7 +44,7 @@ async function cookieFor(publicId: string): Promise<string> {
     body: JSON.stringify({ publicId }),
   });
   expect(res.status).toBe(200);
-  const token = parseSessionToken(res.headers.get("Set-Cookie"));
+  const token = parseSessionToken(res.headers.get("Set-Cookie"), false);
   if (!token) throw new Error("no session cookie");
   return `cire_session=${token}`;
 }
@@ -157,10 +158,10 @@ describe("PUT /api/plus-one/:guestId", () => {
         status: "attending",
         dietary: "",
         dietaryPresets: "halal",
-        dietaryConsentAt: new Date(),
+        dietaryConsentAt: Temporal.Now.instant(),
         dietaryConsentVersion: "inviter-2026-09-27",
         consentSource: "inviter_attested",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const cookie = await cookieFor(SAMPLETON);

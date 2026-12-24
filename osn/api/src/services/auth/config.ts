@@ -1,3 +1,4 @@
+import type { COSEAlgorithmIdentifier } from "@simplewebauthn/server";
 import type { JWK } from "jose";
 
 import type { RecoveryLockoutStore } from "../../lib/recovery-lockout-store";
@@ -30,9 +31,9 @@ export interface AuthConfig {
   origin: string | string[];
   /** Issuer URL (JWT issuer) */
   issuerUrl: string;
-  /** ES256 private key for signing access and refresh tokens */
+  /** Signing private key (`ES256` or `ML-DSA-*`) for access, ID, and step-up tokens */
   jwtPrivateKey: CryptoKey;
-  /** ES256 public key for verifying the above */
+  /** Public key for verifying the above */
   jwtPublicKey: CryptoKey;
   /** Key ID (RFC 7638 thumbprint) — included in JWT headers and JWKS */
   jwtKid: string;
@@ -65,14 +66,22 @@ export interface AuthConfig {
    * Server secret (`OSN_SESSION_IP_PEPPER`). Keys the HMAC of a request's IP
    * in `security_events.ip_hash`, every digest in `server-mac.ts` (probe keys,
    * discoverable passkey challenges, emailed-link pairing, email verification
-   * nonces), and the `handle_holds` digest (`lib/handle-hold.ts`). Must be at
+   * nonces), the `handle_holds` digest (`lib/handle-hold.ts`), and the
+   * domain-separated HMAC of stored `recovery_codes.code_hash` rows. Must be at
    * least 32 bytes of unguessable material in non-local envs. Rotating it
-   * leaves sessions valid but ends every handle hold early, voids what
-   * `server-mac.ts` has in flight (its header lists each), and stops older
-   * security events' IP hashes matching newer ones. When unset, IP hashes are
-   * not recorded (dev mode).
+   * leaves sessions valid, ends every handle hold early, voids what
+   * `server-mac.ts` has in flight, stops older security events' IP hashes
+   * matching newer ones, and invalidates peppered recovery codes unless the
+   * retiring secret is kept in `sessionIpPepperPrevious` (`OSN_SESSION_IP_PEPPER_PREVIOUS`).
+   * When unset (local dev), IP hashes are omitted and recovery codes use plain SHA-256.
    */
   sessionIpPepper?: string;
+  /**
+   * Retiring `OSN_SESSION_IP_PEPPER` (`OSN_SESSION_IP_PEPPER_PREVIOUS`) kept
+   * during a rotation so recovery codes hashed under the previous pepper still
+   * verify until accounts regenerate. Never used to hash newly generated codes.
+   */
+  sessionIpPepperPrevious?: string;
   /**
    * Permitted AMR ("authentication method reference") values for the
    * `/recovery/generate` step-up gate.
@@ -164,7 +173,7 @@ export interface AuthConfig {
   /**
    * Per-account lockout for email recovery: wrong numbers typed on the
    * account's recovery links. Its own instance rather than a share of
-   * {@link recoveryLockoutStore}: an attacker grinding 64-bit recovery codes
+   * {@link recoveryLockoutStore}: an attacker grinding 128-bit recovery codes
    * must not deny the owner the email path, nor the reverse — the whole point
    * of a second recovery factor is that it is independent of the first.
    */
@@ -172,7 +181,7 @@ export interface AuthConfig {
   /**
    * Per address as typed (lowercased): wrong picks on sign-up links
    * ({@link REGISTRATION_LINK_LOCKOUT_THRESHOLD} in
-   * {@link REGISTRATION_LINK_LOCKOUT_MS}). Read before every sign-up link is
+   * {@link REGISTRATION_LINK_LOCKOUT}). Read before every sign-up link is
    * mailed; past the threshold, none is.
    */
   registrationLinkLockoutStore?: RecoveryLockoutStore;
@@ -297,4 +306,10 @@ export interface AuthConfig {
    * origin.
    */
   clientAppOrigins?: ReadonlyMap<string, string>;
+  /**
+   * Allowed WebAuthn COSE algorithm identifiers passed to passkey registration
+   * (`generateRegistrationOptions` and `verifyRegistrationResponse`). When
+   * omitted, `@simplewebauthn/server` uses its default set (`[-8, -7, -257]`).
+   */
+  supportedAlgorithmIDs?: readonly COSEAlgorithmIdentifier[];
 }

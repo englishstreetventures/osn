@@ -37,17 +37,34 @@ const refuse = (detail: string): never => {
   throw new ChangeNoticeRegistryError(`change-notice registry: ${detail}`);
 };
 
+const SECONDS_PER_DAY = 86_400;
+const DAYS_PER_ERA = 146_097;
+const EPOCH_DAY_OFFSET = 719_468;
+
+const isLeapYear = (year: number): boolean =>
+  (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+
+const daysInMonth = (year: number, month: number): number =>
+  month === 2 ? (isLeapYear(year) ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
+
+const epochDays = (year: number, month: number, date: number): number => {
+  const shiftedYear = month <= 2 ? year - 1 : year;
+  const era = Math.floor(shiftedYear / 400);
+  const yearOfEra = shiftedYear - era * 400;
+  const dayOfYear = Math.floor((153 * ((month + 9) % 12) + 2) / 5) + date - 1;
+  const dayOfEra =
+    yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear;
+  return era * DAYS_PER_ERA + dayOfEra - EPOCH_DAY_OFFSET;
+};
+
 function utcMidnight(day: string): number | undefined {
   const parts = DAY.exec(day);
   if (parts === null) return undefined;
   const [year, month, date] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
-  const ms = Date.UTC(year, month - 1, date);
-  const back = new Date(ms);
-  return back.getUTCFullYear() === year &&
-    back.getUTCMonth() === month - 1 &&
-    back.getUTCDate() === date
-    ? ms / 1_000
-    : undefined;
+  if (year < 1000 || month < 1 || month > 12 || date < 1 || date > daysInMonth(year, month)) {
+    return undefined;
+  }
+  return epochDays(year, month, date) * SECONDS_PER_DAY;
 }
 
 function parseNotice(id: string, entry: unknown): ChangeNotice {

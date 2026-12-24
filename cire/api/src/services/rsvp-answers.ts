@@ -14,6 +14,7 @@ import {
 } from "@cire/db";
 import { type ConsentSource, rsvpConsentVersionFor } from "@cire/dietary";
 import { jsonEachIn } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import {
   and,
   count,
@@ -374,7 +375,11 @@ export interface AnswerStatements {
  * so the save writes nothing ({@link isAnswerGuardRefusal}). Nothing else writes
  * NULL there: every other value is one of three literals.
  */
-export function answerStatements(db: Db, writes: AnswerWrites, now: Date): AnswerStatements {
+export function answerStatements(
+  db: Db,
+  writes: AnswerWrites,
+  now: Temporal.Instant,
+): AnswerStatements {
   const before: BatchItem<"sqlite">[] = [];
   const after: BatchItem<"sqlite">[] = [];
   const stillGold = goldFor(writes.familyId);

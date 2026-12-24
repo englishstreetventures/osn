@@ -1,0 +1,87 @@
+import type { Temporal } from "@shared/temporal";
+import { describe, expect, it } from "vitest";
+
+import { OUTBOUND_KEY_LIFE } from "../../../src/lib/outbound-arc";
+import { ABSENT_KEY_HELD, FOUND_KEY_HELD, READ_SHARED } from "../../../src/lib/outbound-key-memory";
+import { RECOVERY_LOCKOUT } from "../../../src/lib/recovery-lockout-store";
+import { DAY, HOUR, MINUTE } from "../../../src/routes/auth/limiters";
+import { DELETION_WINDOW } from "../../../src/services/account-erasure";
+import { CONFIRMED_TTL } from "../../../src/services/auth/app-step-up";
+import * as constants from "../../../src/services/auth/constants";
+import {
+  EMAIL_VERIFICATION_BUDGET,
+  EMAIL_VERIFICATION_SKEW,
+  EMAIL_VERIFICATION_WINDOW,
+} from "../../../src/services/auth/email-verification-token";
+
+const MS: ReadonlyArray<readonly [string, Temporal.Duration, number]> = [
+  ["CDL_TTL", constants.CDL_TTL, 300_000],
+  [
+    "REGISTRATION_SENDS_PER_ADDRESS_WINDOW",
+    constants.REGISTRATION_SENDS_PER_ADDRESS_WINDOW,
+    3_600_000,
+  ],
+  ["REGISTRATION_FIRST_LINKS_WINDOW", constants.REGISTRATION_FIRST_LINKS_WINDOW, 3_600_000],
+  ["EMAIL_LINK_CLAIM_HOLD", constants.EMAIL_LINK_CLAIM_HOLD, 5_000],
+  ["REGISTRATION_LINK_LOCKOUT", constants.REGISTRATION_LINK_LOCKOUT, 86_400_000],
+  ["CHALLENGE_TTL", constants.CHALLENGE_TTL, 120_000],
+  ["CHALLENGE_CLAIM_MARGIN", constants.CHALLENGE_CLAIM_MARGIN, 60_000],
+  ["STEP_UP_CLAIM_MARGIN", constants.STEP_UP_CLAIM_MARGIN, 60_000],
+  ["PROFILE_SWITCH_WINDOW", constants.PROFILE_SWITCH_WINDOW, 3_600_000],
+  ["RECOVERY_SESSION_TTL", constants.RECOVERY_SESSION_TTL, 900_000],
+  ["ROTATION_GRACE", constants.ROTATION_GRACE, 10_000],
+  ["ROTATED_SESSION_SWEEP_PAUSE", constants.ROTATED_SESSION_SWEEP_PAUSE, 75],
+  ["PASSKEY_LAST_USED_COALESCE", constants.PASSKEY_LAST_USED_COALESCE, 60_000],
+  ["LAST_USED_AT_COALESCE", constants.LAST_USED_AT_COALESCE, 60_000],
+  [
+    "EMAIL_CHANGE_BEGIN_PER_ACCOUNT_WINDOW",
+    constants.EMAIL_CHANGE_BEGIN_PER_ACCOUNT_WINDOW,
+    86_400_000,
+  ],
+  ["EMAIL_CHANGE_ACK_HOLD", constants.EMAIL_CHANGE_ACK_HOLD, 604_800_000],
+  [
+    "STEP_UP_LINKS_PER_ACCOUNT_CEILING_WINDOW",
+    constants.STEP_UP_LINKS_PER_ACCOUNT_CEILING_WINDOW,
+    86_400_000,
+  ],
+  ["LINK_RESENDS_PER_MAILBOX_WINDOW", constants.LINK_RESENDS_PER_MAILBOX_WINDOW, 86_400_000],
+  ["RECOVERY_LINKS_PER_ADDRESS_WINDOW", constants.RECOVERY_LINKS_PER_ADDRESS_WINDOW, 86_400_000],
+  [
+    "RECOVERY_RESENDS_PER_ACCOUNT_WINDOW",
+    constants.RECOVERY_RESENDS_PER_ACCOUNT_WINDOW,
+    86_400_000,
+  ],
+  [
+    "RECOVERY_LINKS_PER_ACCOUNT_CEILING_WINDOW",
+    constants.RECOVERY_LINKS_PER_ACCOUNT_CEILING_WINDOW,
+    86_400_000,
+  ],
+  ["RECOVERY_LINK_TTL", constants.RECOVERY_LINK_TTL, 600_000],
+  ["RECOVERY_COOLDOWN", constants.RECOVERY_COOLDOWN, 259_200_000],
+  ["RECOVERY_DISOWN_TTL", constants.RECOVERY_DISOWN_TTL, 259_200_000],
+  ["AUTHORIZATION_CODE_TTL", constants.AUTHORIZATION_CODE_TTL, 60_000],
+  ["AUTHORIZE_REQUEST_TTL", constants.AUTHORIZE_REQUEST_TTL, 600_000],
+  ["ID_TOKEN_TTL", constants.ID_TOKEN_TTL, 300_000],
+  ["OIDC_MAX_AGE_CEILING", constants.OIDC_MAX_AGE_CEILING, 315_360_000_000],
+  ["TOTP_ENROLL_TTL", constants.TOTP_ENROLL_TTL, 600_000],
+  ["TOTP_LOCKOUT", constants.TOTP_LOCKOUT, 900_000],
+  ["RECOVERY_LOCKOUT", RECOVERY_LOCKOUT, 900_000],
+  ["FOUND_KEY_HELD", FOUND_KEY_HELD, 60_000],
+  ["ABSENT_KEY_HELD", ABSENT_KEY_HELD, 30_000],
+  ["READ_SHARED", READ_SHARED, 5_000],
+  ["OUTBOUND_KEY_LIFE", OUTBOUND_KEY_LIFE, 14_400_000],
+  ["MINUTE", MINUTE, 60_000],
+  ["HOUR", HOUR, 3_600_000],
+  ["DAY", DAY, 86_400_000],
+  ["DELETION_WINDOW", DELETION_WINDOW, 604_800_000],
+  ["CONFIRMED_TTL", CONFIRMED_TTL, 300_000],
+  ["EMAIL_VERIFICATION_WINDOW", EMAIL_VERIFICATION_WINDOW, 600_000],
+  ["EMAIL_VERIFICATION_SKEW", EMAIL_VERIFICATION_SKEW, 60_000],
+  ["EMAIL_VERIFICATION_BUDGET", EMAIL_VERIFICATION_BUDGET, 5_000],
+];
+
+describe("auth durations", () => {
+  it.each(MS)("%s is the length its millisecond literal was", (_name, length, ms) => {
+    expect(length.total("milliseconds")).toBe(ms);
+  });
+});

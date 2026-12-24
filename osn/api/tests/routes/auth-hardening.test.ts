@@ -14,6 +14,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { fromEpochSeconds, now, toDbDate, toEpochSeconds, duration } from "../../src/lib/clock";
 import { createDefaultAuthRateLimiters } from "../../src/routes/auth/limiters";
 import { createInternalGraphRoutes } from "../../src/routes/graph-internal";
 import { createAuthService } from "../../src/services/auth";
@@ -96,7 +97,7 @@ describe("passkey step-up userVerification alignment", () => {
       publicKey: "AQIDBA==",
       counter: 0,
       transports: null,
-      createdAt: new Date(),
+      createdAt: toDbDate(now()),
       provenanceAmr: "webauthn",
     });
 
@@ -162,7 +163,7 @@ describe("expired sessions in classifyCallerSession and beginPasskeyRegistration
       Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, E, never>);
 
     const profile = await svc(auth.registerProfile("exp-cls@example.com", "expcls"));
-    const nowSec = Math.floor(Date.now() / 1000);
+    const nowSec = toEpochSeconds(now());
     const token = "ses_expired_classify_test";
     const hash = hashSessionToken(token);
     await db.insert(sessions).values({
@@ -189,7 +190,7 @@ describe("expired sessions in classifyCallerSession and beginPasskeyRegistration
 
     const profile = await svc(auth.registerProfile("exp-su@example.com", "expsu"));
     const caller = await svc(signUpCaller(profile.accountId));
-    const nowSec = Math.floor(Date.now() / 1000);
+    const nowSec = toEpochSeconds(now());
     await db
       .update(sessions)
       .set({ restrictedUntil: nowSec - 5, expiresAt: nowSec - 5 })
@@ -217,7 +218,7 @@ describe("concurrent recovery cooldown guard", () => {
     );
     const { totpSecret } = await svc(auth.beginTotpEnrollment(profile.accountId, enrolStepUp));
     const secret = base32Decode(totpSecret);
-    const baseStep = Math.floor(Date.now() / 1000 / 30);
+    const baseStep = Math.floor(now().epochMilliseconds / 1000 / 30);
     const enrolCode = await deriveTotpCode(secret, baseStep - 1);
     await svc(auth.completeTotpEnrollment(profile.accountId, enrolCode, null));
 
@@ -242,7 +243,7 @@ describe("post-recovery provenance hold and disown cleanup", () => {
       Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, E, never>);
 
     const profile = await svc(auth.registerProfile("hold-all@example.com", "holdall"));
-    const nowSec = Math.floor(Date.now() / 1000);
+    const nowSec = toEpochSeconds(now());
     const preRecoveryAt = nowSec - 3600;
     const recoveredAt = nowSec - 60;
     await db
@@ -311,7 +312,7 @@ describe("post-recovery provenance hold and disown cleanup", () => {
       Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, E, never>);
 
     const profile = await svc(auth.registerProfile("disown-full@example.com", "disownfull"));
-    const preSec = Math.floor(Date.now() / 1000) - 600;
+    const preSec = toEpochSeconds(now()) - 600;
     await db.insert(passkeys).values({
       id: "pk_disown_pre",
       accountId: profile.accountId,
@@ -319,7 +320,7 @@ describe("post-recovery provenance hold and disown cleanup", () => {
       publicKey: "AQIDBA==",
       counter: 0,
       transports: null,
-      createdAt: new Date(preSec * 1000),
+      createdAt: toDbDate(fromEpochSeconds(preSec)),
       provenanceAmr: "webauthn",
     });
     await db.insert(recoveryCodes).values({
@@ -427,7 +428,7 @@ describe("post-recovery provenance hold and disown cleanup", () => {
       publicKey: Buffer.from([1, 2, 3, 4]).toString("base64"),
       counter: 0,
       transports: null,
-      createdAt: new Date(),
+      createdAt: toDbDate(now()),
       provenanceAmr: "webauthn",
     });
 
@@ -478,7 +479,7 @@ describe("post-recovery provenance hold and disown cleanup", () => {
       Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, E, never>);
 
     const profile = await svc(auth.registerProfile("s-m1@example.com", "sm1user"));
-    const nowSec = Math.floor(Date.now() / 1000);
+    const nowSec = toEpochSeconds(now());
     const recoveredAt = nowSec - 60;
     await db
       .update(accounts)
@@ -584,7 +585,7 @@ describe("post-recovery provenance hold and disown cleanup", () => {
       Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, E, never>);
 
     const profile = await svc(strictAuth.registerProfile("s-h1@example.com", "sh1user"));
-    const nowSec = Math.floor(Date.now() / 1000);
+    const nowSec = toEpochSeconds(now());
 
     const disallowedHash = hashSessionToken("ses_disallowed_amr");
     await db.insert(sessions).values({
@@ -696,9 +697,9 @@ describe("post-recovery provenance hold and disown cleanup", () => {
         ciphertextB64: "AQID",
         ivB64: "AQIDBAUGBwgJCgsM",
         keyVersion: 1,
-        expiresAt: Date.now() + 60_000,
+        expiresAt: now().add({ minutes: 1 }).epochMilliseconds,
       },
-      60_000,
+      duration({ minutes: 1 }),
     );
 
     const res = await svc(auth.disownRecovery(tokenT1));

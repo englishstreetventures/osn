@@ -10,7 +10,9 @@ import {
   DragDropProvider,
   DragDropSensors,
   maybeTransformStyle,
+  pointerWithin,
   SortableProvider,
+  type DragDropProviderProps,
   type DragEvent,
 } from "../src/index";
 
@@ -278,5 +280,146 @@ describe("drop zones", () => {
       "B",
       "A",
     ]);
+  });
+});
+
+function SvgChair(props: { id: string; rect: string; enabled?: () => boolean }) {
+  const zone = createDroppable(props.id, { enabled: props.enabled });
+  return (
+    <circle
+      data-zone={props.id}
+      data-over={zone.isOver() ? "yes" : "no"}
+      data-rect={props.rect}
+      ref={zone.ref}
+    />
+  );
+}
+
+function Floor(props: {
+  onDragEnd?: (e: DragEvent) => void;
+  freeCollisionDetector?: DragDropProviderProps["freeCollisionDetector"];
+  chairOn?: () => boolean;
+}) {
+  const [ids] = createSignal(["r1", "r2", "r3"]);
+  return (
+    <DragDropProvider
+      onDragEnd={props.onDragEnd}
+      collisionDetector={closestCenter}
+      freeCollisionDetector={props.freeCollisionDetector}
+    >
+      <DragDropSensors />
+      <Chip id="chip" rect="10 10 40 20" />
+      <Zone id="table" rect="200 0 200 200" />
+      <svg>
+        <SvgChair id="chair" rect="210 10 20 20" enabled={props.chairOn} />
+      </svg>
+      <Zone id="far" rect="450 0 200 200" />
+      <ul>
+        <SortableProvider ids={ids()}>
+          <For each={ids()}>{(id, i) => <Row id={id} top={300 + i() * 40} />}</For>
+        </SortableProvider>
+      </ul>
+    </DragDropProvider>
+  );
+}
+
+describe("free drags: the detector and zones that switch off", () => {
+  it("measures free drags with pointerWithin when no free detector is given, whatever the list detector", () => {
+    stubGeometry();
+    const onDragEnd = vi.fn();
+    render(() => <Floor onDragEnd={onDragEnd} />);
+    pickUpChipAndMove(425, 100);
+    up(425, 100);
+    expect((onDragEnd.mock.calls[0]![0] as DragEvent).droppable).toBeNull();
+    pickUpChipAndMove(220, 20);
+    up(220, 20);
+    expect((onDragEnd.mock.calls[1]![0] as DragEvent).droppable?.id).toBe("table");
+  });
+
+  it("uses the free detector for free drags, given the measured zones and the pointer", () => {
+    stubGeometry();
+    const onDragEnd = vi.fn();
+    const seen: { ids: string[]; pointer: { x: number; y: number } }[] = [];
+    const lastZone: NonNullable<DragDropProviderProps["freeCollisionDetector"]> = (
+      _draggable,
+      zones,
+      pointer,
+    ) => {
+      seen.push({ ids: zones.map((z) => String(z.id)), pointer });
+      const last = zones.at(-1);
+      return last ? { id: last.id, node: last.node } : null;
+    };
+    render(() => <Floor onDragEnd={onDragEnd} freeCollisionDetector={lastZone} />);
+    pickUpChipAndMove(425, 100);
+    up(425, 100);
+    expect((onDragEnd.mock.calls[0]![0] as DragEvent).droppable?.id).toBe("far");
+    expect(seen.at(-1)).toEqual({ ids: ["table", "chair", "far"], pointer: { x: 425, y: 100 } });
+    expect(overOf("far")).toBe("no");
+  });
+
+  it("neither measures nor offers a zone switched off at drag start, and reads the switch again next drag", () => {
+    stubGeometry();
+    const onDragEnd = vi.fn();
+    const [chairOn, setChairOn] = createSignal(false);
+    const measured: Element[] = [];
+    const geometry = vi.spyOn(Element.prototype, "getBoundingClientRect");
+    const rect = geometry.getMockImplementation()!;
+    geometry.mockImplementation(function (this: Element) {
+      measured.push(this);
+      return rect.call(this);
+    });
+    const firstWins: NonNullable<DragDropProviderProps["freeCollisionDetector"]> = (
+      draggable,
+      zones,
+      pointer,
+    ) => {
+      const chair = zones.find((z) => z.id === "chair");
+      const { left, right, top, bottom } = chair?.rect ?? { left: 1, right: 0, top: 1, bottom: 0 };
+      if (
+        chair &&
+        pointer.x >= left &&
+        pointer.x <= right &&
+        pointer.y >= top &&
+        pointer.y <= bottom
+      ) {
+        return { id: chair.id, node: chair.node };
+      }
+      return pointerWithin(draggable, zones, pointer);
+    };
+    render(() => (
+      <Floor onDragEnd={onDragEnd} freeCollisionDetector={firstWins} chairOn={chairOn} />
+    ));
+    const chair = document.querySelector("[data-zone=chair]")!;
+    pickUpChipAndMove(220, 20);
+    expect(measured).not.toContain(chair);
+    expect(overOf("chair")).toBe("no");
+    up(220, 20);
+    expect((onDragEnd.mock.calls[0]![0] as DragEvent).droppable?.id).toBe("table");
+    setChairOn(true);
+    flush();
+    pickUpChipAndMove(220, 20);
+    expect(overOf("chair")).toBe("yes");
+    up(220, 20);
+    const dropped = onDragEnd.mock.calls[1]![0] as DragEvent;
+    expect(dropped.droppable?.id).toBe("chair");
+    expect(dropped.droppable?.node).toBe(chair);
+  });
+
+  it("leaves sortable drags on the list detector when a free detector is given", () => {
+    stubGeometry();
+    const onDragEnd = vi.fn();
+    const neverAList: NonNullable<DragDropProviderProps["freeCollisionDetector"]> = () => ({
+      id: "far",
+      node: document.querySelector("[data-zone=far]")!,
+    });
+    render(() => <Floor onDragEnd={onDragEnd} freeCollisionDetector={neverAList} />);
+    down(document.querySelector("[data-grip=r1]")!, 50, 310);
+    move(50, 330);
+    move(50, 390);
+    expect((document.querySelector("[data-row=r2]") as HTMLElement).style.transform).toBe(
+      "translate3d(0px, -40px, 0)",
+    );
+    up(50, 390);
+    expect((onDragEnd.mock.calls[0]![0] as DragEvent).droppable?.id).toBe("r3");
   });
 });

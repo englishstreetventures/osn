@@ -2,7 +2,7 @@
 title: Verified Identity (Yoti-style)
 tags: [identity, verification, kyc, age-assurance, selective-disclosure, sd-jwt, australia, design-doc]
 related:
-  - "[[one-account-with-profiles-over-osn-multi-profile]]"
+  - "[[one-account-with-personal-and-managed-profiles]]"
   - "[[identity-model]]"
   - "[[passkey-primary]]"
   - "[[step-up]]"
@@ -18,7 +18,7 @@ packages:
   - "@osn/auth-ui"
   - "@musubi/social"
   - "@shared/crypto"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-11
 status: design — not yet implemented
 ---
 
@@ -88,8 +88,9 @@ people can share both, and goes to review. Every refusal reads the same.
 Verification moves to a new account only after a fresh document check; the
 old account is told and keeps what verification unlocked for a grace period. An age check
 that identifies no one (an estimate, or an ID showing only the age) is
-allowed on any account. The reasons are in
-[[one-account-with-profiles-over-osn-multi-profile]].
+allowed on any account. Every personal profile of a verified account shows
+"Identity verified". The reasons are in
+[[one-account-with-personal-and-managed-profiles]].
 
 ## Verification methods (Australia)
 

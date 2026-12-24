@@ -1,5 +1,7 @@
+import type { SigningAlgorithm } from "@shared/crypto/jwk";
 import { timingSafeEqualString } from "@shared/crypto/timing-safe";
 import { generateToken, sha256Base64Url } from "@shared/crypto/tokens";
+import { Temporal } from "@shared/temporal";
 
 import { verifyIdToken } from "./verify-id-token";
 
@@ -51,6 +53,8 @@ export interface OidcConfig {
    * which live ten minutes.
    */
   txHmacInfo: string;
+  /** Allowed JWS algorithms for ID-token verification. Defaults to `["ES256"]`. */
+  algorithms?: readonly SigningAlgorithm[];
   /** Test seam: skip the JWKS fetch and verify with this key. */
   _testKey?: CryptoKey;
   /** Test seam: injectable `fetch` for the back-channel token exchange. */
@@ -247,7 +251,7 @@ export async function beginLogin(
         n: nonce,
         cv: codeVerifier,
         r: returnTo,
-        x: Date.now() + TX_TTL_SECONDS * 1000,
+        x: Temporal.Now.instant().epochMilliseconds + TX_TTL_SECONDS * 1000,
       },
       config.clientSecret,
       config.txHmacInfo,
@@ -287,7 +291,8 @@ export async function completeLogin(
   const returnTo = tx && isAllowedReturnTo(tx.r, config.allowedReturnOrigins) ? tx.r : null;
 
   if (!tx || !input.state) return { ok: false, reason: "state_mismatch", returnTo };
-  if (tx.x <= Date.now()) return { ok: false, reason: "state_mismatch", returnTo };
+  if (tx.x <= Temporal.Now.instant().epochMilliseconds)
+    return { ok: false, reason: "state_mismatch", returnTo };
   if (!timingSafeEqualString(tx.s, input.state)) {
     return { ok: false, reason: "state_mismatch", returnTo };
   }
@@ -329,6 +334,7 @@ export async function completeLogin(
     issuer: config.issuer,
     audience: config.clientId,
     nonce: tx.n,
+    algorithms: config.algorithms,
     testKey: config._testKey,
   });
   if (!claims) return { ok: false, reason: "token_invalid", returnTo };

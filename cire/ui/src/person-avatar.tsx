@@ -51,8 +51,8 @@ import { createSignal, Show } from "solid-js";
  *
  * `class` sets the size and the place, nothing else, and is required: the
  * root measures the letter from its own width, so it takes none from its
- * contents and would be no width at all without one. The part imports no
- * Kobalte, so a trigger can draw it before a menu's code has loaded.
+ * contents and would be no width at all without one. The part imports no menu
+ * code, so a trigger can draw it before a menu's code has loaded.
  */
 
 type PersonAvatarProps = ({ fallback: "blank" } | { fallback: "initial"; name: string }) & {

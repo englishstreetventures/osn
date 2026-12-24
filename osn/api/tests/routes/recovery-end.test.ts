@@ -5,6 +5,7 @@ import { Effect, Layer, Logger } from "effect";
 import { SignJWT, decodeJwt } from "jose";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { now as clockNow, toEpochSeconds } from "../../src/lib/clock";
 import { buildSessionCookies } from "../../src/lib/cookie-session";
 import * as metrics from "../../src/metrics";
 import { createAuthService } from "../../src/services/auth";
@@ -202,7 +203,7 @@ describe("POST /login/recovery/end", () => {
     const cookie = cookieFor(restricted.refreshToken);
 
     const claims = decodeJwt(restricted.accessToken);
-    const now = Math.floor(Date.now() / 1000);
+    const now = toEpochSeconds(clockNow());
     const expired = await new SignJWT({ ...claims })
       .setProtectedHeader({ alg: "ES256", kid: config.jwtKid })
       .setIssuedAt(now - 600)
@@ -326,7 +327,7 @@ describe("POST /login/recovery/end", () => {
   it("ends the recovery session of an account whose deletion is pending", async () => {
     const user = await h.account("end8@example.com", "endeight");
     h.sqlite.run("UPDATE accounts SET deleted_at = ? WHERE id = ?", [
-      Math.floor(Date.now() / 1000),
+      toEpochSeconds(clockNow()),
       user.accountId,
     ]);
     const restricted = await h.recoverySession(user);
@@ -344,7 +345,7 @@ describe("POST /login/recovery/end", () => {
   it("answers a pending-deletion token 204 and changes nothing", async () => {
     const user = await h.account("end12@example.com", "endtwelve");
     h.sqlite.run("UPDATE accounts SET deleted_at = ? WHERE id = ?", [
-      Math.floor(Date.now() / 1000),
+      toEpochSeconds(clockNow()),
       user.accountId,
     ]);
     const pending = await h.ordinarySession(user);

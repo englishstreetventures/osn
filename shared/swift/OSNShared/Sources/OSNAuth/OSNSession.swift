@@ -347,7 +347,7 @@ public final class OSNSession {
     }
 
     /// The server's passkey challenge lives 120 seconds
-    /// (`osn/api/src/services/auth/constants.ts` `CHALLENGE_TTL_MS`). An
+    /// (`osn/api/src/services/auth/constants.ts` `CHALLENGE_TTL`). An
     /// autofill request typically sits armed in the QuickType bar far
     /// longer than that before the user taps it, so a non-cancellation
     /// failure here is almost always an expired challenge, not a bad

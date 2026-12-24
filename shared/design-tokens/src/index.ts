@@ -16,9 +16,9 @@ export const CONTRACT_COLOR_TOKENS = {
   inkLarge: ["--ui-ink-tertiary"],
   /**
    * Non-text UI that must be perceivable: control boundaries, a drawn
-   * choice's edge, the focus ring. Clears {@link WCAG_UI}.
+   * choice's edge, the accent as a mark, the focus ring. Clears {@link WCAG_UI}.
    */
-  ui: ["--ui-hairline-strong", "--ui-choice-edge", "--ui-focus"],
+  ui: ["--ui-hairline-strong", "--ui-choice-edge", "--ui-accent-mark", "--ui-focus"],
   /** Decoration with no contrast floor. A card is told apart by its surface, not its edge. */
   decorative: ["--ui-hairline", "--ui-accent-soft"],
   /**
@@ -45,6 +45,7 @@ export const ALL_COLOR_TOKENS: readonly string[] = Object.values(CONTRACT_COLOR_
  */
 export const COLOR_FALLBACKS = {
   "--ui-choice-edge": "--ui-hairline-strong",
+  "--ui-accent-mark": "--ui-accent",
 } as const satisfies Readonly<Record<string, string>>;
 
 /** The token an unmapped `token` is drawn in, if it falls back to one. */

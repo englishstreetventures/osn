@@ -39,6 +39,17 @@ describe("docs-only.sh", () => {
       ["README.md", "osn/api/README.md", "cire/host/DESIGN.md", "shared/ui/CHANGELOG.md"],
     ],
     ["a changeset with the prose it describes", [".changeset/a-change.md", "pulse/api/README.md"]],
+    [
+      "agent instructions, skills and agent definitions (covered by script-tests)",
+      [
+        "AGENTS.md",
+        "CLAUDE.md",
+        "skills-lock.json",
+        ".claude/skills/prep-pr/SKILL.md",
+        ".claude/agents/reviewer.md",
+        ".agents/skills/x/SKILL.md",
+      ],
+    ],
   ])("%s: true", async (_, paths) => {
     expect(await verdict(paths)).toBe("true");
   });
@@ -56,17 +67,14 @@ describe("docs-only.sh", () => {
   });
 
   test.each([
-    ["AGENTS.md", ["AGENTS.md"]],
-    ["CLAUDE.md", ["CLAUDE.md"]],
-    ["a skill", [".claude/skills/prep-pr/SKILL.md"]],
-    ["an agent definition", [".claude/agents/reviewer.md"]],
-    ["a third-party skill", [".agents/skills/x/SKILL.md"]],
+    ["a Claude metrics card", [".claude/metrics/foo.json"]],
+    ["Claude settings", [".claude/settings.json"]],
     ["a GitHub template", [".github/ISSUE_TEMPLATE/bug.md"]],
     ["markdown under scripts/", ["scripts/README.md"]],
     ["markdown under tools/", ["tools/e2e/README.md"]],
     ["markdown under a src/ directory", ["cire/landing/src/content/post.md"]],
     ["markdown under a tests/ directory", ["osn/api/tests/fixtures/mail.md"]],
-  ])("markdown code may read, %s: false", async (_, paths) => {
+  ])("markdown or config code may read, %s: false", async (_, paths) => {
     expect(await verdict(paths)).toBe("false");
   });
 

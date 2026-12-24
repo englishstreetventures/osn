@@ -6,7 +6,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[monorepo-structure]]"
   - "[[cire-guest-event-editor]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-24
 ---
 # Platform Plan — from digital invite to wedding management platform
 
@@ -23,7 +23,7 @@ Today every table serves the invite (see `cire/db/src/schema.ts`):
 - **`guest_events` is the real schedule-attendance truth** (which guest is expected at which event) but is treated purely as "which events render on this family's invite".
 - **`rsvps` is already channel-independent** (keyed `(guestId, eventId)`, unique) — the invite is merely the only *writer* today. This is the one piece that needs no redesign.
 - **`wedding_invite_customisations` is a clean presentational overlay** (1:1 with `weddings`, null = defaults) — already correctly separated.
-- **`weddings` has no planning context.** No wedding date, no canonical location, no guest-count estimate, no currency/budget. (Events have `startAt`/`address`, but the *wedding* — the thing vendors are booked for and estimates are priced against — has no profile.)
+- **`weddings` has no planning context.** No wedding month, no canonical location, no guest-count estimate, no currency/budget. (Events have `startAt`/`address`, but the *wedding* — the thing vendors are booked for and estimates are priced against — has no profile.)
 - **Vendors, budget, tasks, timeline, seating: absent.** No tables, routes, services, or components. Greenfield.
 - Auth is ready to grow: `weddingOwner()` / `weddingMember()` gates exist, and `wedding_hosts.role` is an enum with only `'host'` today, explicitly reserved for `editor`/`viewer` (the co-host-roles issue in `englishstreetventures/osn`).
 
@@ -32,7 +32,7 @@ The refactor thesis: **promote Guests and Schedule to first-class, invite-indepe
 ## 2. Target module map
 
 ```
-Wedding (profile: date, location, guest estimate, currency, budget)
+Wedding (profile: month, guest estimate, currency, budget)
 ├── Guests      — households + guests + per-event attendance   (source of truth)
 ├── Events      — events / run-sheet (module was named Schedule) (source of truth)
 ├── Invite      — claim codes, theming, RSVP *channel*         (consumer of Guests + Schedule)
@@ -53,7 +53,7 @@ Everything else builds on this. No new product surface; pure re-foundation.
 
 ### 3.1 Wedding profile
 
-Add to `weddings`: `wedding_date` (nullable — engaged couples often don't have one yet), `guest_count_estimate` (nullable int), `currency` (ISO 4217, default `AUD`), `budget_total_minor` (nullable int). New Settings view in the portal (name, slug, profile fields). The profile drives pricing estimates and checklist lead-time seeding. (The originally-planned `location_name` / `location_lat` / `location_lng` / `pricing_region` columns were shipped on `events` by 0030 and then **retired by 0036** — an event's place is its venue name and free-text `address`; see the retirement note below.)
+Add to `weddings`: `wedding_month` (`YYYY-MM`, nullable — engaged couples often haven't decided yet; an event holds the day), `guest_count_estimate` (nullable int), `currency` (ISO 4217, default `AUD`), `budget_total_minor` (nullable int). New Settings view in the portal (name, slug, profile fields). The profile drives pricing estimates and checklist lead-time seeding. (The originally-planned `location_name` / `location_lat` / `location_lng` / `pricing_region` columns were shipped on `events` by 0030 and then **retired by 0036** — an event's place is its venue name and free-text `address`; see the retirement note below.)
 
 **RETIRED (2026-07-16): the separate event location config is gone.** Product-owner decision — the free-text `events.address`, with the venue's name (`events.venue_name`), already advises the venue and is all the guest site renders (the Maps embed queries the address, else the name; no lat/lng, no geocoding, no map API key). The stored coordinates + pricing region below were a redundant separate config whose only consumers were the UNBUILT Phase 3 planning features, so migration `0036_drop_event_location_config.sql` dropped `location_lat`/`location_lng`/`pricing_region` from `events` and removed the whole write path (the `event-location` route/service, the `settings/geocode` route + Google geocoder + `GOOGLE_GEOCODING_API_KEY`, the `lib/pricing-regions` derivation, `EventLocationsPanel`, and the event-location/geocode metrics). **If Phase 2/3 vendor-radius search or per-region pricing is ever built, geocode `address` on-demand then (YAGNI).** The paragraphs below record the original 0030 design for context only.
 
@@ -61,7 +61,7 @@ Add to `weddings`: `wedding_date` (nullable — engaged couples often don't have
 
 ~~**Shipped (PR 1, 2026-07-10) — with one revision: location is EVENT-scoped, not wedding-scoped.**~~ A wedding is not a place — its events are (a Sydney reception + Jaipur ceremonies is one wedding in two countries), so `location_lat`/`location_lng` + `pricing_region` landed on `events` (the venue text stays in `events.address`), edited per event on the Events tab (`EventLocationsPanel`, member-level like the import — `PUT .../events/:eventId/location`). **Retired by 0036** — an event's place is now its venue name and free-text `address`. The wedding keeps ONE main `currency` + `budget_total_minor` — the currency the couple thinks in, whatever countries the events land in.
 
-Other (retired) implementation notes: `pricing_region` was **state-granular** (`au-nsw` … `au-nt`, `au-other`, `international`). The profile save is `PUT` with PATCH semantics — **this remains** for the surviving `currency`/`budget`/`wedding_date` fields. The **slug is read-only** in Settings — a rename frees the old slug for another organiser to claim while printed invite links still point at it; renames stay unshipped until a slug-tombstone design exists. The Settings tab is visible to co-hosts read-only and the profile save is owner-only. (The geocode POST is gone.)
+Other (retired) implementation notes: `pricing_region` was **state-granular** (`au-nsw` … `au-nt`, `au-other`, `international`). The profile save is `PUT` with PATCH semantics — **this remains** for the surviving `currency`/`budget`/`wedding_month` fields. The **slug is read-only** in Settings — a rename frees the old slug for another organiser to claim while printed invite links still point at it; renames stay unshipped until a slug-tombstone design exists. The Settings tab is visible to co-hosts read-only and the profile save is owner-only. (The geocode POST is gone.)
 
 ### 3.2 Households ≠ claim codes
 
@@ -90,7 +90,7 @@ The import stays (it's a strength) but stops being the only writer.
 ### 3.4 API + portal re-organisation
 
 - Module routers under `/api/organiser/weddings/:weddingId/{guests|schedule|invite|vendors|budget|tasks|seating|settings}`; guest-site public routes untouched. **Alias layer for one release (decided 2026-07-08)**: mount the same factories at old + new prefixes, delete the old prefix next release. Lockstep-only was rejected — the Worker and Pages bundles deploy in one CI run but not atomically, and organisers hold cached portal bundles after the Worker flips, so a lockstep move guarantees a broken window.
-- Portal IA: replace the flat `DashboardTabs` with a **module sidebar** — Overview (new home: countdown, RSVP totals, open tasks, budget snapshot), Guests, Schedule, Invite, Vendors, Budget, Checklist, Settings. Extend `lib/dashboard-route.ts` hash routing to `#/w/:weddingId/:module/:sub`. `GettingStarted` becomes the Overview's empty-state. **Shipped (PR 3, 2026-07-15)** — with one scope note: only the modules whose surfaces exist today are on the rail (Overview / Schedule / Guests / Invite / Settings); Vendors / Budget / Checklist are **not** shown as empty nav entries (they'd mislead pre-Phase-1) — they live as honest "coming soon" snapshot cards on Overview and get promoted to rail modules when their tables ship. `ModuleShell` + `ModuleSidebar` + `Overview` are the new components; existing tabs rehomed into modules + per-module sub-tabs (Guests: Households/RSVPs; Invite: Design/Codes; Settings: Profile/Co-hosts). Legacy `#/weddings/:id/:tab` bookmarks alias to the new (module, sub) for one release (delete next release) — same one-release-alias spirit as the API prefix move above. Overview snapshots use no fabricated data (the no-mock-data rule): the Checklist/Budget cards read as promises, and a dateless wedding shows "No date yet", not a fake countdown.
+- Portal IA: replace the flat `DashboardTabs` with a **module sidebar** — Overview (new home: countdown, RSVP totals, open tasks, budget snapshot), Guests, Schedule, Invite, Vendors, Budget, Checklist, Settings. Extend `lib/dashboard-route.ts` hash routing to `#/w/:weddingId/:module/:sub`. `GettingStarted` becomes the Overview's empty-state. **Shipped (PR 3, 2026-07-15)** — with one scope note: only the modules whose surfaces exist today are on the rail (Overview / Schedule / Guests / Invite / Settings); Vendors / Budget / Checklist are **not** shown as empty nav entries (they'd mislead pre-Phase-1) — they live as honest "coming soon" snapshot cards on Overview and get promoted to rail modules when their tables ship. `ModuleShell` + `ModuleSidebar` + `Overview` are the new components; existing tabs rehomed into modules + per-module sub-tabs (Guests: Households/RSVPs; Invite: Design/Codes; Settings: Profile/Co-hosts). Legacy `#/weddings/:id/:tab` bookmarks alias to the new (module, sub) for one release (delete next release) — same one-release-alias spirit as the API prefix move above. Overview snapshots use no fabricated data (the no-mock-data rule): the Checklist/Budget cards read as promises, and a wedding with no month and no event ahead shows "No month yet", not a fake countdown.
 - Fix the duplicate guest and event fetches (Performance Backlog item) as part of this: lift guests/events fetches to the dashboard shell so module navigation doesn't refetch. **Shipped (PR 3)**: added `lib/guests-store.ts` (a weddingId-keyed guest cache, the sibling of the existing `events-store.ts`); `GuestTable` now reads guests from it and its event-name chip map from the shared events cache, dropping the duplicate `/events` fetch it used to fire only to build that map. `ImportPanel`'s apply invalidates both caches.
 
 ### 3.5 Roles
@@ -135,7 +135,7 @@ task_assignees: task_id, host_id (a wedding_hosts seat), wedding_id, assigned_at
        — any number of seats per task, each a seat of the task's own wedding
 ```
 
-Seed from the starter template (`cire/api/src/lib/checklist-starter.ts`, registered in `cire/api/src/lib/checklist-templates.ts`) resolved against `wedding_date` — "visit and book your venues" lands at 12 months out, "confirm timings with every supplier" at 2 weeks. Re-anchoring when the date changes shifts *open* seeded tasks whose date the couple has not set. Built: [[cire-checklist-tasks#Starter checklist]]. A task's holders are seats of the wedding, not profile ids, so the helper run sheet can filter on them; built: [[cire-checklist-tasks#Assignees]]. A task links to an event by an offset from its start, or keeps a fixed time of its own, and the day-of run sheet lists the events with every timed or `day_of` task; built: [[cire-run-sheet]].
+Seed from the starter template (`cire/api/src/lib/checklist-starter.ts`, registered in `cire/api/src/lib/checklist-templates.ts`) resolved against the wedding's first event in or after its month, or else the month's 1st — "visit and book your venues" lands at 12 months out, "confirm timings with every supplier" at 2 weeks. Re-anchoring when the month or an event changes shifts *open* seeded tasks whose date the couple has not set. Built: [[cire-checklist-tasks#Starter checklist]]. A task's holders are seats of the wedding, not profile ids, so the helper run sheet can filter on them; built: [[cire-checklist-tasks#Assignees]]. A task links to an event by an offset from its start, or keeps a fixed time of its own, and the day-of run sheet lists the events with every timed or `day_of` task; built: [[cire-run-sheet]].
 
 ### 4.2 Budget v1
 
@@ -143,7 +143,7 @@ Seed from the starter template (`cire/api/src/lib/checklist-starter.ts`, registe
 budget_items: id, wedding_id FK↘, category (service-category enum), name,
               estimate_minor (nullable), quoted_minor (nullable), actual_minor (nullable),
               unit_price_minor (nullable; per-head line), per_head_event_ids (nullable JSON),
-              vendor_id (nullable FK, Phase 2), notes, created_at, updated_at
+              vendor_id (FK to vendors, SET NULL), notes, created_at, updated_at
 payments:     id, budget_item_id FK↘, label ('deposit'|'balance'|free text), amount_minor,
               due_at, paid_at (nullable), created_at
 ```
@@ -173,7 +173,7 @@ vendors: id, wedding_id FK↘, name, category (enum §4.3), contact_name, email,
          notes, booked_at (nullable), created_at, updated_at
 ```
 
-- Kanban-ish board by `status`, filter by category. Booking a vendor can create/attach a `budget_items` row (quoted → committed) and tick matching checklist tasks.
+- Kanban-ish board by `status`, filter by category. A vendor can be put in the budget or linked to a line already there ([[cire-budget#A line's vendor]]), and booking one offers the checklist tasks it may finish ([[cire-checklist-tasks#Booking a vendor]]).
 - `events.venue_vendor_id` (nullable FK) attaches a booked venue vendor to a Schedule event — address/maps fields can then derive from the vendor record.
 - Vendor contact details are personal data (sole traders) → data-map/retention rows (§10).
 
@@ -196,11 +196,11 @@ vendor_enquiries:      id, wedding_id FK↘, directory_vendor_id FK, status ('se
 - **Vendor identity = OSN accounts**, same `osnAuth()` verification cire already does for organisers — a third principal class (guest cookie / organiser JWT / vendor JWT is just an organiser JWT + `directory_vendors.owner_osn_profile_id` authz). No new auth system. OSN **orgs** may later model a vendor business with staff; opaque-id + `osn-bridge` ARC pattern as always, no cross-DB FKs.
 - **Directory sourcing**: start curated (hand-seeded local listings; an admin import path), open self-serve claim/creation once moderation exists. External APIs (Google Places) only as a **live search overlay** for gaps — Places ToS forbids storing results, so it can never seed `directory_vendors` (§9).
 - **Location search on D1** (no geospatial extension): index `lat`/`lng`, prefilter by bounding box computed from the wedding's canonical point + radius, order by haversine in SQL, `LIMIT` page. Fine for directory scale on the Free tier; revisit with a geohash column if listing count makes box scans hot.
-- **"Available on your date"**: join `vendor_availability` on `weddings.wedding_date` in the search query; unknown ≠ unavailable (badge, not filter-out, by default).
+- **Availability is built**, per event, since a wedding holds a month and no day: [[cire-vendors#Availability]]. Unknown ≠ unavailable, so it marks a listing and never filters one out.
 
 ## 6. Phase 3 — pricing estimates
 
-Context-aware estimates from the wedding profile: guest count, date (season + weekday/weekend), location region, category, tier.
+Context-aware estimates from the wedding profile: guest count, month (season), its events' days (weekday/weekend), location region, category, tier.
 
 - **v1 — heuristic engine.** Pure function `services/pricing.ts` over a versioned dataset checked into the repo (`lib/pricing-baselines.ts`: per category → per-head or flat min/max in AUD by region bucket, seasonal + weekend multipliers). `GET .../budget/estimates` returns ranges + "based on N guests, {month}, {region}" provenance strings; Budget v1 seeds from it. Honest framing in UI: *estimates, not quotes*.
 - **v2 — directory-informed.** Once enquiries/quotes flow (§5.2), blend in median quoted amounts by category within the search radius. Aggregate-only with a k-anonymity floor (suppress below ~5 data points) so no vendor's individual pricing is derivable.
@@ -209,7 +209,7 @@ Context-aware estimates from the wedding profile: guest count, date (season + we
 ## 7. Phase 4 — seating, comms, registry
 
 - **Seating — shipped** ([[cire-seating]]): `seating_plans` (id, wedding_id, event_id, name, selected) + `seating_tables` (id, wedding_id, event_id, plan_id, name, capacity, sort_order) + `seating_assignments` (table_id, plan_id, event_id, guest_id; PK `(table_id, guest_id)`). Deltas from the sketch: an event's chart comes in up to five plans, one of them in use, which the venue file prints — at most one in use is a partial unique index; the seat repeats its table's `plan_id` and `event_id`, so "one seat per guest per plan" is a unique index the database enforces, with composite foreign keys keeping both equal to the table's and admitting only an invited guest; a table's `wedding_id` is tied to its event's by a composite foreign key to `events (id, wedding_id)`. Gold module. Reads Guests + live RSVP status (badges declined, maybe, no reply, invite withdrawn), and lists for review, in every plan, guests seated who declined or were withdrawn and guests who said yes with no seat; a reply never moves a seat. Seat by drag or by a per-guest menu; CSV (`seating.csv`, owner) and a print sheet for the venue. A guest's own seat lookup (englishstreetventures/osn#1412), not built yet, is a read of the plan in use — see [[cire-seating#Extending it]].
-- **Guest comms — pipeline built** ([[cire-guest-comms]]): one service, `guestCommsService`, decides who is mailed (skipping suppressed addresses, the host-preview household, withdrawn households, and a second seat of a household with the same address), asks each address to confirm before its first email, sends through Resend's keyed batch, logs each guest's result in `guest_comms_log` with no address, and carries a sealed one-click unsubscribe in every email. A seat linked to a Musubi account is mailed at the account's address once the guest saw the link box's notice. Every email links the guest privacy notice and, for an address the hosts added, says so. Nothing calls the service yet and cire-api holds no `RESEND_API_KEY`: the host send screen and the scheduled emails (save-the-dates, "the invite is live", RSVP chasers) come next — englishstreetventures/osn#481.
+- **Guest comms — pipeline built** ([[cire-guest-comms]]): one service, `guestCommsService`, decides who is mailed (skipping suppressed addresses, the host-preview household, withdrawn households, and a second seat of a household with the same address), asks an address that was unsubscribed to confirm before it gets any other email, sends through Resend's keyed batch, logs each guest's result in `guest_comms_log` with no address, and carries a sealed one-click unsubscribe in every email, which deletes the address for the whole wedding. A seat linked to a Musubi account is mailed at the account's address once the guest saw the link box's notice. Every email links the guest privacy notice and, for an address the hosts added, says so. Nothing calls the service yet and cire-api holds no `RESEND_API_KEY`: the host send screen and the scheduled emails (save-the-dates, "the invite is live", RSVP chasers) come next — englishstreetventures/osn#481.
 - **Registry and money gifts**: built — the gift list, money gifts through Stripe Connect, named cash funds and group gifts ([[cire-registry]]).
 - **Guest photos / Wallet passes**: remain in [[decisions/deferred-decisions]].
 
@@ -289,7 +289,7 @@ the phase's epic in GitHub Issues + the phase's section above; skim the rest.
 ### Per-phase entry points
 
 - **Phase 0** — start from §3.6's PR table. PR 0/1/2 are independent; PR 4 (the `families` rebuild) is the only risky migration — read §3.2's mechanics note first. The roles PR extends `middleware/wedding-member.ts` + `wedding_hosts.role` (no CHECK constraint — data UPDATE + Drizzle enum widening only). The IA PR restructures `OrganiserApp.tsx`/`DashboardTabs.tsx` + `dashboard-route.ts` and must fold in the guests and events fetch lift (Performance Backlog item).
-- **Phase 1** — greenfield tables (`tasks`, `budget_items`, `payments`) + the shared category enum (`cire/api/src/lib/service-categories.ts`, mirror the pulse `shareSource` single-source-of-truth pattern). No auth changes; everything rides `weddingMember()`/`weddingEditor()`. Checklist template is a TS module resolved against `weddings.wedding_date` (nullable — without it the seeded tasks have no due date until the date is set; re-anchor open seeded tasks on change).
+- **Phase 1** — greenfield tables (`tasks`, `budget_items`, `payments`) + the shared category enum (`cire/api/src/lib/service-categories.ts`, mirror the pulse `shareSource` single-source-of-truth pattern). No auth changes; everything rides `weddingMember()`/`weddingEditor()`. Checklist template is a TS module resolved against `weddings.wedding_month` and the wedding's events (with neither, the seeded tasks have no due date until one is set; re-anchor open seeded tasks on change).
 - **Phase 2** — CRM first (`vendors`, wedding-scoped, §5.1) — it is deliberately shippable without the directory. Directory (§5.2) introduces the third principal (vendor = OSN account + `directory_vendors.owner_osn_profile_id` authz) and the D1 geo query (bounding-box prefilter on indexed lat/lng, haversine order). The event point this searches around is **no longer stored** (the `events` location columns were retired by 0036) — geocode `events.address` on-demand at search time. Check [[decisions/deferred-decisions]] for the open vendor-identity decision before building self-serve.
 - **Phase 3** — pure-function engine (`services/pricing.ts`) over a versioned dataset (`lib/pricing-baselines.ts`). The old Phase 0 `pricing_region` column + its geocoding flow were **retired by migration 0036** (redundant, unbuilt-only); when this phase is built, **geocode `events.address` on-demand** to derive the region then (no stored copy). v2 (directory quote blending) needs the k-anonymity floor from §6 — do not ship aggregates without it.
 - **Phase 4** — seating is shipped ([[cire-seating]]); comms has its addresses and suppression list (§7) and waits on prod email being enabled (root TODO "Re-enable email later") — build key-optional/fail-soft regardless.

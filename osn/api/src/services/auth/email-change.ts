@@ -9,12 +9,14 @@ import { Db } from "@osn/db/service";
 import { driverErrorText, rowsChanged } from "@shared/db-utils";
 import { EmailService } from "@shared/email";
 import type { SecurityEventKind } from "@shared/observability/metrics";
+import type { Temporal } from "@shared/temporal";
 import { and, count as countFn, eq, exists, gte, lt, notExists, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
 import { forkBackground } from "../../lib/background";
 import { canBatch } from "../../lib/batch";
 import { bound } from "../../lib/bound";
+import { duration, now, toDbDate, toEpochSeconds } from "../../lib/clock";
 import { UNIQUE_CONSTRAINT_ERROR } from "../../lib/unique-constraint";
 import {
   metricEmailLinkSend,
@@ -76,8 +78,8 @@ export function createEmailChangeModule(
   const { verifyStepUpForEmailChange } = stepUp;
 
   const EMAIL_CHANGE_LIMIT = 2;
-  const EMAIL_CHANGE_WINDOW_SECONDS = 7 * 24 * 60 * 60;
-  const linkTtlMinutes = otpTtl / 60;
+  const EMAIL_CHANGE_WINDOW = duration({ hours: 7 * 24 });
+  const linkTtlMinutes = otpTtl.total("minutes");
 
   const addressDigest = (address: string): string =>
     serverMac.probeKey(address.trim().toLowerCase());
@@ -99,7 +101,7 @@ export function createEmailChangeModule(
 
   const changesSince = (
     accountId: string,
-    windowStart: number,
+    windowStart: Temporal.Instant,
   ): Effect.Effect<number, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -111,7 +113,7 @@ export function createEmailChangeModule(
             .where(
               and(
                 eq(emailChanges.accountId, accountId),
-                gte(emailChanges.completedAt, windowStart),
+                gte(emailChanges.completedAt, toEpochSeconds(windowStart)),
               ),
             );
           return row?.count ?? 0;
@@ -191,20 +193,24 @@ export function createEmailChangeModule(
         return yield* Effect.fail(new AuthError({ message: "New email matches current email" }));
       }
 
-      const windowStart = Math.floor(Date.now() / 1000) - EMAIL_CHANGE_WINDOW_SECONDS;
+      const windowStart = now().subtract(EMAIL_CHANGE_WINDOW);
       if ((yield* changesSince(accountId, windowStart)) >= EMAIL_CHANGE_LIMIT) {
         return yield* Effect.fail(new AuthError({ message: CHANGE_LIMIT_REACHED }));
       }
 
       const taken = yield* addressTaken(normalised);
-      const opened = yield* links.open("email_change", accountId, otpTtl * 1000, {
+      const opened = yield* links.open("email_change", accountId, otpTtl, {
         bound: addressDigest(normalised),
       });
       yield* storeCall(stores.pendingEmailChanges, "set", () =>
         stores.pendingEmailChanges.set(
           accountId,
-          { newEmail: normalised, requestId: opened.requestId, expiresAt: opened.expiresAt },
-          otpTtl * 1000,
+          {
+            newEmail: normalised,
+            requestId: opened.requestId,
+            expiresAt: opened.expiresAt.epochMilliseconds,
+          },
+          otpTtl,
         ),
       );
       if (!taken) {
@@ -215,7 +221,7 @@ export function createEmailChangeModule(
         requestId: opened.requestId,
         claimSecret: opened.claimSecret,
         pairingCode: opened.pairingCode,
-        expiresAt: Math.floor(opened.expiresAt / 1000),
+        expiresAt: toEpochSeconds(opened.expiresAt),
       };
     }).pipe(withEmailChange("begin"));
 
@@ -253,7 +259,7 @@ export function createEmailChangeModule(
       const address = pending?.requestId === requestId ? pending.newEmail : null;
       const taken = yield* addressTaken(address ?? "");
       if (!resent.ended && address !== null && !taken && resent.bound === addressDigest(address)) {
-        const minutesLeft = Math.max(1, Math.ceil((resent.expiresAt - Date.now()) / 60_000));
+        const minutesLeft = Math.max(1, Math.ceil(now().until(resent.expiresAt).total("minutes")));
         yield* logDevLink("email-change", resent.url);
         yield* forkBackground(sendEmailChangeLink(address, resent.url, minutesLeft, "resend"));
       }
@@ -280,19 +286,23 @@ export function createEmailChangeModule(
     previousEmail: string,
     newEmail: string,
     currentSessionHash: string,
-    nowSec: number,
-    windowStart: number,
+    at: Temporal.Instant,
+    windowStart: Temporal.Instant,
     changeId: string,
     eventMeta: SessionMeta | undefined,
     onChanged: OnChanged,
   ): Effect.Effect<{ email: string }, AuthError | DatabaseError, Db | EmailService> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
+      const nowSec = toEpochSeconds(at);
       const recentChanges = sql`(${db
         .select({ n: countFn() })
         .from(emailChanges)
         .where(
-          and(eq(emailChanges.accountId, accountId), gte(emailChanges.completedAt, windowStart)),
+          and(
+            eq(emailChanges.accountId, accountId),
+            gte(emailChanges.completedAt, toEpochSeconds(windowStart)),
+          ),
         )})`;
       const ownChangeRecorded = exists(
         db
@@ -306,7 +316,7 @@ export function createEmailChangeModule(
       );
       const swap = db
         .update(accounts)
-        .set({ email: newEmail, updatedAt: new Date(nowSec * 1000) })
+        .set({ email: newEmail, updatedAt: toDbDate(at) })
         .where(
           and(
             eq(accounts.id, accountId),
@@ -561,8 +571,8 @@ export function createEmailChangeModule(
   ): Effect.Effect<{ email: string }, AuthError | DatabaseError, Db | EmailService> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const nowSec = Math.floor(Date.now() / 1000);
-      const windowStart = nowSec - EMAIL_CHANGE_WINDOW_SECONDS;
+      const at = now();
+      const windowStart = at.subtract(EMAIL_CHANGE_WINDOW);
       const rows = yield* Effect.tryPromise({
         try: () =>
           db
@@ -591,7 +601,7 @@ export function createEmailChangeModule(
         current.email,
         newEmail,
         currentSessionHash,
-        nowSec,
+        at,
         windowStart,
         changeId,
         eventMeta,

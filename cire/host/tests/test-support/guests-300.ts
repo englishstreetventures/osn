@@ -108,6 +108,7 @@ function build() {
         email: n % 3 === 0 ? `guest${n}@example.com` : null,
         emailSource: n % 3 === 0 ? (n % 2 === 0 ? "guest" : "organiser_attested") : null,
         emailOptedOut: false,
+        emailUnsubscribed: false,
         ...state,
       });
     }

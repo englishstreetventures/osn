@@ -160,7 +160,7 @@ cire/             # @cire/* — wedding-invite stack
   ui/               # cire's house component layer, on top of @shared/ui
   invite-designs/   # The invite design catalogue
   envelope/         # The envelope catalogue: what guests open before the invite
-  dietary/          # The dietary-requirement vocabulary (API and UI)
+  dietary/          # The dietary-requirement vocabulary, and a vendor enquiry's details (API and UI)
   build-tools/      # Build code for the Astro apps: each build's CSP names its own API; the Chrome origin-trial tokens
 
 shared/           # @shared/* — cross-cutting utilities
@@ -218,7 +218,7 @@ Four environments, two drivers, one Drizzle type:
 - **Standalone apps first**, working toward a hybrid super-app
 - **iOS first**, then web, then Android (Android deferred)
 - **SolidJS** everywhere; **Astro + Solid** for the web surfaces and marketing sites
-- Components in three layers, all built on Kobalte in the Zaidan (shadcn-for-Solid) style: `@shared/ui` primitives, `@osn/auth-ui` ceremony views, `@cire/ui` for cire's house style
+- Components in three layers, built on UI SDK in the Zaidan (shadcn-for-Solid) style: `@shared/ui` primitives, `@osn/auth-ui` ceremony views, `@cire/ui` for cire's house style
 
 ### Messaging architecture
 
@@ -247,7 +247,7 @@ So Pulse users can join event chats without installing Zap.
 | Frontend framework | SolidJS |
 | Web / marketing sites | Astro + Solid, on Cloudflare Pages |
 | Monorepo | Turborepo |
-| Testing | Vitest + @effect/vitest |
+| Testing | `bun test` and Vitest, with @effect/vitest |
 | Linting | oxlint |
 | Formatting | `bun fmt` (Bun's built-in formatter, config in `.oxfmtrc.json`) |
 | Validation | Elysia TypeBox at the HTTP boundary, Effect Schema in services |

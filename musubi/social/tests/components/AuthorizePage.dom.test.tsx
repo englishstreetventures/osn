@@ -1,6 +1,7 @@
 import { storedWait, writeStoredWait } from "@osn/auth-ui/pending-recovery";
 import { AuthorizeError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -294,7 +295,7 @@ describe("<AuthorizePage />", () => {
       const wait = {
         requestId: "rec_000000000001",
         claimSecret: "1".repeat(64),
-        expiresAt: Math.floor(Date.now() / 1000) + 600,
+        expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
         email: "alice@example.com",
       };
       writeStoredWait(wait);
@@ -692,7 +693,7 @@ describe("<AuthorizePage />", () => {
       JSON.stringify({
         requestId: "signup_000000000001",
         claimSecret: "1".repeat(64),
-        expiresAt: Math.floor(Date.now() / 1000) + 600,
+        expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
         email: "alice@example.com",
         handle: "alice",
       }),

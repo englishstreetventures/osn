@@ -25,7 +25,7 @@ const draft = draftPending()
 
   <h1>Privacy Notice for Hosts</h1>
   <PrivacyNav current="hosts" />
-  <p class="meta">Last updated: 2026-12-15</p>
+  <p class="meta">Last updated: 2026-12-23</p>
 
   <p>
     This notice explains how <span class={ph(LEGAL_ENTITY.name)}>{LEGAL_ENTITY.name}</span>, trading as Cire
@@ -60,7 +60,9 @@ const draft = draftPending()
     <li><strong>What your wedding team sees of you</strong> — everyone on a wedding (its
       owners and co-hosts) sees the others&rsquo; musubi name, handle and profile photo, and
       which checklist tasks each of you holds. Your photo is shown only from musubi&rsquo;s own
-      servers, and we do not store it.</li>
+      servers, and we do not store it. Anyone on the wedding can print or download the run sheet
+      they see, with your name against your tasks and wherever a task&rsquo;s notes mention you. We
+      cannot take back a copy they have made, even after you leave the wedding.</li>
     <li><strong>Wedding content</strong> — invitation wording, images, event schedules, checklists,
       budgets and seating charts you create, and the questions and meal options you write for
       guests.</li>
@@ -77,10 +79,21 @@ const draft = draftPending()
       Because the address did not come from the guest, you also agree to pass our
       <a href="/privacy/guests/">guest privacy notice</a> on to them. A guest can see, change or remove an address you added on their
       invitation, and once they remove or replace it, we do not email it about the wedding again,
-      even if it is added back. You cannot change an address a guest added themselves, only remove it.</li>
+      even if it is added back. You cannot change an address a guest added themselves, only remove it.
+      Every email we send your guests has a link that stops them. When someone uses it, we delete
+      that address from your guest list and show you that it was unsubscribed, unless the email went
+      to a guest&rsquo;s linked Musubi account. If it is added
+      again, we tell you, and the only email we then send there asks them to confirm that they want
+      your wedding&rsquo;s emails.</li>
     <li><strong>Vendor enquiries</strong> — the enquiry threads between a couple and the
       vendors they contact. An enquiry sends the couple&rsquo;s wedding name and message to
-      the vendor they chose. An enquiry to a vendor who has not claimed their listing waits for
+      the vendor they chose. You can also choose to send the dates of your events, the names of
+      those events, the area and about how many guests you expect. We send none of these unless
+      you choose it, we show you what the vendor will get before you send, and an event&rsquo;s name
+      can say something about your faith or culture. We keep a copy of what you sent with the
+      enquiry, so it does not change if you change the event later. If you send an event&rsquo;s
+      name, we also keep which wording you saw beside that choice. In our vendor portal, the vendor also sees the currency set for the
+      wedding, and quotes in it. An enquiry to a vendor who has not claimed their listing waits for
       them to claim it. If a vendor who has claimed their listing has no Cire Vendor Pro
       subscription when you send the enquiry, we email it to them instead, with the email address
       on your account, and their reply goes to that address. If they claim it without a
@@ -105,7 +118,11 @@ const draft = draftPending()
       rests on.</li>
     <li>To send your wedding&rsquo;s emails to a guest who linked a Musubi account to their
       invitation, at that account&rsquo;s address &mdash; your legitimate interest in reaching a
-      guest where they use the account they linked. We never show you that address.</li>
+      guest where they use the account they linked. We never show you that address, and you cannot
+      remove the link. If the guest stops the emails to that account, we tell you that they stopped
+      your wedding&rsquo;s emails, but not the address. If that address is on another guest, or you
+      add it for one, the send can show it as sent when we sent it nothing or only asked them to
+      confirm.</li>
     <li>To show the people running a wedding together who else is on it and who is looking
       after each task — our legitimate interest in a team that can see its own members.</li>
   </ul>
@@ -127,7 +144,8 @@ const draft = draftPending()
       vendor claim invitations and the enquiries we email to vendors. It also delivers the
       emails your wedding sends its guests.</li>
     <li><strong>The vendor you enquire with</strong> — an enquiry is sent to that supplier,
-      in some cases by email with the email address on your account (see Vendor enquiries above).
+      in some cases by email with the email address on your account (see Vendor enquiries above),
+      with any event dates, event names, area and guest number you chose to send.
       They then hold it under their own responsibility.</li>
     <li><strong>Grafana Cloud</strong> — service telemetry (metrics and traces; pseudonymised
       identifiers only, never guest content).</li>
@@ -138,7 +156,8 @@ const draft = draftPending()
     Cloudflare in its Oceania region, and we operate from Australia. Cloudflare keeps read-only
     copies of those databases in other regions of its network, which it chooses and can change.
     Files &mdash; the images and spreadsheets you upload, and the copies we keep so a change can be
-    undone &mdash; are stored by Cloudflare in Eastern North America, and resized copies of
+    undone &mdash; and the notes we keep for 31 days in case we restore our database are stored by
+    Cloudflare in Eastern North America, and resized copies of
     images are also cached in the Cloudflare data centres where they are viewed. The portal&rsquo;s live updates
     run on a Cloudflare server placed near the first request for each wedding, which holds only
     who is listening, and only while they are. Cloudflare counts rate limits wherever in its
@@ -184,7 +203,11 @@ const draft = draftPending()
     Removing a file deletes the stored file, but cached copies of images (resized invite,
     event and gift images, and the original upload when a resize fails) can still be served for up
     to a year after they were stored, and link thumbnails for up to 30 days, until they expire. A
-    cached copy can therefore be served after you remove the file or delete the wedding. The dated record of a status change naming the organiser who made it is deleted after
+    cached copy can therefore be served after you remove the file or delete the wedding.
+    When anyone shares a link to your invitation or gift list in a messaging app, the app may
+    show a preview card with your invitation&rsquo;s title and your hero photo, and keep its own
+    copy of that card. That copy belongs to the app: removing the photo or deleting the wedding in
+    Cire does not remove it. The dated record of a status change naming the organiser who made it is deleted after
     <strong>90 days</strong>; the note of who last changed a reply goes with the reply.
   </p>
   <p>
@@ -196,6 +219,10 @@ const draft = draftPending()
   </p>
   <p>
     Deleted information can stay in our database provider&rsquo;s restore copies for up to 30 days.
+    When you turn off the daily RSVP summary, we also keep a note of it for 31 days in a separate
+    store, with the wedding, your profile&rsquo;s identifier and the time, so that if we ever restore
+    our database to an earlier point we can turn it off again. We delete the note after those 31
+    days, even if you remove your Cire data or delete your Musubi account before then.
   </p>
 
   <h2>Security</h2>

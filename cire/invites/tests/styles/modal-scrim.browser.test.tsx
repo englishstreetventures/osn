@@ -5,7 +5,7 @@ import { page } from "vitest/browser";
 
 import { applyPaletteToRoot } from "../../src/components/invite-theme";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 
 afterEach(() => {
   cleanup();

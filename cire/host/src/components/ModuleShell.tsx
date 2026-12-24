@@ -1,5 +1,7 @@
 import { createAutoSize } from "@cire/ui/lib/auto-size";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
+import { useAuth } from "@shared/rp-auth/solid";
+import { Notice } from "@shared/ui/ui/notice";
 import {
   type Component,
   createEffect,
@@ -11,9 +13,10 @@ import {
   onCleanup,
   onSettled,
   Show,
+  untrack,
 } from "solid-js";
 
-import { peekCachedBudget } from "../lib/budget-store";
+import { isAuthExpired, redirectToLogin } from "../lib/api";
 import {
   DEFAULT_MODULE,
   defaultSub,
@@ -22,10 +25,28 @@ import {
   type Module,
   serializeRoute,
 } from "../lib/dashboard-route";
+import { createDayClock } from "../lib/day-clock";
+import { ensureEvents, eventsAccessor, eventsFailedAccessor } from "../lib/events-store";
 import type { InAppLink } from "../lib/link-click";
 import { isModuleLocked, moduleDef } from "../lib/module-nav";
+import { railCard } from "../lib/rail-card";
+import { railCounts } from "../lib/rail-counts";
+import {
+  ensureReplies,
+  rsvpsAccessor,
+  rsvpsFailedAccessor,
+  watchReplies,
+} from "../lib/rsvps-store";
 import { scrollDelta } from "../lib/scroll-to-results";
+import {
+  ensureSettings,
+  refreshSettings,
+  settingsAccessor,
+  settingsFailedAccessor,
+} from "../lib/settings-store";
+import { ensureTasks, tasksAccessor } from "../lib/tasks-store";
 import type { PaidTier, Tier } from "../lib/tiers";
+import { ensureVendors, vendorsAccessor } from "../lib/vendors-store";
 import type { WeddingRole } from "../lib/wedding-roles";
 import { TipLayer } from "./ActionTip";
 import BudgetView from "./BudgetView";
@@ -43,6 +64,7 @@ import {
   IdCard,
   Inbox,
   KeyRound,
+  LayoutGridCircles,
   List,
   MailCheck,
   MessageCircleQuestionMark,
@@ -75,6 +97,8 @@ const loadVendors = () => import("./VendorsView");
 const loadDirectoryBrowse = () => import("./DirectoryBrowseView");
 const loadEnquiries = () => import("./EnquiriesView");
 const loadSeating = () => import("./SeatingView");
+const loadSeatingFloor = () =>
+  Promise.all([loadSeating(), import("./seating/FloorView")]).then(([seating]) => seating);
 const loadRunSheet = () => import("./RunSheetView");
 
 const EventsEditor = lazy(loadEventsEditor);
@@ -109,6 +133,8 @@ const PANEL_LOADERS: PanelLoaders = {
   "vendors:index": loadVendors,
   "vendors:browse": loadDirectoryBrowse,
   "vendors:enquiries": loadEnquiries,
+  "seating:list": loadSeating,
+  "seating:floor": loadSeatingFloor,
 };
 
 /** The map's keys, for the drift guard in `ModuleShell.dom.test.tsx`. */
@@ -206,6 +232,10 @@ const MODULE_SUB_TABS: ModuleSubTabs = {
     { id: "content", label: "Content", icon: Rows3, edit: true },
     { id: "codes", label: "Codes", icon: KeyRound, edit: true },
   ],
+  seating: [
+    { id: "list", label: "List", icon: List },
+    { id: "floor", label: "Floor", icon: LayoutGridCircles },
+  ],
   settings: [
     { id: "wedding", label: "Profile", icon: IdCard },
     { id: "hosts", label: "Co-hosts", icon: UsersRound },
@@ -214,6 +244,8 @@ const MODULE_SUB_TABS: ModuleSubTabs = {
 };
 
 const ICON_TABS_BELOW_PX = 36 * 16;
+
+const EVENTS_EDITORS: ReadonlySet<string> = new Set(["events:edit", "guests:edit"]);
 
 interface PlaceRoute {
   module: Module;
@@ -265,6 +297,77 @@ export default function ModuleShell(props: ModuleShellProps) {
   };
 
   const active = () => resolveSub();
+
+  const { authFetch } = useAuth();
+  const onReadError = (err: unknown) => {
+    if (isAuthExpired(err)) redirectToLogin();
+  };
+  watchReplies(props.weddingId, authFetch, onReadError);
+  const settings = settingsAccessor(props.weddingId);
+  const replies = rsvpsAccessor(props.weddingId);
+  const events = eventsAccessor(props.weddingId);
+  const settingsFailed = settingsFailedAccessor(props.weddingId);
+  const repliesFailed = rsvpsFailedAccessor(props.weddingId);
+  const eventsFailed = eventsFailedAccessor(props.weddingId);
+  createEffect(
+    () => `${module()}:${active()}`,
+    (view) => {
+      if (view !== "guests:rsvps" && untrack(replies) === null) {
+        untrack(() => ensureReplies(props.weddingId, authFetch)).catch(onReadError);
+      }
+      if (!EVENTS_EDITORS.has(view) && untrack(events) === null) {
+        untrack(() => ensureEvents(props.weddingId, authFetch)).catch(onReadError);
+      }
+      if (view === "settings:wedding") return;
+      if (untrack(settings) != null) {
+        if (view === "vendors:index" || view === "vendors:enquiries") {
+          refreshSettings(props.weddingId, authFetch).catch(onReadError);
+        }
+        return;
+      }
+      ensureSettings(props.weddingId, authFetch).catch(onReadError);
+    },
+  );
+  createEffect(
+    () => props.tier,
+    (tier) => {
+      if (!isModuleLocked("checklist", tier)) {
+        ensureTasks(props.weddingId, authFetch).catch(onReadError);
+      }
+      if (!isModuleLocked("vendors", tier)) {
+        ensureVendors(props.weddingId, authFetch).catch(onReadError);
+      }
+    },
+  );
+  const tasks = tasksAccessor(props.weddingId);
+  const vendors = vendorsAccessor(props.weddingId);
+  const today = createDayClock();
+  const counts = createMemo(() =>
+    railCounts({
+      tier: props.tier,
+      replies: replies()?.events ?? null,
+      tasks: tasks(),
+      vendors: vendors() ?? null,
+      now: today(),
+    }),
+  );
+  const cardReady = createMemo<boolean>(
+    (was) =>
+      was === true ||
+      ((settings() != null || settingsFailed()) &&
+        (events() !== null || eventsFailed()) &&
+        (replies() !== null || repliesFailed())),
+  );
+  const card = createMemo(() =>
+    cardReady()
+      ? railCard({
+          settings: settings() ?? null,
+          events: events(),
+          replies: replies()?.events ?? null,
+          now: today(),
+        })
+      : null,
+  );
 
   let heading: HTMLHeadingElement | undefined;
   let shellEl: HTMLDivElement | undefined;
@@ -512,6 +615,9 @@ export default function ModuleShell(props: ModuleShellProps) {
           weddingSlug={props.weddingSlug}
           tier={props.tier}
           canManage={props.canManage}
+          counts={counts()}
+          card={card()}
+          setMonthLink={props.canManage ? settingsLink("wedding") : undefined}
           onSelect={props.onModule}
         />
 
@@ -560,6 +666,8 @@ export default function ModuleShell(props: ModuleShellProps) {
                   <Overview
                     weddingId={props.weddingId}
                     tier={props.tier}
+                    canManage={props.canManage}
+                    today={today}
                     onNavigate={props.onModule}
                   />
                 </Show>
@@ -599,6 +707,8 @@ export default function ModuleShell(props: ModuleShellProps) {
                     <div>
                       <RunSheetView
                         weddingId={props.weddingId}
+                        weddingName={props.weddingName}
+                        weddingSlug={props.weddingSlug}
                         tier={props.tier}
                         callerRole={props.callerRole}
                         canEdit={props.canEdit}
@@ -615,15 +725,22 @@ export default function ModuleShell(props: ModuleShellProps) {
                     weddingId={props.weddingId}
                     canEdit={props.canEdit}
                     canManage={props.canManage}
+                    vendorsOpen={!isModuleLocked("vendors", props.tier)}
                   />
                 </Show>
 
                 <Show when={module() === "vendors"}>
+                  <Show when={active() !== "browse" && settingsFailed() && settings() == null}>
+                    <Notice tone="danger" alert class="mb-6">
+                      Couldn't load your wedding's currency, so quotes can't be shown or added.
+                      Refresh to try again.
+                    </Notice>
+                  </Show>
                   <Loading fallback={<PanelLoading />}>
                     <Show when={active() === "index"}>
                       <VendorsView
                         weddingId={props.weddingId}
-                        currency={peekCachedBudget(props.weddingId)?.currency ?? "AUD"}
+                        currency={settings()?.currency ?? null}
                         canEdit={props.canEdit}
                         canManage={props.canManage}
                       />
@@ -634,7 +751,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                     <Show when={active() === "enquiries"}>
                       <EnquiriesView
                         weddingId={props.weddingId}
-                        currency={peekCachedBudget(props.weddingId)?.currency ?? "AUD"}
+                        currency={settings()?.currency ?? null}
                         canEdit={props.canEdit}
                       />
                     </Show>
@@ -724,6 +841,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                       weddingSlug={props.weddingSlug}
                       canEdit={props.canEdit}
                       canManage={props.canManage}
+                      view={active() === "floor" ? "floor" : "list"}
                     />
                   </Loading>
                 </Show>
@@ -732,11 +850,11 @@ export default function ModuleShell(props: ModuleShellProps) {
                   <Show
                     when={props.canEdit}
                     fallback={
-                      <p class="border-border bg-surface/30 text-text-muted text-ui-base rounded-sm border p-6">
+                      <Notice tone="info">
                         You have view-only access to this wedding. Use “Preview invite” above to see
                         the invitation as guests will — ask an owner for editor access to customise
                         it.
-                      </p>
+                      </Notice>
                     }
                   >
                     <div class="flex flex-col gap-6">

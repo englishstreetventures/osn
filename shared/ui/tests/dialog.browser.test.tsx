@@ -155,6 +155,7 @@ describe("panels opened from inside it", () => {
   it("draw above it in <body>, take a press, and leave it open", async () => {
     const [open, setOpen] = createSignal(true);
     const pressed = vi.fn();
+    const chosen = vi.fn();
     render(() => (
       <Dialog open={open()} onOpenChange={setOpen}>
         <DialogContent>
@@ -173,6 +174,12 @@ describe("panels opened from inside it", () => {
               <span>Host-entered</span>
             </Tooltip>
           </p>
+          <DropdownMenu>
+            <DropdownMenuTrigger>More</DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem onSelect={chosen}>Rename</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </DialogContent>
       </Dialog>
     ));
@@ -204,6 +211,22 @@ describe("panels opened from inside it", () => {
     expect(open()).toBe(true);
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(info.isConnected).toBe(false), { timeout: 2000 });
+
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    const row = await screen.findByRole("menuitem", { name: "Rename" });
+    finishTimed();
+    await frames();
+    expect(dialog.contains(row)).toBe(false);
+    expect(inert(row)).toBe(false);
+    expect(hits(row)).toBe(true);
+    await userEvent.click(row);
+    expect(chosen).toHaveBeenCalledTimes(1);
+    expect(open()).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    const again = await screen.findByRole("menuitem", { name: "Rename" });
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(again.isConnected).toBe(false), { timeout: 2000 });
+    expect(open()).toBe(true);
 
     await userEvent.hover(screen.getByText("Host-entered"));
     const tip = await vi.waitFor(() => {
@@ -303,6 +326,42 @@ describe("a dialog opened from a menu", () => {
     await userEvent.click(await screen.findByRole("menuitem", { name: "Create a profile" }));
     await screen.findByRole("dialog", { name: "New profile" });
     await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull(), { timeout: 2000 });
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(menuTrigger), { timeout: 2000 });
+  });
+
+  it("holds focus inside the dialog an accent menu's row opened, then gives it back to the trigger", async () => {
+    const [open, setOpen] = createSignal(false);
+    let menuTrigger: HTMLElement | undefined;
+    let closed!: () => void;
+    const menuClosed = new Promise<void>((resolve) => (closed = resolve));
+    render(() => (
+      <>
+        <DropdownMenu onOpenChangeComplete={(opened) => !opened && closed()}>
+          <DropdownMenuTrigger ref={(el: HTMLElement) => (menuTrigger = el)}>
+            Account
+          </DropdownMenuTrigger>
+          <DropdownMenuContent variant="accent">
+            <DropdownMenuItem onSelect={() => setOpen(true)}>Create a profile</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <button type="button">Neighbour</button>
+        <Dialog open={open()} onOpenChange={setOpen}>
+          <DialogContent finalFocus={() => menuTrigger ?? null}>
+            <DialogTitle>New profile</DialogTitle>
+            <DialogClose>Cancel</DialogClose>
+          </DialogContent>
+        </Dialog>
+      </>
+    ));
+    await userEvent.click(screen.getByRole("button", { name: "Account" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Create a profile" }));
+    await screen.findByRole("dialog", { name: "New profile" });
+    await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull(), { timeout: 2000 });
+    await menuClosed;
+    expect(
+      screen.getByRole("dialog", { name: "New profile" }).contains(document.activeElement),
+    ).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await vi.waitFor(() => expect(document.activeElement).toBe(menuTrigger), { timeout: 2000 });
   });

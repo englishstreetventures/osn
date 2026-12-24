@@ -17,9 +17,9 @@
  *  - `GET /internal/chats/:id/messages` — the chat's messages, oldest first.
  *
  * A chat it does not hold is a 404, as zap-api answers one. It starts holding
- * one chat, {@link SEEDED_CHAT}: the thread of the enquiry cire-api seeds
+ * two chats: {@link SEEDED_CHAT}, the thread of the enquiry cire-api seeds
  * with a quote (`CIRE_ORGANISER.enquiries.quoted`), with the vendor's one
- * message in it.
+ * message in it, and {@link YEN_CHAT}, the open one's of the wedding in yen.
  *
  * `GET /__e2e/zap/chats` answers every chat it holds, with its members and
  * messages, for a flow to check. Anything else is a 404.
@@ -52,6 +52,18 @@ export const SEEDED_CHAT = {
   message: "Thanks for getting in touch. We would love to play your ceremony; our quote follows.",
 } as const;
 
+/**
+ * The chat behind the seeded open enquiry of the wedding that keeps its money
+ * in yen (`zap_chat_id` on `enq_e2e_bower` in `cire/api/src/db/setup.ts`): the
+ * couple's first message.
+ */
+export const YEN_CHAT = {
+  id: "chat_e2e_bower",
+  vendorProfileId: "usr_dev_bootstrap_owner",
+  coupleProfileId: "usr_e2e_yuki",
+  message: "Could you put a clear roof over sixty guests?",
+} as const;
+
 export interface ZapServer {
   readonly port: number;
   readonly chats: ReadonlyMap<string, StandInChat>;
@@ -60,7 +72,7 @@ export interface ZapServer {
 
 const notFound = () => Response.json({ error: "chat_not_found" }, { status: 404 });
 
-/** `now` is the suite clock in epoch ms; `seededAt` is when the seeded chat's message was sent. */
+/** `now` is the suite clock in epoch ms; `seededAt` is when the seeded chats' messages were sent. */
 export function startZapServer(port: number, now: () => number, seededAt: number): ZapServer {
   const chats = new Map<string, StandInChat>();
   let chatSeq = 0;
@@ -75,6 +87,20 @@ export function startZapServer(port: number, now: () => number, seededAt: number
         id: "msg_e2e_seeded",
         senderProfileId: SEEDED_CHAT.vendorProfileId,
         body: SEEDED_CHAT.message,
+        createdAt: new Date(seededAt).toISOString(),
+      },
+    ],
+  });
+  chats.set(YEN_CHAT.id, {
+    id: YEN_CHAT.id,
+    memberProfileIds: [YEN_CHAT.coupleProfileId, YEN_CHAT.vendorProfileId],
+    createdByProfileId: YEN_CHAT.coupleProfileId,
+    title: null,
+    messages: [
+      {
+        id: "msg_e2e_seeded_yen",
+        senderProfileId: YEN_CHAT.coupleProfileId,
+        body: YEN_CHAT.message,
         createdAt: new Date(seededAt).toISOString(),
       },
     ],

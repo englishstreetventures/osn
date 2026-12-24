@@ -132,6 +132,27 @@ const replyOf = (seat: string) =>
     seat,
   );
 
+const seatsHeld = () =>
+  queryOne<{ n: number }>(
+    DB_FILES.cire,
+    "SELECT count(*) AS n FROM wedding_hosts WHERE osn_profile_id = ?",
+    P.profileId,
+  )?.n ?? 0;
+
+const cireSessions = () =>
+  queryOne<{ n: number }>(
+    DB_FILES.cire,
+    "SELECT count(*) AS n FROM organiser_sessions WHERE osn_profile_id = ?",
+    P.profileId,
+  )?.n ?? 0;
+
+const musubiAccounts = () =>
+  queryOne<{ n: number }>(
+    DB_FILES.osn,
+    "SELECT count(*) AS n FROM accounts WHERE id = ?",
+    P.accountId,
+  )?.n ?? 0;
+
 async function shot(page: Page, name: string): Promise<void> {
   await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
   await page.screenshot({
@@ -225,6 +246,9 @@ test("cire-guest-remove-data", async ({ page, context, flow }) => {
   await flow.step("remove their guest links", async () => {
     await page.getByRole("button", { name: "Remove my guest links" }).click();
     await expect(page.getByText("Your guest links are removed.")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Remove my Cire data", exact: true }),
+    ).toBeVisible();
     await shot(page, "after.png");
   });
 
@@ -244,37 +268,46 @@ test("cire-guest-remove-data", async ({ page, context, flow }) => {
     `attending||${P.bystander.seat}`,
     bystanders ? `${bystanders.status}|${bystanders.dietary}|${bystanders.by}` : "no reply",
   );
+  flow.check("the wedding they host keeps its seat", 1, seatsHeld());
+  flow.check("their cire session stays", 1, cireSessions());
+  flow.check("their Musubi account stays", 1, musubiAccounts());
   flow.check(
-    "the wedding they host keeps its seat",
+    "the host part stays armed within the 5-minute confirmation window",
     1,
-    queryOne<{ n: number }>(
+    await page.getByRole("button", { name: "Remove my Cire data", exact: true }).count(),
+  );
+
+  const confirmations = () =>
+    flow.count("POST cire-api /api/organiser/account/removal/confirmation ");
+  flow.check("one confirmation asked for so far", 1, confirmations());
+
+  await flow.step("remove their host data on the same confirmation", async () => {
+    await page.getByRole("checkbox", { name: `Delete this wedding: ${P.own.name}` }).check();
+    await page.getByRole("button", { name: "Remove my Cire data", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Your Cire data is removed" })).toBeVisible();
+    await shot(page, "host-removed.png");
+  });
+  flow.check("no second confirmation asked for", 1, confirmations());
+  flow.check("they hold no seat on a wedding", 0, seatsHeld());
+  flow.check(
+    "the wedding they alone owned is deleted",
+    true,
+    (queryOne<{ deletedAt: number | null }>(
       DB_FILES.cire,
-      "SELECT count(*) AS n FROM wedding_hosts WHERE wedding_id = ? AND osn_profile_id = ? AND role = 'owner'",
+      "SELECT deleted_at AS deletedAt FROM weddings WHERE id = ?",
       P.own.id,
-      P.profileId,
-    )?.n ?? 0,
+    )?.deletedAt ?? null) !== null,
   );
   flow.check(
-    "their cire session stays",
-    1,
-    queryOne<{ n: number }>(
+    "the wedding they were invited to stays",
+    true,
+    queryOne<{ deletedAt: number | null }>(
       DB_FILES.cire,
-      "SELECT count(*) AS n FROM organiser_sessions WHERE osn_profile_id = ?",
-      P.profileId,
-    )?.n ?? 0,
+      "SELECT deleted_at AS deletedAt FROM weddings WHERE id = ?",
+      P.invited.id,
+    )?.deletedAt === null,
   );
-  flow.check(
-    "their Musubi account stays",
-    1,
-    queryOne<{ n: number }>(
-      DB_FILES.osn,
-      "SELECT count(*) AS n FROM accounts WHERE id = ?",
-      P.accountId,
-    )?.n ?? 0,
-  );
-  flow.check(
-    "the host part asks for a fresh confirmation",
-    1,
-    await page.getByRole("button", { name: "Confirm on Musubi", exact: true }).count(),
-  );
+  flow.check("they are signed out of cire", 0, cireSessions());
+  flow.check("the bystander's link still stays", 1, linksOf(P.bystander.accountId));
+  flow.check("their Musubi account still stays", 1, musubiAccounts());
 });

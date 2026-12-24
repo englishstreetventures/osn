@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer, Logger, Tracer } from "effect";
 import { afterEach, vi } from "vitest";
 
+import { now as clockNow, toEpochSeconds, fromEpochSeconds } from "../../src/lib/clock";
 import * as metrics from "../../src/metrics";
 import { runHardDeleteSweep } from "../../src/services/account-erasure";
 import {
@@ -143,7 +144,9 @@ describe("drainOrganisationBilling", () => {
     const billing = worker([ref("org_gone"), ref("org_live")]);
     return Effect.gen(function* () {
       const counted = countForgets();
-      const result = yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
+      const result = yield* drainOrganisationBilling(configFor(billing.binding), {
+        now: fromEpochSeconds(NOW),
+      });
       expect(result).toEqual({ called: 1, cleared: 1, kept: 0 });
       expect(billing.calls).toEqual(["https://id.musubi.social:org_gone"]);
       expect(queued(sqlite)).toEqual([]);
@@ -157,9 +160,11 @@ describe("drainOrganisationBilling", () => {
     const billing = worker([ref("org_gone"), ref("org_live")]);
     return Effect.gen(function* () {
       const counted = countForgets();
-      yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
+      yield* drainOrganisationBilling(configFor(billing.binding), { now: fromEpochSeconds(NOW) });
       queue(sqlite, "org_gone");
-      const again = yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
+      const again = yield* drainOrganisationBilling(configFor(billing.binding), {
+        now: fromEpochSeconds(NOW),
+      });
       expect(again).toEqual({ called: 1, cleared: 1, kept: 0 });
       expect(counted.mock.calls).toEqual([
         ["forgotten", 1],
@@ -178,14 +183,16 @@ describe("drainOrganisationBilling", () => {
     );
     return Effect.gen(function* () {
       const counted = countForgets();
-      const first = yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
+      const first = yield* drainOrganisationBilling(configFor(billing.binding), {
+        now: fromEpochSeconds(NOW),
+      });
       expect(first).toEqual({ called: 1, cleared: 0, kept: 1 });
       expect(queued(sqlite)).toEqual([{ id: "org_gone", failedAt: NOW }]);
       expect(billing.held.has(ref("org_gone"))).toBe(true);
       expect(counted.mock.calls).toEqual([["unavailable", 1]]);
 
       const second = yield* drainOrganisationBilling(configFor(billing.binding), {
-        nowSec: NOW + 21_600,
+        now: fromEpochSeconds(NOW + 21_600),
       });
       expect(second).toEqual({ called: 1, cleared: 1, kept: 0 });
       expect(billing.calls).toEqual([ref("org_gone"), ref("org_gone")]);
@@ -209,7 +216,7 @@ describe("drainOrganisationBilling", () => {
       return Effect.gen(function* () {
         const counted = countForgets();
         const result = yield* drainOrganisationBilling(configFor(billing.binding), {
-          nowSec: NOW,
+          now: fromEpochSeconds(NOW),
         });
         expect(result).toEqual({ called: 1, cleared: 0, kept: 1 });
         expect(queued(sqlite)).toEqual([{ id: "org_gone", failedAt: NOW }]);
@@ -225,7 +232,7 @@ describe("drainOrganisationBilling", () => {
       const logs = capturedLogs();
       const billing = worker([], () => ({ ok: false, error: "Free Text https://x:org_1" }));
       return Effect.gen(function* () {
-        yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
+        yield* drainOrganisationBilling(configFor(billing.binding), { now: fromEpochSeconds(NOW) });
         const failed = logs.lines.filter(
           (line) => (line.message as unknown[])[0] === "org.billing forget failed",
         );
@@ -247,7 +254,7 @@ describe("drainOrganisationBilling", () => {
     const binding: OrganisationBillingBinding = { forget: () => new Promise(() => {}) };
     const config = { ...configFor(binding), timeoutMs: 20 };
     return Effect.gen(function* () {
-      const result = yield* drainOrganisationBilling(config, { nowSec: NOW });
+      const result = yield* drainOrganisationBilling(config, { now: fromEpochSeconds(NOW) });
       expect(result).toEqual({ called: 1, cleared: 0, kept: 1 });
       expect(queued(sqlite)).toEqual([{ id: "org_gone", failedAt: NOW }]);
     }).pipe(Effect.provide(layer));
@@ -259,7 +266,7 @@ describe("drainOrganisationBilling", () => {
     const billing = worker([], () => ({ ok: false, error: "invalid_ref" }));
     return Effect.gen(function* () {
       const counted = countForgets();
-      yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
+      yield* drainOrganisationBilling(configFor(billing.binding), { now: fromEpochSeconds(NOW) });
       expect(queued(sqlite)).toEqual([{ id: "org_gone", failedAt: NOW }]);
       expect(counted.mock.calls).toEqual([["refused", 1]]);
       const errors = logs.lines.filter((line) => line.level === "ERROR");
@@ -278,7 +285,7 @@ describe("drainOrganisationBilling", () => {
     queue(sqlite, "org_live");
     const billing = worker([ref("org_live")]);
     return Effect.gen(function* () {
-      yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
+      yield* drainOrganisationBilling(configFor(billing.binding), { now: fromEpochSeconds(NOW) });
       expect(billing.calls).toEqual([ref("org_gone")]);
       expect(queued(sqlite)).toEqual([{ id: "org_live", failedAt: null }]);
       expect([...billing.held]).toEqual([ref("org_live")]);
@@ -291,7 +298,7 @@ describe("drainOrganisationBilling", () => {
     const billing = worker([]);
     return Effect.gen(function* () {
       yield* drainOrganisationBilling(configFor(billing.binding), {
-        nowSec: NOW,
+        now: fromEpochSeconds(NOW),
         only: "org_other",
       });
       expect(billing.calls).toEqual([ref("org_other")]);
@@ -309,8 +316,11 @@ describe("drainOrganisationBilling", () => {
       return Effect.gen(function* () {
         const [route, cron] = yield* Effect.all(
           [
-            drainOrganisationBilling(configFor(down.binding), { nowSec: NOW, only: "org_gone" }),
-            drainOrganisationBilling(configFor(up.binding), { nowSec: NOW }),
+            drainOrganisationBilling(configFor(down.binding), {
+              now: fromEpochSeconds(NOW),
+              only: "org_gone",
+            }),
+            drainOrganisationBilling(configFor(up.binding), { now: fromEpochSeconds(NOW) }),
           ],
           { concurrency: "unbounded" },
         );
@@ -344,7 +354,7 @@ describe("drainOrganisationBilling", () => {
           calls.push(sent);
           if (calls.length > 1) return { ok: true, forgotten: true };
           seedOrganisation(sqlite, "org_back", "alice");
-          await queueBillingForgets(db, eq(organisations.id, "org_back"), NOW);
+          await queueBillingForgets(db, eq(organisations.id, "org_back"), fromEpochSeconds(NOW));
           sqlite.run("DELETE FROM organisation_members WHERE organisation_id = 'org_back'");
           sqlite.run("DELETE FROM organisations WHERE id = 'org_back'");
           return firstAnswer;
@@ -358,12 +368,14 @@ describe("drainOrganisationBilling", () => {
           .all();
 
       await Effect.runPromise(
-        drainOrganisationBilling(configFor(binding), { nowSec: NOW }).pipe(Effect.provide(layer)),
+        drainOrganisationBilling(configFor(binding), { now: fromEpochSeconds(NOW) }).pipe(
+          Effect.provide(layer),
+        ),
       );
       expect(queuedAt()).toEqual([{ queuedAt: NOW, failedAt: null }]);
 
       await Effect.runPromise(
-        drainOrganisationBilling(configFor(binding), { nowSec: NOW + 60 }).pipe(
+        drainOrganisationBilling(configFor(binding), { now: fromEpochSeconds(NOW + 60) }).pipe(
           Effect.provide(layer),
         ),
       );
@@ -394,7 +406,7 @@ describe("drainOrganisationBilling", () => {
         const config = organisationBillingConfig(env, bound ? billing.binding : null);
         return Effect.gen(function* () {
           const counted = countForgets();
-          const result = yield* drainOrganisationBilling(config, { nowSec: NOW });
+          const result = yield* drainOrganisationBilling(config, { now: fromEpochSeconds(NOW) });
           expect(result).toEqual({ called: 0, cleared: 0, kept: 2 });
           expect(billing.calls).toEqual([]);
           expect(queued(sqlite)).toEqual([
@@ -411,7 +423,9 @@ describe("drainOrganisationBilling", () => {
     it.effect("calls nothing with the empty config", () => {
       const { layer, sqlite } = seeded();
       return Effect.gen(function* () {
-        expect(yield* drainOrganisationBilling(NO_ORGANISATION_BILLING, { nowSec: NOW })).toEqual({
+        expect(
+          yield* drainOrganisationBilling(NO_ORGANISATION_BILLING, { now: fromEpochSeconds(NOW) }),
+        ).toEqual({
           called: 0,
           cleared: 0,
           kept: 1,
@@ -432,7 +446,9 @@ describe("drainOrganisationBilling", () => {
       fresh.forEach((id, i) => queue(sqlite, id, NOW - 500 + i));
       const billing = worker([]);
       return Effect.gen(function* () {
-        const first = yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
+        const first = yield* drainOrganisationBilling(configFor(billing.binding), {
+          now: fromEpochSeconds(NOW),
+        });
         expect(first.called).toBe(FORGETS_PER_PASS);
         expect(billing.calls.toSorted()).toEqual(
           [...fresh.slice(0, FORGETS_PER_PASS - FAILED_SLOTS), "org_failed_a", "org_failed_b"]
@@ -450,7 +466,7 @@ describe("drainOrganisationBilling", () => {
     fresh.forEach((id, i) => queue(sqlite, id, NOW - 500 + i));
     const billing = worker([]);
     return Effect.gen(function* () {
-      yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
+      yield* drainOrganisationBilling(configFor(billing.binding), { now: fromEpochSeconds(NOW) });
       expect(billing.calls.toSorted()).toEqual(
         fresh.slice(0, FORGETS_PER_PASS).map(ref).toSorted(),
       );
@@ -489,7 +505,7 @@ describe("drainOrganisationBilling", () => {
         return Effect.gen(function* () {
           const result = yield* drainOrganisationBillingQueue(configFor(billing.binding), {
             maxPasses,
-            nowSec: NOW,
+            now: fromEpochSeconds(NOW),
           });
           expect(result.passes).toBe(passes);
           expect(result.called).toBe(called);
@@ -535,7 +551,7 @@ describe("drainOrganisationBilling", () => {
           : undefined,
     );
     return Effect.gen(function* () {
-      yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
+      yield* drainOrganisationBilling(configFor(billing.binding), { now: fromEpochSeconds(NOW) });
       expect(billing.calls).toHaveLength(3);
       expect(logs.lines.length).toBeGreaterThan(0);
       expect(spans.map((span) => span.name)).toContain("org.billing.forget");
@@ -568,7 +584,7 @@ describe("a hard delete, then the drain", () => {
         "INSERT INTO organisation_members (id, organisation_id, profile_id, role, created_at) VALUES ('orgm_bob', 'org_passed', 'usr_bob', 'admin', 10)",
       );
       seedOrganisation(sqlite, "org_eve", "eve");
-      const now = Math.floor(Date.now() / 1_000);
+      const now = toEpochSeconds(clockNow());
       sqlite.run(
         "INSERT INTO deletion_jobs (account_id, soft_deleted_at, hard_delete_at, pulse_done_at, zap_done_at, cire_done_at) VALUES ('acc_alice', ?, ?, ?, ?, ?)",
         [now - 8 * 86_400, now - 86_400, now - 86_400, now - 86_400, now - 86_400],

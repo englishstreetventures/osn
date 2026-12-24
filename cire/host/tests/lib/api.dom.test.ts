@@ -1,5 +1,6 @@
 import { AuthExpiredError } from "@shared/rp-auth";
-import { afterEach, describe, expect, it } from "vitest";
+import { resetToasts, toast, toasts } from "@shared/toast";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   allAuthFirst,
@@ -9,6 +10,8 @@ import {
   signOutToLogin,
   weddingPath,
 } from "../../src/lib/api";
+import { keepAnswers, keepCode, keptAnswers, keptCode } from "../../src/lib/removal-storage";
+import { __resetUndoDelete, deleteWithUndo } from "../../src/lib/undo-delete";
 
 describe("isAuthExpired", () => {
   it("accepts the real error", () => {
@@ -163,12 +166,19 @@ describe("signOutToLogin", () => {
   const original = window.location.href;
   afterEach(() => {
     window.location.href = original;
+    vi.useRealTimers();
+    resetToasts();
+    __resetUndoDelete();
   });
 
-  it("goes to the login page with nothing to resume, after the sign-out", async () => {
+  it("goes to the login page with nothing to resume and forgets any kept removal confirmation", async () => {
     window.location.href = `${ORIGIN}/#/w/w1/guests`;
+    keepCode("code_secret");
+    keepAnswers({ answered: ["a1"], deleteEverything: false });
     await signOutToLogin(() => Promise.resolve());
     expect(window.location.href).toBe(`${ORIGIN}/login/`);
+    expect(keptCode()).toBeNull();
+    expect(keptAnswers()).toBeNull();
   });
 
   it("keeps the expired-session redirect the sign-out sets off from carrying the page", async () => {
@@ -186,6 +196,103 @@ describe("signOutToLogin", () => {
     await expect(signOutToLogin(() => Promise.reject(new Error("offline")))).rejects.toThrow(
       "offline",
     );
+    expect(window.location.href).toBe(`${ORIGIN}/login/`);
+  });
+
+  const deleteRow = (commit: () => Promise<void>, key = "row:1") =>
+    deleteWithUndo({
+      key,
+      message: "Deleted “Bower”",
+      undoName: "Undo deleting “Bower”",
+      restored: "Restored “Bower”",
+      hide: () => {},
+      restore: () => {},
+      commit,
+    });
+
+  it("ends the session once a delete still waiting on its undo toast has an answer", async () => {
+    const order: string[] = [];
+    deleteRow(async () => {
+      order.push("delete sent");
+      await new Promise((done) => setTimeout(done, 10));
+      order.push("delete answered");
+    });
+    await signOutToLogin(async () => {
+      order.push("signed out");
+    });
+    expect(order).toEqual(["delete sent", "delete answered", "signed out"]);
+  });
+
+  it("waits for a delete whose toast has just gone", async () => {
+    const order: string[] = [];
+    let answer = () => {};
+    deleteRow(async () => {
+      order.push("delete sent");
+      await new Promise<void>((done) => (answer = done));
+      order.push("delete answered");
+    });
+    toast.remove(toasts()[0]!.id);
+    await vi.waitFor(() => expect(order).toEqual(["delete sent"]));
+    const left = signOutToLogin(async () => {
+      order.push("signed out");
+    });
+    setTimeout(answer, 10);
+    await left;
+    expect(order).toEqual(["delete sent", "delete answered", "signed out"]);
+  });
+
+  it("sends a delete pressed while it waits at once, and waits for that one too", async () => {
+    const order: string[] = [];
+    const answers: (() => void)[] = [];
+    const slow = (name: string) => async () => {
+      order.push(`${name} sent`);
+      await new Promise<void>((done) => answers.push(done));
+      order.push(`${name} answered`);
+    };
+    deleteRow(slow("first"));
+    const left = signOutToLogin(async () => {
+      order.push("signed out");
+    });
+    deleteRow(slow("second"), "row:2");
+    expect(order).toEqual(["first sent", "second sent"]);
+    answers[0]!();
+    await new Promise((done) => setTimeout(done, 10));
+    answers[1]!();
+    await left;
+    expect(order).toEqual([
+      "first sent",
+      "second sent",
+      "first answered",
+      "second answered",
+      "signed out",
+    ]);
+  });
+
+  it("signs out as the page closes, once, when it closes during the wait", async () => {
+    let answer = () => {};
+    deleteRow(() => new Promise<void>((done) => (answer = done)));
+    const logout = vi.fn(() => Promise.resolve());
+    const left = signOutToLogin(logout);
+    expect(logout).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(logout).toHaveBeenCalledTimes(1);
+    answer();
+    await left;
+    expect(logout).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["is refused", () => Promise.reject(new Error("delete 500"))],
+    ["never gets an answer", () => new Promise<void>(() => {})],
+  ])("still signs out when a pending delete %s", async (_, commit) => {
+    vi.useFakeTimers();
+    window.location.href = `${ORIGIN}/#/w/w1/vendors`;
+    deleteRow(commit);
+    const logout = vi.fn(() => Promise.resolve());
+    const left = signOutToLogin(logout);
+    await vi.advanceTimersByTimeAsync(3000);
+    await left;
+    expect(logout).toHaveBeenCalledTimes(1);
     expect(window.location.href).toBe(`${ORIGIN}/login/`);
   });
 });

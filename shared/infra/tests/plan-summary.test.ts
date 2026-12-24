@@ -35,7 +35,7 @@ const NO_RESOURCES = logged(`${bold("Plan:")} ${dim("no resources")}`);
 const SCRIPT = fileURLToPath(new URL("../scripts/plan-summary.ts", import.meta.url));
 
 interface Run {
-  readonly exitCode: number;
+  readonly exitCode: number | null;
   readonly stdout: string;
   readonly summary: string;
 }

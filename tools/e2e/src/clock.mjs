@@ -18,4 +18,16 @@ if (Number.isFinite(t0) && Number.isFinite(r0)) {
       return prop === "now" ? now : target[prop];
     },
   });
+
+  const NativeTemporal = globalThis.Temporal;
+  if (NativeTemporal !== undefined) {
+    const { Instant, Now } = NativeTemporal;
+    const zoned = (timeZone) =>
+      Instant.fromEpochMilliseconds(now()).toZonedDateTimeISO(timeZone ?? Now.timeZoneId());
+    Now.instant = () => Instant.fromEpochMilliseconds(now());
+    Now.zonedDateTimeISO = zoned;
+    Now.plainDateTimeISO = (timeZone) => zoned(timeZone).toPlainDateTime();
+    Now.plainDateISO = (timeZone) => zoned(timeZone).toPlainDate();
+    Now.plainTimeISO = (timeZone) => zoned(timeZone).toPlainTime();
+  }
 }

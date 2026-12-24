@@ -46,13 +46,16 @@ export default function WeddingSwitcher(props: {
 
   return (
     <DropdownMenu placement="bottom-start" gutter={8}>
-      <DropdownMenuTrigger as={NameButton} aria-label="Switch wedding">
+      <DropdownMenuTrigger
+        render={(attrs) => <NameButton {...attrs} />}
+        aria-label="Switch wedding"
+      >
         <span class="font-display text-text text-ui-md leading-ui-none min-w-0 truncate py-0.5 font-light">
           {props.current.displayName}
         </span>
         <span
           aria-hidden="true"
-          class="text-text-faint group-hover:text-gold text-ui-xs transition-ui-colors shrink-0 duration-(--dur-fast) ease-(--ease-out)"
+          class="text-text-faint group-hover:text-gold-mark text-ui-xs transition-ui-colors shrink-0 duration-(--dur-fast) ease-(--ease-out)"
         >
           ▾
         </span>

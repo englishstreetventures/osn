@@ -38,15 +38,18 @@ const UNMOUNTED: Readonly<Record<string, readonly string[]>> = {
   production: [
     "GET /api/organiser/stripe/oauth/callback",
     "GET /api/organiser/weddings/:weddingId/registry/stripe/accounts",
-    "GET /api/organiser/weddings/:weddingId/upgrade/catalogue",
-    "GET /api/organiser/weddings/:weddingId/upgrade/purchases/:purchaseId",
     "POST /api/organiser/weddings/:weddingId/registry/stripe/oauth",
     "POST /api/organiser/weddings/:weddingId/registry/stripe/refresh",
     "POST /api/organiser/weddings/:weddingId/registry/stripe/reuse",
     "POST /api/organiser/weddings/:weddingId/registry/stripe/session",
-    "POST /api/organiser/weddings/:weddingId/upgrade/session",
   ],
 };
+
+const UPGRADE_ROUTES = [
+  "GET /api/organiser/weddings/:weddingId/upgrade/catalogue",
+  "GET /api/organiser/weddings/:weddingId/upgrade/purchases/:purchaseId",
+  "POST /api/organiser/weddings/:weddingId/upgrade/session",
+] as const;
 
 const notRefused = (organiser: readonly Outcome[]) =>
   organiser.filter((outcome) => outcome.status !== 401);
@@ -139,7 +142,7 @@ async function organiserWithoutSession(
 async function cookieWrites(mf: Miniflare, stage: Stage): Promise<Record<string, Sent>> {
   const write = (origin: string | undefined) =>
     dispatch(mf, "POST", "/api/organiser/weddings", {
-      cookie: "cire_org_session=k11-not-a-session",
+      cookie: "__Host-cire_org_session=k11-not-a-session",
       "cf-connecting-ip": nextIp(),
       ...(origin === undefined ? {} : { origin }),
     });
@@ -188,7 +191,7 @@ async function seatGate(mf: Miniflare, stage: Stage): Promise<Record<string, Sen
     .run();
   const ask = async (osnProfileId: string) =>
     dispatch(mf, "GET", "/api/organiser/weddings/wed_k11/changes/head", {
-      cookie: `cire_org_session=${await organiserSession(mf, osnProfileId)}`,
+      cookie: `__Host-cire_org_session=${await organiserSession(mf, osnProfileId)}`,
       origin: allowedOrigin(stage),
       "cf-connecting-ip": nextIp(),
     });
@@ -320,6 +323,12 @@ describe.each(["dev", "production"] as const)(
 
     test("K11: an unknown path answers cire's own 404 body", () => {
       expect(unknown).toEqual({ status: 404, body: { error: "Not found" } });
+    });
+
+    test("K11: the upgrade routes are built only where the billing Worker is bound, so production cannot sell", () => {
+      expect(UPGRADE_ROUTES.filter((route) => built.routes.includes(route))).toEqual(
+        stage === "production" ? [] : UPGRADE_ROUTES,
+      );
     });
   },
 );

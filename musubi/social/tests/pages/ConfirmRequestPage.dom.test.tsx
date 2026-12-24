@@ -123,9 +123,7 @@ describe("ConfirmRequestPage, a passkey still inside its hold", () => {
     expect(line.textContent).toBe(
       `Error: That passkey is less than 3 days old. Use an older one, or start again from Cire after ${when}.`,
     );
-    expect(line.querySelector("time")?.getAttribute("datetime")).toBe(
-      new Date(HOLD_ENDS_AT * 1_000).toISOString(),
-    );
+    expect(line.querySelector("time")?.getAttribute("datetime")).toBe("2030-03-17T17:46:40.000Z");
     expect(screen.getByRole("button", { name: "Confirm it's you" })).toBeTruthy();
     expect(mocks.returnTo).not.toHaveBeenCalled();
   });

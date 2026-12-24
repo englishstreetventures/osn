@@ -12,17 +12,19 @@
 # else, no paths included. A wrong "true" lets code through with its tests
 # never run; a wrong "false" costs a few minutes.
 #
-# Prose here is:
+# Prose and agent instructions here are:
 #   - anything under wiki/ or docs/. No build or test reads either (the script
 #     tests' wiki checks run on fixtures).
 #   - a changeset, .changeset/*.md, which only the release tooling and the
 #     `Require changeset` workflow read.
-#   - any other *.md, except where code reads markdown: AGENTS.md and
-#     CLAUDE.md, and anything under .claude/, .agents/, .github/, scripts/ or
-#     tools/ (the script tests read the skills and agent definitions; the
-#     tools hold the metrics readers and vendored trees), or under a src/ or
-#     tests/ directory, where a build or a test can import it. turbo.json
-#     already leaves **/*.md out of every test task's inputs.
+#   - AGENTS.md, CLAUDE.md, skills-lock.json, and anything under .claude/skills/,
+#     .claude/agents/ or .agents/. Only `script-tests` reads these (and
+#     `script-tests` runs on every change regardless of this classifier).
+#     .claude/metrics/ stays out because tools/metrics and tools/pr-metrics
+#     read it; .claude/settings.json stays out because hooks live there.
+#   - any other *.md, except under .github/, scripts/, tools/, src/ or tests/,
+#     where a build or test can import it. turbo.json already leaves **/*.md
+#     out of every test task's inputs.
 #
 # Tests in scripts/tests/docs-only.cli.test.ts.
 set -euo pipefail
@@ -46,8 +48,9 @@ is_prose() {
   case "$f" in
     wiki/* | docs/*) return 0 ;;
     .changeset/*.md) return 0 ;;
-    AGENTS.md | CLAUDE.md) return 1 ;;
-    .claude/* | .agents/* | .github/* | scripts/* | tools/*) return 1 ;;
+    AGENTS.md | CLAUDE.md | skills-lock.json) return 0 ;;
+    .claude/skills/* | .claude/agents/* | .agents/*) return 0 ;;
+    .claude/* | .github/* | scripts/* | tools/*) return 1 ;;
     src/* | */src/* | tests/* | */tests/*) return 1 ;;
     *.md) return 0 ;;
   esac

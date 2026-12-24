@@ -1,5 +1,6 @@
 import { createAutoSize } from "@cire/ui/lib/auto-size";
 import Loading from "@cire/ui/loading";
+import RequireAuth from "@cire/ui/require-auth";
 import { AuthProvider, useAuth } from "@shared/rp-auth/solid";
 import { Toaster } from "@shared/toast";
 import {
@@ -17,14 +18,15 @@ import {
 import { redirectToLogin, signOutToLogin } from "../lib/api";
 import { reloadOnRestore } from "../lib/bfcache";
 import { takeBillingTrip } from "../lib/billing-trip";
-import { listEnquiries } from "../lib/enquiries-store";
+import { listEnquiries, type VendorEnquiryListItem } from "../lib/enquiries-store";
 import { createEnquiryInbox } from "../lib/enquiry-inbox";
+import { createOrgAvailability } from "../lib/org-availability";
 import { createOrgBilling, isReturning, type Returning } from "../lib/org-billing";
 import { CIRE_API_URL } from "../lib/osn";
 import { initTheme } from "../lib/preferences";
 import { drainClaimedListing, listMyOrgs, type OrgSummary } from "../lib/vendor-store";
 import OrgPicker from "./OrgPicker";
-import OrgView, { loadBillingPanel, type OrgPane } from "./OrgView";
+import OrgView, { loadAvailabilityPanel, loadBillingPanel, type OrgPane } from "./OrgView";
 import TopBar from "./TopBar";
 import VendorEnquiryInbox from "./VendorEnquiryInbox";
 import type { VendorView } from "./ViewTabs";
@@ -32,28 +34,8 @@ import type { VendorView } from "./ViewTabs";
 const loadThread = () => import("./VendorEnquiryThread");
 const VendorEnquiryThread = lazy(loadThread);
 
-function RequireAuth(props: ParentProps) {
-  const { session } = useAuth();
-
-  createEffect(
-    () => session() === null,
-    (signedOut) => {
-      if (signedOut) redirectToLogin();
-    },
-  );
-
-  return (
-    <Show
-      when={session()}
-      fallback={
-        <div class="page-frame py-16">
-          <Loading label="Checking session…" />
-        </div>
-      }
-    >
-      {props.children}
-    </Show>
-  );
+function GateFrame(props: ParentProps) {
+  return <main class="page-frame py-16">{props.children}</main>;
 }
 
 interface OrgRoute {
@@ -63,17 +45,18 @@ interface OrgRoute {
 
 function hashOrgRoute(): OrgRoute | null {
   if (typeof window === "undefined") return null;
-  const m = window.location.hash.match(/^#\/orgs\/([^/]+)(\/billing)?$/);
+  const m = window.location.hash.match(/^#\/orgs\/([^/]+)(?:\/(availability|billing))?$/);
   if (!m) return null;
   try {
-    return { orgId: decodeURIComponent(m[1]!), pane: m[2] ? "billing" : "listing" };
+    const pane = m[2] === "availability" || m[2] === "billing" ? m[2] : "listing";
+    return { orgId: decodeURIComponent(m[1]!), pane };
   } catch {
     return null;
   }
 }
 
 const orgHash = (id: string, pane: OrgPane) =>
-  `#/orgs/${encodeURIComponent(id)}${pane === "billing" ? "/billing" : ""}`;
+  `#/orgs/${encodeURIComponent(id)}${pane === "listing" ? "" : `/${pane}`}`;
 
 function setOrgHash(id: string, pane: OrgPane = "listing") {
   if (typeof window === "undefined") return;
@@ -120,7 +103,7 @@ function Dashboard() {
 
   const [view, setView] = createSignal<VendorView>(initialView());
 
-  const [selectedEnquiryId, setSelectedEnquiryId] = createSignal<string | null>(null);
+  const [selectedEnquiry, setSelectedEnquiry] = createSignal<VendorEnquiryListItem | null>(null);
 
   createEffect(
     () => view() === "enquiries",
@@ -140,7 +123,7 @@ function Dashboard() {
 
   function goListings() {
     setView("listings");
-    setSelectedEnquiryId(null);
+    setSelectedEnquiry(null);
     clearOrgHash();
   }
 
@@ -212,17 +195,24 @@ function Dashboard() {
   }
 
   const openOrgId = createMemo(() => selectedOrg()?.id ?? null);
-  const billingOrgId = createMemo(() => openOrgId() ?? restoring());
+  const readOrgId = createMemo(() => openOrgId() ?? restoring());
   const orgBilling = createMemo(() => {
-    const id = billingOrgId();
+    const id = readOrgId();
     if (id === null) return null;
     const back = billingReturn?.orgId === id ? billingReturn.how : null;
     billingReturn = null;
     return createOrgBilling(authFetch, id, back);
   });
 
-  createEffect(billingOrgId, (id) => {
-    if (id !== null) void loadBillingPanel();
+  const orgAvailability = createMemo(() => {
+    const id = readOrgId();
+    return id === null ? null : createOrgAvailability(authFetch, id);
+  });
+
+  createEffect(readOrgId, (id) => {
+    if (id === null) return;
+    void loadAvailabilityPanel();
+    void loadBillingPanel();
   });
 
   if (start) void findOrg(start.orgId);
@@ -236,7 +226,7 @@ function Dashboard() {
     }
 
     setView("listings");
-    setSelectedEnquiryId(null);
+    setSelectedEnquiry(null);
 
     const route = hashOrgRoute();
     if (!route) {
@@ -265,7 +255,7 @@ function Dashboard() {
 
   const panelKey = () =>
     view() === "enquiries"
-      ? `enquiries:${selectedEnquiryId() ?? "inbox"}`
+      ? `enquiries:${selectedEnquiry()?.id ?? "inbox"}`
       : `listings:${selectedOrg()?.id ?? (restoring() === null ? "picker" : "restoring")}`;
 
   return (
@@ -301,6 +291,7 @@ function Dashboard() {
                           org={o()}
                           pane={pane()}
                           billing={orgBilling()!}
+                          availability={orgAvailability()!}
                           onPane={goPane}
                           onBack={clearSelection}
                         />
@@ -310,15 +301,18 @@ function Dashboard() {
 
                   <Show when={view() === "enquiries"}>
                     <Show
-                      when={selectedEnquiryId()}
-                      fallback={<VendorEnquiryInbox inbox={inbox} onOpen={setSelectedEnquiryId} />}
+                      when={selectedEnquiry()}
+                      fallback={<VendorEnquiryInbox inbox={inbox} onOpen={setSelectedEnquiry} />}
                     >
-                      {(id) => (
+                      {(enquiry) => (
                         <LoadingBoundary>
                           <VendorEnquiryThread
-                            enquiryId={id()}
+                            enquiryId={enquiry().id}
+                            currency={enquiry().currency}
+                            canReply={enquiry().canReply}
+                            details={enquiry().details}
                             ownProfileId={activeProfileId() ?? ""}
-                            onBack={() => setSelectedEnquiryId(null)}
+                            onBack={() => setSelectedEnquiry(null)}
                           />
                         </LoadingBoundary>
                       )}
@@ -354,7 +348,7 @@ export default function VendorApp() {
 
   return (
     <AuthProvider config={{ apiBase: CIRE_API_URL }}>
-      <RequireAuth>
+      <RequireAuth frame={GateFrame} onSignedOut={redirectToLogin}>
         <Dashboard />
       </RequireAuth>
       <Toaster position="bottom-right" topLayer />

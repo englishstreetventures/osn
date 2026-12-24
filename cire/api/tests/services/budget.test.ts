@@ -11,6 +11,7 @@ import {
   rsvps,
   weddings,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Cause, Effect, Exit, Option } from "effect";
 
@@ -26,6 +27,7 @@ import {
   PaymentNotInItem,
 } from "../../src/services/budget";
 import { recordStatements } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -79,6 +81,8 @@ describe("budgetService", () => {
     if (!Exit.isSuccess(created)) throw new Error("create failed");
     const id = created.value.id;
 
+    const old = instantOf(new Date(1_000_000));
+    db.update(budgetItems).set({ updatedAt: old }).where(eq(budgetItems.id, id)).run();
     const ok = await run(
       db,
       budgetService.updateItem({
@@ -89,6 +93,12 @@ describe("budgetService", () => {
     );
     if (!Exit.isSuccess(ok)) throw new Error("update failed");
     expect(ok.value.actualMinor).toBe(1250000);
+    expect(
+      Temporal.Instant.compare(
+        db.select().from(budgetItems).where(eq(budgetItems.id, id)).get()!.updatedAt,
+        old,
+      ),
+    ).toBe(1);
 
     const foreign = await run(
       db,
@@ -155,7 +165,10 @@ describe("budgetService", () => {
     );
     if (!Exit.isSuccess(pay)) throw new Error("add payment failed");
     const FIRST_PAID = new Date(1_000_000);
-    db.update(payments).set({ paidAt: FIRST_PAID }).where(eq(payments.id, pay.value.id)).run();
+    db.update(payments)
+      .set({ paidAt: instantOf(FIRST_PAID) })
+      .where(eq(payments.id, pay.value.id))
+      .run();
 
     const again = await run(
       db,
@@ -437,7 +450,13 @@ describe("budgetService — per-head lines", () => {
     const reply = (guestId: string, eventId: string, status: "attending" | "declined" | "maybe") =>
       db
         .insert(rsvps)
-        .values({ id: `rsvp_${guestId}_${eventId}`, guestId, eventId, status, createdAt: now })
+        .values({
+          id: `rsvp_${guestId}_${eventId}`,
+          guestId,
+          eventId,
+          status,
+          createdAt: instantOf(now),
+        })
         .run();
     guest("a1", "fam_a");
     guest("a2", "fam_a");

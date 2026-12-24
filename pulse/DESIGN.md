@@ -452,7 +452,7 @@ These rules govern `pulse/web`. The landing site's motion is in
   header. The share sheet, More filters and the guest list draw it with no
   class of their own; the guest list lays its panel out as a column whose
   list scrolls, so the panel fits and nothing is drawn under its title
-  (`wiki/shared/component-library.md` §Kobalte components, §`ModalHeader`,
+  (`wiki/shared/component-library.md` §Overlay components, §`ModalHeader`,
   `ModalTitle`, `ModalClose`, `ModalFooter`). `Dialog`'s title row paints
   `--ui-surface` opaque; `ModalHeader` paints its panel's own background, and
   both fades take their row's fill. A translucent sheet (the owner's "Pulse

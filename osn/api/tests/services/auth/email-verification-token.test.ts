@@ -1,6 +1,9 @@
-import { generateKeyPair } from "jose";
+import { createHash } from "node:crypto";
+
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { duration, now, toEpochSeconds } from "../../../src/lib/clock";
 import {
   createIssuerNetwork,
   ISSUER_RESPONSE_MAX_BYTES,
@@ -32,7 +35,7 @@ beforeEach(async () => {
 });
 
 const freshNonce = () => {
-  const nonceSecret = serverMac.mintEmailVerificationNonce(Date.now() + 10 * 60_000);
+  const nonceSecret = serverMac.mintEmailVerificationNonce(now().add(duration({ minutes: 10 })));
   return { nonceSecret, nonce: nonceOf(nonceSecret) };
 };
 
@@ -50,7 +53,7 @@ async function check(
     audience: AUDIENCE,
     network: createIssuerNetwork(fetch),
     serverMac,
-    now: Date.now(),
+    now: now(),
     signal: AbortSignal.timeout(5_000),
     ...args,
   });
@@ -72,13 +75,27 @@ describe("refusals", () => {
   });
 
   it("refuses an EVT past its exp", async () => {
-    const now = Math.floor(Date.now() / 1000);
-    expect((await check({ exp: now - 5 * MINUTE })).outcome).toBe("expired");
+    const seconds = toEpochSeconds(now());
+    expect((await check({ exp: seconds - 5 * MINUTE })).outcome).toBe("expired");
   });
 
   it("refuses a key binding issued more than ten minutes ago", async () => {
-    const now = Math.floor(Date.now() / 1000);
-    expect((await check({ kbIat: now - 11 * MINUTE })).outcome).toBe("expired");
+    const seconds = toEpochSeconds(now());
+    expect((await check({ kbIat: seconds - 11 * MINUTE })).outcome).toBe("expired");
+  });
+
+  it.each([
+    ["a fractional iat", 1.0001],
+    ["an iat past the range of a moment", 1e13],
+  ])("refuses an EVT with %s as expired, without throwing", async (_what, iat) => {
+    expect((await check({ evtIat: iat })).outcome).toBe("expired");
+  });
+
+  it.each([
+    ["a fractional exp", 1.0001],
+    ["an exp past the range of a moment", -1e13],
+  ])("refuses an EVT with %s as expired, without throwing", async (_what, exp) => {
+    expect((await check({ exp })).outcome).toBe("expired");
   });
 
   it("refuses an EVT signed by a key the issuer does not publish", async () => {
@@ -121,7 +138,7 @@ describe("refusals", () => {
         emailVerificationToken: token,
         nonceSecret,
         email,
-        now: Date.now(),
+        now: now(),
         signal: AbortSignal.timeout(5_000),
       });
 
@@ -189,10 +206,10 @@ describe("refusals", () => {
           { headers: { "content-type": "application/json" } },
         ),
     );
-    const started = Date.now();
+    const started = now();
     const result = await check({}, { signal: caller.signal });
     expect(result.outcome).toBe("unavailable");
-    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(started.until(now()).total("milliseconds")).toBeLessThan(2_000);
   });
 
   it("gives up on a network that never answers and ignores the abort, when the request is aborted", async () => {
@@ -202,10 +219,10 @@ describe("refusals", () => {
       queueMicrotask(() => caller.abort());
       return new Promise<Response>(() => undefined);
     };
-    const started = Date.now();
+    const started = now();
     const result = await check({}, { signal: caller.signal }, silent);
     expect(result.outcome).toBe("unavailable");
-    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(started.until(now()).total("milliseconds")).toBeLessThan(2_000);
   });
 
   it("refuses a non-https key URL, and never fetches it", async () => {
@@ -248,7 +265,7 @@ describe("refusals", () => {
     ["an EVT of another type", { evtHeader: { typ: "JWT" } }, "malformed"],
     [
       "a key binding issued in the future",
-      { kbIat: Math.floor(Date.now() / 1000) + 5 * MINUTE },
+      { kbIat: toEpochSeconds(now()) + 5 * MINUTE },
       "expired",
     ],
   ])("refuses %s", async (_name, mint, outcome) => {
@@ -265,7 +282,7 @@ describe("refusals", () => {
       audience: AUDIENCE,
       network: createIssuerNetwork(issuer.fetch),
       serverMac,
-      now: Date.now(),
+      now: now(),
       signal: AbortSignal.timeout(5_000),
     });
     expect(result.outcome).toBe("malformed");
@@ -277,5 +294,56 @@ describe("refusals", () => {
       '"iss=issuer-b.example"',
     ]);
     expect((await check()).outcome).toBe("issuer");
+  });
+
+  it("handles ML-DSA-65 tokens above 10 KiB: refused by default with zero fetch, verified when allowlisted", async () => {
+    const pqIssuer = await generateKeyPair("ML-DSA-65", { extractable: true });
+    const pqHolder = await generateKeyPair("ML-DSA-65", { extractable: true });
+    const pqIssuerJwk = { ...(await exportJWK(pqIssuer.publicKey)), kid: "pq-k1" };
+    const pqHolderJwk = await exportJWK(pqHolder.publicKey);
+    issuer.routes.set(`https://${issuer.host}/jwks`, () => Response.json({ keys: [pqIssuerJwk] }));
+
+    const { nonce, nonceSecret } = freshNonce();
+    const issuedAt = toEpochSeconds(now());
+    const evtJwt = await new SignJWT({
+      iss: `https://${issuer.host}`,
+      iat: issuedAt,
+      cnf: { jwk: pqHolderJwk },
+      email,
+      email_verified: true,
+    })
+      .setProtectedHeader({ alg: "ML-DSA-65", kid: "pq-k1", typ: "evt+jwt" })
+      .sign(pqIssuer.privateKey);
+    const sdHash = createHash("sha256").update(`${evtJwt}~`).digest("base64url");
+    const kbJwt = await new SignJWT({
+      aud: AUDIENCE,
+      nonce,
+      iat: issuedAt,
+      sd_hash: sdHash,
+    })
+      .setProtectedHeader({ alg: "ML-DSA-65", typ: "kb+jwt" })
+      .sign(pqHolder.privateKey);
+    const token = `${evtJwt}~${kbJwt}`;
+    expect(token.length).toBeGreaterThan(10_000);
+
+    const baseArgs = {
+      emailVerificationToken: token,
+      nonceSecret,
+      email,
+      audience: AUDIENCE,
+      network: createIssuerNetwork(issuer.fetch),
+      serverMac,
+      now: now(),
+      signal: AbortSignal.timeout(5_000),
+    };
+
+    expect((await checkEmailVerificationToken(baseArgs)).outcome).toBe("malformed");
+    expect(issuerRequests()).toHaveLength(0);
+
+    const verified = await checkEmailVerificationToken({
+      ...baseArgs,
+      allowedAlgorithms: ["Ed25519", "EdDSA", "ES256", "ML-DSA-65"],
+    });
+    expect(verified.outcome).toBe("verified");
   });
 });

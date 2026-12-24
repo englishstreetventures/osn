@@ -6,6 +6,7 @@ import { Data, Effect } from "effect";
 
 import { commitBatch, commitBatchResults, DbService, dbQuery } from "../db";
 import { metricVendorClaimReview } from "../metrics";
+import { eventAvailability, type EventAvailabilityDto } from "./couple-availability";
 import { VendorNotInWedding } from "./vendors";
 
 /** No directory listing for this org / id. 404-class. */
@@ -47,11 +48,13 @@ export interface DirectoryVendorRow {
   listed: string;
 }
 
-/** A live listing as the enquiry composer's read uses it. */
-export interface LiveListingReach {
+/** A listing as the enquiry composer's read uses it, live or not. */
+export interface ListingReach {
   id: string;
   ownerOrgId: string | null;
+  claimedByProfileId: string | null;
   email: string | null;
+  listed: string;
 }
 
 export interface ListingDto {
@@ -118,6 +121,8 @@ export interface BrowseListingDto {
   email: string | null;
   phone: string | null;
   inWedding: boolean;
+  /** The couple's coming events on days this vendor has marked; none when it has marked none of them. */
+  availability: EventAvailabilityDto[];
 }
 
 interface BrowseFilter {
@@ -241,7 +246,8 @@ function toDto(row: DvRow, categories: string[]): ListingDto {
   };
 }
 
-const ownedOrPending = (orgId: string) =>
+/** The listing an organisation owns, or whose claim it has redeemed and an operator has yet to confirm. */
+export const ownedOrPending = (orgId: string) =>
   or(eq(directoryVendors.ownerOrgId, orgId), eq(directoryVendors.reviewOrgId, orgId));
 
 function bindRefused(
@@ -750,20 +756,33 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
         }[];
 
         const ids = pageRows.map((r) => r.id);
-        const catRows =
+        const [catRows, availabilityById] =
           ids.length === 0
-            ? []
-            : ((yield* dbQuery(() =>
-                db
-                  .select({
-                    dv: directoryVendorCategories.directoryVendorId,
-                    category: directoryVendorCategories.category,
-                  })
-                  .from(directoryVendorCategories)
-                  // oxlint-disable-next-line house/no-unbounded-in-array -- at most 50 ids: one page, its limit clamped to 50 in routes/vendor-directory.ts
-                  .where(inArray(directoryVendorCategories.directoryVendorId, ids))
-                  .all(),
-              )) as { dv: string; category: string }[]);
+            ? [[], new Map<string, EventAvailabilityDto[]>()]
+            : yield* Effect.all(
+                [
+                  dbQuery(() =>
+                    db
+                      .select({
+                        dv: directoryVendorCategories.directoryVendorId,
+                        category: directoryVendorCategories.category,
+                      })
+                      .from(directoryVendorCategories)
+                      // oxlint-disable-next-line house/no-unbounded-in-array -- at most 50 ids: one page, its limit clamped to 50 in routes/vendor-directory.ts
+                      .where(inArray(directoryVendorCategories.directoryVendorId, ids))
+                      .all(),
+                  ),
+                  eventAvailability(weddingId, ids).pipe(
+                    Effect.catchDefect(() =>
+                      Effect.logWarning("cire.directory.browse availability failed").pipe(
+                        Effect.annotateLogs({ weddingId }),
+                        Effect.as(new Map<string, EventAvailabilityDto[]>()),
+                      ),
+                    ),
+                  ),
+                ],
+                { concurrency: 2 },
+              );
         const catsById = new Map<string, string[]>();
         for (const r of catRows) {
           const arr = catsById.get(r.dv) ?? [];
@@ -785,6 +804,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           email: r.email,
           phone: r.phone,
           inWedding: Boolean(r.inWedding),
+          availability: availabilityById.get(r.id) ?? [],
         }));
 
         return { listings, total };
@@ -832,7 +852,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
       }).pipe(Effect.withSpan("cire.directory.getLiveListingById"));
     },
 
-    getLiveListingReach(id: string): Effect.Effect<LiveListingReach | null, never, DbService> {
+    getListingReach(id: string): Effect.Effect<ListingReach | null, never, DbService> {
       return Effect.gen(function* () {
         const db = yield* DbService;
         const [row] = yield* dbQuery(() =>
@@ -840,14 +860,16 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
             .select({
               id: directoryVendors.id,
               ownerOrgId: directoryVendors.ownerOrgId,
+              claimedByProfileId: directoryVendors.claimedByProfileId,
               email: directoryVendors.email,
+              listed: directoryVendors.listed,
             })
             .from(directoryVendors)
-            .where(and(eq(directoryVendors.id, id), eq(directoryVendors.listed, "live")))
+            .where(eq(directoryVendors.id, id))
             .all(),
         );
         return row ?? null;
-      }).pipe(Effect.withSpan("cire.directory.getLiveListingReach"));
+      }).pipe(Effect.withSpan("cire.directory.getListingReach"));
     },
   };
 }

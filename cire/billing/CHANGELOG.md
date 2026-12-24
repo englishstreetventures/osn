@@ -1,5 +1,83 @@
 # @cire/billing
 
+## 0.2.9
+
+### Patch Changes
+
+- @shared/billing@0.7.4
+  - @shared/billing-worker@0.5.4
+
+## 0.2.8
+
+### Patch Changes
+
+- @shared/billing@0.7.3
+  - @shared/billing-worker@0.5.3
+
+## 0.2.7
+
+### Patch Changes
+
+- @shared/billing@0.7.2
+  - @shared/billing-worker@0.5.2
+
+## 0.2.6
+
+### Patch Changes
+
+- @shared/billing@0.7.1
+  - @shared/billing-worker@0.5.1
+
+## 0.2.5
+
+### Patch Changes
+
+- Updated dependencies [3c215cb]
+  - @shared/billing@0.7.0
+  - @shared/billing-worker@0.5.0
+
+## 0.2.4
+
+### Patch Changes
+
+- @shared/billing@0.6.4
+  - @shared/billing-worker@0.4.4
+
+## 0.2.3
+
+### Patch Changes
+
+- @shared/billing@0.6.3
+  - @shared/billing-worker@0.4.3
+
+## 0.2.2
+
+### Patch Changes
+
+- @shared/billing@0.6.2
+  - @shared/billing-worker@0.4.2
+
+## 0.2.1
+
+### Patch Changes
+
+- 48ff5a6: Bump patch and minor dependency versions that have passed the release-age wait: Tailwind 4.3.5, Vite 8.4.2, oxlint 1.96, turbo 2.11.14, OpenTelemetry api 1.10 and semantic conventions 1.45, better-sqlite3 13.2, lucide 1.86, fflate 0.8.4, Cloudflare Workers types, fonts and type packages.
+- Updated dependencies [48ff5a6]
+  - @shared/billing@0.6.1
+  - @shared/billing-worker@0.4.1
+
+## 0.2.0
+
+### Minor Changes
+
+- 99ff893: Cire settles a wedding upgrade the billing Worker holds the payment for. On dev, cire-api consumes the Worker's purchase changes and grants the tier, or claims the refund, and tells the Worker what it recorded. Each purchase and refund record says who holds its payment. A daily count logs the refunded upgrades whose wedding still holds the tier, so a person can lower it. The billing package and Worker answer the Checkout session's id when a purchase starts, and list the products on sale with their prices; one whose price names no amount is listed as not available. Nothing starts a purchase through the Worker yet.
+
+### Patch Changes
+
+- Updated dependencies [99ff893]
+  - @shared/billing@0.6.0
+  - @shared/billing-worker@0.4.0
+
 ## 0.1.0
 
 ### Minor Changes

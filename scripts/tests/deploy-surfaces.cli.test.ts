@@ -80,6 +80,7 @@ const DEV_KEYS = [
   "stack_cire",
   "stack_zap",
   "stack_pulse",
+  "any_stack",
 ];
 
 test("a push deploys the dev surfaces its diff touches, then writes one line per stack", async () => {
@@ -107,6 +108,38 @@ test("a push deploys the dev surfaces its diff touches, then writes one line per
     expect(written.stack_zap).toBe("true");
     expect(written.stack_musubi).toBe("false");
     expect(written.stack_pulse).toBe("false");
+    expect(written.any_stack).toBe("true");
+  });
+});
+
+test("a version-bump-only push sets every stack and any_stack to false", async () => {
+  await withRepo(async (repo, output) => {
+    const before = await commit(repo, {
+      "bun.lock": JSON.stringify(
+        { workspaces: { "cire/api": { name: "@cire/api", version: "0.1.0" } } },
+        null,
+        2,
+      ),
+      "cire/api/package.json": JSON.stringify({ name: "@cire/api", version: "0.1.0" }, null, 2),
+      "cire/api/CHANGELOG.md": "# @cire/api\n",
+      ".changeset/note.md": '---\n"@cire/api": patch\n---\n\nfix\n',
+    });
+    await rm(join(repo, ".changeset/note.md"));
+    await commit(repo, {
+      "cire/api/package.json": JSON.stringify({ name: "@cire/api", version: "0.1.1" }, null, 2),
+      "cire/api/CHANGELOG.md": "# @cire/api\n\n## 0.1.1\n",
+    });
+
+    const { exitCode } = await run(
+      ["bun", "run", SCRIPT, "--event", "push", "--base", before],
+      repo,
+      { GITHUB_OUTPUT: output },
+    );
+
+    expect(exitCode).toBe(0);
+    const written = parseOutput(await readFile(output, "utf8"));
+    expect(Object.keys(written)).toEqual(DEV_KEYS);
+    expect(Object.values(written)).toEqual(DEV_KEYS.map(() => "false"));
   });
 });
 

@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-24
 ---
 # Cire invite builder
 
@@ -293,7 +293,7 @@ builder's, and the guest page keys nothing on it.
 **Each pack draws its own section around one shared list.** `FaqList` is the
 disclosure list; `classic` centres its header on the events column, `gala` puts
 it on its leading-edge column and closes it with the same hairline rule as its
-events header. Each pack's section (`designs/<pack>/FaqSection.tsx`) is loaded
+events header. Each pack's section (`frames/<pack>/FaqSection.tsx`) is loaded
 with `lazy()`, like the event cards, and is not warmed at idle: an invite with
 no FAQ never downloads it, and one with a FAQ asks for it only once the claim
 says there is something to show. The entry guard and the state check stay in
@@ -352,8 +352,10 @@ content showed. This is the opposite of the "fail closed" default in
 closed would hide every hero on the invite for the deploy window.
 
 **What the switch does not hide.** Switching the hero off hides the hero
-*section*. The couple title still names the page (the tab title and the site
-footer read `hero.title`), and the hero photo still heads the gift-list page.
+*section*. The couple title still names the page (the tab title, the link-preview
+card's title and the site footer read `hero.title`), and the hero photo still
+heads the gift-list page. A shared link's preview card shows the seal card in
+place of a switched-off hero photo.
 The builder's switched-off line for the hero says so.
 
 **Payloads carry no more than a guest will see.** A switched-off section's own
@@ -1054,7 +1056,7 @@ there is no build-time `PUBLIC_WEDDING_SLUG`:
 - **`/<slug>`** (`cire/invites/src/pages/[slug].astro`) — an existing per-wedding invite link. The
   route reads `slug` from the path, fetches `GET ${PUBLIC_API_URL}/api/invite/<slug>`
   **server-side per request** (`cache: "no-store"`), and renders the resolved
-  design pack's `src/designs/<pack>/Document.astro`, which mounts that pack's own
+  design pack's `src/frames/<pack>/Document.astro`, which mounts that pack's own
   `InviteHeader` + `InvitePage` islands (`resolveDesignId` picks the pack; unknown
   or missing ⇒ classic). An
   unknown slug (API 404) returns a real **404** with a tasteful `NotFoundDocument`;
@@ -1063,7 +1065,11 @@ there is no build-time `PUBLIC_WEDDING_SLUG`:
   (LoginSection reads it client-side, unchanged).
 - **`/`** (`cire/invites/src/pages/index.astro`) — the bare domain. **302-redirects
   off-origin to the marketing site** (`PUBLIC_MARKETING_URL`, defaulting to the
-  apex `https://cireweddings.com`). It makes no API call, so it has no failure
+  apex `https://cireweddings.com`), through `marketingRedirect` in
+  `src/lib/invite.ts`. The answer carries `Cache-Control: public, max-age=300`,
+  so a browser that comes back within five minutes does not ask the Worker, and
+  a changed destination reaches everyone within that time. It is not a permanent
+  redirect, which a browser would keep for good. It makes no API call, so it has no failure
   mode and renders nothing. Any query string is dropped deliberately — the only
   one that ever rode the bare domain was a `?code=` host-preview deep link, which
   means nothing to the marketing site and shouldn't be forwarded off-origin.
@@ -1085,14 +1091,41 @@ not use the trial ([[cire-development#Chrome origin trials]]).
 `tests/lib/security-headers.test.ts` fails if `_headers` gains either, and
 `tests/pages/legal-pages.test.ts` fails if a legal page stops prerendering.
 
+**A shared invite or gift-list link unfurls as a preview card.** Both design
+packs' `Document.astro` and the gift page's `GiftRegistryDocument.astro` write
+the tags from `linkPreviewTags()` (`cire/invites/src/lib/link-preview.ts`):
+`og:type` (`website`), `og:title` (the page's own tab title), a fixed
+`og:description`, `og:url`, `og:image` with `og:image:alt`, and `twitter:card`
+(`summary_large_image`) with `twitter:image:alt`. Messaging apps read these
+despite the `noindex` header. The tags come from the public invite payload and
+the page's canonical path, so they hold no household name or code: `og:url` is
+built from the slug (`invitePath`, `giftRegistryPath`), never the request URL,
+which can carry `?code=`. The image is the couple's hero photo at the `card`
+variant (800 px) when the hero is shown, served by cire-api; otherwise
+`public/link-preview.png`, a fixed 1200x630 card of the placeholder wax seal,
+which alone also carries `og:image:type`, `og:image:width` and
+`og:image:height`. The asset layer serves the card with a one-day
+`Cache-Control`. `bun run --cwd cire/invites link-preview` redraws it, taking the
+wax from `@cire/envelope/seal-colours` and the ground from
+`public/favicon.svg`; run it after either changes and commit the PNG, since the
+build does not run it. The `cire-invite-edges` E2E flow fetches an invite with
+and without a hero photo, the gala pack and the gift page as four crawlers, and
+writes what each saw to `e2e-artifacts/cire-invite-edges/link-preview.json`.
+
 `public/robots.txt` lets every crawler fetch every path, so crawlers reach the
 header. It and `public/favicon.ico` are static files, so the asset layer answers
 `/robots.txt` and `/favicon.ico` and neither path reaches the `[slug]` route.
 `tests/public/static-assets.node.test.ts` fails if `robots.txt` gains a rule, if
-either file goes, or if `wrangler.jsonc` makes the Worker run ahead of static
-assets. `bun run --cwd cire/invites favicon` writes the `.ico` from
-`public/favicon.svg`. Run it after any change to the SVG and commit both files;
-the build does not run it.
+either of those two files goes, if `link-preview.png` stops being a PNG of the
+size its tags state or grows past 300 KB, or if `wrangler.jsonc` makes the Worker run ahead of static
+assets. `bun run --cwd cire/invites favicon` draws `@cire/ui`'s
+`brand/monogram.svg` in gold on the page's ground and writes it to
+`public/favicon.svg` here and in `cire/landing`, `cire/host` and `cire/vendor`,
+then to `public/favicon.ico` here at 16, 32 and 48px. Run it after any change to
+that drawing and commit all five files; the build does not run it.
+`static-assets.node.test.ts` fails when the SVG here is stale, a
+`favicon.node.test.ts` in each of the other three when theirs is, and
+`tests/public/favicon.browser.test.ts` when the `.ico` is.
 
 **History (changed 2026-08-02).** `/` used to resolve a "primary wedding" via a
 public `GET /api/primary-wedding` and redirect to `/<slug>` — returning the sole
@@ -1144,11 +1177,11 @@ design pack's islands call:
 > Solid's server build runs an async memo during the render, and Astro's Solid
 > renderer waits for every pending read before it sends the island. Hydration
 > then adopts the server's value, so the browser never makes the request at
-> all. The `*.ssr.test.tsx` files in `cire/invites/tests/designs/` render both
+> all. The `*.ssr.test.tsx` files in `cire/invites/tests/frames/` render both
 > islands through Astro's Solid renderer and fail on any fetch made during the
 > render. General rule: [[frontend-patterns#Server-rendered islands]].
 
-- `cire/invites/src/designs/<pack>/InviteHeader.tsx` (`client:load`) — the hero +
+- `cire/invites/src/frames/<pack>/InviteHeader.tsx` (`client:load`) — the hero +
   "Our Story" sections. Drives the hero **image**, copy, story, and the hero/story
   **theme** from its `initial` prop, or from the browser-side retry when that prop
   is `null`.
@@ -1167,24 +1200,31 @@ design pack's islands call:
     panel**, just the radial scrim (the original look); above 0 the title block
     gets a translucent panel at the 16px card corner (`rounded-ui-lg`) painted
     `color-mix(in oklab, var(--invite-panel) <opacity>%, transparent)`, so the
-    organiser's own scheme carries it. Both values are re-clamped in the island
-    (`clampNum`) against a stale or malformed payload. (Future: auto
+    organiser's own scheme carries it. Every frame reads both through
+    `titleBackdropOf` (`src/components/hero-display.ts`), which holds a stale or
+    malformed payload to those ranges. (Future: auto
     contrast-check the title colour vs the image and auto-enable the panel — see
     [[decisions/deferred-decisions]].)
   - **Visible-or-gone load lifecycle (the "invisible hero" SSR fix)**: the backdrop
-    fades in on `load`; on a failed load (`onError` — e.g. a 404'd image) it
+    fades in on `load`. The hero section's `--hero-photo` is the one switch: 0.01 in
+    the served HTML, 1 once the photo has loaded, and the opacity of the `<img>`
+    (`heroImgFadeClass`) and of the crop layers. On a failed load (`onError` — e.g. a 404'd image) it
     **unmounts** so the base gradient shows through (replacing an `onLoad`-only gate
     that had no failure path). Two SSR-specific traps are handled so a served hero
     is reliably visible:
-    1. **Missed `load` on hydration.** On an SSR page the browser starts loading
+    1. **A `load` before hydration.** On an SSR page the browser starts loading
        the server-rendered `<img>` during HTML parse, and its `load` event commonly
-       fires **before** the Solid island hydrates and attaches `onLoad` — so
-       `onLoad` would never run and the image stayed pinned at opacity 0. The island
+       fires **before** the Solid island hydrates and attaches `onLoad`. A script
+       in the page's head (`HERO_PHOTO_BOOT_SCRIPT` in
+       `src/components/hero-boot.ts`, only on a page with a hero photo) hears that
+       event and sets `--hero-photo` and `data-hero-backdrop="loaded"`, so the fade
+       starts when the photo is in and waits for no island. Hydration leaves both as
+       they are. The island then comes to the same state: it
        holds a `ref` and, in `onSettled`, checks `img.complete && img.naturalWidth > 0`
        → marks it `loaded` immediately. `onLoad`/`onError` still cover the
        not-yet-loaded path.
     2. **Re-arm only on a real URL change.** The re-arm effect resets to
-       `pending` (opacity 0) **only when the resolved backdrop `src` actually
+       `pending` (opacity 0.01) **only when the resolved backdrop `src` actually
        changes** (a re-upload, or a new `heroDisplay.blur` — the served version is
        derived from the key *and* the blur, so changing either moves the url). New
        invite data can carry the **same** url (props Astro reconciles, a
@@ -1192,7 +1232,7 @@ design pack's islands call:
        image stuck invisible, because an unchanged `<img src>` never re-fires
        `load`. On a genuine change a `queueMicrotask` re-runs the ref check to also
        catch an already-cached new src.
-- `cire/invites/src/designs/<pack>/InvitePage.tsx` (`client:visible`) — the
+- `cire/invites/src/frames/<pack>/InvitePage.tsx` (`client:visible`) — the
   "details"/events section. Renders the per-request `theme`/`details`/
   `welcomeMessage` props threaded from the pack's `Document.astro`, and retries
   through the same primitive only when `inviteMissing` is set. Unlike the header
@@ -1264,10 +1304,14 @@ of a fixed path:
   "Copy message" stays disabled until that read settles: on a remount the cached
   rows paint at once, and a copy before the read lands would send the default
   line. In the builder the line is the saved one the builder already holds.
-  An owner's copy marks the household sent (`POST …/families/:familyId/mark-shared`,
-  owner-only) through `lib/mark-shared.ts`, which also stamps the server's time
-  on the household's cached guest rows when that list is fresh, so Households
-  shows "Sent" after a remount. A co-host's copy marks nothing. A re-mint
+  An owner's or editor's copy marks the household sent
+  (`POST …/families/:familyId/mark-shared`) through `lib/mark-shared.ts`, which
+  also stamps the server's time on the household's cached guest rows when that
+  list is fresh, so Households shows "Sent" after a remount. The request carries
+  the code that was copied: the API answers 409 `code_changed` and marks nothing
+  once the household has another. Both copy actions then say that the copied
+  message won't open the invite, and read their list again for the new code. A
+  viewer's or helper's copy marks nothing. A re-mint
   invalidates the cached guest and household rows, since every code in them has
   just stopped working.
 
@@ -1345,11 +1389,11 @@ endpoints; `@shared/toast` for feedback, `isAuthExpired` / `redirectToLogin` for
 | `invite/NarrowPreview.tsx` | The SAME composed preview below the wide breakpoint, opened by the "Preview" button in the module's view bar with a wave from `@cire/waves`: the Gilded frame (`PreviewFrame`), or Distortion's second view (`?preview-wave=distortion`); the open and close states, focus, Escape and the wave's dynamic import |
 | `invite/DesignPicker.tsx` | Design radiogroup, roving tabindex, `aria-disabled` locked cards, thumbnails |
 | `invite/EnvelopePicker.tsx` | Envelope radiogroup ("None", then the `@cire/envelope` catalog) under the design cards: the same card layout and roving tabindex, the premium lock, a stored choice shown switched off, and the notes on why guests would not see it |
-| `invite/design-layout.ts` | Per-pack structural signature the previews render (hero anchoring, copy alignment, code-entry panel, events rule) — drift-guarded against the catalog |
+| `invite/frame-layout.ts` | Per-pack structural signature the previews render (hero anchoring, copy alignment, code-entry panel, events rule) — drift-guarded against the catalog |
 | `invite/ImageField.tsx` | Upload/crop/remove per slot, inline per-slot errors, remove confirm lives in the builder |
 | `invite/FaqEditor.tsx` | The FAQ list: add/edit/delete (each an immediate API call), drag and keyboard reorder through `@shared/sortable`, the coalesced order save, the pending flag for the unsaved guard |
-| `invite/InviteMessageCopy.tsx` | The invite message's copy action, in Codes: its own `GET /households` read, the household picker, the composed-message preview, the copy and the owner's mark-sent |
-| `lib/mark-shared.ts` | `markHouseholdShared` — the mark-sent POST both copy actions share, and the patch to the cached guest rows |
+| `invite/InviteMessageCopy.tsx` | The invite message's copy action, in Codes: its own `GET /households` read, the household picker, the composed-message preview, the copy and the mark-sent |
+| `lib/mark-shared.ts` | `markHouseholdShared` — the mark-sent POST both copy actions share, with the code that was copied, and the patch to the cached guest rows |
 | `lib/unsaved-guard.ts` | Cross-component dirty registry; `OrganiserApp.setRoute` confirms before SPA navigation, unless the guard `keeps` the next route (the builder keeps every Invite view of its wedding) |
 
 **Structure: four views, one builder.** The Invite module's views are
@@ -1399,8 +1443,8 @@ so an organiser can send the message without leaving the Invite module:
   the button keeps its tab stop and the note stays reachable. The comparison
   trims both and reads blank as the default, so a trailing space alone does
   not block it.
-- **Roles.** The builder is editor-gated, so owners and editors copy; only the
-  owner's copy marks the household sent. Selecting the preview selects the whole
+- **Roles.** The builder is editor-gated, so owners and editors copy, and either's
+  copy marks the household sent. Selecting the preview selects the whole
   message, which is the way to copy it by hand when the clipboard refuses.
 
 **The message points at the other place it comes from.** A household's
@@ -1507,7 +1551,7 @@ exactly as the guest site does. Tone pickers render **as their surface**
 long as there was more than one pack: colours, fonts and copy were exact and
 the layout — the one thing a design pack actually *is* — was a fiction, so
 switching Classic → Gala changed the radio card and nothing else in the
-miniature. `invite/design-layout.ts` now names each pack's structural signature
+miniature. `invite/frame-layout.ts` now names each pack's structural signature
 and `HeroSample`/`SectionSample` render it, in all three presentations at once
 (inline cards, sticky pane, narrow preview):
 
@@ -1523,10 +1567,10 @@ justify-end` against classic's centred block, its columns are `text-left`
 against classic's `text-center`, its claim panel is a `max-w-[400px]` bordered
 card rather than a section band, its events header closes with a full-width
 `<hr>`. It is deliberately a **sketch, not a second implementation**: the packs
-in `cire/invites/src/designs/<id>/` own the real markup, and re-rendering it here at
+in `cire/invites/src/frames/<id>/` own the real markup, and re-rendering it here at
 miniature scale would be a copy to drift. What is described is the handful of
 moves that read at 20rem wide and that an organiser is actually choosing
-between. `design-layout.test.ts` asserts every catalog id has an entry of its
+between. `frame-layout.test.ts` asserts every catalog id has an entry of its
 own (a KEY-set assertion — comparing stringified shapes would fail the first
 time two packs legitimately shared a signature, and a guard that fails for a
 legitimate reason is a guard that gets deleted), and
@@ -1808,7 +1852,7 @@ unset** so every pre-0046 invite renders unchanged. Saves go through the same
 `PUT …/invite/image/hero/crop` route with an optional `screen: "desktop" |
 "mobile"` body field (default `desktop`; `mobile` on any other slot or the
 event crop route is a 400). Guest-side the packs render one focal cover layer
-per breakpoint (`heroCropLayers` + `heroImgRevealClass` in
+per breakpoint (`heroCropLayers` + `heroImgFadeClass` in
 `cire/invites/src/components/image-crop.ts`); builder-side the hero `ImageField`
 gains a "Phone crop" button opening the same modal on a tall `hero-mobile`
 9∶16 default aspect, plus a phone-shaped WYSIWYG thumbnail. Upload/remove of

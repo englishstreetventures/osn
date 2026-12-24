@@ -19,6 +19,8 @@ import { runPasskeyCeremony } from "../lib/webauthn-ceremony";
  * where a device can be signed out and a factor removed.
  */
 export default function SecurityEventsBannerMount(props: {
+  /** Whose alerts these are: an emailed step-up link is waited on only under it. */
+  profileId: string;
   onVisibleCountChange?: (count: number) => void;
 }) {
   return (
@@ -27,6 +29,7 @@ export default function SecurityEventsBannerMount(props: {
       stepUpClient={stepUpClient}
       runPasskeyCeremony={runPasskeyCeremony}
       totpClient={totpClient}
+      profileId={props.profileId}
       productName={PRODUCT_NAME}
       securityHref="/settings#security"
       onVisibleCountChange={props.onVisibleCountChange}

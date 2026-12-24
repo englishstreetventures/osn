@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import type { Signal } from "../../../src/protocol";
@@ -95,7 +96,11 @@ export default {
     const topic = decodeURIComponent(rawTopic);
     const evict = url.searchParams.getAll("evict");
     const revoke = url.searchParams.getAll("revoke");
-    const signal: Signal = { topic, kind: "members-changed", at: Date.now() };
+    const signal: Signal = {
+      topic,
+      kind: "members-changed",
+      at: Temporal.Now.instant().epochMilliseconds,
+    };
 
     if (action === "subscribe") {
       return Effect.runPromise(

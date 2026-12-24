@@ -1,13 +1,16 @@
-import { DropdownMenu } from "@kobalte/core/dropdown-menu";
-import { Separator } from "@kobalte/core/separator";
 import { CopyGlyph } from "@shared/ui/ui/copy-glyph";
 import {
-  menuLabelClass,
-  menuPanelClass,
-  menuRowClass,
-  menuSeparatorClass,
-} from "@shared/ui/ui/menu-classes";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuHandle,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  type DropdownMenuHandleValue,
+} from "@shared/ui/ui/dropdown-menu";
 import type { JSX } from "@solidjs/web";
+import { createEffect, createMemo } from "solid-js";
 
 import { fullDateTime } from "./lib/message-time";
 import type { MessageThreadItem } from "./message-bubble";
@@ -19,38 +22,64 @@ import type { MessageThreadItem } from "./message-bubble";
  * look, so it reads as every other portal menu (host DESIGN.md §7).
  *
  * The thread decides when it opens and where; this module only draws it. It
- * is Kobalte's dropdown menu with no trigger, controlled by `open` and placed
- * by `getAnchorRect`, from which Kobalte's positioner builds a virtual anchor,
- * so the menu opens at the point the thread hands it — the menu `ContextMenu`
- * is built on, without the trigger it adds. Keeping that trigger out is what
- * lets the thread leave a phone's long press and a right-click on selected
- * words to the browser.
+ * is the house `DropdownMenu` with no trigger, anchored at the point the
+ * thread hands it. It opens for each point the thread hands it with a
+ * message, even the same coordinates on the message it has just closed for,
+ * through the menu's handle as a trigger would, so focus lands on the panel
+ * and the arrow keys move between its rows; `onClose` tells the thread it
+ * has closed.
+ * Keeping a trigger out is what lets the thread leave a phone's long press
+ * and a right-click on selected words to the browser.
  *
- * Focus goes back to the message when the menu closes from inside it (Escape,
- * "Copy text"), and stays where it went when the reader clicked elsewhere.
+ * A press outside it only closes it, as it does every house menu: the press
+ * reaches nothing under it. Focus goes back to the message on Escape and
+ * "Copy text" at once, and after a press outside once the menu has gone,
+ * unless the press put focus somewhere itself, as a touch on a field does.
+ * Tab closes it and moves on, as Tab would from the message. When the
+ * thread takes its message away, it closes, and focus goes where
+ * `returnFocusTo` says. While it is open it shows the message as the thread
+ * hands it now, and keeps focus where it is.
  *
- * Loaded with `lazy()` the first time a menu is wanted, so a portal's first
- * load carries none of Kobalte's menu code for a thread nobody right-clicks.
- *
- * It portals to `<body>`. No thread renders inside a `Modal` today — the
- * host's sits in its module view and the vendor's in a card — and a menu
- * portalled out of an open modal would sit under the top layer.
+ * It renders where every house menu does: into the last open modal
+ * `<dialog>`, else `<body>`.
  */
 
 export interface MessageInfoMenuProps {
-  /** The message the menu is about; the menu is open while there is one. */
+  /**
+   * The message the menu is about, as it reads now. Null closes the menu: the
+   * thread passes it once the menu has closed, or once the message has left
+   * the thread.
+   */
   message: MessageThreadItem | null;
-  /** Where it opens, in viewport pixels. */
+  /**
+   * Where it opens, in viewport pixels. Each point the thread hands it with a
+   * message opens it, even the same coordinates.
+   */
   at: { x: number; y: number };
   onClose: () => void;
-  /** Focus back to the message, once the menu has gone. */
-  onReturnFocus: () => void;
+  /**
+   * Where focus goes back as the menu closes: the message's row, or, once
+   * the message has gone, whatever the thread gives focus to instead.
+   */
+  returnFocusTo: () => HTMLElement | undefined;
   /** When the clipboard refuses: select the words so the reader can copy them. */
   onCopyRefused: () => void;
 }
 
 export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Element {
-  let leftByOutside = false;
+  let menu!: DropdownMenuHandleValue;
+  const keepMenu = (handle: DropdownMenuHandleValue) => {
+    menu = handle;
+  };
+
+  const shown = createMemo(() => props.message !== null);
+  createEffect(
+    () => (shown() ? props.at : null),
+    (at) => {
+      if (at) menu.open(true);
+      else menu.close();
+    },
+  );
 
   function copy() {
     const words = props.message?.body ?? "";
@@ -71,47 +100,37 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
 
   return (
     <DropdownMenu
-      open={props.message !== null}
-      onOpenChange={(open: boolean) => {
-        if (open) {
-          leftByOutside = false;
-          return;
-        }
-        if (!leftByOutside) props.onReturnFocus();
-        leftByOutside = false;
-        props.onClose();
+      onOpenChange={(open) => {
+        if (!open) props.onClose();
       }}
-      modal={false}
+      modal="pointer"
       placement="right-start"
       gutter={2}
       shift={2}
-      getAnchorRect={() => ({ x: props.at.x, y: props.at.y, width: 0, height: 0 })}
+      anchor={props.at}
     >
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          aria-label="Message info"
-          class={menuPanelClass("accent")}
-          onInteractOutside={() => {
-            leftByOutside = true;
-          }}
-        >
-          <DropdownMenu.Group>
-            <DropdownMenu.GroupLabel as="div" class={menuLabelClass("accent", "identity")}>
-              {who()}
-              <span class="base:block base:text-ui-ink">
-                {fullDateTime(props.message?.sentAt ?? Number.NaN)}
-              </span>
-            </DropdownMenu.GroupLabel>
-            <Separator class={menuSeparatorClass("accent")} />
-            <DropdownMenu.Item class={menuRowClass("accent")} onSelect={copy}>
-              <span class="base:flex base:items-center base:gap-2">
-                <CopyGlyph />
-                Copy text
-              </span>
-            </DropdownMenu.Item>
-          </DropdownMenu.Group>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
+      <DropdownMenuHandle ref={keepMenu} />
+      <DropdownMenuContent
+        variant="accent"
+        aria-label="Message info"
+        finalFocus={props.returnFocusTo}
+      >
+        <DropdownMenuGroup>
+          <DropdownMenuLabel tone="identity" class="block">
+            {who()}
+            <span class="base:block base:text-ui-ink">
+              {fullDateTime(props.message?.sentAt ?? Number.NaN)}
+            </span>
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={copy}>
+            <span class="base:flex base:items-center base:gap-2">
+              <CopyGlyph />
+              Copy text
+            </span>
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
     </DropdownMenu>
   );
 }

@@ -1,10 +1,12 @@
 import { it, expect, describe } from "@effect/vitest";
 import { accounts, appEnrollments } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
+import { Temporal } from "@shared/temporal";
 import { and, eq, isNull } from "drizzle-orm";
 import { Effect, Fiber, Layer } from "effect";
 import { afterEach, vi } from "vitest";
 
+import { now as clockNow, toDbDate } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import * as metrics from "../../src/metrics";
 import { cancelErasure, requestErasure } from "../../src/services/account-erasure";
@@ -29,7 +31,7 @@ function held() {
 const seedAccount = Effect.gen(function* () {
   const { db } = yield* Db;
   const accountId = "acc_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-  const now = new Date();
+  const now = toDbDate(clockNow());
   yield* Effect.promise(() =>
     db.insert(accounts).values({
       id: accountId,
@@ -115,8 +117,8 @@ describe("app enrolments", () => {
 
   it.effect("a leave while the account's deletion is pending stays left after a cancel", () =>
     Effect.gen(function* () {
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(new Date("2026-06-01T12:00:00Z"));
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+      vi.setSystemTime(Temporal.Instant.from("2026-06-01T12:00:00Z").epochMilliseconds);
       const accountId = yield* seedAccount;
       yield* joinApp(accountId, "pulse");
       yield* joinApp(accountId, "zap");

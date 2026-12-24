@@ -50,8 +50,9 @@ export interface RunSheetTaskItem {
 
 export type RunSheetItem = RunSheetEventItem | RunSheetTaskItem;
 
-/** A person holding one of the run sheet's tasks: their seat, and their name
- *  and photo when OSN gave them. No role, and no OSN profile id. */
+/** A person holding one of the run sheet's tasks, or mentioned in the notes of
+ *  one: their seat, and their name when OSN gave it. No role, no OSN profile
+ *  id, and a photo only for a holder. */
 export interface RunSheetPerson {
   hostId: string;
   handle?: string;
@@ -66,8 +67,12 @@ export interface RunSheet {
   viewerHostId: string | null;
   /** In run-sheet order: by instant, untimed tasks last. */
   items: RunSheetItem[];
-  /** Every seat holding one of `items`' tasks, and no other. */
+  /** Every seat holding one of `items`' tasks or mentioned in its notes, and no
+   *  other. */
   people: RunSheetPerson[];
+  /** When the API read it, in epoch milliseconds. Absent when the answer gives
+   *  no time that can be read, as an older API's does not. */
+  readAt?: number;
 }
 
 /** A run-sheet read the API refused or failed: `status` tells a wedding below
@@ -148,6 +153,7 @@ interface SheetWire {
   viewerHostId?: unknown;
   items?: unknown;
   people?: unknown;
+  readAt?: unknown;
 }
 
 const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
@@ -227,7 +233,7 @@ function readPerson(person: unknown): RunSheetPerson | null {
  */
 export function readRunSheet(body: unknown): RunSheet {
   const value: SheetWire = typeof body === "object" && body !== null ? (body as SheetWire) : {};
-  return {
+  const sheet: RunSheet = {
     scope: value.scope === "full" ? "full" : "own",
     viewerHostId: text(value.viewerHostId),
     items: (Array.isArray(value.items) ? value.items : [])
@@ -237,4 +243,7 @@ export function readRunSheet(body: unknown): RunSheet {
       .map(readPerson)
       .filter((person): person is RunSheetPerson => person !== null),
   };
+  const readAt = Date.parse(text(value.readAt) ?? "");
+  if (!Number.isNaN(readAt)) sheet.readAt = readAt;
+  return sheet;
 }

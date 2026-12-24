@@ -5,12 +5,14 @@ import { Db } from "@osn/db/service";
 import { timingSafeEqualString } from "@shared/crypto/timing-safe";
 import { rowsChanged } from "@shared/db-utils";
 import { EmailService } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { and, eq, gt } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { forkBackground } from "../../lib/background";
+import { now, toEpochSeconds, ttlUntil } from "../../lib/clock";
 import { metricSecurityEventRecorded, withCrossDeviceOp } from "../../metrics";
-import { CDL_TTL_SECONDS } from "./constants";
+import { CDL_TTL } from "./constants";
 import type { AuthContext } from "./context";
 import { AuthError, type CoordinationError, DatabaseError } from "./errors";
 import { genId } from "./helpers";
@@ -46,7 +48,7 @@ export function createCrossDeviceModule(
               and(
                 eq(sessions.id, id),
                 eq(sessions.accountId, accountId),
-                gt(sessions.expiresAt, Math.floor(Date.now() / 1000)),
+                gt(sessions.expiresAt, toEpochSeconds(now())),
               ),
             ),
         catch: (cause) => new DatabaseError({ cause }),
@@ -79,8 +81,8 @@ export function createCrossDeviceModule(
       crypto.getRandomValues(secretBytes);
       const secret = Buffer.from(secretBytes).toString("hex");
       const secretHash = createHash("sha256").update(secret).digest("hex");
-      const nowMs = Date.now();
-      const expiresAtMs = nowMs + CDL_TTL_SECONDS * 1000;
+      const at = now();
+      const expiresAt = at.add(CDL_TTL);
 
       yield* storeCall(stores.crossDeviceRequests, "set", () =>
         stores.crossDeviceRequests.set(
@@ -90,14 +92,14 @@ export function createCrossDeviceModule(
             secretHash,
             status: "pending",
             uaLabel: sessionMeta?.uaLabel ?? null,
-            expiresAt: expiresAtMs,
-            createdAt: nowMs,
+            expiresAt: expiresAt.epochMilliseconds,
+            createdAt: at.epochMilliseconds,
           },
-          CDL_TTL_SECONDS * 1000,
+          CDL_TTL,
         ),
       );
 
-      return { requestId, cdlSecret: secret, expiresAt: Math.floor(expiresAtMs / 1000) };
+      return { requestId, cdlSecret: secret, expiresAt: toEpochSeconds(expiresAt) };
     }).pipe(withCrossDeviceOp("begin"));
 
   const getCrossDeviceLoginStatus = (
@@ -124,7 +126,7 @@ export function createCrossDeviceModule(
         return yield* Effect.fail(new AuthError({ message: "Invalid secret" }));
       }
 
-      if (Date.now() > entry.expiresAt) {
+      if (now().epochMilliseconds > entry.expiresAt) {
         yield* forkBackground(tidyAway(requestId));
         return { status: "expired" as const };
       }
@@ -187,7 +189,7 @@ export function createCrossDeviceModule(
         return yield* Effect.fail(new AuthError({ message: "Invalid secret" }));
       }
 
-      if (Date.now() > entry.expiresAt) {
+      if (now().epochMilliseconds > entry.expiresAt) {
         yield* forkBackground(tidyAway(requestId));
         return yield* Effect.fail(new AuthError({ message: "Request expired" }));
       }
@@ -199,7 +201,10 @@ export function createCrossDeviceModule(
       const sessionId = yield* reserveSession(
         accountId,
         requestId,
-        Math.ceil(entry.expiresAt / 1000),
+        Temporal.Instant.fromEpochMilliseconds(entry.expiresAt).round({
+          smallestUnit: "second",
+          roundingMode: "ceil",
+        }),
         { uaLabel: entry.uaLabel, ip: null },
       );
 
@@ -215,7 +220,7 @@ export function createCrossDeviceModule(
           requestId,
           entry,
           approvedEntry,
-          Math.max(1, entry.expiresAt - Date.now()),
+          ttlUntil(Temporal.Instant.fromEpochMilliseconds(entry.expiresAt)),
         ),
       ).pipe(Effect.tapError(() => releaseSession(accountId, sessionId).pipe(Effect.ignore)));
       if (!decided) {
@@ -223,7 +228,7 @@ export function createCrossDeviceModule(
         return yield* Effect.fail(new AuthError({ message: "Request already processed" }));
       }
       const { db } = yield* Db;
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       const [roomMade, recorded] = yield* Effect.all(
         [
           makeRoomForReservation(accountId, requestId),
@@ -281,7 +286,7 @@ export function createCrossDeviceModule(
           requestId,
           entry,
           { ...entry, status: "rejected" },
-          Math.max(1, entry.expiresAt - Date.now()),
+          ttlUntil(Temporal.Instant.fromEpochMilliseconds(entry.expiresAt)),
         ),
       );
       if (!decided) {

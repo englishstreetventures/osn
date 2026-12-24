@@ -18,10 +18,7 @@ describe("a guest email send on workerd", () => {
   it("seals links this service opens, and posts each address to Resend once", async () => {
     await booted.seed("wed_small", 3, false);
     const report = await booted.send("wed_small");
-    expect(report.results).toEqual({
-      "save_the_date/skipped": 3,
-      "address_confirmation/asked": 3,
-    });
+    expect(report.results).toEqual({ "save_the_date/skipped": 3 });
     expect(booted.posted).toHaveLength(1);
     const emails = booted.posted[0]!;
     expect(emails.map((e) => e.to[0]).toSorted()).toEqual([
@@ -37,7 +34,8 @@ describe("a guest email send on workerd", () => {
       const target = await openGuestLink(keys.confirm, new URL(link).searchParams.get("t")!);
       expect(target).toMatchObject({
         weddingId: "wed_small",
-        to: { address: await hashGuestEmail("wed_small", email.to[0]!) },
+        emailHash: await hashGuestEmail("wed_small", email.to[0]!),
+        osnAccountId: null,
       });
     }
   });

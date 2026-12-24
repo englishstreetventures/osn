@@ -53,7 +53,6 @@ async function secretsOf(names: readonly string[]): Promise<Record<string, strin
     OSN_API_URL: "https://osn.k11.invalid",
     STRIPE_SECRET_KEY: `sk_test_${randomHex(24)}`,
     STRIPE_WEBHOOK_SECRET: `whsec_${randomHex(24)}`,
-    STRIPE_PLATFORM_WEBHOOK_SECRET: `whsec_${randomHex(24)}`,
     STRIPE_CONNECT_CLIENT_ID: `ca_${randomHex(16)}`,
     CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS: "",
     CIRE_OPS_EMAIL: "ops@k11.invalid",

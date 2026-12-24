@@ -1,10 +1,10 @@
 /**
  * The plans the pricing section publishes: the offer as the owner set it.
  *
- * What a wedding pays is a Stripe Price the deployment configures, read back
- * from Stripe at checkout (`cire/api/src/services/upgrade-catalogue.ts`). The
- * amounts here are the published offer, checked by hand against those Prices
- * before a release; nothing compares them automatically. The guest caps and the
+ * What a wedding pays is the price of its product in the billing Worker
+ * (`cire/billing/src/products.ts`). The amounts here are the published offer,
+ * checked by hand against those prices before a release; nothing compares them
+ * automatically. The guest caps and the
  * list of tiers are compared: `tests/lib/plans.test.ts` holds them to
  * `TIERS` and `TIER_GUEST_CAP` in `cire/api/src/services/tiers.ts`.
  */
@@ -29,7 +29,7 @@ export const PLANS: readonly Plan[] = [
     guestCap: 100,
     description: "The invitation, and every reply to it.",
     inclusions: [
-      "Classic and Gala designs",
+      "Classic, Gala and Atelier frames",
       "Events, guest list and replies",
       "Guest import and household codes",
       "Co-hosts to plan with you",

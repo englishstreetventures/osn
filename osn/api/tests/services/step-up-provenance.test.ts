@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { beforeAll, vi } from "vitest";
 
+import { fromEpochSeconds, now, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import { signUpCaller } from "../helpers/passkey-row";
 import { completePasskeyStepUp, mintStepUpToken } from "../helpers/step-up-session";
 
@@ -38,7 +39,7 @@ vi.mock("@simplewebauthn/server", async (importOriginal) => {
 });
 
 const { createAuthService } = await import("../../src/services/auth");
-const { RECOVERY_COOLDOWN_MS } = await import("../../src/services/auth/constants");
+const { RECOVERY_COOLDOWN } = await import("../../src/services/auth/constants");
 const { makeTestAuthConfig } = await import("../helpers/auth-config");
 const { createTestLayer } = await import("../helpers/db");
 const { NO_LIVE_SESSION } = await import("../helpers/step-up-link");
@@ -88,7 +89,7 @@ const backdate = (passkeyId: string, ms: number) =>
     yield* Effect.promise(() =>
       db
         .update(passkeys)
-        .set({ createdAt: new Date(Date.now() - ms) })
+        .set({ createdAt: toDbDate(now().subtract({ milliseconds: ms })) })
         .where(eq(passkeys.id, passkeyId)),
     );
   });
@@ -130,7 +131,7 @@ const stampCreatedAt = (passkeyId: string, sec: number) =>
     yield* Effect.promise(() =>
       db
         .update(passkeys)
-        .set({ createdAt: new Date(sec * 1000) })
+        .set({ createdAt: toDbDate(fromEpochSeconds(sec)) })
         .where(eq(passkeys.id, passkeyId)),
     );
   });
@@ -147,7 +148,7 @@ const seedWithOldPasskey = (email: string, handle: string) =>
   Effect.gen(function* () {
     const profile = yield* auth.registerProfile(email, handle);
     const original = yield* enrol(profile.accountId);
-    yield* backdate(original.id, RECOVERY_COOLDOWN_MS * 2);
+    yield* backdate(original.id, RECOVERY_COOLDOWN.total("milliseconds") * 2);
     return { profile, original };
   });
 
@@ -301,7 +302,7 @@ describe("what the rule must not break", () => {
         "passkey_register",
       );
       const attacker = yield* enrol(profile.accountId, registerToken);
-      yield* backdate(attacker.id, RECOVERY_COOLDOWN_MS + 60_000);
+      yield* backdate(attacker.id, RECOVERY_COOLDOWN.total("milliseconds") + 60_000);
 
       const deleteToken = yield* assertFor(
         profile.accountId,
@@ -315,6 +316,77 @@ describe("what the rule must not break", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
+  for (const [age, permitted] of [
+    [RECOVERY_COOLDOWN.total("milliseconds"), true],
+    [RECOVERY_COOLDOWN.total("milliseconds") - 1_000, false],
+  ] as const) {
+    it.effect(
+      `a credential ${age} ms old ${permitted ? "may" : "may not"} delete an older one`,
+      () =>
+        Effect.gen(function* () {
+          vi.setSystemTime(1_767_225_600_000);
+          const { profile, original } = yield* seedWithOldPasskey(
+            `prov-edge${age}@example.com`,
+            `provedge${age}`,
+          );
+          const registerToken = yield* mintStepUpToken(
+            auth,
+            profile.accountId,
+            "otp",
+            "passkey_register",
+          );
+          const fresh = yield* enrol(profile.accountId, registerToken);
+          yield* backdate(fresh.id, age);
+
+          const deleteToken = yield* assertFor(
+            profile.accountId,
+            fresh.credentialId,
+            "passkey_delete",
+          );
+          const outcome = yield* Effect.exit(
+            auth.verifyStepUpForPasskeyDelete(profile.accountId, deleteToken, original.id),
+          );
+          expect(outcome._tag).toBe(permitted ? "Success" : "Failure");
+        }).pipe(
+          Effect.provide(createTestLayer()),
+          Effect.ensuring(Effect.sync(() => vi.useRealTimers())),
+        ),
+    );
+
+    it.effect(
+      `a parent ${age} ms old stamps its child ${permitted ? "webauthn" : "with its own claim"}`,
+      () =>
+        Effect.gen(function* () {
+          vi.setSystemTime(1_767_225_600_000);
+          const { profile } = yield* seedWithOldPasskey(
+            `prov-child${age}@example.com`,
+            `provchild${age}`,
+          );
+          const registerToken = yield* mintStepUpToken(
+            auth,
+            profile.accountId,
+            "otp",
+            "passkey_register",
+          );
+          const parent = yield* enrol(profile.accountId, registerToken);
+          yield* backdate(parent.id, age);
+
+          yield* auth.beginStepUpPasskey(profile.accountId);
+          const { stepUpToken: viaParent } = yield* completePasskeyStepUp(
+            auth,
+            profile.accountId,
+            fakeAssertion(parent.credentialId),
+            "passkey_register",
+          );
+          const child = yield* enrol(profile.accountId, viaParent);
+          expect(child.provenanceAmr).toBe(permitted ? "webauthn" : parent.provenanceAmr);
+        }).pipe(
+          Effect.provide(createTestLayer()),
+          Effect.ensuring(Effect.sync(() => vi.useRealTimers())),
+        ),
+    );
+  }
+
   it.effect("effective inheritance: a parent past its window stamps its child webauthn", () =>
     Effect.gen(function* () {
       const { profile, original } = yield* seedWithOldPasskey("prov-eff@example.com", "proveff");
@@ -325,7 +397,7 @@ describe("what the rule must not break", () => {
         "passkey_register",
       );
       const parent = yield* enrol(profile.accountId, registerToken);
-      yield* backdate(parent.id, RECOVERY_COOLDOWN_MS + 60_000);
+      yield* backdate(parent.id, RECOVERY_COOLDOWN.total("milliseconds") + 60_000);
 
       yield* auth.beginStepUpPasskey(profile.accountId);
       const { stepUpToken: viaParent } = yield* completePasskeyStepUp(
@@ -450,7 +522,7 @@ describe("fail-closed shapes", () => {
       );
       const enrolledAgain = yield* enrol(profile.accountId, secondToken);
 
-      const tieSecond = Math.floor(Date.now() / 1000);
+      const tieSecond = toEpochSeconds(now());
       yield* stampCreatedAt(enrolled.id, tieSecond);
       yield* stampCreatedAt(enrolledAgain.id, tieSecond);
       const a = yield* passkeyById(enrolled.id);
@@ -472,7 +544,7 @@ describe("fail-closed shapes", () => {
   it.effect("the RECOVERY window's boundary is strict, and W1 is why that is safe", () =>
     Effect.gen(function* () {
       const { profile, original } = yield* seedWithOldPasskey("prov-w2@example.com", "provw2");
-      const recoveredAt = Math.floor(Date.now() / 1000);
+      const recoveredAt = toEpochSeconds(now());
       yield* stampRecoveredAt(profile.accountId, recoveredAt);
 
       const registerToken = yield* assertFor(

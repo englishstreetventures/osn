@@ -1,5 +1,97 @@
 # @shared/billing-worker
 
+## 0.5.4
+
+### Patch Changes
+
+- Updated dependencies [c2b3ae5]
+  - @shared/observability@0.30.7
+  - @shared/billing@0.7.4
+
+## 0.5.3
+
+### Patch Changes
+
+- Updated dependencies [9e04756]
+- Updated dependencies [53e845b]
+- Updated dependencies [d5ea041]
+  - @shared/db-utils@0.16.3
+  - @shared/billing@0.7.3
+
+## 0.5.2
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @shared/db-utils@0.16.2
+  - @shared/observability@0.30.6
+  - @shared/billing@0.7.2
+
+## 0.5.1
+
+### Patch Changes
+
+- Updated dependencies [2c307d0]
+  - @shared/observability@0.30.5
+  - @shared/billing@0.7.1
+
+## 0.5.0
+
+### Minor Changes
+
+- 3c215cb: Billing holds every time as a `Temporal.Instant` from `@shared/temporal` instead of a `Date`: the `now` option, a grant's `expiresAt`, and the times in `BillingStatus`. The columns, the Stripe calls and cire-api's answers keep their bytes. The billing Worker's `status` answers its times as ISO text with milliseconds, since an `Instant` cannot cross a service binding.
+
+### Patch Changes
+
+- Updated dependencies [3c215cb]
+  - @shared/billing@0.7.0
+
+## 0.4.4
+
+### Patch Changes
+
+- @shared/db-utils@0.16.1
+  - @shared/observability@0.30.4
+  - @shared/billing@0.6.4
+
+## 0.4.3
+
+### Patch Changes
+
+- Updated dependencies [c231d41]
+  - @shared/observability@0.30.4
+  - @shared/billing@0.6.3
+
+## 0.4.2
+
+### Patch Changes
+
+- Updated dependencies [76d47c6]
+  - @shared/db-utils@0.16.0
+  - @shared/observability@0.30.3
+  - @shared/billing@0.6.2
+
+## 0.4.1
+
+### Patch Changes
+
+- 48ff5a6: Bump patch and minor dependency versions that have passed the release-age wait: Tailwind 4.3.5, Vite 8.4.2, oxlint 1.96, turbo 2.11.14, OpenTelemetry api 1.10 and semantic conventions 1.45, better-sqlite3 13.2, lucide 1.86, fflate 0.8.4, Cloudflare Workers types, fonts and type packages.
+- Updated dependencies [48ff5a6]
+  - @shared/billing@0.6.1
+  - @shared/db-utils@0.15.4
+  - @shared/observability@0.30.2
+
+## 0.4.0
+
+### Minor Changes
+
+- 99ff893: Cire settles a wedding upgrade the billing Worker holds the payment for. On dev, cire-api consumes the Worker's purchase changes and grants the tier, or claims the refund, and tells the Worker what it recorded. Each purchase and refund record says who holds its payment. A daily count logs the refunded upgrades whose wedding still holds the tier, so a person can lower it. The billing package and Worker answer the Checkout session's id when a purchase starts, and list the products on sale with their prices; one whose price names no amount is listed as not available. Nothing starts a purchase through the Worker yet.
+
+### Patch Changes
+
+- Updated dependencies [99ff893]
+  - @shared/billing@0.6.0
+
 ## 0.3.0
 
 ### Minor Changes

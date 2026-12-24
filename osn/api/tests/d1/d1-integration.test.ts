@@ -39,11 +39,13 @@ import {
 import { base32Decode, deriveTotpCode } from "@shared/crypto/totp";
 import { commitBatch, createD1Db, driverErrorText } from "@shared/db-utils";
 import { makeLogEmailLive, type EmailService } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import * as webauthn from "@simplewebauthn/server";
 import { count, eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Miniflare } from "miniflare";
 
+import { fromEpochSeconds, now as clockNow, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import {
   createTotpKeyRing,
@@ -220,7 +222,7 @@ function raceInsertBeforeQuery(
 }
 
 const seedAccount = async (): Promise<void> => {
-  const ts = new Date();
+  const ts = toDbDate(clockNow());
   await rawDb.insert(accounts).values({
     id: ACCOUNT_ID,
     email: "d1@example.com",
@@ -306,7 +308,7 @@ describe("osn/api account erasure over real D1 (Miniflare)", () => {
 
 describe("TOTP blob columns over real D1 (Miniflare)", () => {
   const STEP_SECONDS = 30;
-  const currentStep = () => Math.floor(Date.now() / 1000 / STEP_SECONDS);
+  const currentStep = () => Math.floor(clockNow().epochMilliseconds / 1000 / STEP_SECONDS);
 
   let config: AuthConfig;
   beforeAll(async () => {
@@ -424,7 +426,7 @@ describe("TOTP blob columns over real D1 (Miniflare)", () => {
   });
 
   it("enforces one CONFIRMED credential per account through the partial unique index", async () => {
-    const nowSec = Math.floor(Date.now() / 1000);
+    const nowSec = toEpochSeconds(clockNow());
     const base = {
       accountId: ACCOUNT_ID,
       secretCiphertext: Buffer.from(new Uint8Array(36)),
@@ -457,7 +459,7 @@ describe("TOTP blob columns over real D1 (Miniflare)", () => {
   });
 
   it("cascades the credential away when the account row goes", async () => {
-    const nowSec = Math.floor(Date.now() / 1000);
+    const nowSec = toEpochSeconds(clockNow());
     await rawDb.insert(totpCredentials).values({
       id: "totp_d1cascade",
       accountId: ACCOUNT_ID,
@@ -478,7 +480,7 @@ describe("TOTP blob columns over real D1 (Miniflare)", () => {
 
 describe("UNIQUE_CONSTRAINT_ERROR over real D1 (Miniflare)", () => {
   it("matches a duplicate-email conflict raised through commitBatch", async () => {
-    const ts = new Date();
+    const ts = toDbDate(clockNow());
     let threw = false;
     try {
       await commitBatch(rawDb, [
@@ -499,7 +501,7 @@ describe("UNIQUE_CONSTRAINT_ERROR over real D1 (Miniflare)", () => {
   });
 
   it("does not match a foreign-key violation raised through commitBatch", async () => {
-    const ts = new Date();
+    const ts = toDbDate(clockNow());
     let threw = false;
     try {
       await commitBatch(rawDb, [
@@ -524,7 +526,7 @@ describe("osn/api recommendations co-member fan-out over real D1 (Miniflare)", (
   it("stays within the MAX_ORG_COMEMBER_ROWS budget even when one organisation has far more members than its share", async () => {
     const callerId = "usr_boundtest_caller";
     const callerAccountId = "acc_boundtest_caller";
-    const ts = new Date();
+    const ts = toDbDate(clockNow());
     const ORG_COUNT = 10;
     const OVERSIZED_ORG_ID = "org_boundtest_0";
     const MEMBER_COUNT = 500;
@@ -614,7 +616,7 @@ describe("osn/api recommendations co-member fan-out over real D1 (Miniflare)", (
   it("does not throw for a caller in 6 organisations, one more than D1's compound SELECT allows", async () => {
     const callerId = "usr_sixorg_caller";
     const callerAccountId = "acc_sixorg_caller";
-    const ts = new Date();
+    const ts = toDbDate(clockNow());
     await rawDb.insert(accounts).values({
       id: callerAccountId,
       email: "sixorg-caller@example.com",
@@ -689,7 +691,7 @@ describe("osn/api recommendations FOF fan-out over real D1 (Miniflare)", () => {
   it("suggestConnections answers for a caller with 60 accepted connections, past D1's 100-bound-parameter cap at two binds per id", async () => {
     const callerId = "usr_bindtest_caller";
     const callerAccountId = "acc_bindtest_caller";
-    const ts = new Date();
+    const ts = toDbDate(clockNow());
     const FRIEND_COUNT = 60;
     const FOF_CANDIDATE_COUNT = 3;
     const person = (accountId: string, id: string, handle: string) => [
@@ -739,7 +741,7 @@ describe("osn/api recommendations FOF fan-out over real D1 (Miniflare)", () => {
   it("does not suggest a connection the caller accepted, in a second in-flight request, between step 1 and the FOF fan-out", async () => {
     const callerId = "usr_racetest_caller";
     const callerAccountId = "acc_racetest_caller";
-    const ts = new Date();
+    const ts = toDbDate(clockNow());
     await rawDb.insert(accounts).values({
       id: callerAccountId,
       email: "racetest-caller@example.com",
@@ -805,8 +807,8 @@ describe("osn/api recommendations FOF fan-out over real D1 (Miniflare)", () => {
           requesterId: lateId,
           addresseeId: callerId,
           status: "accepted",
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          createdAt: toDbDate(clockNow()),
+          updatedAt: toDbDate(clockNow()),
         });
       },
       (query) => {
@@ -849,7 +851,7 @@ describe("recovery passkey reclaim over real D1 (Miniflare)", () => {
   const withEmail = <A, E>(eff: Effect.Effect<A, E, Db | EmailService>) =>
     eff.pipe(Effect.provide(Layer.merge(layer, makeLogEmailLive().layer)));
 
-  const recoveredAtSec = () => Math.floor(Date.now() / 1000) - 60;
+  const recoveredAtSec = () => toEpochSeconds(clockNow()) - 60;
 
   const seedPasskey = (
     accountId: string,
@@ -871,7 +873,7 @@ describe("recovery passkey reclaim over real D1 (Miniflare)", () => {
       aaguid: null,
       backupEligible: false,
       backupState: false,
-      updatedAt: Math.floor(Date.now() / 1000),
+      updatedAt: toEpochSeconds(clockNow()),
     });
 
   const onTheCeiling = async (handle: string) => {
@@ -882,10 +884,15 @@ describe("recovery passkey reclaim over real D1 (Miniflare)", () => {
         user.accountId,
         `pk_d1_own${i}`,
         "webauthn",
-        new Date(Date.now() - 3_600_000),
+        toDbDate(clockNow().subtract({ hours: 1 })),
       );
     }
-    await seedPasskey(user.accountId, "pk_d1_lent", "recovery", new Date((recoveredAt + 5) * 1000));
+    await seedPasskey(
+      user.accountId,
+      "pk_d1_lent",
+      "recovery",
+      toDbDate(fromEpochSeconds(recoveredAt + 5)),
+    );
     await rawDb
       .update(accounts)
       .set({ lastRecoveredAt: recoveredAt })
@@ -1050,7 +1057,7 @@ describe("a sign-up's first passkey and its session's lift over real D1 (Minifla
     const row = await sessionRow(sessionHash);
     expect(row?.restrictedUntil).toBeNull();
     expect(row?.restrictedAmr).toBeNull();
-    expect(row!.expiresAt - Math.floor(Date.now() / 1000)).toBeGreaterThan(15 * 60);
+    expect(row!.expiresAt - toEpochSeconds(clockNow())).toBeGreaterThan(15 * 60);
   });
 
   it("adds no passkey when the lift cannot commit, so no session stays restricted beside one", async () => {
@@ -1077,7 +1084,7 @@ describe("a sign-up's first passkey and its session's lift over real D1 (Minifla
 });
 
 const seedProfiles = async (prefix: string, total: number): Promise<string[]> => {
-  const ts = new Date();
+  const ts = toDbDate(clockNow());
   const ids = Array.from({ length: total }, (_, i) => `usr_${prefix}_${i}`);
   await seedInWorkerd(
     ids.map((id, i) =>
@@ -1103,7 +1110,7 @@ describe("id lists past D1's 100-parameter cap, over real D1 (Miniflare)", () =>
     const keyPair = await generateArcKeyPair();
     const keyId = crypto.randomUUID();
     const serviceId = `d1-displays-${keyId.slice(0, 8)}`;
-    const now = new Date();
+    const now = toDbDate(clockNow());
     await rawDb
       .insert(serviceAccounts)
       .values({ serviceId, allowedScopes: "graph:read", createdAt: now, updatedAt: now });
@@ -1147,7 +1154,7 @@ describe("id lists past D1's 100-parameter cap, over real D1 (Miniflare)", () =>
 
 describe("service scope renewal over real D1 (Miniflare)", () => {
   const SECRET = "d1-internal-secret";
-  const OLD = new Date(1_700_000_000_000);
+  const OLD = toDbDate(Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000));
 
   const seed = async (serviceId: string, revokedAt: number | null): Promise<void> => {
     await rawDb

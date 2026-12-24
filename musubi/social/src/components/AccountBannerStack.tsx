@@ -36,7 +36,10 @@ export default function AccountBannerStack(props: { profileId: string }) {
   return (
     <div class="mx-auto w-full max-w-2xl px-4 md:px-8">
       <div class={clsx(showingEvents() && "pt-6 md:pt-8")}>
-        <SecurityEventsBannerMount onVisibleCountChange={setEventCount} />
+        <SecurityEventsBannerMount
+          profileId={props.profileId}
+          onVisibleCountChange={setEventCount}
+        />
       </div>
       <Show when={eventCount() === 0}>
         <RecoveryCodesPrompt profileId={props.profileId} />

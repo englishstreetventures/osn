@@ -1,4 +1,5 @@
 import type { RecoveryClient, StepUpClient } from "@osn/client";
+import { epochMilliseconds } from "@shared/temporal/now";
 import type { AuthenticationResponseJSON } from "@simplewebauthn/browser";
 import { render, cleanup, screen, fireEvent, waitFor, within } from "@tools/solid-testing";
 import { Loading } from "solid-js";
@@ -38,9 +39,10 @@ function makeClientStub(): ClientStub {
 function makeStepUpStub(): StepUpStub {
   return {
     passkeyBegin: vi.fn().mockResolvedValue({ options: { challenge: "c" } }),
-    passkeyComplete: vi
-      .fn()
-      .mockResolvedValue({ token: "su_tok", expiresAt: Math.floor(Date.now() / 1000) + 300 }),
+    passkeyComplete: vi.fn().mockResolvedValue({
+      token: "su_tok",
+      expiresAt: Math.floor(epochMilliseconds() / 1000) + 300,
+    }),
     emailBegin: vi.fn(),
     emailStatus: vi.fn(),
     emailResend: vi.fn(),
@@ -63,16 +65,16 @@ const assertion: AuthenticationResponseJSON = {
 };
 
 const sampleCodes = [
-  "abcd-1234-5678-ef00",
-  "1111-2222-3333-4444",
-  "dead-beef-cafe-0000",
-  "aaaa-bbbb-cccc-dddd",
-  "0000-1111-2222-3333",
-  "4444-5555-6666-7777",
-  "8888-9999-aaaa-bbbb",
-  "cccc-dddd-eeee-ffff",
-  "0123-4567-89ab-cdef",
-  "fedc-ba98-7654-3210",
+  "abcd-1234-5678-ef00-0123-4567-89ab-cdef",
+  "1111-2222-3333-4444-5555-6666-7777-8888",
+  "dead-beef-cafe-0000-1111-2222-3333-4444",
+  "aaaa-bbbb-cccc-dddd-eeee-ffff-0000-1111",
+  "0000-1111-2222-3333-4444-5555-6666-7777",
+  "4444-5555-6666-7777-8888-9999-aaaa-bbbb",
+  "8888-9999-aaaa-bbbb-cccc-dddd-eeee-ffff",
+  "cccc-dddd-eeee-ffff-0000-1111-2222-3333",
+  "0123-4567-89ab-cdef-fedc-ba98-7654-3210",
+  "fedc-ba98-7654-3210-0123-4567-89ab-cdef",
 ];
 
 let stub: ClientStub;

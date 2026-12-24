@@ -1,0 +1,185 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "refactor/shared-ui-sdk-tabs-kobalte-out",
+    "base_sha": "ffc3963945b0f664949a3487a603119ea2e3e871",
+    "head_sha": "1d651808301586efcab18c2e8965e98154a8b6ac",
+    "generated_at": "2026-12-17T03:20:26.028Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2805,
+    "type": null,
+    "labels": [
+      "product:shared",
+      "complexity:5"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-17T02:28:37.141Z",
+    "last_ts": "2026-12-17T03:20:19.765Z",
+    "span_seconds": 3103,
+    "active_seconds": 3103,
+    "compactions": 1
+  },
+  "spend": {
+    "usd_equivalent": 45.389786600000015,
+    "tokens": {
+      "input": 1004,
+      "output": 334340,
+      "thinking": 131676,
+      "cache_write_5m": 1105247,
+      "cache_write_1h": 0,
+      "cache_read": 82931839
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 1004,
+          "output": 334340,
+          "thinking": 131676,
+          "cache_write_5m": 1105247,
+          "cache_write_1h": 0,
+          "cache_read": 82931839
+        },
+        "usd_equivalent": 45.389786600000015,
+        "messages": 497
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 1004,
+          "output": 334340,
+          "thinking": 131676,
+          "cache_write_5m": 1105247,
+          "cache_write_1h": 0,
+          "cache_read": 82931839
+        },
+        "usd_equivalent": 45.389786600000015,
+        "messages": 497
+      }
+    },
+    "effort": {
+      "high": 127,
+      "xhigh": 370
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 10,
+      "docs": 19,
+      "config": 1,
+      "source": 20
+    },
+    "loc": {
+      "generated": {
+        "added": 13,
+        "deleted": 61
+      },
+      "test": {
+        "added": 292,
+        "deleted": 34
+      },
+      "docs": {
+        "added": 349,
+        "deleted": 105
+      },
+      "config": {
+        "added": 0,
+        "deleted": 1
+      },
+      "source": {
+        "added": 120,
+        "deleted": 85
+      }
+    },
+    "packages": [
+      "cire/host",
+      "cire/ui",
+      "cire/vendor",
+      "musubi/social",
+      "osn/auth-ui",
+      "pulse/web",
+      "shared/ui",
+      "tools/lab",
+      "tools/oxlint"
+    ],
+    "touches_migration": false,
+    "commits": 16
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 480,
+      "Read": 9,
+      "Skill": 8,
+      "Write": 6,
+      "Edit": 4,
+      "Agent": 4,
+      "SubagentHandback": 4,
+      "ToolSearch": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 1,
+      "max_edits_one_file": 3
+    },
+    "skills": {
+      "new-feat": 1,
+      "write-wiki": 1,
+      "obsidian:obsidian-markdown": 1,
+      "review-performance": 1,
+      "review-security": 1,
+      "review-design": 1,
+      "write-issue": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "reviewer": 4
+    },
+    "requests": {
+      "main": 0,
+      "subagent": 497,
+      "with_tools": 497,
+      "with_one_tool": 478,
+      "context_median": 157058,
+      "context_p90": 284726
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 5,
+    "located": 2,
+    "acted_on": 2,
+    "paired": 2,
+    "acted_on_paired": 2,
+    "control_changed": 0,
+    "acted_on_by_test": 2,
+    "acted_on_paired_by_test": 2
+  }
+}

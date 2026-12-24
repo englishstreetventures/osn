@@ -2,6 +2,7 @@ import { createPublicKey, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { epochMilliseconds } from "@shared/temporal/now";
 import { describe, expect, it } from "vitest";
 
 import { withBuildDirectives } from "../vite.config";
@@ -103,7 +104,7 @@ describe("the Email Verification Protocol origin trial", () => {
       const { payload } = decode(token);
       expect(typeof payload.expiry).toBe("number");
       expect(
-        Number(payload.expiry) * 1000 - Date.now(),
+        Number(payload.expiry) * 1000 - epochMilliseconds(),
         `the ${String(payload.origin)} token lapses within 14 days: register the origin again on the Chrome origin-trials site and replace its line in public/_headers`,
       ).toBeGreaterThan(RENEWAL_WINDOW_MS);
     }

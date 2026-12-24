@@ -78,9 +78,15 @@ gh api repos/englishstreetventures/osn/pulls/<n>/commits \
 
 **The claim.** The open pull request already holds its issue in
 `next-batch` §Claim's terms, and the request to review it is what lets you take
-it over. Leave the card in, or move it to, In Review. If the issue is In
-Progress and you did not put it there, another session may be working on it:
-ask before touching the branch.
+it over. Leave the card in, or move it to, In Review, and leave its Held by as
+it is. If Held by carries another session's ref, that session may still be
+fixing or queueing the pull request: send it the question in `next-batch`
+§Message the holder before Step 1 touches the worktree, and put a reply that
+shows work in progress to the owner. A dispatched agent sends nothing: the
+session that dispatched it has sent the question, and its brief says what came
+back. If the issue is In Progress and you did
+not put it there, another session may be working on it: ask the owner before
+touching the branch, with that session's reply in the question.
 
 ## Step 1 — Use the branch's worktree; never make a second
 
@@ -133,7 +139,9 @@ with `fatal: '<branch>' is already used by worktree at '<path>'` — never
 `git checkout <branch>` inside another worktree, and never cut a new branch from
 the pull request to get round either: its commits would reach no pull request.
 
-After the merge, remove the worktree only if this run made it, and only after
+After the merge, the merge desk removes the worktree when it is running
+(`wiki/conventions/agent-tooling.md` §The merge desk). When it is not, remove the
+worktree only if this run made it, and only after
 `git -C <dir> status --porcelain` prints nothing. One another tool made stays
 where it is, and the report names it.
 
@@ -144,16 +152,20 @@ holds the GitHub token, the commit-signing key and the deploy credentials that
 CI does not. `bun install` runs lifecycle scripts, every commit runs the
 branch's `lefthook.yml`, every test and build runs its code, and an `LSP` call
 runs its installed `typescript`, and a type check runs any package a tsconfig
-names under `contentMappers`. So before any of those, read every change to a file that runs something:
+names under `contentMappers`. The Stop check and lefthook's pre-commit load the
+branch's `oxlintrc.json` and its lint plugins under `tools/oxlint` outside the
+sandbox, at the first stop or commit once `node_modules` exists. So before any
+of those, read every change to a file that runs something:
 
 ```bash
 git diff refs/remotes/origin/main...refs/remotes/origin/<branch> -- package.json '*/package.json' '*/*/package.json' \
-  bunfig.toml lefthook.yml .github scripts .claude tools/claude-ts-lsp patches '*.sh' '*.config.*' '*tsconfig*.json'
+  bunfig.toml lefthook.yml .github scripts .claude tools/claude-ts-lsp tools/oxlint oxlintrc.json patches '*.sh' '*.config.*' '*tsconfig*.json'
 ```
 
 Look for lifecycle scripts (`preinstall`, `postinstall`, `prepare`), new
 `trustedDependencies` or `patchedDependencies`, hook commands, workflow steps, a changed `command` or a new hook or MCP server
 in the `tools/claude-ts-lsp` plugin, a `contentMappers` entry in a tsconfig,
+a new `jsPlugins` entry in `oxlintrc.json` or a changed plugin under `tools/oxlint`,
 and scripts that fetch, write outside the checkout or read credentials. Say in
 the report what you read. Anything you cannot account for → stop and ask the
 owner before running it.
@@ -252,6 +264,11 @@ When the rebase has finished, regenerate once, in a commit of its own:
 
 Before fixing a red check, find out whose it is. A test that fails on `main`
 too is not this branch's to fix, and a flaky one fixed here hides the flake.
+When the merge desk is running (`bun scripts/merge-desk.ts status` prints a
+`last good pass` less than ten minutes old), it makes the one rerun, requeues a
+pull request that failed for something not its own, files flakes, and starts the
+fix when `main` is red (`wiki/conventions/agent-tooling.md` §Red CI). Leave those
+to it, and use this step to find what is the branch's to fix.
 
 ```bash
 gh pr checks <n> --repo englishstreetventures/osn --json name,bucket,link,workflow
@@ -304,6 +321,7 @@ step name.
 | What you find | Whose it is | What to do |
 |---|---|---|
 | The same test or error line failed in a recent run on `main` | main's | Find its issue, or open one with `write-issue`. Do not fix it on this branch. The test-plan row names main's run. Whether to merge over it is the owner's decision; never `gh pr merge --admin` |
+| The job is `Repeat changed tests` | the branch's, even when the test was flaky before it | Fix it on this branch; never rerun the job to get it green. In a test of auth, sessions, tokens, single-use challenges or rate limits, look for a race in the code first, and never loosen the assertion. "The stack did not start" is a runner fault: rerun it once (`wiki/conventions/testing-patterns.md` §Changed tests run several times) |
 | It passes on `main` and the branch changes nothing in that package | probably a flake | `gh run rerun <run-id> --failed`, once. Green: say so, and make the test robust in a follow-up pull request (`prep-pr` Step 6); an issue only when the cause needs more than this session has. Red again: treat it as the branch's |
 | The branch changes that package, or the test fails here and passes on `origin/main` | the branch's | Step 6 fixes it |
 
@@ -365,12 +383,16 @@ leaves the card's `<details>` block in a file for you: append that block to
 then carries the card, and CI runs once on it.
 
 ```bash
-git push --force-with-lease origin <branch>   # after a rebase; plain `git push origin <branch>` otherwise
+git push --force-with-lease=<branch>:<remote head before the rebase> --force-if-includes origin <branch>   # after a rebase; plain `git push origin <branch>` otherwise
 gh api -X PATCH repos/englishstreetventures/osn/pulls/<n> -F body=@PR-BODY.md --jq .html_url
 ```
 
-The explicit `origin <branch>` makes the lease compare against the
-`origin/<branch>` Step 1 fetched, and works in a worktree with no upstream.
+The lease is pinned to the remote head by value: the branch head Step 3
+recorded before the rebase, which is the `origin/<branch>` commit Step 1
+fetched and fast-forwarded to. Never a bare `--force-with-lease`: every
+worktree shares one set of remote-tracking refs, so another session's fetch
+moves `origin/<branch>` and a bare lease then passes over a commit this run
+never saw (`wiki/conventions/stacked-prs.md` §Rebasing a stack).
 Then run `write-pr` Step 6's check that the closes registered.
 
 Set the draft state by `prep-pr` Step 9. A pull request that waits on the owner

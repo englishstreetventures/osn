@@ -4,8 +4,11 @@ import { createSignal, flush } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ModuleSidebar from "../../src/components/ModuleSidebar";
+import type { Module } from "../../src/lib/dashboard-route";
 import { MODULE_NAV } from "../../src/lib/module-nav";
 import { __resetModuleRowsStore, moduleRowsAccessor } from "../../src/lib/module-rows-store";
+import type { RailCard } from "../../src/lib/rail-card";
+import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import type { Tier } from "../../src/lib/tiers";
 
 let moduleRows: () => Response;
@@ -79,7 +82,7 @@ describe("ModuleSidebar", () => {
       const active = row.getAttribute("aria-current") === "page";
       expect(row.classList.contains("text-gold-ink")).toBe(active);
       expect(row.classList.contains("text-gold")).toBe(false);
-      expect(row.querySelector("svg")!.classList.contains("text-gold")).toBe(active);
+      expect(row.querySelector("svg")!.classList.contains("text-gold-mark")).toBe(active);
     }
     expect(
       within(rail())
@@ -107,7 +110,7 @@ describe("ModuleSidebar", () => {
     expect(selected).toHaveLength(1);
     expect(selected[0]!.classList.contains("text-gold-ink")).toBe(true);
     expect(selected[0]!.classList.contains("text-gold")).toBe(false);
-    expect(selected[0]!.querySelector("svg")!.classList.contains("text-gold")).toBe(true);
+    expect(selected[0]!.querySelector("svg")!.classList.contains("text-gold-mark")).toBe(true);
   });
 
   it("draws the sheet's own × as the frame's close, not as one of the page's pills", async () => {
@@ -210,7 +213,7 @@ describe("ModuleSidebar", () => {
       const icons = row.querySelectorAll("svg.size-icon");
       expect(icons).toHaveLength(1);
       const active = row.textContent?.startsWith("Overview");
-      expect(icons[0]!.classList.contains(active ? "text-gold" : "text-gold-dim")).toBe(true);
+      expect(icons[0]!.classList.contains(active ? "text-gold-mark" : "text-gold-dim")).toBe(true);
     }
 
     fireEvent.click(within(sheet).getByRole("button", { name: /Budget/ }));
@@ -232,6 +235,117 @@ describe("ModuleSidebar", () => {
     ));
     fireEvent.click(within(rail()).getByRole("button", { name: /Settings/ }));
     expect(onSelect).toHaveBeenCalledWith("settings");
+  });
+
+  describe("sections and the footer", () => {
+    const mount = (opts: { tier?: Tier; canManage?: boolean; active?: Module } = {}) =>
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={opts.canManage ?? false}
+          active={opts.active ?? "overview"}
+          tier={opts.tier ?? TOP}
+          onSelect={vi.fn()}
+        />
+      ));
+    const rowName = (b: HTMLElement) =>
+      (b.getAttribute("aria-label") ?? b.textContent ?? "").split(" — ")[0];
+
+    it("heads the planning and the people modules, in the rail's order", () => {
+      mount();
+      const order: string[] = [];
+      for (const el of rail().querySelectorAll<HTMLElement>("h2, button")) {
+        order.push(el.tagName === "H2" ? `# ${el.textContent}` : rowName(el));
+      }
+      expect(order).toEqual([
+        "Overview",
+        "Events",
+        "# Planning",
+        "Checklist",
+        "Run sheet",
+        "Budget",
+        "Vendors",
+        "# People",
+        "Guests",
+        "Seating",
+        "Invite",
+        "Registry",
+        "Settings",
+      ]);
+    });
+
+    it("ends the rail with the plan, then Settings, under a rule", () => {
+      mount({ tier: "gold" });
+      const settings = within(rail()).getByRole("button", { name: /^Settings/ });
+      const foot = settings.parentElement!;
+      expect(foot.textContent).toMatch(/^Gold plan/);
+      expect(foot.lastElementChild).toBe(settings);
+    });
+
+    it("marks Settings as the open module in the footer", () => {
+      mount({ active: "settings" });
+      const settings = within(rail()).getByRole("button", { name: /^Settings/ });
+      expect(settings.getAttribute("aria-current")).toBe("page");
+    });
+
+    for (const [tier, next, blurb] of [
+      ["ivory", "Gold", "Opens Checklist, Run sheet, Budget, Seating, and Registry."],
+      ["gold", "Crimson", "Opens Vendors."],
+    ] as const) {
+      it(`offers an owner on ${tier} the ${next} plan from the footer`, async () => {
+        mount({ tier, canManage: true });
+        const upgrade = within(rail()).getByRole("button", {
+          name: `Upgrade to the ${next} plan`,
+        });
+        expect(upgrade.textContent).toBe("Upgrade");
+        fireEvent.click(upgrade);
+        const dialog = await screen.findByRole("dialog", {
+          name: new RegExp(`upgrade: ${next}`, "i"),
+        });
+        expect(within(dialog).getByText(blurb)).toBeTruthy();
+      });
+    }
+
+    it("names Crimson with nothing to buy", () => {
+      mount({ tier: "crimson", canManage: true });
+      expect(within(rail()).getByText("Crimson plan")).toBeTruthy();
+      expect(within(rail()).queryByRole("button", { name: /^Upgrade/ })).toBeNull();
+    });
+
+    it("shows a co-host the plan and no upgrade", () => {
+      mount({ tier: "ivory", canManage: false });
+      expect(within(rail()).getByText("Ivory plan")).toBeTruthy();
+      expect(within(rail()).queryByRole("button", { name: /^Upgrade to the/ })).toBeNull();
+    });
+
+    it("groups the sheet's tiles under the same headings, Settings beside Overview", async () => {
+      mount();
+      fireEvent.click(screen.getByRole("button", { name: /^More, open wedding navigation$/ }));
+      const sheet = await screen.findByRole("dialog", { name: /Wedding modules/i });
+      const groups = within(sheet)
+        .getAllByRole("list")
+        .map((list) =>
+          [
+            list.getAttribute("aria-labelledby")
+              ? `# ${document.getElementById(list.getAttribute("aria-labelledby")!)!.textContent}`
+              : "",
+            ...within(list)
+              .getAllByRole("button")
+              .map((b) => rowName(b)),
+          ].filter(Boolean),
+        );
+      expect(groups).toEqual([
+        ["Overview", "Events", "Settings"],
+        ["# Planning", "Checklist", "Run sheet", "Budget", "Vendors"],
+        ["# People", "Guests", "Seating", "Invite", "Registry"],
+      ]);
+      expect(
+        within(sheet)
+          .getAllByRole("heading", { level: 3 })
+          .map((h) => h.textContent),
+      ).toEqual(["Planning", "People"]);
+    });
   });
 
   describe("a locked module", () => {
@@ -316,7 +430,7 @@ describe("ModuleSidebar", () => {
         <ModuleSidebar
           weddingId="wed_test"
           weddingSlug="test-wedding"
-          canManage={false}
+          canManage
           active="overview"
           tier="gold"
           onSelect={vi.fn()}
@@ -357,7 +471,7 @@ describe("ModuleSidebar", () => {
         <ModuleSidebar
           weddingId="wed_test"
           weddingSlug="test-wedding"
-          canManage={false}
+          canManage
           active="overview"
           tier="ivory"
           onSelect={vi.fn()}
@@ -371,6 +485,31 @@ describe("ModuleSidebar", () => {
       fireEvent.click(upgrade);
       const dialog = await screen.findByRole("dialog", { name: /upgrade: gold/i });
       expect(dialog).toBeTruthy();
+    });
+
+    it("gives a co-host the card's explanation and no upgrade, on the rail and in the sheet", async () => {
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      fireEvent.click(lockedRow());
+      expect(await screen.findByText("Gift registry")).toBeTruthy();
+      expect(screen.getByText(/List the gifts you'd like/)).toBeTruthy();
+      expect(screen.getByText("Included with Gold")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^upgrade to gold$/i })).toBeNull();
+      fireEvent.click(lockedRow());
+
+      fireEvent.click(screen.getByRole("button", { name: /^More, open wedding navigation$/ }));
+      const sheet = await screen.findByRole("dialog", { name: /Wedding modules/i });
+      fireEvent.click(within(sheet).getByRole("button", { name: /^Registry — locked/ }));
+      expect(await screen.findByText("Gift registry")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^upgrade to gold$/i })).toBeNull();
     });
 
     it("opens nothing on keyboard focus alone", async () => {
@@ -618,7 +757,7 @@ describe("ModuleSidebar", () => {
         const locked = within(rail())
           .getAllByRole("button")
           .filter((b) => (b.getAttribute("aria-label") ?? "").includes("locked"))
-          .map((b) => b.textContent);
+          .map((b) => b.querySelector("[data-rail-label]")?.textContent);
         unmount();
         return locked;
       };
@@ -627,11 +766,253 @@ describe("ModuleSidebar", () => {
         "Run sheet",
         "Budget",
         "Vendors",
-        "Registry",
         "Seating",
+        "Registry",
       ]);
       expect(lockedOn("gold")).toEqual(["Vendors"]);
       expect(lockedOn("crimson")).toEqual([]);
+    });
+
+    it("names the plan on each locked row of the expanded rail, and only there", async () => {
+      localStorage.removeItem(RAIL_PREFERENCE_KEY);
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      const pills = () =>
+        within(rail())
+          .getAllByRole("button")
+          .filter((b) => (b.getAttribute("aria-label") ?? "").includes("locked"))
+          .map((b) => b.querySelector("[data-rail-plan-pill]")?.textContent ?? null);
+      expect(pills()).toEqual(["Gold", "Gold", "Gold", "Crimson", "Gold", "Gold"]);
+      expect(
+        within(rail())
+          .getByRole("button", { name: /^Vendors/ })
+          .getAttribute("aria-label"),
+      ).toBe("Vendors — locked. Included with Crimson.");
+      fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+      flush();
+      expect(pills().every((pill) => pill === null)).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+      flush();
+
+      fireEvent.click(screen.getByRole("button", { name: /open wedding navigation/ }));
+      const sheet = await screen.findByRole("dialog");
+      const vendorsTile = within(sheet).getByRole("button", { name: /^Vendors/ });
+      expect(vendorsTile.querySelector("[data-rail-plan-pill]")).toBeNull();
+      expect(vendorsTile.querySelector("svg.absolute")).not.toBeNull();
+    });
+
+    describe("the counts on Guests, Checklist and Vendors", () => {
+      beforeEach(() => localStorage.removeItem(RAIL_PREFERENCE_KEY));
+      const COUNTS = {
+        guests: { shown: "84/120", spoken: "84 of 120 replied" },
+        checklist: { shown: "6 due", spoken: "6 tasks due within 14 days" },
+        vendors: { shown: "3 to book", spoken: "3 vendors to book" },
+      };
+      const withCounts = (tier: Tier, shown: typeof COUNTS | Record<string, never> = COUNTS) =>
+        render(() => (
+          <ModuleSidebar
+            weddingId="wed_test"
+            weddingSlug="test-wedding"
+            canManage={false}
+            active="overview"
+            tier={tier}
+            counts={shown}
+            onSelect={vi.fn()}
+          />
+        ));
+      const names = () =>
+        within(rail())
+          .getAllByRole("button")
+          .map((b) => b.textContent ?? "");
+
+      it("says the count in the row's name, expanded and collapsed", () => {
+        withCounts("crimson");
+        const counted = [
+          "Guests, 84 of 120 replied",
+          "Checklist, 6 tasks due within 14 days",
+          "Vendors, 3 vendors to book",
+        ];
+        for (const name of counted) {
+          expect(within(rail()).getByRole("button", { name })).toBeTruthy();
+        }
+        fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+        flush();
+        for (const name of counted) {
+          expect(within(rail()).getByRole("button", { name })).toBeTruthy();
+        }
+      });
+
+      it("shows the count on the expanded rail, and a dot in its place collapsed", () => {
+        withCounts("crimson");
+        const guests = within(rail()).getByRole("button", { name: /^Guests/ });
+        expect(guests.querySelector("[data-rail-count]")?.textContent).toBe("84/120");
+        expect(guests.querySelector("[data-rail-dot]")).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+        flush();
+        expect(guests.querySelector("[data-rail-count]")).toBeNull();
+        expect(guests.querySelector("[data-rail-dot]")).not.toBeNull();
+      });
+
+      it("shows nothing on a row with no count", () => {
+        withCounts("crimson", {});
+        expect(within(rail()).getByRole("button", { name: "Guests" })).toBeTruthy();
+        expect(rail().querySelector("[data-rail-count], [data-rail-dot]")).toBeNull();
+      });
+
+      it("shows no count on a locked row", () => {
+        withCounts("ivory");
+        const vendors = within(rail()).getByRole("button", { name: /^Vendors/ });
+        expect(vendors.getAttribute("aria-label")).toBe("Vendors — locked. Included with Crimson.");
+        expect(vendors.querySelector("[data-rail-count], [data-rail-dot]")).toBeNull();
+        expect(names().some((name) => name.includes("6 due"))).toBe(false);
+      });
+    });
+
+    describe("the wedding card", () => {
+      beforeEach(() => localStorage.removeItem(RAIL_PREFERENCE_KEY));
+      const COUNTING = {
+        kind: "event",
+        days: 142,
+        name: "Ceremony",
+        date: "2027-03-20",
+      } as const;
+      const EVENT: RailCard = {
+        countdown: COUNTING,
+        replies: { responded: 84, invited: 120 },
+      };
+      const MONTH: RailCard = { ...EVENT, countdown: { kind: "month", month: "2027-06" } };
+      const NONE: RailCard = { ...EVENT, countdown: { kind: "none" } };
+      const onOpen = vi.fn();
+      const mountCard = (card: RailCard | null, owner = true) =>
+        render(() => (
+          <ModuleSidebar
+            weddingId="wed_test"
+            weddingSlug="test-wedding"
+            canManage={owner}
+            active="guests"
+            tier="crimson"
+            card={card}
+            setMonthLink={owner ? { href: "#/month", onOpen } : undefined}
+            onSelect={vi.fn()}
+          />
+        ));
+      const group = () => within(rail()).queryByRole("group", { name: "Countdown and replies" });
+      const collapse = () => {
+        fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+        flush();
+      };
+      const drawn = () =>
+        [...group()!.querySelectorAll("[aria-hidden='true']")].map((el) => el.textContent);
+      const spoken = () => within(group()!).getByRole("img").getAttribute("aria-label");
+
+      it("says the days, the event, its day and the replies, with the bar named by its count", () => {
+        mountCard(EVENT);
+        expect(group()!.textContent).toMatch(
+          /^142 days to goCeremonySaturday,? 20 March 202784 of 120 replied$/,
+        );
+        const bar = within(group()!).getByRole("progressbar", { name: "84 of 120 replied" });
+        expect(bar.getAttribute("aria-valuenow")).toBe("70");
+        expect(within(group()!).queryByRole("link")).toBeNull();
+      });
+
+      it("collapses to the day count, still read whole", () => {
+        mountCard(EVENT);
+        collapse();
+        expect(drawn()).toEqual(["142", "days"]);
+        expect(spoken()).toMatch(
+          /^142 days to go\. Ceremony\. Saturday,? 20 March 2027\. 84 of 120 replied$/,
+        );
+      });
+
+      it.each([
+        [1, ["1", "day"], /^1 day to go\. Ceremony\./],
+        [0, ["Today"], /^Today\. Ceremony\./],
+      ])("draws %i days on the collapsed tile as %j", (days, words, name) => {
+        mountCard({ ...EVENT, countdown: { ...COUNTING, days } });
+        collapse();
+        expect(drawn()).toEqual(words);
+        expect(spoken()).toMatch(name);
+      });
+
+      it("shows the month with no count, and its first letters over the year collapsed", () => {
+        mountCard(MONTH);
+        expect(group()!.textContent).toBe("June 202784 of 120 replied");
+        expect(within(group()!).queryByRole("link")).toBeNull();
+        collapse();
+        expect(drawn()).toEqual(["Jun", "2027"]);
+        expect(spoken()).toBe("June 2027. 84 of 120 replied");
+      });
+
+      it("keeps an owner's way to set the month, by the same name, collapsed too", () => {
+        mountCard(NONE);
+        for (const step of [() => {}, collapse]) {
+          step();
+          const link = within(group()!).getByRole("link", { name: "Set a month" });
+          expect(link.getAttribute("href")).toBe("#/month");
+          onOpen.mockClear();
+          fireEvent.click(link);
+          expect(onOpen).toHaveBeenCalledTimes(1);
+          expect(group()!.textContent).toContain("84 of 120 replied");
+        }
+      });
+
+      it("tells anyone else there is no month yet, with nothing to press", () => {
+        mountCard(NONE, false);
+        expect(group()!.textContent).toContain("No month yet");
+        expect(within(group()!).queryByRole("link")).toBeNull();
+        collapse();
+        expect(spoken()).toBe("No month yet. 84 of 120 replied");
+        expect(within(group()!).queryByRole("link")).toBeNull();
+      });
+
+      it("has no bar while nobody is invited", () => {
+        mountCard({ ...EVENT, replies: null });
+        expect(within(group()!).queryByRole("progressbar")).toBeNull();
+        expect(group()!.textContent).not.toContain("replied");
+        collapse();
+        expect(spoken()).toMatch(/^142 days to go\. Ceremony\. Saturday,? 20 March 2027$/);
+      });
+
+      it("drops the bar in place when the last invitation goes", () => {
+        const [card, setCard] = createSignal<RailCard>(EVENT);
+        render(() => (
+          <ModuleSidebar
+            weddingId="wed_test"
+            weddingSlug="test-wedding"
+            canManage
+            active="guests"
+            tier="crimson"
+            card={card()}
+            onSelect={vi.fn()}
+          />
+        ));
+        const box = group();
+        setCard({ ...EVENT, replies: null });
+        flush();
+        expect(group()).toBe(box);
+        expect(within(box!).queryByRole("progressbar")).toBeNull();
+        expect(box!.textContent).toMatch(/^142 days to goCeremonySaturday,? 20 March 2027$/);
+      });
+
+      it("draws no empty box when neither read gave anything", () => {
+        mountCard({ countdown: null, replies: null });
+        expect(group()).toBeNull();
+      });
+
+      it("draws no blank tile collapsed when only the replies are known", () => {
+        mountCard({ ...EVENT, countdown: null });
+        expect(group()!.textContent).toBe("84 of 120 replied");
+        collapse();
+        expect(group()).toBeNull();
+      });
     });
 
     describe("the rows the couple entered before it locked", () => {

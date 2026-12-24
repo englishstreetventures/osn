@@ -1,5 +1,6 @@
 import Button from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
+import Reveal from "@cire/ui/reveal";
 import { useAuth } from "@shared/rp-auth/solid";
 import {
   closestCenter,
@@ -18,10 +19,11 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
-import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { TIMEFRAME_BUCKETS, type TimeframeBucket } from "../lib/checklist-buckets";
+import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
 import { ensureEventsLoaded, type EventRow, eventsAccessor } from "../lib/events-store";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import { createHolderWrites, readerFirst } from "../lib/holder-writes";
@@ -32,19 +34,20 @@ import {
   invalidateHosts,
 } from "../lib/hosts-store";
 import { useMembersChanged } from "../lib/members-changed";
+import { type Draft, hasMention } from "../lib/mentions";
 import { optionalLabel } from "../lib/optional-label";
-import { sameButOrder } from "../lib/sortable-rows";
+import { createRowEdit, createRowEdits } from "../lib/row-edits";
+import { inTaskTurn } from "../lib/task-patch";
 import { useTasksChanged } from "../lib/tasks-changed";
 import {
   beginTaskWrite,
   ensureTasksLoaded,
+  fetchTasks,
   invalidateTasks,
   peekCachedTasks,
-  readTaskList,
   readTaskRow,
   rereadTasks,
   setCachedTasks,
-  type TaskList,
   type TaskRow,
   type TaskWire,
   tasksAccessor,
@@ -52,10 +55,15 @@ import {
 } from "../lib/tasks-store";
 import { haptic } from "../lib/touch-feedback";
 import { deleteWithUndo, isReturning, returned } from "../lib/undo-delete";
+import { needsSignIn } from "../lib/wedding-read";
 import { normaliseWeddingRole } from "../lib/wedding-roles";
 import ChecklistStarter from "./ChecklistStarter";
+import MentionText from "./MentionText";
+import NotesEditor from "./NotesEditor";
 import ReorderControls from "./ReorderControls";
+import { PencilGlyph } from "./RunGlyphs";
 import RunTimeEditor, { RunTimeChip } from "./RunTimeEditor";
+import TaskEditor, { type TaskEdit } from "./TaskEditor";
 import TaskHolders, { type Holder } from "./TaskHolders";
 const NO_TASKS: TaskRow[] = [];
 
@@ -64,21 +72,29 @@ const sameRows = <T,>(a: readonly T[], b: readonly T[]): boolean =>
 
 const taskKey = (taskId: string) => `task:${taskId}`;
 
-const LIVE_FIELDS: readonly (keyof TaskRow & string)[] = [
-  "assigneeHostIds",
-  "runAt",
-  "runTimezone",
-  "eventId",
-  "runOffsetMinutes",
-  "anchored",
-  "eventRemoved",
-];
+function TaskTitle(props: { task: TaskRow }) {
+  return (
+    <span
+      class={`text-ui-base min-w-0 wrap-break-word ${
+        props.task.status === "done" ? "text-text-muted line-through" : "text-text"
+      }`}
+    >
+      {props.task.title}
+      <Show when={props.task.dueAt}>
+        {" "}
+        <span class="text-text-muted text-ui-xs">
+          · <span class="whitespace-nowrap">{`due ${props.task.dueAt}`}</span>
+        </span>
+      </Show>
+    </span>
+  );
+}
 
 interface ChecklistViewProps {
   weddingId: string;
   /** Owner/editor may add, edit, complete, reorder; a viewer sees a read-only list. */
   canEdit?: boolean;
-  /** Owner? Decides how the starter checklist asks for a missing wedding date. */
+  /** Owner? Decides how the starter checklist asks for a missing month or event. */
   canManage?: boolean;
 }
 
@@ -86,6 +102,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
   const { authFetch } = useAuth();
   const tasks = tasksAccessor(props.weddingId);
   const [error, setError] = createSignal<string | null>(null);
+  const refuseDelete = createDeleteRefusal(setError);
   const [newTitle, setNewTitle] = createSignal("");
   const [newBucket, setNewBucket] = createSignal<TimeframeBucket>(TIMEFRAME_BUCKETS[0]!.key);
   const [newDue, setNewDue] = createSignal("");
@@ -100,19 +117,11 @@ export default function ChecklistView(props: ChecklistViewProps) {
 
   const listUrl = () => apiUrl(weddingPath(props.weddingId, "/tasks"));
 
-  const load = async (): Promise<TaskRow[]> => {
-    const res = await authFetch(listUrl());
-    if (res.status === 401) {
-      redirectToLogin();
-      return [];
-    }
-    if (!res.ok) throw new Error(`Failed to load checklist (${res.status})`);
-    return readTaskList(props.weddingId, (await res.json()) as TaskList);
-  };
+  const load = (): Promise<TaskRow[]> => fetchTasks(props.weddingId, authFetch);
 
   onSettled(() => {
     ensureTasksLoaded(props.weddingId, load).catch((err) => {
-      if (isAuthExpired(err)) return redirectToLogin();
+      if (needsSignIn(err)) return redirectToLogin();
       setError("Couldn't load your checklist. Refresh to try again.");
     });
   });
@@ -159,10 +168,20 @@ export default function ChecklistView(props: ChecklistViewProps) {
     });
   };
 
-  const anyAssigned = createMemo(() => (tasks() ?? []).some((t) => t.assigneeHostIds.length > 0));
-  createEffect(anyAssigned, (assigned) => {
-    if (assigned) void ensureSeats();
+  const anyoneNamed = createMemo(() =>
+    (tasks() ?? []).some((t) => t.assigneeHostIds.length > 0 || hasMention(t.notes)),
+  );
+  createEffect(anyoneNamed, (named) => {
+    if (named) void ensureSeats();
   });
+  const noteDrafts = new Map<string, Draft>();
+  const edits = createRowEdits<TaskEdit>();
+  const toggleEdit = (task: TaskRow) => {
+    const open = edits.of(task.id);
+    if (!open)
+      return edits.open(task.id, createRowEdit(task, { title: task.title, due: task.dueAt ?? "" }));
+    if (!open.saving()) edits.close(task.id);
+  };
 
   const openPeople = () => {
     if (!seatsReadThisVisit) invalidateHosts(props.weddingId);
@@ -220,7 +239,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
     try {
       await read;
     } catch (err) {
-      if (isAuthExpired(err)) return redirectToLogin();
+      if (needsSignIn(err)) return redirectToLogin();
       setError("Couldn't refresh your checklist.");
     }
   };
@@ -240,7 +259,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
   createEffect(
     useMembersChanged(),
     () => {
-      if (!anyAssigned() && !seatsReadThisVisit) return;
+      if (!anyoneNamed() && !seatsReadThisVisit) return;
       invalidateHosts(props.weddingId);
       void ensureSeats();
     },
@@ -308,13 +327,12 @@ export default function ChecklistView(props: ChecklistViewProps) {
     patchTasks((rows) => rows.map((t) => (t.id === task.id ? { ...t, status: nextStatus } : t)));
     haptic("commit");
     try {
-      const res = await authFetch(
-        apiUrl(weddingPath(props.weddingId, `/tasks/${encodeURIComponent(task.id)}`)),
-        {
+      const res = await inTaskTurn(task.id, () =>
+        authFetch(apiUrl(weddingPath(props.weddingId, `/tasks/${encodeURIComponent(task.id)}`)), {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ status: nextStatus }),
-        },
+        }),
       );
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`patch ${res.status}`);
@@ -351,13 +369,16 @@ export default function ChecklistView(props: ChecklistViewProps) {
               apiUrl(weddingPath(props.weddingId, `/tasks/${encodeURIComponent(task.id)}`)),
               { method: "DELETE", keepalive },
             );
-            if (!res.ok) throw new Error(`delete ${res.status}`);
+            if (!isGone(res)) throw new Error(`delete ${res.status}`);
+            edits.close(task.id);
             drop();
           } catch (err) {
             done();
             if (isAuthExpired(err)) return redirectToLogin();
-            haptic("reject");
-            setError("Couldn't delete that task.");
+            refuseDelete(
+              "Couldn't delete that task.",
+              `Couldn't delete “${task.title}”. It is back on the checklist.`,
+            );
             void reload();
           } finally {
             done();
@@ -488,7 +509,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
             const taskById = createMemo(() => new Map(bucketTasks().map((t) => [t.id, t])));
             const reorder = createSortableList({
               ids,
-              labelFor: (id) => untrack(() => taskById().get(String(id))?.title) ?? "task",
+              labelFor: (id) => taskById().get(String(id))?.title ?? "task",
               noun: "task",
               onMove: (from, to) => void move(bucket.key, from, to, reorder.clearAnnouncement),
               onPhase: (phase) => haptic(phase),
@@ -509,18 +530,17 @@ export default function ChecklistView(props: ChecklistViewProps) {
                         <For each={ids()}>
                           {(id, i) => {
                             const row = createMemo(() => taskById().get(id), {
-                              equals: (a, b) => sameButOrder(a, b, LIVE_FIELDS),
+                              equals: (a, b) => a?.id === b?.id,
                             });
-                            const live = () => taskById().get(id);
                             return (
                               <Show when={row()} keyed>
-                                {(task) => {
-                                  const sortable = createSortable(task.id);
+                                {(first) => {
+                                  const task = createMemo(() => taskById().get(id) ?? first);
+                                  const sortable = createSortable(id);
                                   const [dndState] = useDragDropContext()!;
-                                  const item = reorder.item(task.id, i, count);
+                                  const item = reorder.item(id, i, count);
                                   const holding = createMemo(
-                                    () =>
-                                      holderWrites.shown(task.id, (live() ?? task).assigneeHostIds),
+                                    () => holderWrites.shown(id, task().assigneeHostIds),
                                     { equals: sameRows },
                                   );
                                   const holders = createMemo(() => holdersOf(holding()));
@@ -529,88 +549,145 @@ export default function ChecklistView(props: ChecklistViewProps) {
                                       ref={sortable.ref}
                                       style={maybeTransformStyle(sortable.transform())}
                                       class={[
-                                        "border-border bg-surface/10 relative flex flex-wrap items-center gap-x-3 gap-y-2 rounded-sm border px-3 py-2",
+                                        "border-border bg-surface/10 relative rounded-sm border px-3 py-2",
                                         {
                                           "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
                                             sortable.isActiveDraggable(),
                                           "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
                                             dndState.dragging() && !sortable.isActiveDraggable(),
                                           "row-return":
-                                            isReturning(taskKey(task.id)) ||
-                                            arriving().has(task.id),
+                                            isReturning(taskKey(id)) || arriving().has(id),
                                         },
                                       ]}
                                       onAnimationEnd={(e) => {
                                         if (e.target !== e.currentTarget) return;
-                                        returned(taskKey(task.id));
-                                        arrived(task.id);
+                                        returned(taskKey(id));
+                                        arrived(id);
                                       }}
                                     >
-                                      <Show when={props.canEdit}>
-                                        <ReorderControls sortable={sortable} item={item} />
-                                      </Show>
-                                      <Checkbox
-                                        box="native"
-                                        aria-label={task.title}
-                                        checked={task.status === "done"}
-                                        disabled={!props.canEdit}
-                                        onChange={() => props.canEdit && toggleDone(task)}
-                                      />
-                                      <span
-                                        class={`text-ui-base min-w-32 flex-1 wrap-break-word ${
-                                          task.status === "done"
-                                            ? "text-text-muted line-through"
-                                            : "text-text"
-                                        }`}
+                                      <div
+                                        class={`flex flex-wrap gap-x-3 gap-y-2 ${task().notes ? "items-start" : "items-center"}`}
                                       >
-                                        {task.title}
-                                        <Show when={task.dueAt}>
-                                          <span class="text-text-muted text-ui-xs ml-2">
-                                            · due {task.dueAt}
-                                          </span>
-                                        </Show>
-                                      </span>
-                                      <div class="ms-auto flex shrink-0 items-center gap-3">
-                                        <Show
-                                          when={props.canEdit}
-                                          fallback={<RunTimeChip task={live() ?? task} />}
-                                        >
-                                          <RunTimeEditor
-                                            weddingId={props.weddingId}
-                                            task={live() ?? task}
-                                            events={events()}
-                                            eventsFailed={eventsFailed()}
-                                            onOpen={openEvents}
-                                          />
-                                        </Show>
-                                        <TaskHolders
-                                          title={task.title}
-                                          open={task.status === "open"}
-                                          holders={holders()}
-                                          canAssign={props.canEdit === true}
-                                          seats={seats()}
-                                          seatsFailed={seatsFailed()}
-                                          viewerHostId={viewerHostId()}
-                                          holds={(hostId) => holding().includes(hostId)}
-                                          busy={holderWrites.busy(task.id)}
-                                          onOpen={openPeople}
-                                          onToggle={(hostId) => {
-                                            haptic("commit");
-                                            holderWrites.toggle(task.id, hostId);
-                                          }}
-                                        />
                                         <Show when={props.canEdit}>
-                                          <Button
-                                            variant="bareDanger"
-                                            type="button"
-                                            aria-label="Delete task"
-                                            data-undo-key={taskKey(task.id)}
-                                            onClick={(e) => deleteTask(task, e)}
-                                          >
-                                            ✕
-                                          </Button>
+                                          <ReorderControls sortable={sortable} item={item} />
                                         </Show>
+                                        <Checkbox
+                                          box="native"
+                                          class={task().notes ? "mt-1" : undefined}
+                                          aria-label={task().title}
+                                          checked={task().status === "done"}
+                                          disabled={!props.canEdit}
+                                          onChange={() => props.canEdit && toggleDone(task())}
+                                        />
+                                        <div
+                                          class={`flex flex-1 flex-col gap-1 ${
+                                            task().notes ? "min-w-48" : "min-w-32"
+                                          }`}
+                                        >
+                                          <Show
+                                            when={props.canEdit}
+                                            fallback={<TaskTitle task={task()} />}
+                                          >
+                                            <Button
+                                              variant="bare"
+                                              size="swatch"
+                                              class="group/title min-h-6 max-w-full justify-start self-start text-start whitespace-normal"
+                                              aria-expanded={edits.of(id) ? "true" : "false"}
+                                              aria-disabled={
+                                                edits.of(id)?.saving() ? "true" : undefined
+                                              }
+                                              data-edit-key={taskKey(id)}
+                                              onClick={() => toggleEdit(task())}
+                                            >
+                                              <span class="text-ui-base min-w-0">
+                                                <span class="sr-only">Edit </span>
+                                                <TaskTitle task={task()} />{" "}
+                                                <PencilGlyph class="group-hover/title:text-gold-ink transition-ui-colors inline-block size-3 duration-(--dur-fast) ease-(--ease-out)" />
+                                              </span>
+                                            </Button>
+                                          </Show>
+                                          <Show when={task().notes}>
+                                            {(notes) => (
+                                              <MentionText
+                                                notes={notes()}
+                                                seatOf={(hostId) => seatById().get(hostId)}
+                                                viewerHostId={viewerHostId()}
+                                              />
+                                            )}
+                                          </Show>
+                                        </div>
+                                        <div class="ms-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-2">
+                                          <Show
+                                            when={props.canEdit}
+                                            fallback={<RunTimeChip task={task()} />}
+                                          >
+                                            <div class="flex items-center gap-1.5">
+                                              <NotesEditor
+                                                weddingId={props.weddingId}
+                                                task={task()}
+                                                seats={seats()}
+                                                seatsFailed={seatsFailed()}
+                                                seatOf={(hostId) => seatById().get(hostId)}
+                                                viewerHostId={viewerHostId()}
+                                                drafts={noteDrafts}
+                                                onOpen={openPeople}
+                                              />
+                                              <RunTimeEditor
+                                                weddingId={props.weddingId}
+                                                task={task()}
+                                                events={events()}
+                                                eventsFailed={eventsFailed()}
+                                                onOpen={openEvents}
+                                              />
+                                            </div>
+                                          </Show>
+                                          <div class="flex items-center gap-3">
+                                            <TaskHolders
+                                              title={task().title}
+                                              open={task().status === "open"}
+                                              holders={holders()}
+                                              canAssign={props.canEdit === true}
+                                              seats={seats()}
+                                              seatsFailed={seatsFailed()}
+                                              viewerHostId={viewerHostId()}
+                                              holds={(hostId) => holding().includes(hostId)}
+                                              busy={holderWrites.busy(id)}
+                                              onOpen={openPeople}
+                                              onToggle={(hostId) => {
+                                                haptic("commit");
+                                                holderWrites.toggle(id, hostId);
+                                              }}
+                                            />
+                                            <Show when={props.canEdit}>
+                                              <Button
+                                                variant="bareDanger"
+                                                type="button"
+                                                aria-label={`Delete ${task().title}`}
+                                                data-undo-key={taskKey(id)}
+                                                onClick={(e) => deleteTask(task(), e)}
+                                              >
+                                                ✕
+                                              </Button>
+                                            </Show>
+                                          </div>
+                                        </div>
                                       </div>
+                                      <Show when={props.canEdit}>
+                                        <Reveal when={edits.of(id) !== undefined}>
+                                          <Show when={edits.of(id)} keyed>
+                                            {(edit) => (
+                                              <div class="pt-2">
+                                                <TaskEditor
+                                                  weddingId={props.weddingId}
+                                                  edit={edit}
+                                                  editKey={taskKey(id)}
+                                                  onClose={() => edits.close(id, edit)}
+                                                />
+                                              </div>
+                                            )}
+                                          </Show>
+                                        </Reveal>
+                                      </Show>
                                     </li>
                                   );
                                 }}

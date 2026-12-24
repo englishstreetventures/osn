@@ -6,8 +6,10 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
 import { rowsChanged } from "@shared/db-utils";
-import { and, asc, eq, exists, inArray, isNotNull, ne, type SQL, sql } from "drizzle-orm";
+import { Temporal } from "@shared/temporal";
+import { and, asc, eq, exists, isNotNull, ne, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
@@ -16,12 +18,18 @@ import { bound, commitBatchResults, commitGroupedBatchResults, DbService, dbQuer
 import type { Db } from "../db";
 import type { TimeframeBucket } from "../lib/checklist-buckets";
 import { stampEventOffset } from "../lib/event-time";
+import { mentionedSeats } from "../lib/mentions";
 import { clockOffsetMinutes, deriveRunTime, isRunOffsetInRange } from "../lib/run-time";
 import type { DerivedRunTime, EventTime } from "../lib/run-time";
-import { metricTaskAssignmentChanged, metricTaskRunTimeChanged } from "../metrics";
+import {
+  metricTaskAssignmentChanged,
+  metricTaskNotesChanged,
+  metricTaskRunTimeChanged,
+} from "../metrics";
 import type {
   TaskAssignmentAction,
   TaskAssignmentResult,
+  TaskNotesResult,
   TaskRunTimeKind,
   TaskRunTimeResult,
 } from "../metrics";
@@ -40,8 +48,9 @@ class RunTimeOutOfRange extends Data.TaggedError("RunTimeOutOfRange") {}
 
 export type TaskStatus = "open" | "done";
 
-/** Where a task's due date comes from: `template` follows the wedding date,
- *  `manual` is whatever the couple set. */
+/** Where a task's due date comes from: `template` follows the wedding's
+ *  anchor ({@link weddingAnchorDay}), `manual` is whatever the couple set, no
+ *  date included: a starter task they add with none stays without one. */
 export type TaskDueSource = "manual" | "template";
 
 export interface TaskDto extends DerivedRunTime {
@@ -95,8 +104,8 @@ export interface TaskRow {
   dueAt: string | null;
   status: string;
   sortOrder: number;
-  createdAt: Date;
-  completedAt: Date | null;
+  createdAt: Temporal.Instant;
+  completedAt: Temporal.Instant | null;
   templateId: string | null;
   templateItem: string | null;
   dueOffsetDays: number | null;
@@ -105,7 +114,7 @@ export interface TaskRow {
   runTimezone: string | null;
   eventId: string | null;
   runOffsetMinutes: number | null;
-  eventRemovedAt: Date | null;
+  eventRemovedAt: Temporal.Instant | null;
 }
 
 /** A wedding's events by id, as a linked task's time is counted from them. */
@@ -122,8 +131,8 @@ const toDto = (r: TaskRow, assigneeHostIds: string[], eventTimes: EventTimes): T
   dueAt: r.dueAt,
   status: r.status === "done" ? "done" : "open",
   sortOrder: r.sortOrder,
-  createdAt: r.createdAt.getTime(),
-  completedAt: r.completedAt ? r.completedAt.getTime() : null,
+  createdAt: r.createdAt.epochMilliseconds,
+  completedAt: r.completedAt ? r.completedAt.epochMilliseconds : null,
   templateId: r.templateId,
   templateItem: r.templateItem,
   dueSource: r.dueSource,
@@ -206,28 +215,15 @@ export interface AssigneeRow {
 
 const ASSIGNMENT_ORDER = [asc(taskAssignees.assignedAt), asc(sql`rowid`)];
 
-const tasksHeldBy = (db: Db, weddingId: string, hostId: string) =>
-  db
-    .select({ taskId: taskAssignees.taskId })
-    .from(taskAssignees)
-    .where(and(eq(taskAssignees.hostId, hostId), eq(taskAssignees.weddingId, weddingId)));
-
-/** Every holder of every task of `weddingId` — or, given `heldBy`, of the
- *  tasks that seat holds — task by task, each task's in the order they were
- *  added: the order of `task_assignees_wedding_task_idx`, so the read needs no
- *  sort. Returned unrun, so it rides in the batch that reads the tasks. */
-export const weddingAssignees = (db: Db, weddingId: string, heldBy?: string) =>
+/** Every holder of every task of `weddingId`, or of the tasks `only` keeps,
+ *  task by task, each task's in the order they were added: the order of
+ *  `task_assignees_wedding_task_idx`, so the read needs no sort. Returned
+ *  unrun, so it rides in the batch that reads the tasks. */
+export const weddingAssignees = (db: Db, weddingId: string, only?: SQL) =>
   db
     .select({ taskId: taskAssignees.taskId, hostId: taskAssignees.hostId })
     .from(taskAssignees)
-    .where(
-      and(
-        eq(taskAssignees.weddingId, weddingId),
-        heldBy === undefined
-          ? undefined
-          : inArray(taskAssignees.taskId, tasksHeldBy(db, weddingId, heldBy)),
-      ),
-    )
+    .where(and(eq(taskAssignees.weddingId, weddingId), only))
     .orderBy(asc(taskAssignees.taskId), ...ASSIGNMENT_ORDER);
 
 /** The holders of one task of `weddingId`, in the order they were added.
@@ -332,22 +328,44 @@ const onAssignmentDefect = (action: TaskAssignmentAction, weddingId: string) =>
   );
 
 /**
- * A seeded task's due date: the wedding's STORED date moved by `offset` days,
- * in SQLite's own date arithmetic. NULL when the wedding has no date or the
- * item no offset, so nothing is ever guessed. The wedding id is bound rather
- * than correlated to an outer row, so the subquery cannot pick up a column of
- * the statement around it.
+ * The day a wedding's seeded tasks count from, as `YYYY-MM-DD`. With a month,
+ * it is the earliest event day on or after the month's 1st, or else the 1st;
+ * with no month, the earliest event day of all. NULL with neither.
+ *
+ * An event's day is the first ten characters of its `start_at`, the day the
+ * couple typed. One that is not a real date is passed over. The test compares
+ * `date(day)` with the day itself, because SQLite reads `2027-02-30` as 2 March
+ * instead of refusing it.
+ *
+ * The wedding id is bound rather than correlated to an outer row, and each
+ * subquery is a fragment of its own, which makes drizzle write its columns with
+ * their tables. So neither can pick up a column of the statement around it.
  */
-export const anchoredDueAt = (weddingId: string, offset: SQL): SQL =>
-  sql`date((SELECT ${weddings.weddingDate} FROM ${weddings} WHERE ${weddings.id} = ${weddingId}), ${offset} || ' days')`;
+export const weddingAnchorDay = (weddingId: string): SQL<string | null> => {
+  const eventDay = sql`substr(${events.startAt}, 1, 10)`;
+  const monthStart = sql`${weddings.weddingMonth} || '-01'`;
+  const firstEvent = sql`SELECT min(${eventDay}) FROM ${events} JOIN ${weddings} ON ${weddings.id} = ${events.weddingId} WHERE ${events.weddingId} = ${weddingId} AND date(${eventDay}) = ${eventDay} AND (${weddings.weddingMonth} IS NULL OR ${eventDay} >= ${monthStart})`;
+  const month = sql`SELECT ${monthStart} FROM ${weddings} WHERE ${weddings.id} = ${weddingId}`;
+  return sql<string | null>`coalesce((${firstEvent}), (${month}))`;
+};
 
 /**
- * Re-date every open task of `weddingId` whose due date follows the wedding
- * date, from the date as stored. A done task keeps the date it was done
+ * A seeded task's due date: the wedding's {@link weddingAnchorDay}, read as
+ * stored, moved by `offset` days in SQLite's own date arithmetic. NULL when
+ * the wedding has neither a month nor a readable event, or the item no offset,
+ * so nothing is ever guessed.
+ */
+export const anchoredDueAt = (weddingId: string, offset: SQL): SQL =>
+  sql`date(${weddingAnchorDay(weddingId)}, ${offset} || ' days')`;
+
+/**
+ * Re-date every open task of `weddingId` whose due date follows the wedding,
+ * from its month and events as stored. A done task keeps the date it was done
  * against, and a date the couple set (`due_source = 'manual'`) is never
- * touched. A task already on the right date is not written, so a save that
- * does not move the date writes no task row. Returned unrun, so the settings
- * save can commit it in the same batch as the date it reads; it answers the id
+ * touched. A task already on the right date is not written, so a change that
+ * does not move the day they count from writes no task row. Returned unrun, so
+ * a settings save commits it in the same batch as the month it reads, and an
+ * event change in the same batch as the last event it writes; it answers the id
  * of each task it re-dated.
  */
 export const reanchorTemplateDueDates = (db: Db, weddingId: string) => {
@@ -408,7 +426,7 @@ export const tasksService = {
       );
       const sortOrder = (agg?.max ?? -1) + 1;
       const id = `tsk_${crypto.randomUUID()}`;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const row: TaskRow = {
         id,
         weddingId: input.weddingId,
@@ -453,6 +471,12 @@ export const tasksService = {
   }): Effect.Effect<TaskDto, TaskNotInWedding | EventNotInWedding | RunTimeOutOfRange, DbService> {
     const { weddingId, taskId, patch } = input;
     const runTime = patch.runTime;
+    const notes = patch.notes;
+    const mentions = mentionedSeats(notes ?? null).length > 0 ? "some" : "none";
+    const countNotes = (result: TaskNotesResult) =>
+      Effect.sync(() => {
+        if (notes !== undefined) metricTaskNotesChanged(mentions, result);
+      });
     const write = Effect.gen(function* () {
       const db = yield* DbService;
       const ours = and(eq(tasks.id, taskId), eq(tasks.weddingId, weddingId));
@@ -470,7 +494,7 @@ export const tasksService = {
         set.status = patch.status;
         set.completedAt =
           patch.status === "done"
-            ? sql`CASE WHEN ${tasks.status} = 'done' AND ${tasks.completedAt} IS NOT NULL THEN ${tasks.completedAt} ELSE ${Math.floor(Date.now() / 1_000)} END`
+            ? sql`CASE WHEN ${tasks.status} = 'done' AND ${tasks.completedAt} IS NOT NULL THEN ${tasks.completedAt} ELSE ${toEpochSeconds(Temporal.Now.instant())} END`
             : null;
         if (patch.status === "open" && patch.dueAt === undefined) {
           set.dueAt = sql`CASE WHEN ${tasks.dueSource} = 'template' AND ${tasks.status} = 'done' THEN ${anchoredDueAt(weddingId, sql`${tasks.dueOffsetDays}`)} ELSE ${tasks.dueAt} END`;
@@ -540,7 +564,13 @@ export const tasksService = {
         return yield* Effect.fail(taskThere ? new EventNotInWedding() : new TaskNotInWedding());
       }
       return toDto(updated, hostIdsOf(results[1]), eventTimesOf(results[2]));
-    });
+    }).pipe(
+      Effect.tap(() => countNotes("ok")),
+      Effect.tapError((e) =>
+        e._tag === "TaskNotInWedding" ? countNotes("task_not_found") : Effect.void,
+      ),
+      Effect.tapDefect(() => countNotes("error")),
+    );
 
     if (runTime === undefined) return write.pipe(Effect.withSpan("cire.tasks.update"));
     const kind: TaskRunTimeKind = runTime === null ? "clear" : runTime.kind;
@@ -594,7 +624,7 @@ export const tasksService = {
               taskId: tasks.id,
               hostId: bound(hostId, taskAssignees.hostId),
               weddingId: tasks.weddingId,
-              assignedAt: bound(new Date(), taskAssignees.assignedAt),
+              assignedAt: bound(Temporal.Now.instant(), taskAssignees.assignedAt),
             })
             .from(tasks)
             .where(
@@ -683,7 +713,7 @@ export const tasksService = {
                   weddingId: tasks.weddingId,
                   templateId: sql<string>`${tasks.templateId}`.as("template_id"),
                   templateItem: sql<string>`${tasks.templateItem}`.as("template_item"),
-                  dismissedAt: bound(new Date(), taskTemplateDismissals.dismissedAt),
+                  dismissedAt: bound(Temporal.Now.instant(), taskTemplateDismissals.dismissedAt),
                 })
                 .from(tasks)
                 .where(and(ours, isNotNull(tasks.templateId), isNotNull(tasks.templateItem))),

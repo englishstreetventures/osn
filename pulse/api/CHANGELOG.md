@@ -1,5 +1,135 @@
 # @osn/api
 
+## 0.31.15
+
+### Patch Changes
+
+- Updated dependencies [c2b3ae5]
+  - @shared/observability@0.30.7
+  - @shared/crypto@0.20.5
+  - @shared/osn-auth-client@0.10.5
+
+## 0.31.14
+
+### Patch Changes
+
+- Updated dependencies [9e04756]
+- Updated dependencies [53e845b]
+- Updated dependencies [d5ea041]
+  - @shared/db-utils@0.16.3
+  - @osn/db@0.35.2
+  - @pulse/db@0.20.44
+  - @zap/db@0.8.6
+  - @shared/crypto@0.20.4
+  - @shared/osn-auth-client@0.10.4
+
+## 0.31.13
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @osn/db@0.35.1
+  - @pulse/db@0.20.43
+  - @shared/db-utils@0.16.2
+  - @shared/observability@0.30.6
+  - @shared/openapi-tools@0.2.1
+  - @shared/osn-auth-client@0.10.3
+  - @shared/rate-limit@0.4.7
+  - @zap/db@0.8.5
+  - @shared/crypto@0.20.3
+
+## 0.31.12
+
+### Patch Changes
+
+- Updated dependencies [2c307d0]
+  - @osn/db@0.35.0
+  - @shared/observability@0.30.5
+  - @shared/crypto@0.20.2
+  - @shared/osn-auth-client@0.10.2
+
+## 0.31.11
+
+### Patch Changes
+
+- @shared/crypto@0.20.1
+  - @shared/db-utils@0.16.1
+  - @shared/observability@0.30.4
+  - @shared/osn-auth-client@0.10.1
+  - @shared/rate-limit@0.4.6
+  - @osn/db@0.34.8
+  - @pulse/db@0.20.42
+  - @zap/db@0.8.4
+
+## 0.31.10
+
+### Patch Changes
+
+- 22219bb: Harden auth UX flows across OSN, Musubi, Cire, Pulse, and shared packages: bring every screen that waits on an emailed link back to it after a mobile reload, with a press to go on, and forget the wait when the person leaves the screen or the session ends, clarify sign-up and pending-deletion copy, distinguish WebAuthn cancel vs failure and surface conditional-UI autofill errors, forward `prompt=select_account` after explicit sign-out from any tab, link to sign-in from the sign-up wait, invalidate reactive RP sessions on 401 and distinguish transient session probe outages from signed-out state, keep sibling tabs signed in when the same account signs in again, from whichever profile, and keep Cire's 5-minute Musubi confirmation armed across guest-link and host-data removal.
+
+## 0.31.9
+
+### Patch Changes
+
+- Updated dependencies [d5258a4]
+  - @shared/crypto@0.20.0
+  - @shared/osn-auth-client@0.10.0
+
+## 0.31.8
+
+### Patch Changes
+
+- c231d41: Use 128-bit recovery codes with peppered HMAC storage, 256-bit OSN session tokens, strict `__Host-` HTTPS cookies across Cire and Pulse, and prior-session revocation on OIDC callback.
+- Updated dependencies [c231d41]
+  - @osn/db@0.34.7
+  - @shared/crypto@0.19.2
+  - @shared/observability@0.30.4
+  - @shared/osn-auth-client@0.9.5
+
+## 0.31.7
+
+### Patch Changes
+
+- Updated dependencies [805e158]
+  - @osn/db@0.34.6
+  - @shared/crypto@0.19.1
+  - @shared/osn-auth-client@0.9.4
+
+## 0.31.6
+
+### Patch Changes
+
+- 76d47c6: Move 12 shared packages off `Date` to `@shared/temporal`: email, coordination, crypto, osn-auth-client, rp-auth, rate-limit, db-utils, realtime, feature-flags, and the tests of observability, infra and ui. Every clock read takes the integer `Date.now()` gave, so stored and sent values keep their bytes: server code through `Temporal.Now.instant().epochMilliseconds`, read once per call on the rate limiter, the ARC token cache, the JWKS cache and Resend's send metrics. `@shared/temporal` gains `@shared/temporal/now`, whose `epochMilliseconds()` reads the runtime's own `Temporal.Now` or else `Date.now()` and imports no polyfill; rp-auth and realtime's browser client read the clock through it, so cire/host, cire/vendor, cire/invites and pulse/web ship no temporal-polyfill and grow by at most 189 B gzip. `verifyTotpCode` takes `at?: Temporal.Instant`. `verifyArcToken` takes a required `expectedIssuer`, always pins `iss` to it, and refuses an empty one. `DeletionRecordBucket.head` and `readSweepStop` answer `uploaded: Pick<Date, "getTime">`, which R2's `Date` still fits; osn-api's and cire-api's replay services take the same type. Tests that fake `Date` fake `Temporal` too, and `house/fake-temporal-with-date` holds everywhere. The E2E suite clock shifts Bun's `Temporal.Now` beside `Date`, and its launcher checks `instant`, `zonedDateTimeISO` and `plainDateTimeISO`.
+- Updated dependencies [76d47c6]
+  - @shared/crypto@0.19.0
+  - @shared/db-utils@0.16.0
+  - @shared/osn-auth-client@0.9.3
+  - @shared/rate-limit@0.4.5
+  - @shared/observability@0.30.3
+  - @osn/db@0.34.5
+  - @pulse/db@0.20.41
+  - @zap/db@0.8.3
+
+## 0.31.5
+
+### Patch Changes
+
+- 48ff5a6: Bump patch and minor dependency versions that have passed the release-age wait: Tailwind 4.3.5, Vite 8.4.2, oxlint 1.96, turbo 2.11.14, OpenTelemetry api 1.10 and semantic conventions 1.45, better-sqlite3 13.2, lucide 1.86, fflate 0.8.4, Cloudflare Workers types, fonts and type packages.
+- Updated dependencies [48ff5a6]
+  - @osn/db@0.34.4
+  - @pulse/db@0.20.40
+  - @shared/db-utils@0.15.4
+  - @shared/observability@0.30.2
+  - @shared/osn-auth-client@0.9.2
+  - @zap/db@0.8.2
+  - @shared/crypto@0.18.12
+
+## 0.31.4
+
+### Patch Changes
+
+- bf774ad: Make Temporal available everywhere. New `@shared/temporal` exports `Temporal` and a matching `DateTimeFormat` on every runtime: workerd's own in a Worker, else the runtime's global or temporal-polyfill's side-effect-free build, writing no global. Every deployed Worker gains the `temporal` compatibility flag, with tests that boot each one as Alchemy uploads it, and the root `workerd` override moves every Miniflare and Alchemy copy to 1.20261117.1. Lint refuses the global `Temporal` outside the package, and the new `house/no-date` and `house/fake-temporal-with-date` rules run at error outside the paths that still use `Date`.
+
 ## 0.31.3
 
 ### Patch Changes

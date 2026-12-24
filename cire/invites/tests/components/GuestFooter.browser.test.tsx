@@ -2,7 +2,7 @@ import { PALETTE_PRESET_KEYS, WCAG_TEXT_MIN } from "@cire/theme";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { applyPaletteToRoot, type InviteTheme } from "../../src/components/invite-theme";
 import { wordsRatio } from "../test-support/paint";
 

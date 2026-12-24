@@ -60,6 +60,17 @@ export interface OsnAuthRuntime {
   readonly onSessionChange: (listener: (change: SessionChange) => void) => () => void;
 }
 
+export interface OsnAuthRuntimeOptions {
+  readonly storage?: Layer.Layer<Storage>;
+  /**
+   * Called when the page's session goes, however it goes: as any `logout`
+   * begins, before its request is sent, and after the runtime ends the session
+   * itself (`SessionChange` `"ended"`). For what a page keeps beside the
+   * session and must drop with it, so no way of signing out can skip it.
+   */
+  readonly onSessionOver?: () => void;
+}
+
 /**
  * The page's one auth service. Build it once, at module scope, and hand the
  * same runtime to `AuthProvider` and to every client: the session cache and
@@ -74,23 +85,26 @@ export interface OsnAuthRuntime {
  */
 export function createOsnAuthRuntime(
   config: OsnAuthConfig,
-  options?: { storage?: Layer.Layer<Storage> },
+  options?: OsnAuthRuntimeOptions,
 ): OsnAuthRuntime {
   const listeners = new Set<(change: SessionChange) => void>();
-  const onSessionChange = (change: SessionChange) => {
-    for (const listener of listeners) {
-      try {
-        listener(change);
-      } catch (err) {
-        queueMicrotask(() => {
-          throw err;
-        });
-      }
+  const attempt = (call: () => void) => {
+    try {
+      call();
+    } catch (err) {
+      queueMicrotask(() => {
+        throw err;
+      });
     }
+  };
+  const onSessionOver = () => attempt(() => options?.onSessionOver?.());
+  const onSessionChange = (change: SessionChange) => {
+    if (change.kind === "ended") onSessionOver();
+    for (const listener of listeners) attempt(() => listener(change));
   };
 
   const runtime = ManagedRuntime.make(
-    createOsnAuthLive(config, { onSessionChange }).pipe(
+    createOsnAuthLive(config, { onSessionChange, onLogout: onSessionOver }).pipe(
       Layer.provide(options?.storage ?? StorageLive),
     ),
   );

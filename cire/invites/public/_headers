@@ -45,3 +45,9 @@
 # not forever: a new icon reaches every browser within a day.
 /favicon.ico
   Cache-Control: public, max-age=86400
+
+# The link-preview card messaging apps fetch for an invite with no hero photo.
+# Its name stays the same when scripts/link-preview.ts redraws it, so it is
+# cached for a day, as the favicon is.
+/link-preview.png
+  Cache-Control: public, max-age=86400

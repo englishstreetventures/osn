@@ -1,4 +1,5 @@
 import { it, expect, describe } from "@effect/vitest";
+import { Temporal } from "@shared/temporal";
 import { Effect, Fiber, Logger } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
@@ -110,7 +111,7 @@ describe.each(SWEEPS)("the $table sweep", ({ table, sweep, cutoff, seed, keys })
       seed(sqlite, "edge_", 1, cutoff);
       seed(sqlite, "new_", 2, cutoff + 1);
 
-      const result = yield* sweep({ nowMs: NOW_MS });
+      const result = yield* sweep({ now: Temporal.Instant.fromEpochMilliseconds(NOW_MS) });
 
       expect(result.deleted).toBe(3);
       expect(keys(sqlite).toSorted()).toEqual(["new_1", "new_2"]);
@@ -128,7 +129,9 @@ describe.each(SWEEPS)("the $table sweep", ({ table, sweep, cutoff, seed, keys })
         seed(sqlite, "old_", cap + 10, cutoff - 1);
         seed(sqlite, "new_", 1, cutoff + 1);
 
-        const fiber = yield* Effect.forkChild(sweep({ nowMs: NOW_MS }));
+        const fiber = yield* Effect.forkChild(
+          sweep({ now: Temporal.Instant.fromEpochMilliseconds(NOW_MS) }),
+        );
         const afterFirstChunk = cap + 11 - RETENTION_SWEEP_CHUNK;
         yield* until(() => keys(sqlite).length === afterFirstChunk);
         expect(keys(sqlite)).toHaveLength(afterFirstChunk);
@@ -145,12 +148,12 @@ describe.each(SWEEPS)("the $table sweep", ({ table, sweep, cutoff, seed, keys })
           deleted: cap,
         });
 
-        const second = yield* sweep({ nowMs: NOW_MS });
+        const second = yield* sweep({ now: Temporal.Instant.fromEpochMilliseconds(NOW_MS) });
         expect(second.deleted).toBe(10);
         expect(keys(sqlite)).toEqual(["new_1"]);
         expect(log.warnings()).toHaveLength(1);
 
-        const third = yield* sweep({ nowMs: NOW_MS });
+        const third = yield* sweep({ now: Temporal.Instant.fromEpochMilliseconds(NOW_MS) });
         expect(third.deleted).toBe(0);
         expect(recorded.mock.calls).toEqual([
           [table, cap, RETENTION_SWEEP_PAUSE_MS / 1000],
@@ -167,7 +170,9 @@ describe.each(SWEEPS)("the $table sweep", ({ table, sweep, cutoff, seed, keys })
     return Effect.gen(function* () {
       sqlite.run(`DROP TABLE ${table}`);
 
-      const exit = yield* Effect.exit(sweep({ nowMs: NOW_MS }));
+      const exit = yield* Effect.exit(
+        sweep({ now: Temporal.Instant.fromEpochMilliseconds(NOW_MS) }),
+      );
 
       expect(exit._tag).toBe("Failure");
       expect(JSON.stringify(exit)).toContain("DatabaseError");
@@ -219,7 +224,9 @@ describe("the organisation_invites sweep", () => {
       seedInvites(sqlite, 1, NOW_SEC, 3);
       seedInvites(sqlite, 2, NOW_SEC + 1, 4);
 
-      const result = yield* runOrganisationInviteSweep({ nowMs: NOW_MS });
+      const result = yield* runOrganisationInviteSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(NOW_MS),
+      });
 
       expect(result.deleted).toBe(3);
       expect(inviteKeys(sqlite)).toEqual(["orgi_4", "orgi_5"]);
@@ -232,7 +239,9 @@ describe("the organisation_invites sweep", () => {
     return Effect.gen(function* () {
       seedInvites(sqlite, RETENTION_SWEEP_CHUNK + 1, NOW_SEC - 1);
 
-      const first = yield* runOrganisationInviteSweep({ nowMs: NOW_MS });
+      const first = yield* runOrganisationInviteSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(NOW_MS),
+      });
       expect(first.deleted).toBe(RETENTION_SWEEP_CHUNK);
       expect(inviteKeys(sqlite)).toHaveLength(1);
       expect(log.warnings()).toHaveLength(1);
@@ -241,7 +250,9 @@ describe("the organisation_invites sweep", () => {
         deleted: RETENTION_SWEEP_CHUNK,
       });
 
-      const second = yield* runOrganisationInviteSweep({ nowMs: NOW_MS });
+      const second = yield* runOrganisationInviteSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(NOW_MS),
+      });
       expect(second.deleted).toBe(1);
       expect(inviteKeys(sqlite)).toEqual([]);
     }).pipe(Effect.provide(layer), Effect.provide(log.layer));
@@ -262,7 +273,9 @@ describe("the handle_holds sweep", () => {
       );
       SWEEPS[2].seed(sqlite, "released_", 1, NOW_SEC - 1);
 
-      const result = yield* runHandleHoldSweep({ nowMs: NOW_MS });
+      const result = yield* runHandleHoldSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(NOW_MS),
+      });
 
       expect(result.deleted).toBe(1);
       expect(SWEEPS[2].keys(sqlite)).toEqual(["pending_hold"]);

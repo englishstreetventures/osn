@@ -69,6 +69,7 @@ beforeEach(async () => {
 afterEach(() => {
   osn.restore();
   vi.restoreAllMocks();
+  vi.useRealTimers();
   if (savedOsnEnv === undefined) delete process.env.OSN_ENV;
   else process.env.OSN_ENV = savedOsnEnv;
   if (savedZapEnv === undefined) delete process.env.ZAP_ENV;
@@ -246,6 +247,31 @@ describe("zap internal routes — register-service gates", () => {
     );
     expect(reg.status).toBe(200);
     expect(reg.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("registers an ML-DSA-65 AKP public JWK idempotently and rejects a private AKP JWK", async () => {
+    const pq = await generateArcKeyPair("ML-DSA-65");
+    const app = createInternalRoutes(createTestLayer(), osn.verification);
+    const pqBody = {
+      serviceId: "pq-svc",
+      keyId: "pq-svc-kid-1",
+      publicKeyJwk: await exportKeyToJwk(pq.publicKey),
+      allowedScopes: "chat:c2b",
+    };
+    expect((await post(app, "/internal/register-service", pqBody, `Bearer ${SECRET}`)).status).toBe(
+      200,
+    );
+    expect((await post(app, "/internal/register-service", pqBody, `Bearer ${SECRET}`)).status).toBe(
+      200,
+    );
+    const withPriv = {
+      ...pqBody,
+      keyId: "pq-svc-kid-priv",
+      publicKeyJwk: await exportKeyToJwk(pq.privateKey),
+    };
+    expect(
+      (await post(app, "/internal/register-service", withPriv, `Bearer ${SECRET}`)).status,
+    ).toBe(400);
   });
 
   it("returns 429 on missing cf-connecting-ip, rate-limit exhaustion, throwing limiter, or untrusted cf header and records metric", async () => {
@@ -565,7 +591,7 @@ describe("zap internal routes — register-service gates", () => {
     ).toBe(201);
 
     const baseMs = Date.now();
-    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(baseMs);
+    vi.setSystemTime(baseMs);
     try {
       const expKid = "short-lived-kid";
       expect(
@@ -599,7 +625,7 @@ describe("zap internal routes — register-service gates", () => {
         ).status,
       ).toBe(201);
 
-      nowSpy.mockReturnValue(baseMs + 31_000);
+      vi.setSystemTime(baseMs + 31_000);
       expect(
         (
           await post(
@@ -611,7 +637,7 @@ describe("zap internal routes — register-service gates", () => {
         ).status,
       ).toBe(401);
     } finally {
-      nowSpy.mockRestore();
+      vi.useRealTimers();
     }
   });
 

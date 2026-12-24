@@ -30,15 +30,14 @@ import {
 } from "../../src/services/maintenance-sweeps";
 import type { PurgeStripe } from "../../src/services/maintenance-sweeps";
 import type { DeletableBucket } from "../../src/services/r2-cleanup";
-import { StripeError, type StripeClient } from "../../src/services/stripe";
-import { createUpgradeCatalogue } from "../../src/services/upgrade-catalogue";
-import { createUpgradeService } from "../../src/services/upgrades";
+import { StripeError } from "../../src/services/stripe";
 import { captureLogs } from "../test-helpers/capture-logs";
 import {
   fullWeddingKeys,
   fullWeddingStatements,
   WEDDING_CHILD_TABLES,
 } from "../test-helpers/full-wedding";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 
 const NOW = new Date("2026-10-01T04:00:00.000Z");
@@ -136,11 +135,11 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
       seedWedding(db, "wed_upg", daysAgo(8));
       const recent = new Date(NOW.getTime() - (PURGE_PENDING_HOLD_S - 3600) * 1000);
       db.update(registryContributions)
-        .set({ status: "pending", createdAt: recent })
+        .set({ status: "pending", createdAt: instantOf(recent) })
         .where(eq(registryContributions.weddingId, "wed_gift"))
         .run();
       db.update(weddingUpgradePurchases)
-        .set({ status: "pending", createdAt: recent })
+        .set({ status: "pending", createdAt: instantOf(recent) })
         .where(eq(weddingUpgradePurchases.weddingId, "wed_upg"))
         .run();
       const heldBefore = await counterValue(CIRE_METRICS.weddingPurged, { result: "held" });
@@ -159,74 +158,43 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
       const db = makeDb();
       seedWedding(db, "wed_disputed", daysAgo(60));
       db.update(registryContributions)
-        .set({ status: "disputed", createdAt: daysAgo(90) })
+        .set({ status: "disputed", createdAt: instantOf(daysAgo(90)) })
         .where(eq(registryContributions.weddingId, "wed_disputed"))
         .run();
       expect((await purge(db)).held).toBe(1);
       expect(exists(db, "wed_disputed")).toBe(true);
     });
 
-    it("no refund cire owes, and the refund still completes after the purge", async () => {
+    it("no refund cire owes, and the refund record outlives the purge", async () => {
       const db = makeDb();
       seedWedding(db, "wed_owed", daysAgo(60));
       const [purchase] = db
         .update(weddingUpgradePurchases)
-        .set({ status: "refunding", createdAt: daysAgo(2), paymentIntentId: "pi_owed" })
+        .set({
+          status: "refunding",
+          createdAt: instantOf(daysAgo(2)),
+          paymentIntentId: "pi_owed",
+          paymentHolder: "billing_worker",
+        })
         .where(eq(weddingUpgradePurchases.weddingId, "wed_owed"))
         .returning({ id: weddingUpgradePurchases.id, product: weddingUpgradePurchases.entitlement })
         .all();
       const s = Math.floor(daysAgo(2).getTime() / 1000);
       db.run(
         sql.raw(
-          `INSERT INTO platform_refunds (id, purchase_id, entitlement, payment_intent_id, amount_minor, currency, reason, status, refund_id, owners_notified_at, created_at, updated_at) VALUES ('rfd_owed', '${purchase!.id}', '${purchase!.product}', 'pi_owed', 4900, 'AUD', 'wedding_not_live', 'refunding', NULL, NULL, ${s}, ${s})`,
+          `INSERT INTO platform_refunds (id, purchase_id, entitlement, payment_intent_id, amount_minor, currency, reason, status, refund_id, owners_notified_at, created_at, updated_at, billing_shape) VALUES ('rfd_owed', '${purchase!.id}', '${purchase!.product}', 'pi_owed', 4900, 'AUD', 'wedding_not_live', 'refunding', NULL, NULL, ${s}, ${s}, 'billing_worker')`,
         ),
       );
 
       expect((await purge(db)).purged).toBe(1);
       expect(exists(db, "wed_owed")).toBe(false);
-      const records = () =>
-        db.all<{ status: string; refund_id: string | null }>(
-          sql.raw("SELECT status, refund_id FROM platform_refunds WHERE id = 'rfd_owed'"),
-        );
-      expect(records()).toEqual([{ status: "refunding", refund_id: null }]);
-
-      const refunds: string[] = [];
-      const stripe = {
-        createPlatformRefund: (input: { paymentIntentId: string }) => {
-          refunds.push(input.paymentIntentId);
-          return Effect.succeed({ id: "re_owed" });
-        },
-      } as unknown as StripeClient;
-      const told: unknown[] = [];
-      const upgrades = createUpgradeService({
-        stripe,
-        catalogue: createUpgradeCatalogue({ stripe, prices: {} }),
-        now: () => NOW.getTime(),
-        notifyRefund: (notice) =>
-          Effect.sync(() => {
-            told.push(notice);
-            return true;
-          }),
-      });
-      const result = await Effect.runPromise(
-        upgrades.reconcile().pipe(Effect.provideService(DbService, db)),
-      );
-      expect(result).toEqual({ read: 1, failed: 0 });
-      expect(refunds).toEqual(["pi_owed"]);
-      expect(records()).toEqual([{ status: "auto_refunded", refund_id: "re_owed" }]);
-      expect(told).toEqual([]);
-
-      const failed = await Effect.runPromise(
-        upgrades
-          .refundFailed({ purchaseId: purchase!.id, refundId: "re_owed" })
-          .pipe(Effect.provideService(DbService, db)),
-      );
-      expect(failed).toBe("recorded");
-      expect(records()).toEqual([{ status: "refund_failed", refund_id: "re_owed" }]);
-      const logs = await captureLogs(() =>
-        Effect.runPromise(upgrades.reconcile().pipe(Effect.provideService(DbService, db))),
-      );
-      expect(logs).toContain("upgrade refunds waiting for a person");
+      expect(
+        db.all<{ status: string; refund_id: string | null; billing_shape: string }>(
+          sql.raw(
+            "SELECT status, refund_id, billing_shape FROM platform_refunds WHERE id = 'rfd_owed'",
+          ),
+        ),
+      ).toEqual([{ status: "refunding", refund_id: null, billing_shape: "billing_worker" }]);
     });
 
     it("no refund handed to a person, nor one Stripe accepted", async () => {
@@ -238,7 +206,7 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
         seedWedding(db, weddingId, daysAgo(60));
         const [purchase] = db
           .update(weddingUpgradePurchases)
-          .set({ status, createdAt: daysAgo(40), paymentIntentId: `pi_${weddingId}` })
+          .set({ status, createdAt: instantOf(daysAgo(40)), paymentIntentId: `pi_${weddingId}` })
           .where(eq(weddingUpgradePurchases.weddingId, weddingId))
           .returning({
             id: weddingUpgradePurchases.id,

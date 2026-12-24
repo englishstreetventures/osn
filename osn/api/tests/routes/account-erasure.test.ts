@@ -2,12 +2,14 @@ import { accounts, deletionJobs, oauthConsents, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import type { EmailService } from "@shared/email";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import type { TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { describe, it, expect, afterAll, beforeAll, vi } from "vitest";
 
+import { now, toEpochSeconds } from "../../src/lib/clock";
 import * as metrics from "../../src/metrics";
 import { type AccountErasureRateLimiters } from "../../src/routes/account-erasure";
 import {
@@ -730,7 +732,12 @@ describe("a handle held through the erasure routes", () => {
       }),
     );
     expect(
-      await runOn(layer, runHardDeleteSweep({ nowMs: (job!.hardDeleteAt + 1) * 1_000 })),
+      await runOn(
+        layer,
+        runHardDeleteSweep({
+          now: Temporal.Instant.fromEpochMilliseconds((job!.hardDeleteAt + 1) * 1_000),
+        }),
+      ),
     ).toEqual({ purged: 1 });
     const left = await runOn(
       layer,
@@ -1091,7 +1098,7 @@ describe("the apps' open actions", () => {
     );
     expect(call!.body.profileIds).toEqual([p.profile.id]);
     expect(call!.body).not.toHaveProperty("accountId");
-    expect(call!.body.deletesAt).toBeGreaterThan(Math.floor(Date.now() / 1000) + 6 * 86_400);
+    expect(call!.body.deletesAt).toBeGreaterThan(toEpochSeconds(now()) + 6 * 86_400);
   });
 
   it("GET /account/deletion-preview counts the open invites and offers of every profile of the account", async () => {

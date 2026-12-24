@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { duration } from "../../../src/lib/clock";
 import {
   createDurableCeremonyStore,
   createDurableCoordination,
@@ -24,13 +25,17 @@ describe("durable ceremony store", () => {
     const onError = vi.fn();
     const store = createDurableCeremonyStore<typeof VALUE>(fake.ns, "pending_totp_enroll", onError);
 
-    await expect(store.set(KEY, VALUE, 60_000)).rejects.toThrow(/object unavailable/);
+    await expect(store.set(KEY, VALUE, duration({ minutes: 1 }))).rejects.toThrow(
+      /object unavailable/,
+    );
     await expect(store.get(KEY)).rejects.toThrow(/object unavailable/);
     await expect(store.delete(KEY)).rejects.toThrow(/object unavailable/);
     await expect(store.consume(KEY)).rejects.toThrow(/object unavailable/);
     await expect(store.guess(KEY)).rejects.toThrow(/object unavailable/);
     await expect(store.take(KEY)).rejects.toThrow(/object unavailable/);
-    await expect(store.swap(KEY, null, VALUE, 60_000)).rejects.toThrow(/object unavailable/);
+    await expect(store.swap(KEY, null, VALUE, duration({ minutes: 1 }))).rejects.toThrow(
+      /object unavailable/,
+    );
     expect(onError.mock.calls.map(([named, op]) => `${named}.${op}`)).toEqual([
       "pending_totp_enroll.write",
       "pending_totp_enroll.read",
@@ -46,7 +51,7 @@ describe("durable ceremony store", () => {
     const fake = createFakeNamespace();
     const store = createDurableCeremonyStore<typeof VALUE>(fake.ns, "pending_totp_enroll", vi.fn());
     expect(await store.guess(KEY)).toEqual({ value: null, n: 0 });
-    await store.set(KEY, VALUE, 60_000);
+    await store.set(KEY, VALUE, duration({ minutes: 1 }));
     expect(await store.guess(KEY)).toEqual({ value: VALUE, n: 1 });
     expect(await store.guess(KEY)).toEqual({ value: VALUE, n: 2 });
     expect(await store.take(KEY)).toEqual(VALUE);
@@ -60,7 +65,7 @@ describe("durable ceremony store", () => {
     const store = createDurableCeremonyStore<typeof VALUE>(fake.ns, "pending_totp_enroll", vi.fn());
     const value = { ...VALUE, nested: { list: [1, "two"] } };
 
-    await store.set(KEY, value, 60_000);
+    await store.set(KEY, value, duration({ minutes: 1 }));
     expect(await store.get(KEY)).toEqual(value);
     expect(await store.consume(KEY)).toBe(true);
     expect(await store.consume(KEY)).toBe(false);
@@ -68,7 +73,7 @@ describe("durable ceremony store", () => {
 
     vi.useFakeTimers();
     try {
-      await store.set(KEY, value, 1_000);
+      await store.set(KEY, value, duration({ seconds: 1 }));
       vi.advanceTimersByTime(1_001);
       expect(await store.get(KEY)).toBeNull();
     } finally {
@@ -79,8 +84,8 @@ describe("durable ceremony store", () => {
   it("removes the entry when written with a TTL at or below zero", async () => {
     const fake = createFakeNamespace();
     const store = createDurableCeremonyStore<typeof VALUE>(fake.ns, "pending_totp_enroll", vi.fn());
-    await store.set(KEY, VALUE, 60_000);
-    await store.set(KEY, VALUE, 0);
+    await store.set(KEY, VALUE, duration({ minutes: 1 }));
+    await store.set(KEY, VALUE, duration({ hours: 0 }));
     expect(await store.get(KEY)).toBeNull();
   });
 
@@ -109,15 +114,17 @@ describe("durable step-up token guard", () => {
     const fake = createFakeNamespace();
     fake.failWhen(() => true);
     const store = createDurableJtiStore(fake.ns, vi.fn());
-    await expect(store.consume("jti_1", 300_000)).rejects.toThrow(/object unavailable/);
+    await expect(store.consume("jti_1", duration({ minutes: 5 }))).rejects.toThrow(
+      /object unavailable/,
+    );
   });
 
   it("accepts a token id once", async () => {
     const fake = createFakeNamespace();
     const store = createDurableJtiStore(fake.ns, vi.fn());
     const results = await Promise.all([
-      store.consume("jti_1", 300_000),
-      store.consume("jti_1", 300_000),
+      store.consume("jti_1", duration({ minutes: 5 })),
+      store.consume("jti_1", duration({ minutes: 5 })),
     ]);
     expect(results.toSorted()).toEqual([false, true]);
   });
@@ -133,7 +140,7 @@ describe("durable lockout counters", () => {
       const store = createDurableLockoutStore(
         fake.ns,
         name,
-        { threshold: 5, lockoutMs: 900_000 },
+        { threshold: 5, lockout: duration({ minutes: 15 }) },
         onError,
       );
       expect(await store.status(KEY)).toEqual({ status: "unknown" });
@@ -152,7 +159,7 @@ describe("durable lockout counters", () => {
     const store = createDurableLockoutStore(
       fake.ns,
       "totp_lockout",
-      { threshold: 3, lockoutMs: 900_000 },
+      { threshold: 3, lockout: duration({ minutes: 15 }) },
       vi.fn(),
     );
     expect(await store.recordFailure(KEY)).toBe(1);
@@ -191,10 +198,12 @@ describe("what a failed call reports", () => {
     await bundle.authRateLimiters.recoveryGenerate.check(ip);
     await bundle.profileSwitchCap.check(KEY);
     await bundle.ceremonyStores.pendingEmailChanges
-      .set(KEY, PENDING_CHANGE, 60_000)
+      .set(KEY, PENDING_CHANGE, duration({ minutes: 1 }))
       .catch(() => undefined);
     await bundle.ceremonyStores.pendingEmailChanges.get(KEY).catch(() => undefined);
-    await bundle.stepUpJtiStore.consume("jti_secret_value", 60_000).catch(() => undefined);
+    await bundle.stepUpJtiStore
+      .consume("jti_secret_value", duration({ minutes: 1 }))
+      .catch(() => undefined);
     await bundle.totpLockoutStore.status(KEY);
 
     expect(onError).toHaveBeenCalledTimes(6);
@@ -214,7 +223,11 @@ describe("what a failed call reports", () => {
     try {
       const fake = createFakeNamespace();
       const bundle = createDurableCoordination(fake.ns, vi.fn());
-      await bundle.ceremonyStores.pendingEmailChanges.set(KEY, PENDING_CHANGE, 60_000);
+      await bundle.ceremonyStores.pendingEmailChanges.set(
+        KEY,
+        PENDING_CHANGE,
+        duration({ minutes: 1 }),
+      );
       await bundle.ceremonyStores.pendingEmailChanges.get(KEY);
       fake.failWhen(() => true);
       await bundle.authRateLimiters.recoveryGenerate.check("203.0.113.77");

@@ -141,6 +141,47 @@ test("rateKeyFor prices Claude Sonnet 5.5 and Claude Haiku 5.5", () => {
   expect(rateKeyFor("claude-haiku-5-5")).toBe("claude-haiku-5-5");
   expect(costOf(tokens, "claude-sonnet-5-5")).toBeCloseTo(10, 6);
   expect(costOf(tokens, "claude-haiku-5-5")).toBeCloseTo(0.5, 6);
+  expect(costOf({ ...emptyTokens(), cache_read: 1_000_000 }, "claude-sonnet-5-5")).toBeCloseTo(
+    0.2,
+    6,
+  );
+});
+
+test("rateKeyFor and costOf price Claude Opus 5.6 and Sonnet 5.6 with 0.05x cache reads", () => {
+  expect(rateKeyFor("claude-opus-5-6")).toBe("claude-opus-5-6");
+  expect(rateKeyFor("claude-opus-5-6-20261221")).toBe("claude-opus-5-6");
+  expect(rateKeyFor("claude-sonnet-5-6")).toBe("claude-sonnet-5-6");
+  expect(rateKeyFor("claude-sonnet-5-6-20261221")).toBe("claude-sonnet-5-6");
+
+  expect(costOf({ ...emptyTokens(), input: 1_000_000 }, "claude-opus-5-6")).toBeCloseTo(4, 6);
+  expect(costOf({ ...emptyTokens(), output: 1_000_000 }, "claude-opus-5-6")).toBeCloseTo(20, 6);
+  expect(costOf({ ...emptyTokens(), cache_write_5m: 1_000_000 }, "claude-opus-5-6")).toBeCloseTo(
+    5,
+    6,
+  );
+  expect(costOf({ ...emptyTokens(), cache_write_1h: 1_000_000 }, "claude-opus-5-6")).toBeCloseTo(
+    8,
+    6,
+  );
+  expect(costOf({ ...emptyTokens(), cache_read: 1_000_000 }, "claude-opus-5-6")).toBeCloseTo(
+    0.2,
+    6,
+  );
+
+  expect(costOf({ ...emptyTokens(), input: 1_000_000 }, "claude-sonnet-5-6")).toBeCloseTo(2, 6);
+  expect(costOf({ ...emptyTokens(), output: 1_000_000 }, "claude-sonnet-5-6")).toBeCloseTo(10, 6);
+  expect(costOf({ ...emptyTokens(), cache_write_5m: 1_000_000 }, "claude-sonnet-5-6")).toBeCloseTo(
+    2.5,
+    6,
+  );
+  expect(costOf({ ...emptyTokens(), cache_write_1h: 1_000_000 }, "claude-sonnet-5-6")).toBeCloseTo(
+    4,
+    6,
+  );
+  expect(costOf({ ...emptyTokens(), cache_read: 1_000_000 }, "claude-sonnet-5-6")).toBeCloseTo(
+    0.1,
+    6,
+  );
 });
 
 test("aggregateSpend names unpriced models so the gap is visible", () => {

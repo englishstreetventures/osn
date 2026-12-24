@@ -108,10 +108,8 @@ describe("guest emails", () => {
     const out = confirmation(weddingName);
     expect(out.subject).toBe("Confirm your email for a wedding on Cire");
     for (const body of [out.text, out.html]) {
-      expect(body).toContain(
-        "Someone planning a wedding on Cire would like to email you about it:",
-      );
-      expect(body).toContain("This address is on the guest list for a wedding on Cire.");
+      expect(body).toContain("This address was unsubscribed from the emails of a wedding on Cire.");
+      expect(body).toContain("This email is for a guest of a wedding on Cire.");
       expect(body).not.toMatch(/evil|2027|💍/iu);
     }
   });
@@ -134,15 +132,17 @@ describe("guest emails", () => {
       [out.text, shown],
       [out.html, shown.replaceAll("&", "&amp;")],
     ] as const) {
-      expect(body).toContain(`would like to email you wedding news for ${name}: save-the-dates`);
-      expect(body).toContain(`This address is on the guest list for ${name}, which`);
+      expect(body).toContain(
+        `This address was unsubscribed from the wedding emails for ${name}. Someone has asked`,
+      );
+      expect(body).toContain(`This email is for a guest of ${name}, which`);
     }
   });
 
   it("leaves every other guest email the name as the couple typed it", () => {
     const typed = "Ama & Jonah 💍 at ama.example";
     expect(guestFooter({ ...frame, weddingName: typed }).text.join("\n")).toContain(
-      `you are on the guest list for ${typed}, which`,
+      `This email is for a guest of ${typed}, which`,
     );
   });
 
@@ -156,12 +156,16 @@ describe("guest emails", () => {
     }
   });
 
-  it("tells whoever opens the confirmation nothing about them, only about the address", () => {
+  it("tells whoever opens an email nothing about them, only about the address", () => {
     const out = confirmation("Ama & Jonah");
-    for (const body of [out.text, out.html]) {
+    const { text, html } = guestFooter(frame);
+    for (const body of [out.text, out.html, text.join("\n"), html]) {
       expect(body).not.toMatch(/you are (?:invited|on the guest list)/u);
-      expect(body).toContain("If you were not expecting this, ignore this email.");
-      expect(body).toContain("We send nothing about this wedding here unless you confirm.");
+    }
+    for (const body of [out.text, out.html]) {
+      expect(body).toContain(
+        "If you do not want them, ignore this email. Unless you confirm, we send nothing about this wedding here but requests like this one.",
+      );
     }
   });
 

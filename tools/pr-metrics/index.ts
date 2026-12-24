@@ -34,11 +34,13 @@ export const IDLE_CAP_SECONDS = 300;
  * named `usd_equivalent` everywhere for that reason.
  */
 export const MODEL_RATES = {
+  "claude-opus-5-6": [4, 20],
   "claude-opus-5-5": [4, 20],
   "claude-opus-5": [5, 25],
   "claude-opus-4-8": [5, 25],
   "claude-opus-4-7": [5, 25],
   "claude-opus-4-6": [5, 25],
+  "claude-sonnet-5-6": [2, 10],
   "claude-sonnet-5-5": [2, 10],
   "claude-sonnet-5": [2, 10],
   "claude-sonnet-4-6": [3, 15],
@@ -75,6 +77,10 @@ export function isPricedModel(model: string): boolean {
 const CACHE_WRITE_5M_MULTIPLIER = 1.25;
 const CACHE_WRITE_1H_MULTIPLIER = 2;
 const CACHE_READ_MULTIPLIER = 0.1;
+
+function cacheReadMultiplierFor(key: PricedModel): number {
+  return key === "claude-opus-5-6" || key === "claude-sonnet-5-6" ? 0.05 : CACHE_READ_MULTIPLIER;
+}
 
 export interface TokenTotals {
   input: number;
@@ -238,13 +244,14 @@ export function costOf(tokens: TokenTotals, model: string): number {
   if (key === null) return 0;
 
   const [inputRate, outputRate] = MODEL_RATES[key];
+  const cacheReadMultiplier = cacheReadMultiplierFor(key);
 
   return (
     (tokens.input * inputRate +
       tokens.output * outputRate +
       tokens.cache_write_5m * inputRate * CACHE_WRITE_5M_MULTIPLIER +
       tokens.cache_write_1h * inputRate * CACHE_WRITE_1H_MULTIPLIER +
-      tokens.cache_read * inputRate * CACHE_READ_MULTIPLIER) /
+      tokens.cache_read * inputRate * cacheReadMultiplier) /
     1_000_000
   );
 }

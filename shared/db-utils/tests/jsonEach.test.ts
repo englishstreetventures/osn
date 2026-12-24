@@ -50,6 +50,7 @@ describe("jsonEachIn", () => {
 
   it("round-trips the id list correctly against a real (bun:sqlite) engine", () => {
     const db = makeDb();
+    // oxlint-disable-next-line house/no-date -- drizzle takes a Date
     const now = new Date();
     db.insert(widgets)
       .values([
@@ -76,6 +77,7 @@ describe("jsonEachIn", () => {
       .toSQL();
     expect(built.params).toHaveLength(1);
 
+    // oxlint-disable-next-line house/no-date -- drizzle takes a Date
     db.insert(widgets).values({ id: "a", label: "A", ownerId: null, createdAt: new Date() }).run();
     const rows = db
       .select({ id: widgets.id })
@@ -87,6 +89,7 @@ describe("jsonEachIn", () => {
 });
 
 describe("insertManyViaJsonEach", () => {
+  // oxlint-disable-next-line house/no-date -- drizzle takes a Date
   const now = new Date(1_700_000_000_000);
 
   it("binds exactly one parameter no matter how many rows or columns", () => {
@@ -109,6 +112,7 @@ describe("insertManyViaJsonEach", () => {
     const db = makeDb();
     const rows = [
       { id: "a", label: 'Hello "quotes"', ownerId: "owner_1", createdAt: now },
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       { id: "b", label: "Row 2", ownerId: null, createdAt: new Date(now.getTime() + 1_000) },
     ];
     db.run(insertManyViaJsonEach(widgets, rows));
@@ -116,6 +120,7 @@ describe("insertManyViaJsonEach", () => {
     const back = db.select().from(widgets).orderBy(widgets.id).all();
     expect(back).toEqual([
       { id: "a", label: 'Hello "quotes"', ownerId: "owner_1", createdAt: now },
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       { id: "b", label: "Row 2", ownerId: null, createdAt: new Date(now.getTime() + 1_000) },
     ]);
   });

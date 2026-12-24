@@ -25,6 +25,7 @@ import type {
 } from "../../src/services/registry";
 import { StripeError, type StripeClient } from "../../src/services/stripe";
 import { appRequest, jsonBody, recordStatements, setTier, TEST_ORIGIN } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -50,12 +51,6 @@ function stripeStub() {
     createAccount: unused,
     createAccountLink: unused,
     retrieveAccount: unused,
-    createPlatformCheckoutSession: unused,
-    retrievePlatformCheckoutSession: unused,
-    expirePlatformCheckoutSession: unused,
-    createPlatformRefund: unused,
-    findPlatformRefund: unused,
-    retrievePrice: unused,
     createCheckoutSession() {
       minted += 1;
       const id = `cs_${minted}`;
@@ -105,8 +100,8 @@ function buildApp() {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   const stripe = stripeStub();
@@ -163,9 +158,9 @@ async function guestCookie(app: App, publicId: string): Promise<string> {
     body: JSON.stringify({ publicId }),
   });
   expect(res.status).toBe(200);
-  const token = /cire_session=([^;]+)/.exec(res.headers.get("set-cookie") ?? "")?.[1];
+  const token = /__Host-cire_session=([^;]+)/.exec(res.headers.get("set-cookie") ?? "")?.[1];
   expect(token).toBeTruthy();
-  return `cire_session=${token}`;
+  return `__Host-cire_session=${token}`;
 }
 
 function contribute(app: App, cookie: string, body: unknown) {
@@ -272,8 +267,8 @@ function insertGift(
       status: "succeeded",
       amountMinor: 1_000,
       currency: "AUD",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
       ...over,
     })
     .run();

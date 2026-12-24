@@ -9,11 +9,17 @@ import { Button } from "@shared/ui/ui/button";
 import { Field, type FieldControlProps } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, createUniqueId, Show } from "solid-js";
+import { createSignal, createUniqueId, onCleanup, onSettled, Show } from "solid-js";
 
 import { CheckEmailView, type CheckEmailStatus } from "./CheckEmailView";
 import { describedBy, fieldError, type FieldError } from "./error-lines";
 import { createLinkPoll, type LinkPollStep } from "./link-poll";
+import {
+  storedEmailChangeWait,
+  writeStoredEmailChangeWait,
+  type PendingEmailChangePhase,
+} from "./pending-email-change";
+import { hasPendingStepUp } from "./pending-step-up";
 import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
 
 /**
@@ -27,7 +33,13 @@ import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
  *
  * A sensitive action because an email change downstream controls account
  * recovery: a stolen access token alone must not be enough to pivot into
- * permanent takeover. The claim secret and the number live in memory only.
+ * permanent takeover.
+ *
+ * The request, its claim secret, the new address and the step reached, never
+ * the pairing number, are kept in the tab's `sessionStorage`, so a reload or a
+ * tab the phone discarded comes back to the same step. They go when the change
+ * is made, on Start again, when the link expires, when the form leaves the
+ * page, and at sign-out.
  */
 export interface ChangeEmailFormProps {
   accountClient: AccountClient;
@@ -36,6 +48,8 @@ export interface ChangeEmailFormProps {
   onChanged?: (newEmail: string) => void;
   /** Forwarded to the step-up dialog so passkeys work when available. */
   runPasskeyCeremony?: RunPasskeyCeremony;
+  /** The active profile. The wait is stored under it and resumes only for it. */
+  profileId?: string;
 }
 
 type Phase = "enter_email" | "check_email" | "confirmed" | "step_up" | "finishing" | "done";
@@ -47,17 +61,50 @@ const LIMIT_LINE =
 const RESEND_FAILED_LINE = "We couldn't send a new link just now. Try again in a moment.";
 
 export function ChangeEmailForm(props: ChangeEmailFormProps) {
-  const [phase, setPhase] = createSignal<Phase>("enter_email");
-  const [newEmail, setNewEmail] = createSignal("");
+  const resumed = storedEmailChangeWait(props.profileId);
+  const initialPhase = (): Phase => {
+    if (!resumed) return "enter_email";
+    if (resumed.phase === "step_up") {
+      return hasPendingStepUp("email_change", props.profileId) ? "step_up" : "confirmed";
+    }
+    return resumed.phase;
+  };
+  const [phase, setPhase] = createSignal<Phase>(initialPhase());
+  const [newEmail, setNewEmail] = createSignal(resumed?.email ?? "");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<FieldError | null>(null);
   const errorId = createUniqueId();
-  const [request, setRequest] = createSignal<EmailChangeRequest | null>(null);
+  const [request, setRequest] = createSignal<EmailChangeRequest | null>(
+    resumed ? { ...resumed, pairingCode: "" } : null,
+  );
   const [pairingCode, setPairingCode] = createSignal<string | undefined>(undefined);
   const [linkStatus, setLinkStatus] = createSignal<CheckEmailStatus>("waiting");
   const [linkError, setLinkError] = createSignal<string | undefined>(undefined);
   const linkPoll = createLinkPoll(pollLink);
   let refocusEmail = false;
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+    writeStoredEmailChangeWait(null);
+  });
+
+  function persist(req: EmailChangeRequest, nextPhase: PendingEmailChangePhase) {
+    if (disposed) return;
+    const base = {
+      requestId: req.requestId,
+      claimSecret: req.claimSecret,
+      email: newEmail(),
+      expiresAt: req.expiresAt,
+      phase: nextPhase,
+    };
+    writeStoredEmailChangeWait(
+      props.profileId === undefined ? base : { ...base, profileId: props.profileId },
+    );
+  }
+
+  onSettled(() => {
+    if (resumed?.phase === "check_email") linkPoll.now();
+  });
 
   async function sendLink() {
     const begun = await props.accountClient.changeEmailBegin({ newEmail: newEmail() });
@@ -65,6 +112,7 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
     setPairingCode(begun.pairingCode);
     setLinkError(undefined);
     setLinkStatus("waiting");
+    persist(begun, "check_email");
     linkPoll.start();
   }
 
@@ -96,9 +144,11 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
     }
     if (answer.status === "confirmed") {
       setError(null);
+      persist(current, "step_up");
       setPhase("step_up");
       return "stop";
     }
+    writeStoredEmailChangeWait(null);
     setLinkStatus("expired");
     return "stop";
   }
@@ -142,21 +192,27 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
       throw new Error(LIMIT_LINE);
     }
     linkPoll.stop();
+    writeStoredEmailChangeWait(null);
     setLinkStatus("expired");
     throw new Error("The link expired");
   }
 
   function cancelStepUp() {
+    const current = request();
+    if (current) persist(current, "confirmed");
     setPhase("confirmed");
   }
 
   function retryStepUp() {
+    const current = request();
+    if (current) persist(current, "step_up");
     setError(null);
     setPhase("step_up");
   }
 
   function changeAddress() {
     linkPoll.stop();
+    writeStoredEmailChangeWait(null);
     setRequest(null);
     setPairingCode(undefined);
     setError(null);
@@ -175,12 +231,14 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
         claimSecret: current.claimSecret,
         stepUpToken: stepUp.token,
       });
+      writeStoredEmailChangeWait(null);
       setRequest(null);
       setPairingCode(undefined);
       setNewEmail(result.email);
       setPhase("done");
       props.onChanged?.(result.email);
     } catch (e) {
+      persist(current, "confirmed");
       setError(fieldError(describeAuthError(e), e));
       setPhase("confirmed");
     } finally {
@@ -277,6 +335,7 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
           client={props.stepUpClient}
           runPasskeyCeremony={props.runPasskeyCeremony}
           purpose="email_change"
+          profileId={props.profileId}
           reason="To change your email, confirm it's you."
           onToken={(tok) => void complete(tok)}
           onCancel={cancelStepUp}

@@ -1,5 +1,6 @@
 import { AuthExpiredError, OrgClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { cleanup, fireEvent, screen, waitFor, within } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
@@ -33,7 +34,7 @@ function authedProvider() {
     session: asResource({
       accessToken: "tkn",
       idToken: null,
-      expiresAt: Date.now() + 60_000,
+      expiresAt: epochMilliseconds() + 60_000,
       scopes: [],
     }),
     profiles: asResource([]),
@@ -124,5 +125,23 @@ describe("<OrganisationsPage /> create failure", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     await screen.findByRole("dialog", { name: "Create organisation" });
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("<OrganisationsPage /> create dialog's Handle", () => {
+  it("draws the @ inside the field's box, and drops a typed one from the handle", async () => {
+    renderAt("/", [{ path: "/", component: OrganisationsPage }], {
+      wrapper: (props) => <AuthContext value={authedProvider()}>{props.children}</AuthContext>,
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Create" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create organisation" });
+    const input = within(dialog).getByLabelText("Handle") as HTMLInputElement;
+    const at = input.previousElementSibling;
+    expect(at?.textContent).toBe("@");
+    expect(at?.getAttribute("aria-hidden")).toBe("true");
+    expect(at?.parentElement).toBe(input.parentElement);
+
+    fireEvent.input(input, { target: { value: "@Acme_1" } });
+    expect(input.value).toBe("acme_1");
   });
 });

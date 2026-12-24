@@ -1,4 +1,6 @@
 import { AuthorizeError, type AuthorizeClientInfo } from "@osn/client";
+import { Temporal } from "@shared/temporal";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { resetToasts } from "@shared/toast";
 import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
@@ -46,7 +48,7 @@ vi.mock("@osn/client/solid", async () => {
     });
   const pending = {
     sessionError: () => undefined,
-    session: resource({ accessToken: "not-a-jwt", expiresAt: Date.now() + 300_000 }),
+    session: resource({ accessToken: "not-a-jwt", expiresAt: epochMilliseconds() + 300_000 }),
     profiles: resource(null),
     profilesError: () => undefined,
     activeProfileId: () => "usr_alice",
@@ -86,7 +88,9 @@ const REQUEST_ID = "oar_0123456789ab";
 
 const SCHEDULED_FOR = 1_795_424_400;
 
-const LONGEST = new Date(2026, 8, 30, 12, 0).getTime() / 1_000;
+const LONGEST =
+  Temporal.PlainDateTime.from("2026-09-30T12:00").toZonedDateTime(Temporal.Now.timeZoneId())
+    .epochMilliseconds / 1_000;
 
 const LOGO = new URL(appLogo, location.origin).href;
 

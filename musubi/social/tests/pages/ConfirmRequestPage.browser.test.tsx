@@ -1,4 +1,5 @@
 import { StepUpError } from "@osn/client";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,7 +32,7 @@ vi.mock("@osn/client/solid", async () => {
   const context = {
     sessionError: () => undefined,
     session: resource(() =>
-      mocks.signedIn ? { accessToken: token, expiresAt: Date.now() + 300_000 } : null,
+      mocks.signedIn ? { accessToken: token, expiresAt: epochMilliseconds() + 300_000 } : null,
     ),
     profiles: resource(() =>
       mocks.signedIn

@@ -1,12 +1,13 @@
 import { directoryVendors, vendorEnquiries, vendors, weddings } from "@cire/db";
+import { detailRows, type EnquiryDetails } from "@cire/dietary/enquiry-details";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { EmailTemplateData, SendEmailInput } from "@shared/email";
-import type { EnquiryNewThreadData } from "@shared/email/templates";
-import { and, desc, eq, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import type { EnquiryNewEmailOnlyData, EnquiryNewThreadData } from "@shared/email/templates";
+import { and, desc, eq, exists, inArray, isNull, lte, ne, or, type SQL, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect, type Types } from "effect";
 
-import { commitBatch, type Db, DbService, dbQuery } from "../db";
+import { commitBatchResults, type Db, DbService, dbQuery } from "../db";
 import { epochSeconds, weddingIsLive } from "../db/live-wedding";
 import {
   encodeEnquiryCursor,
@@ -14,13 +15,25 @@ import {
   type EnquiryPageRequest,
 } from "../lib/enquiry-page";
 import { formatMinor } from "../lib/money";
-import type { ServiceCategory } from "../lib/service-categories";
 import { metricEnquiryDisclosureRefused, metricEnquiryRouting } from "../metrics";
+import type { EnquiryDetailsBody } from "../schemas/enquiry-details";
 import { askVendorPro, type BillingClient } from "./billing";
-import { budgetService } from "./budget";
-import type { DirectoryVendorRow } from "./directory";
+import { budgetService, type VendorLine } from "./budget";
+import type { DirectoryVendorRow, ListingReach } from "./directory";
+import {
+  type AreaNamesPlace,
+  choseSomething,
+  countDetails,
+  detailColumns,
+  type EventDetailsChanged,
+  NamesConsentOutdated,
+  namesUnderOtherWords,
+  resolveDetails,
+  storedDetails,
+  type WrittenDetailColumns,
+} from "./enquiry-details";
 import type { OsnOrganiserEmailLookup } from "./osn-bridge";
-import { vendorsService } from "./vendors";
+import { type VendorNotInWedding, vendorsService } from "./vendors";
 import { type ZapChatClient, ZapChatRejected } from "./zap-bridge";
 
 class EnquiryNotFound extends Data.TaggedError("EnquiryNotFound") {}
@@ -28,6 +41,10 @@ class EnquiryNotFound extends Data.TaggedError("EnquiryNotFound") {}
 export class EnquiryAwaitingVendor extends Data.TaggedError("EnquiryAwaitingVendor") {}
 /** `deps.zap` is null — the vendor-chat feature is disabled (missing/corrupt config). 503-class. */
 export class ZapUnavailable extends Data.TaggedError("ZapUnavailable") {}
+/** The quote's amount is in a currency the wedding no longer uses; `currency` is the one it does. 409 `quote_currency_changed`. */
+export class QuoteCurrencyChanged extends Data.TaggedError("QuoteCurrencyChanged")<{
+  readonly currency: string;
+}> {}
 
 type EnquiryError = EnquiryNotFound | EnquiryAwaitingVendor | ZapUnavailable;
 
@@ -44,15 +61,19 @@ export class CoupleEmailMissing extends Data.TaggedError("CoupleEmailMissing") {
  */
 export class EmailNotDisclosed extends Data.TaggedError("EmailNotDisclosed") {}
 
+/** Details for a vendor the couple already wrote to, who keeps the enquiry as it was sent. 409 `already_enquired`. */
+export class AlreadyEnquired extends Data.TaggedError("AlreadyEnquired") {}
+
 type OpenError =
   | EnquiryError
+  | AlreadyEnquired
   | EnquiryNoReplyAddress
   | CoupleEmailUnavailable
   | CoupleEmailMissing
   | EmailNotDisclosed;
 
 /** The `vendor_enquiries` row as Drizzle returns it (timestamps are `Date`). */
-export interface EnquiryRow {
+export interface EnquiryRow extends WrittenDetailColumns {
   id: string;
   weddingId: string;
   directoryVendorId: string;
@@ -114,6 +135,14 @@ export interface EnquiryDto {
   lastMessageAt: number;
   createdAt: number;
   updatedAt: number;
+  /** What the couple chose to send with it, as it was then. Absent when they sent nothing more than words, as is each detail they left out. */
+  details?: EnquiryDetails;
+}
+
+/** The enquiry a send wrote, or the one the wedding had already sent this vendor. */
+export interface OpenedEnquiry extends EnquiryDto {
+  /** False when the enquiry was already there, so this send's message went nowhere. */
+  readonly created: boolean;
 }
 
 export interface EnquiryListItem extends EnquiryDto {
@@ -121,9 +150,13 @@ export interface EnquiryListItem extends EnquiryDto {
   category: string;
 }
 
-/** One row of a vendor's inbox: the couple's enquiry, plus the wedding's display name. */
+/** One row of a vendor's inbox: the couple's enquiry, plus the wedding's display name and currency. */
 export interface VendorInboxItem extends EnquiryListItem {
   weddingName: string;
+  /** What `quotedMinor` is in, and what a new quote must be. */
+  currency: string;
+  /** Who claimed the listing. For the route to tell the caller whether they may reply; never sent. */
+  claimedByProfileId: string | null;
 }
 
 /** One page of an inbox. `nextCursor` continues after its last row; `null` on the last page. */
@@ -141,26 +174,40 @@ export interface MessageDto {
 
 type EnquiryDtoSource = Omit<
   EnquiryRow,
-  "pendingBody" | "handoffChatId" | "emailDueAt" | "emailAttempts" | "handoffUntil"
+  | "pendingBody"
+  | "handoffChatId"
+  | "emailDueAt"
+  | "emailAttempts"
+  | "handoffUntil"
+  | "sharedNamesConsentVersion"
 >;
 
-const toDto = (r: EnquiryDtoSource): EnquiryDto => ({
-  id: r.id,
-  weddingId: r.weddingId,
-  directoryVendorId: r.directoryVendorId,
-  vendorId: r.vendorId,
-  zapChatId: r.zapChatId,
-  routing: r.routing,
-  emailCarriesAddress: r.emailCarriesAddress,
-  emailed: r.emailedAt !== null,
-  emailFailed: r.emailFailedAt !== null,
-  status: r.status,
-  createdBy: r.createdBy,
-  quotedMinor: r.quotedMinor,
-  lastMessageAt: r.lastMessageAt.getTime(),
-  createdAt: r.createdAt.getTime(),
-  updatedAt: r.updatedAt.getTime(),
-});
+const toDto = (r: EnquiryDtoSource): EnquiryDto => {
+  const dto: EnquiryDto = {
+    id: r.id,
+    weddingId: r.weddingId,
+    directoryVendorId: r.directoryVendorId,
+    vendorId: r.vendorId,
+    zapChatId: r.zapChatId,
+    routing: r.routing,
+    emailCarriesAddress: r.emailCarriesAddress,
+    emailed: r.emailedAt !== null,
+    emailFailed: r.emailFailedAt !== null,
+    status: r.status,
+    createdBy: r.createdBy,
+    quotedMinor: r.quotedMinor,
+    lastMessageAt: r.lastMessageAt.getTime(),
+    createdAt: r.createdAt.getTime(),
+    updatedAt: r.updatedAt.getTime(),
+  };
+  const details = storedDetails(r);
+  if (details) dto.details = details;
+  return dto;
+};
+
+const newEnquiry = (row: EnquiryRow): OpenedEnquiry => Object.assign(toDto(row), { created: true });
+const foundEnquiry = (enquiry: EnquiryDto): OpenedEnquiry =>
+  Object.assign(enquiry, { created: false });
 
 interface EnquiryServiceDeps {
   /** Zap c2b chat client, or null when the feature is disabled (missing config). */
@@ -253,16 +300,18 @@ export interface EmailOnlyEnquiry {
   readonly vendorName: string;
   readonly weddingName: string;
   readonly message: string;
+  readonly details: EnquiryDetails | undefined;
   readonly coupleEmail: string | null;
 }
 
 export const emailOnlyEnquiry = (enquiry: EmailOnlyEnquiry): SendEmailInput => {
-  const data = {
+  const data: Types.Mutable<EnquiryNewEmailOnlyData> = {
     emailOnly: true,
     vendorName: enquiry.vendorName,
     weddingName: enquiry.weddingName,
     message: enquiry.message,
-  } as const;
+  };
+  if (enquiry.details) data.details = detailRows(enquiry.details);
   return enquiry.coupleEmail === null
     ? { template: "enquiry-new", to: enquiry.to, data }
     : {
@@ -316,6 +365,8 @@ interface OpenEnquiryInput {
   directoryVendorId: string;
   category: string;
   message: string;
+  details?: EnquiryDetails | undefined;
+  nameConsentVersion?: string | undefined;
   createdBy: string;
   listing: DirectoryVendorRow | null;
   claimUrl: string;
@@ -337,14 +388,14 @@ export interface QuoteEnquiryInput {
   amountMinor: number;
   note?: string;
   coupleEmail: string | null;
-  vendorName: string;
+  /** Names the vendor in the couple's email, so only an input with a `coupleEmail` needs it. */
+  vendorName?: string;
+  /** The currency `amountMinor` was read in. The quote is stored only while the wedding still uses it. */
   currency: string;
 }
 
 interface AddToBudgetInput {
   enquiry: EnquiryRow;
-  vendorName: string;
-  category: ServiceCategory;
 }
 
 const newestFirst = [desc(vendorEnquiries.lastMessageAt), desc(vendorEnquiries.id)] as const;
@@ -419,12 +470,17 @@ const vendorInboxColumns = {
   status: vendorEnquiries.status,
   createdBy: vendorEnquiries.createdBy,
   quotedMinor: vendorEnquiries.quotedMinor,
+  sharedEvents: vendorEnquiries.sharedEvents,
+  sharedArea: vendorEnquiries.sharedArea,
+  sharedGuestCount: vendorEnquiries.sharedGuestCount,
   lastMessageAt: vendorEnquiries.lastMessageAt,
   createdAt: vendorEnquiries.createdAt,
   updatedAt: vendorEnquiries.updatedAt,
   vendorName: vendors.name,
   category: vendors.category,
   weddingName: weddings.displayName,
+  currency: weddings.currency,
+  claimedByProfileId: directoryVendors.claimedByProfileId,
 };
 
 /**
@@ -455,6 +511,7 @@ export function listingEnquiriesQuery(
       .from(vendorEnquiries)
       .innerJoin(vendors, eq(vendorEnquiries.vendorId, vendors.id))
       .innerJoin(weddings, eq(vendorEnquiries.weddingId, weddings.id))
+      .innerJoin(directoryVendors, eq(vendorEnquiries.directoryVendorId, directoryVendors.id))
       .where(
         and(
           eq(vendorEnquiries.directoryVendorId, listingId),
@@ -671,26 +728,26 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       return row as EnquiryRow | undefined;
     });
 
+  const couldMove = (row: EnquiryRow, claimant: string | null, now: Date): boolean =>
+    row.routing === "email" &&
+    row.status === "open" &&
+    row.zapChatId === null &&
+    !(row.emailDueAt !== null && row.emailDueAt > now) &&
+    !(claimant && !deps.zap);
+
+  const takesThreads = (gate: VendorGateAnswer): boolean =>
+    !routesByEmail(gate) && gate !== "unavailable";
+
   const reopen = (
     row: EnquiryRow,
     listing: DirectoryVendorRow,
   ): Effect.Effect<EnquiryDto, never, DbService> =>
     Effect.gen(function* () {
       const now = new Date();
-      const claimHolds = row.emailDueAt !== null && row.emailDueAt > now;
-      if (
-        row.routing !== "email" ||
-        row.status !== "open" ||
-        row.zapChatId !== null ||
-        claimHolds
-      ) {
-        return toDto(row);
-      }
       const claimant = listing.claimedByProfileId;
       const zap = deps.zap;
-      if (claimant && !zap) return toDto(row);
-      const gate = yield* vendorGate(deps.gate, listing.ownerOrgId, true);
-      if (routesByEmail(gate) || gate === "unavailable") return toDto(row);
+      if (!couldMove(row, claimant, now)) return toDto(row);
+      if (!takesThreads(yield* gateFor(listing))) return toDto(row);
 
       const db = yield* DbService;
       const flipped = yield* dbQuery(() =>
@@ -723,10 +780,14 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       return toDto(current ?? row);
     }).pipe(Effect.withSpan("cire.enquiries.reopen"));
 
+  const refuseAsEnquired = Effect.annotateCurrentSpan("refused", "already_enquired").pipe(
+    Effect.andThen(Effect.fail(new AlreadyEnquired())),
+  );
+
   const insertUnlessStored = (
     row: EnquiryRow,
     listing: DirectoryVendorRow,
-  ): Effect.Effect<EnquiryDto | null, never, DbService> =>
+  ): Effect.Effect<EnquiryDto | null, AlreadyEnquired, DbService> =>
     Effect.gen(function* () {
       const db = yield* DbService;
       const written = yield* dbQuery(() =>
@@ -740,6 +801,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           .all(),
       );
       if (written.length > 0) return null;
+      if (storedDetails(row)) return yield* refuseAsEnquired;
       const stored = yield* storedEnquiry(row.weddingId, row.directoryVendorId);
       if (!stored) {
         return yield* Effect.die(
@@ -752,7 +814,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
   const openByEmail = (
     input: OpenEnquiryInput,
     listing: DirectoryVendorRow,
-  ): Effect.Effect<EnquiryDto, OpenError, DbService> =>
+  ): Effect.Effect<OpenedEnquiry, OpenError, DbService> =>
     Effect.gen(function* () {
       const to = listing.email;
       if (!to) return yield* Effect.fail(new EnquiryNoReplyAddress());
@@ -793,23 +855,26 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         status: "open",
         createdBy: input.createdBy,
         quotedMinor: null,
+        ...detailColumns(input.details, input.nameConsentVersion),
         lastMessageAt: now,
         createdAt: now,
         updatedAt: now,
       };
       const stored = yield* insertUnlessStored(row, listing);
-      if (stored) return stored;
+      if (stored) return foundEnquiry(stored);
       yield* Effect.sync(() => metricEnquiryRouting("email", "open"));
+      yield* countDetails(input.details);
       const sent = yield* deps.sendEmail(
         emailOnlyEnquiry({
           to,
           vendorName: listing.name,
           weddingName: input.weddingName,
           message: input.message,
+          details: input.details,
           coupleEmail,
         }),
       );
-      if (!sent) return toDto(row);
+      if (!sent) return newEnquiry(row);
       const [cleared] = yield* dbQuery(() =>
         db
           .update(vendorEnquiries)
@@ -821,24 +886,64 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           .returning({ emailedAt: vendorEnquiries.emailedAt })
           .all(),
       );
-      if (cleared) return toDto({ ...row, emailedAt: cleared.emailedAt });
+      if (cleared) return newEnquiry({ ...row, emailedAt: cleared.emailedAt });
       const [current] = yield* dbQuery(() =>
         db.select().from(vendorEnquiries).where(eq(vendorEnquiries.id, row.id)).all(),
       );
       if (!current) return yield* Effect.fail(new EnquiryNotFound());
-      return toDto(current);
+      return newEnquiry(current);
     });
 
   return {
     gateFor,
 
-    open(input: OpenEnquiryInput): Effect.Effect<EnquiryDto, OpenError, DbService> {
+    storedEnquiry,
+
+    secondSend(
+      row: EnquiryRow,
+      listing: Pick<ListingReach, "claimedByProfileId">,
+      gate: VendorGateAnswer,
+    ): "stands" | "can_move" {
+      return couldMove(row, listing.claimedByProfileId, new Date()) && takesThreads(gate)
+        ? "can_move"
+        : "stands";
+    },
+
+    checkDetails(input: {
+      readonly weddingId: string;
+      readonly listing: DirectoryVendorRow | null;
+      readonly stored: EnquiryRow | undefined;
+      readonly chosen: EnquiryDetailsBody | undefined;
+      readonly nameConsentVersion: string | undefined;
+    }): Effect.Effect<
+      EnquiryDetails | undefined,
+      AlreadyEnquired | AreaNamesPlace | EventDetailsChanged | NamesConsentOutdated,
+      DbService
+    > {
+      const { weddingId, listing, stored, chosen, nameConsentVersion } = input;
+      return Effect.gen(function* () {
+        if (!listing || !chosen || !choseSomething(chosen)) return undefined;
+        if (stored) return yield* refuseAsEnquired;
+        if (listing.listed !== "live") return undefined;
+        if (namesUnderOtherWords(chosen, nameConsentVersion)) {
+          yield* Effect.annotateCurrentSpan("refused", "event_names_consent_outdated");
+          yield* Effect.logWarning("enquiry: event names consent version refused");
+          return yield* Effect.fail(new NamesConsentOutdated());
+        }
+        return yield* resolveDetails(weddingId, chosen);
+      }).pipe(Effect.withSpan("cire.enquiries.checkDetails"));
+    },
+
+    open(input: OpenEnquiryInput): Effect.Effect<OpenedEnquiry, OpenError, DbService> {
       return Effect.gen(function* () {
         const listing = input.listing;
         if (!listing) return yield* Effect.fail(new EnquiryNotFound());
 
         const existing = yield* storedEnquiry(input.weddingId, input.directoryVendorId);
-        if (existing) return yield* reopen(existing, listing);
+        if (existing) {
+          if (input.details) return yield* refuseAsEnquired;
+          return foundEnquiry(yield* reopen(existing, listing));
+        }
 
         if (listing.listed !== "live") return yield* Effect.fail(new EnquiryNotFound());
 
@@ -907,12 +1012,13 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           status: "open",
           createdBy: input.createdBy,
           quotedMinor: null,
+          ...detailColumns(input.details, input.nameConsentVersion),
           lastMessageAt: now,
           createdAt: now,
           updatedAt: now,
         };
         const stored = yield* insertUnlessStored(row, listing);
-        if (stored) return stored;
+        if (stored) return foundEnquiry(stored);
         yield* Effect.sync(() =>
           metricEnquiryRouting(
             gate === "unavailable" ? "fallback" : claimedBy ? "thread" : "buffered",
@@ -920,35 +1026,26 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           ),
         );
 
+        yield* countDetails(input.details);
+
         const unclaimed = !claimedBy;
-        const url = threadUrl(deps.threadBaseUrl, row.id);
+        const data: Types.Mutable<EnquiryNewThreadData> = {
+          vendorName: listing.name,
+          weddingName: input.weddingName,
+          message: input.message,
+          threadUrl: threadUrl(deps.threadBaseUrl, row.id),
+          unclaimed,
+        };
+        if (unclaimed) data.claimUrl = input.claimUrl;
+        if (input.details) data.details = detailRows(input.details);
         if (listing.email) {
-          const data: Types.Mutable<EnquiryNewThreadData> = {
-            vendorName: listing.name,
-            weddingName: input.weddingName,
-            message: input.message,
-            threadUrl: url,
-            unclaimed,
-          };
-          if (unclaimed) data.claimUrl = input.claimUrl;
           yield* deps.sendEmail({ template: "enquiry-new", to: listing.email, data });
         }
         if (unclaimed && listing.leadForwardEmail) {
-          yield* deps.sendEmail({
-            template: "enquiry-new",
-            to: listing.leadForwardEmail,
-            data: {
-              vendorName: listing.name,
-              weddingName: input.weddingName,
-              message: input.message,
-              threadUrl: url,
-              unclaimed: true,
-              claimUrl: input.claimUrl,
-            },
-          });
+          yield* deps.sendEmail({ template: "enquiry-new", to: listing.leadForwardEmail, data });
         }
 
-        return toDto(row);
+        return newEnquiry(row);
       }).pipe(Effect.withSpan("cire.enquiries.open"));
     },
 
@@ -1024,6 +1121,8 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
               vendorName: r.vendorName,
               category: r.category,
               weddingName: r.weddingName,
+              currency: r.currency,
+              claimedByProfileId: r.claimedByProfileId,
             }),
         );
       }).pipe(Effect.withSpan("cire.enquiries.vendor_inbox"));
@@ -1106,7 +1205,9 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       }).pipe(Effect.withSpan("cire.enquiries.reply"));
     },
 
-    quote(input: QuoteEnquiryInput): Effect.Effect<EnquiryDto, EnquiryError, DbService> {
+    quote(
+      input: QuoteEnquiryInput,
+    ): Effect.Effect<EnquiryDto, EnquiryError | QuoteCurrencyChanged, DbService> {
       return Effect.gen(function* () {
         const db = yield* DbService;
         const { enquiry } = input;
@@ -1116,8 +1217,20 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         const chatId = enquiry.zapChatId;
 
         const now = new Date();
-        yield* dbQuery(() =>
-          commitBatch(db, [
+        const canBeQuoted = and(
+          eq(vendorEnquiries.id, enquiry.id),
+          ne(vendorEnquiries.status, "closed"),
+          weddingIsLive,
+        );
+        const inItsCurrency = exists(
+          db
+            .select({ id: vendorEnquiries.id })
+            .from(vendorEnquiries)
+            .innerJoin(weddings, eq(vendorEnquiries.weddingId, weddings.id))
+            .where(and(canBeQuoted, eq(weddings.currency, input.currency))),
+        );
+        const [quoted] = yield* dbQuery(() =>
+          commitBatchResults(db, [
             db
               .update(vendorEnquiries)
               .set({
@@ -1126,13 +1239,25 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
                 lastMessageAt: now,
                 updatedAt: now,
               })
-              .where(eq(vendorEnquiries.id, enquiry.id)),
+              .where(and(eq(vendorEnquiries.id, enquiry.id), inItsCurrency)),
             db
               .update(vendors)
               .set({ quotedMinor: input.amountMinor, updatedAt: now })
-              .where(eq(vendors.id, enquiry.vendorId)),
+              .where(and(eq(vendors.id, enquiry.vendorId), inItsCurrency)),
           ]),
         );
+        if (rowsChanged(quoted) !== 1) {
+          const [wedding] = yield* dbQuery(() =>
+            db
+              .select({ currency: weddings.currency })
+              .from(vendorEnquiries)
+              .innerJoin(weddings, eq(vendorEnquiries.weddingId, weddings.id))
+              .where(canBeQuoted)
+              .all(),
+          );
+          if (!wedding) return yield* Effect.fail(new EnquiryNotFound());
+          return yield* Effect.fail(new QuoteCurrencyChanged({ currency: wedding.currency }));
+        }
 
         const amountFormatted = formatMinor(input.amountMinor, input.currency);
         const quoteBody = input.note
@@ -1142,7 +1267,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           zap.sendC2bMessage(chatId, { senderProfileId: input.senderProfileId, body: quoteBody }),
         );
 
-        if (input.coupleEmail) {
+        if (input.coupleEmail && input.vendorName) {
           const data: Types.Mutable<EmailTemplateData<"enquiry-quote">> = {
             vendorName: input.vendorName,
             amountFormatted,
@@ -1163,24 +1288,16 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       }).pipe(Effect.withSpan("cire.enquiries.quote"));
     },
 
-    addToBudget(
-      input: AddToBudgetInput,
-    ): Effect.Effect<{ budgetItemId: string }, EnquiryError, DbService> {
-      return Effect.gen(function* () {
-        const { enquiry } = input;
-        const item = yield* budgetService
-          .createItem({
-            weddingId: enquiry.weddingId,
-            category: input.category,
-            name: input.vendorName,
-            estimateMinor: null,
-            quotedMinor: enquiry.quotedMinor,
-            actualMinor: null,
-            notes: null,
-          })
-          .pipe(Effect.catchTag("EventNotInWedding", (error) => Effect.die(error)));
-        return { budgetItemId: item.id };
-      }).pipe(Effect.withSpan("cire.enquiries.addToBudget"));
+    addToBudget({
+      enquiry,
+    }: AddToBudgetInput): Effect.Effect<VendorLine, VendorNotInWedding, DbService> {
+      return budgetService
+        .addVendorLine({
+          weddingId: enquiry.weddingId,
+          vendorId: enquiry.vendorId,
+          quotedMinor: enquiry.quotedMinor,
+        })
+        .pipe(Effect.withSpan("cire.enquiries.addToBudget"));
     },
   };
 }

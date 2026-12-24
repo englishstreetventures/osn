@@ -1,0 +1,164 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "fix/local-stripe-webhook-order",
+    "base_sha": "4819a0a8b87a5c88e0d784bcb840b6a140dd49d9",
+    "head_sha": "44ed111a55f37ae849eaa7d3c0f951c2d6d3b533",
+    "generated_at": "2026-12-17T16:43:15.561Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": null,
+    "type": null,
+    "labels": []
+  },
+  "complexity": {
+    "declared": null,
+    "method": "none",
+    "issues": 0
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-17T16:20:48.625Z",
+    "last_ts": "2026-12-17T16:42:58.395Z",
+    "span_seconds": 1330,
+    "active_seconds": 1226,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 5.805856000000001,
+    "tokens": {
+      "input": 166,
+      "output": 86553,
+      "thinking": 46236,
+      "cache_write_5m": 358290,
+      "cache_write_1h": 0,
+      "cache_read": 5706705
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 166,
+          "output": 86553,
+          "thinking": 46236,
+          "cache_write_5m": 358290,
+          "cache_write_1h": 0,
+          "cache_read": 5706705
+        },
+        "usd_equivalent": 5.805856000000001,
+        "messages": 83
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 166,
+          "output": 86553,
+          "thinking": 46236,
+          "cache_write_5m": 358290,
+          "cache_write_1h": 0,
+          "cache_read": 5706705
+        },
+        "usd_equivalent": 5.805856000000001,
+        "messages": 83
+      }
+    },
+    "effort": {
+      "high": 65,
+      "xhigh": 18
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 1,
+      "test": 1,
+      "docs": 2,
+      "config": 0,
+      "source": 1
+    },
+    "loc": {
+      "generated": {
+        "added": 5,
+        "deleted": 0
+      },
+      "test": {
+        "added": 93,
+        "deleted": 2
+      },
+      "docs": {
+        "added": 3,
+        "deleted": 3
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 25,
+        "deleted": 7
+      }
+    },
+    "packages": [
+      "tools/local-stripe"
+    ],
+    "touches_migration": false,
+    "commits": 3
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 74,
+      "Read": 7,
+      "SubagentHandback": 4,
+      "Skill": 3,
+      "Write": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 1
+    },
+    "skills": {
+      "review-tests": 1,
+      "review-performance": 1,
+      "review-security": 1
+    },
+    "subagents": {},
+    "requests": {
+      "main": 0,
+      "subagent": 83,
+      "with_tools": 83,
+      "with_one_tool": 77,
+      "context_median": 68637,
+      "context_p90": 110140
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 1,
+    "located": 1,
+    "acted_on": 1,
+    "paired": 1,
+    "acted_on_paired": 1,
+    "control_changed": 0,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}

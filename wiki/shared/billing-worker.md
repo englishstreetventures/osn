@@ -19,7 +19,7 @@ related:
   - "[[metrics]]"
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-23
 ---
 
 # The billing Worker
@@ -65,12 +65,13 @@ organisation).
 | Call | Reads or writes | Answers |
 |---|---|---|
 | `check(ref, feature)` | D1 only | `{ allowed, reason, status, until }`, `until` in epoch ms |
-| `status(ref)` | D1 only | the package's `BillingStatus` |
+| `status(ref)` | D1 only | the package's `BillingStatus`, each time as ISO text with milliseconds (`2026-12-15T00:00:00.000Z`) |
 | `checkout({ ref, plan, currency, successUrl, cancelUrl })` | D1 and Stripe | `{ url, reused }` |
 | `portal({ ref, returnUrl })` | D1 and Stripe | `{ url }` |
 | `catalogue()` | Stripe, cached five minutes per isolate | `{ plans }` with amounts as Stripe holds them |
 | `forget(ref)` | Stripe, then D1 | `{ forgotten }`, false when the Worker held nothing for `ref`. See [[#Erasure]] |
-| `purchase({ reference, product, successUrl, cancelUrl, replaces? })` | D1 and Stripe | `{ url, reused, expiresAt }`, `expiresAt` in epoch ms |
+| `purchase({ reference, product, successUrl, cancelUrl, replaces? })` | D1 and Stripe | `{ url, reused, sessionId, expiresAt }`: `sessionId` is the Stripe Checkout session's id, `expiresAt` in epoch ms |
+| `products()` | Stripe, for the prices its five-minute cache lacks | `{ products }`: each product's id, name, currency, `unitAmount` in minor units, and `available`, false with a null amount where `purchase` would refuse its price or the price names no amount |
 | `purchaseStatus({ reference })` | D1 only | the purchase's product, status, acknowledged status, currency, amounts and `expiresAt` in epoch ms |
 | `completePurchase({ reference })` | D1 only | `{ status: "completed" }` |
 | `refundPurchase({ reference })` | D1, then Stripe | `{ status }`: `refunding`, `refunded`, `refund_failed` or `refunded_by_person` |
@@ -149,7 +150,9 @@ Each purchase call checks, in this order: the Worker sells (`purchases_off`);
 (`invalid_reference`); for `acknowledgePurchase`, `status` is a purchase
 status (`invalid_status`). `purchase` then refuses with `purchase_disabled`
 while `BILLING_PURCHASE_ENABLED` is not exactly `true`, or with a key that is
-not live-mode while `OSN_ENV` is neither `dev` nor `local`, as checkout does. All of
+not live-mode while `OSN_ENV` is neither `dev` nor `local`, as checkout does.
+`products` refuses as `purchase` does, so a consumer never lists what it could
+not sell. All of
 these answer before Stripe or D1. The other purchase calls answer whatever
 the flag says, so a purchase made while it was on can still be refunded and
 acknowledged.
@@ -164,6 +167,8 @@ else, at most 100 messages to a `sendBatch`. A send that throws fails the
 package's hook, which never fails the call or the webhook: the purchase waits
 unacknowledged, and the tick's run sends it again. The consumer must accept a
 change it has seen before, and calls `acknowledgePurchase` once it has acted.
+Cire's does both in its settle
+([[cire-upgrades#Settling a purchase the billing Worker holds]]).
 
 ## Erasure
 
@@ -316,7 +321,7 @@ start while another process holds that port.
 | HTTP | `http://127.0.0.1:8790`, a bridge Worker in front of the billing Worker. `POST /<call>` with the call's arguments as a JSON array reaches `BillingService`; `POST /forget` reaches `BillingErasure`, as deployed; `POST /webhook` reaches the Worker's fetch handler; `/__local/*` are the admin routes below |
 | D1 | `.local-billing/d1` at the repository root, migrated at boot from [`migrations/`](../../shared/billing-worker/migrations). Each file goes in one D1 batch with its `d1_migrations` row, so a file lands whole or not at all, and a second boot applies none |
 | Queues | `billing-tick-local`, which the Worker consumes as deployed ([[#The tick]]), and `billing-events-cire-local`, which a sink Worker consumes. The sink posts each purchase change to `BILLING_EVENTS_URL` as `{ id, attempts, body }`, retries it when the answer is not 2xx, and records each delivery at `/__local/events`. It follows no redirect: a 3xx is recorded as the answer and the change is retried |
-| Stripe | The Worker's outbound `fetch` to `https://api.stripe.com` with the Worker's own key goes to local Stripe; without that key it answers 401, and to any other address 502. Local Stripe sells Cire's plans and products, each price `price_<plan or product id>`, signs each event under a webhook secret the runner draws at each boot and gives the Worker alone, and delivers it to `/webhook`. It tries each event four times, 200 ms apart; one still refused is retried in the background for about 19 minutes, never holding up an answer, and given up with one line on stderr |
+| Stripe | The Worker's outbound `fetch` to `https://api.stripe.com` with the Worker's own key goes to local Stripe; without that key it answers 401, and to any other address 502. Local Stripe sells Cire's plans and products, each price `price_<plan or product id>`, signs each event under a webhook secret the runner draws at each boot and gives the Worker alone, and delivers it to `/webhook`. The events a Worker call or the clock sets off go out one at a time, in the order it made them; an admin route sends its own in order as it runs. It tries each event four times, 200 ms apart; one still refused is retried in the background for about 19 minutes, never holding up an answer, and given up with one line on stderr |
 | Stripe's clock | Local Stripe runs on the real clock. An open session past its `expires_at` expires, with `checkout.session.expired`; a trial past its end turns `active`, and a period past its end renews, each with a paid invoice and `invoice.paid`. Each moves when a call reads it or the cron runs. Deleting a customer cancels its live subscriptions, with `customer.subscription.deleted` for each |
 | Stripe's objects | Saved to `stripe.json` in the state directory after each change and loaded at boot, beside the D1 that names them, so a restart keeps both |
 | Cron | Every 15 minutes, as the stack declares it. `BILLING_LOCAL_CRON=off` stops it; `POST /__local/scheduled` runs it once |
@@ -339,7 +344,9 @@ deleted, or a subscription already cancelled.
 The runner refuses to start, naming the variable and never its value, when
 `BILLING_LOCAL_HOST` is not `127.0.0.1`, `localhost` or `::1`, when
 `BILLING_STRIPE_SECRET_KEY` is not an `sk_test_` or `rk_test_` key, or when
-`BILLING_EVENTS_URL` is not a bare loopback origin. When it fails later, on saved
+`BILLING_EVENTS_URL` is not a bare origin on loopback (`http` or `https` on
+`localhost`, `127.0.0.1` or `[::1]`) or an `https` one on a `*.localhost` name
+portless serves, whose certificate proves who answers. When it fails later, on saved
 state from another version for one, it says why, names the state directory to
 remove and exits 1; under `turbo dev` that stops the other dev servers with it.
 The bridge answers 403 to a
@@ -368,7 +375,7 @@ its own Workers hold, and local Stripe needs the Worker's Stripe key.
 | `BILLING_LOCAL_STATE` | `.local-billing/` at the repository root, which git ignores. It holds the D1, `stripe.json` and the bundle; to start again, remove the directory whole |
 | `BILLING_LOCAL_CRON` | on; `off` stops it |
 | `BILLING_STRIPE_SECRET_KEY` | unset: a new `sk_test_local_` key drawn at each boot, which never leaves the machine |
-| `BILLING_EVENTS_URL` | unset: purchase changes are kept at `/__local/events` alone |
+| `BILLING_EVENTS_URL` | unset: purchase changes are kept at `/__local/events` alone. `dev-env` sets it to cire-api's portless origin, and the E2E stack to cire-api's loopback port; cire-api settles each change it is sent ([[cire-upgrades#Local development]]) |
 | `BILLING_RETURN_ORIGINS`, `BILLING_PURCHASE_RETURN_ORIGINS` | `https://vendor.cire.localhost`, `https://host.cire.localhost` |
 | `BILLING_LOCAL_MIGRATIONS` | the Worker's own migrations |
 | `BILLING_LOCAL_BUNDLE_DIR` | unset: a bundle built at boot into the state directory. A directory given must already hold a bundle's `bundle.json` |

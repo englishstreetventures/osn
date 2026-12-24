@@ -36,6 +36,7 @@ const pretty = (...lines: string[]) =>
   lines
     .map((text, index) =>
       prettyLine({
+        // oxlint-disable-next-line house/no-date -- alchemy takes a Date
         date: new Date(2026, 10, 6, 20, 17, index % 60, 123),
         level: "Info",
         text,
@@ -275,6 +276,7 @@ describe("parsePlan reads what Alchemy prints", () => {
   test("G16: Alchemy's console prefix, at each level and with colour or none, is removed and nothing else", () => {
     for (const level of ["Trace", "Debug", "Info", "Warn", "Error", "Fatal"] as const) {
       for (const colors of [true, false]) {
+        // oxlint-disable-next-line house/no-date -- alchemy takes a Date
         const line = prettyLine({ date: new Date(), level, text: "Plan: 1 to update", colors });
         expect({ level, colors, message: messageOf(line) }).toEqual({
           level,
@@ -286,6 +288,7 @@ describe("parsePlan reads what Alchemy prints", () => {
     expect(
       messageOf(
         prettyLine({
+          // oxlint-disable-next-line house/no-date -- alchemy takes a Date
           date: new Date(),
           level: "Info",
           text: "updating",

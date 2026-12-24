@@ -2,6 +2,7 @@ import { render, cleanup, screen, fireEvent } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { describe, it, expect, afterEach, vi } from "vitest";
 
+import { ProfileHandleInput } from "../../src/ui/profile-handle-input";
 import { UsernameInput, type UsernameInputStatus } from "../../src/ui/username-input";
 
 function renderUsername(initial = "", status?: UsernameInputStatus, invalidMessage?: string) {
@@ -67,5 +68,93 @@ describe("UsernameInput", () => {
   it("forwards id so an outer <label for> still associates with the input", () => {
     renderUsername();
     expect(screen.getByRole("textbox").id).toBe("handle");
+  });
+
+  it("the @ is hidden from assistive tech and not in the value", () => {
+    const { onInput } = renderUsername();
+    expect(screen.getByText("@").getAttribute("aria-hidden")).toBe("true");
+    fireEvent.input(screen.getByRole("textbox"), { target: { value: "alice" } });
+    expect(onInput).toHaveBeenLastCalledWith("alice");
+    expect((screen.getByRole("textbox") as HTMLInputElement).value).toBe("alice");
+  });
+
+  it("a caller's ref and native attributes reach the input", () => {
+    let got: HTMLInputElement | undefined;
+    render(() => (
+      <UsernameInput
+        ref={(el: HTMLInputElement) => (got = el)}
+        id="own"
+        required
+        aria-describedby="hint"
+        spellcheck="false"
+        enterkeyhint="go"
+        value=""
+        onInput={() => {}}
+      />
+    ));
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    expect(got).toBe(input);
+    expect([
+      input.id,
+      input.required,
+      input.getAttribute("aria-describedby"),
+      input.getAttribute("spellcheck"),
+      input.getAttribute("enterkeyhint"),
+    ]).toEqual(["own", true, "hint", "false", "go"]);
+  });
+
+  it("class, size, fill and face draw the box and input as ProfileHandleInput draws them", () => {
+    render(() => (
+      <>
+        <UsernameInput
+          aria-label="username"
+          class="w-40"
+          size="touch"
+          fill="ink"
+          face="claim"
+          value=""
+          onInput={() => {}}
+        />
+        <ProfileHandleInput aria-label="handle" class="w-40" size="touch" fill="ink" face="claim" />
+      </>
+    ));
+    const username = screen.getByRole("textbox", { name: "username" });
+    const handle = screen.getByRole("textbox", { name: "handle" });
+    expect([username.parentElement!.className, username.className]).toEqual([
+      handle.parentElement!.className,
+      handle.className,
+    ]);
+  });
+
+  it("is a text field the browser fills with a saved username, unless the caller turns that off", () => {
+    render(() => (
+      <>
+        <UsernameInput aria-label="default" value="" onInput={() => {}} />
+        <UsernameInput aria-label="off" autocomplete="off" value="" onInput={() => {}} />
+      </>
+    ));
+    const input = (name: string) => screen.getByRole("textbox", { name });
+    expect([
+      input("default").getAttribute("type"),
+      input("default").getAttribute("autocomplete"),
+      input("off").getAttribute("autocomplete"),
+    ]).toEqual(["text", "username", "off"]);
+  });
+
+  it("a placeholder of one space is supplied when the caller gives none, and the caller's wins", () => {
+    render(() => (
+      <>
+        <UsernameInput aria-label="none" value="" onInput={() => {}} />
+        <UsernameInput aria-label="own" placeholder="alice" value="" onInput={() => {}} />
+        <UsernameInput aria-label="empty" placeholder="" value="" onInput={() => {}} />
+      </>
+    ));
+    const placeholder = (name: string) =>
+      screen.getByRole("textbox", { name }).getAttribute("placeholder");
+    expect([placeholder("none"), placeholder("own"), placeholder("empty")]).toEqual([
+      " ",
+      "alice",
+      " ",
+    ]);
   });
 });

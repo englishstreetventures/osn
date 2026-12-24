@@ -63,6 +63,7 @@ export interface Env {
   OSN_JWT_PRIVATE_KEY?: string;
   OSN_JWT_PUBLIC_KEY?: string;
   OSN_SESSION_IP_PEPPER?: string;
+  OSN_SESSION_IP_PEPPER_PREVIOUS?: string;
   OSN_TOTP_ENCRYPTION_KEY?: string;
   OSN_TOTP_ENCRYPTION_KEY_PREVIOUS?: string;
   OSN_PAIRWISE_SALT?: string;
@@ -77,6 +78,7 @@ export interface Env {
   TURNSTILE_SECRET_KEY?: string;
   DEV_LOGIN_SECRET?: string;
   DEV_LOGIN_RETURN_ORIGINS?: string;
+  OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS?: string;
 }
 
 /** Whether `env` names a deployed tier rather than local development. */

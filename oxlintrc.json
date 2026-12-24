@@ -25,6 +25,34 @@
     "prefer-const": "warn",
     "eqeqeq": ["error", "always", { "null": "ignore" }],
     "no-var": "error",
+    // Temporal comes from `@shared/temporal` on every runtime, never off the
+    // global: a Worker has it only with the `temporal` compatibility flag
+    // and no browser at the `.browserslistrc` floor has it, while Bun always
+    // does, so a bare `Temporal` passes every unit test and throws on the
+    // first deployed request or old browser. The package reads the global
+    // itself (wiki/shared/dates-and-times.md).
+    "no-restricted-globals": [
+      "error",
+      { "name": "Temporal", "message": "import { Temporal } from '@shared/temporal'" }
+    ],
+    "no-restricted-properties": [
+      "error",
+      {
+        "object": "globalThis",
+        "property": "Temporal",
+        "message": "import { Temporal } from '@shared/temporal'"
+      },
+      {
+        "object": "window",
+        "property": "Temporal",
+        "message": "import { Temporal } from '@shared/temporal'"
+      },
+      {
+        "object": "self",
+        "property": "Temporal",
+        "message": "import { Temporal } from '@shared/temporal'"
+      }
+    ],
     // Effect.ts `_tag` discriminants and `_`-prefixed intentionally-unused
     // bindings are idiomatic here; this style rule leaked in via an oxlint
     // category re-shuffle and was never opted into.
@@ -198,6 +226,16 @@
     // suppressed before this went on, so it starts at "error".
     "house/no-unbounded-in-array": "error",
 
+    // Time comes from Temporal, imported from @shared/temporal: `Date`'s
+    // getters and parser fall back to the runtime's local zone, its parser
+    // accepts loose text, and a test that fakes `Date` alone leaves
+    // `Temporal.Now` on the real clock. The paths
+    // that call `Date` today are switched off in `overrides` below until the
+    // migration reaches them (wiki/shared/dates-and-times.md); every other
+    // path, a new package included, gets both rules.
+    "house/no-date": "error",
+    "house/fake-temporal-with-date": "error",
+
     // jsdoc — a tag you write must carry content. Every rule here measured
     // zero hits across the tree when it was turned on, so each one only ever
     // fires on new drift.
@@ -367,7 +405,6 @@
           "cire/host/tests/components/ModuleSidebar.keyboard.browser.test.tsx": 2,
           "cire/host/tests/components/OrganiserApp.realtime.browser.test.tsx": 2,
           "cire/host/tests/components/Overview.checklist.dom.test.tsx": 4,
-          "cire/host/tests/components/Overview.look.browser.test.tsx": 1,
           "cire/host/tests/components/Overview.dom.test.tsx": 1,
           "cire/host/tests/components/RegistryView.undo.browser.test.tsx": 2,
           "cire/host/tests/components/RsvpChangesCard.dom.test.tsx": 1,
@@ -381,14 +418,12 @@
           "cire/invites/tests/components/AnimatedModal.browser.test.tsx": 1,
           "cire/invites/tests/components/EventSheet.browser.test.tsx": 4,
           "cire/invites/tests/components/LoginSection.warm-no-plus-one.test.tsx": 1,
-          "cire/invites/tests/designs/classic/InviteHeader.test.tsx": 1,
-          "cire/invites/tests/designs/gala/InviteHeader.test.tsx": 2,
           "cire/ui/tests/file-input.browser.test.tsx": 1,
           "cire/ui/tests/message-thread.browser.test.tsx": 4,
           "cire/vendor/tests/components/VendorApp.thread-chunk.dom.test.tsx": 1,
           "musubi/social/tests/App.pending-deletion.dom.test.tsx": 1,
           "musubi/social/tests/App.profile-sheet-load-failure.browser.test.tsx": 1,
-          "musubi/social/tests/App.profiles.browser.test.tsx": 3,
+          "musubi/social/tests/App.profiles.browser.test.tsx": 2,
           "musubi/social/tests/components/CheckEmailView.layout.browser.test.tsx": 2,
           "musubi/social/tests/components/SecurityStepUp.browser.test.tsx": 2,
           "musubi/social/tests/components/SignInFlow.browser.test.tsx": 4,
@@ -415,10 +450,10 @@
       "error",
       {
         "allow": {
-          "cire/api/tests/db/d1-integration.test.ts": 114,
+          "cire/api/tests/db/d1-integration.test.ts": 112,
           "cire/api/tests/db/d1-session.test.ts": 5,
           "cire/api/tests/db/migrate-wrapper.test.ts": 4,
-          "cire/api/tests/index.test.ts": 20,
+          "cire/api/tests/index.test.ts": 18,
           "cire/api/tests/lib/csv.test.ts": 1,
           "cire/api/tests/services/gift-export.test.ts": 4,
           "cire/api/tests/services/planning-export.test.ts": 6,
@@ -434,7 +469,7 @@
           "musubi/infra/tests/bundle.test.ts": 1,
           "musubi/infra/tests/plan-guard.test.ts": 5,
           "musubi/social/tests/App.profile-sheet-load-failure.browser.test.tsx": 1,
-          "musubi/social/tests/App.profiles.browser.test.tsx": 23,
+          "musubi/social/tests/App.profiles.browser.test.tsx": 21,
           "musubi/social/tests/App.signed-in.browser.test.tsx": 3,
           "musubi/social/tests/components/AuthorizeDeletion.browser.test.tsx": 4,
           "musubi/social/tests/components/DeletionWindow.browser.test.tsx": 3,
@@ -485,6 +520,90 @@
   },
   "overrides": [
     {
+      // Every path that calls `Date` and has not moved to Temporal yet. A
+      // path leaves this list when its code moves; none joins it.
+      // `house/fake-temporal-with-date` is not turned off here: it holds
+      // everywhere.
+      "files": [
+        ".claude/mods/branch-gates/**",
+        "cire/api/scripts/**",
+        "cire/api/src/db/**",
+        "cire/api/src/index.ts",
+        "cire/api/src/lib/deletion-records.ts",
+        "cire/api/src/lib/guest-comms-links.ts",
+        "cire/api/src/lib/owner-notice-email.ts",
+        "cire/api/src/metrics.ts",
+        "cire/api/src/routes/**",
+        "cire/api/src/services/**",
+        "cire/api/tests/**",
+        "cire/build-tools/**",
+        "cire/db/tests/**",
+        "cire/host/**",
+        "cire/infra/**",
+        "cire/invites/**",
+        "cire/ui/**",
+        "cire/vendor/**",
+        "pulse/api/**",
+        "pulse/db/**",
+        "pulse/web/**",
+        "scripts/**",
+        "tools/e2e/**",
+        "tools/lab/**",
+        "tools/local-billing/**",
+        "tools/local-stripe/**",
+        "tools/pr-metrics/**",
+        "zap/api/**",
+        "zap/db/**",
+        "zap/infra/**"
+      ],
+      "rules": {
+        "house/no-date": "off"
+      }
+    },
+    {
+      // Files that have moved to Temporal inside a folder the entry above
+      // still lists: the rule holds in them again. This entry comes second
+      // because the last match wins.
+      "files": [
+        "cire/api/src/routes/registry-guest.ts",
+        "cire/api/src/routes/registry-stripe-oauth.ts",
+        "cire/api/src/services/budget.ts",
+        "cire/api/src/services/gift-export.ts",
+        "cire/api/src/services/invite-faq.ts",
+        "cire/api/src/services/planning-export.ts",
+        "cire/api/src/services/registry.ts",
+        "cire/api/src/services/rsvp-changes.ts",
+        "cire/api/src/services/rsvp-digest.ts",
+        "cire/api/src/services/rsvp-questions.ts",
+        "cire/api/src/services/rsvp.ts",
+        "cire/api/src/services/seating-layout.ts",
+        "cire/api/src/services/seating-seats.ts",
+        "cire/api/src/services/seating.ts",
+        "cire/api/src/services/task-templates.ts",
+        "cire/api/src/services/tasks.ts",
+        "cire/api/src/services/unlock-codes.ts",
+        "cire/api/src/services/upgrade-settle.ts",
+        "cire/api/src/services/upgrade-shop.ts"
+      ],
+      "rules": {
+        "house/no-date": "error"
+      }
+    },
+    {
+      // Only @shared/temporal's source reads the global `Temporal`, and the
+      // E2E suite's clock, which shifts it in every API it preloads into,
+      // with the test module that checks the clock's probe sees a miss.
+      "files": [
+        "shared/temporal/src/**",
+        "tools/e2e/src/clock.mjs",
+        "tools/e2e/tests/support/temporal-out-of-reach.mjs"
+      ],
+      "rules": {
+        "no-restricted-globals": "off",
+        "no-restricted-properties": "off"
+      }
+    },
+    {
       // A workspace's Bend law sets (`<workspace>/laws/<topic>/`) ship in no
       // build: scripts/deploy-surfaces.ts redeploys nothing for them and they
       // need no changeset. So no shipped code may import one, or a proof-only
@@ -523,7 +642,13 @@
                 "message": "A Bend law set ships in nothing; import its model only from tests (wiki/osn/account-deletion-laws.md)."
               },
               {
-                "group": ["@osn/api", "@osn/api/**", "@osn/db", "@osn/db/**", "!@osn/db/display-name"],
+                "group": [
+                  "@osn/api",
+                  "@osn/api/**",
+                  "@osn/db",
+                  "@osn/db/**",
+                  "!@osn/db/display-name"
+                ],
                 "message": "pulse-api calls osn-api over HTTP (services/graphBridge.ts); of OSN's packages it imports only @osn/db/display-name (wiki/shared/s2s-patterns.md)."
               }
             ]
@@ -688,6 +813,21 @@
       }
     },
     {
+      // `bun test` passes a test file, or a `describe`, that holds no test.
+      "files": ["**/*.test.*", "**/*.spec.*"],
+      "rules": {
+        "house/no-empty-suite": "error"
+      }
+    },
+    {
+      // The type checker is this file's test: it holds `@ts-expect-error`
+      // lines and nothing to run.
+      "files": ["cire/api/tests/services/invite.test.ts"],
+      "rules": {
+        "house/no-empty-suite": "off"
+      }
+    },
+    {
       "files": ["**/*.test.*", "**/*.spec.*", "**/tests/**", "**/__tests__/**"],
       "rules": {
         // `Reflect.get(target, prop, receiver)` inside a Proxy `get` trap is
@@ -796,6 +936,8 @@
     ".claude/skills/prototype",
     ".claude/skills/remove-animations",
     ".claude/skills/review-animations",
+    ".claude/skills/transitions-dev",
+    ".claude/skills/transitions-polish",
     ".claude/skills/write-swift"
   ]
 }

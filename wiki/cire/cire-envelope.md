@@ -10,7 +10,7 @@ related:
   - "[[eprivacy]]"
   - "[[frontend-patterns]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-11-16
+last-reviewed: 2026-12-24
 ---
 
 # Envelope opening
@@ -50,7 +50,9 @@ envelope opens onto the hero. The key is the hex SHA-256 of `slug:envelopeId`,
 so storage never holds the couple's names, and choosing another envelope is a
 new key that every guest sees once.
 
-The boot script in each pack's `<head>` seals the page (`data-envelope="sealed"`)
+Each pack's `Document.astro` writes the head stylesheet, the boot script and the
+replay button only for an invite with a key, so an invite without an envelope
+carries none of them. The boot script seals the page (`data-envelope="sealed"`)
 only when all of these hold:
 
 | Condition | Why |
@@ -68,7 +70,7 @@ first five rows. `?envelope-break=split|peel|crumble` names the break;
 otherwise `pickBreak` draws one with `crypto.getRandomValues`.
 
 Whenever the first three rows hold, the boot script also sets
-`data-envelope-capable`, seen or not, key or not. The replay button shows only
+`data-envelope-capable`, seen or not. The replay button shows only
 under `html[data-envelope-capable][data-envelope-key]`.
 
 **Browsers.** On production and the dev tier, Chrome on Android and desktop
@@ -111,7 +113,7 @@ The overlay (`[data-envelope-overlay]`) carries `data-phase`
 (`sealed`, `breaking`, `flap`, `slide`, `fill`, `done`), `data-armed` once taps
 count, `data-prompt` once the prompt words show, and `data-envelope-break`
 from the first tap: the style the scene handed the seal. Each pack's
-`Document.astro` marks `<html>` with `data-design`.
+`Document.astro` marks `<html>` with `data-frame`.
 
 **Focus.** The overlay's button takes focus at the reveal and when armed; a
 `focusin` anywhere outside the overlay and outside an open `<dialog>` returns
@@ -164,7 +166,8 @@ script's `catch` is the one place to report from.
 
 While the scene chunk downloads, the mount runs `prepareCard`: it waits (at
 most 1.5 s) for the hero's backdrop to settle (`data-hero-backdrop` on the hero
-section: `loaded`, `error`, or `none` with no image) and loads the display
+section: `loaded`, `error`, or `none` with no image; a script in the page's head
+sets `loaded` when the photo arrives before the header island runs) and loads the display
 font, together. Then:
 
 1. Unless the hero shows no image, it copies the hero image to a `blob:` URL,
@@ -270,7 +273,7 @@ The seal is a placeholder until the owner's references for the real one arrive.
 | Ground | The invite's `--color-bg`: the cover, the overlay and the canvas's clear colour behind the scene |
 | Envelope | Warm ivory paper (`#f2ebdd` family), portrait on a portrait screen, landscape on a landscape one, a little over half the screen's height, below centre. Side and bottom flaps in slightly different shades with a soft edge shadow, fine paper grain: a 128-texel tile from a fixed seed, laid as a repeating pattern |
 | Liner | The open flap's inside: `--color-surface-raised` with a diagonal hatch in `--color-gold`, so it follows the couple's palette |
-| Seal (placeholder) | Crimson wax (`#7d1622`), an irregular poured rim, a pressed ring and a raised "C" in `--font-display`, lit by one key light |
+| Seal (placeholder) | Crimson wax (`#7d1622`), an irregular poured rim, a pressed ring and a raised "C" in `--font-display`, lit by one key light. The guest site's link-preview card (`cire/invites/public/link-preview.png`, drawn by `cire/invites/scripts/link-preview.ts`) shows the same seal; a new seal redraws it |
 | Card | The hero, with a 5 px paper edge (`#fbf8f1`) that shrinks to nothing as it fills |
 | Prompt | "Open your invitation", `--font-body`, 0.8125 rem, 0.2 em tracking, upper case, `--color-text-muted`, near the bottom edge, fading in over 0.6 s |
 | Focus | A 2 px `--color-gold-ink` ring inset on the overlay's button whenever it has keyboard focus, in every phase (Enter and Space speed the opening up); the hero, focused once the cover goes, draws none |
@@ -293,10 +296,10 @@ only for a sealed page, so no other guest downloads `three`. `cire/invites`'s
 `build` runs `scripts/guard-no-scene-in-server.sh` after the bundle-size guard
 and fails if `WebGLRenderer` appears anywhere in `dist/server`.
 
-The scene chunk is **146,689 bytes** gzip (578,150 raw); `dist/server` is
-184,175 bytes gzip against its 200,900 budget.
+The scene chunk is **148,468 bytes** gzip (580,634 raw). What the Worker weighs,
+and its budget, are in [[bundle-size-guards]].
 
-*Measured 2026-11-02 — `bun run --cwd cire/invites build`, then `gzip -c dist/client/_astro/scene.*.js | wc -c`*
+*Measured 2026-12-22 — `bun run --cwd cire/invites build`, then `bun run scripts/guard-first-load.ts cire/invites`, which prints the chunk's gzip size; `wc -c` on `dist/client/_astro/scene.*.js` for the raw one*
 
 `astro dev`'s toolbar audits every `<img>` by fetching its `src`, the card's
 `blob:` included, which logs a report-only `connect-src` line in development

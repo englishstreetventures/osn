@@ -18,7 +18,7 @@ Answers to the spec's open questions (owner, 2026-10-01):
 
 6. **Host management is entirely owner-only.** Editors cannot add any seat at any role; `POST /hosts` moves from `weddingEditor()` to `weddingOwner()`, along with role changes and removals.
 7. **Claim-code actions stay owner-only, except `mark-shared`**, which moves to `weddingEditor()`: it is bookkeeping fired by the copy-message button, and today an editor's copy is silently not recorded.
-8. **All export is owner-only.** The module CSVs (`rsvps.csv`, `guests.csv`, `events.csv`, `gifts.csv`, `export/events.csv`, `export/guests.csv`) move from `weddingMember()` to `weddingOwner()`; editors and viewers lose them. The whole-wedding export, when built, is owner-only too.
+8. **All export is owner-only.** The module CSVs (`rsvps.csv`, `guests.csv`, `events.csv`, `gifts.csv`, `export/events.csv`, `export/guests.csv`) move from `weddingMember()` to `weddingOwner()`; editors and viewers lose them. The whole-wedding export, when built, is owner-only too. One exception, which the owner made on 2026-12-22: `run-sheet.csv` goes to everyone who can read the run sheet, helpers included, holding only what each of them reads on screen (`wiki/cire/cire-run-sheet.md`).
 9. **No database trigger in this work.** The guarded statements are the guard. A trigger is a follow-up, added only if a D1 test shows it does not block the cascade when a wedding is deleted.
 10. **One owner can delete the wedding.** The delete emails every other owner, and the wedding is held for 7 days before its data is erased, so another owner can undo it.
 11. **An owner can invite someone straight in as an owner**, with the same confirmation as promotion. Onboarding step 5 (#1294) uses this for "invite your partner".

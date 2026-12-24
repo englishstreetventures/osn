@@ -1,24 +1,39 @@
-import { buildClearCookie, buildCookie, parseCookie } from "@shared/osn-auth-client/cookie";
+import {
+  buildClearCookie,
+  buildClearHostCookies,
+  buildHostCookie,
+  buildHostCookieSet,
+  hostCookieName,
+  parseHostCookie,
+} from "@shared/osn-auth-client/cookie";
 import type { SessionCookieOptions } from "@shared/osn-auth-client/cookie";
 
 const SESSION_COOKIE_NAME = "pulse_web_session";
 const OIDC_TX_COOKIE_NAME = "pulse_oidc_tx";
 
 export function buildWebSessionCookie(token: string, opts: SessionCookieOptions): string {
-  return buildCookie(SESSION_COOKIE_NAME, token, opts);
+  return buildHostCookie(SESSION_COOKIE_NAME, token, opts);
+}
+
+export function buildWebSessionCookies(token: string, opts: SessionCookieOptions): string[] {
+  return buildHostCookieSet(SESSION_COOKIE_NAME, token, opts);
 }
 
 export function clearWebSessionCookie(opts: { secure: boolean }): string {
-  return buildClearCookie(SESSION_COOKIE_NAME, opts);
+  return buildClearCookie(hostCookieName(SESSION_COOKIE_NAME, opts.secure), opts);
 }
 
-export function parseWebSessionToken(cookieHeader: string | null): string | null {
-  return parseCookie(cookieHeader, SESSION_COOKIE_NAME);
+export function clearWebSessionCookies(opts: { secure: boolean }): string[] {
+  return buildClearHostCookies(SESSION_COOKIE_NAME, opts);
+}
+
+export function parseWebSessionToken(cookieHeader: string | null, secure: boolean): string | null {
+  return parseHostCookie(cookieHeader, SESSION_COOKIE_NAME, secure);
 }
 
 /** True when the request carries a Pulse session cookie at all — the CSRF signal the origin guard keys on. */
-export function hasWebSessionCookie(cookieHeader: string | null): boolean {
-  return parseWebSessionToken(cookieHeader) !== null;
+export function hasWebSessionCookie(cookieHeader: string | null, secure: boolean): boolean {
+  return parseWebSessionToken(cookieHeader, secure) !== null;
 }
 
 /**
@@ -28,13 +43,21 @@ export function hasWebSessionCookie(cookieHeader: string | null): boolean {
  * cookie-safe.
  */
 export function buildOidcTxCookie(value: string, opts: SessionCookieOptions): string {
-  return buildCookie(OIDC_TX_COOKIE_NAME, value, opts);
+  return buildHostCookie(OIDC_TX_COOKIE_NAME, value, opts);
+}
+
+export function buildOidcTxCookies(value: string, opts: SessionCookieOptions): string[] {
+  return buildHostCookieSet(OIDC_TX_COOKIE_NAME, value, opts);
 }
 
 export function clearOidcTxCookie(opts: { secure: boolean }): string {
-  return buildClearCookie(OIDC_TX_COOKIE_NAME, opts);
+  return buildClearCookie(hostCookieName(OIDC_TX_COOKIE_NAME, opts.secure), opts);
 }
 
-export function parseOidcTxCookie(cookieHeader: string | null): string | null {
-  return parseCookie(cookieHeader, OIDC_TX_COOKIE_NAME);
+export function clearOidcTxCookies(opts: { secure: boolean }): string[] {
+  return buildClearHostCookies(OIDC_TX_COOKIE_NAME, opts);
+}
+
+export function parseOidcTxCookie(cookieHeader: string | null, secure: boolean): string | null {
+  return parseHostCookie(cookieHeader, OIDC_TX_COOKIE_NAME, secure);
 }

@@ -1,22 +1,29 @@
-/**
- * Chronological event ordering shared by the organiser exports and the RSVP
- * view. `start_at` is an ISO-8601 string WITH offset, so lexicographic order is
- * NOT reliable across timezones — compare by parsed epoch, falling back to
- * `sort_order` then id for ties / unparseable timestamps.
- */
+import { storedInstant } from "./event-time";
+
+/** What {@link eventsByStart} reads of an event. */
 export interface EventOrderKey {
   id: string;
   startAt: string;
   sortOrder: number;
 }
 
-export function compareEventsByStart(a: EventOrderKey, b: EventOrderKey): number {
-  const ta = Date.parse(a.startAt);
-  const tb = Date.parse(b.startAt);
-  const aValid = !Number.isNaN(ta);
-  const bValid = !Number.isNaN(tb);
-  if (aValid && bValid && ta !== tb) return ta - tb;
-  if (aValid !== bValid) return aValid ? -1 : 1;
-  if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+/**
+ * The events in the order they start, for the organiser exports and the RSVP
+ * view. `startAt` is ISO 8601 text with an offset, so text order is not time
+ * order across zones: each start is read as a moment, once. Events that start
+ * together fall back to `sortOrder` then id, and one whose start names no time
+ * goes after every one that does.
+ */
+export function eventsByStart<E extends EventOrderKey>(events: readonly E[]): E[] {
+  return events
+    .map((event) => ({
+      event,
+      at: storedInstant(event.startAt)?.epochMilliseconds ?? Number.POSITIVE_INFINITY,
+    }))
+    .toSorted((a, b) => {
+      if (a.at !== b.at) return a.at < b.at ? -1 : 1;
+      if (a.event.sortOrder !== b.event.sortOrder) return a.event.sortOrder - b.event.sortOrder;
+      return a.event.id < b.event.id ? -1 : 1;
+    })
+    .map(({ event }) => event);
 }

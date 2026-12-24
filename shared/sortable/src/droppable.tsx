@@ -2,7 +2,7 @@ import { createMemo, onCleanup } from "solid-js";
 
 import { FREE_GROUP, useDragDropContext } from "./context";
 import { sameTransform } from "./sortable";
-import type { Droppable, Id, Sortable, Transform } from "./types";
+import type { Droppable, DroppableOptions, Id, Sortable, Transform } from "./types";
 
 /**
  * A free item: one that is dragged INTO a drop zone rather than re-ordered
@@ -50,24 +50,25 @@ export function createDraggable(id: Id): Sortable {
 }
 
 /**
- * A drop zone for free items. Put `ref` on the container; `isOver` is true
- * while a free item is dragged over it, for the highlight that says where a
- * release would land.
+ * A drop zone for free items. Put `ref` on the container, HTML or SVG;
+ * `isOver` is true while a free item is dragged over it, for the highlight
+ * that says where a release would land. `options.enabled`, read at each drag
+ * start, leaves the zone out of that drag when it answers `false`.
  *
  * Zones are kept apart from list items, so a zone may share its id with a
  * sortable row — a table can be both a row of a list of tables and a place to
  * drop a guest.
  */
-export function createDroppable(id: Id): Droppable {
+export function createDroppable(id: Id, options?: DroppableOptions): Droppable {
   const ctx = useDragDropContext();
   if (!ctx) throw new Error("createDroppable must be used inside a <DragDropProvider>");
   const [state, registry] = ctx;
-  let node: HTMLElement | undefined;
+  let node: Element | undefined;
   onCleanup(() => registry.unregisterZone(id, node));
   return {
-    ref: (el: HTMLElement) => {
+    ref: (el: Element) => {
       node = el;
-      registry.registerZone(id, el);
+      registry.registerZone(id, el, options);
     },
     isOver: () => state.isOver(id),
   };

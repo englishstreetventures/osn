@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Schema } from "effect";
 
 const TokenResponseSchema = Schema.Struct({
@@ -44,7 +45,7 @@ export function parseTokenResponse(raw: unknown): Session {
   return {
     accessToken: t.access_token,
     idToken: t.id_token ?? null,
-    expiresAt: Date.now() + t.expires_in * 1000,
+    expiresAt: epochMilliseconds() + t.expires_in * 1000,
     scopes: t.scope ? t.scope.split(" ") : [],
   };
 }
@@ -57,7 +58,7 @@ export interface PublicProfile {
   avatarUrl: string | null;
 }
 
-/** An account's profiles, and the most it may hold. */
+/** An account's profiles, the most it may hold, and which of them is its main one. */
 export interface ProfileList {
   profiles: PublicProfile[];
   /**
@@ -65,6 +66,11 @@ export interface ProfileList {
    * answer named none, so the cap is unknown.
    */
   maxProfiles: number | null;
+  /**
+   * The id of the account's main profile, its oldest, which osn-api lists
+   * first; `null` when the answer named none, so it is unknown.
+   */
+  mainProfileId: string | null;
 }
 
 export interface ProfileToken {
@@ -84,6 +90,8 @@ export interface AccountSession {
   activeProfileId: string;
   /** The sign-in this session belongs to; see {@link StoredAccount.signInId}. */
   signInId: string;
+  /** The server session family epoch for this browser; bumped on every sign-in (`setSession`). */
+  sessionEpoch: string;
   profileTokens: Record<string, ProfileToken>;
   scopes: string[];
   idToken: string | null;
@@ -98,17 +106,29 @@ export interface StoredAccount {
   hasSession: boolean;
   activeProfileId: string;
   /**
-   * A random id each sign-in on this device gets, and every later write of
-   * the same session keeps. A tab whose id is not the stored one belongs to a
-   * sign-in that has ended. Never sent anywhere.
+   * A random id each account sign-in on this device gets, and every later
+   * write of the same account keeps, a re-authentication included (such as
+   * OIDC `prompt=login` or `max_age`), on whichever of its profiles. When the
+   * profile alone cannot say it is the same account, the issuer is asked
+   * (`OsnAuthService.adoptSession`); which profiles share an account is never
+   * written here. A tab whose id is not the stored one belongs to a sign-in
+   * that has ended. Never sent anywhere.
    */
   signInId: string;
+  /**
+   * Random id bumped on every `setSession`, including same-account re-auth.
+   * Lets an in-flight refresh carrying a pre-reauth cookie detect that the
+   * server session was rotated by another tab without signing sibling tabs out.
+   * Never sent anywhere.
+   */
+  sessionEpoch?: string;
 }
 
 const StoredAccountSchema = Schema.Struct({
   hasSession: Schema.Boolean,
   activeProfileId: Schema.String,
   signInId: Schema.optional(Schema.String),
+  sessionEpoch: Schema.optional(Schema.String),
 });
 
 export const decodeStoredAccount = Schema.decodeUnknownSync(StoredAccountSchema);
@@ -124,6 +144,7 @@ const PublicProfileSchema = Schema.Struct({
 const ListProfilesResponseSchema = Schema.Struct({
   profiles: Schema.Array(PublicProfileSchema),
   maxProfiles: Schema.optional(Schema.Number.check(Schema.isInt())),
+  mainProfileId: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
 export const decodeListProfilesResponse = Schema.decodeUnknownSync(ListProfilesResponseSchema);

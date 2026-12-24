@@ -35,6 +35,7 @@ export const CIRE_METRICS = {
   giftSummaryUnmailed: "cire.gift_summary.unmailed",
   vendorClaimsSwept: "cire.vendor_claims.swept",
   vendorClaimReview: "cire.vendor_claim_review.events",
+  vendorAvailabilitySaves: "cire.vendor_availability.saves",
   stalePreviewsSwept: "cire.imports.previews_swept",
   r2ObjectsSwept: "cire.r2.objects.swept",
   r2ReconcileBatchSize: "cire.r2.reconcile.batch.size",
@@ -57,6 +58,7 @@ export const CIRE_METRICS = {
   checklistTemplateApplied: "cire.tasks.template.applied",
   taskAssignmentChanged: "cire.tasks.assignment.changed",
   taskRunTimeChanged: "cire.tasks.run_time.changed",
+  taskNotesChanged: "cire.tasks.notes.changed",
   runSheetReadCompleted: "cire.run_sheet.read.completed",
   importApplied: "cire.import.applied",
   importRows: "cire.import.rows",
@@ -100,6 +102,7 @@ export const CIRE_METRICS = {
   registryStripeRetire: "cire.registry.stripe.retire",
   registryStripeHandBack: "cire.registry.stripe.hand_back",
   weddingSettingsSaved: "cire.wedding.settings.saved",
+  onboardingStateSaved: "cire.onboarding.state_saved",
   settingsOwnerOnlyRefused: "cire.wedding.settings.owner_only_refused",
   hostAdded: "cire.host.added",
   hostRemoved: "cire.host.removed",
@@ -113,10 +116,14 @@ export const CIRE_METRICS = {
   seatingTableWrite: "cire.seating.table.write",
   seatingSeatWrite: "cire.seating.seat.write",
   seatingWriteRefused: "cire.seating.write.refused",
+  seatingLayoutWrite: "cire.seating.layout.write",
+  seatingFeatureWrite: "cire.seating.feature.write",
   rsvpQuestionChanged: "cire.rsvp_question.changed",
   rsvpQuestionRefused: "cire.rsvp_question.refused",
   upgradeCheckoutStarted: "cire.upgrade.checkout.started",
   upgradePurchaseSettled: "cire.upgrade.purchase.settled",
+  upgradeQueueMessages: "cire.upgrade.queue.messages",
+  upgradeInlineSettles: "cire.upgrade.inline_settles",
   tierGatePaymentRequired: "cire.tier.gate.payment_required",
   tierUnlockCodeRedemptions: "cire.tier.unlock_code.redemptions",
   registryLinkPreview: "cire.registry.link_preview",
@@ -130,6 +137,7 @@ export const CIRE_METRICS = {
   billingCalls: "cire.billing.call.count",
   enquiryRouting: "cire.enquiry.routing.count",
   enquiryDisclosureRefused: "cire.enquiry.disclosure_refused.count",
+  enquiryDetails: "cire.enquiry.details.count",
 } as const;
 
 /** Outcome of a guest claim attempt. `rate_limited` is gated upstream by the
@@ -325,6 +333,13 @@ export type StripeOAuthOutcome =
  *  schema's 400 upstream; `error` is a write failure. */
 type WeddingSettingsSavedResult = "ok" | "error";
 
+/** Outcome of saving a wedding's setup state. `ok` includes a save that changed
+ *  nothing, such as a page already passed; `error` is a write failure. */
+type OnboardingStateSavedResult = "ok" | "error";
+
+/** What the save carried: the page reached, or that setup is finished. */
+type OnboardingStateKind = "step" | "completed";
+
 /** Outcome of adding a co-host by handle. Mirrors the route's response branches. */
 type HostAddResult =
   | "ok"
@@ -437,6 +452,9 @@ type VendorClaimReviewEvent =
   | "operator_alerted"
   | "operator_alert_error";
 type VendorClaimReviewAttrs = { event: VendorClaimReviewEvent };
+
+type VendorAvailabilitySaveOutcome = "ok" | "no_listing" | "awaiting_confirmation" | "error";
+type VendorAvailabilitySaveAttrs = { outcome: VendorAvailabilitySaveOutcome };
 
 type StalePreviewsSweptAttrs = { result: "ok" | "error" };
 /** `revoked`: none made, as the profile's sessions were revoked since the sign-in began. */
@@ -619,10 +637,23 @@ export type TaskRunTimeResult =
   | "task_not_found"
   | "error";
 type TaskRunTimeChangedAttrs = { kind: TaskRunTimeKind; result: TaskRunTimeResult };
+/** Whether the notes written mention a co-host. */
+export type TaskNotesMentions = "none" | "some";
+/** `ok` — written; `task_not_found` — no such task on the wedding; `error` —
+ *  the database failed. A patch refused for its run time counts there alone. */
+export type TaskNotesResult = "ok" | "task_not_found" | "error";
+type TaskNotesChangedAttrs = { mentions: TaskNotesMentions; result: TaskNotesResult };
 /** The run sheet a reader was served: their own tasks, or the whole day. */
 type RunSheetScopeAttr = "own" | "full";
 type RunSheetReadResult = "ok" | "error";
-type RunSheetReadCompletedAttrs = { scope: RunSheetScopeAttr; result: RunSheetReadResult };
+/** What the read was for: the live view, the reader's own CSV file, or the
+ *  whole-wedding archive. */
+export type RunSheetOutput = "view" | "csv" | "archive";
+type RunSheetReadCompletedAttrs = {
+  scope: RunSheetScopeAttr;
+  output: RunSheetOutput;
+  result: RunSheetReadResult;
+};
 /** Why a guest plus-one write was refused before any write — one label per
  *  gate on the guest routes. */
 type PlusOneBlockedReason = "preview" | "deadline" | "not_allowed" | "capacity";
@@ -640,12 +671,14 @@ type RegistryItemWriteAttrs = { action: RegistryItemAction; kind: RegistryItemKi
  *  a change of the selected plan, or a delete. */
 type SeatingPlanAction = "create" | "duplicate" | "rename" | "select" | "remove";
 type SeatingPlanWriteAttrs = { action: SeatingPlanAction };
-/** Which seating-table write ran. One per route. */
-type SeatingTableAction = "create" | "update" | "remove" | "reorder";
+/** Which seating-table write ran. One per route, and `renumber` for a
+ *  capacity change, which moves or frees chairs. */
+type SeatingTableAction = "create" | "update" | "remove" | "reorder" | "renumber";
 type SeatingTableWriteAttrs = { action: SeatingTableAction };
-/** What a seat write did: a new seat, a move to another table, or a seat
- *  given up. A write that changed nothing counts nowhere. */
-type SeatingSeatAction = "seat" | "move" | "unseat";
+/** What a seat write did: a new seat, a move to another table, a seat given
+ *  up, or a change of chair at the same table. A write that changed nothing
+ *  counts nowhere. */
+type SeatingSeatAction = "seat" | "move" | "unseat" | "chair";
 type SeatingSeatWriteAttrs = { action: SeatingSeatAction };
 /** Why the chart refused a write that was otherwise allowed. */
 type SeatingRefusedReason =
@@ -655,8 +688,20 @@ type SeatingRefusedReason =
   | "household_withdrawn"
   | "plan_limit"
   | "plan_selected"
-  | "copy_budget";
+  | "copy_budget"
+  | "chair_taken"
+  | "seat_out_of_range"
+  | "seating_changed"
+  | "feature_limit"
+  | "table_not_empty"
+  | "layout_budget";
 type SeatingWriteRefusedAttrs = { reason: SeatingRefusedReason };
+/** What a layout write moved: tables and features only, or the room too. */
+type SeatingLayoutAction = "move" | "room";
+type SeatingLayoutWriteAttrs = { action: SeatingLayoutAction };
+/** Which room-feature write ran. One per route. */
+type SeatingFeatureAction = "create" | "rename" | "remove";
+type SeatingFeatureWriteAttrs = { action: SeatingFeatureAction };
 /** Which organiser write changed an RSVP question or one of its options. One
  *  per route, the retire route split by direction. */
 type RsvpQuestionAction =
@@ -693,18 +738,19 @@ type RsvpQuestionRefusedAttrs = { reason: RsvpQuestionRefusedReason };
  *  want to read. */
 type RegistryGiftAction = "thanked" | "unthanked" | "note_hidden" | "note_unhidden";
 type RegistryGiftAttrs = { action: RegistryGiftAction };
-/** Which tier an upgrade counter is about. `unmapped` is a purchase row whose
- *  product names no tier — only ever counted beside the `defect` outcome. */
+/** Which tier an upgrade counter is about. `unmapped` is a purchase whose
+ *  product names no tier. */
 type UpgradeTier = PaidTier | "unmapped";
 /** How an attempt to start a checkout ended. `reused` and `processing` are the
  *  two that keep a customer from paying twice and are worth watching apart:
  *  `reused` handed back a payment page still open, `processing` refused because
- *  a paid session has not been settled by the webhook yet. A sustained rise in
- *  `processing` means deliveries are lagging, not that organisers are confused.
- *  `unconfigured` is a tier with no Stripe Price in this deployment for the
- *  tier the wedding is on now. `already_held` is a wedding already on that tier
- *  or above it. `error` is Stripe refusing to read the Price or to open the
- *  session. */
+ *  the wedding's open purchase has not settled yet, or is one on Cire's own
+ *  Stripe account that nothing in Cire can settle. A sustained rise in
+ *  `processing` means settles are lagging, not that organisers are confused.
+ *  `unconfigured` is a product the billing Worker does not sell now, or a
+ *  refusal no retry mends. `already_held` is a wedding already on that tier
+ *  or above it. `error` is the billing Worker out of reach, or the purchase
+ *  row not written. */
 type UpgradeCheckoutResult =
   | "ok"
   | "reused"
@@ -717,24 +763,18 @@ type UpgradeCheckoutStartedAttrs = {
   from_tier: Tier;
   result: UpgradeCheckoutResult;
 };
-/** What the webhook concluded about a purchase. `granted` is the only one that
- *  could move a tier; `replayed` is Stripe's ordinary redelivery and is
- *  expected, not a fault. `unknown` is an event this deployment has no purchase
- *  row for — on a platform endpoint shared with whatever else the account does,
- *  that is a normal outcome rather than an error. `unpaid` should be zero while
- *  sessions are card-only; a non-zero count means that restriction slipped.
- *  `auto_refunded` is a paid checkout cire could not grant — the product names
- *  no tier, the wedding was deleted, or it already held the tier — whose
- *  payment Stripe has accepted to refund. `refund_failed` is one refund
- *  attempt Stripe refused or could not take, counted on every attempt, or a
- *  refund the bank later returned: every count is a customer owed money until
- *  a retry or a person returns it. `refunded` is a delivery for a purchase a
- *  person has refunded, which grants nothing. */
+/** What a settle from the billing Worker concluded about a purchase. `granted`
+ *  is the only one that could move a tier; `replayed` is a change settled
+ *  before, and is expected, not a fault. `expired` is a page closed unpaid.
+ *  `unknown` is a change whose records Cire cannot place, an old-shape row
+ *  among them. `auto_refunded` is a paid purchase Cire could not grant — the
+ *  wedding was deleted, or it already held the tier — whose refund the Worker
+ *  made. `refund_failed` is a refund the Worker gave up on: every count is a
+ *  customer owed money until a person returns it. `refunded` is a purchase a
+ *  person refunded, which grants nothing. */
 type UpgradeSettleOutcome =
   | "granted"
   | "replayed"
-  | "unpaid"
-  | "failed"
   | "expired"
   | "unknown"
   | "refunded"
@@ -744,6 +784,10 @@ type UpgradePurchaseSettledAttrs = {
   tier: UpgradeTier;
   outcome: UpgradeSettleOutcome;
 };
+/** What became of one purchase change off the queue, or from the local billing Worker: `retried` went back to it, `malformed` was acked unread. */
+type UpgradeQueueOutcome = "settled" | "retried" | "malformed";
+/** Who settled a purchase while a person waited (`start`, before handing out a page; `poll`, on the return), and what the settle answered. */
+type UpgradeInlineSettleAttrs = { caller: "start" | "poll"; answer: "done" | "retry" };
 type TierGatePaymentRequiredAttrs = { required_tier: PaidTier };
 /** How an unlock-code redemption ended. `refused` is every code that cannot be
  *  used — unknown, expired, used up, or already used by this wedding — which
@@ -797,7 +841,7 @@ export type RegistryLinkThumbResult =
   | "transform_paused";
 type RegistryLinkThumbAttrs = { result: RegistryLinkThumbResult };
 /** The Worker entry point a session-routed D1 client was built for. */
-export type D1SessionEntry = "fetch" | "scheduled";
+export type D1SessionEntry = "fetch" | "scheduled" | "queue";
 type D1SessionMissingAttrs = { entry: D1SessionEntry };
 type ImportSimpleAttrs = { result: "ok" | "error" };
 type ImportRowsAttrs = { entity: ImportEntity };
@@ -830,9 +874,7 @@ type ImageTransformAttrs = {
   format: OutputFormat;
 };
 type AccountLinkRequestsAttrs = { result: AccountLinkResult };
-/** Who took the account off the seat: the guest signed in to it, or a host. */
-export type AccountLinkUnlinkActor = "guest" | "host";
-type AccountLinkUnlinksAttrs = { result: "ok" | "error"; by: AccountLinkUnlinkActor };
+type AccountLinkUnlinksAttrs = { result: "ok" | "error" };
 /** How a household session's member was chosen. */
 type HouseholdMemberSource = "picked" | "auto_single";
 type HouseholdMemberChosenAttrs = { source: HouseholdMemberSource };
@@ -865,6 +907,10 @@ type StripeOAuthAttrs = { outcome: StripeOAuthOutcome };
 type StripeRetireAttrs = { outcome: StripeRetireOutcome };
 type StripeHandBackAttrs = { result: StripeHandBackResult };
 type WeddingSettingsSavedAttrs = { result: WeddingSettingsSavedResult };
+type OnboardingStateSavedAttrs = {
+  result: OnboardingStateSavedResult;
+  kind: OnboardingStateKind;
+};
 type HostAddedAttrs = { result: HostAddResult; role: HostMetricRole };
 type HostRemovedAttrs = { result: HostRemoveResult; actor: HostRemoveActor };
 type HostRoleChangedAttrs = { result: HostRoleChangeResult; role: HostMetricRole };
@@ -974,6 +1020,12 @@ const vendorClaimReview = createCounter<VendorClaimReviewAttrs>({
   unit: "{claim}",
 });
 
+const vendorAvailabilitySaves = createCounter<VendorAvailabilitySaveAttrs>({
+  name: CIRE_METRICS.vendorAvailabilitySaves,
+  description: "Saves of a vendor's availability calendar, by outcome",
+  unit: "{save}",
+});
+
 const stalePreviewsSwept = createCounter<StalePreviewsSweptAttrs>({
   name: CIRE_METRICS.stalePreviewsSwept,
   description:
@@ -1044,6 +1096,18 @@ const seatingWriteRefused = createCounter<SeatingWriteRefusedAttrs>({
   unit: "{write}",
 });
 
+const seatingLayoutWrite = createCounter<SeatingLayoutWriteAttrs>({
+  name: CIRE_METRICS.seatingLayoutWrite,
+  description: "Seating layout writes that moved something, by action",
+  unit: "{write}",
+});
+
+const seatingFeatureWrite = createCounter<SeatingFeatureWriteAttrs>({
+  name: CIRE_METRICS.seatingFeatureWrite,
+  description: "Room-feature writes, by action",
+  unit: "{write}",
+});
+
 const rsvpQuestionChanged = createCounter<RsvpQuestionChangedAttrs>({
   name: CIRE_METRICS.rsvpQuestionChanged,
   description: "RSVP question and option writes, by action and question kind",
@@ -1064,8 +1128,20 @@ const upgradeCheckoutStarted = createCounter<UpgradeCheckoutStartedAttrs>({
 
 const upgradePurchaseSettled = createCounter<UpgradePurchaseSettledAttrs>({
   name: CIRE_METRICS.upgradePurchaseSettled,
-  description: "Upgrade purchases settled by the platform webhook, by tier and outcome",
+  description: "Upgrade purchases settled from the billing Worker, by tier and outcome",
   unit: "{purchase}",
+});
+
+const upgradeQueueMessages = createCounter<{ outcome: UpgradeQueueOutcome }>({
+  name: CIRE_METRICS.upgradeQueueMessages,
+  description: "Purchase changes taken off the billing Worker's queue, by outcome",
+  unit: "{message}",
+});
+
+const upgradeInlineSettles = createCounter<UpgradeInlineSettleAttrs>({
+  name: CIRE_METRICS.upgradeInlineSettles,
+  description: "Purchases settled while a person waited, by the route that settled and its answer",
+  unit: "{settle}",
 });
 
 const tierGatePaymentRequired = createCounter<TierGatePaymentRequiredAttrs>({
@@ -1184,9 +1260,15 @@ const taskRunTimeChanged = createCounter<TaskRunTimeChangedAttrs>({
   unit: "{request}",
 });
 
+const taskNotesChanged = createCounter<TaskNotesChangedAttrs>({
+  name: CIRE_METRICS.taskNotesChanged,
+  description: "Notes writes on a checklist task, by whether they mention a co-host and outcome",
+  unit: "{request}",
+});
+
 const runSheetReadCompleted = createCounter<RunSheetReadCompletedAttrs>({
   name: CIRE_METRICS.runSheetReadCompleted,
-  description: "Day-of run-sheet reads, by the scope served and outcome",
+  description: "Day-of run-sheet reads, by the scope served, what for and outcome",
   unit: "{request}",
 });
 
@@ -1281,7 +1363,7 @@ const accountLinkRequests = createCounter<AccountLinkRequestsAttrs>({
 
 const accountLinkUnlinks = createCounter<AccountLinkUnlinksAttrs>({
   name: CIRE_METRICS.accountLinkUnlinks,
-  description: "Guest account-link removals, by outcome and by whom",
+  description: "Guest account-link removals, by outcome",
   unit: "{unlink}",
 });
 
@@ -1488,6 +1570,12 @@ const weddingSettingsSaved = createCounter<WeddingSettingsSavedAttrs>({
   unit: "{save}",
 });
 
+const onboardingStateSaved = createCounter<OnboardingStateSavedAttrs>({
+  name: CIRE_METRICS.onboardingStateSaved,
+  description: "Saves of a wedding's setup state, by outcome and by what was saved",
+  unit: "{save}",
+});
+
 const settingsOwnerOnlyRefused = createCounter<Record<string, never>>({
   name: CIRE_METRICS.settingsOwnerOnlyRefused,
   description: "Settings writes refused by the field-level owner check",
@@ -1589,6 +1677,9 @@ export const metricGiftSummaryUnmailed = (reason: GiftSummaryUnmailedReason, cou
 export const metricVendorClaimReview = (event: VendorClaimReviewEvent, count = 1): void =>
   vendorClaimReview.add(count, { event });
 
+export const metricVendorAvailabilitySave = (outcome: VendorAvailabilitySaveOutcome): void =>
+  vendorAvailabilitySaves.inc({ outcome });
+
 /** Same shape as `metricSessionSwept`, for expired vendor-claim tokens. */
 export const metricVendorClaimsSwept = (result: "ok" | "error", count = 1): void =>
   vendorClaimsSwept.add(count, { result });
@@ -1683,9 +1774,18 @@ export const metricTaskAssignmentChanged = (
 export const metricTaskRunTimeChanged = (kind: TaskRunTimeKind, result: TaskRunTimeResult): void =>
   taskRunTimeChanged.inc({ kind, result });
 
-/** One run-sheet read, the scope it served, and how it ended. */
-export const metricRunSheetRead = (scope: RunSheetScopeAttr, result: RunSheetReadResult): void =>
-  runSheetReadCompleted.inc({ scope, result });
+/** One notes write on a checklist task, and how it ended. */
+export const metricTaskNotesChanged = (
+  mentions: TaskNotesMentions,
+  result: TaskNotesResult,
+): void => taskNotesChanged.inc({ mentions, result });
+
+/** One run-sheet read, the scope it served, what it was for, and how it ended. */
+export const metricRunSheetRead = (
+  scope: RunSheetScopeAttr,
+  output: RunSheetOutput,
+  result: RunSheetReadResult,
+): void => runSheetReadCompleted.inc({ scope, output, result });
 
 export const metricPlusOneBlocked = (reason: PlusOneBlockedReason): void =>
   plusOneBlocked.inc({ reason });
@@ -1707,11 +1807,26 @@ export const metricSeatingPlanWrite = (action: SeatingPlanAction): void =>
 export const metricSeatingTableWrite = (action: SeatingTableAction): void =>
   seatingTableWrite.inc({ action });
 
+/** {@link metricSeatingTableWrite} for `count` tables written by one request. */
+export const metricSeatingTableWrites = (action: SeatingTableAction, count: number): void =>
+  seatingTableWrite.add(count, { action });
+
 export const metricSeatingSeatWrite = (action: SeatingSeatAction): void =>
   seatingSeatWrite.inc({ action });
 
+/** {@link metricSeatingSeatWrite} for `count` guests one request moved. */
+export const metricSeatingSeatWrites = (action: SeatingSeatAction, count: number): void => {
+  if (count > 0) seatingSeatWrite.add(count, { action });
+};
+
 export const metricSeatingWriteRefused = (reason: SeatingRefusedReason): void =>
   seatingWriteRefused.inc({ reason });
+
+export const metricSeatingLayoutWrite = (action: SeatingLayoutAction): void =>
+  seatingLayoutWrite.inc({ action });
+
+export const metricSeatingFeatureWrite = (action: SeatingFeatureAction): void =>
+  seatingFeatureWrite.inc({ action });
 
 export const metricRsvpQuestionChanged = (
   action: RsvpQuestionAction,
@@ -1731,6 +1846,14 @@ export const metricUpgradePurchaseSettled = (
   tier: UpgradeTier,
   outcome: UpgradeSettleOutcome,
 ): void => upgradePurchaseSettled.inc({ tier, outcome });
+
+export const metricUpgradeQueueMessage = (outcome: UpgradeQueueOutcome): void =>
+  upgradeQueueMessages.inc({ outcome });
+
+export const metricUpgradeInlineSettle = (
+  caller: UpgradeInlineSettleAttrs["caller"],
+  answer: UpgradeInlineSettleAttrs["answer"],
+): void => upgradeInlineSettles.inc({ caller, answer });
 
 export const metricTierGatePaymentRequired = (requiredTier: PaidTier): void =>
   tierGatePaymentRequired.inc({ required_tier: requiredTier });
@@ -1821,8 +1944,8 @@ export const metricImageTransform = (
 export const metricAccountLinkRequest = (result: AccountLinkResult): void =>
   accountLinkRequests.inc({ result });
 
-export const metricAccountLinkUnlink = (result: "ok" | "error", by: AccountLinkUnlinkActor): void =>
-  accountLinkUnlinks.inc({ result, by });
+export const metricAccountLinkUnlink = (result: "ok" | "error"): void =>
+  accountLinkUnlinks.inc({ result });
 
 export const metricHouseholdMemberChosen = (source: HouseholdMemberSource): void =>
   householdMemberChosen.inc({ source });
@@ -1927,6 +2050,11 @@ export const metricRegistryStripeHandBack = (result: StripeHandBackResult, count
 
 export const metricWeddingSettingsSaved = (result: WeddingSettingsSavedResult): void =>
   weddingSettingsSaved.inc({ result });
+
+export const metricOnboardingStateSaved = (
+  result: OnboardingStateSavedResult,
+  kind: OnboardingStateKind,
+): void => onboardingStateSaved.inc({ result, kind });
 
 /** A settings save refused by the field-level owner check — a non-owner patch
  *  that reached past the RSVP-by deadline. Deliberately ATTRIBUTE-FREE: the
@@ -2043,7 +2171,8 @@ const deletionRecordWrites = createCounter<{
   result: DeletionRecordWriteResult;
 }>({
   name: CIRE_METRICS.deletionRecordWrites,
-  description: "Records of erasure requests and withdrawals written to the deletion-record bucket",
+  description:
+    "Records of erasure requests, withdrawals, unsubscribes, unlinks and stopped digests written to the deletion-record bucket",
   unit: "{record}",
 });
 
@@ -2067,7 +2196,8 @@ export const metricDeletionReplayRecord = (
   kind: DeletionRecordKind | "unknown",
   outcome: ReplayOutcome | "unreadable",
   dryRun: boolean,
-): void => deletionReplayRecords.inc({ kind, outcome, dry_run: dryRun });
+  count: number,
+): void => deletionReplayRecords.add(count, { kind, outcome, dry_run: dryRun });
 
 const deletionReplayHolds = createCounter<{ action: "placed" | "released"; dry_run: boolean }>({
   name: CIRE_METRICS.deletionReplayHolds,
@@ -2096,7 +2226,18 @@ export const metricDeletionReplayBearerRefused = (result: DeletionReplayBearerRe
   deletionReplayBearerRefusals.inc({ result });
 
 /** The binding methods cire-api calls (`services/billing.ts`). */
-export type BillingCallMethod = "check" | "status" | "checkout" | "portal" | "catalogue";
+export type BillingCallMethod =
+  | "check"
+  | "status"
+  | "checkout"
+  | "portal"
+  | "catalogue"
+  | "products"
+  | "purchase"
+  | "purchaseStatus"
+  | "completePurchase"
+  | "refundPurchase"
+  | "acknowledgePurchase";
 /** `refused`: the Worker answered with a reason; `unavailable`: it failed, timed out or is not bound. */
 type BillingCallOutcome = "ok" | "refused" | "unavailable";
 
@@ -2135,3 +2276,15 @@ const enquiryDisclosureRefused = createCounter<Record<string, never>>({
 });
 
 export const metricEnquiryDisclosureRefused = (): void => enquiryDisclosureRefused.inc({});
+
+/** A kind of detail a couple sent with an enquiry: which, never what it said. */
+export type EnquiryDetailKind = "event" | "event_name" | "area" | "guests";
+
+const enquiryDetails = createCounter<{ detail: EnquiryDetailKind }>({
+  name: CIRE_METRICS.enquiryDetails,
+  description: "New enquiries that carry each kind of detail the couple chose to send",
+  unit: "{enquiry}",
+});
+
+export const metricEnquiryDetail = (detail: EnquiryDetailKind): void =>
+  enquiryDetails.inc({ detail });

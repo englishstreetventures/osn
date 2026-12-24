@@ -39,9 +39,16 @@ const SPACING = {
   change: "base:mt-3",
 } satisfies Readonly<Record<MessageSpacing, string>>;
 
-const ROW =
-  "base:flex base:max-w-3/4 base:flex-col base:rounded-ui-lg " +
+/**
+ * The focus ring a message wears, and every line a thread shows in place of
+ * its messages: 2px solid in the focus colour, 2px off, for the keyboard only.
+ * It sets no corner; each element that wears it adds its own, which the ring
+ * follows.
+ */
+export const MESSAGE_RING =
   "base:focus-visible:outline-2 base:focus-visible:outline-solid base:focus-visible:outline-offset-2 base:focus-visible:outline-ui-focus";
+
+const ROW = `base:flex base:max-w-3/4 base:flex-col base:rounded-ui-lg ${MESSAGE_RING}`;
 
 /** What a screen reader hears before the words: who, when, and whether it has gone. */
 export function spokenPrefix(message: MessageThreadItem): string {

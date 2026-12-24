@@ -94,8 +94,7 @@ export function hasAnyHouseholdReply(
  *
  * 1. **Sweep-in** (0 → `SWEEP_DURATION_MS`): the button's fill sweeps from
  *    gold to `bg-bloom` left-to-right, and a tick draws into it — the same
- *    `--animate-tick-draw` keyframe `rsvp-saved.ts` used to document,
- *    unmoved in `global.css`.
+ *    `--animate-tick-draw` (`global.css`), its keyframes in `page.css`.
  * 2. **Settle** (→ `TOTAL_DURATION_MS`): the filled, ticked button sits still
  *    long enough to read, and then simply stays. All that expires at the end
  *    is the tick's draw animation and the parent's `justResponded` cue.

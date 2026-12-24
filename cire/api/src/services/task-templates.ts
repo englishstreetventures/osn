@@ -1,5 +1,6 @@
 import { taskTemplateDismissals, tasks, weddings } from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -14,9 +15,11 @@ import { metricChecklistTemplateApplied } from "../metrics";
 import {
   anchoredDueAt,
   type AssigneeRow,
+  type TaskDueSource,
   type TaskDto,
   tasksAndEventTimes,
   tasksWithEventTimes,
+  weddingAnchorDay,
   weddingAssignees,
   withAssignees,
 } from "./tasks";
@@ -29,14 +32,19 @@ interface TemplatePreviewItem {
   key: string;
   title: string;
   timeframeBucket: string;
-  /** The due date the item would get (`YYYY-MM-DD`), or null without a
-   *  wedding date or for an item with no date of its own. */
+  /** The item's date before the wedding (`YYYY-MM-DD`), which it is due on
+   *  unless it is added undated, or null while the wedding has neither a month
+   *  nor an event to count from. */
   dueAt: string | null;
   state: TemplateItemState;
 }
 
 export interface TemplatePreview {
   templateId: ChecklistTemplateId;
+  /** The day the due dates count from (`YYYY-MM-DD`), or null while the
+   *  wedding has neither a month nor an event with a readable day. */
+  countsFrom: string | null;
+  // DEFER: weddingDate is sent beside countsFrom, with its value, until englishstreetventures/osn#2979 lands.
   weddingDate: string | null;
   items: TemplatePreviewItem[];
 }
@@ -47,6 +55,7 @@ interface PickedRow {
   title: string;
   bucket: string;
   offset: number;
+  undated: boolean;
   rank: number;
 }
 
@@ -65,7 +74,7 @@ export const taskTemplatesService = {
       const [row] = yield* dbQuery(() =>
         db
           .select({
-            weddingDate: weddings.weddingDate,
+            countsFrom: weddingAnchorDay(weddingId),
             added: sql<string>`(SELECT json_group_array(${tasks.templateItem}) FROM ${tasks} WHERE ${tasks.weddingId} = ${weddingId} AND ${tasks.templateId} = ${templateId})`,
             removed: sql<string>`(SELECT json_group_array(${taskTemplateDismissals.templateItem}) FROM ${taskTemplateDismissals} WHERE ${taskTemplateDismissals.weddingId} = ${weddingId} AND ${taskTemplateDismissals.templateId} = ${templateId})`,
           })
@@ -74,45 +83,52 @@ export const taskTemplatesService = {
           .limit(1)
           .all(),
       );
-      const weddingDate = row?.weddingDate ?? null;
+      const countsFrom = row?.countsFrom ?? null;
       const added = parseKeys(row?.added);
       const removed = parseKeys(row?.removed);
       const items = CHECKLIST_TEMPLATES[templateId].map((item): TemplatePreviewItem => ({
         key: item.key,
         title: item.title,
         timeframeBucket: item.timeframeBucket,
-        dueAt: weddingDate === null ? null : addDays(weddingDate, item.offsetDays),
+        dueAt: countsFrom === null ? null : addDays(countsFrom, item.offsetDays),
         state: added.has(item.key) ? "added" : removed.has(item.key) ? "removed" : "new",
       }));
-      return { templateId, weddingDate, items };
+      // DEFER: weddingDate is sent beside countsFrom until englishstreetventures/osn#2979 lands.
+      return { templateId, countsFrom, weddingDate: countsFrom, items };
     }).pipe(Effect.withSpan("cire.tasks.template_preview"));
   },
 
   /**
-   * Add the template items in `keys` (each one an item of the template; the
-   * route has checked) that the checklist does not already hold, and return
-   * the whole checklist after it.
+   * Add the template items in `keys` and `undated` (each one an item of the
+   * template; the route has checked) that the checklist does not already hold,
+   * and return the whole checklist after it.
    *
    * Picking an item the couple removed is their confirmation to bring it
    * back, so its removal record is cleared in the same batch. One batch, no
    * read before it: the unique index skips an item already there, and each
    * new task goes after the tasks already in its bucket. The checklist it
    * answers with carries every task's holders, read in the same batch.
+   *
+   * An item in `undated`, in `keys` too or not, is added with no due date, as
+   * the couple's own choice, so nothing dates it later: not a new month, an
+   * event or a reopen.
    */
   apply(input: {
     weddingId: string;
     templateId: ChecklistTemplateId;
     keys: readonly string[];
-    now?: Date;
+    undated?: readonly string[];
+    now?: Temporal.Instant;
   }): Effect.Effect<{ added: number; tasks: TaskDto[] }, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const { weddingId, templateId } = input;
-      const now = input.now ?? new Date();
-      const wanted = new Set(input.keys);
+      const now = input.now ?? Temporal.Now.instant();
+      const undated = new Set(input.undated);
+      const wanted = new Set([...input.keys, ...undated]);
       const chosen = CHECKLIST_TEMPLATES[templateId].filter((item) => wanted.has(item.key));
 
-      const rows = pickedRows(chosen);
+      const rows = pickedRows(chosen, undated);
       const results = yield* dbQuery(() =>
         commitBatchResults(db, [
           db
@@ -134,7 +150,10 @@ export const taskTemplatesService = {
                   title: sql<string>`${picked("title")}`.as("title"),
                   notes: sql`NULL`.as("notes"),
                   timeframeBucket: sql<string>`${picked("bucket")}`.as("timeframe_bucket"),
-                  dueAt: anchoredDueAt(weddingId, picked("offset")).as("due_at"),
+                  dueAt:
+                    sql`CASE WHEN ${picked("undated")} THEN NULL ELSE ${anchoredDueAt(weddingId, picked("offset"))} END`.as(
+                      "due_at",
+                    ),
                   status: bound("open", tasks.status),
                   sortOrder:
                     sql<number>`(SELECT coalesce(max(${tasks.sortOrder}), -1) FROM ${tasks} WHERE ${tasks.weddingId} = ${weddingId} AND ${tasks.timeframeBucket} = ${picked("bucket")}) + 1 + ${picked("rank")}`
@@ -147,7 +166,10 @@ export const taskTemplatesService = {
                   dueOffsetDays: sql<number>`${picked("offset")}`
                     .mapWith(Number)
                     .as("due_offset_days"),
-                  dueSource: bound("template", tasks.dueSource),
+                  dueSource:
+                    sql<TaskDueSource>`CASE WHEN ${picked("undated")} THEN 'manual' ELSE 'template' END`.as(
+                      "due_source",
+                    ),
                   runAt: sql`NULL`.as("run_at"),
                   runTimezone: sql`NULL`.as("run_timezone"),
                   eventId: sql`NULL`.as("event_id"),
@@ -175,7 +197,10 @@ export const taskTemplatesService = {
   },
 };
 
-function pickedRows(chosen: readonly ChecklistTemplateItem[]): PickedRow[] {
+function pickedRows(
+  chosen: readonly ChecklistTemplateItem[],
+  undated: ReadonlySet<string>,
+): PickedRow[] {
   const perBucket = new Map<string, number>();
   return chosen.map((item) => {
     const rank = perBucket.get(item.timeframeBucket) ?? 0;
@@ -186,6 +211,7 @@ function pickedRows(chosen: readonly ChecklistTemplateItem[]): PickedRow[] {
       title: item.title,
       bucket: item.timeframeBucket,
       offset: item.offsetDays,
+      undated: undated.has(item.key),
       rank,
     };
   });

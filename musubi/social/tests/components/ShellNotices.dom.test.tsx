@@ -1,6 +1,7 @@
 import type { OsnAuthRuntime, OsnAuthService, Session } from "@osn/client";
 import { OsnAuth } from "@osn/client";
 import { AuthProvider, useAuth } from "@osn/client/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
 import { Effect } from "effect";
@@ -30,7 +31,7 @@ const sessionFor = (account: string, profile: string): Session => {
   return {
     accessToken: `${account}.${profile}.${loads}`,
     idToken: null,
-    expiresAt: Date.now() + 60_000,
+    expiresAt: epochMilliseconds() + 60_000,
     scopes: [],
   };
 };
@@ -44,7 +45,7 @@ function fakeRuntime(): OsnAuthRuntime {
         try: async () => {
           await world.listHeld;
           if (world.listFails) throw new Error("list failed");
-          return { profiles: [], maxProfiles: 5 };
+          return { profiles: [], maxProfiles: 5, mainProfileId: null };
         },
         catch: (err) => err,
       }),
@@ -63,7 +64,7 @@ function fakeRuntime(): OsnAuthRuntime {
           },
         };
       }),
-    setSession: (next: Session) =>
+    adoptSession: (next: Session) =>
       Effect.sync(() => {
         const [account, profile] = next.accessToken.split(".");
         world.account = account!;

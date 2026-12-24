@@ -74,6 +74,7 @@ export function zapDeclaration(input: {
         flags: [
           "nodejs_compat",
           "nodejs_compat_populate_process_env",
+          "temporal",
           "legacy_module_registry",
           "enable_weak_ref",
         ],
@@ -162,6 +163,7 @@ export function zapProductionApis(input: {
         flags: [
           "nodejs_compat",
           "nodejs_compat_populate_process_env",
+          "temporal",
           "legacy_module_registry",
           "enable_weak_ref",
         ],

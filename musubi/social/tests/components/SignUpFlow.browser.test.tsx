@@ -1,4 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
+import { Temporal } from "@shared/temporal";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -52,7 +54,7 @@ function jwt(aud: string, jti?: string): string {
 const RESTRICTED = jwt("osn-recovery");
 const RESTRICTED2 = jwt("osn-recovery", "renewed");
 const ORDINARY = jwt("osn-access");
-const EXPIRES_AT = Date.now() + 3_600_000;
+const EXPIRES_AT = epochMilliseconds() + 3_600_000;
 
 const SESSIONS = new Map<
   string,
@@ -71,7 +73,7 @@ function begun(n: number) {
     claimSecret: String(n).repeat(64),
     retireSecret: `${"f".repeat(63)}${n}`,
     pairingCode: PAIRING_CODE,
-    expiresAt: Math.floor(Date.now() / 1000) + 600,
+    expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
   };
 }
 
@@ -129,7 +131,12 @@ function mount(initial: "register" | "signIn" | null, session?: () => unknown) {
 const REGISTER = "Create your Musubi account";
 const SIGN_IN = "Sign in to Musubi";
 
-const sheet = (name: string) => waitFor(() => screen.getByRole("dialog", { name }));
+const sheet = (name: string) =>
+  waitFor(() => {
+    const dialog = screen.getByRole("dialog", { name });
+    expect(dialog.querySelector("[aria-busy]"), "the form's code is in").toBeNull();
+    return dialog;
+  });
 
 function advance(ms: number) {
   vi.advanceTimersByTime(ms);
@@ -315,7 +322,7 @@ describe("the date of birth", () => {
     const field = within(dialog).getByLabelText("Date of birth");
     await fillDetails(dialog, { email: "ada@example.com", handle: "ada" });
 
-    const nextYear = new Date().getFullYear() + 1;
+    const nextYear = Temporal.Now.plainDateISO().year + 1;
     await userEvent.fill(field, `${nextYear}-01-01`);
     await within(dialog).findByText("That date is in the future. Enter your date of birth.");
     expect(field.getAttribute("aria-invalid")).toBe("true");
@@ -348,7 +355,7 @@ describe("Send after a rate limit", () => {
     });
     await waitFor(() => expect(send(dialog).disabled).toBe(false));
 
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date", "Temporal"] });
     await userEvent.click(send(dialog));
     await vi.waitUntil(() => /Try again in/.test(countdown(send(dialog)) ?? ""));
 
@@ -387,7 +394,7 @@ describe("Send's countdown", () => {
     await waitFor(() => expect(send(dialog).disabled).toBe(false));
     await settle();
 
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date", "Temporal"] });
     await userEvent.click(send(dialog));
     await vi.waitUntil(() => /Try again in/.test(countdown(send(dialog)) ?? ""));
     const cancel = () => within(dialog).getByRole("button", { name: "Cancel" });
@@ -669,7 +676,7 @@ describe("a session appearing under a kept sign-up", () => {
       JSON.stringify({
         profileId: "usr_000000000001",
         handle: "ada",
-        expiresAt: Date.now() + 60_000,
+        expiresAt: epochMilliseconds() + 60_000,
       }),
     );
     expect(sessionStorage.getItem("osn.signup.draft")).not.toBeNull();
@@ -779,6 +786,44 @@ describe("sign-in and create-account", () => {
     watch.stop();
     expect(watch.seen.both).toBe(false);
   });
+
+  it.each([
+    ["light", 390],
+    ["dark", 320],
+  ] as const)(
+    "cross to sign-in from the wait on the emailed link, leaving it (%s, %ipx)",
+    async (theme, width) => {
+      document.documentElement.classList.toggle("dark", theme === "dark");
+      await page.viewport(width, 844);
+      hoisted.registration.beginRegistration.mockResolvedValueOnce(begun(1));
+      mount("register");
+      let dialog = await sheet(REGISTER);
+      await fillDetails(dialog, {
+        email: "ada@example.com",
+        handle: "ada",
+        birthdate: "1990-01-01",
+      });
+      await waitFor(() => expect(send(dialog).disabled).toBe(false));
+      await userEvent.click(send(dialog));
+      await within(dialog).findByRole("heading", { name: "Check your email" });
+      const line = within(dialog).getByText(/Already have an account\?/);
+      expect(line.textContent).toBe("Already have an account? Sign in");
+      expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+      await settle();
+      await page.screenshot({ path: `${SHOTS}/wait-sign-in-${width}-${theme}.png` });
+
+      await userEvent.click(within(dialog).getByRole("button", { name: "Sign in" }));
+      dialog = await sheet(SIGN_IN);
+      expect(sessionStorage.getItem("osn.signup.pending")).toBeNull();
+      const field = within(dialog).getByLabelText("Email or @handle");
+      const hint = within(dialog).getByText(
+        "Account scheduled for deletion? Sign in with its email address.",
+      );
+      expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(hint.id);
+      await settle();
+      await page.screenshot({ path: `${SHOTS}/sign-in-hint-${width}-${theme}.png` });
+    },
+  );
 
   it.each(["no-preference", "reduce"] as const)(
     "swaps one sheet for the other with no frame showing both (motion: %s)",

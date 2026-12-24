@@ -1,3 +1,4 @@
+import { clearAccountSelection, signOut } from "@shared/rp-auth";
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -54,6 +55,8 @@ function advance(ms: number) {
 }
 
 beforeEach(() => {
+  sessionStorage.clear();
+  clearAccountSelection();
   marker = null;
   at("");
   auth.startSignIn.mockClear();
@@ -63,6 +66,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
+  clearAccountSelection();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -95,6 +100,35 @@ describe("SignInPanel", () => {
     expect(auth.startSignIn).toHaveBeenCalledTimes(1);
     expect(returnedTo()).toBe("/");
     expect(auth.startSignIn.mock.calls[0]).toHaveLength(2);
+  });
+
+  it("passes prompt=select_account after explicit sign-out so the user can switch accounts", () => {
+    render(() => (
+      <SignInPanel apiBase={API} auth={{ ...auth, wantsAccountSelection: () => true }} />
+    ));
+    fireEvent.click(screen.getByRole("button", { name: /musubi/i }));
+    expect(auth.startSignIn).toHaveBeenCalledTimes(1);
+    expect(auth.startSignIn.mock.calls[0]?.[2]).toEqual({ prompt: "select_account" });
+  });
+
+  it("asks which account to use after a sign-out from this browser, and not before one", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(Response.json({ signedIn: false }))),
+    );
+    const leave = vi.spyOn(window.location, "assign").mockImplementation(() => {});
+    const promptSent = () => {
+      render(() => <SignInPanel apiBase={API} />);
+      fireEvent.click(screen.getByRole("button", { name: /musubi/i }));
+      cleanup();
+      const url = new URL(String(leave.mock.lastCall?.[0]));
+      expect(url.origin + url.pathname).toBe(`${API}/api/auth/oidc/start`);
+      return url.searchParams.get("prompt");
+    };
+
+    expect(promptSent()).toBeNull();
+    await signOut({ apiBase: API });
+    expect(promptSent()).toBe("select_account");
   });
 
   it("leaves account creation to the issuer instead of offering a second door", () => {

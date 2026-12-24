@@ -1,4 +1,4 @@
-import { families, rsvps, guests, weddings } from "@cire/db";
+import { families, guestAccountLinks, guests, rsvps, weddings } from "@cire/db";
 import {
   consentCoversAnswers,
   GUEST_DIETARY_CONSENT,
@@ -9,6 +9,7 @@ import {
   serialisePresets,
   type DietaryPreset,
 } from "@cire/dietary";
+import { Temporal } from "@shared/temporal";
 import { eq, type GetColumnData, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { alias, type AnySQLiteColumn, unionAll } from "drizzle-orm/sqlite-core";
@@ -148,7 +149,7 @@ const commitOrRefuse = <A>(commit: () => Promise<A>): Effect.Effect<A, RefusedIn
 function statementsFor(
   db: Db,
   writes: AnswerWrites | undefined,
-  now: Date,
+  now: Temporal.Instant,
   decline: Parameters<typeof declineStatements>[1],
 ): AnswerStatements {
   const answers = writes === undefined ? null : answerStatements(db, writes, now);
@@ -266,7 +267,12 @@ export interface RsvpInput {
   consentSource?: ConsentSource;
   plusOne?: boolean;
   submittedByGuestId?: string | null;
-  submittedViaLink?: boolean;
+  /**
+   * The account the sender is signed in with, when it is the one their link
+   * names. The write marks the reply `submitted_via_link` only while that link
+   * still stands, so a link removed since the caller's read leaves no mark.
+   */
+  submittedViaAccountId?: string | null;
   recordedByOsnProfileId?: string | null;
   attestedName?: string;
   /** The consent version a ticked box stamps, when the writer named the words
@@ -306,7 +312,12 @@ function stampedVersion(input: RsvpInput): string {
   );
 }
 
-function rsvpUpsertRow(input: RsvpInput, now: Date) {
+const stillLinked = (guestId: string | null, osnAccountId: string | null): SQL | false =>
+  guestId !== null &&
+  osnAccountId !== null &&
+  sql`EXISTS (SELECT 1 FROM ${guestAccountLinks} WHERE ${guestAccountLinks.guestId} = ${guestId} AND ${guestAccountLinks.osnAccountId} = ${osnAccountId})`;
+
+function rsvpUpsertRow(input: RsvpInput, now: Temporal.Instant) {
   const consentSource: ConsentSource = input.consentSource ?? "guest";
   const dietaryConsentAt = input.dietaryConsent ? now : null;
   const dietaryConsentVersion = input.dietaryConsent ? stampedVersion(input) : null;
@@ -320,7 +331,7 @@ function rsvpUpsertRow(input: RsvpInput, now: Date) {
     dietaryConsentVersion,
     consentSource,
     submittedByGuestId,
-    submittedViaLink: submittedByGuestId !== null && (input.submittedViaLink ?? false),
+    submittedViaLink: stillLinked(submittedByGuestId, input.submittedViaAccountId ?? null),
     recordedByOsnProfileId,
     dietaryAttestedByOsnProfileId:
       dietaryConsentVersion !== null && consentSource === "organiser_attested"
@@ -387,7 +398,7 @@ function stillOnFile({ guestId, eventId, onFile = {} }: RsvpInput): SQL | undefi
   return sql`NOT EXISTS (SELECT 1 FROM ${rsvps} WHERE ${rsvps.guestId} = ${guestId} AND ${rsvps.eventId} = ${eventId} AND (${sql.join(moved, sql` OR `)}))`;
 }
 
-function rsvpUpsert(db: Db, input: RsvpInput, now: Date) {
+function rsvpUpsert(db: Db, input: RsvpInput, now: Temporal.Instant) {
   const row = rsvpUpsertRow(input, now);
   const { values } = row;
   const unmoved = stillOnFile(input);
@@ -604,7 +615,7 @@ export const rsvpService = {
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const { before, after } = statementsFor(
         db,
         input.answers?.writes,
@@ -735,7 +746,7 @@ export const rsvpService = {
   ): Effect.Effect<{ consentSource: ConsentSource }, RefusedInside, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const { guestId, eventId } = input;
       const familyId = sql`(SELECT ${guests.familyId} FROM ${guests} WHERE ${guests.id} = ${guestId})`;
       const statements = statementsFor(db, answers, now, declineOf(familyId, input));
@@ -860,7 +871,7 @@ export const rsvpService = {
       const apart = rest.filter((r) => !leftAt.has(r.eventId));
       const leaving = rest.filter((r) => leftAt.has(r.eventId));
 
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const groupsOf = (together: readonly RsvpInput[][]) => {
         const lastFor = new Map(together.flatMap((g, i) => g.map((r) => [r.eventId, i] as const)));
         return together.map((group, i) => {

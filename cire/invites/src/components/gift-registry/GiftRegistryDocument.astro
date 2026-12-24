@@ -1,15 +1,15 @@
 ---
 // The gift list's page shell — `/<slug>/registry`.
 //
-// WHY THERE IS ONE SHELL AND NOT ONE PER DESIGN PACK. The packs (`classic`,
-// `gala`) differ in the invite's own structure: where the hero title sits, how
-// the story column is laid out. The gift list has never been part of that — it
-// is one shared component in both packs, and its surface comes from the same
-// derived palette, fonts and section tone every other section reads. So the
-// page is design-agnostic on purpose: a wedding's list looks like that wedding
-// (its colours, its faces, its section tone) without either pack owning a copy
-// of this file. If a pack ever forks the gift surfaces, this shell takes the
-// pack as a prop rather than being duplicated.
+// WHY THERE IS ONE SHELL AND NOT ONE PER FRAME. The frames differ in the
+// invite's own structure: where the hero title sits, how the story column is
+// laid out. The gift list has never been part of that — it is one shared
+// component in every frame, and its surface comes from the same derived palette,
+// fonts and section tone every other section reads. So the page is the same in
+// every frame on purpose: a wedding's list looks like that wedding (its colours,
+// its faces, its section tone) without any frame owning a copy of this file. If
+// a frame ever forks the gift surfaces, this shell takes the frame as a prop
+// rather than being duplicated.
 //
 // WHAT IS SERVER-RENDERED HERE, and what cannot be. The masthead comes from the
 // invite's own public payload, so the page paints the couple's band, colours and
@@ -19,16 +19,18 @@
 // island's to fetch — see `GiftRegistryPage`.
 import { eyebrowClass } from '@cire/ui/eyebrow'
 
-import '../../styles/global.css'
+import { resolveFrameId } from '../../frames/resolve'
+import { frameSheets } from '../../frames/sheets'
 import { apiPreconnectHref } from '../../lib/api-origin'
 import { giftPageTitle } from '../../lib/gift-registry'
-import { giftRegistryEyebrow, giftRegistryHeading } from '../../lib/gift-registry-display'
+import { giftRegistryEyebrow, giftRegistryHeading, giftRegistryPath } from '../../lib/gift-registry-display'
 import { invitePath } from '../../lib/invite'
+import { linkPreviewTags } from '../../lib/link-preview'
 import { Z_CLASS } from '../../lib/z-index'
 import { heroCropLayers, heroImgRevealClass } from '../image-crop'
 import { HERO_BG_VARIANT, variantSrc } from '../invite-images'
 import { filterThemeVars, paletteRootVars, sectionVars, styleAttr } from '../invite-theme'
-import type { InviteCustomisation } from '../../designs/types'
+import type { InviteCustomisation } from '../../frames/types'
 import { GiftRegistryPage } from './GiftRegistryPage'
 import GuestFooter from '../GuestFooter.astro'
 import { ConsentBanner } from '../consent/ConsentBanner'
@@ -44,6 +46,10 @@ interface Props {
 
 const { apiUrl, slug, invite } = Astro.props
 
+// The sheet this wedding's invite links, so a guest who came from it has the
+// file already. The page looks the same with any frame's.
+const pageStylesheet = frameSheets[resolveFrameId(invite?.frameId)]
+
 // The masthead's own copy, from the invite payload — public, and the same words
 // the band on the invitation carries. The registry module's own `headline` /
 // `message` are the second half of that chain, and they arrive with the list, so
@@ -53,6 +59,14 @@ const eyebrow = giftRegistryEyebrow(invite?.registry?.eyebrow)
 const heading = giftRegistryHeading(invite?.registry?.heading, null)
 const pageTitle = giftPageTitle(heading, invite?.hero.title)
 const inviteHref = invitePath(slug)
+// The same link-preview tags as the invitation, titled and addressed as this page.
+const previewTags = linkPreviewTags({
+  invite,
+  title: pageTitle,
+  path: giftRegistryPath(slug),
+  siteOrigin: import.meta.env.PUBLIC_SITE_URL || Astro.url.origin,
+  apiUrl,
+})
 
 // The couple's scheme, written into the SSR'd HTML so the FIRST paint is themed
 // — same as the invite's own document. Nothing on this page re-applies it: the
@@ -86,6 +100,7 @@ const apiPreconnect = apiPreconnectHref(apiUrl)
     {/* Keep the ?code= preview credential out of cross-origin Referer headers. */}
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>{pageTitle}</title>
+    {previewTags.map((tag) => (tag.attr === 'property' ? <meta property={tag.key} content={tag.content} /> : <meta name={tag.key} content={tag.content} />))}
     {/* Credentialed pool only (no `crossorigin`): the gift pictures and the
         two reads the island makes on mount all go to this origin with
         credentials, and so share the one connection. Every API call here
@@ -98,6 +113,7 @@ const apiPreconnect = apiPreconnectHref(apiUrl)
         send on its own) it would put a 1600px decorative image ahead of the
         island bundle and the two credentialed reads that decide what the page
         says. Same trade as the closing band's phone-sized crop. */}
+    <link rel="stylesheet" href={pageStylesheet} />
   </head>
   <body>
     {/* THE WAY BACK, and it stays put. A gift list is long and is read with a

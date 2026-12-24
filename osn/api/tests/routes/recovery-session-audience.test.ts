@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
 
+import { now, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import { buildSessionCookies } from "../../src/lib/cookie-session";
 import { createGraphRoutes } from "../../src/routes/graph";
 import { createOrganisationRoutes } from "../../src/routes/organisation";
@@ -121,13 +122,13 @@ describe("the osn-recovery audience at the route boundary", () => {
           publicKey: "AQIDBA==",
           counter: 0,
           transports: null,
-          createdAt: new Date(),
+          createdAt: toDbDate(now()),
           label: null,
           lastUsedAt: null,
           aaguid: null,
           backupEligible: false,
           backupState: false,
-          updatedAt: Math.floor(Date.now() / 1000),
+          updatedAt: toEpochSeconds(now()),
         }),
       ),
     );

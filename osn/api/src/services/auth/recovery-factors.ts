@@ -18,6 +18,7 @@ import { Effect } from "effect";
 import { forkBackground } from "../../lib/background";
 import { canBatch } from "../../lib/batch";
 import { bound as boundParam } from "../../lib/bound";
+import { duration, now, toEpochSeconds } from "../../lib/clock";
 import {
   metricEmailLinkSend,
   metricRecoveryCooldown,
@@ -29,10 +30,10 @@ import {
   withAuthRecovery,
 } from "../../metrics";
 import {
-  RECOVERY_COOLDOWN_MS,
+  RECOVERY_COOLDOWN,
   RECOVERY_DISOWN_SECRET_BYTES,
-  RECOVERY_DISOWN_TTL_MS,
-  RECOVERY_LINK_TTL_MS,
+  RECOVERY_DISOWN_TTL,
+  RECOVERY_LINK_TTL,
 } from "./constants";
 import type { AuthContext } from "./context";
 import type { EmailLinkModule } from "./email-link";
@@ -118,7 +119,7 @@ export function createRecoveryFactorsModule(
   const { issueRecoverySession } = tokens;
   const { checkTotpCode, burnTotpCheckCost } = totp;
 
-  const linkTtlMinutes = RECOVERY_LINK_TTL_MS / 60_000;
+  const linkTtlMinutes = RECOVERY_LINK_TTL.total("minutes");
 
   const disownUrl = (token: string): string =>
     `${frontendOrigin(config)}/recovery/disown#token=${encodeURIComponent(token)}`;
@@ -186,14 +187,14 @@ export function createRecoveryFactorsModule(
       const opened = yield* links.open(
         "recovery",
         profile ? profile.accountId : bound,
-        RECOVERY_LINK_TTL_MS,
+        RECOVERY_LINK_TTL,
         { bound },
       );
       const answer: RecoveryEmailBegun = {
         requestId: opened.requestId,
         claimSecret: opened.claimSecret,
         pairingCode: opened.pairingCode,
-        expiresAt: Math.floor(opened.expiresAt / 1000),
+        expiresAt: toEpochSeconds(opened.expiresAt),
       };
       if (!profile) {
         metricRecoveryEmailBegin("unknown_identifier");
@@ -231,7 +232,7 @@ export function createRecoveryFactorsModule(
       if (resent.state === "confirmed") return { status: "sent" } as const;
       const profile = yield* findDefaultProfile(resent.subject);
       if (!resent.ended && profile && resent.bound === addressDigest(profile.email)) {
-        const minutesLeft = Math.max(1, Math.ceil((resent.expiresAt - Date.now()) / 60_000));
+        const minutesLeft = Math.max(1, Math.ceil(now().until(resent.expiresAt).total("minutes")));
         yield* logDevLink("recovery", resent.url);
         yield* forkBackground(
           sendRecoveryLink(
@@ -318,8 +319,9 @@ export function createRecoveryFactorsModule(
   > =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const nowSec = Math.floor(Date.now() / 1000);
-      const cooldownCutoff = nowSec - Math.floor(RECOVERY_COOLDOWN_MS / 1000);
+      const at = now();
+      const nowSec = toEpochSeconds(at);
+      const cooldownCutoff = toEpochSeconds(at.subtract(RECOVERY_COOLDOWN));
       let recoveredAt = nowSec;
       const claimEventId = eventId ?? genId("sev_");
       const ipHash = sessionMeta?.ip ? hashIp(sessionMeta.ip) : null;
@@ -452,9 +454,9 @@ export function createRecoveryFactorsModule(
             secretHash: hashSessionToken(disown.secret),
             accountId: profile.accountId,
             recoveredAt,
-            expiresAt: Date.now() + RECOVERY_DISOWN_TTL_MS,
+            expiresAt: now().add(RECOVERY_DISOWN_TTL).epochMilliseconds,
           },
-          RECOVERY_DISOWN_TTL_MS,
+          RECOVERY_DISOWN_TTL,
         ),
       );
 
@@ -522,7 +524,7 @@ export function createRecoveryFactorsModule(
         parsed !== null &&
         entry !== undefined &&
         entry !== null &&
-        Date.now() <= entry.expiresAt &&
+        now().epochMilliseconds <= entry.expiresAt &&
         timingSafeEqualString(entry.secretHash, hashSessionToken(parsed.secret));
 
       if (!usable) {
@@ -547,7 +549,9 @@ export function createRecoveryFactorsModule(
               stores.recoveryDisownTokens.set(
                 lookupId,
                 entry,
-                Math.max(0, entry.expiresAt - Date.now()),
+                duration({
+                  milliseconds: Math.max(0, entry.expiresAt - now().epochMilliseconds),
+                }),
               ),
             ).pipe(Effect.catch(() => Effect.void));
           }),
@@ -574,7 +578,7 @@ export function createRecoveryFactorsModule(
   ): Effect.Effect<"accepted" | "kept_last_passkey", DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
 
       const laterEventMin = sql`(select min(${securityEvents.createdAt}) from ${securityEvents} where ${securityEvents.accountId} = ${accountId} and ${securityEvents.kind} in ('account_recovered', 'recovery_code_consume') and ${securityEvents.createdAt} > ${recoveredAt})`;
       const laterAccountAtSql = sql`(select case when ${accounts.lastRecoveredAt} > ${recoveredAt} then ${accounts.lastRecoveredAt} end from ${accounts} where ${accounts.id} = ${accountId})`;

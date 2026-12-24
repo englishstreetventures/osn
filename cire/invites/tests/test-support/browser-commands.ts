@@ -105,6 +105,7 @@ export const serveImages = defineBrowserCommand<[]>(async (ctx) => {
     await route.fulfill({
       status: 200,
       contentType: "image/svg+xml",
+      headers: { "access-control-allow-origin": "*" },
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="#8a9a7b"/></svg>',
     });
   });

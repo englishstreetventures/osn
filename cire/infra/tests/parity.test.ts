@@ -71,9 +71,8 @@ const invitesWrangler = Bun.JSONC.parse(readRepo("cire/invites/wrangler.jsonc"))
 };
 
 const DEV_ONLY: Readonly<Record<string, string>> = {
-  STRIPE_PLATFORM_WEBHOOK_SECRET:
+  STRIPE_CONNECT_CLIENT_ID:
     "production does not run Stripe yet: its inventory row holds no Stripe secret and production-release.yml passes none",
-  STRIPE_CONNECT_CLIENT_ID: "the same: Stripe runs on dev only",
   STRIPE_SECRET_KEY: "the same: Stripe runs on dev only",
   STRIPE_WEBHOOK_SECRET: "the same: Stripe runs on dev only",
   BILLING:
@@ -81,6 +80,8 @@ const DEV_ONLY: Readonly<Record<string, string>> = {
   VENDOR_BILLING_CHECKOUT_ENABLED: "the same: vendor billing runs on dev only",
   VENDOR_BILLING_ENFORCED: "the same: vendor billing runs on dev only",
   VENDOR_BILLING_INR_ENABLED: "the same: vendor billing runs on dev only",
+  WEDDING_UPGRADES_ENABLED:
+    "the same: wedding upgrades sell through the billing Worker, which runs on dev only",
 };
 
 const PRODUCTION_ONLY: Readonly<Record<string, string>> = {

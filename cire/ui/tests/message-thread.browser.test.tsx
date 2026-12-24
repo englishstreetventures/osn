@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
-import { createSignal, Loading } from "solid-js";
+import { createSignal, flush, Loading } from "solid-js";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -72,12 +72,6 @@ async function menuOpens() {
   return menu()!;
 }
 
-async function primeMenu(item: HTMLElement) {
-  await userEvent.hover(item);
-  await import("../src/message-info-menu");
-  await new Promise((r) => setTimeout(r, 0));
-}
-
 describe("MessageThread under a pointer and a finger", () => {
   it("shows a message's time on a tap, moves it on a tap elsewhere, and hides it on a second", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
@@ -125,7 +119,6 @@ describe("MessageThread under a pointer and a finger", () => {
     await waitFor(() =>
       expect(timeLine(item)?.textContent).toBe(`Written ${clockTime(now)}, not delivered yet`),
     );
-    await primeMenu(item);
     await userEvent.click(item, { button: "right" });
     expect((await menuOpens()).textContent).toContain("You wrote, not delivered yet");
   });
@@ -141,7 +134,6 @@ describe("MessageThread under a pointer and a finger", () => {
   it("opens a message's info on a right-click on its words, twice running", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const mine = row("It is. I'll send a quote today.");
-    await primeMenu(mine);
     for (let round = 0; round < 2; round++) {
       await userEvent.click(screen.getByText("It is. I'll send a quote today."), {
         button: "right",
@@ -162,7 +154,6 @@ describe("MessageThread under a pointer and a finger", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const theirs = row("We'd be about 120 guests.");
-    await primeMenu(theirs);
     await userEvent.click(theirs, { button: "right" });
     await menuOpens();
     await userEvent.click(screen.getByRole("menuitem", { name: "Copy text" }));
@@ -175,53 +166,41 @@ describe("MessageThread under a pointer and a finger", () => {
     await waitFor(() => expect(window.getSelection()?.toString()).toContain("120 guests"));
   });
 
-  it("hands focus back to the message after Copy text, and leaves it where a click outside put it", async () => {
+  it("hands focus back to the message after Copy text, and after a click outside that reaches nothing", async () => {
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText: vi.fn().mockResolvedValue(undefined) },
       configurable: true,
     });
+    const pressed = vi.fn();
     render(() => (
       <>
         <MessageThread messages={THREAD} emptyHint="Hint" />
-        <button type="button">Elsewhere</button>
+        <button type="button" onClick={pressed}>
+          Elsewhere
+        </button>
       </>
     ));
     const theirs = row("We'd be about 120 guests.");
-    await primeMenu(theirs);
     await userEvent.click(theirs, { button: "right" });
     await menuOpens();
     await userEvent.click(screen.getByRole("menuitem", { name: "Copy text" }));
     await waitFor(() => expect(document.activeElement).toBe(theirs));
     await userEvent.click(theirs, { button: "right" });
-    await menuOpens();
+    const panel = await menuOpens();
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
     const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
     await userEvent.click(elsewhere);
     await waitFor(() => expect(menu()).toBeNull());
-    expect(document.activeElement).toBe(elsewhere);
-  });
-
-  it("leaves focus where it went when it moves out of the open info", async () => {
-    render(() => (
-      <>
-        <MessageThread messages={THREAD} emptyHint="Hint" />
-        <button type="button">Elsewhere</button>
-      </>
-    ));
-    const theirs = row("We'd be about 120 guests.");
-    await primeMenu(theirs);
-    await userEvent.click(theirs, { button: "right" });
-    await menuOpens();
-    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
-    elsewhere.focus();
-    await waitFor(() => expect(menu()).toBeNull());
-    expect(document.activeElement).toBe(elsewhere);
+    expect(pressed).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.activeElement).toBe(theirs));
+    await userEvent.click(elsewhere);
+    expect(pressed).toHaveBeenCalledOnce();
   });
 
   it("selects the words alone when there is no clipboard to copy them to", async () => {
     Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const theirs = row("We'd be about 120 guests.");
-    await primeMenu(theirs);
     await userEvent.click(theirs, { button: "right" });
     await menuOpens();
     await userEvent.click(screen.getByRole("menuitem", { name: "Copy text" }));
@@ -233,17 +212,310 @@ describe("MessageThread under a pointer and a finger", () => {
   it("moves the info to a second message right-clicked while it is open", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const mine = row("It is. I'll send a quote today.");
-    await primeMenu(mine);
     await userEvent.click(mine, { button: "right" });
     expect((await menuOpens()).textContent).toContain("You sent");
     await userEvent.click(row("Is the barn free on 14 March?"), { button: "right" });
     await waitFor(() => expect(menu()?.textContent).toContain("They sent"));
   });
 
+  it("opens the info again at the new point on a second right-click on the same message", async () => {
+    render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
+    const words = screen.getByText("Is the barn free on 14 March?");
+    let at = { x: 0, y: 0 };
+    const record = (event: MouseEvent) => (at = { x: event.clientX, y: event.clientY });
+    window.addEventListener("contextmenu", record, true);
+    try {
+      await userEvent.click(words, { button: "right", position: { x: 4, y: 4 } });
+      const first = await menuOpens();
+      await waitFor(() => expect(first.contains(document.activeElement)).toBe(true));
+      await userEvent.click(words, { button: "right", position: { x: 40, y: 4 } });
+    } finally {
+      window.removeEventListener("contextmenu", record, true);
+    }
+    await waitFor(async () => {
+      const panel = menu();
+      expect(panel).not.toBeNull();
+      await Promise.all(panel!.getAnimations().map((a) => a.finished.catch(() => {})));
+      const box = panel!.getBoundingClientRect();
+      expect(box.left - at.x).toBeCloseTo(2, 0);
+      expect(box.top - at.y).toBeCloseTo(2, 0);
+      expect(panel!.contains(document.activeElement)).toBe(true);
+    });
+  });
+
+  it("opens the info again on a second right-click at the same point on the same message", async () => {
+    render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
+    const words = screen.getByText("Is the barn free on 14 March?");
+    await userEvent.click(words, { button: "right", position: { x: 4, y: 4 } });
+    const first = await menuOpens();
+    await waitFor(() => expect(first.contains(document.activeElement)).toBe(true));
+    let shut = false;
+    const watch = new MutationObserver(() => {
+      if (!document.querySelector("[role='menu'][data-open]")) shut = true;
+    });
+    watch.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["data-open"],
+    });
+    try {
+      await userEvent.click(words, { button: "right", position: { x: 4, y: 4 } });
+    } finally {
+      watch.disconnect();
+    }
+    expect(shut).toBe(true);
+    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
+    const panel = await menuOpens();
+    expect(panel.hasAttribute("data-open")).toBe(true);
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+  });
+
+  it("closes the info when its message is deleted, and gives focus to the thread's current message", async () => {
+    const [messages, setMessages] = createSignal(THREAD);
+    render(() => (
+      <>
+        <MessageThread messages={messages()} emptyHint="Hint" />
+        <button type="button">Elsewhere</button>
+      </>
+    ));
+    screen.getByRole("button", { name: "Elsewhere" }).focus();
+    row("Is the barn free on 14 March?").dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    const panel = await menuOpens();
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+    setMessages(THREAD.filter((m) => m.id !== "b"));
+    flush();
+    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
+    expect(menu()?.hasAttribute("data-open")).toBe(true);
+    setMessages(THREAD.filter((m) => m.id === "c"));
+    flush();
+    await waitFor(() => expect(menu()).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(row("It is. I'll send a quote today.")),
+    );
+  });
+
+  it("closes the info when its thread's only message is deleted, and gives focus to the reply box", async () => {
+    const [messages, setMessages] = createSignal<readonly MessageThreadItem[]>(THREAD.slice(0, 1));
+    render(() => (
+      <MessageThread messages={messages()} emptyHint="Hint" reply={{ onSend: vi.fn() }} />
+    ));
+    await userEvent.click(row("Is the barn free on 14 March?"), { button: "right" });
+    const panel = await menuOpens();
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+    setMessages([]);
+    flush();
+    await waitFor(() => expect(menu()).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox")));
+  });
+
+  it("closes the info when its thread's only message is deleted, and gives focus to the line saying none are left", async () => {
+    const [messages, setMessages] = createSignal<readonly MessageThreadItem[]>(THREAD.slice(0, 1));
+    render(() => <MessageThread messages={messages()} emptyHint="Hint" />);
+    await userEvent.click(row("Is the barn free on 14 March?"), { button: "right" });
+    const panel = await menuOpens();
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+    setMessages([]);
+    flush();
+    await waitFor(() => expect(menu()).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByText("No messages yet").parentElement),
+    );
+  });
+
+  for (const [state, status, role] of [
+    ["reads it again", { loading: true }, "status"],
+    ["has failed to read it", { error: "The messages did not load." }, "alert"],
+  ] as const) {
+    it(`closes the info when its thread's only message is deleted while it ${state}, and gives focus to what the thread says instead`, async () => {
+      const [messages, setMessages] = createSignal<readonly MessageThreadItem[]>(
+        THREAD.slice(0, 1),
+      );
+      const [reading, setReading] = createSignal<{ loading?: boolean; error?: string }>({});
+      render(() => (
+        <MessageThread
+          messages={messages()}
+          loading={reading().loading}
+          error={reading().error}
+          emptyHint="Hint"
+        />
+      ));
+      await userEvent.click(row("Is the barn free on 14 March?"), { button: "right" });
+      const panel = await menuOpens();
+      await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+      setMessages([]);
+      setReading(status);
+      flush();
+      await waitFor(() => expect(menu()).toBeNull());
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByRole(role).parentElement),
+      );
+    });
+  }
+
+  it("hands focus on the line saying none are left to the thread's tab stop when a message arrives", async () => {
+    const [messages, setMessages] = createSignal<readonly MessageThreadItem[]>(THREAD.slice(0, 1));
+    render(() => <MessageThread messages={messages()} emptyHint="Hint" />);
+    await userEvent.click(row("Is the barn free on 14 March?"), { button: "right" });
+    const panel = await menuOpens();
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+    setMessages([]);
+    flush();
+    const line = screen.getByText("No messages yet").parentElement;
+    await waitFor(() => expect(document.activeElement).toBe(line));
+    setMessages(THREAD.slice(2));
+    flush();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(row("It is. I'll send a quote today.")),
+    );
+  });
+
+  it("hands focus on the line saying none are left to a message that arrives without scrolling the page", async () => {
+    const [messages, setMessages] = createSignal<readonly MessageThreadItem[]>([]);
+    render(() => (
+      <div style={{ "padding-top": "3000px", "padding-bottom": "3000px" }}>
+        <MessageThread messages={messages()} emptyHint="Hint" />
+      </div>
+    ));
+    const line = screen.getByText("No messages yet").parentElement!;
+    line.focus();
+    window.scrollTo(0, 120);
+    await new Promise(requestAnimationFrame);
+    expect(window.scrollY).toBe(120);
+    expect(line.getBoundingClientRect().top).toBeGreaterThan(window.innerHeight);
+    setMessages(THREAD.slice(2));
+    flush();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(row("It is. I'll send a quote today.")),
+    );
+    await new Promise(requestAnimationFrame);
+    expect(window.scrollY).toBe(120);
+  });
+
+  it("takes no focus when the messages it was loading arrive and nothing had focus", async () => {
+    const [messages, setMessages] = createSignal<readonly MessageThreadItem[]>([]);
+    const [loading, setLoading] = createSignal(true);
+    render(() => <MessageThread messages={messages()} loading={loading()} emptyHint="Hint" />);
+    expect(screen.getByRole("status")).toBeTruthy();
+    expect(document.activeElement).toBe(document.body);
+    setMessages(THREAD);
+    setLoading(false);
+    flush();
+    expect(row("It is. I'll send a quote today.")).toBeTruthy();
+    await new Promise(requestAnimationFrame);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("leaves focus where the same task put it, after the line holding it gives way", async () => {
+    const [messages, setMessages] = createSignal<readonly MessageThreadItem[]>([]);
+    render(() => (
+      <>
+        <MessageThread messages={messages()} emptyHint="Hint" />
+        <button type="button">Elsewhere</button>
+      </>
+    ));
+    const line = screen.getByText("No messages yet").parentElement!;
+    line.focus();
+    expect(document.activeElement).toBe(line);
+    setMessages(THREAD);
+    flush();
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+    await new Promise(requestAnimationFrame);
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("leaves the info shut when its message goes in the task that right-clicked it, and comes back", async () => {
+    const [messages, setMessages] = createSignal(THREAD);
+    render(() => <MessageThread messages={messages()} emptyHint="Hint" />);
+    row("Is the barn free on 14 March?").dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    setMessages(THREAD.filter((m) => m.id !== "a"));
+    flush();
+    setMessages(THREAD);
+    flush();
+    await waitFor(() => expect(row("Is the barn free on 14 March?")).toBeTruthy());
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
+    expect(menu()).toBeNull();
+  });
+
+  it("shows what the open message says now, when it changes while the info is open", async () => {
+    const waiting: MessageThreadItem = {
+      id: "pending",
+      from: "me",
+      body: "Are you free?",
+      sentAt: now,
+      undelivered: true,
+    };
+    const [messages, setMessages] = createSignal<readonly MessageThreadItem[]>([waiting]);
+    render(() => <MessageThread messages={messages()} emptyHint="Hint" />);
+    await userEvent.click(row("Are you free?"), { button: "right" });
+    const panel = await menuOpens();
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+    await userEvent.keyboard("{ArrowDown}");
+    const copyRow = screen.getByRole("menuitem", { name: /Copy text/ });
+    await waitFor(() => expect(document.activeElement).toBe(copyRow));
+    setMessages([{ ...waiting, undelivered: false }]);
+    flush();
+    await waitFor(() => expect(panel.textContent).toContain("You sent"));
+    expect(panel.textContent).not.toContain("not delivered yet");
+    expect(panel.hasAttribute("data-open")).toBe(true);
+    expect(document.activeElement).toBe(copyRow);
+  });
+
+  it("leaves the info shut when messages come back to a thread that emptied with it open", async () => {
+    const [messages, setMessages] = createSignal(THREAD);
+    render(() => <MessageThread messages={messages()} emptyHint="Hint" />);
+    await userEvent.click(row("Is the barn free on 14 March?"), { button: "right" });
+    await menuOpens();
+    setMessages([]);
+    flush();
+    await waitFor(() => expect(menu()).toBeNull());
+    setMessages(THREAD);
+    flush();
+    await waitFor(() => expect(row("Is the barn free on 14 March?")).toBeTruthy());
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
+    expect(menu()).toBeNull();
+  });
+
+  it("mounts without a warning or an error in the console", async () => {
+    const warn = vi.spyOn(console, "warn");
+    const error = vi.spyOn(console, "error");
+    render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
+    await Promise.resolve();
+    await Promise.resolve();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(warn).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("opens the info again when one script task closes it and right-clicks the same message at the same point", async () => {
+    render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
+    const first = row("Is the barn free on 14 March?");
+    const at = { bubbles: true, cancelable: true, button: 2, clientX: 50, clientY: 20 };
+    first.dispatchEvent(new MouseEvent("contextmenu", at));
+    const opened = await menuOpens();
+    await waitFor(() => expect(opened.contains(document.activeElement)).toBe(true));
+    first.dispatchEvent(
+      new PointerEvent("pointerdown", { ...at, buttons: 2, pointerType: "mouse" }),
+    );
+    first.dispatchEvent(new MouseEvent("contextmenu", at));
+    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
+    const panel = await menuOpens();
+    expect(panel.hasAttribute("data-open")).toBe(true);
+    expect(panel.contains(document.activeElement)).toBe(true);
+  });
+
   it("leaves a right-click on words already selected to the browser", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const first = row("Is the barn free on 14 March?");
-    await primeMenu(first);
     window.getSelection()?.selectAllChildren(first.querySelector("[data-message-fill]")!);
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
     first.dispatchEvent(
@@ -257,34 +529,54 @@ describe("MessageThread under a pointer and a finger", () => {
 
   it("leaves a right-click on a time line to the browser", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
-    await primeMenu(row("Is the barn free on 14 March?"));
     const divider = document.querySelector("time")!;
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
     divider.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(false);
   });
 
-  it("leaves a right-click to the browser until the menu's code has arrived", () => {
-    render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
-    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
-    row("Is the barn free on 14 March?").dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(false);
-  });
-
-  it("opens the info for a menu event no pointer started, as a screen reader sends", async () => {
+  it("opens the info for a menu event no pointer started, as a screen reader sends, from the first frame", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const first = row("Is the barn free on 14 March?");
-    await primeMenu(first);
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
     first.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
     await menuOpens();
   });
 
+  it("hands focus to the message on Escape, though focus was elsewhere when the info opened", async () => {
+    render(() => (
+      <>
+        <MessageThread messages={THREAD} emptyHint="Hint" />
+        <button type="button">Elsewhere</button>
+      </>
+    ));
+    screen.getByRole("button", { name: "Elsewhere" }).focus();
+    const first = row("Is the barn free on 14 March?");
+    first.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    const panel = await menuOpens();
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(menu()).toBeNull());
+    expect(document.activeElement).toBe(first);
+  });
+
+  it("opens the info 2px right of the point and 2px below it", async () => {
+    render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
+    const first = row("Is the barn free on 14 March?");
+    first.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 100, clientY: 60 }),
+    );
+    const panel = await menuOpens();
+    await Promise.all(panel.getAnimations().map((a) => a.finished.catch(() => {})));
+    const box = panel.getBoundingClientRect();
+    expect(box.left - 100).toBeCloseTo(2, 0);
+    expect(box.top - 60).toBeCloseTo(2, 0);
+  });
+
   it("keeps a second menu key inside the open menu from opening the browser's", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const mine = row("It is. I'll send a quote today.");
-    await primeMenu(mine);
     await userEvent.click(mine, { button: "right" });
     const panel = await menuOpens();
     const key = new KeyboardEvent("keydown", {
@@ -300,7 +592,6 @@ describe("MessageThread under a pointer and a finger", () => {
   it("never opens the info for a finger", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const first = row("Is the barn free on 14 March?");
-    await primeMenu(first);
     first.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
     first.dispatchEvent(event);
@@ -320,7 +611,6 @@ describe("MessageThread under a pointer and a finger", () => {
       </Loading>
     ));
     const mine = row("It is. I'll send a quote today.");
-    await primeMenu(mine);
     await userEvent.click(mine, { button: "right" });
     await menuOpens();
     expect(fallbacks).toBe(0);
@@ -334,7 +624,6 @@ describe("MessageThread's Copy text", () => {
       try {
         render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
         const theirs = row("We'd be about 120 guests.");
-        await primeMenu(theirs);
         await userEvent.click(theirs, { button: "right" });
         const panel = await menuOpens();
         await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
@@ -356,10 +645,10 @@ describe("MessageThread's info, as painted", () => {
   it("insets its label as far as its row, the label in the receding ink", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const theirs = row("We'd be about 120 guests.");
-    await primeMenu(theirs);
     await userEvent.click(theirs, { button: "right" });
     const panel = await menuOpens();
-    const label = panel.querySelector<HTMLElement>("[role='group'] > div")!;
+    const group = panel.querySelector<HTMLElement>("[role='group']")!;
+    const label = document.getElementById(group.getAttribute("aria-labelledby") ?? "")!;
     expect(label.textContent).toContain("They sent");
     const copy = screen.getByRole("menuitem", { name: "Copy text" });
     const inset = getComputedStyle(label).paddingLeft;
@@ -463,10 +752,43 @@ describe("MessageThread from the keyboard", () => {
     await waitFor(() => expect(document.activeElement).toBe(first));
   });
 
+  it("takes focus into the info it opens, so the arrows reach Copy text", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
+    await userEvent.tab();
+    const last = row("It is. I'll send a quote today.");
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    const panel = await menuOpens();
+    await waitFor(() => expect(document.activeElement).toBe(panel));
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Copy text" }));
+    await userEvent.keyboard("{Enter}");
+    expect(writeText).toHaveBeenCalledWith("It is. I'll send a quote today.");
+    await waitFor(() => expect(menu()).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(last));
+  });
+
+  it("closes the info on Tab, and moves on from the message as Tab would", async () => {
+    render(() => (
+      <>
+        <MessageThread messages={THREAD} emptyHint="Hint" />
+        <button type="button">After</button>
+      </>
+    ));
+    await userEvent.tab();
+    expect(document.activeElement).toBe(row("It is. I'll send a quote today."));
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    const panel = await menuOpens();
+    await waitFor(() => expect(document.activeElement).toBe(panel));
+    await userEvent.tab();
+    await waitFor(() => expect(menu()).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "After" }));
+  });
+
   it("opens the info on the menu key, and cancels the key so the browser opens none", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const last = row("It is. I'll send a quote today.");
-    await primeMenu(last);
     last.focus();
     const key = new KeyboardEvent("keydown", {
       key: "ContextMenu",
@@ -482,7 +804,6 @@ describe("MessageThread from the keyboard", () => {
   it("swallows the browser's own menu event that follows a menu key", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const last = row("It is. I'll send a quote today.");
-    await primeMenu(last);
     last.focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
     await menuOpens();
@@ -579,6 +900,71 @@ describe("MessageThread as painted", () => {
     expect(getComputedStyle(theirs!).borderTopWidth).toBe("1px");
     expect(getComputedStyle(theirs!).borderTopColor).not.toBe("rgba(0, 0, 0, 0)");
     expect(mine!.getBoundingClientRect().height).toBe(theirs!.getBoundingClientRect().height);
+  });
+
+  it("rings each line standing in for the messages as it rings a message, at the corner of what it draws, and centres the empty one", async () => {
+    const [shown, setShown] = createSignal<{
+      messages: readonly MessageThreadItem[];
+      loading?: boolean;
+      error?: string;
+    }>({ messages: THREAD.slice(2) });
+    render(() => (
+      <OnGround ramp="dark" class="">
+        <MessageThread
+          messages={shown().messages}
+          loading={shown().loading}
+          error={shown().error}
+          emptyHint="Hint"
+        />
+      </OnGround>
+    ));
+    const ringOf = (el: HTMLElement) => {
+      const style = getComputedStyle(el);
+      return [style.outlineStyle, style.outlineWidth, style.outlineOffset, style.outlineColor];
+    };
+    await userEvent.keyboard("{Tab}");
+    const message = row("It is. I'll send a quote today.");
+    expect(document.activeElement).toBe(message);
+    const ring = ringOf(message);
+    expect(ring.slice(0, 3)).toEqual(["solid", "2px", "2px"]);
+    const messageCorner = getComputedStyle(message).borderRadius;
+    const noticeCorner = () => getComputedStyle(screen.getByRole("alert")).borderRadius;
+    for (const [state, line, corner] of [
+      [
+        { messages: [] },
+        () => screen.getByText("No messages yet").parentElement!,
+        () => messageCorner,
+      ],
+      [
+        { messages: [], loading: true },
+        () => screen.getByRole("status").parentElement!,
+        () => messageCorner,
+      ],
+      [
+        { messages: [], error: "The messages did not load." },
+        () => screen.getByRole("alert").parentElement!,
+        noticeCorner,
+      ],
+    ] as const) {
+      setShown(state);
+      flush();
+      line().focus();
+      expect(document.activeElement).toBe(line());
+      expect(ringOf(line())).toEqual(ring);
+      expect(getComputedStyle(line()).borderRadius).toBe(corner());
+    }
+    expect(noticeCorner()).not.toBe(messageCorner);
+    setShown({ messages: [] });
+    flush();
+    expect(getComputedStyle(screen.getByText("No messages yet")).textAlign).toBe("center");
+  });
+
+  it("puts the reply box one gap under the line saying a thread has no messages", () => {
+    render(() => <MessageThread messages={[]} emptyHint="Hint" reply={{ onSend: vi.fn() }} />);
+    const none = screen.getByText("No messages yet").parentElement!;
+    const reply = screen.getByRole("textbox", { name: "Reply" });
+    const gap = reply.getBoundingClientRect().top - none.getBoundingClientRect().bottom;
+    expect(gap).toBe(16);
   });
 
   it("draws the reply box at the look COMPOSER_SIZE names", () => {

@@ -2,7 +2,7 @@ import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { EventCard } from "../../src/components/EventCard";
 import type { EventSummary } from "../../src/components/types";
 

@@ -36,6 +36,7 @@ import {
   hasCachedHouseholds,
 } from "../../src/lib/households-store";
 import { __resetInviteCache, inviteAccessor } from "../../src/lib/invite-store";
+import { CODE_CHANGED_MESSAGE } from "../../src/lib/mark-shared";
 import {
   authFetchMock,
   redirectSpy,
@@ -117,6 +118,66 @@ describe("GuestTable", () => {
       configurable: true,
     });
   }
+
+  it("says of each address that is held back why, and of a guest without one that an unsubscribe took it", async () => {
+    const guest = (firstName: string, more: object) => ({
+      ...GUESTS[0]!,
+      guestId: `gst_${firstName}`,
+      firstName,
+      email: `${firstName.toLowerCase()}@example.test`,
+      emailSource: "organiser_attested",
+      emailOptedOut: false,
+      emailUnsubscribed: false,
+      ...more,
+    });
+    authFetchMock
+      .mockResolvedValueOnce(
+        json([
+          guest("Plain", {}),
+          guest("Opted", { emailOptedOut: true }),
+          guest("Asked", { emailUnsubscribed: true }),
+          guest("Both", { emailOptedOut: true, emailUnsubscribed: true }),
+          guest("Gone", { email: null, emailSource: null, emailUnsubscribed: true }),
+          guest("None", { email: null, emailSource: null }),
+          guest("Own", { emailSource: "guest" }),
+        ]),
+      )
+      .mockResolvedValueOnce(json(EVENTS))
+      .mockResolvedValueOnce(json({ inviteMessage: null }));
+    const { container } = render(() => (
+      <GuestTable
+        weddingId="wed_1"
+        canEdit
+        canManage
+        weddingName="Ada and Bo"
+        weddingSlug="ada-and-bo"
+      />
+    ));
+    await screen.findByText(/plain@example\.test/);
+    const lines = [...container.querySelectorAll("span.block")]
+      .map((line) => line.textContent?.replaceAll(/\s+/g, " ").trim())
+      .filter((text) => /@example\.test|unsubscribed/.test(text ?? ""));
+    expect(lines).toEqual([
+      "plain@example.test · added by a host",
+      "opted out: no wedding email goes here · opted@example.test · added by a host",
+      "unsubscribed: the guest must confirm first · asked@example.test · added by a host",
+      "opted out: no wedding email goes here · both@example.test · added by a host",
+      "unsubscribed from wedding emails",
+      "own@example.test · added by the guest",
+    ]);
+    expect(
+      [...container.querySelectorAll("span.block[title]")].map((line) =>
+        line.getAttribute("title"),
+      ),
+    ).toEqual([
+      "plain@example.test · added by a host",
+      "opted out: no wedding email goes here · opted@example.test · added by a host",
+      "unsubscribed: the guest must confirm first · asked@example.test · added by a host",
+      "opted out: no wedding email goes here · both@example.test · added by a host",
+      "unsubscribed from wedding emails",
+      "own@example.test · added by the guest",
+    ]);
+  });
 
   it("holds the panel until the guest list arrives", async () => {
     let answer: () => void = () => {};
@@ -283,6 +344,36 @@ describe("GuestTable", () => {
     expect(screen.getAllByText("Sent")).toHaveLength(2);
   });
 
+  it("says so and shows the new code, not sent, when the copied one has been replaced", async () => {
+    withClipboard();
+    primeLoad();
+    authFetchMock.mockResolvedValueOnce(json({ error: "code_changed" }, 409));
+    authFetchMock.mockResolvedValueOnce(
+      json(
+        GUESTS.map((row) =>
+          row.familyId === "fam_a" ? Object.assign({}, row, { publicId: "SHARMA-NEW-1111" }) : row,
+        ),
+      ),
+    );
+    render(() => (
+      <GuestTable
+        weddingId="wed_a"
+        canManage
+        canEdit
+        weddingName="Nadia & Sam"
+        weddingSlug="nadia-sam-abc123"
+      />
+    ));
+    await waitFor(() => expect(screen.getByText("Sharma")).toBeTruthy());
+    const copy = screen.getAllByRole("button", { name: /Copy message/i })[0]!;
+    await waitFor(() => expect((copy as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(copy);
+
+    await waitFor(() => expect(screen.getAllByText("SHARMA-NEW-1111").length).toBeGreaterThan(0));
+    expect(toastError).toHaveBeenCalledWith(CODE_CHANGED_MESSAGE);
+    expect(screen.getAllByText("Sent")).toHaveLength(1);
+  });
+
   it("marks nothing sent for a viewer, who may copy but not record it", async () => {
     withClipboard();
     primeLoad();
@@ -351,6 +442,20 @@ describe("GuestTable", () => {
     ));
     await waitFor(() => expect(screen.getByText("No guests yet")).toBeTruthy());
     expect(screen.queryByRole("button", { name: /^Download/i })).toBeNull();
+  });
+
+  it("shows no unsubscribed line on the sample rows held while the list loads", async () => {
+    authFetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+    const { container } = render(() => (
+      <GuestTable
+        weddingId="wed_a"
+        canManage
+        weddingName="Nadia & Sam"
+        weddingSlug="nadia-sam-abc123"
+      />
+    ));
+    await waitFor(() => expect(container.textContent).toContain("Chiamaka"));
+    expect(container.textContent).not.toMatch(/unsubscribed/);
   });
 
   it("uses the host's custom message as the first line when one is set", async () => {

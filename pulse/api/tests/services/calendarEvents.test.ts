@@ -154,7 +154,7 @@ it.effect("returns a single entry when the viewer hosts AND RSVP'd their own eve
 
 it.effect("keeps myStatus/isHost paired to the right event when transitions interleave", () =>
   Effect.gen(function* () {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     vi.setSystemTime(new Date(2030, 5, 15, 12, 0, 0));
     const at = Date.now();
     const minutesAgo = (n: number) => new Date(at - n * 60_000).toISOString();

@@ -7,7 +7,7 @@ const REPO = join(import.meta.dirname, "..", "..", "..", "..");
 const SOURCES = ["cire/host/src", "cire/vendor/src", "cire/ui/src"];
 
 const UNREADABLE_INK =
-  /(?<![\w-])(?:[\w-]+:)*text-(?:gold(?:-dim|-hi)?|ui-accent(?:-soft|-strong)?|text-faint|ui-ink-tertiary)(?:\/\d+)?(?![\w-])/;
+  /(?<![\w-])(?:[\w-]+:)*text-(?:gold(?:-dim|-hi|-mark)?|brand(?:-hi)?|ui-accent(?:-soft|-strong|-mark)?|text-faint|ui-ink-tertiary)(?:\/\d+)?(?![\w-])/;
 
 const ORNAMENT: readonly { file: string; line: string; why: string }[] = [
   {
@@ -32,7 +32,7 @@ const ORNAMENT: readonly { file: string; line: string; why: string }[] = [
   },
   {
     file: "cire/host/src/components/ModuleSidebar.tsx",
-    line: 'isActive() ? "text-gold opacity-80" : "opacity-80"',
+    line: 'isActive() ? "text-gold-mark opacity-80" : "opacity-80"',
     why: "the rail's icon beside its label",
   },
   {
@@ -42,7 +42,7 @@ const ORNAMENT: readonly { file: string; line: string; why: string }[] = [
   },
   {
     file: "cire/host/src/components/ModuleSidebar.tsx",
-    line: 'isActive() ? "text-gold" : locked() ? "" : "text-gold-dim"',
+    line: 'isActive() ? "text-gold-mark" : locked() ? "" : "text-gold-dim"',
     why: "the phone menu's icons, each over its module's name",
   },
   {
@@ -57,13 +57,13 @@ const ORNAMENT: readonly { file: string; line: string; why: string }[] = [
   },
   {
     file: "cire/host/src/components/WeddingSwitcher.tsx",
-    line: 'class="text-text-faint group-hover:text-gold text-ui-xs transition-ui-colors shrink-0',
+    line: 'class="text-text-faint group-hover:text-gold-mark text-ui-xs transition-ui-colors shrink-0',
     why: "the switcher's hidden ▾ beside the wedding's name",
   },
   {
     file: "cire/ui/src/dietary-presets.tsx",
-    line: '<span aria-hidden="true" class="text-ui-accent text-ui-xs leading-none">',
-    why: "a diet chip's hidden ✓ or + beside its label; the chip's edge and wash mark it",
+    line: '<span aria-hidden="true" class="text-ui-accent-mark text-ui-xs leading-none">',
+    why: "a diet chip's hidden ✓ or + beside its label; the chip's edge and ring mark it",
   },
 ];
 

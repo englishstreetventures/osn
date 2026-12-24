@@ -34,9 +34,12 @@ export interface OrganiserGuestRow {
   email?: string | null;
   /** Who gave the address: the guest on the invite, or an organiser. */
   emailSource?: "guest" | "organiser_attested" | null;
-  /** The wedding's suppression list holds this address: guest comms will not
-   *  mail it. */
+  /** The guest removed or replaced this address: guest comms will not mail
+   *  it. */
   emailOptedOut?: boolean;
+  /** This address was unsubscribed, and gets only an email asking it to confirm
+   *  until it does; with no address, an unsubscribe took it off the guest. */
+  emailUnsubscribed?: boolean;
 }
 
 interface CacheEntry {

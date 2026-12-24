@@ -1,6 +1,7 @@
 import type { AnyPlan, AnyProduct, Billing, FeatureIdOf, PlanIdOf } from "@shared/billing";
 import { createD1Db } from "@shared/db-utils";
 import { installWorkersTracing } from "@shared/observability/tracing";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { createWorkerBilling, type BillingPurchases } from "./billing";
@@ -251,7 +252,8 @@ export function createBillingWorker<
       const parts = partsFor(env);
       if (parts === null) return;
       const tick = parts.tick === null ? undefined : sendTick(parts.tick, controller.scheduledTime);
-      await runBilling(runCron(parts.billing, new Date(controller.scheduledTime), { tick }));
+      const now = Temporal.Instant.fromEpochMilliseconds(controller.scheduledTime);
+      await runBilling(runCron(parts.billing, now, { tick }));
     },
 
     async queue(batch: MessageBatch<unknown>, env: Env, ctx: Invocation): Promise<void> {

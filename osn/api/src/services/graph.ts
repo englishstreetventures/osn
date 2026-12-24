@@ -5,6 +5,7 @@ import { and, eq, inArray, notExists, or, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { bound } from "../lib/bound";
+import { now, toDbDate } from "../lib/clock";
 import { withGraphBlockOp, withGraphConnectionOp } from "../metrics";
 import { dropInvitesBetweenBlocked } from "./organisation-invite-rules";
 
@@ -27,10 +28,6 @@ interface ListOptions {
 
 function genId(prefix: string): string {
   return prefix + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-}
-
-function now(): Date {
-  return new Date();
 }
 
 function clampLimit(limit: number | undefined): number {
@@ -150,7 +147,7 @@ export function createGraphService() {
       }
 
       const { db } = yield* Db;
-      const ts = now();
+      const ts = toDbDate(now());
       const inserted = yield* Effect.tryPromise({
         try: () =>
           db.insert(connections).select(
@@ -222,7 +219,7 @@ export function createGraphService() {
         try: () =>
           db
             .update(connections)
-            .set({ status: "accepted", updatedAt: now() })
+            .set({ status: "accepted", updatedAt: toDbDate(now()) })
             .where(asRead(rows[0])),
         catch: (cause) => new DatabaseError({ cause }),
       });
@@ -347,7 +344,10 @@ export function createGraphService() {
         catch: (cause) => new DatabaseError({ cause }),
       });
 
-      return peers.map((u) => ({ profile: u, connectedAt: updatedAtMap.get(u.id) ?? new Date() }));
+      return peers.map((u) => ({
+        profile: u,
+        connectedAt: updatedAtMap.get(u.id) ?? toDbDate(now()),
+      }));
     });
 
   const listPendingRequests = (
@@ -390,7 +390,7 @@ export function createGraphService() {
 
       return requesters.map((u) => ({
         profile: u,
-        requestedAt: requestedAtMap.get(u.id) ?? new Date(),
+        requestedAt: requestedAtMap.get(u.id) ?? toDbDate(now()),
       }));
     });
 
@@ -434,7 +434,7 @@ export function createGraphService() {
 
       return addressees.map((u) => ({
         profile: u,
-        requestedAt: requestedAtMap.get(u.id) ?? new Date(),
+        requestedAt: requestedAtMap.get(u.id) ?? toDbDate(now()),
       }));
     });
 
@@ -454,7 +454,7 @@ export function createGraphService() {
           commitBatch(db, [
             db
               .insert(blocks)
-              .values({ id: genId("blk_"), blockerId, blockedId, createdAt: now() })
+              .values({ id: genId("blk_"), blockerId, blockedId, createdAt: toDbDate(now()) })
               .onConflictDoNothing(),
             db.delete(connections).where(connectionBetween(blockerId, blockedId)),
             // DEFER: blocks reaching an organisation or a person's other profiles land with englishstreetventures/osn#2781.

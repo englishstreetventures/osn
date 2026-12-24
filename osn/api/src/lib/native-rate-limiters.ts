@@ -3,11 +3,12 @@ import {
   type RateLimiterBackend,
   type WorkersRateLimitBinding,
 } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 
 import type { AccountErasureRateLimiters } from "../routes/account-erasure";
 import type { ArcJwksRateLimiters } from "../routes/arc-jwks";
 import type { AuthRateLimiters } from "../routes/auth";
-import { AUTH_RATE_LIMITS, MINUTE_MS, OSN_RATE_LIMITS } from "../routes/auth/limiters";
+import { AUTH_RATE_LIMITS, MINUTE, OSN_RATE_LIMITS } from "../routes/auth/limiters";
 import type { OrganisationRateLimiters } from "../routes/organisation";
 import type { ProfileRateLimiters } from "../routes/profile";
 import type { RecommendationRateLimiters } from "../routes/recommendations";
@@ -17,8 +18,8 @@ import type { RecommendationRateLimiters } from "../routes/recommendations";
  * declared as a `[[ratelimits]]` block in `osn/api/wrangler.toml` with
  * `simple = { limit = <limit>, period = 60 }`, mirrored into every named env.
  *
- * - `RL_AUTH_IP_*`: per-IP, for the auth routes and profile create, delete
- *   and set-default. Optional: absent ⇒ those limiters stay on the fallback.
+ * - `RL_AUTH_IP_*`: per-IP, for the auth routes and profile create and
+ *   delete. Optional: absent ⇒ those limiters stay on the fallback.
  * - `RL_USER_*`: per-user, for graph and organisation writes and the two
  *   recommendation endpoints. A deployed Worker without them answers 503
  *   ({@link USER_TIERS}); only local tiers fall back.
@@ -66,7 +67,7 @@ export const NATIVE_BINDING_FOR_AUTH_LIMITER: Readonly<
 > = Object.fromEntries(
   (Object.keys(AUTH_RATE_LIMITS) as AuthLimiterKey[]).flatMap((key) => {
     const budget = AUTH_RATE_LIMITS[key];
-    if (budget.windowMs !== MINUTE_MS) return [];
+    if (Temporal.Duration.compare(budget.window, MINUTE) !== 0) return [];
     const tier = authIpTierFor(budget.maxRequests);
     return tier ? [[key, { tier, ns: budget.ns }]] : [];
   }),
@@ -78,7 +79,7 @@ export const NATIVE_BINDING_FOR_AUTH_LIMITER: Readonly<
  */
 export const HOUR_WINDOW_IP_AUTH_LIMITERS: ReadonlySet<AuthLimiterKey> = new Set(
   (Object.keys(AUTH_RATE_LIMITS) as AuthLimiterKey[]).filter(
-    (key) => AUTH_RATE_LIMITS[key].windowMs !== MINUTE_MS,
+    (key) => Temporal.Duration.compare(AUTH_RATE_LIMITS[key].window, MINUTE) !== 0,
   ),
 );
 
@@ -174,7 +175,6 @@ type OsnMinuteBudget =
   | "recommendationSearch"
   | "profileCreate"
   | "profileDelete"
-  | "profileSetDefault"
   | "profileUpdate"
   | "healthCoordination"
   | "accountExportIp"
@@ -185,7 +185,7 @@ type OsnMinuteBudget =
  * Which tier each one-minute non-auth limiter runs on. Per-user keys (graph,
  * organisation, recommendations) and the per-account organisation invite
  * budget take an `RL_USER_*` tier; profile create,
- * delete, set-default and display-name change, `GET /health/coordination`,
+ * delete and display-name change, `GET /health/coordination`,
  * the account export's IP guard, `GET /account/deletion-status` and the
  * minute budget of `GET /.well-known/arc-jwks.json` are keyed per IP, so they
  * share the `RL_AUTH_IP_*` tiers under their own key prefix. The limit in each
@@ -199,7 +199,6 @@ export const NATIVE_BINDING_FOR_OSN_LIMITER = {
   recommendationSearch: "RL_USER_60_60",
   profileCreate: "RL_AUTH_IP_5_60",
   profileDelete: "RL_AUTH_IP_5_60",
-  profileSetDefault: "RL_AUTH_IP_10_60",
   profileUpdate: "RL_AUTH_IP_10_60",
   healthCoordination: "RL_AUTH_IP_10_60",
   accountExportIp: "RL_AUTH_IP_30_60",
@@ -242,7 +241,6 @@ export function selectOsnLimiters(
     profileRateLimiters: {
       profileCreate: pick("profileCreate", fallback.profileRateLimiters.profileCreate),
       profileDelete: pick("profileDelete", fallback.profileRateLimiters.profileDelete),
-      profileSetDefault: pick("profileSetDefault", fallback.profileRateLimiters.profileSetDefault),
       profileUpdate: pick("profileUpdate", fallback.profileRateLimiters.profileUpdate),
     },
     recommendationRateLimiters: {

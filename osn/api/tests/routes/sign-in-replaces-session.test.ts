@@ -8,6 +8,8 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect, Layer, Logger } from "effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { now, toEpochSeconds } from "../../src/lib/clock";
+
 vi.mock("@simplewebauthn/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@simplewebauthn/server")>();
   let seq = 0;
@@ -45,6 +47,7 @@ const { registerWithPasskey, signUpCaller } = await import("../helpers/passkey-r
 const { mintStepUpToken } = await import("../helpers/step-up-session");
 const { cancelErasure, requestErasure } = await import("../../src/services/account-erasure");
 const { makeHeldHandleDigest } = await import("../../src/lib/handle-hold");
+const { ROTATION_GRACE } = await import("../../src/services/auth/constants");
 const {
   beginThroughRoutes,
   confirmThroughRoutes,
@@ -233,7 +236,7 @@ async function withTotp(h: Harness, handle: string) {
   const stepUp = await h.svc(mintStepUpToken(h.auth, profile.accountId, "passkey", "totp_enroll"));
   const begun = await h.request("/totp/enroll/begin", { step_up_token: stepUp }, { authorization });
   const secret = base32Decode(((await begun.json()) as { totpSecret: string }).totpSecret);
-  const step = Math.floor(Date.now() / 1000 / TOTP_STEP_SECONDS);
+  const step = Math.floor(now().epochMilliseconds / 1000 / TOTP_STEP_SECONDS);
   const confirmed = await h.request(
     "/totp/enroll/complete",
     { code: await deriveTotpCode(secret, step) },
@@ -604,7 +607,7 @@ describe("a sign-in on a browser holding a session of an account scheduled for d
     expect(renewed.status).toBe(200);
     h.sqlite
       .query("UPDATE rotated_sessions SET rotated_at = ? WHERE account_id = ?")
-      .run(Date.now() - 60_000, leaving.profile.accountId);
+      .run(now().epochMilliseconds - 60_000, leaving.profile.accountId);
 
     const res = await passkeySignIn(h, await withPasskey(h, "newcomer"), leaving.token);
 
@@ -631,7 +634,7 @@ describe("a sign-in on a browser holding a session of an account scheduled for d
     const newcomer = await withPasskey(h, "newcomer");
     h.sqlite
       .query("UPDATE sessions SET replaced_at = ? WHERE family_id = ?")
-      .run(Math.floor(Date.now() / 1000), leaving.familyId!);
+      .run(toEpochSeconds(now()), leaving.familyId!);
 
     expect((await h.grant(leaving.token)).status).toBe(400);
     const authorize = await h.svc(Effect.result(h.auth.verifyRefreshToken(leaving.token)));
@@ -839,7 +842,7 @@ describe("a sign-in over the cancel handle of a deletion scheduled before restor
   it("keeps the time the handle was first marked replaced when another sign-in marks it again", async () => {
     const h = makeHarness();
     const leaving = await scheduledBeforeRestoreRecords(h);
-    const firstMarked = Math.floor(Date.now() / 1000) - 86_400;
+    const firstMarked = toEpochSeconds(now()) - 86_400;
     h.sqlite
       .query("UPDATE sessions SET replaced_at = ? WHERE family_id = ?")
       .run(firstMarked, leaving.familyId!);
@@ -886,6 +889,31 @@ describe("a sign-in over the cancel handle of a deletion scheduled before restor
     expect((await renewal).status).toBe(400);
     expect((await grantFor(h, leaving.token, leaving.profile.id)).status).toBe(200);
   });
+
+  for (const [elapsed, ended] of [
+    [ROTATION_GRACE.total("milliseconds"), true],
+    [ROTATION_GRACE.total("milliseconds") - 1, false],
+  ] as const) {
+    it(`${ended ? "ends" : "marks"} the handle's renewed session when its cookie was rotated ${elapsed} ms before the sign-in`, async () => {
+      vi.setSystemTime(1_767_225_600_789);
+      try {
+        const h = makeHarness();
+        const leaving = await scheduledBeforeRestoreRecords(h);
+        const newcomer = await withPasskey(h, "newcomer");
+        expect((await grantFor(h, leaving.token, leaving.profile.id)).status).toBe(200);
+        h.sqlite
+          .query("UPDATE rotated_sessions SET rotated_at = ? WHERE account_id = ?")
+          .run(now().epochMilliseconds - elapsed, leaving.profile.accountId);
+
+        expect((await passkeySignIn(h, newcomer, leaving.token)).status).toBe(200);
+
+        expect(h.familyRows(leaving.familyId!)).toBe(ended ? 0 : 1);
+        expect(markedRows(h, leaving.familyId!)).toBe(ended ? 0 : 1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  }
 
   it("marks the handle's renewed session when the sign-in carries the cookie it just rotated", async () => {
     const h = makeHarness();

@@ -1,0 +1,239 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/cire-rail-sections",
+    "base_sha": "06570dcdcdf7d429da5385c46abea1902625d07f",
+    "head_sha": "09acbf634e450f1aee3d7584097301c1a76e07b6",
+    "generated_at": "2026-12-21T15:18:58.637Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2940,
+    "type": null,
+    "labels": [
+      "product:cire",
+      "complexity:3"
+    ]
+  },
+  "complexity": {
+    "declared": 8,
+    "method": "manual",
+    "issues": 0
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-21T04:21:36.960Z",
+    "last_ts": "2026-12-21T15:18:56.899Z",
+    "span_seconds": 39440,
+    "active_seconds": 7965,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 82.20818753499998,
+    "tokens": {
+      "input": 1493,
+      "output": 521174,
+      "thinking": 196110,
+      "cache_write_5m": 2358215,
+      "cache_write_1h": 593242,
+      "cache_read": 140055251
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 1475,
+          "output": 514648,
+          "thinking": 193834,
+          "cache_write_5m": 2219494,
+          "cache_write_1h": 593242,
+          "cache_read": 139712654
+        },
+        "usd_equivalent": 82.02732759999999,
+        "messages": 728
+      },
+      "claude-haiku-5-5": {
+        "tokens": {
+          "input": 6,
+          "output": 4696,
+          "thinking": 2180,
+          "cache_write_5m": 96027,
+          "cache_write_1h": 0,
+          "cache_read": 142476
+        },
+        "usd_equivalent": 0.015776735,
+        "messages": 3
+      },
+      "claude-sonnet-5-5": {
+        "tokens": {
+          "input": 12,
+          "output": 1830,
+          "thinking": 96,
+          "cache_write_5m": 42694,
+          "cache_write_1h": 0,
+          "cache_read": 200121
+        },
+        "usd_equivalent": 0.1650832,
+        "messages": 6
+      },
+      "<synthetic>": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 1
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 257,
+          "output": 82614,
+          "thinking": 17835,
+          "cache_write_5m": 0,
+          "cache_write_1h": 593242,
+          "cache_read": 27493857
+        },
+        "usd_equivalent": 17.396786799999994,
+        "messages": 132
+      },
+      "subagent": {
+        "tokens": {
+          "input": 1236,
+          "output": 438560,
+          "thinking": 178275,
+          "cache_write_5m": 2358215,
+          "cache_write_1h": 0,
+          "cache_read": 112561394
+        },
+        "usd_equivalent": 64.81140073499994,
+        "messages": 606
+      }
+    },
+    "effort": {
+      "medium": 141,
+      "high": 544,
+      "xhigh": 52
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 5,
+      "test": 8,
+      "docs": 4,
+      "config": 0,
+      "source": 9
+    },
+    "loc": {
+      "generated": {
+        "added": 25,
+        "deleted": 0
+      },
+      "test": {
+        "added": 565,
+        "deleted": 14
+      },
+      "docs": {
+        "added": 171,
+        "deleted": 36
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 492,
+        "deleted": 216
+      }
+    },
+    "packages": [
+      "cire/api",
+      "cire/host",
+      "cire/ui",
+      "shared/design-tokens",
+      "tools/e2e"
+    ],
+    "touches_migration": false,
+    "commits": 21
+  },
+  "interaction": {
+    "user_turns": 8,
+    "corrective_turns": 2,
+    "tokens_before_first_edit": 2116212,
+    "sessions_with_observed_edit": 1,
+    "tool_calls": {
+      "Bash": 655,
+      "Read": 47,
+      "Skill": 19,
+      "SubagentHandback": 11,
+      "Agent": 8,
+      "ToolSearch": 4,
+      "WebFetch": 4,
+      "mcp__claude-in-chrome__computer": 3,
+      "mcp__claude-in-chrome__navigate": 2,
+      "mcp__claude-in-chrome__tabs_close_mcp": 2,
+      "AskUserQuestion": 2,
+      "Write": 2,
+      "Edit": 2,
+      "SendMessage": 2,
+      "mcp__claude-in-chrome__browser_batch": 1,
+      "mcp__claude-in-chrome__tabs_context_mcp": 1,
+      "mcp__claude-in-chrome__javascript_tool": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 2
+    },
+    "skills": {
+      "claude-in-chrome": 1,
+      "write-issue": 1,
+      "rate-complexity": 1,
+      "orchestrate": 1,
+      "new-feat": 1,
+      "emil-design-eng": 1,
+      "apple-design": 1,
+      "write-wiki": 2,
+      "find-animation-opportunities": 1,
+      "prep-pr": 1,
+      "review-performance": 1,
+      "review-security": 1,
+      "review-design": 2,
+      "design-system": 1,
+      "obsidian:obsidian-markdown": 1,
+      "write-pr": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "claude-code-guide": 1,
+      "designer": 1,
+      "reviewer": 5,
+      "mechanic": 1
+    },
+    "requests": {
+      "main": 132,
+      "subagent": 605,
+      "with_tools": 724,
+      "with_one_tool": 689,
+      "context_median": 177486,
+      "context_p90": 341864
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 7,
+    "located": 3,
+    "acted_on": 3,
+    "paired": 3,
+    "acted_on_paired": 3,
+    "control_changed": 1,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}

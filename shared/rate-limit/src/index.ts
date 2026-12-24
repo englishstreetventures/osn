@@ -1,3 +1,5 @@
+import { Temporal } from "@shared/temporal";
+
 /**
  * Backend-agnostic rate limiter contract. The in-memory implementation
  * (`createRateLimiter`) satisfies this sync-only; the native binding and the
@@ -33,10 +35,9 @@ export interface RateLimiter extends RateLimiterBackend {
 export function createRateLimiter(config: RateLimiterConfig): RateLimiter {
   const store = new Map<string, Entry>();
   const maxEntries = config.maxEntries ?? 10_000;
-  let lastSweep = Date.now();
+  let lastSweep = Temporal.Now.instant().epochMilliseconds;
 
-  function sweep() {
-    const now = Date.now();
+  function sweep(now: number) {
     if (store.size <= maxEntries && now - lastSweep < config.windowMs) return;
     lastSweep = now;
     for (const [key, entry] of store) {
@@ -45,8 +46,8 @@ export function createRateLimiter(config: RateLimiterConfig): RateLimiter {
   }
 
   function check(key: string): boolean {
-    sweep();
-    const now = Date.now();
+    const now = Temporal.Now.instant().epochMilliseconds;
+    sweep(now);
     const entry = store.get(key);
     if (!entry || now - entry.windowStart > config.windowMs) {
       store.set(key, { count: 1, windowStart: now });

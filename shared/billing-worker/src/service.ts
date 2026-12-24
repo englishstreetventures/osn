@@ -13,6 +13,7 @@ import {
   type CurrencyNotOffered,
   type NoBillingCustomer,
   type PlanUnavailable,
+  type ProductOffer,
   type ProductUnavailable,
   type PurchaseCalls,
   type PurchaseNotFound,
@@ -28,13 +29,14 @@ import {
   type UnknownPlan,
   type UnknownProduct,
 } from "@shared/billing";
+import type { Temporal } from "@shared/temporal";
 import { Data, Effect } from "effect";
 
 import { metricCall, type BindingMethod, type CallRefusal, type PurchaseRefusal } from "./metrics";
 import { InvalidCustomerRef, parseCustomerRef } from "./refs";
 
 export type { BindingMethod, CallRefusal, PurchaseRefusal } from "./metrics";
-export type { PurchaseStatus, RefundAnswer } from "@shared/billing";
+export type { ProductOffer, PurchaseStatus, RefundAnswer } from "@shared/billing";
 
 /** The billing calls the binding's methods make. */
 export type ServiceBilling<
@@ -48,7 +50,12 @@ export type ServiceBilling<
 /** The purchase calls the binding's methods make, all for the catalogue's one consumer. */
 export type ServicePurchases<ProductId extends string = string> = Pick<
   PurchaseCalls<ProductId>,
-  "purchase" | "purchaseStatus" | "completePurchase" | "refundPurchase" | "acknowledgePurchase"
+  | "products"
+  | "purchase"
+  | "purchaseStatus"
+  | "completePurchase"
+  | "refundPurchase"
+  | "acknowledgePurchase"
 >;
 
 export interface ServiceDeps<
@@ -63,7 +70,7 @@ export interface ServiceDeps<
   readonly checkoutEnabled: boolean;
   /** The catalogue consumer's purchase calls; `null` while the Worker sells nothing, and every purchase call answers `purchases_off`. */
   readonly purchases: ServicePurchases<ProductId> | null;
-  /** `BILLING_PURCHASE_ENABLED` is `true`; `purchase` refuses otherwise, and the other purchase calls still answer. */
+  /** `BILLING_PURCHASE_ENABLED` is `true`; `purchase` and `products` refuse otherwise, and the other purchase calls still answer. */
   readonly purchaseEnabled: boolean;
   /** Runs a call that cannot fail, with the Worker's logger and tracer. */
   readonly run: <A>(effect: Effect.Effect<A>) => Promise<A>;
@@ -85,11 +92,18 @@ export interface CheckAnswer {
   readonly until: number | null;
 }
 
+/** `T` as the binding sends it: each moment as ISO text with milliseconds, since an Instant does not clone. */
+export type Sent<T> = T extends Temporal.Instant
+  ? string
+  : T extends object
+    ? { readonly [K in keyof T]: Sent<T[K]> }
+    : T;
+
 /** Every subscription, grant and feature answer the Worker holds for an organisation. */
 export type StatusAnswer<
   PlanId extends string = string,
   FeatureId extends string = string,
-> = Answer<BillingStatus<PlanId, FeatureId>>;
+> = Answer<Sent<BillingStatus<PlanId, FeatureId>>>;
 
 export type CheckoutAnswer = Answer<{ readonly url: string; readonly reused: boolean }>;
 
@@ -115,8 +129,17 @@ export interface PurchaseRefused {
 
 export type PurchaseAnswer<A extends object> = ({ readonly ok: true } & A) | PurchaseRefused;
 
-/** The Checkout page for one purchase; `expiresAt` is when it closes, epoch milliseconds. */
+/** Every product the catalogue's consumer buys, as `purchase` would sell it. */
+export type ProductsAnswer<ProductId extends string = string> = PurchaseAnswer<{
+  readonly products: readonly ProductOffer<ProductId>[];
+}>;
+
+/**
+ * The Checkout page for one purchase; `sessionId` is Stripe's id for it, and
+ * `expiresAt` is when it closes, epoch milliseconds.
+ */
 export type PurchaseStartedAnswer = PurchaseAnswer<{
+  readonly sessionId: string;
   readonly url: string;
   readonly reused: boolean;
   readonly expiresAt: number;
@@ -170,6 +193,7 @@ export interface BillingServiceCalls<
   portal(input: PortalRequest): Promise<PortalAnswer>;
   catalogue(): Promise<CatalogueAnswer<PlanId>>;
   forget(ref: string): Promise<ForgetAnswer>;
+  products(): Promise<ProductsAnswer<ProductId>>;
   purchase(input: PurchaseRequest<ProductId>): Promise<PurchaseStartedAnswer>;
   purchaseStatus(input: PurchaseRefRequest): Promise<PurchaseStatusAnswer<ProductId>>;
   completePurchase(input: PurchaseRefRequest): Promise<CompletePurchaseAnswer>;
@@ -380,11 +404,45 @@ export const check = <PlanId extends string, FeatureId extends string>(
           allowed: access.allowed,
           reason: access.reason,
           status: access.status,
-          until: access.until?.getTime() ?? null,
+          until: access.until?.epochMilliseconds ?? null,
         };
       }),
     ),
   );
+
+const isoText = (at: Temporal.Instant) => at.toString({ smallestUnit: "millisecond" });
+const isoTextOrNull = (at: Temporal.Instant | null) => (at === null ? null : isoText(at));
+
+const sentStatus = (held: BillingStatus): Sent<BillingStatus> => ({
+  customerRef: held.customerRef,
+  subscriptions: held.subscriptions.map((subscription) => ({
+    ...subscription,
+    currentPeriod:
+      subscription.currentPeriod === null
+        ? null
+        : {
+            start: isoText(subscription.currentPeriod.start),
+            end: isoText(subscription.currentPeriod.end),
+          },
+    trialEnd: isoTextOrNull(subscription.trialEnd),
+    pastDueSince: isoTextOrNull(subscription.pastDueSince),
+    paidPeriod:
+      subscription.paidPeriod === null
+        ? null
+        : {
+            id: subscription.paidPeriod.id,
+            start: isoText(subscription.paidPeriod.start),
+            end: isoText(subscription.paidPeriod.end),
+          },
+  })),
+  grants: held.grants.map((grant) => ({ ...grant, expiresAt: isoTextOrNull(grant.expiresAt) })),
+  features: Object.fromEntries(
+    Object.entries(held.features).map(([feature, access]) => [
+      feature,
+      { ...access, until: isoTextOrNull(access.until) },
+    ]),
+  ),
+});
 
 /** Every subscription, grant and feature answer the Worker holds for this organisation. */
 export const status = <PlanId extends string, FeatureId extends string>(
@@ -396,7 +454,8 @@ export const status = <PlanId extends string, FeatureId extends string>(
       "status",
       Effect.gen(function* () {
         const customerRef = yield* decodeRef(ref);
-        return yield* deps.billing.status(customerRef);
+        const held = yield* deps.billing.status(customerRef);
+        return sentStatus(held) as Sent<BillingStatus<PlanId, FeatureId>>;
       }),
     ),
   );
@@ -511,6 +570,25 @@ const purchasesFor = <ProductId extends string>(
 };
 
 /**
+ * Every product the consumer buys, with the amount Stripe holds for it.
+ * Cached per isolate. Refused wherever `purchase` is, so a caller never lists
+ * what it could not buy.
+ */
+export const products = <PlanId extends string, FeatureId extends string, ProductId extends string>(
+  deps: ServiceDeps<PlanId, FeatureId, ProductId>,
+): Promise<ProductsAnswer<ProductId>> =>
+  deps.run(
+    purchaseCall(
+      "products",
+      Effect.gen(function* () {
+        const purchases = yield* purchasesFor(deps, true);
+        if (!deps.purchaseEnabled) return yield* refused("purchase_disabled");
+        return { products: yield* purchases.products() };
+      }),
+    ),
+  );
+
+/**
  * Opens, or answers again, the Stripe Checkout page for one purchase, for
  * the catalogue's consumer whatever the input names. Refused before Stripe
  * or the database while the Worker sells nothing or purchase is off.
@@ -532,7 +610,12 @@ export const purchase = <PlanId extends string, FeatureId extends string, Produc
           cancelUrl: input.cancelUrl,
           replaces: input.replaces,
         });
-        return { url: started.url, reused: started.reused, expiresAt: started.expiresAt.getTime() };
+        return {
+          sessionId: started.sessionId,
+          url: started.url,
+          reused: started.reused,
+          expiresAt: started.expiresAt.epochMilliseconds,
+        };
       }),
     ),
   );
@@ -552,7 +635,7 @@ export const purchaseStatus = <
       Effect.gen(function* () {
         const purchases = yield* purchasesFor(deps, wellFormed(input, false));
         const view = yield* purchases.purchaseStatus({ reference: input.reference });
-        return { ...view, expiresAt: view.expiresAt.getTime() };
+        return { ...view, expiresAt: view.expiresAt.epochMilliseconds };
       }),
     ),
   );

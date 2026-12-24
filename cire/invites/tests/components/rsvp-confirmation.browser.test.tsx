@@ -2,7 +2,7 @@ import { cleanup, render } from "@tools/solid-testing";
 import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { EventCard } from "../../src/components/EventCard";
 import { EventSheet } from "../../src/components/EventSheet";
 import {

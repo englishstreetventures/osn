@@ -4,6 +4,7 @@ import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import RegistryImageField from "../../src/components/RegistryImageField";
+import { createLinkPreviews } from "../../src/lib/link-preview";
 
 const authFetch = vi.fn();
 const thumbFetch = vi.fn();
@@ -30,10 +31,21 @@ function res(status: number, body: unknown = {}) {
   } as unknown as Response);
 }
 
+const linkPreviews = () =>
+  createLinkPreviews((link) =>
+    authFetch("/registry/link-preview", { method: "POST", body: JSON.stringify({ url: link }) }),
+  );
+
 function setup(initial: string | null = null) {
   const [key, setKey] = createSignal<string | null>(initial);
   render(() => (
-    <RegistryImageField weddingId="wed_1" imageKey={key()} onChange={setKey} idPrefix="t" />
+    <RegistryImageField
+      weddingId="wed_1"
+      imageKey={key()}
+      onChange={setKey}
+      idPrefix="t"
+      previews={linkPreviews()}
+    />
   ));
   return { key };
 }
@@ -252,6 +264,18 @@ describe("RegistryImageField — the link path", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't download that picture/i);
   });
 
+  it("says a picture's address can't be opened when the copy is refused", async () => {
+    authFetch
+      .mockImplementationOnce(() => res(200, preview(["https://shop.example/a.jpg"])))
+      .mockImplementationOnce(() => res(400, { error: "blocked_url" }));
+    setup();
+    await findPictures();
+    fireEvent.click(await screen.findByRole("radio"));
+    fireEvent.click(screen.getByRole("button", { name: /Use this picture/ }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/can't be opened from here/);
+  });
+
   it("sends the organiser to sign in again on a 401 rather than showing a message", async () => {
     authFetch.mockImplementation(() => res(401, { error: "Unauthorized" }));
     setup();
@@ -276,7 +300,13 @@ describe("RegistryImageField — a candidate is untrusted input", () => {
       ),
     );
     const { container } = render(() => (
-      <RegistryImageField weddingId="wed_1" imageKey={null} onChange={() => {}} idPrefix="u" />
+      <RegistryImageField
+        weddingId="wed_1"
+        imageKey={null}
+        onChange={() => {}}
+        idPrefix="u"
+        previews={linkPreviews()}
+      />
     ));
     fireEvent.click(screen.getByRole("button", { name: "Use a shop link" }));
     fireEvent.input(screen.getByLabelText("Shop link"), {
@@ -314,7 +344,13 @@ describe("RegistryImageField — the candidates' pictures come from cire-api", (
       res(200, preview(["https://shop.example/a.jpg", "https://shop.example/b.jpg?w=800&h=800"])),
     );
     const { container } = render(() => (
-      <RegistryImageField weddingId="wed_1" imageKey={null} onChange={() => {}} idPrefix="v" />
+      <RegistryImageField
+        weddingId="wed_1"
+        imageKey={null}
+        onChange={() => {}}
+        idPrefix="v"
+        previews={linkPreviews()}
+      />
     ));
     await findPictures();
 
@@ -338,7 +374,13 @@ describe("RegistryImageField — the candidates' pictures come from cire-api", (
     authFetch.mockImplementation(() => res(200, preview(["https://shop.example/a.jpg"])));
     thumbFetch.mockImplementation(() => res(502, { error: "thumbnail_failed" }));
     const { container } = render(() => (
-      <RegistryImageField weddingId="wed_1" imageKey={null} onChange={() => {}} idPrefix="w" />
+      <RegistryImageField
+        weddingId="wed_1"
+        imageKey={null}
+        onChange={() => {}}
+        idPrefix="w"
+        previews={linkPreviews()}
+      />
     ));
     await findPictures();
 
@@ -374,7 +416,13 @@ describe("RegistryImageField — candidate thumbnails are released", () => {
       .mockImplementationOnce(() => res(200, preview(["https://shop.example/a.jpg"])))
       .mockImplementationOnce(() => res(200, preview(["https://shop.example/b.jpg"])));
     const { container } = render(() => (
-      <RegistryImageField weddingId="wed_1" imageKey={null} onChange={() => {}} idPrefix="x" />
+      <RegistryImageField
+        weddingId="wed_1"
+        imageKey={null}
+        onChange={() => {}}
+        idPrefix="x"
+        previews={linkPreviews()}
+      />
     ));
     await findPictures();
     await waitFor(() => expect(late).not.toBeNull());

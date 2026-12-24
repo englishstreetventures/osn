@@ -1,4 +1,5 @@
 import type { StepUpClient, TotpClient } from "@osn/client";
+import { Temporal } from "@shared/temporal";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,7 +10,7 @@ vi.mock("@shared/toast", () => ({
 import { toast } from "@shared/toast";
 import { Loading } from "solid-js";
 
-import { dayDate } from "../src/dates";
+import { dayDate } from "../src/time-labels";
 import { TotpView } from "../src/TotpView";
 import { enterCode, expectTied } from "./helpers/code";
 import { dialogDescription } from "./helpers/dialog";
@@ -580,9 +581,9 @@ describe("TotpView", () => {
   });
 
   describe("the set-up row's dates, in the passkey rows' words", () => {
-    const today = new Date();
     const threeDaysAgo = Math.floor(
-      new Date(today.getFullYear(), today.getMonth(), today.getDate() - 3, 12).getTime() / 1000,
+      Temporal.Now.zonedDateTimeISO().subtract({ days: 3 }).withPlainTime("12:00")
+        .epochMilliseconds / 1000,
     );
     const rowText = async () => {
       const name = await waitFor(() => screen.getByText("iPhone"));

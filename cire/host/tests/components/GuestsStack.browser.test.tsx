@@ -36,9 +36,9 @@ vi.mock("../../src/lib/osn", () => ({
   CIRE_WEB_URL: "https://guests.test",
   CIRE_MARKETING_URL: "https://cire.test",
 }));
-vi.mock("@cire/invite-designs", () => ({
-  DESIGNS: [{ id: "classic", name: "Classic", tier: "free" }],
-  DEFAULT_DESIGN_ID: "classic",
+vi.mock("@cire/invite-frames", () => ({
+  FRAMES: [{ id: "classic", name: "Classic", tier: "free" }],
+  DEFAULT_FRAME_ID: "classic",
 }));
 
 import { __resetEventsCache } from "../../src/lib/events-store";
@@ -273,7 +273,7 @@ describe("one popup for the page, not one per control", () => {
       await loaded("list");
       const noTrigger = () =>
         document.querySelector(
-          "[data-household-bar] [data-closed], [data-household-bar] [data-expanded], [data-household-bar] [aria-haspopup='true']",
+          "[data-household-bar] :is([data-closed], [data-open], [aria-haspopup='menu']:not([data-actions-for]))",
         ) === null;
       for (const place of ["top", "end"] as const) {
         if (place === "end") {
@@ -292,7 +292,7 @@ describe("one popup for the page, not one per control", () => {
           controls.length >= bars.length,
         );
         expectPass(
-          `roots ${width} at the ${place}: no household control is a Kobalte trigger`,
+          `roots ${width} at the ${place}: no household control is a menu or tooltip trigger of its own`,
           noTrigger(),
         );
       }
@@ -751,7 +751,7 @@ describe("moving within the stack", () => {
     await vi.waitFor(() => expect(strip.scrollLeft).toBe(box.scrollLeft));
     expectPass("strip: follows the box", strip.scrollLeft === box.scrollLeft);
     const heads = [...strip.querySelectorAll("th")];
-    const cells = [...box.querySelectorAll("tbody tr:first-child > td")];
+    const cells = [...box.querySelectorAll("tbody:first-of-type > tr:first-child > td")];
     expectPass(
       "strip: every head is over its column",
       heads.length === cells.length &&

@@ -25,7 +25,7 @@ export function uiManifest(
       "test:run": "bunx --bun vitest run --project unit",
     },
     dependencies: {
-      "@kobalte/core": "^0.13.14",
+      "@ui-sdk/solid": "0.1.0-beta.25",
       "class-variance-authority": "^0.7.1",
       clsx: "^2.1.1",
     },
@@ -130,7 +130,7 @@ export function lockfile(
       "name": "@shared/ui",
       "version": "${versions.ui}",
       "dependencies": {
-        "@kobalte/core": "^0.13.14",
+        "@ui-sdk/solid": "0.1.0-beta.25",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",${extra.uiDependencies ?? ""}
       },

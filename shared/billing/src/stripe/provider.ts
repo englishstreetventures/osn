@@ -1,5 +1,6 @@
 import { Effect, Option, Schema } from "effect";
 
+import { fromEpochSeconds, toEpochSeconds } from "../clock";
 import { BillingProviderError, WebhookSignatureError } from "../errors";
 import type {
   BillingProvider,
@@ -47,8 +48,8 @@ export interface StripeProviderConfig extends StripeRequestConfig {
   readonly webhookSecret: string | null;
 }
 
-const date = (seconds: number | null | undefined) =>
-  typeof seconds === "number" ? new Date(seconds * 1000) : null;
+const moment = (seconds: number | null | undefined) =>
+  typeof seconds === "number" ? fromEpochSeconds(seconds) : null;
 
 const str = (value: string | null | undefined) =>
   typeof value === "string" && value !== "" ? value : null;
@@ -121,7 +122,7 @@ function paymentCheckoutForm(input: PaymentCheckoutInput): StripeFormParams {
     payment_intent_data: { metadata: { billing_purchase: input.purchaseId } },
     payment_method_types: ["card"],
     automatic_tax: input.automaticTax ? { enabled: true } : undefined,
-    expires_at: Math.floor(input.expiresAt.getTime() / 1000),
+    expires_at: toEpochSeconds(input.expiresAt),
     submit_type: "pay",
   };
 }
@@ -190,9 +191,9 @@ export function createStripeProvider(config: StripeProviderConfig): BillingProvi
       productId: item.price.product,
       planIdMetadata: str(item.price.metadata?.plan_id),
       interval: str(item.price.recurring?.interval),
-      currentPeriodStart: date(item.current_period_start),
-      currentPeriodEnd: date(item.current_period_end),
-      trialEnd: date(raw.trial_end),
+      currentPeriodStart: moment(item.current_period_start),
+      currentPeriodEnd: moment(item.current_period_end),
+      trialEnd: moment(raw.trial_end),
       cancelAtPeriodEnd: raw.cancel_at_period_end === true,
       latestInvoiceId: str(raw.latest_invoice),
     };
@@ -497,7 +498,7 @@ export function createStripeProvider(config: StripeProviderConfig): BillingProvi
         payload: input.payload,
         signatureHeader: input.headers.get("stripe-signature"),
         secret: config.webhookSecret,
-        now: Math.floor(input.now.getTime() / 1000),
+        now: toEpochSeconds(input.now),
       }).pipe(
         Effect.mapError((error) => new WebhookSignatureError({ reason: error.reason })),
         Effect.flatMap(decodeEvent),

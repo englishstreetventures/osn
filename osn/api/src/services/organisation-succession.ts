@@ -2,13 +2,15 @@ import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
+import { duration } from "../lib/clock";
+
 /**
  * How long a member who received an organisation by succession may decline
  * it: 30 days from `organisations.owner_inherited_at`, the same span a deleted
  * account's handles stay held. A member who took it by accepting an ownership
  * offer has nothing to decline: the accept clears `owner_inherited_at`.
  */
-export const OWNERSHIP_DECLINE_WINDOW_SECONDS = 30 * 24 * 60 * 60;
+export const OWNERSHIP_DECLINE_WINDOW = duration({ hours: 30 * 24 });
 
 /**
  * `organisation_members` of `orgId` whose profile belongs to an account other
