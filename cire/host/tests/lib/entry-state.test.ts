@@ -5,6 +5,8 @@ import {
   dropReturn,
   heldReturn,
   holdReturn,
+  openedOverSetup,
+  setupBelow,
   stateFor,
 } from "../../src/lib/entry-state";
 import { readUpgradeReturn, type UpgradeReturn } from "../../src/lib/upgrade-return";
@@ -51,5 +53,28 @@ describe("a return held by a history entry", () => {
   it("adds nothing to an address that holds none", () => {
     history.replaceState(null, "", "/?keep=1#/w/wed_1");
     expect(addressToResume()).toBe("/?keep=1#/w/wed_1");
+  });
+});
+
+describe("what is opened over setup while its last wave runs", () => {
+  const open = (address: string) => history.pushState(stateFor("push"), "", address);
+  const kept = () => [setupBelow(), openedOverSetup()];
+
+  it("counts back to setup's first entry from each, and keeps the ones between", () => {
+    history.replaceState(stateFor("replace", 2), "", "#/w/wed_1/setup/plan");
+    expect(kept()).toEqual([0, []]);
+    open("#/w/wed_1/guests");
+    expect(kept()).toEqual([3, []]);
+    open("#/w/wed_1/events");
+    expect(kept()).toEqual([4, ["#/w/wed_1/guests"]]);
+    history.replaceState(stateFor("replace"), "", "#/w/wed_1/checklist");
+    expect(kept()).toEqual([4, ["#/w/wed_1/guests"]]);
+  });
+
+  it("says nothing of a page opened anywhere else", () => {
+    history.replaceState(null, "", "#/w/wed_1");
+    open("#/w/wed_1/guests");
+    expect(history.state).toBeNull();
+    expect(kept()).toEqual([0, []]);
   });
 });

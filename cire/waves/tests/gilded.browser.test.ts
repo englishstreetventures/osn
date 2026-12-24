@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
 import { GildedWave, holdGilded, releaseGilded } from "../src/gilded/gilded";
-import { maskAt, WAVE, waveAt } from "../src/gilded/wave";
+import { durationOf, maskAt, type Stage, WAVE, waveAt } from "../src/gilded/wave";
 
 type MediaPreference = { reducedMotion?: "reduce" | "no-preference" };
 const emulateMedia = (options: MediaPreference) =>
@@ -257,9 +257,12 @@ describe("GildedWave", () => {
 
 describe("a wave from behind its source", () => {
   const FACE = "--cire-gilded-face";
+  const PILL = { x: 210, y: 420, half: 70, round: 20 };
+  const BEHIND: Stage = { W: 800, H: 600, vTop: 0, dpr: 1, src: [210, 420], tilt: 0, pill: PILL };
+  const launched = (seconds: number) => (WAVE.anticipation + seconds) / durationOf(BEHIND);
   let inside: HTMLButtonElement;
 
-  const leaveFrom = async (at: string, p: number, folds?: "gentle" | "full") => {
+  const leaveFrom = async (at: string, p: number) => {
     inside.style.cssText = `position:absolute;${at};width:180px;height:40px;border:0;border-radius:999px;background:#8a6a2f;color:#8a6a2f`;
     wave.destroy();
     wave = new GildedWave(frame);
@@ -270,7 +273,6 @@ describe("a wave from behind its source", () => {
       revealed: false,
       source: inside,
       fromBehind: true,
-      folds,
       onFinish: (r) => finishes.push(r),
     });
     await vi.waitFor(() => expect(mask()).toContain("radial-gradient("));
@@ -304,7 +306,7 @@ describe("a wave from behind its source", () => {
   it("pulses on every side of the button, which stays whole over it, and is cut by no edge", async () => {
     const { box, edge } = await leaveFrom("left:120px;bottom:12px", 0);
     const still = await pixels();
-    await holdGilded(0.15);
+    await holdGilded(launched(-0.05));
     const now = await pixels();
     const moved = (x: number, y: number) => apart(still(x, y), now(x, y));
     for (let x = box.left + 3; x < box.right - 3; x += 6) {
@@ -322,47 +324,63 @@ describe("a wave from behind its source", () => {
     expect(moved(middle, edge.bottom - 1)).toBeLessThan(6);
   });
 
-  it.each(["gentle", "full"] as const)(
-    "draws no line on its front: one soft gradient from the button outward, %s",
-    async (folds) => {
-      const { box, edge } = await leaveFrom("left:120px;top:400px", 0.19, folds);
-      const now = await pixels();
-      const ways = [
-        [0, -1],
-        [-0.6, -0.8],
-        [0.6, -0.8],
-        [0, 1],
-      ] as const;
-      for (const [dx, dy] of ways) {
-        const pastDust = (r: number) => {
-          const [x, y] = [box.left + 90 + dx * r, box.top + 20 + dy * r];
-          if (x < edge.left + 10 || x > edge.right - 11 || y > edge.bottom - 11) return null;
-          const row = [-9, -6, -3, 0, 3, 6, 9].map((k) => now(x - dy * k, y + dx * k));
-          return [0, 1, 2].map((c) => row.map((px) => px[c]!).sort((a, b) => a - b)[3]!);
-        };
-        const from = pastDust(40)!;
-        let [ridge, spread] = [0, 0];
-        for (let r = 46; r < 340; r++) {
-          const [near, here, far] = [pastDust(r - 5), pastDust(r), pastDust(r + 5)];
-          if (!near || !here || !far) break;
-          const beside = near.map((v, c) => (v + far[c]!) / 2);
-          ridge = Math.max(ridge, apart(here, beside));
-          spread = Math.max(spread, apart(here, from));
-        }
-        expect(ridge).toBeLessThan(16);
-        expect(spread).toBeGreaterThan(20);
+  it("draws no line on its front: one soft gradient from the button outward", async () => {
+    const { box, edge } = await leaveFrom("left:120px;top:400px", launched(0.05));
+    const now = await pixels();
+    const ways = [
+      [0, -1],
+      [-0.6, -0.8],
+      [0.6, -0.8],
+      [0, 1],
+    ] as const;
+    for (const [dx, dy] of ways) {
+      const pastDust = (r: number) => {
+        const [x, y] = [box.left + 90 + dx * r, box.top + 20 + dy * r];
+        if (x < edge.left + 10 || x > edge.right - 11 || y > edge.bottom - 11) return null;
+        const row = [-9, -6, -3, 0, 3, 6, 9].map((k) => now(x - dy * k, y + dx * k));
+        return [0, 1, 2].map((c) => row.map((px) => px[c]!).sort((a, b) => a - b)[3]!);
+      };
+      const from = pastDust(40)!;
+      let [ridge, spread] = [0, 0];
+      for (let r = 46; r < 340; r++) {
+        const [near, here, far] = [pastDust(r - 5), pastDust(r), pastDust(r + 5)];
+        if (!near || !here || !far) break;
+        const beside = near.map((v, c) => (v + far[c]!) / 2);
+        ridge = Math.max(ridge, apart(here, beside));
+        spread = Math.max(spread, apart(here, from));
       }
-    },
-  );
+      expect(ridge).toBeLessThan(16);
+      expect(spread).toBeGreaterThan(20);
+    }
+  });
+
+  it("takes its gold with it: the page is clear where the fold has passed, then all over", async () => {
+    const { box, edge } = await leaveFrom("left:120px;top:400px", launched(-0.05));
+    await holdGilded(launched(1.3));
+    const passed = await pixels();
+    await holdGilded(1);
+    const settled = await pixels();
+    const gold = (now: typeof passed, x: number, y: number) => {
+      const all = [-8, -4, 0, 4, 8].map((k) => apart(now(x + k, y), [255, 255, 255, 255]));
+      return all.sort((a, b) => a - b)[2]!;
+    };
+    expect(gold(passed, box.left + 90, box.top + 20)).toBeLessThan(40);
+    expect(gold(passed, edge.left + 20, edge.top + 20)).toBeGreaterThan(80);
+    for (const x of [edge.left + 20, edge.right - 20]) {
+      for (const y of [edge.top + 20, edge.bottom - 20]) {
+        expect(gold(settled, x, y)).toBeLessThan(4);
+      }
+    }
+  });
 
   it("cuts the frame on that outline as the front leaves, in parts that meet", async () => {
-    await leaveFrom("left:120px;top:200px", 0.15);
+    await leaveFrom("left:120px;top:200px", launched(-0.05));
     expect(mask()).toMatch(
       /^radial-gradient\(circle at [\d.]+px [\d.]+px, transparent 0\.0px, #000 1\.0px\)$/,
     );
-    await holdGilded(0.176);
+    await holdGilded(launched(0.015));
     const [left, strip, right] = mask().split(/, (?=(?:linear|radial)-gradient)/);
-    const front = waveAt(wave.debug.stage!, 0.176);
+    const front = waveAt(wave.debug.stage!, launched(0.015));
     const [, from] = /circle at ([\d.]+)px.* 0 0 \/ \1px 100% no-repeat$/.exec(left!)!;
     const [, start, across] = /\) ([\d.]+)px 0 \/ ([\d.]+)px 100% no-repeat$/.exec(strip!)!;
     const [, to] = /^radial-gradient\(circle at 0px .*\) ([\d.]+)px 0 \//.exec(right!)!;
@@ -376,7 +394,7 @@ describe("a wave from behind its source", () => {
 
   it("leaves nothing on the button or the page once it has gone, and runs with no WebGL 2", async () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-    await leaveFrom("left:120px;top:200px", 0.15);
+    await leaveFrom("left:120px;top:200px", launched(-0.05));
     const layer = "::view-transition-group(cire-gilded-source)";
     expect(getComputedStyle(root, layer).zIndex).toBe("1");
     expect(root.style.getPropertyValue(FACE)).toBe("1.000");

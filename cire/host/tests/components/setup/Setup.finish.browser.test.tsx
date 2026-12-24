@@ -774,6 +774,32 @@ describe("Back around the wave", () => {
     await toTheList();
   });
 
+  it("keeps each module opened mid-wave, in order, with Overview and the list below them", async () => {
+    await fromTheList("month", "When is it?");
+    await undecided();
+    void holdGilded(0.3);
+    await press(GO);
+    await midWave();
+    for (const [name, at] of [
+      [/^Guests/, "#/w/wed_a/guests"],
+      [/^Events/, "#/w/wed_a/events"],
+    ] as const) {
+      within(chrome()).getAllByRole("button", { name })[0]!.focus();
+      await userEvent.keyboard("{Enter}");
+      await waitFor(() => expect(hash().startsWith(at)).toBe(true));
+    }
+    const back = stepped();
+    releaseGilded();
+    await waitFor(() => expect(setup()).toBeNull(), { timeout: 4_000 });
+    await back;
+    await waitFor(() => expect(hash()).toMatch(/^#\/w\/wed_a\/events/));
+    await goBack();
+    expect(hash()).toMatch(/^#\/w\/wed_a\/guests/);
+    await goBack();
+    expect(hash()).toBe("#/w/wed_a");
+    await toTheList();
+  });
+
   it("then Forward before the gold has gone, from three pages in, ends at the dashboard", async () => {
     let end!: () => void;
     code.ends = new Promise((resolve) => {
