@@ -154,9 +154,33 @@ async function browserTextSize(page: Page, px: number): Promise<void> {
   await session.send("Page.setFontSizes", { fontSizes: { standard: px } });
 }
 
+const FRAMES_AT_REST = 10;
+
+async function atRest(page: Page): Promise<void> {
+  await page.evaluate(
+    async ({ beside, frames }) => {
+      const places = () =>
+        [...document.querySelectorAll("body *")]
+          .filter((el) => !el.closest(beside))
+          .map((el) => el.getBoundingClientRect())
+          .map((box) => `${box.x} ${box.y} ${box.width} ${box.height}`)
+          .join();
+      let last = "";
+      for (let still = 0; still < frames;) {
+        await document.fonts.ready;
+        await new Promise(requestAnimationFrame);
+        const now = places();
+        still = now === last ? still + 1 : 0;
+        last = now;
+      }
+    },
+    { beside: BESIDE_THE_PAGE, frames: FRAMES_AT_REST },
+  );
+}
+
 async function pastTheScreen(page: Page): Promise<string[]> {
-  return page.evaluate(async (beside) => {
-    await document.fonts.ready;
+  await atRest(page);
+  return page.evaluate((beside) => {
     const screen = document.documentElement.clientWidth;
     const outside = (box: DOMRect) =>
       box.width > 0 && box.height > 0 && (box.left < -0.5 || box.right > screen + 0.5);
@@ -181,6 +205,7 @@ async function pastTheScreen(page: Page): Promise<string[]> {
 }
 
 async function pastTheirBox(page: Page): Promise<string[]> {
+  await atRest(page);
   return page.evaluate(() => {
     const holds = (el: Element) => {
       const style = getComputedStyle(el);
@@ -208,15 +233,17 @@ async function pastTheirBox(page: Page): Promise<string[]> {
 async function tabsLostToFocus(page: Page): Promise<string[]> {
   const lost: string[] = [];
   for (const { id, label } of JOURNEY) {
-    const seen = await page.evaluate(async (step) => {
+    await page.evaluate((step) => {
       const tabs = document.querySelector("#journey .tabs")!;
       (document.activeElement as HTMLElement | null)?.blur();
       scrollBy({ top: tabs.getBoundingClientRect().top - innerHeight + 60, behavior: "instant" });
       document.getElementById(`js-${step}`)!.focus();
-      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-      const tab = document.querySelector(`[for="js-${step}"]`)!.getBoundingClientRect();
-      return tab.top >= 0 && tab.bottom <= innerHeight;
     }, id);
+    await atRest(page);
+    const seen = await page.locator(`#journey [for="js-${id}"]`).evaluate((label) => {
+      const tab = label.getBoundingClientRect();
+      return tab.top >= 0 && tab.bottom <= innerHeight;
+    });
     if (!seen) lost.push(label);
   }
   return lost;
@@ -865,6 +892,7 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
         }
       }
       await page.goto(HOME);
+      await atRest(page);
       flow.check(
         "at 320 px with the browser's text at 200% the nav draws one mark",
         1,
