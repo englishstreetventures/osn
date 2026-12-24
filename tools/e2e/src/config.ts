@@ -6,6 +6,8 @@ export const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 /** Everything a run writes. Wiped at the start of every run. */
 export const ARTIFACT_DIR = resolve(REPO_ROOT, "e2e-artifacts");
 export const RESULTS_FILE = resolve(ARTIFACT_DIR, "results.json");
+/** One line for each flow that failed; `scripts/e2e-with-retry.sh` reads it. */
+export const FAILED_FLOWS_FILE = resolve(ARTIFACT_DIR, "failed-flows.txt");
 export const SCREENSHOT_DIR = resolve(ARTIFACT_DIR, "screenshots");
 export const TRACE_DIR = resolve(ARTIFACT_DIR, "traces");
 export const LOG_DIR = resolve(ARTIFACT_DIR, "logs");
