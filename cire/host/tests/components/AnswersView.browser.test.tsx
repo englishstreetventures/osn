@@ -39,7 +39,7 @@ import { __resetEventsCache } from "../../src/lib/events-store";
 import type { RsvpAnswersView, RsvpAnswerRow } from "../../src/lib/rsvp-answers-api";
 import type { QuestionOption, RsvpQuestion } from "../../src/lib/rsvp-questions-api";
 import { EVENTS_300, RSVPS_300 } from "../test-support/guests-300";
-import { panelTo, rect, SIZES, whenStill } from "../test-support/guests-stack";
+import { LIMIT, panelTo, rect, SIZES, whenStill } from "../test-support/guests-stack";
 import { type PageRoutes, renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
 
 const EVENT = EVENTS_300[0]!.id;
@@ -282,6 +282,26 @@ describe("the Answers page, laid out", () => {
     await vi.waitFor(() =>
       expect(screen.getAllByRole("status").map((el) => el.textContent)).toContain("1 match."),
     );
+  });
+
+  it.each(SIZES)("keeps what holds at the top inside its limit at %ipx", async (width, height) => {
+    await page.viewport(width, height);
+    open();
+    await pressFor("Guest 81");
+    await settled();
+    window.scrollTo(0, (document.documentElement.scrollHeight - height) / 2);
+    await settled();
+    expect(scrollY).toBeGreaterThan(200);
+    const panel = rect(document.querySelector("[data-view-bar]")!);
+    const held = [...document.querySelectorAll("body *")].filter(
+      (el) =>
+        getComputedStyle(el).position === "sticky" &&
+        rect(el).top < LIMIT[width] &&
+        rect(el).right > panel.left,
+    );
+    expect(held).toContain(document.querySelector("[data-view-bar]"));
+    const foot = Math.max(...held.map((el) => rect(el).bottom));
+    expect(foot).toBeLessThanOrEqual(LIMIT[width]);
   });
 
   it("shows sixty names under a dish, then all of them", async () => {
