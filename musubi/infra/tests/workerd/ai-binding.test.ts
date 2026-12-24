@@ -21,6 +21,8 @@ const ORIGIN = "https://id.example.test";
 let work: string;
 let booted: Booted;
 const proof: Record<string, unknown> = {};
+const profileIds = new Set<string>();
+const walletIds = new Set<string>();
 
 beforeAll(async () => {
   work = mkdtempSync(join(tmpdir(), "musubi-ai-binding-"));
@@ -112,6 +114,7 @@ async function signUp({ account, profiles }: Person): Promise<void> {
     updated_at,
   });
   for (const [index, id] of profiles.entries()) {
+    profileIds.add(id);
     // oxlint-disable-next-line no-await-in-loop -- the default profile goes in first
     await insert(db, "users", {
       id,
@@ -144,6 +147,7 @@ async function openWallet(profileId: string): Promise<Opened> {
     status: 200,
     body: { wallet: expect.stringMatching(/./), permission: expect.stringMatching(/./) },
   });
+  walletIds.add(body.wallet);
   return body;
 }
 
@@ -311,13 +315,56 @@ test("an account whose wallet the operator opened exports its Musubi AI rows, an
   const rows = scrubbed(await exported(person), names);
   const before = await tracesOf(ids);
   Object.assign(proof, { export: rows, "in the AI database before the deletion": foundIn(before) });
-  expect(rows).toMatchObject([
-    { section: "musubi_ai.funds", record: { kind: "credits", amount: 5_000_000 } },
-    { section: "musubi_ai.fund_changes", record: { amount: 5_000_000 } },
-    { section: "musubi_ai.permissions", record: { loan: false, monthlyLimit: 500_000 } },
-    { section: "musubi_ai.permissions", record: { loan: false, monthlyLimit: 500_000 } },
-    { section: "musubi_ai.free_use", record: { profile: "<profile a>", spent: 700 } },
-    { section: "musubi_ai.calls", record: { ranBy: "you", charged: 300, inputTokens: 20 } },
+  const approval = (of: "a" | "b") => ({
+    section: "musubi_ai.permissions",
+    record: {
+      id: `<approval ${of}>`,
+      product: "cire",
+      loan: false,
+      profile: `<profile ${of}>`,
+      group: null,
+      monthlyLimit: 500_000,
+      used: 0,
+      endedAt: null,
+    },
+  });
+  expect(rows).toEqual([
+    {
+      section: "musubi_ai.funds",
+      record: {
+        kind: "credits",
+        group: null,
+        amount: 5_000_000,
+        startsAt: null,
+        endsAt: null,
+        createdAt: "<time>",
+      },
+    },
+    {
+      section: "musubi_ai.fund_changes",
+      record: { source: "purchase_ai_proof", amount: 5_000_000, createdAt: "<time>" },
+    },
+    approval("a"),
+    approval("b"),
+    {
+      section: "musubi_ai.free_use",
+      record: { product: "cire", profile: "<profile a>", spent: 700 },
+    },
+    {
+      section: "musubi_ai.calls",
+      record: {
+        ranBy: "you",
+        feature: "probe",
+        model: "claude-haiku-5-5",
+        paidBy: "own",
+        group: "wed_of_somebody",
+        charged: 300,
+        inputTokens: 20,
+        outputTokens: 10,
+        outcome: "ok",
+        at: "<time>",
+      },
+    },
   ]);
   expect(before).toEqual({
     wallet: { searched: TABLES, found: { funds: 1, permissions: 2, wallets: 1 } },
@@ -377,4 +424,16 @@ test("a deletion the Worker cannot take keeps its rows queued, and the next run 
     "profile b": { permissions: 1 },
   });
   expect(next.ai).toEqual({ wallet: {}, "profile a": {}, "profile b": {} });
+});
+
+test("what osn-api and the Musubi AI Worker logged holds no wallet, profile, wedding or call id", () => {
+  const logs = booted.logs.join("");
+  expect(logs).toContain("Musubi AI forget failed");
+  expect(logs).toContain("musubi_ai: the database failed");
+  expect({ wallets: walletIds.size, profiles: profileIds.size }).toEqual({
+    wallets: 2,
+    profiles: 4,
+  });
+  const ids = [...walletIds, ...profileIds, "wed_of_somebody", "call_1", "call_ai_proof"];
+  expect(ids.filter((id) => logs.includes(id))).toEqual([]);
 });
