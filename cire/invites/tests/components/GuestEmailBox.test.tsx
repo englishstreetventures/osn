@@ -412,8 +412,7 @@ describe("GuestEmailBox", () => {
   });
 
   describe("with the address unsubscribed", () => {
-    const NOTE =
-      "We’ll ask you by email to confirm this address, once a day at most. No other wedding email comes to it until you do.";
+    const NOTE = "Saved. We’ll ask you by email to confirm this address, once a day at most.";
     const LEAD =
       "These emails were stopped from a link in one, so we deleted your address. If you want them again, add it here. You’ll then need to confirm it by email.";
     const add = (address: string) => {

@@ -27,17 +27,23 @@ const WHY = {
   no_answer: "Resend did not answer, twice. Check its status page.",
 } as const satisfies Readonly<Record<GuestMailTrouble, string>>;
 
+const RUNBOOK = "wiki/cire/cire-guest-comms.md";
+
 /** The operator's alert, by the first failure of its reason in a UTC day. */
 export function renderGuestMailFailing({ env, reason }: GuestMailFailingData): RenderedEmail {
   const lines = [
     "Emails to wedding guests are not going out.",
     WHY[reason],
     "The email a guest gets for saving their address waits up to 3 days and is tried again. After that it is dropped.",
-    "This is the only alert today for this reason.",
   ];
+  const runbook = (page: string) =>
+    `The runbook is ${page}, "The operator's alert". There is one alert a day for each reason.`;
   return {
-    subject: `Cire ${env}: guest email is failing`,
-    text: lines.join("\n\n"),
-    html: emailFrame(lines.map((line) => `<p>${emailEscape(line)}</p>`).join("")),
+    subject: `Cire${env === "production" ? "" : " (dev)"}: guest email is failing`,
+    text: [...lines, runbook(RUNBOOK)].join("\n\n"),
+    html: emailFrame(
+      lines.map((line) => `<p>${emailEscape(line)}</p>`).join("") +
+        `<p style="color:#666;font-size:14px">${runbook(`<code>${RUNBOOK}</code>`)}</p>`,
+    ),
   };
 }

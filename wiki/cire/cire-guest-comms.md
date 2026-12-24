@@ -11,7 +11,7 @@ related:
   - "[[dpia/cire-guest-data]]"
   - "[[free-tier-limits]]"
   - "[[backup-dr]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Cire guest comms pipeline
@@ -140,11 +140,13 @@ The answer carries `emailComing: true` when the save made an email and `delivery
 | `emailComing` | `delivery` | The note after a save |
 |---|---|---|
 | yes | absent | "Saved. You should get an email in the next 10 minutes." |
-| yes | `unsubscribed` | "We’ll ask you by email to confirm this address, once a day at most. No other wedding email comes to it until you do." |
-| no | `unsubscribed` | "Saved. No wedding email comes to this address until it is confirmed by email." |
+| yes | `unsubscribed` | "Saved. We’ll ask you by email to confirm this address, once a day at most." |
+| no | `unsubscribed` | "Saved." |
 | no | absent | "Saved.", or after "Start emails again" also that the emails were asked for again |
-| no | `account` | "Saved.", and that any wedding emails go to the account's address |
+| no | `account` | "Saved." |
 | no | `stopped` | that emails to it are still stopped, and how to start them |
+
+The line under the address says where the emails go, or that none comes until the address is confirmed, so the note does not repeat it. After the RSVP deadline the note adds "RSVPs have closed, so we can’t take a different one."
 
 On a deployed tier the sample wedding (`BOOTSTRAP_WEDDING_ID`) sends no guest email of this kind, so a save there says "Saved."
 

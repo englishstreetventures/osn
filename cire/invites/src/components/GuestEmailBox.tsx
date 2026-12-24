@@ -37,8 +37,8 @@ import { readMail } from "./utils";
  *
  * An unsubscribe, from the link in an email, takes the address off the seat:
  * the form says so, and what adding it again does. No save lifts one. An
- * unsubscribed address that is given again offers the same button, and what
- * follows is an email asking it to confirm. After the
+ * unsubscribed address that is given again offers the same button, and the note
+ * says an email asking to confirm it comes when the API says one does. After the
  * deadline that form still stands, since the API takes the address back; it
  * refuses any other, and the box says why.
  *
@@ -88,14 +88,12 @@ const REMOVED_HOSTS_NOTE =
   "Removed. Your hosts won’t email that address about the wedding unless you add it again.";
 const REMOVED_HOSTS_NOTE_CLOSED = "Removed. Your hosts won’t email that address about the wedding.";
 const CLOSED_NOTE = "RSVPs have closed, so we can’t take a new email address.";
+const CLOSED_TOO_NOTE = "RSVPs have closed, so we can’t take a different one.";
 const REMOVED_OWN_NOTE = "Removed. We’ve deleted that address from your invitation.";
 const SAVED_NOTE = "Saved.";
 const COMING_NOTE = "Saved. You should get an email in the next 10 minutes.";
 const STARTED_NOTE = "Saved. You’ve asked for wedding emails to this address again.";
-const ASKED_NOTE =
-  "We’ll ask you by email to confirm this address, once a day at most. No other wedding email comes to it until you do.";
-const UNSUBSCRIBED_NOTE =
-  "Saved. No wedding email comes to this address until it is confirmed by email.";
+const ASKED_NOTE = "Saved. We’ll ask you by email to confirm this address, once a day at most.";
 const UNSUBSCRIBED_AWAY =
   "These emails were stopped from a link in one, so we deleted your address. If you want them again, add it here. You’ll then need to confirm it by email.";
 const TAKES_BACK_ONLY = "RSVPs have closed, so we can only take back the address you had.";
@@ -105,8 +103,8 @@ const TO_ACCOUNT =
   "While your musubi account is linked, any wedding emails go to its email address.";
 
 function savedNote(delivery: MemberMail["delivery"], coming: boolean, restart: boolean): string {
-  if (delivery === "account") return `${SAVED_NOTE} ${TO_ACCOUNT}`;
-  if (delivery === "unsubscribed") return coming ? ASKED_NOTE : UNSUBSCRIBED_NOTE;
+  if (delivery === "account") return SAVED_NOTE;
+  if (delivery === "unsubscribed") return coming ? ASKED_NOTE : SAVED_NOTE;
   if (coming) return COMING_NOTE;
   return restart ? STARTED_NOTE : SAVED_NOTE;
 }
@@ -176,7 +174,7 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
   const status = () =>
     note() !== ""
       ? isClosed()
-        ? `${note()} ${CLOSED_NOTE}`
+        ? `${note()} ${CLOSED_TOO_NOTE}`
         : note()
       : isClosed()
         ? CLOSED_NOTE
@@ -271,7 +269,10 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
         return;
       }
       const answer: unknown = await res.json().catch(() => null);
-      const saved = readMail(answer);
+      const read = readMail(answer);
+      const sent = parseGuestEmail(draft()) ?? draft().trim();
+      const saved: MemberMail =
+        read.email === null ? { ...read, email: { address: sent, source: "guest" } } : read;
       const coming =
         typeof answer === "object" &&
         answer !== null &&

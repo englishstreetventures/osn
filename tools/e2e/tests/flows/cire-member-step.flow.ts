@@ -559,7 +559,7 @@ test("cire-member-step", async ({ page, context, flow }) => {
       await emailBox.getByRole("button", { name: "Add email" }).click();
       const status = (await response).status();
       await expect(emailBox.getByRole("status")).toHaveText(
-        "We’ll ask you by email to confirm this address, once a day at most. No other wedding email comes to it until you do.",
+        "Saved. We’ll ask you by email to confirm this address, once a day at most.",
       );
       await expect(
         emailBox.getByText("It was unsubscribed from these emails", { exact: false }),
@@ -675,7 +675,7 @@ test("cire-member-step", async ({ page, context, flow }) => {
     await closedBox.getByRole("button", { name: "Remove email" }).click();
     const status = (await response).status();
     await expect(closedBox.getByRole("status")).toHaveText(
-      "Removed. We’ve deleted that address from your invitation. RSVPs have closed, so we can’t take a new email address.",
+      "Removed. We’ve deleted that address from your invitation. RSVPs have closed, so we can’t take a different one.",
     );
     await expect(closedBox.getByRole("heading", { name: "Wedding emails" })).toBeFocused();
     const field = closedBox.getByLabel(`Your email, ${CIRE_HOUSEHOLD.member}`);
@@ -694,7 +694,7 @@ test("cire-member-step", async ({ page, context, flow }) => {
     await expect(closedBox.getByText(CIRE_HOUSEHOLD.correctedEmail)).toBeVisible();
     await expect(closedBox.getByRole("button", { name: "Change email" })).toHaveCount(0);
     await expect(closedBox.getByRole("status")).toHaveText(
-      "Saved. RSVPs have closed, so we can’t take a new email address.",
+      "Saved. RSVPs have closed, so we can’t take a different one.",
     );
     return status;
   });

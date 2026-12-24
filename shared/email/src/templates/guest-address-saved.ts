@@ -18,7 +18,7 @@ export function renderGuestAddressSaved(data: GuestAddressSavedData): RenderedEm
   const wedding = name ?? "a wedding on Cire";
   const subject = `Your email is saved for ${wedding}`;
   const invitationUrl = data.invitationUrl?.replaceAll(/[\r\n]+/g, "") ?? null;
-  const lead = `A guest of ${wedding} saved their email address on the invitation. News about the wedding comes here from now on: save-the-dates, the invitation and reminders.`;
+  const lead = `A guest of ${wedding} gave this email address on the invitation. News about the wedding comes here from now on: save-the-dates, the invitation and reminders.`;
   const stranger =
     "If this is not your wedding invitation, someone may have typed your address by mistake. The link below stops these emails.";
   const footer = guestFooter(data, plainFooterReason(name));

@@ -59,8 +59,6 @@ async function noteAfterSaving(
 }
 
 const COMING = "Saved. You should get an email in the next 10 minutes.";
-const ACCOUNT =
-  "Saved. While your musubi account is linked, any wedding emails go to its email address.";
 
 describe("what the box says once an address is saved", () => {
   it("promises an email only when the API says one is coming", async () => {
@@ -75,39 +73,53 @@ describe("what the box says once an address is saved", () => {
     ["is not JSON", () => new Response("<html>")],
     ["is null", () => Response.json(null)],
     ["is a number", () => Response.json(7)],
-  ])("says the save worked, and promises nothing, when the answer %s", async (_, answer) => {
+    ["holds no readable address", () => Response.json({ email: 7, emailComing: 1 })],
+  ])("says the save worked, and shows the address, when the answer %s", async (_, answer) => {
+    const [mail, setMail] = createSignal<MemberMail>({ email: null, delivery: null });
     render(() => (
       <GuestEmailBox
         apiUrl="https://api.test"
         member={ada}
-        mail={{ email: null, delivery: null }}
-        onChange={() => {}}
+        mail={mail()}
+        onChange={setMail}
         onMemberRequired={() => {}}
       />
     ));
-    fireEvent.input(screen.getByLabelText("Your email, Ada"), { target: { value: own.address } });
+    fireEvent.input(screen.getByLabelText("Your email, Ada"), {
+      target: { value: ` ${own.address} ` },
+    });
     fireEvent.click(screen.getByRole("checkbox", { name: /emails about this wedding/ }));
     fetchMock.mockResolvedValueOnce(answer());
     fireEvent.click(screen.getByRole("button", { name: "Add email" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saved."));
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(mail()).toEqual({ email: own, delivery: null });
+    expect(screen.getByText(own.address)).toBeTruthy();
+    expect(screen.queryByLabelText("Your email, Ada")).toBeNull();
   });
 
   it("says when the request to confirm comes, and promises none when none does", async () => {
     expect(await noteAfterSaving({ emailComing: true, delivery: "unsubscribed" })).toBe(
-      "We’ll ask you by email to confirm this address, once a day at most. No other wedding email comes to it until you do.",
+      "Saved. We’ll ask you by email to confirm this address, once a day at most.",
     );
     cleanup();
-    expect(await noteAfterSaving({ delivery: "unsubscribed" })).toBe(
-      "Saved. No wedding email comes to this address until it is confirmed by email.",
-    );
+    expect(await noteAfterSaving({ delivery: "unsubscribed" })).toBe("Saved.");
   });
 
-  it("sends a linked member to their account's address, whatever else the API says", async () => {
-    expect(await noteAfterSaving({ delivery: "account" })).toBe(ACCOUNT);
-    cleanup();
-    expect(await noteAfterSaving({ delivery: "account", emailComing: true })).toBe(ACCOUNT);
-  });
+  const ASKED = "Saved. We’ll ask you by email to confirm this address, once a day at most.";
+
+  it.each([
+    ["account", {}, "Saved.", /While your musubi account is linked, any wedding emails go to its/g],
+    ["account", { emailComing: true }, "Saved.", /any wedding emails go to its email address/g],
+    ["unsubscribed", {}, "Saved.", /it gets none until you confirm it by email/g],
+    ["unsubscribed", { emailComing: true }, ASKED, /it gets none until you confirm it by email/g],
+  ])(
+    "says once where the emails go, with delivery %s and %o",
+    async (delivery, answer, note, where) => {
+      expect(await noteAfterSaving({ delivery, ...answer })).toBe(note);
+      expect(document.body.textContent.match(where)).toHaveLength(1);
+    },
+  );
 
   it("keeps saying who can start emails somebody else stopped", async () => {
     expect(
@@ -126,6 +138,6 @@ describe("what the box says once an address is saved", () => {
   it("adds that RSVPs have closed after the deadline", async () => {
     expect(
       await noteAfterSaving({ emailComing: true }, { restartFrom: "stopped", closed: true }),
-    ).toBe(`${COMING} RSVPs have closed, so we can’t take a new email address.`);
+    ).toBe(`${COMING} RSVPs have closed, so we can’t take a different one.`);
   });
 });

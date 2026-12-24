@@ -6,9 +6,10 @@ describe("guest-mail-failing", () => {
   it("says which tier, why, and that emails wait, in different words for each reason", () => {
     const said = GUEST_MAIL_TROUBLES.map((reason) => {
       const { subject, text, html } = renderTemplate("guest-mail-failing", { env: "dev", reason });
-      expect(subject).toBe("Cire dev: guest email is failing");
+      expect(subject).toBe("Cire (dev): guest email is failing");
       expect(text).toContain("up to 3 days");
       expect(html).toContain("up to 3 days");
+      for (const body of [text, html]) expect(body).toContain("wiki/cire/cire-guest-comms.md");
       return text;
     });
     expect(new Set(said).size).toBe(4);
@@ -16,6 +17,6 @@ describe("guest-mail-failing", () => {
     expect(said[GUEST_MAIL_TROUBLES.indexOf("monthly_quota")]).toMatch(/monthly/i);
     expect(
       renderTemplate("guest-mail-failing", { env: "production", reason: "refused" }).subject,
-    ).toBe("Cire production: guest email is failing");
+    ).toBe("Cire: guest email is failing");
   });
 });
