@@ -228,6 +228,18 @@ describe("a budget line's vendor", () => {
     expect(server.writes()).toEqual([]);
   });
 
+  it("sends one link for two presses of Save", async () => {
+    show();
+    const select = await open();
+    fireEvent.change(select, { target: { value: "ven_1" } });
+    const release = server.hold("PUT /budget/items/bit_1/vendor");
+    save(select);
+    fireEvent.submit(select.closest("form")!);
+    release();
+    await waitFor(() => expect(linked()).toBe("Bower & Bloom"));
+    expect(server.writes()).toEqual(["PUT /budget/items/bit_1/vendor"]);
+  });
+
   it("is not read and not offered where the wedding has no Vendors", async () => {
     server.state.items = [lineRow({ vendorId: "ven_1" })];
     show({ vendorsOpen: false });
@@ -425,14 +437,14 @@ describe("a write while an older read of the budget is out", () => {
     const answer = server.hold("DELETE /budget/items/bit_1/payments/pay_1");
     const release = server.hold("GET /budget");
     const old = rereadBudget(WEDDING, server.authFetch);
-    fireEvent.click(screen.getAllByRole("button", { name: "Delete payment" })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Delete payment/ })[0]!);
     release();
     await old;
     expect(cached().payments).toHaveLength(2);
     answer();
     await waitFor(() => expect(cached().payments.map((p) => p.id)).toEqual(["pay_2"]));
     await whileReading(() =>
-      fireEvent.click(screen.getByRole("button", { name: "Delete payment" })),
+      fireEvent.click(screen.getByRole("button", { name: /^Delete payment/ })),
     );
     expect(cached().payments).toEqual([]);
   });
@@ -484,7 +496,118 @@ describe("a write while an older read of the budget is out", () => {
   });
 });
 
+describe("a payment in the details", () => {
+  const box = () => screen.getByRole<HTMLInputElement>("checkbox", { name: "Deposit paid" });
+  const label = () => screen.getByLabelText<HTMLInputElement>("Payment");
+  const sendPayment = () => {
+    fireEvent.input(label(), { target: { value: "Bond" } });
+    fireEvent.input(screen.getByLabelText("Amount"), { target: { value: "100" } });
+    fireEvent.submit(label().closest("form")!);
+  };
+
+  it("is unticked again when it was ticked by mistake", async () => {
+    server.state.payments = [paymentRow()];
+    show();
+    await openRow();
+    fireEvent.click(box());
+    await waitFor(() => expect(server.state.payments[0]!.paidAt).not.toBeNull());
+    fireEvent.click(box());
+    await waitFor(() => expect(server.state.payments[0]!.paidAt).toBeNull());
+    expect(box()).not.toBeChecked();
+  });
+
+  it("leaves the next one alone when the one before it is refused", async () => {
+    show();
+    await openRow();
+    server.refuse("POST /budget/items/bit_1/payments", 500);
+    const release = server.hold("POST /budget/items/bit_1/payments");
+    sendPayment();
+    fireEvent.input(label(), { target: { value: "Balance" } });
+    release();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't add that payment.");
+    expect(label()).toHaveValue("Balance");
+  });
+});
+
 describe("a change to a line that the server refuses", () => {
+  const said = async (message: string) =>
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+
+  it("says so when an item is not added, keeping what was typed", async () => {
+    show();
+    await row();
+    server.refuse("POST /budget/items", 500);
+    fireEvent.click(screen.getByRole("button", { name: "Add item" }));
+    const name = screen.getByLabelText<HTMLInputElement>("Item");
+    fireEvent.input(name, { target: { value: "Lights" } });
+    fireEvent.submit(name.closest("form")!);
+    await said("Couldn't add that item.");
+    expect(name).toHaveValue("Lights");
+  });
+
+  it("puts a deleted payment back, and says so", async () => {
+    server.state.payments = [paymentRow()];
+    show();
+    await openRow();
+    server.refuse("DELETE /budget/items/bit_1/payments/pay_1", 500);
+    fireEvent.click(screen.getByRole("button", { name: /^Delete payment/ }));
+    expect(screen.queryByRole("checkbox", { name: "Deposit paid" })).toBeNull();
+    await said("Couldn't delete that payment.");
+    expect(await screen.findByRole("checkbox", { name: "Deposit paid" })).toBeVisible();
+  });
+
+  it("puts the total back, and says so", async () => {
+    server.state.budgetTotalMinor = 1_000_000;
+    show();
+    await row();
+    server.refuse("PUT /budget/total", 500);
+    fireEvent.click(screen.getByRole("button", { name: "Change the total" }));
+    fireEvent.input(screen.getByLabelText("Total budget (AUD)"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await said("Couldn't save the budget total.");
+    await waitFor(() => expect(peekCachedBudget(WEDDING)!.budgetTotalMinor).toBe(1_000_000));
+  });
+
+  it("says so when notes are not saved, keeping them in the field", async () => {
+    show();
+    await openRow();
+    server.refuse("PATCH /budget/items/bit_1", 500);
+    const notes = screen.getByLabelText<HTMLTextAreaElement>("Notes");
+    fireEvent.input(notes, { target: { value: "Ask about parking" } });
+    fireEvent.change(notes);
+    await said("Couldn't save those notes.");
+    await waitFor(() => expect(peekCachedBudget(WEDDING)!.items[0]!.notes).toBeNull());
+    await new Promise((done) => setTimeout(done, 0));
+    expect(notes).toHaveValue("Ask about parking");
+  });
+
+  it("says so in a toast once the item has been closed", async () => {
+    show();
+    await openRow();
+    server.refuse("PATCH /budget/items/bit_1", 500);
+    const release = server.hold("PATCH /budget/items/bit_1");
+    fireEvent.change(screen.getByLabelText("Quote"), { target: { value: "1" } });
+    await openRow();
+    expect(screen.queryByLabelText("Quote")).toBeNull();
+    release();
+    await waitFor(() =>
+      expect(toasts().map((t) => t.message)).toEqual(["Couldn't save that amount."]),
+    );
+  });
+
+  it("says so in a toast when the vendor's quote is not taken", async () => {
+    server.state.vendors = [vendorRow({ quotedMinor: 500_000 })];
+    server.state.items = [lineRow({ vendorId: "ven_1", quotedMinor: 420_000 })];
+    show();
+    await openRow();
+    server.refuse("PATCH /budget/items/bit_1", 500);
+    fireEvent.click(await screen.findByRole("button", { name: /^Use / }));
+    await waitFor(() =>
+      expect(toasts().map((t) => t.message)).toEqual(["Couldn't save that amount."]),
+    );
+    await waitFor(() => expect(differences()).toHaveLength(1));
+  });
+
   it("puts a typed figure back, and says so", async () => {
     show();
     await openRow();

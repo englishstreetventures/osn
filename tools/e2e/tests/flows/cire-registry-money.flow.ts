@@ -1,6 +1,6 @@
 import { performance } from "node:perf_hooks";
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { CIRE_ORGANISER, DB_FILES, ORIGINS } from "../../src/config";
 import { SEEDED_CHAT } from "../../src/zap";
@@ -812,6 +812,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
 
 const UNDO_WINDOW_MS = 5_000;
 const DESKTOP = { width: 1280, height: 800 };
+const LAPTOP = { width: 1100, height: 800 };
 const PHONE = { width: 390, height: 844 };
 
 function budgetLines(wedding: string): string {
@@ -848,11 +849,23 @@ function budgetPayments(wedding: string): string {
   return row?.lines ?? "";
 }
 
+const columnAt = (side: Locator): Promise<string> =>
+  side.evaluate((el) => {
+    const boxOf = (name: string) =>
+      el.closest(`.${CSS.escape(`@container/${name}`)}`)!.getBoundingClientRect();
+    const [column, panel, shell] = [el.getBoundingClientRect(), boxOf("panel"), boxOf("shell")];
+    return [
+      panel.width < 56 * 16 ? "narrow panel" : "wide panel",
+      column.left > shell.left + shell.width / 2 ? "past the middle" : "over the middle",
+      column.width > 0 && column.right <= innerWidth ? "inside the window" : "out of the window",
+    ].join(", ");
+  });
+
 async function budgetSteps(flow: Flow, page: Page): Promise<void> {
   const BUDGET_API = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/budget`;
   const side = budgetSide(page);
   const row = page.getByRole("button", { name: "Boathouse hire", exact: true });
-  const line = page.getByTestId("budget-venue").getByRole("listitem").filter({ has: row });
+  const line = page.getByTestId("budget-other").getByRole("listitem").filter({ has: row });
 
   await flow.step("open Money Wedding's budget", async () => {
     await page.setViewportSize(DESKTOP);
@@ -860,20 +873,23 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
     await expect(page.getByText("No budget items yet", { exact: true })).toBeVisible();
   });
 
-  const added = await flow.step("add a venue item with an estimate", async () => {
-    await page.getByRole("button", { name: "Add item", exact: true }).click();
-    await side.getByLabel("Service", { exact: true }).selectOption({ label: "Venue" });
-    await side.getByLabel("Item", { exact: true }).fill("Boathouse hire");
-    await side.getByLabel("Estimate (optional)", { exact: true }).fill("1200");
-    const created = page.waitForResponse(
-      (r) => r.request().method() === "POST" && r.url() === `${BUDGET_API}/items`,
-    );
-    await side.getByRole("button", { name: "Add to budget" }).click();
-    const status = (await created).status();
-    await expect(line).toBeVisible();
-    await expect(side.getByRole("heading", { name: "Boathouse hire" })).toBeVisible();
-    return { status, figures: await budgetFigures(page) };
-  });
+  const added = await flow.step(
+    "add an item under a service of its own, with an estimate",
+    async () => {
+      await page.getByRole("button", { name: "Add item", exact: true }).click();
+      await side.getByLabel("Service", { exact: true }).selectOption({ label: "Other" });
+      await side.getByLabel("Item", { exact: true }).fill("Boathouse hire");
+      await side.getByLabel("Estimate (optional)", { exact: true }).fill("1200");
+      const created = page.waitForResponse(
+        (r) => r.request().method() === "POST" && r.url() === `${BUDGET_API}/items`,
+      );
+      await side.getByRole("button", { name: "Add to budget" }).click();
+      const status = (await created).status();
+      await expect(line).toBeVisible();
+      await expect(side.getByRole("heading", { name: "Boathouse hire" })).toBeVisible();
+      return { status, figures: await budgetFigures(page) };
+    },
+  );
   flow.check("cire-api adds the item", 200, added.status);
   flow.check(
     "an estimate alone is estimated",
@@ -947,6 +963,8 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
     await row.click();
     await side.getByLabel("Notes", { exact: true }).fill("Keys from the ranger");
     await shoot(page, "cire-registry-money", "host-budget-wide.png");
+    await page.setViewportSize(LAPTOP);
+    const column = await columnAt(side);
     await page.setViewportSize(PHONE);
     const under = line.getByLabel("Notes", { exact: true });
     await expect(under).toHaveValue("Keys from the ranger");
@@ -960,14 +978,19 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
       (r) => r.request().method() === "PATCH" && r.url().startsWith(`${BUDGET_API}/items/`),
     );
     await beside.blur();
-    return { before, status: (await saved).status() };
+    return { before, column, status: (await saved).status() };
   });
+  flow.check(
+    "in a small laptop's window the details start past the middle of the page",
+    "narrow panel, past the middle, inside the window",
+    typed.column,
+  );
   flow.check("resizing alone saves nothing", "", typed.before);
   flow.check("cire-api saves the note once the field is left", 200, typed.status);
   flow.check("the note is stored", "Keys from the ranger", budgetNote(weddingId));
   flow.check(
     "budget_items holds the item with its estimate and final price",
-    "Boathouse hire venue 120000 - 135000",
+    "Boathouse hire other 120000 - 135000",
     budgetLines(weddingId),
   );
   flow.check(
@@ -1004,7 +1027,7 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
   });
   flow.check(
     "toast up: the item is still on cire-api",
-    "Boathouse hire venue 120000 - 135000",
+    "Boathouse hire other 120000 - 135000",
     removed.during,
   );
   flow.check("toast gone: cire-api deletes the item", 200, removed.status);

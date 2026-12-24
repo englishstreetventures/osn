@@ -56,7 +56,7 @@ function lift(holder: HTMLElement, field: HTMLElement): () => void {
  * its own, and that element moves. Nothing typed, ticked or chosen is copied,
  * and so none of it can be lost.
  */
-export interface Pick {
+export interface PickState {
   /** The open row's id. */
   id: Accessor<string | null>;
   /** What is open stands beside the list. */
@@ -88,7 +88,7 @@ const pickHeading = () => document.querySelector<HTMLElement>("[data-pick-headin
  * `change` held back, so half an amount is never sent. Focus and the cursor are
  * put back after, and the `change` is sent when the field is really left.
  */
-export function createPick(): Pick {
+export function createPick(): PickState {
   const roomy = createPane();
   const details = createHolder();
   const resting = createHolder();
@@ -144,7 +144,7 @@ export function createPick(): Pick {
 }
 
 /** What is open, drawn here: for a form with no row of its own to open under. */
-export function PickedHere(props: { pick: Pick }) {
+export function PickedHere(props: { pick: PickState }) {
   return <Held holder={props.pick.details} />;
 }
 
@@ -156,7 +156,7 @@ export const SIDE_PANEL = `${cardClass({ padding: "md" })} gap-4`;
  * the column while nothing is open stands above the list where there is none.
  */
 export function Bench(props: {
-  pick: Pick;
+  pick: PickState;
   /** The side column's name for a screen reader. */
   label: string;
   /** The open row's name, as the side column's heading. */
@@ -206,7 +206,7 @@ export function Bench(props: {
  */
 export function PickRow(props: {
   id: string;
-  pick: Pick;
+  pick: PickState;
   name: string;
   /** The row's name in `undo-delete`, for a row that can be deleted. */
   undoKey?: string;

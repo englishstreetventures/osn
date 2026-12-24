@@ -604,7 +604,7 @@ export default function ModuleShell(props: ModuleShellProps) {
 
   return (
     <div ref={shellEl} class="@container/shell">
-      <div class={`${BESIDE_RAIL} shell-half`}>
+      <div class={[BESIDE_RAIL, { "shell-half": module() === "budget" }]}>
         <ModuleSidebar
           active={module()}
           weddingId={props.weddingId}

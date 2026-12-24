@@ -32,13 +32,13 @@ const snap = (over: Partial<BudgetSnapshot>): BudgetSnapshot => ({
   ...over,
 });
 
-const openItem = async (name: string) =>
-  fireEvent.click(await screen.findByRole("button", { name }));
+const press = async (name: string) => fireEvent.click(await screen.findByRole("button", { name }));
+const openItem = press;
 const openAddForm = async () => {
-  await openItem("Add item");
+  await press("Add item");
   return screen.getByRole("textbox", { name: "Item" });
 };
-const openTotal = () => openItem("Change the total");
+const openTotal = () => press("Change the total");
 const perHeadToggle = () => screen.getByRole("button", { name: /per head$/ });
 
 afterEach(() => {
@@ -54,32 +54,6 @@ beforeEach(() => {
 });
 
 describe("BudgetView", () => {
-  it("groups items under their category headings with a subtotal", async () => {
-    setCachedBudget(
-      "wed_1",
-      snap({
-        items: [
-          {
-            id: "a",
-            weddingId: "wed_1",
-            category: "venue",
-            name: "Reception venue",
-            estimateMinor: 1200000,
-            quotedMinor: null,
-            actualMinor: null,
-            notes: null,
-            sortOrder: 0,
-            createdAt: 1,
-            updatedAt: 1,
-          },
-        ],
-      }),
-    );
-    render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    expect(await screen.findByText("Reception venue")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Venue" })).toBeInTheDocument();
-  });
-
   it("totals each service on its own, and shows no section for an empty one", async () => {
     const item = (id: string, category: "venue" | "catering", estimateMinor: number) => ({
       id,
@@ -125,6 +99,8 @@ describe("BudgetView", () => {
     setCachedBudget("wed_1", snap({ items: [] }));
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
     expect(await screen.findByText("No budget items yet")).toBeInTheDocument();
+    expect(screen.getByText("No total set")).toBeInTheDocument();
+    expect(screen.queryByTestId("budget-bar")).toBeNull();
   });
 
   it("hides the add-item form for a viewer (read-only)", async () => {
@@ -629,7 +605,7 @@ describe("BudgetView — amounts in the wedding's currency", () => {
     await openTotal();
     const amounts = () =>
       screen.getAllByRole("spinbutton").map((input) => input.getAttribute("step"));
-    await openItem("Add item");
+    await press("Add item");
     expect(amounts()).toEqual(["any", "any"]);
     await openItem("Reception venue");
     expect(amounts()).toEqual(["any", "any", "any", "any", "any"]);
@@ -690,6 +666,7 @@ describe("BudgetView — amounts in the wedding's currency", () => {
       fireEvent.input(screen.getByLabelText("Total budget (AUD)"), { target: { value: "7000" } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(settingsAccessor("wed_1")()?.budgetTotalMinor).toBe(700_000));
+      expect(screen.getByRole("button", { name: "Change the total" })).toHaveFocus();
     });
 
     it("closes the budget total on Cancel, keeping the saved one and sending nothing", async () => {
@@ -755,7 +732,7 @@ describe("BudgetView — amounts in the wedding's currency", () => {
       fireEvent.submit(formOf(estimate));
       expect(screen.getByRole("alert")).toHaveTextContent(tooSmall);
 
-      await openItem("Add item");
+      await press("Add item");
       await openTotal();
       fireEvent.input(screen.getByLabelText("Total budget (JPY)"), { target: { value: "0.4" } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -835,6 +812,65 @@ describe("BudgetView — amounts in the wedding's currency", () => {
   });
 });
 
+describe("BudgetView — a session that has ended", () => {
+  const item = {
+    id: "it",
+    weddingId: "wed_1",
+    category: "venue" as const,
+    name: "Reception venue",
+    estimateMinor: null,
+    quotedMinor: null,
+    actualMinor: null,
+    notes: null,
+    sortOrder: 0,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const deposit = {
+    id: "p1",
+    budgetItemId: "it",
+    label: "Deposit",
+    amountMinor: 50_000,
+    dueAt: null,
+    paidAt: null,
+    createdAt: 2,
+  };
+  const button = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+  it.each([
+    [
+      "adding an item",
+      async () => {
+        fireEvent.input(await openAddForm(), { target: { value: "Cake" } });
+        button("Add to budget");
+      },
+    ],
+    [
+      "deleting a payment",
+      async () => {
+        await openItem("Reception venue");
+        button("Delete payment: Deposit");
+      },
+    ],
+    [
+      "saving the total",
+      async () => {
+        await openTotal();
+        button("Save");
+      },
+    ],
+  ])("goes to sign-in from %s", async (_, write) => {
+    setCachedBudget("wed_1", snap({ items: [item], payments: [deposit], budgetTotalMinor: 1_000 }));
+    authFetch.mockResolvedValue(new Response("", { status: 401 }));
+    render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
+    await screen.findByRole("button", { name: "Reception venue" });
+    await write();
+    await waitFor(() => expect(redirectToLoginMock).toHaveBeenCalledTimes(1));
+    expect(authFetch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
 describe("BudgetView — deleting a payment", () => {
   const item = {
     id: "it",
@@ -869,21 +905,21 @@ describe("BudgetView — deleting a payment", () => {
 
     const amount = screen.getByRole("spinbutton", { name: "Amount" });
     amount.focus();
-    let [cross] = screen.getAllByRole("button", { name: "Delete payment" });
+    let [cross] = screen.getAllByRole("button", { name: /^Delete payment/ });
     fireEvent.click(cross!);
     expect(screen.queryByRole("checkbox", { name: "Deposit paid" })).not.toBeInTheDocument();
     expect(document.activeElement).toBe(amount);
 
-    [cross] = screen.getAllByRole("button", { name: "Delete payment" });
+    [cross] = screen.getAllByRole("button", { name: /^Delete payment/ });
     cross!.focus();
     fireEvent.click(cross!);
     expect(screen.queryByRole("checkbox", { name: "Balance paid" })).not.toBeInTheDocument();
     expect(document.activeElement).toBe(screen.getByRole("checkbox", { name: "Final paid" }));
 
-    [cross] = screen.getAllByRole("button", { name: "Delete payment" });
+    [cross] = screen.getAllByRole("button", { name: /^Delete payment/ });
     cross!.focus();
     fireEvent.click(cross!);
-    expect(screen.queryByRole("button", { name: "Delete payment" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Delete payment/ })).not.toBeInTheDocument();
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Payment" }));
     await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(3));
   });

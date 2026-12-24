@@ -279,6 +279,28 @@ describe("the page at every width", () => {
   );
 });
 
+describe("the side column beside a long list", () => {
+  it("stays in view, and scrolls on its own to its last control", async () => {
+    await show(WIDE);
+    await userEvent.click(row("Hall hire"));
+    await page.viewport(WIDE, 420);
+    await twoFrames();
+    const aside = screen.getByRole("complementary");
+    const last = within(aside).getByRole("button", { name: "Delete item" });
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await twoFrames();
+    const seen = () => {
+      const box = aside.getBoundingClientRect();
+      return [box.top >= 0, box.bottom <= window.innerHeight];
+    };
+    expect(seen()).toEqual([true, true]);
+    aside.scrollTo(0, aside.scrollHeight);
+    await twoFrames();
+    expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+    expect(seen()).toEqual([true, true]);
+  });
+});
+
 describe("the bar", () => {
   const box = (el: Element) => el.getBoundingClientRect();
   const ends = () => {
@@ -310,6 +332,19 @@ describe("the bar", () => {
     expect(paid).toBeCloseTo(0.1, 2);
     expect(agreed).toBeCloseTo(0.25, 2);
     expect(estimated).toBeCloseTo(0.4, 2);
+  });
+
+  it("lies with Paid over Agreed, and Agreed over Estimated", async () => {
+    await show(WIDE);
+    await settled();
+    const bar = screen.getByTestId("budget-bar").getBoundingClientRect();
+    const onTop = [0.05, 0.2, 0.35].map((share) =>
+      document
+        .elementsFromPoint(bar.left + bar.width * share, bar.top + bar.height / 2)
+        .find((el) => el.hasAttribute("data-part"))
+        ?.getAttribute("data-part"),
+    );
+    expect(onTop).toEqual(["paid", "agreed", "estimated"]);
   });
 
   it("fills to its end and no further once the total is passed", async () => {

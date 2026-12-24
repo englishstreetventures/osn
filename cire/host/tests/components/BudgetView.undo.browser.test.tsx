@@ -157,6 +157,9 @@ describe("deleting a budget line", () => {
     );
 
     await waitFor(() => expect(names()).toEqual(["Ceremony hire", "Reception venue", "Marquee"]));
+    const back = row("Ceremony hire").closest("li")!;
+    expect(back.classList.contains("row-return")).toBe(true);
+    await waitFor(() => expect(back.classList.contains("row-return")).toBe(false));
     expect(nextPayment("Ceremony hire")).toBe("A$200 with no date");
     expect(await screen.findByText("Restored “Ceremony hire”")).toBeTruthy();
     await new Promise((done) => setTimeout(done, 300));

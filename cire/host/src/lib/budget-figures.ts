@@ -44,7 +44,7 @@ function wordFor(item: BudgetItemRow, estimate: number | null, booked: boolean):
   return estimate === null ? "no price yet" : "estimate";
 }
 
-function lineFigures(
+function figuresOf(
   item: BudgetItemRow,
   payments: readonly PaymentRow[],
   rsvpsClosed: boolean,
@@ -75,7 +75,7 @@ export function budgetFigures(
   const lines = new Map<string, LineFigures>();
   const sums = { paid: 0, agreed: 0, estimated: 0, cost: 0 };
   for (const item of snapshot.items) {
-    const line = lineFigures(
+    const line = figuresOf(
       item,
       payments.get(item.id) ?? [],
       snapshot.rsvpsClosed ?? false,
@@ -132,6 +132,10 @@ export interface DueWords {
   text: string | null;
 }
 
+const DAY = { day: "numeric", month: "short", timeZone: "UTC" } as const;
+const thisYear = new Intl.DateTimeFormat("en-AU", DAY);
+const anotherYear = new Intl.DateTimeFormat("en-AU", { ...DAY, year: "numeric" });
+
 /** When a payment falls due, in the fewest words: "20 days late", "today", "30 Dec". */
 export function dueWords(dueAt: string | null, nowMs: number): DueWords {
   const days = daysTo(dueAt, nowMs);
@@ -140,11 +144,7 @@ export function dueWords(dueAt: string | null, nowMs: number): DueWords {
   if (days === 0) return { late: false, text: "today" };
   if (days === 1) return { late: false, text: "tomorrow" };
   const now = new Date(nowMs);
-  const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
-  const text = new Intl.DateTimeFormat("en-AU", {
-    day: "numeric",
-    month: "short",
-    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
-  }).format(date);
-  return { late: false, text };
+  const date = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() + days));
+  const words = date.getUTCFullYear() === now.getFullYear() ? thisYear : anotherYear;
+  return { late: false, text: words.format(date) };
 }

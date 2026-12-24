@@ -233,7 +233,7 @@ Every amount is an integer in minor units of `weddings.currency`, and a minor un
 
 An item opens to its details ([`BudgetLine.tsx`](../../cire/host/src/components/BudgetLine.tsx)): beside the list, in place of Payments due, where the panel is 48rem or wider, and under its row where it is not. One item is open at a time. See [[cire-host-portal-layout#A list with a side column]].
 
-An amount or a note saves as its field is left. The vendor has its own Save, because on some systems the arrow keys step through a closed `<select>` and would link one vendor after another. A refused write keeps what was typed and says why beside the field.
+An amount or a note saves as its field is left. The vendor has its own Save, because on some systems the arrow keys step through a closed `<select>` and would link one vendor after another. A refused amount goes back to the stored one. A refused note, payment or new item keeps what was typed. Each says why beside its field, or in a toast once the item has been closed.
 
 ## The total
 

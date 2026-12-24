@@ -29,7 +29,7 @@ const AMOUNTS = [
   { key: "actualMinor", label: "Final price" },
 ] as const;
 
-export type AmountKey = (typeof AMOUNTS)[number]["key"];
+type AmountKey = (typeof AMOUNTS)[number]["key"];
 
 /** A payment as the form under an item sends it. */
 export interface NewPayment {
@@ -45,6 +45,8 @@ export interface NewLine {
   estimateMinor: number | null;
 }
 
+const NAME_MAX = 200;
+const PAYMENT_LABEL_MAX = 80;
 const NOTES_MAX = 2000;
 
 /**
@@ -86,10 +88,13 @@ export default function BudgetLine(props: {
     refusals.say(key, await props.onSave({ [key]: typed.minor }, "Couldn't save that amount."));
   };
 
+  const [typedNotes, setTypedNotes] = createSignal<string | null>(null);
   const saveNotes = async (text: string) => {
     const notes = text.trim() || null;
     if (notes === props.item.notes) return;
-    refusals.say("notes", await props.onSave({ notes }, "Couldn't save those notes."));
+    const refused = await props.onSave({ notes }, "Couldn't save those notes.");
+    refusals.say("notes", refused);
+    if (refused === null && typedNotes() === text) setTypedNotes(null);
   };
 
   const [pricing, setPricing] = createSignal(false);
@@ -230,7 +235,8 @@ export default function BudgetLine(props: {
               {...field}
               rows={2}
               maxlength={NOTES_MAX}
-              value={props.item.notes ?? ""}
+              value={typedNotes() ?? props.item.notes ?? ""}
+              onInput={(e) => setTypedNotes(e.currentTarget.value)}
               onChange={(e) => void saveNotes(e.currentTarget.value)}
             />
           )}
@@ -358,7 +364,7 @@ function Payments(props: {
                   variant="bareDanger"
                   size="icon"
                   type="button"
-                  aria-label="Delete payment"
+                  aria-label={`Delete payment: ${payment().label}`}
                   onClick={(e) => void remove(payment(), e.currentTarget)}
                 >
                   ✕
@@ -377,6 +383,7 @@ function Payments(props: {
                 ref={(el) => (labelField = el)}
                 size="form"
                 class="w-full"
+                maxlength={PAYMENT_LABEL_MAX}
                 value={label()}
                 onInput={(e) => setLabel(e.currentTarget.value)}
                 placeholder="Deposit"
@@ -464,6 +471,7 @@ export function AddBudgetLine(props: {
             class="w-full"
             {...field}
             data-new-line
+            maxlength={NAME_MAX}
             value={name()}
             onInput={(e) => setName(e.currentTarget.value)}
             placeholder="Caterer, venue, band…"

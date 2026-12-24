@@ -201,7 +201,8 @@ export default function BudgetView(props: BudgetViewProps) {
     const now = snapshot();
     return now && budgetFigures(now, (id) => vendorsById().get(id)?.status === "booked");
   });
-  const payments = createMemo(() => paymentsByLine(snapshot()?.payments ?? []));
+  const scheduled = createMemo(() => snapshot()?.payments ?? []);
+  const payments = createMemo(() => paymentsByLine(scheduled()));
   const paymentsOf = (itemId: string): PaymentRow[] => payments().get(itemId) ?? [];
   const itemById = createMemo(() => new Map((snapshot()?.items ?? []).map((it) => [it.id, it])));
   const services = createMemo(() =>
@@ -505,13 +506,14 @@ export default function BudgetView(props: BudgetViewProps) {
 
   const row = (item: () => BudgetItemRow) => {
     const line = () => figures()?.lines.get(item().id);
+    const meta = createMemo(() => metaOf(item(), line()) || undefined);
     return (
       <PickRow
         id={item().id}
         pick={pick}
         name={item().name}
         undoKey={budgetKey(item().id)}
-        meta={metaOf(item(), line()) || undefined}
+        meta={meta()}
         end={
           <span class="shrink-0 text-right">
             <Show when={line()?.word !== "no price yet"}>
@@ -555,7 +557,7 @@ export default function BudgetView(props: BudgetViewProps) {
 
         <Portal mount={pick.resting}>
           <BudgetDue
-            payments={snapshot()?.payments ?? []}
+            payments={scheduled()}
             nameOf={(id) => itemById().get(id)?.name ?? ""}
             currency={currency()}
             nowMs={today()}

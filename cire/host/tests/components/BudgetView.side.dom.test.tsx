@@ -11,6 +11,7 @@ import {
   peekCachedBudget,
   rereadBudget,
 } from "../../src/lib/budget-store";
+import { formatMinor } from "../../src/lib/money";
 import {
   __resetVendorsCache,
   peekCachedVendors,
@@ -93,6 +94,8 @@ async function show(
 }
 
 const row = (name: string) => screen.getByRole("button", { name });
+const aud = (minor: number) => formatMinor(minor, "AUD", { wholeUnits: "exact" });
+const JUNE = new Date(2027, 5, 1).toLocaleDateString(undefined, { month: "short" });
 const side = () => within(screen.getByRole("complementary", { name: "Payments and details" }));
 const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
 const tap = (el: HTMLElement) => {
@@ -182,6 +185,8 @@ describe("opening an item", () => {
   it("shows a viewer every figure and nothing to press", async () => {
     server.state.items[0]!.notes = "Paid by Sam's parents";
     await show({ canEdit: false });
+    expect(side().getByRole("heading", { name: "Payments due" })).toBeVisible();
+    expect(markPaid()).toEqual([]);
     tap(row("Hall hire"));
     expect(side().getByText("Paid by Sam's parents")).toBeVisible();
     expect(side().getByText(/Balance/)).toBeVisible();
@@ -224,6 +229,8 @@ describe("payments due", () => {
     tap(paidButton(/Deposit/));
     lastToast()!.action!.onClick();
     expect(figure("paid")).toBe(0);
+    await new Promise((done) => setTimeout(done, 0));
+    expect(server.writes()).toHaveLength(1);
     release();
     await waitFor(() => expect(server.writes()).toHaveLength(2));
     await waitFor(() => expect(paidOnServer("late")).toBe(false));
@@ -247,9 +254,48 @@ describe("payments due", () => {
     server.state.payments = server.state.payments.filter((p) => p.id !== "late");
     toasts().at(-1)!.action!.onClick();
     await waitFor(() => expect(lastToast()?.tone).toBe("error"));
+    expect(lastToast()?.message).toBe("That payment is no longer in the budget.");
     await waitFor(() =>
       expect(peekCachedBudget(WEDDING)!.payments.map((p) => p.id)).toEqual(["today", "far"]),
     );
+  });
+
+  it("adds up what is still to go out, and offers Mark paid on what is due", async () => {
+    server.state.payments.push(
+      paymentRow({ id: "whenever", budgetItemId: "cake", label: "Tasting", amountMinor: 5_000 }),
+    );
+    await show();
+    expect(side().getByText(/still to go out/)).toHaveTextContent(
+      `${aud(305_000)} still to go out`,
+    );
+    expect(side().getByText(/^Flowers balance/)).toBeVisible();
+    expect(markPaid()).toEqual([
+      "Mark paid: Deposit, Hall hire",
+      "Mark paid: Balance, Hall hire",
+      "Mark paid: Tasting, Cake",
+    ]);
+  });
+
+  it("hands focus up to the one before when the last in the list is paid", async () => {
+    await show();
+    press(paidButton(/Balance, Hall hire/));
+    expect(paidButton(/Deposit/)).toHaveFocus();
+  });
+
+  it("folds what is due later under a button where the list has no room beside it", async () => {
+    await show({ width: NARROW });
+    const due = within(screen.getByRole("region", { name: "Payments due" }));
+    expect(due.getByRole("heading", { name: /^Later/ })).toHaveTextContent(aud(100_000));
+    expect(due.queryByText(/^Flowers balance/)).toBeNull();
+    fireEvent.click(due.getByRole("button", { name: "Show 1 more" }));
+    expect(due.getByText(/^Flowers balance/)).toBeVisible();
+    expect(due.queryByRole("button", { name: /^Show/ })).toBeNull();
+  });
+
+  it("says nothing of payments on a narrow page that has none", async () => {
+    server.state.payments = [];
+    await show({ width: NARROW });
+    expect(screen.queryByRole("region", { name: "Payments due" })).toBeNull();
   });
 
   it("moves a payment to overdue when its day passes on an open page", async () => {
@@ -268,6 +314,41 @@ describe("payments due", () => {
   });
 });
 
+describe("what an item says of its payments", () => {
+  const meta = (name: string) => row(name).nextElementSibling?.textContent;
+  const inDetails = (label: string) =>
+    side()
+      .getByRole("checkbox", { name: `${label} paid` })
+      .closest("li")!;
+
+  it("says what is late, what has been paid, and what has no date yet", async () => {
+    server.state.payments[1]!.paidAt = 5;
+    await show();
+    expect(meta("Hall hire")).toBe(`${aud(100_000)} is 14 days late`);
+    expect(meta("Flowers")).toBe(`${aud(100_000)} due 1 ${JUNE} 2027`);
+    tap(row("Hall hire"));
+    expect(inDetails("Deposit")).toHaveTextContent(/14 days late/);
+    expect(inDetails("Balance")).toHaveTextContent(/BalancePaid/);
+    expect(side().getByText(`${aud(800_000)} not scheduled`)).toBeVisible();
+  });
+
+  it("says when the payments come to more than the price", async () => {
+    server.state.items[0]!.actualMinor = 150_000;
+    await show();
+    tap(row("Hall hire"));
+    expect(side().getByText(`${aud(50_000)} more than the price`)).toBeVisible();
+  });
+
+  it("says Paid in full only once the whole price has gone", async () => {
+    server.state.items[0]!.actualMinor = 200_000;
+    server.state.payments[0]!.paidAt = 5;
+    await show();
+    expect(meta("Hall hire")).toBe(`${aud(100_000)} due today`);
+    tap(paidButton(/Balance, Hall hire/));
+    expect(meta("Hall hire")).toBe("Paid in full");
+  });
+});
+
 describe("adding an item", () => {
   const add = async (name: string) => {
     tap(row("Add item"));
@@ -280,6 +361,30 @@ describe("adding an item", () => {
     await add("Lights");
     await waitFor(() => expect(opened("Lights")).toBe("true"));
     expect(side().getByRole("heading", { name: "Lights" })).toBeVisible();
+    expect(side().getByRole("heading", { name: "Lights" })).toHaveFocus();
+  });
+
+  it("puts a keyboard straight into the form", async () => {
+    await show();
+    press(row("Add item"));
+    expect(field("Item")).toHaveFocus();
+  });
+
+  it("asks for a name before it sends anything", async () => {
+    await show();
+    await add("  ");
+    expect(side().getByText("Say what it is.")).toBeVisible();
+    expect(server.writes()).toEqual([]);
+  });
+
+  it("adds one item for two presses", async () => {
+    await show();
+    const release = server.hold("POST /budget/items");
+    await add("Lights");
+    fireEvent.submit(field("Item").closest("form")!);
+    release();
+    await waitFor(() => expect(opened("Lights")).toBe("true"));
+    expect(server.writes()).toEqual(["POST /budget/items"]);
   });
 
   it("opens nothing over an item opened while it was on its way", async () => {
@@ -304,6 +409,18 @@ describe("who is booked", () => {
     expect(screen.queryByTestId("budget-agreed")).toBeNull();
     expect(figure("left")).toBe(4_500);
     expect(paidButton(/Deposit/)).toBeVisible();
+    release();
+    await waitFor(() => expect(figures()).toEqual([0, 14_800, 700]));
+  });
+
+  it("keeps the figures on show when an item is linked before vendors are read", async () => {
+    server.state.items[1]!.vendorId = null;
+    const release = server.hold("GET /vendors");
+    await show();
+    expect(figures()).toEqual([0, 10_000, 5_500]);
+    server.state.items[1]!.vendorId = "ven_1";
+    await rereadBudget(WEDDING, server.authFetch);
+    expect(figures()).toEqual([0, 10_000, 5_500]);
     release();
     await waitFor(() => expect(figures()).toEqual([0, 14_800, 700]));
   });

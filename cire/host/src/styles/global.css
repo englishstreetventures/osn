@@ -918,8 +918,8 @@
  * three in the canvas colour; there each keeps its pattern in system colours.
  */
 @utility split-paid {
-  background-color: var(--split-ink);
   --split-ink: var(--gold-mark);
+  background-color: var(--split-ink);
   @media (forced-colors: active) {
     --split-ink: CanvasText;
     forced-color-adjust: none;

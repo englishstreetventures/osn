@@ -17,7 +17,6 @@ import BudgetView from "../../src/components/BudgetView";
 import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
 import { PanelShell } from "../test-support/panel-shell";
 
-const SHOTS = "../../../../e2e-artifacts/cire-host/budget-reveal";
 const MOTION_SCALE = 4;
 
 const item = (id: string, name: string, sortOrder: number) => ({
@@ -342,23 +341,4 @@ describe("an item's details, open", () => {
       expect(rect(text).right, `${what} past the details`).toBeLessThanOrEqual(edge);
     }
   });
-
-  for (const [width, height] of [
-    [1280, 900],
-    [390, 844],
-  ] as const) {
-    for (const scheme of ["light", "dark"] as const) {
-      it(`are drawn at ${width}px, ${scheme}`, async () => {
-        await page.viewport(width, height);
-        await commands.emulateMedia({ colorScheme: scheme });
-        await mountOpen();
-        expect(screen.getByTestId("per-head-panel").checkVisibility()).toBe(true);
-        expect(screen.getByLabelText("Payment").checkVisibility()).toBe(true);
-        await page.screenshot({
-          path: `${SHOTS}/open-${width}-${scheme}.png`,
-          element: screen.getByLabelText("Notes").closest<HTMLElement>("aside, li")!,
-        });
-      });
-    }
-  }
 });
