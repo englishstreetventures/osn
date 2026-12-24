@@ -2,24 +2,11 @@ import { directoryVendorCategories, directoryVendors, vendorClaims, vendors } fr
 import { epochSecondsToInstant } from "@cire/db/instant";
 import { likeContains } from "@shared/db-utils/search";
 import { Temporal } from "@shared/temporal";
-import {
-  and,
-  asc,
-  count,
-  eq,
-  exists,
-  getTableColumns,
-  gte,
-  inArray,
-  isNull,
-  notExists,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, count, eq, exists, gte, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Data, Effect } from "effect";
 
-import { commitBatch, commitBatchResults, type Db, DbService, dbQuery } from "../db";
+import { commitBatch, commitBatchResults, DbService, dbQuery } from "../db";
 import { metricVendorClaimReview } from "../metrics";
 import { eventAvailability, type EventAvailabilityDto } from "./couple-availability";
 import { VendorNotInWedding } from "./vendors";
@@ -265,26 +252,6 @@ function toDto(row: DvRow, categories: string[]): ListingDto {
 export const ownedOrPending = (orgId: string) =>
   or(eq(directoryVendors.ownerOrgId, orgId), eq(directoryVendors.reviewOrgId, orgId));
 
-const insertFirstListing = (
-  db: Db,
-  orgId: string,
-  row: Partial<typeof directoryVendors.$inferSelect>,
-) => {
-  const values = Object.entries(getTableColumns(directoryVendors)).map(
-    ([key, column]) => sql`${sql.param(row[key as keyof typeof row] ?? null, column)}`,
-  );
-  const taken = db
-    .select({ one: sql`1` })
-    .from(directoryVendors)
-    .where(ownedOrPending(orgId));
-  return db
-    .insert(directoryVendors)
-    .select(sql`SELECT ${sql.join(values, sql`, `)} WHERE ${notExists(taken)}`)
-    .onConflictDoNothing({ target: directoryVendors.ownerOrgId })
-    .returning({ id: directoryVendors.id })
-    .all();
-};
-
 function bindRefused(
   orgId: string,
   error: unknown,
@@ -389,49 +356,63 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
         if (found && found.ownerOrgId !== orgId) {
           return yield* Effect.fail(new ListingAwaitingConfirmation());
         }
+        const existing = found;
 
-        const now = Temporal.Now.instant();
-        const saved = {
-          name: body.name,
-          description: body.description,
-          email: body.email,
-          phone: body.phone,
-          website: body.website,
-          instagram: body.instagram,
-          locationText: body.locationText,
-          priceBand: body.priceBand,
-          priceMinMinor: body.priceMinMinor,
-          priceMaxMinor: body.priceMaxMinor,
-          listed: "live",
-          updatedAt: now,
-        };
-        let dvRow: DvRow | undefined;
-        if (!found) {
-          const row = {
-            ...saved,
-            id: `dv_${crypto.randomUUID()}`,
+        let dvId: string;
+        let dvRow: DvRow;
+
+        if (!existing) {
+          dvId = `dv_${crypto.randomUUID()}`;
+          const now = Temporal.Now.instant();
+          dvRow = {
+            id: dvId,
             ownerOrgId: orgId,
+            name: body.name,
+            description: body.description,
+            email: body.email,
+            phone: body.phone,
+            website: body.website,
+            instagram: body.instagram,
+            locationText: body.locationText,
+            priceBand: body.priceBand,
+            priceMinMinor: body.priceMinMinor,
+            priceMaxMinor: body.priceMaxMinor,
+            listed: "live",
             createdAt: now,
+            updatedAt: now,
           };
-          const inserted = yield* dbQuery(() => insertFirstListing(db, orgId, row));
-          if (inserted.length > 0) dvRow = row;
-        }
-        if (!dvRow) {
-          [dvRow] = yield* dbQuery(() =>
+          yield* dbQuery(() => db.insert(directoryVendors).values(dvRow).run());
+        } else {
+          dvId = (existing as DvRow).id;
+          const now = Temporal.Now.instant();
+          const [updated] = yield* dbQuery(() =>
             db
               .update(directoryVendors)
-              .set(saved)
-              .where(eq(directoryVendors.ownerOrgId, orgId))
+              .set({
+                name: body.name,
+                description: body.description,
+                email: body.email,
+                phone: body.phone,
+                website: body.website,
+                instagram: body.instagram,
+                locationText: body.locationText,
+                priceBand: body.priceBand,
+                priceMinMinor: body.priceMinMinor,
+                priceMaxMinor: body.priceMaxMinor,
+                listed: "live",
+                updatedAt: now,
+              })
+              .where(and(eq(directoryVendors.id, dvId), eq(directoryVendors.ownerOrgId, orgId)))
               .returning()
               .all(),
           );
-        }
-        if (!dvRow) {
-          if (!found) return yield* Effect.fail(new ListingAwaitingConfirmation());
-          return yield* Effect.die(new Error("listing changed owner during save"));
+          if (!updated) {
+            return yield* Effect.die(new Error("listing changed owner during save"));
+          }
+          dvRow = updated;
         }
 
-        yield* replaceCategories(dvRow.id, body.categories);
+        yield* replaceCategories(dvId, body.categories);
         return toDto(dvRow, body.categories.toSorted());
       }).pipe(Effect.withSpan("cire.directory.upsertListingForOrg"));
     },
@@ -495,7 +476,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
         const token = generateToken();
         const tokenHash = yield* hashToken(token);
         const claimId = `clm_${crypto.randomUUID()}`;
-        const expiresAt = now.add({ milliseconds: CLAIM_TTL_MS });
+        const expiresAt = Temporal.Now.instant().add({ milliseconds: CLAIM_TTL_MS });
 
         yield* dbQuery(() =>
           db
@@ -532,7 +513,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
         const token = generateToken();
         const tokenHash = yield* hashToken(token);
         const claimId = `clm_${crypto.randomUUID()}`;
-        const expiresAt = now.add({ milliseconds: CLAIM_TTL_MS });
+        const expiresAt = Temporal.Now.instant().add({ milliseconds: CLAIM_TTL_MS });
 
         yield* dbQuery(() =>
           db
