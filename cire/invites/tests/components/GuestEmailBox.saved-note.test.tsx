@@ -3,8 +3,15 @@ import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GuestEmailBox } from "../../src/components/GuestEmailBox";
-import type { MailDelivery, MemberMail } from "../../src/components/types";
+import type { FamilyMember, MailDelivery, MemberMail } from "../../src/components/types";
 
+const ada: FamilyMember = {
+  guestId: "g-ada",
+  firstName: "Ada",
+  lastName: "Okafor",
+  nickname: null,
+  eventIds: [],
+};
 const own = { address: "ada@example.test", source: "guest" as const };
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -31,13 +38,7 @@ async function noteAfterSaving(
   render(() => (
     <GuestEmailBox
       apiUrl="https://api.test"
-      member={{
-        guestId: "g-ada",
-        firstName: "Ada",
-        lastName: "Okafor",
-        nickname: null,
-        eventIds: [],
-      }}
+      member={ada}
       mail={mail()}
       closed={closed}
       onChange={setMail}
@@ -68,6 +69,28 @@ describe("what the box says once an address is saved", () => {
     expect(await noteAfterSaving({})).toBe("Saved.");
     cleanup();
     expect(await noteAfterSaving({ emailComing: "true" })).toBe("Saved.");
+  });
+
+  it.each([
+    ["is not JSON", () => new Response("<html>")],
+    ["is null", () => Response.json(null)],
+    ["is a number", () => Response.json(7)],
+  ])("says the save worked, and promises nothing, when the answer %s", async (_, answer) => {
+    render(() => (
+      <GuestEmailBox
+        apiUrl="https://api.test"
+        member={ada}
+        mail={{ email: null, delivery: null }}
+        onChange={() => {}}
+        onMemberRequired={() => {}}
+      />
+    ));
+    fireEvent.input(screen.getByLabelText("Your email, Ada"), { target: { value: own.address } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /emails about this wedding/ }));
+    fetchMock.mockResolvedValueOnce(answer());
+    fireEvent.click(screen.getByRole("button", { name: "Add email" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saved."));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("says when the request to confirm comes, and promises none when none does", async () => {
