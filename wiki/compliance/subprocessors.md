@@ -13,7 +13,7 @@ related:
   - "[[cire]]"
   - "[[cire-registry]]"
   - "[[cire-billing]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-23
 ---
 
 # Subprocessor Register

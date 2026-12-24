@@ -12,7 +12,7 @@ related:
   - "[[dpia/cire-guest-data]]"
   - "[[backup-dr]]"
   - "[[cire-billing]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-23
 ---
 
 # Data Map (Article 30 Records of Processing)
