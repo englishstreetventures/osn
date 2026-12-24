@@ -7,6 +7,7 @@ import { SAVED_DWELL_MS } from "../../src/components/rsvp-saved";
 import AtelierInvitePage from "../../src/frames/atelier/InvitePage";
 import ClassicInvitePage from "../../src/frames/classic/InvitePage";
 import GalaInvitePage from "../../src/frames/gala/InvitePage";
+import { withSession } from "../test-support/claim-fetch";
 
 const SAVED = "Your RSVP for Mehndi has been saved.";
 const SETTLED_MS = SAVED_DWELL_MS + 2000;
@@ -20,35 +21,43 @@ const reply = {
   consentCurrent: true,
 };
 
+const event = (id: string, name: string, sortOrder: number) => ({
+  id,
+  name,
+  description: "",
+  startAt: "2027-09-18T16:00:00+10:00",
+  endAt: "2027-09-18T22:00:00+10:00",
+  timezone: "Australia/Sydney",
+  address: null,
+  dressCodeDescription: null,
+  dressCodePalette: null,
+  pinterestUrl: null,
+  mapsUrl: null,
+  sortOrder,
+  imageUrl: null,
+});
+
+const person = (guestId: string, firstName: string, eventIds: string[]) => ({
+  guestId,
+  firstName,
+  lastName: "Sharma",
+  nickname: null,
+  eventIds,
+});
+
 const claim = {
   publicId: "SHARMA-JOY-RK97",
   familyName: "Sharma",
-  members: [
-    {
-      guestId: "priya",
-      firstName: "Priya",
-      lastName: "Sharma",
-      nickname: null,
-      eventIds: ["mehndi"],
-    },
-  ],
-  events: [
-    {
-      id: "mehndi",
-      name: "Mehndi",
-      description: "",
-      startAt: "2027-09-18T16:00:00+10:00",
-      endAt: "2027-09-18T22:00:00+10:00",
-      timezone: "Australia/Sydney",
-      address: null,
-      dressCodeDescription: null,
-      dressCodePalette: null,
-      pinterestUrl: null,
-      mapsUrl: null,
-      sortOrder: 0,
-      imageUrl: null,
-    },
-  ],
+  members: [person("priya", "Priya", ["mehndi", "sangeet"])],
+  events: [event("mehndi", "Mehndi", 0), event("sangeet", "Sangeet", 1)],
+};
+
+const nextHousehold = {
+  publicId: "LEE-ELM-CD34",
+  familyName: "Lee",
+  members: [person("jo", "Jo", ["dinner"])],
+  events: [event("dinner", "Dinner", 0)],
+  rsvps: [],
 };
 
 const json = (status: number, body: unknown) =>
@@ -79,7 +88,7 @@ function listen() {
       const before = words.get(region);
       const now = region.textContent ?? "";
       words.set(region, now);
-      if (now === before || !now.includes("RSVP for Mehndi")) continue;
+      if (now === before || !now.includes("RSVP for")) continue;
       heard.push({
         words: now,
         region,
@@ -107,6 +116,7 @@ describe.each([
   let restoreViewport = () => {};
   let refuseSaves = false;
   let onFile: (typeof reply)[] = [];
+  let held: Promise<unknown> = Promise.resolve();
   let ear: ReturnType<typeof listen>;
 
   beforeEach(() => {
@@ -114,15 +124,28 @@ describe.each([
     document.cookie = "cire_claimed=1; Path=/";
     refuseSaves = false;
     onFile = [];
-    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+    held = Promise.resolve();
+    const session = {
+      ...claim,
+      get rsvps() {
+        return onFile;
+      },
+    };
+    const inner = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
-      if (url.includes("/api/claim/session")) {
-        return Promise.resolve(json(200, { ...claim, rsvps: onFile }));
-      }
-      if (!url.endsWith("/api/rsvp")) return Promise.resolve(json(404, {}));
-      if (refuseSaves) return Promise.resolve(json(429, { error: "rate_limited" }));
-      onFile = [reply];
-      return Promise.resolve(json(200, { rsvps: onFile }));
+      if (url.endsWith("/api/claim")) return json(200, nextHousehold);
+      if (!url.endsWith("/api/rsvp")) return json(404, {});
+      const { rsvps } = JSON.parse(String(init?.body)) as { rsvps: { eventId: string }[] };
+      await held;
+      if (refuseSaves) return json(429, { error: "rate_limited" });
+      const sent = rsvps.map(({ eventId }) => ({ ...reply, eventId }));
+      onFile = [...onFile.filter((row) => sent.every((s) => s.eventId !== row.eventId)), ...sent];
+      return json(200, { rsvps: onFile });
+    };
+    const answer = withSession(session, inner as typeof fetch);
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input instanceof Request ? input.url : input).includes("/session")) await held;
+      return answer(input, init);
     });
   });
 
@@ -136,15 +159,15 @@ describe.each([
     document.cookie = "cire_claimed=; Path=/; Max-Age=0";
   });
 
-  const respond = () =>
-    within(document.querySelector("[data-event-card]") as HTMLElement).getByRole("button", {
+  const respond = (card = 0) =>
+    within(document.querySelectorAll<HTMLElement>("[data-event-card]")[card]!).getByRole("button", {
       name: /^(Respond|RSVP given)/,
     });
   const submit = () => document.querySelector("dialog button[type='submit']") as HTMLButtonElement;
   const later = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
-  async function open() {
-    fireEvent.click(respond());
+  async function open(card = 0) {
+    fireEvent.click(respond(card));
     await later(0);
     expect(submit()).toBeTruthy();
   }
@@ -169,6 +192,23 @@ describe.each([
     for (let i = 0; i < 100 && dialog(); i++) await later(1);
     expect(dialog()).toBeNull();
   };
+
+  const toasts = () =>
+    [...document.querySelectorAll("[data-toast-id]")].map((el) => ({
+      text: el.textContent,
+      live: el.getAttribute("aria-live"),
+    }));
+  const inRegion = () => liveRegions().map((el) => el.textContent);
+  const signOut = () => fireEvent.click(screen.getByRole("button", { name: /Sign out$/ }));
+
+  function holdSaves() {
+    let release!: () => void;
+    held = new Promise<void>((resolve) => (release = resolve));
+    return async () => {
+      release();
+      await later(0);
+    };
+  }
 
   it("says it once, after the sheet has gone, from a region that stood before the save", async () => {
     await openPage();
@@ -260,10 +300,156 @@ describe.each([
     await save();
     await later(SETTLED_MS);
     const [{ region }] = ear.heard as [Heard];
-    fireEvent.click(screen.getByRole("button", { name: /Sign out$/ }));
+    signOut();
     await later(SETTLED_MS);
 
     expect(document.querySelector("[data-event-card]")).toBeNull();
     expect(region.textContent).toBe("");
+  });
+
+  it("leaves the region exposed and empty for a moment before the words go in", async () => {
+    await openPage();
+    await save();
+    await close();
+    expect(inRegion()).not.toContain(SAVED);
+    await later(100);
+    expect(inRegion()).not.toContain(SAVED);
+    await later(100);
+    expect(inRegion()).toContain(SAVED);
+  });
+
+  it("gives the next household no word of a save made just before the sign-out", async () => {
+    await openPage();
+    await save();
+    await close();
+    signOut();
+    fireEvent.input(screen.getByPlaceholderText(/PATEL-JOY/), {
+      target: { value: nextHousehold.publicId },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open invitation" }));
+    await later(10_000);
+
+    expect(document.body.textContent).toContain("Dinner");
+    expect(document.body.textContent).not.toContain("Mehndi");
+    expect(ear.heard).toEqual([]);
+  });
+
+  it.each([
+    ["a new reply", () => []],
+    ["the reply on file", () => [reply]],
+  ])("shows and says %s, once, when the save lands on a closed sheet", async (_, before) => {
+    onFile = before();
+    await openPage();
+    const land = holdSaves();
+    await save();
+    expect(submit().textContent).toBe("Saving…");
+    await close();
+    await later(SETTLED_MS);
+    expect(toasts()).toEqual([]);
+    expect(ear.heard).toEqual([]);
+
+    await land();
+    expect(toasts()).toEqual([{ text: `Success: ${SAVED}`, live: "off" }]);
+    await later(10_000);
+    expect(ear.heard.map((h) => [h.words, h.stoodBefore, h.sheetUp])).toEqual([
+      [SAVED, true, false],
+    ]);
+  });
+
+  it("holds a late save's words until another event's sheet has closed", async () => {
+    await openPage();
+    const land = holdSaves();
+    await save();
+    await close();
+    await open(1);
+    await land();
+    expect(toasts()).toEqual([{ text: `Success: ${SAVED}`, live: "off" }]);
+    await later(SETTLED_MS);
+    expect(ear.heard).toEqual([]);
+
+    await close();
+    await later(SETTLED_MS);
+    expect(ear.heard.map((h) => [h.words, h.sheetUp])).toEqual([[SAVED, false]]);
+  });
+
+  it("names both events when a late save and the open sheet's land before it closes", async () => {
+    await openPage();
+    const land = holdSaves();
+    await save();
+    await close();
+    await open(1);
+    await save();
+    await land();
+    await later(SETTLED_MS);
+
+    expect(ear.heard.map((h) => h.words)).toEqual([
+      `${SAVED} Your RSVP for Sangeet has been saved.`,
+    ]);
+  });
+
+  it("names an event once when two of its saves land before the sheet closes", async () => {
+    await openPage();
+    const land = holdSaves();
+    await save();
+    await close();
+    await open();
+    await save();
+    await land();
+    await later(SETTLED_MS);
+
+    expect(ear.heard.map((h) => h.words)).toEqual([SAVED]);
+  });
+
+  it("says each of two late saves of one event", async () => {
+    await openPage();
+    const landFirst = holdSaves();
+    await save();
+    await close();
+    await open();
+    await save();
+    await close();
+    const landSecond = holdSaves();
+    await landFirst();
+    await later(SETTLED_MS);
+    expect(ear.heard.map((h) => h.words)).toEqual([SAVED]);
+
+    await landSecond();
+    await later(SETTLED_MS);
+    expect(ear.heard.map((h) => h.words)).toEqual([SAVED, SAVED]);
+  });
+
+  it("shows and announces the refusal of a save whose sheet has closed", async () => {
+    refuseSaves = true;
+    await openPage();
+    const land = holdSaves();
+    await save();
+    await close();
+    await land();
+
+    expect(toasts()).toEqual([
+      { text: "Error: Too many requests. Please try again in a moment.", live: "assertive" },
+    ]);
+    await later(SETTLED_MS);
+    expect(ear.heard).toEqual([]);
+  });
+
+  it.each([
+    ["a save", false, () => []],
+    ["a refused save", true, () => []],
+    ["a save of the reply on file", false, () => [reply]],
+  ])("shows and says nothing of %s that ends after sign-out", async (_, refused, before) => {
+    refuseSaves = refused;
+    onFile = before();
+    await openPage();
+    const land = holdSaves();
+    await save();
+    await close();
+    signOut();
+    await land();
+    expect(toasts()).toEqual([]);
+    await later(SETTLED_MS);
+
+    expect(ear.heard).toEqual([]);
+    expect(document.body.textContent).not.toContain("Mehndi");
   });
 });

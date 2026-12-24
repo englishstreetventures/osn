@@ -11,7 +11,6 @@ import { withSession } from "../test-support/claim-fetch";
 import { wearFrame } from "../test-support/frame-sheet";
 
 const SAVED = "Your RSVP for Mehndi has been saved.";
-const TOAST = "Your RSVP for Mehndi has been recorded.";
 const WAIT = { timeout: 8000, interval: 20 };
 
 const reply = {
@@ -169,7 +168,7 @@ describe.each([
         "the page's region is live, and the toast on screen beside it is not",
       ).toEqual([
         { live: "polite", text: SAVED },
-        { live: undefined, text: `Success:${TOAST}` },
+        { live: undefined, text: `Success:${SAVED}` },
       ]);
     } finally {
       observer.disconnect();

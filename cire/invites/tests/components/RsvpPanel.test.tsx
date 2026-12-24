@@ -277,7 +277,7 @@ describe("RsvpPanel", () => {
 
     expect(vi.mocked(toast.success)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(toast.success)).toHaveBeenCalledWith(
-      `Your RSVP for ${event.name} has been recorded.`,
+      `Your RSVP for ${event.name} has been saved.`,
       { politeness: "off" },
     );
     await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS);
@@ -595,27 +595,59 @@ describe("RsvpPanel", () => {
     expect(await findByText("Could not connect. Please check your connection.")).toBeTruthy();
   });
 
+  const rajReply = { ...priyaReply, guestId: "guest-raj", status: "declined" as const };
   it.each([
-    ["lands", () => json(200, { rsvps: [priyaReply] }), true],
-    ["is refused", () => json(409, { error: "plus_one_changed" }), false],
-  ])(
-    "goes on with a save the sheet closed on, and says nothing when it %s",
-    async (_, answer, kept) => {
+    [
+      "lands",
+      () => json(200, { rsvps: [priyaReply] }),
+      [priyaReply],
+      "success",
+      ["Your RSVP for Mehndi has been saved.", { politeness: "off" }],
+    ],
+    [
+      "lands beside a reply changed elsewhere",
+      () => json(200, { rsvps: [priyaReply, rajReply] }),
+      [priyaReply, rajReply],
+      "error",
+      ["Raj's reply was changed to Not attending while this page was open. Please check it."],
+    ],
+    [
+      "is refused",
+      () => json(409, { error: "plus_one_changed" }),
+      null,
+      "error",
+      ["Your guest's name has changed since this page opened. Please reload the page."],
+    ],
+    [
+      "is refused for want of a member",
+      () => json(409, { error: "member_required" }),
+      null,
+      "error",
+      ["Choose who you are under the welcome above, then reply."],
+      1,
+    ],
+  ] as const)(
+    "goes on with a save the sheet closed on, and shows one toast when it %s",
+    async (_, answer, kept, tone, words, asksWho = 0) => {
       let answerWith!: (response: Response) => void;
       const fetchSpy = vi.fn(
         (_url: string, _init: RequestInit) =>
           new Promise<Response>((resolve) => (answerWith = resolve)),
       );
       vi.stubGlobal("fetch", fetchSpy);
+      vi.mocked(toast.error).mockClear();
       const onSubmitted = vi.fn();
       const onClose = vi.fn();
+      const onMemberRequired = vi.fn();
+      const members = [priya, raj];
       const { unmount } = render(() => (
         <RsvpPanel
           event={event}
-          members={[priya]}
+          members={members}
           apiUrl="https://api.test"
           onClose={onClose}
           onSubmitted={onSubmitted}
+          onMemberRequired={onMemberRequired}
         />
       ));
       vi.useFakeTimers();
@@ -626,10 +658,12 @@ describe("RsvpPanel", () => {
 
       answerWith(answer());
       await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS);
-      expect(onSubmitted.mock.calls).toEqual(kept ? [[[priyaReply], undefined, [priya]]] : []);
+      expect(onSubmitted.mock.calls).toEqual(kept ? [[kept, undefined, members]] : []);
       expect(onClose).not.toHaveBeenCalled();
-      expect(vi.mocked(toast.success)).not.toHaveBeenCalled();
-      expect(document.querySelector('[role="alert"]')).toBeNull();
+      const other = tone === "success" ? "error" : "success";
+      expect(vi.mocked(toast[tone]).mock.calls).toEqual([words]);
+      expect(toast[other]).not.toHaveBeenCalled();
+      expect(onMemberRequired).toHaveBeenCalledTimes(asksWho);
     },
   );
 
