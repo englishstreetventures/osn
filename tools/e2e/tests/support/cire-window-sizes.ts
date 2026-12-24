@@ -18,17 +18,26 @@ const SIDEWAYS = { width: 594, height: 368 } as const;
 const ULTRAWIDE = { width: 3440, height: 1440 } as const;
 
 const STANDS = [
-  [ULTRAWIDE, "sidebar 28 256, page 792 1856"],
-  [{ width: 2560, height: 1440 }, "sidebar 28 256, page 352 1856"],
-  [{ width: 1920, height: 1080 }, "sidebar 28 240, page 300 1592"],
-  [{ width: 1440, height: 900 }, "sidebar 28 224, page 284 1128"],
-  [UNFOLDED, "sidebar 28 42, page 102 821"],
-  [UNFOLDED_UPRIGHT, "no sidebar, page 20 629"],
-  [SIDEWAYS, "sidebar 20 42, page 82 492"],
-  [FOLDED, "no sidebar, page 20 342"],
+  [ULTRAWIDE, "sidebar 28 256, page 792 1856", "brief, agenda | modules | side"],
+  [
+    { width: 2560, height: 1440 },
+    "sidebar 28 256, page 352 1856",
+    "brief, agenda | modules | side",
+  ],
+  [
+    { width: 1920, height: 1080 },
+    "sidebar 28 240, page 300 1592",
+    "brief, agenda | modules | side",
+  ],
+  [{ width: 1440, height: 900 }, "sidebar 28 224, page 284 1128", "brief, agenda | modules, side"],
+  [UNFOLDED, "sidebar 28 42, page 102 821", "brief, modules, side | agenda"],
+  [UNFOLDED_UPRIGHT, "no sidebar, page 20 629", "brief, agenda | modules, side"],
+  [SIDEWAYS, "sidebar 20 42, page 82 492", "brief, agenda | modules, side"],
+  [FOLDED, "no sidebar, page 20 342", "brief, agenda, modules, side"],
 ] as const;
 
 const SWEPT = [
+  [320, 640],
   [360, 740],
   [382, 580],
   [594, 368],
@@ -59,10 +68,14 @@ const PAGES = [
   `${WEDDING}/seating/floor`,
   `${WEDDING}/invite`,
   `${WEDDING}/invite/content`,
+  `${WEDDING}/invite/style`,
+  `${WEDDING}/invite/codes`,
   `${WEDDING}/registry`,
+  `${WEDDING}/registry/gifts`,
   `${WEDDING}/registry/settings`,
   `${WEDDING}/settings`,
   `${WEDDING}/settings/hosts`,
+  `${WEDDING}/settings/export`,
   "/weddings",
   "/security",
 ] as const;
@@ -111,11 +124,40 @@ const stands = (page: Page): Promise<string> =>
     return `${rail.offsetWidth === 0 ? "no sidebar" : `sidebar ${at(rail)}`}, page ${at(panel)}`;
   });
 
+const overviewOrder = (page: Page): Promise<string> =>
+  page.evaluate(() => {
+    const columns = new Map<number, { name: string; top: number }[]>();
+    for (const name of ["brief", "agenda", "modules", "side"]) {
+      const box = document.querySelector(`main .overview-${name}`)!.getBoundingClientRect();
+      const left = Math.round(box.left);
+      const column = columns.get(left) ?? [];
+      column.push({ name: box.height > 0 ? name : `${name} (not drawn)`, top: box.top });
+      columns.set(left, column);
+    }
+    return [...columns]
+      .toSorted(([a], [b]) => a - b)
+      .map(([, column]) =>
+        column
+          .toSorted((a, b) => a.top - b.top)
+          .map(({ name }) => name)
+          .join(", "),
+      )
+      .join(" | ");
+  });
+
+const measures = (page: Page): Promise<string> =>
+  page.locator("main .page-measure").evaluateAll((els) =>
+    els
+      .map((el) => el.getBoundingClientRect())
+      .map((box) => `${Math.round(box.left)} ${Math.round(box.width)}`)
+      .join("; "),
+  );
+
 const acrossTheFold = (page: Page): Promise<string> =>
   page.evaluate(() => {
     const middle = innerWidth / 2;
     const parts = document.querySelectorAll<HTMLElement>(
-      "header a, header button, .overview-body > *, .bench > *",
+      "header a, header button, .overview-body > :not(.overview-rest), .overview-rest > *, .bench > *",
     );
     const boxes = [...parts]
       .map((el) => ({ el, box: el.getBoundingClientRect() }))
@@ -150,36 +192,36 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
     async () => {
       await resize(page, STANDS[0][0]);
       await open(page, WEDDING);
-      const found: string[] = [];
+      const found: { stand: string; order: string }[] = [];
       for (const [size] of STANDS) {
         await resize(page, size);
-        found.push(await stands(page));
+        found.push({ stand: await stands(page), order: await overviewOrder(page) });
         await shoot(`overview-${size.width}x${size.height}`);
       }
       return found;
     },
   );
-  STANDS.forEach(([size, expected], i) =>
-    flow.check(`${size.width}x${size.height}: where they stand`, expected, places[i]!),
-  );
+  STANDS.forEach(([size, stand, order], i) => {
+    const at = `${size.width}x${size.height}`;
+    flow.check(`${at}: where they stand`, stand, places[i]!.stand);
+    flow.check(`${at}: the order of the Overview`, order, places[i]!.order);
+  });
 
-  const wide = await flow.step("window sizes: Seating and the wedding list, 3440px", async () => {
+  const wide = await flow.step("window sizes: Seating and the pages alone, 3440px", async () => {
     await resize(page, ULTRAWIDE);
     await open(page, `${WEDDING}/seating`);
     const seating = await stands(page);
     await shoot("seating-3440x1440");
     await open(page, "/weddings");
-    const list = await page.locator("main .page-measure").evaluateAll((els) =>
-      els
-        .map((el) => el.getBoundingClientRect())
-        .map((box) => `${Math.round(box.left)} ${Math.round(box.width)}`)
-        .join("; "),
-    );
+    const list = await measures(page);
     await shoot("weddings-3440x1440");
-    return { seating, list };
+    await open(page, "/security");
+    const security = await measures(page);
+    return { seating, list, security };
   });
   flow.check("3440x1440: Seating fills the window", "sidebar 28 256, page 316 3096", wide.seating);
   flow.check("3440x1440: the wedding list stands where a page does", "792 1856", wide.list);
+  flow.check("3440x1440: Security stands where a page does", "792 1856", wide.security);
 
   const folds = await flow.step("window sizes: what crosses an unfolded phone's fold", async () => {
     await resize(page, UNFOLDED);
@@ -202,6 +244,7 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
     await shoot("fold-overview-951x585");
     await open(page, `${WEDDING}/budget`);
     await expect(page.locator(".bench")).toBeVisible();
+    await expect(page.locator("header")).toContainText(LONG_NAME);
     const budget = await acrossTheFold(page);
     await shoot("fold-budget-951x585");
     return { overview, budget };
@@ -222,15 +265,20 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
         (el: HTMLInputElement) =>
           `${el.value} at ${el.selectionStart}, ${document.activeElement === el ? "focused" : "not focused"}`,
       );
+    await resize(page, UNFOLDED);
+    await expect(page.locator("[data-rail]")).toBeVisible();
+    const sideways = await held();
     await resize(page, UNFOLDED_UPRIGHT);
-    const unfolded = await held();
+    await expect(page.locator("[data-rail]")).toBeHidden();
+    const upright = await held();
     await resize(page, FOLDED);
     const folded = await held();
     await field.fill(was);
-    return { unfolded, folded };
+    return { sideways, upright, folded };
   });
   const HELD = "Half a name at 4, focused";
-  flow.check("382 to 669: the name being typed", HELD, typed.unfolded);
+  flow.check("382 to 951, tab bar to sidebar: the name being typed", HELD, typed.sideways);
+  flow.check("951 to 669, sidebar to tab bar: the name being typed", HELD, typed.upright);
   flow.check("669 back to 382: the name being typed", HELD, typed.folded);
 
   const swept = await flow.step("window sizes: no page wider than its window", async () => {
@@ -255,7 +303,7 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
     });
     return { wider: wider.join("; "), planted };
   });
-  flow.check("pages wider than their window, 360 to 3440px", "", swept.wider);
+  flow.check("pages wider than their window, 320 to 3440px", "", swept.wider);
   flow.check("a box planted 100px too wide is seen", true, swept.planted);
 
   await flow.step("window sizes: back to the suite's window", async () => {

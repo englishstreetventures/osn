@@ -850,6 +850,8 @@ function budgetPayments(wedding: string): string {
   return row?.lines ?? "";
 }
 
+const BESIDE = "past the middle, inside the window";
+
 const columnAt = (side: Locator): Promise<string> =>
   side.evaluate((el) => {
     const boxOf = (name: string) =>
@@ -965,8 +967,10 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
     await side.getByLabel("Notes", { exact: true }).fill("Keys from the ranger");
     await shoot(page, "cire-registry-money", "host-budget-wide.png");
     await page.setViewportSize(LAPTOP);
+    await expect.poll(() => columnAt(side)).toBe(`wide panel, ${BESIDE}`);
     const laptop = await columnAt(side);
     await page.setViewportSize(UNFOLDED);
+    await expect.poll(() => columnAt(side)).toBe(`narrow panel, ${BESIDE}`);
     const unfolded = await columnAt(side);
     await page.setViewportSize(PHONE);
     const under = line.getByLabel("Notes", { exact: true });
@@ -985,12 +989,12 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
   });
   flow.check(
     "in a small laptop's window the details stand beside a wide list",
-    "wide panel, past the middle, inside the window",
+    `wide panel, ${BESIDE}`,
     typed.laptop,
   );
   flow.check(
     "on an unfolded phone the details start past its fold",
-    "narrow panel, past the middle, inside the window",
+    `narrow panel, ${BESIDE}`,
     typed.unfolded,
   );
   flow.check("resizing alone saves nothing", "", typed.before);

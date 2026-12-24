@@ -10,6 +10,7 @@ vi.mock("../../src/lib/api", async () => ({
   redirectToLogin: () => redirect(),
 }));
 
+import type { GuestDataBound } from "../../src/components/CreateWeddingForm";
 import OrganiserApp from "../../src/components/OrganiserApp";
 import { resetViewCaches } from "../test-support/view-caches";
 
@@ -53,7 +54,7 @@ function deferred() {
 
 let answerSession: () => void;
 let failSession: () => void;
-let answerWeddings: () => void;
+let answerWeddings: (over?: { guestDataBound: GuestDataBound }) => void;
 
 beforeEach(() => {
   const session = deferred();
@@ -63,7 +64,7 @@ beforeEach(() => {
       json({ signedIn: true, osnProfileId: "usr_owner", expiresAt: "2099-01-01T00:00:00Z" }),
     );
   failSession = () => session.reject(new TypeError("Failed to fetch"));
-  answerWeddings = () => weddings.resolve(json({ weddings: [WEDDING] }));
+  answerWeddings = (over) => weddings.resolve(json({ weddings: [{ ...WEDDING, ...over }] }));
   vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
     const { pathname } = new URL(input instanceof Request ? input.url : String(input));
     if (pathname.endsWith("/session")) return session.promise;
@@ -304,6 +305,30 @@ describe("the portal's outline", () => {
       expect(rows.length - 1).toBe(landed.length);
       landed.forEach((row, i) => expectSamePlace(`rail row ${i}`, rows[i + 1]!, row));
       expect(late()).toBeNull();
+    });
+  }
+
+  for (const [name, hash, there] of [
+    ["the wedding list", "#/weddings", () => screen.findByRole("button", { name: /Amy & Jo/ })],
+    ["Security", "#/security", () => screen.findByRole("heading", { name: /passkeys/ })],
+    ["a wedding's notice", "#/w/wed_1/vendors", () => screen.findByTestId("guest-data-bound")],
+  ] as const) {
+    it(`gives ${name} the page's column in an ultrawide window`, async () => {
+      await page.viewport(3440, 1440);
+      open(hash);
+      answerSession();
+      answerWeddings({
+        guestDataBound: {
+          state: "near",
+          reason: "no-events",
+          from: "2099-03-01T00:00:00Z",
+          events: [],
+          eventCount: 0,
+        },
+      });
+      const el = await there();
+      const [left, , width] = box(el.closest("main .page-measure"));
+      expect([Math.round(left), Math.round(width)]).toEqual([792, 1856]);
     });
   }
 

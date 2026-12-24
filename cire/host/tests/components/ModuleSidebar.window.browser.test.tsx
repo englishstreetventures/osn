@@ -274,6 +274,15 @@ describe("either side of the short window's lines", () => {
 });
 
 describe("the wedding card on an unfolded phone", () => {
+  it("has no room under 640px of height, and its own from there", async () => {
+    const room = () => document.querySelector<HTMLElement>("[data-rail-card-room]")!.offsetHeight;
+    await open(951, 639);
+    await expect.poll(railWidth).toBe(ICONS);
+    expect(room()).toBe(8);
+    await page.viewport(951, 640);
+    await expect.poll(room).toBe(108);
+  });
+
   it("is there, unseen, and the Tab key passes it by", async () => {
     await open(951, 585, "overview");
     await expect.poll(railWidth).toBe(ICONS);

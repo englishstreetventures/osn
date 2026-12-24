@@ -353,7 +353,7 @@ describe("what gives way in the strip", () => {
   it("shows the whole of a short name on a folded phone held sideways", async () => {
     await open(594, 368);
     const name = await within(strip()).findByText("Ceremony");
-    expect(name.offsetWidth).toBeGreaterThan(0);
+    expect(name.clientWidth).toBeGreaterThan(0);
     expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
     expect(stripWords()).toContain("160 of 240 replied");
   });
