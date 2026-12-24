@@ -3,10 +3,16 @@ import type { DbService } from "@osn/db/service";
 import { jsonEachIn } from "@shared/db-utils";
 import { and, asc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 
 import { askAi, type AiCallFailure } from "../lib/ask-ai";
-import type { AiAccountBinding, AiExportCursor, AiExportInput } from "./ai-account";
+import {
+  AiExportAnswer,
+  type AiAccountBinding,
+  type AiExportCursor,
+  type AiExportInput,
+  type AiExportPage,
+} from "./ai-account";
 import { appTarget, DELETION_APPS, type DeletionAppsConfig } from "./deletion-apps";
 
 const {
@@ -251,68 +257,6 @@ const AI_PAGE_TIMEOUT_MS = 10_000;
 
 const AI_PAGES_AT_MOST = 20;
 
-const AiPage = Schema.Struct({
-  ok: Schema.Literal(true),
-  funds: Schema.Array(
-    Schema.Struct({
-      kind: Schema.String,
-      group: Schema.NullOr(Schema.String),
-      amount: Schema.Int,
-      startsAt: Schema.NullOr(Schema.Int),
-      endsAt: Schema.NullOr(Schema.Int),
-      createdAt: Schema.Int,
-    }),
-  ),
-  changes: Schema.Array(
-    Schema.Struct({ source: Schema.String, amount: Schema.Int, createdAt: Schema.Int }),
-  ),
-  permissions: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      product: Schema.String,
-      loan: Schema.Boolean,
-      profile: Schema.NullOr(Schema.String),
-      group: Schema.NullOr(Schema.String),
-      monthlyLimit: Schema.Int,
-      used: Schema.Int,
-      endedAt: Schema.NullOr(Schema.Int),
-    }),
-  ),
-  freeUse: Schema.Array(
-    Schema.Struct({ product: Schema.String, profile: Schema.String, spent: Schema.Int }),
-  ),
-  calls: Schema.Array(
-    Schema.Union([
-      Schema.Struct({
-        ranBy: Schema.Literal("you"),
-        feature: Schema.String,
-        model: Schema.NullOr(Schema.String),
-        paidBy: Schema.String,
-        group: Schema.NullOr(Schema.String),
-        charged: Schema.NullOr(Schema.Int),
-        inputTokens: Schema.NullOr(Schema.Int),
-        outputTokens: Schema.NullOr(Schema.Int),
-        outcome: Schema.String,
-        at: Schema.Int,
-      }),
-      Schema.Struct({
-        ranBy: Schema.Literals(["someone_else", "no_longer_known"]),
-        paidBy: Schema.String,
-        charged: Schema.Int,
-        day: Schema.Int,
-      }),
-    ]),
-  ),
-  next: Schema.NullOr(Schema.Struct({ at: Schema.Int, row: Schema.Int })),
-});
-
-type AiPageRows = typeof AiPage.Type;
-
-const AiPageAnswer = Schema.Union([AiPage, Schema.Struct({ ok: Schema.Literal(false) })]);
-
-/** What the Worker answers for one page, decoded before any of it is written: a field this names is written, and no other. */
-export type AiExportAnswer = typeof AiPageAnswer.Type;
-
 type AiMissing = AiCallFailure | "refused" | "not_bound" | "truncated";
 
 type RunEffect = <A>(effect: Effect.Effect<A>) => Promise<A>;
@@ -326,8 +270,8 @@ const readAiPage = (
   page: number,
   call: () => Promise<AiExportAnswer>,
   timeoutMs: number,
-): Effect.Effect<AiPageRows | string> =>
-  askAi(call, AiPageAnswer, timeoutMs).pipe(
+): Effect.Effect<AiExportPage | string> =>
+  askAi(call, AiExportAnswer, timeoutMs).pipe(
     Effect.flatMap((answer) =>
       answer.ok ? Effect.succeed(answer) : Effect.fail("refused" as const),
     ),
@@ -355,7 +299,7 @@ async function* aiLines(
   for (let page = 1; page <= AI_PAGES_AT_MOST; page += 1) {
     const input: AiExportInput = { wallet, profiles, after };
     // eslint-disable-next-line no-await-in-loop -- each page starts after the one before it
-    const rows: AiPageRows | string = await run(
+    const rows: AiExportPage | string = await run(
       readAiPage(page, () => binding.exportRows(input), timeoutMs),
     );
     if (typeof rows === "string") {

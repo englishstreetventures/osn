@@ -23,8 +23,9 @@ export interface PurgeStopOptions {
 /**
  * Whether `sweep/stop` stands in the deletion-record bucket, as the purge reads
  * it: stopped where the bucket fails or does not answer within the timeout,
- * and on a deployed tier with no bucket bound. Guest-comms sends and the daily
- * RSVP digest read it too.
+ * and on a deployed tier with no bucket bound. The daily Musubi AI drain, the
+ * two routes that take a host's seat, guest-comms sends and the daily RSVP
+ * digest read it too.
  */
 export const restoreStopState = (options: PurgeStopOptions): Effect.Effect<SweepStopState> =>
   options.bucket === undefined && options.deployed
@@ -32,9 +33,9 @@ export const restoreStopState = (options: PurgeStopOptions): Effect.Effect<Sweep
     : sweepStopState(options.bucket, options.nowMs, options.timeoutMs);
 
 /**
- * Run `sweep`, the wedding purge or the daily Musubi AI drain, unless the stop stands, or the bucket fails or does not answer
- * within the timeout. A stopped sweep does not run, and one line says why, with
- * counts only:
+ * Run `sweep`, the wedding purge or the daily Musubi AI drain, unless the stop
+ * stands, or the bucket fails or does not answer within the timeout. A stopped
+ * sweep does not run, and one line says why, with counts only:
  *
  *  - `deletion sweeps stopped` with `age_days`: a warning, an error once the
  *    stop is a day old, the runbook's limit;
@@ -43,7 +44,7 @@ export const restoreStopState = (options: PurgeStopOptions): Effect.Effect<Sweep
  *
  * A running sweep logs nothing here.
  */
-export const purgeUnlessStopped = <E, R>(
+export const sweepUnlessStopped = <E, R>(
   sweep: Effect.Effect<void, E, R>,
   options: PurgeStopOptions,
 ): Effect.Effect<void, E, R> => {

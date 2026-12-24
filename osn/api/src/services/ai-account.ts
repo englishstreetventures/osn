@@ -1,4 +1,4 @@
-import type { AiExportAnswer } from "./account-export";
+import { Schema } from "effect";
 
 /** What `AiAccount` answers each call osn-api makes, untyped at run time like every RPC answer. */
 export type AiAccountAnswer =
@@ -23,6 +23,69 @@ export interface AiExportInput {
   readonly profiles: readonly string[];
   readonly after: AiExportCursor | null;
 }
+
+const AiPage = Schema.Struct({
+  ok: Schema.Literal(true),
+  funds: Schema.Array(
+    Schema.Struct({
+      kind: Schema.String,
+      group: Schema.NullOr(Schema.String),
+      amount: Schema.Int,
+      startsAt: Schema.NullOr(Schema.Int),
+      endsAt: Schema.NullOr(Schema.Int),
+      createdAt: Schema.Int,
+    }),
+  ),
+  changes: Schema.Array(
+    Schema.Struct({ source: Schema.String, amount: Schema.Int, createdAt: Schema.Int }),
+  ),
+  permissions: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      product: Schema.String,
+      loan: Schema.Boolean,
+      profile: Schema.NullOr(Schema.String),
+      group: Schema.NullOr(Schema.String),
+      monthlyLimit: Schema.Int,
+      used: Schema.Int,
+      endedAt: Schema.NullOr(Schema.Int),
+    }),
+  ),
+  freeUse: Schema.Array(
+    Schema.Struct({ product: Schema.String, profile: Schema.String, spent: Schema.Int }),
+  ),
+  calls: Schema.Array(
+    Schema.Union([
+      Schema.Struct({
+        ranBy: Schema.Literal("you"),
+        feature: Schema.String,
+        model: Schema.NullOr(Schema.String),
+        paidBy: Schema.String,
+        group: Schema.NullOr(Schema.String),
+        charged: Schema.NullOr(Schema.Int),
+        inputTokens: Schema.NullOr(Schema.Int),
+        outputTokens: Schema.NullOr(Schema.Int),
+        outcome: Schema.String,
+        at: Schema.Int,
+      }),
+      Schema.Struct({
+        ranBy: Schema.Literals(["someone_else", "no_longer_known"]),
+        paidBy: Schema.String,
+        charged: Schema.Int,
+        day: Schema.Int,
+      }),
+    ]),
+  ),
+  next: Schema.NullOr(Schema.Struct({ at: Schema.Int, row: Schema.Int })),
+});
+
+/** One page of what the Worker holds of an account. */
+export type AiExportPage = typeof AiPage.Type;
+
+/** What the Worker answers for one page, decoded before any of it is written: a field this names is written, and no other. */
+export const AiExportAnswer = Schema.Union([AiPage, Schema.Struct({ ok: Schema.Literal(false) })]);
+
+export type AiExportAnswer = typeof AiExportAnswer.Type;
 
 /** An approval for `product` to spend `wallet` for `profile`, up to `monthlyLimit` millionths of a US dollar a month. */
 export interface AiApproveInput {

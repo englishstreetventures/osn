@@ -7,7 +7,7 @@ import {
 } from "@shared/db-utils/deletion-replay";
 import { Effect, Logger } from "effect";
 
-import { type PurgeStopOptions, purgeUnlessStopped } from "../../src/services/purge-stop";
+import { type PurgeStopOptions, sweepUnlessStopped } from "../../src/services/purge-stop";
 
 const NOW_MS = Date.parse("2026-12-08T04:00:00.000Z");
 const DAY_MS = 86_400_000;
@@ -28,7 +28,7 @@ async function runStop(options: Partial<PurgeStopOptions>) {
     }),
   ]);
   await Effect.runPromise(
-    purgeUnlessStopped(
+    sweepUnlessStopped(
       Effect.sync(() => {
         ran += 1;
       }),
@@ -38,7 +38,7 @@ async function runStop(options: Partial<PurgeStopOptions>) {
   return { ran, logs };
 }
 
-describe("purgeUnlessStopped", () => {
+describe("sweepUnlessStopped", () => {
   it("runs the purge, and logs nothing, while the bucket holds no stop", async () => {
     const { ran, logs } = await runStop({ bucket: memoryDeletionRecordBucket() });
     expect(ran).toBe(1);

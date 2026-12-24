@@ -35,7 +35,7 @@ import {
   createOrganiserEmailLookupFromEnv,
   type OsnOrganiserEmailLookup,
 } from "./services/osn-bridge";
-import { purgeUnlessStopped } from "./services/purge-stop";
+import { sweepUnlessStopped } from "./services/purge-stop";
 import { reconcileDisabled } from "./services/r2-reconcile";
 import { sweepRealtimeSubscribeBudget } from "./services/realtime";
 import { retentionService, type GiftSummaryNotice } from "./services/retention";
@@ -195,7 +195,7 @@ const handler: ExportedHandler<Env> = {
       if (aiExpected(env)) {
         runSweep(() =>
           runCire(
-            purgeUnlessStopped(
+            sweepUnlessStopped(
               drainAiEndings(env.AI ?? null).pipe(Effect.asVoid, Effect.provide(dbLayer)),
               { bucket: env.DELETION_RECORDS, deployed: isDeployedTier(env), nowMs: Date.now() },
             ),
@@ -352,7 +352,7 @@ const handler: ExportedHandler<Env> = {
 
     runSweep(() =>
       runCire(
-        purgeUnlessStopped(
+        sweepUnlessStopped(
           Effect.suspend(() =>
             maintenanceSweeps.purgeDeletedWeddings(
               new Date(),
