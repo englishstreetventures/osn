@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
   - "[[monorepo-structure]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Dates and times
@@ -99,6 +99,7 @@ An event's start and end, a task's time and an RSVP deadline are stored as text:
 | `restoreEventOffset(text, zone)`                                                                                     | the same for a time read back from a before-image, which keeps the offset it was stored with if the zone was on it                                                                                                            |
 | `formatInstantInZone(at, zone)`                                                                                      | a moment as stored text, on the zone's clock                                                                                                                                                                                  |
 | `countedDay(text)`, `isCalendarDay(text)`, `utcDay(at)` in [calendar-day.ts](../../cire/api/src/lib/calendar-day.ts) | a `YYYY-MM-DD` day counted on past its month's end as SQLite's `date()` counts it, whether the calendar has that day, and the UTC day of a moment                                                                             |
+| `furthestDay(at)` in the same file                                                                                   | the day at UTC+14, `YYYY-MM-DD`, the latest day any place is on: a date on or after it has passed for nobody                                                                                                                  |
 
 **A wall clock in an hour the clocks repeat is the first pass, and one in an hour they skip moves past the gap**, in every zone: Temporal's `compatible`. The host portal's editor gives the same answer without Temporal (`zoneOffset` in [timezones.ts](../../cire/host/src/lib/timezones.ts)), so change the two together.
 

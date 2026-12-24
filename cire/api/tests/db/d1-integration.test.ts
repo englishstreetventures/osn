@@ -1972,7 +1972,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
     async () => {
       const keys = CHECKLIST_TEMPLATES.starter.map((item) => item.key);
       await run(
-        weddingSettingsService.update(BOOTSTRAP_WEDDING_ID, { weddingMonth: "2027-06" }, "usr_d1"),
+        weddingSettingsService.update(BOOTSTRAP_WEDDING_ID, { weddingMonth: "2099-06" }, "usr_d1"),
       );
       await run(
         tasksService.create({
@@ -2002,7 +2002,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         ["draft-guest-list", 2],
         ["book-venues", 3],
       ]);
-      expect(first.tasks.find((t) => t.templateItem === "agree-budget")?.dueAt).toBe("2026-06-01");
+      expect(first.tasks.find((t) => t.templateItem === "agree-budget")?.dueAt).toBe("2098-06-01");
 
       const again = await run(
         taskTemplatesService.apply({
@@ -2038,17 +2038,17 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(picked.added).toBe(1);
 
       const saved = await run(
-        weddingSettingsService.save(BOOTSTRAP_WEDDING_ID, { weddingMonth: "2027-09" }, "usr_d1"),
+        weddingSettingsService.save(BOOTSTRAP_WEDDING_ID, { weddingMonth: "2099-09" }, "usr_d1"),
       );
       expect(saved.tasksRedated).toBeGreaterThan(0);
-      expect(saved.wedding).toMatchObject({ weddingMonth: "2027-09", weddingDate: "2027-09-01" });
+      expect(saved.wedding).toMatchObject({ weddingMonth: "2099-09", weddingDate: "2099-09-01" });
       expect(saved.wedding).toEqual(await run(weddingSettingsService.get(BOOTSTRAP_WEDDING_ID)));
       const budgetTask = () =>
         db
           .select({ item: tasks.templateItem, dueAt: tasks.dueAt })
           .from(tasks)
           .where(eq(tasks.templateItem, "agree-budget"));
-      expect(await budgetTask()).toEqual([{ item: "agree-budget", dueAt: "2026-09-01" }]);
+      expect(await budgetTask()).toEqual([{ item: "agree-budget", dueAt: "2098-09-01" }]);
       const outfitsTask = await db
         .select({ dueAt: tasks.dueAt, dueSource: tasks.dueSource })
         .from(tasks)
@@ -2056,18 +2056,18 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(outfitsTask).toEqual([{ dueAt: null, dueSource: "manual" }]);
 
       for (const [id, startAt] of [
-        [EVENT_A, "2027-08-15T11:00:00+10:00"],
-        [EVENT_B, "2027-09-18T15:00:00+10:00"],
+        [EVENT_A, "2099-08-15T11:00:00+10:00"],
+        [EVENT_B, "2099-09-18T15:00:00+10:00"],
       ] as const) {
         await db.update(events).set({ startAt }).where(eq(events.id, id));
       }
       await run(
-        weddingSettingsService.save(BOOTSTRAP_WEDDING_ID, { weddingMonth: "2027-09" }, "usr_d1"),
+        weddingSettingsService.save(BOOTSTRAP_WEDDING_ID, { weddingMonth: "2099-09" }, "usr_d1"),
       );
-      expect(await budgetTask()).toEqual([{ item: "agree-budget", dueAt: "2026-09-18" }]);
+      expect(await budgetTask()).toEqual([{ item: "agree-budget", dueAt: "2098-09-18" }]);
       const counted = await run(taskTemplatesService.preview(BOOTSTRAP_WEDDING_ID, "starter"));
-      expect(counted.countsFrom).toBe("2027-09-18");
-      expect(counted.items.find((i) => i.key === "agree-budget")?.dueAt).toBe("2026-09-18");
+      expect(counted.countsFrom).toBe("2099-09-18");
+      expect(counted.items.find((i) => i.key === "agree-budget")?.dueAt).toBe("2098-09-18");
     },
     MF_TIMEOUT_MS,
   );
@@ -2076,7 +2076,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
     const now = Temporal.Now.instant();
     await db
       .update(weddings)
-      .set({ weddingMonth: "2027-06" })
+      .set({ weddingMonth: "2099-06" })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID));
     const starter = (
       id: string,
@@ -2098,7 +2098,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
     await db
       .insert(tasks)
       .values([
-        starter("tsk_open", "2027-06-01"),
+        starter("tsk_open", "2099-06-01"),
         starter("tsk_manual", "2026-09-09", { dueSource: "manual" }),
         starter("tsk_done", "2026-06-20", { status: "done", completedAt: now }),
       ]);
@@ -2117,7 +2117,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
             id,
             event: {
               name: "Church wedding",
-              startAt: "2027-06-19T15:00:00+10:00",
+              startAt: "2099-06-19T15:00:00+10:00",
               endAt: "",
               timezone: "Australia/Sydney",
               address: null,
@@ -2134,7 +2134,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       db.select({ id: events.id }).from(events).where(eq(events.id, id));
 
     await run(applyImport("imp_due_add", adding("evt_due_1"), BOOTSTRAP_WEDDING_ID));
-    expect(await dueDates()).toEqual({ ...others, tsk_open: "2027-06-19" });
+    expect(await dueDates()).toEqual({ ...others, tsk_open: "2099-06-19" });
     await run(
       applyImport(
         "imp_due_remove",
@@ -2143,7 +2143,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       ),
     );
     expect(await stored("evt_due_1")).toEqual([]);
-    expect(await dueDates()).toEqual({ ...others, tsk_open: "2027-06-01" });
+    expect(await dueDates()).toEqual({ ...others, tsk_open: "2099-06-01" });
 
     const r2 = createR2Stub();
     const runWithR2 = <A, E>(eff: Effect.Effect<A, E, DbService | R2Service>): Promise<A> =>
@@ -2170,11 +2170,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
       beforeGuestsR2Key: before.guestsKey,
     });
     expect(await stored("evt_due_2")).toHaveLength(1);
-    expect(await dueDates()).toEqual({ ...others, tsk_open: "2027-06-19" });
+    expect(await dueDates()).toEqual({ ...others, tsk_open: "2099-06-19" });
 
     await runWithR2(revertImport("imp_due_revert", BOOTSTRAP_WEDDING_ID));
     expect(await stored("evt_due_2")).toEqual([]);
-    expect(await dueDates()).toEqual({ ...others, tsk_open: "2027-06-01" });
+    expect(await dueDates()).toEqual({ ...others, tsk_open: "2099-06-01" });
   });
 
   it(

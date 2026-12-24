@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 
 import {
   BOOTSTRAP_WEDDING_ID,
@@ -37,7 +37,11 @@ const ALL_KEYS = STARTER.map((item) => item.key);
 
 let auth: OsnTestAuth;
 beforeAll(async () => {
+  setSystemTime(Temporal.Instant.from("2025-06-01T00:00:00Z").epochMilliseconds);
   auth = await makeOsnTestAuth();
+});
+afterAll(() => {
+  setSystemTime();
 });
 
 interface Task {

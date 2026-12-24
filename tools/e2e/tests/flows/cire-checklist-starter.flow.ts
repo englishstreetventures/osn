@@ -1435,6 +1435,137 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   );
   flow.check("late: its row still says it has no date", true, lateMoved.row.includes("No date"));
 
+  const undecidedId = "wed_e2e_undecided";
+  const undecidedUrl = `${ORIGINS.cireApi}/api/organiser/weddings/${undecidedId}/`;
+  const undecidedRows = (where: string, ...params: string[]) =>
+    queryOne<{ n: number }>(
+      DB_FILES.cire,
+      `SELECT count(*) AS n FROM tasks WHERE wedding_id = ? AND due_source = 'template' AND ${where}`,
+      undecidedId,
+      ...params,
+    )?.n ?? -1;
+  const undecided = await flow.step("add the starter to an undecided wedding", async () => {
+    const now = Math.floor(suiteNow() / 1000);
+    writeRow(
+      DB_FILES.cire,
+      "INSERT INTO weddings (id, slug, display_name, tier, tier_source, tier_granted_by, created_at, updated_at) VALUES (?, 'undecided-wedding', 'Undecided Wedding', 'gold', 'comp', 'script:e2e-seed', ?, ?)",
+      undecidedId,
+      now,
+      now,
+    );
+    writeRow(
+      DB_FILES.cire,
+      "INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES ('fam_e2e_undecided', ?, 'TESTUND-ASH-GG78', 'Hillside', ?, ?)",
+      undecidedId,
+      now,
+      now,
+    );
+    writeRow(
+      DB_FILES.cire,
+      "INSERT INTO guests (id, family_id, first_name, created_at, updated_at) VALUES ('gst_e2e_undecided', 'fam_e2e_undecided', 'Noor', ?, ?)",
+      now,
+      now,
+    );
+    writeRow(
+      DB_FILES.cire,
+      "INSERT INTO wedding_hosts (id, wedding_id, osn_profile_id, added_by_osn_profile_id, role, created_at) SELECT 'whost_e2e_undecided_owner', ?, osn_profile_id, added_by_osn_profile_id, role, created_at FROM wedding_hosts WHERE wedding_id = ? AND role = 'owner'",
+      undecidedId,
+      weddingId,
+    );
+    await page.goto("about:blank");
+    await page.goto(`${ORIGINS.cireHost}/#/w/${undecidedId}/checklist`);
+    await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
+    await page.getByRole("button", { name: "Preview the starter checklist" }).click();
+    const add = starterDialog.getByRole("button", { name: /^Add \d+ tasks$/ });
+    await expect(add).toHaveText(`Add ${offered} tasks`);
+    const addOnceMonthIs = async (month: string, says: string) => {
+      writeRow(
+        DB_FILES.cire,
+        "UPDATE weddings SET wedding_month = nullif(?, '') WHERE id = ?",
+        month,
+        undecidedId,
+      );
+      await add.click();
+      await expect(starterDialog.getByRole("alert")).toContainText(says);
+      return `${await add.textContent()}, ${undecidedRows("1 = 1")} rows`;
+    };
+    const chosen = await addOnceMonthIs(LATE.month, "so these dates are new");
+    await shot("moved-under-the-dialog.png");
+    const cleared = await addOnceMonthIs("", "so these tasks have no due dates");
+    const answered = responseTo("POST", "tasks/templates/starter", undecidedUrl)();
+    await add.click();
+    expect((await answered).status(), "starter").toBe(200);
+    await expect(starterDialog).toBeHidden();
+    return { chosen, cleared };
+  });
+  flow.check(
+    "undecided: a month chosen under the dialog draws its dates and adds nothing",
+    `Add ${offered - LATE.passed.length} tasks, 0 rows`,
+    undecided.chosen,
+  );
+  flow.check(
+    "undecided: that month removed again draws none and adds nothing",
+    `Add ${offered} tasks, 0 rows`,
+    undecided.cleared,
+  );
+  flow.check(
+    "undecided: every task is added with no date",
+    `${offered} of ${offered}`,
+    `${undecidedRows("due_at IS NULL")} of ${undecidedRows("1 = 1")}`,
+  );
+  const firstMonth = await flow.step("choose a month five months away", async () => {
+    await toModule("Settings")();
+    const field = page.getByRole("group", { name: "Wedding month" });
+    await field
+      .getByRole("combobox", { name: "Month", exact: true })
+      .selectOption(LATE.month.slice(5));
+    await field
+      .getByRole("combobox", { name: "Year", exact: true })
+      .selectOption(LATE.month.slice(0, 4));
+    const saved = responseTo("PUT", "settings", undecidedUrl)();
+    await page.getByRole("button", { name: "Save settings" }).click();
+    const status = (await saved).status();
+    await toModule("Checklist")();
+    const ahead = await taskDueDate(page, LATE.ahead.title, daysBefore(`${LATE.month}-01`, 90));
+    const row = (await (await showTask(page, LATE.picked.title)).textContent()) ?? "";
+    await shot("first-month-checklist.png");
+    return { status, ahead, row };
+  });
+  flow.check("first month: cire-api saved it", 200, firstMonth.status);
+  flow.check(
+    "first month: no task is due before today",
+    0,
+    undecidedRows("due_at < ?", CLOCK_T0_ISO.slice(0, 10)),
+  );
+  flow.check(
+    "first month: the tasks whose date had passed have none",
+    LATE.passed.length,
+    undecidedRows("due_at IS NULL"),
+  );
+  flow.check(
+    "first month: a task still ahead got its date",
+    1,
+    undecidedRows(
+      "template_item = ? AND due_at = ?",
+      LATE.ahead.key,
+      daysBefore(`${LATE.month}-01`, 90),
+    ),
+  );
+  flow.check(
+    "first month: the checklist shows that task's date",
+    daysBefore(`${LATE.month}-01`, 90),
+    firstMonth.ahead,
+  );
+  flow.check("first month: the row says it has no date", true, firstMonth.row.includes("No date"));
+  const firstMonthAgenda = await flow.step("read that wedding's Overview", async () => {
+    await toModule("Overview")();
+    const agenda = page.locator(".overview-agenda");
+    await expect(agenda).toContainText(LATE.ahead.title);
+    await shot("first-month-overview.png");
+    return (await agenda.textContent()) ?? "";
+  });
+  flow.check("first month: nothing is overdue", false, /overdue/i.test(firstMonthAgenda));
+
   const allowanceSpent: string[] = [];
   const watchAllowance = (request: Request): void => {
     const url = new URL(request.url());
