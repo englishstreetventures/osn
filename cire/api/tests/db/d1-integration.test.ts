@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
+  aiEndings,
   directoryVendorCategories,
   directoryVendors,
   emailSuppressions,
@@ -89,8 +90,9 @@ import { INVITE_IMAGE_SLOTS } from "../../src/schemas/invite";
 import { FAQ_LIMITS } from "../../src/schemas/invite-faq";
 import { PLUS_ONE_NAME_MAX, PLUS_ONE_REMOVALS_MAX } from "../../src/schemas/plus-one";
 import { MAX_LAYOUT_ROWS_PER_DAY, MAX_PLANS_PER_EVENT } from "../../src/schemas/seating";
-import { accountErasureService } from "../../src/services/account-erasure";
+import { accountErasureService, replayRemoveSeats } from "../../src/services/account-erasure";
 import { AccountLinkConflict, accountLinkService } from "../../src/services/account-link";
+import { drainAiEndings } from "../../src/services/ai-endings";
 import { type AssetsBucket, assetReconcileService } from "../../src/services/asset-reconcile";
 import { createPurchaseClient } from "../../src/services/billing";
 import { budgetService } from "../../src/services/budget";
@@ -2221,7 +2223,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(await stored(task.id)).toEqual(["whost_d1_helper", "whost_d1_viewer"]);
 
       await run(
-        hostsService.remove({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: "usr_helper" }),
+        hostsService.remove({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          osnProfileId: "usr_helper",
+          aiExpected: false,
+        }),
       );
       expect(await stored(task.id)).toEqual(["whost_d1_viewer"]);
 
@@ -5611,7 +5617,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await run(rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, "usr_test", false));
       const removal = await Effect.runPromiseExit(
         hostsService
-          .remove({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: "usr_test" })
+          .remove({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: "usr_test", aiExpected: false })
           .pipe(Effect.provideService(DbService, db)),
       );
       expect(Exit.isFailure(removal) && Cause.squash(removal.cause)).toMatchObject({
@@ -5625,7 +5631,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await run(rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, "usr_second", false));
       expect(
         await run(
-          hostsService.remove({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: "usr_second" }),
+          hostsService.remove({
+            weddingId: BOOTSTRAP_WEDDING_ID,
+            osnProfileId: "usr_second",
+            aiExpected: false,
+          }),
         ),
       ).toMatchObject({ removed: { role: "editor", addedByOsnProfileId: "usr_test" } });
       expect(await seatRole("usr_second")).toBeUndefined();
@@ -6151,6 +6161,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
                 handedBack.push(accountId);
               }),
           },
+          { aiExpected: false },
         ),
       );
       expect(result.purged).toBe(1);
@@ -6414,7 +6425,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
 
       expect(
         await refusal(
-          hostsService.remove({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: "usr_second" }),
+          hostsService.remove({
+            weddingId: BOOTSTRAP_WEDDING_ID,
+            osnProfileId: "usr_second",
+            aiExpected: false,
+          }),
         ),
       ).toMatchObject({ _tag: "HoldsPayoutAccount" });
       expect(
@@ -6480,7 +6495,13 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await seatSecondOwner();
       const results = await Promise.all(
         ["usr_test", "usr_second"].map((profile) =>
-          exitOf(hostsService.remove({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: profile })),
+          exitOf(
+            hostsService.remove({
+              weddingId: BOOTSTRAP_WEDDING_ID,
+              osnProfileId: profile,
+              aiExpected: false,
+            }),
+          ),
         ),
       );
       expect(results.filter(Exit.isSuccess)).toHaveLength(1);
@@ -6503,7 +6524,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
           }),
         ),
         exitOf(
-          hostsService.remove({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: "usr_second" }),
+          hostsService.remove({
+            weddingId: BOOTSTRAP_WEDDING_ID,
+            osnProfileId: "usr_second",
+            aiExpected: false,
+          }),
         ),
       ]);
       expect(results.filter(Exit.isSuccess)).toHaveLength(1);
@@ -6610,6 +6635,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
           weddingId: BOOTSTRAP_WEDDING_ID,
           osnProfileId: "usr_v_1",
           withPeopleLimit: true,
+          aiExpected: false,
         }),
       );
       expect(removed.peopleLimit).toEqual({ used: 5, limit: 6, tier: "ivory" });
@@ -7836,6 +7862,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           accountId: "acc_d1_payout",
           profileIds: [erased],
           onPayoutHolderLeft: (weddingId) => Effect.sync(() => void told.push(weddingId)),
+          aiExpected: false,
         }),
       );
       expect(answer).toEqual({ status: "done", kept: [] });
@@ -7886,6 +7913,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         accountId: "acc_d1_operator",
         profileIds: [holder],
         scope: "all_but_payout",
+        aiExpected: false,
       }),
     );
     expect(result).toEqual({ status: "done", kept: [] });
@@ -7900,6 +7928,89 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
       .where(eq(registrySettings.weddingId, held));
     expect(settings?.connector).toBe(holder);
   });
+  it("on D1, each place that takes a seat or a wedding queues it for the Musubi AI Worker in its own batch, and a pass empties the queue", async () => {
+    const leaver = "usr_d1_ai_leaver";
+    const other = "usr_d1_ai_other";
+    const owned = "wed_d1_ai_owned";
+    const edited = "wed_d1_ai_edited";
+    const listed = "wed_d1_ai_listed";
+    const purged = "wed_d1_ai_purged";
+    const seated = new Date(Date.now() - 60_000);
+    const longAgo = new Date(Date.now() - 9 * 24 * 60 * 60 * 1000);
+    for (const id of [owned, edited, listed, purged]) {
+      await db.insert(weddings).values({
+        id,
+        slug: id,
+        displayName: id,
+        createdAt: longAgo,
+        updatedAt: longAgo,
+        deletedAt: id === purged ? longAgo : null,
+      });
+      await db.insert(weddingHosts).values(ownerSeat(id, other, seated));
+      if (id === purged) continue;
+      await db.insert(weddingHosts).values({
+        id: `whost_${id}_leaver`,
+        weddingId: id,
+        osnProfileId: leaver,
+        addedByOsnProfileId: other,
+        role: id === edited ? "editor" : "owner",
+        createdAt: seated,
+      });
+    }
+    const queued = async () =>
+      (await db.select().from(aiEndings).orderBy(asc(aiEndings.weddingId))).map(
+        ({ weddingId, profileId, failedAt }) => [weddingId, profileId, failedAt],
+      );
+
+    await run(
+      replayRemoveSeats({
+        seats: [{ weddingId: listed, profileId: leaver, beforeMs: Date.now() + 60_000 }],
+        dryRun: false,
+        queueEndingsAtMs: Date.now(),
+      }),
+    );
+    expect(await queued()).toEqual([[listed, leaver, null]]);
+    const erased = await run(
+      accountErasureService.erase({
+        accountId: "acc_d1_ai",
+        profileIds: [leaver],
+        aiExpected: true,
+      }),
+    );
+    expect(erased.status).toBe("done");
+    await run(maintenanceSweeps.purgeDeletedWeddings(new Date(), {}, {}, { aiExpected: true }));
+    const rows = [
+      [edited, leaver, null],
+      [listed, leaver, null],
+      [owned, leaver, null],
+      [purged, "", null],
+    ];
+    expect(await queued()).toEqual(rows);
+
+    const calls: unknown[][] = [];
+    const answer = (ok: boolean) => ({
+      endLoans: async ({ group, profile }: { group: string; profile?: string }) => {
+        calls.push([group, profile ?? ""]);
+        return ok ? { ok: true as const } : { ok: false as const, error: "unavailable" as const };
+      },
+      forgetGroup: async ({ group }: { group: string }) => {
+        calls.push([group, ""]);
+        return { ok: true as const };
+      },
+    });
+    const failedAtMs = Date.now() + 1_000;
+    expect(await run(drainAiEndings(answer(false), { nowMs: failedAtMs }))).toEqual({
+      called: 4,
+      cleared: 1,
+      kept: 3,
+    });
+    expect(await queued()).toEqual(rows.slice(0, 3).map(([w, p]) => [w, p, failedAtMs]));
+    calls.length = 0;
+    expect(await run(drainAiEndings(answer(true)))).toEqual({ called: 3, cleared: 3, kept: 0 });
+    expect(calls.toSorted()).toEqual(rows.slice(0, 3).map(([w, p]) => [w, p]));
+    expect(await queued()).toEqual([]);
+  });
+
   it(
     "erases an account on D1: the preview read, each owned wedding's batch, the clean-up and the purge",
     async () => {
@@ -7950,6 +8061,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         accountErasureService.erase({
           accountId: "acc_d1_erased",
           profileIds: profiles,
+          aiExpected: false,
         }),
       );
       expect(answer).toEqual({ status: "done", kept: [] });
@@ -7968,7 +8080,9 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         .where(eq(rsvpChanges.weddingId, shared));
       expect(change?.actor).toBe("");
 
-      const result = await run(maintenanceSweeps.purgeDeletedWeddings(new Date()));
+      const result = await run(
+        maintenanceSweeps.purgeDeletedWeddings(new Date(), {}, {}, { aiExpected: false }),
+      );
       expect(result.purged).toBe(1);
       expect(
         await db.select({ id: weddings.id }).from(weddings).where(eq(weddings.id, sole)),
@@ -7999,11 +8113,19 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
       }
 
       const first = await run(
-        accountErasureService.erase({ accountId: "acc_d1_held", profileIds: [erased] }),
+        accountErasureService.erase({
+          accountId: "acc_d1_held",
+          profileIds: [erased],
+          aiExpected: false,
+        }),
       );
       expect(first).toEqual({ status: "not_finished" });
       const answer = await run(
-        accountErasureService.erase({ accountId: "acc_d1_held", profileIds: [erased] }),
+        accountErasureService.erase({
+          accountId: "acc_d1_held",
+          profileIds: [erased],
+          aiExpected: false,
+        }),
       );
       expect(answer).toEqual({
         status: "done",
@@ -8032,7 +8154,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         ["wed_d1_held_others", false, null],
       ]);
 
-      await run(maintenanceSweeps.purgeDeletedWeddings(new Date()));
+      await run(maintenanceSweeps.purgeDeletedWeddings(new Date(), {}, {}, { aiExpected: false }));
       expect(
         await db
           .select({ id: weddings.id })

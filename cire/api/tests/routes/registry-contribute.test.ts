@@ -376,7 +376,7 @@ describe("the couple must be taking money", () => {
       seatHolder(db, "owner");
       await Effect.runPromise(
         accountErasureService
-          .erase({ accountId: "acc_gift_holder", profileIds: [HOLDER] })
+          .erase({ accountId: "acc_gift_holder", profileIds: [HOLDER], aiExpected: false })
           .pipe(Effect.provideService(DbService, db)),
       );
       await refused(app, stripe);

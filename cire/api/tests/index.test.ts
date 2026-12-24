@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
 
 import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } from "@cire/db";
 import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
@@ -1188,6 +1188,112 @@ describe("D1 session routing at the entry points", () => {
     expect(pending).toEqual([]);
   }, 30_000);
 
+  describe("the Musubi AI endings on the hand-back trigger", () => {
+    const EXPECTED = { AI_EXPECTED: "true" };
+    const HAND_BACK = {
+      STRIPE_SECRET_KEY: "sk_test_cron",
+      STRIPE_CONNECT_CLIENT_ID: "ca_testcron",
+      CIRE_API_ORIGIN: "https://api.example.test",
+    };
+
+    function aiWorker() {
+      const groups: string[] = [];
+      const binding = {
+        endLoans: async () => ({ ok: false, error: "bad_request" }),
+        forgetGroup: async ({ group }: { group: string }) => {
+          groups.push(group);
+          return { ok: true };
+        },
+      };
+      return { binding, groups };
+    }
+
+    const waiting = async () =>
+      (
+        await DB.prepare("SELECT wedding_id FROM ai_endings").all<{ wedding_id: string }>()
+      ).results.map((row) => row.wedding_id);
+
+    beforeEach(async () => {
+      await DB.exec(
+        "INSERT INTO ai_endings (wedding_id, profile_id, queued_at) VALUES ('wed_cron_gone', '', 1)",
+      );
+    });
+    afterEach(async () => {
+      await DB.exec("DELETE FROM ai_endings");
+    });
+
+    it.each([
+      ["without Stripe OAuth", {}, 1],
+      ["beside the hand-back, where Stripe OAuth is set up", HAND_BACK, 2],
+    ])("drains them %s, on the mirrored runtime", async (_label, stripe, jobs) => {
+      const ai = aiWorker();
+      const { pending, opened } = await runCron(
+        { ...EXPECTED, ...stripe, AI: ai.binding },
+        undefined,
+        HAND_BACK_CRON,
+      );
+      expect(pending).toHaveLength(jobs);
+      expect(opened).toContain("cire.ai.endings.drain");
+      expect(ai.groups).toEqual(["wed_cron_gone"]);
+      expect(await waiting()).toEqual([]);
+    });
+
+    it("keeps them, and logs an error, where the Worker is expected and not bound", async () => {
+      const logs = await captureLogs(() => runCron(EXPECTED, undefined, HAND_BACK_CRON));
+      expect(logs).toContain("Musubi AI ending failed");
+      expect(logs).toContain('"reason":"not_bound"');
+      expect(await waiting()).toEqual(["wed_cron_gone"]);
+    });
+
+    it("neither calls nor reads the queue where the Worker is not expected, nor on the daily trigger", async () => {
+      const ai = aiWorker();
+      const off = await runCron(HAND_BACK, undefined, HAND_BACK_CRON);
+      const daily = await runCron({ ...EXPECTED, AI: ai.binding });
+      expect(off.probe.sessionQueries.flat().filter((q) => q.includes("ai_endings"))).toEqual([]);
+      expect(daily.opened).not.toContain("cire.ai.endings.drain");
+      expect(ai.groups).toEqual([]);
+      expect(await waiting()).toEqual(["wed_cron_gone"]);
+    });
+
+    it("waits while sweep/stop stands, or a deployed tier binds no bucket", async () => {
+      const ai = aiWorker();
+      const bucket = memoryDeletionRecordBucket();
+      await bucket.put(SWEEP_STOP_KEY, "restore");
+      const logs = await captureLogs(async () => {
+        await runCron(
+          { ...EXPECTED, AI: ai.binding, DELETION_RECORDS: bucket },
+          undefined,
+          HAND_BACK_CRON,
+        );
+        await runCron(
+          { ...EXPECTED, AI: ai.binding, DELETION_RECORDS: undefined },
+          undefined,
+          HAND_BACK_CRON,
+        );
+      });
+      expect(logs).toContain("deletion sweeps stopped");
+      expect(logs).toContain("deletion sweep stop unreadable; the sweep waits");
+      expect(ai.groups).toEqual([]);
+      expect(await waiting()).toEqual(["wed_cron_gone"]);
+    });
+
+    it("hands the daily purge whether the Worker is expected, so a purged wedding queues its row there alone", async () => {
+      const seedPurgeable = async (id: string) => {
+        for (const statement of fullWeddingStatements(id, {
+          deletedAt: new Date(Date.now() - 9 * 24 * 60 * 60 * 1000),
+        })) {
+          await drizzle(DB).run(statement);
+        }
+      };
+      await seedPurgeable("wed_cron_ai_off");
+      await runCron();
+      expect(await waiting()).toEqual(["wed_cron_gone"]);
+      await seedPurgeable("wed_cron_ai_on");
+      await runCron(EXPECTED);
+      expect((await waiting()).toSorted()).toEqual(["wed_cron_ai_on", "wed_cron_gone"]);
+    });
+  });
+
   it("gives the realtime budget sweep a session of its own", async () => {
     const { probe } = await runCron();
     const sweep = probe.sessionQueries.filter((queries) =>
@@ -1227,9 +1333,7 @@ describe("D1 session routing at the entry points", () => {
     expect(unbound!.opened).not.toContain("cire.maintenance.purgeDeletedWeddings");
     expect(unbound!.opened).toContain("cire.retention.sweepExpiredGuestData");
     expect(purgeQueries(unbound!.probe)).toHaveLength(0);
-    expect(unboundLogs).toMatch(
-      /ERROR[^\n]*deletion sweep stop unreadable; the wedding purge waits/,
-    );
+    expect(unboundLogs).toMatch(/ERROR[^\n]*deletion sweep stop unreadable; the sweep waits/);
   }, 30_000);
 
   it("hands the purge both R2 buckets, so a purged wedding's sheets and assets are deleted", async () => {

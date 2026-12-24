@@ -12,7 +12,7 @@ import { type PurgeStopOptions, purgeUnlessStopped } from "../../src/services/pu
 const NOW_MS = Date.parse("2026-12-08T04:00:00.000Z");
 const DAY_MS = 86_400_000;
 
-const UNREADABLE = "deletion sweep stop unreadable; the wedding purge waits";
+const UNREADABLE = "deletion sweep stop unreadable; the sweep waits";
 const STOPPED = "deletion sweeps stopped";
 
 const stoppedSince = (uploaded: number): Pick<DeletionRecordBucket, "head"> => ({

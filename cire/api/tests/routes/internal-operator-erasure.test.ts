@@ -16,7 +16,13 @@ import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import type { OsnRemovalBridge } from "../../src/services/osn-bridge";
-import { appRequest, beforeStatement, failStatements, jsonBody } from "../test-helpers";
+import {
+  appRequest,
+  beforeStatement,
+  failStatements,
+  jsonBody,
+  recordStatements,
+} from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { instantOf } from "../test-helpers/instant";
@@ -269,6 +275,35 @@ describe("POST /internal/erase-cire-data — who may call it", () => {
     );
     expect(res.status).toBe(429);
   });
+});
+
+describe("POST /internal/erase-cire-data — what one call sends", () => {
+  it.each([
+    [false, 3, [200], 35],
+    [false, 4, [202, 200], 29],
+    [true, 2, [200], 35],
+    [true, 3, [202, 200], 31],
+  ])(
+    "Worker expected %j, %i owned weddings: answers %j, at most %i of 50 D1 statements a call",
+    async (expected, owned, statuses, most) => {
+      const h = setup({ ai: { binding: null, expected } }, (db) => {
+        for (let i = 0; i < owned; i += 1) wedding(db, `w${i}`, [P, OTHER]);
+        wedding(db, "w_held", [OTHER, P]);
+        holds(db, "w_held", P);
+      });
+      const statements = recordStatements(h.db);
+      const sent: number[] = [];
+      for (const status of statuses) {
+        const before = statements.length;
+        // oxlint-disable-next-line no-await-in-loop -- the second call takes what the first left
+        const res = await post(h.app, { profileIds: [P] });
+        expect(res.status).toBe(status);
+        sent.push(statements.length - before);
+      }
+      expect(Math.max(...sent)).toBe(most);
+      expect(seatsOf(h.db, P)).toEqual([{ weddingId: "w_held", role: "owner" }]);
+    },
+  );
 });
 
 describe("POST /internal/erase-cire-data — what it refuses before any write", () => {

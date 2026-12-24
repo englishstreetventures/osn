@@ -383,7 +383,13 @@ async function liveErase(db: TestDb, kind: ErasureKind, atMs: number): Promise<D
   const { result } = await run(
     db,
     accountErasureService.eraseWithOutcomes(
-      { accountId: ACCOUNT, profileIds: PROFILES, scope: SCOPE[kind], now: new Date(atMs) },
+      {
+        accountId: ACCOUNT,
+        profileIds: PROFILES,
+        scope: SCOPE[kind],
+        now: new Date(atMs),
+        aiExpected: false,
+      },
       progress,
     ),
   );
@@ -473,6 +479,7 @@ interface Call {
   readonly dryRun?: boolean;
   readonly cursor?: string | null;
   readonly budget?: number;
+  readonly aiExpected?: boolean;
 }
 
 const replayInput = (bucket: DeletionRecordBucket, call: Call = {}) => ({
@@ -483,6 +490,7 @@ const replayInput = (bucket: DeletionRecordBucket, call: Call = {}) => ({
   dryRun: call.dryRun ?? false,
   cursor: call.cursor ?? null,
   nowMs: NOW_MS,
+  aiExpected: call.aiExpected ?? false,
   ...(call.budget === undefined ? {} : { statementBudget: call.budget }),
 });
 
@@ -2724,6 +2732,46 @@ describe("a run", () => {
       EVERY_KIND_COST + HOLD_HOOKS + FIRST_SIGN_OUT + LAST_SIGN_OUT,
     );
     expect(EVERY_KIND_COST).toBeLessThanOrEqual(CIRE_REPLAY_STATEMENT_BUDGET);
+  });
+
+  it("where the Musubi AI Worker is expected, a call that takes seats is charged and sends one statement more, and queues each seat's person", async () => {
+    const answers = [];
+    for (const aiExpected of [false, true]) {
+      const db = makeDb();
+      const records = await everyKind(db);
+      const { bucket } = await bucketWith(records);
+      const seats = () =>
+        db
+          .select({ wedding: weddingHosts.weddingId, profile: weddingHosts.osnProfileId })
+          .from(weddingHosts)
+          .all()
+          .map(({ wedding: w, profile }) => `${w} ${profile}`);
+      const before = seats();
+      const statements = recordStatements(db);
+      const budget = EVERY_KIND_COST + (aiExpected ? 1 : 0);
+      const short = aiExpected
+        ? await replay(makeDb(), bucket, { budget: budget - 1, aiExpected })
+        : null;
+      const result = await replay(db, bucket, { budget, aiExpected });
+      const sent = statements.length;
+      const after = new Set(seats());
+      const queued = db.all<{ wedding: string; profile: string }>(
+        sql`SELECT wedding_id AS wedding, profile_id AS profile FROM ai_endings`,
+      );
+      answers.push({
+        done: result.done,
+        short: short?.done ?? null,
+        sent,
+        queued: queued.map(({ wedding: w, profile }) => `${w} ${profile}`).toSorted(),
+        gone: before.filter((id) => !after.has(id)).toSorted(),
+      });
+    }
+    const [off, on] = answers;
+    expect(off).toMatchObject({ done: true, queued: [] });
+    expect(on).toMatchObject({ done: true, short: false, sent: off!.sent + 1 });
+    expect(on!.gone.length).toBeGreaterThan(0);
+    expect(on!.queued).toEqual(on!.gone);
+    expect(EVERY_KIND_COST + 1).toBeLessThanOrEqual(CIRE_REPLAY_STATEMENT_BUDGET);
   });
 
   it.each([

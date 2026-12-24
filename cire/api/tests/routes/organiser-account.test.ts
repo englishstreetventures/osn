@@ -976,6 +976,107 @@ describe("a host's removal of their Cire data: what it removes", () => {
   });
 });
 
+describe("a host's removal of their Cire data: what one call sends, and how the calls end", () => {
+  const PROFILES = [P, P2, "usr_person_3", "usr_person_4", "usr_person_5"];
+  const WEDDINGS = ["w_alone", "w_shared", "w_sibling"];
+
+  const seatsLeft = (h: Setup, profiles: readonly string[]) =>
+    WEDDINGS.map((id) => seatsOf(h.db, id).filter((s) => profiles.includes(s.profile)).length);
+
+  async function removeAll(expected: boolean, profiles: readonly string[], owned: number) {
+    const h = await setup({
+      ai: { binding: null, expected },
+      bridgeOverrides: {
+        verify: async () => ({ ok: true, accountId: ACCOUNT, profileIds: [...profiles] }),
+      },
+    });
+    for (const id of WEDDINGS) {
+      h.db.delete(weddingHosts).where(eq(weddingHosts.weddingId, id)).run();
+      seat(h.db, id, O, "owner");
+    }
+    for (const id of WEDDINGS.slice(0, owned)) {
+      for (const profile of profiles) seat(h.db, id, profile, "owner");
+    }
+    const cookie = await confirmation(h);
+    const statements = recordStatements(h.db);
+    const calls: { status: number; sent: number; left: number[] }[] = [];
+    do {
+      const before = statements.length;
+      // oxlint-disable-next-line no-await-in-loop -- each call takes what the last one left
+      const { status } = await remove(h, cookie, {});
+      calls.push({ status, sent: statements.length - before, left: seatsLeft(h, profiles) });
+    } while (calls.at(-1)?.status === 202 && calls.length < 5);
+    return { h, calls };
+  }
+
+  it.each([
+    [false, 1, 41],
+    [false, 2, 50],
+    [false, 3, 47],
+    [false, 4, 38],
+    [false, 5, 41],
+    [true, 1, 38],
+    [true, 2, 44],
+    [true, 3, 50],
+    [true, 4, 40],
+    [true, 5, 43],
+  ])(
+    "Worker expected %j, %i profiles owning one, two or three weddings: at most %i of 50 D1 statements a call",
+    async (expected, count, most) => {
+      const profiles = PROFILES.slice(0, count);
+      const sent: number[] = [];
+      for (const owned of [1, 2, 3]) {
+        // oxlint-disable-next-line no-await-in-loop -- one app at a time, so each count is its own
+        const { h, calls } = await removeAll(expected, profiles, owned);
+        sent.push(...calls.map((made) => made.sent));
+        expect(calls.at(-1)?.status).toBe(200);
+        expect(seatsLeft(h, profiles)).toEqual([0, 0, 0]);
+        expect(h.mail.recorded()).toHaveLength(owned * count);
+      }
+      expect(Math.max(...sent)).toBe(most);
+    },
+  );
+
+  it.each([false, true])(
+    "five profiles owning three weddings lose one wedding a call, whole, and end clean (Worker expected %j)",
+    async (expected) => {
+      const { h, calls } = await removeAll(expected, PROFILES, 3);
+      expect(calls.map(({ status, left }) => ({ status, left }))).toEqual([
+        { status: 202, left: [0, 5, 5] },
+        { status: 202, left: [0, 0, 5] },
+        { status: 200, left: [0, 0, 0] },
+      ]);
+      for (const id of WEDDINGS) {
+        expect(seatsOf(h.db, id)).toEqual([{ profile: O, role: "owner" }]);
+        expect(deletedAt(h.db, id)).toBeNull();
+      }
+      expect(h.mail.recorded()).toHaveLength(15);
+      expect(seatsOf(h.db, "w_theirs_edit")).toEqual([{ profile: O, role: "owner" }]);
+      expect(sessionsOf(h.db, P)).toBe(0);
+      expect(sessionsOf(h.db, O)).toBe(1);
+      const queued = h.db.all<{ wedding_id: string; profile_id: string }>(
+        sql`SELECT wedding_id, profile_id FROM ai_endings`,
+      );
+      expect(queued.map((r) => `${r.wedding_id} ${r.profile_id}`).toSorted()).toEqual(
+        expected
+          ? [
+              ...WEDDINGS.flatMap((id) => PROFILES.map((profile) => `${id} ${profile}`)),
+              `w_theirs_edit ${P}`,
+            ].toSorted()
+          : [],
+      );
+    },
+  );
+
+  it("where the Worker is expected, a third owned wedding waits for a second call, which finishes", async () => {
+    const { calls } = await removeAll(true, [P], 3);
+    expect(calls.map(({ status, left }) => ({ status, left }))).toEqual([
+      { status: 202, left: [0, 0, 1] },
+      { status: 200, left: [0, 0, 0] },
+    ]);
+  });
+});
+
 describe("a host's removal of their Cire data: the preview and the confirmation", () => {
   it("C10: before confirming, the signed-in profile's weddings; after, every profile's; never anyone else's", async () => {
     const h = await setup();

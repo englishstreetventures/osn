@@ -295,6 +295,7 @@ export async function bucketWith(
 }
 
 export interface ReplayCall {
+  readonly aiExpected?: boolean;
   readonly dryRun?: boolean;
   readonly budget?: number;
   readonly untilMs?: number;
@@ -312,6 +313,7 @@ export const replayInput = (
   dryRun: call.dryRun ?? false,
   cursor,
   nowMs: NOW_MS,
+  aiExpected: call.aiExpected ?? false,
   ...(call.budget === undefined ? {} : { statementBudget: call.budget }),
 });
 

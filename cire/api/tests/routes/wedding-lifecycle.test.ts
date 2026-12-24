@@ -638,7 +638,9 @@ describe("POST /api/organiser/weddings/:weddingId/restore", () => {
     expect((await del(app, CREATOR)).status).toBe(200);
     backdateDeletion(db, 8);
     const run = await Effect.runPromise(
-      maintenanceSweeps.purgeDeletedWeddings().pipe(Effect.provideService(DbService, db)),
+      maintenanceSweeps
+        .purgeDeletedWeddings(undefined, {}, {}, { aiExpected: false })
+        .pipe(Effect.provideService(DbService, db)),
     );
     expect(run.purged).toBe(1);
     const res = await restore(app, CREATOR);
@@ -665,7 +667,9 @@ describe("the restore window's edge", () => {
     );
   const purgeAt = (db: TestDb) =>
     Effect.runPromise(
-      maintenanceSweeps.purgeDeletedWeddings(now).pipe(Effect.provideService(DbService, db)),
+      maintenanceSweeps
+        .purgeDeletedWeddings(now, {}, {}, { aiExpected: false })
+        .pipe(Effect.provideService(DbService, db)),
     );
 
   it("at exactly the window: refused for restore, taken by the purge", async () => {

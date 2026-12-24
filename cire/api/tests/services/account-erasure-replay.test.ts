@@ -17,6 +17,7 @@ import type { TestDb } from "../../src/db/setup";
 import { runCire } from "../../src/observability";
 import {
   accountErasureService,
+  removeSeatsCost,
   REPLAY_ERASURE_COST,
   ReplayErasureError,
   replayCleanUp,
@@ -338,7 +339,7 @@ describe("replayRemoveSeats", () => {
   ];
 
   const removeListed = (db: TestDb, dryRun: boolean) =>
-    run(db, replayRemoveSeats({ seats: LISTED, dryRun }));
+    run(db, replayRemoveSeats({ seats: LISTED, dryRun, queueEndingsAtMs: null }));
 
   it("takes each listed seat and no other: beside an owner outside the list, below owner, on a deleted wedding", async () => {
     const db = makeDb();
@@ -370,6 +371,7 @@ describe("replayRemoveSeats", () => {
       replayRemoveSeats({
         seats: [{ weddingId: "w_pair", profileId: P, beforeMs: UNTIL_MS }],
         dryRun: false,
+        queueEndingsAtMs: null,
       }),
     );
 
@@ -942,6 +944,7 @@ const replayCalls = (dryRun: boolean) => ({
       { weddingId: "w_theirs", profileId: P2, beforeMs: UNTIL_MS },
     ],
     dryRun,
+    queueEndingsAtMs: null,
   }),
   cleanUpAccount: replayCleanUp({
     accountId: ACCOUNT,
@@ -1124,6 +1127,21 @@ describe("REPLAY_ERASURE_COST", () => {
     expect(sent).toEqual(costs);
   });
 
+  it.each([false, true])(
+    "a seat removal's cost counts the queue's insert only where the Musubi AI Worker is expected (%j)",
+    async (expected) => {
+      const sent = await statementsOf(
+        replayRemoveSeats({
+          seats: [{ weddingId: "w_shared", profileId: P, beforeMs: UNTIL_MS }],
+          dryRun: false,
+          queueEndingsAtMs: expected ? AT_MS : null,
+        }),
+      );
+      expect(sent).toBe(removeSeatsCost(expected));
+      expect(sent).toBe(expected ? 4 : 3);
+    },
+  );
+
   it("a dry run sends one read in each entry point, never more than its cost", async () => {
     const sent: Record<string, number> = {};
     for (const [name, effect] of Object.entries(replayCalls(true))) {
@@ -1141,7 +1159,7 @@ describe("REPLAY_ERASURE_COST", () => {
           dryRun,
         }),
         noDeletes: replayDeleteWeddings({ deletes: [], dryRun }),
-        removeSeats: replayRemoveSeats({ seats: [], dryRun }),
+        removeSeats: replayRemoveSeats({ seats: [], dryRun, queueEndingsAtMs: null }),
         endSessions: replayEndSessions({ profileIds: [], beforeMs: REVOKED_BEFORE_MS, dryRun }),
         clearDeleters: replayClearDeleters({ profileIds: [], beforeMs: UNTIL_MS, dryRun }),
       };
@@ -1189,6 +1207,7 @@ describe("REPLAY_ERASURE_COST", () => {
           profileIds: PROFILES,
           now: NOW,
           scope,
+          aiExpected: false,
         }),
       );
       const replayDb = makeDb();
