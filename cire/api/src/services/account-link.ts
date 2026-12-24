@@ -1,12 +1,13 @@
 import { families, guestAccountLinks, guests, organiserSessions } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
 import { parseGuestEmail } from "@cire/guest-email";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { commitBatch, commitBatchResults, DbService, dbQuery, driverErrorText } from "../db";
-import { epochSeconds } from "../db/live-wedding";
 import { type GuestNames, namesGuest } from "../lib/guest-name-match";
 import type { AccountLinkMatchResult } from "../metrics";
 import { hashGuestEmail } from "./email-suppression";
@@ -57,7 +58,7 @@ class AccountLinkWriteError extends Data.TaggedError("AccountLinkWriteError")<{
 
 interface CreatedAccountLink {
   guestId: string;
-  linkedAt: Date;
+  linkedAt: Temporal.Instant;
 }
 
 /**
@@ -133,7 +134,7 @@ interface AccountLinkByAccount {
   guestId: string;
   familyId: string;
   weddingId: string;
-  linkedAt: Date;
+  linkedAt: Temporal.Instant;
 }
 
 /**
@@ -262,7 +263,7 @@ export const accountLinkService = {
         );
       }
 
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const address =
         input.emailNoticeVersion !== null && input.signIn?.email
           ? parseGuestEmail(input.signIn.email)
@@ -282,7 +283,7 @@ export const accountLinkService = {
               osnAccountId: input.osnAccountId,
               osnProfileId: input.osnProfileId,
               emailNoticeVersion: input.emailNoticeVersion,
-              accountEmail: sql`case when exists (select 1 from ${organiserSessions} where ${organiserSessions.id} = ${input.signIn?.id ?? null} and ${organiserSessions.expiresAt} > ${epochSeconds(now)}) then ${address} end`,
+              accountEmail: sql`case when exists (select 1 from ${organiserSessions} where ${organiserSessions.id} = ${input.signIn?.id ?? null} and ${organiserSessions.expiresAt} > ${toEpochSeconds(now)}) then ${address} end`,
               linkedAt: now,
               updatedAt: now,
             }),

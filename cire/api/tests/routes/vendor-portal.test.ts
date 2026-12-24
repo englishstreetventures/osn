@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { directoryVendors } from "@cire/db";
+import { directoryVendors, vendorClaims } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -15,6 +15,7 @@ import type {
   OsnProfileOrgsResolver,
 } from "../../src/services/osn-bridge";
 import { appRequest, recordStatements } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -82,8 +83,8 @@ async function seedClaimable(db: ReturnType<typeof createDb>) {
       ownerOrgId: null,
       name: "Claimable",
       listed: "draft",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   const claim = await Effect.runPromise(
@@ -253,6 +254,9 @@ describe("vendor portal routes", () => {
       expect(JSON.parse(text)).toEqual({ listing: { directoryVendorId: id, name: "Claimable" } });
       expect(text).not.toContain("owner@claimable.test");
       expect(text).not.toContain(token);
+      const [claim] = db.select().from(vendorClaims).all();
+      const sevenDays = Date.now() + 7 * 24 * 60 * 60 * 1000;
+      expect(Math.abs(claim!.expiresAt.epochMilliseconds - sevenDays)).toBeLessThan(60_000);
     });
   });
 

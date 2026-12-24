@@ -15,6 +15,7 @@ import {
 import { GUEST_EMAIL_CONSENT, ORGANISER_EMAIL_ATTESTATION } from "@cire/guest-email";
 import { memoryDeletionRecordStore } from "@shared/db-utils/deletion-records";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq, like, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -32,6 +33,7 @@ import { appRequest, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import { previewSaveTheDate, sendSaveTheDate } from "../test-helpers/guest-comms-send";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -472,7 +474,7 @@ describe("revert", () => {
         emailHash: addressKey(await hashGuestEmail(BOOTSTRAP_WEDDING_ID, "ada@example.test")),
         guestId: ada,
         reason: "guest_removed",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     await revert(app, unrelated);
@@ -578,7 +580,7 @@ describe("GET /guests", () => {
         emailHash: addressKey(await hashGuestEmail(BOOTSTRAP_WEDDING_ID, "bo@example.test")),
         guestId: null,
         reason: "guest_removed",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     db.insert(families)
@@ -731,7 +733,7 @@ describe("more of what a change must not do to an address", () => {
         emailHash: addressKey(await hashGuestEmail(BOOTSTRAP_WEDDING_ID, "bo@example.test")),
         guestId: null,
         reason: "guest_removed",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const p = await preview(app, { guestsCsv: guestsCsv("", "bo@example.test") });
@@ -787,7 +789,7 @@ describe("more of what a change must not do to an address", () => {
         emailHash: addressKey(await hashGuestEmail(BOOTSTRAP_WEDDING_ID, "bo@example.test")),
         guestId: bo,
         reason: "guest_removed",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     await change(app, {
@@ -1281,7 +1283,7 @@ describe("an address unsubscribed from the wedding", () => {
     seatId: string,
     { email = FIRST, osnAccountId = null as string | null } = {},
   ) => {
-    const at = new Date(Date.now() - 60_000);
+    const at = Temporal.Now.instant().subtract({ minutes: 1 });
     const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, email);
     const target = { weddingId: BOOTSTRAP_WEDDING_ID, guestId: seatId, emailHash, osnAccountId };
     const result = await Effect.runPromise(
@@ -1336,7 +1338,7 @@ describe("an address unsubscribed from the wedding", () => {
     const target = { weddingId: BOOTSTRAP_WEDDING_ID, guestId: "gone", emailHash };
     await Effect.runPromise(
       guestCommsService
-        .confirm({ ...target, osnAccountId: null, sentAt: new Date() })
+        .confirm({ ...target, osnAccountId: null, sentAt: Temporal.Now.instant() })
         .pipe(Effect.provideService(DbService, db)),
     );
     const lifted = await rosterOf(app);
@@ -1805,7 +1807,7 @@ describe("an address unsubscribed from the wedding", () => {
         const changeId = await takesOff(app, db);
         db.delete(guestAccountLinks).run();
         db.update(emailSuppressions)
-          .set({ createdAt: minutesAgo(1) })
+          .set({ createdAt: instantOf(minutesAgo(1)) })
           .run();
         const listed = () => db.select().from(emailSuppressions).all();
         const before = listed();
@@ -1847,7 +1849,7 @@ describe("an address unsubscribed from the wedding", () => {
       async (db: TestDb, session: Awaited<ReturnType<typeof guestSession>>) => {
         expect((await session.remove()).status).toBe(200);
         db.update(emailSuppressions)
-          .set({ createdAt: minutesAgo(1) })
+          .set({ createdAt: instantOf(minutesAgo(1)) })
           .run();
       },
     ],

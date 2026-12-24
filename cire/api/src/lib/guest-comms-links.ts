@@ -1,4 +1,6 @@
+import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
 import { guestMailbox } from "@cire/guest-email";
+import type { Temporal } from "@shared/temporal";
 
 const UNSUBSCRIBE_INFO = "cire-guest-unsubscribe-v1";
 const CONFIRM_INFO = "cire-guest-confirm-v1";
@@ -103,7 +105,7 @@ export interface GuestLinkTarget {
   /** The Musubi account whose address that was, or null for the seat's own. */
   readonly osnAccountId: string | null;
   /** When the email's send began, to the second. */
-  readonly sentAt: Date;
+  readonly sentAt: Temporal.Instant;
 }
 
 /**
@@ -118,7 +120,7 @@ export async function sealGuestLink(key: CryptoKey, target: GuestLinkTarget): Pr
       target.weddingId,
       target.guestId,
       target.emailHash,
-      Math.floor(target.sentAt.getTime() / 1000),
+      toEpochSeconds(target.sentAt),
       target.osnAccountId ?? "",
     ].join("\n"),
   );
@@ -163,7 +165,7 @@ export async function openGuestLink(
     guestId,
     emailHash,
     osnAccountId: osnAccountId === "" ? null : osnAccountId,
-    sentAt: new Date(Number(sentAt) * 1000),
+    sentAt: epochSecondsToInstant(Number(sentAt)),
   };
 }
 

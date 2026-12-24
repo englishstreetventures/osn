@@ -1,6 +1,7 @@
 import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
 import { LEGAL_ENTITY } from "@shared/legal";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 import { Elysia } from "elysia";
 
@@ -163,7 +164,7 @@ async function targetOf(
   return openGuestLink((await keys())[link], token);
 }
 
-const act = (db: Db, link: Link, target: GuestLinkTarget, at: Date) =>
+const act = (db: Db, link: Link, target: GuestLinkTarget, at: Temporal.Instant) =>
   runCire(
     (link === "unsubscribe"
       ? guestCommsService.unsubscribe(target, at)
@@ -216,7 +217,7 @@ export const createGuestCommsLinkRoutes = (
             await runCire(Effect.logInfo("guest comms link", { link, outcome: "invalid" }));
             return linkPageResponse(PAGES[link].invalid, 400);
           }
-          const at = new Date();
+          const at = Temporal.Now.instant();
           const done = await act(db, link, target, at);
           if (done === "failed") {
             metricGuestCommsLink(link, "failed");
@@ -230,7 +231,7 @@ export const createGuestCommsLinkRoutes = (
               {
                 v: 1,
                 kind: "guest_unsubscribed",
-                at: at.getTime(),
+                at: at.epochMilliseconds,
                 weddingId: target.weddingId,
                 mailbox: mailboxKey(target.emailHash),
                 osnAccountId: target.osnAccountId,

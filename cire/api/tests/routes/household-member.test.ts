@@ -13,6 +13,7 @@ import {
 } from "@cire/db";
 import { createStaticFlags } from "@shared/feature-flags";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -27,6 +28,7 @@ import { organiserSessionService } from "../../src/services/organiser-session";
 import type { OsnAccountResolver, OsnProfileDisplayResolver } from "../../src/services/osn-bridge";
 import { rsvpService } from "../../src/services/rsvp";
 import { beforeStatement, jsonBody } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedPlusOne } from "../test-helpers/plus-one";
 
@@ -140,7 +142,7 @@ async function signIn(
           displayName: "Alice A",
           avatarUrl,
         },
-        new Date(),
+        Temporal.Now.instant(),
       )
       .pipe(Effect.provideService(DbService, db)),
   );
@@ -163,8 +165,8 @@ function linkRow(db: TestDb, guest: string, profileId: string) {
       weddingId: family.weddingId,
       osnAccountId: `acc_${profileId}`,
       osnProfileId: profileId,
-      linkedAt: now,
-      updatedAt: now,
+      linkedAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
 }
@@ -429,7 +431,7 @@ describe("return visit: the account the box may show", () => {
     const age = () =>
       db
         .update(organiserSessions)
-        .set({ profileCheckedAt: new Date(Date.now() - 6 * 60_000) })
+        .set({ profileCheckedAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 6 * 60_000) })
         .run();
 
     const several = await claim(app, SAMPLETON);

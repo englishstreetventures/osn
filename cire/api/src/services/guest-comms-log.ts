@@ -10,12 +10,13 @@ import {
   ownerNoticeBudget,
   weddings,
 } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import { and, eq, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
 import type { Db } from "../db";
-import { epochSeconds } from "../db/live-wedding";
 import { noticeBudgetDay, noticeBudgetKey } from "../lib/notice-budget";
 import {
   bindsAccount,
@@ -94,7 +95,7 @@ export const logRow = (row: Omit<LogRow, "id">): LogRow => ({
 export interface SendContext {
   readonly weddingId: string;
   readonly hostOsnProfileId: string;
-  readonly now: Date;
+  readonly now: Temporal.Instant;
 }
 
 const FIELD = {
@@ -194,7 +195,7 @@ export function insertLogStatement(
   return db
     .insert(guestCommsLog)
     .select(
-      sql`with judged as materialized (select value, ${refusal(send.weddingId, epochSeconds(send.now))} as refusal from json_each(${payloadOf(rows)})) select ${FIELD.id}, ${send.weddingId}, ${FIELD.guestId}, ${FIELD.kind}, case when refusal is null then ${FIELD.result} else 'skipped' end, coalesce(refusal, ${FIELD.reason}), ${FIELD.via}, ${epochSeconds(send.now)} from judged where exists (select 1 from ${guests} where ${guests.id} = ${FIELD.guestId}) and (${FIELD.mailbox} is null or exists (select 1 from ${emailConfirmationAsks} where ${claimedAsk(send, claimId)}))`,
+      sql`with judged as materialized (select value, ${refusal(send.weddingId, toEpochSeconds(send.now))} as refusal from json_each(${payloadOf(rows)})) select ${FIELD.id}, ${send.weddingId}, ${FIELD.guestId}, ${FIELD.kind}, case when refusal is null then ${FIELD.result} else 'skipped' end, coalesce(refusal, ${FIELD.reason}), ${FIELD.via}, ${toEpochSeconds(send.now)} from judged where exists (select 1 from ${guests} where ${guests.id} = ${FIELD.guestId}) and (${FIELD.mailbox} is null or exists (select 1 from ${emailConfirmationAsks} where ${claimedAsk(send, claimId)}))`,
     )
     .returning({
       id: guestCommsLog.id,
@@ -226,7 +227,7 @@ export function claimAsksStatements(
 ): BatchItem<"sqlite">[] {
   const asks = asksOf(rows);
   if (asks.length === 0) return [];
-  const nowS = epochSeconds(send.now);
+  const nowS = toEpochSeconds(send.now);
   const hostKey = noticeBudgetKey.asks(send.hostOsnProfileId);
   return [
     db

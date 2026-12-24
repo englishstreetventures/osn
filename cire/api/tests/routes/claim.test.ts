@@ -24,6 +24,7 @@ import { createDb, seedDb } from "../../src/db/setup";
 import { setExecutionCtx } from "../../src/lib/execution-ctx";
 import { hostCodeService } from "../../src/services/host-code";
 import { appRequest, eff } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { eventIdsOf, guestNamed } from "../test-helpers/plus-one";
 
@@ -825,8 +826,8 @@ describe("account-link state on POST /api/claim and GET /api/claim/session", () 
         weddingId: guest!.weddingId,
         osnAccountId: "acc_secret",
         osnProfileId: "usr_secret",
-        linkedAt: now,
-        updatedAt: now,
+        linkedAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     return guest!.id;

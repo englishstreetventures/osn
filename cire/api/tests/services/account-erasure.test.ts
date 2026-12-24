@@ -13,6 +13,7 @@ import {
 } from "@cire/db";
 import { EmailService } from "@shared/email";
 import type { SendEmailInput } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -374,8 +375,8 @@ describe("accountErasureService.erase — weddings the person owns", () => {
         token: "tok_1",
         osnProfileId: P,
         osnSub: "sub",
-        expiresAt: new Date(NOW.getTime() + DAY_S * 1000),
-        createdAt: NOW,
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.getTime() + DAY_S * 1000),
+        createdAt: instantOf(NOW),
       })
       .run();
 
@@ -535,8 +536,8 @@ describe("accountErasureService.erase — weddings the person owns", () => {
           token: `tok_${profile}`,
           osnProfileId: profile,
           osnSub: "sub",
-          expiresAt: new Date(NOW.getTime() + DAY_S * 1000),
-          createdAt: NOW,
+          expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.getTime() + DAY_S * 1000),
+          createdAt: instantOf(NOW),
         })
         .run();
     }
@@ -569,8 +570,8 @@ describe("accountErasureService.erase — weddings the person owns", () => {
           token: `tok_${profile}`,
           osnProfileId: profile,
           osnSub: "sub",
-          expiresAt: new Date(NOW.getTime() + DAY_S * 1000),
-          createdAt: NOW,
+          expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.getTime() + DAY_S * 1000),
+          createdAt: instantOf(NOW),
         })
         .run();
     }
@@ -954,8 +955,8 @@ describe("accountErasureService.erase — the account's own rows and its name on
           token: `tok_${profile}`,
           osnProfileId: profile,
           osnSub: "sub",
-          expiresAt: new Date(NOW.getTime() + DAY_S * 1000),
-          createdAt: NOW,
+          expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.getTime() + DAY_S * 1000),
+          createdAt: instantOf(NOW),
         })
         .run();
       db.insert(realtimeSubscribeBudget).values({ osnProfileId: profile, day: "2026-11-16" }).run();
@@ -1084,9 +1085,9 @@ describe("accountErasureService.erase — the account's own rows and its name on
           claimedByProfileId: OTHER,
           reviewOrgId: "org_waiting",
           reviewProfileId: P,
-          reviewRequestedAt: NOW,
-          createdAt: NOW,
-          updatedAt: NOW,
+          reviewRequestedAt: instantOf(NOW),
+          createdAt: instantOf(NOW),
+          updatedAt: instantOf(NOW),
         },
         {
           id: "dv_claimed",
@@ -1094,9 +1095,9 @@ describe("accountErasureService.erase — the account's own rows and its name on
           claimedByProfileId: P,
           reviewOrgId: "org_other",
           reviewProfileId: OTHER,
-          reviewRequestedAt: NOW,
-          createdAt: NOW,
-          updatedAt: NOW,
+          reviewRequestedAt: instantOf(NOW),
+          createdAt: instantOf(NOW),
+          updatedAt: instantOf(NOW),
         },
       ])
       .run();
@@ -1111,7 +1112,7 @@ describe("accountErasureService.erase — the account's own rows and its name on
       ];
     };
     expect(vendor("dv_pending")).toEqual([OTHER, null, null, null]);
-    expect(vendor("dv_claimed")).toEqual([null, "org_other", OTHER, NOW]);
+    expect(vendor("dv_claimed")).toEqual([null, "org_other", OTHER, instantOf(NOW)]);
   });
 });
 
@@ -1133,9 +1134,9 @@ describe("accountErasureService.eraseWithOutcomes — a host leaving cire", () =
         claimedByProfileId: P,
         reviewOrgId: "org_mine",
         reviewProfileId: P,
-        reviewRequestedAt: NOW,
-        createdAt: NOW,
-        updatedAt: NOW,
+        reviewRequestedAt: instantOf(NOW),
+        createdAt: instantOf(NOW),
+        updatedAt: instantOf(NOW),
       })
       .run();
     wedding(db, "w_mine", [P]);
@@ -1145,8 +1146,8 @@ describe("accountErasureService.eraseWithOutcomes — a host leaving cire", () =
         token: "tok_mine",
         osnProfileId: P,
         osnSub: "sub",
-        expiresAt: new Date(NOW.getTime() + DAY_S * 1000),
-        createdAt: NOW,
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.getTime() + DAY_S * 1000),
+        createdAt: instantOf(NOW),
       })
       .run();
 
@@ -1238,8 +1239,8 @@ describe("accountErasureService.eraseWithOutcomes — a host who holds a payout 
         token: `tok_${profile}`,
         osnProfileId: profile,
         osnSub: "sub",
-        expiresAt: new Date(NOW.getTime() + DAY_S * 1000),
-        createdAt: NOW,
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.getTime() + DAY_S * 1000),
+        createdAt: instantOf(NOW),
       })
       .run();
   }
@@ -1741,8 +1742,8 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
         token: `tok_${profile}`,
         osnProfileId: profile,
         osnSub: "sub",
-        expiresAt: new Date(NOW.getTime() + DAY_S * 1000),
-        createdAt: NOW,
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.getTime() + DAY_S * 1000),
+        createdAt: instantOf(NOW),
       })
       .run();
   }

@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 
 import type { TestDb } from "../../src/db/setup";
 import { linkStopKey } from "../../src/services/email-suppression";
+import { instantOf } from "./instant";
 
 /**
  * Link `guestId`'s seat to an OSN account the way `accountLinkService.link`
@@ -45,9 +46,9 @@ export function insertGuestAccountLink(
         link.emailNoticeVersion === undefined
           ? ACCOUNT_EMAIL_NOTICE.version
           : link.emailNoticeVersion,
-      mailStoppedAt: link.mailStoppedAt ?? null,
-      linkedAt: link.linkedAt ?? now,
-      updatedAt: now,
+      mailStoppedAt: link.mailStoppedAt ? instantOf(link.mailStoppedAt) : null,
+      linkedAt: instantOf(link.linkedAt ?? now),
+      updatedAt: instantOf(now),
     })
     .run();
   return id;
@@ -84,7 +85,7 @@ export function markStoppedByItsAccount(db: TestDb, guestId: string, at = new Da
       emailHash: linkStopKey(link.id),
       guestId,
       reason: "account_stopped",
-      createdAt: at,
+      createdAt: instantOf(at),
     })
     .run();
 }

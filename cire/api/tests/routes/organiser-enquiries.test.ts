@@ -14,6 +14,7 @@ import {
 } from "@cire/db";
 import { EmailError, EmailService, makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -29,6 +30,7 @@ import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, beforeStatement, jsonBody, setTier } from "../test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
 import { captureSpans } from "../test-helpers/capture-spans";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -149,8 +151,8 @@ function seedListings(db: Db) {
         listed: "live",
         leadForwardEmail: "leads@vendor.test",
         claimedByProfileId: VENDOR_PROFILE,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       },
       {
         id: DV_UNCLAIMED,
@@ -168,8 +170,8 @@ function seedListings(db: Db) {
         listed: "live",
         leadForwardEmail: null,
         claimedByProfileId: null,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       },
       {
         id: DV_OTHER,
@@ -187,8 +189,8 @@ function seedListings(db: Db) {
         listed: "live",
         leadForwardEmail: null,
         claimedByProfileId: VENDOR_PROFILE,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       },
     ])
     .run();
@@ -270,8 +272,8 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries", () => {
         ownerOrgId: null,
         name: "Foreign Vendor",
         listed: "live",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.run(
@@ -289,9 +291,9 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries", () => {
         status: "open",
         createdBy: OTHER_OWNER,
         quotedMinor: null,
-        lastMessageAt: now,
-        createdAt: now,
-        updatedAt: now,
+        lastMessageAt: instantOf(now),
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
 
@@ -372,8 +374,8 @@ function seedInboxRows(db: Db, count: number): string[] {
         directoryVendorId: `dv_page_${n}`,
         name: `Vendor ${n}`,
         category: "florals",
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       })
       .run();
     db.insert(vendorEnquiries)
@@ -384,9 +386,9 @@ function seedInboxRows(db: Db, count: number): string[] {
         vendorId: `ven_page_${n}`,
         status: "open",
         createdBy: BOOTSTRAP_OWNER,
-        lastMessageAt: at,
-        createdAt: at,
-        updatedAt: at,
+        lastMessageAt: instantOf(at),
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       })
       .run();
     ids.push(id);
@@ -691,7 +693,9 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
       enquiryLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
     });
     expect((await open(app)).status).toBe(201);
-    db.update(vendorEnquiries).set({ emailDueAt: null, emailFailedAt: new Date() }).run();
+    db.update(vendorEnquiries)
+      .set({ emailDueAt: null, emailFailedAt: Temporal.Now.instant() })
+      .run();
     const list = await req(app, enquiriesPath, { profileId: BOOTSTRAP_OWNER });
     expect(list.status).toBe(200);
     expect((await list.json()) as unknown).toMatchObject({
@@ -801,6 +805,7 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/messages (reply)
 
 describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => {
   it("returns the buffered pending message for an unprovisioned enquiry", async () => {
+    const began = Math.floor(Date.now() / 1000) * 1000;
     const { app } = buildApp();
     const opened = await req(app, enquiriesPath, {
       method: "POST",
@@ -814,9 +819,11 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
     const id = ((await opened.json()) as { enquiry: { id: string } }).enquiry.id;
     const res = await req(app, `${enquiriesPath}/${id}/messages`, { profileId: BOOTSTRAP_OWNER });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { messages: { body: string }[] };
+    const body = (await res.json()) as { messages: { body: string; createdAt: number }[] };
     expect(body.messages).toHaveLength(1);
     expect(body.messages[0]!.body).toBe("the buffered body");
+    expect(body.messages[0]!.createdAt).toBeGreaterThanOrEqual(began);
+    expect(body.messages[0]!.createdAt).toBeLessThanOrEqual(Date.now());
   });
 
   it("answers 503 vendor_chat_unavailable for a thread with a chat while no vendor chat is wired", async () => {
@@ -830,8 +837,8 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
         name: "Claimed Photography",
         category: "photography",
         status: "researching",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(vendorEnquiries)
@@ -843,9 +850,9 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
         zapChatId: "chat_provisioned",
         status: "open",
         createdBy: BOOTSTRAP_OWNER,
-        lastMessageAt: now,
-        createdAt: now,
-        updatedAt: now,
+        lastMessageAt: instantOf(now),
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     const res = await req(app, `${enquiriesPath}/enq_chat/messages`, {
@@ -873,9 +880,9 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
         status: "open",
         createdBy: OTHER_OWNER,
         quotedMinor: null,
-        lastMessageAt: now,
-        createdAt: now,
-        updatedAt: now,
+        lastMessageAt: instantOf(now),
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
 
@@ -948,9 +955,9 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/add-to-budget", 
         status: "quoted",
         createdBy: OTHER_OWNER,
         quotedMinor: 100_000,
-        lastMessageAt: now,
-        createdAt: now,
-        updatedAt: now,
+        lastMessageAt: instantOf(now),
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     const res = await req(app, `${enquiriesPath}/enq_y/add-to-budget`, {

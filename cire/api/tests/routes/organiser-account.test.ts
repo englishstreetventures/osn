@@ -21,6 +21,7 @@ import {
 import { makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
 import type { HubNamespace } from "@shared/realtime/server";
+import { Temporal } from "@shared/temporal";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -809,9 +810,9 @@ describe("a host's removal of their Cire data: what it removes", () => {
         claimedByProfileId: P,
         reviewProfileId: P,
         reviewOrgId: "org_mine",
-        reviewRequestedAt: new Date(),
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        reviewRequestedAt: Temporal.Now.instant(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
     for (const statement of fullWeddingStatements("wed_guest", { owner: O, now: new Date() })) {

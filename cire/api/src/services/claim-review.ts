@@ -1,10 +1,25 @@
 import { directoryVendors, vendorEnquiries, weddingHosts, weddings } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
-import { and, asc, count, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { Temporal } from "@shared/temporal";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { type Db, DbService, dbQuery, outerColumn } from "../db";
-import { epochSeconds, weddingIsLive } from "../db/live-wedding";
+import { weddingIsLive } from "../db/live-wedding";
 import { metricEnquiryRouting, metricVendorClaimReview } from "../metrics";
 import {
   coupleEmails,
@@ -94,7 +109,7 @@ const liveWedding = and(eq(weddings.id, vendorEnquiries.weddingId), weddingIsLiv
  * recently tried first, on live weddings. Reads `vendor_enquiries_email_due_idx`
  * in order.
  */
-export const owedEmailsQuery = (db: Db, now: Date, limit: number) =>
+export const owedEmailsQuery = (db: Db, now: Temporal.Instant, limit: number) =>
   db
     .select({
       ...dueColumns,
@@ -136,7 +151,7 @@ const sendAsEmail = (
 ): Effect.Effect<number, never, DbService> =>
   Effect.gen(function* () {
     const db = yield* DbService;
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const claimUntil = emailClaimUntil(now);
 
     const unsendable = owed.filter((row) => !row.vendorEmail || row.pendingBody === null);
@@ -179,7 +194,7 @@ const sendAsEmail = (
                 .update(vendorEnquiries)
                 .set({
                   routing: "email",
-                  emailDueAt: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN ${epochSeconds(claimUntil)} END`,
+                  emailDueAt: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN ${toEpochSeconds(claimUntil)} END`,
                   emailCarriesAddress: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN 0 ELSE ${vendorEnquiries.emailCarriesAddress} END`,
                   emailAttempts: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN 1 ELSE ${vendorEnquiries.emailAttempts} END`,
                   emailFailedAt: null,
@@ -279,7 +294,7 @@ const sendAsEmail = (
             .update(vendorEnquiries)
             .set({
               emailDueAt: null,
-              emailedAt: sql`COALESCE(${vendorEnquiries.emailedAt}, ${epochSeconds(now)})`,
+              emailedAt: sql`COALESCE(${vendorEnquiries.emailedAt}, ${toEpochSeconds(now)})`,
               emailCarriesAddress: sql`CASE WHEN ${inArray(vendorEnquiries.id, jsonEachIn(withoutAddress))} THEN 0 ELSE ${vendorEnquiries.emailCarriesAddress} END`,
             })
             .where(
@@ -296,8 +311,17 @@ const sendAsEmail = (
     const lastTries = outcomes
       .filter((o) => !o.accepted && (attemptsOf.get(o.id) ?? 0) >= EMAIL_ATTEMPTS)
       .map((o) => o.id);
-    const givingUp = [...unsendable.map((row) => row.id), ...lastTries];
-    if (givingUp.length > 0) {
+    const unsendableIds = unsendable.map((row) => row.id);
+    if (unsendableIds.length + lastTries.length > 0) {
+      const addressed = db
+        .select({ one: sql`1` })
+        .from(directoryVendors)
+        .where(
+          and(
+            eq(directoryVendors.id, vendorEnquiries.directoryVendorId),
+            ne(directoryVendors.email, ""),
+          ),
+        );
       const ended = yield* folded(
         () =>
           db
@@ -305,11 +329,18 @@ const sendAsEmail = (
             .set({ emailDueAt: null, emailFailedAt: now })
             .where(
               and(
-                inArray(vendorEnquiries.id, jsonEachIn(givingUp)),
                 eq(vendorEnquiries.routing, "email"),
                 or(
-                  eq(vendorEnquiries.emailDueAt, claimUntil),
-                  lte(vendorEnquiries.emailDueAt, now),
+                  and(
+                    inArray(vendorEnquiries.id, jsonEachIn(lastTries)),
+                    eq(vendorEnquiries.emailDueAt, claimUntil),
+                  ),
+                  and(
+                    inArray(vendorEnquiries.id, jsonEachIn(unsendableIds)),
+                    eq(vendorEnquiries.status, "open"),
+                    lte(vendorEnquiries.emailDueAt, now),
+                    or(isNull(vendorEnquiries.pendingBody), notExists(addressed)),
+                  ),
                 ),
               ),
             )
@@ -350,14 +381,17 @@ const sendAsEmail = (
     return accepted.length;
   }).pipe(Effect.withSpan("cire.claimReview.sendAsEmail"));
 
-const claimHandoffs = (ids: readonly string[]): Effect.Effect<Set<string>, never, DbService> =>
+const claimHandoffs = (
+  ids: readonly string[],
+): Effect.Effect<{ held: Set<string>; handoffUntil: Temporal.Instant }, never, DbService> =>
   Effect.gen(function* () {
     const db = yield* DbService;
-    const now = new Date();
+    const now = Temporal.Now.instant();
+    const handoffUntil = handoffClaimUntil(now);
     const claimed = yield* dbQuery(() =>
       db
         .update(vendorEnquiries)
-        .set({ handoffUntil: handoffClaimUntil(now) })
+        .set({ handoffUntil })
         .where(
           and(
             inArray(vendorEnquiries.id, jsonEachIn(ids)),
@@ -376,7 +410,7 @@ const claimHandoffs = (ids: readonly string[]): Effect.Effect<Set<string>, never
         }).pipe(Effect.as([] as Array<{ id: string }>)),
       ),
     );
-    return new Set(claimed.map((row) => row.id));
+    return { held: new Set(claimed.map((row) => row.id)), handoffUntil };
   });
 
 export const claimReviewService = {
@@ -392,7 +426,7 @@ export const claimReviewService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const [due, [counted], owed] = yield* Effect.all(
         [
           dbQuery(() =>
@@ -441,8 +475,11 @@ export const claimReviewService = {
       if (pending > 0) {
         yield* Effect.logWarning("vendor claims awaiting operator review", { pending });
         if (options.alertOperator) {
-          const oldestMs = counted?.oldest != null ? counted.oldest * 1000 : Date.now();
-          const oldestWaitingDays = Math.max(0, Math.floor((Date.now() - oldestMs) / DAY_MS));
+          const oldestMs = counted?.oldest != null ? counted.oldest * 1000 : now.epochMilliseconds;
+          const oldestWaitingDays = Math.max(
+            0,
+            Math.floor((now.epochMilliseconds - oldestMs) / DAY_MS),
+          );
           yield* options
             .alertOperator({ pending, oldestWaitingDays })
             .pipe(Effect.withSpan("cire.claimReview.alertOperator"));
@@ -486,9 +523,21 @@ export const claimReviewService = {
 
       const claimed =
         threads.length > 0 ? yield* claimHandoffs(threads.map((row) => row.id)) : null;
-      const mine = threads.filter((row) => claimed?.has(row.id));
+      const mine = threads.filter((row) => claimed?.held.has(row.id));
       const outcomes = yield* Effect.all(
-        mine.map((row) => flushBufferedEnquiry(zap, row, row.vendorProfileId!)),
+        mine.map((row) =>
+          flushBufferedEnquiry(
+            zap,
+            {
+              id: row.id,
+              createdBy: row.createdBy,
+              pendingBody: row.pendingBody,
+              handoffChatId: row.handoffChatId,
+              handoffUntil: claimed?.handoffUntil ?? null,
+            },
+            row.vendorProfileId!,
+          ),
+        ),
         { concurrency: 5 },
       );
       const handedOff = outcomes.filter(Boolean).length;

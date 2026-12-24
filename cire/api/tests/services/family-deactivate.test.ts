@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, families, sessions } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -10,6 +11,7 @@ import { claimService, InvalidCredentials } from "../../src/services/claim";
 import { familyDeactivateService } from "../../src/services/family-deactivate";
 import { TestDbLayer } from "../db/test-layer";
 import { effWith } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 
 const withDb = effWith(TestDbLayer);
 
@@ -88,8 +90,8 @@ describe("familyDeactivateService.setDeactivated", () => {
             id: "s_deact",
             familyId: fam.id,
             token: "h_deact",
-            expiresAt: new Date(now.getTime() + 60_000),
-            createdAt: now,
+            expiresAt: Temporal.Instant.fromEpochMilliseconds(now.getTime() + 60_000),
+            createdAt: instantOf(now),
           })
           .run();
         expect(db.select().from(sessions).where(eq(sessions.familyId, fam.id)).all()).toHaveLength(
