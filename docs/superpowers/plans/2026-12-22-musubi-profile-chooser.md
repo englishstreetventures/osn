@@ -240,6 +240,8 @@ Isolated tests, one per row, written and seen to fail before the code. New files
 | a connection for an unlisted profile; profiles failed to load | last group "Another of your profiles"; rows still drawn and revocable |
 | profiles still loading | placeholder, no rows |
 | the same app on two profiles, revoke one | one DELETE with that profile; the other row stays; focus on the group's heading |
+| revoke one of two apps of an account with one profile | focus on the list's container |
+| the person moves focus while the revoke is out | focus stays where they put it |
 | revoke the only app of all; the only app of an account with one profile; the last row of "Another of your profiles" | focus on the empty note; the empty note; the list's container |
 
 **Tests that change.** Edits go in before the lock commit. Every mock of the context gains the three new fields: the page tests mock `authorizeClient` itself, so `@osn/client`'s defaults never reach them.
