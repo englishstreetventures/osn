@@ -548,7 +548,8 @@ export default function QuestionsView(props: QuestionsViewProps) {
 
   const body =
     "flex min-w-0 flex-1 flex-col gap-3 @xl/questions:flex-row @xl/questions:items-start @xl/questions:gap-6";
-  const actions = "flex shrink-0 items-center gap-4 empty:hidden";
+  const actions =
+    "flex shrink-0 items-center gap-4 empty:hidden max-[20rem]:max-w-full max-[20rem]:flex-wrap";
   const returning = (id: string) => ({ "row-return": isReturning(questionKey(id)) });
   const settleReturn = (id: string) => (e: AnimationEvent) => {
     if (e.target === e.currentTarget) returned(questionKey(id));

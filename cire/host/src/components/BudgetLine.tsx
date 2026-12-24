@@ -350,7 +350,7 @@ function Payments(props: {
           {(payment) => (
             <li
               data-payment
-              class="border-border/60 flex items-center gap-3 border-t py-2 first:border-t-0"
+              class="border-border/60 flex items-center gap-3 border-t py-2 first:border-t-0 max-[20rem]:flex-wrap"
             >
               <Show when={props.canEdit}>
                 <Checkbox
@@ -360,7 +360,7 @@ function Payments(props: {
                   onChange={(paid) => props.onPaid(payment(), paid)}
                 />
               </Show>
-              <span class="min-w-0 flex-1">
+              <span class="min-w-0 flex-1 max-[20rem]:basis-20">
                 <span
                   dir="auto"
                   class="text-text text-ui-base leading-ui-snug block text-left wrap-anywhere"
@@ -376,7 +376,9 @@ function Payments(props: {
                   {stateOf(payment()).text}
                 </span>
               </span>
-              <span class="text-text text-ui-base">{money(payment().amountMinor)}</span>
+              <span class="text-text text-ui-base max-[20rem]:ml-auto">
+                {money(payment().amountMinor)}
+              </span>
               <Show when={props.canEdit}>
                 <Button
                   variant="bareDanger"

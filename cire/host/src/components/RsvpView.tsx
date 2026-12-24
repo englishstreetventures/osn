@@ -928,7 +928,7 @@ export default function RsvpView(props: RsvpViewProps) {
         <div class="flex min-w-0 items-center gap-2 @max-[20rem]/frame:flex-wrap">
           {searchBox(section)}
           <FilterSelect
-            class="max-w-34 min-w-0 @max-[20rem]/frame:max-w-none @max-[20rem]/frame:flex-1 @max-[20rem]/frame:basis-24"
+            class="max-w-34 min-w-0 @max-[20rem]/frame:max-w-none @max-[20rem]/frame:flex-1 @max-[20rem]/frame:basis-38"
             aria-label="Sort guests"
             value={`${sort().key}:${sort().direction}`}
             onChange={(e) => {

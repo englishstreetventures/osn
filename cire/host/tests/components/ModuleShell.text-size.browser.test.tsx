@@ -116,6 +116,29 @@ describe("the Guests page on a phone, at the reader's text size", () => {
     },
   );
 
+  it.each([{ width: 390, text: 16 }, ...NARROW])(
+    "at $width px wide and $text px text, the sort shows the longest of its choices whole",
+    async ({ width, text }) => {
+      await open(width, text, "rsvps");
+      await replies();
+      const sort = within(viewBar()).getByRole<HTMLSelectElement>("combobox", {
+        name: "Sort guests",
+      });
+      const style = getComputedStyle(sort);
+      const word = document.body.appendChild(document.createElement("span"));
+      word.style.cssText = `position: fixed; white-space: nowrap; font: ${style.font}; letter-spacing: ${style.letterSpacing}`;
+      const widths = [...sort.options].map((choice) => {
+        word.textContent = choice.label;
+        return word.getBoundingClientRect().width;
+      });
+      word.remove();
+      expect(Math.max(...widths)).toBeGreaterThan(0);
+      const room =
+        sort.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      expect(room).toBeGreaterThanOrEqual(Math.max(...widths));
+    },
+  );
+
   it.each(NARROW)(
     "at $width px wide and $text px text, a reply shows its guest's whole name and its Edit button",
     async ({ width, text }) => {
