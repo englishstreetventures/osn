@@ -22,6 +22,9 @@ related:
   - "[[subprocessors]]"
   - "[[retention]]"
   - "[[access-control]]"
+  - "[[account-deletion]]"
+  - "[[backup-dr]]"
+  - "[[devloop-urls]]"
   - "[[production-deploy]]"
   - "[[overview]]"
 last-reviewed: 2026-12-24
@@ -31,7 +34,7 @@ last-reviewed: 2026-12-24
 
 One Worker makes every AI model call for our products. Before a call it finds who pays and holds the most the call can cost; after it, it charges the real cost. The provider is Anthropic, called directly.
 
-It runs on dev with its flag off. No product calls it yet: osn-api asks for its health and tidies it, and nothing binds the class Cire will call. Production declares no Worker, database, secret or binding for it.
+It runs on dev with its flag on, and answers `ai_off` there until its key is set ([[#Turning it on]]). osn-api and cire-api both bind it ([[#Who calls it]]), and no page offers AI yet: an operator opens the only wallets, and makes the only calls to a model. Production declares no Worker, database, secret or binding for it.
 
 | | |
 |---|---|
@@ -39,8 +42,8 @@ It runs on dev with its flag off. No product calls it yet: osn-api asks for its 
 | Entry | [`src/entry.ts`](../../musubi/ai/src/entry.ts): `CireAi`, `AiAccount`, and a default handler that answers 404 |
 | Worker | `musubi-ai-dev` on dev, `musubi-ai-<stage>` on an investigation stage. No host, no route, no cron |
 | Database | `musubi-ai-db-dev`, logical id `MusubiAiDb`, migrated from `musubi/ai/migrations` |
-| Stack | `musubi/infra`, declared before osn-api, which binds it ([[infrastructure-as-code#The stacks]]) |
-| Spec and plan | [`2026-12-22-musubi-ai-worker-design.md`](../../docs/superpowers/specs/2026-12-22-musubi-ai-worker-design.md), [`2026-12-23-musubi-ai-1-worker.md`](../../docs/superpowers/plans/2026-12-23-musubi-ai-1-worker.md) |
+| Stack | `musubi/infra`, declared before osn-api, which binds it; `cire/infra` binds it to cire-api across the stacks ([[infrastructure-as-code#The stacks]]) |
+| Spec and plan | [`2026-12-22-musubi-ai-worker-design.md`](../../docs/superpowers/specs/2026-12-22-musubi-ai-worker-design.md), [`2026-12-23-musubi-ai-1-worker.md`](../../docs/superpowers/plans/2026-12-23-musubi-ai-1-worker.md), [`2026-12-23-musubi-ai-2-connect-osn-and-cire.md`](../../docs/superpowers/plans/2026-12-23-musubi-ai-2-connect-osn-and-cire.md) |
 
 ## The contract
 
@@ -48,10 +51,10 @@ A caller's rights come from the class it binds, so the two classes share no base
 
 | Class | For | Methods |
 |---|---|---|
-| `CireAi` | cire-api, which does not bind it yet | `run`, `whoPays`, `setIncluded`, `endLoans`, `forgetGroup` |
+| `CireAi` | cire-api, as `AI` | `run`, `whoPays`, `setIncluded`, `endLoans`, `forgetGroup` |
 | `AiAccount` | osn-api, as `AI` | `openWallet`, `approve`, `lend`, `changeLimit`, `endPermission`, `usage`, `exportRows`, `forget`, `tidy`, `health` |
 
-`addFunds` and `removeFunds` are functions in [`src/accounts.ts`](../../musubi/ai/src/accounts.ts), on neither class: nothing sells a plan or credits yet.
+`addFunds` and `removeFunds` are functions in [`src/accounts.ts`](../../musubi/ai/src/accounts.ts), on neither class: nothing sells a plan or credits yet. On dev, [`dev-ledger.ts`](../../musubi/ai/scripts/dev-ledger.ts) runs the statements of the first by hand ([[#The operator's two routes]]).
 
 Every method answers `{ ok: true, … }` or `{ ok: false, error }`, and none throws an error of its own. The binding itself can still fail, so a caller catches that.
 
@@ -78,7 +81,37 @@ An amount is a whole number of millionths of a US dollar, at the provider's list
 - **Send `asOf` with every `setIncluded`.** It is the time, in epoch milliseconds, the caller read the state it sends, taken after its own change has committed and before the read. The Worker keeps it on the group's fund, and a call with an older one changes nothing and answers `{ ok: true }`, so the state read last wins in whatever order the calls arrive. Two sent with the same time apply in the order they arrive. Left out, the change applies whatever was read last, so Cire always sends it. A time that is not a whole number, or is over a minute ahead of the Worker's clock, is refused.
 - **Start a permission with `approve` or `lend`, and change its limit with `changeLimit`.** The first two start a new permission when the last one has ended, so a page that changes a limit never sends them. `changeLimit` takes the permission's id, changes one of that wallet's live permissions, and answers `bad_request` for any other.
 - **Never name a deleted profile or group in any call but a `forget` one.** The Worker keeps no list of what it has forgotten. A deleted owner named in `setIncluded`, a call run for a deleted group, or a loan or an approval for either writes the id again.
-- **Never send a wallet id to Cire,** or an account id to this Worker. A wallet id is random, and osn-api alone will know whose it is ([[identity-model#Privacy Rules]]).
+- **Never send a wallet id to Cire,** or an account id to this Worker. A wallet id is random, and osn-api alone knows whose it is, in `ai_wallets` ([[identity-model#Privacy Rules]]).
+
+## Who calls it
+
+| Caller | Method | When |
+|---|---|---|
+| osn-api | `openWallet`, `approve` | An operator asks, on dev ([[#The operator's two routes]]) |
+| osn-api | `exportRows` | A person downloads their data ([[dsar#Art. 15 — Right of access]]) |
+| osn-api | `forget` | Its run every six hours, for each profile and wallet that is gone ([[#The two queues]]) |
+| osn-api | `tidy` | The same run |
+| osn-api | `health` | `GET /health/ai` |
+| cire-api | `run` | An operator's probe, on dev |
+| cire-api | `endLoans` | A host's seat goes: in the background of the request that takes it, and at 04:30 UTC |
+| cire-api | `forgetGroup` | A wedding is purged: at 04:30 UTC |
+
+Nothing calls `whoPays`, `setIncluded`, `lend`, `changeLimit`, `endPermission` or `usage` yet. cire-api's client has `whoPays` ready ([`services/ai.ts`](../../cire/api/src/services/ai.ts)).
+
+Each caller decodes what comes back before it reads it, and treats a throw, no answer in time and an answer outside the contract as a failure with a fixed name. cire-api waits 30 seconds for a `run`, five more than the model gets, and 10 for any other call; osn-api waits 10, and 5 for `health`. A `run` that ends with no answer may still be charged, so cire-api's failure carries the `callId` it sent, for its caller and never for a log.
+
+`AI_EXPECTED`, which both stacks set beside the binding, says the tier runs this Worker. With the binding lost, a deletion is then still queued, the drain logs `not_bound` and keeps its rows, and the export says what it could not read. A tier with neither, as production is, queues no profile and no wedding, and its export has no line about Musubi AI.
+
+### The operator's two routes
+
+Both are there while `OSN_ENV` is `dev` or `local`, take a bearer secret of their own, and answer 501 while it is unset ([[access-control]]).
+
+| Route | Body | Does | Answers |
+|---|---|---|---|
+| `POST /internal/ai/wallet` on osn-api | `{ profileId, monthlyLimit }` | Opens the wallet of the profile's account, and approves Cire to spend it for that profile | `{ wallet, permission }`. Sent again, the same two, with the new limit |
+| `POST /internal/ai/probe` on cire-api | `{ profileId }` | Runs `probe` for the profile, with a fixed text, in a group `probe_<uuid>` that names no wedding | `{ callId, paidBy }`, or 502 with `{ error, callId }`. Never the model's text |
+
+Neither adds money. `bun musubi/ai/scripts/dev-ledger.ts add-funds --wallet <id> --amount <millionths of a US dollar> --source <id>` adds credits to an open wallet, once for each `source`. `dev-ledger.ts check-call --call <callId>` prints what a call was charged, its tokens, its model and its outcome. The script runs on `musubi-ai-db-dev` alone, with your own Wrangler sign-in.
 
 ## One call
 
@@ -144,15 +177,30 @@ The day's and the free limits are kept totals, in `day_spend` and `free_use`, ch
 | Event | Method | What goes |
 |---|---|---|
 | A lender ends a loan, or an approval | `endPermission` | The next call cannot use it; one already running finishes and is charged |
-| A lender leaves a group, or every loan to it ends | `endLoans`, with or without `profile` | The same |
-| A group is deleted | `forgetGroup` | Its included AI goes and its loans end. Its id is cleared from `permissions` and `calls`. What it spent still counts for its owner |
+| A lender leaves a group, as a host who leaves a wedding or is removed from it does, or every loan to it ends | `endLoans`, with or without `profile` | The same |
+| A group is deleted, as a wedding is when it is purged | `forgetGroup` | Its included AI goes and its loans end. Its id is cleared from `permissions` and `calls`. What it spent still counts for its owner |
 | A profile is deleted | `forget`, with it in `profiles` | Its permissions end and its `free_use` goes. Its id is cleared from `permissions`, `funds` and `calls`. A free group it owned gets no included AI until `setIncluded` names another owner |
 | An account is deleted | `forget`, with its wallet in `wallets` and its profiles in `profiles` | The wallet goes, with its funds, their changes and its permissions. Each profile goes as in the row above |
 | 90 days pass | `tidy` | A call loses its profile, group, free owner and permission. It keeps its `call_id`, its amounts and its `fund_id` |
 
 `forget` takes up to 200 wallets and 200 profiles, at least one id in all, and does it in one batch: one id that does not decode refuses the whole call and changes nothing.
 
-No service calls `forget` or `forgetGroup` yet. The phase that first opens a wallet or includes AI has to wire each to the deletions it answers ([[account-deletion]]). Before the first wallet opens, the account export has to include a person's Musubi AI rows too ([[dsar#Art. 15 — Right of access]]).
+### The two queues
+
+A deletion never waits for this Worker. The batch that deletes a row queues what the Worker has to forget, in a statement that runs before it, and a scheduled run sends the queue until the Worker answers `ok`.
+
+| | osn-api | cire-api |
+|---|---|---|
+| Table | `ai_forgets` in osn-api's database | `ai_endings` in cire's |
+| A row | A wallet or a profile | A profile's seat on a wedding, or a whole wedding (an empty `profile_id`) |
+| Queued by | The deletion of a profile, and the hard delete of an account, for its wallet and each profile | Everything that takes a seat (a host removed or leaving, a host's removal of their Cire data, an account's erasure, an operator's erasure, a replay after a restore), and the purge |
+| Sent by | The run every six hours, after the hard deletes: at most 200 rows in one `forget`. When that fails, the two halves are sent once each | The run at 04:30 UTC: at most 20 rows, one call each, four at once. The request that takes a host's seat sends that one row in its background |
+| Sent only when | The wallet or profile is gone | A whole wedding's row: the wedding is gone. A seat's: always, so a person who is seated again has to lend again |
+| A failure | Keeps the rows and stamps `failed_at`, so they go behind every row queued before that. A binding that is not there keeps the rows and stamps nothing | The same |
+| Waits | While the deletion sweeps are stopped for a restore ([[backup-dr]]) | The same |
+| Log line, with no id | `Musubi AI forget failed` | `Musubi AI ending failed` |
+
+Both log lines are errors with a reason, how many rows still wait, and the age in hours of the oldest that failed. A profile, a seat or a wedding is queued only where `AI_EXPECTED` or the binding says the Worker runs. A wallet is queued wherever it has a row.
 
 **A call keeps its fund's id,** because the balance is summed by it. So an old call can be traced to a wallet through the fund, until the wallet is deleted, or to a wedding until the wedding is. After that nothing links them, as long as callers keep to random call ids: every fund's id is random, and the purchase it came from is only in `fund_changes`, which goes with the wallet.
 
@@ -165,14 +213,23 @@ On dev, in this order:
 1. Make a [workspace](https://platform.claude.com/docs/en/manage-claude/workspaces) for it in the Claude Console, with a monthly spend limit and a [default inference geography](https://platform.claude.com/docs/en/manage-claude/data-residency) of **global**. The limit belongs to the workspace, not to a key. Anthropic charges 1.1 times the price for US-only inference; [`src/price.ts`](../../musubi/ai/src/price.ts) holds the global prices and the Worker sends no geography, so under a US default we would record too little.
 2. Make a key scoped to that workspace, owned by a service account, so it outlives the person who made it.
 3. Set it as `MUSUBI_AI_ANTHROPIC_KEY` in the `dev` GitHub Environment, with no newline at its end ([[infrastructure-as-code#GitHub Environment secrets]] has the command). It is optional: without it the stack deploys and AI stays off. A value that does not start `sk-ant-`, holds whitespace, or has `admin`, `oat`, `ort`, `sid` or `req` after `sk-ant-` stops the whole musubi stack's deploy before anything is written.
-4. In a pull request, set `AI_ENABLED` to `"true"` in `musubiDeclaration` ([`musubi/infra/src/declaration.ts`](../../musubi/infra/src/declaration.ts)), and in the test that pins it, AI2 in `musubi/infra/tests/ai-stack.test.ts`. Any other value is off.
+4. Dispatch **Deploy** for the musubi stack. A new secret alone deploys nothing. `AI_ENABLED` is `"true"` on the `dev` stage alone, in `musubiDeclaration` ([`musubi/infra/src/declaration.ts`](../../musubi/infra/src/declaration.ts)), and AI2 in `musubi/infra/tests/ai-stack.test.ts` pins it. Any other value is off, and an investigation stage has `"false"`.
+5. Make one real call, which is the only thing that shows AI is on: `/health/ai` does not say. With a secret of at least 32 characters put on each of the two Workers for this run and deleted after it ([[access-control]]):
+   1. `POST /internal/ai/wallet` on osn-api with a profile and a monthly limit. Keep the `wallet` it answers.
+   2. `bun musubi/ai/scripts/dev-ledger.ts add-funds` with that wallet, an amount and a `source` of your own.
+   3. `POST /internal/ai/probe` on cire-api with the same profile. A 200 with `"paidBy": "own"` is a call Anthropic answered.
+   4. `dev-ledger.ts check-call --call <callId>` prints what it was charged.
 
-> [!note] Nothing on dev can show that AI is on yet
-> The Worker reports a missing limit or key only on a `run` or a `whoPays`, and nothing binds `CireAi`, so nobody can make one. `/health/ai` does not say either. Once a product binds it, a first `probe` call is the check, and a refusal logs `musubi_ai: configuration missing or malformed; AI is off` with what is missing.
+A refusal with `ai_off` logs `musubi_ai: configuration missing or malformed; AI is off` in `musubi-ai-dev`'s logs, with what is missing.
 
-To turn it off, set `AI_ENABLED` to `"false"` and deploy. Included AI, wallets and `tidy` work with the flag off; only `run` and `whoPays` answer `ai_off`.
+To turn it off, set `AI_ENABLED` to `"false"` there and in AI2, and deploy. Included AI, wallets and `tidy` work with the flag off; only `run` and `whoPays` answer `ai_off`.
 
-**Before production,** the owner has to accept Anthropic's data processing agreement and confirm that it does not train on what the API is sent ([[subprocessors]]), and set the real limits. The two filtered installs in [`production-release.yml`](../../.github/workflows/production-release.yml) that name `@musubi/infra` must then name `@musubi/ai` too: the stack bundles it by path, and `@musubi/infra` does not depend on it.
+**Before production,** the owner has to accept Anthropic's data processing agreement and confirm that it does not train on what the API is sent ([[subprocessors]]), and set the real limits. Two gaps a restore opens have to be closed too ([[backup-dr#Failure modes and mitigations]]):
+
+- `osn-db` put back to before a wallet was opened loses the wallet's id. The account's next wallet is a new one, and the approval the lost one holds then refuses it: the operator's route answers 409 `held_by_another_wallet`. The lost wallet is in no export and no deletion.
+- `musubi-ai-db` put back brings back rows that were forgotten since. A queue's row is deleted once the Worker answers, so nothing sends them again. It is the gap englishstreetventures/osn#2733 closes for the billing Worker.
+
+The two filtered installs in [`production-release.yml`](../../.github/workflows/production-release.yml) that name `@musubi/infra` must then name `@musubi/ai` too: the stack bundles it by path, and `@musubi/infra` does not depend on it.
 
 The key is on this Worker alone, and the inventory forbids it on every other. This Worker in turn may never hold `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS` or `ANTHROPIC_LOG`: the SDK reads each from the environment, and `ANTHROPIC_LOG=debug` would print what is sent. The client also sets its own key, address and log level, so for those three the ban is a second guard.
 
@@ -211,6 +268,9 @@ The balance is summed on each hold, so a hold reads every call its payer's fund 
 | A hold, on a fund that has paid 10,000 calls this month | 20,018 |
 | `whoPays`, on that fund | 20,013 |
 | `usage`, for that fund's wallet | 20,213 |
+| `exportRows`, for a wallet with no calls | 35 |
+| … for a wallet with 1,000 calls, all of its 2 pages | 8,548 |
+| … for a wallet with 10,000 calls, all of its 20 pages | 355,390 |
 
 With several payers, where the person's own credits and each of two loans to the group have paid 10,000 calls this month:
 
@@ -222,9 +282,22 @@ With several payers, where the person's own credits and each of two loans to the
 | Every limit is reached, so nobody pays | 30,029 |
 | The day's cap is reached | 10 |
 
-*Measured 2026-12-23 at commit 48eece780, on Miniflare's D1 — the first four: `bun test tests/d1/payment.test.ts -t T3` in `tools/local-ai`, whose `results.json` holds each. The rest: an untracked test beside it that seeds finished calls this month on each wallet's credits and permission, then sums `meta.rows_read` over what each method sends. The order of random ids moves some of these by a row. `tests/d1/payers.test.ts` holds the shape of the second table on 1,000 calls.*
+*Measured 2026-12-23 at commit 48eece780, on Miniflare's D1 — the first four: `bun test tests/d1/payment.test.ts -t T3` in `tools/local-ai`, whose `results.json` holds each. The rest: an untracked test beside it that seeds finished calls this month on each wallet's credits and permission, then sums `meta.rows_read` over what each method sends. The order of random ids moves some of these by a row. `tests/d1/payers.test.ts` holds the shape of the second table on 1,000 calls. The three `exportRows` rows: 2026-12-24 at commit 4cf34633d, an untracked test that seeds calls the person ran on their own credits and sums `meta.rows_read` over every page.*
 
-The dev account may read five million rows a day in all ([[free-tier-limits#Cloudflare D1]]). On a fund with 10,000 calls, about 500 holds would spend it all when those are from before this month, and about 250 when they are this month's: a call on an approval or a loan sums them a second time, for its monthly limit. `usage` on a busy one costs what a hold does, so a page that shows it must not poll it.
+The dev account may read five million rows a day in all ([[free-tier-limits#Cloudflare D1]]). On a fund with 10,000 calls, about 500 holds would spend it all when those are from before this month, and about 250 when they are this month's: a call on an approval or a loan sums them a second time, for its monthly limit. `usage` on a busy one costs what a hold does, so a page that shows it must not poll it. An export of 10,000 calls reads 7% of the day: each page reads again the calls that come after it. An account may ask for one export a day.
+
+A page holds 500 calls (`CALLS_A_PAGE` in [`src/export.ts`](../../musubi/ai/src/export.ts)) because osn-api decodes and writes it inside one request. Its CPU, against the 10 ms a request may use on Workers Free, which dev runs on:
+
+| Calls | Pages of 500 | CPU, median | CPU, first run in a new process |
+|---|---|---|---|
+| 500 | 1 | 2.8 to 3.9 ms | 21 to 27 ms |
+| 1,000 | 2 | 5.0 ms | 26 ms |
+| 2,000 | 4 | 8.7 ms | 38 ms |
+| 10,000 | 20 | 39 ms | 116 ms |
+
+One page of 2,000 took 8.5 to 10.1 ms. The Worker counts CPU over the whole request, so on dev an export of more than about 2,000 calls may be stopped part way, and then has no `end` line. Production runs on Workers Paid, whose limit is 30 seconds. At most 20 pages, 10,000 calls, go in one export; past that it says `truncated` ([[dsar#Art. 15 — Right of access]]).
+
+*Measured 2026-12-24 at commit 12ec7858d — an untracked script under Node 24, 40 runs a row, that decodes each page and writes its lines with osn-api's own `exportLines` and stream, on a Mac whose load average was about 300, so a quiet machine is faster. Not measured on workerd or on dev.*
 
 A call writes rows too. In a near-empty local database:
 
@@ -240,7 +313,7 @@ An owner's first free call is the one whose hold writes 11. `tidy` writes each c
 
 ## Watching it
 
-No log line, span, metric or error holds a prompt, an answer or an id, and no table holds a prompt or an answer. A provider error is logged by its `status` and `type`, never its message, which can quote the prompt. The tables that hold ids are in [[data-map]].
+No log line, span or metric holds a prompt, an answer or an id. No error does either, but for the one cire-api fails a `run` with, which carries the call's id to its caller. No table holds a prompt or an answer. A provider error is logged by its `status` and `type`, never its message, which can quote the prompt. The tables that hold ids are in [[data-map]].
 
 No metric reaches an exporter on any runtime yet ([[metrics]], englishstreetventures/osn#501), so logs and spans are what can be read today.
 
@@ -248,6 +321,8 @@ No metric reaches an exporter on any runtime yet ([[metrics]], englishstreetvent
 |---|---|
 | `musubi.ai.calls` | Every `run`, by `feature`, `outcome` and `paid_by` ([[metrics]]) |
 | `musubi.ai.spend` | Millionths of a US dollar charged, by `feature`, `model` and `paid_by`, counted once the settle is written |
+| `osn.ai.forgets` | osn-api's queued forgets, by `kind` and `outcome` |
+| `cire.ai.calls`, `cire.ai.endings` | cire-api's calls by `method` and `outcome`, and its queued endings by `kind` and `outcome` |
 | Spans | `musubi_ai.<method>`, and inside a `run`, `musubi_ai.hold`, `musubi_ai.provider` and `musubi_ai.settle`. Each has `product` and `outcome`; `run`, `whoPays`, the hold and the provider also have `feature` and `model` |
 
 Each error below is in the logs of `musubi-ai-dev`, and names no call or person. Where the two Workers' logs are: [[overview]].
@@ -267,6 +342,43 @@ Each error below is in the logs of `musubi-ai-dev`, and names no call or person.
 | `musubi_ai: no database is bound`, `musubi_ai: no rate limiter is bound` | The deploy lacks a binding | Compare the Worker with `musubiDeclaration` and deploy |
 | `musubi_ai: call failed unexpectedly`, `musubi_ai: asking the provider failed unexpectedly`, `musubi_ai: the runtime failed` | A fault in our code | Roll back to the last good deploy, then correct it |
 
+The callers' own lines, in **osn-api's** and **cire-api's** logs:
+
+| Log line | Means | Do |
+|---|---|---|
+| `Musubi AI forget failed` (osn-api), `Musubi AI ending failed` (cire-api) | Rows of a queue were kept. `reason` is `not_bound`, `threw`, `timed_out`, `answer_outside_contract` or the Worker's own error; `waiting` counts the rows left | One run: nothing, the next sends them again. Every run: a deleted person's ids are still held. For `not_bound`, compare the caller with its declaration and deploy; otherwise read `musubi-ai-dev`'s logs |
+| `Musubi AI export page failed` (osn-api) | An export went out with a gap, and says so ([[dsar#Art. 15 — Right of access]]) | Read `musubi-ai-dev`'s logs. For `truncated`, the person has more than 10,000 calls: raise `AI_PAGES_AT_MOST` in `osn/api/src/services/account-export.ts` on a tier whose CPU allows it, and leave room under the 32 Worker calls a request may make |
+| `Musubi AI call failed` (cire-api) | A `run` or a `whoPays` got no answer cire-api could read. The call may still be charged | Read `musubi-ai-dev`'s logs |
+
+## Running it locally
+
+`bun run dev:osn` and `bun run dev:cire` start the Worker beside the APIs, from [`tools/local-ai`](../../tools/local-ai): the bundle the stack deploys, in workerd, on a local database. A stand-in answers for Anthropic and refuses every other address, so no key is needed and nothing is spent.
+
+| | |
+|---|---|
+| Address | `https://ai.musubi.localhost`, or `http://127.0.0.1:8791` with `bun run --cwd tools/local-ai start` ([[devloop-urls]]) |
+| Calls | `POST /cire/<method>` for `CireAi` and `POST /account/<method>` for `AiAccount`, with the arguments as a JSON array. A Bun server has no service binding, so osn-api and cire-api reach it here, through `AI_HTTP_URL` |
+| `AI_LOCAL_PORT` | The port; else the `PORT` portless gives, else 8791. `0` takes a free one |
+| `AI_LOCAL_STATE` | Where the database is kept; `.local-ai/` at the repository root, which git ignores. Remove it to start again |
+
+A `probe` answers `no_payer` until somebody can pay. Give its group included AI:
+
+```bash
+curl -X POST http://127.0.0.1:8791/cire/setIncluded -H 'content-type: application/json' \
+  -d '[{"group":"group_1","amount":1000000,"owner":"usr_1","free":false}]'
+```
+
+The bridge answers 403 to a request for a host that is not loopback or `*.localhost`, to one a proxy passed on for another machine, and to one with an `Origin`, as every browser `POST` has. Miniflare's own port, behind it, answers 403 without a secret drawn at each start.
+
 ## Testing it
 
-`bun run --cwd tools/local-ai test:d1` runs the bundle the stack deploys in workerd, on Miniflare's D1, against a stand-in for Anthropic that refuses every other address. Each case writes its answers, rows and requests to `e2e-artifacts/musubi-ai/results.json`, with ids replaced and times left out, so two runs write the same bytes. CI runs it in the D1 job and uploads the file as `musubi-ai-local`. `tests/workerd/ai-binding.test.ts` in `musubi/infra` binds the same bundle to osn-api's, asks `/health/ai` and starts osn-api's scheduled run. In `musubi/ai`, `tests/entry.test.ts` checks that a call's spans reach the Workers tracer, `tests/price.test.ts` checks the arithmetic of the prices, and `tests/db/ddl-lockstep.test.ts` that the migrations build what the schema declares.
+`bun run --cwd tools/local-ai test:d1` runs the bundle the stack deploys in workerd, on Miniflare's D1, against a stand-in for Anthropic that refuses every other address. Each case writes its answers, rows and requests to `e2e-artifacts/musubi-ai/results.json`, with ids replaced and times left out, so two runs write the same bytes. CI runs it in the D1 job and uploads the file as `musubi-ai-local`.
+
+Two more bind the same bundle to its callers' bundles, in the `test:d1` of each package:
+
+- `tests/workerd/ai-binding.test.ts` in `musubi/infra`, with osn-api: it asks `/health/ai`, exports an account's rows, and has the scheduled run forget a deleted account, once while the Worker answers and once after a run it could not take.
+- `tests/workerd/ai-binding.test.ts` in `cire/infra`, with cire-api: a probe one profile pays for and one nobody does, a host's loan ended as the host leaves, and a purged wedding forgotten.
+
+They write `osn.json` and `cire.json` to `e2e-artifacts/musubi-ai-connect/`, the same bytes on each run, and CI uploads both as `musubi-ai-connect`.
+
+In `musubi/ai`, `tests/entry.test.ts` checks that a call's spans reach the Workers tracer, `tests/price.test.ts` checks the arithmetic of the prices, and `tests/db/ddl-lockstep.test.ts` that the migrations build what the schema declares.

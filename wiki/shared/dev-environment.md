@@ -11,7 +11,7 @@ related:
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
   - "[[ai-worker]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # Dev environment (cire + OSN identity)
@@ -59,7 +59,7 @@ its value. Each run's summary prints every host under **Dev hosts**.
 | Cire marketing | `cire.<D>` | `cire-landing-dev` (cire) | `cireweddings.com` (apex) |
 | OSN identity API | `id.musubi.<D>` | `osn-api-dev` (musubi) | `id.musubi.social` |
 | Cire's billing Worker, Stripe's webhook only ([[cire-billing]]) | `billing.cire.<D>` | `billing-api-cire-dev` (cire) | `billing.cireweddings.com` |
-| Musubi AI ([[ai-worker]]) | none: osn-api binds it | `musubi-ai-dev` (musubi) | none |
+| Musubi AI ([[ai-worker]]) | none: osn-api and cire-api bind it | `musubi-ai-dev` (musubi) | none |
 | OSN social / consent | `musubi.<D>` | `osn-social-dev` (musubi) | `musubi.social` |
 | Musubi marketing | `www.musubi.<D>` | `musubi-landing-dev` (musubi) | `www.musubi.social` |
 | Zap API | `zap.cire.<D>` | `zap-api-dev` (zap) | `zap.cireweddings.com` |
@@ -130,7 +130,8 @@ osn-api.
 ### What dev turns on that production does not
 
 - **The Musubi AI Worker.** `musubi-ai-dev` and its database exist on dev alone, with
-  AI off (`AI_ENABLED` is `"false"`) until someone follows [[ai-worker#Turning it on]].
+  AI on (`AI_ENABLED` is `"true"`). Without `MUSUBI_AI_ANTHROPIC_KEY` every call is
+  refused as off ([[ai-worker#Turning it on]]).
 - **Passkey-less sign-in.** `DEV_LOGIN_SECRET` and `DEV_LOGIN_RETURN_ORIGINS`
   mount `GET /dev/login` on `osn-api-dev`; production refuses it
   ([[#Passkey-less sign-in on local and dev]]).

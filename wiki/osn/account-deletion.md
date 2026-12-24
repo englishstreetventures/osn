@@ -14,7 +14,8 @@ related:
   - "[[zap]]"
   - "[[billing-worker]]"
   - "[[cire-billing]]"
-last-reviewed: 2026-12-23
+  - "[[ai-worker]]"
+last-reviewed: 2026-12-24
 ---
 
 # Account deletion
@@ -105,6 +106,7 @@ Tests: `osn/api/tests/routes/oidc.test.ts` ("GET /authorize for an account whose
 
 3. **Hard delete** (`hardDeleteAccount`), once the window has passed and the fan-out has finished with every app. One batch, with no read before it:
    - each organisation a profile of the account owns passes on or goes ([[#Organisations the person owns]]), and the forget of a deleted one's billing is queued ([[#Organisation billing]]);
+   - the account's Musubi AI wallet is queued to be forgotten and, where that Worker is expected, each of its profiles ([[#Musubi AI]]);
    - deleted: connections, blocks, the account's memberships, the organisation invites to or from its profiles and every invite of an organisation it deletes, OIDC consents and authorization codes, the profiles, sessions, rotation records, passkeys, recovery codes, TOTP, every `app_enrollments` row of the account, open or closed, the `deletion_jobs` row, and the `accounts` row;
    - OIDC clients the account registered are disabled and unlinked;
    - the handle holds lose their account id and are released 30 days on;
@@ -173,6 +175,12 @@ The drain (`drainOrganisationBilling`) reads, in one statement, up to 8 queued r
 With no binding, or no `OSN_ISSUER_URL` that is an `http` or `https` URL, it calls nothing and every row stays: there is no default issuer, since a reference built from one would name no customer, the Worker would answer `forgotten: false`, and the row would go with the customer still there. On a deployed tier, or where a binding is present without an issuer, each pass logs `org.billing forget not configured` (error, with the reason and the count waiting). The Bun dev server binds `BILLING` only to a local billing Worker named by `BILLING_HTTP_URL` ([`local-billing.ts`](../../osn/api/src/lib/local-billing.ts)), on a loopback origin or an `https` one on `*.localhost` ([[billing-worker#Running it locally]]). The E2E suite sets it, and so does `dev-env` for every dev script ([[devloop-urls]]). `bun run dev` and `dev:cire` start that Worker; under a script that does not (`dev:osn`, `dev:social`, `dev:pulse`, `dev:zap`, `dev:apis`), a deleted organisation's forget fails with a warning on each sweep and stays queued until a run with the Worker clears it.
 
 Logs carry counts and the Worker's error tag, never an organisation id or a reference: `org.billing forget failed` (warning, `unavailable` or a failure, with the row's age in hours; an answer outside the contract is logged as `answer_outside_contract`, never the answer itself), `org.billing forget refused` (error, any other error tag: the Worker is set up wrong, and the row is sent again each pass until it is fixed) and `org.billing drain failed` (error). Spans `org.billing.drain` (with `called`, `cleared`, `kept`) and `org.billing.forget`; metric `osn.org.billing.forgets` by `outcome` ([[metrics]]). [[account-deletion-laws]] proves that a deleted organisation holds no billing at the Worker or has its forget queued, in a model where a checkout starts only while the organisation exists. It does not cover a checkout cire-api allowed just before the deletion that reaches the Worker after the forget has answered: that makes a Stripe customer nothing forgets. Nor does it cover a restore of `billing-db`, or osn-api and cire-api building references from different issuers ([[account-deletion-laws#What the proofs and the tests do not show]]). So production checkout stays off until the billing Worker refuses to create a customer again under a reference it has forgotten ([[cire-vendor-billing#Launch order]]). Tests: `osn/api/tests/services/organisation-billing.test.ts`, "the billing forget queue" in `organisation.test.ts` and "queues the billing forget of each organisation it deletes, and of no other" in `account-erasure.test.ts`, `tests/routes/organisation.test.ts` and `organisation-decline.test.ts`, `tests/d1/account-hard-delete.test.ts` and `scheduled-deletion-sweeps.test.ts` on D1, and the `musubi-org-detail` E2E flow.
+
+### Musubi AI
+
+The Musubi AI Worker ([[ai-worker]]) knows an account by a random wallet id, which `ai_wallets` holds beside the account id, and a person's calls and approvals by their profile id. The hard delete's batch queues both in `ai_forgets` (`kind`, `id`, `queued_at`, `failed_at`), in statements that run before those that delete the account and its profiles ([`ai-forgets.ts`](../../osn/api/src/services/ai-forgets.ts)). The wallet is queued on every tier, since its row is the proof that the Worker holds something. The profiles are queued only where the Worker is bound or `AI_EXPECTED` says it should be, so production keeps no deleted person's id. Deleting one profile queues it the same way, and so does a replay after a restore that deletes it again.
+
+The six-hourly run sends the queue after the hard deletes and the billing drain, and the Bun dev server's sweep does too, so the operator's `sweep/stop` holds it with them. A row goes only when the Worker answers `ok: true`; what a failed run logs is in [[ai-worker#Watching it]]. The deletion itself never waits for it. Cire ends the loans of each seat the erasure takes, and forgets each wedding its purge deletes, through a queue of its own ([[ai-worker#The two queues]]).
 
 ## The app contract
 
@@ -289,7 +297,7 @@ What each tier needs before a deletion reaches every app:
 gh workflow run production-operator.yml --repo englishstreetventures/osn --ref main -f action=count-deletion-fanouts -f window_start=2026-11-16T02:17:49Z -f window_end=2026-11-17T00:59:22Z
 ```
 
-**A stuck fan-out.** An app that does not answer, answers an error (cire's `503 not_finished` included) or answers outside the contract leaves its `deletion_jobs` mark (`pulse_done_at`, `zap_done_at`, `cire_done_at`) NULL and stamps `fanout_failed_at`; the next run calls it again, and the hard delete waits. It shows in osn-api's Workers Logs as `account.deletion fan-out to an app failed` (warning, with the app), `account.deletion app has no URL on a deployed tier` (error) or `account.deletion fan-out of a job failed` (error), and, once an app's oldest unfinished job is more than a day past its date, as `account.deletion fan-out overdue` (warning, with the app and the age), every run. The same age is the metric `osn.account.deletion.fanout_oldest_age`, which reaches no exporter yet; the alert on it is englishstreetventures/osn#2303. A hard delete that fails logs `account.deletion hard delete failed` ([[#Hard-delete sweep isolation]]). No log names an account.
+**A stuck fan-out.** An app that does not answer, answers an error (cire's `503 not_finished` included) or answers outside the contract leaves its `deletion_jobs` mark (`pulse_done_at`, `zap_done_at`, `cire_done_at`) NULL and stamps `fanout_failed_at`; the next run calls it again, and the hard delete waits. Nothing gives up: one call to cire takes at most three weddings the person owns, two where the Musubi AI Worker is expected, so a person who owns more needs a run, six hours apart, for each further three or two ([[free-tier-limits]]). It shows in osn-api's Workers Logs as `account.deletion fan-out to an app failed` (warning, with the app), `account.deletion app has no URL on a deployed tier` (error) or `account.deletion fan-out of a job failed` (error), and, once an app's oldest unfinished job is more than a day past its date, as `account.deletion fan-out overdue` (warning, with the app and the age), every run. The same age is the metric `osn.account.deletion.fanout_oldest_age`, which reaches no exporter yet; the alert on it is englishstreetventures/osn#2303. A hard delete that fails logs `account.deletion hard delete failed` ([[#Hard-delete sweep isolation]]). No log names an account.
 
 ## The deletion record
 

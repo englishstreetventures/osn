@@ -12,7 +12,7 @@ packages:
   - "@osn/db"
   - "@osn/api"
   - "@osn/client"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-24
 ---
 # Identity Model
 
@@ -354,7 +354,7 @@ Deleting one profile (`deleteProfile` in `osn/api/src/services/profile.ts`) dele
 
 ## Privacy Rules
 
-1. **`accountId` never appears in**: API responses, JWT claims (except refresh tokens, which only the account holder sees), log entries (enforced via redaction deny-list), metric attributes, span attributes, or any data sent to other services. Exceptions: the account deletion's erasure call to each app (`POST /internal/account-deleted`, once the deletion window has passed), where it keys the app's record of the erasure so a repeat answers the same, the data export's call to each app (`account_id` beside the profile ids), and the request that ends an account's cire sessions, by which cire finds the account's guest links ([[sessions#Sign out everywhere else reaches cire]]). No other call to an app carries it: the deletion preview and Pulse's session end send the profile ids alone ([[account-deletion#The app contract]]). An app also reads it back from `/internal/step-up/verify`, for the person who stepped up to that app's own deletion purpose; for a host's removal of their Cire data, that answer adds every profile id of the account, released only to a request the person confirmed on Musubi ([[step-up#App step-up requests]]).
+1. **`accountId` never appears in**: API responses, JWT claims (except refresh tokens, which only the account holder sees), log entries (enforced via redaction deny-list), metric attributes, span attributes, or any data sent to other services. Exceptions: the account deletion's erasure call to each app (`POST /internal/account-deleted`, once the deletion window has passed), where it keys the app's record of the erasure so a repeat answers the same, the data export's call to each app (`account_id` beside the profile ids), and the request that ends an account's cire sessions, by which cire finds the account's guest links ([[sessions#Sign out everywhere else reaches cire]]). The Musubi AI Worker is never sent it: osn-api names the account there by a random wallet id, kept in `ai_wallets` ([[ai-worker]]), which no response but the operator's own on dev holds, no log line holds and Cire is never given. No other call to an app carries it: the deletion preview and Pulse's session end send the profile ids alone ([[account-deletion#The app contract]]). An app also reads it back from `/internal/step-up/verify`, for the person who stepped up to that app's own deletion purpose; for a host's removal of their Cire data, that answer adds every profile id of the account, released only to a request the person confirmed on Musubi ([[step-up#App step-up requests]]).
 2. **`passkeyUserId` (not `accountId`)** is used as the WebAuthn `user.id` to prevent passkey-based profile correlation.
 3. **Rate limiting is per-profile** for API calls, **per-IP for auth** — per-account rate limits would correlate profiles. Exception: profile-switch rate limiting is per-account (acceptable because the endpoint inherently requires the account-scoped refresh token).
 4. **Block independence** — blocking on one profile does NOT affect other profiles on the same account.
