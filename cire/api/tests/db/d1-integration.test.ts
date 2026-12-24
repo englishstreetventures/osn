@@ -114,6 +114,7 @@ import {
   createDirectoryService,
   OrgAlreadyHasListing,
   VendorAlreadyHasListing,
+  VendorNotInvitable,
 } from "../../src/services/directory";
 import {
   addressKey,
@@ -3126,6 +3127,158 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(await linkOf("ven_seed_fails")).toBe(id);
       expect(await held(email)).toEqual({ listings: [id], claims: [id] });
       expect(await categoryRows()).toBe(categoriesBefore + 2);
+    });
+  });
+
+  describe("inviteAgain", () => {
+    const directory = createDirectoryService();
+    const FIRST = "again-first@example.com";
+    const SECOND = "again-second@example.com";
+    const listed = async (id: string) => {
+      await db.insert(vendors).values({
+        id,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        name: "Again Florals",
+        category: "florals",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      return run(
+        directory.seedFromCrm(BOOTSTRAP_WEDDING_ID, id, {
+          name: "Again Florals",
+          description: null,
+          email: FIRST,
+          phone: null,
+          website: null,
+          instagram: null,
+          locationText: null,
+          priceBand: null,
+          priceMinMinor: null,
+          priceMaxMinor: null,
+          categories: ["florals"],
+        }),
+      );
+    };
+    const send = (on: Db, id: string, email: string) =>
+      Effect.runPromiseExit(
+        directory
+          .inviteAgain(BOOTSTRAP_WEDDING_ID, id, email)
+          .pipe(Effect.provideService(DbService, on)),
+      );
+    const errorOf = <A, E>(exit: Exit.Exit<A, E>) =>
+      Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
+    const tokenOf = (exit: Awaited<ReturnType<typeof send>>) => {
+      if (!Exit.isSuccess(exit)) throw new Error("the invite was refused");
+      return new URL(exit.value.claimUrl).searchParams.get("token")!;
+    };
+    const stored = async () => ({
+      listings: await db.select().from(directoryVendors),
+      claims: await db.select().from(vendorClaims).orderBy(asc(vendorClaims.id)),
+    });
+    const batching = (before: () => Promise<void>): Db =>
+      createD1Db({
+        prepare: (query) => d1.prepare(query),
+        batch: async (statements) => {
+          await before();
+          return d1.batch(statements);
+        },
+      });
+
+    it("gives two sends to one address at once a working link each", async () => {
+      await listed("ven_again_race");
+      const bothReady = Promise.withResolvers<void>();
+      let atBatch = 0;
+      const raced = batching(async () => {
+        atBatch += 1;
+        if (atBatch === 2) bothReady.resolve();
+        await bothReady.promise;
+      });
+
+      const sent = await Promise.all([
+        send(raced, "ven_again_race", SECOND),
+        send(raced, "ven_again_race", SECOND),
+      ]);
+
+      expect(atBatch).toBe(2);
+      const previews = await Promise.all(
+        sent.map((exit) => run(directory.getClaimPreview(tokenOf(exit)))),
+      );
+      expect(previews).toEqual([
+        { directoryVendorId: expect.any(String), name: "Again Florals" },
+        { directoryVendorId: expect.any(String), name: "Again Florals" },
+      ]);
+    });
+
+    it("refuses while a claim is between spending its link and holding the listing", async () => {
+      const { claimToken, directoryVendorId } = await listed("ven_again_claimed");
+      const spent = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const held = batching(async () => {
+        spent.resolve();
+        await release.promise;
+      });
+      const claim = Effect.runPromise(
+        directory
+          .consumeClaim(claimToken, "org_again", "usr_again")
+          .pipe(Effect.provideService(DbService, held)),
+      );
+      await spent.promise;
+      const before = await stored();
+      expect(before.claims.map((row) => row.consumedAt)).toEqual([expect.any(Date)]);
+
+      const refused = await send(db, "ven_again_claimed", SECOND);
+
+      expect(errorOf(refused)).toBeInstanceOf(VendorNotInvitable);
+      expect(await stored()).toEqual(before);
+      release.resolve();
+      expect(await claim).toMatchObject({ id: directoryVendorId, awaitingConfirmation: true });
+      expect(errorOf(await send(db, "ven_again_claimed", SECOND))).toBeInstanceOf(
+        VendorNotInvitable,
+      );
+    });
+
+    it("writes nothing for a vendor deleted as it writes", async () => {
+      await listed("ven_again_gone");
+      const before = await stored();
+      const deleting = batching(async () => {
+        await db.delete(vendors).where(eq(vendors.id, "ven_again_gone"));
+      });
+
+      expect(errorOf(await send(deleting, "ven_again_gone", SECOND))).toBeInstanceOf(
+        VendorNotInWedding,
+      );
+      expect(await stored()).toEqual(before);
+    });
+
+    it("keeps the earlier link and address when the new link cannot be stored", async () => {
+      const { claimToken } = await listed("ven_again_fails");
+      const before = await stored();
+      await d1
+        .prepare(
+          "CREATE TRIGGER again_claim_fails BEFORE INSERT ON vendor_claims BEGIN SELECT RAISE(ABORT, 'claim refused'); END",
+        )
+        .run();
+      try {
+        expect(Exit.isFailure(await send(db, "ven_again_fails", SECOND))).toBe(true);
+      } finally {
+        await d1.prepare("DROP TRIGGER again_claim_fails").run();
+      }
+      expect(await stored()).toEqual(before);
+      expect(await run(directory.getClaimPreview(claimToken))).not.toBeNull();
+
+      const again = await send(db, "ven_again_fails", SECOND);
+      expect(await run(directory.getClaimPreview(tokenOf(again)))).not.toBeNull();
+      expect(await run(directory.getClaimPreview(claimToken))).toBeNull();
+    });
+
+    it("reads the address an invite can go to beside the vendor", async () => {
+      await listed("ven_again_listed");
+      const read = async () =>
+        (await run(vendorsService.list(BOOTSTRAP_WEDDING_ID))).map((v) => [v.id, v.inviteEmail]);
+      expect(await read()).toEqual([["ven_again_listed", FIRST]]);
+
+      await db.update(directoryVendors).set({ reviewOrgId: "org_again" });
+      expect(await read()).toEqual([["ven_again_listed", null]]);
     });
   });
 
