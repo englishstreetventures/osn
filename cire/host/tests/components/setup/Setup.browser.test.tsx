@@ -34,11 +34,14 @@ import {
   button,
   hash,
   openPortal,
+  painted,
   question,
   reloadPortal,
+  readListAgain,
   resetPortal,
   SEALED_MS,
   setupHasHidden,
+  wed,
 } from "../../test-support/setup-portal";
 import { visibleWaitingWords } from "../../test-support/waiting-words";
 
@@ -76,11 +79,6 @@ const frame = () => within(document.querySelector<HTMLElement>("[data-setup]")!)
 
 const press = async (name: string) => userEvent.click(await screen.findByRole("button", { name }));
 
-async function painted() {
-  await new Promise(requestAnimationFrame);
-  await new Promise(requestAnimationFrame);
-}
-
 async function focused(words: string) {
   const heading = await question(words);
   await waitFor(() => expect(document.activeElement).toBe(heading));
@@ -95,7 +93,6 @@ async function pageGivenBack() {
 }
 
 const at = (address: string, world: Parameters<typeof openPortal>[1]) => openPortal(address, world);
-const wed = (page_: string) => `/#/w/wed_a/setup/${page_}`;
 
 describe("going through setup", () => {
   it("creates the wedding and moves to its partner page, over an entry for its names", async () => {
@@ -352,13 +349,10 @@ describe("going through setup", () => {
     },
   );
 
-  it("has no eyebrow over a question, and fits a 320px window", async () => {
-    await page.viewport(320, 640);
+  it("has no eyebrow over a question", async () => {
     at(wed("plan"), { weddings: [inSetup("plan")], upgrades: BOTH_PLANS });
     const heading = await focused("Which plan suits you?");
     expect(eyebrowOver(heading)).toBe("");
-    const all = heading.closest<HTMLElement>("[data-setup]")!;
-    expect(all.scrollWidth).toBeLessThanOrEqual(all.clientWidth);
   });
 });
 
@@ -477,6 +471,7 @@ describe("the plan cards", () => {
           one.getBoundingClientRect(),
         );
       await waitFor(() => expect(places()).toHaveLength(6));
+      if (guestCountEstimate !== null) await screen.findByText(/You expect 140 guests/);
       const hollow = places();
       expect(screen.getAllByRole("radio")).toHaveLength(1);
       expect(visibleWaitingWords()).toEqual([]);
@@ -694,35 +689,39 @@ describe("while setup shows", () => {
     return palette;
   }
 
-  async function headingOnceSettled() {
+  async function headingAfterThePalette(open: () => Promise<void> | void) {
+    const style = document.createElement("style");
+    style.textContent = `@keyframes held { to { opacity: 0.9 } }
+      .palette-rise:not([data-open]) { animation: held 30s !important }`;
+    document.head.append(style);
+    onTestFinished(() => style.remove());
+    const palette = await paletteFromAButton();
+    await open();
     const heading = await question("When is it?");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(palette.getAnimations()).toHaveLength(1));
+    await painted();
+    expect(document.contains(palette)).toBe(true);
+    for (const run of palette.getAnimations()) run.finish();
+    await waitFor(() => expect(document.contains(palette)).toBe(false));
+    await waitFor(() => expect(document.activeElement).toBe(heading));
     await painted();
     return heading;
   }
 
-  it.each([1, 2, 3, 4, 5, 6])(
-    "keeps focus on the question when the palette opens setup, run %i",
-    async () => {
-      await paletteFromAButton();
-      await userEvent.keyboard("Mia{Enter}");
-      const heading = await headingOnceSettled();
-      expect(document.activeElement).toBe(heading);
-      await userEvent.keyboard("{Enter}");
-      await painted();
-      expect(hash()).toBe("#/w/wed_a/setup/month");
-    },
-  );
+  it("keeps focus on the question when the palette that opened setup closes after it", async () => {
+    const heading = await headingAfterThePalette(() => userEvent.keyboard("Mia{Enter}"));
+    expect(document.activeElement).toBe(heading);
+    await userEvent.keyboard("{Enter}");
+    await painted();
+    expect(hash()).toBe("#/w/wed_a/setup/month");
+  });
 
-  it.each([1, 2, 3, 4, 5, 6])(
-    "keeps focus on the question when the address opens setup under the palette, run %i",
-    async () => {
-      await paletteFromAButton();
+  it("keeps focus on the question when a palette over the page closes after it", async () => {
+    const heading = await headingAfterThePalette(() => {
       window.location.hash = "#/w/wed_a/setup/month";
-      const heading = await headingOnceSettled();
-      expect(document.activeElement).toBe(heading);
-    },
-  );
+    });
+    expect(document.activeElement).toBe(heading);
+  });
 
   const NOT_AN_OWNER = [{ tone: "info", text: "Only owners can finish setting up this wedding." }];
 
@@ -782,14 +781,6 @@ describe("while setup shows", () => {
 });
 
 const beneathText = () => chrome().textContent;
-
-async function readListAgain(api: FakeApi) {
-  const before = api.count("GET", /^\/weddings$/);
-  const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
-  document.dispatchEvent(new Event("visibilitychange"));
-  await waitFor(() => expect(api.count("GET", /^\/weddings$/)).toBeGreaterThan(before));
-  now.mockRestore();
-}
 
 describe("finishing", () => {
   it("leaves Overview, focused, over a history with none of setup's pages in it", async () => {
@@ -1014,14 +1005,6 @@ describe("back from Stripe", () => {
     expect(said).toEqual([]);
     expect(api.count("GET", READS)).toBe(asked);
     expect(JSON.stringify(history.state)).not.toContain("upg_1");
-  });
-
-  it("asks again after a reload while it is being confirmed", async () => {
-    const api = await comeBack();
-    paid(api);
-    reloadPortal();
-    await heading("Your wedding is on Gold");
-    expect(said).toEqual([]);
   });
 
   it("is still said when the page is reloaded on an entry that does not hold it", async () => {

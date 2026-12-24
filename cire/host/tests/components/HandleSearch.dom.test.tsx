@@ -21,7 +21,7 @@ function Form() {
   const [handle, setHandle] = createSignal("");
   return (
     <form onSubmit={(e) => e.preventDefault()}>
-      <HandleSearch label="OSN handle" value={handle()} onValue={(value) => setHandle(value)}>
+      <HandleSearch label="Musubi handle" value={handle()} onValue={(value) => setHandle(value)}>
         <button type="submit">Send</button>
       </HandleSearch>
     </form>
@@ -29,7 +29,7 @@ function Form() {
 }
 
 const type = (value: string) =>
-  fireEvent.input(screen.getByRole("combobox", { name: "OSN handle" }), { target: { value } });
+  fireEvent.input(screen.getByRole("combobox", { name: "Musubi handle" }), { target: { value } });
 const send = () => fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
 describe("a handle sent while its search is still to answer", () => {

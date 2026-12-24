@@ -199,6 +199,7 @@ describe("OrganiserApp, back from Stripe to a wedding whose setup is finished", 
     comeBack("?w=wed_a&m=setup&upgrade=upg_1", "succeeded");
     await pass(0);
     expect(said).toEqual([PAID]);
+    expect(window.location.hash).toBe("#/w/wed_a");
     expect(window.location.search).toBe("");
   });
 

@@ -272,14 +272,6 @@ describe("back from Stripe", () => {
     expect(window.location.search).toBe("");
   });
 
-  it("is said by a toast over the dashboard when a co-owner has finished setup", async () => {
-    comeBack(PAID, "succeeded", wedding());
-    await dashboard();
-    await waitFor(() => expect(said).toHaveLength(1));
-    expect(hash()).toBe("#/w/wed_a");
-    expect(window.location.search).toBe("");
-  });
-
   it("is setup's when the open checkout it took up was begun on the dashboard", async () => {
     rememberSetupCheckout("wed_a");
     const api = comeBack("?w=wed_a&m=registry&upgrade=upg_1", "pending");

@@ -81,7 +81,7 @@ const STATES: Record<string, () => Promise<unknown>> = {
   },
   "partner-unknown": async () => {
     const api = openPortal(wed("partner"), WEDDING);
-    api.next("POST", /hosts/, () => json({ error: "profile_not_found" }, 404));
+    api.next("POST", /hosts/, () => json({ error: "No OSN account with that handle" }, 404));
     await userEvent.fill(
       await screen.findByRole("combobox", { name: "Sam’s Musubi handle" }),
       "sma",
@@ -127,7 +127,7 @@ const STATES: Record<string, () => Promise<unknown>> = {
     await userEvent.fill(await screen.findByRole("combobox", { name: /^Country/ }), "France");
     await userEvent.keyboard("{Enter}");
     await press("Continue");
-    await screen.findByText(/Money gifts are already on/);
+    await screen.findByText(/Money gifts are turned on/);
   },
   month: async () => {
     openPortal(wed("month"), { ...WEDDING, profile: profile({ weddingMonth: "2099-06" }) });
@@ -160,7 +160,7 @@ const STATES: Record<string, () => Promise<unknown>> = {
     api.next("PUT", /settings/, () => json({ error: "currency_locked_by_cash_gifts" }, 409));
     await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Currency" }), "GBP");
     await press("Continue");
-    await alert("money gifts are already on");
+    await alert("money gifts are turned on");
   },
   "size-saving": async () => {
     const api = openPortal(wed("size"), { weddings: [inSetup("size")] });

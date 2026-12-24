@@ -1,5 +1,5 @@
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 
 import OrganiserApp from "../../src/components/OrganiserApp";
 import { __resetHostsCache } from "../../src/lib/hosts-store";
@@ -53,6 +53,24 @@ export const question = (words: string | RegExp): Promise<HTMLElement> =>
 export const hash = (): string => window.location.hash;
 
 export const button = (name: string | RegExp): HTMLElement => screen.getByRole("button", { name });
+
+/** The address of one of setup's pages, for the wedding `inSetup` makes. */
+export const wed = (page: string): string => `/#/w/wed_a/setup/${page}`;
+
+/** Two frames: what has changed by now is laid out and drawn. */
+export async function painted(): Promise<void> {
+  await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
+}
+
+/** Has the portal read its list again, as it does for a tab come back to after a minute. */
+export async function readListAgain(api: FakeApi): Promise<void> {
+  const before = api.count("GET", /^\/weddings$/);
+  const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
+  document.dispatchEvent(new Event("visibilitychange"));
+  await waitFor(() => expect(api.count("GET", /^\/weddings$/)).toBeGreaterThan(before));
+  now.mockRestore();
+}
 
 /** Long enough for the envelope, the seal and the wait for the wave's code. */
 export const SEALED_MS = 5_000;

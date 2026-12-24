@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
+import { cleanup, fireEvent, screen } from "@tools/solid-testing";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
@@ -155,6 +155,6 @@ describe("the names, coming back", () => {
     const api = await back("Mia & Sam");
     fireEvent.click(button("Continue"));
     await question("Planning together?");
-    await waitFor(() => expect(api.count("PUT", /settings/)).toBe(0));
+    expect(api.count("PUT", /settings/)).toBe(0);
   });
 });

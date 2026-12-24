@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, screen } from "@tools/solid-testing";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { signedInMock } = await import("../../test-support/setup-api");
@@ -26,13 +26,18 @@ beforeAll(async () => {
   await import("../../../src/components/setup/Setup");
 });
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+  vi.setSystemTime(new Date(YEAR, 5, 10));
+});
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
   resetPortal();
 });
 
-const YEAR = new Date().getFullYear();
+const YEAR = 2027;
 const NEXT = String(YEAR + 1);
 const GO_ON = 'PUT /weddings/wed_a/onboarding {"step":"size"}';
 const NOT_DECIDED = "We haven’t decided";
@@ -109,8 +114,6 @@ describe("the month page", () => {
   });
 
   it("lets go of a month whose year is moved to one it has passed in, and says so", async () => {
-    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-    vi.setSystemTime(new Date(2027, 5, 10));
     const api = await open("2028-03");
     pickYear("2027");
     expect(chosen()).toEqual([tile(NOT_DECIDED)]);
@@ -123,7 +126,6 @@ describe("the month page", () => {
   });
 
   it("says the season a month falls in where they are based, and none nobody has checked", async () => {
-    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     vi.setSystemTime(new Date(2027, 0, 10));
     await open("2027-07", "AU");
     expect(await screen.findByText("Winter in Australia, 6 months to go.")).toBeTruthy();
@@ -134,7 +136,6 @@ describe("the month page", () => {
   });
 
   it("sends no month that passes while the page is open, and says so", async () => {
-    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     vi.setSystemTime(new Date(2027, 4, 31, 23));
     const api = await open();
     pick("May");

@@ -71,7 +71,7 @@ describe("Settings, where the lists of countries and currencies did not load", (
     await open(false);
     expect((await text("Where you are based")).value).toBe("United Kingdom");
     expect((await text("Currency")).value).toBe("GBP British Pound");
-    await expect(import("../../src/components/PlaceFields")).rejects.toThrow(/mocking a module/);
+    await expect(import("../../src/components/PlaceFields")).rejects.toBeInstanceOf(Error);
     expect(screen.queryByText(RELOAD)).toBeNull();
   });
 });

@@ -71,6 +71,31 @@ afterEach(async () => {
   await emulateMedia({ reducedMotion: "no-preference" });
 });
 
+function watchTimers(): () => Promise<void> {
+  const begin = window.setTimeout.bind(window);
+  const callOff = window.clearTimeout.bind(window);
+  const out = new Set<number>();
+  vi.spyOn(window, "setTimeout").mockImplementation(((work: () => void, ms?: number) => {
+    const id = begin(() => {
+      out.delete(id);
+      work();
+    }, ms);
+    out.add(id);
+    return id;
+  }) as typeof window.setTimeout);
+  vi.spyOn(window, "clearTimeout").mockImplementation((id) => {
+    out.delete(id as number);
+    callOff(id);
+  });
+  const frameDrawn = () => new Promise(requestAnimationFrame);
+  return async () => {
+    do {
+      // oxlint-disable-next-line no-await-in-loop
+      await frameDrawn().then(frameDrawn);
+    } while (out.size > 0);
+  };
+}
+
 describe("GildedWave", () => {
   it("swaps with a fade on the panel-swap step where there is no startViewTransition", async () => {
     Object.defineProperty(document, "startViewTransition", {
@@ -375,7 +400,7 @@ describe("a wave from behind its source", () => {
         const [x, y] = [box.left + 90 + dx * r, box.top + 20 + dy * r];
         if (x < edge.left + 10 || x > edge.right - 11 || y > edge.bottom - 11) return null;
         const row = [-9, -6, -3, 0, 3, 6, 9].map((k) => now(x - dy * k, y + dx * k));
-        return [0, 1, 2].map((c) => row.map((px) => px[c]!).sort((a, b) => a - b)[3]!);
+        return [0, 1, 2].map((c) => row.map((px) => px[c]!).toSorted((a, b) => a - b)[3]!);
       };
       const from = pastDust(40)!;
       let [ridge, spread] = [0, 0];
@@ -399,7 +424,7 @@ describe("a wave from behind its source", () => {
     const settled = await pixels();
     const gold = (now: typeof passed, x: number, y: number) => {
       const all = [-8, -4, 0, 4, 8].map((k) => apart(now(x + k, y), [255, 255, 255, 255]));
-      return all.sort((a, b) => a - b)[2]!;
+      return all.toSorted((a, b) => a - b)[2]!;
     };
     expect(gold(passed, box.left + 90, box.top + 20)).toBeLessThan(40);
     expect(gold(passed, edge.left + 20, edge.top + 20)).toBeGreaterThan(80);
@@ -610,8 +635,14 @@ describe("a wave prepared ahead of its press", () => {
     const COMPLETION = 0x91b1;
     let done: boolean;
     let asked: number[];
+    let lookedAgain: Promise<void>;
 
     beforeEach(() => {
+      let looks = 0;
+      let seenEnough = () => {};
+      lookedAgain = new Promise((resolve) => {
+        seenEnough = resolve;
+      });
       done = false;
       asked = [];
       const gl = WebGL2RenderingContext.prototype;
@@ -628,7 +659,11 @@ describe("a wave prepared ahead of its press", () => {
         program,
         name,
       ) {
-        if (name === COMPLETION) return done;
+        if (name === COMPLETION) {
+          looks += 1;
+          if (looks === 3) seenEnough();
+          return done;
+        }
         asked.push(name);
         return getProgramParameter.call(this, program, name) as unknown;
       });
@@ -642,12 +677,10 @@ describe("a wave prepared ahead of its press", () => {
       });
     });
 
-    const aWhile = () => new Promise((resolve) => setTimeout(resolve, 80));
-
     it("waits for them without holding the page, then draws once", async () => {
       const { drawn, draws } = seen();
       wave.prepare();
-      await aWhile();
+      await lookedAgain;
       expect(asked).toEqual([]);
       expect(drawn).not.toHaveBeenCalled();
       done = true;
@@ -655,22 +688,24 @@ describe("a wave prepared ahead of its press", () => {
     });
 
     it("leaves a wave that began in the meantime as it is", async () => {
+      const settled = watchTimers();
       wave.prepare();
       await holdGilded(0.3);
       flip(true);
       await vi.waitFor(() => expect(mask()).toMatch(/^radial-gradient\(/));
       expect(wave.debug.overlay).toBe(true);
       done = true;
-      await aWhile();
+      await settled();
       expect((overlayCanvas() as HTMLCanvasElement).width).toBe(wave.debug.stage!.W);
     });
 
     it("draws nothing once it is destroyed", async () => {
+      const settled = watchTimers();
       const { drawn } = seen();
       wave.prepare();
       wave.destroy();
       done = true;
-      await aWhile();
+      await settled();
       expect(drawn).not.toHaveBeenCalled();
     });
   });
@@ -809,10 +844,15 @@ describe("GildedWave's onSwap", () => {
   });
 
   it("says nothing when the wave is destroyed before the frame changes", async () => {
+    const settled = watchTimers();
+    const moves = vi.spyOn(document, "startViewTransition");
     swap(true);
     wave.destroy();
     expect(frame.hidden).toBe(false);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await Promise.allSettled(
+      moves.mock.results.map(({ value }) => (value as ViewTransition).finished),
+    );
+    await settled();
     expect(events).toEqual([]);
   });
 });

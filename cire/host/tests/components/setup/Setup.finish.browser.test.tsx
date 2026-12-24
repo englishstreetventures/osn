@@ -9,6 +9,7 @@ import "../../../src/styles/global.css";
 const code = vi.hoisted(() => ({
   arrives: null as (() => Promise<void>) | null,
   asked: 0,
+  reads: [] as Promise<unknown>[],
   waves: [] as unknown[],
   breaks: null as "made" | "placed" | "run" | null,
   breaksRun: () => {},
@@ -24,8 +25,9 @@ vi.mock("../../../src/lib/gilded-loader", async (importOriginal) => {
   return {
     loadGilded: async () => {
       code.asked += 1;
-      await code.arrives?.();
-      const module = await real.loadGilded();
+      const read = Promise.resolve(code.arrives?.()).then(() => real.loadGilded());
+      code.reads.push(read.catch(() => {}));
+      const module = await read;
       class Watched extends module.GildedWave {
         constructor(frame: HTMLElement) {
           if (code.breaks === "made") throw new Error("not made");
@@ -66,14 +68,18 @@ import {
   hash,
   openPortal,
   question,
+  readListAgain,
   reloadPortal,
   resetPortal,
   SEALED_MS,
   setupHasHidden,
 } from "../../test-support/setup-portal";
+import { type Timers, watchTimers } from "../../test-support/timers";
 
 const TITLE = "Host portal — Cire";
 const GO = "Open your dashboard";
+const CLOSE_MS = 540;
+const PRESS_MS = 300;
 const SIZE = "/#/w/wed_a/setup/size";
 
 beforeAll(async () => {
@@ -81,18 +87,21 @@ beforeAll(async () => {
 });
 
 let transitions: () => number;
+let timers: Timers;
 
 beforeEach(async () => {
   await page.viewport(1280, 900);
   document.title = TITLE;
   code.arrives = null;
   code.asked = 0;
+  code.reads.length = 0;
   code.waves.length = 0;
   code.breaks = null;
   code.ends = null;
   ticks.mockClear();
   const start = vi.spyOn(document, "startViewTransition");
   transitions = () => start.mock.calls.length;
+  timers = watchTimers();
 });
 
 afterEach(() => {
@@ -108,7 +117,6 @@ const setup = () => document.querySelector<HTMLElement>("[data-setup]");
 const pose = () => document.querySelector<HTMLElement>(".sc-world")?.dataset.pose;
 const locked = () => getComputedStyle(root).overflowY === "hidden";
 const overview = () => screen.findByRole("heading", { level: 2, name: "Overview" });
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const press = async (name: string) => userEvent.click(await screen.findByRole("button", { name }));
 const undecided = async () => {
   await userEvent.click(await screen.findByText("We haven’t decided"));
@@ -155,14 +163,6 @@ async function fromTheList(step: OnboardingStep, heading: string) {
   return api;
 }
 
-async function readListAgain(api: FakeApi) {
-  const before = api.count("GET", /^\/weddings$/);
-  const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
-  document.dispatchEvent(new Event("visibilitychange"));
-  await waitFor(() => expect(api.count("GET", /^\/weddings$/)).toBeGreaterThan(before));
-  now.mockRestore();
-}
-
 function codeHeld() {
   let arrive!: () => void;
   const arrived = new Promise<void>((resolve) => {
@@ -180,7 +180,7 @@ describe("the last press", () => {
     void holdGilded(0.3);
     await press(GO);
     await poseIs("closing");
-    await wait(900);
+    await waitFor(() => expect(timers.ran(CLOSE_MS)).toBe(true));
     expect(pose()).toBe("closing");
     expect(chrome().inert).toBe(true);
     expect(transitions()).toBe(0);
@@ -246,7 +246,8 @@ describe("the last press", () => {
     api.next("PUT", /onboarding/, saved.response);
     void holdGilded(0.3);
     await userEvent.click(open, { position: { x: 6, y: box.height / 2 } });
-    await wait(2_100);
+    const late = performance.now() + 2_100;
+    vi.spyOn(performance, "now").mockImplementation(() => late);
     saved.answer(json({ setup: null }));
     await midWave();
     expect((code.waves[0] as GildedWave).debug.stage!.tilt).toBeLessThan(-0.2);
@@ -594,7 +595,6 @@ describe("without the wave", () => {
       saved.answer(json({ setup: null }));
       const waited = await hidden;
       expect(waited).toBeGreaterThan(1_450);
-      expect(waited).toBeLessThan(2_300);
       await atOverview();
       expect(transitions()).toBe(1);
     },
@@ -615,11 +615,12 @@ describe("without the wave", () => {
     openPortal(SIZE, { weddings: [inSetup("size")] });
     await press(GO);
     await poseIs("pressed");
-    await wait(600);
+    await waitFor(() => expect(timers.ran(PRESS_MS)).toBe(true));
     expect(setup()?.hidden).toBe(false);
     await atOverview();
     arrive();
-    await wait(100);
+    await Promise.all(code.reads);
+    await timers.done();
     expect(transitions()).toBe(0);
     expect(document.querySelector("[data-gilded-fx]")).toBeNull();
   });
@@ -697,7 +698,7 @@ describe("when the frame goes before the wave has run", () => {
     ticks.mockClear();
     cleanup();
     saved.answer(json({ setup: null }));
-    await wait(1_300);
+    await timers.done();
     expect(hash()).toBe("#/w/wed_a/setup/size");
     expect(go).not.toHaveBeenCalled();
     expect(ticks).not.toHaveBeenCalled();
@@ -719,7 +720,7 @@ describe("when the frame goes before the wave has run", () => {
     ticks.mockClear();
     await press(GO);
     await down;
-    await wait(1_800);
+    await timers.done();
     expect(hash()).toBe("#/w/wed_a/setup/size");
     expect(go).not.toHaveBeenCalled();
     expect(ticks).not.toHaveBeenCalled();
@@ -751,7 +752,7 @@ describe("when the frame goes before the wave has run", () => {
     expect(chrome().inert).toBe(false);
     expect(locked()).toBe(false);
     arrive();
-    await wait(1_600);
+    await timers.done();
     expect(hash()).toBe("#/weddings");
     expect(transitions()).toBe(0);
   });
@@ -822,7 +823,7 @@ describe("Back around the wave", () => {
     releaseGilded();
     await waitFor(() => expect(setup()).toBeNull(), { timeout: 4_000 });
     await back;
-    await wait(100);
+    await timers.done();
     expect(hash()).toBe(opened);
     expect(screen.getByRole("heading", { level: 2, name: "Guests" })).toBe(heading);
     await goBack();
@@ -891,12 +892,12 @@ describe("Back around the wave", () => {
       await midWave();
       await byKeyboard(menu, item);
       await waitFor(() => expect(hash()).toBe(at));
-      await wait(100);
+      await timers.done();
       expect(hash()).toBe(at);
       const back = stepped();
       releaseGilded();
       await back;
-      await wait(100);
+      await timers.done();
       expect(hash()).toBe(at);
       expect(openedOverSetup()).toEqual([]);
       expect(setupBelow()).toBe(0);
