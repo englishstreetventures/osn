@@ -11,6 +11,7 @@ vi.mock("@shared/toast", async () => {
 });
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 
+import { loadSetup } from "../../../src/components/setup/load-setup";
 import { inSetup } from "../../test-support/setup-api";
 import { openPortal, question, resetPortal } from "../../test-support/setup-portal";
 
@@ -26,6 +27,7 @@ afterEach(() => {
 });
 
 it("opens, with both names on the card, in a browser with no Intl.Segmenter", async () => {
+  await loadSetup();
   openPortal("/#/w/wed_a/setup/names", { weddings: [inSetup("plan")] });
   await question("Whose wedding is it?");
   await waitFor(() => expect(document.querySelector(".sc-names")?.textContent).toBe("Mia & Sam"));
