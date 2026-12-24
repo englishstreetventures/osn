@@ -438,6 +438,30 @@ describe("guest email limits — a guest's own save", () => {
     ]);
   });
 
+  it("S4d a request to confirm that did not go gives back no email's count for that mailbox", async () => {
+    const db = guestMailDb();
+    const ada = await seat(db, household(db), ADA);
+    await send(db, fakeKeyedEmail().layer, seatSend(ada));
+    await unsubscribed(db, ADA);
+    await send(db, fakeKeyedEmail(() => rateLimited).layer, seatSend(ada), {
+      now: later(MINUTE),
+    });
+    const { weddingPair, mailbox, saves } = await counterKeys(ADA);
+    expect([weddingPair, mailbox, saves].map((key) => spent(db, key))).toEqual([1, 1, 1]);
+  });
+
+  it("S4e a repeated try that becomes a request to confirm goes under its own key, and is counted", async () => {
+    const db = guestMailDb();
+    const ada = await seat(db, household(db), ADA);
+    await unsubscribed(db, ADA);
+    const { calls, layer } = fakeKeyedEmail();
+    const request = seatSend(ada, { again: true });
+    await send(db, layer, request);
+    expect(calls.map((call) => call.inputs[0]!.template)).toEqual(["guest-address-confirmation"]);
+    expect(calls[0]!.idempotencyKey).not.toContain(request.sendId);
+    expect(spent(db, (await counterKeys(ADA)).mailbox)).toBe(1);
+  });
+
   it("S4c a host's send still waits 7 days after a request, and so does a save by a seat linked to an unsubscribed account address", async () => {
     const db = guestMailDb();
     await seat(db, household(db), ADA);

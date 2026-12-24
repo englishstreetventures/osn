@@ -1,6 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn, setDefaultTimeout } from "bun:test";
 
-import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } from "@cire/db";
+import {
+  directoryVendors,
+  families,
+  guestMailWaiting,
+  guests,
+  vendorEnquiries,
+  vendors,
+  weddingHosts,
+  weddings,
+} from "@cire/db";
 import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
 import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import { installWorkersTracing } from "@shared/observability/tracing";
@@ -18,6 +27,7 @@ import handler from "../src/index";
 import { DAILY_CRON, HAND_BACK_CRON, HOURLY_CRON } from "../src/lib/crons";
 import { CIRE_METRICS } from "../src/metrics";
 import type { BillingBinding } from "../src/services/billing";
+import { hashGuestEmail } from "../src/services/email-suppression";
 import * as osnBridge from "../src/services/osn-bridge";
 import { RECONCILE_STOP_KEY } from "../src/services/r2-reconcile";
 import { type GiftSummaryNotice, retentionService } from "../src/services/retention";
@@ -1205,6 +1215,48 @@ describe("D1 session routing at the entry points", () => {
     expect(opened).not.toContain("cire.maintenance.purgeDeletedWeddings");
   });
 
+  const AT_FIVE = "2026-12-15T05:30:00Z";
+  const readsUnsentAlerts = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
+    probe.sessionQueries.flat().filter((q) => /^select .*from "owner_notice_budget"/i.test(q));
+
+  it("leaves the waiting guest emails alone and says why where the pages' origin is not set up", async () => {
+    let ran: Awaited<ReturnType<typeof runCron>> | undefined;
+    const logs = await captureLogs(async () => {
+      ran = await runCron({ WEB_ORIGIN: "" }, undefined, HOURLY_CRON, undefined, AT_FIVE);
+    });
+    expect(ran!.probe.sessionQueries.flat()).toEqual([]);
+    expect(logs).toContain("scheduled guest email run skipped");
+    expect(logs).toContain("ERROR");
+  });
+
+  it("holds the waiting guest emails back on a deployed tier whose restore stop it cannot read", async () => {
+    let ran: Awaited<ReturnType<typeof runCron>> | undefined;
+    const logs = await captureLogs(async () => {
+      ran = await runCron(
+        { DELETION_RECORDS: undefined },
+        undefined,
+        HOURLY_CRON,
+        undefined,
+        AT_FIVE,
+      );
+    });
+    expect(ran!.probe.sessionQueries.flat()).toEqual([]);
+    expect(logs).toContain("waiting guest emails paused by the restore stop");
+  });
+
+  it("looks for an alert to send again only where the operator's alert is set up", async () => {
+    const alert = {
+      OPS_EMAIL: { send: () => Promise.resolve({ messageId: "sent" }) },
+      CIRE_OPS_EMAIL: "ops@example.test",
+      CIRE_OPS_EMAIL_FROM: "hello@example.test",
+    };
+    const reads = async (env: Record<string, unknown>) =>
+      readsUnsentAlerts((await runCron(env, undefined, HOURLY_CRON, undefined, AT_FIVE)).probe);
+    expect(await reads(alert)).toHaveLength(1);
+    expect(await reads({ ...alert, OPS_EMAIL: undefined })).toEqual([]);
+    expect(await reads({ ...alert, OSN_ENV: "local" })).toEqual([]);
+  });
+
   it("runs nothing on a trigger this version does not know, and says so at error", async () => {
     let ran: Awaited<ReturnType<typeof runCron>> | undefined;
     const logs = await captureLogs(async () => {
@@ -1457,6 +1509,69 @@ describe("D1 session routing at the entry points", () => {
       resend.restore();
     }
   }, 30_000);
+
+  it("sends a waiting guest email in the hourly run, with links to the pages and the API it is set up with", async () => {
+    const db = createD1Db(DB);
+    const at = "2026-12-15T05:30:00Z";
+    const savedAt = new Date("2026-12-15T04:00:00Z");
+    const stamps = { createdAt: savedAt, updatedAt: savedAt };
+    const weddingId = "wed_hourly";
+    await db
+      .insert(weddings)
+      .values({ id: weddingId, slug: "hourly-run", displayName: "Hourly Run", ...stamps });
+    await db.insert(families).values({
+      id: "fam_hourly",
+      weddingId,
+      publicId: "PUB-HOURLY",
+      familyName: "Hourly",
+      ...stamps,
+    });
+    await db.insert(guests).values({
+      id: "gst_hourly",
+      familyId: "fam_hourly",
+      firstName: "Hourly",
+      sortOrder: 0,
+      email: "hourly@example.test",
+      emailHash: await hashGuestEmail(weddingId, "hourly@example.test"),
+      emailSource: "guest",
+      emailConsentAt: savedAt,
+      ...stamps,
+    });
+    await db.insert(guestMailWaiting).values({
+      guestId: "gst_hourly",
+      kind: "address_saved",
+      savedAt: instantOf(savedAt),
+      sendId: "hourly-run",
+      attempts: 0,
+      nextAt: instantOf(savedAt).add({ hours: 1 }),
+      createdAt: instantOf(savedAt),
+    });
+    const bodies: string[] = [];
+    const spy = spyOn(globalThis, "fetch").mockImplementation(((_: unknown, init?: RequestInit) => {
+      bodies.push(String(init?.body));
+      return Promise.resolve(Response.json({ data: [{ id: "email_test" }] }));
+    }) as typeof fetch);
+    const sent = () => counterValue(CIRE_METRICS.guestMailWaiting, { outcome: "sent" });
+    const before = await sent();
+    try {
+      const env = {
+        RESEND_API_KEY: "re_test",
+        CIRE_GUEST_LINK_SECRET: "guest-link-secret-for-tests-0123456789",
+        CIRE_API_ORIGIN: "https://api.example.test//",
+      };
+      await runCron(env, undefined, HOURLY_CRON, undefined, at);
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0]).toContain('"hourly@example.test"');
+      expect(bodies[0]).toContain("https://app.example.com/cire/invite?slug=hourly-run");
+      expect(bodies[0]).toContain("https://app.example.com/privacy");
+      expect(bodies[0]).toMatch(/https:\/\/api\.example\.test\/[a-z]/);
+      expect(await db.select().from(guestMailWaiting)).toEqual([]);
+      expect((await sent()) - before).toBe(1);
+    } finally {
+      spy.mockRestore();
+      await db.delete(weddings).where(eq(weddings.id, weddingId));
+    }
+  });
 
   it("emails the operator for each bucket whose reconcile/stop is in place", async () => {
     const stoppedAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000 - 60_000);

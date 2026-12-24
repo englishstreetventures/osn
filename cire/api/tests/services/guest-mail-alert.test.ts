@@ -8,7 +8,12 @@ import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
 import type { TestDb } from "../../src/db/setup";
-import type { OpsAlertChannel, OpsMessage } from "../../src/lib/guest-mail-alert";
+import {
+  type OpsAlertChannel,
+  opsAlertChannel,
+  type OpsMessage,
+} from "../../src/lib/guest-mail-alert";
+import { CIRE_METRICS } from "../../src/metrics";
 import {
   createSavedAddressMail,
   type SavedAddressMailOptions,
@@ -26,10 +31,12 @@ import {
   spend,
   WEDDING,
 } from "../test-helpers/guest-mail";
+import { counterValue } from "../test-helpers/metrics-harness";
 
 const HOUR = 3_600_000;
 const OPERATOR = "ops@example.test";
 const LINE = "guest email is failing";
+const UNDELIVERED = "alert about guest email was not delivered";
 
 const refusedAs = (status: number, providerError: string) =>
   new EmailError({
@@ -125,6 +132,7 @@ describe("the operator's alert that guest email is failing", () => {
     expect(got[0]!.text).toMatch(/daily/i);
     expect(count(logs, LINE)).toBe(1);
     expect(logs).toContain("ERROR");
+    expect(logs).toContain("daily_quota");
 
     await mailOnce(db, keyRevoked, channel);
     expect(got).toHaveLength(2);
@@ -172,6 +180,19 @@ describe("the operator's alert that guest email is failing", () => {
       await hourlyRun(db, null, later(HOUR / 2));
     });
     expect(count(logs, LINE)).toBe(1);
+    expect(logs).not.toContain(UNDELIVERED);
+    expect(logs).not.toContain("defect");
+  });
+
+  it.each<[string, () => OpsAlertChannel | null]>([
+    ["sent", () => operator().channel],
+    ["failed", () => operator(() => Promise.reject(new Error("refused"))).channel],
+    ["no_channel", () => null],
+  ])("N8 counts an alert as %s", async (outcome, channel) => {
+    const counted = () => counterValue(CIRE_METRICS.guestMailAlerts, { outcome });
+    const before = await counted();
+    await mailOnce(guestMailDb(), quotaSpent, channel());
+    expect((await counted()) - before).toBe(1);
   });
 
   it("N4 names no guest, address or wedding, in the email or the logs", async () => {
@@ -209,6 +230,61 @@ describe("the operator's alert that guest email is failing", () => {
     await bucket.put(SWEEP_STOP_KEY, "restore");
     await mailOnce(db, quotaSpent, channel, NOW, { restoreStop: { bucket, deployed: true } });
     expect(got).toEqual([]);
+  });
+
+  it.each<[string, unknown]>([
+    ["is not an error code", { code: `not verified: ${OPERATOR}` }],
+    ["runs on past a code", { code: `E_X ${OPERATOR}` }],
+    ["ends in a code", { code: `${OPERATOR} E_X` }],
+    ["is not text", { code: 7 }],
+    ["is missing", new Error(OPERATOR)],
+    ["has no object to be on", null],
+  ])("N2b logs an answer whose code %s as unknown, and none of it", async (_, thrown) => {
+    const db = guestMailDb();
+    const { channel } = operator(() => Promise.reject(thrown));
+    const logs = await captureLogs(() => mailOnce(db, quotaSpent, channel));
+    const line = logs.split("\n").find((text) => text.includes(UNDELIVERED));
+    expect(line).toContain("unknown");
+    expect(logs).not.toContain(OPERATOR);
+  });
+
+  it("N2c logs an answer that never came as a timeout", async () => {
+    const db = guestMailDb();
+    const { channel } = operator(() => new Promise(() => {}));
+    const logs = await captureLogs(() =>
+      mailOnce(db, quotaSpent, channel, NOW, { alertTimeout: "30 millis" }),
+    );
+    expect(logs.split("\n").find((text) => text.includes(UNDELIVERED))).toContain("timeout");
+  });
+
+  const binding = { send: () => Promise.resolve({ messageId: "sent" }) };
+  const complete = {
+    OPS_EMAIL: binding,
+    CIRE_OPS_EMAIL: ` ${OPERATOR} `,
+    CIRE_OPS_EMAIL_FROM: " hello@cireweddings.com ",
+  };
+  it.each([
+    ["dev", "dev"],
+    ["staging", "dev"],
+    ["production", "production"],
+  ] as const)("N7 goes from the %s tier once all of it is set, marked %s", (tier, env) => {
+    expect(opsAlertChannel({ ...complete, tier })).toEqual({
+      binding,
+      to: OPERATOR,
+      from: "hello@cireweddings.com",
+      env,
+    });
+  });
+
+  it.each([
+    ["the binding", { OPS_EMAIL: undefined }],
+    ["the operator's address", { CIRE_OPS_EMAIL: undefined }],
+    ["the operator's address, blank", { CIRE_OPS_EMAIL: "  " }],
+    ["the sender", { CIRE_OPS_EMAIL_FROM: undefined }],
+    ["the sender, blank", { CIRE_OPS_EMAIL_FROM: "  " }],
+    ["a deployed tier", { tier: "local" as const }],
+  ])("N7b goes nowhere without %s", (_, missing) => {
+    expect(opsAlertChannel({ ...complete, tier: "production", ...missing })).toBeNull();
   });
 
   it.each<[string, () => Promise<{ messageId: string }>]>([

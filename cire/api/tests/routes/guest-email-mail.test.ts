@@ -337,6 +337,32 @@ describe("saving an address: the email that follows", () => {
     expect(storedEmail(world.db)).toBeNull();
   });
 
+  it("R9 promises nothing for an address a housemate stopped, and mails nothing", async () => {
+    const { calls, layer } = fakeKeyedEmail();
+    const world = buildApp(layer);
+    const id = guestId(world.db, "Bo");
+    world.db
+      .update(guests)
+      .set({
+        email: ADA,
+        emailHash: await hashGuestEmail(BOOTSTRAP_WEDDING_ID, ADA),
+        emailSource: "organiser_attested",
+        emailConsentAt: new Date(),
+      })
+      .where(eq(guests.id, id))
+      .run();
+    const housemate = await answeringAs(world, "Bo");
+    const removed = await call(world, "DELETE", PATH, housemate, { memberGuestId: id }).answer();
+    expect(removed.status).toBe(200);
+
+    const cookie = await answeringAs(world, "Cleo");
+    expect(await save(world, cookie, ADA)).toEqual({
+      status: 200,
+      body: { email: own(ADA), delivery: "stopped" },
+    });
+    expect(calls).toEqual([]);
+  });
+
   it("Q12 mails no save on the sample wedding where the tier is deployed", async () => {
     const { calls, layer } = fakeKeyedEmail();
     const world = buildApp(layer, {

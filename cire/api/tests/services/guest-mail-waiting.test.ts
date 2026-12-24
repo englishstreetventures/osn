@@ -21,7 +21,12 @@ import {
 import { failStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { bucketWith, replayed } from "../test-helpers/deletion-replay";
-import { acceptAll, fakeKeyedEmail, type KeyedAnswer } from "../test-helpers/fake-keyed-email";
+import {
+  acceptAll,
+  fakeKeyedEmail,
+  type KeyedAnswer,
+  unkeyedEmail,
+} from "../test-helpers/fake-keyed-email";
 import {
   counterKeys,
   dateOf,
@@ -201,6 +206,16 @@ describe("an own-save email that did not go", () => {
     await bucket.delete(SWEEP_STOP_KEY);
     await drain(db, layer, later(3 * HOUR), { restoreStop });
     expect(sentTo(calls)).toEqual([ADA]);
+  });
+
+  it("Q2d leaves what waits untouched while nothing can be delivered", async () => {
+    const db = guestMailDb();
+    await save(db, fakeKeyedEmail(() => tooFast).layer, emptySeat(db), ADA);
+    const before = waiting(db);
+    await drain(db, unkeyedEmail().layer, later(2 * HOUR));
+    await drain(db, fakeKeyedEmail().layer, later(2 * HOUR), { links: null });
+    expect(waiting(db)).toEqual(before);
+    expect((await drained(db, later(2 * HOUR))).to).toEqual([ADA]);
   });
 
   it("Q3 keeps one key through every try once one went unanswered, and a repeat Resend knows ends it as sent", async () => {
@@ -521,6 +536,17 @@ describe("an own-save email that did not go", () => {
     expect(waiting(db)).toContainEqual(second!);
   });
 
+  it("Q7f a run stops at an email whose log cannot be written, and leaves the next one untried", async () => {
+    const db = guestMailDb();
+    const { layer } = fakeKeyedEmail(() => tooFast);
+    await save(db, layer, emptySeat(db), ADA);
+    await save(db, layer, emptySeat(db), BO, later(MINUTE));
+    const fault = failStatements(db, (text) => REFUSED_LOG.test(text));
+    await drain(db, fakeKeyedEmail().layer, later(2 * HOUR));
+    fault.restore();
+    expect(waiting(db).map((row) => row.attempts)).toEqual([1, 0]);
+  });
+
   it("Q7c two runs at once send one email", async () => {
     const db = guestMailDb();
     await save(db, fakeKeyedEmail(() => tooFast).layer, emptySeat(db), ADA);
@@ -600,9 +626,24 @@ describe("an own-save email that did not go", () => {
     expect((await drained(db, later(2 * HOUR))).to).toEqual([ADA]);
 
     await save(db, layer, ada, BO, later(3 * HOUR));
+    spend(db, `guest-saves:${seatOf(db, ada).familyId}`, 10);
+    expect(await save(db, layer, ada, BO, later(3 * HOUR))).toBeUndefined();
+    expect(waiting(db)).toHaveLength(1);
+    expect(await save(db, layer, ada, "di@example.test", later(3 * HOUR))).toBeUndefined();
+    expect(waiting(db)).toEqual([]);
+    spend(db, `guest-saves:${seatOf(db, ada).familyId}`, 0);
+    await save(db, layer, ada, BO, later(3 * HOUR));
     const { calls, layer: working } = fakeKeyedEmail();
     await save(db, working, ada, "cy@example.test", later(3 * HOUR + MINUTE));
     expect(sentTo(calls)).toEqual(["cy@example.test"]);
+    expect(waiting(db)).toEqual([]);
+  });
+
+  it("Q9b goes with the address its guest removes, at once", async () => {
+    const db = guestMailDb();
+    const ada = emptySeat(db);
+    await save(db, fakeKeyedEmail(() => tooFast).layer, ada, ADA);
+    await removed(db, ada);
     expect(waiting(db)).toEqual([]);
   });
 
