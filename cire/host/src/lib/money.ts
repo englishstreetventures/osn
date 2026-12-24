@@ -1,7 +1,7 @@
 /** Distinct formatter shapes the organiser asks for. */
 interface MoneyFormatOptions {
   /** Drop the cents (the Overview's payment rows). Default: keep them. */
-  wholeUnits?: boolean;
+  wholeUnits?: boolean | "exact";
 }
 
 /** The two lines a foreign-currency gift renders as. See {@link formatMinorPair}. */
