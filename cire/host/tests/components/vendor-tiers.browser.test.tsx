@@ -43,7 +43,7 @@ const QUARTET = {
   id: "LB",
   name: "Quiet Quartet",
   description: "Two violins, a viola and a cello, for the ceremony and the drinks after.",
-  categories: ["music"],
+  categories: ["music_entertainment"],
   email: "play@quiet-quartet.example",
   inWedding: true,
   enquired: true,
@@ -133,7 +133,10 @@ const settle = () =>
   Promise.all(
     document
       .getAnimations()
-      .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+      .filter(
+        (a) =>
+          a.timeline === document.timeline && a.effect?.getComputedTiming().iterations !== Infinity,
+      )
       .map((a) => a.finished.catch(() => undefined)),
   );
 async function picture(state: string, { viewport, theme }: Look) {
@@ -159,7 +162,13 @@ const expectRead = (...els: Element[]) => {
 };
 const onScreen = (el: Element) => {
   const { top, bottom, left, right } = el.getBoundingClientRect();
-  return top >= 0 && left >= 0 && bottom <= innerHeight && right <= innerWidth;
+  const scroller = el.closest("dialog")?.getBoundingClientRect();
+  return (
+    top >= (scroller?.top ?? 0) &&
+    left >= 0 &&
+    bottom <= (scroller?.bottom ?? innerHeight) &&
+    right <= innerWidth
+  );
 };
 const card = async (name: string) =>
   within((await screen.findByText(name, { selector: "li *" })).closest("li")!);
@@ -216,7 +225,7 @@ describe.each(LOOKS)("vendors on Ivory, $viewport.name $theme", (look) => {
     const enquire = barn.getByRole("button", { name: "Enquire with Rosewood Barn" });
     expect(barn.queryByRole("button", { name: /Add to wedding/ })).toBeNull();
     expectRead(enquire);
-    await barn.findByRole("table");
+    await barn.findByRole("grid");
     await picture("listing", look);
     await userEvent.click(barn.getByRole("button", { name: "Close" }));
     const quartet = await openListing("Quiet Quartet");
@@ -245,14 +254,17 @@ describe.each(LOOKS)("vendors on Ivory, $viewport.name $theme", (look) => {
     await waitFor(() =>
       expect(document.activeElement).toBe(dialog.getByRole("button", { name: "Send" })),
     );
-    expect(onScreen(alert)).toBe(true);
+    expect([alert, dialog.getByRole("button", { name: "Send" })].map(onScreen)).toEqual([
+      true,
+      true,
+    ]);
     expectRead(alert);
     await picture("refusal", look);
   });
 
   it("offers the move under an email thread, then shows a conversation to reply in", async () => {
     await open(look, { sub: "enquiries" });
-    await userEvent.click(await screen.findByRole("button", { name: /Rosewood Barn/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Rosewood Barn/ }));
     const button = await screen.findByRole("button", { name: "Move to a conversation" });
     expectRead(button, screen.getByText("Rosewood Barn now takes enquiries in Cire."));
     button.scrollIntoView({ block: "center" });
@@ -317,7 +329,7 @@ describe("the keyboard and the page around the vendors", () => {
     const quartet = await openListing("Quiet Quartet");
     quartet.getByRole("link", { name: "See your enquiry with Quiet Quartet" }).focus();
     await userEvent.keyboard("{Enter}");
-    await screen.findByRole("button", { name: /Rosewood Barn/ });
+    await screen.findByRole("button", { name: /^Rosewood Barn/ });
     expect(shown.sub()).toBe("enquiries");
     expect(document.querySelector("dialog[open]")).toBeNull();
     expect(document.activeElement?.tagName).toBe("H2");
@@ -327,7 +339,7 @@ describe("the keyboard and the page around the vendors", () => {
     const shown = await open(DESKTOP);
     await card("Rosewood Barn");
     shown.setSub("enquiries");
-    await userEvent.click(await screen.findByRole("button", { name: /Rosewood Barn/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Rosewood Barn/ }));
     await screen.findByRole("button", { name: "Move to a conversation" });
     shown.setSub("index");
     await screen.findByText("Included with Crimson");

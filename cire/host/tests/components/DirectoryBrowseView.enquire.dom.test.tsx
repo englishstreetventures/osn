@@ -50,7 +50,8 @@ const show = (canEdit = true) =>
   render(() => (
     <DirectoryBrowseView weddingId="w1" canEdit={canEdit} enquiriesLink={enquiriesLink} />
   ));
-const card = async (name = "Acme Venue") => within((await screen.findByText(name)).closest("li")!);
+const card = async (name = "Acme Venue") =>
+  within((await screen.findByText(name, { selector: "li *" })).closest("li")!);
 const openListing = async (name?: string) => {
   fireEvent.click((await card(name)).getByRole("button", { name: "View" }));
   return within(await screen.findByRole("dialog", { name: name ?? "Acme Venue" }));
