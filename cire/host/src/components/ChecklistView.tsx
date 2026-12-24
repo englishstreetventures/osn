@@ -321,6 +321,15 @@ export default function ChecklistView(props: ChecklistViewProps) {
     ];
   });
 
+  const names = createMemo(() =>
+    choices().map((choice) => ({
+      value: choice.value,
+      label: choice.label,
+      name: `${choice.label}, ${leftFor(choice.value)} to do`,
+      after: () => <span class="font-ui-mono tabular-nums">{leftFor(choice.value)}</span>,
+    })),
+  );
+
   const [unfolded, setUnfolded] = createSignal<ReadonlySet<string>>(new Set());
   const setFold = (key: string, open: boolean) =>
     setUnfolded((keys) => {
@@ -760,14 +769,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
                     label="Whose tasks"
                     value={who()}
                     onChange={chooseWho}
-                    items={choices().map((choice) => ({
-                      value: choice.value,
-                      label: choice.label,
-                      name: `${choice.label}, ${leftFor(choice.value)} to do`,
-                      after: () => (
-                        <span class="font-ui-mono tabular-nums">{leftFor(choice.value)}</span>
-                      ),
-                    }))}
+                    items={names()}
                   />
                 </div>
               </Show>
