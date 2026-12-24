@@ -5,6 +5,7 @@ import {
   registryItems,
   registryRetiredAccounts,
   registrySettings,
+  rsvps,
   vendorClaims,
   weddingHosts,
   weddingInviteCustomisations,
@@ -15,7 +16,21 @@ import {
 import { toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { Temporal } from "@shared/temporal";
-import { and, asc, count, eq, isNotNull, isNull, lt, lte, min, not, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  min,
+  ne,
+  not,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Cause, Clock, Data, Effect } from "effect";
 
@@ -34,11 +49,17 @@ import { SLOT_COLUMNS } from "./invite";
 import type { DeletableBucket } from "./r2-cleanup";
 import { reapR2Objects } from "./r2-cleanup";
 import { registryService } from "./registry";
+import { dropSpentConsent } from "./rsvp-answers";
 import type { StripeError } from "./stripe";
 import { changeClaimLive } from "./wedding-lifecycle";
 
 class MaintenanceSweepError extends Data.TaggedError("MaintenanceSweepError")<{
-  op: "vendor_claims" | "stale_previews" | "purge_deleted_weddings" | "hand_back_retired_accounts";
+  op:
+    | "vendor_claims"
+    | "stale_previews"
+    | "declined_dietary"
+    | "purge_deleted_weddings"
+    | "hand_back_retired_accounts";
   reason: string;
 }> {}
 
@@ -371,6 +392,34 @@ export const maintenanceSweeps = {
       Effect.tapError(() => Effect.sync(() => metricVendorClaimsSwept("error"))),
       Effect.withSpan("cire.maintenance.sweepExpiredVendorClaims"),
     );
+  },
+
+  /**
+   * Empty the dietary needs of every declined reply that still holds some, then
+   * drop each no's consent record with nothing left under it
+   * ({@link dropSpentConsent}), in one batch. Every save of a no does both; this
+   * keeps it so for rows an older Worker writes, while a release lands or after
+   * a rollback. Returns the replies whose needs it emptied.
+   */
+  sweepDeclinedDietary(): Effect.Effect<number, MaintenanceSweepError, DbService> {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const declined = eq(rsvps.status, "declined");
+      const [emptied] = yield* Effect.tryPromise({
+        try: () =>
+          commitBatchResults(db, [
+            db
+              .update(rsvps)
+              .set({ dietary: "", dietaryPresets: "" })
+              .where(and(declined, or(ne(rsvps.dietary, ""), ne(rsvps.dietaryPresets, "")))),
+            dropSpentConsent(db, declined),
+          ]),
+        catch: (e) => new MaintenanceSweepError({ op: "declined_dietary", reason: String(e) }),
+      });
+      const cleared = rowsChanged(emptied);
+      yield* Effect.logInfo("declined dietary sweep complete", { cleared });
+      return cleared;
+    }).pipe(Effect.withSpan("cire.maintenance.sweepDeclinedDietary"));
   },
 
   /**
