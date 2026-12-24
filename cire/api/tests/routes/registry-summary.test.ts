@@ -257,6 +257,7 @@ describe("GET /api/invite/:slug/registry/summary", () => {
     const reads = statements.filter((s) => !/from "sessions"/.test(s.sql));
     expect(reads).toHaveLength(2);
     expect(reads[1]!.sql).toMatch(/from "registry_items".* limit \?/s);
+    expect(reads[1]!.params.at(-1)).toBe(4);
     expect(reads.some((s) => s.sql.includes('"registry_claims"'))).toBe(false);
   });
 

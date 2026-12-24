@@ -7,8 +7,8 @@ import {
   registrySettings,
   registryStripeOAuthStates,
   weddingHosts,
-  weddings,
   weddingInviteCustomisations,
+  weddings,
 } from "@cire/db";
 import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
 import { Temporal } from "@shared/temporal";
@@ -35,6 +35,7 @@ import { Data, Effect } from "effect";
 import {
   commitBatchResults,
   commitGroupedBatches,
+  type Db,
   DbService,
   dbQuery,
   outerColumn,
@@ -4298,6 +4299,32 @@ const gateSettings = (r: GateRow): RegistrySettingsRecord => ({
   updatedAt: r.updatedAt ? r.updatedAt.epochMilliseconds : null,
 });
 
+/**
+ * One household's live claims on one wedding's list, in item order. The unary
+ * `+` keeps the wedding check out of index choice: every claim of the wedding
+ * shares that value, while `registry_claims_family_idx` finds only the
+ * household's own rows.
+ */
+export function householdClaimsQuery(db: Db, weddingId: string, familyId: string) {
+  return db
+    .select({
+      itemId: registryClaims.itemId,
+      quantity: registryClaims.quantity,
+      status: registryClaims.status,
+      note: registryClaims.note,
+      displayName: registryClaims.displayName,
+    })
+    .from(registryClaims)
+    .where(
+      and(
+        sql`+${registryClaims.weddingId} = ${weddingId}`,
+        eq(registryClaims.familyId, familyId),
+        sql`${registryClaims.status} <> 'released'`,
+      ),
+    )
+    .orderBy(asc(registryClaims.itemId));
+}
+
 export const registryGuestService = {
   /**
    * The wedding a guest route may act on, or `RegistryNotVisible`.
@@ -4482,26 +4509,7 @@ export const registryGuestService = {
       const { settings, weddingId, familyKind } = yield* resolveVisibleRegistry(input.slug, {
         familyId: input.familyId,
       });
-      const rows = yield* dbQuery(() =>
-        db
-          .select({
-            itemId: registryClaims.itemId,
-            quantity: registryClaims.quantity,
-            status: registryClaims.status,
-            note: registryClaims.note,
-            displayName: registryClaims.displayName,
-          })
-          .from(registryClaims)
-          .where(
-            and(
-              eq(registryClaims.weddingId, weddingId),
-              eq(registryClaims.familyId, input.familyId),
-              sql`${registryClaims.status} <> 'released'`,
-            ),
-          )
-          .orderBy(asc(registryClaims.itemId))
-          .all(),
-      );
+      const rows = yield* dbQuery(() => householdClaimsQuery(db, weddingId, input.familyId).all());
       const claims = (
         rows as Array<{
           itemId: string;

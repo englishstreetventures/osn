@@ -137,6 +137,7 @@ import { RECONCILE_GRACE_MS } from "../../src/services/r2-reconcile";
 import { spendRealtimeSubscribe } from "../../src/services/realtime";
 import { regenerateCodeService } from "../../src/services/regenerate-code";
 import {
+  householdClaimsQuery,
   registryGuestService,
   registryService,
   SettingsChanged,
@@ -2546,7 +2547,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it(
-    "guest registry: the host preview household reads the list and every write refuses it, on D1",
+    "guest registry: the host preview household reads the list, its claims by index, and every write refuses it, on D1",
     async () => {
       const now = new Date();
       const HOST = "fam_d1_host";
@@ -2636,6 +2637,15 @@ describe("cire/api over real D1 (Miniflare)", () => {
         ],
         preview: true,
       });
+      const { sql: text, params } = householdClaimsQuery(db, BOOTSTRAP_WEDDING_ID, HOST).toSQL();
+      const plan = await d1
+        .prepare(`EXPLAIN QUERY PLAN ${text}`)
+        .bind(...params)
+        .all<{ detail: string }>();
+      expect(plan.results.map((r) => r.detail)).toEqual([
+        "SEARCH registry_claims USING INDEX registry_claims_family_idx (family_id=?)",
+        "USE TEMP B-TREE FOR ORDER BY",
+      ]);
 
       expect(await failure(claimAs(HOST))).toBe("RegistryPreviewSession");
       expect(await failure(claimAs(HOST, "ritem_held"))).toBe("RegistryPreviewSession");
