@@ -17,15 +17,12 @@ import {
   type Air,
   ARRIVE_S,
   blend,
-  flying,
-  grown,
   hovering,
-  launched,
   opening,
-  pocketHeight,
-  riding,
+  pulled,
   sinking,
   type Stance,
+  sticking,
 } from "./scene/flight";
 import { createLight } from "./scene/light";
 import { fitDistance, nextRate } from "./scene/math";
@@ -35,7 +32,6 @@ import {
   FILL_S,
   FLAP_S,
   LAND_WAIT_MS,
-  lerp,
   MAX_FRAME_S,
   OPENING_DEADLINE_MS,
   type Phase,
@@ -59,7 +55,7 @@ export const OPEN_LABEL = "Open your invitation";
 
 const FOV = 35;
 const MAX_DPR = 3;
-const CARD_EDGE = 5;
+const CARD_EDGE = 4;
 const PHASES: readonly Phase[] = ["sealed", "breaking", "flap", "slide", "fill", "done"];
 const PHASE_S = {
   sealed: 0,
@@ -233,7 +229,8 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     const air: Air = { width, height, layout };
     const done = phase === "done";
     const time = since("breaking");
-    const launch = since("slide") / SLIDE_S;
+    const leaving = since("slide");
+    const launch = leaving / SLIDE_S;
     const flown = done ? 1 : since("fill") / FILL_S;
     const away = flown > 0;
 
@@ -256,42 +253,23 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     shade.material.opacity = 1 - smooth(flown * 2.2);
 
     const lifted = done ? 0 : since("flap");
-    const inPocket = pocketHeight(layout, launch);
-    const above = inPocket + layout.cardHeight / 2 - layout.height / 2;
-    const clearance = !away && above > 0 ? Math.PI - Math.atan2(DEPTH.CARD * 0.6, above) : 0;
-    const rushed = Math.max(0, launch) * SLIDE_S;
+    const above = layout.cardTopY + pulled(layout, leaving) - layout.height / 2;
+    const clearance = above > 0 ? Math.PI - Math.atan2(DEPTH.CARD * 0.6, above) : 0;
     envelope.setFlap({
-      angle: Math.max(
-        Math.PI * thrown(lifted) + 0.2 * smooth(launch) - 0.8 * smooth((flown - 0.3) / 0.6),
-        clearance,
-      ),
+      angle: Math.max(Math.PI * thrown(lifted) + 0.25 * smooth(launch), clearance),
       curl:
         0.55 * swell(lifted, 0, 0.36) -
         0.95 * swell(lifted, 0.14, 0.62) +
-        0.34 * Math.sin(8.5 * rushed) ** 2 * Math.exp(-2.6 * rushed),
+        0.3 * Math.sin(8.5 * Math.min(leaving, 9)) ** 2 * Math.exp(-2.6 * leaving),
       twist: 0.12 * swell(lifted, 0.04, 0.6),
     });
-    envelope.setFill(1 - launched(launch));
+    envelope.setFill(1 - smooth(launch));
 
-    hold(cardPaper.group, away ? flying(air, flown) : riding(air, body, launch));
-    const fill = grown(flown);
-    const cardWidth = lerp(layout.cardWidth, width, fill);
-    const cardHeight = lerp(layout.cardHeight, height, fill);
-    const shown = Math.min(1, (cardHeight * width) / cardWidth / height);
-    cardPaper.texture.repeat.set(1, shown);
-    cardPaper.texture.offset.set(0, (1 - shown) / 2);
-    const airborne = done ? 0 : Math.max(0, launch - 0.25) * SLIDE_S;
-    const calm = done ? 0 : 1 - smooth(flown);
+    const edge = CARD_EDGE * (1 - smooth(flown));
     cardPaper.pose({
-      width: cardWidth,
-      height: cardHeight,
-      edge: CARD_EDGE * calm,
-      from: layout.height / 2 - inPocket,
-      curl: calm * (-0.5 * swell(launch, 0.2, 2.1) + 0.6 * swell(flown, 0.1, 0.9)),
-      flutter: calm * cardHeight * 0.024 * smooth(airborne / 0.25),
-      beat: airborne * 1.9,
-      cup: cardWidth * 0.09 * swell(flown, -0.2, 0.85) * calm,
-      light: done ? 0 : 1 - clamp01(flown / 0.94) ** 3,
+      place: sticking(air, body, leaving),
+      edge: [edge / width, edge / height],
+      light: done ? 0 : 1 - clamp01(flown) ** 4,
     });
   };
 

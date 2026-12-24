@@ -1544,7 +1544,7 @@ round trip carries about 14 KB, which is why the first screen has to fit in it.
 A **premium invite** is one whose wedding has an envelope. Its opening plays the
 3D scene before the page can be used, so the guard adds that chunk though the
 page imports it lazily. Its first-load limit is the measured size plus about
-7.6 KB. That room is under half of what an animation library adds, and it is the
+7.9 KB. That room is under half of what an animation library adds, and it is the
 row that catches one: the basic limit has about 24.7 KB of room. Raise it only
 for a change to the envelope or the invite that was measured. Its first paint is
 over 14 KB, because the envelope's inline style and script add about 1.1 KB, and
@@ -1552,8 +1552,8 @@ its row is the measured size rounded up.
 
 | Page | First load | First paint |
 |---|---:|---:|
-| basic invite, classic / gala / atelier | 124255 / 124595 / 125278 B | 13476 / 13606 / 13859 B |
-| premium invite, classic / gala / atelier | 269860 / 270197 / 270905 B | 14554 / 14668 / 14925 B |
+| basic invite, classic / gala / atelier | 124255 / 124595 / 125278 B | 13475 / 13607 / 13861 B |
+| premium invite, classic / gala / atelier | 269511 / 269848 / 270556 B | 14554 / 14668 / 14926 B |
 
 *Measured 2026-12-24 — `bun run --cwd cire/invites build`, then `bun run
 scripts/guard-first-load.ts cire/invites`*

@@ -5,19 +5,19 @@
  *
  * `sealed` waits for the first tap. `breaking` runs the seal's break and lasts
  * at least {@link BREAK_S}, longer only if the seal has not let go of the flap.
- * `flap` throws the flap open, `slide` shoots the card out of the pocket,
- * `fill` flies it round and forward until it is the viewport at 1:1 while the
- * envelope sinks away, and `done` is that frame. A movement may run on into the
+ * `flap` throws the flap open, `slide` pulls the card out of the pocket,
+ * `fill` sticks it to the screen from the top down until it is the viewport at
+ * 1:1 while the envelope sinks away, and `done` is that frame. A movement may run on into the
  * next phase: the flap is still swinging as the card starts to rise.
  */
 export type Phase = "sealed" | "breaking" | "flap" | "slide" | "fill" | "done";
 
 export const BREAK_S = 0.4;
 export const FLAP_S = 0.4;
-export const SLIDE_S = 0.45;
-export const FILL_S = 1.1;
+export const SLIDE_S = 0.36;
+export const FILL_S = 0.74;
 
-/** When the card is clear of the envelope and flies on its own, from the first tap. */
+/** When the last of the card leaves the pocket, from the first tap. */
 export const RELEASE_S = BREAK_S + FLAP_S + SLIDE_S;
 
 /** Idle time after the envelope is armed before the prompt words show. */
@@ -28,7 +28,7 @@ export const LAND_WAIT_MS = 300;
 
 /**
  * How long, from the first tap, the opening may take before it is abandoned
- * and the page shown as it is. Well past the 2.35 s it takes at rate 1.
+ * and the page shown as it is. Well past the 1.9 s it takes at rate 1.
  */
 export const OPENING_DEADLINE_MS = 6000;
 

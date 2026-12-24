@@ -44,6 +44,7 @@ export const DEPTH = {
   FLAP: 11,
 } as const;
 
+const ASPECT = 1.4;
 const FOLD = 5;
 const SIDE_ROUND = 0.05;
 const TIP_ROUND = 0.11;
@@ -62,42 +63,31 @@ export interface EnvelopeLayout {
   readonly sealRadius: number;
   /** The seal's centre, on the flap's tip. */
   readonly sealY: number;
-  /** The card's size inside the envelope, and its centre at rest and clear of the mouth. */
+  /** The card's size as it leaves the envelope: the screen's shape, so on a phone it is taller than the pocket. */
   readonly cardWidth: number;
   readonly cardHeight: number;
-  readonly cardRestY: number;
-  readonly cardClearY: number;
+  /** Where the card's top edge rests in the pocket, and the lowest the pocket shows any of it. */
+  readonly cardTopY: number;
+  readonly pocketY: number;
   /** The envelope's centre on screen: sealed, and with the flap up. */
   readonly restY: number;
   readonly openY: number;
 }
 
 /**
- * The envelope's size and positions for a viewport. Portrait screens get a
- * portrait envelope opening on its short edge, landscape ones a landscape
- * envelope; either way it takes a little over half the screen's height. It
+ * The envelope's size and positions for a viewport: an ordinary envelope,
+ * wider than it is tall and opening on its long edge, on every screen. It
  * hangs near the middle while sealed and sinks as the flap comes up, so the
- * flap stays on screen and the card has room to fly.
+ * flap stays on screen and the card has room to rise.
  */
 export function envelopeLayout(viewportWidth: number, viewportHeight: number): EnvelopeLayout {
-  const portrait = viewportHeight > viewportWidth;
-  const aspect = portrait ? 1 / 1.38 : 1.42;
-  let width = portrait ? Math.min(viewportWidth * 0.82, 440) : viewportHeight * 0.56 * aspect;
-  let height = width / aspect;
-  const maxHeight = viewportHeight * 0.56;
-  if (height > maxHeight) {
-    height = maxHeight;
-    width = height * aspect;
-  }
-  if (width > viewportWidth * 0.82) {
-    width = viewportWidth * 0.82;
-    height = width / aspect;
-  }
+  const width = Math.min(viewportWidth * 0.86, viewportHeight * 0.5 * ASPECT);
+  const height = width / ASPECT;
   const flapDepth = Math.min(width * 0.6, height * 0.58);
   const mouthDepth = flapDepth * 0.78;
   const sealRadius = Math.min(width, height) * 0.125;
   const cardWidth = width * 0.9;
-  const cardHeight = Math.min(height * 0.9, (cardWidth * viewportHeight) / viewportWidth);
+  const cardHeight = (cardWidth * viewportHeight) / viewportWidth;
   return {
     width,
     height,
@@ -107,10 +97,10 @@ export function envelopeLayout(viewportWidth: number, viewportHeight: number): E
     sealY: height / 2 - flapDepth + sealRadius * 0.35,
     cardWidth,
     cardHeight,
-    cardRestY: -height / 2 + cardHeight / 2 + height * 0.04,
-    cardClearY: height / 2 + cardHeight / 2 - mouthDepth * 0.08,
+    cardTopY: height * 0.43,
+    pocketY: -height * 0.46,
     restY: viewportHeight * 0.01,
-    openY: -viewportHeight * 0.17,
+    openY: -viewportHeight * 0.2,
   };
 }
 

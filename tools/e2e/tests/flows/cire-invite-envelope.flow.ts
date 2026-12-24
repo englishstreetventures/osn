@@ -30,6 +30,7 @@ const OPENING_STEP_MS = 80;
 const TIMED_STEP_MS = 25;
 const ARRIVAL_MS = 2400;
 const LONG_STEP_MS = 800;
+const SEAL_MOVED_PX = 0.25;
 const FLOAT_STEP_MS = 64;
 const SMALL = { width: 206, height: 420 };
 
@@ -45,11 +46,13 @@ interface Sight {
 const isPaper = (colour: Colour) => Math.min(...colour) > 190;
 const isShaded = (colour: Colour) => Math.min(...colour) > 110 && Math.max(...colour) < 210;
 const isWax = ([red, green, blue]: Colour) => red > 60 && red > 2 * Math.max(green, blue);
-const isLining = (colour: Colour) => Math.min(...colour) > 30 && Math.max(...colour) < 110;
+const isLining = (colour: Colour) =>
+  Math.min(...colour) > 30 && Math.max(...colour) < 110 && colour[1] >= colour[0];
+const isCard = (colour: Colour) => !isLining(colour) && !isPaper(colour);
 
 const sealedSights = (height: number): readonly Sight[] => [
-  { name: "the seal is red wax", x: 206, y: Math.round(height * 0.436), looks: isWax },
-  { name: "the envelope is pale paper", x: 90, y: Math.round(height * 0.6), looks: isPaper },
+  { name: "the seal is red wax", x: 206, y: Math.round(height * 0.5), looks: isWax },
+  { name: "the envelope is pale paper", x: 80, y: Math.round(height * 0.56), looks: isPaper },
 ];
 const OPENING_SHOTS: readonly {
   readonly at: number;
@@ -60,30 +63,31 @@ const OPENING_SHOTS: readonly {
     at: 700,
     phase: "flap",
     sights: [
-      { name: "the open flap is lined", x: 200, y: 288, looks: isLining },
-      { name: "the front of the pocket is lit", x: 88, y: 600, looks: isPaper },
-    ],
-  },
-  {
-    at: 1200,
-    phase: "slide",
-    sights: [
-      { name: "the pocket below the card is lined", x: 208, y: 472, looks: isLining },
+      { name: "the open flap is lined", x: 200, y: 416, looks: isLining },
       { name: "the front of the pocket is lit", x: 72, y: 600, looks: isPaper },
     ],
   },
   {
-    at: 1700,
+    at: 1000,
+    phase: "slide",
+    sights: [
+      { name: "the card stands in the mouth of the pocket", x: 200, y: 440, looks: isCard },
+      { name: "the front of the pocket is lit", x: 72, y: 600, looks: isPaper },
+    ],
+  },
+  {
+    at: 1450,
     phase: "fill",
     sights: [
-      { name: "the emptied envelope is lined", x: 160, y: 536, looks: isLining },
-      { name: "it has sunk below the card", x: 72, y: 760, looks: isPaper },
+      { name: "the emptied envelope is lined", x: 200, y: 600, looks: isLining },
+      { name: "it has sunk below the card", x: 72, y: 744, looks: isPaper },
     ],
   },
 ];
 const BACKDROP_WAIT_MS = 1500;
 const OVERLAY_STEP_CAP_MS = 500;
 const OVERLAY_STEP_WAIT_MS = 100;
+const ARMED_STEP_CAP_MS = 2500;
 
 let bundled: string | undefined;
 try {
@@ -218,6 +222,18 @@ async function stepClockUntilOverlay(page: Page): Promise<void> {
   }
 }
 
+async function stepClockUntilArmed(page: Page): Promise<void> {
+  const armed = page.locator(`${OVERLAY}[data-armed]`);
+  for (let stepped = 0; (await armed.count()) === 0; stepped += FRAME_MS) {
+    if (stepped > ARMED_STEP_CAP_MS) {
+      throw new Error(`the envelope was not armed within ${ARMED_STEP_CAP_MS} ms of page time`);
+    }
+    await finishDrawing(page);
+    await page.clock.runFor(FRAME_MS);
+    await page.waitForTimeout(OVERLAY_STEP_WAIT_MS);
+  }
+}
+
 async function alignToFrame(page: Page): Promise<void> {
   const past = await page.evaluate((frame) => performance.now() % frame, FRAME_MS);
   await page.clock.runFor(Math.max(1, Math.round(FRAME_MS - past)));
@@ -233,7 +249,7 @@ async function advance(page: Page, ms: number, stepMs = OPENING_STEP_MS): Promis
 async function finishDrawing(page: Page): Promise<void> {
   await page.evaluate(() => {
     const gl = document
-      .querySelector<HTMLCanvasElement>("[data-envelope-overlay] canvas")
+      .querySelector<HTMLCanvasElement>('[data-envelope-overlay][data-state="shown"] canvas')
       ?.getContext("webgl2");
     gl?.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
   });
@@ -286,7 +302,7 @@ async function sealMoves(page: Page, wait: () => Promise<void>): Promise<boolean
   const before = await sealCentre(page);
   await wait();
   const after = await sealCentre(page);
-  return Math.hypot(after.x - before.x, after.y - before.y) > 1;
+  return Math.hypot(after.x - before.x, after.y - before.y) > SEAL_MOVED_PX;
 }
 
 async function captureLastFrame(page: Page): Promise<void> {
@@ -720,11 +736,10 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       const button = page.locator(`${OVERLAY} button`);
       const reopen = async () => {
         await page.setViewportSize(DESK);
-        await replay.click();
-        await waitForState(page, "ready");
-        await expect(page.locator(`${OVERLAY}[data-armed]`)).toBeAttached();
-        await captureLastFrame(page);
         await pauseClock(page);
+        await replay.click();
+        await stepClockUntilArmed(page);
+        await captureLastFrame(page);
         await alignToFrame(page);
       };
       const lands = async (name: string, afterMs: number) => {
@@ -745,7 +760,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       };
 
       await reopen();
-      await floatFor(page, ARRIVAL_MS, LONG_STEP_MS);
+      await floatFor(page, ARRIVAL_MS, ARRIVAL_MS / 2);
       flow.check(
         "desk: the sealed envelope floats",
         true,
@@ -764,7 +779,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
         prefix: "desk, 520 ms in",
         shot,
         sights: [
-          { name: "the lifted flap shades the paper", x: 480, y: 240, looks: isShaded },
+          { name: "the lifted flap shades the paper", x: 448, y: 264, looks: isShaded },
           { name: "the paper beside it is lit", x: 260, y: 360, looks: isPaper },
         ],
       });

@@ -1,17 +1,7 @@
-import { Euler, Vector3 } from "three";
+import { Euler, Quaternion, Vector3 } from "three";
 
 import { DEPTH, type EnvelopeLayout } from "./envelope";
-import {
-  BREAK_S,
-  clamp01,
-  FILL_S,
-  FLAP_S,
-  lerp,
-  RELEASE_S,
-  SLIDE_S,
-  smooth,
-  swell,
-} from "./timeline";
+import { BREAK_S, clamp01, FLAP_S, lerp, RELEASE_S, SLIDE_S, smooth, swell } from "./timeline";
 
 /**
  * Where a sheet hangs in the air: its centre in world units, then its turn in
@@ -27,7 +17,7 @@ export type Stance = readonly [
   roll: number,
 ];
 
-/** What the flight is measured against: the viewport, and the envelope in it. */
+/** What the movements are measured against: the viewport, and the envelope in it. */
 export interface Air {
   readonly width: number;
   readonly height: number;
@@ -35,7 +25,6 @@ export interface Air {
 }
 
 const LEAN = -0.13;
-const STEP_S = 1 / 240;
 const TURN = Math.PI * 2;
 
 const each = (a: Stance, b: Stance, f: (a: number, b: number, i: number) => number): Stance => [
@@ -58,12 +47,12 @@ const wave = (t: number, period: number, phase: number) => Math.sin((t / period)
 
 function drift({ width: W, height: H }: Air, t: number): Stance {
   return [
-    W * (0.013 * wave(t, 6.7, 0.4) + 0.006 * wave(t, 3.1, 2)),
-    H * (0.013 * wave(t, 4.1, 0) + 0.004 * wave(t, 2.3, 1)),
-    H * 0.02 * wave(t, 8.3, 1.2),
-    0.05 * wave(t, 5.2, 2.2),
-    0.15 * wave(t, 7.1, 0.9) + 0.05 * wave(t, 3.3, 0),
-    0.04 * wave(t, 5.9, 1.7) + 0.012 * wave(t, 2.6, 0),
+    W * (0.009 * wave(t, 6.7, 0.4) + 0.003 * wave(t, 3.1, 2)),
+    H * (0.009 * wave(t, 4.6, 0) + 0.002 * wave(t, 2.9, 1)),
+    H * 0.012 * wave(t, 8.3, 1.2),
+    0.03 * wave(t, 5.6, 2.2),
+    0.08 * wave(t, 7.1, 0.9) + 0.02 * wave(t, 3.9, 0),
+    0.022 * wave(t, 5.9, 1.7) + 0.005 * wave(t, 3.1, 0),
   ];
 }
 
@@ -81,7 +70,7 @@ export function hovering(air: Air, t: number, lift: number): Stance {
   const swing = Math.exp(-3.1 * t) * Math.cos(5.4 * t);
   const still: Stance = [0, layout.restY, 0, LEAN, 0, 0];
   const away: Stance = [W * 0.5 * left, H * 0.8 * left, -H * 0.3 * left, 0, 0, 0];
-  const turned: Stance = [0, 0, 0, 0.55 * swing, 0.95 * swing, -0.62 * swing];
+  const turned: Stance = [0, 0, 0, 0.4 * swing, 0.6 * swing, -0.4 * swing];
   return plus(plus(plus(still, away), turned), drift(air, t), lift);
 }
 
@@ -125,58 +114,56 @@ export function sinking(air: Air, t: number): Stance {
   ]);
 }
 
-/** How far out of the pocket the card is, 0 to 1, over the part `u` of the launch. Still moving at 1. */
-export function launched(u: number): number {
-  const x = clamp01(u);
-  return x * x * (3 - 2 * x) + 0.62 * x * x * (x - 1);
+const WHIP = 1.5;
+const FIRST_LANDS_S = 0.58;
+const LAST_LANDS_S = 1.05;
+const LAST_WIDENS_S = 0.72;
+const CORNER_FIRST_S = 0.07;
+
+/** How far the card has been pulled up out of the pocket, `t` seconds after it starts to leave. */
+export function pulled(layout: EnvelopeLayout, t: number): number {
+  if (t <= 0) return 0;
+  return (layout.cardHeight + layout.height / 2 - layout.cardTopY) * (t / SLIDE_S) ** WHIP;
 }
 
-/** The card's centre above the envelope's, for the part of the launch gone by. */
-export function pocketHeight(layout: EnvelopeLayout, u: number): number {
-  return lerp(layout.cardRestY, layout.cardClearY, launched(u));
-}
-
-const reach = new Vector3();
+const seat = new Vector3();
 const turn = new Euler();
-
-/** The card while the envelope still has hold of it, in line with the envelope. */
-export function riding(air: Air, envelope: Stance, u: number): Stance {
-  const [x, y, z, pitch, yaw, roll] = envelope;
-  reach.set(0, pocketHeight(air.layout, u), DEPTH.CARD).applyEuler(turn.set(pitch, yaw, roll));
-  return [x + reach.x, y + reach.y, z + reach.z, pitch, yaw, roll];
-}
-
-const leaving = (air: Air, before: number) =>
-  riding(air, opening(air, RELEASE_S - before), 1 - before / SLIDE_S);
-
-const LEVEL: Stance = [0, 0, 0, 0, 0, 0];
+const facing = new Quaternion();
 
 /**
- * The card in the air, for the part `f` of its flight gone by. It keeps the
- * speed it left the pocket with, swoops out to the right and back, banking as
- * it turns, comes past the screen towards the viewer and settles level on it.
- * At 1 it is exactly the viewport.
+ * Where the card's paper is, `t` seconds after it starts to leave the pocket:
+ * a peel run backwards. Each line across the card rides the pocket until it is
+ * out of the mouth, then goes to its own place on the screen, bowed towards the
+ * viewer on the way. The top line lands first and the bottom one last, a corner
+ * ahead of each, so the card sticks to the screen from the top down. It is
+ * larger there than in the pocket, and grows as it goes. From
+ * `LAST_LANDS_S` on, and a little more for the last corner, it is exactly the
+ * viewport.
  */
-export function flying(air: Air, f: number): Stance {
-  if (f >= 1) return LEVEL;
-  const { width: W, height: H } = air;
-  const from = leaving(air, 0);
-  const speed = each(from, leaving(air, STEP_S), (now, before) => (now - before) / STEP_S);
-  const rest = (1 - f) * (1 - f);
-  const path = each(from, speed, (start, v) => rest * ((1 + 2 * f) * start + f * FILL_S * v));
-  const out = swell(f, -0.05, 0.68) * smooth(f / 0.2);
-  const back = swell(f, 0.36, 1);
-  return plus(path, [
-    W * (0.17 * out - 0.07 * back),
-    -H * 0.03 * back,
-    (H * 0.07 + air.layout.cardWidth * 0.38) * out + H * 0.2 * swell(f, 0.3, 1),
-    0.42 * swell(f, 0.2, 0.92),
-    -0.78 * out + 0.34 * back,
-    -0.3 * out + 0.12 * back,
-  ]);
-}
-
-/** How much of the screen the flying card has grown to fill, 0 its size in the pocket and 1 the viewport. */
-export function grown(f: number): number {
-  return smooth((f - 0.12) / 0.88);
+export function sticking(air: Air, envelope: Stance, t: number) {
+  const { width: W, height: H, layout } = air;
+  const [ex, ey, ez, pitch, yaw, roll] = envelope;
+  facing.setFromEuler(turn.set(pitch, yaw, roll));
+  const mouth = layout.height / 2;
+  const slack = mouth - layout.cardTopY;
+  const pull = pulled(layout, t);
+  const bow = Math.min(W, H) * 0.3;
+  const coast = H * 0.16;
+  return (u: number, v: number, out: Vector3) => {
+    const x = u - 0.5;
+    const below = (1 - v) * layout.cardHeight + slack;
+    const past = pull - below;
+    const y = past > 0 ? mouth + coast * (1 - Math.exp(-past / coast)) : mouth + past;
+    seat.set(x * layout.cardWidth, Math.max(layout.pocketY, y), DEPTH.CARD).applyQuaternion(facing);
+    const leaves = SLIDE_S * (below / (layout.cardHeight + slack)) ** (1 / WHIP);
+    const lands = lerp(LAST_LANDS_S, FIRST_LANDS_S, v) + CORNER_FIRST_S * x;
+    const gone = clamp01((t - leaves) / (lands - leaves));
+    const there = smooth(gone / 0.9) ** 1.35;
+    const wide = smooth((t - leaves) / (lerp(LAST_WIDENS_S, FIRST_LANDS_S, v) - leaves));
+    out.set(
+      lerp(ex + seat.x, x * W, wide),
+      lerp(ey + seat.y, (v - 0.5) * H, there),
+      lerp(ez + seat.z, 0, there) + bow * swell(gone, 0, 1),
+    );
+  };
 }
