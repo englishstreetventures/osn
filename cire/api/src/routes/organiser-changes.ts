@@ -15,7 +15,6 @@ import { ApplyBody, ChangeScope, DesiredState, RevertBody } from "../schemas/imp
 import type { ImportPlan, ParsedFamily } from "../schemas/import";
 import {
   claimChanges,
-  clearedHalves,
   commitClaimStatement,
   committedRevision,
   createSourceFor,
@@ -23,11 +22,14 @@ import {
   decodeChangeBody,
   headRevision,
   refuseUnlessMoved,
+  RemovalsUnconfirmed,
+  removalsToConfirm,
   PREVIEW_EXPIRES_AFTER_MS,
   underClaim,
 } from "../services/changes";
 import type { ChangeConflict } from "../services/changes";
 import { captureBeforeImage, pruneBeforeImages } from "../services/checkpoint";
+import { eventFieldsRefusal } from "../services/guest-event-validation";
 import {
   applyImport,
   diffAgainstDb,
@@ -108,16 +110,28 @@ function catchParseErrors(set: { status?: number | string }) {
   };
 }
 
-function planWithoutEmails(
+function planToShow(
   plan: ImportPlan,
-): Omit<ImportPlan, "emailWrites" | "emailAttestationDigest"> {
-  const { emailWrites: _emailWrites, emailAttestationDigest: _digest, ...rest } = plan;
+): Omit<ImportPlan, "emailWrites" | "emailAttestationDigest" | "invitationRemoves"> {
+  const {
+    emailWrites: _emailWrites,
+    emailAttestationDigest: _digest,
+    invitationRemoves: _invitationRemoves,
+    ...rest
+  } = plan;
   return rest;
 }
 
 function emailModeFor(kind: "import" | "editor"): EmailMode {
   return kind === "editor" ? "editor" : "upload";
 }
+
+const UNCONFIRMED_REMOVALS = {
+  editor:
+    "This save deletes every event or household. Reload the page, then confirm it from the preview.",
+  import:
+    "This upload deletes events or households. Reload the page, then confirm it from the preview.",
+} as const;
 
 const manualParse = { parse: () => ({}) };
 
@@ -226,17 +240,20 @@ function desiredStateFromRow(
  *    plan. An editor draft whose `baseRevision` is no longer the head is refused
  *    (409 `stale_draft`) before anything is stored. Persists a `preview` change
  *    row (input in R2, `baseRevision` + `removeManual` + `scope` in the
- *    summary). Returns `{changeId, plan, warnings, baseRevision, scope, clears}`.
+ *    summary). Returns `{changeId, plan, warnings, baseRevision, scope, clears,
+ *    invitationRemoves}`, the last being the invitations that go with a deleted
+ *    event, household or guest, which the plan does not list.
  *  - `apply` — `{changeId, confirmClears?}`. Re-reads the head revision and 409s
  *    if it moved since preview (optimistic concurrency — a co-host applied in
  *    between), then 409s `preview_expired` for a preview at least
  *    `PREVIEW_EXPIRES_AFTER_MS` old. Re-diffs against live state (TOCTOU); an
- *    editor save that empties a half of the wedding needs `confirmClears` to
- *    match. Takes the wedding's change claim at the preview's head (409 when
- *    another change holds it or the head moved), checkpoints the before-image
- *    (E3; 409 `preview_expired` again if the preview reached that age
- *    meanwhile), applies, prunes. Returns `{summary, revision}`, `revision`
- *    being the head after this change.
+ *    editor save that empties a half of the wedding, or an upload that deletes
+ *    an event or a household, needs `confirmClears` to match the preview's `clears`. Takes
+ *    the wedding's change claim at the preview's head (409 when another change
+ *    holds it or the head moved), checkpoints the before-image (E3; 409
+ *    `preview_expired` again if the preview reached that age meanwhile),
+ *    applies, prunes. Returns `{summary, revision}`, `revision` being the head
+ *    after this change.
  *  - `revert` — `{changeId}`. Before-image restore (E3).
  *  - `list` — paginated change history (imports + editor saves).
  *
@@ -387,12 +404,10 @@ export const createOrganiserChangeRoutes = (
                 changeId,
                 baseRevision,
                 scope: decoded.scope,
-                clears:
-                  decoded.kind === "editor"
-                    ? clearedHalves(decoded.desiredState, plan, decoded.scope)
-                    : null,
+                clears: removalsToConfirm(decoded.kind, decoded.desiredState, plan, decoded.scope),
+                invitationRemoves: plan.invitationRemoves ?? 0,
                 plan: {
-                  ...planWithoutEmails(plan),
+                  ...planToShow(plan),
                   eventCreates: [...plan.eventCreates],
                   eventUpdates: [...plan.eventUpdates],
                   eventRemoves: [...plan.eventRemoves],
@@ -434,7 +449,7 @@ export const createOrganiserChangeRoutes = (
                     fields: e.fields.join(","),
                   });
                   set.status = 400;
-                  return { error: "Missing or invalid fields" };
+                  return { error: eventFieldsRefusal(e.fields) };
                 }),
               ),
               Effect.catchTag("StaleDesiredState", (e) =>
@@ -570,33 +585,25 @@ export const createOrganiserChangeRoutes = (
                 };
               }
 
-              if (row.kind === "editor") {
-                const clears = clearedHalves(desired, plan, scope);
-                if (clears !== null) {
-                  const attributes = {
-                    clearsEvents: clears.events > 0,
-                    clearsHouseholds: clears.households > 0,
-                  };
-                  if (confirmClears === undefined) {
-                    yield* Effect.logWarning("change refused: clear not confirmed", attributes);
-                    set.status = 400;
-                    return {
-                      error:
-                        "This save removes every event or household — confirm it from the preview",
-                      reason: "unconfirmed_clear",
-                    };
-                  }
-                  if (
-                    confirmClears.events !== clears.events ||
-                    confirmClears.households !== clears.households
-                  ) {
-                    yield* Effect.logWarning(
-                      "change refused: clear changed since preview",
-                      attributes,
-                    );
-                    set.status = 409;
-                    return { error: "State changed — re-preview" };
-                  }
+              const clears =
+                removalsToConfirm(row.kind, desired, plan, scope) ??
+                (row.kind === "import" && confirmClears !== undefined
+                  ? { events: 0, households: 0 }
+                  : null);
+              if (clears !== null) {
+                const reason =
+                  confirmClears === undefined
+                    ? "missing"
+                    : confirmClears.events !== clears.events ||
+                        confirmClears.households !== clears.households
+                      ? "changed"
+                      : null;
+                if (reason !== null) {
+                  yield* refuseUnlessMoved(
+                    weddingId,
+                    baseRevision,
+                    new RemovalsUnconfirmed({ reason, kind: row.kind, removals: clears }),
+                  );
                 }
               }
 
@@ -621,7 +628,7 @@ export const createOrganiserChangeRoutes = (
                     plan,
                     weddingId,
                     [
-                      commitClaimStatement(dbService, claim),
+                      commitClaimStatement(dbService, claim, { id: changeId, status: "preview" }),
                       dbService
                         .update(imports)
                         .set({
@@ -665,6 +672,26 @@ export const createOrganiserChangeRoutes = (
                 }),
               ),
               Effect.catchTags(catchParseErrors(set)),
+              Effect.catchTag("RemovalsUnconfirmed", (e) =>
+                Effect.gen(function* () {
+                  const attributes = {
+                    changeKind: e.kind,
+                    clearsEvents: e.removals.events > 0,
+                    clearsHouseholds: e.removals.households > 0,
+                  };
+                  if (e.reason === "missing") {
+                    yield* Effect.logWarning("change refused: clear not confirmed", attributes);
+                    set.status = 400;
+                    return { error: UNCONFIRMED_REMOVALS[e.kind], reason: "unconfirmed_clear" };
+                  }
+                  yield* Effect.logWarning(
+                    "change refused: the removals it confirms are not the ones it makes",
+                    attributes,
+                  );
+                  set.status = 409;
+                  return { error: "State changed — re-preview" };
+                }),
+              ),
               Effect.catchTag("MovedSinceRead", (e) =>
                 Effect.sync(() => {
                   set.status = 409;
@@ -683,7 +710,7 @@ export const createOrganiserChangeRoutes = (
                     fields: e.fields.join(","),
                   });
                   set.status = 400;
-                  return { error: "Missing or invalid fields" };
+                  return { error: eventFieldsRefusal(e.fields) };
                 }),
               ),
               Effect.catchTag("StaleDesiredState", (e) =>

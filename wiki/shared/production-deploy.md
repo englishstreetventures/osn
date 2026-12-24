@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -1332,7 +1332,7 @@ what holds it.
    and approving it ships the version that failed. Until then, approve only a release
    dispatched with `surfaces` that name no surface of that stack: naming one surface of
    a stack asks for all of them. **The D1 migrations stay
-   applied** whichever it was: a rollback restores code only (§4).
+   applied** whichever it was: a rollback restores the Worker version, not data (§4).
 
 A red **Deploy** run concerns dev only ([[dev-environment]] §2). Nothing alerts on a
 failed release. Every release retries every surface production is behind on, except one
@@ -2470,7 +2470,7 @@ which writes every API Worker's origin and every non-off site's
 |---|---|---|---|
 | osn-api | `https://id.musubi.social/health`, `/.well-known/jwks.json` and `/health/coordination` | the same paths | 200 `{"status":"ok"}`; 200 with an ES256 key on P-256; 200 `{"ok":true}`, a write, read and remove through the coordination store ([[coordination-store#The health probe]]). The last answers only the `INTERNAL_SERVICE_SECRET` bearer, which the check sends to no other osn-api path here, from the job's Environment |
 | cire-api | `https://api.cireweddings.com/api/auth/session` | the same path | 200 `{"signedIn":false}`. cire-api has no health route — its root and `/health` answer 404 |
-| cire-invites | `https://invite.cireweddings.com/` and `/smoke-check-no-such-wedding` | the same paths, the redirect judged against `SMOKE_MARKETING_ORIGIN` | a redirect to the marketing site; a rendered page, 404 or 200 — so a broken design import fails it, and cire-api being down does not. The guest site has no health route: a page named `health` would shadow a wedding of that slug |
+| cire-invites | `https://invite.cireweddings.com/`, `/smoke-check-no-such-wedding`, `/robots.txt` and `/favicon.ico` | the same paths, the redirect judged against `SMOKE_MARKETING_ORIGIN` | a redirect to the marketing site; a rendered page, 404 or 200 — so a broken design import fails it, and cire-api being down does not; 200 `text/plain` holding our file's opening line and a `User-agent: *` group whose rules have no `Disallow:` with a value; 200 with an `image/*` type. The guest site has no health route: a page named `health` would shadow a wedding of that slug |
 | cire billing | `POST https://billing.cireweddings.com/webhook` with the body `{}` and no signature | the same | 400 `{"outcome":"invalid_signature"}`: the Worker holds its secrets and database. It reads no D1 row and calls no Stripe API, so it passes on a test-mode key as on a live one; 503 means a secret, the database or the return origins are missing ([[billing-worker#The public route]]) |
 | zap-api | `https://zap.cireweddings.com/health` | the same path | 200 `{"status":"ok"}` |
 | cire host | `https://host.cireweddings.com/` and `/vendors/enquiries/smoke-check` | the same paths | 200 HTML for both: the second is the path cire-api's enquiry emails link, which the single-page fallback serves. |
@@ -2486,6 +2486,20 @@ The dev browser hosts sit behind Cloudflare Access ([[dev-environment]] §5). Th
 sends the service token (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`) to those
 hosts, on every probe but the last row's, when both are set, and probes without it
 otherwise. The last row's probe, asked once each round, proves Access guards the host.
+
+The guest site's `/robots.txt` and `/favicon.ico` are static files in
+`cire/invites/public/`. The asset layer serves them, and the Worker passes a request for a
+file of its build to that layer too, so these two probes fail when a deploy leaves a file
+out of the build or the upload, not when it only runs the Worker first. They are judged as
+every other probe is, rollback included: a version holds its static assets, so restoring
+the earlier one restores its files.
+
+The `/robots.txt` probe judges the status, the media type and the body. The body must hold
+the first line of our file (`GUEST_ROBOTS_LINE` in `scripts/smoke-check.ts`), so an edit
+to that line changes the constant with it. Of the rules, only those for `User-agent: *`
+count, in every group that names it. Cloudflare's managed `robots.txt`, a zone setting,
+puts `Disallow: /` rules for named AI crawlers ahead of our file, which passes; when the
+origin has no file it serves one of its own, which lacks our line and fails.
 
 How it decides:
 
@@ -2548,7 +2562,16 @@ How it decides:
   offers it again, the same content included, until the cause is fixed (§5.0 item 7);
   on dev the surface's record job does not run, so the dev gate holds the change back
   from production.
-- A rollback restores code only. The migrations the job applied stay (§4).
+- A rollback restores the Worker version (code and static assets), not data. The
+  migrations the job applied stay (§4).
+- A rollback leaves the cron triggers as the last deploy set them: they are a
+  setting of the Worker, not part of the version restored. Declare a new trigger
+  only once production already runs code that knows it or refuses it, or a
+  rollback leaves older code answering a trigger it was not written for.
+  `cire-api` refuses one and logs
+  `scheduled: a trigger this version does not know`; `osn-api` and the billing
+  Worker run their whole job on any expression. A rollback past the previous
+  release needs the triggers checked by hand against the version restored.
 - The rollback path has run on dev. The record, and what the stacks' dev tier
   has not yet proven, are in [[dev-environment]] §2, *Proving the rollback path*.
 

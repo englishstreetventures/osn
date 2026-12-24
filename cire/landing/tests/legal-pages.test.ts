@@ -280,6 +280,16 @@ describe("legal pages", () => {
     }
   });
 
+  it("the vendors' notice says when a claim link stops, and who sees the address before a claim", () => {
+    const text = flat(vendors);
+    expect(text).toContain(
+      "A claim link stops working seven days after it is made, or sooner if the couple changes the address your invite goes to. Its record is deleted within a day of that.",
+    );
+    expect(text).toContain(
+      "Until you claim a listing a couple created, that couple and the co-hosts who share their planning can see the email address your invite goes to.",
+    );
+  });
+
   it("the vendors' notice states the age to run a listing", () => {
     expect(flat(vendors)).toMatch(/18 or older/);
   });

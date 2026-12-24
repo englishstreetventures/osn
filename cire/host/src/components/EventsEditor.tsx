@@ -85,7 +85,7 @@ import ChangePreview, {
   type ApplyChangeBody,
   type ChangeChoice,
   type ChangePlan,
-  type ClearedHalves,
+  type RemovalCounts,
 } from "./ChangePreview";
 import ColorPicker from "./ColorPicker";
 import DatePicker from "./DatePicker";
@@ -98,7 +98,8 @@ interface PreviewResponse {
   plan: ChangePlan;
   warnings: string[];
   baseRevision: string;
-  clears: ClearedHalves | null;
+  clears: RemovalCounts | null;
+  invitationRemoves?: number;
 }
 
 const UNNAMED_EVENT = "Untitled event";
@@ -549,6 +550,7 @@ export default function EventsEditor(props: { weddingId: string }) {
               plan={p().plan}
               warnings={p().warnings}
               clears={p().clears}
+              invitationRemoves={p().invitationRemoves}
               busy={busy()}
               confirmLabel="Confirm & save"
               onConfirm={(choice) => void handleApply(choice)}

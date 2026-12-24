@@ -1,5 +1,52 @@
 # @cire/api
 
+## 0.92.2
+
+### Patch Changes
+
+- 3a936ac: An event's Pinterest and map links are checked when the events editor saves: each is blank or an http(s) link, trimmed, and a save with any other is refused and says which link to mend.
+- 3a936ac: Amounts, quantities and exchange rates in the CSV downloads print as numbers when they are below zero, so a spreadsheet can add them up.
+- 3a936ac: A spreadsheet upload with a header and no rows is refused, and an upload that deletes an event or a household applies only when the request sends back the counts its preview showed. The preview says how many invitations go with what a change deletes. An apply or a revert commits only while its own change is still there and in the state it was read in.
+- 3a936ac: A wedding's name is stored on one line, and every email's subject is one line: line breaks and control characters become a space, and the characters that reorder text or take up no room are removed. The joiners that emoji and some scripts need stay. A new name must show at least one character; a name already stored never stops another setting from saving.
+- Updated dependencies [3a936ac]
+  - @shared/email@0.28.3
+
+## 0.92.1
+
+### Patch Changes
+
+- eb8817e: An organiser can make 120 My vendors changes a minute, 10 of them listing a vendor or sending its invite again; past either, the answer is 429. A vendor is listed in the directory once: a second `list-in-directory` for it answers 409 `vendor_has_listing`, with nothing written or sent.
+
+  An organiser can send a vendor's invite again from My vendors, to the same address or another, for as long as nobody has claimed the listing. The new link lasts 7 days and carries the vendor's current name. A link sent to a different address stops working. While a listing holds 5 links made in the last 24 hours, `POST …/vendors/:vendorId/invite` answers 429 `invite_limit`, and My vendors says so; a link whose email did not send counts. A different address is saved all the same and stops the links sent to the old one: the answer adds `addressChanged: true`, and My vendors says the old link has stopped working. `GET …/vendors` names the address an invite can go to again as `inviteEmail`. A vendor that is already listed does not offer "List in directory", and the form asks for an address before it lists one. When an invite fails after its form has closed, a toast names the vendor and says why. When no answer comes within 30 seconds, My vendors says the invite may have gone and reads the list again.
+
+  The claim email links the vendors' privacy notice and gives the address for questions. The notice says that a claim link stops sooner when the couple changes the address the invite goes to, and that the couple see the address the invite goes to until the listing is claimed.
+
+  An organisation keeps one directory listing when two people save its first one at the same moment, or when a save and a claim for it land together: the later save updates the listing, or answers 409 while a claim waits, and a claim for an organisation that has just gained a listing answers 409 `org_has_listing`. A listing's details and its categories are saved together or not at all, and a category named twice in one save is stored once.
+
+- Updated dependencies [eb8817e]
+  - @shared/email@0.28.2
+
+## 0.92.0
+
+### Minor Changes
+
+- 9f482fa: What the invitation's gift band and the gift page read, and when.
+
+  - `GET /api/invite/:slug/registry/summary` gives a signed-in household the gift list's headline, message, intro and at most four picture names, with no item rows. The invitation's gift band reads it in place of the whole list.
+  - The gift page sends its list request, and the household's in a browser that has claimed, from the document head, beside the page's script download. The page takes each answer once; every later read goes to the network.
+  - The gift page paints the list together with the household's reservations, address and Reserve controls. When that second read fails, it says so in its own words.
+  - One live region tells a screen reader that the list is opening, locked, closed or out of reach.
+  - A read that is still out when a guest signs out is dropped, on the invitation and on the gift page.
+  - A gift picture that fails to load leaves no frame in the invitation's gift band, and a long headline wraps inside a phone screen.
+  - The household's own reservations are read through the index on the household.
+  - The gift section's intro text (`registry_body`) reaches only guests who have entered their code: it travels as `intro` in the two signed-in gift reads. The public invite payload carries the section's eyebrow and heading.
+
+## 0.91.2
+
+### Patch Changes
+
+- e5dd910: A cron trigger this version does not know now runs nothing and logs an error, instead of running the daily job. The retired-account hand-back also runs at 04:30 UTC on an hourly trigger, ready for a later release to declare one.
+
 ## 0.91.1
 
 ### Patch Changes

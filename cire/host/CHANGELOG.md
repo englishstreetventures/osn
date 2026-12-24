@@ -1,5 +1,35 @@
 # @cire/host
 
+## 0.90.4
+
+### Patch Changes
+
+- 3a936ac: The spreadsheet import names the number of events and households a sheet deletes, announces it, and waits for a tick before it applies; a line beside "Apply import" says which tick it waits for. On a narrow screen the preview's counts are lines rather than a table, so every one is in view, and the invitations row counts those that go with what is deleted. Preview and "Apply import" keep the keyboard's focus while they work. A file with a header and no rows gets its own message.
+
+## 0.90.3
+
+### Patch Changes
+
+- 15a6fb5: The type check reads jest-dom's matcher types before any test file, so a browser test may sort anywhere without a reference line of its own.
+
+## 0.90.2
+
+### Patch Changes
+
+- eb8817e: An organiser can make 120 My vendors changes a minute, 10 of them listing a vendor or sending its invite again; past either, the answer is 429. A vendor is listed in the directory once: a second `list-in-directory` for it answers 409 `vendor_has_listing`, with nothing written or sent.
+
+  An organiser can send a vendor's invite again from My vendors, to the same address or another, for as long as nobody has claimed the listing. The new link lasts 7 days and carries the vendor's current name. A link sent to a different address stops working. While a listing holds 5 links made in the last 24 hours, `POST …/vendors/:vendorId/invite` answers 429 `invite_limit`, and My vendors says so; a link whose email did not send counts. A different address is saved all the same and stops the links sent to the old one: the answer adds `addressChanged: true`, and My vendors says the old link has stopped working. `GET …/vendors` names the address an invite can go to again as `inviteEmail`. A vendor that is already listed does not offer "List in directory", and the form asks for an address before it lists one. When an invite fails after its form has closed, a toast names the vendor and says why. When no answer comes within 30 seconds, My vendors says the invite may have gone and reads the list again.
+
+  The claim email links the vendors' privacy notice and gives the address for questions. The notice says that a claim link stops sooner when the couple changes the address the invite goes to, and that the couple see the address the invite goes to until the listing is claimed.
+
+  An organisation keeps one directory listing when two people save its first one at the same moment, or when a save and a claim for it land together: the later save updates the listing, or answers 409 while a claim waits, and a claim for an organisation that has just gained a listing answers 409 `org_has_listing`. A listing's details and its categories are saved together or not at all, and a category named twice in one save is stored once.
+
+## 0.90.1
+
+### Patch Changes
+
+- 75c5a55: Tests: the checks that a skeleton stays unseen for its first 300ms run on a stopped clock, so a slow machine cannot use up part of the hold.
+
 ## 0.90.0
 
 ### Minor Changes

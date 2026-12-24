@@ -8,9 +8,10 @@ import {
   vendors,
 } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { eq } from "drizzle-orm";
+import { eq, isNotNull } from "drizzle-orm";
 import { Cause, Effect, Exit, Option } from "effect";
 
+import { rejectSql } from "../../../../scripts/cire-vendor-claim-review";
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import {
@@ -20,7 +21,7 @@ import {
   OrgAlreadyHasListing,
 } from "../../src/services/directory";
 import { VendorNotInWedding } from "../../src/services/vendors";
-import { refusal, recordStatements } from "../test-helpers";
+import { beforeStatement, refusal, recordStatements } from "../test-helpers";
 import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -164,39 +165,34 @@ describe("directoryService.upsertListingForOrg", () => {
     );
     if (!Exit.isSuccess(res)) throw new Error("failed");
 
-    expect(statements.filter(isSelect)).toHaveLength(1);
+    expect(statements.filter(isSelect)).toEqual([]);
     expect(
       statements.some((s) => s.sql.includes('"directory_vendor_categories"') && isSelect(s)),
     ).toBe(false);
     expect(res.value.categories).toEqual(["cake", "venue"]);
   });
 
-  it("writes nothing when the listing changes owner between the probe and the update", async () => {
+  it("leaves a listing alone once another organisation owns it, and gives the caller its own", async () => {
     const db = db0();
     const first = await run(
       db,
       directoryService.upsertListingForOrg("org_delta", deltaBody("Delta", ["venue"])),
     );
     if (!Exit.isSuccess(first)) throw new Error("first save failed");
-    const client = db.$client;
-    const prepare = client.prepare.bind(client);
-    Object.defineProperty(client, "query", {
-      configurable: true,
-      value: (sql: string) => {
-        if (/^update "directory_vendors"/i.test(sql)) {
-          prepare("UPDATE directory_vendors SET owner_org_id = 'org_other' WHERE id = ?1").run(
-            first.value.id,
-          );
-        }
-        return prepare(sql);
-      },
+    beforeStatement(db, /^insert into "directory_vendors"/, () => {
+      db.update(directoryVendors)
+        .set({ ownerOrgId: "org_other" })
+        .where(eq(directoryVendors.id, first.value.id))
+        .run();
     });
 
     const res = await run(
       db,
       directoryService.upsertListingForOrg("org_delta", deltaBody("Delta Renamed", ["cake"])),
     );
-    expect(Exit.isFailure(res)).toBe(true);
+    if (!Exit.isSuccess(res)) throw new Error("second save failed");
+    expect(res.value).toMatchObject({ ownerOrgId: "org_delta", name: "Delta Renamed" });
+    expect(res.value.id).not.toBe(first.value.id);
 
     const row = db
       .select()
@@ -214,24 +210,29 @@ describe("directoryService.upsertListingForOrg", () => {
     expect(cats).toEqual(["venue"]);
   });
 
-  it("fails a save that repeats a category, first save or update", async () => {
+  it("stores a category named twice once, first save or update", async () => {
     const db = db0();
-    const dup = await run(
-      db,
-      directoryService.upsertListingForOrg("org_dup", deltaBody("Dup", ["venue", "venue"])),
-    );
-    expect(Exit.isFailure(dup)).toBe(true);
+    const stored = () =>
+      db
+        .select({ category: directoryVendorCategories.category })
+        .from(directoryVendorCategories)
+        .all()
+        .map((r) => r.category)
+        .toSorted();
 
-    const saved = await run(
+    const first = await run(
       db,
-      directoryService.upsertListingForOrg("org_dup", deltaBody("Dup", ["cake"])),
+      directoryService.upsertListingForOrg("org_dup", deltaBody("Dup", ["venue", "cake", "venue"])),
     );
-    expect(Exit.isSuccess(saved)).toBe(true);
+    expect(Exit.isSuccess(first) && first.value.categories).toEqual(["cake", "venue"]);
+    expect(stored()).toEqual(["cake", "venue"]);
+
     const again = await run(
       db,
       directoryService.upsertListingForOrg("org_dup", deltaBody("Dup", ["florals", "florals"])),
     );
-    expect(Exit.isFailure(again)).toBe(true);
+    expect(Exit.isSuccess(again) && again.value.categories).toEqual(["florals"]);
+    expect(stored()).toEqual(["florals"]);
   });
 
   it("answers an update from the UPDATE itself, reading nothing back", async () => {
@@ -252,7 +253,7 @@ describe("directoryService.upsertListingForOrg", () => {
     );
     if (!Exit.isSuccess(res)) throw new Error("update failed");
 
-    expect(statements.filter(isSelect)).toHaveLength(1);
+    expect(statements.filter(isSelect)).toEqual([]);
     expect(
       statements.some((s) => s.sql.includes('"directory_vendor_categories"') && isSelect(s)),
     ).toBe(false);
@@ -1207,7 +1208,7 @@ describe("directoryService.consumeClaim", () => {
 });
 
 describe("a claim held for an operator", () => {
-  async function held(db: ReturnType<typeof createDb>) {
+  function addHeldVendor(db: ReturnType<typeof createDb>) {
     const vendorId = `ven_${crypto.randomUUID()}`;
     db.insert(vendors)
       .values({
@@ -1227,6 +1228,10 @@ describe("a claim held for an operator", () => {
         updatedAt: Temporal.Now.instant(),
       })
       .run();
+    return vendorId;
+  }
+
+  async function seedHeld(db: ReturnType<typeof createDb>, vendorId: string) {
     const seeded = await run(
       db,
       directoryService.seedFromCrm(BOOTSTRAP_WEDDING_ID, vendorId, {
@@ -1236,13 +1241,16 @@ describe("a claim held for an operator", () => {
       }),
     );
     if (!Exit.isSuccess(seeded)) throw new Error("seed failed");
-    const spare = await mintToken(db, seeded.value.directoryVendorId);
-    const ok = await run(
-      db,
-      directoryService.consumeClaim(seeded.value.claimToken, "org_held", "usr_held"),
-    );
+    return seeded.value;
+  }
+
+  async function held(db: ReturnType<typeof createDb>) {
+    const vendorId = addHeldVendor(db);
+    const { claimToken, directoryVendorId } = await seedHeld(db, vendorId);
+    const spare = await mintToken(db, directoryVendorId);
+    const ok = await run(db, directoryService.consumeClaim(claimToken, "org_held", "usr_held"));
     if (!Exit.isSuccess(ok)) throw new Error("consume failed");
-    return { dvId: seeded.value.directoryVendorId, spare };
+    return { dvId: directoryVendorId, spare, vendorId };
   }
 
   it("shows to the claiming org as awaiting confirmation", async () => {
@@ -1264,6 +1272,46 @@ describe("a claim held for an operator", () => {
     expect(db.select().from(directoryVendors).all()).toHaveLength(1);
   });
 
+  it("refuses the save of an org that also owns a listing, and changes neither listing", async () => {
+    const db = db0();
+    const { dvId } = await held(db);
+    const now = Temporal.Now.instant();
+    db.insert(directoryVendors)
+      .values({
+        id: "dv_owned",
+        ownerOrgId: "org_held",
+        name: "Owned Listing",
+        listed: "live",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    db.insert(directoryVendorCategories)
+      .values({ directoryVendorId: "dv_owned", category: "venue" })
+      .run();
+    const stored = () => ({
+      listings: db.select().from(directoryVendors).orderBy(directoryVendors.id).all(),
+      categories: db
+        .select()
+        .from(directoryVendorCategories)
+        .orderBy(directoryVendorCategories.directoryVendorId, directoryVendorCategories.category)
+        .all(),
+    });
+    const before = stored();
+
+    const res = await run(
+      db,
+      directoryService.upsertListingForOrg("org_held", {
+        ...LISTING_BODY,
+        categories: ["cake", "florals"],
+      }),
+    );
+
+    expect(failedWith(res, ListingAwaitingConfirmation)).toBe(true);
+    expect(before.listings.map((l) => l.id).toSorted()).toEqual([dvId, "dv_owned"].toSorted());
+    expect(stored()).toEqual(before);
+  });
+
   it("is not claimable: no preview, no new claim CTA", async () => {
     const db = db0();
     const { dvId } = await held(db);
@@ -1274,6 +1322,53 @@ describe("a claim held for an operator", () => {
     const dv = listingOf(db, dvId);
     const issued = await run(db, directoryService.issueClaimForListing(dv));
     expect(Exit.isSuccess(issued) && issued.value).toBeNull();
+  });
+
+  it("keeps the used link's record as it was when the invite goes to another address", async () => {
+    const db = db0();
+    const { dvId, vendorId } = await held(db);
+    const usedAt = Temporal.Now.instant().subtract({ seconds: 120 });
+    db.update(vendorClaims).set({ consumedAt: usedAt }).run();
+    db.$client.run(rejectSql(dvId, "org_held"));
+    const used = () =>
+      db.select().from(vendorClaims).where(isNotNull(vendorClaims.consumedAt)).all();
+    const before = used();
+    expect(before.length).toBeGreaterThan(0);
+
+    const res = await run(
+      db,
+      directoryService.inviteAgain(BOOTSTRAP_WEDDING_ID, vendorId, "other@held.example"),
+    );
+
+    expect(Exit.isSuccess(res)).toBe(true);
+    expect(used()).toEqual(before);
+  });
+
+  it("stops the old address's link for a claim that read the clock before the invite", async () => {
+    const start = new Date("2026-12-24T09:00:00.000Z");
+    setSystemTime(start);
+    try {
+      const db = db0();
+      const vendorId = addHeldVendor(db);
+      const seeded = await seedHeld(db, vendorId);
+      setSystemTime(new Date(start.getTime() + 60_000));
+      const sent = await run(
+        db,
+        directoryService.inviteAgain(BOOTSTRAP_WEDDING_ID, vendorId, "other@held.example"),
+      );
+      expect(Exit.isSuccess(sent)).toBe(true);
+
+      setSystemTime(new Date(start.getTime() + 30_000));
+      const late = await run(
+        db,
+        directoryService.consumeClaim(seeded.claimToken, "org_held", "usr_held"),
+      );
+
+      expect(failedWith(late, ClaimInvalid)).toBe(true);
+      expect(listingOf(db, seeded.directoryVendorId).reviewOrgId).toBeNull();
+    } finally {
+      setSystemTime();
+    }
   });
 
   it("stays out of browse and the live-listing read", async () => {

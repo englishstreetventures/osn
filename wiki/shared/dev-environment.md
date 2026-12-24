@@ -11,7 +11,7 @@ related:
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
   - "[[ai-worker]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Dev environment (cire + OSN identity)
@@ -1030,7 +1030,8 @@ production, and nothing here should ever grow one.
   landing and pulse landing serve no `index.html` for an unknown path, as the
   production cire landing Worker does too; musubi social and the cire organiser and vendor portals have a
   single-page fallback ([[infrastructure-as-code#Sites]]).
-- **A rollback restores code only.** No rollback undoes a D1 migration
+- **A rollback restores the Worker version (code and static assets), not data.** No
+  rollback undoes a D1 migration
   ([[production-deploy]] §4), and a half-applied migration has no scripted
   recovery yet (§2).
 - **Free-tier caps are per account.** Dev draws on its own account's 100K Workers

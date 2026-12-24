@@ -180,6 +180,8 @@ const defaultVendorBillingLimiter = createRateLimiter({ maxRequests: 10, windowM
 const defaultCspReportLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultRealtimeFallbackLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultDirectoryLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
+const defaultVendorWriteLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
+const defaultVendorListingLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultEnquiryLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultEnquiryReachLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultRegistryPreviewLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
@@ -310,6 +312,10 @@ export interface AppOptions {
   vendorPortalLimiter?: RateLimiterBackend;
   /** Override the vendor directory browse per-user rate limiter (useful for testing). */
   directoryLimiter?: RateLimiterBackend;
+  /** Override the My vendors write rate limiter (useful for testing). */
+  vendorWriteLimiter?: RateLimiterBackend;
+  /** Override the rate limiter on listing a vendor and sending its invite again (useful for testing). */
+  vendorListingLimiter?: RateLimiterBackend;
   /** R2 bucket binding for the organiser import flow. */
   r2?: R2Bucket;
   /**
@@ -738,6 +744,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     cspReportLimiter = defaultCspReportLimiter,
     vendorPortalLimiter = defaultVendorPortalLimiter,
     directoryLimiter = defaultDirectoryLimiter,
+    vendorWriteLimiter = defaultVendorWriteLimiter,
+    vendorListingLimiter = defaultVendorListingLimiter,
     billingBinding,
     vendorBillingCheckoutEnabled = false,
     vendorBillingEnforced = false,
@@ -1198,6 +1206,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       createVendorWriteRoutes(db, osnAuthOptions, {
         directoryService: vendorDirectoryService,
         emailLayer: vendorEmailLayer,
+        limiter: vendorWriteLimiter,
+        inviteLimiter: vendorListingLimiter,
       }),
     )
     .use(createVendorDirectoryReadRoutes(db, osnAuthOptions, directoryLimiter))

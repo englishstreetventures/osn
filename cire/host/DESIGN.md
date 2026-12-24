@@ -605,9 +605,10 @@ heights, chosen by what the field does (the owner's choice):
   drawer, the run-time popover and the colour picker's hex value. The compact box
   is the guest editor's household name and cells, the
   registry's inline editor, a vendor's and a task's edit form, the
-  budget's price per head, the vendor's budget line and its name, the colour's hex value, a
-  co-host's role and run-sheet scope selects, a vendor's status select and the
-  registry picture's shop link. `@shared/ui`'s `ProfileHandleInput` hands its
+  budget's price per head, the vendor's budget line and its name, the colour's hex
+  value, a co-host's role and run-sheet scope selects, a vendor's status select, a
+  vendor's listing email and the registry picture's shop link. `@shared/ui`'s
+  `ProfileHandleInput` hands its
   `size` to its box, which holds the "@" and the input, so a co-host's handle
   field takes a form field's height, corner, edge and focus ring. The "@" sits
   inside the box, right against the handle, in the placeholder's ink while the
@@ -629,7 +630,7 @@ heights, chosen by what the field does (the owner's choice):
   payment, Add to budget, the budget total's Save and Cancel and those of a
   budget item's vendor, Add task, Add table and a
   table's Save and Cancel, a seating plan's rename Save and Cancel, Add
-  vendor, List + invite and its Cancel, Add host, Find pictures, and on a
+  vendor, List + invite, Send invite and their Cancel, Add host, Find pictures, and on a
   household card Delete household (beside the name,
   or under it on a narrow panel) and Add guest at the card's foot. A
   borderless button (`link`, `subtle`, `bare`) draws no box and keeps its
@@ -1327,9 +1328,9 @@ time on a phone (§7, `MessageThread`), the name offered for a gift from its lin
 (§7), the form that edits a vendor or a task (§7, Changing a row in place), a
 vendor's budget panel, the question an enquiry asks about an older budget line
 and the tasks a booking may finish (§7, A vendor's budget), and the form that
-lists a vendor in the directory. A closed `Reveal` still takes the `gap` of the
-flex column it is in, so space above a panel goes inside it as padding, never as
-a gap beside it.
+lists a vendor in the directory or sends its invite again (§7, A vendor's
+invite). A closed `Reveal` still takes the `gap` of the flex column it is in, so
+space above a panel goes inside it as padding, never as a gap beside it.
 The owner chose `--dur-base` for the budget panels on 2026-11-11: one rung
 above `--dur-fast` (200ms on touch, 150ms at a desk), a little slower than the
 comparison page's fast defaults. `Reveal` opens on `--dur-base` unless its
@@ -2921,6 +2922,48 @@ what is due next, and where it goes
 
 `BudgetView.bench.browser.test.tsx` holds the widths, the move and the bar.
 
+### A vendor's invite
+
+A vendor's row has one `link` button for the directory, in one place between
+Budget and Enquire, and what it says follows the listing:
+
+- **No listing:** "List in directory", with the vendor's name after it for a
+  screen reader ("List in directory: Bower & Bloom").
+- **Listed, and nobody has claimed it:** "Send invite again".
+- **Any other listing:** no button. The row does not say why.
+
+Both open the same panel through `Reveal`, set in by the row form's hairline: the
+address, which is required, then the gold button and Cancel beside it, 34px. To
+list, the address starts from the vendor's own and the button says "List +
+invite". To send again, it starts from the address last used, the button says
+"Send invite", and a line of `text-ui-sm` in `--text-muted` under them says "If
+you change the address, the link sent to the old one stops working."
+
+- **One place for what went wrong.** An `sm` `Notice` above the address says
+  whatever stopped it, in words, with the form still open and filled. It is
+  `danger`, but for a listing that was made and whose email did not send, which
+  is `warn`. When the day's invites are used up and the address was changed, the
+  notice adds "The link sent to the old address has stopped working.", and the
+  panel opens on the new address from then on. When no answer came, it says the
+  invite may have gone. The button follows the row: once the vendor is listed,
+  by this send, a co-host or another view, it turns to "Send invite", so one
+  press sends the invite alone.
+- **What went right** takes the form's place: one line that names the address,
+  and "Done", which takes the focus the form's button held. Focus the organiser
+  has moved elsewhere stays there. A long address breaks anywhere, here and in
+  the notice.
+- **An answer after the panel has closed**, or the view has gone, says what went
+  wrong in a toast that starts with the vendor's name, as the budget panel does.
+  One that went right says nothing.
+- **While a send is out** the button says "Sending…" (or "Listing…") and a second
+  press does nothing, in a panel closed and opened again too, or after leaving My
+  vendors and coming back.
+- **Closing hands the focus back** to the button that opened it, or to the row's
+  Edit when that button has gone.
+
+`vendor-invite.browser.test.tsx` holds every state inside its row at 320, 390 and
+1280px in both ramps; its pictures go to `e2e-artifacts/cire-host/vendor-invite/`.
+
 ### A vendor's budget
 
 A budget line and a vendor can be linked from either side
@@ -4342,6 +4385,15 @@ keyboard reaches (at once). A word longer than the panel breaks inside it. It
 stays open while the pointer moves onto the panel and rests there. A touch, a press, Escape, activating the control or
 its leaving the page closes it. A list of 300 households, four icons each,
 mounts no tooltip machinery until someone hovers.
+
+### A table of counts
+
+The diff counts in a change's preview (`PlanCounts`) are four short columns, and
+Delete, the last, is the one the preview is for. The table never scrolls
+sideways to show it: in a box under 26rem each record type is a line of its own
+instead ("guests: 1 added, 0 changed, 5 deleted"), its name in `--text` and the
+counts in `--text-muted`. The box is measured, not the panel, since the editors
+draw the preview in a dialog, and one variant is drawn at a time.
 
 ### A table that scrolls with the page
 

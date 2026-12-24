@@ -1,5 +1,5 @@
-import { events, weddings } from "@cire/db";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { events, imports, weddings } from "@cire/db";
+import { and, asc, eq, exists, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Cause, Data, Effect, Option, Schema } from "effect";
 
@@ -309,6 +309,17 @@ export function refuseUnlessMoved<E>(
   }).pipe(Effect.withSpan("cire.changes.refuseUnlessMoved"));
 }
 
+/**
+ * An apply does not carry the removals its change needs confirmed. `missing`:
+ * the request confirmed none. `changed`: the change now removes `removals`,
+ * and the request confirmed other counts.
+ */
+export class RemovalsUnconfirmed extends Data.TaggedError("RemovalsUnconfirmed")<{
+  readonly reason: "missing" | "changed";
+  readonly kind: "import" | "editor";
+  readonly removals: RemovalCounts;
+}> {}
+
 function counterOf(revision: string): number | null {
   return /^(0|[1-9]\d*)$/.test(revision) ? Number(revision) : null;
 }
@@ -423,16 +434,28 @@ export function claimChanges(
 
 /**
  * The statement that ends a claim with its change committed: it moves the
- * head one on and frees the wedding. It rides in the change's FINAL batch. If
- * the claim is no longer this token's, it writes NULL into the NOT NULL
- * `change_rev`, which fails the statement and so, on D1, rolls back the whole
- * batch it rides in, status flip included.
+ * head one on and frees the wedding. It rides in the change's FINAL batch, and
+ * `change` is the change's own row and the status it must still have there:
+ * `preview` for an apply, `applied` for a revert. If the claim is no longer
+ * this token's, or that row is gone or has another status, it writes NULL into
+ * the NOT NULL `change_rev`, which fails the statement and so, on D1, rolls
+ * back the whole batch it rides in, status flip included.
  */
-export function commitClaimStatement(db: Db, claim: ChangeClaim): BatchItem<"sqlite"> {
+export function commitClaimStatement(
+  db: Db,
+  claim: ChangeClaim,
+  change: { readonly id: string; readonly status: "preview" | "applied" },
+): BatchItem<"sqlite"> {
+  const rowIsThere = exists(
+    db
+      .select({ one: sql`1` })
+      .from(imports)
+      .where(and(eq(imports.id, change.id), eq(imports.status, change.status))),
+  );
   return db
     .update(weddings)
     .set({
-      changeRev: sql`CASE WHEN ${weddings.changeClaim} = ${claim.token} THEN ${weddings.changeRev} + 1 ELSE NULL END`,
+      changeRev: sql`CASE WHEN ${weddings.changeClaim} = ${claim.token} AND ${rowIsThere} THEN ${weddings.changeRev} + 1 ELSE NULL END`,
       changeClaim: null,
       changeClaimedAt: null,
     })
@@ -496,11 +519,12 @@ export function underClaim<A, E, R>(
 }
 
 /**
- * How many rows an editor save removes from each half of the wedding it leaves
- * EMPTY. Both counts are 0 for a half the save still populates, does not
- * manage, or that was already empty.
+ * The removals an apply must confirm, by half. For an editor save, how many
+ * rows it removes from each half of the wedding it leaves EMPTY: 0 for a half
+ * the save still populates, does not manage, or that was already empty. For an
+ * upload, how many events and households it removes.
  */
-export interface ClearedHalves {
+export interface RemovalCounts {
   readonly events: number;
   readonly households: number;
 }
@@ -518,11 +542,31 @@ export function clearedHalves(
   desired: DesiredState,
   plan: Pick<ImportPlan, "eventRemoves" | "familyRemoves">,
   scope: ChangeScope,
-): ClearedHalves | null {
+): RemovalCounts | null {
   const eventsRemoved =
     scope !== "guests" && desired.events.length === 0 ? plan.eventRemoves.length : 0;
   const householdsRemoved =
     scope !== "events" && desired.families.length === 0 ? plan.familyRemoves.length : 0;
+  return eventsRemoved > 0 || householdsRemoved > 0
+    ? { events: eventsRemoved, households: householdsRemoved }
+    : null;
+}
+
+/**
+ * What the preview returns as `clears` and apply holds `confirmClears` to:
+ * an editor save's {@link clearedHalves}, or the events and households an
+ * upload deletes, whether or not any are left. `null` when there is nothing to
+ * confirm.
+ */
+export function removalsToConfirm(
+  kind: "import" | "editor",
+  desired: DesiredState,
+  plan: Pick<ImportPlan, "eventRemoves" | "familyRemoves">,
+  scope: ChangeScope,
+): RemovalCounts | null {
+  if (kind === "editor") return clearedHalves(desired, plan, scope);
+  const eventsRemoved = plan.eventRemoves.length;
+  const householdsRemoved = plan.familyRemoves.length;
   return eventsRemoved > 0 || householdsRemoved > 0
     ? { events: eventsRemoved, households: householdsRemoved }
     : null;

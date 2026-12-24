@@ -1,5 +1,19 @@
 # @osn/osn
 
+## 3.68.6
+
+### Patch Changes
+
+- Updated dependencies [3a936ac]
+  - @shared/email@0.28.3
+
+## 3.68.5
+
+### Patch Changes
+
+- Updated dependencies [eb8817e]
+  - @shared/email@0.28.2
+
 ## 3.68.4
 
 ### Patch Changes

@@ -61,7 +61,9 @@ const REPORTING_ENDPOINT_NAME = "csp-endpoint" as const;
  *    definition + the per-directive `client:load` / `client:visible` bootstrap),
  *    and an invite's head carries up to three of its own, all constants:
  *    `EDGE_BOOT_SCRIPT`, `HERO_PHOTO_BOOT_SCRIPT` with a hero photo, and
- *    `ENVELOPE_BOOT_SCRIPT` with an envelope.
+ *    `ENVELOPE_BOOT_SCRIPT` with an envelope. The gift page's head carries
+ *    `giftListHeadScript`, whose one variable part is the list's address, with
+ *    the slug percent-encoded.
  *    These cannot be covered by a hash or nonce from a single response header
  *    (Astro's own CSP hashing only works via a `<meta>` tag that cannot express
  *    `frame-ancestors` and would conflict with this header). `'unsafe-inline'`

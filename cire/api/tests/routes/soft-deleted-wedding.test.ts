@@ -70,6 +70,8 @@ const LIMITER_OPTIONS = [
   "cspReportLimiter",
   "vendorPortalLimiter",
   "directoryLimiter",
+  "vendorWriteLimiter",
+  "vendorListingLimiter",
   "oidcStartLimiter",
   "oidcSessionLimiter",
   "internalRevokeLimiter",
@@ -330,6 +332,11 @@ const REQUESTS: Record<string, Row> = {
   },
   "GET /api/invite/:slug/registry": {
     request: (f) => send(f, "GET", `/api/invite/${SLUG}/registry`, { cookie: true }),
+    live: status(200),
+    deleted: UNAUTHORIZED,
+  },
+  "GET /api/invite/:slug/registry/summary": {
+    request: (f) => send(f, "GET", `/api/invite/${SLUG}/registry/summary`, { cookie: true }),
     live: status(200),
     deleted: UNAUTHORIZED,
   },

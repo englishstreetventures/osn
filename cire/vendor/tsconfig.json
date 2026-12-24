@@ -5,6 +5,7 @@
     "jsx": "preserve",
     "jsxImportSource": "@solidjs/web"
   },
+  "files": ["tests/test-support/jest-dom.d.ts"],
   "include": ["src/**/*", "tests/**/*", "env.d.ts"],
   "contentMappers": [{ "package": "@astrojs/ts-content-mapper", "extensions": [".astro"] }]
 }

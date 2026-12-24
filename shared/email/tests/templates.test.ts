@@ -284,6 +284,8 @@ describe("renderTemplate", () => {
     "vendor-claim-invite": {
       claimUrl: "https://example.test/claim/abc",
       vendorName: "Bloom & Co",
+      noticeUrl: "https://example.test/privacy/vendors/",
+      contactEmail: "privacy@example.test",
     },
     "vendor-claim-review-pending": { pending: 2, oldestWaitingDays: 3, env: "production" },
     "r2-reconcile-alert": {

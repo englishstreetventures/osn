@@ -17,7 +17,7 @@ related:
   - "[[database-environments]]"
   - "[[osn-and-musubi]]"
   - "[[ai-worker]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-25
 ---
 
 # Infrastructure as code (Alchemy)
@@ -358,7 +358,7 @@ It refuses the run, exit 1, when:
 - Cloudflare answers for the Worker on the dev host (Access, a challenge, a 429);
 - the seeded wedding does not render on either side: a title holding its hero title, `Ada & Kit`, on all four seeded probes; on the Wrangler side the refusal names what cire-api answered the relay;
 - the seeded probes ran and no call reached the relay;
-- a relayed call, on the try the comparison keeps, did not get the answer cire-api gives its probe: 200 for the four seeded probes, 404 for the five that reach the slug route with a slug no wedding has (`/route-parity-no-such-wedding`, and the files the upload leaves out: `/_headers`, which the asset layer reads and never serves, `/wrangler.json`, `/.dev.vars`, `/.assetsignore`). A test derives that list from the pages that ask cire-api, so a new probe that reaches one cannot go unchecked.
+- a relayed call, on the try the comparison keeps, did not get the answer cire-api gives its probe: 200 for the four seeded probes, 404 for the two that ask cire-api about a slug no wedding has (`/route-parity-no-such-wedding`, and `/_headers`, which the asset layer reads and never serves). The other files the upload leaves out (`/wrangler.json`, `/.dev.vars`, `/.assetsignore`) reach the slug route too, which answers a name holding a `.` without asking cire-api ([[cire-invite-builder]]). A test derives that list from the pages that ask cire-api, so a new probe that reaches one cannot go unchecked.
 
 A probe that differs is asked again once, and only the second answers count: neither a difference nor a relayed call's miss that does not hold on the second try is reported, so one slow or busy answer from cire-api does not fail the run. Access's session cookie and assertion header never reach the report, which keeps only the compared headers; the relay token reaches neither the report nor the log. The step holds the two origins and the Access token alone (W5 and `mayRead` in the workflow tests).
 

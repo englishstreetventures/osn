@@ -65,6 +65,8 @@ type InviteFetch =
   | { kind: "not-found" }
   | { kind: "error" };
 
+const namesNoWedding = (slug: string): boolean => slug.includes(".");
+
 /**
  * Fetch a wedding's invite customisation server-side (per request) from the
  * public invite endpoint. The `[slug]` route uses the result to render the hero
@@ -73,12 +75,15 @@ type InviteFetch =
  *
  *  - 200            → `{ kind: "ok", invite }`
  *  - 404            → `{ kind: "not-found" }` (unknown slug → the route 404s)
+ *  - a `.` in slug  → `{ kind: "not-found" }`, with no request: no wedding slug
+ *    holds one, and the file paths that browsers and bots probe for do
  *  - non-OK / throw → `{ kind: "error" }` (API unreachable → render with defaults)
  *
  * `cache: "no-store"` so an organiser edit surfaces on the next load (matches
  * the islands' browser-side retry + the endpoint's own `cache-control: no-store`).
  */
 export async function fetchInvite(slug: string): Promise<InviteFetch> {
+  if (namesNoWedding(slug)) return { kind: "not-found" };
   try {
     const res = await fetch(`${API_URL}/api/invite/${encodeURIComponent(slug)}`, {
       cache: "no-store",
@@ -91,8 +96,12 @@ export async function fetchInvite(slug: string): Promise<InviteFetch> {
   }
 }
 
-/** Resolve a query-routed page through a fixed API path. */
+/**
+ * Resolve a query-routed page through a fixed API path. A slug holding a `.` is
+ * `not-found` with no request.
+ */
 export async function fetchInviteForQueryRoute(slug: string): Promise<InviteFetch> {
+  if (namesNoWedding(slug)) return { kind: "not-found" };
   try {
     const res = await fetch(`${API_URL}/api/invite/resolve`, {
       method: "POST",
