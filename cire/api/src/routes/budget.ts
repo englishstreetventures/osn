@@ -336,6 +336,7 @@ export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) 
               Effect.catchTag("WeddingNotFound", () => weddingNotFound(set)),
               Effect.catchTag("SettingsWriteError", () => internal(set)),
               Effect.catchTag("RsvpDeadlineInPast", () => internal(set)),
+              Effect.catchTag("UnknownCountry", () => internal(set)),
               Effect.catchTag("UnknownCurrency", () => internal(set)),
               Effect.catchTag("WeddingMonthInPast", () => internal(set)),
               Effect.catchTag("CurrencyLockedByCashGifts", () => internal(set)),

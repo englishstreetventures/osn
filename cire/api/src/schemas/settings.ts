@@ -17,6 +17,8 @@ const CalendarMonth = Schema.String.check(Schema.isPattern(/^\d{4}-(0[1-9]|1[0-2
 /** An ISO 4217 code, as `weddings.currency` holds it. */
 export const Currency = Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/));
 
+const StartingCurrency = Schema.Struct({ from: Currency, to: Currency });
+
 const Country = Schema.String.check(
   Schema.makeFilter((s) => (isCountryCode(s) ? undefined : "not a country on the list")),
 );
@@ -65,6 +67,11 @@ const BudgetTotalMinor = Schema.Number.check(
  * has passed get past this schema: `weddingSettingsService.save` refuses either
  * only where it differs from the saved one.
  *
+ * `startingCurrency` is the currency setup gives a wedding for its country. It
+ * replaces `from` with `to` only while the wedding still holds `from` and has no
+ * budget saved; otherwise the currency stays and the rest is saved. A body that
+ * also carries `currency`, which somebody chose, has that saved instead.
+ *
  * `rsvpDeadline` is the one field here that guests feel: past it the invite
  * stops accepting RSVPs. `rsvpDeadlineTimezone` names the zone that day is
  * measured in (the portal sends the organiser's own). The service pairs them —
@@ -78,6 +85,7 @@ export const UpdateSettingsBody = Schema.Struct({
   weddingDate: Schema.optional(Schema.NullOr(CalendarDate)),
   guestCountEstimate: Schema.optional(Schema.NullOr(GuestCountEstimate)),
   currency: Schema.optional(Currency),
+  startingCurrency: Schema.optional(StartingCurrency),
   budgetTotalMinor: Schema.optional(Schema.NullOr(BudgetTotalMinor)),
   rsvpDeadline: Schema.optional(Schema.NullOr(CalendarDate)),
   rsvpDeadlineTimezone: Schema.optional(Schema.NullOr(TimeZone)),
