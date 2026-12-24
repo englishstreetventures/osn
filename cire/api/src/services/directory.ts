@@ -2,13 +2,27 @@ import { directoryVendorCategories, directoryVendors, vendorClaims, vendors } fr
 import { epochSecondsToInstant } from "@cire/db/instant";
 import { likeContains } from "@shared/db-utils/search";
 import { Temporal } from "@shared/temporal";
-import { and, asc, count, eq, exists, gte, inArray, isNull, notExists, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  exists,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
 import { bound, commitBatchResults, DbService, dbQuery } from "../db";
 import { metricVendorClaimReview } from "../metrics";
 import { eventAvailability, type EventAvailabilityDto } from "./couple-availability";
+import { invitable, linkedListing } from "./vendor-invitable";
 import { VendorNotInWedding } from "./vendors";
 
 /** No directory listing for this org / id. 404-class. */
@@ -30,13 +44,29 @@ export class OrgAlreadyHasListing extends Data.TaggedError("OrgAlreadyHasListing
  */
 export class VendorAlreadyHasListing extends Data.TaggedError("VendorAlreadyHasListing") {}
 
+/** The vendor has no directory listing, so there is no invite to send again. 409-class. */
+export class VendorNotListed extends Data.TaggedError("VendorNotListed") {}
+
+/**
+ * The vendor's listing takes no invite from this wedding: it is claimed, being
+ * claimed, live, gone, or was in the directory before the wedding added it.
+ * 409-class.
+ */
+export class VendorNotInvitable extends Data.TaggedError("VendorNotInvitable") {}
+
+/** The listing has had `MAX_INVITES_A_DAY` claim links in the last 24 hours. 429-class. */
+export class VendorInviteLimitReached extends Data.TaggedError("VendorInviteLimitReached") {}
+
 /**
  * The org's listing is a redeemed claim still waiting for an operator; the
  * vendor cannot edit or publish it until then. 409-class.
  */
 export class ListingAwaitingConfirmation extends Data.TaggedError("ListingAwaitingConfirmation") {}
 
-const CLAIM_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const CLAIM_TTL_MS = 7 * DAY_MS;
+const CLAIM_BINDING_MS = 60 * 1000;
+const MAX_INVITES_A_DAY = 5;
 
 /**
  * Union projection of the `directory_vendors` columns needed across the
@@ -453,6 +483,109 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           directoryVendorId: dvId,
         };
       }).pipe(Effect.withSpan("cire.directory.seedFromCrm"));
+    },
+
+    inviteAgain(
+      weddingId: string,
+      vendorId: string,
+      email: string,
+    ): Effect.Effect<
+      { claimUrl: string; vendorName: string },
+      VendorNotInWedding | VendorNotListed | VendorNotInvitable | VendorInviteLimitReached,
+      DbService
+    > {
+      return Effect.gen(function* () {
+        const db = yield* DbService;
+
+        const token = generateToken();
+        const tokenHash = yield* hashToken(token);
+        const now = Temporal.Now.instant();
+        const ago = (ms: number) => now.subtract({ milliseconds: ms });
+        const lapsed = ago(1000);
+
+        const inWedding = and(eq(vendors.id, vendorId), eq(vendors.weddingId, weddingId));
+        const ofListing = eq(vendorClaims.directoryVendorId, directoryVendors.id);
+        const open = and(
+          invitable,
+          notExists(
+            db
+              .select({ one: sql`1` })
+              .from(vendorClaims)
+              .where(and(ofListing, gt(vendorClaims.consumedAt, ago(CLAIM_BINDING_MS)))),
+          ),
+        );
+        const invitesToday = db
+          .select({ n: count() })
+          .from(vendorClaims)
+          .where(and(ofListing, gt(vendorClaims.createdAt, ago(DAY_MS))));
+        const sendable = and(inWedding, open, sql`${invitesToday} < ${MAX_INVITES_A_DAY}`);
+        const listing = db
+          .select({ id: directoryVendors.id })
+          .from(vendors)
+          .innerJoin(directoryVendors, linkedListing)
+          .where(sendable);
+
+        const [[sent], , , [vendor]] = (yield* dbQuery(() =>
+          commitBatchResults(db, [
+            db
+              .update(directoryVendors)
+              .set({
+                name: sql`${db.select({ name: vendors.name }).from(vendors).where(inWedding)}`,
+                email,
+                updatedAt: now,
+              })
+              .where(inArray(directoryVendors.id, listing))
+              .returning({ name: directoryVendors.name }),
+            db
+              .update(vendorClaims)
+              .set({ expiresAt: lapsed })
+              .where(
+                and(
+                  inArray(vendorClaims.directoryVendorId, listing),
+                  isNull(vendorClaims.consumedAt),
+                  gt(vendorClaims.expiresAt, lapsed),
+                  sql`lower(${vendorClaims.email}) <> lower(${email})`,
+                ),
+              ),
+            db.insert(vendorClaims).select(
+              db
+                .select({
+                  id: bound(`clm_${crypto.randomUUID()}`, vendorClaims.id),
+                  directoryVendorId: directoryVendors.id,
+                  tokenHash: bound(tokenHash, vendorClaims.tokenHash),
+                  email: bound(email, vendorClaims.email),
+                  createdAt: bound(now, vendorClaims.createdAt),
+                  expiresAt: bound(now.add({ milliseconds: CLAIM_TTL_MS }), vendorClaims.expiresAt),
+                })
+                .from(vendors)
+                .innerJoin(directoryVendors, linkedListing)
+                .where(sendable),
+            ),
+            db
+              .select({
+                directoryVendorId: vendors.directoryVendorId,
+                open: sql<number | null>`${open}`,
+              })
+              .from(vendors)
+              .leftJoin(directoryVendors, linkedListing)
+              .where(inWedding),
+          ]),
+        )) as [
+          { name: string }[],
+          unknown,
+          unknown,
+          { directoryVendorId: string | null; open: number | null }[],
+        ];
+        if (!sent) {
+          if (!vendor) return yield* Effect.fail(new VendorNotInWedding());
+          if (vendor.directoryVendorId === null) return yield* Effect.fail(new VendorNotListed());
+          return yield* Effect.fail(
+            vendor.open ? new VendorInviteLimitReached() : new VendorNotInvitable(),
+          );
+        }
+
+        return { claimUrl: claimUrl(token), vendorName: sent.name };
+      }).pipe(Effect.withSpan("cire.directory.inviteAgain"));
     },
 
     issueClaimForListing(

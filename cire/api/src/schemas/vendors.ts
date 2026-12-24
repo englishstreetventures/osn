@@ -63,6 +63,9 @@ export const SeedListingBody = Schema.Struct({
   locationText: OptText,
 });
 
+/** Organiser sends a listed vendor's claim invite again. */
+export const InviteAgainBody = Schema.Struct({ email: Email });
+
 /** Vendor create/update of their own listing (one per org). */
 export const UpsertListingBody = Schema.Struct({
   name: NonEmpty,

@@ -190,7 +190,7 @@ import { unlockCodeService } from "../../src/services/unlock-codes";
 import { createPurchaseSettler } from "../../src/services/upgrade-settle";
 import { createUpgradeShop } from "../../src/services/upgrade-shop";
 import { saveVendorCalendar } from "../../src/services/vendor-availability";
-import { vendorsService } from "../../src/services/vendors";
+import { VendorNotInWedding, vendorsService } from "../../src/services/vendors";
 import { weddingLifecycleService } from "../../src/services/wedding-lifecycle";
 import {
   CurrencyLockedByCashGifts,
