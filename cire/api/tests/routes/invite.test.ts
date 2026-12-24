@@ -2685,6 +2685,33 @@ describe("image crop", () => {
       const rows = (await eventsRes.json()) as { id: string; imageCrop: unknown }[];
       expect(rows.find((e) => e.id === EVENT_ID)?.imageCrop).toBeNull();
     });
+
+    it("clears the stored crop when the picture is removed", async () => {
+      const { app, db } = buildApp();
+      await uploadEvent(app);
+      const headers = await authHeaders(BOOTSTRAP_OWNER);
+      const put = await appRequest(app, `${orgEventImagePath(EVENT_ID)}/crop`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({ crop: VALID_CROP }),
+      });
+      expect(put.status).toBe(200);
+      const stored = () =>
+        db
+          .select({ key: events.eventImageKey, crop: events.eventImageCrop })
+          .from(events)
+          .where(eq(events.id, EVENT_ID))
+          .get();
+      expect(stored()?.crop).toBe(JSON.stringify(VALID_CROP));
+
+      const removed = await appRequest(app, orgEventImagePath(EVENT_ID), {
+        method: "DELETE",
+        headers,
+      });
+
+      expect(removed.status).toBe(200);
+      expect(stored()).toEqual({ key: null, crop: null });
+    });
   });
 });
 

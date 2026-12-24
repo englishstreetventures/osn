@@ -146,7 +146,7 @@ export const eventImageService = {
       const [written] = yield* dbQuery(() =>
         db
           .update(events)
-          .set({ eventImageKey: null, updatedAt: Temporal.Now.instant() })
+          .set({ eventImageKey: null, eventImageCrop: null, updatedAt: Temporal.Now.instant() })
           .where(and(eq(events.id, eventId), eq(events.weddingId, weddingId)))
           .returning({ id: events.id })
           .all(),
