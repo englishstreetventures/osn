@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "bun:test";
+import { describe, it, expect, afterEach, setSystemTime } from "bun:test";
 
 import { generateArcKeyPair, exportKeyToJwk, importKeyFromJwk } from "@shared/crypto/jwk";
 
@@ -30,6 +30,7 @@ import { mockFetch } from "../test-helpers";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
+  setSystemTime();
   globalThis.fetch = realFetch;
 });
 
@@ -135,14 +136,14 @@ describe("cacheAccountResolver", () => {
   }
 
   it("answers a repeat lookup from the cache until it expires", async () => {
-    let clock = 0;
+    setSystemTime(1_000_000);
     const inner = counting(async (id) => ({ ok: true, accountId: `acc_${id}` }));
-    const resolve = cacheAccountResolver(inner.resolve, { ttlMs: 1000, now: () => clock });
+    const resolve = cacheAccountResolver(inner.resolve, { ttlMs: 1000 });
     expect(await resolve("usr_a")).toEqual({ ok: true, accountId: "acc_usr_a" });
-    clock = 999;
+    setSystemTime(1_000_999);
     expect(await resolve("usr_a")).toEqual({ ok: true, accountId: "acc_usr_a" });
     expect(inner.calls).toEqual(["usr_a"]);
-    clock = 1000;
+    setSystemTime(1_001_000);
     await resolve("usr_a");
     expect(inner.calls).toEqual(["usr_a", "usr_a"]);
   });
@@ -206,14 +207,14 @@ describe("cacheProfileDisplayResolver", () => {
   }
 
   it("answers a repeat lookup from the cache until it expires", async () => {
-    let clock = 0;
+    setSystemTime(1_000_000);
     const inner = counting();
-    const resolve = cacheProfileDisplayResolver(inner.resolve, { ttlMs: 1000, now: () => clock });
+    const resolve = cacheProfileDisplayResolver(inner.resolve, { ttlMs: 1000 });
     expect(await resolve(["usr_a"])).toEqual(new Map([["usr_a", face("usr_a")]]));
-    clock = 999;
+    setSystemTime(1_000_999);
     expect(await resolve(["usr_a"])).toEqual(new Map([["usr_a", face("usr_a")]]));
     expect(inner.calls).toEqual([["usr_a"]]);
-    clock = 1000;
+    setSystemTime(1_001_000);
     await resolve(["usr_a"]);
     expect(inner.calls).toEqual([["usr_a"], ["usr_a"]]);
   });

@@ -46,7 +46,7 @@ export function insertGuestAccountLink(
         link.emailNoticeVersion === undefined
           ? ACCOUNT_EMAIL_NOTICE.version
           : link.emailNoticeVersion,
-      mailStoppedAt: link.mailStoppedAt ? link.mailStoppedAt : null,
+      mailStoppedAt: link.mailStoppedAt ?? null,
       linkedAt: link.linkedAt ?? now,
       updatedAt: now,
     })

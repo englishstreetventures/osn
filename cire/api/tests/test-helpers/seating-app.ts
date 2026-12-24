@@ -12,7 +12,6 @@ import {
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
-import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -20,6 +19,7 @@ import { effectDbFor } from "../../src/db/effect-handle";
 import { localD1Binding } from "../../src/db/local-d1";
 import { createDb, seedBootstrapWedding } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
+import { utcDay } from "../../src/lib/calendar-day";
 import { appRequest, setTier } from "../test-helpers";
 import type { OsnTestAuth } from "./osn-token";
 
@@ -173,10 +173,7 @@ export function seatingApp(auth: OsnTestAuth) {
       .from(seatingLayoutBudget)
       .where(
         and(
-          eq(
-            seatingLayoutBudget.day,
-            epochMillisecondsToIso(Temporal.Now.instant().epochMilliseconds).slice(0, 10),
-          ),
+          eq(seatingLayoutBudget.day, utcDay(Temporal.Now.instant())),
           eq(seatingLayoutBudget.weddingId, W),
         ),
       )

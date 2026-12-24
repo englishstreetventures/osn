@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 
 import type { Temporal } from "@shared/temporal";
 
-/** When an object was put in R2, as a bucket answers it: a `Date`, read only for its time. */
+/** When an object was put in R2, as a bucket answers it: the one method of its `Date` the code calls. */
 export const r2Uploaded = (at: Temporal.Instant): Pick<Date, "getTime"> => ({
   getTime: () => at.epochMilliseconds,
 });

@@ -4,7 +4,7 @@ import { weddingHosts } from "@cire/db";
 import { generateArcKeyPair } from "@shared/crypto/jwk";
 import { Temporal } from "@shared/temporal";
 import { epochMillisecondsToIso } from "@shared/temporal/iso";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
 import { RESTORE_WINDOW_S } from "../../src/db/live-wedding";
@@ -328,6 +328,19 @@ describe("what the export answers about the person's seats", () => {
     });
   });
 
+  it("a deletion time that names no moment reads as 1970, and the export is whole", async () => {
+    const { db, app } = setup();
+    insertWedding(db, { id: "w_bad", slug: "bad", displayName: "Bad", owners: [P] });
+    db.run(sql`UPDATE weddings SET deleted_at = 'not a time' WHERE id = 'w_bad'`);
+    const res = await post(app, await arc.token("account:export"), exportBody());
+    expect(res.status).toBe(200);
+    expect(records(await lines(res))[0]).toMatchObject({
+      weddingId: "w_bad",
+      deletedAt: "1970-01-01T00:00:00.000Z",
+      restoreUntil: "1970-01-08T00:00:00.000Z",
+    });
+  });
+
   it("two of the account's own profiles on one wedding are not each other's other owner", async () => {
     const { db, app } = setup();
     insertWedding(db, { id: "w_both", slug: "both", displayName: "Both", owners: [P, P2] });
@@ -395,7 +408,7 @@ describe("what the export answers about the person's seats", () => {
     const { db, app } = setup();
     insertWedding(db, { id: "w1", slug: "w1", displayName: "One", owners: [P] });
     const before = await counterValue(CIRE_METRICS.accountExportRequests, { result: "error" });
-    const reads = failStatements(db, (sql) => sql.includes('"wedding_hosts"'));
+    const reads = failStatements(db, (text) => text.includes('"wedding_hosts"'));
     const token = await arc.token("account:export");
     let status = 0;
     let body: unknown;

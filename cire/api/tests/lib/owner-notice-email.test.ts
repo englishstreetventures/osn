@@ -98,6 +98,29 @@ describe("createOwnerNotices", () => {
     ).toEqual(["subject", "actor", "owner"]);
   });
 
+  it.each([
+    ["a second short of a day old", "2026-10-07T12:00:01Z", 0],
+    ["exactly a day old", "2026-10-07T12:00:00Z", 1],
+    ["whose stored time reads as 1970", "1970-01-01T00:00:00Z", 1],
+  ])(
+    "mails a removed owner about a seat the actor gave them %s: %s",
+    async (_age, made, batches) => {
+      const { notices, run, transport } = setup({}, ["usr_a", "usr_b"]);
+      await run(
+        notices.ownerChanged({
+          weddingId: "wed_one",
+          actorOsnProfileId: "usr_a",
+          subjectOsnProfileId: "usr_b",
+          change: "removed",
+          subjectSeat: { addedByOsnProfileId: "usr_a", createdAt: Temporal.Instant.from(made) },
+          now: Temporal.Instant.from("2026-10-08T12:00:00Z"),
+        }),
+      );
+      const told = transport.batches.flat().filter(({ to }) => to === "b@example.test");
+      expect(told).toHaveLength(batches);
+    },
+  );
+
   it("counts by the acting owner too, so a new wedding does not reset the budget", async () => {
     const { notices, run, transport } = setup({
       emailsPerDay: 3,

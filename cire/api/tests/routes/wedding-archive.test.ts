@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 
 import { events, weddingHosts, weddings } from "@cire/db";
 import { GUEST_RSVP_CONSENT } from "@cire/dietary";
@@ -326,6 +326,23 @@ describe("who may download a wedding (refusals)", () => {
     );
     expect(readZip(new Uint8Array(await res.arrayBuffer())).every((e) => e.crcMatches)).toBe(true);
     expect(await counterValue(CIRE_METRICS.weddingArchiveDownloads, { result: "ok" })).toBe(ok + 1);
+  });
+
+  it("every file carries the time the archive was asked for", async () => {
+    const at = Temporal.Instant.from("2027-03-04T10:20:30Z");
+    const { app } = buildApp();
+    setSystemTime(at.epochMilliseconds);
+    try {
+      const res = await post(app, OWNER);
+      const entries = readZip(new Uint8Array(await res.arrayBuffer()));
+      const local = at.toZonedDateTimeISO(Temporal.Now.timeZoneId());
+      const date = ((local.year - 1980) << 9) | (local.month << 5) | local.day;
+      const time = (local.hour << 11) | (local.minute << 5) | (local.second / 2);
+      expect(entries.length).toBeGreaterThan(1);
+      expect(new Set(entries.map(({ stamp }) => stamp))).toEqual(new Set([date * 65_536 + time]));
+    } finally {
+      setSystemTime();
+    }
   });
 
   it("the sheets for setting the wedding up again carry no ids and no live household code", async () => {

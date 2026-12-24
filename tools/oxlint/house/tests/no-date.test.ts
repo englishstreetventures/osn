@@ -1,5 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -183,9 +191,8 @@ describe("house/no-date", () => {
 });
 
 describe("house/no-date, as the repository configures it", () => {
-  const rootConfig = join(repoRoot, "oxlintrc.json");
   const refusedPaths = [
-    "tools/oxlint/house/__house-no-date-probe.ts",
+    "tools/stryker/__house-no-date-probe.ts",
     "cire/api/src/__house-no-date-probe.ts",
     "cire/api/scripts/__house-no-date-probe.ts",
     "cire/api/tests/__house-no-date-probe.ts",
@@ -193,20 +200,30 @@ describe("house/no-date, as the repository configures it", () => {
   ];
   const listedPath = "pulse/api/src/__house-no-date-probe.ts";
   const probe = "export const ms = Date.now();\n";
+  let tree = "";
   let hits: Diagnostic[] = [];
 
   beforeAll(() => {
-    for (const path of [...refusedPaths, listedPath]) writeFileSync(join(repoRoot, path), probe);
-    hits = lint(rootConfig, repoRoot, [...refusedPaths, listedPath]).filter(
+    tree = realpathSync(mkdtempSync(join(tmpdir(), "house-no-date-configured-")));
+    cpSync(join(repoRoot, "oxlintrc.json"), join(tree, "oxlintrc.json"));
+    mkdirSync(join(tree, "tools"));
+    for (const shared of ["node_modules", "tools/oxlint"]) {
+      symlinkSync(join(repoRoot, shared), join(tree, shared));
+    }
+    for (const path of [...refusedPaths, listedPath]) {
+      mkdirSync(dirname(join(tree, path)), { recursive: true });
+      writeFileSync(join(tree, path), probe);
+    }
+    hits = lint(join(tree, "oxlintrc.json"), tree, [...refusedPaths, listedPath]).filter(
       (d) => d.code === "house(no-date)",
     );
   }, 60_000);
 
   afterAll(() => {
-    for (const path of [...refusedPaths, listedPath]) rmSync(join(repoRoot, path), { force: true });
+    rmSync(tree, { recursive: true, force: true });
   });
 
-  it.each(refusedPaths)("refuses a Date call in %s, a path that has none today", (path) => {
+  it.each(refusedPaths)("refuses a Date call in %s, a path off the off-list", (path) => {
     expect(hits.filter((d) => d.filename.endsWith(path))).toHaveLength(1);
   });
 

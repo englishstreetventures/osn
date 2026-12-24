@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { weddingHosts, weddingReplayHolds, weddings } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -260,6 +260,12 @@ describe("readWeddingHolds", () => {
       },
     ]);
     expect(HELD_WEDDING_KIND).toBe("held_wedding");
+    db.run(sql`UPDATE weddings SET deleted_at = 'not a time' WHERE id = 'wed_open'`);
+    db.run(
+      sql`UPDATE wedding_replay_holds SET deleted_at = 'not a time' WHERE wedding_id = 'wed_open'`,
+    );
+    const unreadable = await run(db, readWeddingHolds(NOW_MS));
+    expect(unreadable.find(({ subject }) => subject === "wed_open")?.reason).toBe("window_passed");
     expect([...CIRE_HOLD_REASONS].toSorted()).toEqual(["window_open", "window_passed"]);
   });
 

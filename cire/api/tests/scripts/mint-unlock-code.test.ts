@@ -63,6 +63,15 @@ describe("parseMintArgs", () => {
   ])("refuses %s", (_label, line, message) => {
     expect(() => parseMintArgs(args(line), NOW)).toThrow(message);
   });
+
+  it("refuses a code whose last day ends at this very moment", () => {
+    const line = "--tier gold --expires 2026-10-07 --by ops";
+    const midnight = Temporal.Instant.from("2026-10-08T00:00:00Z");
+    expect(() => parseMintArgs(args(line), midnight)).toThrow("--expires is already past");
+    expect(parseMintArgs(args(line), midnight.subtract({ seconds: 1 })).expiresAt).toEqual(
+      midnight,
+    );
+  });
 });
 
 describe("mintUnlockCode", () => {
