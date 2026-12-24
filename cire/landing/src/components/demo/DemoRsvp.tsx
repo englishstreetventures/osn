@@ -64,7 +64,7 @@ export function DemoRsvp() {
 
   return (
     <div class="border-border bg-surface-raised rounded-ui-lg mx-auto max-w-160 overflow-hidden border shadow-2xl">
-      <div class="border-border flex items-center justify-center border-b px-4 py-3">
+      <div class="border-border flex items-center justify-center border-b px-4 py-3 text-center">
         <Eyebrow as="span" tone="muted">
           A live Cire invitation
         </Eyebrow>
@@ -91,7 +91,7 @@ export function DemoRsvp() {
                 </p>
                 <Button
                   variant="cta"
-                  class="min-h-11 self-start"
+                  class="min-h-11 self-start max-[15rem]:self-stretch"
                   onClick={() => setRsvpEvent(event)}
                 >
                   Respond
@@ -275,13 +275,13 @@ function DemoRsvpModal(props: DemoRsvpModalProps) {
             }}
           </For>
 
-          <div class="border-border bg-surface sticky -bottom-[max(2.5rem,env(safe-area-inset-bottom))] -mx-6 -mb-[max(2.5rem,env(safe-area-inset-bottom))] flex flex-col gap-3 border-t px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:-bottom-10 md:-mb-10 md:pb-4">
+          <div class="border-border bg-surface sticky -bottom-[max(2.5rem,env(safe-area-inset-bottom))] -mx-6 -mb-[max(2.5rem,env(safe-area-inset-bottom))] flex flex-col gap-3 border-t px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] max-[20rem]:static md:-bottom-10 md:-mb-10 md:pb-4">
             <Show when={error()}>
               <Notice size="inline" tone="danger" alert>
                 {error()}
               </Notice>
             </Show>
-            <div class="flex gap-3">
+            <div class="flex flex-wrap gap-3">
               <Button variant="quiet" class="flex-1" onClick={() => props.onClose()}>
                 Cancel
               </Button>

@@ -366,6 +366,14 @@ const STEPS: readonly Step[] = [
     pointer-events: none;
   }
 
+  /* On a narrow screen the tabs take several rows under the radios, so focus
+     brings all five rows a small screen can need into the window. */
+  @media (width < 24rem) {
+    .steps__radio {
+      scroll-margin-bottom: 14rem;
+    }
+  }
+
   .tabs {
     display: flex;
     flex-wrap: wrap;
@@ -396,6 +404,12 @@ const STEPS: readonly Step[] = [
 
   .tab:hover {
     color: var(--color-text);
+  }
+
+  @media (width < 24rem) {
+    .tabs {
+      gap: 0 0.5rem;
+    }
   }
 
   @media (min-width: 40rem) {
@@ -709,13 +723,14 @@ const STEPS: readonly Step[] = [
   }
 
   .tally {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(4.25rem, 100%), 1fr));
+    display: flex;
+    flex-wrap: wrap;
     gap: 0.75rem;
   }
 
   .tally span {
     display: flex;
+    flex: 1 1 4.25rem;
     flex-direction: column;
     gap: 0.15rem;
     padding: 0.7rem 0.75rem;

@@ -144,7 +144,7 @@ const STATES = [
   .hero__title {
     margin: 0;
     color: var(--color-text);
-    font-size: min(clamp(2.6rem, 6.4vw, 4.4rem), 16vw);
+    font-size: min(clamp(2.6rem, 6.4vw, 4.4rem), 15vw);
     line-height: 1.05;
     text-wrap: balance;
   }
@@ -239,7 +239,7 @@ const STATES = [
     z-index: 3;
   }
 
-  /* Under 640px the neighbours lean in, so their tops stay on the screen,
+  /* Under 40rem the neighbours lean in, so their tops stay on the screen,
      and the outer pair is not drawn at all. */
   .fan__slot[data-fan='left'] {
     --x: -62%;
