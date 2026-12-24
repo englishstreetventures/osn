@@ -12,7 +12,7 @@ related:
   - "[[d1-limits]]"
   - "[[toast]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 # Checklist / Tasks
 
@@ -458,7 +458,8 @@ the organiser to sign in, and nothing more is sent.
 
 The first opening of a popover on a visit to the checklist reads the seats from
 the server unless the visit has read them already; later openings use that read.
-While they load the popover says it is finding the people; a read that fails
+While they load the popover draws two people hollow, unseen for the first
+300ms, and a hidden status says it is finding them; a read that fails
 says so inside it, until seats arrive or the next read starts.
 The co-host panel hands the checklist the seats it reads on opening, photos
 included, and marks them stale after each add, role change and removal. A
