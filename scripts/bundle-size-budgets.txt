@@ -106,7 +106,10 @@
 # check that skips a palette already painted and the bare domain's cached redirect. Shared: the branch
 # measured 238613 B with main at 8843977da, less 300 B a frame, plus 500 B. Main at 058f8b223 measured 238077 B in
 # this worktree. Each frame is 90 to 93 B smaller than its reading on 2026-12-23, above.
-cire/invites   worker  238213 15900   # measured shared 238613, atelier 14375, gala 13895, classic 13700
+# cire/invites is then raised for the page's own spoken line for a saved RSVP (2026-12-25): the live region at the
+# root of the invite page and the timer that fills it join the shared code. Shared: the branch measured 239258 B, less
+# 300 B a frame, plus 500 B. Main at 94036f48a measured 239109 B in this worktree.
+cire/invites   worker  238858 15900   # measured shared 239258, atelier 14432, gala 13952, classic 13767
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
