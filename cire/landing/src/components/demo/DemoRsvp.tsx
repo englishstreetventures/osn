@@ -275,7 +275,7 @@ function DemoRsvpModal(props: DemoRsvpModalProps) {
             }}
           </For>
 
-          <div class="border-border bg-surface sticky bottom-0 -mx-6 -mb-[max(2.5rem,env(safe-area-inset-bottom))] flex flex-col gap-3 border-t px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:-mb-10 md:pb-4">
+          <div class="border-border bg-surface sticky -bottom-[max(2.5rem,env(safe-area-inset-bottom))] -mx-6 -mb-[max(2.5rem,env(safe-area-inset-bottom))] flex flex-col gap-3 border-t px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:-bottom-10 md:-mb-10 md:pb-4">
             <Show when={error()}>
               <Notice size="inline" tone="danger" alert>
                 {error()}
