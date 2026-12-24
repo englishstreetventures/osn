@@ -26,6 +26,8 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
     "read only through src/local.ts, the Bun dev server, to seed the E2E suite's gift-list wedding",
   CIRE_E2E_RSVP_DEADLINE:
     "read only through src/local.ts, the Bun dev server, to give the E2E suite's sample wedding its RSVP deadline",
+  CIRE_OTHER_EMAIL_ENABLED:
+    "unset on both tiers, cire-api's Resend key sends guest email alone (lib/resend-email.ts)",
   CIRE_LOCAL_DB_PATH: "read only by src/local.ts, the Bun dev server",
   CIRE_LOCAL_HOSTNAME:
     "read only by src/local.ts, the Bun dev server, which listens on the address it names; the E2E suite sets it to loopback",

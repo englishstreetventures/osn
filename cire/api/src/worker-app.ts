@@ -20,7 +20,7 @@ import { type OpsAlertChannel, opsAlertChannel } from "./lib/guest-mail-alert";
 import { oidcConfigFromEnv } from "./lib/oidc";
 import { ownerNoticeMarkersFor } from "./lib/owner-notice-markers";
 import { registryOutboundLimiters } from "./lib/registry-limiters";
-import { resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
+import { otherEmailConfig, resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
 import { runSecretOf } from "./lib/run-secret";
 import { siteOriginOptions } from "./lib/web-origin";
 import { runCire } from "./observability";
@@ -86,6 +86,8 @@ export interface Env {
   STRIPE_ACCOUNT_COUNTRY?: string;
   RESEND_API_KEY?: string;
   RESEND_API_URL?: string;
+  /** `true` lets a deployed tier send more than guest email through Resend. */
+  CIRE_OTHER_EMAIL_ENABLED?: string;
   CIRE_OPS_EMAIL?: string;
   /** The sender of the operator's alerts through `OPS_EMAIL`. */
   CIRE_OPS_EMAIL_FROM?: string;
@@ -193,7 +195,8 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
       Effect.logError("email disabled: Resend misconfigured", { detail: resend.problem }),
     );
   }
-  const emailLayer = workerEmailLayer(resend.config, isDeployedTier(env));
+  const otherEmail = otherEmailConfig(env, resend.config, isDeployedTier(env));
+  const emailLayer = workerEmailLayer(otherEmail, isDeployedTier(env));
   const enquiryZapClient = await createZapChatClientFromEnv({
     zapApiUrl: env.ZAP_API_URL,
     arcPrivateKeyJwk: env.CIRE_API_ARC_PRIVATE_KEY,
@@ -282,7 +285,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     resolveOsnProfileByHandle,
     osnBlockCheck,
     resolveOsnProfileDisplays,
-    organiserEmailLookup: resend.config
+    organiserEmailLookup: otherEmail
       ? ((await createOrganiserEmailLookupFromEnv({
           osnApiUrl: env.OSN_API_URL,
           arcPrivateKeyJwk: env.CIRE_API_ARC_PRIVATE_KEY,
@@ -308,6 +311,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     orgMembership,
     profileOrgs,
     emailLayer,
+    guestEmailLayer: workerEmailLayer(resend.config, isDeployedTier(env)),
     enquiryZapClient,
     enquiryEmailLayer: emailLayer,
     billingBinding: env.BILLING,

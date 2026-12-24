@@ -3,7 +3,12 @@ import { describe, expect, it, spyOn } from "bun:test";
 import { Effect } from "effect";
 
 import { sendClaimReviewAlert } from "../../src/lib/claim-review-email";
-import { localResendConfig, resendEmailConfig, workerEmailLayer } from "../../src/lib/resend-email";
+import {
+  localResendConfig,
+  otherEmailConfig,
+  resendEmailConfig,
+  workerEmailLayer,
+} from "../../src/lib/resend-email";
 import { runCire } from "../../src/observability";
 import { captureLogs } from "../test-helpers/capture-logs";
 
@@ -73,6 +78,22 @@ describe("resendEmailConfig", () => {
     const result = resendEmailConfig({ RESEND_API_URL: "https://mail.example.com" }, false);
     expect(result.config).toBeNull();
     expect(result.problem).toContain("RESEND_API_URL");
+  });
+});
+
+describe("otherEmailConfig", () => {
+  const config = { apiKey: "re_x", fromAddress: "hello@cireweddings.com" };
+
+  it("keeps a deployed tier's Resend transport for guest email, unless the tier turns the rest on", () => {
+    const given = (CIRE_OTHER_EMAIL_ENABLED?: string) =>
+      otherEmailConfig({ CIRE_OTHER_EMAIL_ENABLED }, config, true);
+    expect([given(), given(""), given("1"), given("false")]).toEqual([null, null, null, null]);
+    expect(given("true")).toEqual(config);
+    expect(otherEmailConfig({ CIRE_OTHER_EMAIL_ENABLED: "true" }, null, true)).toBeNull();
+  });
+
+  it("gives every email the one transport off a deployed tier", () => {
+    expect(otherEmailConfig({}, config, false)).toEqual(config);
   });
 });
 

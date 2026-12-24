@@ -526,12 +526,13 @@ export interface AppOptions {
    */
   directoryService?: ReturnType<typeof createDirectoryService>;
   /**
-   * Email transport layer for vendor claim-invite emails. Defaults to
-   * `LogEmailLive` (no network). Tests inject their own `LogEmailLive`
-   * instance; production index.ts injects `ResendEmailLive` when
-   * `RESEND_API_KEY` is set.
+   * Email transport layer for every email but a guest's: vendor claim invites
+   * and owner notices. Defaults to `LogEmailLive` (no network). Tests inject their
+   * own `LogEmailLive` instance; the Worker injects what `otherEmailConfig` allows.
    */
   emailLayer?: Layer.Layer<EmailService>;
+  /** Email transport layer for the email that follows a guest's save. Defaults to `emailLayer`. */
+  guestEmailLayer?: Layer.Layer<EmailService>;
   /**
    * Resolves whether an OSN profile is a member of an org (server-to-server,
    * ARC) for the vendor portal org-gate. When omitted, the vendor portal
@@ -557,9 +558,8 @@ export interface AppOptions {
   /**
    * Email transport layer for enquiry notifications (enquiry-new / -reply /
    * -quote). Defaults to the vendor email layer (`emailLayer` ?? LogEmailLive),
-   * so a deployment with `RESEND_API_KEY` dispatches for real and tests capture
-   * in-memory. The enquiry service wraps `EmailService.send` with error channel
-   * `never` (a broken transport logs a warning, never fails the enquiry).
+   * so tests capture in-memory. The enquiry service wraps `EmailService.send` with
+   * error channel `never` (a broken transport logs a warning, never fails the enquiry).
    */
   enquiryEmailLayer?: Layer.Layer<EmailService>;
   /** Override the couple-side enquiry write rate limiter (useful for testing). */
@@ -786,6 +786,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     turnstileVerifier = null,
     directoryService: directoryServiceOption,
     emailLayer: emailLayerOption,
+    guestEmailLayer,
     orgMembership,
     profileOrgs,
     enquiryZapClient = null,
@@ -900,7 +901,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     guestLinkSecret,
     apiOrigin,
     webOrigin,
-    emailLayer: vendorEmailLayer,
+    emailLayer: guestEmailLayer ?? vendorEmailLayer,
     restoreStop: { bucket: deletionRecordBucket ?? undefined, deployed },
     alert: opsAlert,
   });

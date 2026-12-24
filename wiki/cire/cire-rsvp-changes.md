@@ -13,7 +13,7 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
   - "[[backup-dr]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 # RSVP changes
 
@@ -110,7 +110,7 @@ The table shows one event at a time ([[cire-rsvp-table]]), but the `seen` post c
 
 ## The daily digest
 
-Runs in the 04:00 UTC cron (`scheduled` in `cire/api/src/index.ts`), only when osn-api can be asked for addresses (the ARC key) and Resend is configured — the same rule as the gift summary, because a log stand-in would move markers past changes nobody was told about. From `hello@cireweddings.com`, template `rsvp-change-digest` ([[email]]).
+Runs in the 04:00 UTC cron (`scheduled` in `cire/api/src/index.ts`), only when osn-api can be asked for addresses (the ARC key) and Resend is configured for more than guest email ([[email#Configuration]]; no deployed tier is) — the same rule as the gift summary, because a log stand-in would move markers past changes nobody was told about. From `hello@cireweddings.com`, template `rsvp-change-digest` ([[email]]).
 
 The run reads the restore's stop first, `sweep/stop` in `cire-deletion-records` ([[backup-dr#cire-api, after a restore of cire-db]]). While it stands or cannot be read the run mails no one, moves no marker and logs `rsvp digest paused by the restore stop`. The next run covers the days between, back to the 7-day look-back below; older changes leave the email and still show in the portal.
 

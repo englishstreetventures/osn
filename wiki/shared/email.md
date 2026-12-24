@@ -25,7 +25,7 @@ packages:
   - "@shared/email"
   - "@osn/api"
   - "@cire/api"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Email Transport
@@ -388,6 +388,12 @@ deploy refuses to run while `RESEND_API_URL` exists as a secret. It sends from
 (`resendEmailConfig`, by `OSN_ENV`). Dev's cire-api requires the key, the same one
 as dev's osn-api; production's takes it as optional
 ([[infrastructure-as-code#Secrets]]).
+
+On a deployed tier that key sends guest email ([[cire-guest-comms]]) and nothing
+else. Every other cire-api email, to a vendor, an owner or the operator, in the app and
+in the scheduled runs, goes only where the variable `CIRE_OTHER_EMAIL_ENABLED` is
+`true` as well (`otherEmailConfig`), which no tier sets. Off a deployed tier the
+variable does nothing.
 
 ### The operator's alert through Cloudflare
 

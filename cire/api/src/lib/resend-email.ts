@@ -18,6 +18,17 @@ interface ResendEmailSetup {
   readonly problem: string | null;
 }
 
+/**
+ * The transport for every email that does not go to a guest: `config` itself, or
+ * null on a deployed tier whose `CIRE_OTHER_EMAIL_ENABLED` is not `true`.
+ */
+export const otherEmailConfig = (
+  env: { readonly CIRE_OTHER_EMAIL_ENABLED?: string },
+  config: ResendEmailConfig | null,
+  deployed: boolean,
+): ResendEmailConfig | null =>
+  deployed && env.CIRE_OTHER_EMAIL_ENABLED !== "true" ? null : config;
+
 /** Cire's Resend transport for `env`, whose sender is dev's own on the dev tier. */
 export function resendEmailConfig(
   env: {

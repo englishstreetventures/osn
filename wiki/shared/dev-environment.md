@@ -11,7 +11,7 @@ related:
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
   - "[[ai-worker]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Dev environment (cire + OSN identity)
@@ -116,12 +116,10 @@ enrol once on the dev musubi social host and that key does nothing on
 ### What dev does *not* do
 
 - **No vendor chat.** `ZAP_API_URL` is unset on `cire-api-dev`, so the enquiry
-  chat bridge is off. An enquiry that goes as email is sent.
-- **No guest email for the sample wedding.** Dev does send mail, from
-  `dev@cireweddings.com` ([[email#Configuration]]), to whatever address someone gives it.
-  A guest who saves an address on the sample wedding gets none
-  ([[cire-guest-comms#When a guest saves their own address]]); create a wedding to test
-  guest email. The seed holds no email address.
+  chat bridge is off and vendor-enquiry delivery fails closed.
+- **No cire email but guest email.** cire-api sends guest email alone
+  ([[email#Configuration]]): no vendor, owner or operator email, but the operator's
+  alert through Cloudflare. Dev sends real mail; the sample wedding sends no guest email.
 - **No live feature flags.** `GROWTHBOOK_CLIENT_KEY` unset ⇒ every flag serves
   its coded default with zero network.
 - **No Turnstile verification.** `TURNSTILE_SECRET_KEY` is unset on

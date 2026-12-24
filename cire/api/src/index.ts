@@ -16,7 +16,7 @@ import { sendGiftSummaryEmails } from "./lib/gift-summary-email";
 import { organiserOriginFrom } from "./lib/organiser-origin";
 import { createOwnerNotices } from "./lib/owner-notice-email";
 import { sendReconcileAlert, type OperatorReconcileAlert } from "./lib/reconcile-alert-email";
-import { resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
+import { otherEmailConfig, resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
 import { setRunSecrets } from "./lib/run-secret";
 import { webOriginProblem } from "./lib/web-origin";
 import { runCire } from "./observability";
@@ -127,7 +127,8 @@ const refundNotifier = (
   env: Env,
   lookupOnce: () => Promise<OsnOrganiserEmailLookup | null>,
 ): ((refund: RefundNotice) => Effect.Effect<RefundNoticeResult, never, DbService>) | undefined => {
-  const { config } = resendEmailConfig(env, isDeployedTier(env));
+  const deployed = isDeployedTier(env);
+  const config = otherEmailConfig(env, resendEmailConfig(env, deployed).config, deployed);
   if (config === null) return undefined;
   return (refund) =>
     Effect.promise(lookupOnce).pipe(
@@ -271,7 +272,7 @@ const handler: ExportedHandler<Env> = {
     );
 
     const resend = resendEmailConfig(env, isDeployedTier(env));
-    const resendConfig = resend.config;
+    const resendConfig = otherEmailConfig(env, resend.config, isDeployedTier(env));
     const organiserEmailLookup = await emailLookupFrom(env);
     const giftSummaryNotifier =
       organiserEmailLookup && resendConfig

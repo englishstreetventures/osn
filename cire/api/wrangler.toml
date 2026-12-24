@@ -133,8 +133,8 @@ ZAP_API_URL = "http://localhost:3002"
 # (src/index.ts `scheduled`). A SECRET, never a
 # committed var: this repo is public and the address is a person's. Locally put
 # it in `.dev.vars`; in a deployed tier `wrangler secret put CIRE_OPS_EMAIL`.
-# Absent (or no RESEND_API_KEY) ⇒ no reminder or alert; the cron's log lines
-# remain. The alert that guest email is failing goes to the same address
+# Absent, or without RESEND_API_KEY and CIRE_OTHER_EMAIL_ENABLED ⇒ no reminder
+# or alert; the cron's log lines remain. The alert that guest email is failing goes to the same address
 # through Cloudflare instead (the OPS_EMAIL send_email binding), from
 # CIRE_OPS_EMAIL_FROM, since Resend is what has failed. That sender's domain
 # must be onboarded to Cloudflare Email Sending in the Worker's account
@@ -153,6 +153,10 @@ ZAP_API_URL = "http://localhost:3002"
 # that deploys the code reading it; a later change needs a redeploy — a run of
 # production-release.yml with `force` and surface `cire_api`. Local dev
 # (`bun run dev`, src/local.ts) never reads it: every household gets the step.
+#
+# CIRE_OTHER_EMAIL_ENABLED — "true" lets a deployed tier send every email of
+# cire-api through Resend. Unset, as on every tier, RESEND_API_KEY sends guest
+# email alone (src/lib/resend-email.ts). See wiki/shared/email.md.
 #
 # RESEND_API_URL — NEVER set in any tier here, as a var or a secret. It points
 # Resend mail at a local emulator and belongs in `.dev.vars` / `.env` only. A
@@ -460,8 +464,8 @@ ZAP_API_URL = "https://zap.cireweddings.com"
 # no guest email is sent. Guest email goes out once it and RESEND_API_KEY are
 # both set:
 #   bunx wrangler secret put CIRE_GUEST_LINK_SECRET --env production
-# Operator address for the daily vendor-claim reminder (secret, see the
-# top-level [vars] note). Absent ⇒ no reminder, only the cron's log line:
+# Operator address for the alert that guest email is failing, and for the daily
+# reminders (secret, see the top-level [vars] note). Absent ⇒ only the log lines:
 #   bunx wrangler secret put CIRE_OPS_EMAIL --env production
 # Weddings kept off the household member step unless `cire.account-linking` is
 # on for them (secret, see the top-level [vars] note). Absent ⇒ every household:
