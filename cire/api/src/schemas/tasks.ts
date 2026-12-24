@@ -4,6 +4,7 @@ import { TIMEFRAME_BUCKETS } from "../lib/checklist-buckets";
 import type { TimeframeBucket } from "../lib/checklist-buckets";
 import { isKnownTimeZone, parseWallTime } from "../lib/event-time";
 import { MAX_RUN_OFFSET_MINUTES } from "../lib/run-time";
+import { CalendarDate } from "./settings";
 
 export const MAX_TITLE_CHARS = 200;
 const MAX_NOTES_CHARS = 2000;
@@ -13,14 +14,13 @@ const TimeframeBucketSchema = Schema.Literals(bucketKeys);
 
 const Title = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_TITLE_CHARS));
 const Notes = Schema.String.check(Schema.isMaxLength(MAX_NOTES_CHARS));
-const DueAt = Schema.String.check(Schema.isMaxLength(32));
 const Status = Schema.Literals(["open", "done"]);
 
 export const CreateTaskBody = Schema.Struct({
   title: Title,
   timeframeBucket: TimeframeBucketSchema,
   notes: Schema.NullOr(Notes).pipe(Schema.withDecodingDefaultType(Effect.succeed(null))),
-  dueAt: Schema.NullOr(DueAt).pipe(Schema.withDecodingDefaultType(Effect.succeed(null))),
+  dueAt: Schema.NullOr(CalendarDate).pipe(Schema.withDecodingDefaultType(Effect.succeed(null))),
 });
 export type CreateTaskBody = Schema.Schema.Type<typeof CreateTaskBody>;
 
@@ -65,7 +65,7 @@ export const UpdateTaskBody = Schema.Struct({
   title: Schema.optional(Title),
   timeframeBucket: Schema.optional(TimeframeBucketSchema),
   notes: Schema.optional(Schema.NullOr(Notes)),
-  dueAt: Schema.optional(Schema.NullOr(DueAt)),
+  dueAt: Schema.optional(Schema.NullOr(CalendarDate)),
   status: Schema.optional(Status),
   runTime: Schema.optional(Schema.NullOr(RunTimePatch)),
 });

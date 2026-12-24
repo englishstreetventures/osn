@@ -4,6 +4,7 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
 import { CHECKLIST_TEMPLATES, isChecklistTemplateId } from "../lib/checklist-templates";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
@@ -24,6 +25,7 @@ import { tasksService } from "../services/tasks";
 import type { HolderWrite, HostNotInWedding, TaskNotInWedding } from "../services/tasks";
 
 const manualParse = { parse: () => ({}) };
+const MAX_TASK_BYTES = 32 * 1024;
 
 function answerHolderWrite(
   db: Db,
@@ -172,10 +174,14 @@ export const createTaskWriteRoutes = (
             set.status = 500;
             return { error: "Internal error" };
           }
-          const raw: unknown = await request.json().catch(() => null);
+          const raw = await readBoundedJson(request, MAX_TASK_BYTES);
+          if (raw === null) {
+            set.status = 413;
+            return PAYLOAD_TOO_LARGE;
+          }
           return runCire(
             Effect.gen(function* () {
-              const body = yield* Schema.decodeUnknownEffect(CreateTaskBody)(raw);
+              const body = yield* Schema.decodeUnknownEffect(CreateTaskBody)(raw.value);
               const task = yield* tasksService.create({
                 weddingId,
                 title: body.title,
@@ -238,11 +244,15 @@ export const createTaskWriteRoutes = (
               set.status = 404;
               return { error: "template_not_found" };
             }
-            const raw: unknown = await request.json().catch(() => null);
+            const raw = await readBoundedJson(request, MAX_TASK_BYTES);
+            if (raw === null) {
+              set.status = 413;
+              return PAYLOAD_TOO_LARGE;
+            }
             const known = new Set(CHECKLIST_TEMPLATES[templateId].map((item) => item.key));
             return runCire(
               Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(ApplyTemplateBody)(raw);
+                const body = yield* Schema.decodeUnknownEffect(ApplyTemplateBody)(raw.value);
                 const undated = body.undated ?? [];
                 if (![...body.items, ...undated].every((key) => known.has(key))) {
                   set.status = 400;
@@ -279,10 +289,14 @@ export const createTaskWriteRoutes = (
             set.status = 500;
             return { error: "Internal error" };
           }
-          const raw: unknown = await request.json().catch(() => null);
+          const raw = await readBoundedJson(request, MAX_TASK_BYTES);
+          if (raw === null) {
+            set.status = 413;
+            return PAYLOAD_TOO_LARGE;
+          }
           return runCire(
             Effect.gen(function* () {
-              const body = yield* Schema.decodeUnknownEffect(UpdateTaskBody)(raw);
+              const body = yield* Schema.decodeUnknownEffect(UpdateTaskBody)(raw.value);
               const task = yield* tasksService.update({
                 weddingId,
                 taskId: params.taskId,

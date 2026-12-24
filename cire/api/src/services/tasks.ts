@@ -410,7 +410,7 @@ export const tasksService = {
   create(input: CreateTaskInput): Effect.Effect<TaskDto, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const lastInBand = db
+      const nextInBand = db
         .select({ next: sql`coalesce(max(${tasks.sortOrder}), -1) + 1` })
         .from(tasks)
         .where(
@@ -430,7 +430,7 @@ export const tasksService = {
             timeframeBucket: input.timeframeBucket,
             dueAt: input.dueAt,
             status: "open",
-            sortOrder: sql`${lastInBand}`,
+            sortOrder: sql`${nextInBand}`,
             createdAt: Temporal.Now.instant(),
             dueSource: "manual",
           })

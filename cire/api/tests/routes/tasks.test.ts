@@ -184,6 +184,63 @@ describe("tasks routes", () => {
     expect(res.status).toBe(400);
   });
 
+  it("400s a due date that is not a day the calendar has, on a new task and on an edit, and writes nothing", async () => {
+    const db = buildDb("gold");
+    const app = createApp(db, appOptions());
+    const created = await req(app, "POST", base, EDITOR, { ...CREATE, dueAt: "2028-02-29" });
+    expect(created.status).toBe(200);
+    const { task } = (await created.json()) as { task: { id: string } };
+
+    for (const dueAt of [
+      "tomorrow",
+      "2027-02-29",
+      "2027-13-01",
+      "2027-06-20T15:00",
+      "",
+      20270620,
+    ]) {
+      const said = JSON.stringify(dueAt);
+      expect((await req(app, "POST", base, EDITOR, { ...CREATE, dueAt })).status, said).toBe(400);
+      const edit = await req(app, "PATCH", `${base}/${task.id}`, EDITOR, { title: "Moved", dueAt });
+      expect(edit.status, said).toBe(400);
+    }
+    expect(db.select({ title: tasks.title, dueAt: tasks.dueAt }).from(tasks).all()).toEqual([
+      { title: "Book venue", dueAt: "2028-02-29" },
+    ]);
+  });
+
+  it("413s a body over 32 KB on every route that takes one, and writes nothing", async () => {
+    const db = buildDb("gold");
+    const app = createApp(db, appOptions());
+    const created = await req(app, "POST", base, EDITOR, CREATE);
+    const { task } = (await created.json()) as { task: { id: string } };
+    const TEMPLATE = "starter";
+    const pad = (body: object, bytes: number) => {
+      const room = bytes - JSON.stringify({ ...body, pad: "" }).length;
+      return { ...body, pad: "x".repeat(room) };
+    };
+
+    for (const [method, path, body] of [
+      ["POST", base, CREATE],
+      ["PATCH", `${base}/${task.id}`, { title: "Moved" }],
+      ["POST", `${base}/templates/${TEMPLATE}`, { items: [] }],
+    ] as const) {
+      const over = await req(app, method, path, EDITOR, pad(body, 32 * 1024 + 1));
+      expect(over.status, path).toBe(413);
+      expect(await over.json()).toEqual({ error: "Payload too large" });
+    }
+    expect(db.select({ title: tasks.title }).from(tasks).all()).toEqual([{ title: "Book venue" }]);
+
+    const whole = await req(
+      app,
+      "PATCH",
+      `${base}/${task.id}`,
+      EDITOR,
+      pad({ title: "Moved" }, 32 * 1024),
+    );
+    expect(whole.status).toBe(200);
+  });
+
   it("404 patching a task under the wrong wedding (tenancy)", async () => {
     const app = buildApp();
     const created = await req(app, "POST", base, EDITOR, CREATE);
