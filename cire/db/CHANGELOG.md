@@ -1,5 +1,11 @@
 # @cire/db
 
+## 0.57.1
+
+### Patch Changes
+
+- 96a51d7: The dev seed's sample wedding is in November 2027. The seed now also moves the dates of a database that already holds the sample wedding, and leaves any date a tester changed.
+
 ## 0.57.0
 
 ### Minor Changes

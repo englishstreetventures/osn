@@ -1,5 +1,12 @@
 # @cire/api
 
+## 0.90.3
+
+### Patch Changes
+
+- Updated dependencies [96a51d7]
+  - @cire/db@0.57.1
+
 ## 0.90.2
 
 ### Patch Changes
