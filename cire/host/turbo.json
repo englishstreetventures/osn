@@ -1,0 +1,42 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // The `repo` project (vitest.config.ts) also reads the files below, to hold
+    // the portal's copies of their fields, words and limits to them, and the
+    // source trees below, to hold every cire app to one rule for its inks,
+    // focus rings and native boxes. So it reruns when one of them changes.
+    // tests/repo-inputs.test.ts fails unless this names each file and tree
+    // those tests read, and no other.
+    "test": {
+      "dependsOn": ["^build", "test:repo"]
+    },
+    "test:repo": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "$TURBO_ROOT$/cire/api/src/lib/checklist-buckets.ts",
+        "$TURBO_ROOT$/cire/api/src/lib/run-time.ts",
+        "$TURBO_ROOT$/cire/api/src/middleware/osn-auth.ts",
+        "$TURBO_ROOT$/cire/api/src/middleware/wedding-member.ts",
+        "$TURBO_ROOT$/cire/api/src/middleware/wedding-tier.ts",
+        "$TURBO_ROOT$/cire/api/src/routes/organiser-weddings.ts",
+        "$TURBO_ROOT$/cire/api/src/routes/tasks.ts",
+        "$TURBO_ROOT$/cire/api/src/schemas/claim.ts",
+        "$TURBO_ROOT$/cire/api/src/schemas/invite-faq.ts",
+        "$TURBO_ROOT$/cire/api/src/schemas/seating.ts",
+        "$TURBO_ROOT$/cire/api/src/services/claim.ts",
+        "$TURBO_ROOT$/cire/api/src/services/rsvp-export.ts",
+        "$TURBO_ROOT$/cire/api/src/services/seating-export.ts",
+        "$TURBO_ROOT$/cire/api/src/services/tasks.ts",
+        "$TURBO_ROOT$/cire/api/src/services/tiers.ts",
+        "$TURBO_ROOT$/cire/db/src/schema.ts",
+        "$TURBO_ROOT$/cire/invites/src/**",
+        "$TURBO_ROOT$/cire/invites/src/components/InviteFaq.tsx",
+        "$TURBO_ROOT$/cire/landing/src/**",
+        "$TURBO_ROOT$/cire/ui/src/**",
+        "$TURBO_ROOT$/cire/vendor/src/**"
+      ]
+    }
+  }
+}

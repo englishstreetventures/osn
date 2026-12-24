@@ -1,6 +1,6 @@
 {
   "name": "@cire/host",
-  "version": "0.87.6",
+  "version": "0.88.0",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -16,8 +16,9 @@
     "preview": "astro preview",
     "test": "bunx --bun vitest --project 'unit*'",
     "test:mutation": "TZ=Australia/Sydney bun ../../tools/stryker/src/cli.ts",
-    "test:run": "bunx --bun vitest run --project 'unit*'",
-    "test:browser": "bunx --bun vitest run --project browser --project browser-touch",
+    "test:repo": "bunx --bun vitest run --project repo",
+    "test:run": "bunx --bun vitest run --project 'unit*' --project repo",
+    "test:browser": "bunx --bun vitest run --project browser --project browser-touch --project browser-webmcp",
     "typecheck": "bun ../../scripts/astro-typecheck.ts"
   },
   "dependencies": {
@@ -61,7 +62,8 @@
     "playwright": "1.64.1",
     "typescript": "7.1.0-beta",
     "vite": "8.4.2",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "webmcp-types": "0.2.1"
   },
   "portless": {
     "name": "host.cire",
