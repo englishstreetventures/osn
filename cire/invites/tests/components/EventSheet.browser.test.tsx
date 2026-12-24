@@ -1298,6 +1298,15 @@ async function tapAt(at: Point, jitter = 0) {
   });
 }
 
+async function tapOnTheClock(at: Point) {
+  while (Date.now() / 1000 < lastTouchStamp + 0.02) await new Promise(requestAnimationFrame);
+  const session = cdp();
+  const touchPoints = [{ ...toTop(at), id: 1 }];
+  await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  lastTouchStamp = Date.now() / 1000;
+}
+
 async function holdSettle(release: () => Promise<void>) {
   const held = await heldOn("pointerup", release, () =>
     dialog()
@@ -1956,7 +1965,7 @@ describe("EventSheet — the swipe's physics", () => {
       touchDrag(start, { x: start.x + 120, y: start.y }, { ms: 300 }),
     );
     const give = badge("Give RSVP");
-    const tap = await nextClick(() => tapAt(centre(give)));
+    const tap = await nextClick(() => tapOnTheClock(centre(give)));
     expect(give.contains(tap.target as Node)).toBe(true);
     letGo();
     await settleSwipe();
