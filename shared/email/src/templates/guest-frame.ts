@@ -40,9 +40,11 @@ const SHOWN_DIGITS_MAX = 4;
 const NEVER_SHOWN =
   /[\p{C}\p{Default_Ignorable_Code_Point}\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Emoji_Modifier}⃣]/gu;
 const PLAIN_NAME = /^(?:[\p{L}\p{M}\p{Nd} &+'’\-–,()]|\.(?= |$))+$/u;
+const STOP_LETTER =
+  /[\u{302e}\u{302f}\u{887}\u{971}\u{119e}\u{11a2}\u{1427}\u{18df}\u{4e36}\u{a4f8}-\u{a4fd}\u{a78f}\u{1bc84}\u{1bc94}]/u;
 const WORD = /[\p{L}\p{M}\p{N}]+/gu;
 const LATIN_WORD =
-  /^(?:(?!\u{a78f})\p{Script=Latin}|(?!\u{4e36})\p{Script=Han}|\p{Script_Extensions=Hiragana}|\p{Script_Extensions=Katakana}|[가-힣ʻʼ0-9]|\p{Mn})+$/u;
+  /^(?:\p{Script=Latin}|\p{Script=Han}|\p{Script_Extensions=Hiragana}|\p{Script_Extensions=Katakana}|[가-힣ʻʼ0-9]|\p{Mn})+$/u;
 const DIGIT = /[\p{Nd}零一二三四五六七八九壹贰貳叁參参肆伍陆陸柒捌玖]/gu;
 const mixesScripts = (word: string): boolean =>
   /\p{Script=Latin}/u.test(word) && !LATIN_WORD.test(word);
@@ -54,7 +56,7 @@ const mixesScripts = (word: string): boolean =>
  * Emoji and characters nobody sees are taken out of the name first, and what is
  * left is both what is judged and what is shown. It is plain when it holds only
  * letters of any script, digits, spaces and `& + ' ’ - – , . ( )`, with a full
- * stop only at the end of a word, at most 4 digits, Han numerals among them, and
+ * stop only at the end of a word and no letter shaped as one, at most 4 digits, Han numerals among them, and
  * 60 characters, and at least one letter. A word with a Latin letter holds
  * otherwise only ASCII digits, accents, Han, kana, Hangul syllables, and the
  * ʻokina and the modifier apostrophe. That is to keep an address to follow, write
@@ -69,6 +71,7 @@ export function plainName(weddingName: string): string | null {
     .trim();
   const plain =
     PLAIN_NAME.test(name) &&
+    !STOP_LETTER.test(name) &&
     /\p{L}/u.test(name) &&
     [...name].length <= SHOWN_NAME_MAX &&
     (name.match(DIGIT) ?? []).length <= SHOWN_DIGITS_MAX &&

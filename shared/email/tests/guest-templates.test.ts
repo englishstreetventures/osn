@@ -127,7 +127,52 @@ describe("guest emails", () => {
   });
 
   it.each([
+    "\u0887",
+    "\u0971",
+    "\u119e",
+    "\u11a2",
+    "\u1427",
+    "\u18df",
+    "\u302e",
+    "\u302f",
+    "\u318d",
+    "\u4e36",
+    "\ua4f8",
+    "\ua4f9",
+    "\ua4fa",
+    "\ua4fb",
+    "\ua4fc",
+    "\ua4fd",
+    "\ua78f",
+    "\u{1bc84}",
+    "\u{1bc94}",
+  ])(
+    "shows no wedding name with %j, a letter shaped as a full stop, in a word of any script",
+    (dot) => {
+      for (const [before, after] of [
+        ["\ua4e0\ua4f2", "\ua4db\ua4f3"],
+        ["Иван", "Анна"],
+        ["山田", "花子"],
+        ["지훈", "수진"],
+        ["ᐊᓂ", "ᓴᒥ"],
+        ["Ama", "Jonah"],
+      ]) {
+        const out = confirmation(`${before}${dot}${after}`);
+        expect(out.subject).toBe("Confirm your email for a wedding on Cire");
+        for (const body of [out.text, out.html]) {
+          expect(body).not.toContain(before);
+          expect(body).not.toContain(after);
+        }
+      }
+    },
+  );
+
+  it.each([
     ["Priya & Sam", "Priya & Sam"],
+    ["\ua4e0\ua4f2 & \ua4db\ua4f3", "\ua4e0\ua4f2 & \ua4db\ua4f3"],
+    ["ᐊᓂ & ᓴᒥ", "ᐊᓂ & ᓴᒥ"],
+    ["علي & سارة", "علي & سارة"],
+    ["நிலா & கவின்", "நிலா & கவின்"],
     ["Zoë and José", "Zoë and José"],
     ["प्रिया & सैम", "प्रिया & सैम"],
     ["O’Brien–Smith", "O’Brien–Smith"],
