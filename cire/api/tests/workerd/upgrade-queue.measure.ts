@@ -1,7 +1,6 @@
 import { join } from "node:path";
 
 import type { D1Database } from "@cloudflare/workers-types";
-import { Temporal } from "@shared/temporal";
 import { Miniflare } from "miniflare";
 
 import { DDL } from "../../src/db/setup";

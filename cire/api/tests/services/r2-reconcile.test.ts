@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
 import { Temporal } from "@shared/temporal";
-import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { Effect } from "effect";
 import { Miniflare } from "miniflare";
 
