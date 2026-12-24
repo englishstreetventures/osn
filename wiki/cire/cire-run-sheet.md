@@ -256,9 +256,9 @@ and why, is `cire/host/DESIGN.md` §7; where they sit in the layout is
   `PanelLoading`.
 - **A helper's seat.** `RunSheetSeat` in `OrganiserApp.tsx` mounts the same
   view, from the same chunk, beside `ModuleSidebar` with `only={["run-sheet"]}`:
-  the rail, or a phone's bottom bar, holds that one tab, never locked. It sits inside the wedding's cache scope, so its rows
-  go with the seat. Below Gold the co-host panel offers the role as "Helper
-  (needs Gold)".
+  the rail, or a phone's bottom bar, holds that one tab, never locked. It sits
+  inside the wedding's cache scope, so its rows go with the seat. Below Gold the
+  co-host panel offers the role as "Helper (needs Gold)".
 
 ### What the run sheet shows
 

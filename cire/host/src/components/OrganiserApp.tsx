@@ -205,7 +205,9 @@ function RunSheetSeat(props: {
             weddingSlug={props.wedding.slug}
             tier={tierOf(props.wedding)}
             canManage={false}
-            onSelect={props.onModule}
+            onSelect={(module) => {
+              if (props.askedForExport) props.onModule(module);
+            }}
           />
           <div class="relative flex min-w-0 flex-1 flex-col gap-6">
             <h2 class="sr-only">{moduleDef("run-sheet").label}</h2>

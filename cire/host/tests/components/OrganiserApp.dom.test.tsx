@@ -1220,6 +1220,22 @@ describe("OrganiserApp Dashboard", () => {
       await waitFor(() => expect(screen.getByTestId("run-sheet-seat")).toBeTruthy());
       expect(ownerOnly()).not.toBeNull();
       expect(screen.queryByRole("link", { name: "Co-hosts" })).toBeNull();
+
+      const tab = () =>
+        within(screen.getByRole("navigation", { name: "Wedding modules" })).getByRole("button");
+      fireEvent.click(tab());
+      await waitFor(() => expect(ownerOnly()).toBeNull());
+      const [entries, hash] = [history.length, window.location.hash];
+      fireEvent.click(tab());
+      expect([history.length, window.location.hash]).toEqual([entries, hash]);
+      cleanup();
+
+      history.replaceState(null, "", "#/w/wed_a");
+      render(() => <OrganiserApp />);
+      await waitFor(() => expect(screen.getByTestId("run-sheet-seat")).toBeTruthy());
+      const [before, at] = [history.length, window.location.hash];
+      fireEvent.click(tab());
+      expect([history.length, window.location.hash]).toEqual([before, at]);
     });
 
     it("releases the run sheet when the wedding leaves the helper's list", async () => {

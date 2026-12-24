@@ -143,7 +143,7 @@ That guard is the one CSS-layer risk here that *is* mechanically checkable.
 |---|---|---|
 | `frame` | document wrapper (`index.astro`) | masthead/main vertical rhythm |
 | `page` | `OrganiserApp`'s root | views outside the module shell |
-| `shell` | `ModuleShell`'s root | rail vs bottom bar, shell gap, rail width, the shell's foot padding |
+| `shell` | `ModuleShell`'s root, and a helper's `RunSheetSeat` | rail vs bottom bar, shell gap, rail width, the shell's foot padding |
 | `panel` | the module panel | per-module layout switches |
 | `builder` | the invite-builder card | form-only vs form + preview pane |
 | `card` | an event card | the card's own details grid |
@@ -288,7 +288,8 @@ component was previously reading a container it did not live in.
 - **Phone bottom bar** (`ModuleSidebar`) — below `@2xl/shell`, Overview, Guests,
   Events, Invite and More sit in a bar fixed to the foot of the screen; More
   opens every module as a grid of tiles in a sheet that rises from the bar, on
-  one screen, with no scrolling. The sheet is `@shared/ui`'s `Dialog` with
+  one screen, with no scrolling. For a helper, `only` leaves one tab, Run
+  sheet, on the bar and on the rail, and no More. The sheet is `@shared/ui`'s `Dialog` with
   `presentation="bottom"`, a sheet at every width, which drags down to close.
   The bar is portalled to `<body>`, since a `fixed` element inside a `container-type` box pins to that box: a 1px probe
   the shell's container query hides decides whether it mounts. While it shows,

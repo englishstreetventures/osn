@@ -1487,10 +1487,10 @@ property they read. Tailwind ignores an unknown class and CSS ignores a custom
 property nobody reads, so the failure mode is 17 grids quietly collapsing to one
 column with the suite green.
 
-**Ornament.** `gilt-rule` — a rule that is a gradient rather than a flat line,
-brightest in the middle where the eye lands. The only place gold touches a
-full-width element. The host portal draws none; the vendor portal draws it once,
-on its claim page (`cire/vendor/src/pages/claim.astro`).
+**Ornament.** The host portal has none: no gold touches a full-width element.
+The vendor portal has one, `gilt-rule`, a rule that is a gradient rather than a
+flat line, brightest in the middle where the eye lands. Its stylesheet defines
+it, and its claim page draws it once (`cire/vendor/src/pages/claim.astro`).
 
 **Print sheet.** A view with a paper form — the seating chart, for the venue,
 and the run sheet, for whoever runs the day — renders it into a
@@ -1889,8 +1889,9 @@ sticking below the real top bar.
 ### The bar at the foot, on a phone
 
 Below `@2xl/shell` the rail gives way to a bar fixed to the foot of the screen,
-where a thumb rests, and a menu that rises from it. Each choice, and what it was
-weighed against:
+where a thumb rests, and a menu that rises from it. A helper's bar holds the one
+tab a helper may open and no More (§7, The run sheet). Each choice, and what it
+was weighed against:
 
 - **Four modules and More, not all eleven.** Overview, Guests, Events and
   Invite: none has a tier lock (Settings, the fifth with none, opens less
@@ -2365,12 +2366,15 @@ It is read-only for every role. The decisions it settles:
   small), then "Download run sheet CSV". They keep to the row's end when nothing
   is at its start, as for a viewer. On a phone the pair drops to a line of its
   own and starts at the same edge as the first.
-- **A helper's seat** has the portal's own nav with one tab in it, Run sheet,
-  lit as the open page: on the rail from a laptop's width, alone on the bottom
-  bar on a phone (the owner's choice: "run sheet should have its own sidebar
-  tab"). The rail keeps its collapse button. It has no group heads, wedding
-  card, plan or Settings, and the bar has no More, since a helper can open none
-  of them. The tab is never locked: below Gold the page says so itself, above.
+- **A helper's seat** has the portal's rail with one tab in it, Run sheet, lit
+  as the open page (the owner's choice: "run sheet should have its own sidebar
+  tab"). Where the page is under 42rem wide the bottom bar stands in for the
+  rail, as it does everywhere, and holds the same one tab in its middle; that
+  half is a default the owner has not ruled on. The rail keeps its collapse
+  button. Neither draws what a helper has no use for: group heads, the wedding
+  card, the plan, Settings, More. The tab is never locked: below Gold the page
+  says so itself, above. Pressing it does nothing but clear the note that only
+  an owner can download the wedding.
 - **The clock never moves the focus.** "Coming up" is re-read on a timer set
   for the next flag change and when the tab becomes visible; nothing else
   changes on screen when it fires.

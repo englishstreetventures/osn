@@ -838,9 +838,7 @@ export default function ModuleSidebar(props: {
 
   const lockedHere = (module: Module) => !props.only && isModuleLocked(module, props.tier);
   const railGroups = () =>
-    props.only
-      ? [{ section: { id: "start" as const }, modules: props.only.map(moduleDef) }]
-      : RAIL_GROUPS;
+    props.only ? [{ section: undefined, modules: props.only.map(moduleDef) }] : RAIL_GROUPS;
   const phoneTabs = (): readonly Module[] => props.only ?? PHONE_TABS;
 
   const inMenu = () => !(PHONE_TABS as readonly Module[]).includes(props.active);
@@ -1089,7 +1087,7 @@ export default function ModuleSidebar(props: {
               <For each={railGroups()}>
                 {(group) => (
                   <>
-                    <Show when={group.section.heading}>
+                    <Show when={group.section?.heading}>
                       {(heading) => (
                         <RailHeading label={heading()} collapsed={collapsed()} fade={moved()} />
                       )}

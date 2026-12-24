@@ -685,7 +685,14 @@ test("cire-helper-scope", async ({ page, flow }) => {
       );
       return (await nav.getByRole("button").allInnerTexts()).join(", ");
     };
+    const tabBox = async (name: string) => {
+      const nav = page.getByRole("navigation", { name, exact: true });
+      const [bar, tab] = [await nav.boundingBox(), await nav.getByRole("button").boundingBox()];
+      if (!bar || !tab) throw new Error(`${name} is not on screen`);
+      return { offCentre: tab.x + tab.width / 2 - (bar.x + bar.width / 2), below: tab.y - bar.y };
+    };
     const phoneTabs = await tabs("Main modules");
+    const phoneTabCentred = Math.abs((await tabBox("Main modules")).offCentre) <= 1;
     const view = {
       status: response.status(),
       raw,
@@ -697,15 +704,18 @@ test("cire-helper-scope", async ({ page, flow }) => {
     await shot(page, "run-sheet-helper");
     await page.setViewportSize({ width: 1280, height: 900 });
     const railTabs = await tabs("Wedding modules");
+    const railTabFirst = (await tabBox("Wedding modules")).below < 24;
     await shot(page, "run-sheet-helper-rail");
     await page.setViewportSize({ width: 390, height: 844 });
-    return { ...view, phoneTabs, railTabs };
+    return { ...view, phoneTabs, phoneTabCentred, railTabs, railTabFirst };
   });
   flow.check(
     "helper: the rail, and a phone's bottom bar, hold one tab, the open run sheet",
     "Run sheet / Run sheet",
     `${seat.railTabs} / ${seat.phoneTabs}`,
   );
+  flow.check("helper: the rail's tab has no gap over it", true, seat.railTabFirst);
+  flow.check("helper: the bottom bar's tab is in its middle", true, seat.phoneTabCentred);
   const helperPaper = await flow.step(
     "print and download the run sheet as the helper",
     async () => {
