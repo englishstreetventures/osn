@@ -344,11 +344,11 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # under 20rem across the portal, Search in the phone's More menu, and breakpoints and height guesses measured from the
 # root's size. It adds no dependency. 3655 B is that branch's own: its base, main at 5d624f40c, measured 731872 B on
 # this machine. The threshold is the measured total.
-# cire/host is then raised by 385 B for the crop editor and the closing preview (2026-12-25): the editor's text on what
+# cire/host is then raised by 568 B for the crop editor and the closing preview (2026-12-25): the editor's text on what
 # the invite does with a frame and who can open an image, the fit that runs as it opens and when its frame changes size,
-# and the preview's held box. It adds no dependency. Its base, main at 9a5972453, measured the line above on this
-# machine. The threshold is the measured total.
-cire/host      static  735912   # measured 735912
+# the refusal of a box off the image, and the preview's held box. It adds no dependency. Its base, main at 9a5972453,
+# measured the line above on this machine. The threshold is the measured total.
+cire/host      static  736095   # measured 736095
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

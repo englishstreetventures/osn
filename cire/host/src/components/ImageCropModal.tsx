@@ -42,7 +42,10 @@ import { haptic } from "../lib/touch-feedback";
  * Lifecycle: on mount we attach Cropper to the `<img>` ref and hook the
  * selection's cancellable `change` event to keep the box INSIDE the displayed
  * image (v2 dropped v1's built-in containment — unconstrained, the box roams
- * the letterbox background and the out-of-image area clamps away on save).
+ * the letterbox background). A zoom moves the image under a box that stays put,
+ * so the box can still end up past an edge: it may then move back, and no
+ * further out, and Save stores only the part of it that is on the image. With
+ * none of it there Save stores nothing and says so.
  * That check runs on every pointer move of a drag, so it reads image bounds the
  * editor already holds and never measures the layout: they are worked out from
  * the image's natural size and transform matrix, and recomputed whenever the
@@ -56,7 +59,10 @@ import { haptic } from "../lib/touch-feedback";
  * image, because v2's `initial-coverage` covers the canvas, not the image.
  * When the stage changes size — a turned phone, a resized window — the image is
  * fitted whole and centred again, which drops any zoom, and the box goes back
- * over the same part of it. A change during a drag waits until the drag ends.
+ * over the same part of it. A box wholly off the image has no such part: a new
+ * width gives it a fresh box in the chosen shape, and a new height alone, as when
+ * the error notice appears, leaves image and box where they are. A change during a
+ * drag waits until the drag ends.
  * Save and that refit read one rectangle, the box as 0..1 fractions of the image
  * (`boxOnImage`), which holds at any size: the selection is `precise`, since a
  * box rounded to whole pixels would drift on a small stage.
@@ -78,16 +84,17 @@ export interface ImageCropModalProps {
   onClose: () => void;
 }
 
-const CENTRES_ON_FRAME =
-  "The invite centres on this frame, and more of the image can show around it on some screens.";
-const SHOWS_FRAME = "The invite shows this frame, never stretched.";
+const HERO_WORDS =
+  "The invite keeps the middle of this frame in view. Other screens can show more around it or trim its edges. A shared link's preview can show the whole photo.";
+const CAPPED_WORDS =
+  "The invite shows this frame, never stretched, and may trim its top or bottom.";
 
 const SLOT_WORDS = {
-  hero: CENTRES_ON_FRAME,
-  "hero-mobile": CENTRES_ON_FRAME,
-  story: SHOWS_FRAME,
-  footer: SHOWS_FRAME,
-  event: SHOWS_FRAME,
+  hero: HERO_WORDS,
+  "hero-mobile": HERO_WORDS,
+  story: CAPPED_WORDS,
+  event: CAPPED_WORDS,
+  footer: "The invite shows this frame, never stretched.",
 } as const satisfies Readonly<Record<CropSlot, string>>;
 
 function clamp01(n: number): number {
@@ -142,13 +149,12 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     if (!sel || !bounds || bounds.w <= 0 || bounds.h <= 0) return undefined;
     const x = clamp01((sel.x - bounds.x) / bounds.w);
     const y = clamp01((sel.y - bounds.y) / bounds.h);
-    return {
-      x,
-      y,
-      w: Math.min(clamp01(sel.width / bounds.w), 1 - x),
-      h: Math.min(clamp01(sel.height / bounds.h), 1 - y),
-    };
+    const right = clamp01((sel.x + sel.width - bounds.x) / bounds.w);
+    const bottom = clamp01((sel.y + sel.height - bounds.y) / bounds.h);
+    return { x, y, w: right - x, h: bottom - y };
   }
+
+  const isEmpty = (part: Readonly<Box>) => part.w <= 0 || part.h <= 0;
 
   function placeBox(part: Readonly<Box>) {
     const sel = selection();
@@ -163,10 +169,12 @@ export default function ImageCropModal(props: ImageCropModalProps) {
   function onSelectionChange(e: Event) {
     const detail = (e as CustomEvent<{ x: number; y: number; width: number; height: number }>)
       .detail;
+    const sel = selection();
     const bounds = imageBounds;
-    if (!detail || !bounds) return;
+    if (!detail || !sel || !bounds) return;
     const box: Box = { x: detail.x, y: detail.y, w: detail.width, h: detail.height };
-    if (!boxWithinBounds(box, bounds, EDGE_EPS)) {
+    const from: Box = { x: sel.x, y: sel.y, w: sel.width, h: sel.height };
+    if (!boxWithinBounds(box, bounds, EDGE_EPS, from)) {
       e.preventDefault();
     }
   }
@@ -234,7 +242,7 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     };
 
     let fitted = { width: 0, height: 0 };
-    let dragging = false;
+    let acting = false;
 
     const fitImage = () => {
       const { clientWidth: width, clientHeight: height } = stage;
@@ -246,28 +254,39 @@ export default function ImageCropModal(props: ImageCropModalProps) {
       img.$setTransform(scale, 0, 0, scale, x, y);
     };
 
-    const openSelection = () => {
+    const openFresh = () => {
       fitImage();
+      fitSelectionToImage(presetAspectRatio(preset(), props.slot));
+    };
+
+    const openSelection = () => {
       if (props.initialCrop) {
+        fitImage();
         placeBox(props.initialCrop);
       } else {
-        fitSelectionToImage(presetAspectRatio(preset(), props.slot));
+        openFresh();
       }
     };
 
     const refit = () => {
-      if (dragging || fitted.width === 0) return;
-      if (stage.clientWidth === fitted.width && stage.clientHeight === fitted.height) return;
+      const { clientWidth: width, clientHeight: height } = stage;
+      if (acting || fitted.width === 0 || width === 0) return;
+      if (width === fitted.width && height === fitted.height) return;
       const part = boxOnImage();
-      fitImage();
-      if (part) placeBox(part);
+      if (!part) return;
+      if (!isEmpty(part)) {
+        fitImage();
+        placeBox(part);
+      } else if (width !== fitted.width) {
+        openFresh();
+      }
     };
 
-    const onDragStart = (e: Event) => {
-      dragging = (e as CustomEvent<{ action: string }>).detail.action !== "none";
+    const onActionStart = (e: Event) => {
+      acting = (e as CustomEvent<{ action: string }>).detail.action !== "none";
     };
-    const onDragEnd = () => {
-      dragging = false;
+    const onActionEnd = () => {
+      acting = false;
       refit();
     };
 
@@ -275,13 +294,13 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     resized.observe(stage);
     img.$image.addEventListener("load", openSelection, { once: true });
     img.addEventListener("transform", onImageTransform);
-    stage.addEventListener("actionstart", onDragStart);
-    stage.addEventListener("actionend", onDragEnd);
+    stage.addEventListener("actionstart", onActionStart);
+    stage.addEventListener("actionend", onActionEnd);
     return () => {
       unlistenSelection();
       resized.disconnect();
-      stage.removeEventListener("actionstart", onDragStart);
-      stage.removeEventListener("actionend", onDragEnd);
+      stage.removeEventListener("actionstart", onActionStart);
+      stage.removeEventListener("actionend", onActionEnd);
       img.removeEventListener("transform", onImageTransform);
       img.$image.removeEventListener("load", openSelection);
     };
@@ -305,6 +324,10 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     const part = boxOnImage();
     if (!part) {
       setError("Could not read the image size — try re-uploading.");
+      return;
+    }
+    if (isEmpty(part)) {
+      setError("Move the box onto the image, then save.");
       return;
     }
     const { naturalWidth: natW, naturalHeight: natH } = img.$image;
@@ -351,9 +374,9 @@ export default function ImageCropModal(props: ImageCropModalProps) {
           Frame the image
         </h3>
         <p class="font-body text-text-muted text-ui-sm">
-          Drag to pan, drag a corner to zoom, and pick a shape below. {SLOT_WORDS[props.slot]}{" "}
-          Anyone who opens the image itself still sees all of it, so upload an edited copy if
-          something must not be seen.
+          Drag the box to move it, drag a corner to resize it, and pick a shape below. Scroll or
+          pinch to zoom. {SLOT_WORDS[props.slot]} Anyone who opens the image itself still sees all
+          of it, so upload an edited copy if something must not be seen.
         </p>
       </header>
 

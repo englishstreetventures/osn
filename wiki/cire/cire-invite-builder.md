@@ -1891,16 +1891,30 @@ the dialog scrolls. When the stage changes size, as when a phone turns, a
 it, so what Save stores does not change. That fit drops any zoom. A change during
 a drag waits until the drag ends.
 
+**Save stores only the part of the box that is on the image** (`boxOnImage`). A
+zoom moves the image under a box that stays put, so the box can end up past an
+edge, or off the image. Save then stores the overlap, and with no overlap it
+stores nothing and asks the host to move the box onto the image. A box wholly off
+the image gets a fresh one in the chosen shape when the stage changes width; a
+change of height alone, which the notice itself causes, leaves it where it is.
+
 **A crop changes no stored image.** The guest page applies it in CSS, and the
 image routes resize a picture (`IMAGE_VARIANTS`) and never crop it. The editor's
-text says so, and says per slot what the invite does with the frame: the hero
-centres on it, and the story, closing and event images show it.
+text says so, and says per slot what the invite does with the frame:
+
+| Slot | What the invite does |
+|---|---|
+| `hero`, `hero-mobile` | covers the screen and keeps the frame's middle in view (`heroCropBackgroundStyle`), so more can show around the frame, or less of it. A shared link's preview image is the whole photo (`linkPreviewTags`) |
+| `story`, `event` | shows the frame at its own shape. The event card (`max-h-80`) and the classic story (`max-h-105`) cap the height, which trims the frame's top or bottom |
+| `footer`, the closing image | shows the frame, all of it |
 
 The veto runs on every pointer move of a drag, so it checks the box against
-image bounds the modal already holds and never measures the layout. They are
-worked out from the picture's natural size and the `<cropper-image>` transform
-matrix (cropperjs lays the image out at the canvas origin and moves it only by
-that matrix), and recomputed on each `transform` event: every pan, zoom and fit.
+image bounds the modal already holds and never measures the layout. It refuses a
+move that takes the box past an edge, or further past one it is already over, so a
+box that a zoom left outside can be dragged back. The bounds are worked out from
+the picture's natural size and the `<cropper-image>` transform matrix (cropperjs
+lays the image out at the canvas origin and moves it only by that matrix), and
+recomputed on each `transform` event: every pan, zoom and fit.
 The selection opens, or a saved crop reopens, from a `load` listener that runs
 after cropperjs's own and fits the image first. The image is not `rotatable` — a
 saved crop carries no rotation — so a pinch zooms without tilting.

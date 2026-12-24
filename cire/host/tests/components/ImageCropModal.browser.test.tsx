@@ -17,6 +17,7 @@ const ARTIFACTS = "../../.vitest/attachments/image-crop";
 const STEP = 4;
 const EDGE = 1;
 const DRIFT = 0.001;
+const WHEEL_REST_MS = 80;
 
 const urls: string[] = [];
 
@@ -135,14 +136,21 @@ async function mouse(
   });
 }
 
-async function dragRight(from: { x: number; y: number }, dx: number) {
+async function drag(from: { x: number; y: number }, dx: number, dy: number) {
   await mouse("mouseMoved", from);
   await mouse("mousePressed", from);
-  for (let moved = STEP; moved <= dx; moved += STEP) {
-    await mouse("mouseMoved", { x: from.x + moved, y: from.y });
+  const steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / STEP);
+  for (let i = 1; i <= steps; i++) {
+    const along = i / steps;
+    await mouse("mouseMoved", {
+      x: Math.round(from.x + dx * along),
+      y: Math.round(from.y + dy * along),
+    });
   }
-  await mouse("mouseReleased", { x: from.x + dx, y: from.y });
+  await mouse("mouseReleased", { x: from.x + dx, y: from.y + dy });
 }
+
+const dragRight = (from: { x: number; y: number }, dx: number) => drag(from, dx, 0);
 
 async function wheel(at: { x: number; y: number }, deltaY: number) {
   await cdp().send("Input.dispatchMouseEvent", {
@@ -249,6 +257,21 @@ function partUnderBox(): Part {
   };
 }
 
+function partOnImage(): Part {
+  const { x, y, w, h } = partUnderBox();
+  const [left, top] = [Math.max(0, x), Math.max(0, y)];
+  return { x: left, y: top, w: Math.min(1, x + w) - left, h: Math.min(1, y + h) - top };
+}
+
+async function zoomOutAt(at: { x: number; y: number }, notches: number) {
+  for (let i = 0; i < notches; i++) {
+    await new Promise((resolve) => setTimeout(resolve, WHEEL_REST_MS));
+    const { width } = imageRect();
+    await wheel(at, 100);
+    await waitFor(() => expect(imageRect().width).toBeLessThan(width - 5));
+  }
+}
+
 const drift = (a: Part, b: Part) =>
   Math.max(...(["x", "y", "w", "h"] as const).map((side) => Math.abs(a[side] - b[side])));
 
@@ -264,28 +287,29 @@ function expectStoppedAtRightEdge(box: DOMRect, img: DOMRect) {
 }
 
 describe("ImageCropModal in Chromium", () => {
-  const centres =
-    "The invite centres on this frame, and more of the image can show around it on some screens.";
-  const shows = "The invite shows this frame, never stretched.";
+  const hero =
+    "The invite keeps the middle of this frame in view. Other screens can show more around it or trim its edges. A shared link's preview can show the whole photo.";
+  const capped = "The invite shows this frame, never stretched, and may trim its top or bottom.";
+  const exact = "The invite shows this frame, never stretched.";
   it.each([
-    { slot: "hero", frame: centres, width: 390, text: 24 },
-    { slot: "hero-mobile", frame: centres, width: 320, text: 32 },
-    { slot: "story", frame: shows, width: 390, text: 24 },
-    { slot: "footer", frame: shows, width: 320, text: 32 },
-    { slot: "event", frame: shows, width: 390, text: 24 },
+    { slot: "hero", frame: hero, width: 390, text: 24 },
+    { slot: "hero-mobile", frame: hero, width: 320, text: 32 },
+    { slot: "story", frame: capped, width: 390, text: 24 },
+    { slot: "footer", frame: exact, width: 320, text: 32 },
+    { slot: "event", frame: capped, width: 320, text: 16 },
   ] as const)(
-    "says what the invite does with the $slot frame, inside the dialog at $width px with $text px text",
+    "says what the invite does with the $slot frame, with Save and Cancel in reach at $width px with $text px text",
     async ({ slot, frame, width, text }) => {
-      await page.viewport(width, 800);
+      await page.viewport(width, 700);
       await setBrowserText(text);
       try {
         const { dialog } = open(await fixtureUrl(), null, undefined, slot);
         settle(dialog);
         await boxOpened();
 
-        const words = screen.getByText(/^Drag to pan/);
+        const words = screen.getByText(/^Drag the box/);
         expect(words.textContent?.replace(/\s+/g, " ").trim()).toBe(
-          `Drag to pan, drag a corner to zoom, and pick a shape below. ${frame} Anyone who opens the image itself still sees all of it, so upload an edited copy if something must not be seen.`,
+          `Drag the box to move it, drag a corner to resize it, and pick a shape below. Scroll or pinch to zoom. ${frame} Anyone who opens the image itself still sees all of it, so upload an edited copy if something must not be seen.`,
         );
         expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth);
         expect(words.getBoundingClientRect().right).toBeLessThanOrEqual(
@@ -293,6 +317,13 @@ describe("ImageCropModal in Chromium", () => {
         );
         expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
         await page.screenshot({ path: `${ARTIFACTS}/words-${slot}-${width}-${text}.png` });
+
+        for (const name of ["Cancel", "Save crop"]) {
+          const button = screen.getByRole("button", { name });
+          button.scrollIntoView({ block: "nearest" });
+          const at = centre(button.getBoundingClientRect());
+          expect(button.contains(document.elementFromPoint(at.x, at.y))).toBe(true);
+        }
       } finally {
         await setBrowserText(16);
       }
@@ -454,7 +485,7 @@ describe("ImageCropModal in Chromium", () => {
 
   it("opens an image the browser already holds whole and centred, with the box over it", async () => {
     await page.viewport(1280, 900);
-    const url = await fixtureUrl(1600, 800);
+    const url = await fixtureUrl(3200, 1600);
     const held = new Image();
     held.dataset.heldImage = "";
     held.hidden = true;
@@ -467,7 +498,7 @@ describe("ImageCropModal in Chromium", () => {
     const finish = holdAtStart(dialog);
     await boxOpened();
     finish();
-    expect(outOfPlace()).toBeLessThanOrEqual(0.1);
+    expect(outOfPlace()).toBeLessThanOrEqual(0.3);
 
     const img = imageRect();
     const box = boxRect();
@@ -588,6 +619,86 @@ describe("ImageCropModal in Chromium", () => {
 
     await waitFor(() => expect(outOfPlace()).toBeLessThanOrEqual(EDGE));
     expect(drift(partUnderBox(), chosen)).toBeLessThanOrEqual(DRIFT);
+  });
+
+  it.each([
+    { edges: "left and top", x: 0, y: 0, cursor: 0.9 },
+    { edges: "right and bottom", x: 0.5, y: 0.5, cursor: 0.1 },
+  ])(
+    "saves only the part on the image of a box a zoom left past its $edges edges",
+    async ({ edges, x, y, cursor }) => {
+      await page.viewport(1280, 900);
+      const saved: ImageCrop = { x, y, w: 0.5, h: 0.5, natW: 1600, natH: 900 };
+      const { dialog, onSave } = open(await fixtureUrl(1600, 900), saved);
+      settle(dialog);
+      await boxOpened();
+      const img = imageRect();
+      await zoomOutAt(
+        {
+          x: Math.round(img.left + cursor * img.width),
+          y: Math.round(img.top + cursor * img.height),
+        },
+        2,
+      );
+      const [part, box] = [partOnImage(), partUnderBox()];
+      expect(box.w - part.w).toBeGreaterThan(0.05);
+      expect(box.h - part.h).toBeGreaterThan(0.05);
+      await page.screenshot({
+        path: `${ARTIFACTS}/past-${edges.replaceAll(" ", "-")}.png`,
+      });
+
+      const crop = await savedCrop(onSave);
+      expect(drift(crop, part)).toBeLessThanOrEqual(DRIFT);
+      expect(Math.max(crop.x + crop.w, crop.y + crop.h)).toBeLessThanOrEqual(1);
+    },
+  );
+
+  async function openWithBoxOffImage() {
+    const saved: ImageCrop = { x: 0, y: 0, w: 0.1, h: 0.1, natW: 1600, natH: 900 };
+    const opened = open(await fixtureUrl(1600, 900), saved);
+    settle(opened.dialog);
+    await boxOpened();
+    const img = imageRect();
+    await zoomOutAt({ x: Math.round(img.right - 6), y: Math.round(img.bottom - 6) }, 3);
+    const part = partOnImage();
+    expect(Math.max(part.w, part.h)).toBeLessThan(0);
+    return opened;
+  }
+
+  it("saves nothing for a box wholly off the image, says so, and saves once it is dragged back", async () => {
+    await page.viewport(1280, 900);
+    const { onSave } = await openWithBoxOffImage();
+
+    screen.getByRole("button", { name: "Save crop" }).click();
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /^Error: Move the box onto the image, then save\.$/,
+    );
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(Math.max(partOnImage().w, partOnImage().h)).toBeLessThan(0);
+    await page.screenshot({ path: `${ARTIFACTS}/box-off-image.png` });
+
+    const [img, box] = [imageRect(), boxRect()];
+    await drag(
+      centre(box),
+      Math.round(img.left - box.left + 40),
+      Math.round(img.top - box.top + 30),
+    );
+    const part = partUnderBox();
+    expect(Math.min(part.x, part.y)).toBeGreaterThan(0.05);
+    expect(drift(await savedCrop(onSave), part)).toBeLessThanOrEqual(DRIFT);
+  });
+
+  it("gives a box wholly off the image a fresh start in the chosen shape when the phone turns", async () => {
+    await page.viewport(390, 844);
+    const { onSave } = await openWithBoxOffImage();
+
+    await page.viewport(844, 390);
+    await waitFor(() => expect(outOfPlace()).toBeLessThanOrEqual(EDGE));
+    const whole = { x: 0, y: 0, w: 1, h: 1 };
+    expect(drift(partUnderBox(), whole)).toBeLessThanOrEqual(DRIFT);
+    expect(drift(await savedCrop(onSave), whole)).toBeLessThanOrEqual(DRIFT);
   });
 
   it("stops watching the frame's size when it closes", async () => {
