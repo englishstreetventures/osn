@@ -149,7 +149,7 @@ export default function ChecklistTask(props: ChecklistTaskProps) {
                       onClick={() => props.onToggleHolder(seat().hostId)}
                     >
                       <span
-                        class={`flex min-w-0 gap-x-2 text-start ${tellingHandle(seat(), shared()) ? "flex-wrap" : ""}`}
+                        class={`-my-0.5 flex min-w-0 gap-x-2 text-start ${tellingHandle(seat(), shared()) ? "flex-wrap" : ""}`}
                       >
                         <bdi class="truncate">{seatName(seat())}</bdi>
                         <Show when={tellingHandle(seat(), shared())}>
