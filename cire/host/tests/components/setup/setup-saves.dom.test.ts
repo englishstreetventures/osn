@@ -14,6 +14,12 @@ import {
   readAnswers,
   saveAnswers,
 } from "../../../src/components/setup/setup-saves";
+import {
+  __resetBudgetCache,
+  budgetAccessor,
+  ensureBudget,
+  setCachedBudget,
+} from "../../../src/lib/budget-store";
 import { settingsAccessor } from "../../../src/lib/settings-store";
 import { FakeApi, held, inSetup, json, profile, wedding } from "../../test-support/setup-api";
 
@@ -29,6 +35,7 @@ const drop = () => {
 
 afterEach(() => {
   redirect.mockReset();
+  __resetBudgetCache();
 });
 
 const CALLS: [string, (api: FakeApi) => Promise<{ ok: boolean }>][] = [
@@ -125,6 +132,32 @@ describe("saveAnswers", () => {
     const answer = await saveAnswers(api.fetch, "wed_a", { guestCountEstimate: 80 });
     expect(answer).toMatchObject({ ok: true, profile: { guestCountEstimate: 80 } });
     expect(settingsAccessor("wed_a")()?.guestCountEstimate).toBe(80);
+  });
+
+  it("gives a budget already read the new total and currency, and leaves its lines", async () => {
+    const api = new FakeApi({ weddings: [inSetup("plan", { tier: "gold" })] });
+    const read = { items: [], payments: [], budgetTotalMinor: 100, currency: "AUD" };
+    setCachedBudget("wed_a", read);
+    await saveAnswers(api.fetch, "wed_a", { currency: "GBP", budgetTotalMinor: 4_000_000 });
+    expect(budgetAccessor("wed_a")()).toEqual({
+      ...read,
+      budgetTotalMinor: 4_000_000,
+      currency: "GBP",
+    });
+  });
+
+  it("reads the budget again when the read that was out went before the save", async () => {
+    const api = new FakeApi({ weddings: [inSetup("plan", { tier: "gold" })] });
+    const budget = (budgetTotalMinor: number) =>
+      json({ items: [], payments: [], budgetTotalMinor, currency: "AUD" });
+    const old = held();
+    api.next("GET", /budget/, old.response);
+    const reading = ensureBudget("wed_a", api.fetch);
+    api.next("GET", /budget/, () => budget(700));
+    await saveAnswers(api.fetch, "wed_a", { budgetTotalMinor: 700 });
+    old.answer(budget(100));
+    await reading;
+    await vi.waitFor(() => expect(budgetAccessor("wed_a")()?.budgetTotalMinor).toBe(700));
   });
 
   it("hands back the reason a refusal names", async () => {

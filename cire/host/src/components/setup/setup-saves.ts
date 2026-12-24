@@ -1,4 +1,5 @@
 import { apiUrl, type AuthFetch, isAuthExpired, redirectToLogin, weddingPath } from "../../lib/api";
+import { landBudget, rereadBudget } from "../../lib/budget-store";
 import { ANSWER_REFUSALS } from "../../lib/settings-refusals";
 import { setFreshSettings, type WeddingSettings } from "../../lib/settings-store";
 import { normaliseWeddingRole } from "../../lib/wedding-roles";
@@ -147,8 +148,8 @@ export async function readAnswers(
 }
 
 /** Saves the answers given and leaves the rest. The profile that comes back also
- *  goes to the settings the dashboard reads, so it shows no old number. One that
- *  `signal` stops is a save that was lost. */
+ *  goes to the settings and the budget the dashboard reads, so it shows no old
+ *  number. One that `signal` stops is a save that was lost. */
 export async function saveAnswers(
   authFetch: AuthFetch,
   weddingId: string,
@@ -157,7 +158,14 @@ export async function saveAnswers(
 ): Promise<{ ok: true; profile: WeddingSettings } | NotSaved> {
   const path = weddingPath(weddingId, "/settings");
   const saved = profileIn(await send(authFetch, "PUT", path, answers, signal));
-  if (saved.ok) setFreshSettings(weddingId, saved.profile);
+  if (!saved.ok) return saved;
+  const { budgetTotalMinor, currency } = saved.profile;
+  setFreshSettings(weddingId, saved.profile);
+  landBudget(
+    weddingId,
+    (budget) => ({ ...budget, budgetTotalMinor, currency }),
+    () => void rereadBudget(weddingId, authFetch).catch(() => {}),
+  );
   return saved;
 }
 
