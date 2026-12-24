@@ -7,4 +7,4 @@
 "@tools/e2e": patch
 ---
 
-Every cire page takes its text size from the browser's own setting, and its layouts follow. The marketing page's journey tabs wrap onto a new row, and the page fits a 320 px screen at up to twice the default text size. In the host and vendor portals the account menu stays in the top bar at large text sizes, and the invite editor's sections fit their column.
+Every cire page takes its text size from the browser's own setting, and its layouts follow: at up to twice the default size, on a screen 320 px wide or more, buttons and fields stay on the screen and names stay readable. On a phone with enlarged text the host portal's top bar keeps the wedding's name, Preview and the account menu, and Search is in the More menu. The invite editor's save bar stands on the phone's tab bar, so its explanation is in view. The marketing page's journey tabs wrap onto a new row.

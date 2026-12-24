@@ -517,6 +517,9 @@ event and the panel to open on.
   pointer. It is the scrollport's first child and `sticky` at its top, so
   the panel passes beneath it rather than past it. It is no part of either
   panel: a swipe never moves it, and a touch on it starts none.
+  In a window narrower than 20rem, a phone with its text enlarged, the bar and
+  the form's action bar scroll with the panel, and the badge takes a line of
+  its own under the title and the close button.
   - **Its look.** Full-bleed across the sheet and at least 3.75rem tall
     (`min-h-15`, with `py-2` keeping a wrapped title's lines off its edges),
     with the title on the content's 24px edge, the cross 8px in from the

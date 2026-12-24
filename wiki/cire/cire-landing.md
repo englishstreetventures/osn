@@ -17,7 +17,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-upgrades]]"
   - "[[cire-organiser]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Cire Landing
@@ -61,18 +61,21 @@ controls and scrollbars match the one dark palette, and `scroll-padding-top:
 
 **The page follows the browser's text size.** `html` is `font-size: 100%`, 16px
 by default, and the sections' breakpoints are in rem, so a visitor with larger
-text gets the narrow layout on a wider screen instead of a squeezed wide one. Four rules
+text gets the narrow layout on a wider screen instead of a squeezed wide one. These rules
 hold the page inside a 320px screen at twice the default size:
 
-- a display heading takes the smaller of its own size and 15–16% of the screen's
-  width (`min(clamp(…), 16vw)`), which no screen of 320px or more reaches at the
+- a display heading takes the smaller of its own size and 15% of the screen's
+  width (`min(clamp(…), 15vw)`), which no screen of 320px or more reaches at the
   default size;
 - a phone drawing is never wider than the screen less 3rem (`--phone-w`);
 - a query at `15rem` takes padding off the calls to action, the plans, the demo
   and the journey's dashboard. No phone meets it at the default size: it is a
   320 or 390px screen with its text at 200%;
-- rows of equal cells (the journey's frames, tables and tally) are
-  `auto-fit` grids whose cells drop to a new row.
+- the journey's frames and tables are `auto-fit` grids whose cells drop to a
+  new row, and its tally is a wrapping row whose cells grow to hold their
+  figure;
+- the demo's reply sheet wraps its two buttons, and in a window narrower than
+  20rem the row that holds them scrolls with the form.
 
 **Macrostructure: "The invitation is the page"** (owner, 2026-10-29). The first
 screen is a finished invitation, and the page sells the product by showing it
@@ -216,7 +219,9 @@ move between them as between any radios.
 - **The journey's tabs wrap.** They stand on one row at 390px and on two at
   320px, and take more rows as the text grows. A strip that scrolled would hide
   the last tabs, and with no script the arrow keys could choose a tab that is out
-  of sight.
+  of sight. The radios sit over the first row; in a window narrower than 24rem
+  each carries a `scroll-margin-bottom` as tall as five rows, so focus brings
+  its tab onto the screen whichever row it is on.
 
 ## Product views
 
@@ -585,8 +590,11 @@ platform is a product decision, not a migration — see [[cire]].
   giving each plan the same; the craft photo loading from the site's own
   origin, and having a pixel for each one drawn; the page with JavaScript off, once as it loads and once with each
   stylesheet arriving last, and under reduced motion; the layout
-  at 390 and 768 px; and, on a 320 px screen, that nothing ends past the screen's
-  edge at the browser's text size and at twice it. It never loads the portal, whose API calls would make
+  at 390 and 768 px; on a 320 px screen, at the browser's text size, half
+  again and twice it, that nothing on the page, in the demo's sheet or on the
+  privacy notice and terms ends past the screen, that the journey's dashboard cuts no
+  word, and that each journey tab is on the screen when it takes focus; and on a
+  1024 px screen at twice the text size, that the narrow layout is drawn. It never loads the portal, whose API calls would make
   `results.json` differ between runs: Enter in the claim field lands on a page
   the flow serves at the portal's address. The portal's half is
   `cire-checklist-starter`'s ([[cire-organiser#Arriving from the marketing site]]).

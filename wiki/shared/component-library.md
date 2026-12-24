@@ -2850,6 +2850,13 @@ when the variant or size is written as a literal. Everything else takes
 the ordinary one, whose side padding is a step wider than a rectangle's because
 a pill's round ends eat into the room beside the label.
 
+**In a window narrower than 20rem**, which on cire's sites is a phone with the
+browser's text enlarged, a `Button` is never wider than its box, its label
+wraps, and the fixed heights (`sm` in the portals, `form`) become least heights,
+so it grows with its words. `Card`'s `md`, `lg` and `xl` paddings are 1rem
+there, and `FileInput` never runs past its column. No phone meets the step at
+16px text.
+
 Three more `Button` rules (`cire/ui/src/button.tsx`). `bare` keeps `min-h-6 min-w-6`, the 24px target floor of WCAG 2.2 SC 2.5.8; without it the glyph's box measures 22.3 × 18.8px. The transition names its properties rather than using `transition-colors`, which also fades `outline-color` and would ease the focus ring in over the hover's duration. And `aria-disabled` holds: the browser still fires a click on an `aria-disabled` button, so `Button` swallows it.
 
 *Unverified — no command or date recorded for the 22.3 × 18.8px glyph box.*

@@ -57,6 +57,10 @@ behind it).
   max-width: var(--page-max, 100rem);
   margin-inline: auto;
   padding-inline: clamp(1.25rem, 3cqi, 3.5rem);
+
+  @media (width < 20rem) {
+    padding-inline: 0.5rem;
+  }
 }
 ```
 
@@ -84,10 +88,16 @@ behind it).
   16px by default, and every named container's rem steps with it, so larger text
   brings the narrow layouts sooner. Code that compares a measured width with a
   layout's rem reads the root's size from `rootFontPx()` (`src/lib/root-font.ts`),
-  never 16. In a frame under 15rem, a phone with its text at 200%, the top
-  bar drops its divider and tightens its gaps and gutters, so the account menu
-  stays on the screen. In a frame under 24rem the invite editor's section cards
-  shrink to their column (`SectionCard`).
+  never 16, and a guessed row height is scaled by it (`scaledGuess`).
+- **Under 20rem the frame is narrow.** A phone meets that only with its text
+  enlarged: 390px from 20px text, 320px from anything above 16px. Rows wrap,
+  gutters close to half a rem, the top bar keeps Preview, the account menu and
+  the wedding's name and leaves Search to the More menu, and the view bar, the
+  household bars and the invite builder's save bar scroll with the page.
+  Classes ask with `@max-[20rem]/frame:`; what is portalled out of the frame, or
+  comes from `@cire/ui`, asks the window with `max-[20rem]:`. `cire/host/DESIGN.md`
+  §5 The narrow frame holds the rules. In a frame under 24rem the invite
+  editor's section cards shrink to their column (`SectionCard`).
 
 100rem is a judgement, not a law: far enough that a widescreen gets the rail, a
 wide panel and the builder's live preview at once; short enough that a guest
@@ -322,8 +332,8 @@ component was previously reading a container it did not live in.
   the shell's container query hides decides whether it mounts. While it shows,
   `<html>` carries `data-tab-bar` and `--foot-h` is the bar's height plus the
   safe-area inset (0 today: the viewport meta has no `viewport-fit=cover`);
-  the editors' save bars, the invite builder's narrow preview and the toasts
-  stand at `bottom: var(--foot-h)`, and the shell pads its foot
+  the editors' save bars, the invite builder's save bar and narrow preview, and
+  the toasts stand at `bottom: var(--foot-h)`, and the shell pads its foot
   by the same. `cire/host/DESIGN.md` §5 The bar at the foot, on a phone holds
   the design.
 - **Module icons** — every mark for a module is an inline SVG. All but one

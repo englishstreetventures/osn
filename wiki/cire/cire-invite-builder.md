@@ -61,7 +61,7 @@ than the invite's closing image.
 | Cap | at 1536px and above, the pack's events-column token — `classic` `column-xl` (640px), `gala` `column-2xl` (960px) — centred in both, with a `max-width` transition across the boundary |
 | Height | the crop's pixel aspect (**16∶9** fallback), or the source's natural ratio when uncropped; bounded at `85dvh` |
 | Crop | exact region (`cropBackgroundStyle`) |
-| Variants | `card` 800w / `hero` 1600w, `sizes="(min-width: 1536px) <cap>, 100vw"` |
+| Variants | `card` 800w / `hero` 1600w, `sizes="(min-width: 96rem) <cap>, 100vw"` |
 
 **The crop decides the shape, and that is the point.** The band takes the crop's
 own aspect, so a 3∶1 panorama publishes as a 3∶1 panorama and a 4∶3 scene as a
@@ -100,7 +100,7 @@ the guest scrolls in. The property is the same one the band's own box reads as
 its `max-width`, which is what keeps the reserve right on both sides of the
 1536px cap. See [[closing-band-width-bound-over-height-clip]].
 
-The `sizes` attribute writes the cap as `1536px`, not in rem: a media query's `rem` ignores the page's own root size and counts the browser's text size, 16px by default, so there `1536px` matches Tailwind's `2xl` (96rem). A failed image load is handled in `InviteClosing.tsx`, not in `footerState`: the organiser builder mirrors `footerState` for its badge and cannot see a load fail.
+The `sizes` attribute writes the cap in rem, as every `sizes` on the guest site does: a media query's `rem` ignores the page's own root size and counts the browser's text size, so `96rem` always switches where Tailwind's `2xl` does. A failed image load is handled in `InviteClosing.tsx`, not in `footerState`: the organiser builder mirrors `footerState` for its badge and cannot see a load fail.
 
 That contract is only honest if the builder shows it, so `SectionSample` — the
 markup behind BOTH the inline per-section preview and the composed `PreviewPane`
