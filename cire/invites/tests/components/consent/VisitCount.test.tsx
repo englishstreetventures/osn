@@ -1,10 +1,11 @@
 import { cleanup, fireEvent, render, within } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConsentBanner } from "../../../src/components/consent/ConsentBanner";
 import { writeConsentToDocument } from "../../../src/lib/consent/cookie";
 import { defaultGrants, makeConsentRecord } from "../../../src/lib/consent/record";
-import { setReloadPageForTest } from "../../../src/lib/consent/store";
+import { currentGrants, saveConsent, setReloadPageForTest } from "../../../src/lib/consent/store";
 import { resetConsentForTest, seedConsentForTest } from "../../test-support/consent";
 
 const TOKEN = "stand-in-token";
@@ -30,6 +31,27 @@ function arriveAt(address: string, options: { now?: string; from?: string } = {}
   window.history.replaceState(null, "", options.now ?? address);
 }
 
+function rememberTab(entries: readonly (string | null)[], from?: string | null): void {
+  const entry = (address: string | null) => ({
+    url: address === null ? null : `${SITE}${address}`,
+  });
+  Reflect.set(window, "navigation", {
+    entries: () => entries.map(entry),
+    activation: from === undefined ? null : { from: entry(from) },
+  });
+}
+
+function whileLoading(): { finish: () => void } {
+  let state: DocumentReadyState = "interactive";
+  Object.defineProperty(document, "readyState", { configurable: true, get: () => state });
+  return {
+    finish() {
+      state = "complete";
+      window.dispatchEvent(new Event("load"));
+    },
+  };
+}
+
 describe("the visit count", () => {
   beforeEach(() => {
     resetConsentForTest();
@@ -47,6 +69,8 @@ describe("the visit count", () => {
     Reflect.deleteProperty(window, "__cfBeacon");
     Reflect.deleteProperty(performance, "getEntriesByType");
     Reflect.deleteProperty(document, "referrer");
+    Reflect.deleteProperty(document, "readyState");
+    Reflect.deleteProperty(window, "navigation");
     window.history.replaceState(null, "", "/");
     resetConsentForTest();
     vi.unstubAllEnvs();
@@ -90,8 +114,9 @@ describe("the visit count", () => {
     ],
   ])("never loads it for a guest who %s", (_guest, seed) => {
     seed();
-    render(() => <ConsentBanner />);
+    const { queryByRole } = render(() => <ConsentBanner />);
     expect(scripts()).toEqual([]);
+    expect(queryByRole("button", { name: /Allow/ })).toBeNull();
   });
 
   it.each([
@@ -114,6 +139,15 @@ describe("the visit count", () => {
     expect(running()).toBe(false);
     expect(scripts()[0]!.hasAttribute("data-cf-beacon")).toBe(false);
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("adds no second script when the guest refuses and then switches it on again", () => {
+    render(() => <ConsentBanner />);
+    fireEvent.click(within(document.querySelector("dialog")!).getByText("Reject all"));
+    saveConsent({ ...currentGrants(), visits: true });
+    flush();
+    expect(scripts()).toHaveLength(1);
+    expect(scripts()[0]!.hasAttribute("data-cf-beacon")).toBe(false);
   });
 
   it.each([
@@ -151,6 +185,23 @@ describe("the visit count", () => {
     expect(scripts()).toEqual([]);
   });
 
+  it("adds none when a code came into the address after the page was opened", () => {
+    arriveAt("/ana-ben", { now: "/ana-ben?code=ANA-1234" });
+    render(() => <ConsentBanner />);
+    expect(scripts()).toEqual([]);
+  });
+
+  it("adds none on a page opened at an address with a sign-in in it", () => {
+    arriveAt("/ana-ben");
+    const opened = `${SITE.replace("://", "://ana-1234@")}/ana-ben`;
+    Object.defineProperty(performance, "getEntriesByType", {
+      configurable: true,
+      value: () => [{ name: opened }],
+    });
+    render(() => <ConsentBanner />);
+    expect(scripts()).toEqual([]);
+  });
+
   it("adds none on a page reached from an address with a code", () => {
     arriveAt("/privacy", { from: `${SITE}/cire/invite?slug=ana-ben&code=ANA-1234` });
     render(() => <ConsentBanner prompt="banner" />);
@@ -168,10 +219,41 @@ describe("the visit count", () => {
       "https://links.example.test/go?to=ana-ben&code=ANA-1234",
     ],
     ["another site with a path", "https://links.example.test/ana-1234"],
+    ["another site with a code after a `?`", "https://links.example.test/?code=ANA-1234"],
+    ["another site with a fragment", "https://links.example.test/#ana-1234"],
+    ["an address that does not parse", "not an address"],
   ])("adds none on a page reached from %s", (_from, from) => {
     arriveAt("/ana-ben", { from });
     render(() => <ConsentBanner />);
     expect(scripts()).toEqual([]);
+  });
+
+  it.each([
+    [
+      "two steps after a page with a code",
+      ["/cire/registry?slug=ana-ben&code=ANA-1234", "/ana-ben", "/privacy"],
+      undefined,
+    ],
+    [
+      "before a page with a code, by the back button",
+      ["/privacy", "/terms?code=ANA-1234"],
+      undefined,
+    ],
+    ["after a page that keeps its address back", [null, "/privacy"], undefined],
+    ["in the place of a page with a code", ["/privacy"], "/privacy?code=ANA-1234"],
+    ["in the place of a page that keeps its address back", ["/privacy"], null],
+  ])("adds none on a page opened %s", (_where, entries, from) => {
+    arriveAt("/privacy", { from: `${SITE}/ana-ben` });
+    rememberTab(entries, from);
+    render(() => <ConsentBanner prompt="banner" />);
+    expect(scripts()).toEqual([]);
+  });
+
+  it("counts a page whose tab has been only to public pages", () => {
+    arriveAt("/privacy", { from: `${SITE}/ana-ben` });
+    rememberTab(["/cire/invite?slug=ana-ben", "/ana-ben", "/privacy"], "/ana-ben");
+    render(() => <ConsentBanner prompt="banner" />);
+    expect(scripts()).toHaveLength(1);
   });
 
   it("adds none where the browser does not say how the page was opened", () => {
@@ -198,6 +280,42 @@ describe("the visit count", () => {
     expect(scripts()).toHaveLength(1);
   });
 
+  it("waits for the page to load, so the script never competes with the hero", () => {
+    const page = whileLoading();
+    render(() => <ConsentBanner />);
+    expect(scripts()).toEqual([]);
+    page.finish();
+    expect(scripts()).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "the guest refused in another tab",
+      () => writeConsentToDocument(makeConsentRecord(defaultGrants(), new Date())),
+    ],
+    [
+      "a refusal made in another tab has left only its marker",
+      () => {
+        document.cookie = "cire_visits_off=1; Path=/";
+      },
+    ],
+    [
+      "the guest refused in this one",
+      () => fireEvent.click(within(document.querySelector("dialog")!).getByText("Reject all")),
+    ],
+    [
+      "the address took a code",
+      () => window.history.replaceState(null, "", "/ana-ben?code=ANA-1234"),
+    ],
+    ["the banner left the page", () => cleanup()],
+  ])("adds none at the page's load when, before it, %s", (_what, change) => {
+    const page = whileLoading();
+    render(() => <ConsentBanner />);
+    change();
+    page.finish();
+    expect(scripts()).toEqual([]);
+  });
+
   it.each(["visibilitychange", "pagehide"] as const)(
     "is stopped at %s when the guest refused in another tab",
     (event) => {
@@ -212,4 +330,12 @@ describe("the visit count", () => {
       expect(running()).toBe(false);
     },
   );
+
+  it("is stopped on hiding when a refusal in another tab has left only its marker", () => {
+    render(() => <ConsentBanner />);
+    Reflect.set(window, "__cfBeacon", { token: TOKEN });
+    document.cookie = "cire_visits_off=1; Path=/";
+    hide("visibilitychange");
+    expect(running()).toBe(false);
+  });
 });

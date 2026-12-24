@@ -15,9 +15,10 @@ import {
 import { resetConsentStoreForTest } from "../../src/lib/consent/store";
 
 /**
- * Delete the consent cookie and the visits-off marker — both names of each, since a browser-tier test running
- * on https may have left the `__Host-` form set by a real `saveConsent` call —
- * and return the store to its pre-hydration state.
+ * Delete the consent cookie and the off marker — both names of each,
+ * since a browser-tier test running on https may have left the `__Host-` form
+ * set by a real `saveConsent` call — and return the store to its pre-hydration
+ * state.
  */
 export function resetConsentForTest(): void {
   if (typeof document !== "undefined") {

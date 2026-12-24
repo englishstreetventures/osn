@@ -153,6 +153,48 @@ describe("counting visits, by what the browser holds", () => {
     expect(markerSent()).toBe(marked);
   });
 
+  it.each([
+    {
+      holds: "a refusal under another policy",
+      value: stored({ policy: "2026-07-29" }, { necessary: true, embeds: false }),
+      marked: 1,
+    },
+    {
+      holds: "a yes under another policy",
+      value: stored({ policy: "2026-07-29" }, { necessary: true, embeds: true }),
+      marked: 0,
+    },
+    {
+      holds: "another structure version",
+      value: stored({ v: CONSENT_RECORD_VERSION + 1 }, { visits: true }),
+      marked: 0,
+    },
+    {
+      holds: "an unreadable date",
+      value: stored({ decidedAt: "never" }, { visits: true }),
+      marked: 0,
+    },
+    { holds: "a value that does not parse", value: "garbage", marked: 0 },
+    { holds: "an empty value", value: "", marked: 0 },
+  ])("is off, and asks again, on https for $holds", ({ value, marked }) => {
+    onSecureOriginWithJar(`${PREFIXED_CONSENT_COOKIE_NAME}=${value}`, () => {
+      hydrateConsent();
+      expect(isCategoryGranted("visits")).toBe(false);
+      expect(currentGrants().visits).toBe(false);
+      expect(needsConsentDecision()).toBe(true);
+      expect(markerSent()).toBe(marked);
+    });
+  });
+
+  it("is on, and asks, for a guest who holds only the moodboard's old `localStorage` answer", () => {
+    localStorage.setItem("cire:pinterest-consent", "granted");
+    hydrateConsent();
+    expect(isCategoryGranted("visits")).toBe(true);
+    expect(isCategoryGranted("pinterest")).toBe(false);
+    expect(needsConsentDecision()).toBe(true);
+    expect(markerSent()).toBe(0);
+  });
+
   it("is off, and asks again, when only the off marker is left", () => {
     markOff();
     hydrateConsent();
@@ -298,6 +340,16 @@ describe("a stale tab", () => {
     });
   });
 
+  it.each([
+    ["saves the sheet untouched", () => saveShownConsent(currentGrants(), [])],
+    ["shows the map", () => grantCategory("maps")],
+  ])("writes no yes over a refusal that left only its marker when it %s", (_what, act) => {
+    hydrateConsent();
+    markOff();
+    act();
+    expect(readConsentFromDocument()!.grants.visits).toBe(false);
+  });
+
   it("saves an untouched switch off where the sheet showed it off", () => {
     seedConsentForTest({});
     hydrateConsent();
@@ -387,6 +439,7 @@ describe("switching counting off with the script in the page", () => {
     expect(isCategoryGranted("visits")).toBe(false);
     expect(needsConsentDecision()).toBe(true);
     expect(sending()).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it("leaves it alone when another switch goes off", () => {

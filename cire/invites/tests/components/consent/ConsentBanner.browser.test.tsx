@@ -18,16 +18,16 @@ const DEFAULT: Viewport = [414, 896];
 const banner = () => document.querySelector<HTMLElement>('section[aria-label="Privacy choices"]');
 const dialog = () => document.querySelector("dialog");
 
-const dialogTitled = (heading: string) =>
-  [...document.querySelectorAll("dialog")].find(
-    (candidate) => candidate.querySelector("h2")?.textContent === heading,
+const dialogWith = (button: "Accept all" | "Save choices") =>
+  [...document.querySelectorAll("dialog")].find((candidate) =>
+    [...candidate.querySelectorAll("button")].some((each) => each.textContent?.trim() === button),
   ) ?? null;
 
 const afterTheCloseEvent = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 async function openPrompt(): Promise<HTMLDialogElement> {
   const found = await vi.waitFor(() => {
-    const element = dialogTitled("Privacy choices");
+    const element = dialogWith("Accept all");
     if (!element?.matches(":modal")) throw new Error("the prompt has not opened");
     return element;
   });
@@ -296,7 +296,7 @@ describe("handing focus on", () => {
 
       await userEvent.click(within(prompt).getByText("Choose"));
       const preferences = await vi.waitFor(() => {
-        const found = dialogTitled("Your privacy choices");
+        const found = dialogWith("Save choices");
         if (!found?.matches(":modal")) throw new Error("the preferences dialog has not opened");
         return found;
       });
@@ -340,7 +340,7 @@ describe("handing focus on", () => {
 
     await userEvent.click(within(prompt).getByText("Choose"));
     const preferences = await vi.waitFor(() => {
-      const found = dialogTitled("Your privacy choices");
+      const found = dialogWith("Save choices");
       if (!found?.matches(":modal")) throw new Error("the preferences dialog has not opened");
       return found;
     });
@@ -380,7 +380,7 @@ describe("handing focus on", () => {
     await userEvent.click(within(prompt).getByText("Reject all"));
     await afterTheCloseEvent();
 
-    expect(dialogTitled("Privacy choices")).toBeNull();
+    expect(dialogWith("Accept all")).toBeNull();
     expect(sheet.matches(":modal")).toBe(true);
     inSheet.focus();
     expect(document.activeElement).toBe(inSheet);

@@ -15,9 +15,8 @@ const SOURCES = readdirSync(join(ROOT, "src"), { recursive: true, encoding: "utf
   .map((path) => ({ path, text: readFileSync(join(ROOT, "src", path), "utf8") }));
 
 describe("the shared UI files the stylesheet leaves out of its scan", () => {
-  it("holds the dialog and the modal parts, so the guard below has something to check", () => {
+  it("holds the dialog, so the guard below has something to check", () => {
     expect(EXCLUDED).toContain("dialog");
-    expect(EXCLUDED).toContain("modal-parts");
   });
 
   it.each(EXCLUDED)("are not imported: %s", (name) => {

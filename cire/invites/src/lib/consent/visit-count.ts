@@ -61,13 +61,29 @@ function parseAddress(address: string): URL | null {
   }
 }
 
+function isPublicEntry(entry: { readonly url: string | null }): boolean {
+  const url = entry.url === null ? null : parseAddress(entry.url);
+  return url !== null && isPublicPageAddress(url);
+}
+
+function tabHistoryIsPublic(): boolean {
+  if (typeof navigation === "undefined") return true;
+  const from = navigation.activation?.from;
+  return navigation.entries().every(isPublicEntry) && (!from || isPublicEntry(from));
+}
+
 /**
  * May a third party's script run in this page view, given the addresses it
  * could read? An invitation link can carry the household's claim code, and
- * code in the page can read three addresses: the one now showing, the one the
- * page was opened at, and the one the guest came from. Taking the code out of
- * the address bar changes only the first, so all three are checked, and a page
- * opened with a code is not counted at all.
+ * code in the page can read the address now showing, the one the page was
+ * opened at, the one the guest came from, and, where the browser has the
+ * Navigation API, every page of this site in the tab's history. All of them are
+ * checked. An invitation takes the code out of its address, and so out of the
+ * tab's history, but not out of the address the browser says it was opened at:
+ * that page is not counted, and the next one can be. A page that leaves the code
+ * where it is, such as a legal page, stops the count for every page reached from
+ * it in that tab. What the guest types into the page is not an address, and this
+ * does not cover it.
  *
  * An allowlist of whole addresses, not a ban on `code`, so neither a new secret
  * nor a mangled link gets through: the path must be one of the site's own page
@@ -75,13 +91,18 @@ function parseAddress(address: string): URL | null {
  * can hold; and there must be no fragment, since no page here writes one. An
  * address that misses only means the visit is not counted.
  *
+ * A claim code in lower case has the shape of a wedding's slug, which no
+ * address check can tell apart. A page shell that did not find the wedding
+ * therefore passes `countVisits={false}` to the banner.
+ *
  * A referrer on this site meets the same rule. One on another site must be a
  * bare origin, which is what browsers send unless that site asks for more. A
- * browser that does not say how the page was opened refuses too.
+ * browser that does not say how the page was opened refuses too, and so does a
+ * history entry whose address the browser holds back.
  */
 export function pageMayBeCounted(): boolean {
   const [opened] = performance.getEntriesByType("navigation");
-  if (!opened) return false;
+  if (!opened || !tabHistoryIsPublic()) return false;
   const addresses = [parseAddress(opened.name), parseAddress(window.location.href)];
   if (!addresses.every((url) => url !== null && isPublicPageAddress(url))) return false;
   if (document.referrer === "") return true;

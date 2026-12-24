@@ -93,12 +93,20 @@ export function refreshConsentFromDocument(): void {
 }
 
 /**
+ * Has the guest switched the visit count off, in this tab or another? Reads the
+ * cookies as they are now, not this page's copy of them.
+ */
+export function visitCountRefused(): boolean {
+  const stored = readConsentFromDocument();
+  return stored ? !stored.grants.visits : hasVisitsOffMarker();
+}
+
+/**
  * Stop the visit count if the guest has switched it off in another tab. Changes
  * nothing else and never reloads: this page may hold a half-typed reply.
  */
 export function stopVisitCountIfRefusedElsewhere(): void {
-  const stored = readConsentFromDocument();
-  if (stored ? !stored.grants.visits : hasVisitsOffMarker()) stopVisitCount();
+  if (visitCountRefused()) stopVisitCount();
 }
 
 /** The stored decision, or `null` if the guest hasn't made one. */
@@ -315,37 +323,6 @@ export function withdrawCategory(category: ConsentCategory): void {
   saveConsent({ ...latestGrants(), [category]: false });
 }
 
-const [dialogHostId, setDialogHostId] = createSharedSignal<number | null>(null);
-let nextDialogHostId = 0;
-
-/** What {@link claimConsentDialogHost} hands back to the claiming component. */
-interface ConsentDialogHostClaim {
-  /** True only for the component that currently owns the dialog. */
-  owns: () => boolean;
-  /** Release the claim on unmount, so a later island can take it. */
-  release: () => void;
-}
-
-/**
- * Claim the right to render the preferences dialog. Returns an accessor that is
- * true only for the owning caller. Callers must invoke the returned `release`
- * on cleanup. In the Worker nothing is claimed and nothing owns it: the dialog
- * is never open in a server render, and a module-scope claim would outlive the
- * request.
- */
-export function claimConsentDialogHost(): ConsentDialogHostClaim {
-  if (typeof window === "undefined") return { owns: () => false, release: () => {} };
-  const id = ++nextDialogHostId;
-  if (dialogHostId() === null) setDialogHostId(id);
-
-  return {
-    owns: () => dialogHostId() === id,
-    release: () => {
-      if (dialogHostId() === id) setDialogHostId(null);
-    },
-  };
-}
-
 /**
  * Test-only: return the store to its pre-hydration state. Lets a test simulate
  * a fresh page load after seeding or clearing `document.cookie`, without a real
@@ -365,7 +342,6 @@ export function resetConsentStoreForTest(): void {
   setHydrated(false);
   setAnswerUnreadable(false);
   setPreferencesOpen(false);
-  setDialogHostId(null);
   reloadPage = noopReloadPageForTest;
   loadedGatedContent.clear();
 }

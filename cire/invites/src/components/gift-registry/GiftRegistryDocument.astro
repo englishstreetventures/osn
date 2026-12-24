@@ -99,7 +99,7 @@ const apiPreconnect = apiPreconnectHref(apiUrl)
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     {/* Keep the ?code= preview credential out of cross-origin Referer headers. */}
-    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="referrer" content={invite === null ? 'no-referrer' : 'strict-origin-when-cross-origin'} />
     <title>{pageTitle}</title>
     {previewTags.map((tag) => (tag.attr === 'property' ? <meta property={tag.key} content={tag.content} /> : <meta name={tag.key} content={tag.content} />))}
     {/* Credentialed pool only (no `crossorigin`): the gift pictures and the
@@ -203,6 +203,6 @@ const apiPreconnect = apiPreconnectHref(apiUrl)
     {/* Site-wide consent surface. `client:idle` so it never competes with the
         page's first paint — nothing third-party can load before it hydrates
         anyway, since every ConsentGate defaults to denied until then. */}
-    <ConsentBanner client:idle />
+    <ConsentBanner client:idle countVisits={invite !== null} />
   </body>
 </html>

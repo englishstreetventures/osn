@@ -199,6 +199,10 @@ export function writeConsentToDocumentAndVerify(record: ConsentRecord): boolean 
   return readBack !== null && encodeConsentRecord(readBack) === encodeConsentRecord(record);
 }
 
+function documentCookies(): string {
+  return typeof document === "undefined" ? "" : document.cookie;
+}
+
 function visitsOffCookieName(secure: boolean): string {
   return secure ? PREFIXED_VISITS_OFF_COOKIE_NAME : VISITS_OFF_COOKIE_NAME;
 }
@@ -217,7 +221,7 @@ export function serialiseVisitsOffCookies(secure: boolean): string[] {
 
 /** Is the off marker in this browser? */
 export function hasVisitsOffMarker(): boolean {
-  return readNamedCookie(document.cookie, visitsOffCookieName(isSecureContext())) !== null;
+  return readNamedCookie(documentCookies(), visitsOffCookieName(isSecureContext())) !== null;
 }
 
 /** Delete the off marker. A browser ignores the `__Host-` name without `Secure` and `Path=/`. */
@@ -237,11 +241,11 @@ export function clearVisitsOffMarker(): void {
 export function mayHaveAnsweredBefore(): boolean {
   if (!navigator.cookieEnabled || hasVisitsOffMarker()) return true;
   return [CONSENT_COOKIE_NAME, PREFIXED_CONSENT_COOKIE_NAME].some(
-    (name) => readNamedCookie(document.cookie, name) !== null,
+    (name) => readNamedCookie(documentCookies(), name) !== null,
   );
 }
 
 /** Does the stored answer, usable or not, refuse the visit count? See `refusesVisitCount`. */
 export function storedAnswerRefusesVisitCount(): boolean {
-  return refusesVisitCount(readConsentCookieValue(document.cookie, isSecureContext()));
+  return refusesVisitCount(readConsentCookieValue(documentCookies(), isSecureContext()));
 }

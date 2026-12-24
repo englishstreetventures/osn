@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { CONSENT_VENDORS, vendorById } from "@cire/ui/consent-vendors";
 import { describe, expect, it } from "vitest";
 
+import { VISITS_OFF_MAX_AGE_SECONDS } from "../../../src/lib/consent/cookie";
 import { API_ORIGIN, CSP_DIRECTIVES, CSP_REPORT_ENDPOINT } from "../../../src/lib/security-headers";
 
 function gateVendorIds(): string[] {
@@ -24,6 +25,11 @@ const originOf = (source: string) =>
   /^https?:\/\//.test(source) ? new URL(source).origin : source;
 
 const cspOrigins = new Set<string>(Object.values(CSP_DIRECTIVES).flat().map(originOf));
+
+it("tells guests how long the off marker lasts, as it is set", () => {
+  const days = VISITS_OFF_MAX_AGE_SECONDS / 86_400;
+  expect(vendorById("consent-record")!.purpose).toContain(`for up to ${days} days.`);
+});
 
 describe("vendor registry ↔ CSP consistency", () => {
   it.each(CONSENT_VENDORS.filter((vendor) => vendor.origins.length > 0))(

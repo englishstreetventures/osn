@@ -1,5 +1,6 @@
 import { onSettled, Show } from "solid-js";
 
+import { visitCountRefused } from "../../lib/consent/store";
 import { pageMayBeCounted, startVisitCount, visitCountToken } from "../../lib/consent/visit-count";
 import { ConsentGate } from "./ConsentGate";
 
@@ -11,6 +12,11 @@ import { ConsentGate } from "./ConsentGate";
  *
  * Render it only once the island has mounted: the gate then holds until the
  * guest's stored choice has been read, and a refusal never loads the script.
+ *
+ * The script is added once the page has loaded, so it never shares the line
+ * with the hero image or holds back the `load` event. The guest may have
+ * refused in another tab by then, so the cookies and the address are read again
+ * just before.
  */
 export function VisitCount() {
   const token = pageMayBeCounted() ? visitCountToken() : undefined;
@@ -28,7 +34,15 @@ export function VisitCount() {
 
 function VisitCountScript(props: { token: string }) {
   onSettled(() => {
-    startVisitCount(props.token);
+    const start = () => {
+      if (!visitCountRefused() && pageMayBeCounted()) startVisitCount(props.token);
+    };
+    if (document.readyState === "complete") {
+      start();
+      return undefined;
+    }
+    window.addEventListener("load", start, { once: true });
+    return () => window.removeEventListener("load", start);
   });
   return null;
 }

@@ -3,6 +3,7 @@ import { CATEGORY_LIST, type ConsentCategory } from "@cire/ui/consent-categories
 import { gatedVendorsInCategory } from "@cire/ui/consent-vendors";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Modal } from "@shared/ui/ui/modal";
+import { ModalFooter } from "@shared/ui/ui/modal-parts";
 import type { JSX } from "@solidjs/web";
 import { createSignal, createUniqueId, For, Show } from "solid-js";
 
@@ -21,7 +22,8 @@ const SWITCHES = CATEGORY_LIST.filter((category) => !category.required);
  * until they press Save. Writing each flip straight through to the cookie
  * would mean a guest who opened the sheet to read it, flicked a switch to see
  * what it covered, and then closed it had silently granted consent they never
- * confirmed. Nothing here persists without the explicit Save.
+ * confirmed. Nothing here persists without the explicit Save, so Save stays in
+ * view at every height: the rows scroll above it.
  */
 export function ConsentPreferences() {
   const titleId = createUniqueId();
@@ -46,38 +48,46 @@ export function ConsentPreferences() {
       presentation="sheet"
       surface="ground"
       class="max-w-lg"
+      frame
     >
-      <h2 id={titleId} class="font-display text-text text-ui-lg leading-ui-tight font-light">
-        Your privacy choices
-      </h2>
-      <p id={descriptionId} class="font-body text-text-muted text-ui-sm leading-ui-normal mt-2">
-        Choose which of these the invite may load. You can change this at any time from the link in
-        the footer of any page.
-      </p>
-      <p class="font-body text-text-muted/80 text-ui-sm leading-ui-normal mt-1.5">
-        Turning something off takes effect at once; the page may reload. Data already sent to that
-        company can't be recalled.
-      </p>
+      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-8 pb-6">
+        <h2 id={titleId} class="font-display text-text text-ui-lg leading-ui-tight font-light">
+          Privacy choices
+        </h2>
+        <p id={descriptionId} class="font-body text-text-muted text-ui-sm leading-ui-normal mt-2">
+          Choose what the invite may use. You can change this at any time from the link in the
+          footer of any page.
+        </p>
+        <p class="font-body text-text-muted/80 text-ui-sm leading-ui-normal mt-1.5">
+          What you turn off stops when you save, and the page may reload. Data already sent can't be
+          recalled.
+        </p>
 
-      <div class="mt-5 flex flex-col gap-4">
-        <For each={SWITCHES}>
-          {(category) => (
-            <SwitchRow
-              id={category.id}
-              title={category.title}
-              summary={category.summary}
-              checked={draft()[category.id]}
-              onChange={(next) => toggle(category.id, next)}
-            />
-          )}
-        </For>
+        <div class="mt-5 flex flex-col gap-4">
+          <For each={SWITCHES}>
+            {(category) => (
+              <SwitchRow
+                id={category.id}
+                title={category.title}
+                summary={category.summary}
+                checked={draft()[category.id]}
+                onChange={(next) => toggle(category.id, next)}
+              />
+            )}
+          </For>
+        </div>
       </div>
 
-      <div class="border-border/70 mt-6 flex justify-end border-t pt-5">
-        <Button variant="primary" size="sm" onClick={() => saveShownConsent(draft(), [...touched])}>
+      <ModalFooter class="mb-[env(safe-area-inset-bottom)] shrink-0">
+        <Button
+          variant="primary"
+          size="sm"
+          class="mr-2"
+          onClick={() => saveShownConsent(draft(), [...touched])}
+        >
           Save choices
         </Button>
-      </div>
+      </ModalFooter>
     </Modal>
   );
 }

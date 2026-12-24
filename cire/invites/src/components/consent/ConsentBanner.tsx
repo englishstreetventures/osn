@@ -1,10 +1,9 @@
 import Button, { proseLinkClass } from "@cire/ui/button";
 import { Modal } from "@shared/ui/ui/modal";
-import { createSignal, createUniqueId, onCleanup, onSettled, Show } from "solid-js";
+import { createSignal, createUniqueId, onSettled, Show } from "solid-js";
 
 import {
   acceptAllConsent,
-  claimConsentDialogHost,
   consentPreferencesOpen,
   hydrateConsent,
   needsConsentDecision,
@@ -28,19 +27,21 @@ interface ConsentBannerProps {
    */
   prompt?: "dialog" | "banner";
   /**
-   * Pass `false` where the address is whatever the visitor typed, as on the
-   * not-found page: it may be a claim code, and the visit count reports
-   * addresses. Defaults to `true`.
+   * Pass `false` where nothing has shown that the address names a wedding: on
+   * the not-found page, and in a shell whose invite did not load. It may be a
+   * claim code typed as the path, and the visit count reports addresses. Such a
+   * document sends `no-referrer` too, so the next page is not told the address.
+   * Defaults to `true`.
    */
   countVisits?: boolean;
 }
 
 /**
  * The site-wide consent surface: the first-layer prompt, the preferences
- * dialog it opens, and the visit count, which the prompt and the dialog
- * govern. Mounted once per document shell (each design's `Document.astro`, the
- * gift registry, the 404 page, and the legal layout) as a `client:idle` island,
- * so it costs the invite's first paint nothing.
+ * sheet (opened from here, the footer or the privacy page), and the visit
+ * count, which both govern. Mounted once per document shell (each design's
+ * `Document.astro`, the gift registry, the 404 page, and the legal layout) as a
+ * `client:idle` island, so it costs the invite's first paint nothing.
  *
  * ## Two forms of one prompt
  *
@@ -70,7 +71,7 @@ interface ConsentBannerProps {
  * may have switched it off in another tab. The listener is added before the
  * script is, so it runs first.
  *
- * ## The prompt says what is off, and what turns it on
+ * ## The prompt says what is off, what is on, and what changes each
  *
  * Third-party content waits for the guest's yes (see
  * `cire/ui/src/consent-categories.ts`): nothing of Google's or Pinterest's loads before
@@ -103,8 +104,6 @@ export function ConsentBanner(props: ConsentBannerProps) {
       window.removeEventListener("pagehide", stopVisitCountIfRefusedElsewhere);
     };
   });
-  const host = claimConsentDialogHost();
-  onCleanup(host.release);
 
   const [attempt, setAttempt] = createSignal(1);
   const [mounted, setMounted] = createSignal(false);
@@ -128,7 +127,7 @@ export function ConsentBanner(props: ConsentBannerProps) {
         {(_attempt) => <PromptDialog onClosedUnanswered={() => setAttempt((n) => n + 1)} />}
       </Show>
 
-      <Show when={consentPreferencesOpen() && host.owns()}>
+      <Show when={mounted() && consentPreferencesOpen()}>
         <ConsentPreferences />
       </Show>
     </>
@@ -203,11 +202,10 @@ function PromptDialog(props: { onClosedUnanswered: () => void }) {
 function PromptCopy(props: { id?: string }) {
   return (
     <p id={props.id} class="font-body text-text-muted text-ui-sm leading-ui-normal">
-      We use a little storage to keep you signed in to your invite. Some parts — the venue map and
-      the Pinterest moodboard — load from Google and Pinterest, who can see your IP address and
-      browser, so they stay off until you allow them. “Accept all” turns them on. We count visits
-      with Cloudflare Web Analytics unless you switch it off, which “Reject all” does. You can
-      change this any time from the footer.{" "}
+      We use a little storage to keep you signed in to your invite. The venue map and the moodboard
+      load from Google and Pinterest, who can see your IP address and browser, so they stay off
+      until you allow them: “Accept all” turns them on. We count visits with Cloudflare Web
+      Analytics; “Reject all” turns that off. You can change this any time from the footer.{" "}
       <a href="/privacy/" class={proseLinkClass()}>
         Privacy notice
       </a>
@@ -242,26 +240,15 @@ function BannerButton(props: { onClick: () => void; children: string }) {
  * privacy page. Withdrawing consent has to be as easy as giving it, which means
  * a permanent, findable control — not a banner that only ever appears once,
  * before the guest has any idea what they are agreeing to.
+ *
+ * It only asks for the sheet. The page's {@link ConsentBanner} draws it, outside
+ * the page's own text, so the sheet looks the same wherever it was opened. A
+ * press before that island is ready opens the sheet once it is.
  */
 export function ConsentPreferencesLink(props: { label?: string; class?: string }) {
-  onSettled(() => {
-    hydrateConsent();
-  });
-  const host = claimConsentDialogHost();
-  onCleanup(host.release);
-
   return (
-    <>
-      <button
-        type="button"
-        onClick={openConsentPreferences}
-        class={props.class ?? "font-body text-inherit underline-offset-2 hover:underline"}
-      >
-        {props.label ?? "Privacy choices"}
-      </button>
-      <Show when={consentPreferencesOpen() && host.owns()}>
-        <ConsentPreferences />
-      </Show>
-    </>
+    <button type="button" onClick={openConsentPreferences} class={props.class ?? proseLinkClass()}>
+      {props.label ?? "Privacy choices"}
+    </button>
   );
 }
