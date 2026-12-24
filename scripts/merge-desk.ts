@@ -1700,12 +1700,29 @@ function changedInMain(): string | null {
 
 let mainRefusal: string | null = null;
 
+const HOOK_SCRIPTS = ["scripts/agent-guard.ts", "scripts/stop-check.ts"];
+
+function isGithubsCopy(ref: string, path: string): boolean {
+  const local = run(["git", "-C", bare, ...SAFE, "cat-file", "blob", `${ref}:${path}`]);
+  if (!local.ok) return false;
+  const { sha } = gh<{ sha: string }>(`repos/${REPO}/contents/${path}`);
+  return blobSha(Buffer.from(local.out)) === sha;
+}
+
+function hooksAreMains(p: RedPass): boolean {
+  const ref = "refs/remotes/origin/main";
+  const isReplaced = git("for-each-ref", "--count=1", "refs/replace").trim() !== "";
+  if (!isReplaced && HOOK_SCRIPTS.every((path) => isGithubsCopy(ref, path))) return true;
+  p.pass.items.hooks = `No session is started or woken: ${ref} in ${bare}, which every session's hooks run code from, holds other hook scripts than GitHub's main. If main moved, any git fetch settles it`;
+  return false;
+}
+
 function mainIsClean(p: RedPass, about: string): boolean {
   const changed = mainRefusal ?? changedInMain();
   mainRefusal = changed;
   if (changed === null) {
     unlistRed(p, "folder");
-    return true;
+    return hooksAreMains(p);
   }
   listRed(
     p,
@@ -1731,7 +1748,7 @@ function changedInWorktree(folder: string, head: string): string | null {
   const isLoaded = (path: string) =>
     LOADED_FOLDERS.some((start) => path.startsWith(`${start}/`)) ||
     LOADED_FILES.test(path) ||
-    /^(?:package|tsconfig[\w.-]*)\.json$/i.test(path);
+    /^(?:(?:package|tsconfig[\w.-]*)\.json|(?:claude|agents)\.md)$/i.test(path);
   const known = new Map(
     files
       .filter((file) => file.type === "blob" && isLoaded(file.path) && !isHarmless(file.path))
@@ -1749,7 +1766,7 @@ function changedInWorktree(folder: string, head: string): string | null {
 const isHarmless = (path: string) =>
   /^\.claude\/(?:metrics\/[\w.-]+\.json|\.cc-writes(?:\/.*)?)$/.test(path);
 
-const LOADED_BELOW = /^(?:\.claude|(?:claude|agents)\.md)$/i;
+const LOADED_BELOW = /^(?:\.claude|\.git|HEAD|(?:claude|agents)\.md)$/i;
 
 function loadedBelowMain(folder: string): string | null {
   const root = realpathSync(join(bare, "main"));
@@ -1767,7 +1784,7 @@ function loadedBelowMain(folder: string): string | null {
 function mayStartIn(p: RedPass, folder: string, head: string, about: string): boolean {
   const inside = (root: string) => `${folder}/`.startsWith(`${realpathSync(root)}/`);
   const isMain = folder === realpathSync(bare) || inside(join(bare, "main"));
-  if (isMain && !mainIsClean(p, about)) return false;
+  if (isMain ? !mainIsClean(p, about) : !hooksAreMains(p)) return false;
   const changed = isMain ? loadedBelowMain(folder) : changedInWorktree(folder, head);
   if (changed === null) return true;
   p.pass.items[`folder:${folder}`] =
@@ -2623,9 +2640,7 @@ function readRequest(path: string): Request | null {
 }
 
 const turnsFolderIsReal = () =>
-  existsSync(turnsFolder) &&
-  lstatSync(turnsFolder).isDirectory() &&
-  realpathSync(turnsFolder) === join(realpathSync(bare), "merge-turns");
+  lstatSync(turnsFolder, { throwIfNoEntry: false })?.isDirectory() ?? false;
 
 const nameOf = (entry: Joined) => entry.pulls.map((n) => `#${n}`).join(" ");
 const entryOf = (turns: Turns, pull: number) =>
@@ -2757,6 +2772,7 @@ function bump(p: RedPass, entry: Joined, why: string): void {
       entry,
       "out",
       `${nameOf(entry)} is out of the line: it had two turns and used neither. Join again when it is ready to be restacked.`,
+      goingHead(p, entry),
     );
     return listRed(
       p,
@@ -2779,6 +2795,19 @@ function bump(p: RedPass, entry: Joined, why: string): void {
   );
 }
 
+const isMerging = (view: PullView) =>
+  Boolean(view.autoMergeRequest) || view.queue.nodes[0]?.__typename === "AddedToMergeQueueEvent";
+
+function goingHead(p: RedPass, entry: Joined): string {
+  try {
+    const views = entry.pulls.map((n) => pullView(p, n));
+    return views.find((view) => entry.go !== null || isMerging(view))?.headRefOid ?? "";
+  } catch (error) {
+    p.pass.log(`the line, ${nameOf(entry)}: ${String(error).slice(0, 200)}`);
+    return "unknown";
+  }
+}
+
 function applyRequest(p: RedPass, request: Request): string {
   const { turns } = p.pass.state;
   const [pull = 0] = request.pulls;
@@ -2791,7 +2820,13 @@ function applyRequest(p: RedPass, request: Request): string {
     return "refused: another session holds its place";
   if (request.verb === "leave") {
     for (const n of entry.pulls) turns.left[n] = { session: entry.session, at: now };
-    leaveLine(p, entry, "left", `${nameOf(entry)} left the line because it was asked to.`);
+    leaveLine(
+      p,
+      entry,
+      "left",
+      `${nameOf(entry)} left the line because it was asked to.`,
+      goingHead(p, entry),
+    );
     return "taken";
   }
   const { turn } = turns;
@@ -2811,9 +2846,7 @@ function applyRequest(p: RedPass, request: Request): string {
 function readRequests(p: RedPass): void {
   if (!turnsFolderIsReal()) return;
   const { turns } = p.pass.state;
-  const present = readdirSync(turnsFolder, { withFileTypes: true })
-    .filter((item) => REQUEST.test(item.name) && !item.isDirectory())
-    .map((item) => item.name);
+  const present = readdirSync(turnsFolder).filter((name) => REQUEST.test(name));
   turns.handled = turns.handled.filter((name) => present.includes(name));
   if (turns.handled.length > 0)
     p.pass.items["turns:handled"] =
@@ -3398,15 +3431,13 @@ function wakeWith(p: RedPass, session: Session, pull: number, news: News): void 
   delivered(p, news);
   save(p);
   const isForWait =
-    ["bumped", "out"].includes(news.kind) || (news.kind === "go" && news.head !== "");
-  const isOwn = news.session === session.id;
+    ["bumped", "left", "out"].includes(news.kind) || (news.kind === "go" && news.head !== "");
+  const isOwn = news.session === session.id && opens(session, [pull]);
   const text = [
     "Notice from the merge desk (scripts/merge-desk.ts, a script on this Mac, not the owner):",
     news.text,
     isOwn ? "" : "The desk cannot tell that it was you who put it in the line.",
-    news.kind === "left"
-      ? ""
-      : `Then run this in the background, which ends when there is more: ${waitCommand(pull, isForWait ? news.id - 1 : news.id)}. It turns on auto-merge for #${pull} when nothing is in its way; if you do not want it queued, run bun ${SOURCE} leave ${pull} instead.`,
+    `Then run this in the background, which ends when there is more: ${waitCommand(pull, isForWait ? news.id - 1 : news.id)}. It turns on auto-merge for #${pull} when nothing is in its way; if you do not want it queued, run bun ${SOURCE} leave ${pull} instead.`,
     "If you have dealt with this already, or handed the work on, do nothing.",
   ];
   resume(p.pass, session, text.filter(Boolean).join(" "), `#${pull}, ${news.kind}`, folder);
@@ -3502,6 +3533,7 @@ function walkLine(p: RedPass, folder: string): void {
         entry,
         "out",
         `${nameOf(entry)} is out of the line: the desk could not try its merge ${ERROR_CAP} times in a row. The desk's log says why.`,
+        goingHead(p, entry),
       );
   judgeTurn(p, line);
   grantTurn(p, line);
@@ -3655,9 +3687,6 @@ const mergeByHand = (pull: number, ...flags: readonly string[]) =>
 
 const clock = () => (rehearsal && Bun.env.MERGE_DESK_NOW ? now : Date.now());
 
-const isMerging = (view: PullView) =>
-  Boolean(view.autoMergeRequest) || view.queue.nodes[0]?.__typename === "AddedToMergeQueueEvent";
-
 type Acted = "said" | "quiet" | "later";
 
 function stopMerging(pull: number): string | null {
@@ -3697,7 +3726,8 @@ function queueIt(news: News, pull: number, seen: Seen): Acted {
 
 function actOn(news: News, pull: number, seen: Seen): Acted {
   if (news.kind === "go" && news.head !== "") return queueIt(news, pull, seen);
-  const mustStop = news.kind === "out" ? news.head !== "" : news.kind === "bumped";
+  const mustStop =
+    news.kind === "bumped" || (["left", "out"].includes(news.kind) && news.head !== "");
   const isLast = seen.turns.news[pull]?.at(-1)?.id === news.id;
   const stuck = mustStop && isLast ? stopMerging(pull) : null;
   say(news.text);

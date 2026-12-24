@@ -88,6 +88,7 @@ if (/actions(?:\\/workflows\\/[\\w.-]+)?\\/runs$/.test(path)) {
 } else if (/actions\\/jobs\\/\\d+\\/logs$/.test(path)) {
   process.stdout.write((fix.log ?? "##[error]src/a.ts(1,2): error TS2322: SECRET-LOG-WORDS") + "\\n");
 } else if (path.includes("/compare/main...")) out({ status: "identical", merge_base_commit: { sha: "a".repeat(40) } });
+else if (path.includes("/contents/scripts/")) out({ sha: fix.hookSha ?? "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391" });
 else if (path.includes("/git/trees/")) out({ truncated: false, tree: fix.tree ?? [] });
 else if (path.endsWith("/pulls") && q.get("state") === "closed") out([]);
 else if (path.endsWith("/pulls")) {
@@ -146,6 +147,13 @@ beforeAll(() => {
   git(work, "commit", "-q", "-m", "base");
   git(template, "clone", "-q", "--bare", work, join(template, "github.git"));
   git(template, "clone", "-q", "--bare", work, join(template, "osn.git"));
+  git(work, "checkout", "-q", "--detach");
+  mkdirSync(join(work, "scripts"));
+  for (const name of ["agent-guard", "stop-check"])
+    writeFileSync(join(work, `scripts/${name}.ts`), "");
+  git(work, "add", ".");
+  git(work, "commit", "-q", "-m", "hooks");
+  git(work, "push", "-q", join(template, "osn.git"), "HEAD:refs/remotes/origin/main");
 });
 
 afterAll(() => {
@@ -846,6 +854,17 @@ describe.concurrent("a turn's end", () => {
     await d.tick(46 * MINUTE);
     expect(await lineOf(d, 1)).toBe("");
     expect(await d.status()).toMatch(/^- .*#1/m);
+    expect(d.state().turns.news[1].at(-1)).toMatchObject({ kind: "out", head: "" });
+  });
+
+  test("one put out for two unused turns while on auto-merge is marked to have it turned off", async () => {
+    const d = await contested();
+    d.set(1, { autoMergeRequest: { enabledAt: "x" } });
+    d.setState((state) => (state.turns.entries[0].unused = 1));
+    await d.tick(46 * MINUTE);
+    expect(d.state().turns.news[1].at(-1)).toMatchObject({ kind: "out" });
+    await d.look(1, 1);
+    expect(d.sent().at(-1)).toContain("--disable-auto");
   });
 
   test("T21 a turn that stalls after its push ends when others wait", async () => {
@@ -948,6 +967,7 @@ describe.concurrent("requests are data", () => {
     expect(readdirSync(d.requests).toSorted()).toEqual(
       [`${NOW}-x.json.tmp`, "notes.json"].toSorted(),
     );
+    expect(d.log()).not.toContain("joined the line");
     expect(existsSync(secret)).toBe(true);
   });
 
@@ -1481,6 +1501,18 @@ describe.concurrent("who may speak for an entry", () => {
     expect(d.calls()).toEqual([]);
   });
 
+  test("a finished session that did not open a pull request cannot be named for it", async () => {
+    const d = await desk();
+    d.pull(1, { "a.txt": "one\n" });
+    d.main({ "a.txt": "main\n" });
+    d.session(1, { id: "finished", live: false });
+    await d.run(["join", 1], as("finished"));
+    await d.tick();
+    await d.tick();
+    expect(d.calls()).toEqual([]);
+    expect(await turnOf(d)).toBe("none");
+  });
+
   test("a session is woken six times an hour at most", async () => {
     const d = await desk();
     d.pull(1, { "a.txt": "one\n" });
@@ -1517,6 +1549,30 @@ describe.concurrent("who may speak for an entry", () => {
     chmodSync(d.requests, 0o755);
     expect(d.log().split("bump 1 by").length).toBe(2);
     expect(await d.status()).toContain("cannot be removed");
+  });
+
+  test("no session is woken while the ref its hooks run from is not GitHub's", async () => {
+    for (const forge of [
+      (d: Desk, sha: string) => git(d.bare, "update-ref", "refs/remotes/origin/main", sha),
+      (d: Desk) => git(d.bare, "update-ref", "-d", "refs/remotes/origin/main"),
+      (d: Desk) => d.change((fix) => (fix.hookSha = "0".repeat(40))),
+      (d: Desk, sha: string) => git(d.bare, "update-ref", `refs/replace/${"b".repeat(40)}`, sha),
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- each needs a desk of its own
+      const d = await desk();
+      d.pull(1, { "a.txt": "one\n" });
+      d.main({ "a.txt": "main\n" });
+      d.session(1);
+      const sha = git(d.bare, "commit-tree", git(d.bare, "rev-parse", "main^{tree}"), "-m", "x");
+      forge(d, sha);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await d.join(1);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await d.tick();
+      expect(d.calls()).toEqual([]);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      expect(await d.status()).toContain("hooks run code from");
+    }
   });
 
   test("a session is not woken outside this repository, below a folder that adds settings, or behind a moved .git", async () => {
@@ -1558,6 +1614,7 @@ describe.concurrent("who may speak for an entry", () => {
     for (const cwd of [
       (d: Desk) => dirname(d.bare),
       (d: Desk) => below(d, ".Claude"),
+      (d: Desk) => below(d, ".git"),
       withNotes,
       moved,
     ]) {
@@ -1585,7 +1642,12 @@ describe.concurrent("who may speak for an entry", () => {
       writeFileSync(join(tree, ".claude/metrics/card.json"), "{}");
     });
     expect(clean.wakes()).toHaveLength(1);
-    for (const name of [".claude/settings.json", ".claude/settings.local.json", "scripts/x.sh"]) {
+    for (const name of [
+      "AGENTS.md",
+      ".claude/settings.json",
+      ".claude/settings.local.json",
+      "scripts/x.sh",
+    ]) {
       // oxlint-disable-next-line no-await-in-loop -- each file needs a desk of its own
       const d = await start((tree) => {
         mkdirSync(dirname(join(tree, name)), { recursive: true });
@@ -1629,6 +1691,30 @@ describe.concurrent("wait looks again", () => {
     const { code } = await d.look(1);
     expect(code).toBe(1);
     expect(d.sent()).toContain("1 dequeue");
+  });
+
+  test("one that left, or that the desk gave up on, has its auto-merge turned off too", async () => {
+    for (const end of [
+      (d: Desk) => d.run(["leave", 1]),
+      async (d: Desk) => {
+        const orphan = git(d.hub, "commit-tree", git(d.hub, "rev-parse", "main^{tree}"), "-m", "x");
+        git(d.hub, "update-ref", "refs/pull/1/head", orphan);
+        d.set(1, { headRefOid: orphan });
+        d.setState((state) => (state.turns.entries[0].errors = 29));
+      },
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- each ending needs a desk of its own
+      const d = await told();
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await d.look(1);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await end(d);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await d.tick();
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await d.look(1, 1);
+      expect(d.sent().at(-1)).toContain("--disable-auto");
+    }
   });
 
   test("a switch-off that fails is said, and tried again by the next wait", async () => {
@@ -1704,6 +1790,47 @@ describe.concurrent("faults", () => {
     await d.tick();
     expect(order(d)).toEqual([1]);
     expect(kinds(d, 2)).toEqual(["out"]);
+  });
+
+  test("a trial merge that git could not finish is not a conflict", async () => {
+    const d = await contested();
+    await d.run(["leave", 1]);
+    await d.run(["leave", 2]);
+    d.pull(3, { "b.txt": "three\n" });
+    d.session(3, { tasks: 1 });
+    await d.join(3);
+    const bin = join(d.bare, "../broken");
+    mkdirSync(bin);
+    const real = Bun.which("git") ?? "";
+    const body = `#!/bin/sh\ncase " $* " in *" merge-tree "*) exit 128;; esac\nexec ${real} "$@"\n`;
+    writeFileSync(join(bin, "git"), body, { mode: 0o755 });
+    const PATH = `${bin}:${join(template, "bin")}:${Bun.env.PATH}`;
+    await d.run(["tick"], { PATH });
+    expect(await lineOf(d, 3)).toContain("unknown");
+    expect(await turnOf(d)).toBe("none");
+  });
+
+  test("a pipe that somebody keeps open does not stop the line", async () => {
+    const d = await contested();
+    const pipe = join(d.requests, `${NOW}-${crypto.randomUUID()}.json`);
+    Bun.spawnSync(["mkfifo", pipe]);
+    const script = `exec 3<>"$1"; printf '{"verb":"leave","pulls":[1]}' >&3; echo ready; sleep 60`;
+    const writer = Bun.spawn(["sh", "-c", script, "sh", pipe], { stdout: "pipe" });
+    try {
+      await writer.stdout.getReader().read();
+      await d.tick();
+    } finally {
+      writer.kill();
+    }
+    expect(d.state().turns.failures).toBe(0);
+    expect(order(d)).toEqual([1, 2]);
+  });
+
+  test("a reason keeps no invisible character in the log", async () => {
+    const d = await contested();
+    await d.run(["bump", 1, "--why", "a\u009bb\u202ec"]);
+    await d.tick();
+    expect(d.log()).toContain("a b c");
   });
 
   test("a line that fails five times is on the owner's list until it works", async () => {

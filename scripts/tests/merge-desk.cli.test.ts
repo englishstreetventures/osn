@@ -45,6 +45,8 @@ if (url.pathname.endsWith("/contents/scripts/merge-desk.ts")) {
   if (!fix.script) { console.error("HTTP 404"); process.exit(1); }
   if (args.includes("-H")) process.stdout.write(fix.script);
   else out({ sha: fix.scriptSha });
+} else if (url.pathname.includes("/contents/scripts/")) {
+  out({ sha: "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391" });
 } else if (url.pathname.includes("/actions/workflows/")) {
   out({ workflow_runs: [] });
 } else if (url.pathname.includes("/compare/main...")) {
@@ -135,6 +137,13 @@ beforeAll(() => {
   git(seed, "push", "-q", "origin", "HEAD:main");
   git(template, "clone", "-q", "--bare", origin, bare);
   git(bare, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main");
+  git(seed, "checkout", "-q", "--detach");
+  mkdirSync(join(seed, "scripts"));
+  for (const name of ["agent-guard", "stop-check"])
+    writeFileSync(join(seed, `scripts/${name}.ts`), "");
+  git(seed, "add", ".");
+  git(seed, "commit", "-q", "-m", "hooks");
+  git(seed, "push", "-q", "-f", bare, "HEAD:refs/remotes/origin/main");
 });
 
 afterAll(() => rmSync(template, { recursive: true, force: true }));

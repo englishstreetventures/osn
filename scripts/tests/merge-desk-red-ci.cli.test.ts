@@ -115,6 +115,7 @@ if ((m = /actions(?:\\/workflows\\/([\\w.-]+))?\\/runs$/.exec(path))) {
   save();
   die("HTTP 502");
 } else if (path.includes("/compare/main...")) out({ status: fix.mainIs ?? "identical" });
+else if (path.includes("/contents/scripts/")) out({ sha: fix.hookSha ?? "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391" });
 else if (path.includes("/git/trees/")) out({ truncated: fix.truncated ?? false, tree: fix.tree ?? [] });
 else if (path.endsWith("/pulls")) {
   const ref = q.get("head")?.split(":")[1];
@@ -173,6 +174,13 @@ beforeAll(() => {
   git(template, "init", "-q", "-b", "main", seed);
   git(seed, "commit", "-q", "--allow-empty", "-m", "base");
   git(template, "clone", "-q", "--bare", seed, join(template, "osn.git"));
+  git(seed, "checkout", "-q", "--detach");
+  mkdirSync(join(seed, "scripts"));
+  for (const name of ["agent-guard", "stop-check"])
+    writeFileSync(join(seed, `scripts/${name}.ts`), "");
+  git(seed, "add", ".");
+  git(seed, "commit", "-q", "-m", "hooks");
+  git(seed, "push", "-q", join(template, "osn.git"), "HEAD:refs/remotes/origin/main");
 });
 
 afterAll(() => {
@@ -512,6 +520,14 @@ describe.concurrent("main", () => {
       / are in (\/.+?\/evidence\/main-\d+\.txt)/.exec(call?.args.at(-1) ?? "")?.[1] ?? "";
     expect(readFileSync(path, "utf8")).toContain("K9: every env name is declared");
     expect(d.stateAtStart().red.main.fix).not.toBeNull();
+  });
+
+  test("no fix session starts while the ref the hooks run from is gone", async () => {
+    const d = await desk();
+    git(d.bare, "update-ref", "-d", "refs/remotes/origin/main");
+    await redMain(d);
+    expect(d.calls()).toEqual([]);
+    expect(await d.list()).toContain("hooks run code from");
   });
 
   test("a second breakage joins the first: one session, both in the evidence", async () => {
