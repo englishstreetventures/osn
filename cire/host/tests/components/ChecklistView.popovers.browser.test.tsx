@@ -211,20 +211,40 @@ describe("the droplet, caught mid-flight", () => {
     }
     return seen;
   }
+  const startedInThePast = (animation: Animation) => {
+    const behind = Number(animation.timeline?.currentTime) - Number(animation.startTime);
+    return behind > 0 && behind < 0.01;
+  };
+  async function closedWhile(trigger: HTMLElement, ready: (dialog: HTMLElement) => Promise<void>) {
+    for (;;) {
+      await userEvent.click(trigger);
+      const dialog = await timeDialog();
+      await ready(dialog);
+      const caught = painted(dialog).scale;
+      const round = radiusPx(dialog);
+      const running = dialog.getAnimations.bind(dialog);
+      let misread = false;
+      dialog.getAnimations = (options) => {
+        const animations = running(options);
+        misread ||= animations.some(startedInThePast);
+        return animations;
+      };
+      await userEvent.keyboard("{Escape}");
+      await frame();
+      // DEFER: return on the first pass once englishstreetventures/osn#3160 lands.
+      if (dialog.isConnected || !misread) return { dialog, caught, round };
+    }
+  }
 
   it("shrinks from the size it reached when closed while growing, and grows from there when opened again while closing", async () => {
     await page.viewport(1280, 800);
     const trigger = await openedTask();
     document.documentElement.style.setProperty("--motion-scale", "20");
-    await userEvent.click(trigger);
-    const dialog = await timeDialog();
-
-    await waitFor(() => expect(painted(dialog).scale).toBeGreaterThan(0.65), { interval: 16 });
-    const caught = painted(dialog).scale;
+    const { dialog, caught, round } = await closedWhile(trigger, async (panel) => {
+      await waitFor(() => expect(painted(panel).scale).toBeGreaterThan(0.65), { interval: 16 });
+    });
     expect(caught).toBeLessThan(0.97);
-    expect(radiusPx(dialog)).toBeGreaterThan(10.5);
-    await userEvent.keyboard("{Escape}");
-    await frame();
+    expect(round).toBeGreaterThan(10.5);
     const radii = [radiusPx(dialog)];
     const closing = await scales(dialog, 300);
     expect(closing.length).toBeGreaterThan(3);
@@ -298,12 +318,10 @@ describe("the droplet, caught mid-flight", () => {
     await page.viewport(1280, 800);
     const trigger = await openedTask();
     document.documentElement.style.setProperty("--motion-scale", "5");
-    await userEvent.click(trigger);
-    const dialog = await timeDialog();
-    await settled(dialog);
-    expect(painted(dialog)).toEqual({ scale: 1, opacity: 1 });
-
-    await userEvent.keyboard("{Escape}");
+    const { dialog } = await closedWhile(trigger, async (panel) => {
+      await settled(panel);
+      expect(painted(panel)).toEqual({ scale: 1, opacity: 1 });
+    });
     const leaving: { scale: number; opacity: number }[] = [];
     while (dialog.isConnected && leaving.length < 120) {
       await frame();

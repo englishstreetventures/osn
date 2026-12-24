@@ -23,9 +23,12 @@ import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page"
 import { resetViewCaches } from "../test-support/view-caches";
 
 const REM = 16;
+const root = document.documentElement;
 
 afterEach(() => {
   cleanup();
+  root.style.removeProperty("scrollbar-gutter");
+  root.style.removeProperty("overflow");
   authFetch.mockReset();
   writeRailCollapsed(false);
   resetViewCaches();
@@ -41,6 +44,8 @@ describe("a phone unfolded like a book, its rail collapsed", () => {
     ["budget", "Payments and details"],
   ] as const)("starts the %s's side column just past the middle", async (module, label) => {
     await page.viewport(900, 900);
+    root.style.scrollbarGutter = "auto";
+    root.style.overflow = "hidden";
     writeRailCollapsed(true);
     routeFetch(authFetch, { tasks: { tasks: [taskRow()], viewerHostId: null } });
     renderOrganiserPage({ module, sub: "" });

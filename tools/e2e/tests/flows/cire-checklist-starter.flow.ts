@@ -585,6 +585,8 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("rail: expanded again, a focused row shows no label", 0, expanded.labels);
 
   const stuck = await flow.step("scroll the checklist under the top bar", async () => {
+    const tall = page.viewportSize() ?? { width: 1280, height: 720 };
+    await page.setViewportSize({ width: tall.width, height: 400 });
     const railTop = (await nav.boundingBox())?.y ?? 0;
     const want = Math.round(railTop) - 10;
     await page.evaluate((by) => window.scrollBy(0, by), want);
@@ -592,6 +594,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     const bar = await page.getByRole("banner").boundingBox();
     const rail = await nav.boundingBox();
     await page.evaluate(() => window.scrollTo(0, 0));
+    await page.setViewportSize(tall);
     return {
       far: scrolled >= want,
       below: bar !== null && rail !== null && rail.y >= bar.y + bar.height,

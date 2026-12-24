@@ -24,6 +24,7 @@ const WEDDING = {
   name: "By Date Wedding",
   ownerHostId: "whost_e2e_by_date_owner",
   month: WEDDING_MONTH,
+  tier: "gold",
 } as const;
 const COHOST = { id: "whost_e2e_by_date_ivy", profileId: "usr_e2e_ivy" } as const;
 
