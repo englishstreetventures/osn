@@ -42,6 +42,7 @@ import { __resetVendorsCache, type VendorRow } from "../../src/lib/vendors-store
 import { pictureViewport } from "../test-support/picture-each";
 import { lineRow, vendorRow } from "../test-support/vendor-budget-server";
 import { resetViewCaches } from "../test-support/view-caches";
+import { visibleWaitingWords } from "../test-support/waiting-words";
 
 const W = "wed_1";
 const SHOTS = "../../../../e2e-artifacts/cire-host/content-waits";
@@ -417,19 +418,6 @@ const placeholder = () =>
     { timeout: 10_000 },
   );
 
-function visibleWaitingWords(): string[] {
-  const found: string[] = [];
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  while (walker.nextNode()) {
-    const text = walker.currentNode.textContent?.trim() ?? "";
-    const parent = walker.currentNode.parentElement;
-    if (!/^(loading|checking|finding)\b/i.test(text) || !parent) continue;
-    if (parent.closest(".sr-only, [data-skeleton-outline], style, script")) continue;
-    found.push(text);
-  }
-  return found;
-}
-
 const statuses = () =>
   [...document.querySelectorAll("output.sr-only")].map((el) => el.textContent).filter(Boolean);
 
@@ -443,6 +431,11 @@ describe("what is still on its way inside a view", () => {
       expect(el.closest('[aria-busy="true"]')).not.toBeNull();
       expect(visibleWaitingWords()).toEqual([]);
       expect(statuses()).toEqual([said]);
+      expect(document.querySelector('[aria-busy="true"] output')).toBeNull();
+      const busy = document.querySelectorAll('[aria-busy="true"]');
+      expect([...busy].filter((box) => within(box as HTMLElement).queryByRole("button"))).toEqual(
+        [],
+      );
       await land();
       await waitFor(() => expect(document.querySelector(".late-in")).toBeNull());
       expect(statuses()).toEqual([]);
@@ -492,11 +485,13 @@ describe("what is still on its way inside a view", () => {
       }
     });
 
-    it(`holds the room of two people and of the vendor field, ${size}`, async () => {
+    it(`holds the room of the people and the fields to come, ${size}`, async () => {
       await page.viewport(width, height);
       const parts = [
         ["assign-people", () => screen.getByRole("dialog")],
         ["budget-line-vendor", () => screen.getByRole("form")],
+        ["run-time-event", () => screen.getByRole("dialog")],
+        ["task-notes", () => screen.getByRole("dialog")],
       ] as const;
       for (const [name, box] of parts) {
         reset();

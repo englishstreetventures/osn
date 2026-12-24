@@ -23,14 +23,14 @@ const SAMPLE_WEDDING = { displayName: "Amelia & James", slug: "amelia-and-james"
  * same start, as does the panel that takes its place (`joinWait`).
  */
 export default function PortalOutline(props: { route: DashboardRoute; waited: number }) {
-  const waited = joinWait(performance.now() - untrack(() => props.waited));
+  const soFar = joinWait(performance.now() - untrack(() => props.waited));
   const page = () => {
     const { view, weddingId, module } = props.route;
     if (view !== "weddings") return "account";
     return weddingId === null ? "list" : module;
   };
   return (
-    <div class="late-in" style={{ "--waited": `${Math.round(waited)}ms` }}>
+    <div class="late-in" style={{ "--waited": `${Math.round(soFar)}ms` }}>
       <output class="sr-only">Opening your portal</output>
       <Show when={page()} keyed>
         {(drawn) => (

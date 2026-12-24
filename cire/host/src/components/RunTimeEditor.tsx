@@ -313,11 +313,6 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
           <option value="" selected={eventId() === ""}>
             No event — a fixed time
           </option>
-          <Show when={props.events === null && !props.eventsFailed}>
-            <option value="" disabled>
-              Loading the events…
-            </option>
-          </Show>
           <Show when={eventId() !== "" && chosen() === null}>
             <option value={eventId()} selected>
               {props.events === null ? "Its event" : "An event no longer on the schedule"}

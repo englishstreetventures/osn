@@ -353,7 +353,7 @@ export default function NotesEditor(props: NotesEditorProps) {
           class="droplet-popover-body flex min-h-0 flex-col"
           onSubmit={save}
           novalidate
-          aria-busy={saving() || draft() === null ? "true" : undefined}
+          aria-busy={saving() ? "true" : undefined}
         >
           <div class="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain p-4 pb-1">
             <PopoverTitle render={(attrs) => <NotesHeading {...attrs} />}>Task notes</PopoverTitle>

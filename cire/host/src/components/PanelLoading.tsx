@@ -27,11 +27,13 @@ export function PanelBlocks() {
  *  when the content lands. */
 export default function PanelLoading(props: { says?: string }) {
   return (
-    <div class="min-h-80" aria-busy="true">
+    <div>
       <output class="sr-only">{props.says ?? "Loading…"}</output>
-      <LateIn>
-        <PanelBlocks />
-      </LateIn>
+      <div class="min-h-80" aria-busy="true">
+        <LateIn>
+          <PanelBlocks />
+        </LateIn>
+      </div>
     </div>
   );
 }

@@ -229,6 +229,7 @@ function PickMark(props: { on: boolean }) {
   return (
     <span
       data-toggle
+      data-skeleton="block"
       data-on={props.on || undefined}
       aria-hidden="true"
       class={[

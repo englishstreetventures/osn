@@ -20,6 +20,7 @@ import { __resetRunSheetCache } from "../../src/lib/run-sheet-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { resetViewCaches } from "../test-support/view-caches";
+import { visibleWaitingWords } from "../test-support/waiting-words";
 
 const WEDDING = {
   id: "wed_1",
@@ -117,19 +118,6 @@ function lateClock() {
   };
 }
 
-function visibleLoadingWords(): string[] {
-  const found: string[] = [];
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  while (walker.nextNode()) {
-    const text = walker.currentNode.textContent?.trim() ?? "";
-    const parent = walker.currentNode.parentElement;
-    if (!/loading|checking your/i.test(text) || !parent) continue;
-    if (parent.closest(".sr-only, style, script")) continue;
-    found.push(text);
-  }
-  return found;
-}
-
 const FIRST_READS = [
   ["seating", at("/seating"), "Loading…"],
   ["invite", at("/invite"), "Loading invite…"],
@@ -160,10 +148,11 @@ describe("a panel on its way", () => {
       await screen.findByText(said, undefined, { timeout: 10_000 });
       const skeleton = await waiting();
       expect(blocks(skeleton).length).toBeGreaterThanOrEqual(3);
-      expect(visibleLoadingWords()).toEqual([]);
+      expect(visibleWaitingWords()).toEqual([]);
       const panel = busyPanel()!;
-      const status = within(panel).getByRole("status");
+      const status = within(panel.parentElement!).getByRole("status");
       expect(status.textContent).toBe(said);
+      expect(status.closest("[aria-busy]")).toBeNull();
       expect(status.getBoundingClientRect().width).toBeLessThanOrEqual(1);
       expect(panel.getBoundingClientRect().height).toBeGreaterThanOrEqual(320);
       expect(skeleton.closest("[aria-hidden=true]")).toBeNull();
@@ -222,7 +211,7 @@ describe("a panel on its way", () => {
     open(at("/seating"));
     await screen.findByLabelText("Event", undefined, { timeout: 10_000 });
     const skeleton = await waiting();
-    expect(visibleLoadingWords()).toEqual([]);
+    expect(visibleWaitingWords()).toEqual([]);
     expect(screen.getAllByText("Loading…")).toHaveLength(1);
     const [pool, first] = blocks(skeleton).map((el) => el.getBoundingClientRect());
     expect(first!.left).toBeGreaterThan(pool!.right);
@@ -257,7 +246,7 @@ describe("a panel on its way", () => {
     expect(dialog.querySelector(".late-in [data-skeleton-outline]")).not.toBeNull();
     expect(within(dialog).getByRole("status").textContent).toBe("Loading…");
     expect(within(dialog).queryAllByRole("checkbox")).toEqual([]);
-    expect(visibleLoadingWords()).toEqual([]);
+    expect(visibleWaitingWords()).toEqual([]);
   });
 
   for (const [size, width, height] of SIZES) {
@@ -272,7 +261,7 @@ describe("a panel on its way", () => {
           }
           await document.fonts.ready;
           await frame();
-          expect(visibleLoadingWords()).toEqual([]);
+          expect(visibleWaitingWords()).toEqual([]);
           await page.screenshot({
             path: `../../../../e2e-artifacts/cire-host/panel-skeleton/${name}-${size}-${colorScheme}.png`,
           });

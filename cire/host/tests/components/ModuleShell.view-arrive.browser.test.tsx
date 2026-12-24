@@ -347,8 +347,8 @@ describe("a view arriving in the module panel", () => {
     shell.setModule("seating");
     await vi.waitFor(() => expect(seatingGate.reads()).toBe(reads + 1));
     const fallback = await vi.waitFor(() => {
-      const el = arrivals().querySelector('[aria-busy="true"]');
-      expect(el).not.toBeNull();
+      const el = firstView();
+      expect(el?.querySelector('[aria-busy="true"] .late-in')).toBeTruthy();
       return el!;
     });
     await vi.waitFor(() => expect(fallback.getAnimations()).toHaveLength(0));

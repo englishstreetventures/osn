@@ -353,8 +353,10 @@ A Checklist, Vendors or Budget card on the Overview that is still loading draws
 its own lines hollow under its eyebrow (§4, Skeletons). Each card is a button,
 and three statuses would announce themselves side by side, so one hidden status
 over the three speaks for them all and none sits inside a button. Once the
-reads end, a card whose read failed keeps its eyebrow alone (Budget says it
-couldn't load as soon as its read fails) and still opens its module: a skeleton never pulses for something that is not coming.
+reads end, a card whose read failed says so in one muted `text-ui-sm` line,
+"Couldn't load your tasks. Open it to try again.", and still opens its module;
+Budget says it as soon as its own read fails. A skeleton never pulses for
+something that is not coming.
 
 **An eyebrow over a heading says what the screen does not** (the owner's
 choice, englishstreetventures/osn#1991). Where the rail, the open
@@ -478,7 +480,7 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   household bars, the hairlines and every ground stay as they are, and still.
   The 4px corner is a step of its own, not a radius role: it belongs to a bar
   of letters, about 11–16px tall, and to nothing else.
-  Three views draw them: the RSVP replies (the legend and three replies, as
+  Three views draw their first load with them: the RSVP replies (the legend and three replies, as
   the table or the stacked list), the households (the head strip and three
   households; on a phone the count line over them; at 1280px the count line
   in the view bar too) and the overview (the briefing, the agenda and the
@@ -508,26 +510,29 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   invite builder, Browse and Enquiries. It draws the three card `Skeleton`s the
   portal's outline draws, whatever the module, so one takes the other's place
   without changing shape. A visually hidden `<output>` says what is loading,
-  the box carries `aria-busy`, and it holds 20rem so the panel does not fall
-  and rise again. Seating's chart draws a bar for the count line and card
+  and beside it, never around it, the box of blocks carries `aria-busy` and
+  holds 20rem, so the panel does not fall and rise again. Seating's chart draws a bar for the count line and card
   blocks in the chart's own two columns; the starter checklist's preview draws
   six of its own rows hollow.
 - **No wait for content shows words** (the owner's choice, 2026-12-24: "yes it
   should replace all the loading lines"). A part of a view still on its way is
   `HollowWait`: the part's own markup, filled from a sample and drawn hollow,
   with the same hidden status, `aria-busy` and 300ms hold as a panel. It draws
-  the Overview's three cards, two of the weddings in "Your Cire data", three
+  two of the weddings in "Your Cire data", three
   rows of the change history, a month in a vendor's calendar, the event field
   in the time editor, the notes field, the vendor field on a budget line, the
   price in the upgrade dialog and the line that names who money gifts go to.
   The assign popover draws two people the same way, and its words stay in the
-  one status its search speaks through, out of sight while it waits. A new wait takes the same shape.
+  one status its search speaks through, out of sight while it waits. The
+  Overview's three cards are hollow the same way under one status between them
+  (§3). A new wait takes `HollowWait`'s shape.
   Words stay for what failed, for a button that has been pressed
   ("Checking…", "Opening checkout…"), and for work the person started: a
   download, a removal in rounds, a page read for its pictures. One line still
   breaks the rule: "Loading messages…" in `MessageThread`, which `@cire/ui`
-  shares with the vendor portal. `tests/components/ContentWaits.browser.test.tsx` holds this, and
-  holds the cards, the price and the hand-over line to 2px of what lands.
+  shares with the vendor portal. `tests/components/ContentWaits.browser.test.tsx`
+  holds this, and holds the cards, the price, the hand-over line, the assign
+  popover and the event, notes and vendor fields to 2px of what lands.
 - **One wait, held once.** Every one of these, and the portal's outline, stays
   unseen for the first 300ms (`LateIn`, the `late-in` utility, §4 Motion), its
   room held, so a quick load draws nothing. Placeholders that follow each other
@@ -2648,8 +2653,8 @@ for every role. The decisions they settle:
   then "Mentions Sam Lee and Ana Okafor (you)." It is how someone sees that a
   handle they typed and did not pick is only text.
 - **Waiting and failing.** Until the people load, the popover draws the field
-  and its line hollow and Save is `aria-disabled`. If they cannot be read, mentions show as `@co-host 1`, the line says "Couldn't load your
-  co-hosts. Close this and open it again to mention someone new.", and a save
+  and its line hollow and Save is `aria-disabled`. If they cannot be read,
+  mentions show as `@co-host 1`, the line says "Couldn't load your co-hosts. Close this and open it again to mention someone new.", and a save
   keeps them. The assign popover calls the same people "co-hosts" too.
 - **Words are not lost by closing.** Escape, a press outside or the list
   reloading keeps the draft for the visit, and the next opening says "You

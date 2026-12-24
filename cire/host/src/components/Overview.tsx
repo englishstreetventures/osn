@@ -144,13 +144,19 @@ const cardLinkClass = cardClass({ interactive: true });
 
 function HollowCard(props: ParentProps) {
   return (
-    <LateIn>
-      <SkeletonOutline>
-        <div class="flex flex-col gap-3">{props.children}</div>
-      </SkeletonOutline>
-    </LateIn>
+    <div aria-busy="true">
+      <LateIn>
+        <SkeletonOutline>
+          <div class="flex flex-col gap-3">{props.children}</div>
+        </SkeletonOutline>
+      </LateIn>
+    </div>
   );
 }
+
+const cardFailed = (what: string) => (
+  <p class="text-text-muted text-ui-sm">{`Couldn't load your ${what}. Open it to try again.`}</p>
+);
 
 const BODY = "overview-body";
 
@@ -652,10 +658,7 @@ export default function Overview(props: OverviewProps) {
               <Show when={cardsWaiting()}>
                 <output class="sr-only">Loading the rest of your overview…</output>
               </Show>
-              <div
-                class="auto-grid overview-modules items-start [--auto-grid-min:15rem] empty:hidden"
-                aria-busy={cardsWaiting() ? "true" : undefined}
-              >
+              <div class="auto-grid overview-modules items-start [--auto-grid-min:15rem] empty:hidden">
                 <Show when={!checklistLocked()}>
                   <button
                     type="button"
@@ -666,7 +669,7 @@ export default function Overview(props: OverviewProps) {
                     <Show
                       when={taskCounts(props.weddingId)}
                       fallback={
-                        <Show when={reading()}>
+                        <Show when={reading()} fallback={cardFailed("tasks")}>
                           <HollowCard>
                             <p class="text-text text-ui-base">
                               <span class="text-ui-lg font-semibold">12</span>{" "}
@@ -709,7 +712,7 @@ export default function Overview(props: OverviewProps) {
                     <Show
                       when={vendorCountValue() !== null}
                       fallback={
-                        <Show when={reading()}>
+                        <Show when={reading()} fallback={cardFailed("vendors")}>
                           <HollowCard>
                             <p class="text-text text-ui-base">
                               <span class="text-ui-lg font-semibold">8</span>{" "}
@@ -746,23 +749,14 @@ export default function Overview(props: OverviewProps) {
                     <Show
                       when={spentSoFarMemo() !== null}
                       fallback={
-                        <Show
-                          when={budgetFailed()}
-                          fallback={
-                            <Show when={reading()}>
-                              <HollowCard>
-                                <p class="text-text text-ui-base">
-                                  <span class="text-ui-lg font-semibold">$12,400</span>{" "}
-                                  <span>of $30,000</span>
-                                </p>
-                                <Meter value={0} max={1} label="" />
-                              </HollowCard>
-                            </Show>
-                          }
-                        >
-                          <p class="text-text-muted text-ui-sm">
-                            Couldn't load your budget. Open it to try again.
-                          </p>
+                        <Show when={reading() && !budgetFailed()} fallback={cardFailed("budget")}>
+                          <HollowCard>
+                            <p class="text-text text-ui-base">
+                              <span class="text-ui-lg font-semibold">$12,400</span>{" "}
+                              <span>of $30,000</span>
+                            </p>
+                            <Meter value={0} max={1} label="" />
+                          </HollowCard>
                         </Show>
                       }
                     >

@@ -1184,14 +1184,16 @@ export default function SeatingView(props: SeatingViewProps) {
         </Show>
 
         <Show when={!chart() && !loadFailed()}>
-          <div aria-busy="true">
+          <div>
             <output class="sr-only">Loading…</output>
-            <LateIn>
-              <div class={CHART_COLUMNS}>
-                <Skeleton class="h-80" />
-                <PanelBlocks />
-              </div>
-            </LateIn>
+            <div aria-busy="true">
+              <LateIn>
+                <div class={CHART_COLUMNS}>
+                  <Skeleton class="h-80" />
+                  <PanelBlocks />
+                </div>
+              </LateIn>
+            </div>
           </div>
         </Show>
 
