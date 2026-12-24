@@ -282,6 +282,15 @@ describe("renderTemplate", () => {
       hostAdded: false,
       invitationUrl: "https://invite.example.test/cire/invite?slug=ama-jonah",
     },
+    "guest-invite": {
+      weddingName: "Ama & Jonah",
+      unsubscribeUrl: "https://api.example.test/api/guest-comms/unsubscribe?t=abc",
+      privacyNoticeUrl: "https://invite.example.test/privacy",
+      hostAdded: true,
+      message: "You're invited to Ama & Jonah! View your invitation and RSVP below.",
+      invitationUrl: "https://invite.example.test/cire/invite?slug=ama-jonah",
+      familyCode: "SHARMA-WIDGET-AB3K9-X7QPM",
+    },
     "guest-mail-failing": { env: "dev", reason: "daily_quota" },
     "rsvp-change-digest": {
       weddingName: "Ama & Jonah",

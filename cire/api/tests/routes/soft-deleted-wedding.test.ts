@@ -60,6 +60,7 @@ const LIMITER_OPTIONS = [
   "giftExportLimiter",
   "archiveLimiter",
   "inviteLimiter",
+  "inviteEmailLimiter",
   "previewLimiter",
   "weddingCreateLimiter",
   "remintLimiter",

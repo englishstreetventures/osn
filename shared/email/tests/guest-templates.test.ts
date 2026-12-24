@@ -24,6 +24,12 @@ const fixtures = {
     ...frame,
     invitationUrl: "https://invite.example.test/cire/invite?slug=ama-jonah",
   },
+  "guest-invite": {
+    ...frame,
+    message: "Come and dance with us.",
+    invitationUrl: "https://invite.example.test/cire/invite?slug=ama-jonah",
+    familyCode: "SHARMA-WIDGET-AB3K9-X7QPM",
+  },
 } satisfies { [K in GuestTemplate]: EmailTemplateData<K> };
 
 describe("guest emails", () => {

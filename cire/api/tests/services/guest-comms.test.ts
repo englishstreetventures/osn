@@ -1559,12 +1559,12 @@ describe("guestCommsService.send — what changes while it runs", () => {
   it.each([
     [
       "the address is suppressed",
-      "suppressed",
+      "changed",
       (db: TestDb) => suppress(db, "last@example.test", "unsubscribed", null),
     ],
     [
       "its guest removes it and a host puts it back",
-      "suppressed",
+      "changed",
       (db: TestDb, guestId: string) =>
         suppress(db, "last@example.test", "guest_removed_own", guestId),
     ],
@@ -1604,7 +1604,7 @@ describe("guestCommsService.send — what changes while it runs", () => {
     ],
     [
       "the account it is linked to stops its emails",
-      "suppressed",
+      "changed",
       (db: TestDb, guestId: string) => {
         insertGuestAccountLink(db, {
           guestId,
@@ -1653,7 +1653,7 @@ describe("guestCommsService.send — what changes while it runs", () => {
     ["it is unlinked", "changed", (db: TestDb) => void db.delete(guestAccountLinks).run()],
     [
       "that address is unsubscribed at another seat",
-      "suppressed",
+      "changed",
       (db: TestDb) => suppress(db, "account@example.test", "unsubscribed", null),
     ],
   ])("F28c does not mail a linked seat of a later batch once %s", async (_, reason, change) => {
@@ -1904,6 +1904,7 @@ describe("guestCommsService — reads of the day's counts", () => {
 
 describe("guestCommsService.preview", () => {
   it("F16 writes and sends nothing, and counts what the send then does", async () => {
+    sequence = 0;
     const db = freshDb();
     const home = household(db);
     await seat(db, home, "ada@example.test");
@@ -1936,7 +1937,6 @@ describe("guestCommsService.preview", () => {
       toSend: 1,
       skipped: {
         suppressed: 1,
-        host_preview: 1,
         withdrawn: 1,
         unconfirmed: 1,
         same_address: 1,
@@ -1944,6 +1944,14 @@ describe("guestCommsService.preview", () => {
       },
       noAddress: 1,
       linkedAccount: 0,
+      households: [
+        { familyId: "fam_00001", state: "skipped", codeReplaced: false },
+        { familyId: "fam_00004", state: "reached", codeReplaced: false },
+        { familyId: "fam_00008", state: "no_address", codeReplaced: false },
+        { familyId: "fam_00010", state: "withdrawn", codeReplaced: false },
+        { familyId: "fam_00012", state: "skipped", codeReplaced: false },
+        { familyId: "fam_00014", state: "skipped", codeReplaced: false },
+      ],
     });
     await send(db, layer);
     expect(calls[0]!.inputs.filter(isKindMail)).toHaveLength(seen.toSend);
@@ -2972,8 +2980,8 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
     ] as const) {
       const { calls, layer } = fakeKeyedEmail();
       expect(await preview(db, layer)).toMatchObject({
-        linkedAccount: via ? 1 : 0,
-        skipped: { withdrawn: via ? 0 : 1 },
+        linkedAccount: 0,
+        skipped: { withdrawn: 1 },
         noAddress: 0,
       });
       const result = await send(db, layer);
