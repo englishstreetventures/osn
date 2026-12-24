@@ -89,7 +89,7 @@ import { StatusDot, StatusMark } from "./StatusMark";
 import { createCompact, holdUntilReady, ViewBar } from "./ViewBar";
 
 const NARROW_BAR_REM = 39;
-const COUNT_IN_BAR_REM = 61;
+const COUNT_IN_BAR_REM = 67;
 
 const COLUMNS = { first: 9, last: 9, nickname: 8, email: 14, event: 8, actions: 6.5 } as const;
 

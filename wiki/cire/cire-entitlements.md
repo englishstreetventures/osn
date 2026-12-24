@@ -404,6 +404,9 @@ predicate every surface uses: each `MODULE_NAV` entry with a `lock` names its
 - **Guests → Questions** is not a locked module: below Gold it opens, shows the
   questions read only and offers an owner the upgrade
   ([[cire-rsvp-questions#The page that writes them]]).
+- **The Guests Answers page** is not a locked module either: below Gold it still shows
+  and downloads what guests answered, with the same offer to an owner, and
+  offers no "Edit reply" ([[cire-rsvp-questions#The page that shows them]]).
 - **Overview** shows no card for a locked module and makes no read for it:
   `/tasks`, `/budget` and `/vendors` answer 402 below their tier, and a refused
   tasks read would reject the whole snapshot and blank the guest and event

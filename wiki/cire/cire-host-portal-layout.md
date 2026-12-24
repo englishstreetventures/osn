@@ -466,7 +466,7 @@ component was previously reading a container it did not live in.
   own `@container/card` and its details grid switches at `@md/card`.
 - **The view bar** (`ModuleShell`, `ViewBar.tsx`) — every module with sub-tabs
   opens with one compact bar that sticks under the top bar: the
-  sub-tabs (icon and label, icons alone below a 36rem panel), then the controls
+  sub-tabs (icon and label, icons alone below a 36rem panel, 50rem on Guests), then the controls
   the open view lends it with `<ViewBar slot="end">` or `slot="row2"`. Under it
   each long view's own layers stick — the whole stack, its offsets and its
   limits (220px on a laptop, 200px on a phone) are `cire/host/DESIGN.md` §The

@@ -374,4 +374,36 @@ describe("a strip that scrolls", () => {
     expect(scroller.getBoundingClientRect().width).toBeLessThanOrEqual(98);
     expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
   });
+
+  it("draws five dense icons in the room four take, and in less in a narrow container", () => {
+    const Dot = () => <svg class="size-3.5 shrink-0" />;
+    const strip = (label: string, count: number, dense: boolean) => (
+      <SegmentedTabs
+        items={FIVE.slice(0, count).map(({ value, label: word }) => ({
+          value,
+          label: word,
+          icon: Dot,
+        }))}
+        value="hero"
+        onChange={() => {}}
+        label={label}
+        semantics="tabs"
+        iconOnly
+        dense={dense}
+      />
+    );
+    render(() => (
+      <Ramp ramp="dark">
+        {strip("Four", 4, false)}
+        {strip("Five", 5, true)}
+        <div class="@container" style={{ width: "240px" }}>
+          {strip("Narrow", 5, true)}
+        </div>
+      </Ramp>
+    ));
+    const width = (name: string) =>
+      screen.getByRole("tablist", { name }).getBoundingClientRect().width;
+    expect(width("Five")).toBeLessThanOrEqual(width("Four"));
+    expect(width("Narrow")).toBeLessThan(width("Five"));
+  });
 });

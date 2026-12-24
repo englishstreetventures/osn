@@ -40,7 +40,7 @@ const MODES: {
   },
 ];
 
-const NARROW_BAR_REM = { guests: 51, events: 36 } as const satisfies Record<ImportKind, number>;
+const NARROW_BAR_REM = { guests: 56, events: 36 } as const satisfies Record<ImportKind, number>;
 const OWN_ROW_REM = { guests: 19, events: 0 } as const satisfies Record<ImportKind, number>;
 
 /**

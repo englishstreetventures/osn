@@ -8,7 +8,7 @@ related:
   - "[[cire-plus-ones]]"
   - "[[component-library]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 # The RSVP table
 
@@ -51,13 +51,13 @@ guests". Its ids carry a per-view prefix (`rsvp-<id>-tab-<n>`,
 
 **The address names the event**: `#/w/<weddingId>/guests/rsvps/<eventId>`
 (`cire/host/src/lib/dashboard-route.ts`), so a reload or a shared link opens
-the same event. This page and Guests → Questions are the two whose address goes
+the same event. This page and the Questions and Answers tabs of Guests are the three whose address goes
 past its sub (`isEventPage`); any other page ignores a fifth segment, and
 `parseRoute` drops a dot segment as it does for a wedding id. A tab click writes the address with `replaceState`, as a
 sub-tab switch does. With no event named, or one the API no longer returns, the
 page opens on the first event and leaves the address alone until the host picks
 a tab. The event id only ever picks among the events the API returned; a save
-goes to the shown event's own id. Moving between RSVPs and Questions keeps the event. Leaving both through the
+goes to the shown event's own id. Moving between RSVPs, Questions and Answers keeps the event. Leaving them through the
 rail or the sub-tabs and coming back opens the first event; Back returns to the one that
 was open, because the switch replaced the history entry rather than adding one.
 

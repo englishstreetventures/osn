@@ -33,6 +33,7 @@ import {
 
 import { afterPaint } from "../lib/after-paint";
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { claimFocus, type FocusClaim } from "../lib/focus-claim";
 import { goneWords, lostWords, type RemovalKind, unheardWords } from "../lib/record-reply";
 import { createReplyEditor, type Landed, type ReplyEditor } from "../lib/reply-editor";
 import { isNarrowFrame, rootScale, scaledGuess } from "../lib/root-font";
@@ -306,25 +307,6 @@ function copyReply(row: RsvpRow): RsvpRow {
   };
 }
 
-const FOCUS_TAKERS = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
-
-interface FocusClaim {
-  signal: AbortSignal;
-  end: () => void;
-}
-
-function claimFocus(): FocusClaim {
-  const dropped = new AbortController();
-  const listening = new AbortController();
-  const drop = () => {
-    dropped.abort();
-    listening.abort();
-  };
-  for (const type of FOCUS_TAKERS) {
-    window.addEventListener(type, drop, { capture: true, passive: true, signal: listening.signal });
-  }
-  return { signal: dropped.signal, end: () => listening.abort() };
-}
 const BLOCK_SCROLL_MARGIN =
   "[&_:is(button,input,select,textarea,a)]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
 const BLOCK_FRAME = `border-border flex flex-col rounded-sm border ${BLOCK_SCROLL_MARGIN}`;
@@ -622,6 +604,7 @@ export default function RsvpView(props: RsvpViewProps) {
         toast.error(openEditor === editor ? words : lostWords(editor.view().form, words));
         void closeAndReturn(editor, claimFocus(), reload);
       },
+      onRefused: () => void checkBadges(),
       onRenamed: () => void reload(),
       onLost: (why) => toast.error(lostWords(editor.view().form, why)),
       onUnheard: () => toast.error(unheardWords(editor.view().form)),

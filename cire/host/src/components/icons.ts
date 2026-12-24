@@ -39,6 +39,7 @@ import {
   MailOpen as MailOpenNode,
   MapPin as MapPinNode,
   MessageCircleQuestionMark as MessageCircleQuestionMarkNode,
+  MessageSquareText as MessageSquareTextNode,
   Minus as MinusNode,
   Moon as MoonNode,
   PackageCheck as PackageCheckNode,
@@ -126,6 +127,10 @@ export const MessageCircleQuestionMark = /* @__PURE__ */ lucideIcon(
   "message-circle-question-mark",
   MessageCircleQuestionMarkNode,
   ["message-circle-question"],
+);
+export const MessageSquareText = /* @__PURE__ */ lucideIcon(
+  "message-square-text",
+  MessageSquareTextNode,
 );
 export const Minus = /* @__PURE__ */ lucideIcon("minus", MinusNode);
 export const Moon = /* @__PURE__ */ lucideIcon("moon", MoonNode);

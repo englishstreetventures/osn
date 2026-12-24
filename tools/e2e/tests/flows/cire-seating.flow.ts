@@ -1951,6 +1951,117 @@ function cyReply(): string {
   return row?.held ?? "no reply";
 }
 
+const mealCounts = async (page: Page, prompt: string): Promise<string> => {
+  const counts = page.getByRole("region", { name: prompt }).locator("[data-count]");
+  return (await counts.allTextContents()).join(" ");
+};
+
+async function answersPageSteps(flow: Flow, page: Page, archived: string): Promise<void> {
+  const waiting = (name: string) => page.getByRole("list", { name, exact: true });
+  const edit = page.getByRole("button", { name: `Edit reply for ${cy.name}` });
+
+  const shown = await flow.step("open the Answers page for the reception", async () => {
+    await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/guests/answers/${eventId}`);
+    await expect(edit).toBeVisible({ timeout: 60_000 });
+    await shootPortal(page, "answers", edit);
+    const bus = page.getByRole("region", { name: questions.bus.prompt });
+    await expect(bus.getByText("Yes", { exact: true })).toBeVisible();
+    return mealCounts(page, questions.meal.prompt);
+  });
+  flow.check(
+    "coming, each dish, choose again and no choice are the catering totals'",
+    "3 1 0 1 1",
+    shown,
+  );
+
+  const box = page.getByRole("searchbox", { name: /^Search/ });
+  const found = await flow.step("search the plus-one", async () => {
+    await box.fill(questions.plusOne.firstName);
+    await expect(edit).toBeHidden();
+    await expect(page.getByText("1 match.", { exact: true }).first()).toBeVisible();
+    const names = await page.getByRole("tabpanel").getByRole("listitem").count();
+    return `${names} name, counts ${await mealCounts(page, questions.meal.prompt)}`;
+  });
+  flow.check(
+    "the search finds the plus-one alone, and moves no count",
+    "1 name, counts 3 1 0 1 1",
+    found,
+  );
+
+  const opened = await flow.step(`search ${ada.name}, who chose the lamb`, async () => {
+    await box.fill(ada.name);
+    const under = page.getByRole("list", { name: questions.meal.options[0], exact: true });
+    await expect(under.getByText(ada.name)).toBeVisible();
+    const names = await under.getByRole("listitem").count();
+    await box.fill("");
+    await expect(edit).toBeVisible();
+    return names;
+  });
+  flow.check("the search opens the dish that holds her", 1, opened);
+
+  const alone = await flow.step("show one question, then all of them", async () => {
+    const select = page.getByRole("combobox", { name: "Question", exact: true });
+    const regions = page.getByRole("tabpanel").getByRole("region");
+    await select.selectOption({ label: questions.bus.prompt });
+    await expect(edit).toBeHidden();
+    const only = await regions.count();
+    const bus = await page.getByRole("region", { name: questions.bus.prompt }).count();
+    await select.selectOption({ label: "All questions" });
+    await expect(edit).toBeVisible();
+    return `${only} shown, ${bus} the bus`;
+  });
+  flow.check("the choice of question leaves that question alone", "1 shown, 1 the bus", alone);
+
+  const pat = await flow.step("open the plus-one's reply from Choose again", async () => {
+    const button = waiting("Choose again").getByRole("button", { name: /^Edit reply for/ });
+    await button.click();
+    const reply = page.getByRole("group", { name: `Reply for ${plusOneName}` });
+    await reply.getByRole("combobox", { name: "Status" }).selectOption("maybe");
+    await expect(reply.getByRole("button", { name: "Save reply" })).toBeVisible();
+    const goes = await reply.getByText("household's answers go out of sight").count();
+    await reply.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(button).toBeFocused();
+    return goes;
+  });
+  flow.check("with the household coming, a maybe keeps its answers in sight", 0, pat);
+
+  const asked = await flow.step(`open ${party.name}, which asks nothing`, async () => {
+    await page.getByRole("tab", { name: party.name }).click();
+    await page.getByRole("button", { name: "Go to Questions" }).click();
+    await expect(page).toHaveURL(new RegExp(`/guests/questions/${party.id}$`));
+    const chosen = page.getByRole("tab", { name: party.name });
+    const landed = (await chosen.getAttribute("aria-selected")) === "true";
+    await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/guests/answers/${eventId}`);
+    await expect(edit).toBeVisible();
+    return landed;
+  });
+  flow.check("Go to Questions opens that event's Questions", true, asked);
+
+  const list = await flow.step("download the catering list from the menu", async () => {
+    await page.getByRole("button", { name: "Download", exact: true }).click();
+    const download = page.waitForEvent("download");
+    await page.getByRole("menuitem", { name: /^Catering list/ }).click();
+    const file = await download;
+    const stream = await file.createReadStream();
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(chunk as Buffer);
+    return { name: file.suggestedFilename(), body: Buffer.concat(chunks).toString("utf8") };
+  });
+  flow.check("the list is named for the wedding", `cire-catering-${slug}.csv`, list.name);
+  flow.check("the list is the archive's catering file", archived, list.body);
+
+  const back = await flow.step(`open ${cy.name}'s reply here, and leave it`, async () => {
+    await edit.click();
+    const reply = page.getByRole("group", { name: `Reply for ${cy.name}` });
+    await expect(reply.getByRole("combobox", { name: "Status" })).toBeFocused();
+    await reply.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(reply).toBeHidden();
+    await expect(edit).toBeFocused();
+    return "focus is back on the button";
+  });
+  flow.check("cancelling gives focus back", "focus is back on the button", back);
+}
+
 async function recordSteps(flow: Flow, editor: Page, page: Page): Promise<void> {
   const { later, cyDietary, hostConsent } = questions;
   const [chicken] = later.options;
@@ -1974,7 +2085,8 @@ async function recordSteps(flow: Flow, editor: Page, page: Page): Promise<void> 
         r.url() === `${WEDDING_API}/guests/${cy.guestId}/rsvps/${eventId}`,
     );
 
-  const recorded = await flow.step(`record ${cy.name}'s meal and dietary need`, async () => {
+  const recorded = await flow.step(`record ${cy.name}'s meal from the Answers page`, async () => {
+    await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/guests/answers/${eventId}`);
     await openCy();
     await page
       .getByRole("radiogroup", { name: later.prompt, exact: true })
@@ -1989,9 +2101,17 @@ async function recordSteps(flow: Flow, editor: Page, page: Page): Promise<void> 
     await save.click();
     const status = (await response).status();
     await expect(save).toBeHidden();
-    return `${opened ? "ticked" : "unticked"} ${status}`;
+    const chosen = page.getByRole("list", { name: "No choice yet" }).getByText(cy.name);
+    await expect(chosen).toBeHidden();
+    const counts = await mealCounts(page, later.prompt);
+    await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/guests/rsvps/${eventId}`);
+    return `${opened ? "ticked" : "unticked"} ${status}, ${counts.split(" ")[1]} has the dish`;
   });
-  flow.check("the host's box opens unticked, and the reply is saved", "unticked 200", recorded);
+  flow.check(
+    "the host's box opens unticked, the reply is saved, and the dish counts it",
+    "unticked 200, 1 has the dish",
+    recorded,
+  );
   const onFile = `attending | dietary: ${cyDietary} | consent: ${hostConsent} | meal: ${chicken} by organiser`;
   flow.check("the meal is stored as the host's record, on their attestation", onFile, cyReply());
 
@@ -2165,6 +2285,8 @@ test("cire-seating", async ({ page, flow, context }) => {
     ].join("\n"),
     csv("catering-totals.csv"),
   );
+  await answersPageSteps(flow, page, text("catering.csv"));
+
   flow.check(
     "the archive's invite picture is the wedding's hero",
     true,

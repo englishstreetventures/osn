@@ -54,6 +54,16 @@ export function ensureReplies(weddingId: string, authFetch: AuthFetch): Promise<
   return ensureRsvpsLoaded(weddingId, repliesFetcher(weddingId, authFetch));
 }
 
+/** Read the replies again after a save made elsewhere. The ones held stay on
+ *  screen meanwhile, and stay if the read fails. Nothing held: nothing to do. */
+export async function rereadReplies(weddingId: string, authFetch: AuthFetch): Promise<void> {
+  if (replies.peek(weddingId) === null) return;
+  replies.invalidate(weddingId);
+  await replies.refresh(weddingId, repliesFetcher(weddingId, authFetch), 0, {
+    clearsOnError: lostAccess,
+  });
+}
+
 const sameEvents = (a: RsvpReplies, b: RsvpReplies) =>
   JSON.stringify(a.events) === JSON.stringify(b.events);
 
