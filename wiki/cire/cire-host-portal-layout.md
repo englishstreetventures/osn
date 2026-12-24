@@ -10,7 +10,7 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 # Host Portal Layout System
 
@@ -131,7 +131,6 @@ That guard is the one CSS-layer risk here that *is* mechanically checkable.
 |---|---|---|
 | Overview module cards | 15rem | A number plus a label; small cards read fine. |
 | Wedding list | 20rem | Slug + display name + CTA line. |
-| Checklist buckets | 22rem | A task row with a checkbox and reorder arrows. |
 | Event cards | 26rem | Header, details grid, palette chips, links. |
 | Directory listings | 19rem | Name + category chips + a line of meta. |
 | Settings fields, import steps | 17rem | A single input or a short paragraph. |
@@ -520,12 +519,11 @@ component was previously reading a container it did not live in.
   above the day. Printing swaps the whole portal for the run sheet's paper form
   (`lib/print-sheet.ts`, [[cire-run-sheet#Print and export]]). The look
   is in `cire/host/DESIGN.md` §7, the behaviour in [[cire-run-sheet#In the portal]].
-- **Checklist row** (`ChecklistView`) — the task's time on the day sits between
-  the title and the holders' stack: an empty dotted slot or a pill for an owner
-  or editor (`RunTimeEditor`), the pill as text for anyone else. The time,
-  the holders and delete are one group at the row's end: where the title
-  would fall under 8rem beside them, the group wraps onto a line of its own,
-  still at the end, and the title keeps the row's width.
+- **Checklist** (`ChecklistView`) — a list with a side column
+  ([[#A list with a side column]]) for a task's details, and for the months
+  ahead while none is open. From 80rem of panel the later months and the done
+  tasks stand in a second column of the list; below that they follow the rest.
+  See [[cire-checklist-tasks#The page]].
 
 ## Organiser client caches: stale-while-revalidate
 
@@ -538,8 +536,8 @@ one factory with a one-minute age on top ([[#View caches: one factory, one minut
 ten copies that drift — a module's own page
 (e.g. [[cire-checklist-tasks]]) documents only what is genuinely that
 module's. `hosts-store.ts` holds the wedding's seats for the checklist, which
-names and pictures who holds each task and offers every seat in its assign
-popover. It has no `setCached`/`peekCached`: besides its own loads, only
+names and pictures who holds each task and offers every seat in a task's
+details. It has no `setCached`/`peekCached`: besides its own loads, only
 `setFreshHosts` writes seats into it. The co-host panel (`HostsPanel.tsx`) calls
 that with the list it reads on opening, photos included, so a checklist opened
 after the panel reads none of its own, and marks the seats stale after each
@@ -897,7 +895,7 @@ writes are over.
   stays `aria-busy` until the write ends.
 - **The checklist** (`ChecklistView`) reads `GET /tasks` again on
   `tasks-changed`, and `GET /hosts` on `members-changed` once it has needed the
-  seats. Its own create, tick, delete, move and holder writes are marked out
+  seats. Its own create, tick, edit, delete and holder writes are marked out
   in `tasks-store` (`beginTaskWrite`): a signal's re-read waits while one is
   out, a read that lands while one is out, or was sent before one ended, is
   dropped, and one read goes once the last write ends. So a re-read never
@@ -915,7 +913,7 @@ writes are over.
 happy-dom does not evaluate container queries, so both surfaces of a two-surface
 component are in the DOM during tests and neither is hidden. Scope queries to the
 landmark you mean (the nav tests do this for the rail vs the module menu, the
-checklist/budget tests for each bucket or category `<section>`) rather than
+budget tests for each category `<section>`) rather than
 asserting on visibility. Do not assert on class strings.
 
 The invite builder's cards are a different case worth knowing:
@@ -934,7 +932,8 @@ What that leaves testable, and where it lives:
 | What | Where |
 |---|---|
 | Utility names + custom-property wiring (the silent-collapse failure mode) | `styles/layout-utilities.test.ts` — static text, no DOM |
-| DOM containment of grid siblings, and per-group reorder indices | `ChecklistView.dom.test.tsx` |
+| The Checklist's groups, its filter, and a task's details in either place, with focus and unsaved fields kept across the change of layout | `ChecklistView.dom.test.tsx`, `ChecklistView.side.dom.test.tsx` |
+| The same in a real browser: a ticked box keeping the focus in every frame, a date typed part by part, and no sideways scroll from 288 to 1600px of panel | `ChecklistView.dates.browser.test.tsx` |
 | The Budget's side column: what is open in either place, focus and unsaved fields kept across the change of layout, and what a refused write leaves | `BudgetView.side.dom.test.tsx` |
 | The same in a real browser: the tracks at each width with no sideways scroll, a field's text, cursor and focus kept as it moves, no half-typed amount sent, and the bar's parts at their share | `BudgetView.bench.browser.test.tsx` |
 | Master-detail behaviour: draft-per-enquiry, no cross-thread messages, placeholder, `aria-current` cardinality, post-reply refresh | `EnquiriesView.dom.test.tsx`, `EnquiryInbox.dom.test.tsx` |

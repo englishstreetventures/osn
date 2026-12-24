@@ -47,18 +47,6 @@ const starterCard = () =>
   screen.queryByRole("heading", { name: "Start from a suggested checklist" })?.closest("section") ??
   null;
 
-function firstCard(): HTMLElement {
-  const column = frameEl().querySelector(".flow-root > div")!;
-  const card = [...column.children].find(
-    (el): el is HTMLElement =>
-      el instanceof HTMLElement &&
-      el.tagName !== "DIALOG" &&
-      Number.parseFloat(getComputedStyle(el).borderTopWidth) > 0,
-  );
-  if (!card) throw new Error("no bordered card in the checklist column");
-  return card;
-}
-
 const CLEAR = new Set(["transparent", "rgba(0, 0, 0, 0)"]);
 
 function paints(el: Element): boolean {
@@ -185,18 +173,19 @@ for (const viewport of VIEWPORTS) {
     authFetch.mockImplementation(async (input: unknown) => {
       const path = String(input).split("?")[0]!;
       if (path.endsWith("/tasks")) return tasks;
+      if (path.endsWith("/events")) return json([]);
       if (path.endsWith("/changes/head")) return json({ revision: "rev_1" });
       return json({});
     });
 
     renderOrganiserPage({ module: "checklist", sub: "" });
     const sampler = sampleFrames();
-    await screen.findByRole("button", { name: "Add task" });
+    await vi.waitFor(() =>
+      expect(frameEl().querySelector('[aria-busy="true"]')?.checkVisibility()).toBe(true),
+    );
     await document.fonts.ready;
     for (let i = 0; i < 3; i++) await nextFrame();
-
-    const loading = await shoot(`loading-${viewport.name}`);
-    const loadingEdge = topEdgeSpreads(loading, firstCard());
+    await shoot(`loading-${viewport.name}`);
 
     answer(json({ tasks: [], viewerHostId: null }));
     await vi.waitFor(() => expect(starterCard()).not.toBeNull());
@@ -212,11 +201,10 @@ for (const viewport of VIEWPORTS) {
     expect(loadingFrames.length).toBeGreaterThan(0);
     expect(cardFrames.length).toBeGreaterThanOrEqual(FRAMES_AFTER);
 
-    expect(sampler.frames.every((f) => f.dialogMounted)).toBe(true);
+    expect(cardFrames.every((f) => f.dialogMounted)).toBe(true);
     expect(sampler.frames.flatMap((f) => f.lines)).toEqual([]);
     expect(sampler.frames.map((f) => f.dialogBoxes).filter((n) => n > 0)).toEqual([]);
 
-    expect(Math.max(...loadingEdge)).toBeLessThanOrEqual(EVEN);
     expect(Math.max(...cardEdge)).toBeLessThanOrEqual(EVEN);
   });
 }

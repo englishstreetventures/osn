@@ -27,7 +27,7 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Frontend Patterns
@@ -646,7 +646,7 @@ active reads that option as chosen. Where nothing should look picked on
 opening, focus the panel itself: `DialogContent` takes `initialFocus="content"`
 (`musubi/social`'s `AuthDialogs`). UI SDK's popover, and
 `@shared/ui`'s `Popover` over it, focuses the panel with
-`initialFocus="content"` on `PopoverContent` (`cire/host`'s droplet popovers,
+`initialFocus="content"` on `PopoverContent` (`cire/host`'s task time popover,
 `GuestsEditor`'s cut-short heads). Then
 route Tab and the list's keys from the panel into the list, or a non-modal
 panel that closes on Tab has no way in. The unit tier parses no stylesheet,
