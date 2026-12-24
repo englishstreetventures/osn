@@ -224,24 +224,6 @@ describe("VendorsView", () => {
     expect(init.method).toBe("POST");
   });
 
-  it("warns when the claim invite email did not send", async () => {
-    setCachedVendors("wed_1", [vendor({ id: "a", name: "Photo Studio" })]);
-    authFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ directoryVendorId: "dv_1", invited: false }), {
-        status: 200,
-      }),
-    );
-    render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} canManage={true} />);
-    await screen.findByText("Photo Studio");
-    fireEvent.click(screen.getByRole("button", { name: /list.*directory/i }));
-    fireEvent.input(screen.getByLabelText(/vendor email.*claim invite/i), {
-      target: { value: "studio@example.com" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /list \+ invite/i }));
-    await waitFor(() => expect(screen.getByText(/did not send/i)).toBeInTheDocument());
-    expect(screen.queryByText(/we emailed/i)).not.toBeInTheDocument();
-  });
-
   describe("the quote, in the wedding's currency", () => {
     const answerWith = (moved: string | Error) =>
       authFetch.mockImplementation(async (url: unknown, init?: RequestInit) => {

@@ -70,6 +70,8 @@ const LIMITER_OPTIONS = [
   "cspReportLimiter",
   "vendorPortalLimiter",
   "directoryLimiter",
+  "vendorWriteLimiter",
+  "vendorListingLimiter",
   "oidcStartLimiter",
   "oidcSessionLimiter",
   "internalRevokeLimiter",
