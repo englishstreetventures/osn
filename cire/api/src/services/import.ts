@@ -78,12 +78,12 @@ import {
 import { generateFamilyCode } from "./family-code";
 import type { CodeStyle } from "./family-code";
 import {
-  HELD_EVENT_FIELDS,
   HELD_EVENT_RULES,
+  REFUSED_EVENT_FIELDS,
   refusedEventFields,
   sameRunOfShow,
 } from "./guest-event-validation";
-import type { HeldEventField } from "./guest-event-validation";
+import type { RefusedEventField } from "./guest-event-validation";
 import { resolvePinUrl } from "./pinterest-resolve";
 import { answersLoss, answersLossWarning, settleUninvited } from "./rsvp-answers";
 import { runOfShowColumn, runOfShowFrom, runOfShowStatements } from "./run-of-show";
@@ -136,12 +136,12 @@ export class StaleDesiredState extends Data.TaggedError("StaleDesiredState")<{
 }> {}
 
 /**
- * An editor save sets an event field to a value its rule refuses, or adds an
+ * An editor save sets an event field to a value its rule refuses, or sends an
  * event that holds one (see {@link DiffOptions.holdChangedEventFields}).
  */
 export class InvalidEventFields extends Data.TaggedError("InvalidEventFields")<{
   /** Which fields, never their values. */
-  readonly fields: readonly HeldEventField[];
+  readonly fields: readonly RefusedEventField[];
 }> {}
 
 function normaliseName(s: string): string {
@@ -294,7 +294,8 @@ export interface DiffOptions {
    * (`refusedEventFields`) where the event is new or the field differs from the
    * value stored on the event it updates, and refuse the plan with
    * {@link InvalidEventFields} otherwise. A field left as stored passes, so a row
-   * saved before the rules never keeps its wedding from saving. The editor front
+   * saved before the rules never keeps its wedding from saving. Both links are
+   * held whether or not they changed: null, or an http(s) URL. The editor front
    * door passes `true`; a sheet's parser holds every row to the rules itself, and
    * a revert restores what was stored. A guests-scoped change writes no event,
    * so it holds only the name of an event it adds: attendance is linked by name.
@@ -677,7 +678,7 @@ export function diffAgainstDb(
     const eventIdByNorm = new Map<string, string>();
     const matchedEventIds = new Set<string>();
     const clearWarnings: string[] = [];
-    const refusedFields = new Set<HeldEventField>();
+    const refusedFields = new Set<RefusedEventField>();
     const holdFields = options.holdChangedEventFields === true;
 
     if (manageEvents) {
@@ -1019,7 +1020,9 @@ export function diffAgainstDb(
     }
     if (refusedFields.size > 0) {
       return yield* Effect.fail(
-        new InvalidEventFields({ fields: HELD_EVENT_FIELDS.filter((f) => refusedFields.has(f)) }),
+        new InvalidEventFields({
+          fields: REFUSED_EVENT_FIELDS.filter((f) => refusedFields.has(f)),
+        }),
       );
     }
 

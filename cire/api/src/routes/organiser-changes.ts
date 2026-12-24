@@ -28,6 +28,7 @@ import {
 } from "../services/changes";
 import type { ChangeConflict } from "../services/changes";
 import { captureBeforeImage, pruneBeforeImages } from "../services/checkpoint";
+import { eventFieldsRefusal } from "../services/guest-event-validation";
 import {
   applyImport,
   diffAgainstDb,
@@ -437,7 +438,7 @@ export const createOrganiserChangeRoutes = (
                     fields: e.fields.join(","),
                   });
                   set.status = 400;
-                  return { error: "Missing or invalid fields" };
+                  return { error: eventFieldsRefusal(e.fields) };
                 }),
               ),
               Effect.catchTag("StaleDesiredState", (e) =>
@@ -688,7 +689,7 @@ export const createOrganiserChangeRoutes = (
                     fields: e.fields.join(","),
                   });
                   set.status = 400;
-                  return { error: "Missing or invalid fields" };
+                  return { error: eventFieldsRefusal(e.fields) };
                 }),
               ),
               Effect.catchTag("StaleDesiredState", (e) =>

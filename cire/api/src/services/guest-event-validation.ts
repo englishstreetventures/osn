@@ -42,12 +42,20 @@ export function normaliseName(s: string): string {
 /** The event fields an editor save is held to only where it sets them. */
 export type HeldEventField = "name" | "startAt" | "endAt" | "timezone";
 
-/** In the order a refusal names them. */
-export const HELD_EVENT_FIELDS: readonly HeldEventField[] = [
-  "name",
-  "startAt",
-  "endAt",
-  "timezone",
+/** The links of an event, which an editor save is always held to. */
+export type EventLinkField = "pinterestUrl" | "mapsUrl";
+
+/** A field an editor save can be refused for. */
+export type RefusedEventField = HeldEventField | EventLinkField;
+
+const EVENT_LINK_FIELDS: readonly EventLinkField[] = ["pinterestUrl", "mapsUrl"];
+
+const HELD_EVENT_FIELDS: readonly HeldEventField[] = ["name", "startAt", "endAt", "timezone"];
+
+/** Every field a refusal can name, in the order it names them. */
+export const REFUSED_EVENT_FIELDS: readonly RefusedEventField[] = [
+  ...HELD_EVENT_FIELDS,
+  ...EVENT_LINK_FIELDS,
 ];
 
 /**
@@ -79,18 +87,41 @@ export const HELD_EVENT_RULES = {
  * derived from the zone, and on a zone that does not resolve the portal can
  * only keep the stored offset or guess one, which `isEventInstant` cannot tell
  * from the right one.
+ *
+ * A link is held whether or not it changed: `null`, or an http(s) URL. The
+ * portal is never sent a stored link that is neither (`safeHttpUrl`), so a save
+ * that leaves such a link alone sends `null`, and passes.
  */
 export function refusedEventFields(
-  event: Pick<ParsedEvent, HeldEventField>,
+  event: Pick<ParsedEvent, RefusedEventField>,
   stored: Partial<Pick<ParsedEvent, HeldEventField>> | undefined,
-): HeldEventField[] {
+): RefusedEventField[] {
   const changed = (field: HeldEventField) => event[field] !== stored?.[field];
   const setsTime = changed("startAt") || (changed("endAt") && event.endAt !== "");
-  return HELD_EVENT_FIELDS.filter(
+  const held = HELD_EVENT_FIELDS.filter(
     (field) =>
       (changed(field) || (field === "timezone" && setsTime)) &&
       !HELD_EVENT_RULES[field](event[field]),
   );
+  const links = EVENT_LINK_FIELDS.filter((field) => parseHttpUrl(event[field] ?? "") === undefined);
+  return [...held, ...links];
+}
+
+const LINK_REFUSAL = {
+  pinterestUrl: "Pinterest link must be an http(s) URL.",
+  mapsUrl: "Maps link must be an http(s) URL.",
+} as const satisfies Record<EventLinkField, string>;
+
+/**
+ * What an editor save is told when event fields are refused. When only links
+ * are, it is the sentence the portal's own form shows for each, so the host
+ * knows which to mend; otherwise it names no field.
+ */
+export function eventFieldsRefusal(fields: readonly RefusedEventField[]): string {
+  const links = EVENT_LINK_FIELDS.filter((field) => fields.includes(field));
+  return links.length > 0 && links.length === fields.length
+    ? links.map((field) => LINK_REFUSAL[field]).join(" ")
+    : "Missing or invalid fields";
 }
 
 const TRUTHY = new Set(["true", "yes", "1", "x"]);
@@ -194,15 +225,17 @@ export function sameRunOfShow(a: readonly RunOfShowItem[], b: readonly RunOfShow
 
 /**
  * An editor-door event with its text held to the sheet door's rules: the
- * description and each run-of-show label trimmed, and a blank venue name,
- * getting-there note or policy note null. So a download of what an editor
- * save stored re-imports without a change or a warning. Absent fields stay
- * absent.
+ * description, both links and each run-of-show label trimmed, and a blank link,
+ * venue name, getting-there note or policy note null. So a download of what an
+ * editor save stored re-imports without a change or a warning. Absent fields
+ * stay absent.
  */
 export function tidyEditorEvent(event: ParsedEvent): ParsedEvent {
   const note = (text: string | null | undefined) => (text == null ? text : nullableString(text));
   return {
     ...event,
+    pinterestUrl: nullableString(event.pinterestUrl ?? ""),
+    mapsUrl: nullableString(event.mapsUrl ?? ""),
     ...(event.description !== undefined && { description: event.description.trim() }),
     ...(event.venueName !== undefined && { venueName: note(event.venueName) }),
     ...(event.gettingThere !== undefined && { gettingThere: note(event.gettingThere) }),
