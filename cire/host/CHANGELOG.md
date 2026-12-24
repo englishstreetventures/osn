@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.89.1
+
+### Patch Changes
+
+- 9a5bfc0: Host portal: the sidebar's rows hold still when a host opens or leaves the Overview. The card above them stays on that page and greets the host by name over today's date.
+
 ## 0.89.0
 
 ### Minor Changes
