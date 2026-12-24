@@ -1647,6 +1647,10 @@ screen, be cut to a letter or two, or lie under something else. The rules:
   that ends in "…" at the default size takes a second line. A least width in
   rem is capped by its box: `min-w-56 max-[20rem]:min-w-[min(100%,14rem)]`.
 - **Gutters close** to half a rem (`page-frame`), and a card's padding to 1rem.
+- **A toast's action takes its own line**, so the message has the row beside its
+  mark and the name of what was deleted breaks between words.
+- **"Applies immediately" is a `tag` chip under 12rem** (`InstantBadge`): in
+  small caps its second word is wider than the card.
 - **The top bar keeps Preview and gives up Search** (the owner's choice,
   2026-12-24) while a wedding is open; the More menu then starts with a Search
   row that opens the same palette. The divider goes too, and under 12rem (a

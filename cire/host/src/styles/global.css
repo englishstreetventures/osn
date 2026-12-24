@@ -348,6 +348,20 @@
   bottom: var(--foot-h);
 }
 
+/* With text enlarged on a phone a toast's action takes a line of its own, so
+   the message has the row and breaks between words. */
+@media (width < 20rem) {
+  :root .ui-toast {
+    flex-wrap: wrap;
+  }
+  :root .ui-toast__message {
+    flex: 1 1 calc(100% - 3rem);
+  }
+  :root .ui-toast__action {
+    margin-left: 0;
+  }
+}
+
 @container frame (min-width: 42rem) {
   .chrome-scope {
     --chrome-h: calc(4rem + 1px);
