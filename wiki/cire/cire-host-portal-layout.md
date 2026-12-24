@@ -132,11 +132,26 @@ That guard is the one CSS-layer risk here that *is* mechanically checkable.
 | Overview module cards | 15rem | A number plus a label; small cards read fine. |
 | Wedding list | 20rem | Slug + display name + CTA line. |
 | Checklist buckets | 22rem | A task row with a checkbox and reorder arrows. |
-| Budget categories | 32rem | Name + three money cells + payments toggle — below this the row wraps and stops reading as a row. |
 | Event cards | 26rem | Header, details grid, palette chips, links. |
 | Directory listings | 19rem | Name + category chips + a line of meta. |
 | Settings fields, import steps | 17rem | A single input or a short paragraph. |
 | Builder field grids | 15rem | A labelled `<select>`. |
+
+## A list with a side column
+
+`Bench.tsx` lays out a planning page as a list with one column beside it. The Budget uses it. The column holds what is open, and what the page rests on (Payments due) while nothing is.
+
+| Panel width | Layout |
+|---|---|
+| Under 48rem | One column. What is open stands under its row; what rests stands above the list |
+| 48rem to 56rem | Two. The side column starts just past the middle of the page, so on a phone unfolded like a book the fold falls in the gap |
+| 56rem and up | The list takes up to 52rem and the column the rest, at least 20rem |
+| 92rem and up | The list splits into two halves inside one box |
+
+- **The script decides, not the stylesheet.** `createPane` in `ViewBar.tsx` reads the panel's width in the reader's own rem and sets `data-pane`; the `bench` utility follows the attribute. A container query beside it would be a second reader of the same line, and the two part company for a reader with larger text.
+- **`--shell-half`** is the middle of the page. `shell-half` sets it on the row that holds the rail and the panel, and `@property` registers it as a length, so it arrives as pixels. `ModuleShell` adds that class only for a module that uses `Bench`: the value changes with every pixel of a resize and is inherited, so it makes the browser restyle everything under it. A page that starts to use `Bench` joins that test.
+- **What is open is drawn once, and moves.** Details render through a `Portal` into an element that `Bench` puts under the row or in the column. Unfolding a phone or turning a tablet with a form half filled therefore loses nothing typed, ticked or chosen, and there is no second copy to keep in step. Moving an element blurs the field in hand, so `createPick` holds its `change` back, puts focus and the cursor back after, and sends the `change` when the field is really left.
+- **The column sticks** under the bars and scrolls inside the screen (`bench-pane`). It clips at its edge, so it holds a card (`SidePanel`): a bare control there would lose part of its focus ring. Safari leaves a scroll box with no control in it out of the Tab order, so the column is a tab stop itself while it scrolls and holds none.
 
 ## Named containers
 
@@ -919,7 +934,9 @@ What that leaves testable, and where it lives:
 | What | Where |
 |---|---|
 | Utility names + custom-property wiring (the silent-collapse failure mode) | `styles/layout-utilities.test.ts` — static text, no DOM |
-| DOM containment of grid siblings, and per-group reorder indices | `ChecklistView.dom.test.tsx`, `BudgetView.dom.test.tsx` |
+| DOM containment of grid siblings, and per-group reorder indices | `ChecklistView.dom.test.tsx` |
+| The Budget's side column: what is open in either place, focus and unsaved fields kept across the change of layout, and what a refused write leaves | `BudgetView.side.dom.test.tsx` |
+| The same in a real browser: the tracks at each width with no sideways scroll, a field's text, cursor and focus kept as it moves, no half-typed amount sent, and the bar's parts at their share | `BudgetView.bench.browser.test.tsx` |
 | Master-detail behaviour: draft-per-enquiry, no cross-thread messages, placeholder, `aria-current` cardinality, post-reply refresh | `EnquiriesView.dom.test.tsx`, `EnquiryInbox.dom.test.tsx` |
 | Which preview layer mounts, and that its crossover matches `@4xl/builder` | `InviteBuilder.dom.test.tsx` — a stub `ResizeObserver` reporting a fixed content-box width; a reasonable cheap choice in the unit tier, since happy-dom runs no layout, not a workaround for a missing harness |
 | The RSVP view's event tabs (in the view bar beside the shell's sub-tabs, ids apart, keys, a strip of twelve), sort heads, the head row stuck under the bar, and the stacked rows on a phone | `RsvpView.events.browser.test.tsx`, real Chromium, with the real `ModuleShell` around it; screenshots in light and dark land in its gitignored `__screenshots__/` |

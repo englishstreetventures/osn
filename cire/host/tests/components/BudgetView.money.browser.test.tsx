@@ -78,11 +78,12 @@ afterEach(() => {
 });
 
 describe("BudgetView in a three-decimal currency", () => {
-  it("adds an item with a KWD estimate from the Add item button", async () => {
+  it("adds an item with a KWD estimate from the Add to budget button", async () => {
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    await userEvent.fill(await screen.findByPlaceholderText(/caterer, venue/i), "Band");
+    await userEvent.click(await screen.findByRole("button", { name: "Add item" }));
+    await userEvent.fill(screen.getByRole("textbox", { name: "Item" }), "Band");
     await userEvent.fill(screen.getByLabelText("Estimate (optional)"), "1.234");
-    await userEvent.click(screen.getByRole("button", { name: "Add item" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add to budget" }));
     await waitFor(() => expect(sent("POST", /\/budget\/items$/)).toBeDefined());
     expect(sent("POST", /\/budget\/items$/)).toEqual({
       category: "venue",
@@ -93,8 +94,8 @@ describe("BudgetView in a three-decimal currency", () => {
 
   it("adds a KWD payment from the Add payment button", async () => {
     render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
-    await userEvent.click(await screen.findByRole("button", { name: "payments (0)" }));
-    await userEvent.fill(screen.getByLabelText("Payment label"), "Deposit");
+    await userEvent.click(await screen.findByRole("button", { name: "Reception venue" }));
+    await userEvent.fill(screen.getByLabelText("Payment"), "Deposit");
     await userEvent.fill(screen.getByLabelText("Amount"), "1.234");
     await userEvent.click(screen.getByRole("button", { name: "Add payment" }));
     await waitFor(() => expect(sent("POST", /\/payments$/)).toBeDefined());
@@ -103,5 +104,34 @@ describe("BudgetView in a three-decimal currency", () => {
       amountMinor: 1_234,
       dueAt: null,
     });
+  });
+
+  it("refuses a half-typed number in every amount, rather than reading it as none", async () => {
+    render(() => <BudgetView weddingId="wed_1" canEdit={true} canManage={true} />);
+    const refusals = () => screen.queryAllByRole("alert").map((alert) => alert.textContent);
+    const refused = ["Enter an amount of zero or more."];
+    const stillTyped = (label: string) =>
+      screen.getByLabelText<HTMLInputElement>(label).validity.badInput;
+
+    await userEvent.click(await screen.findByRole("button", { name: "Set a budget" }));
+    await userEvent.type(screen.getByLabelText("Total budget (KWD)"), "1e{Enter}");
+    expect(refusals()).toEqual(refused);
+    expect(stillTyped("Total budget (KWD)")).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Add item" }));
+    await userEvent.fill(screen.getByRole("textbox", { name: "Item" }), "Band");
+    await userEvent.type(screen.getByLabelText("Estimate (optional)"), "1e{Enter}");
+    expect(refusals()).toEqual(refused);
+
+    await userEvent.click(screen.getByRole("button", { name: "Reception venue" }));
+    await userEvent.fill(screen.getByLabelText("Payment"), "Deposit");
+    await userEvent.type(screen.getByLabelText("Amount"), "1e{Enter}");
+    expect(refusals()).toEqual(refused);
+    await userEvent.type(screen.getByLabelText("Quote"), "1e{Tab}");
+    expect(refusals()).toEqual([...refused, ...refused]);
+    expect(["Amount", "Quote"].map(stillTyped)).toEqual([true, true]);
+
+    expect(authFetch.mock.calls.filter(([, init]) => init?.method)).toEqual([]);
   });
 });
