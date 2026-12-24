@@ -98,11 +98,8 @@ const groups = () =>
     const apps = [...group.querySelectorAll("[data-app]")].map(
       (row) => row.querySelector("p")!.textContent,
     );
-    return [
-      heading.textContent.trim(),
-      ...(within(group).queryByText(NO_APPS) ? [NO_APPS] : []),
-      ...apps,
-    ];
+    const none = within(group).queryByText(NO_APPS) ? [NO_APPS] : [];
+    return [heading.textContent.trim()].concat(none, apps);
   });
 const names = () =>
   screen.queryAllByRole("button").map((button) => button.getAttribute("aria-label"));

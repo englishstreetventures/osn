@@ -17,6 +17,7 @@ import { EmptyNote } from "./EmptyNote";
 import { appGroupHeadingId, ProfileApps } from "./ProfileApps";
 
 const keyOf = (app: OidcConnection) => `${app.clientId} ${app.profileId}`;
+const revokeId = (app: OidcConnection) => `revoke-${app.clientId}-${app.profileId}`;
 const appName = (app: OidcConnection) => app.clientName ?? "Unknown app";
 const scopesOf = (scope: string) => scope.split(/\s+/).filter((s) => s.length > 0);
 
@@ -32,7 +33,10 @@ const scopesOf = (scope: string) => scope.split(/\s+/).filter((s) => s.length > 
  *
  * A revoke takes the button that was pressed off the page with its row. When
  * the button still held focus, focus goes to the profile's heading, or to the
- * empty note when that was the last app, or else to the list itself.
+ * empty note when that was the last app, or else to the list itself. A revoke
+ * that takes the headings away draws every row again, and a row that held
+ * focus then gives it to its own new Revoke. Each revoke is busy on its own
+ * row alone, so several can be out at once.
  *
  * This is the user-facing half of the `/oidc/connections` API and the control
  * GDPR Art. 7(3) requires — "revoking must be as easy as granting". It replaced
@@ -54,11 +58,11 @@ export function ConnectedAppsSection() {
   };
   const groups = createMemo(() => groupApps(list() ?? [], profiles()));
   const named = createMemo(() => groupsAreNamed(groups()));
-  const [revoking, setRevoking] = createSignal<string | null>(null);
+  const [revoking, setRevoking] = createSignal<ReadonlySet<string>>(new Set());
   const [error, setError] = createSignal<string | null>(null);
-  let region: HTMLDivElement | undefined;
+  let region: HTMLFieldSetElement | undefined;
   let emptyNote: HTMLDivElement | undefined;
-  let focusLostWith: string | null = null;
+  let focusLostWith: OidcConnection | null = null;
 
   const fullName = (app: OidcConnection) => {
     if (!named()) return appName(app);
@@ -66,23 +70,26 @@ export function ConnectedAppsSection() {
     return `${appName(app)} for ${handle === undefined ? "another of your profiles" : `@${handle}`}`;
   };
 
-  function keepFocus(app: OidcConnection) {
+  function keepFocus() {
     flush();
-    if (focusLostWith !== keyOf(app)) return;
+    const lost = focusLostWith;
     focusLostWith = null;
+    if (lost === null) return;
+    const redrawn = document.getElementById(revokeId(lost));
     const heading = document.getElementById(
-      appGroupHeadingId(appGroupKey(app.profileId, profiles())),
+      appGroupHeadingId(appGroupKey(lost.profileId, profiles())),
     );
     const note = emptyNote?.isConnected ? emptyNote : null;
-    (heading ?? note ?? region)?.focus();
+    (redrawn ?? heading ?? note ?? region)?.focus();
   }
 
   async function revoke(app: OidcConnection) {
     const key = keyOf(app);
-    if (revoking() === key) return;
+    if (revoking().has(key)) return;
     const name = fullName(app);
+    focusLostWith = null;
     setError(null);
-    setRevoking(key);
+    setRevoking((out) => new Set(out).add(key));
     try {
       const shown = await connections.settled();
       if (!shown?.some((other) => keyOf(other) === key)) return;
@@ -91,8 +98,8 @@ export function ConnectedAppsSection() {
     } catch (e) {
       setError(`Couldn't revoke ${name}. ${describeAuthError(e)}`);
     } finally {
-      setRevoking(null);
-      keepFocus(app);
+      setRevoking((out) => new Set([...out].filter((other) => other !== key)));
+      keepFocus();
     }
   }
 
@@ -103,10 +110,10 @@ export function ConnectedAppsSection() {
           <AppRow
             app={conn}
             name={fullName(conn)}
-            busy={revoking() === keyOf(conn)}
+            busy={revoking().has(keyOf(conn))}
             onRevoke={() => void revoke(conn)}
             onFocusLost={() => {
-              focusLostWith = keyOf(conn);
+              focusLostWith = conn;
             }}
           />
         )}
@@ -122,12 +129,11 @@ export function ConnectedAppsSection() {
         </Notice>
       </Show>
 
-      <div
+      <fieldset
         ref={region}
-        role="group"
         aria-label="Connected apps"
         tabindex="-1"
-        class="focus:outline-none"
+        class="min-w-0 focus:outline-none"
         aria-busy={connections.busy || waiting() ? "true" : undefined}
       >
         <Show when={failed()}>
@@ -167,7 +173,7 @@ export function ConnectedAppsSection() {
             </div>
           </Show>
         </Show>
-      </div>
+      </fieldset>
     </div>
   );
 }
@@ -206,6 +212,7 @@ function AppRow(props: {
         </div>
         <Button
           ref={button}
+          id={revokeId(props.app)}
           variant="secondary"
           size="sm"
           class="h-7 shrink-0 max-md:h-10"

@@ -292,6 +292,38 @@ describe("Settings → Connected apps rows", () => {
     });
   });
 
+  it.each([320, 390])(
+    "at %ipx a heading cuts a 64-character name short, over a whole handle and the mark",
+    async (width) => {
+      await page.viewport(width, 900);
+      const name = "W".repeat(64);
+      const handle = "a".repeat(30);
+      list.apps = [pulse];
+      renderSection([{ ...PROFILES[0]!, displayName: name, handle }, PROFILES[1]!]);
+      const words = await screen.findByText(name);
+      const head = words.closest("h3")!;
+      const inside = head.getBoundingClientRect();
+
+      expect(getComputedStyle(words).textOverflow).toBe("ellipsis");
+      expect(words.scrollWidth).toBeGreaterThan(words.clientWidth);
+      expect(words.getBoundingClientRect().right).toBeLessThanOrEqual(inside.right);
+      for (const part of [within(head).getByText(`@${handle}`), screen.getByText("Main profile")]) {
+        const range = document.createRange();
+        range.selectNodeContents(part);
+        for (const line of range.getClientRects()) {
+          expect(line.right).toBeLessThanOrEqual(inside.right);
+          expect(line.bottom).toBeLessThanOrEqual(inside.bottom);
+        }
+      }
+      expect(getComputedStyle(within(head).getByText(`@${handle}`)).overflow).toBe("visible");
+      expect(head.nextElementSibling!.getBoundingClientRect().top - inside.bottom).toBe(12);
+      expect(document.documentElement.scrollWidth).toBe(width);
+      await page.screenshot({
+        path: `../../../../e2e-artifacts/musubi-connected-apps/long-head-${width}.png`,
+      });
+    },
+  );
+
   describe("the placeholder", () => {
     const blocks = () =>
       [...document.querySelectorAll('main [aria-hidden="true"]')].filter(
@@ -330,6 +362,10 @@ describe("Settings → Connected apps rows", () => {
         cleanup();
         renderIn(two, () => <AppRowsLoading />);
         expect([tops(heads()), tops(blocks())]).toEqual(landed);
+        expect(heads().map((head) => head.textContent.includes("Main profile"))).toEqual([
+          true,
+          false,
+        ]);
         await page.screenshot({
           path: `../../../../e2e-artifacts/musubi-connected-apps/groups-loading-${width}.png`,
         });
