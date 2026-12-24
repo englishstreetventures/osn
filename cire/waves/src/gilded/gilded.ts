@@ -2,7 +2,7 @@ import "./gilded.css";
 import { exposeHooks } from "../hooks";
 import { readColours } from "./colours";
 import { createOverlay, type Colours, type Overlay } from "./overlay";
-import { handoverAt, maskAt, WAVE, waveAt, type Stage } from "./wave";
+import { handoverAt, maskAt, WAVE, waveAt, type Folds, type Stage } from "./wave";
 
 export type { Stage } from "./wave";
 
@@ -21,6 +21,8 @@ export interface GildedOptions {
    *  the gold gathers all the way round the source's outline, with the source whole
    *  above it, and the front grows from that outline. Only as the frame leaves. */
   fromBehind?: boolean;
+  /** How much fold that wave has: "gentle" (default) or "full". */
+  folds?: Folds;
   /** "system" (default) follows the reader's reduced-motion setting and fades instead. */
   reducedMotion?: "system" | "always" | "never";
   /** Called in the turn the frame shows or hides, by wave or by fade, and never
@@ -335,7 +337,7 @@ export class GildedWave {
     return {
       area,
       above,
-      stage: pill ? { ...stage, pill } : stage,
+      stage: pill ? { ...stage, pill, folds: this.opts.folds } : stage,
       offset: { x: area.left - box.left, y: area.top - box.top },
     };
   }

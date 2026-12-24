@@ -61,6 +61,9 @@ export interface Pill {
   readonly round: number;
 }
 
+/** How much fold a wave from behind its source has. */
+export type Folds = "gentle" | "full";
+
 /** Where a wave runs, in the overlay canvas's device pixels. */
 export interface Stage {
   /** The canvas. */
@@ -76,6 +79,20 @@ export interface Stage {
   readonly tilt: number;
   /** The source's outline, for a wave that leaves from behind it. */
   readonly pill?: Pill;
+  /** How much fold that wave has: "gentle" where it is left out. */
+  readonly folds?: Folds;
+}
+
+/** One soft fold of the cloth a wave from behind its source runs through. */
+export interface Fold {
+  /** Its crest, as a radius round the front's own middle line. */
+  readonly radius: number;
+  /** Its breadth. */
+  readonly breadth: number;
+  /** How far it stands up, which is how hard it is lit and shaded. */
+  readonly height: number;
+  /** How much gold it carries. */
+  readonly gold: number;
 }
 
 export interface WaveFrame {
@@ -96,6 +113,12 @@ export interface WaveFrame {
   readonly hem: number;
   /** 0–1: how much of the source still lies over the wave it leaves from. */
   readonly face: number;
+  /** The folds of a wave from behind its source, the front first; else none. */
+  readonly folds: readonly Fold[];
+  /** How far the folds stray from their radius, along their length. */
+  readonly stray: number;
+  /** 0–1: the gold that lies behind the front until the cloth has settled. */
+  readonly sheet: number;
   /** The front's radius, and the distance it must cover. */
   readonly radius: number;
   readonly reach: number;
@@ -121,10 +144,69 @@ function farthest(s: Stage): number {
 
 const PULSE_TIGHT = 0.3;
 
+const CLOTH = {
+  gentle: {
+    height: 0.7,
+    stray: 0.055,
+    after: [
+      { lag: 0.1, height: 0.9, gold: 0.06, breadth: 1.1 },
+      { lag: 0.42, height: 0.6, gold: 0.03, breadth: 1.35 },
+    ],
+  },
+  full: {
+    height: 1.35,
+    stray: 0.08,
+    after: [
+      { lag: 0.1, height: 0.95, gold: 0.1, breadth: 1 },
+      { lag: 0.42, height: 0.6, gold: 0.04, breadth: 1.25 },
+    ],
+  },
+} as const;
+const FOLD_RATE = 1.75;
+
+function foldsOf(s: Stage, w: Moving, radius: number): Fold[] {
+  const { height, after } = CLOTH[s.folds ?? "gentle"];
+  const broad = (r: number) => w.reach * (0.045 + 0.075 * smooth(0, 0.6 * w.reach, r));
+  const sunk = (r: number) => 1 - 0.5 * smooth(0.15 * w.reach, w.reach, r);
+  const start = smooth(0, 0.03, w.moved);
+  const front = {
+    radius,
+    breadth: broad(radius),
+    height: height * start * sunk(radius),
+    gold: 1.9 * start * (1 - 0.35 * smooth(0.2 * w.reach, w.reach, radius)),
+  };
+  const behind = after.map((one) => {
+    const since = Math.max(w.since - one.lag, 0);
+    const r = s.pill!.round + 1.3 * w.reach * (1 - Math.exp(-since * FOLD_RATE));
+    const up =
+      smooth(0.12 * w.reach, 0.5 * w.reach, r) *
+      sunk(r) *
+      (1 - smooth(0.75 * w.reach, 1.25 * w.reach, r));
+    return {
+      radius: r,
+      breadth: broad(r) * one.breadth,
+      height: height * one.height * up,
+      gold: one.gold * up,
+    };
+  });
+  return [front, ...behind];
+}
+
 function frontOf(s: Stage, w: Moving) {
   const { pill } = s;
   if (!pill) {
-    return { x: s.src[0], y: s.src[1], half: 0, radius: w.radius, tight: 1, hem: 0, face: 0 };
+    return {
+      x: s.src[0],
+      y: s.src[1],
+      half: 0,
+      radius: w.radius,
+      tight: 1,
+      hem: 0,
+      face: 0,
+      folds: [],
+      stray: 0,
+      sheet: 0,
+    };
   }
   const grown =
     w.since < 0
@@ -133,14 +215,18 @@ function frontOf(s: Stage, w: Moving) {
   const lean = s.src[0] - pill.x;
   const room = Math.max(0.4 * w.reach, 2 * (pill.half + pill.round + Math.abs(lean)));
   const k = w.since < 0 ? 0 : smooth(0, room, grown);
+  const radius = pill.round * (1 - k) + grown;
   return {
     x: pill.x + lean * k,
     y: pill.y,
     half: pill.half * (1 - k),
-    radius: pill.round * (1 - k) + grown,
+    radius,
     tight: PULSE_TIGHT + (1 - PULSE_TIGHT) * smooth(0, 0.06, w.moved),
     hem: 1 - smooth(0, 0.06, w.moved),
     face: 1 - smooth(WAVE.faceFrom, WAVE.faceGone, w.since),
+    folds: w.since < 0 ? [] : foldsOf(s, w, radius),
+    stray: CLOTH[s.folds ?? "gentle"].stray * w.reach * smooth(0, 0.3, w.moved),
+    sheet: smooth(0, 0.1, w.moved) * (1 - smooth(0.1, 0.6, w.since)),
   };
 }
 
@@ -203,7 +289,7 @@ export function maskAt(s: Stage, p: number): Cut {
   const { x, y, half } = w;
   if (s.pill && w.since < 0) return { x, y, half: 0, r: 0, inner: 0, outer: 0 };
   const soft = s.pill ? w.reach * (1 - w.hem) : w.reach;
-  return { x, y, half, r: w.radius, inner: 0.035 * soft, outer: 0.05 * soft };
+  return { x, y, half, r: w.radius, inner: 0.035 * soft, outer: (s.pill ? 0.08 : 0.05) * soft };
 }
 
 /** The first progress at which the mask has uncovered the whole frame: the
@@ -261,14 +347,15 @@ function pillDustAt(s: Stage, pill: Pill, w: WaveFrame, out: Float32Array): Floa
     const off = (10 + 46 * h2) * s.dpr * (1 - 0.6 * w.gathered) - hop * 5 * s.dpr;
     const fly = Math.max(w.since, 0);
     const life = WAVE.dustLife * (0.6 + 0.4 * h3);
-    const far = w.radius * (0.45 + 0.5 * h2);
-    const gone = smooth(0, 0.35, fly);
-    const sway = Math.sin(fly * 4 + h1 * 6.28) * 9 * s.dpr * smooth(0, 0.3, fly);
+    const flung = 1 - Math.exp(-fly * (2.6 + 1.6 * h3));
+    const far = w.reach * (0.06 + 0.5 * h2 * h2);
+    const rise = (50 + 90 * h3) * (1 - Math.exp(-fly * 5)) - (60 + 60 * h2) * fly * fly;
+    const sway = Math.sin(fly * 3 + h1 * 6.28) * 10 * s.dpr * smooth(0, 0.5, fly);
     const [gx, gy] = [edge.x + edge.nx * off, edge.y + edge.ny * off];
-    out[i * 4] = gx + (w.x + dx * far - gx) * gone - dy * sway;
-    out[i * 4 + 1] = gy + (w.y + dy * far - gy) * gone + dx * sway;
+    out[i * 4] = gx + dx * far * flung + sway;
+    out[i * 4 + 1] = gy + dy * far * flung - rise * s.dpr;
     out[i * 4 + 2] =
-      (w.since < 0 ? w.gathered : 1) * (0.45 + 0.55 * h3) * (1 - smooth(life * 0.55, life, fly));
+      (w.since < 0 ? w.gathered : 1) * (0.45 + 0.55 * h3) * (1 - smooth(life * 0.45, life, fly));
     out[i * 4 + 3] = (2.2 + 2.2 * h1) * s.dpr;
   }
   return out;
