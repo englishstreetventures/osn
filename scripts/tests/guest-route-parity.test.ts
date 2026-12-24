@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -41,6 +41,7 @@ const ROOT = join(import.meta.dir, "..", "..");
 const PAGES = join(ROOT, "cire", "invites", "src", "pages");
 const PUBLIC = join(ROOT, "cire", "invites", "public");
 const SEED = join(ROOT, "cire", "db", "seed", "dev-seed.sql");
+const FETCHERS = join(ROOT, "cire", "invites", "src", "lib", "invite.ts");
 
 const BUILT_IN_ROUTES = ["/_image", "/_server-islands/[name]"];
 
@@ -418,7 +419,7 @@ describe("refusals", () => {
     });
   });
 
-  test("PF31: the probes that ask cire-api for a slug are the seeded probes and the unknown-slug probes, found from the pages, not listed", () => {
+  test("PF31: the probes that ask cire-api for a slug are the seeded probes and the unknown-slug probes, found from the pages, not listed", async () => {
     const asking = readdirSync(PAGES, { recursive: true, encoding: "utf8" })
       .filter((file) => file.endsWith(".astro"))
       .map((file) => ({ file, source: readFileSync(join(PAGES, file), "utf8") }))
@@ -436,15 +437,33 @@ describe("refusals", () => {
         .filter((file) => !PLATFORM_FILES.has(file))
         .map((file) => `/${file}`),
     );
-    const asks = (probe: string): boolean => {
-      if (served.has(probe)) return false;
-      const its = asking.find((one) => one.route === routeFor(probe, routes));
-      if (its === undefined) return false;
-      const url = new URL(probe, OWN);
-      const slug = its.byQuery ? (url.searchParams.get("slug") ?? "") : url.pathname.split("/")[1]!;
-      return slug !== "" && !slug.includes(".");
-    };
-    const askingProbes = probePaths(tree({}), PUBLIC).filter(asks);
+    const {
+      fetchInvite,
+      fetchInviteForQueryRoute,
+    }: Record<"fetchInvite" | "fetchInviteForQueryRoute", (slug: string) => Promise<unknown>> =
+      await import(FETCHERS);
+    const api = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(() => Promise.resolve(new Response(null, { status: 404 })), {
+        preconnect: fetch.preconnect,
+      }),
+    );
+    const askingProbes: string[] = [];
+    try {
+      for (const probe of probePaths(tree({}), PUBLIC)) {
+        if (served.has(probe)) continue;
+        const its = asking.find((one) => one.route === routeFor(probe, routes));
+        if (its === undefined) continue;
+        const url = new URL(probe, OWN);
+        const slug = its.byQuery ? url.searchParams.get("slug") : url.pathname.split("/")[1];
+        if (!slug) continue;
+        api.mockClear();
+        // eslint-disable-next-line no-await-in-loop
+        await (its.byQuery ? fetchInviteForQueryRoute : fetchInvite)(slug);
+        if (api.mock.calls.length > 0) askingProbes.push(probe);
+      }
+    } finally {
+      api.mockRestore();
+    }
     expect(askingProbes.filter((probe) => SEEDED_PROBES.includes(probe))).toEqual([
       ...SEEDED_PROBES,
     ]);

@@ -1047,7 +1047,7 @@ there is no build-time `PUBLIC_WEDDING_SLUG`:
 - **`/cire/invite?slug=<slug>`** (`cire/invites/src/pages/cire/invite.astro`) —
   the invitation route for newly generated links. It resolves the invite through
   `POST /api/invite/resolve`, keeping the slug in the request body. The query
-  string is redacted from production native traces. The `code` and `design`
+  string is redacted from production native traces. The `code` and `frame`
   query parameters work as on `/<slug>`, and it answers as `/<slug>` does: no
   slug or an unknown one is a 404, and an API error still renders the shell.
 - **`/cire/registry?slug=<slug>`** (`cire/invites/src/pages/cire/registry.astro`)
@@ -1057,8 +1057,8 @@ there is no build-time `PUBLIC_WEDDING_SLUG`:
 - **`/<slug>`** (`cire/invites/src/pages/[slug].astro`) — an existing per-wedding invite link. The
   route reads `slug` from the path, fetches `GET ${PUBLIC_API_URL}/api/invite/<slug>`
   **server-side per request** (`cache: "no-store"`), and renders the resolved
-  design pack's `src/frames/<pack>/Document.astro`, which mounts that pack's own
-  `InviteHeader` + `InvitePage` islands (`resolveDesignId` picks the pack; unknown
+  frame pack's `src/frames/<pack>/Document.astro`, which mounts that pack's own
+  `InviteHeader` + `InvitePage` islands (`resolveFrameId` picks the pack; unknown
   or missing ⇒ classic). An
   unknown slug (API 404) returns a real **404** with a tasteful `NotFoundDocument`;
   a transient API error renders the invite shell with built-in defaults (no false
@@ -1066,9 +1066,8 @@ there is no build-time `PUBLIC_WEDDING_SLUG`:
   route and the query routes: no wedding slug holds one, and the file paths that
   browsers and bots probe for (`/sitemap.xml`, `/wp-login.php`) do. Every other
   slug is asked. The check stops at `.` because `weddings.slug` has no constraint
-  on its characters, and the claim answer falls back to a wedding id, which holds
-  `_`, where it has no slug. The `?code=<host code>` auto-claim deep-link rides
-  on either route (LoginSection reads it client-side, unchanged).
+  on its characters. The `?code=<host code>` auto-claim deep-link rides on either
+  route (LoginSection reads it client-side, unchanged).
 - **`/`** (`cire/invites/src/pages/index.astro`) — the bare domain. **302-redirects
   off-origin to the marketing site** (`PUBLIC_MARKETING_URL`, defaulting to the
   apex `https://cireweddings.com`), through `marketingRedirect` in
@@ -1123,6 +1122,8 @@ header. It, `public/favicon.ico`, `public/apple-touch-icon.png` and
 `public/apple-touch-icon-precomposed.png` are static files, so the asset layer
 answers their paths and none reaches the `[slug]` route. Safari asks for the two
 touch icons on its own, as when a guest adds the page to the home screen.
+`public/_headers` caches the three icon files for one day, since a redrawn icon
+keeps its name, and `tests/lib/security-headers.test.ts` fails if a rule goes.
 `tests/public/static-assets.node.test.ts` fails if `robots.txt` gains a rule, if
 one of those files goes, if the two touch icons differ or are not an opaque,
 square-cornered 180px PNG, if `link-preview.png` stops being a PNG of the
@@ -1588,7 +1589,7 @@ legitimate reason is a guard that gets deleted), and
 catalog doesn't carry — via `Object.hasOwn`, because a bare lookup resolves
 PROTOTYPE keys, so `constructor`/`__proto__`/`toString` each returned something
 truthy, the `??` never fired, and every field read `undefined`: a fourth,
-unintended shape — the same fallback the guest registry's `resolveDesignId`
+unintended shape — the same fallback the guest registry's `resolveFrameId`
 makes, so the two can't disagree about what an unknown id renders as. The pane
 names the pack it is showing ("Gala design"), because the packs differ in
 layout rather than colour: unlabelled, a re-shaped preview reads as a rendering

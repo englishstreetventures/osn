@@ -190,8 +190,8 @@ describe("public/favicon.ico", () => {
   });
 });
 
-describe.each(["apple-touch-icon.png", "apple-touch-icon-precomposed.png"])("public/%s", (name) => {
-  const read = () => readFileSync(join(publicDir, name));
+describe("public/apple-touch-icon.png", () => {
+  const read = () => readFileSync(join(publicDir, "apple-touch-icon.png"));
 
   it("is a 180 px PNG", () => {
     const png = read();
@@ -253,7 +253,7 @@ describe("the asset layer answers before the Worker", () => {
     expect(assets?.run_worker_first ?? false).toBe(false);
   });
 
-  it("public/ has no .assetsignore that could leave either file out of the upload", () => {
+  it("public/ has no .assetsignore that could leave robots.txt or an icon out of the upload", () => {
     expect(
       existsSync(join(publicDir, ".assetsignore")),
       "a public/.assetsignore must not list robots.txt or an icon; check it, then change this test",
