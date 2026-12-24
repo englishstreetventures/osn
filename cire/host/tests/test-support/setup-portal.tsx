@@ -8,6 +8,13 @@ import { __resetWeddingScope } from "../../src/lib/wedding-scope";
 import { FakeApi, said, serve, type World } from "./setup-api";
 import { resetViewCaches } from "./view-caches";
 
+// WARNING: a browser marks a cancelled animation's `finished` as handled; happy-dom does not, and the run fails.
+const cancel = Animation.prototype.cancel;
+Animation.prototype.cancel = function (this: Animation) {
+  this.finished.catch(() => {});
+  cancel.call(this);
+};
+
 /** Opens the portal at `address` on a history entry of its own, over `world`, or over
  *  an API that has been told what to answer already. */
 export function openPortal(address: string, world: Partial<World> | FakeApi = {}): FakeApi {
