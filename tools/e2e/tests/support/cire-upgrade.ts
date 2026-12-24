@@ -121,6 +121,9 @@ async function openCheckout(
     const dialog = page.getByRole("dialog", { name: "Upgrade: Gold" });
     const price = dialog.locator("p", { hasText: "one-off" }).first();
     await expect(price).toBeVisible();
+    await expect(dialog).toContainText("run sheet");
+    await expect(dialog).toContainText("One payment for this wedding. No subscription.");
+    await screenshot(page, "upgrade-dialog.png");
     const status = (await catalogue).status();
     const priceText = (await price.textContent())?.replace(/\s+/g, " ").trim() ?? "";
     await dialog.getByRole("button", { name: "Continue to payment" }).click();

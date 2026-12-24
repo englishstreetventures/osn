@@ -61,7 +61,8 @@ export const START_BUDGET = "20 seconds";
 export const UPGRADE_COPY = {
   gold: {
     title: "Gold",
-    blurb: "Your budget, checklist, gift registry and seating chart, for up to 500 guests.",
+    blurb:
+      "Your budget, checklist, run sheet, gift registry and seating chart, for up to 500 guests.",
   },
   crimson: {
     title: "Crimson",

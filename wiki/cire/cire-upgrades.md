@@ -568,6 +568,8 @@ returning the owner to Guests ([[cire-rsvp-questions#The page that writes them]]
   reopening the dialog tries again.
 - The eyebrow reads **Upgrade from Gold** when the entry's `fromTier` is Gold,
   so the smaller figure is not read as Crimson's full price.
+- With a price to show, it says "One payment for this wedding. No
+  subscription." above the payment button.
 - A catalogue `tier` at or above the one on offer reads as already held, and
   offers no button; so does a tier the catalogue does not list ("not available
   on this site yet").
