@@ -387,10 +387,13 @@ This section is about the packages on Vitest. A test file's name sets its Vitest
 | `*.dom.test.ts(x)` | `happy-dom` | `unit-dom` |
 | `*.jsdom.test.ts(x)` | `jsdom` | `unit-jsdom` |
 | `*.node.test.ts(x)` | `node`, in a package whose default is a DOM | `unit-node` |
+| `*.ssr.test.ts(x)` | `node`, with Solid's server build (`cire/invites` only) | `ssr` |
+| `*.hydrate.test.ts(x)` | `jsdom`, over HTML the server compile rendered (`cire/invites` only) | `unit-hydrate` |
 | `*.browser.test.ts(x)` | real Chromium | `browser` |
 
-Each package's `vitest.config.ts` declares the projects its files need, and every
-`unit*` project excludes the other suffixes, so a file lands in exactly one.
+Each package's `vitest.config.ts` declares the projects its files need. The one
+that takes plain `*.test.*` files excludes the suffixes the others include, so a
+file lands in exactly one.
 Package scripts that filter projects use `--project 'unit*'`, so a new `unit-…`
 project runs without a script change. Check where a file lands with
 `bunx --bun vitest list --json`.
@@ -406,6 +409,33 @@ say so in a `// WARNING:` line above the default `environment`. Only
 `cire/invites`' `ssr` project (`*.ssr.test.tsx`) runs Solid's server build on
 purpose, and `cire/waves`' `unit` project, which loads no Solid plugin, stays on
 `node`. [[#Solid component tests]] has the rest.
+
+**A test that hydrates server HTML is named `*.hydrate.test.tsx`**
+(`cire/invites` only). Use it for what an island does as it starts on the HTML
+the Worker sent, where Solid keeps the server's text and attributes rather than
+writing its own; no other project joins the two halves. The `unit-hydrate`
+project compiles for the DOM with `hydratable: true`. Its global setup,
+[`server-islands.ts`](../../cire/invites/tests/test-support/server-islands.ts),
+renders each island first, in the Vitest process, with the server compile and
+Astro's own renderer, and provides the HTML, render id and props. The test puts
+them in an `<astro-island>` and starts it with Astro's own
+`@astrojs/solid-js/client.js`.
+[`InviteHeader.hydrate.test.tsx`](../../cire/invites/tests/frames/InviteHeader.hydrate.test.tsx)
+is the worked example. Four rules:
+
+- Give the server render only what the Worker knows. A store forced on in both
+  halves makes them agree, and the test then passes with the mount gate gone.
+- Find the nodes before the start, and assert on those same nodes after it. An
+  island drawn afresh leaves them detached and unchanged, so the test fails.
+- Run the provided head script before the first start: without it `hydrate()`
+  throws. Start islands through Astro's client, not `hydrate()` directly: once
+  one pass has ended, `_$HY.done` is true and a bare `hydrate()` draws the next
+  island afresh, which hides every fault this tier looks for.
+- Assert attributes and text here. Hydration needs no CSS or
+  layout, so jsdom is enough; a claim about paint belongs in `browser`.
+
+`--project 'unit*'` selects it, so `bun run --cwd cire/invites test` and CI's
+"Unit tests (@cire/invites)" job run it.
 
 ### Tests that read files outside their package
 
@@ -765,6 +795,16 @@ that it is not `document.body` before any `contains` check.
 `cire/host/tests/components/HostsPanel.dom.test.tsx` ("moves focus to the offer…")
 shows the form.
 
+In jsdom 31, as in Chrome, a focused control that becomes `disabled` or hidden
+keeps focus until the next frame, and only then does `<body>` have it. A test
+that reads `document.activeElement` straight after the change reads the old
+control, so wait for the place focus should end at.
+
+*Measured 2026-12-25 — jsdom 31.0.1 in `cire/invites`' `unit` project: a focused
+button set `disabled` or `display: none` was still `document.activeElement` after
+a microtask and a 0ms timer, and `<body>` was after 40ms; a removed button gave
+way to `<body>` at once.*
+
 ### A route the app never mounted
 
 A test POSTed to a webhook path on an app that did not mount it, and asserted the response was not 403. An Elysia `onBeforeHandle` hook never runs for a path the router does not match, so an unmatched POST returns 404 with or without the exemption under test. The assertion passed on the 404.
@@ -1096,9 +1136,9 @@ Raising the first test's `waitFor` budget instead covers that test alone: run
 another with `-t` and it pays the load inside its own one-second wait. A module
 the file replaces with `vi.mock` loads the mock and needs no warming.
 
-`cire/invites/tests/designs/gala/InvitePage.test.tsx` and its classic twin warm
+`cire/invites/tests/frames/gala/InvitePage.test.tsx` and its classic twin warm
 `EventCard` and each pack's `FaqSection` this way, and
-`cire/invites/tests/designs/InvitePage.browser.test.tsx` warms `FaqSection` for
+`cire/invites/tests/frames/InvitePage.browser.test.tsx` warms `FaqSection` for
 its Chromium tests. [[browser-tests]] covers that tier. Without the warm-up, a
 1.5 s transform failed both packs' first FAQ test in every run; with it, every
 run passed.

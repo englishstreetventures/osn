@@ -363,7 +363,7 @@ and in the browser tier a mock missing a named export fails the whole suite
 at import, not at use.
 
 **The DOM contract, which is easy to break.**
-`cire/invites/tests/designs/InvitePage.browser.test.tsx` finds a toast with
+`cire/invites/tests/frames/InvitePage.browser.test.tsx` finds a toast with
 `[...document.querySelectorAll("div")].find(d => d.textContent === message)` and
 then walks parents until `position: fixed`. So the message must live in an
 element whose `textContent` is **exactly** the message — that is
