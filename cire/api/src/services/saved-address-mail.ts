@@ -23,9 +23,9 @@ import {
   type DueEmail,
   dropExpiredStatement,
   dueQuery,
-  keepForLaterStatement,
   settleWaitingStatement,
   takeStatement,
+  waitForNextDayStatement,
 } from "./guest-mail-waiting";
 import { restoreStopState } from "./purge-stop";
 
@@ -149,11 +149,8 @@ export function createSavedAddressMail(options: SavedAddressMailOptions) {
         yield* Effect.sync(() => metricGuestMailWaiting(went ? "sent" : "dropped"));
       } else {
         yield* Effect.sync(() => metricGuestMailWaiting("kept"));
-        if (end === "kept") {
-          const untilNextDay = trouble === "daily_quota";
-          yield* write(
-            keepForLaterStatement(db, mail, { sure: !again, untilNextDay, attempts, now }),
-          );
+        if (end === "kept" && trouble === "daily_quota") {
+          yield* write(waitForNextDayStatement(db, mail, attempts, now));
         }
       }
       if (trouble !== null) {

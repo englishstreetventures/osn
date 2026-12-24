@@ -1065,6 +1065,7 @@ describe("a stop on a restored guest link", () => {
       `actor:${profile}`,
       `guest-mail:${profile}`,
       `guest-mail-by:${profile}:tag`,
+      `guest-mail-saves:${profile}`,
     ];
     for (const key of [...keys(P), ...keys(B)]) {
       for (const day of [DAY_BEFORE_RESTORE, RESTORE_DAY]) {
@@ -1092,7 +1093,7 @@ describe("a stop on a restored guest link", () => {
     ).toEqual(keys(B).toSorted());
     expect(
       db.all(sql`SELECT key FROM owner_notice_budget WHERE day = ${RESTORE_DAY}`),
-    ).toHaveLength(6);
+    ).toHaveLength(8);
   });
 });
 

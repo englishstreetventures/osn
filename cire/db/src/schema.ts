@@ -297,8 +297,9 @@ export const guestCommsLog = sqliteTable(
  * longer `saved_at`.
  *
  * `send_id` names the email to Resend, which sends what it knows once. While
- * `unsure_since` is set, a try since then may have gone, so every later try goes
- * under the same `send_id`; null says that no try went.
+ * `unsure_since` is set, a try since then was counted and may have gone, so every
+ * later try goes under the same `send_id` and is not counted; null says that none
+ * did either.
  */
 export const guestMailWaiting = sqliteTable(
   "guest_mail_waiting",

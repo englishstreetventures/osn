@@ -8365,6 +8365,8 @@ describe("a guest's own save over real D1 (Miniflare)", () => {
     await db
       .insert(weddings)
       .values({ id: weddingId, slug: weddingId, displayName: "Ama & Jonah", ...stamps });
+    await db.insert(weddingHosts).values(ownerSeat(weddingId, "usr_own_a"));
+    await db.insert(weddingHosts).values(ownerSeat(weddingId, "usr_own_b"));
     await db
       .insert(families)
       .values({ id: "fam_own", weddingId, publicId: "OWN", familyName: "Own", ...stamps });
@@ -8423,12 +8425,19 @@ describe("a guest's own save over real D1 (Miniflare)", () => {
     await run(mailer(layer).drain(new Date(at.getTime() + 3_600_000)));
     expect(calls.map((c) => c.inputs.map((input) => input.to))).toEqual([["own@example.test"]]);
     expect(await db.select().from(guestMailWaiting)).toEqual([]);
-    expect(
-      await db
-        .select({ sent: ownerNoticeBudget.sent })
-        .from(ownerNoticeBudget)
-        .where(eq(ownerNoticeBudget.key, `guest-mail-wedding:${weddingId}`)),
-    ).toEqual([{ sent: 1 }]);
+    const counts = await db
+      .select({ key: ownerNoticeBudget.key, sent: ownerNoticeBudget.sent })
+      .from(ownerNoticeBudget)
+      .where(like(ownerNoticeBudget.key, "guest-mail%"));
+    const own = counts.filter(({ key }) => /own_|saves-to:/.test(key));
+    expect(own.map(({ key }) => key.replace(/[0-9a-f]{64}$/, "TAG")).toSorted()).toEqual([
+      "guest-mail-saves-to:TAG",
+      "guest-mail-saves:usr_own_a",
+      "guest-mail-saves:usr_own_b",
+      `guest-mail-wedding-to:${weddingId}:TAG`,
+      `guest-mail-wedding:${weddingId}`,
+    ]);
+    expect(own.map(({ sent }) => sent)).toEqual([1, 1, 1, 1, 1]);
     expect(await save()).toBeDefined();
     expect(await save()).toBeUndefined();
     await db.delete(weddings).where(eq(weddings.id, weddingId));

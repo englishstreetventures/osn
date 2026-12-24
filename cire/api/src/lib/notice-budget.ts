@@ -1,7 +1,11 @@
 import { ownerNoticeBudget } from "@cire/db";
 import { type SQL, sql } from "drizzle-orm";
 
-const PROFILE_PREFIXES = { actor: "actor:", guestMail: "guest-mail:" } as const;
+const PROFILE_PREFIXES = {
+  actor: "actor:",
+  guestMail: "guest-mail:",
+  guestMailSaves: "guest-mail-saves:",
+} as const;
 const GUEST_MAIL_BY_PREFIX = "guest-mail-by:";
 
 /** What the key of every operator alert about guest email starts with. */
@@ -29,6 +33,11 @@ export const noticeBudgetKey = {
   /** Guest emails the guests' own saves sent one mailbox for one wedding, by its `mailboxTag`. */
   guestMailWeddingTo: (weddingId: string, mailboxTag: string): string =>
     `guest-mail-wedding-to:${weddingId}:${mailboxTag}`,
+  /** Guest emails the guests' own saves sent for the weddings one OSN profile owns. */
+  guestMailSaves: (osnProfileId: string): string =>
+    `${PROFILE_PREFIXES.guestMailSaves}${osnProfileId}`,
+  /** Guest emails the guests' own saves sent one mailbox, for any wedding, by its `mailboxTag`. */
+  guestMailSavesTo: (mailboxTag: string): string => `guest-mail-saves-to:${mailboxTag}`,
   /** Addresses one household saved for itself. */
   guestSaves: (familyId: string): string => `guest-saves:${familyId}`,
   /** Times one household saved an address of one mailbox, by its `mailboxTag`. */

@@ -238,6 +238,91 @@ describe("guest email limits — a guest's own save", () => {
     ]).toEqual([1000, 1, 1, 0, 0]);
   });
 
+  it("L12 counts on each owner of the wedding over all their weddings, apart from a host's sends, and the 1,001st is held", async () => {
+    const db = guestMailDb([HOST, "usr_second"]);
+    insertWedding(db, { id: "wed_b", slug: "b", displayName: "B", owners: ["usr_second"] });
+    insertWedding(db, { id: "wed_c", slug: "c", displayName: "C", owners: [HOST] });
+    const ada = await seat(db, household(db), ADA);
+    const bo = await seat(db, household(db, "wed_b"), BO, { weddingId: "wed_b" });
+    const cy = await seat(db, household(db, "wed_c"), "cy@example.test", { weddingId: "wed_c" });
+    const first = await counterKeys(ADA);
+    const second = await counterKeys(ADA, "usr_second");
+    spend(db, second.owner, 999);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer, seatSend(ada));
+    await send(db, layer, seatSend(bo, { weddingId: "wed_b" }));
+    await send(db, layer, seatSend(cy, { weddingId: "wed_c" }));
+    expect(sentTo(calls)).toEqual([ADA, "cy@example.test"]);
+    expect(logOf(db, bo)).toEqual(["address_saved skipped/sender_limit"]);
+    expect([spent(db, first.owner), spent(db, second.owner)]).toEqual([2, 1000]);
+    expect([spent(db, first.host), spent(db, second.host)]).toEqual([0, 0]);
+    await send(db, layer, hostSend({ hostOsnProfileId: "usr_second" }));
+    expect(calls).toHaveLength(3);
+  });
+
+  it("L13 one mailbox gets 3 a UTC day over every wedding, which leaves 2 for hosts, and hosts' emails leave its own 3 while the 5 last", async () => {
+    for (const [hosts, went] of [
+      [0, 3],
+      [3, 2],
+      [5, 0],
+    ] as const) {
+      const db = guestMailDb();
+      const { mailbox, saves } = await counterKeys(ADA);
+      spend(db, mailbox, hosts);
+      const { calls, layer } = fakeKeyedEmail();
+      let last = "";
+      for (let n = 0; n < 4; n += 1) {
+        const weddingId = `wed_${n}`;
+        insertWedding(db, { id: weddingId, slug: `w-${n}`, displayName: `Wedding ${n}` });
+        last = await seat(db, household(db, weddingId), ADA, { weddingId });
+        await send(db, layer, seatSend(last, { weddingId }));
+      }
+      expect(calls).toHaveLength(went);
+      expect(logOf(db, last)).toEqual(["address_saved skipped/mailbox_limit"]);
+      expect([spent(db, saves), spent(db, mailbox)]).toEqual([went, hosts + went]);
+      for (const weddingId of ["wed_0", "wed_1", "wed_2"]) {
+        await send(db, layer, hostSend({ weddingId, hostOsnProfileId: `usr_${weddingId}` }));
+      }
+      expect(calls).toHaveLength(Math.min(5 - hosts, went + 3));
+    }
+  });
+
+  it("L13b a request to confirm is one of the 3, and none goes past them", async () => {
+    const db = guestMailDb();
+    const ada = await seat(db, household(db), ADA);
+    await unsubscribed(db, ADA);
+    const { saves } = await counterKeys(ADA);
+    spend(db, saves, 3);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer, seatSend(ada));
+    expect(calls).toEqual([]);
+    spend(db, saves, 2);
+    await send(db, layer, seatSend(ada));
+    expect(calls).toHaveLength(1);
+    expect(spent(db, saves)).toBe(3);
+  });
+
+  it.each<[string, KeyedAnswer, number]>([
+    ["refused", refused, 0],
+    ["not answered", "hang", 1],
+  ])(
+    "L14 an email %s gives back what it counted on the owners and the mailbox's 3",
+    async (_, answer, kept) => {
+      const db = guestMailDb([HOST, "usr_second"]);
+      const ada = await seat(db, household(db), ADA);
+      const { owner, saves, wedding } = await counterKeys(ADA);
+      const { owner: second } = await counterKeys(ADA, "usr_second");
+      spend(db, owner, 7);
+      await send(db, fakeKeyedEmail(() => answer).layer, seatSend(ada));
+      expect([owner, second, saves, wedding].map((key) => spent(db, key))).toEqual([
+        7 + kept,
+        kept,
+        kept,
+        kept,
+      ]);
+    },
+  );
+
   it("S1 mails that seat alone, housemates and same-address seats elsewhere left out", async () => {
     const db = guestMailDb();
     const home = household(db);
@@ -374,13 +459,13 @@ describe("guest email limits — a guest's own save", () => {
     const db = guestMailDb();
     const ada = await seat(db, household(db), ADA);
     await send(db, fakeKeyedEmail().layer, seatSend(ada));
-    const { wedding, weddingPair, mailbox } = await counterKeys(ADA);
+    const { wedding, weddingPair, mailbox, saves } = await counterKeys(ADA);
     const keys = (
       db.$client.query("select key from owner_notice_budget").all() as { key: string }[]
     )
       .map((row) => row.key)
       .toSorted();
-    expect(keys).toEqual([wedding, weddingPair, mailbox].toSorted());
+    expect(keys).toEqual([wedding, weddingPair, mailbox, saves].toSorted());
     expect(keys.join(" ")).not.toContain(ada);
     expect(keys.join(" ")).not.toContain(HOST);
     expect(wedding).toContain(WEDDING);

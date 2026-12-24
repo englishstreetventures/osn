@@ -43,10 +43,10 @@ export const LINKS: GuestCommsLinks = {
   privacyNoticeUrl: "https://invite.example.test/privacy",
 };
 
-/** An empty database with one wedding. */
-export function guestMailDb(): TestDb {
+/** An empty database with one wedding, which `owners` own. */
+export function guestMailDb(owners: readonly string[] = []): TestDb {
   const db = createDb(":memory:");
-  insertWedding(db, { id: WEDDING, slug: "ama-jonah", displayName: "Ama & Jonah" });
+  insertWedding(db, { id: WEDDING, slug: "ama-jonah", displayName: "Ama & Jonah", owners });
   return db;
 }
 
@@ -194,6 +194,8 @@ export async function counterKeys(email: string, host = HOST, weddingId = WEDDIN
     mailbox: `guest-mail-to:${tag}`,
     wedding: `guest-mail-wedding:${weddingId}`,
     weddingPair: `guest-mail-wedding-to:${weddingId}:${tag}`,
+    owner: `guest-mail-saves:${host}`,
+    saves: `guest-mail-saves-to:${tag}`,
   };
 }
 

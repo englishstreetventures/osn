@@ -56,6 +56,7 @@ import {
   planGuestMail,
   type PlannedSkipReason,
 } from "./guest-comms-plan";
+import { maybeGoneStatement, notGoneStatement } from "./guest-mail-waiting";
 import { type PurgeStopOptions, restoreStopState } from "./purge-stop";
 
 export type { GuestCommsResult } from "./guest-comms-log";
@@ -93,7 +94,7 @@ export interface HostSend extends GuestMailing {
 /**
  * The email one guest's own save sends, to that seat alone and only while the
  * seat holds the address that save gave. No host sent it, so it counts against
- * the wedding.
+ * the wedding and its owners.
  */
 export interface SeatSend extends GuestMailing {
   readonly guestId: string;
@@ -102,9 +103,10 @@ export interface SeatSend extends GuestMailing {
   /** Names this email to Resend, which sends one email for one name. */
   readonly sendId: string;
   /**
-   * An earlier try under `sendId` may have gone. The email then counts on no
-   * limit, since that try did, and goes under the same name; a request to
-   * confirm in its place is another email, and does neither.
+   * An earlier try under `sendId` may have gone (`guest_mail_waiting.unsure_since`,
+   * set in the batch that counted that try). The email then counts on no limit
+   * again and goes under the same name; a request to confirm in its place is
+   * another email, and does neither.
    */
   readonly again: boolean;
 }
@@ -487,6 +489,8 @@ const deliver = (
     const { kind } = request;
     const named = "sendId" in request && !(request.again && plans[0]?.kind === "hold");
     const sendId = named ? request.sendId : crypto.randomUUID();
+    const firstTry = "sendId" in request && !request.again ? request : null;
+    const ownMail = (r: LogRow) => r.kind === kind && r.to?.tag !== undefined;
     let trouble: GuestMailTrouble | null = null;
     const ended: LogRow[] = [...opening];
     let settling: BatchItem<"sqlite">[] = [...before];
@@ -531,6 +535,7 @@ const deliver = (
         send.sender.kind === "own_save" && ask !== undefined
           ? [earlierAskQuery(db, send.weddingId, ask)]
           : [];
+      const waited = firstTry === null ? undefined : rows.find(ownMail);
       const earlierAt = settling.length;
       const first = [...settling, ...earlier, ...claimAsksStatements(db, send, claimId, rows)];
       const answers = yield* write(
@@ -539,6 +544,9 @@ const deliver = (
           ...first,
           insertLogStatement(db, send, claimId, [...resting, ...rows]),
           ...countStatements(db, send, rows),
+          ...(firstTry === null || waited === undefined
+            ? []
+            : [maybeGoneStatement(db, firstTry, waited.id, send.now)]),
         ],
         "log",
       );
@@ -574,15 +582,11 @@ const deliver = (
       const outcomes = going.map((_, i) => outcomeAt(answer, i));
       const settled = going.map((m, i) => Object.assign({}, m.row, outcomes[i]));
       ended.push(...settled);
+      const unsent = settled.filter(didNotGo);
       settling = [
         ...settleStatements(db, settled),
-        ...releaseStatements(
-          db,
-          send,
-          claimId,
-          settled.filter(didNotGo),
-          asked?.requestedAt ?? null,
-        ),
+        ...releaseStatements(db, send, claimId, unsent, asked?.requestedAt ?? null),
+        ...(firstTry !== null && unsent.some(ownMail) ? [notGoneStatement(db, firstTry)] : []),
       ];
       trouble = troubleOf(answer) ?? trouble;
       if (answer.kind === "refused") {

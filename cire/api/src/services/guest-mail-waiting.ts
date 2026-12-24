@@ -1,5 +1,6 @@
 import {
   families,
+  guestCommsLog,
   guestMailWaiting,
   guests,
   type GuestMailKind,
@@ -117,7 +118,7 @@ export const awaitMailStatement = (
   return db
     .insert(guestMailWaiting)
     .select(
-      sql`select ${guests.id}, ${KIND}, ${nowS}, ${sendId}, 0, ${nextS}, ${nowS}, ${nowS} from ${guests} inner join ${families} on ${families.id} = ${guests.familyId} where ${guests.id} = ${guestId} and ${savesWithin(noticeBudgetKey.guestSaves(familyId), day, HOUSEHOLD_SAVES_PER_DAY)} and (${savesWithin(noticeBudgetKey.guestSavesOf(familyId, tag), day, HOUSEHOLD_SAVES_PER_ADDRESS_PER_DAY)} or ${asksToConfirm})`,
+      sql`select ${guests.id}, ${KIND}, ${nowS}, ${sendId}, 0, ${nextS}, ${nowS}, null from ${guests} inner join ${families} on ${families.id} = ${guests.familyId} where ${guests.id} = ${guestId} and ${savesWithin(noticeBudgetKey.guestSaves(familyId), day, HOUSEHOLD_SAVES_PER_DAY)} and (${savesWithin(noticeBudgetKey.guestSavesOf(familyId, tag), day, HOUSEHOLD_SAVES_PER_ADDRESS_PER_DAY)} or ${asksToConfirm})`,
     )
     .onConflictDoUpdate({
       target: [guestMailWaiting.guestId, guestMailWaiting.kind],
@@ -170,7 +171,7 @@ export type DueEmail = Awaited<ReturnType<typeof dueQuery>>[number];
 /**
  * Take `due` for a try at `now` under `sendId`, unless another run has, or the
  * guest has saved again. The next try is due 2, 4, 8, 16 and 32 hours after
- * this one, and the row reads as unsure until the try's outcome is written.
+ * this one.
  */
 export const takeStatement = (db: Db, due: DueEmail, sendId: string, now: Date) =>
   db
@@ -179,7 +180,6 @@ export const takeStatement = (db: Db, due: DueEmail, sendId: string, now: Date) 
       attempts: due.attempts + 1,
       nextAt: new Date(now.getTime() + 2 ** (due.attempts + 1) * HOUR_MS),
       sendId,
-      unsureSince: due.unsureSince ?? now,
     })
     .where(
       and(
@@ -190,40 +190,43 @@ export const takeStatement = (db: Db, due: DueEmail, sendId: string, now: Date) 
     )
     .returning({ savedAt: guestMailWaiting.savedAt });
 
+/**
+ * Mark that a try at `email` may have gone, if the log row `logId` says that it is
+ * about to. For the batch that counts the email, so that one marked is one counted.
+ */
+export const maybeGoneStatement = (db: Db, email: WaitingEmail, logId: string, now: Date) =>
+  db
+    .update(guestMailWaiting)
+    .set({ unsureSince: now })
+    .where(
+      and(
+        waitingAs(email),
+        sql`exists (select 1 from ${guestCommsLog} where ${guestCommsLog.id} = ${logId} and ${guestCommsLog.result} = 'unknown')`,
+      ),
+    );
+
+/** Mark that no try at `email` went. For the batch that gives its counts back, so that the next one counts. */
+export const notGoneStatement = (db: Db, email: WaitingEmail) =>
+  db.update(guestMailWaiting).set({ unsureSince: null }).where(waitingAs(email));
+
 /** Drop `email`: it went, or never will. */
 export const settleWaitingStatement = (db: Db, email: WaitingEmail) =>
   db.delete(guestMailWaiting).where(waitingAs(email));
 
 /**
- * Keep `email` for a later try after one that surely did not go. `sure`: no
- * earlier try may have gone either, so the next one is a new email to Resend.
- * `untilNextDay`: the day's quota is spent, so the next try waits for midnight
- * UTC and this one is not among the `attempts` made.
+ * Leave `email` until midnight UTC, the day's quota being spent. The try that
+ * found it so is not among the `attempts` made.
  */
-export const keepForLaterStatement = (
+export const waitForNextDayStatement = (
   db: Db,
   email: WaitingEmail,
-  {
-    sure,
-    untilNextDay,
-    attempts,
-    now,
-  }: {
-    readonly sure: boolean;
-    readonly untilNextDay: boolean;
-    readonly attempts: number;
-    readonly now: Date;
-  },
+  attempts: number,
+  now: Date,
 ) => {
   const tomorrow = noticeBudgetDay(new Date(now.getTime() + 24 * HOUR_MS));
   return db
     .update(guestMailWaiting)
-    .set({
-      unsureSince: sure ? null : undefined,
-      sendId: email.sendId,
-      attempts: untilNextDay ? attempts : undefined,
-      nextAt: untilNextDay ? new Date(`${tomorrow}T00:00:00Z`) : undefined,
-    })
+    .set({ attempts, nextAt: new Date(`${tomorrow}T00:00:00Z`) })
     .where(waitingAs(email));
 };
 

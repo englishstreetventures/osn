@@ -16,6 +16,7 @@ import {
   createSavedAddressMail,
   type SavedAddressMailOptions,
 } from "../../src/services/saved-address-mail";
+import { failStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { bucketWith, replayed } from "../test-helpers/deletion-replay";
 import { acceptAll, fakeKeyedEmail, type KeyedAnswer } from "../test-helpers/fake-keyed-email";
@@ -224,6 +225,77 @@ describe("an own-save email that did not go", () => {
     expect([spent(db, mailbox, tomorrow), spent(db, wedding, tomorrow)]).toEqual([5, 3]);
     expect((await drained(db, at(3))).to).toEqual([ADA]);
     expect([spent(db, mailbox, tomorrow), spent(db, wedding, tomorrow)]).toEqual([5, 3]);
+  });
+
+  const REFUSED_LOG = /^insert into "guest_comms_log"/i;
+  it.each<[string, (db: TestDb) => { over: Partial<SavedAddressMailOptions>; lift: () => void }]>([
+    [
+      "the restore stop held",
+      () => ({ over: { restoreStop: { bucket: undefined, deployed: true } }, lift: () => {} }),
+    ],
+    [
+      "could not write its log",
+      (db) => ({ over: {}, lift: failStatements(db, (text) => REFUSED_LOG.test(text)).restore }),
+    ],
+  ])(
+    "Q3e an email whose first try %s is counted when it goes, and held at a limit",
+    async (_, hold) => {
+      for (const [before, goes] of [
+        [0, [ADA]],
+        [5, []],
+      ] as const) {
+        const db = guestMailDb();
+        const first = fakeKeyedEmail();
+        const guestId = emptySeat(db);
+        const { over, lift } = hold(db);
+        await save(db, first.layer, guestId, ADA, NOW, over);
+        lift();
+        expect(first.calls).toEqual([]);
+        expect(waiting(db)).toHaveLength(1);
+        const { mailbox, wedding } = await counterKeys(ADA);
+        expect(spent(db, mailbox)).toBe(0);
+        spend(db, mailbox, before);
+        expect((await drained(db, later(HOUR))).to).toEqual([...goes]);
+        expect([spent(db, mailbox), spent(db, wedding)]).toEqual([
+          before + goes.length,
+          goes.length,
+        ]);
+      }
+    },
+  );
+
+  it("Q3f counts an email a Worker cut off before its first try, and one cut off after a count is not counted twice", async () => {
+    const db = guestMailDb();
+    await store(db, mailer(fakeKeyedEmail().layer), emptySeat(db), ADA, NOW);
+    const { mailbox } = await counterKeys(ADA);
+    const cut = fakeKeyedEmail(() => new Promise<KeyedAnswer>(() => {}));
+    const control = new AbortController();
+    const running = Effect.runPromiseExit(
+      mailer(cut.layer, { timeout: "1 hour" })
+        .drain(later(HOUR))
+        .pipe(Effect.provideService(DbService, db)),
+      { signal: control.signal },
+    );
+    while (cut.calls.length === 0) await new Promise((resolve) => setImmediate(resolve));
+    control.abort();
+    await running;
+    expect(spent(db, mailbox)).toBe(1);
+    expect((await drained(db, later(3 * HOUR))).to).toEqual([ADA]);
+    expect(spent(db, mailbox)).toBe(1);
+  });
+
+  it("Q3g an email that gave its counts back is counted again by its next try, though the write after them failed", async () => {
+    const db = guestMailDb();
+    const fault = failStatements(db, (text) =>
+      /^update "guest_mail_waiting" set .*"next_at"/i.test(text),
+    );
+    await save(db, fakeKeyedEmail(() => quotaSpent).layer, emptySeat(db), ADA);
+    expect(fault.failed()).toBe(1);
+    fault.restore();
+    const { mailbox } = await counterKeys(ADA);
+    expect(spent(db, mailbox)).toBe(0);
+    expect((await drained(db, later(HOUR))).to).toEqual([ADA]);
+    expect(spent(db, mailbox)).toBe(1);
   });
 
   it("Q3c takes a new key after a try that surely did not go", async () => {
