@@ -1136,7 +1136,11 @@ describe("seating guests on the floor in Chromium", () => {
       await theme(name);
       renderArrange(PARTY);
       await userEvent.click(await screen.findByRole("button", { name: /^Seat 3 together/ }));
-      const banner = await waitFor(() => document.querySelector("[data-pick-banner]")!);
+      const banner = await waitFor(() => {
+        const found = document.querySelector("[data-pick-banner]");
+        expect(found).not.toBeNull();
+        return found!;
+      });
       expect(banner.textContent).toContain("Charlie");
       expect(tableButton("Table 1").hasAttribute("data-dimmed")).toBe(true);
       expect(tableButton("Table 1").getAttribute("opacity")).toBe("0.5");

@@ -3490,7 +3490,8 @@ only the steps naming that table drop out.
   table name too long for the banner is cut with an ellipsis inside its pill,
   the count kept whole, and the pill's name stays the whole name. Pointing
   at or focusing a pill previews that table; pressing it seats them there.
-  Escape, or Cancel, ends the pick.
+  Escape, or Cancel, ends the pick. So does leaving the floor view, or a
+  change of plan or event.
 - **Dragging.** A guest's row drags onto a chair or a table; chairs win over
   the table they ring. Only tables on screen take a drop.
 - **Preview.** While a guest or household is picked or dragged, the chairs
