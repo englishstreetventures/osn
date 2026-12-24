@@ -57,7 +57,8 @@ export interface ChecklistGroups {
 }
 
 const monthOfDay = (day: string) => day.slice(0, 7);
-const isReadable = (due: string | null, nowMs: number): due is string =>
+/** `due` is a day the page can place: set, and on the calendar. */
+export const isReadable = (due: string | null, nowMs: number): due is string =>
   due !== null && daysUntil(due, nowMs) !== null;
 const bandOrder = (task: TaskRow) => {
   const at = BANDS.findIndex((band) => band === task.timeframeBucket);

@@ -2563,8 +2563,9 @@ The page answers one question, what is due next, and lists each task once
   80rem of panel, Later stands in a second column.
 - **A date is said in the fewest words**: "20 days late" in `--error`, "today",
   "tomorrow", "30 Dec", with the year when it is not this one. Late rows sit on
-  a 10% `--error` wash. Colour is never the only sign: the words and
-  the heading say it too.
+  an 8% `--error` wash, lighter than the Budget's 10%, so that the words hold
+  4.5:1 on an open row's tint too. Colour is never the only sign: the words and
+  the heading say it as well.
 - **A row is a box to tick, a name, one line under it and the holders' faces.**
   The line runs the date, the time on the run sheet and the notes, cut at two
   lines; the details show the notes whole. The row is one press, through its

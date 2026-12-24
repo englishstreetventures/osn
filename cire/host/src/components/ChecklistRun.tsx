@@ -1,7 +1,8 @@
 import { For, Show } from "solid-js";
 
 import { type MonthAhead, monthWords } from "../lib/checklist-groups";
-import { dayWords, dueWords } from "../lib/due-dates";
+import { dayWords } from "../lib/due-dates";
+import { daysUntil } from "../lib/event-day";
 import type { EventRow } from "../lib/events-store";
 import type { TaskRow } from "../lib/tasks-store";
 import { SidePanel } from "./Bench";
@@ -87,5 +88,6 @@ function Month(props: { month: MonthAhead<EventRow>; nowMs: number }) {
 
 function look(task: TaskRow, nowMs: number): string {
   if (task.status === "done") return "border-gold-mark bg-gold-mark";
-  return dueWords(task.dueAt, nowMs).late ? "border-error bg-error/25" : "border-border-strong";
+  const days = task.dueAt === null ? null : daysUntil(task.dueAt, nowMs);
+  return days !== null && days < 0 ? "border-error bg-error/25" : "border-border-strong";
 }

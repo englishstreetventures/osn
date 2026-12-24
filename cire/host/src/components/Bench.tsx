@@ -3,6 +3,7 @@ import { cardClass } from "@cire/ui/card";
 import Reveal from "@cire/ui/reveal";
 import type { JSX } from "@solidjs/web";
 import {
+  children,
   type Accessor,
   createEffect,
   createSignal,
@@ -284,6 +285,8 @@ export function PickRow(props: {
 }) {
   const open = () => props.pick.id() === props.id;
   const returning = () => props.undoKey !== undefined && isReturning(props.undoKey);
+  const lead = children(() => props.lead);
+  const meta = children(() => props.meta);
   return (
     <li
       class={["border-border/60 border-t first:border-t-0", { "row-return": returning() }]}
@@ -297,8 +300,8 @@ export function PickRow(props: {
           open() ? "bg-brand-wash" : "hover:bg-surface/60",
         ]}
       >
-        <Show when={props.lead}>
-          <span class="relative z-1 flex">{props.lead}</span>
+        <Show when={lead()}>
+          <span class="relative z-1 flex">{lead()}</span>
         </Show>
         <div class="min-w-0 flex-1">
           <button
@@ -315,8 +318,8 @@ export function PickRow(props: {
           >
             {props.name}
           </button>
-          <Show when={props.meta}>
-            <p class="text-text-muted text-ui-sm leading-ui-snug wrap-anywhere">{props.meta}</p>
+          <Show when={meta()}>
+            <p class="text-text-muted text-ui-sm leading-ui-snug wrap-anywhere">{meta()}</p>
           </Show>
         </div>
         {props.end}

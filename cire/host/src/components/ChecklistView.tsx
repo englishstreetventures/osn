@@ -9,6 +9,7 @@ import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
 import { type JSX, Portal } from "@solidjs/web";
 import {
+  children,
   createEffect,
   createMemo,
   createSignal,
@@ -24,6 +25,7 @@ import {
   bandOf,
   checklistGroups,
   type HeldSpot,
+  isReadable,
   type MonthAhead,
   monthsAhead,
   monthWords,
@@ -89,10 +91,11 @@ const NOBODY = "none";
 const DONE = "done";
 
 const LIST = "border-border bg-surface/30 rounded-ui-lg overflow-clip border";
-const LATE_LIST = "border-error/20 bg-error/10 rounded-ui-lg overflow-clip border";
+const LATE_LIST = "border-error/20 bg-error/8 rounded-ui-lg overflow-clip border";
 
 const taskKey = (taskId: string) => `task:${taskId}`;
 const isOpen = (task: TaskRow) => task.status === "open";
+const NOT_HELD: readonly string[] = [];
 const sameRows = <T,>(a: readonly T[], b: readonly T[]): boolean =>
   a.length === b.length && a.every((row, k) => row === b[k]);
 
@@ -172,7 +175,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
   const waiting = createMemo<boolean>((was = true) => {
     const rows = tasks();
     if (!was || rows === null) return was;
-    return dayUnread() && rows.some((t) => isOpen(t) && dueWords(t.dueAt, today()).text === null);
+    return dayUnread() && rows.some((t) => isOpen(t) && !isReadable(t.dueAt, today()));
   });
 
   const seats = hostsAccessor(weddingId);
@@ -267,12 +270,15 @@ export default function ChecklistView(props: ChecklistViewProps) {
   const heldBy = createMemo(
     () => new Map((tasks() ?? []).map((t) => [t.id, holderWrites.shown(t.id, t.assigneeHostIds)])),
   );
-  const holdersOf = (taskId: string): Holder[] => {
-    const ids = readerFirst(heldBy().get(taskId) ?? [], viewerHostId());
-    if (seats() === null) return ids.map((hostId) => ({ hostId }));
-    return ids.flatMap((hostId) => {
-      const seat = seatOf(hostId);
-      return seat ? [{ hostId, seat }] : [];
+  const holdersOf = (task: () => TaskRow) => {
+    const held = createMemo(() => heldBy().get(task().id) ?? NOT_HELD, { equals: sameRows });
+    return createMemo<Holder[]>(() => {
+      const ids = readerFirst(held(), viewerHostId());
+      if (seats() === null) return ids.map((hostId) => ({ hostId }));
+      return ids.flatMap((hostId) => {
+        const seat = seatOf(hostId);
+        return seat ? [{ hostId, seat }] : [];
+      });
     });
   };
 
@@ -283,12 +289,23 @@ export default function ChecklistView(props: ChecklistViewProps) {
     return stands ? is : EVERYONE;
   });
   const isFor = (task: TaskRow, whose: string) => {
-    const ids = heldBy().get(task.id) ?? [];
     if (whose === EVERYONE) return true;
+    const ids = heldBy().get(task.id) ?? NOT_HELD;
     return whose === NOBODY ? ids.length === 0 : ids.includes(whose);
   };
-  const leftFor = (whose: string) =>
-    (tasks() ?? []).filter((t) => isOpen(t) && isFor(t, whose)).length;
+  const left = createMemo(() => {
+    const counts = new Map<string, number>();
+    const count = (whose: string) => counts.set(whose, (counts.get(whose) ?? 0) + 1);
+    for (const task of tasks() ?? []) {
+      if (!isOpen(task)) continue;
+      count(EVERYONE);
+      const ids = heldBy().get(task.id) ?? NOT_HELD;
+      if (ids.length === 0) count(NOBODY);
+      for (const hostId of ids) count(hostId);
+    }
+    return counts;
+  });
+  const leftFor = (whose: string) => left().get(whose) ?? 0;
   const choices = createMemo(() => {
     const me = viewerHostId();
     const holding = new Set([...heldBy().values()].flat());
@@ -346,7 +363,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
     return { who: who(), ids: id === null || before.includes(id) ? before : [...before, id] };
   });
 
-  const theirs = createMemo(() => (tasks() ?? []).filter((t) => isFor(t, who())));
+  const theirs = createMemo(() => (tasks() ?? []).filter((t) => isFor(t, who())), { lazy: true });
   const listed = createMemo(
     () =>
       (tasks() ?? []).filter(
@@ -548,8 +565,9 @@ export default function ChecklistView(props: ChecklistViewProps) {
       pick.details.querySelector<HTMLElement>("[data-new-task]")?.focus();
   };
 
-  const months = createMemo(() =>
-    monthsAhead(theirs(), events() ?? [], { weddingDay: weddingDay(), nowMs: today() }),
+  const months = createMemo(
+    () => monthsAhead(theirs(), events() ?? [], { weddingDay: weddingDay(), nowMs: today() }),
+    { lazy: true },
   );
   const goTo = (place: Place) => {
     const isFold = unfolded().has(place) || groups().months.some((month) => month.key === place);
@@ -561,14 +579,14 @@ export default function ChecklistView(props: ChecklistViewProps) {
     target?.focus({ preventScroll: true });
     target?.scrollIntoView?.({ block: "center" });
   };
-  const lead = (month: MonthAhead<EventRow>) => {
+  const goToMonth = (month: MonthAhead<EventRow>) => {
     const place = placeOfMonth(month, groups());
     if (place !== null) goTo(place);
   };
 
   const row = (task: () => TaskRow) => {
-    const holders = createMemo(() => holdersOf(task().id));
-    const due = () => dueWords(task().dueAt, today());
+    const holders = holdersOf(task);
+    const due = createMemo(() => dueWords(task().dueAt, today()));
     const when = () => {
       if (!isOpen(task())) return "Done";
       return (due().text ?? "No date").replace(/^./, (first) => first.toUpperCase());
@@ -656,40 +674,43 @@ export default function ChecklistView(props: ChecklistViewProps) {
     );
   };
 
-  const details = (task: () => TaskRow) => (
-    <Show
-      when={props.canEdit}
-      fallback={
-        <TaskWords
+  const details = (task: () => TaskRow) => {
+    const holders = holdersOf(task);
+    return (
+      <Show
+        when={props.canEdit}
+        fallback={
+          <TaskWords
+            task={task()}
+            holders={holders()}
+            seatOf={seatOf}
+            viewerHostId={viewerHostId()}
+          />
+        }
+      >
+        <ChecklistTask
+          weddingId={weddingId}
           task={task()}
-          holders={holdersOf(task().id)}
+          seats={seatsInOrder()}
+          seatsFailed={seatsFailed()}
           seatOf={seatOf}
           viewerHostId={viewerHostId()}
+          holders={holders()}
+          holdersBusy={holderWrites.busy(task().id)}
+          onToggleHolder={(hostId) => {
+            haptic("commit");
+            holderWrites.toggle(task().id, hostId);
+          }}
+          events={events()}
+          eventsFailed={eventsFailed()}
+          onOpenEvents={readEvents}
+          noteDrafts={noteDrafts}
+          onSave={(patch) => saveField(task().id, patch)}
+          onDelete={(click) => deleteTask(task(), click)}
         />
-      }
-    >
-      <ChecklistTask
-        weddingId={weddingId}
-        task={task()}
-        seats={seatsInOrder()}
-        seatsFailed={seatsFailed()}
-        seatOf={seatOf}
-        viewerHostId={viewerHostId()}
-        holders={holdersOf(task().id)}
-        holdersBusy={holderWrites.busy(task().id)}
-        onToggleHolder={(hostId) => {
-          haptic("commit");
-          holderWrites.toggle(task().id, hostId);
-        }}
-        events={events()}
-        eventsFailed={eventsFailed()}
-        onOpenEvents={readEvents}
-        noteDrafts={noteDrafts}
-        onSave={(patch) => saveField(task().id, patch)}
-        onDelete={(click) => deleteTask(task(), click)}
-      />
-    </Show>
-  );
+      </Show>
+    );
+  };
 
   return (
     <div class="flex flex-col gap-6 @3xl/panel:gap-8">
@@ -710,7 +731,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
               total={theirs().length}
               nowMs={today()}
               leads={(month) => placeOfMonth(month, groups()) !== null}
-              onLead={lead}
+              onLead={goToMonth}
             />
           </Portal>
         </Show>
@@ -790,14 +811,14 @@ export default function ChecklistView(props: ChecklistViewProps) {
                 <div class="flex min-w-0 flex-col gap-6 @3xl/panel:gap-8">
                   <Show when={groups().late.length > 0}>
                     <section data-group="late">
-                      <Head late end={<Left tasks={groups().late} />}>
+                      <Head late end={<ToDo tasks={groups().late} />}>
                         Overdue
                       </Head>
                       {rows(() => groups().late, "late", LATE_LIST)}
                     </section>
                   </Show>
                   <section data-group="soon">
-                    <Head end={<Left tasks={groups().soon} />}>Next {SOON_DAYS} days</Head>
+                    <Head end={<ToDo tasks={groups().soon} />}>Next {SOON_DAYS} days</Head>
                     <Show
                       when={groups().soon.length > 0}
                       fallback={
@@ -851,6 +872,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
 }
 
 function Head(props: { late?: boolean; end?: JSX.Element; children: JSX.Element }) {
+  const end = children(() => props.end);
   return (
     <div class="mb-2 flex items-baseline justify-between gap-3 px-1">
       <h3
@@ -859,14 +881,14 @@ function Head(props: { late?: boolean; end?: JSX.Element; children: JSX.Element 
       >
         {props.children}
       </h3>
-      <Show when={props.end}>
-        <span class="text-text-muted text-ui-sm">{props.end}</span>
+      <Show when={end()}>
+        <span class="text-text-muted text-ui-sm">{end()}</span>
       </Show>
     </div>
   );
 }
 
-function Left(props: { tasks: readonly TaskRow[] }) {
+function ToDo(props: { tasks: readonly TaskRow[] }) {
   return (
     <>
       {props.tasks.filter(isOpen).length}

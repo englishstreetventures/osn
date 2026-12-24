@@ -410,44 +410,33 @@ export const tasksService = {
   create(input: CreateTaskInput): Effect.Effect<TaskDto, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const [agg] = yield* dbQuery(() =>
+      const lastInBand = db
+        .select({ next: sql`coalesce(max(${tasks.sortOrder}), -1) + 1` })
+        .from(tasks)
+        .where(
+          and(
+            eq(tasks.weddingId, input.weddingId),
+            eq(tasks.timeframeBucket, input.timeframeBucket),
+          ),
+        );
+      const [row] = yield* dbQuery(() =>
         db
-          .select({ max: sql<number | null>`max(${tasks.sortOrder})`.mapWith(Number) })
-          .from(tasks)
-          .where(
-            and(
-              eq(tasks.weddingId, input.weddingId),
-              eq(tasks.timeframeBucket, input.timeframeBucket),
-            ),
-          )
-          .all(),
+          .insert(tasks)
+          .values({
+            id: `tsk_${crypto.randomUUID()}`,
+            weddingId: input.weddingId,
+            title: input.title,
+            notes: input.notes,
+            timeframeBucket: input.timeframeBucket,
+            dueAt: input.dueAt,
+            status: "open",
+            sortOrder: sql`${lastInBand}`,
+            createdAt: Temporal.Now.instant(),
+            dueSource: "manual",
+          })
+          .returning(),
       );
-      const sortOrder = (agg?.max ?? -1) + 1;
-      const id = `tsk_${crypto.randomUUID()}`;
-      const now = Temporal.Now.instant();
-      const row: TaskRow = {
-        id,
-        weddingId: input.weddingId,
-        title: input.title,
-        notes: input.notes,
-        timeframeBucket: input.timeframeBucket,
-        dueAt: input.dueAt,
-        status: "open",
-        sortOrder,
-        createdAt: now,
-        completedAt: null,
-        templateId: null,
-        templateItem: null,
-        dueOffsetDays: null,
-        dueSource: "manual",
-        runAt: null,
-        runTimezone: null,
-        eventId: null,
-        runOffsetMinutes: null,
-        eventRemovedAt: null,
-      };
-      yield* dbQuery(() => db.insert(tasks).values(row).run());
-      return toDto(row, [], NO_EVENTS);
+      return toDto(row!, [], NO_EVENTS);
     }).pipe(Effect.withSpan("cire.tasks.create"));
   },
 
