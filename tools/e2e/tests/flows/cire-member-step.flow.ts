@@ -303,9 +303,9 @@ test("cire-member-step", async ({ page, context, flow }) => {
   );
   flow.check("it says the address is saved", true, SAVED_SUBJECT.test(firstMail?.subject ?? ""));
   flow.check(
-    "it links the invitation page",
-    `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_HOUSEHOLD.slug}`,
-    linkAfter(firstMail?.text ?? "", "Open the invitation"),
+    "it links no invitation page, as the sample wedding's slug lacks the ending Cire gives one",
+    false,
+    (firstMail?.text ?? "").includes("Open the invitation"),
   );
   flow.check(
     "it holds no invitation code and no guest's name",
