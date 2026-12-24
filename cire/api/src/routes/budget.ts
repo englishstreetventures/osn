@@ -13,7 +13,7 @@ import { runCire } from "../observability";
 import {
   CreateBudgetItemBody,
   CreatePaymentBody,
-  ReorderBudgetItemsBody,
+  LinkVendorBody,
   SetBudgetTotalBody,
   UpdateBudgetItemBody,
   UpdatePaymentBody,
@@ -47,6 +47,18 @@ const paymentNotFound = (set: { status?: number | string }) =>
     return { error: "payment_not_found" };
   });
 
+const vendorNotFound = (set: { status?: number | string }) =>
+  Effect.sync(() => {
+    set.status = 404;
+    return { error: "vendor_not_found" };
+  });
+
+const anotherVendor = (set: { status?: number | string }) =>
+  Effect.sync(() => {
+    set.status = 409;
+    return { error: "line_has_another_vendor" };
+  });
+
 const weddingNotFound = (set: { status?: number | string }) =>
   Effect.sync(() => {
     set.status = 404;
@@ -74,7 +86,8 @@ function internalSync(set: { status?: number | string }) {
  *
  * Budget is a Gold module: every route here and in the write factory sits
  * behind `weddingTier(db, "gold")`, reads included, so a wedding below Gold
- * gets 402 `payment_required` and its data stays where it is. The wedding's
+ * gets 402 `payment_required` and its data stays where it is. The one
+ * exception is a line's vendor, which needs `"crimson"`. The wedding's
  * total is the one budget figure outside the gate — `PUT /settings` still
  * writes `budget_total_minor`, because onboarding asks for it on every tier.
  */
@@ -100,16 +113,18 @@ export const createBudgetReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  * Budget v1 — WRITE surface (platform Phase 1, [[platform-plan]] §4.2):
  *
  *   POST   /budget/items                                   (weddingEditor)
- *   PATCH  /budget/items/reorder                           (weddingEditor)
  *   PATCH  /budget/items/:itemId                           (weddingEditor)
  *   DELETE /budget/items/:itemId                           (weddingEditor)
  *   POST   /budget/items/:itemId/payments                  (weddingEditor)
  *   PATCH  /budget/items/:itemId/payments/:paymentId       (weddingEditor)
  *   DELETE /budget/items/:itemId/payments/:paymentId       (weddingEditor)
+ *   PUT    /budget/items/:itemId/vendor                    (weddingEditor, Crimson)
  *   PUT    /budget/total                                   (weddingOwner)
  *
  * Gold only, like the read: a wedding below it gets 402 `payment_required`
- * after the role gate's 403.
+ * after the role gate's 403. Linking a line to a vendor needs Crimson, as the
+ * vendors do; on Gold the line keeps the link it has, and everything else about
+ * it still reads and edits.
  *
  * A per-head line naming an event outside the wedding is a 400 `unknown_event`.
  * A viewer gets 403 `read_only_role` on the editor writes; an editor gets 403 on
@@ -117,9 +132,6 @@ export const createBudgetReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  * service re-scopes every write by wedding_id (payments via their parent item),
  * so a cross-tenant id 404s. `PUT /budget/total` delegates to the settings
  * service so `weddings.budget_total_minor` keeps ONE writer.
- *
- * NOTE `/budget/items/reorder` is registered BEFORE `/budget/items/:itemId` so
- * the literal wins over the param.
  */
 export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
   new Elysia({ prefix: "/api/organiser" })
@@ -140,21 +152,6 @@ export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) 
               Effect.provideService(DbService, db),
               Effect.catchTag("SchemaError", () => badRequest(set)),
               Effect.catchTag("EventNotInWedding", () => unknownEvent(set)),
-              Effect.catchDefect(() => internal(set)),
-            ),
-          );
-        })
-        .patch("/budget/items/reorder", manualParse, async ({ weddingId, request, set }) => {
-          if (!weddingId) return internalSync(set);
-          const raw: unknown = await request.json().catch(() => null);
-          return runCire(
-            Effect.gen(function* () {
-              const body = yield* Schema.decodeUnknownEffect(ReorderBudgetItemsBody)(raw);
-              yield* budgetService.reorderItems(weddingId, body.category, body.orderedIds);
-              return { ok: true as const };
-            }).pipe(
-              Effect.provideService(DbService, db),
-              Effect.catchTag("SchemaError", () => badRequest(set)),
               Effect.catchDefect(() => internal(set)),
             ),
           );
@@ -265,6 +262,37 @@ export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) 
               ),
           );
         }),
+    )
+    .group("/weddings/:weddingId", (group) =>
+      group
+        .use(weddingEditor(db))
+        .use(weddingTier(db, "crimson"))
+        .put(
+          "/budget/items/:itemId/vendor",
+          manualParse,
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return internalSync(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(LinkVendorBody)(raw);
+                const item = yield* budgetService.linkVendor({
+                  weddingId,
+                  itemId: params.itemId,
+                  ...body,
+                });
+                return { item };
+              }).pipe(
+                Effect.provideService(DbService, db),
+                Effect.catchTag("SchemaError", () => badRequest(set)),
+                Effect.catchTag("BudgetItemNotInWedding", () => itemNotFound(set)),
+                Effect.catchTag("VendorNotInWedding", () => vendorNotFound(set)),
+                Effect.catchTag("LineHasAnotherVendor", () => anotherVendor(set)),
+                Effect.catchDefect(() => internal(set)),
+              ),
+            );
+          },
+        ),
     )
     .group("/weddings/:weddingId", (group) =>
       group

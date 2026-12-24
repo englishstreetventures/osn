@@ -37,7 +37,8 @@ export default function TopBar(props: {
   /** The open wedding, or null on the wedding list and the security view. */
   wedding: WeddingSummary | null;
   weddings: WeddingSummary[];
-  /** What the bar names when no wedding is open — "All weddings", "Security". */
+  /** What the bar names when no wedding is open — "All weddings", "Security".
+   *  Empty while a wedding is on its way: the bar is the wordmark alone. */
   sectionLabel: string;
   onWedding: (wedding: WeddingSummary) => void;
   onAll: () => void;
@@ -66,7 +67,9 @@ export default function TopBar(props: {
       <div class="page-frame flex h-[calc(var(--chrome-h)-1px)] items-center gap-2">
         <Wordmark label="Cire — all weddings" onClick={() => props.onAll()} />
 
-        <span aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
+        <Show when={props.wedding || props.sectionLabel}>
+          <span aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
+        </Show>
 
         <Show
           when={props.wedding}

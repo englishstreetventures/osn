@@ -25,6 +25,7 @@ import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
 import { originGuard } from "./lib/origin-guard";
 import { createOwnerNotices } from "./lib/owner-notice-email";
 import type { OwnerNoticeMarkerStore } from "./lib/owner-notice-markers";
+import { rsvpBasisKeyFor } from "./lib/rsvp-basis";
 import type { RunSecret } from "./lib/run-secret";
 import type { OsnAuthOptions } from "./middleware/osn-auth";
 import { runCireSync } from "./observability";
@@ -75,6 +76,7 @@ import {
   createOrganiserExportRoutes,
   createOrganiserGiftExportRoutes,
   createOrganiserPreviewRoutes,
+  createOrganiserRegenerateCodeRoute,
   createOrganiserRemintRoutes,
   createOrganiserWeddingCreateRoute,
   createOrganiserWeddingsRoutes,
@@ -160,6 +162,8 @@ const defaultGiftExportLimiter = createRateLimiter({ maxRequests: 3, windowMs: 6
 const defaultArchiveLimiter = createRateLimiter({ maxRequests: 10, windowMs: 86_400_000 });
 const defaultHostLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultOrganiserRsvpLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
+const defaultOrganiserRsvpReadLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
+const defaultRsvpDigestLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultTaskWriteLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultRunSheetReadLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultSeatingPlanLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
@@ -282,6 +286,10 @@ export interface AppOptions {
   accountRemovalLimiter?: RateLimiterBackend;
   /** Override the organiser recorded-RSVP rate limiter (useful for testing). */
   organiserRsvpLimiter?: RateLimiterBackend;
+  /** Override the limiter on reads of one reply to record (useful for testing). */
+  organiserRsvpReadLimiter?: RateLimiterBackend;
+  /** Override the daily RSVP digest switch's rate limiter (useful for testing). */
+  rsvpDigestLimiter?: RateLimiterBackend | undefined;
   /** Override the checklist write rate limiter (useful for testing). */
   taskWriteLimiter?: RateLimiterBackend;
   /** Override the run-sheet read rate limiter (useful for testing). */
@@ -305,10 +313,12 @@ export interface AppOptions {
   /** R2 bucket binding for the organiser import flow. */
   r2?: R2Bucket;
   /**
-   * Where each erasure request and withdrawal cire accepts is recorded
-   * outside the database (`lib/deletion-records.ts`): the
-   * `cire-deletion-records` bucket on Workers, memory on the Bun entry and in
-   * tests. Absent, every such route answers 503.
+   * Where each erasure request and withdrawal cire accepts, and each guest's
+   * unsubscribe or unlink and host's stopped RSVP digest, is recorded outside
+   * the database (`lib/deletion-records.ts`): the `cire-deletion-records`
+   * bucket on Workers, memory on the Bun entry and in tests. Absent, every
+   * erasure route answers 503, and an unsubscribe, an unlink and a digest stop
+   * go ahead unrecorded.
    */
   deletionRecords?: DeletionRecordStore;
   /**
@@ -403,12 +413,14 @@ export interface AppOptions {
   /** Override the operator erasure's rate limiter (useful for testing). */
   operatorErasureLimiter?: RateLimiterBackend;
   /**
-   * The secret the digest's stop-link key is derived from — the OIDC client
-   * secret (`CIRE_OIDC_CLIENT_SECRET`, read in `index.ts`), under its own HKDF
-   * `info` (`lib/digest-stop.ts`). Absent ⇒ the stop route answers 503; the
-   * cron sends no link either, from the same value.
+   * The OIDC client secret (`CIRE_OIDC_CLIENT_SECRET`, read in `index.ts` and
+   * `local.ts`). Two keys are derived from it, each under its own HKDF `info`:
+   * the digest's stop-link key (`lib/digest-stop.ts`) and the key behind a
+   * reply's `basis` (`lib/rsvp-basis.ts`). Absent ⇒ the stop route and the read
+   * of one reply to record answer 503, and no save may delete what a guest
+   * gave; the cron sends no link either, from the same value.
    */
-  digestStopSecret?: string | null;
+  derivedKeySecret?: string | null;
   /** Override the digest stop-link rate limiter (useful for testing). */
   digestStopLimiter?: RateLimiterBackend;
   /**
@@ -714,6 +726,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     weddingLifecycleLimiter = defaultWeddingLifecycleLimiter,
     accountRemovalLimiter = defaultAccountRemovalLimiter,
     organiserRsvpLimiter = defaultOrganiserRsvpLimiter,
+    organiserRsvpReadLimiter = defaultOrganiserRsvpReadLimiter,
+    rsvpDigestLimiter = defaultRsvpDigestLimiter,
     taskWriteLimiter = defaultTaskWriteLimiter,
     runSheetReadLimiter = defaultRunSheetReadLimiter,
     seatingPlanLimiter = defaultSeatingPlanLimiter,
@@ -745,7 +759,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     internalRevokeLimiter = defaultInternalRevokeLimiter,
     operatorErasureSecret = null,
     operatorErasureLimiter = defaultOperatorErasureLimiter,
-    digestStopSecret = null,
+    derivedKeySecret = null,
     digestStopLimiter = defaultDigestStopLimiter,
     guestLinkSecret = null,
     guestCommsLinkLimiter = defaultGuestCommsLinkLimiter,
@@ -977,14 +991,16 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     )
     .use(
       createRsvpDigestStopRoutes(db, {
-        key: digestStopSecret ? digestStopKeyOnce(digestStopSecret) : null,
+        key: derivedKeySecret ? digestStopKeyOnce(derivedKeySecret) : null,
         limiter: digestStopLimiter,
+        deletionRecords,
       }),
     )
     .use(
       createGuestCommsLinkRoutes(db, {
         keys: guestLinkKeysFor(guestLinkSecret),
         limiter: guestCommsLinkLimiter,
+        deletionRecords,
       }),
     )
     .use(createInviteResolveRoutes(db))
@@ -1072,7 +1088,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     )
     .use(createOrganiserWeddingCreateRoute(db, osnAuthOptions, weddingCreateLimiter))
     .use(createOrganiserPreviewRoutes(db, osnAuthOptions, previewLimiter))
-    .use(createOrganiserRemintRoutes(db, osnAuthOptions, remintLimiter))
+    .use(createOrganiserRemintRoutes(db, osnAuthOptions, remintLimiter, deletionRecords))
+    .use(
+      createOrganiserRegenerateCodeRoute(
+        db,
+        osnAuthOptions,
+        createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
+        deletionRecords,
+      ),
+    )
     .use(createOrganiserHostsReadRoutes(db, osnAuthOptions, resolveOsnProfileDisplays))
     .use(
       createOrganiserHostsWriteRoutes(
@@ -1095,9 +1119,18 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     )
     .use(createOrganiserChangeRoutes(db, r2, osnAuthOptions, weddingSignals))
     .use(createOrganiserSettingsRoutes(db, osnAuthOptions, weddingSignals))
-    .use(createOrganiserRsvpRoutes(db, osnAuthOptions, organiserRsvpLimiter))
+    .use(
+      createOrganiserRsvpRoutes(
+        db,
+        osnAuthOptions,
+        { read: organiserRsvpReadLimiter, write: organiserRsvpLimiter },
+        rsvpBasisKeyFor(derivedKeySecret),
+      ),
+    )
     .use(createOrganiserRsvpChangeReadRoutes(db, osnAuthOptions))
-    .use(createOrganiserRsvpChangeWriteRoutes(db, osnAuthOptions))
+    .use(
+      createOrganiserRsvpChangeWriteRoutes(db, osnAuthOptions, rsvpDigestLimiter, deletionRecords),
+    )
     .use(createOrganiserPlusOneRoutes(db, osnAuthOptions))
     .use(createTaskReadRoutes(db, osnAuthOptions))
     .use(createTaskWriteRoutes(db, osnAuthOptions, taskWriteLimiter, weddingSignals))
@@ -1180,7 +1213,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     .use(createInvitePublicRoutes(db, assets, images, secureCookies))
     .use(createInviteOrganiserRoutes(db, assets, osnAuthOptions, inviteLimiter, inviteFrames))
     .use(createInviteFaqRoutes(db, osnAuthOptions, inviteLimiter))
-    .use(createAccountLinkRoutes(db, accountLinkLimiter, accountLinking, secureCookies))
+    .use(
+      createAccountLinkRoutes(
+        db,
+        accountLinkLimiter,
+        accountLinking,
+        secureCookies,
+        deletionRecords,
+      ),
+    )
     .use(
       createAccountLinkPostRoute(
         db,

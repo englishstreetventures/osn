@@ -957,7 +957,10 @@ export default function HostsPanel(props: HostsPanelProps) {
               <For each={hosts()}>
                 {(host) => (
                   <li
-                    class={[HOST_ROW_CLASS, { "border-gold/40 bg-gold/5": host.role === "owner" }]}
+                    class={[
+                      HOST_ROW_CLASS,
+                      { "border-gold-mark/40 bg-gold/5": host.role === "owner" },
+                    ]}
                   >
                     <span class="font-body text-text text-ui-base flex max-w-full min-w-0 flex-wrap items-center gap-3">
                       {host.handle ? (

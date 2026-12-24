@@ -11,6 +11,7 @@ import {
   seatingTables,
 } from "@cire/db";
 import { jsonEachIn } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import {
   and,
   asc,
@@ -35,6 +36,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
 import { bound, commitBatchResults, type Db, DbService, dbQuery, outerColumn } from "../db";
+import { utcDay } from "../lib/calendar-day";
 import {
   metricSeatingPlanWrite,
   metricSeatingSeatWrite,
@@ -437,7 +439,7 @@ function insertTable(
   id = `stb_${crypto.randomUUID()}`,
 ) {
   const kind = input.kind ?? "round";
-  const now = new Date();
+  const now = Temporal.Now.instant();
   const peers = alias(seatingTables, "seat_peers");
   return db
     .insert(seatingTables)
@@ -720,8 +722,8 @@ export const seatingService = {
       const db = yield* DbService;
       const { weddingId, eventId, copyFrom } = input;
       const id = `spl_${crypto.randomUUID()}`;
-      const now = new Date();
-      const day = now.toISOString().slice(0, 10);
+      const now = Temporal.Now.instant();
+      const day = utcDay(now);
       const peers = alias(seatingPlans, "plan_peers");
       const source = alias(seatingPlans, "plan_source");
       const spent = alias(seatingCopyBudget, "copy_spent");
@@ -975,7 +977,7 @@ export const seatingService = {
       const [renamed] = yield* dbQuery(() =>
         db
           .update(seatingPlans)
-          .set({ name: input.name, updatedAt: new Date() })
+          .set({ name: input.name, updatedAt: Temporal.Now.instant() })
           .where(
             and(eq(seatingPlans.id, input.planId), eq(seatingPlans.weddingId, input.weddingId)),
           )
@@ -1035,7 +1037,7 @@ export const seatingService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const { weddingId, eventId, planId } = input;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const target = alias(seatingPlans, "plan_target");
       const ofEvent = and(eq(seatingPlans.eventId, eventId), eq(seatingPlans.weddingId, weddingId));
       const [, selected] = (yield* dbQuery(() =>
@@ -1174,7 +1176,7 @@ export const seatingService = {
                   planId: bound(planId, seatingAssignments.planId),
                   eventId: guestEvents.eventId,
                   guestId: guestEvents.guestId,
-                  createdAt: bound(new Date(), seatingAssignments.createdAt),
+                  createdAt: bound(Temporal.Now.instant(), seatingAssignments.createdAt),
                   seat: sql`json_extract(${chairs}, ${keyPath(sql`${guestEvents.guestId}`)})`.as(
                     "seat",
                   ),
@@ -1249,7 +1251,7 @@ export const seatingService = {
       const db = yield* DbService;
       const { weddingId, planId } = input;
       const charge = layoutCharge(weddingId);
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const rows = input.tables.map(specRow);
       const specs = JSON.stringify(rows);
       const field = (name: string) => sql`json_extract(lay_new.value, ${`$.${name}`})`;
@@ -1358,7 +1360,7 @@ export const seatingService = {
         eq(seatingTables.id, input.tableId),
         eq(seatingTables.weddingId, input.weddingId),
       );
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const charge = layoutCharge(input.weddingId);
       const landed = chargeLanded(db, charge);
       const here = alias(seatingTables, "seat_table_edit");
@@ -1775,7 +1777,7 @@ export const seatingService = {
           }),
           db
             .update(seatingTables)
-            .set({ sortOrder: place, updatedAt: new Date() })
+            .set({ sortOrder: place, updatedAt: Temporal.Now.instant() })
             .where(
               and(
                 eq(seatingTables.planId, planId),
@@ -1868,7 +1870,7 @@ export const seatingService = {
         return { guestId, tableId: null, seat: null };
       }
 
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const existing = alias(seatingAssignments, "seat_existing");
       const capacity = capacityOf(db, tableId);
       const currentSeat = outerColumn(seatingAssignments.seat);
@@ -2002,7 +2004,7 @@ export const seatingService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const { weddingId, eventId } = input;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const inUse = alias(seatingPlans, "plan_in_use");
       const charge = layoutCharge(weddingId);
       const cost = INDEXED_ROW_COST + BUDGET_ROW_COST;

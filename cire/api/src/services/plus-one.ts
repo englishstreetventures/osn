@@ -19,7 +19,7 @@ import {
 import { isRsvpClosed } from "../lib/rsvp-deadline";
 import { metricPlusOneBlocked, metricPlusOneChanged, metricPlusOnePermissionSet } from "../metrics";
 import type { ConfirmedPlusOne } from "../schemas/plus-one";
-import { settleHousehold } from "./rsvp-answers";
+import { NO_HOST_RECORD, settleHousehold } from "./rsvp-answers";
 import { buildRecordStatement, type PlusOneChangeKind } from "./rsvp-changes";
 import type { CapacityExceeded } from "./tiers";
 import { capForTier, normaliseTier, roomForOneMoreGuest, tierService } from "./tiers";
@@ -112,7 +112,7 @@ function recordPlusOneChange(
       changes: [{ guestId: input.inviterGuestId, eventId: null, kind }],
       actorGuestId: input.actorGuestId ?? null,
     },
-    new Date(),
+    Temporal.Now.instant(),
     when,
   );
   if (!statement) throw new Error("plus-one change produced no statement");
@@ -351,6 +351,7 @@ function writeName(
         dietaryConsentAt: null,
         dietaryConsentVersion: null,
         dietaryAttestedByOsnProfileId: null,
+        ...NO_HOST_RECORD,
       })
       .where(
         and(
@@ -360,6 +361,7 @@ function writeName(
             ne(rsvps.dietaryPresets, ""),
             isNotNull(rsvps.dietaryConsentVersion),
             isNotNull(rsvps.dietaryConsentAt),
+            isNotNull(rsvps.hostAttestedVersion),
           ),
           nameDiffers,
         ),

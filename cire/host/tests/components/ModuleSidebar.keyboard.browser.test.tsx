@@ -65,12 +65,13 @@ function mountAt(width: number, opts: { canManage?: boolean } = {}) {
   ));
 }
 
-function liftPastPlanningHeading(container: HTMLElement): void {
+function liftPastCardAndPlanningHeading(container: HTMLElement): void {
   const rows = within(container.querySelector<HTMLElement>("nav[aria-label='Wedding modules']")!);
   const events = rows.getByRole("button", { name: "Events" }).getBoundingClientRect();
   const checklist = rows.getByRole("button", { name: /^Checklist/ }).getBoundingClientRect();
   const shell = container.querySelector<HTMLElement>("div.\\@container\\/shell")!;
-  shell.style.marginTop = `${events.bottom - checklist.top + 2}px`;
+  const room = container.querySelector("[data-rail-card-room]")!.getBoundingClientRect();
+  shell.style.marginTop = `${events.bottom - checklist.top - (room.height - 8)}px`;
 }
 
 function uncapRail(container: HTMLElement): void {
@@ -461,7 +462,7 @@ describe("on the rail", () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
     uncapRail(container);
-    liftPastPlanningHeading(container);
+    liftPastCardAndPlanningHeading(container);
     const at = await measure(container, "Checklist");
     const height = Math.ceil(at.top + at.bottom);
     expect(at.top + at.height).toBeGreaterThan(height - 8);
@@ -497,7 +498,7 @@ describe("on the rail", () => {
     };
     const { container } = mountAt(1200, { canManage: true });
     uncapRail(container);
-    liftPastPlanningHeading(container);
+    liftPastCardAndPlanningHeading(container);
     const opened = await openAt(container, "Budget", 900);
     await screen.findByRole("button", { name: "Download as CSV" });
     const tall = cardOf(upgradeButton()!);

@@ -6,6 +6,8 @@ import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
 import ModuleShell from "../../src/components/ModuleShell";
 import TopBar from "../../src/components/TopBar";
 import type { Module } from "../../src/lib/dashboard-route";
+import { isReplyPath, replyReadOf, type RsvpList } from "./reply-read";
+import { NO_BUDGET } from "./vendor-budget-server";
 
 /**
  * The organiser page as the browser tier draws it: the `frame` container, the
@@ -29,8 +31,13 @@ type Body = unknown | (() => unknown | Promise<unknown>);
 
 export interface PageRoutes {
   rsvps?: Body;
+  /** `GET …/guests/:guestId/rsvps/:eventId`. Left out, it is read off `rsvps`
+   *  when that is a plain list, for an event that asks nothing. */
+  reply?: Body;
   guests?: Body;
   events?: Body;
+  /** `GET …/rsvp-questions`, and the answer to every write under it. */
+  questions?: Body;
   /** `GET …/settings`, which the rail's wedding card and the Overview read. */
   settings?: Body;
   households?: Body;
@@ -64,7 +71,13 @@ export function routeFetch(authFetch: Mock, routes: PageRoutes): void {
     const path = url.split("?")[0]!;
     if (url.includes("/invite?include=faqs")) return answer(routes.customisation ?? {});
     if (path.endsWith("/rsvps")) return answer(routes.rsvps ?? { events: [] });
+    if (isReplyPath(path)) {
+      return answer(
+        routes.reply ?? replyReadOf((routes.rsvps ?? { events: [] }) as RsvpList, path),
+      );
+    }
     if (path.endsWith("/guests")) return answer(routes.guests ?? []);
+    if (path.includes("/rsvp-questions")) return answer(routes.questions ?? { questions: [] });
     if (path.endsWith("/events")) return answer(routes.events ?? []);
     if (path.endsWith("/settings")) return answer(routes.settings ?? {});
     if (path.endsWith("/households")) return answer(routes.households ?? []);
@@ -72,6 +85,7 @@ export function routeFetch(authFetch: Mock, routes: PageRoutes): void {
     if (path.endsWith("/changes/head")) return json({ revision: routes.head ?? "rev_1" });
     if (path.endsWith("/tasks")) return answer(routes.tasks ?? { tasks: [] });
     if (path.endsWith("/vendors")) return answer(routes.vendors ?? { vendors: [] });
+    if (path.endsWith("/budget")) return json(NO_BUDGET);
     return json({});
   });
 }
@@ -81,8 +95,8 @@ export interface PageOptions {
   sub: string;
   canEdit?: boolean;
   canManage?: boolean;
-  rsvpEvent?: string;
-  onRsvpEvent?: (eventId: string) => void;
+  pageEvent?: string;
+  onPageEvent?: (eventId: string) => void;
 }
 
 const WEDDING: WeddingSummary = {
@@ -119,7 +133,7 @@ export interface OrganiserPage {
 export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
   const [module, setModule] = createSignal<Module>(opts.module);
   const [sub, setSub] = createSignal(opts.sub);
-  const [rsvpEvent, setRsvpEvent] = createSignal(opts.rsvpEvent);
+  const [pageEvent, setPageEvent] = createSignal(opts.pageEvent);
   const wedding: WeddingSummary =
     opts.canManage === false ? { ...WEDDING, role: "editor" } : WEDDING;
   const result = render(() => (
@@ -152,10 +166,10 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
               setSub(nextSub ?? "");
             }}
             onSub={setSub}
-            rsvpEvent={rsvpEvent()}
-            onRsvpEvent={(id) => {
-              setRsvpEvent(id);
-              opts.onRsvpEvent?.(id);
+            pageEvent={pageEvent()}
+            onPageEvent={(id) => {
+              setPageEvent(id);
+              opts.onPageEvent?.(id);
             }}
             tier="crimson"
             entitlements={[]}

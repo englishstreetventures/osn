@@ -19,6 +19,7 @@ import type { TestDb } from "../../src/db/setup";
 import { MAX_SEATING_EXPORT_ROWS, seatingExportService } from "../../src/services/seating-export";
 import { recordStatements } from "../test-helpers";
 import { failingReadOf } from "../test-helpers/d1-bindings";
+import { instantOf } from "../test-helpers/instant";
 
 const EVENT = "evt_big";
 const PLAN = "spl_big";
@@ -55,8 +56,8 @@ function seatedWedding(count: number): TestDb {
       eventId: EVENT,
       name: "Plan 1",
       selected: true,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   db.insert(seatingTables)
@@ -67,8 +68,8 @@ function seatedWedding(count: number): TestDb {
       planId: PLAN,
       name: "Long table",
       capacity: count,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   const ids = Array.from({ length: count }, (_, i) => `g_${String(i).padStart(5, "0")}`);
@@ -96,7 +97,7 @@ function seatedWedding(count: number): TestDb {
           planId: PLAN,
           eventId: EVENT,
           guestId: id,
-          createdAt: now,
+          createdAt: instantOf(now),
         })),
       )
       .run();

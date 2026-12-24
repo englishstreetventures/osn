@@ -310,9 +310,9 @@ Otherwise, dispatch **`reviewer-light`** (`.claude/agents/reviewer-light.md`) on
 
 Collect it when it returns, and write its result into the report then; on the full tier, Step 6's lenses may still be running. **Do not return while a reviewer you started is still running.** If this run has to end early — a usage limit, an error, a `NEEDS INPUT`, the user stopping it — stop each running reviewer with `TaskStop` first, and record each review that did not finish as a `NOT RUN` row. A reviewer left behind keeps running, and spending, long after its pull request has merged. A reviewer that stops on a usage limit while this run goes on is resumed as Step 6 says, not dispatched again. **Run the three lint gates as well, from the worktree root:** `bun run lint` (the house rules; exits 0 on warnings), `bun run fmt:check`, and `bash scripts/guard-lint-warnings.sh --base "$(git merge-base "$DIFF_BASE" HEAD)"`. The guard is the warning ceiling CI enforces, and neither of the other two calls it, so a branch can read "lint clean" and still fail CI. Each gate gets its own `## Test plan` row. If the build fails or any tests fail, record the failures in the report and in `## Test plan`, and continue. If the tooling itself is unavailable — no package manager, no dependencies installed — record every gate as **not run**. That is the honest `## Test plan` entry, and it is never a tick.
 
-**When `prep-pr-preflight.ts`'s `scripts-changed:` line (or a `package.json` `.scripts` diff against the merge-base) names any manifest, run `bun run test:scripts` as well**, whatever the verdict, and give it its own `## Test plan` row (`scripts/tests/deploy-workflows.test.ts` checks every workspace's scripts against CI).
+**When `prep-pr-preflight.ts`'s `scripts-changed:` line (or a `package.json` `.scripts` diff against the merge-base) names any manifest, run `bun run test:scripts` as well**, with the Bash tool's `run_in_background` since it waits for its turn, whatever the verdict, and give it its own `## Test plan` row (`scripts/tests/deploy-workflows.test.ts` checks every workspace's scripts against CI).
 
-**When the branch adds or edits a unit test file, run `bun scripts/repeat-changed-tests.ts --tier unit --base "$DIFF_BASE"` once its tests are committed**, and give it its own `## Test plan` row. CI's `Repeat changed tests` job runs the same thing, and a test that fails there is this branch's to fix. Leave the browser and E2E tiers to CI.
+**When the branch adds or edits a unit test file, run `bash scripts/heavy.sh bun scripts/repeat-changed-tests.ts --tier unit --base "$DIFF_BASE"` in the background once its tests are committed**, and give it its own `## Test plan` row. CI's `Repeat changed tests` job runs the same thing, and a test that fails there is this branch's to fix. Leave the browser and E2E tiers to CI.
 
 **Write the missing tests the review reports**, on this branch, for the files the branch changes, once no reviewer is reading the worktree: as soon as it returns on the light tier or `trivial-tests`, and with Step 6's fixes on the full tier, where the lenses read the tree meanwhile — a coverage gap is the cheapest finding there is, and none is filed (`wiki/conventions/review-findings.md`). A session that owns this branch and is not an orchestrator writes them itself when they are a handful of edits. An orchestrator, which writes no code, dispatches them — to a `mechanic` when the review spells out the cases, to an `implementer` when it does not — and so does any session facing many separable gaps; one code-writing agent at a time. A `T-S` suggestion you decline is a line in the report with the reason. Then re-run the gates the new tests touch.
 
@@ -716,11 +716,14 @@ is pending or has failed, so read the checks; `draft`, `unstable`, `clean` and
 conflicting files and say the branch is not ready to merge. This step does not
 rebase, merge `main` or force-push on its own account, whatever the badge says
 (`AGENTS.md` §How work runs). `behind` alone needs nothing: the merge queue
-tests the pull request on top of `main`. For a conflict, tell the owner which
+tests the pull request on top of `main`. A ready pull request that conflicts
+goes in the merge desk's line (below), which gives it a turn to be restacked, as
+the rest of this paragraph describes, with no word from the owner. A draft, or a
+machine with no desk, waits for the owner: tell the owner which
 files conflict and that the branch will be rebased once, onto its base, when
 they say nothing else will merge to `main` in between; under `orchestrate`, the
-orchestrator sends that message (its `DIRTY` rule). Once the owner has given
-that green light, rebase once onto the base, `origin/main` for a bottom or
+orchestrator sends that message (its `DIRTY` rule). Once the desk has given the
+turn, or the owner that green light, rebase once onto the base, `origin/main` for a bottom or
 single pull request and its parent branch for a stacked one, never under a
 session still building a lower layer. Record the head before the fetch and push
 with the lease pinned to it,
@@ -739,8 +742,17 @@ Once the pull request is open, move each issue this branch's task claimed to In 
 
 ### A ready pull request is this session's until it merges
 
-**Queue it at once and watch its checks.** Once the merge check above finds no
-conflict, and this prints nothing, run `gh pr merge <n> --squash --auto`:
+**Put it in the merge desk's line at once.** When the command below prints
+nothing, run `bun scripts/merge-desk.ts join <n>`, conflict or not, and then
+`bun scripts/merge-desk.ts wait <n>` in the background. `wait` queues it when
+nothing is in its way, and ends when it is its turn to be restacked, when a check
+goes red and when it merges; do what it prints, then run the next `wait` it names
+(`wiki/conventions/agent-tooling.md` §The line). Fix a red check without being
+asked.
+
+When `join` exits 3 there is no desk: **queue it and watch its checks yourself.**
+Once the merge check above finds no conflict, and this prints nothing, run
+`gh pr merge <n> --squash --auto`:
 
 ```bash
 gh api repos/englishstreetventures/osn/pulls/<n> --jq .body | grep -iE '^[[:space:]>*-]*\*\*do not merge until'
@@ -752,7 +764,8 @@ pull request in a registered stack, which GitHub refuses. Then watch its checks,
 not only whether it is open or merged: `bash scripts/wait-pr.sh <n> <minutes>`,
 in the background, stops on the first failed check, and `--until-merged`
 watches the queue once it holds the pull request. Fix a red check without being
-asked (`review-pr` Step 4 says whether it is this branch's). After a fix push,
+asked (`review-pr` Step 4 says whether it is this branch's, and what the merge
+desk does about one that is not). After a fix push,
 or a close and reopen, confirm auto-merge is still set with
 `gh pr view <n> --json autoMergeRequest`, and run `--auto` again when it is
 `null`. A watch that reads only the merged state leaves the owner to
@@ -776,7 +789,8 @@ When this branch is one phase of several (its `NEW-FEAT.md` has a `## Phases`
 list) and this session was not dispatched by `orchestrate`, the phase ends with
 this report: write `HANDOFF-<feature>.md`, start the next session with
 `bash scripts/next-session.sh <file> <name>` and stop, as `orchestrate` §One phase per
-session says. Under `orchestrate`, the orchestrator does that. On the remote
+session says. After the last phase, `orchestrate` §Close out a project replaces
+the handoff and the new session. Under `orchestrate`, the orchestrator does that. On the remote
 environment, with no `main` worktree to hold the file, post the handoff as a
 comment on the next phase's issue and give the owner its link instead.
 

@@ -9,6 +9,7 @@ import { heroPreloadHref } from '../../components/invite-images'
 import InviteHeader from './InviteHeader'
 import InvitePage from './InvitePage'
 import { filterThemeVars, paletteRootVars, sectionVars, styleAttr } from '../../components/invite-theme'
+import { HERO_PHOTO_BOOT_SCRIPT } from '../../components/hero-boot'
 import { heroState } from '../../components/invite-emptiness'
 import { EDGE_BOOT_SCRIPT, EDGE_STRIP_CLASS, edgeStyle, serverEdgeColours } from '../../components/edge-boot'
 import { ENVELOPE_BOOT_SCRIPT, envelopeStyle } from '@cire/envelope/boot'
@@ -95,6 +96,9 @@ const registryVars = filterThemeVars(sectionVars(initialInvite?.theme ?? null, '
     {/* Sets the safe-area classes before first paint. Runs after the viewport meta:
         iOS reports the insets as 0 until viewport-fit=cover is in effect. */}
     <script is:inline set:html={EDGE_BOOT_SCRIPT}></script>
+    {/* Shows the hero photo once it has loaded, before any island runs. A page
+        with no hero photo has nothing to show, and carries no script. */}
+    {preloadHeroHref && <script is:inline set:html={HERO_PHOTO_BOOT_SCRIPT}></script>}
     {/* The envelope opening: its stylesheet and boot script before first paint,
         so a sealed page is covered from its first frame. An invite with no
         envelope carries neither. Both are constants; the only per-request

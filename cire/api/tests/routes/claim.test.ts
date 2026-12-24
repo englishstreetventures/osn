@@ -14,6 +14,7 @@ import {
 import { events as eventsData } from "@cire/db/seed";
 import { createStaticFlags } from "@shared/feature-flags";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -23,6 +24,7 @@ import { createDb, seedDb } from "../../src/db/setup";
 import { setExecutionCtx } from "../../src/lib/execution-ctx";
 import { hostCodeService } from "../../src/services/host-code";
 import { appRequest, eff } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { eventIdsOf, guestNamed } from "../test-helpers/plus-one";
 
@@ -337,8 +339,8 @@ describe("POST /api/claim FAQ", () => {
         question,
         answer: `${question} — yes.`,
         sortOrder,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
 
@@ -453,7 +455,7 @@ describe("GET /api/claim/session", () => {
         eventId,
         status: "attending",
         dietary: "no shellfish",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .onConflictDoNothing()
       .run();
@@ -479,8 +481,8 @@ describe("GET /api/claim/session", () => {
         question: "Is there parking?",
         answer: "Yes.",
         sortOrder: 0,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
 
@@ -824,8 +826,8 @@ describe("account-link state on POST /api/claim and GET /api/claim/session", () 
         weddingId: guest!.weddingId,
         osnAccountId: "acc_secret",
         osnProfileId: "usr_secret",
-        linkedAt: now,
-        updatedAt: now,
+        linkedAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     return guest!.id;
@@ -903,7 +905,7 @@ describe("account-link state on POST /api/claim and GET /api/claim/session", () 
         eventId: eventIdsOf(linkDb, bo.id)[0]!,
         status: "attending",
         dietary: "",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
 

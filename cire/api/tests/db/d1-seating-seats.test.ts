@@ -25,6 +25,7 @@ import { DDL } from "../../src/db/setup";
 import { seatingService } from "../../src/services/seating";
 import { seatingSeatsService } from "../../src/services/seating-seats";
 import { ddlStatements } from "../test-helpers/ddl-statements";
+import { instantOf } from "../test-helpers/instant";
 import { ownerSeat } from "../test-helpers/wedding";
 
 const PUBLIC_ID = "TESTFAM-AA01";
@@ -160,8 +161,8 @@ describe("seating over real D1 (Miniflare)", () => {
       eventId,
       name: id,
       selected,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     });
   };
   const table = async (id: string, eventId: string, capacity: number, planId?: string) => {
@@ -173,8 +174,8 @@ describe("seating over real D1 (Miniflare)", () => {
       planId: planId ?? (eventId === EVENT_A ? PLAN_A : PLAN_B),
       name: id,
       capacity,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     });
   };
   beforeEach(async () => {

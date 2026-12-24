@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
   - "[[monorepo-structure]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # Dates and times
@@ -106,7 +106,26 @@ An event's start and end, a task's time and an RSVP deadline are stored as text:
 
 **Check a zone name with `canonicalTimeZone`** (in [rsvp-deadline.ts](../../cire/api/src/lib/rsvp-deadline.ts)), or `isKnownTimeZone` where one is checked per row, never with `Intl` alone. A name must resolve in both `Intl` and `Temporal`, and workerd's two lists differ. Bun's `Intl` refuses the names workerd's `Temporal` refuses, so only a test in `cire/api/tests/workerd/` sees the difference.
 
-The database columns, the routes and most services still hold a `Date`; `oxlintrc.json` lists those paths ([[#Lint]]).
+**A time column is an `instant`** in these tables:
+
+- **Registry, gifts, payouts, upgrades and unlock codes:** `registry_settings`, `registry_stripe_oauth_states`, `registry_retired_accounts`, `registry_items`, `registry_claims`, `registry_contributions`, `wedding_upgrade_purchases`, `platform_sales`, `platform_refunds`, `wedding_entitlements`, `unlock_codes` and `unlock_code_redemptions`.
+- **Seating, RSVPs, questions, tasks, budget and FAQs:** `seating_plans`, `seating_tables`, `seating_assignments`, `seating_features`, `rsvps`, `rsvp_changes`, `host_rsvp_notices`, `rsvp_questions`, `rsvp_question_options`, `rsvp_answers`, `rsvp_household_answers`, `wedding_faqs`, `tasks`, `task_assignees`, `task_template_dismissals`, `budget_items` and `payments`.
+- **Vendors, sessions, account links and guest email:** `directory_vendors`, `vendors`, `vendor_enquiries`, `vendor_claims`, `sessions`, `organiser_sessions`, `guest_account_links`, `email_suppressions`, `guest_comms_log` and `email_confirmation_asks`.
+
+The type is a `customType` in [cire/db/src/instant.ts](../../cire/db/src/instant.ts) that holds an `Instant` and stores whole epoch **seconds**, floored, as `integer(…, { mode: "timestamp" })` does, so a column moves to it with no migration.
+
+- **It reads what that mode reads.** `codec: "integer:timestamp"` keeps drizzle's own decoding of a stored time, date text and a fraction included, and the column turns the `Date` it hands over into an `Instant`. Billing's `codec: "integer"` runs `Number()` first and would lose date text.
+- **A stored value that is no moment reads as the epoch, never `null`**, since `null` has a meaning in many of these columns (an unlock code that never expires, a note not hidden). One bad row does not fail the gift export.
+- **SQL never sees that epoch.** `WHERE expires_at >= …` compares the stored value, and SQLite ranks any text above every number, so a session with an unreadable expiry is refused by `validate`, which reads the row, and kept by the sweep, which does not.
+- **Raw `sql` binds `toEpochSeconds(at)`**, from `@cire/db/instant`: a value in a fragment bypasses the column. `lt`, `gte`, `.set()`, `.values()` and `bound(value, column)` go through it and take the `Instant`.
+- **Seconds from outside go through `epochSecondsToInstant`**, such as a Stripe event's `created`: a number that is no moment is the epoch, where `Temporal.Instant.fromEpochMilliseconds` throws and Stripe retries the 500.
+- **A value read back has lost its fraction.** `createItem` answers from the row it built, with milliseconds; the next read of that item has whole seconds.
+- **No bare `Instant` goes into a response or a CSV.** `Instant.toJSON` drops a `.000` that a `Date` prints. Send `epochMilliseconds`, or text from `epochMillisecondsToIso` in `@shared/temporal/iso`, as the RSVP feed's `at` does.
+- **Compare two Instants by `epochMilliseconds`.** `a > b` on the objects throws a `TypeError`, and the type check lets it through.
+- **Compare times in a test with `toEqual`.** `toMatchObject` treats any two Instants as equal, as it does any two `Date`s.
+- **A test whose clock is still a `Date`** passes it to one of these columns through `instantOf` in `cire/api/tests/test-helpers/instant.ts`. A helper that casts its rows (`as never`) hides a `Date` from the type check; the write then throws, since `toEpochSeconds` refuses what is no Instant.
+
+Every other table still holds a `Date`, and so do the services and routes that read them; `oxlintrc.json` lists those paths ([[#Lint]]).
 
 ## Formatting
 
@@ -161,13 +180,13 @@ Import it only in code that uses Temporal, so a bundle grows only when it holds 
 
 Four apps read the clock through `@shared/rp-auth` and, in `cire/host`, `@shared/realtime`'s client. Both read it through `@shared/temporal/now`, so none of the four ships the polyfill:
 
-| App            | Measured                                                 | Before    | After     | Growth |
-| -------------- | -------------------------------------------------------- | --------- | --------- | ------ |
-| `cire/host`    | `dist/_astro/*.js` and `*.css`, the bundle-size guard's  | 579,865 B | 579,938 B | 73 B   |
-| `cire/vendor`  | `dist/_astro/*.js` and `*.css`, the bundle-size guard's  | 191,295 B | 191,363 B | 68 B   |
-| `cire/invites` | `dist/client/**/*.js`, which the guard does not measure  | 308,500 B | 308,689 B | 189 B  |
-| `cire/invites` | `dist/server`, the guard's; the Worker takes `workerd`   | 244,705 B | 244,859 B | 154 B  |
-| `pulse/web`    | `dist/**/*.js`; no guard                                 | 256,823 B | 256,823 B | 0 B    |
+| App            | Measured                                                | Before    | After     | Growth |
+| -------------- | ------------------------------------------------------- | --------- | --------- | ------ |
+| `cire/host`    | `dist/_astro/*.js` and `*.css`, the bundle-size guard's | 579,865 B | 579,938 B | 73 B   |
+| `cire/vendor`  | `dist/_astro/*.js` and `*.css`, the bundle-size guard's | 191,295 B | 191,363 B | 68 B   |
+| `cire/invites` | `dist/client/**/*.js`, which the guard does not measure | 308,500 B | 308,689 B | 189 B  |
+| `cire/invites` | `dist/server`, the guard's; the Worker takes `workerd`  | 244,705 B | 244,859 B | 154 B  |
+| `pulse/web`    | `dist/**/*.js`; no guard                                | 256,823 B | 256,823 B | 0 B    |
 
 _Measured 2026-12-18 — `bun run build` in each app, then the sum of `gzip -nc <file> | wc -c` over the files named; before is `shared/` at `33cb7706a`, before either package read Temporal, after is both packages on `@shared/temporal/now`. The same builds with the two packages on the main entry grew each browser total by 19,229–19,625 B, the polyfill._
 
@@ -271,25 +290,25 @@ _Measured 2026-12-18 — Playwright 1.64.1 and Chromium 156.0.8078.4: `page.cloc
 
 **In the E2E suite's servers.** `tools/e2e/src/clock.mjs` shifts `Temporal.Now` beside `Date` in Bun, whose `Temporal` is native: it replaces `Now.instant`, `zonedDateTimeISO`, `plainDateISO`, `plainDateTimeISO` and `plainTimeISO` in place with ones read off the shifted `Date.now()`, and leaves `timeZoneId` and the classes alone. Node 24 has no `Temporal`, and the polyfill reads `Date.now()` on every call, so it follows the shifted `Date` with no help. The launcher checks both runtimes before a run ([[testing-patterns#What one run does]]).
 
-**A sandboxed run may not be on Bun.** Claude Code's macOS sandbox hides Bun's `node` shim, so Vitest falls back to Node 24, which has no `Temporal`. The suites that run each case on native Temporal and on the polyfill then fail with "this runtime has no Temporal of its own". Run them outside the sandbox; a pass on the polyfill alone says nothing about the native half.
+**A sandboxed run may not be on Bun.** In Claude Code's macOS sandbox, `bunx --bun vitest` falls back to Node 24, which has no `Temporal`. The suites that run each case on native Temporal and on the polyfill then fail with "this runtime has no Temporal of its own". Run them with `bun --bun node_modules/.bin/vitest run` from the package's folder, which stays on Bun ([[agent-tooling#The sandbox]]); a pass on the polyfill alone says nothing about the native half.
 
 ## Comparing Instants in a test
 
-**`toMatchObject` calls any two Instants equal**, nested or not, in Vitest and in `bun:test`: it compares an object's own properties, and an `Instant` has none. Put a time in `toEqual`, which compares the moment, as `toStrictEqual`, `toContainEqual`, `toHaveBeenCalledWith`, `expect.objectContaining` and `expect.arrayContaining` do.
+**`toMatchObject` calls any two Instants equal**, nested or not, in Vitest and in `bun:test`: it compares an object's own properties, and an `Instant` has none. `bun:test` does the same with two `Date`s, or an `Instant` and a `Date`, so a line that held no time before a column moves holds none after. Put a time in `toEqual`, which compares the moment, as `toStrictEqual`, `toContainEqual`, `toHaveBeenCalledWith`, `expect.objectContaining` and `expect.arrayContaining` do.
 
-_Measured 2026-12-23 — Vitest 5.1.2 through `bunx --bun` and `bun:test` 1.4.5: each matcher given two Instants a millisecond apart (`bun:test`: `toEqual`, `toStrictEqual` and `toMatchObject` alone)._
+_Measured 2026-12-23 — Vitest 5.1.2 through `bunx --bun` and `bun:test` 1.4.5: each matcher given two Instants a millisecond apart (`bun:test`: `toEqual`, `toStrictEqual` and `toMatchObject` alone); the `Date` pairs on `bun:test` 1.5.0._
 
 ## Lint
 
 Three rules hold this, all at `error` ([[house-lint-rules]]):
 
-| Rule                                                | Refuses                                                                                                                                                                                                    | Where                                   |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| Rule                                                | Refuses                                                                                                                                                                                                    | Where                                                                                                                                                                                            |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `no-restricted-globals`, `no-restricted-properties` | `Temporal`, `globalThis.Temporal`, `window.Temporal` and `self.Temporal`                                                                                                                                   | everywhere but `shared/temporal/src/**`, the E2E suite clock (`tools/e2e/src/clock.mjs`) and the module its test hides `Temporal.Now` with (`tools/e2e/tests/support/temporal-out-of-reach.mjs`) |
-| `house/no-date`                                     | `new Date(…)`, `Date(…)`, `Date.now`, `Date.parse`, `Date.UTC`, also through `globalThis`, `window` and `self`, destructured (`const { now } = Date`), or passed to `Reflect.construct` or `Reflect.apply` | every path not on the off-list          |
-| `house/fake-temporal-with-date`                     | a `toFake` list holding `"Date"` without `"Temporal"`                                                                                                                                                      | everywhere                              |
+| `house/no-date`                                     | `new Date(…)`, `Date(…)`, `Date.now`, `Date.parse`, `Date.UTC`, also through `globalThis`, `window` and `self`, destructured (`const { now } = Date`), or passed to `Reflect.construct` or `Reflect.apply` | every path not on the off-list                                                                                                                                                                   |
+| `house/fake-temporal-with-date`                     | a `toFake` list holding `"Date"` without `"Temporal"`                                                                                                                                                      | everywhere                                                                                                                                                                                       |
 
-The off-list is one `overrides` entry in `oxlintrc.json` that turns `house/no-date` off for every path still calling `Date`: each package not yet moved, the paths of `cire/api` not yet moved, `scripts/` and `.claude/mods/branch-gates/`. A path leaves the list when its code moves to Temporal; none joins it, so a new package gets the rule from its first commit. `house/fake-temporal-with-date` holds everywhere, moved or not: a test of an unmoved package still runs shared code that reads `Temporal.Now`. The `Date` type, `instanceof Date` and a `Date`'s own methods stay allowed: a value from a library is still a `Date`.
+The off-list is one `overrides` entry in `oxlintrc.json` that turns `house/no-date` off for every path still calling `Date`: each package not yet moved, the paths of `cire/api` not yet moved, `cire/db/tests/`, `scripts/` and `.claude/mods/branch-gates/`. A path leaves the list when its code moves to Temporal; none joins it, so a new package gets the rule from its first commit. The entry straight after it turns the rule back on, file by file, for code that has moved inside a folder still on the list: add a file there once its last `Date` call goes. It must stay second, since the last match wins, and `no-date.test.ts` fails if it moves or names a file that does not exist. `house/fake-temporal-with-date` holds everywhere, moved or not: a test of an unmoved package still runs shared code that reads `Temporal.Now`. The `Date` type, `instanceof Date` and a `Date`'s own methods stay allowed: a value from a library is still a `Date`.
 
 **A library that takes a `Date`.** Where a moved path must hand a library a real `Date` — a drizzle column in `mode: "timestamp"`, Alchemy's `prettyLine({ date })` — that one line carries this directive, and no other form:
 

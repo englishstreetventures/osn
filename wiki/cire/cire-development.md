@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # Cire development guide
@@ -120,8 +120,9 @@ never reaches. Its reasons and cost are in [[cire-auth]] §Guest path. A per-use
 `rateLimitMiddlewareByUser` keys on `osnProfileId`, so it mounts after
 `osnAuth`. Most routes mount it after the role gate, and after a tier gate
 where there is one, so a wedding below the tier is answered 402 first. The
-organiser RSVP write mounts it before its role gate, so a refused request
-costs no gate query; the budget is the caller's own either way.
+organiser RSVP write, the RSVP digest switch, the RSVP questions, the seating
+writes and `regenerate-code` mount it before their role gate, so a refused
+request costs no gate query; the budget is the caller's own either way.
 `cire/api/tests/app.test.ts` holds a table of every per-IP limited route that
 checks a credential, with the contribute route's reversed order pinned in its
 own block beside it; add a row for a new one.
@@ -782,7 +783,7 @@ than as a blocked API on a deployed tier:
 - The tier is `production` and the origin is not `https://api.cireweddings.com`
 
 So write only the production origin in `public/_headers`, never a dev or
-loopback one; `tests/lib/headers.test.ts` in each portal fails on either.
+loopback one; `tests/lib/headers.node.test.ts` in each portal fails on either.
 
 **Both portals enforce their policy.** Each file's `/*` rule sends one
 `Content-Security-Policy`. The browser blocks whatever it does not allow and
@@ -802,7 +803,7 @@ from a host it chose. The organiser portal needs `blob:` because it reads every
 registry picture through `authFetch` into an object URL, the shop link picker's
 candidates included: cire-api fetches and re-encodes each one (see
 [[cire-registry]], "Thumbnails"), so the browser never loads a shop's host.
-`tests/lib/headers.test.ts` pins the whole policy and fails if a report-only
+`tests/lib/headers.node.test.ts` pins the whole policy and fails if a report-only
 header comes back.
 
 A profile avatar can come from any https host, and both portals block and
@@ -916,7 +917,7 @@ A new dev zone needs new dev tokens ([[dev-environment#What dev turns on that pr
 | Feature | Used by | Served from | Tokens lapse |
 |---|---|---|---|
 | `HTMLInCanvas` | the invite envelope ([[cire-envelope]]) | every guest-site SSR response | 2 Mar 2027, both |
-| `WebMCP` | the organiser portal's agent tools, once englishstreetventures/osn#2209 lands | every organiser-portal path | 30 Mar 2027, both |
+| `WebMCP` | the organiser portal's agent tools ([[cire-agent-tools]]) | every organiser-portal path | 30 Mar 2027, both |
 
 **The autofill event is not used.** Chrome's `autofill` event (`AutofillEvent`
 trial) fires at `document` just before the browser fills a field, with the

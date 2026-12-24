@@ -14,6 +14,7 @@ import { eq } from "drizzle-orm";
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -240,7 +241,6 @@ describe("budget is a Gold module", () => {
       ["GET", base, VIEWER],
       ["GET", base, OWNER],
       ["POST", `${base}/items`, EDITOR, ITEM],
-      ["PATCH", `${base}/items/reorder`, EDITOR, { order: [] }],
       ["PATCH", `${base}/items/bud_x`, EDITOR, { name: "x" }],
       ["DELETE", `${base}/items/bud_x`, EDITOR],
       ["POST", `${base}/items/bud_x/payments`, EDITOR, { label: "x", amountMinor: 1 }],
@@ -340,7 +340,7 @@ describe("budget routes — per-head lines", () => {
           guestId: g.id,
           eventId: "evt_welcome",
           status,
-          createdAt: now,
+          createdAt: instantOf(now),
         })
         .run();
     }

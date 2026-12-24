@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import type { Page, Request } from "@playwright/test";
+import type { Locator, Page, Request } from "@playwright/test";
 
 import {
   ARTIFACT_DIR,
@@ -64,6 +64,34 @@ const DELETED = {
   runOut: "book-venues",
   leftWith: "book-key-suppliers",
 } as const;
+
+const monthFromClock = (ahead: number): string =>
+  new Date(Date.UTC(Number(CLOCK_T0_ISO.slice(0, 4)), Number(CLOCK_T0_ISO.slice(5, 7)) - 1 + ahead))
+    .toISOString()
+    .slice(0, 7);
+
+const LATE = {
+  weddingId: "wed_e2e_late",
+  name: "Late Wedding",
+  month: monthFromClock(5),
+  laterMonth: monthFromClock(8),
+  passed: [
+    "Agree on an overall budget",
+    "Draft a first guest list",
+    "Visit and book your venues",
+    "Book the suppliers you most want",
+    "Send save-the-dates",
+    "Look into travel and places to stay for guests coming from afar",
+    "Plan what you will wear",
+    "Book the remaining suppliers",
+    "Design your invitations",
+  ],
+  picked: { key: "book-venues", title: "Visit and book your venues" },
+  ahead: { key: "send-invitations", title: "Send your invitations" },
+} as const;
+
+const daysBefore = (day: string, days: number): string =>
+  new Date(Date.parse(day) - days * 86_400_000).toISOString().slice(0, 10);
 
 const CLAIM_ARRIVAL = "/?name=Amara%20%26%20Sam";
 
@@ -254,15 +282,18 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     await expect(page.getByRole("button", { name: "Preview the starter checklist" })).toBeVisible();
   });
 
+  let lateGroups = -1;
   const offered = await flow.step("preview the starter checklist", async () => {
     await page.getByRole("button", { name: "Preview the starter checklist" }).click();
     const dialog = page.getByRole("dialog", { name: "Starter checklist" });
     const add = dialog.getByRole("button", { name: /^Add \d+ tasks$/ });
     await expect(add).toBeEnabled();
     await expect(dialog.getByRole("checkbox", { name: firstItem.title })).toBeChecked();
+    lateGroups = await dialog.getByRole("heading", { name: "Check these first" }).count();
     return Number((await add.textContent())?.match(/\d+/)?.[0] ?? 0);
   });
   flow.check("the dialog ticks a task to add", true, offered > 0);
+  flow.check("no date has passed, so no group to check first", 0, lateGroups);
 
   const applied = await flow.step("add the ticked tasks", async () => {
     const response = page.waitForResponse(
@@ -537,7 +568,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     await expect(nav.getByText("Run sheet", { exact: true })).toBeVisible();
     const labels = await labelsOnFocus("Overview");
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await panelHeading.hover();
+    await page.getByRole("main").hover({ position: { x: 8, y: 8 } });
     await expect(railLabels).toHaveCount(0);
     return { width: await railWidth(), slides: await railSlides(page), labels };
   });
@@ -667,7 +698,9 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const leftWith = task(DELETED.leftWith);
 
   const undone = await flow.step("delete a task and take it back with Undo", async () => {
-    await rowOf(takenBack.title).getByRole("button", { name: "Delete task", exact: true }).click();
+    await rowOf(takenBack.title)
+      .getByRole("button", { name: `Delete ${takenBack.title}`, exact: true })
+      .click();
     await expect(rowOf(takenBack.title)).toHaveCount(0);
     await page.getByRole("button", { name: `Undo deleting “${takenBack.title}”` }).click();
     await expect(page.getByText(`Restored “${takenBack.title}”`)).toBeVisible();
@@ -678,7 +711,9 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("undo: the task is back on the checklist", 1, undone.onPage);
 
   const ranOut = await flow.step("delete a task and let its toast run out", async () => {
-    await rowOf(runOut.title).getByRole("button", { name: "Delete task", exact: true }).click();
+    await rowOf(runOut.title)
+      .getByRole("button", { name: `Delete ${runOut.title}`, exact: true })
+      .click();
     await expect(page.getByText(`Deleted “${runOut.title}”`)).toBeVisible();
     const during = taskRows(runOut.id);
     const answered = page.waitForResponse(
@@ -694,7 +729,9 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("toast gone: the task's row has left cire-api", 0, taskRows(runOut.id));
 
   const left = await flow.step("delete a task and leave the page at once", async () => {
-    await rowOf(leftWith.title).getByRole("button", { name: "Delete task", exact: true }).click();
+    await rowOf(leftWith.title)
+      .getByRole("button", { name: `Delete ${leftWith.title}`, exact: true })
+      .click();
     await expect(page.getByText(`Deleted “${leftWith.title}”`)).toBeVisible();
     const during = taskRows(leftWith.id);
     await page.goto("about:blank");
@@ -721,6 +758,54 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     deletesSent.filter((url) => url === taskUrl(takenBack.id)).length,
   );
   flow.check("undo: the task's row never left cire-api", 1, taskRows(takenBack.id));
+
+  const heldBy = (id: string): string =>
+    queryOne<{ held: string }>(
+      DB_FILES.cire,
+      "SELECT title || ', ' || due_at || ', ' || due_source AS held FROM tasks WHERE id = ?",
+      id,
+    )?.held ?? "none";
+  const seededDue = heldBy(takenBack.id).split(", ").at(-2) ?? "none";
+  const newTitle = "Draft the guest list with Sam";
+  const saveTask = async (title: string, change: (editor: Locator) => Promise<void>) => {
+    await page.getByRole("button", { name: `Edit ${title}` }).click();
+    const editor = page.getByRole("form", { name: `Edit ${title}`, exact: true });
+    await change(editor);
+    const answered = page.waitForResponse(
+      (res) => res.request().method() === "PATCH" && res.url() === taskUrl(takenBack.id),
+    );
+    await editor.getByRole("button", { name: "Save", exact: true }).click();
+    const sent = JSON.stringify((await answered).request().postDataJSON());
+    await expect(editor).toHaveCount(0);
+    return sent;
+  };
+  const retitled = await flow.step("change a starter task's title", () =>
+    saveTask(takenBack.title, async (editor) => {
+      await expect(editor.getByLabel(/^Due/)).toHaveValue(seededDue);
+      await editor.getByLabel("Task", { exact: true }).fill(newTitle);
+      await page.screenshot({
+        path: resolve(SCREENSHOT_DIR, "cire-checklist-starter", "task-edit.png"),
+        animations: "disabled",
+      });
+    }),
+  );
+  flow.check("edit: the new title is sent alone", JSON.stringify({ title: newTitle }), retitled);
+  flow.check(
+    "edit: the task's due date still follows the wedding",
+    `${newTitle}, ${seededDue}, template`,
+    heldBy(takenBack.id),
+  );
+  const redated = await flow.step("change its due date", async () => {
+    const sent = await saveTask(newTitle, (editor) => editor.getByLabel(/^Due/).fill("2098-09-01"));
+    await expect(rowOf(newTitle).getByText("· due 2098-09-01")).toBeVisible();
+    return sent;
+  });
+  flow.check("edit: the new date is sent alone", '{"dueAt":"2098-09-01"}', redated);
+  flow.check(
+    "edit: the date is now the couple's own",
+    `${newTitle}, 2098-09-01, manual`,
+    heldBy(takenBack.id),
+  );
 
   await page.screenshot({
     path: resolve(SCREENSHOT_DIR, "cire-checklist-starter", "rail-expanded.png"),
@@ -808,7 +893,18 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   await cancelStarter();
 
   await logged("overview, first visit", "guests · rsvp-changes", OVERVIEW, toModule("Overview"));
-  flow.check("overview: the rail leaves the wedding card out", 0, await weddingCard.count());
+  flow.check("overview: the rail leaves the countdown out", 0, await weddingCard.count());
+  flow.check(
+    "overview: the rail greets the signed-in host by name over the day",
+    true,
+    new RegExp(
+      `^Welcome back,\\s*${CIRE_ORGANISER.name}\\s*(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day,? \\d{1,2} [A-Z][a-z]+$`,
+    ).test((await nav.getByRole("group", { name: "Welcome" }).textContent()) ?? ""),
+  );
+  await nav.screenshot({
+    path: resolve(SCREENSHOT_DIR, "cire-checklist-starter", "rail-welcome.png"),
+    animations: "disabled",
+  });
   flow.check(
     "overview: the changes card counts the household that replied",
     true,
@@ -1172,6 +1268,158 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     return started.isVisible();
   });
   flow.check("event removed: the Overview opens as a fresh wedding's", true, fresh);
+
+  const lateRow = (item: { key: string }) =>
+    queryOne<{ due_at: string | null; due_source: string }>(
+      DB_FILES.cire,
+      "SELECT due_at, due_source FROM tasks WHERE wedding_id = ? AND template_item = ?",
+      LATE.weddingId,
+      item.key,
+    );
+  const lateUrl = `${ORIGINS.cireApi}/api/organiser/weddings/${LATE.weddingId}/`;
+  const lateDay = `${LATE.month}-20`;
+  const lateOffer = await flow.step("open the starter five months before a wedding", async () => {
+    const now = Math.floor(suiteNow() / 1000);
+    writeRow(
+      DB_FILES.cire,
+      "INSERT INTO weddings (id, slug, display_name, tier, tier_source, tier_granted_by, wedding_month, created_at, updated_at) VALUES (?, 'late-wedding', ?, 'gold', 'comp', 'script:e2e-seed', ?, ?, ?)",
+      LATE.weddingId,
+      LATE.name,
+      LATE.month,
+      now,
+      now,
+    );
+    writeRow(
+      DB_FILES.cire,
+      "INSERT INTO events (id, wedding_id, slug, name, start_at, end_at, timezone) VALUES ('evt_e2e_late', ?, 'ceremony', 'Ceremony', ?, ?, 'UTC')",
+      LATE.weddingId,
+      `${lateDay}T15:00:00+00:00`,
+      `${lateDay}T16:00:00+00:00`,
+    );
+    writeRow(
+      DB_FILES.cire,
+      "INSERT INTO wedding_hosts (id, wedding_id, osn_profile_id, added_by_osn_profile_id, role, created_at) SELECT 'whost_e2e_late_owner', ?, osn_profile_id, added_by_osn_profile_id, role, created_at FROM wedding_hosts WHERE wedding_id = ? AND role = 'owner'",
+      LATE.weddingId,
+      weddingId,
+    );
+    await page.goto("about:blank");
+    await page.goto(`${ORIGINS.cireHost}/#/w/${LATE.weddingId}/checklist`);
+    await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
+    await page.getByRole("button", { name: "Preview the starter checklist" }).click();
+    await expect(starterDialog.getByRole("checkbox").first()).toBeVisible();
+    const groups = await starterDialog.locator("section").evaluateAll((sections) =>
+      sections.map((section) => ({
+        heading: section.querySelector("h3")?.textContent ?? "",
+        says: section.querySelector("p")?.textContent ?? "",
+        rows: [...section.querySelectorAll("label")].map((label) => ({
+          title:
+            [...label.querySelectorAll("span")].find(
+              (span) => span.childElementCount === 0 && span.textContent !== "",
+            )?.textContent ?? "",
+          ticked: label.querySelector("input")?.checked ?? false,
+        })),
+      })),
+    );
+    await shot("late-start-dialog.png");
+    return groups;
+  });
+  const [checkFirst, ...others] = lateOffer;
+  flow.check(
+    "late: the first group asks to check it first",
+    "Check these first",
+    checkFirst?.heading ?? "",
+  );
+  flow.check(
+    "late: it holds every task whose date has passed",
+    LATE.passed.join(" · "),
+    (checkFirst?.rows ?? []).map((row) => row.title).join(" · "),
+  );
+  flow.check(
+    "late: it says they are added with no due date",
+    true,
+    (checkFirst?.says ?? "").endsWith("they are added with no due date."),
+  );
+  flow.check(
+    "late: none of them is ticked",
+    0,
+    (checkFirst?.rows ?? []).filter((row) => row.ticked).length,
+  );
+  const otherRows = others.flatMap((group) => group.rows);
+  flow.check(
+    "late: they are in no other group",
+    0,
+    otherRows.filter((row) => LATE.passed.some((title) => title === row.title)).length,
+  );
+  flow.check(
+    "late: every task still ahead is ticked",
+    true,
+    otherRows.length > 0 && otherRows.every((row) => row.ticked),
+  );
+
+  const lateApplied = await flow.step(`tick “${LATE.picked.title}” and add`, async () => {
+    await starterDialog.getByRole("checkbox", { name: LATE.picked.title }).check();
+    const answered = responseTo("POST", "tasks/templates/starter", lateUrl)();
+    await starterDialog.getByRole("button", { name: `Add ${otherRows.length + 1} tasks` }).click();
+    const status = (await answered).status();
+    await expect(starterDialog).toBeHidden();
+    await expect(rowOf(LATE.picked.title)).toHaveCount(1);
+    return { status, row: (await rowOf(LATE.picked.title).textContent()) ?? "" };
+  });
+  flow.check("late: cire-api added them", 200, lateApplied.status);
+  flow.check("late: its row says no due date", false, /due \d/.test(lateApplied.row));
+  flow.check("late: due_at is null", "null", String(lateRow(LATE.picked)?.due_at));
+  flow.check(
+    "late: nothing dates it later",
+    "manual",
+    lateRow(LATE.picked)?.due_source ?? "missing",
+  );
+  flow.check(
+    "late: a task still ahead keeps its date",
+    daysBefore(lateDay, 90),
+    lateRow(LATE.ahead)?.due_at ?? "none",
+  );
+
+  const lateAgenda = await flow.step("read What's next on the Overview", async () => {
+    await toModule("Overview")();
+    const agenda = page.locator(".overview-agenda");
+    await expect(agenda).toContainText(LATE.ahead.title);
+    await shot("late-start-overview.png");
+    return (await agenda.textContent()) ?? "";
+  });
+  flow.check("late: What's next leaves it out", false, lateAgenda.includes(LATE.picked.title));
+  flow.check("late: nothing is overdue", false, /overdue/i.test(lateAgenda));
+
+  const lateMoved = await flow.step("move that wedding three months later", async () => {
+    await toModule("Settings")();
+    const field = page.getByRole("group", { name: "Wedding month" });
+    const month = field.getByRole("combobox", { name: "Month", exact: true });
+    await expect(month).toHaveValue(LATE.month.slice(5));
+    await field
+      .getByRole("combobox", { name: "Year", exact: true })
+      .selectOption(LATE.laterMonth.slice(0, 4));
+    await month.selectOption(LATE.laterMonth.slice(5));
+    const saved = responseTo("PUT", "settings", lateUrl)();
+    await page.getByRole("button", { name: "Save settings" }).click();
+    const status = (await saved).status();
+    await toModule("Checklist")();
+    await expect(rowOf(LATE.ahead.title)).toContainText(
+      `due ${daysBefore(`${LATE.laterMonth}-01`, 90)}`,
+    );
+    await shot("late-start-moved.png");
+    return { status, row: (await rowOf(LATE.picked.title).textContent()) ?? "" };
+  });
+  flow.check("late: cire-api saved the later month", 200, lateMoved.status);
+  flow.check(
+    "late: a task with a date followed the wedding",
+    daysBefore(`${LATE.laterMonth}-01`, 90),
+    lateRow(LATE.ahead)?.due_at ?? "none",
+  );
+  flow.check(
+    "late: the one added undated still has no date",
+    "null",
+    String(lateRow(LATE.picked)?.due_at),
+  );
+  flow.check("late: its row still says no due date", false, /due \d/.test(lateMoved.row));
 
   const allowanceSpent: string[] = [];
   const watchAllowance = (request: Request): void => {

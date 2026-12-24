@@ -14,6 +14,8 @@ import {
   weddingFaqs,
   weddingInviteCustomisations,
 } from "@cire/db";
+import type { InferInsertModel } from "drizzle-orm";
+import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -33,12 +35,13 @@ import {
 } from "../../src/services/settings-export";
 import { MAX_VENDOR_EXPORT_ROWS, vendorExportService } from "../../src/services/vendor-export";
 import { recordStatements } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const W = "w1";
 const now = new Date("2026-10-01T00:00:00Z");
 
-function insertAll<T>(db: TestDb, table: Parameters<TestDb["insert"]>[0], rows: T[]) {
+function insertAll<T extends SQLiteTable>(db: TestDb, table: T, rows: InferInsertModel<T>[]) {
   for (let i = 0; i < rows.length; i += 200) {
     db.insert(table)
       .values(rows.slice(i, i + 200) as never)
@@ -94,8 +97,8 @@ const cases: {
           weddingId: W,
           name: `Vendor ${i}`,
           category: "florist",
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })),
       ),
     build: vendorExportService.vendorsCsv,
@@ -112,8 +115,8 @@ const cases: {
           id: `ritem_${i}`,
           weddingId: W,
           title: `Item ${i}`,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })),
       ),
     build: registryExportService.itemsCsv,
@@ -132,8 +135,8 @@ const cases: {
           question: `Q ${i}`,
           answer: `A ${i}`,
           sortOrder: i,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })),
       ),
     build: settingsExportService.questionsCsv,
@@ -161,8 +164,8 @@ const cases: {
           eventId: "evt_1",
           name: "Plan 1",
           selected: false,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
       insertAll(
@@ -176,8 +179,8 @@ const cases: {
           name: `Table ${i}`,
           capacity: 8,
           sortOrder: i,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })),
       );
     },
@@ -370,8 +373,8 @@ describe("each archive file prints every column from its own field", () => {
         question: "Parking?",
         answer: "Yes",
         sortOrder: 1,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       },
       {
         id: "faq_a",
@@ -379,8 +382,8 @@ describe("each archive file prints every column from its own field", () => {
         question: "Dress code?",
         answer: "Formal",
         sortOrder: 0,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       },
     ]);
     expect(await run(db, settingsExportService.questionsCsv(W))).toBe(
@@ -443,8 +446,8 @@ describe("each archive file prints every column from its own field", () => {
         category: "florals",
         status: "booked",
         sortOrder: 0,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       },
       {
         id: "ven_a",
@@ -458,8 +461,8 @@ describe("each archive file prints every column from its own field", () => {
         quotedMinor: 1_234_56,
         notes: "Has parking",
         sortOrder: 0,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       },
       {
         id: "ven_c",
@@ -468,8 +471,8 @@ describe("each archive file prints every column from its own field", () => {
         category: "unlisted",
         status: "contacted",
         sortOrder: 0,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       },
     ]);
     expect(await run(db, vendorExportService.vendorsCsv(W))).toBe(
@@ -493,8 +496,8 @@ describe("each archive file prints every column from its own field", () => {
         targetMinor: 300_000,
         allowPartial: true,
         sortOrder: 1,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       },
       {
         id: "ritem_a",
@@ -506,8 +509,8 @@ describe("each archive file prints every column from its own field", () => {
         quantityWanted: 2,
         externalUrl: "https://shop.example.test/vase",
         sortOrder: 0,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       },
     ]);
     expect(await run(db, registryExportService.itemsCsv(W))).toBe(
@@ -609,9 +612,15 @@ describe("each archive file prints every column from its own field", () => {
       })),
     );
     insertAll(db, rsvps, [
-      { id: "r1", guestId: "g_yes", eventId: "evt_1", status: "attending", createdAt: at },
-      { id: "r2", guestId: "g_no", eventId: "evt_1", status: "declined", createdAt: at },
-      { id: "r3", guestId: "g_maybe", eventId: "evt_1", status: "maybe", createdAt: at },
+      {
+        id: "r1",
+        guestId: "g_yes",
+        eventId: "evt_1",
+        status: "attending",
+        createdAt: instantOf(at),
+      },
+      { id: "r2", guestId: "g_no", eventId: "evt_1", status: "declined", createdAt: instantOf(at) },
+      { id: "r3", guestId: "g_maybe", eventId: "evt_1", status: "maybe", createdAt: instantOf(at) },
     ]);
     insertAll(db, seatingPlans, [
       {
@@ -620,8 +629,8 @@ describe("each archive file prints every column from its own field", () => {
         eventId: "evt_1",
         name: "Plan A",
         selected: true,
-        createdAt: new Date("2026-09-02T00:00:00Z"),
-        updatedAt: at,
+        createdAt: instantOf(new Date("2026-09-02T00:00:00Z")),
+        updatedAt: instantOf(at),
       },
       {
         id: "spl_b",
@@ -629,8 +638,8 @@ describe("each archive file prints every column from its own field", () => {
         eventId: "evt_1",
         name: "Plan B",
         selected: false,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       },
     ]);
     insertAll(db, seatingTables, [
@@ -642,8 +651,8 @@ describe("each archive file prints every column from its own field", () => {
         name: "Table 1",
         capacity: 8,
         sortOrder: 0,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       },
       {
         id: "t2",
@@ -653,17 +662,53 @@ describe("each archive file prints every column from its own field", () => {
         name: "Long table",
         capacity: 20,
         sortOrder: 0,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       },
     ]);
     insertAll(db, seatingAssignments, [
-      { tableId: "t1", planId: "spl_a", eventId: "evt_1", guestId: "g_yes", createdAt: at },
-      { tableId: "t1", planId: "spl_a", eventId: "evt_1", guestId: "g_no", createdAt: at },
-      { tableId: "t1", planId: "spl_a", eventId: "evt_1", guestId: "g_maybe", createdAt: at },
-      { tableId: "t1", planId: "spl_a", eventId: "evt_1", guestId: "g_none", createdAt: at },
-      { tableId: "t1", planId: "spl_a", eventId: "evt_1", guestId: "g_gone", createdAt: at },
-      { tableId: "t1", planId: "spl_a", eventId: "evt_1", guestId: "g_mono", createdAt: at },
+      {
+        tableId: "t1",
+        planId: "spl_a",
+        eventId: "evt_1",
+        guestId: "g_yes",
+        createdAt: instantOf(at),
+      },
+      {
+        tableId: "t1",
+        planId: "spl_a",
+        eventId: "evt_1",
+        guestId: "g_no",
+        createdAt: instantOf(at),
+      },
+      {
+        tableId: "t1",
+        planId: "spl_a",
+        eventId: "evt_1",
+        guestId: "g_maybe",
+        createdAt: instantOf(at),
+      },
+      {
+        tableId: "t1",
+        planId: "spl_a",
+        eventId: "evt_1",
+        guestId: "g_none",
+        createdAt: instantOf(at),
+      },
+      {
+        tableId: "t1",
+        planId: "spl_a",
+        eventId: "evt_1",
+        guestId: "g_gone",
+        createdAt: instantOf(at),
+      },
+      {
+        tableId: "t1",
+        planId: "spl_a",
+        eventId: "evt_1",
+        guestId: "g_mono",
+        createdAt: instantOf(at),
+      },
     ]);
     expect(await run(db, seatingExportService.allPlansCsv(W))).toBe(
       [

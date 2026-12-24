@@ -24,6 +24,7 @@ import {
   PLUS_ONE_DIETARY_ATTESTATION,
   PLUS_ONE_RSVP_ATTESTATION,
 } from "@cire/dietary";
+import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -49,6 +50,7 @@ import {
   recordStatements,
   setTier,
 } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { allowPlusOne, eventIdsOf, guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
@@ -182,9 +184,9 @@ describe("claimService.lookup", () => {
                   dietary: "",
                   dietaryPresets: "halal",
                   consentSource: "guest",
-                  dietaryConsentAt: now,
+                  dietaryConsentAt: instantOf(now),
                   dietaryConsentVersion: version,
-                  createdAt: now,
+                  createdAt: instantOf(now),
                 })
                 .run(),
             ),
@@ -650,8 +652,8 @@ describe("claimService.restore", () => {
                 question: "Is there parking?",
                 answer: "Yes.",
                 sortOrder: 0,
-                createdAt: new Date(),
-                updatedAt: new Date(),
+                createdAt: Temporal.Now.instant(),
+                updatedAt: Temporal.Now.instant(),
               })
               .run(),
           ),
@@ -779,8 +781,8 @@ describe("claim payload account-link state", () => {
           weddingId: family!.weddingId,
           osnAccountId: "acc_secret",
           osnProfileId: "usr_bo",
-          linkedAt: now,
-          updatedAt: now,
+          linkedAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
       return bo!.id;
@@ -954,9 +956,9 @@ describe("plus-ones in the claim payload and the organiser guest read", () => {
           dietary: "",
           dietaryPresets: "nuts",
           consentSource,
-          dietaryConsentAt: new Date(),
+          dietaryConsentAt: Temporal.Now.instant(),
           dietaryConsentVersion: version,
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         })
         .run();
     const cleo = guestNamed(db, "Cleo");
@@ -976,6 +978,10 @@ describe("plus-ones in the claim payload and the organiser guest read", () => {
     expect(current(cleo.id, second)).toBe(false);
     expect(current(samId, first)).toBe(true);
     expect(current(samId, second)).toBe(false);
+
+    db.update(rsvps).set({ hostAttestedVersion: ORGANISER_RSVP_ATTESTATION.version }).run();
+    const beside = await run(claimService.lookup("TESTTWO-OAK-BB22"));
+    expect(beside.rsvps.filter((r) => r.consentCurrent)).toEqual([]);
   });
 
   it("carries both fields on every organiser guest row", async () => {
@@ -1020,14 +1026,18 @@ describe("householdReplied in the claim payload", () => {
         consentSource: "organiser_attested",
         recordedByOsnProfileId: "osn-profile-host",
       });
-    const statusOnly = (guestId: string, eventId: string) =>
+    const statusOnly = (
+      guestId: string,
+      eventId: string,
+      status: RsvpInput["status"] = "declined",
+    ) =>
       run(
         rsvpService.recordStatus({
           weddingId: BOOTSTRAP_WEDDING_ID,
           familyId: bo.familyId,
           guestId,
           eventId,
-          status: "declined",
+          status,
           recordedByOsnProfileId: "osn-profile-host",
           plusOne: false,
         }),
@@ -1063,7 +1073,7 @@ describe("householdReplied in the claim payload", () => {
   it("keeps counting a household reply whose status a host changed, while it holds the household's dietary answer", async () => {
     const { bo, first, lookup, reply, statusOnly } = setUp();
     await reply(bo.id, first, { dietaryPresets: ["nuts"], dietaryConsent: true });
-    await statusOnly(bo.id, first);
+    await statusOnly(bo.id, first, "maybe");
     expect((await lookup()).householdReplied).toBe(true);
   });
 
@@ -1119,7 +1129,11 @@ describe("what the claim payload hides of the couple's questions and the answers
     const bo = guestNamed(db, "Bo");
     const ada = guestNamed(db, "Ada");
     const now = new Date();
-    const question = { weddingId: BOOTSTRAP_WEDDING_ID, createdAt: now, updatedAt: now };
+    const question = {
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
+    };
     const meal = { ...question, kind: "meal", scope: "person", prompt: "Dinner?" } as const;
     db.insert(rsvpQuestions)
       .values([
@@ -1137,12 +1151,12 @@ describe("what the claim payload hides of the couple's questions and the answers
         { ...meal, id: "rq_other_event", eventId: KITCHEN_TEA_ID },
       ])
       .run();
-    const option = { questionId: "rq_meal", createdAt: now };
+    const option = { questionId: "rq_meal", createdAt: instantOf(now) };
     db.insert(rsvpQuestionOptions)
       .values([
         { ...option, id: "rqo_fish", label: "Fish", sortOrder: 1 },
         { ...option, id: "rqo_beef", label: "Beef", sortOrder: 0 },
-        { ...option, id: "rqo_lamb", label: "Lamb", sortOrder: 2, retiredAt: now },
+        { ...option, id: "rqo_lamb", label: "Lamb", sortOrder: 2, retiredAt: instantOf(now) },
       ])
       .run();
     const reply = {
@@ -1150,11 +1164,11 @@ describe("what the claim payload hides of the couple's questions and the answers
       status: "attending",
       dietary: "",
       dietaryPresets: "",
-      dietaryConsentAt: now,
+      dietaryConsentAt: instantOf(now),
       dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
-      createdAt: now,
+      createdAt: instantOf(now),
     } as const;
-    const answer = { eventId: RECEPTION_ID, updatedAt: now } as const;
+    const answer = { eventId: RECEPTION_ID, updatedAt: instantOf(now) } as const;
     for (const guest of [bo, ada]) {
       db.insert(rsvps)
         .values({ ...reply, id: `rsvp_${guest.id}`, guestId: guest.id })
@@ -1281,10 +1295,10 @@ describe("what the claim payload hides of the couple's questions and the answers
         guestId: samId,
         eventId: RECEPTION_ID,
         status: "attending",
-        dietaryConsentAt: new Date(),
+        dietaryConsentAt: Temporal.Now.instant(),
         dietaryConsentVersion: "inviter-2026-12-15",
         consentSource: "inviter_attested",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     boReply({ dietaryConsentVersion: null, dietaryConsentAt: null });
@@ -1294,7 +1308,7 @@ describe("what the claim payload hides of the couple's questions and the answers
   it("marks a retired choice with its own label, and names no other retired option", async () => {
     const { db, claim } = setUp();
     db.update(rsvpQuestionOptions)
-      .set({ retiredAt: new Date() })
+      .set({ retiredAt: Temporal.Now.instant() })
       .where(eq(rsvpQuestionOptions.id, "rqo_beef"))
       .run();
     const payload = await claim();
@@ -1306,7 +1320,7 @@ describe("what the claim payload hides of the couple's questions and the answers
   it("asks no retired question, and shows the answers to it with what they answered", async () => {
     const { db, claim } = setUp();
     db.update(rsvpQuestions)
-      .set({ retiredAt: new Date() })
+      .set({ retiredAt: Temporal.Now.instant() })
       .where(eq(rsvpQuestions.id, "rq_bus"))
       .run();
     const payload = await claim();

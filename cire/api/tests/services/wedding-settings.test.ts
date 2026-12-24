@@ -11,6 +11,7 @@ import {
   WeddingNotFound,
   weddingSettingsService,
 } from "../../src/services/wedding-settings";
+import { instantOf } from "../test-helpers/instant";
 
 const AUTHOR = "usr_dev_bootstrap_owner";
 
@@ -34,8 +35,8 @@ function moneyGifts(
       stripeAccountId: over.accountId === undefined ? "acct_couple" : over.accountId,
       stripeChargesEnabled: true,
       stripeDefaultCurrency: over.settles === undefined ? "AUD" : over.settles,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
 }

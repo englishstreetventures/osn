@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
+import { Temporal } from "@shared/temporal";
+
 import {
   decodeEnquiryCursor,
   encodeEnquiryCursor,
@@ -11,7 +13,7 @@ describe("encodeEnquiryCursor / decodeEnquiryCursor", () => {
   it("round-trips a row's key in the column's own unit, epoch seconds", () => {
     const cursor = encodeEnquiryCursor({
       id: "enq_0f3c",
-      lastMessageAt: new Date("2026-07-20T10:00:00.900Z"),
+      lastMessageAt: Temporal.Instant.from("2026-07-20T10:00:00.900Z"),
     });
     expect(cursor).toBe(`${Date.UTC(2026, 6, 20, 10) / 1000}.enq_0f3c`);
     expect(decodeEnquiryCursor(cursor)).toEqual({
@@ -22,7 +24,10 @@ describe("encodeEnquiryCursor / decodeEnquiryCursor", () => {
 
   it("round-trips a cursor as long as a real one", () => {
     const id = `enq_${crypto.randomUUID()}`;
-    const cursor = encodeEnquiryCursor({ id, lastMessageAt: new Date("2099-12-31T23:59:59Z") });
+    const cursor = encodeEnquiryCursor({
+      id,
+      lastMessageAt: Temporal.Instant.from("2099-12-31T23:59:59Z"),
+    });
     expect(cursor.length).toBeGreaterThan(50);
     expect(decodeEnquiryCursor(cursor)).toEqual({
       lastMessageAt: Date.UTC(2099, 11, 31, 23, 59, 59) / 1000,

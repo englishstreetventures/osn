@@ -11,6 +11,7 @@ import { createD1Db } from "../../src/db";
 import { DDL } from "../../src/db/setup";
 import { hashGuestEmail, mailboxKey } from "../../src/services/email-suppression";
 import { ddlStatements } from "../test-helpers/ddl-statements";
+import { instantOf } from "../test-helpers/instant";
 import type { SendReport } from "./fixtures/guest-comms-send.worker";
 
 /** The secret the fixture seals its links with. */
@@ -130,7 +131,7 @@ export async function bootGuestCommsSend(options: { readonly inspect?: boolean }
             weddingId,
             emailHash: mailboxKey(row.emailHash),
             reason: "unsubscribed" as const,
-            createdAt: new Date(now.getTime() - 60_000),
+            createdAt: instantOf(now).subtract({ minutes: 1 }),
           })),
         ),
       );

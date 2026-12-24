@@ -1,5 +1,27 @@
 # @musubi/infra
 
+## 0.12.18
+
+### Patch Changes
+
+- 9081f85: The Musubi AI Worker makes our products' AI model calls. It finds who pays for a call, holds the most the call can cost, asks Claude once and charges the real cost, within a cap for the day and limits on free use. It deploys to dev alone, with AI off, and no product calls it yet. osn-api checks its health at `GET /health/ai` and has it clear old ids in the six-hourly run.
+- Updated dependencies [9081f85]
+  - @shared/infra@0.20.5
+  - @shared/crypto@0.20.6
+
+## 0.12.17
+
+### Patch Changes
+
+- @shared/crypto@0.20.5
+
+## 0.12.16
+
+### Patch Changes
+
+- @osn/db@0.35.2
+  - @shared/crypto@0.20.4
+
 ## 0.12.15
 
 ### Patch Changes

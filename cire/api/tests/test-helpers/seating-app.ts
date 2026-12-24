@@ -11,6 +11,7 @@ import {
   weddingHosts,
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -19,6 +20,7 @@ import { localD1Binding } from "../../src/db/local-d1";
 import { createDb, seedBootstrapWedding } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { appRequest, setTier } from "../test-helpers";
+import { instantOf } from "./instant";
 import type { OsnTestAuth } from "./osn-token";
 
 /** The wedding every seating app here holds. */
@@ -72,8 +74,8 @@ function buildDb(): TestDb {
       eventId: REC,
       name: "Plan 1",
       selected: true,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   db.insert(families)
@@ -134,15 +136,22 @@ export function seatingApp(auth: OsnTestAuth) {
         name: id,
         capacity,
         sortOrder: 0,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   };
   const sit = (guestId: string, tableId: string, seat: number | null) =>
     db
       .insert(seatingAssignments)
-      .values({ tableId, planId: PLAN, eventId: REC, guestId, seat, createdAt: new Date() })
+      .values({
+        tableId,
+        planId: PLAN,
+        eventId: REC,
+        guestId,
+        seat,
+        createdAt: Temporal.Now.instant(),
+      })
       .run();
   const seatRows = () =>
     db

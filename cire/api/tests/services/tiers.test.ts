@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { families, guests, weddingEntitlements, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Exit } from "effect";
 
@@ -52,7 +53,7 @@ function grantPremiumTemplates(db: TestDb, weddingId: string) {
       weddingId,
       entitlement: "premium_templates",
       source: "comp",
-      grantedAt: new Date(),
+      grantedAt: Temporal.Now.instant(),
       grantedBy: "x",
     })
     .run();
@@ -352,7 +353,7 @@ describe("tierService.premiumTemplateHolders", () => {
         weddingId: b,
         entitlement: "vendors",
         source: "comp",
-        grantedAt: new Date(),
+        grantedAt: Temporal.Now.instant(),
         grantedBy: "x",
       })
       .run();
@@ -422,7 +423,7 @@ describe("tierService.assertGuestCapacity", () => {
           weddingId: w,
           entitlement,
           source: "comp",
-          grantedAt: new Date(),
+          grantedAt: Temporal.Now.instant(),
           grantedBy: "x",
         })
         .run();

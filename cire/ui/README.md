@@ -3,7 +3,7 @@
 cire's own component layer: the chrome `@shared/ui` should not carry, because it is
 this product's house style rather than anything a second product would want.
 
-Twenty-one components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Disclosure`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
+Twenty-two components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
 `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover` and `Reveal`. Everything a cire surface needs that is not house style —
 `Field`, `Notice`, `EmptyState`, `Chip`, `Stat`, `Meter`, `Table`, `Modal`,
 `SafeProps` — is in `@shared/ui`, because none of it is cire-specific; it was
@@ -53,10 +53,10 @@ The two share the words `row` and `card` but not the default or the corner
 of a row; `wiki/shared/component-library.md` §`Skeleton` sets them side by
 side.
 
-`src/brand/` holds the brand's three SVG drawings, the monogram, its lettering
-and the small mark the favicons draw, and its own README, with the steps for
-replacing them. `Wordmark` draws the first two in the portals' top bars and
-cire/landing's nav draws them itself.
+`src/brand/` holds the brand's two SVG drawings, the monogram and its lettering,
+and its own README, with the steps for replacing them. `Wordmark` draws both in
+the portals' top bars, cire/landing's nav draws them itself, and every Cire
+favicon draws the monogram.
 
 ## It is written against the token contract
 

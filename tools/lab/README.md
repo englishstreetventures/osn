@@ -36,6 +36,7 @@ view. For a component's full range of variants and states, open its own group:
 | `cire/ui/Card`    | The plain, accent, eyebrow and interactive cards in cire's light and dark mapping; each padding step, fill and tone, measured from the painted card |
 | `cire/ui/Disclosure` | Each tone closed and open, a card disclosure holding rows, and a nested one, in cire's light and dark mapping, captioned with the marker's painted turn |
 | `cire/ui/Eyebrow` | Both tones and every element it renders as, in cire's light and dark mapping, measured from the painted label |
+| `cire/ui/EnquiryDetails` | What a couple sent with an enquiry, in its sunk box, in cire's light and dark mapping: `NothingChosen` (the composer before a choice), `DateAlone`, `Everything` (with an unbreakable event name) and a live playground |
 | `cire/ui/FileInput` | One story per state — `Empty`, `FileChosen`, `Focused` (one theme at a time) and `Disabled` — in cire's light and dark mapping |
 | `cire/ui/Handle field` | The add-host field: `@shared/ui`'s `ProfileHandleInput` in cire's light and dark mapping, one story per state — `Empty` (the "alice" placeholder beside the muted "@"; type to see it turn), `Filled`, `Invalid` and `Disabled` — at the `form` size |
 | `pulse/Icon`      | The Pulse glyph set, every icon at every size                                   |

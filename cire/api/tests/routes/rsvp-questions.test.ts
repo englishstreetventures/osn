@@ -10,17 +10,22 @@ import {
   rsvpHouseholdAnswers,
   rsvpQuestionOptions,
   rsvpQuestions,
+  rsvps,
   weddingHosts,
 } from "@cire/db";
 import {
+  GUEST_DIETARY_CONSENT,
+  GUEST_RSVP_CONSENT,
   MAX_LIVE_OPTIONS_PER_QUESTION,
   MAX_LIVE_QUESTIONS_PER_EVENT,
   MAX_OPTION_LABEL_CHARS,
   MAX_OPTIONS_PER_QUESTION,
   MAX_QUESTION_PROMPT_CHARS,
   MAX_QUESTIONS_PER_EVENT,
+  ORGANISER_RSVP_ATTESTATION,
 } from "@cire/dietary";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { asc, eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -30,6 +35,7 @@ import { CIRE_METRICS } from "../../src/metrics";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -154,7 +160,8 @@ interface OptionDto {
   label: string;
   sortOrder: number;
   retired: boolean;
-  answerCount: number;
+  chosen: boolean;
+  shownCount: number;
 }
 interface QuestionDto {
   id: string;
@@ -221,9 +228,9 @@ function seedQuestions(
         scope: "person",
         prompt: `Seeded ${i}`,
         sortOrder: 100 + i,
-        retiredAt: opts.retired ? now : null,
-        createdAt: now,
-        updatedAt: now,
+        retiredAt: opts.retired ? instantOf(now) : null,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }
@@ -238,8 +245,8 @@ function seedOptions(db: TestDb, questionId: string, count: number, prefix: stri
         questionId,
         label: `Retired ${i}`,
         sortOrder: 100 + i,
-        retiredAt: now,
-        createdAt: now,
+        retiredAt: instantOf(now),
+        createdAt: instantOf(now),
       })
       .run();
   }
@@ -257,7 +264,7 @@ function personAnswer(
       eventId: REC,
       guestId,
       answeredBy: "guest",
-      updatedAt: new Date(),
+      updatedAt: Temporal.Now.instant(),
       ...value,
     })
     .run();
@@ -275,7 +282,7 @@ function householdAnswer(
       eventId: REC,
       familyId,
       answeredBy: "household",
-      updatedAt: new Date(),
+      updatedAt: Temporal.Now.instant(),
       ...value,
     })
     .run();
@@ -746,10 +753,10 @@ describe("rsvp questions — answered wording", () => {
     });
     expect(retired.status).toBe(200);
     const [read] = await list(app);
-    expect(read).toMatchObject({ answerCount: 1, retiredSelections: 1, rev: meal.rev + 2 });
-    expect(read!.options.map((o) => [o.label, o.retired, o.answerCount])).toEqual([
-      ["Lamb", true, 1],
-      ["Salmon", false, 0],
+    expect(read).toMatchObject({ answerCount: 1, rev: meal.rev + 2 });
+    expect(read!.options.map((o) => [o.label, o.retired, o.chosen])).toEqual([
+      ["Lamb", true, true],
+      ["Salmon", false, false],
     ]);
     const added = await req(app, "POST", optionsPath(meal.id), EDITOR, { label: "Pie" });
     expect(added.status).toBe(200);
@@ -760,6 +767,76 @@ describe("rsvp questions — answered wording", () => {
     const after = ((await removed.json()) as { question: QuestionDto }).question;
     expect(after.options.map((o) => o.label)).toEqual(["Lamb", "Pie"]);
     expect(after.rev).toBe(meal.rev + 4);
+  });
+
+  it("tells anyone of the couple that a choice is taken, and counts only the answers they may read", async () => {
+    const { app, db } = setup();
+    const meal = await create(app, { kind: "meal", prompt: "Main?", options: ["Lamb", "Fish"] });
+    const [lamb] = meal.options as [OptionDto, OptionDto];
+    await req(app, "PUT", `${optionPath(meal.id, lamb.id)}/retired`, EDITOR, { retired: true });
+    const bus = await create(app, {
+      kind: "single_choice",
+      scope: "household",
+      prompt: "Which bus?",
+      options: ["Early", "Late"],
+    });
+    personAnswer(db, meal.id, "g_ada", { optionId: lamb.id });
+    householdAnswer(db, bus.id, "fam_a", { optionId: bus.options[0]!.id });
+    const shown = async () => {
+      const [dish, coach] = await list(app, REC, VIEWER);
+      expect([dish, coach].map((q) => [q!.answerCount, q!.options.map((o) => o.chosen)])).toEqual([
+        [1, [true, false]],
+        [1, [true, false]],
+      ]);
+      expect(dish!.retiredSelections).toBe(dish!.options[0]!.shownCount);
+      return [dish, coach].map((q) => q!.options.map((o) => o.shownCount));
+    };
+    expect(await shown()).toEqual([
+      [0, 0],
+      [0, 0],
+    ]);
+
+    const covered = {
+      status: "attending",
+      consentSource: "guest",
+      dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+      hostAttestedVersion: null,
+    } as const;
+    db.insert(rsvps)
+      .values({
+        id: "r_ada",
+        guestId: "g_ada",
+        eventId: REC,
+        createdAt: Temporal.Now.instant(),
+        ...covered,
+      })
+      .run();
+    const replies = [
+      [{}, 1],
+      [{ status: "maybe" }, 0],
+      [{ dietaryConsentVersion: GUEST_DIETARY_CONSENT.version }, 0],
+      [
+        {
+          dietaryConsentVersion: GUEST_DIETARY_CONSENT.version,
+          hostAttestedVersion: ORGANISER_RSVP_ATTESTATION.version,
+        },
+        1,
+      ],
+    ] as const;
+    for (const [reply, n] of replies) {
+      db.update(rsvps)
+        .set({ ...covered, ...reply })
+        .run();
+      expect(await shown()).toEqual([
+        [n, 0],
+        [n, 0],
+      ]);
+    }
+    db.update(families).set({ deactivatedAt: new Date() }).where(eq(families.id, "fam_a")).run();
+    expect(await shown()).toEqual([
+      [0, 0],
+      [0, 0],
+    ]);
   });
 
   it("counts a household's choice against that option alone", async () => {
@@ -773,9 +850,9 @@ describe("rsvp questions — answered wording", () => {
     const [early, late] = bus.options as [OptionDto, OptionDto];
     householdAnswer(db, bus.id, "fam_a", { optionId: early.id });
     const [read] = await list(app);
-    expect(read!.options.map((o) => [o.label, o.answerCount])).toEqual([
-      ["Early", 1],
-      ["Late", 0],
+    expect(read!.options.map((o) => [o.label, o.chosen])).toEqual([
+      ["Early", true],
+      ["Late", false],
     ]);
     const relabel = await req(app, "PATCH", optionPath(bus.id, early.id), EDITOR, {
       label: "Dawn",
@@ -855,8 +932,13 @@ describe("rsvp questions — order and retirement", () => {
       );
     await retire();
     const retiredAt = new Date("2026-06-01T00:00:00Z");
-    db.update(rsvpQuestions).set({ retiredAt }).run();
-    db.update(rsvpQuestionOptions).set({ retiredAt }).where(eq(rsvpQuestionOptions.id, lamb)).run();
+    db.update(rsvpQuestions)
+      .set({ retiredAt: instantOf(retiredAt) })
+      .run();
+    db.update(rsvpQuestionOptions)
+      .set({ retiredAt: instantOf(retiredAt) })
+      .where(eq(rsvpQuestionOptions.id, lamb))
+      .run();
     const before = { stored: snapshot(db), retirements: await retirements() };
     await retire();
     expect({ stored: snapshot(db), retirements: await retirements() }).toEqual(before);

@@ -107,6 +107,32 @@ describe.each(packs)("%s InviteHeader, rendered on the server", (_pack, InviteHe
     }
   });
 
+  it("holds the hero photo back in the HTML until it has loaded", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+
+    const html = await renderIsland(InviteHeader, {
+      apiUrl: "https://api.test",
+      slug: "anita-and-ben",
+      initial: { ...initial, hero: { ...initial.hero, imageUrl: "/photo.jpg" } },
+    });
+
+    const hero = /<section[^>]*data-edge-hero[^>]*>/.exec(html)?.[0] ?? "";
+    expect(hero).toContain('data-hero-backdrop="pending"');
+    expect(hero).toMatch(/--hero-photo:\s*0\.01\b/);
+  });
+
+  it("frosts the title panel for Safari too, under its prefixed name", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+
+    const html = await renderIsland(InviteHeader, {
+      apiUrl: "https://api.test",
+      slug: "anita-and-ben",
+      initial: { ...initial, heroDisplay: { blur: 28, titleBackdrop: { opacity: 60, blur: 8 } } },
+    });
+
+    expect(html).toMatch(/[";]-webkit-backdrop-filter:\s*blur\(8px\)/);
+  });
+
   it("renders no scroll cue when the hero is switched off", async () => {
     vi.stubGlobal("fetch", vi.fn());
 

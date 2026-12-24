@@ -96,4 +96,26 @@ describe("stopOnSignal", () => {
     for (let i = 0; i < 40 && alive(runner); i++) await Bun.sleep(50);
     expect(alive(runner)).toBe(false);
   });
+
+  test("a second signal does not cut the teardown short", async () => {
+    const tornDown = join(logDir, "twice.done");
+    const launcher = Bun.spawn(
+      [
+        "bun",
+        join(import.meta.dirname, "support/signal-child.ts"),
+        join(logDir, "twice.pid"),
+        tornDown,
+      ],
+      { stdin: "pipe", stdout: "pipe", stderr: "ignore" },
+    );
+    const said = launcher.stdout.pipeThrough(new TextDecoderStream()).getReader();
+    expect((await said.read()).value).toBe("ready\n");
+    launcher.kill("SIGTERM");
+    expect((await said.read()).value).toBe("tearing down\n");
+    launcher.kill("SIGTERM");
+    await launcher.stdin.end();
+    expect(await launcher.exited).toBe(130);
+    expect((await said.read()).value).toBeUndefined();
+    expect(readFileSync(tornDown, "utf8")).toBe("done");
+  });
 });

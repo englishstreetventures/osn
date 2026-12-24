@@ -24,6 +24,7 @@ const LANDING = {
   "--ui-ground": "oklch(19.96% 0.0331 147.34)",
   "--ui-accent": "oklch(74.99% 0.0854 82.08)",
   "--ui-accent-ink": "oklch(74.99% 0.0854 82.08)",
+  "--ui-accent-mark": "initial",
 } as JSX.CSSProperties;
 
 function Ground(props: { ramp?: Ramp; style?: JSX.CSSProperties; children: JSX.Element }) {
@@ -71,7 +72,8 @@ describe("a ticked pill", () => {
       await settle();
       const chosen = pill("Vegan");
       const look = getComputedStyle(chosen);
-      expect(painted(look.borderTopColor)).toBe(painted(token(chosen, "--ui-accent")));
+      const edge = style ? "--ui-accent" : "--ui-accent-mark";
+      expect(painted(look.borderTopColor)).toBe(painted(token(chosen, edge)));
       expect(ringSpread(chosen)).toBe(2);
       expect(painted(look.color)).toBe(painted(token(chosen, "--ui-accent-ink")));
       expect(
@@ -93,7 +95,7 @@ describe("a ticked pill", () => {
     expect(ringSpread(idle)).toBe(1);
     const edge = painted(getComputedStyle(idle).borderTopColor);
     expect(edge).not.toBe(painted(token(idle, "--ui-hairline")));
-    expect(edge).not.toBe(painted(token(idle, "--ui-accent")));
+    expect(edge).not.toBe(painted(token(idle, "--ui-accent-mark")));
     const word = painted(getComputedStyle(idle).color);
     expect(word).not.toBe(painted(token(idle, "--ui-ink")));
     expect(word).not.toBe(painted(token(idle, "--ui-accent-ink")));

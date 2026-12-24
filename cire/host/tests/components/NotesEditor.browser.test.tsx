@@ -137,7 +137,12 @@ const triggerFor = (title: string) =>
 const people = () => screen.queryByRole("listbox", { name: "Co-hosts" });
 
 async function still() {
-  await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
+  await Promise.all(
+    document
+      .getAnimations()
+      .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+      .map((a) => a.finished.catch(() => {})),
+  );
   await new Promise((done) => setTimeout(done, 80));
 }
 
@@ -401,8 +406,8 @@ describe("a checklist row with notes", () => {
         await waitFor(() => expect(rowOf(NOTED).textContent).toContain("Ben Okafor"));
         await still();
         const li = rowOf(NOTED);
-        const title = within(li).getByText(NOTED).getBoundingClientRect();
-        const middle = title.top + 11;
+        const firstLine = within(li).getByText(NOTED).getClientRects()[0]!;
+        const middle = firstLine.top + firstLine.height / 2;
         for (const mark of [
           within(li).getByRole("checkbox"),
           within(li).getByRole("button", { name: /^Reorder/ }),

@@ -130,6 +130,11 @@
   --color-ui-accent-strong: var(--ui-accent-strong, #000000);
   --color-ui-accent-soft: var(--ui-accent-soft, #e4e4e7);
   --color-ui-accent-ink: var(--ui-accent-ink, #18181b);
+  /* `accent-mark` is the accent drawn as an edge or a glyph that says something
+   * by itself: a chosen answer's edge, a switch that is on, a focused field's
+   * border. It owes 3:1. It falls back to `accent`, so only an app whose accent
+   * is too pale to be an edge maps it. */
+  --color-ui-accent-mark: var(--ui-accent-mark, var(--ui-accent, #18181b));
   --color-ui-on-accent: var(--ui-on-accent, #ffffff);
 
   /* ── Status ───────────────────────────────────────────────────────────────

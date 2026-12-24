@@ -52,7 +52,7 @@ import {
 import { invalidateHouseholds } from "../lib/households-store";
 import { buildInviteMessage, copyToClipboard } from "../lib/invite-message";
 import { ensureInviteLoaded, inviteAccessor } from "../lib/invite-store";
-import { markHouseholdShared } from "../lib/mark-shared";
+import { CODE_CHANGED_MESSAGE, markHouseholdShared } from "../lib/mark-shared";
 import {
   type ConfirmedPlusOne,
   householdPermission,
@@ -239,6 +239,7 @@ interface GuestTableProps {
 }
 
 const TABLE_MIN_REM = { plusOnes: 47, plain: 41 } as const;
+const COUNT_IN_BAR_REM = 55;
 
 const HOUSEHOLD_STACK_VAR =
   "[--hh-stack:calc(var(--chrome-h)+var(--bar-h,0px)+var(--heads-h,0px))]";
@@ -445,7 +446,11 @@ export default function GuestTable(props: GuestTableProps) {
   function markShared(family: FamilyGroup) {
     if (!canEdit()) return;
     setSharedNow((prev) => new Set(prev).add(family.publicId));
-    void markHouseholdShared(authFetch, props.weddingId, family.familyId);
+    void markHouseholdShared(authFetch, props.weddingId, family).then((outcome) => {
+      if (outcome !== "code_changed") return;
+      toast.error(CODE_CHANGED_MESSAGE);
+      return reloadGuests();
+    });
   }
 
   async function toggleDeactivated(family: FamilyGroup, deactivate: boolean) {
@@ -669,6 +674,15 @@ export default function GuestTable(props: GuestTableProps) {
     () => props.compact ?? false,
   );
   const compact = layout.compact;
+  const { compact: countAboveList } = createCompact(
+    () => COUNT_IN_BAR_REM,
+    () => props.compact ?? false,
+  );
+
+  const listLayout = () => {
+    if (compact()) return "compact";
+    return countAboveList() ? "counted" : "wide";
+  };
 
   const ready = holdUntilReady();
   createEffect(loading, (isLoading) => {
@@ -1040,7 +1054,7 @@ export default function GuestTable(props: GuestTableProps) {
       <div class="flex flex-col gap-8 empty:hidden" aria-busy={loading() ? "true" : undefined}>
         <Show when={loading()}>
           <ViewBar slot="end">
-            <Show when={!compact()}>
+            <Show when={!countAboveList()}>
               <div class="min-w-0">
                 <SkeletonOutline>
                   {countParagraph(
@@ -1052,11 +1066,8 @@ export default function GuestTable(props: GuestTableProps) {
             </Show>
             <Skeleton standsFor="field" class="h-7 w-64 max-w-full min-w-0" />
           </ViewBar>
-          <Show
-            when={compact()}
-            fallback={<SkeletonOutline>{hollowHouseholds(false)}</SkeletonOutline>}
-          >
-            <SkeletonOutline>{hollowHouseholds(true)}</SkeletonOutline>
+          <Show when={listLayout()} keyed>
+            {(drawnAs) => <SkeletonOutline>{hollowHouseholds(drawnAs !== "wide")}</SkeletonOutline>}
           </Show>
         </Show>
 
@@ -1073,7 +1084,7 @@ export default function GuestTable(props: GuestTableProps) {
 
         <Show when={!loading() && !error() && hasGuests() && layout.known()}>
           <ViewBar slot="end">
-            <Show when={!compact()}>{countParagraph(() => countLine(), true)}</Show>
+            <Show when={!countAboveList()}>{countParagraph(() => countLine(), true)}</Show>
             <Field
               label="Search guests"
               labelHidden
@@ -1090,7 +1101,7 @@ export default function GuestTable(props: GuestTableProps) {
               )}
             </Field>
           </ViewBar>
-          <Show when={compact()}>{countParagraph(() => countLine(), false)}</Show>
+          <Show when={countAboveList()}>{countParagraph(() => countLine(), false)}</Show>
 
           <div ref={results}>
             <output class="sr-only">
@@ -1318,7 +1329,7 @@ export default function GuestTable(props: GuestTableProps) {
       items: p.list,
       key: (family) => family.key,
       parts: (family) => membersShown(family).length,
-      layout: () => (compact() ? "compact" : "wide"),
+      layout: listLayout,
       guess: (name) => (name === "compact" ? HOUSEHOLD_GUESS.compact : HOUSEHOLD_GUESS.wide),
       pins: () => {
         const key = keyOfFamily(menuHeld());
@@ -1517,10 +1528,10 @@ export default function GuestTable(props: GuestTableProps) {
     );
   }
 
-  function hollowHouseholds(stacked: boolean) {
+  function hollowHouseholds(counted: boolean) {
     return (
       <div class="flex flex-col gap-8">
-        <Show when={stacked}>
+        <Show when={counted}>
           {countParagraph(() => countLine(SAMPLE_COUNT.guests, SAMPLE_COUNT.households), false)}
         </Show>
         <div>{staticHouseholds(() => SAMPLE_HOUSEHOLDS)}</div>

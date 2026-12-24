@@ -1,5 +1,5 @@
 import { resetToasts, toast, Toaster, toasts } from "@shared/toast";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -67,6 +67,7 @@ const json = (body: unknown, status = 200) =>
 
 let server: BudgetSnapshot;
 let refuse: Set<string>;
+let gone: Set<string>;
 let expired: Set<string>;
 const deleteCalls = () =>
   authFetch.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "DELETE");
@@ -77,6 +78,7 @@ beforeEach(() => {
   __resetBudgetCache();
   server = snapshot();
   refuse = new Set();
+  gone = new Set();
   expired = new Set();
   redirectToLogin.mockReset();
   authFetch.mockReset();
@@ -85,6 +87,7 @@ beforeEach(() => {
     if (init?.method === "DELETE" && one) {
       if (expired.has(one[1]!)) throw new AuthExpiredError();
       if (refuse.has(one[1]!)) return json({ error: "nope" }, 500);
+      if (gone.has(one[1]!)) return json({ error: "not_found" }, 404);
       server = {
         ...server,
         items: server.items.filter((line) => line.id !== one[1]),
@@ -92,8 +95,6 @@ beforeEach(() => {
       };
       return json({ ok: true });
     }
-    if (init?.method === "PATCH" && url.endsWith("/budget/items/reorder"))
-      return json({ ok: true });
     if (!init?.method && url.endsWith("/budget")) return json(server);
     throw new Error(`unexpected ${init?.method ?? "GET"} ${url}`);
   });
@@ -117,12 +118,16 @@ function mount() {
 }
 
 const names = () =>
-  [...(screen.queryByTestId("budget-venue")?.querySelectorAll(":scope > li") ?? [])].map(
-    (li) => li.querySelector("span.flex-1")?.textContent?.trim() ?? "",
+  [...(screen.queryByTestId("budget-venue")?.querySelectorAll("[data-pick]") ?? [])].map(
+    (button) => button.textContent,
   );
-const rowOf = (name: string) => screen.getByText(name).closest("li")!;
-const deleteLine = (name: string) =>
-  userEvent.click(within(rowOf(name)).getByRole("button", { name: "Delete item" }));
+const row = (name: string) => screen.getByRole("button", { name });
+const nextPayment = (name: string) => row(name).nextElementSibling?.textContent;
+const deleteButton = () => screen.getByRole("button", { name: "Delete item" });
+const deleteLine = async (name: string) => {
+  await userEvent.click(row(name));
+  await userEvent.click(deleteButton());
+};
 const toastOf = (name: string) =>
   [...document.querySelectorAll<HTMLElement>(".ui-toast")].find(
     (el) => el.querySelector(".ui-toast__message")?.textContent === `Deleted “${name}”`,
@@ -132,11 +137,15 @@ const expire = (name: string) =>
 
 describe("deleting a budget line", () => {
   it("Undo puts the line and its payments back where they stood, and nothing is deleted", async () => {
+    const [reception, ceremony, marquee] = snapshot().items;
+    setCachedBudget("wed_1", {
+      ...snapshot(),
+      items: [{ ...reception!, sortOrder: 1 }, { ...ceremony!, sortOrder: 0 }, marquee!],
+    });
     mount();
     await screen.findByText("Ceremony hire");
-    fireEvent.click(screen.getByRole("button", { name: "Move Ceremony hire up" }));
-    await waitFor(() => expect(names()).toEqual(["Ceremony hire", "Reception venue", "Marquee"]));
-    expect(within(rowOf("Ceremony hire")).getByText("payments (1)")).toBeTruthy();
+    expect(names()).toEqual(["Ceremony hire", "Reception venue", "Marquee"]);
+    expect(nextPayment("Ceremony hire")).toBe("A$200 with no date");
 
     await deleteLine("Ceremony hire");
 
@@ -148,16 +157,21 @@ describe("deleting a budget line", () => {
     );
 
     await waitFor(() => expect(names()).toEqual(["Ceremony hire", "Reception venue", "Marquee"]));
-    expect(within(rowOf("Ceremony hire")).getByText("payments (1)")).toBeTruthy();
+    const back = row("Ceremony hire").closest("li")!;
+    expect(back.classList.contains("row-return")).toBe(true);
+    await waitFor(() => expect(back.classList.contains("row-return")).toBe(false));
+    expect(nextPayment("Ceremony hire")).toBe("A$200 with no date");
     expect(await screen.findByText("Restored “Ceremony hire”")).toBeTruthy();
     await new Promise((done) => setTimeout(done, 300));
     expect(deletes()).toEqual([]);
   });
 
-  it("takes a keyboard press of ✕ to Undo, and Undo back to the line's ✕", async () => {
+  it("takes a keyboard press of Delete to Undo, and Undo back to the line", async () => {
     mount();
     await screen.findByText("Ceremony hire");
-    within(rowOf("Ceremony hire")).getByRole("button", { name: "Delete item" }).focus();
+    row("Ceremony hire").focus();
+    await userEvent.keyboard("{Enter}");
+    deleteButton().focus();
 
     await userEvent.keyboard("{Enter}");
 
@@ -170,11 +184,7 @@ describe("deleting a budget line", () => {
     await userEvent.keyboard("{Enter}");
 
     await waitFor(() => expect(names()).toEqual(["Reception venue", "Ceremony hire", "Marquee"]));
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        within(rowOf("Ceremony hire")).getByRole("button", { name: "Delete item" }),
-      ),
-    );
+    await waitFor(() => expect(document.activeElement).toBe(row("Ceremony hire")));
     expect(deletes()).toEqual([]);
   });
 
@@ -189,7 +199,7 @@ describe("deleting a budget line", () => {
     expect(await screen.findByText("Couldn't delete that item.")).toBeTruthy();
     await waitFor(() => expect(names()).toEqual(["Reception venue", "Marquee"]));
     expect(deletes()).toEqual([`${ITEM_URL}c`]);
-    expect(within(rowOf("Reception venue")).getByText("payments (1)")).toBeTruthy();
+    expect(nextPayment("Reception venue")).toBe("A$200 with no date");
 
     expire("Ceremony hire");
 
@@ -218,6 +228,37 @@ describe("deleting a budget line", () => {
     expire("Ceremony hire");
 
     await waitFor(() => expect(redirectToLogin).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("Couldn't delete that item.")).toBeNull();
+  });
+
+  it("says so in a toast when the server refuses after the screen has been left", async () => {
+    mount();
+    await screen.findByText("Ceremony hire");
+    refuse.add("b");
+
+    await deleteLine("Ceremony hire");
+    cleanup();
+    toast.dismiss(toasts()[0]!.id);
+
+    await waitFor(() =>
+      expect(toasts().map((t) => t.message)).toContain(
+        "Couldn't delete “Ceremony hire”. It is back in the budget.",
+      ),
+    );
+  });
+
+  it("counts a line a co-host has already deleted as deleted", async () => {
+    mount();
+    await screen.findByText("Ceremony hire");
+    gone.add("b");
+
+    await deleteLine("Ceremony hire");
+    toast.dismiss(toasts()[0]!.id);
+
+    await waitFor(() => expect(deletes()).toHaveLength(1));
+    await Promise.all(authFetch.mock.results.map(({ value }) => value));
+    await new Promise(requestAnimationFrame);
+    expect(screen.queryByText("Ceremony hire")).toBeNull();
     expect(screen.queryByText("Couldn't delete that item.")).toBeNull();
   });
 });

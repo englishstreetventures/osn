@@ -11,6 +11,7 @@ import {
   rsvps,
   weddings,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Cause, Effect, Exit, Option } from "effect";
 
@@ -26,6 +27,7 @@ import {
   PaymentNotInItem,
 } from "../../src/services/budget";
 import { recordStatements } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -79,6 +81,8 @@ describe("budgetService", () => {
     if (!Exit.isSuccess(created)) throw new Error("create failed");
     const id = created.value.id;
 
+    const old = instantOf(new Date(1_000_000));
+    db.update(budgetItems).set({ updatedAt: old }).where(eq(budgetItems.id, id)).run();
     const ok = await run(
       db,
       budgetService.updateItem({
@@ -89,6 +93,12 @@ describe("budgetService", () => {
     );
     if (!Exit.isSuccess(ok)) throw new Error("update failed");
     expect(ok.value.actualMinor).toBe(1250000);
+    expect(
+      Temporal.Instant.compare(
+        db.select().from(budgetItems).where(eq(budgetItems.id, id)).get()!.updatedAt,
+        old,
+      ),
+    ).toBe(1);
 
     const foreign = await run(
       db,
@@ -113,31 +123,6 @@ describe("budgetService", () => {
     expect(row?.name).toBe("Reception venue");
   });
 
-  it("reorders items within a category by array index", async () => {
-    const db = db0();
-    const ids: string[] = [];
-    for (const name of ["A", "B", "C"]) {
-      const r = await run(db, budgetService.createItem(newItem({ category: "catering", name })));
-      if (!Exit.isSuccess(r)) throw new Error("create failed");
-      ids.push(r.value.id);
-    }
-    await run(
-      db,
-      budgetService.reorderItems(BOOTSTRAP_WEDDING_ID, "catering" as never, [
-        ids[2]!,
-        ids[0]!,
-        ids[1]!,
-      ]),
-    );
-    const snap = await run(db, budgetService.get(BOOTSTRAP_WEDDING_ID));
-    if (!Exit.isSuccess(snap)) throw new Error("get failed");
-    expect(snap.value.items.filter((i) => i.category === "catering").map((i) => i.name)).toEqual([
-      "C",
-      "A",
-      "B",
-    ]);
-  });
-
   it("keeps paid_at when a paid payment is marked paid again", async () => {
     const db = db0();
     const created = await run(db, budgetService.createItem(newItem()));
@@ -155,7 +140,10 @@ describe("budgetService", () => {
     );
     if (!Exit.isSuccess(pay)) throw new Error("add payment failed");
     const FIRST_PAID = new Date(1_000_000);
-    db.update(payments).set({ paidAt: FIRST_PAID }).where(eq(payments.id, pay.value.id)).run();
+    db.update(payments)
+      .set({ paidAt: instantOf(FIRST_PAID) })
+      .where(eq(payments.id, pay.value.id))
+      .run();
 
     const again = await run(
       db,
@@ -437,7 +425,13 @@ describe("budgetService — per-head lines", () => {
     const reply = (guestId: string, eventId: string, status: "attending" | "declined" | "maybe") =>
       db
         .insert(rsvps)
-        .values({ id: `rsvp_${guestId}_${eventId}`, guestId, eventId, status, createdAt: now })
+        .values({
+          id: `rsvp_${guestId}_${eventId}`,
+          guestId,
+          eventId,
+          status,
+          createdAt: instantOf(now),
+        })
         .run();
     guest("a1", "fam_a");
     guest("a2", "fam_a");

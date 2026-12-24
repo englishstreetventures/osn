@@ -82,7 +82,11 @@ const stores: StoreSpec[] = [
     name: "budget",
     accessor: budget.budgetAccessor,
     set: (id) => budget.setCachedBudget(id, SNAPSHOT),
-    ensure: budget.ensureBudgetLoaded,
+    ensure: (id, fetcher) =>
+      budget.ensureBudgetLoaded(id, async () => {
+        await fetcher();
+        return SNAPSHOT;
+      }),
     reset: budget.__resetBudgetCache,
   },
   {

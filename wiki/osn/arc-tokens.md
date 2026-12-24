@@ -20,7 +20,7 @@ packages:
   - "@shared/crypto"
   - "@osn/api"
   - "@pulse/api"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-23
 ---
 # ARC Tokens (S2S Auth)
 
@@ -379,7 +379,8 @@ entropy, so it does not slow that search. Only the secret's own randomness
 stops it: generate it (`openssl rand -base64 32`), never choose it. Generate
 it on its own, never as a copy of `INTERNAL_SERVICE_SECRET`, the bearer of the
 key-registration routes (`POST /graph/internal/register-service` on osn-api,
-`POST /internal/register-service` on Zap) and of `GET /health/coordination`:
+`POST /internal/register-service` on Zap) and of `GET /health/coordination` and
+`GET /health/ai`:
 osn-api refuses to boot with the two equal, and a dev deploy refuses the
 pair. A kid secret shorter than 32 characters never keys a MAC, on either
 side: a local osn-api mints kids without it and logs `osn.arc outbound key id

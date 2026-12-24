@@ -1,6 +1,6 @@
 {
   "name": "@cire/dietary",
-  "version": "0.2.1",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -10,7 +10,8 @@
     "url": "git+https://github.com/englishstreetventures/osn.git"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./enquiry-details": "./src/enquiry-details.ts"
   },
   "scripts": {
     "typecheck": "bun check --no-script && bun check --no-script -p tests/tsconfig.json",

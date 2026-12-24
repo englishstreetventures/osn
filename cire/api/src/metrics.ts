@@ -137,6 +137,7 @@ export const CIRE_METRICS = {
   billingCalls: "cire.billing.call.count",
   enquiryRouting: "cire.enquiry.routing.count",
   enquiryDisclosureRefused: "cire.enquiry.disclosure_refused.count",
+  enquiryDetails: "cire.enquiry.details.count",
 } as const;
 
 /** Outcome of a guest claim attempt. `rate_limited` is gated upstream by the
@@ -512,9 +513,9 @@ type HostCodeEnsuredAttrs = { result: "ok" | "error" };
  *  `guest` (written through the invite — a guest's own reply, or one the
  *  household typed for their plus-one) vs `organiser` (phone/paper RSVP
  *  recorded on the guest's behalf). An organiser's write usually stamps
- *  `consent_source='organiser_attested'`; a status-only one over a reply holding
- *  dietary data keeps that reply's source (`guest` or `inviter_attested`) and
- *  still counts as `organiser`. */
+ *  `consent_source='organiser_attested'`; one that keeps the consent record of
+ *  the reply it is over keeps that reply's source (`guest` or
+ *  `inviter_attested`) and still counts as `organiser`. */
 export type RsvpWriter = "guest" | "organiser";
 type RsvpUpsertedAttrs = { status: RsvpStatus; source: RsvpWriter; result: "ok" | "error" };
 /** Why a guest RSVP submit was refused — bounded set, one label per gate on
@@ -2170,7 +2171,8 @@ const deletionRecordWrites = createCounter<{
   result: DeletionRecordWriteResult;
 }>({
   name: CIRE_METRICS.deletionRecordWrites,
-  description: "Records of erasure requests and withdrawals written to the deletion-record bucket",
+  description:
+    "Records of erasure requests, withdrawals, unsubscribes, unlinks and stopped digests written to the deletion-record bucket",
   unit: "{record}",
 });
 
@@ -2194,7 +2196,8 @@ export const metricDeletionReplayRecord = (
   kind: DeletionRecordKind | "unknown",
   outcome: ReplayOutcome | "unreadable",
   dryRun: boolean,
-): void => deletionReplayRecords.inc({ kind, outcome, dry_run: dryRun });
+  count: number,
+): void => deletionReplayRecords.add(count, { kind, outcome, dry_run: dryRun });
 
 const deletionReplayHolds = createCounter<{ action: "placed" | "released"; dry_run: boolean }>({
   name: CIRE_METRICS.deletionReplayHolds,
@@ -2273,3 +2276,15 @@ const enquiryDisclosureRefused = createCounter<Record<string, never>>({
 });
 
 export const metricEnquiryDisclosureRefused = (): void => enquiryDisclosureRefused.inc({});
+
+/** A kind of detail a couple sent with an enquiry: which, never what it said. */
+export type EnquiryDetailKind = "event" | "event_name" | "area" | "guests";
+
+const enquiryDetails = createCounter<{ detail: EnquiryDetailKind }>({
+  name: CIRE_METRICS.enquiryDetails,
+  description: "New enquiries that carry each kind of detail the couple chose to send",
+  unit: "{enquiry}",
+});
+
+export const metricEnquiryDetail = (detail: EnquiryDetailKind): void =>
+  enquiryDetails.inc({ detail });

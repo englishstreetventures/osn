@@ -12,6 +12,7 @@ import type { PaidTier, Tier } from "../../src/services/tiers";
 import { unlockCodeService } from "../../src/services/unlock-codes";
 import { recordStatements, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -58,9 +59,9 @@ function seedCode(
       tier: opts.tier ?? "gold",
       maxRedemptions: opts.max ?? 1,
       redeemedCount: opts.used ?? 0,
-      expiresAt: opts.expiresAt ?? null,
+      expiresAt: opts.expiresAt ? instantOf(opts.expiresAt) : null,
       createdBy: "script:ops",
-      createdAt: NOW,
+      createdAt: instantOf(NOW),
     })
     .run();
   return id;
@@ -73,16 +74,18 @@ const redeem = (
   now: Date = NOW,
 ): Promise<{ ok: true; tier: PaidTier } | { ok: false; tag: string; tier?: Tier }> =>
   Effect.runPromise(
-    unlockCodeService.redeem({ weddingId, osnProfileId: OWNER, unlockCode, now }).pipe(
-      Effect.map((r) => ({ ok: true as const, tier: r.tier })),
-      Effect.catchTags({
-        UnlockCodeRefused: (e) => Effect.succeed({ ok: false as const, tag: e._tag }),
-        UnlockCodeTierHeld: (e) =>
-          Effect.succeed({ ok: false as const, tag: e._tag, tier: e.tier }),
-        UnlockCodePurchaseInFlight: (e) => Effect.succeed({ ok: false as const, tag: e._tag }),
-      }),
-      Effect.provideService(DbService, db),
-    ),
+    unlockCodeService
+      .redeem({ weddingId, osnProfileId: OWNER, unlockCode, now: instantOf(now) })
+      .pipe(
+        Effect.map((r) => ({ ok: true as const, tier: r.tier })),
+        Effect.catchTags({
+          UnlockCodeRefused: (e) => Effect.succeed({ ok: false as const, tag: e._tag }),
+          UnlockCodeTierHeld: (e) =>
+            Effect.succeed({ ok: false as const, tag: e._tag, tier: e.tier }),
+          UnlockCodePurchaseInFlight: (e) => Effect.succeed({ ok: false as const, tag: e._tag }),
+        }),
+        Effect.provideService(DbService, db),
+      ),
   );
 
 function weddingRow(db: TestDb, id: string) {
@@ -122,8 +125,8 @@ describe("unlockCodeService.redeem", () => {
       codeId: "ulc_a",
       weddingId: "wed_a",
       redeemedByOsnProfileId: OWNER,
-      redeemedAt: NOW,
     });
+    expect(row!.redeemedAt).toEqual(instantOf(NOW));
     expect(row!.id).toStartWith("ulr_");
   });
 
@@ -240,8 +243,8 @@ describe("unlockCodeService.redeem", () => {
           status: "pending",
           checkoutSessionId: "cs_open",
           createdByOsnProfileId: OWNER,
-          createdAt,
-          updatedAt: createdAt,
+          createdAt: instantOf(createdAt),
+          updatedAt: instantOf(createdAt),
         })
         .run();
     }
@@ -326,8 +329,8 @@ describe("unlockCodeService.redeem", () => {
         status: "pending",
         checkoutSessionId: "cs_open",
         createdByOsnProfileId: OWNER,
-        createdAt: NOW,
-        updatedAt: NOW,
+        createdAt: instantOf(NOW),
+        updatedAt: instantOf(NOW),
       })
       .run();
     seedCode(db, { max: 5 });
@@ -364,7 +367,12 @@ describe("unlockCodeService.redeem", () => {
       const logs = await captureLogs(() =>
         runCire(
           unlockCodeService
-            .redeem({ weddingId: "wed_a", osnProfileId: OWNER, unlockCode: CODE, now: NOW })
+            .redeem({
+              weddingId: "wed_a",
+              osnProfileId: OWNER,
+              unlockCode: CODE,
+              now: instantOf(NOW),
+            })
             .pipe(Effect.ignore, Effect.provideService(DbService, db)),
         ),
       );
@@ -382,7 +390,12 @@ describe("unlockCodeService.redeem", () => {
       for (const typed of [CODE, OTHER_CODE]) {
         await runCire(
           unlockCodeService
-            .redeem({ weddingId: "wed_a", osnProfileId: OWNER, unlockCode: typed, now: NOW })
+            .redeem({
+              weddingId: "wed_a",
+              osnProfileId: OWNER,
+              unlockCode: typed,
+              now: instantOf(NOW),
+            })
             .pipe(Effect.ignore, Effect.provideService(DbService, db)),
         );
       }

@@ -56,7 +56,15 @@ const base = {
   canEdit: true,
   onBack: vi.fn(),
   onSend: vi.fn().mockResolvedValue(undefined),
-  onAddToBudget: vi.fn().mockResolvedValue(undefined),
+  inBudget: null,
+  choice: null,
+  busy: false,
+  out: null,
+  refusal: null,
+  onAddToBudget: vi.fn(),
+  onLinkLine: vi.fn(),
+  onNewLine: vi.fn(),
+  onCancelChoice: vi.fn(),
 };
 
 afterEach(() => {
@@ -64,7 +72,7 @@ afterEach(() => {
   toastError.mockReset();
   vi.mocked(haptic).mockReset();
   vi.mocked(base.onSend).mockReset().mockResolvedValue(undefined);
-  vi.mocked(base.onAddToBudget).mockReset().mockResolvedValue(undefined);
+  vi.mocked(base.onAddToBudget).mockReset();
   vi.mocked(base.onBack).mockReset();
 });
 
@@ -188,7 +196,7 @@ describe("EnquiryThread", () => {
   });
 
   it("calls onAddToBudget when clicking Add to budget", async () => {
-    const onAddToBudget = vi.fn().mockResolvedValue(undefined);
+    const onAddToBudget = vi.fn();
     render(() => <EnquiryThread {...base} onAddToBudget={onAddToBudget} />);
     fireEvent.click(screen.getByRole("button", { name: /add to budget/i }));
     await waitFor(() => expect(onAddToBudget).toHaveBeenCalledTimes(1));

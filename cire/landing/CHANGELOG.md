@@ -1,5 +1,100 @@
 # @cire/landing
 
+## 0.5.3
+
+### Patch Changes
+
+- 3f0b660: A reply of not coming now holds no dietary requirement, whoever records it. The API names what a host's reply would delete and refuses it until the host has confirmed each kind over the reply they were shown, and refuses any reply saved over one that has changed since it was opened. Hosts' forms can read one reply at a time: the event's questions, the answers they may see and the kinds they may not. A migration clears the dietary requirements, and the consent record nothing else stands on, from replies already declined. The guest privacy notice says so, and says that answers behind a maybe show again once the reply is a yes.
+
+  Hosts can write the couple's questions in the portal. Guests → Questions lists what each event asks, and an owner or editor of a Gold wedding adds, rewords, orders, retires and deletes the questions and their choices there. The form that records a reply asks them too: a host enters a guest's meal, answers and dietary requirements under one confirmation that the guest agreed, and is told what a no would delete before it is saved. The RSVPs table leaves out the dietary requirements of a guest who has declined, in its rows and its search.
+
+  The warning on a guest list or schedule change now counts every household answer the change deletes, those left with nobody coming or no consent behind them included. The landing page's demo RSVP wraps its dietary pills on a phone, as the real form does, and `DietaryPresets` takes `wrap` as a yes or no.
+
+  When a host adds dietary requirements, a meal or an answer to a reply that holds the guest's or household's own consent, both records are now kept: theirs stays as they made it, and the host's confirmation is stored beside it with its version, time and OSN profile id. The guest's or household's next tick covers everything and removes the host's. Until then their consent box opens unticked, and the couple sees the reply as entered by a host.
+
+  A host's no, or a plus-one's maybe, is refused when something it would delete arrives while it is being saved, whether or not the save names the reply it was made over. The API sends no dietary requirement for a declined reply, and a daily run clears any still stored. The Questions page says that a choice is taken, and beside a choice it counts only the answers the couple may read.
+
+  The buttons on Guests → Edit, and the count on Guests → Households, keep clear of the page's tabs at every window width.
+
+- Updated dependencies [3f0b660]
+  - @cire/ui@0.13.3
+  - @cire/dietary@0.3.1
+
+## 0.5.2
+
+### Patch Changes
+
+- e4114c0: The guest and host privacy notices name an AI assistant a host runs in their own browser: the guest notice says a host may use one, and that it can read what that host can see about the guest, any dietary requirements, meal choice, answer or email address on the page they have open included; and the hosts' notice says it can read what the portal shows and be asked for guests, replies and tasks, that the host chooses it, and that what it keeps is between the host and whoever provides it.
+- Updated dependencies [e4114c0]
+  - @cire/ui@0.13.2
+
+## 0.5.1
+
+### Patch Changes
+
+- 0b26b91: Name Cloudflare's bot-check cookie, `cf_clearance`, on the privacy overview and in the hosts', guests' and vendors' notices. The hosts' and vendors' notices say the check runs on their portal too, and that some cookies are there to keep out automated programs.
+- 0b26b91: Serve the marketing site's photograph as 4:5 files, the shape the page shows, and tell the browser the width it is drawn at. A wide 1x screen fetches a 480-pixel file of 32 kB, and phones and 2x screens fetch files of 76 kB or less. The photograph's text alternative describes the picture, and its credit reads on a solid ground.
+- Updated dependencies [0b26b91]
+  - @cire/ui@0.13.1
+
+## 0.5.0
+
+### Minor Changes
+
+- 59e9ab9: Every Cire site shows the whole monogram, crest and all, in the browser tab, and the host and vendor portals have a favicon for the first time. `bun run --cwd cire/invites favicon` writes all four `favicon.svg` files from `@cire/ui/brand/monogram.svg`, and each portal's is cached for a day. `@cire/ui/brand/monogram-small.svg` is gone.
+
+### Patch Changes
+
+- Updated dependencies [59e9ab9]
+  - @cire/ui@0.13.0
+
+## 0.4.15
+
+### Patch Changes
+
+- Updated dependencies [ddb81e3]
+  - @shared/design-tokens@0.14.0
+  - @cire/ui@0.12.1
+  - @shared/ui@0.31.4
+
+## 0.4.14
+
+### Patch Changes
+
+- c2b3ae5: A couple can send a vendor the facts they need with an enquiry: the dates of any of their events, the events' names, the area and a guest number. Nothing is chosen for them, and the composer shows exactly what the vendor will get before Send. The vendor reads it in the inbox row, on the enquiry and in the enquiry email, as it was when it was sent; a detail left out is not mentioned. The portal never adds an event's venue, address or map link, and stops one typed as the area. A send that finds a co-host has already written to that vendor now says so. The enquiry records which wording the couple saw when they chose to send an event's name. Both privacy notices say what an enquiry sends.
+- Updated dependencies [c2b3ae5]
+  - @cire/dietary@0.3.0
+  - @cire/ui@0.12.0
+
+## 0.4.13
+
+### Patch Changes
+
+- Updated dependencies [60a6e09]
+  - @cire/ui@0.11.8
+
+## 0.4.12
+
+### Patch Changes
+
+- 9e04756: The hosts' privacy notice says that a note of a daily RSVP summary turned off is kept for 31 days in a separate store in Eastern North America, with the wedding, the host's profile identifier and the time, so that a restore can turn it off again. The note goes after those 31 days, even if the host removes their data before then.
+- Updated dependencies [d5ea041]
+- Updated dependencies [53e845b]
+- Updated dependencies [9e04756]
+  - @cire/ui@0.11.7
+
+## 0.4.11
+
+### Patch Changes
+
+- 9acb191: An owner or editor can change a vendor's name, category, contact, email, phone, quote and notes from its row, and a checklist task's title and due date from the task's title. Only what changed is sent, so a new title leaves a starter task's date following the wedding's month and events. The form for adding a vendor takes a phone number and notes, and a vendor's notes show on its row.
+
+  Deleting a vendor can be undone for five seconds. The toast says that any enquiry goes with the vendor, and Undo brings back both.
+
+  Signing out sends any delete still waiting on its undo toast before the session ends, on every list that offers Undo. A page closed in the meantime signs out as it goes, and the sign-out request outlives the page. A delete the server refuses says so in a toast when the couple have moved to another screen, and a row someone else has already deleted counts as deleted. Changes to one vendor or one task reach the server one at a time, in the order they were made. The vendors' privacy notice lists the notes a couple write about a vendor.
+
+- @cire/ui@0.11.6
+
 ## 0.4.10
 
 ### Patch Changes

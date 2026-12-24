@@ -187,7 +187,11 @@ describe("guest privacy notice", () => {
     expect(body).toMatch(phrase("hosted by Cloudflare in its Oceania region"));
     expect(body).toMatch(phrase("read-only copies of that database in other regions"));
     expect(body).toMatch(phrase("which it chooses and can change"));
-    expect(body).toMatch(phrase("stored by Cloudflare in Eastern North America"));
+    expect(body).toMatch(
+      phrase(
+        "The guest-list spreadsheets your hosts upload, and the notes we keep for 31 days in case we restore our database, are stored by Cloudflare in Eastern North America.",
+      ),
+    );
     expect(body).not.toMatch(/Sydney/);
     expect(body).toMatch(phrase("transferred outside that area to Oceania and elsewhere"));
   });
@@ -241,6 +245,16 @@ describe("guest privacy notice", () => {
     );
     expect(body).toMatch(
       phrase(
+        "when you confirm that you want the emails again. When you use a stop link we also keep that fingerprint, with the wedding, the time and, when the email went to your Musubi account, that account, in a separate store for 31 days, so that if we ever restore our database to an earlier point we can stop the emails again. It is deleted after those 31 days, whatever you do next.",
+      ),
+    );
+    expect(body).toMatch(
+      phrase(
+        "whatever you do next. When you remove the link to your Musubi account on your invitation, we also keep a note of it there for 31 days, with the wedding, your place on the guest list, that account and the time. When you remove your links with Remove my Cire data, the note holds your account, the identifiers of its profiles and the times instead. We keep these notes so that if we ever restore our database to an earlier point we can remove the link again. They are deleted after those 31 days, whatever you do next. When your hosts replace your household’s code, we keep a note of that there for 31 days too, with the wedding, the time and, when they replaced only yours, your household, so that if we ever restore our database to an earlier point we can replace the old code again. For an address you added",
+      ),
+    );
+    expect(body).toMatch(
+      phrase(
         "For an address you added and removed yourself, the fingerprint applies to you alone: your hosts are told if they add it back for you",
       ),
     );
@@ -252,9 +266,11 @@ describe("guest privacy notice", () => {
     expect(body).toMatch(phrase("or to your email address being used"));
   });
 
-  it("says a no removes a meal choice and answers, a maybe hides them from the hosts, and how to withdraw", () => {
+  it("says a no removes dietary needs, a meal choice and answers, a maybe hides the last two from the hosts until a yes, and how to withdraw", () => {
     expect(body).toMatch(
-      phrase("we delete your meal choice and your own answers for that event, whoever records it"),
+      phrase(
+        "If your reply changes to not coming, we delete your dietary requirements, your meal choice and your own answers for that event, whoever records it",
+      ),
     );
     expect(body).toMatch(
       phrase(
@@ -262,7 +278,12 @@ describe("guest privacy notice", () => {
       ),
     );
     expect(body).toMatch(
-      phrase("stop showing to your hosts, and your invitation still shows them to your household"),
+      phrase(
+        "stop showing to your hosts, though they can tell that some are kept, and your invitation still shows them to your household",
+      ),
+    );
+    expect(body).toMatch(
+      phrase("They show to your hosts again if your reply becomes a yes, whoever records it"),
     );
     expect(body).toMatch(
       phrase(
@@ -282,6 +303,17 @@ describe("guest privacy notice", () => {
   it("names where a guest sits among what is held, and that other guests never see it", () => {
     expect(body).toMatch(phrase("Where you sit, if your hosts plan seating"));
     expect(body).toMatch(phrase("may print it or send it to the venue; other guests never do."));
+  });
+
+  it("says a host may use an AI assistant, and what about the guest it can read", () => {
+    const start = body.indexOf("<Section>Who can see it</Section>");
+    expect(start).toBeGreaterThan(-1);
+    const first = body.slice(start, body.indexOf("</p>", start));
+    expect(first).toMatch(
+      phrase(
+        "Your hosts choose who that is; we don’t. A host may also use an AI assistant they run in their own browser. It can read what that host can see about you, such as your name, your household, the events you are invited to, your replies, and any dietary requirements, meal choice, answer or email address on the page they have open.",
+      ),
+    );
   });
 
   it("publishes no notes addressed to the site owner", () => {

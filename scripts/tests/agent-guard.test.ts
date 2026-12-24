@@ -380,6 +380,50 @@ describe("10b. wrappers", () => {
     );
   });
 
+  test.each([
+    "bash scripts/heavy.sh gh pr merge 1 --admin",
+    "bash scripts/heavy.sh --low env X=1 gh pr merge 1 --admin",
+    "./scripts/heavy.sh bun run clean",
+    "bash -x scripts/heavy.sh gh pr merge 1 --admin",
+    "bash -- scripts/heavy.sh git push origin main",
+    "source scripts/heavy.sh git push origin main",
+    "nice bash scripts/heavy.sh git push origin main",
+    "bun scripts/heavy.ts run gh pr merge 1 --admin",
+    "bun scripts/heavy.ts run --low bun install",
+    "bash scripts/heavy.sh bash scripts/retry.sh 2 60 git push origin main",
+    "bash scripts/retry.sh 2 60 gh pr merge 1 --admin",
+    "bash scripts/retry.sh -k 5 2 60 gh pr merge 1 --admin",
+    "bash scripts/e2e-with-retry.sh 2 900 git push origin main",
+    "bash scripts/e2e-with-retry.sh --run f git push origin main",
+    "bash scripts/test-with-retry.sh 2 300 Unit git push origin main",
+    'bash scripts/heavy.sh timeout 60 bash -c "gh pr merge 1 --admin"',
+    'bash scripts/heavy.sh nice sh -c "git push origin main"',
+    'bash scripts/heavy.sh caffeinate -i bash -c "bun install"',
+    'bash scripts/heavy.sh timeout 60 bash -c "wrangler d1 execute cire-db --env production --command x"',
+  ])("a command given to a runner script is judged as itself: %s", (command) => {
+    expect(refused(bash(command))).toBe(true);
+  });
+
+  test("a runner script around an allowed command passes, and a cd inside one moves nothing", () => {
+    for (const command of [
+      "bash scripts/heavy.sh",
+      "bash scripts/heavy.sh bun run test:run",
+      "bash scripts/heavy.sh bun scripts/repeat-changed-tests.ts --tier unit --base origin/main",
+      "bun scripts/heavy.ts status",
+      "git add scripts/heavy.sh scripts/retry.sh",
+    ]) {
+      expect(`${command}: ${refused(bash(command))}`).toBe(`${command}: false`);
+    }
+    expect(refused(bash("bash scripts/heavy.sh cd ../feat && git commit -m x", MAIN_WT))).toBe(
+      true,
+    );
+    expect(
+      refused(bash("bash scripts/heavy.sh echo git switch feat; git commit -m x", MAIN_WT)),
+    ).toBe(true);
+    expect(refused(bash("bash scripts/heavy.sh git switch main && git commit -m x"))).toBe(true);
+    expect(refused(bash("bash scripts/heavy.sh git switch feat && git commit -m x"))).toBe(false);
+  });
+
   test("a wrapper around an allowed command passes", () => {
     for (const command of [
       "env FOO=1 ls",
@@ -449,6 +493,8 @@ describe("18. production database reads", () => {
     "wrangler d1 execute cire-db-dev --remote --file zap-db-prod",
     "wrangler d1 execute cire-db-dev --remote --file billing-db-prod",
     "wrangler d1 execute billing-db-prod --remote --command 'SELECT 1'",
+    "wrangler d1 execute musubi-ai-db-prod --remote --command 'SELECT 1'",
+    "wrangler d1 execute cire-db-dev --remote --file musubi-ai-db-prod",
     "wrangler d1 execute cire-db-dev --remote --envFile .env.production",
     "wrangler d1 execute cire-db-dev --remote --unknown value",
     "wrangler d1 execute cire-db-dev --remote -yc other.toml",

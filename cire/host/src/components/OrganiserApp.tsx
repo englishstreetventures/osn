@@ -1,10 +1,10 @@
 import { proseLinkClass } from "@cire/ui/button";
-import Loading from "@cire/ui/loading";
 import RequireAuth from "@cire/ui/require-auth";
 import { LEGAL_ENTITY } from "@shared/legal";
 import type { SignalKind } from "@shared/realtime";
 import type { SignalEvent } from "@shared/realtime/client";
 import { useTopic } from "@shared/realtime/solid";
+import type { RpSession } from "@shared/rp-auth";
 import { AuthContext, AuthProvider, useAuth } from "@shared/rp-auth/solid";
 import { toast, Toaster } from "@shared/toast";
 import { Notice } from "@shared/ui/ui/notice";
@@ -23,6 +23,7 @@ import {
   untrack,
 } from "solid-js";
 
+import { createAgentTools } from "../lib/agent-tools";
 import { apiUrl, isAuthExpired, redirectToLogin, signOutToLogin } from "../lib/api";
 import { reloadOnRestore } from "../lib/bfcache";
 import { createCommandShortcut } from "../lib/command-shortcut";
@@ -30,7 +31,7 @@ import {
   type DashboardRoute,
   DEFAULT_MODULE,
   defaultSub,
-  isRsvpPage,
+  isEventPage,
   isSubOf,
   LIST_ROUTE,
   type Module,
@@ -74,11 +75,14 @@ import type { WeddingRole } from "../lib/wedding-roles";
 import type { DeletedWeddingSummary, WeddingSummary } from "./CreateWeddingForm";
 import { GuestDataBoundBanner } from "./GuestDataBoundNotice";
 import LeaveWedding from "./LeaveWedding";
-import ModuleShell from "./ModuleShell";
+import ModuleShell, { warmPanel } from "./ModuleShell";
+import ModuleSidebar, { BESIDE_RAIL } from "./ModuleSidebar";
 import PanelLoading from "./PanelLoading";
+import PortalOutline from "./PortalOutline";
 import RemovalDone from "./RemovalDone";
 import type { RemovalPlace } from "./RemoveCireData";
 import SecurityPanel from "./SecurityPanel";
+import { PAGE_MAIN } from "./shell-layout";
 import TopBar from "./TopBar";
 import { OwnerOnlyNote } from "./WeddingExport";
 import WeddingList from "./WeddingList";
@@ -88,6 +92,8 @@ const CommandPalette = lazy(() => import("./CommandPalette"));
 const RunSheetView = lazy(() => import("./RunSheetView"));
 
 const RemoveCireData = lazy(() => import("./RemoveCireData"));
+
+const HELPER_MODULES: readonly Module[] = ["run-sheet"];
 
 const RECHECK_AFTER_MS = 60_000;
 
@@ -104,19 +110,39 @@ const withKnownRole = (wedding: WeddingSummary): WeddingSummary => ({
   role: normaliseWeddingRole(wedding.role),
 });
 
-function GateFrame(props: ParentProps) {
-  return <main class="page-frame py-10">{props.children}</main>;
+function gateFrame(startedAt: number, route: () => DashboardRoute) {
+  return function GateFrame(props: ParentProps) {
+    const auth = useAuth();
+    return (
+      <Show
+        when={auth.sessionError() === null}
+        fallback={<main class="page-frame py-10">{props.children}</main>}
+      >
+        <main class={PAGE_MAIN} aria-busy="true">
+          <PortalOutline route={route()} waited={performance.now() - startedAt} />
+        </main>
+      </Show>
+    );
+  };
 }
+
+const WEDDINGS_PATH = "/api/organiser/weddings";
+
+type TakeFirstRead = () => Promise<Response | null> | null;
+
+const hostNameOf = (session: RpSession | null | undefined): string | undefined =>
+  session?.displayName || (session?.handle ? `@${session.handle}` : undefined);
 
 function WeddingDashboard(props: {
   weddingId: string;
   wedding: WeddingSummary;
+  hostName: string | undefined;
   module: () => Module;
   sub: () => string;
-  rsvpEvent: () => string | undefined;
+  pageEvent: () => string | undefined;
   onModule: (module: Module, sub?: string) => void;
   onSub: (sub: string) => void;
-  onRsvpEvent: (eventId: string) => void;
+  onPageEvent: (eventId: string) => void;
   onWeddingUpdated: (patch: { displayName: string; slug: string }) => void;
   onWeddingDeleted: (restoreUntil: string) => void;
   onTierRaised: (tier: PaidTier) => void;
@@ -133,6 +159,7 @@ function WeddingDashboard(props: {
           weddingId={props.weddingId}
           wedding={props.wedding}
           onLeft={props.onLeft}
+          onModule={(module) => props.onModule(module)}
           askedForExport={props.module() === "settings" && props.sub() === "export"}
         />
       }
@@ -147,6 +174,7 @@ function WeddingDashboard(props: {
           weddingId={props.weddingId}
           weddingName={props.wedding.displayName}
           weddingSlug={props.wedding.slug}
+          hostName={props.hostName}
           callerRole={props.wedding.role}
           canManage={surfaces().canManage}
           canEdit={surfaces().canEdit}
@@ -154,8 +182,8 @@ function WeddingDashboard(props: {
           sub={props.sub()}
           onModule={props.onModule}
           onSub={props.onSub}
-          rsvpEvent={props.rsvpEvent()}
-          onRsvpEvent={props.onRsvpEvent}
+          pageEvent={props.pageEvent()}
+          onPageEvent={props.onPageEvent}
           onWeddingUpdated={props.onWeddingUpdated}
           onWeddingDeleted={props.onWeddingDeleted}
           onTierRaised={props.onTierRaised}
@@ -188,31 +216,42 @@ function RunSheetSeat(props: {
   weddingId: string;
   wedding: WeddingSummary;
   onLeft: () => void;
+  onModule: (module: Module) => void;
   askedForExport: boolean;
 }) {
   return (
     <WeddingCacheScope weddingId={props.weddingId}>
-      <div class="flex flex-col gap-6" data-testid="run-sheet-seat">
-        <header class="flex flex-col gap-4">
-          <h2 class="font-display text-text text-ui-lg leading-ui-none font-light">
-            {moduleDef("run-sheet").label}
-          </h2>
-          <hr class="gilt-rule opacity-60" />
-        </header>
-        <Show when={props.askedForExport}>
-          <OwnerOnlyNote />
-        </Show>
-        <LoadingBoundary fallback={<PanelLoading />}>
-          <RunSheetView
+      <div class="@container/shell" data-testid="run-sheet-seat">
+        <div class={BESIDE_RAIL}>
+          <ModuleSidebar
+            active="run-sheet"
+            only={HELPER_MODULES}
             weddingId={props.weddingId}
-            weddingName={props.wedding.displayName}
             weddingSlug={props.wedding.slug}
             tier={tierOf(props.wedding)}
-            callerRole={props.wedding.role}
-            canEdit={false}
+            canManage={false}
+            onSelect={(module) => {
+              if (props.askedForExport) props.onModule(module);
+            }}
           />
-        </LoadingBoundary>
-        <LeaveWedding weddingId={props.weddingId} onLeft={props.onLeft} />
+          <div class="relative flex min-w-0 flex-1 flex-col gap-6">
+            <h2 class="sr-only">{moduleDef("run-sheet").label}</h2>
+            <Show when={props.askedForExport}>
+              <OwnerOnlyNote />
+            </Show>
+            <LoadingBoundary fallback={<PanelLoading />}>
+              <RunSheetView
+                weddingId={props.weddingId}
+                weddingName={props.wedding.displayName}
+                weddingSlug={props.wedding.slug}
+                tier={tierOf(props.wedding)}
+                callerRole={props.wedding.role}
+                canEdit={false}
+              />
+            </LoadingBoundary>
+            <LeaveWedding weddingId={props.weddingId} onLeft={props.onLeft} />
+          </div>
+        </div>
       </div>
     </WeddingCacheScope>
   );
@@ -232,7 +271,12 @@ function whenNoModalOpen(show: () => void): void {
   open.addEventListener("close", () => whenNoModalOpen(show), { once: true });
 }
 
-function Dashboard(props: { removalCode: string | undefined; onRemoved: () => void }) {
+function Dashboard(props: {
+  removalCode: string | undefined;
+  onRemoved: () => void;
+  takeFirstRead: TakeFirstRead;
+  startedAt: number;
+}) {
   const auth = useAuth();
   const { authFetch, logout, session } = auth;
   const [weddings, writeWeddings] = createSignal<WeddingSummary[] | null>(null);
@@ -268,7 +312,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
       let answer: WeddingSummary[] | null = null;
       let deletedAnswer: DeletedWeddingSummary[] = [];
       try {
-        const res = await authFetch(apiUrl("/api/organiser/weddings"));
+        const res = await authFetch(apiUrl(WEDDINGS_PATH));
         if (res.ok) {
           const body = (await res.json()) as { weddings?: unknown };
           if (Array.isArray(body.weddings)) answer = body.weddings as WeddingSummary[];
@@ -300,7 +344,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     stillWanted: () => boolean = () => true,
   ): Promise<WeddingSummary[] | null> {
     const since = recheckSeq;
-    const res = await authFetch(apiUrl("/api/organiser/weddings"));
+    const res = await authFetch(apiUrl(WEDDINGS_PATH));
     if (!res.ok) return null;
     const body = (await res.json()) as { weddings: WeddingSummary[] };
     if (stillWanted() && appliedSeq <= since) {
@@ -482,19 +526,26 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
   function selectSub(sub: string) {
     const r = route();
     if (r.view !== "weddings" || r.weddingId === null) return;
-    setRoute({ view: "weddings", weddingId: r.weddingId, module: r.module, sub }, "replace");
+    const next: DashboardRoute = {
+      view: "weddings",
+      weddingId: r.weddingId,
+      module: r.module,
+      sub,
+      pageEvent: isEventPage(r.module, sub) ? r.pageEvent : undefined,
+    };
+    setRoute(next, "replace");
   }
 
-  function selectRsvpEvent(rsvpEvent: string) {
+  function selectPageEvent(pageEvent: string) {
     const r = route();
-    if (r.view !== "weddings" || r.weddingId === null || !isRsvpPage(r.module, r.sub)) return;
-    setRoute({ ...r, rsvpEvent }, "replace");
+    if (r.view !== "weddings" || r.weddingId === null || !isEventPage(r.module, r.sub)) return;
+    setRoute({ ...r, pageEvent }, "replace");
   }
 
   const loaded = createMemo<WeddingsState | undefined>(
     async () => {
       try {
-        const res = await authFetch(apiUrl("/api/organiser/weddings"));
+        const res = (await props.takeFirstRead()) ?? (await authFetch(apiUrl(WEDDINGS_PATH)));
         if (res.status === 401) {
           redirectToLogin();
           return { kind: "ready", weddings: [] };
@@ -530,6 +581,11 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     if (r.view !== "weddings" || r.weddingId === null) return null;
     return weddings()?.find((w) => w.id === r.weddingId) ?? null;
   };
+
+  const closeAgentTools = createAgentTools({
+    wedding: selected,
+    authFetch: watchedAuth.authFetch,
+  });
 
   const [membersChanged, setMembersChanged] = createSignal(0);
   const [tasksChanged, setTasksChanged] = createSignal(0);
@@ -755,6 +811,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
   }
 
   async function signOut() {
+    closeAgentTools();
     await signOutToLogin(logout);
   }
 
@@ -763,7 +820,9 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
       ? "Security"
       : view() === "remove-data"
         ? "Your Cire data"
-        : "All weddings";
+        : route().weddingId !== null && weddings() === null && !loadError()
+          ? ""
+          : "All weddings";
 
   let arrivedCode = props.removalCode;
   const takeArrivedCode = () => {
@@ -806,7 +865,10 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
               </LoadingBoundary>
             </Show>
 
-            <main class="page-frame @container/page flex flex-col gap-8 py-8 @2xl/frame:py-10">
+            <main
+              class={PAGE_MAIN}
+              aria-busy={view() === "weddings" && !loaded() ? "true" : undefined}
+            >
               <Show when={view() === "security"}>
                 <SecurityPanel />
               </Show>
@@ -829,7 +891,15 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
               </Show>
 
               <Show when={view() === "weddings"}>
-                <Show when={loaded()} fallback={<Loading label="Loading weddings…" />}>
+                <Show
+                  when={loaded()}
+                  fallback={
+                    <PortalOutline
+                      route={route()}
+                      waited={performance.now() - untrack(() => props.startedAt)}
+                    />
+                  }
+                >
                   <Show when={loadError()}>
                     {(message) => <Notice tone="danger">{message()}</Notice>}
                   </Show>
@@ -857,6 +927,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
                                 <WeddingDashboard
                                   weddingId={weddingId}
                                   wedding={summary()}
+                                  hostName={hostNameOf(session())}
                                   module={() => {
                                     const r = route();
                                     return r.view === "weddings" ? r.module : DEFAULT_MODULE;
@@ -867,15 +938,15 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
                                       ? r.sub
                                       : defaultSub(DEFAULT_MODULE);
                                   }}
-                                  rsvpEvent={() => {
+                                  pageEvent={() => {
                                     const r = route();
                                     return r.view === "weddings" && r.weddingId !== null
-                                      ? r.rsvpEvent
+                                      ? r.pageEvent
                                       : undefined;
                                   }}
                                   onModule={selectModule}
                                   onSub={selectSub}
-                                  onRsvpEvent={selectRsvpEvent}
+                                  onPageEvent={selectPageEvent}
                                   onWeddingUpdated={(patch) =>
                                     handleWeddingUpdated(weddingId, patch)
                                   }
@@ -903,6 +974,55 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
   );
 }
 
+function Portal(props: { removalCode: string | undefined; onRemoved: () => void }) {
+  const auth = useAuth();
+  const startedAt = performance.now();
+  const abort = new AbortController();
+
+  const read = async (): Promise<Response | null> => {
+    try {
+      const res = await auth.authFetch(apiUrl(WEDDINGS_PATH), { signal: abort.signal });
+      return res.status >= 500 ? null : res;
+    } catch (err) {
+      if (isAuthExpired(err)) throw err;
+      return null;
+    }
+  };
+  let firstRead: Promise<Response | null> | null = read();
+  firstRead.catch(() => {});
+  const takeFirstRead: TakeFirstRead = () => {
+    const taken = firstRead;
+    firstRead = null;
+    return taken;
+  };
+
+  createEffect(auth.sessionError, (failed) => {
+    if (failed === null || firstRead === null) return;
+    firstRead = null;
+    abort.abort();
+  });
+
+  const [route, setRoute] = createSignal(initialRoute());
+  onSettled(() => {
+    const follow = () => setRoute(initialRoute());
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  });
+  const { module, sub } = untrack(route);
+  warmPanel(module, sub);
+
+  return (
+    <RequireAuth frame={gateFrame(startedAt, route)} onSignedOut={redirectToLogin}>
+      <Dashboard
+        removalCode={props.removalCode}
+        onRemoved={props.onRemoved}
+        takeFirstRead={takeFirstRead}
+        startedAt={startedAt}
+      />
+    </RequireAuth>
+  );
+}
+
 /**
  * Single root island for the dashboard page. Astro pages cannot share a
  * SolidJS context across islands, so AuthProvider wraps everything here.
@@ -920,9 +1040,7 @@ export default function OrganiserApp() {
   return (
     <AuthProvider config={{ apiBase: CIRE_API_URL }}>
       <Show when={!removed()} fallback={<RemovalDone />}>
-        <RequireAuth frame={GateFrame} onSignedOut={redirectToLogin}>
-          <Dashboard removalCode={removalCode} onRemoved={() => setRemoved(true)} />
-        </RequireAuth>
+        <Portal removalCode={removalCode} onRemoved={() => setRemoved(true)} />
       </Show>
       <Toaster position="bottom-right" topLayer />
     </AuthProvider>

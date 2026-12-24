@@ -1,5 +1,12 @@
 # @tools/metrics
 
+## 0.3.14
+
+### Patch Changes
+
+- Updated dependencies [ddb81e3]
+  - @shared/ui@0.31.4
+
 ## 0.3.13
 
 ### Patch Changes

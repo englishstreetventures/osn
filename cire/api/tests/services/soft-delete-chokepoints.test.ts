@@ -11,6 +11,7 @@ import { claimChanges, headRevision } from "../../src/services/changes";
 import { claimService } from "../../src/services/claim";
 import { hostsService } from "../../src/services/hosts";
 import { sessionService } from "../../src/services/session";
+import { mintSession } from "../test-helpers";
 import { fullWeddingCode, fullWeddingStatements } from "../test-helpers/full-wedding";
 
 const WID = "wed_choke";
@@ -59,7 +60,7 @@ describe("hostsService.authorize", () => {
 describe("sessionService.validate", () => {
   it("refuses a deleted wedding's session and accepts the same token after a restore", async () => {
     const db = makeDb();
-    const created = await run(db, sessionService.create(FAMILY));
+    const created = await run(db, mintSession(FAMILY));
     if (!Exit.isSuccess(created)) throw new Error("session not created");
     const { token } = created.value;
 

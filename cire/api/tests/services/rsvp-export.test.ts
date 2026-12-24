@@ -3,6 +3,7 @@ import { describe, it, expect } from "bun:test";
 import { BOOTSTRAP_WEDDING_ID, events, families, guestEvents, guests, rsvps } from "@cire/db";
 import { events as eventsSeed } from "@cire/db/seed";
 import { serialisePresets, type DietaryPreset } from "@cire/dietary";
+import { Temporal } from "@shared/temporal";
 import { and, eq, inArray } from "drizzle-orm";
 import { Cause, Effect, Exit } from "effect";
 
@@ -15,6 +16,7 @@ import { createDb, seedDb } from "../../src/db/setup";
 import { rsvpExportService, toCsv, sanitiseCsvCell } from "../../src/services/rsvp-export";
 import type { RsvpView } from "../../src/services/rsvp-export";
 import { failingReadOf, loggingBinding, runWithFailingRead } from "../test-helpers/d1-bindings";
+import { instantOf } from "../test-helpers/instant";
 import { allowPlusOne, guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -54,7 +56,7 @@ function rsvp(
       dietary,
       dietaryPresets: serialisePresets(presets),
       consentSource,
-      createdAt: new Date(),
+      createdAt: Temporal.Now.instant(),
     })
     .run();
 }
@@ -650,7 +652,42 @@ describe("rsvpExportService.buildView (in-dashboard read-only view)", () => {
           statusRecordedByHost: true,
         });
         expect(rowFor(hindu.id).statusRecordedByHost).toBe(false);
-        expect(JSON.stringify(view)).not.toContain("usr_cohost");
+        db.update(rsvps)
+          .set({ hostAttestedVersion: "organiser-1", hostAttestedByOsnProfileId: "usr_attester" })
+          .where(eq(rsvps.eventId, hindu.id))
+          .run();
+        const attested = yield* rsvpExportService.buildView(BOOTSTRAP_WEDDING_ID);
+        expect(
+          attested.events
+            .flatMap((e) => e.guests)
+            .filter((g) => g.guestId === ada.id)
+            .map((g) => g.consentSource)
+            .toSorted(),
+        ).toEqual(["guest", "organiser_attested"]);
+        expect(JSON.stringify([view, attested])).not.toMatch(/usr_cohost|usr_attester/);
+      }),
+    ),
+  );
+
+  it(
+    "leaves a declined reply's dietary needs out of the view, and shows a yes's and a maybe's",
+    withDb(
+      Effect.gen(function* () {
+        const db = yield* DbService;
+        const ada = yield* guestByName(db, "Ada");
+        const catholic = yield* eventBySlug(db, "catholic");
+        rsvp(db, ada.id, catholic.id, "declined", "No nuts", "guest", ["nuts"]);
+        for (const [status, dietary, dietaryPresets] of [
+          ["declined", "", []],
+          ["attending", "No nuts", ["nuts"]],
+          ["maybe", "No nuts", ["nuts"]],
+        ] as const) {
+          db.update(rsvps).set({ status }).run();
+          const view = yield* rsvpExportService.buildView(BOOTSTRAP_WEDDING_ID);
+          expect(view.events.flatMap((e) => e.guests)).toEqual([
+            expect.objectContaining({ status, dietary, dietaryPresets: [...dietaryPresets] }),
+          ]);
+        }
       }),
     ),
   );
@@ -720,7 +757,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
         eventId: HINDU,
         status,
         consentSource: "inviter_attested",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
 
@@ -753,7 +790,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
         eventId: HINDU,
         status: "attending",
         consentSource: "inviter_attested",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const replied = hindu(await run(rsvpExportService.buildView(BOOTSTRAP_WEDDING_ID)));
@@ -867,7 +904,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
         eventId: eventsSeed.reception.id,
         status: "declined",
         consentSource: "organiser_attested",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const data = await run(rsvpExportService.build(BOOTSTRAP_WEDDING_ID));
@@ -885,7 +922,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
           eventId: HINDU,
           status: "declined",
           consentSource: "organiser_attested",
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         },
         {
           id: "r_sam_reception",
@@ -893,7 +930,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
           eventId: eventsSeed.reception.id,
           status: "attending",
           consentSource: "inviter_attested",
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         },
       ])
       .run();
@@ -940,7 +977,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
         dietary: "No nuts",
         consentSource: "guest",
         recordedByOsnProfileId: "usr_cohost",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const data = await run(rsvpExportService.build(BOOTSTRAP_WEDDING_ID));
@@ -965,7 +1002,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
       status: "attending" as const,
       consentSource,
       recordedByOsnProfileId,
-      createdAt: new Date(),
+      createdAt: instantOf(new Date()),
     });
     db.insert(rsvps)
       .values([
@@ -992,7 +1029,7 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
           status: "declined",
           consentSource: "inviter_attested",
           recordedByOsnProfileId: "usr_cohost",
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         },
         {
           id: "r_sam_reception",
@@ -1001,13 +1038,22 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
           status: "attending",
           consentSource: "organiser_attested",
           recordedByOsnProfileId: "usr_cohost",
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         },
       ])
       .run();
     const data = await run(rsvpExportService.build(BOOTSTRAP_WEDDING_ID));
     expect(data.rows.find((r) => r.firstName === "Sam")?.recordedBy).toBe("organiser");
     expect(recordedByCell(toCsv(data), "Sam")).toBe("Organiser");
+
+    db.update(rsvps).set({ consentSource: "inviter_attested" }).run();
+    const recordedBy = async () =>
+      (await run(rsvpExportService.build(BOOTSTRAP_WEDDING_ID))).rows.find(
+        (r) => r.firstName === "Sam",
+      )?.recordedBy;
+    expect(await recordedBy()).toBe("household_host_status");
+    db.update(rsvps).set({ hostAttestedVersion: "organiser-plus-one-1" }).run();
+    expect(await recordedBy()).toBe("organiser");
   });
 
   it("names no inviter outside the plus-one's own household", async () => {

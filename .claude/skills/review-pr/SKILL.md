@@ -264,6 +264,11 @@ When the rebase has finished, regenerate once, in a commit of its own:
 
 Before fixing a red check, find out whose it is. A test that fails on `main`
 too is not this branch's to fix, and a flaky one fixed here hides the flake.
+When the merge desk is running (`bun scripts/merge-desk.ts status` prints a
+`last good pass` less than ten minutes old), it makes the one rerun, requeues a
+pull request that failed for something not its own, files flakes, and starts the
+fix when `main` is red (`wiki/conventions/agent-tooling.md` §Red CI). Leave those
+to it, and use this step to find what is the branch's to fix.
 
 ```bash
 gh pr checks <n> --repo englishstreetventures/osn --json name,bucket,link,workflow
@@ -305,7 +310,9 @@ then `-f state=open`), which runs CI on the new merge commit. Rerunning the
 failed job reuses the old merge commit and does not help. A close takes the
 pull request out of the merge queue: when it had auto-merge before, read
 `gh pr view <n> --json autoMergeRequest` after the reopen, and run
-`gh pr merge <n> --squash --auto` again when it is `null`.
+`gh pr merge <n> --squash --auto` again when it is `null`. One in the merge
+desk's line needs neither: it keeps its place when it is open again within ten
+minutes, and its `wait` queues it.
 
 **Match the failing test or the decisive error line, never the job or step name
 alone.** One step can fail on `main` for one reason and on the branch for

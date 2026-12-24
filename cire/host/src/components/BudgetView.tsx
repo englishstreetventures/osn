@@ -1,108 +1,122 @@
 import Button from "@cire/ui/button";
-import { cardClass } from "@cire/ui/card";
-import Eyebrow from "@cire/ui/eyebrow";
+import { cardBoxClass, cardClass } from "@cire/ui/card";
 import Reveal from "@cire/ui/reveal";
 import { useAuth } from "@shared/rp-auth/solid";
-import {
-  closestCenter,
-  createSortable,
-  createSortableList,
-  DragDropProvider,
-  DragDropSensors,
-  maybeTransformStyle,
-  SortableProvider,
-  useDragDropContext,
-} from "@shared/sortable";
-import { Checkbox } from "@shared/ui/ui/checkbox";
+import { toast } from "@shared/toast";
 import { EmptyState } from "@shared/ui/ui/empty-state";
-import { Field } from "@shared/ui/ui/field";
-import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { Select } from "@shared/ui/ui/select";
-import { createMemo, createSignal, flush, For, onSettled, Show, untrack } from "solid-js";
+import { Portal } from "@solidjs/web";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  flush,
+  For,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { budgetFigures, dueGroups, dueWords, type LineFigures } from "../lib/budget-figures";
 import {
   type BudgetItemRow,
   type BudgetSnapshot,
   budgetAccessor,
   ensureBudgetLoaded,
+  fetchBudget,
+  hideLine,
   invalidateBudget,
-  itemSpend,
-  lineEstimate,
+  landBudget,
   type PaymentRow,
+  paymentsByLine,
   peekCachedBudget,
   revalidateBudget,
   setCachedBudget,
+  showLine,
 } from "../lib/budget-store";
-import { FIELD_BAR_CLASS } from "../lib/form-field";
-import { belowSmallestUnitError, formatMinor, minorToInput, parseMinor } from "../lib/money";
-import { optionalLabel } from "../lib/optional-label";
-import { categoryLabel, SERVICE_CATEGORIES, type ServiceCategory } from "../lib/service-categories";
+import {
+  budgetKey,
+  type BudgetWriter,
+  type LinePatch,
+  linkLine,
+  markPayment,
+  patchLine,
+} from "../lib/budget-writes";
+import { createDayClock } from "../lib/day-clock";
+import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
+import { isVendorDeleted } from "../lib/deleted-vendors";
+import { formatMinor } from "../lib/money";
+import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { patchBudgetTotal } from "../lib/settings-store";
-import { sameButOrder } from "../lib/sortable-rows";
 import { haptic } from "../lib/touch-feedback";
-import { deleteWithUndo, isPendingDelete, isReturning, returned } from "../lib/undo-delete";
-import { type PerHeadChange, PerHeadPanel, PerHeadSummary } from "./BudgetPerHead";
-import ReorderControls from "./ReorderControls";
-
-const SUMMARY_CLASS = `${cardClass({ padding: "sm" })} flex-row flex-wrap items-center justify-between gap-4`;
+import { deleteWithUndo } from "../lib/undo-delete";
+import { linesByVendor, quotesApart } from "../lib/vendor-budget";
+import {
+  ensureVendors,
+  invalidateVendors,
+  peekCachedVendors,
+  type VendorRow,
+  vendorsAccessor,
+} from "../lib/vendors-store";
+import { needsSignIn } from "../lib/wedding-read";
+import { Bench, createPick, PickedHere, PickRow } from "./Bench";
+import BudgetDue from "./BudgetDue";
+import BudgetFigures from "./BudgetFigures";
+import BudgetLine, { AddBudgetLine, type NewLine, type NewPayment } from "./BudgetLine";
+import BudgetVendor from "./BudgetVendor";
+import PanelLoading from "./PanelLoading";
+import { QuoteDifference } from "./VendorBudget";
+import { createAtLeast } from "./ViewBar";
 
 interface BudgetViewProps {
   weddingId: string;
-  /** Owner/editor may add/edit items + payments and reorder. */
+  /** Owner/editor may add and edit items and payments. */
   canEdit?: boolean;
   /** Owner-only: edit the overall budget cap. */
   canManage?: boolean;
+  /** The wedding's plan has Vendors, so a line can name the one it is with. */
+  vendorsOpen?: boolean;
 }
 
-const fmtMinor = (minor: number, currency: string): string => formatMinor(minor, currency);
+const NEW_LINE = "new";
 
-const MONEY_STEP = "any";
+interface Service {
+  key: string;
+  label: string;
+  items: BudgetItemRow[];
+}
 
-const NO_ITEMS: BudgetItemRow[] = [];
+function inHalves(services: Service[]): Service[][] {
+  const rows = services.reduce((sum, service) => sum + service.items.length, 0);
+  let seen = 0;
+  const cut = services.findIndex((service) => (seen += service.items.length) >= rows / 2) + 1;
+  return [services.slice(0, cut), services.slice(cut)].filter((half) => half.length > 0);
+}
 
-const sameRows = <T,>(a: readonly T[], b: readonly T[]): boolean =>
-  a.length === b.length && a.every((row, k) => row === b[k]);
-
-const budgetKey = (itemId: string) => `budget:${itemId}`;
-
+/**
+ * The wedding's budget: what it comes to, the payments due, and every item by
+ * service. An item opens to its details, beside the list or under its row.
+ */
 export default function BudgetView(props: BudgetViewProps) {
   const { authFetch } = useAuth();
   const snapshot = budgetAccessor(props.weddingId);
   const [error, setError] = createSignal<string | null>(null);
-  const [newCategory, setNewCategory] = createSignal<ServiceCategory>(SERVICE_CATEGORIES[0]!.key);
-  const [newName, setNewName] = createSignal("");
-  const [newEstimate, setNewEstimate] = createSignal("");
-  const [newPerHead, setNewPerHead] = createSignal(false);
-  const [expanded, setExpanded] = createSignal<string | null>(null);
-  const [perHeadOpen, setPerHeadOpen] = createSignal<string | null>(null);
-  let root!: HTMLDivElement;
+  const refuseDelete = createDeleteRefusal(setError);
+  const today = createDayClock();
+  const pick = createPick();
+  const splits = createAtLeast(92);
+  let listHeading: HTMLHeadingElement | undefined;
 
-  const budgetUrl = () => apiUrl(weddingPath(props.weddingId, "/budget"));
   const currency = () => snapshot()?.currency ?? "AUD";
   const rsvpsClosed = () => snapshot()?.rsvpsClosed ?? false;
-  const weddingEvents = () => snapshot()?.events ?? [];
-  const perHeadSupported = () => snapshot()?.events !== undefined;
+  const money = (minor: number) => formatMinor(minor, currency(), { wholeUnits: "exact" });
 
-  const load = async (): Promise<BudgetSnapshot> => {
-    const res = await authFetch(budgetUrl());
-    if (res.status === 401) {
-      redirectToLogin();
-      return { items: [], payments: [], budgetTotalMinor: null, currency: "AUD" };
-    }
-    if (!res.ok) throw new Error(`Failed to load budget (${res.status})`);
-    const snap = (await res.json()) as BudgetSnapshot;
-    return {
-      ...snap,
-      items: snap.items.filter((it) => !isPendingDelete(budgetKey(it.id))),
-      payments: snap.payments.filter((p) => !isPendingDelete(budgetKey(p.budgetItemId))),
-    };
-  };
+  const load = () => fetchBudget(props.weddingId, authFetch);
 
   onSettled(() => {
     revalidateBudget(props.weddingId, load).catch((err) => {
-      if (isAuthExpired(err)) return redirectToLogin();
+      if (needsSignIn(err)) return redirectToLogin();
       setError("Couldn't load your budget. Refresh to try again.");
     });
   });
@@ -112,209 +126,256 @@ export default function BudgetView(props: BudgetViewProps) {
     try {
       await ensureBudgetLoaded(props.weddingId, load);
     } catch (err) {
-      if (isAuthExpired(err)) return redirectToLogin();
+      if (needsSignIn(err)) return redirectToLogin();
       setError("Couldn't refresh your budget.");
     }
   };
 
-  const patchSnap = (fn: (s: BudgetSnapshot) => BudgetSnapshot) => {
-    const cur = peekCachedBudget(props.weddingId);
-    if (cur) setCachedBudget(props.weddingId, fn(cur));
+  const writer: BudgetWriter = {
+    weddingId: untrack(() => props.weddingId),
+    authFetch,
+    reread: () => void reload(),
   };
 
-  const itemsByCategory = createMemo(() => {
-    const byCategory = new Map<string, BudgetItemRow[]>();
-    for (const item of snapshot()?.items ?? []) {
-      const category = byCategory.get(item.category);
-      if (category) category.push(item);
-      else byCategory.set(item.category, [item]);
-    }
-    for (const category of byCategory.values()) category.sort((a, b) => a.sortOrder - b.sortOrder);
-    return byCategory;
+  const patchSnap = (fold: (s: BudgetSnapshot) => BudgetSnapshot) => {
+    const cached = peekCachedBudget(props.weddingId);
+    if (cached) setCachedBudget(props.weddingId, fold(cached));
+  };
+  const land = (fold: (s: BudgetSnapshot) => BudgetSnapshot) =>
+    landBudget(props.weddingId, fold, writer.reread);
+
+  const vendors = createMemo(vendorsAccessor(props.weddingId));
+  const [vendorsFailed, setVendorsFailed] = createSignal(false);
+  const readVendors = () => {
+    ensureVendors(props.weddingId, authFetch).catch((err: unknown) => {
+      if (needsSignIn(err)) return redirectToLogin();
+      setVendorsFailed(true);
+    });
+  };
+  onSettled(() => {
+    if (props.vendorsOpen) readVendors();
   });
-  const hasItems = createMemo(() =>
-    SERVICE_CATEGORIES.some((c) => (itemsByCategory().get(c.key)?.length ?? 0) > 0),
+  const unknownVendor = createMemo(() => {
+    const known = peekCachedVendors(props.weddingId);
+    if (!props.vendorsOpen || vendors() === null || known === null) return false;
+    return (snapshot()?.items ?? []).some(
+      (it) =>
+        it.vendorId && !isVendorDeleted(it.vendorId) && !known.some((v) => v.id === it.vendorId),
+    );
+  });
+  let readAgain = false;
+  createEffect(unknownVendor, (unknown) => {
+    if (!unknown || readAgain) return;
+    readAgain = true;
+    invalidateVendors(props.weddingId);
+    readVendors();
+  });
+
+  const vendorsById = createMemo(
+    () => new Map(props.vendorsOpen ? (vendors() ?? []).map((v) => [v.id, v]) : []),
+  );
+  const vendorOf = (item: BudgetItemRow): VendorRow | undefined =>
+    item.vendorId ? vendorsById().get(item.vendorId) : undefined;
+  const linksVendors = () =>
+    props.canEdit === true && props.vendorsOpen === true && snapshot()?.vendorLinks === true;
+  const hangsOnVendors = createMemo(
+    () =>
+      props.vendorsOpen === true &&
+      (snapshot()?.items ?? []).some(
+        (it) => it.vendorId && it.actualMinor === null && it.quotedMinor !== null,
+      ),
+  );
+  const vendorsUnread = () => hangsOnVendors() && vendors() === null && vendorsFailed();
+  const waiting = createMemo<boolean>(
+    (was = true) =>
+      was && (snapshot() === null || (hangsOnVendors() && vendors() === null && !vendorsFailed())),
   );
 
-  const paymentsFor = (itemId: string): PaymentRow[] =>
-    (snapshot()?.payments ?? []).filter((p) => p.budgetItemId === itemId);
-
-  const spent = createMemo(() => {
-    const items = snapshot()?.items ?? [];
-    const closed = rsvpsClosed();
-    return items.reduce((sum, it) => sum + itemSpend(it, closed), 0);
-  });
-
-  const addItem = async (e: Event) => {
-    e.preventDefault();
-    const name = newName().trim();
-    if (!name) return;
-    setError(null);
-    const perHead = newPerHead() && perHeadSupported();
-    const raw = newEstimate().trim();
-    const minor = raw === "" ? null : parseMinor(raw, currency());
-    if (perHead && minor === null) {
-      haptic("reject");
-      setError("A per-head line needs a price per head.");
-      return;
-    }
-    if (raw !== "" && minor === null) {
-      haptic("reject");
-      setError(belowSmallestUnitError(raw, currency()) ?? "Estimate must be a positive amount.");
-      return;
-    }
-    const body =
-      perHead && minor !== null
-        ? { category: newCategory(), name, perHead: { unitPriceMinor: minor } }
-        : { category: newCategory(), name, estimateMinor: minor };
-    setNewName("");
-    setNewEstimate("");
-    try {
-      const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/budget/items")), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) throw new Error(`create ${res.status}`);
-      const { item } = (await res.json()) as { item: BudgetItemRow };
-      patchSnap((s) => ({ ...s, items: [...s.items, item] }));
-      haptic("commit");
-    } catch {
-      haptic("reject");
-      setError("Couldn't add that item.");
-      void reload();
-    }
+  const linesOf = createMemo(() => linesByVendor(snapshot()));
+  const quotesApartAt = (itemId: string, vendor: VendorRow) => {
+    const lines = linesOf()(vendor.id);
+    return lines[0]?.id === itemId ? quotesApart(vendor.quotedMinor, lines) : null;
   };
 
-  const patchItemMoney = async (
-    item: BudgetItemRow,
-    field: "estimateMinor" | "quotedMinor" | "actualMinor",
-    raw: string,
+  const figures = createMemo(() => {
+    const now = snapshot();
+    return now && budgetFigures(now, (id) => vendorsById().get(id)?.status === "booked");
+  });
+  const scheduled = createMemo(() => snapshot()?.payments ?? []);
+  const payments = createMemo(() => paymentsByLine(scheduled()));
+  const paymentsOf = (itemId: string): PaymentRow[] => payments().get(itemId) ?? [];
+  const itemById = createMemo(() => new Map((snapshot()?.items ?? []).map((it) => [it.id, it])));
+  const services = createMemo(() =>
+    SERVICE_CATEGORIES.map(({ key, label }): Service => ({
+      key,
+      label,
+      items: (snapshot()?.items ?? [])
+        .filter((it) => it.category === key)
+        .toSorted((a, b) => a.sortOrder - b.sortOrder),
+    })).filter((service) => service.items.length > 0),
+  );
+  const halves = createMemo(() => (splits() ? inHalves(services()) : [services()]));
+
+  const refused = (message: string): string => {
+    haptic("reject");
+    return message;
+  };
+
+  const saveLine = async (itemId: string, patch: LinePatch, failed: string) => {
+    haptic("commit");
+    const result = await patchLine(writer, itemId, patch, failed);
+    return result.ok || result.refused === null ? null : refused(result.refused);
+  };
+
+  const saveVendor = async (itemId: string, vendorId: string | null) => {
+    const result = await linkLine(writer, itemId, vendorId);
+    if (!result.ok) return result.refused === null ? null : refused(result.refused);
+    haptic("commit");
+    return null;
+  };
+
+  const saveStored = (
+    itemId: string,
+    patch: Partial<Pick<BudgetItemRow, "estimateMinor" | "quotedMinor" | "actualMinor" | "notes">>,
+    failed: string,
   ) => {
-    const minor = raw.trim() === "" ? null : parseMinor(raw, currency());
-    if (raw.trim() !== "" && minor === null) {
-      haptic("reject");
-      setError(belowSmallestUnitError(raw, currency()) ?? "Amounts must be positive.");
-      return;
-    }
     patchSnap((s) => ({
       ...s,
-      items: s.items.map((it) => (it.id === item.id ? { ...it, [field]: minor } : it)),
+      items: s.items.map((it) => (it.id === itemId ? { ...it, ...patch } : it)),
     }));
+    return saveLine(itemId, patch, failed);
+  };
+
+  const saveQuote = async (itemId: string, quotedMinor: number) => {
+    const message = await saveStored(itemId, { quotedMinor }, "Couldn't save that amount.");
+    if (message !== null) toast.error(message);
+  };
+  const takeQuote = (itemId: string, quotedMinor: number) => {
+    void saveQuote(itemId, quotedMinor);
+    flush();
+    if (document.activeElement === document.body)
+      pick.details
+        .querySelector<HTMLElement>('[data-amount="quotedMinor"]')
+        ?.focus({ preventScroll: true });
+  };
+
+  const post = (path: string, body: unknown) =>
+    authFetch(apiUrl(weddingPath(props.weddingId, path)), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  const addItem = async (line: NewLine): Promise<string | null> => {
+    try {
+      const res = await post("/budget/items", line);
+      if (res.status === 401) {
+        redirectToLogin();
+        return null;
+      }
+      if (!res.ok) throw new Error(`create ${res.status}`);
+      const { item } = (await res.json()) as { item: BudgetItemRow };
+      land((s) => ({ ...s, items: [...s.items.filter((it) => it.id !== item.id), item] }));
+      haptic("commit");
+      if (untrack(pick.id) === NEW_LINE) pick.show(item.id);
+      return null;
+    } catch {
+      void reload();
+      return refused("Couldn't add that item.");
+    }
+  };
+
+  const addPayment = async (itemId: string, payment: NewPayment): Promise<string | null> => {
+    try {
+      const res = await post(`/budget/items/${encodeURIComponent(itemId)}/payments`, payment);
+      if (res.status === 401) {
+        redirectToLogin();
+        return null;
+      }
+      if (!res.ok) throw new Error(`payment ${res.status}`);
+      const { payment: added } = (await res.json()) as { payment: PaymentRow };
+      land((s) => ({ ...s, payments: [...s.payments.filter((p) => p.id !== added.id), added] }));
+      haptic("commit");
+      return null;
+    } catch {
+      void reload();
+      return refused("Couldn't add that payment.");
+    }
+  };
+
+  const setPaid = async (payment: PaymentRow, paid: boolean) => {
+    const paidAt = paid ? Date.now() : null;
+    patchSnap((s) => ({
+      ...s,
+      payments: s.payments.map((p) => (p.id === payment.id ? { ...p, paidAt } : p)),
+    }));
+    flush();
+    haptic("commit");
+    const result = await markPayment(writer, payment, paid);
+    if (result.ok || result.refused === null) return;
+    toast.error(refused(result.refused));
+  };
+
+  const markPaid = (payment: PaymentRow) => {
+    void setPaid(payment, true);
+    toast.success(`${money(payment.amountMinor)} marked paid`, {
+      action: {
+        label: "Undo",
+        ariaLabel: `Undo marking “${payment.label}” paid`,
+        onClick: () => void setPaid(payment, false),
+      },
+    });
+  };
+
+  const deletePayment = async (payment: PaymentRow): Promise<string | null> => {
+    const without = (s: BudgetSnapshot) => ({
+      ...s,
+      payments: s.payments.filter((p) => p.id !== payment.id),
+    });
+    patchSnap(without);
     haptic("commit");
     try {
-      const res = await authFetch(
-        apiUrl(weddingPath(props.weddingId, `/budget/items/${encodeURIComponent(item.id)}`)),
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ [field]: minor }),
-        },
-      );
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) throw new Error(`patch ${res.status}`);
-      const { item: updated } = (await res.json()) as { item: BudgetItemRow };
-      patchSnap((s) => ({
-        ...s,
-        items: s.items.map((it) => (it.id === updated.id ? updated : it)),
-      }));
+      const path = `/budget/items/${encodeURIComponent(payment.budgetItemId)}/payments/${encodeURIComponent(payment.id)}`;
+      const res = await authFetch(apiUrl(weddingPath(props.weddingId, path)), { method: "DELETE" });
+      if (res.status === 401) {
+        redirectToLogin();
+        return null;
+      }
+      if (!res.ok) throw new Error(`delete payment ${res.status}`);
+      land(without);
+      return null;
     } catch {
-      haptic("reject");
-      setError("Couldn't save that amount.");
       void reload();
+      return refused("Couldn't delete that payment.");
     }
   };
-
-  const patchPerHead = async (
-    item: BudgetItemRow,
-    body: { perHead: PerHeadChange | null; estimateMinor?: number | null },
-    failure: string,
-  ) => {
-    try {
-      const res = await authFetch(
-        apiUrl(weddingPath(props.weddingId, `/budget/items/${encodeURIComponent(item.id)}`)),
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        },
-      );
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) throw new Error(`patch ${res.status}`);
-      const { item: updated } = (await res.json()) as { item: BudgetItemRow };
-      patchSnap((s) => ({
-        ...s,
-        items: s.items.map((it) => (it.id === updated.id ? updated : it)),
-      }));
-      closePerHead(item.id);
-      haptic("commit");
-    } catch {
-      haptic("reject");
-      setError(failure);
-      void reload();
-    }
-  };
-
-  const closePerHead = (itemId: string) => {
-    setPerHeadOpen(null);
-    flush();
-    if (document.activeElement !== document.body) return;
-    root.querySelector<HTMLElement>(`[data-per-head-toggle="${CSS.escape(itemId)}"]`)?.focus();
-  };
-
-  const savePerHead = (item: BudgetItemRow, perHead: PerHeadChange) =>
-    patchPerHead(item, { perHead }, "Couldn't save the price per head.");
-
-  const useFixedAmount = (item: BudgetItemRow) =>
-    patchPerHead(
-      item,
-      { perHead: null, estimateMinor: lineEstimate(item, rsvpsClosed()) },
-      "Couldn't switch that line to a fixed amount.",
-    );
 
   const deleteItem = (item: BudgetItemRow, click: MouseEvent) => {
-    const cur = peekCachedBudget(props.weddingId);
-    const kept = cur?.items.find((it) => it.id === item.id) ?? item;
-    const keptPayments = cur?.payments.filter((p) => p.budgetItemId === item.id) ?? [];
-    const drop = () =>
-      patchSnap((s) => ({
-        ...s,
-        items: s.items.filter((it) => it.id !== item.id),
-        payments: s.payments.filter((p) => p.budgetItemId !== item.id),
-      }));
     deleteWithUndo(
       {
         key: budgetKey(item.id),
         message: `Deleted “${item.name}”`,
         undoName: `Undo deleting “${item.name}”`,
         restored: `Restored “${item.name}”`,
-        hide: drop,
-        restore: () =>
-          patchSnap((s) =>
-            s.items.some((it) => it.id === item.id)
-              ? s
-              : {
-                  ...s,
-                  items: [...s.items, kept],
-                  payments: [
-                    ...s.payments,
-                    ...keptPayments.filter((p) => !s.payments.some((q) => q.id === p.id)),
-                  ],
-                },
-          ),
+        hide: () => hideLine(item.id),
+        restore: () => {
+          showLine(item.id);
+          if (peekCachedBudget(props.weddingId) === null) void reload();
+        },
         commit: async ({ keepalive }) => {
           try {
             const res = await authFetch(
               apiUrl(weddingPath(props.weddingId, `/budget/items/${encodeURIComponent(item.id)}`)),
               { method: "DELETE", keepalive },
             );
-            if (!res.ok) throw new Error(`delete ${res.status}`);
-            drop();
+            if (!isGone(res)) throw new Error(`delete ${res.status}`);
           } catch (err) {
             if (isAuthExpired(err)) return redirectToLogin();
-            haptic("reject");
-            setError("Couldn't delete that item.");
+            showLine(item.id);
+            refuseDelete(
+              "Couldn't delete that item.",
+              `Couldn't delete “${item.name}”. It is back in the budget.`,
+            );
             void reload();
           }
         },
@@ -323,673 +384,293 @@ export default function BudgetView(props: BudgetViewProps) {
     );
   };
 
-  const move = async (
-    category: ServiceCategory,
-    from: number,
-    to: number,
-    onFailure: () => void,
-  ) => {
-    const items = itemsByCategory().get(category) ?? [];
-    if (from === to || to < 0 || to >= items.length) return;
-    const reordered = [...items];
-    const [moved] = reordered.splice(from, 1);
-    reordered.splice(to, 0, moved!);
-    const orderedIds = reordered.map((it) => it.id);
-    const bySort = new Map(orderedIds.map((id, i) => [id, i]));
-    patchSnap((s) => ({
-      ...s,
-      items: s.items.map((it) => {
-        const next = it.category === category ? bySort.get(it.id) : undefined;
-        return next === undefined || next === it.sortOrder ? it : { ...it, sortOrder: next };
-      }),
-    }));
-    try {
-      const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/budget/items/reorder")), {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ category, orderedIds }),
-      });
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) throw new Error(`reorder ${res.status}`);
-    } catch {
-      haptic("reject");
-      setError("Couldn't save the new order.");
-      onFailure();
-      void reload();
-    }
-  };
-
-  const addPayment = (
-    item: BudgetItemRow,
-    label: string,
-    amountText: string,
-    dueAt: string,
-  ): boolean => {
-    const amount = parseMinor(amountText, currency());
-    if (!label.trim() || amount === null) {
-      haptic("reject");
-      setError(
-        (label.trim() ? belowSmallestUnitError(amountText, currency()) : null) ??
-          "A payment needs a label and a positive amount.",
-      );
-      return false;
-    }
-    void postPayment(item, label.trim(), amount, dueAt);
-    return true;
-  };
-
-  const postPayment = async (
-    item: BudgetItemRow,
-    label: string,
-    amountMinor: number,
-    dueAt: string,
-  ) => {
-    try {
-      const res = await authFetch(
-        apiUrl(
-          weddingPath(props.weddingId, `/budget/items/${encodeURIComponent(item.id)}/payments`),
-        ),
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ label, amountMinor, dueAt: dueAt || null }),
-        },
-      );
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) throw new Error(`payment ${res.status}`);
-      const { payment } = (await res.json()) as { payment: PaymentRow };
-      patchSnap((s) => ({ ...s, payments: [...s.payments, payment] }));
-      haptic("commit");
-    } catch {
-      haptic("reject");
-      setError("Couldn't add that payment.");
-      void reload();
-    }
-  };
-
-  const togglePaid = async (item: BudgetItemRow, payment: PaymentRow) => {
-    const paid = payment.paidAt == null;
-    patchSnap((s) => ({
-      ...s,
-      payments: s.payments.map((p) =>
-        p.id === payment.id ? { ...p, paidAt: paid ? Date.now() : null } : p,
-      ),
-    }));
-    haptic("commit");
-    try {
-      const res = await authFetch(
-        apiUrl(
-          weddingPath(
-            props.weddingId,
-            `/budget/items/${encodeURIComponent(item.id)}/payments/${encodeURIComponent(payment.id)}`,
-          ),
-        ),
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ paid }),
-        },
-      );
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) throw new Error(`patch payment ${res.status}`);
-      const { payment: updated } = (await res.json()) as { payment: PaymentRow };
-      patchSnap((s) => ({
-        ...s,
-        payments: s.payments.map((p) => (p.id === updated.id ? updated : p)),
-      }));
-    } catch {
-      haptic("reject");
-      setError("Couldn't update that payment.");
-      void reload();
-    }
-  };
-
-  const deletePayment = async (item: BudgetItemRow, payment: PaymentRow) => {
-    patchSnap((s) => ({ ...s, payments: s.payments.filter((p) => p.id !== payment.id) }));
-    haptic("commit");
-    try {
-      const res = await authFetch(
-        apiUrl(
-          weddingPath(
-            props.weddingId,
-            `/budget/items/${encodeURIComponent(item.id)}/payments/${encodeURIComponent(payment.id)}`,
-          ),
-        ),
-        { method: "DELETE" },
-      );
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) throw new Error(`delete payment ${res.status}`);
-    } catch {
-      haptic("reject");
-      setError("Couldn't delete that payment.");
-      void reload();
-    }
-  };
-
-  const [capDraft, setCapDraft] = createSignal<string | null>(null);
-  const saveCap = async () => {
-    const draft = capDraft();
-    if (draft == null) return;
-    const minor = draft.trim() === "" ? null : parseMinor(draft, currency());
-    if (draft.trim() !== "" && minor === null) {
-      haptic("reject");
-      setError(belowSmallestUnitError(draft, currency()) ?? "Budget must be a positive amount.");
-      return;
-    }
-    patchSnap((s) => ({ ...s, budgetTotalMinor: minor }));
-    setCapDraft(null);
+  let lastTotal: ((s: BudgetSnapshot) => BudgetSnapshot) | undefined;
+  const saveTotal = async (minor: number | null): Promise<string | null> => {
+    const withTotal = (s: BudgetSnapshot) => ({ ...s, budgetTotalMinor: minor });
+    patchSnap(withTotal);
+    lastTotal = withTotal;
     try {
       const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/budget/total")), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ budgetTotalMinor: minor }),
       });
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) throw new Error(`cap ${res.status}`);
+      if (res.status === 401) {
+        redirectToLogin();
+        return null;
+      }
+      if (!res.ok) throw new Error(`total ${res.status}`);
+      land((s) => (lastTotal === withTotal ? withTotal(s) : s));
       patchBudgetTotal(props.weddingId, minor);
       haptic("commit");
+      return null;
     } catch {
-      haptic("reject");
-      setError("Couldn't save the budget total.");
       void reload();
+      return refused("Couldn't save the budget total.");
     }
   };
 
+  const openGone = createMemo(() => {
+    const id = pick.id();
+    return id !== null && id !== NEW_LINE && !itemById().has(id);
+  });
+  createEffect(openGone, (gone) => {
+    if (gone)
+      queueMicrotask(() => {
+        if (untrack(openGone) && pick.drop()) listHeading?.focus({ preventScroll: true });
+      });
+  });
+  const openItem = createMemo<BudgetItemRow | undefined>((was) => {
+    const id = pick.id();
+    return id === null || id === NEW_LINE ? undefined : (itemById().get(id) ?? was);
+  });
+
+  const openNew = (click: MouseEvent & { pointerType?: string }) => {
+    pick.toggle(NEW_LINE, click);
+    if (click.detail === 0 || click.pointerType === "mouse")
+      pick.details.querySelector<HTMLElement>("[data-new-line]")?.focus();
+  };
+
+  const nextOf = (item: BudgetItemRow, line: LineFigures | undefined) => {
+    const next = dueGroups(paymentsOf(item.id), today())[0]?.payments[0];
+    const when = dueWords(next?.dueAt ?? null, today());
+    const words =
+      when.text === null ? "with no date" : when.late ? `is ${when.text}` : `due ${when.text}`;
+    const paidUp = line?.agreed === true && line.cost > 0 && line.paid >= line.cost;
+    return paidUp ? "Paid in full" : next && `${money(next.amountMinor)} ${words}`;
+  };
+
+  const details = (item: () => BudgetItemRow) => (
+    <BudgetLine
+      item={item()}
+      figures={figures()?.lines.get(item().id)}
+      payments={paymentsOf(item().id)}
+      events={snapshot()?.events}
+      rsvpsClosed={rsvpsClosed()}
+      currency={currency()}
+      nowMs={today()}
+      canEdit={props.canEdit}
+      vendor={
+        <>
+          <Show
+            when={linksVendors()}
+            fallback={
+              <Show when={vendorOf(item())}>
+                {(vendor) => (
+                  <p class="text-text text-ui-base wrap-anywhere" data-testid="line-vendor">
+                    With <bdi>{vendor().name}</bdi>
+                  </p>
+                )}
+              </Show>
+            }
+          >
+            <BudgetVendor
+              item={item()}
+              vendors={vendors()}
+              vendorsFailed={vendorsFailed()}
+              linkedTo={vendorOf(item())?.id ?? null}
+              onSave={(vendorId) => saveVendor(item().id, vendorId)}
+            />
+          </Show>
+          <Show when={vendorOf(item())}>
+            {(vendor) => (
+              <Show when={quotesApartAt(item().id, vendor())}>
+                {(apart) => (
+                  <QuoteDifference
+                    apart={apart()}
+                    currency={currency()}
+                    onUse={props.canEdit ? (line, quoted) => takeQuote(line.id, quoted) : undefined}
+                  />
+                )}
+              </Show>
+            )}
+          </Show>
+        </>
+      }
+      onSave={(patch, failed) =>
+        "perHead" in patch
+          ? saveLine(item().id, patch, failed)
+          : saveStored(item().id, patch, failed)
+      }
+      onAddPayment={(payment) => addPayment(item().id, payment)}
+      onPaid={(payment, paid) => void setPaid(payment, paid)}
+      onDeletePayment={deletePayment}
+      onDelete={(click) => deleteItem(item(), click)}
+    />
+  );
+
+  const row = (item: () => BudgetItemRow) => {
+    const line = () => figures()?.lines.get(item().id);
+    const vendor = createMemo(() => vendorOf(item())?.name);
+    const next = createMemo(() => nextOf(item(), line()));
+    const meta = createMemo(() =>
+      vendor() || next() ? (
+        <>
+          <bdi>{vendor()}</bdi>
+          {vendor() && next() ? " · " : ""}
+          {next()}
+        </>
+      ) : undefined,
+    );
+    return (
+      <PickRow
+        id={item().id}
+        pick={pick}
+        name={item().name}
+        undoKey={budgetKey(item().id)}
+        meta={meta()}
+        end={
+          <span class="shrink-0 text-right">
+            <Show when={line()?.word !== "no price yet"}>
+              <span
+                class={["text-ui-base block", line()?.agreed ? "text-text" : "text-text-muted"]}
+              >
+                {money(line()?.cost ?? 0)}
+              </span>
+            </Show>
+            <span class="text-text-muted text-ui-sm block">{line()?.word}</span>
+          </span>
+        }
+      />
+    );
+  };
+
+  const serviceCost = (service: Service) =>
+    service.items.reduce((sum, it) => sum + (figures()?.lines.get(it.id)?.cost ?? 0), 0);
+
   return (
-    <div ref={root} class="flex flex-col gap-6">
+    <div class="flex flex-col gap-6 @3xl/panel:gap-8">
       <Show when={error()}>
         <Notice tone="danger" alert>
           {error()}
         </Notice>
       </Show>
-
-      <div class={SUMMARY_CLASS}>
-        <div class="flex flex-col gap-1">
-          <Eyebrow as="span" tone="muted">
-            Spent so far
-          </Eyebrow>
-          <span class="text-text text-ui-lg font-semibold">
-            {fmtMinor(spent(), currency())}
-            <Show when={snapshot()?.budgetTotalMinor != null}>
-              <span class="text-text-muted text-ui-base font-normal">
-                {" "}
-                of {fmtMinor(snapshot()!.budgetTotalMinor!, currency())}
-              </span>
-            </Show>
-          </span>
-          <Show
-            when={
-              snapshot()?.budgetTotalMinor != null && spent() > (snapshot()?.budgetTotalMinor ?? 0)
-            }
-          >
-            <span class="text-error text-ui-sm">Over budget</span>
-          </Show>
-        </div>
-        <Show when={props.canManage}>
-          <Show
-            when={capDraft() !== null}
-            fallback={
-              <Button
-                variant="link"
-                type="button"
-                onClick={() =>
-                  setCapDraft(
-                    snapshot()?.budgetTotalMinor == null
-                      ? ""
-                      : minorToInput(snapshot()!.budgetTotalMinor!, currency()),
-                  )
-                }
-              >
-                {snapshot()?.budgetTotalMinor == null ? "Set a budget →" : "Edit budget"}
-              </Button>
-            }
-          >
-            <div class="flex items-end gap-2">
-              <Field label={`Total budget (${currency()})`} class="w-32">
-                {(field) => (
-                  <Input
-                    size="form"
-                    {...field}
-                    type="number"
-                    min="0"
-                    step={MONEY_STEP}
-                    value={capDraft() ?? ""}
-                    onInput={(e) => setCapDraft(e.currentTarget.value)}
-                  />
-                )}
-              </Field>
-              <Button variant="primary" size="form" onClick={saveCap}>
-                Save
-              </Button>
-              <Button variant="quiet" size="form" onClick={() => setCapDraft(null)}>
-                Cancel
-              </Button>
-            </div>
-          </Show>
+      <Show when={snapshot() !== null} fallback={error() === null ? <PanelLoading /> : undefined}>
+        <Show when={figures()}>
+          {(now) => (
+            <BudgetFigures
+              figures={now()}
+              total={snapshot()?.budgetTotalMinor ?? null}
+              currency={currency()}
+              waiting={waiting()}
+              vendorsUnread={vendorsUnread()}
+              canManage={props.canManage}
+              onSaveTotal={saveTotal}
+            />
+          )}
         </Show>
-      </div>
 
-      <Show when={props.canEdit}>
-        <form onSubmit={addItem} class={FIELD_BAR_CLASS}>
-          <Field label="Category">
-            {(field) => (
-              <Select
-                size="form"
-                {...field}
-                value={newCategory()}
-                onChange={(e) => setNewCategory(e.currentTarget.value as ServiceCategory)}
-              >
-                <For each={SERVICE_CATEGORIES}>
-                  {(c) => <option value={c.key}>{c.label}</option>}
-                </For>
-              </Select>
-            )}
-          </Field>
-          <Field label="Item" class="min-w-48 flex-1">
-            {(field) => (
-              <Input
-                size="form"
-                {...field}
-                value={newName()}
-                onInput={(e) => setNewName(e.currentTarget.value)}
-                placeholder="Caterer, venue, band…"
-              />
-            )}
-          </Field>
-          <Show when={perHeadSupported()}>
-            <Checkbox
-              box="native"
-              size="sm"
-              class="self-center"
-              checked={newPerHead()}
-              onChange={setNewPerHead}
-              label="Priced per head"
-            />
-          </Show>
-          <Field
-            label={
-              newPerHead() && perHeadSupported() ? "Price per head" : optionalLabel("Estimate")
-            }
-            class="w-32"
-          >
-            {(field) => (
-              <Input
-                size="form"
-                {...field}
-                type="number"
-                min="0"
-                step={MONEY_STEP}
-                value={newEstimate()}
-                onInput={(e) => setNewEstimate(e.currentTarget.value)}
-              />
-            )}
-          </Field>
-          <Button type="submit" variant="primary" size="form">
-            Add item
-          </Button>
-        </form>
-      </Show>
-
-      <Show
-        when={hasItems()}
-        fallback={
-          <EmptyState
-            title="No budget items yet"
-            description={
-              props.canEdit
-                ? "Add the first above: the venue, the caterer, the band. Each takes an estimate now and quotes and payments as they come."
-                : "The wedding's owners and editors add its costs here."
-            }
+        <Portal mount={pick.resting}>
+          <BudgetDue
+            payments={scheduled()}
+            nameOf={(id) => itemById().get(id)?.name ?? ""}
+            currency={currency()}
+            nowMs={today()}
+            roomy={pick.pane()}
+            canEdit={props.canEdit}
+            hasItems={services().length > 0}
+            onPaid={markPaid}
           />
-        }
-      >
-        <div class="auto-grid items-start [--auto-grid-gap:1.5rem] [--auto-grid-min:32rem]">
-          <For each={SERVICE_CATEGORIES}>
-            {(category) => {
-              const categoryItems = createMemo(
-                () => itemsByCategory().get(category.key) ?? NO_ITEMS,
-                { equals: sameRows },
-              );
-              const count = createMemo(() => categoryItems().length);
-              const ids = createMemo(() => categoryItems().map((it) => it.id));
-              const itemById = createMemo(() => new Map(categoryItems().map((it) => [it.id, it])));
-              const reorder = createSortableList({
-                ids,
-                labelFor: (id) => untrack(() => itemById().get(String(id))?.name) ?? "item",
-                noun: "item",
-                onMove: (from, to) => void move(category.key, from, to, reorder.clearAnnouncement),
-                onPhase: (phase) => haptic(phase),
-              });
-              const subtotalEst = () =>
-                categoryItems().reduce((s, it) => s + (lineEstimate(it, rsvpsClosed()) ?? 0), 0);
-              const subtotalActual = () =>
-                categoryItems().reduce((s, it) => s + itemSpend(it, rsvpsClosed()), 0);
-              return (
-                <Show when={categoryItems().length > 0}>
-                  <section class="flex flex-col gap-2">
-                    <div class="flex items-baseline justify-between">
-                      <Eyebrow as="h3" tone="muted">
-                        {categoryLabel(category.key)}
-                      </Eyebrow>
-                      <span class="text-text-muted text-ui-sm">
-                        est {fmtMinor(subtotalEst(), currency())} · spent{" "}
-                        {fmtMinor(subtotalActual(), currency())}
-                      </span>
-                    </div>
-                    <DragDropProvider {...reorder.dragHandlers} collisionDetector={closestCenter}>
-                      <DragDropSensors />
-                      <ul class="flex flex-col gap-1" data-testid={`budget-${category.key}`}>
-                        <SortableProvider ids={ids()}>
-                          <For each={ids()}>
-                            {(id, i) => {
-                              const row = createMemo(() => itemById().get(id), {
-                                equals: sameButOrder,
-                              });
-                              return (
-                                <Show when={row()} keyed>
-                                  {(item) => {
-                                    const sortable = createSortable(item.id);
-                                    const [dndState] = useDragDropContext()!;
-                                    const sortableItem = reorder.item(item.id, i, count);
-                                    return (
-                                      <li
-                                        ref={sortable.ref}
-                                        style={maybeTransformStyle(sortable.transform())}
-                                        class={[
-                                          "border-border bg-surface/10 relative flex flex-col rounded-sm border py-1 pr-2 pl-3",
-                                          {
-                                            "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
-                                              sortable.isActiveDraggable(),
-                                            "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
-                                              dndState.dragging() && !sortable.isActiveDraggable(),
-                                            "row-return": isReturning(budgetKey(item.id)),
-                                          },
-                                        ]}
-                                        onAnimationEnd={(e) => {
-                                          if (e.target === e.currentTarget)
-                                            returned(budgetKey(item.id));
-                                        }}
-                                      >
-                                        <div class="flex flex-wrap items-center gap-3 py-1 pr-1">
-                                          <Show when={props.canEdit}>
-                                            <ReorderControls
-                                              sortable={sortable}
-                                              item={sortableItem}
-                                            />
-                                          </Show>
-                                          <span class="text-text text-ui-base min-w-32 flex-1">
-                                            {item.name}
-                                          </span>
-                                          <MoneyCell
-                                            label="Est"
-                                            minor={lineEstimate(item, rsvpsClosed())}
-                                            currency={currency()}
-                                            canEdit={props.canEdit && item.unitPriceMinor == null}
-                                            onCommit={(raw) =>
-                                              patchItemMoney(item, "estimateMinor", raw)
-                                            }
-                                          />
-                                          <MoneyCell
-                                            label="Quote"
-                                            minor={item.quotedMinor}
-                                            currency={currency()}
-                                            canEdit={props.canEdit}
-                                            onCommit={(raw) =>
-                                              patchItemMoney(item, "quotedMinor", raw)
-                                            }
-                                          />
-                                          <MoneyCell
-                                            label="Actual"
-                                            minor={item.actualMinor}
-                                            currency={currency()}
-                                            canEdit={props.canEdit}
-                                            onCommit={(raw) =>
-                                              patchItemMoney(item, "actualMinor", raw)
-                                            }
-                                          />
-                                          <Button
-                                            variant="bare"
-                                            type="button"
-                                            aria-expanded={
-                                              expanded() === item.id ? "true" : "false"
-                                            }
-                                            onClick={() =>
-                                              setExpanded(expanded() === item.id ? null : item.id)
-                                            }
-                                          >
-                                            payments ({paymentsFor(item.id).length})
-                                          </Button>
-                                          <Show when={props.canEdit && perHeadSupported()}>
-                                            <Button
-                                              data-per-head-toggle={item.id}
-                                              variant="bare"
-                                              type="button"
-                                              aria-expanded={
-                                                perHeadOpen() === item.id ? "true" : "false"
-                                              }
-                                              onClick={() =>
-                                                setPerHeadOpen(
-                                                  perHeadOpen() === item.id ? null : item.id,
-                                                )
-                                              }
-                                            >
-                                              per head
-                                            </Button>
-                                          </Show>
-                                          <Show when={props.canEdit}>
-                                            <Button
-                                              variant="bareDanger"
-                                              type="button"
-                                              aria-label="Delete item"
-                                              data-undo-key={budgetKey(item.id)}
-                                              onClick={(e) => deleteItem(item, e)}
-                                            >
-                                              ✕
-                                            </Button>
-                                          </Show>
-                                        </div>
-                                        <Show when={item.unitPriceMinor != null}>
-                                          <div class="py-1 pr-1">
-                                            <PerHeadSummary
-                                              item={item}
-                                              events={weddingEvents()}
-                                              currency={currency()}
-                                              rsvpsClosed={rsvpsClosed()}
-                                            />
-                                          </div>
-                                        </Show>
-                                        <Reveal when={perHeadOpen() === item.id}>
-                                          <div class="py-1 pr-1">
-                                            <PerHeadPanel
-                                              item={item}
-                                              events={weddingEvents()}
-                                              currency={currency()}
-                                              onSave={(change) => void savePerHead(item, change)}
-                                              onUseFixed={() => void useFixedAmount(item)}
-                                              onCancel={() => closePerHead(item.id)}
-                                            />
-                                          </div>
-                                        </Reveal>
-                                        <Reveal when={expanded() === item.id}>
-                                          <div class="py-1 pr-1">
-                                            <PaymentPanel
-                                              item={item}
-                                              payments={paymentsFor(item.id)}
-                                              currency={currency()}
-                                              canEdit={props.canEdit}
-                                              onAdd={addPayment}
-                                              onTogglePaid={togglePaid}
-                                              onDelete={deletePayment}
-                                            />
-                                          </div>
-                                        </Reveal>
-                                      </li>
-                                    );
-                                  }}
-                                </Show>
-                              );
-                            }}
-                          </For>
-                        </SortableProvider>
-                      </ul>
-                    </DragDropProvider>
-                    <Show when={props.canEdit}>
-                      <p {...reorder.hintProps()}>{reorder.hintText}</p>
-                      <p {...reorder.liveRegionProps()}>{reorder.announcement()}</p>
-                    </Show>
-                  </section>
-                </Show>
-              );
-            }}
-          </For>
-        </div>
-      </Show>
-    </div>
-  );
-}
-
-function MoneyCell(props: {
-  label: string;
-  minor: number | null;
-  currency: string;
-  canEdit?: boolean;
-  onCommit: (raw: string) => void;
-}) {
-  return (
-    <label class="flex w-24 flex-col gap-0.5">
-      <Eyebrow as="span" tone="muted">
-        {props.label}
-      </Eyebrow>
-      <Show
-        when={props.canEdit}
-        fallback={
-          <span class="text-text text-ui-sm">
-            {props.minor == null ? "—" : fmtMinor(props.minor, props.currency)}
-          </span>
-        }
-      >
-        <Input
-          size="form-compact"
-          type="number"
-          min="0"
-          step={MONEY_STEP}
-          value={props.minor == null ? "" : minorToInput(props.minor, props.currency)}
-          onChange={(e) => props.onCommit(e.currentTarget.value)}
-        />
-      </Show>
-    </label>
-  );
-}
-
-function PaymentPanel(props: {
-  item: BudgetItemRow;
-  payments: PaymentRow[];
-  currency: string;
-  canEdit?: boolean;
-  onAdd: (item: BudgetItemRow, label: string, amount: string, dueAt: string) => boolean;
-  onTogglePaid: (item: BudgetItemRow, payment: PaymentRow) => void;
-  onDelete: (item: BudgetItemRow, payment: PaymentRow) => void;
-}) {
-  const [label, setLabel] = createSignal("");
-  const [amount, setAmount] = createSignal("");
-  const [due, setDue] = createSignal("");
-  let labelField: HTMLInputElement | undefined;
-  const submit = (e: Event) => {
-    e.preventDefault();
-    if (!props.onAdd(props.item, label(), amount(), due())) return;
-    setLabel("");
-    setAmount("");
-    setDue("");
-  };
-  const remove = (p: PaymentRow, cross: HTMLElement) => {
-    const row = cross.closest("[data-payment]");
-    if (row?.contains(document.activeElement)) {
-      const next = row.nextElementSibling;
-      const box = next?.hasAttribute("data-payment")
-        ? next.querySelector<HTMLInputElement>('input[type="checkbox"]')
-        : null;
-      (box ?? labelField)?.focus();
-    }
-    props.onDelete(props.item, p);
-  };
-  return (
-    <div class="border-border/60 ml-2 flex flex-col gap-2 border-l pl-3">
-      <For each={props.payments}>
-        {(p) => (
-          <div data-payment class="text-ui-sm flex flex-wrap items-center gap-2">
-            <Checkbox
-              box="native"
-              size="sm"
-              aria-label={`${p.label} paid`}
-              checked={p.paidAt != null}
-              disabled={!props.canEdit}
-              onChange={() => props.canEdit && props.onTogglePaid(props.item, p)}
-            />
-            <span class="text-text min-w-0 flex-1 wrap-anywhere">
-              {p.label} · {fmtMinor(p.amountMinor, props.currency)}
-              <Show when={p.dueAt}>
-                <span class="text-text-muted"> · due {p.dueAt}</span>
+        </Portal>
+        <Show when={pick.id()} keyed>
+          {(id) => (
+            <Portal mount={pick.details}>
+              <Show
+                when={id !== NEW_LINE}
+                fallback={<AddBudgetLine currency={currency()} onAdd={addItem} />}
+              >
+                <Show when={openItem()}>{(item) => details(item)}</Show>
               </Show>
-              <Show when={p.paidAt != null}>
-                <span class="text-gold-ink"> · paid</span>
-              </Show>
-            </span>
+            </Portal>
+          )}
+        </Show>
+
+        <Bench
+          pick={pick}
+          label="Payments and details"
+          title={pick.id() === NEW_LINE ? "Add an item" : openItem()?.name}
+          sub={openItem() ? categoryLabel(openItem()!.category) : undefined}
+        >
+          <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+            <h3
+              ref={(el) => (listHeading = el)}
+              tabindex="-1"
+              class="text-text text-ui-md rounded-ui-sm font-medium"
+            >
+              Where it goes
+            </h3>
             <Show when={props.canEdit}>
               <Button
-                variant="bareDanger"
+                variant="primary"
+                size="form"
                 type="button"
-                aria-label="Delete payment"
-                onClick={(e) => remove(p, e.currentTarget)}
+                data-pick={NEW_LINE}
+                aria-expanded={pick.id() === NEW_LINE ? "true" : "false"}
+                onClick={openNew}
               >
-                ✕
+                Add item
               </Button>
             </Show>
           </div>
-        )}
-      </For>
-      <Show when={props.canEdit}>
-        <form onSubmit={submit} class="flex flex-wrap items-end gap-2">
-          <Field label="Payment label" labelHidden class="w-28">
-            {(field) => (
-              <Input
-                {...field}
-                ref={labelField}
-                size="form-compact"
-                value={label()}
-                onInput={(e) => setLabel(e.currentTarget.value)}
-                placeholder="Deposit"
-              />
-            )}
-          </Field>
-          <Field label="Amount" labelHidden class="w-24">
-            {(field) => (
-              <Input
-                {...field}
-                size="form-compact"
-                type="number"
-                min="0"
-                step={MONEY_STEP}
-                value={amount()}
-                onInput={(e) => setAmount(e.currentTarget.value)}
-                placeholder="Amount"
-              />
-            )}
-          </Field>
-          <Field label="Due date" labelHidden>
-            {(field) => (
-              <Input
-                {...field}
-                size="form-compact"
-                type="date"
-                value={due()}
-                onInput={(e) => setDue(e.currentTarget.value)}
-              />
-            )}
-          </Field>
-          <Button type="submit" variant="outline" size="form">
-            Add payment
-          </Button>
-        </form>
+          <div class="overflow-x-clip">
+            <Reveal when={!pick.pane() && pick.id() === NEW_LINE}>
+              <div class={`${cardClass({ padding: "md" })} mt-3`}>
+                <PickedHere pick={pick} />
+              </div>
+            </Reveal>
+          </div>
+          <Show
+            when={services().length > 0}
+            fallback={
+              <div class="mt-3">
+                <EmptyState
+                  title="No budget items yet"
+                  description={
+                    props.canEdit
+                      ? "Add the first: the venue, the caterer, the band. Each takes an estimate now, and quotes and payments as they come."
+                      : "The wedding's owners and editors add its costs here."
+                  }
+                />
+              </div>
+            }
+          >
+            <div
+              class={`${cardBoxClass()} bench-halves mt-3 overflow-clip`}
+              data-halves={halves().length > 1 ? "" : undefined}
+            >
+              <For each={halves()} keyed={false}>
+                {(half) => (
+                  <div class="border-border/60 @container/list min-w-0 not-first:border-l">
+                    <For each={half()} keyed={(service) => service.key}>
+                      {(service) => (
+                        <section class="bench-group border-border/60 border-t first:border-t-0">
+                          <div class="px-4 pt-3 pb-1 @lg/list:py-3">
+                            <h4 class="text-text text-ui-sm leading-ui-snug font-medium">
+                              {service().label}
+                            </h4>
+                            <Show when={service().items.length > 1}>
+                              <p
+                                class="text-text-muted text-ui-sm leading-ui-snug"
+                                data-testid={`budget-sum-${service().key}`}
+                              >
+                                {money(serviceCost(service()))}
+                              </p>
+                            </Show>
+                          </div>
+                          <ul class="min-w-0" data-testid={`budget-${service().key}`}>
+                            <For each={service().items} keyed={(item) => item.id}>
+                              {(item) => row(item)}
+                            </For>
+                          </ul>
+                        </section>
+                      )}
+                    </For>
+                  </div>
+                )}
+              </For>
+            </div>
+          </Show>
+        </Bench>
       </Show>
     </div>
   );

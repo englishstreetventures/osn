@@ -24,6 +24,7 @@ import {
   seatingTables,
   weddingHosts,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq, sql as rawSql } from "drizzle-orm";
 import { Deferred, Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -54,6 +55,7 @@ import { weddingsService } from "../../src/services/weddings";
 import { TestDbLayer } from "../db/test-layer";
 import { effWith, failStatements, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -191,9 +193,9 @@ function makeWedding(opts: {
           eventId: firstEventId,
           status: "attending",
           dietary: "nut allergy",
-          dietaryConsentAt: now,
+          dietaryConsentAt: instantOf(now),
           dietaryConsentVersion: "v1",
-          createdAt: now,
+          createdAt: instantOf(now),
         })
         .run();
       for (let i = 0; i < opts.eventDates.length; i++) {
@@ -266,8 +268,8 @@ function addGift(
         amountMinor: opts.amountMinor ?? 5_000,
         currency: opts.currency ?? "AUD",
         stripeCheckoutSessionId: `cs_${crypto.randomUUID()}`,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       })
       .run();
   });
@@ -284,8 +286,8 @@ function makeGiftedWedding(
       .values({
         weddingId: wedding.weddingId,
         published: true,
-        createdAt: GIFT_STAMP,
-        updatedAt: GIFT_STAMP,
+        createdAt: instantOf(GIFT_STAMP),
+        updatedAt: instantOf(GIFT_STAMP),
       })
       .run();
     yield* addGift(wedding.weddingId, wedding.familyId, { amountMinor: opts.amountMinor });
@@ -416,8 +418,8 @@ describe("retentionService.sweepExpiredGuestData", () => {
           eventId,
           name: "Plan 1",
           selected: true,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
       db.insert(seatingTables)
@@ -428,8 +430,8 @@ describe("retentionService.sweepExpiredGuestData", () => {
           planId: `spl_${key}`,
           name: "Table 1",
           capacity: 8,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
       db.insert(seatingAssignments)
@@ -438,7 +440,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
           planId: `spl_${key}`,
           eventId,
           guestId: guest,
-          createdAt: now,
+          createdAt: instantOf(now),
         })
         .run();
     };
@@ -484,12 +486,12 @@ describe("retentionService.sweepExpiredGuestData", () => {
             kind: "text",
             scope,
             prompt: "Song?",
-            createdAt: now,
-            updatedAt: now,
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .run();
       }
-      const answered = { eventId, textValue: "Waterloo", updatedAt: now };
+      const answered = { eventId, textValue: "Waterloo", updatedAt: instantOf(now) };
       db.insert(rsvpAnswers)
         .values({
           questionId: `rq_person_${weddingId}`,
@@ -540,7 +542,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
           emailHash: `hash-${weddingId}`,
           guestId,
           reason: "guest_removed",
-          createdAt: now,
+          createdAt: instantOf(now),
         })
         .run();
     const withHousehold = await runOn(db, makeWedding({ eventDates: ["2025-04-01"] }));
@@ -568,7 +570,12 @@ describe("retentionService.sweepExpiredGuestData", () => {
     const ask = (weddingId: string) =>
       db
         .insert(emailConfirmationAsks)
-        .values({ weddingId, mailboxHash: `hash-${weddingId}`, requests: 1, requestedAt: now })
+        .values({
+          weddingId,
+          mailboxHash: `hash-${weddingId}`,
+          requests: 1,
+          requestedAt: instantOf(now),
+        })
         .run();
     const comms = (weddingId: string, guestId: string | null) => {
       ask(weddingId);
@@ -580,7 +587,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
             guestId,
             kind: "save_the_date",
             result: "sent",
-            createdAt: now,
+            createdAt: instantOf(now),
           })
           .run();
       }
@@ -1038,7 +1045,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
             emailHash: `hash-${wedding.weddingId}`,
             guestId: null,
             reason: "guest_removed",
-            createdAt: new Date(),
+            createdAt: Temporal.Now.instant(),
           })
           .run();
       }
@@ -1504,7 +1511,12 @@ describe("the parting gift summary", () => {
         });
         const stamp = new Date("2025-05-11T00:00:00.000Z");
         db.insert(registrySettings)
-          .values({ weddingId, published: true, createdAt: stamp, updatedAt: stamp })
+          .values({
+            weddingId,
+            published: true,
+            createdAt: instantOf(stamp),
+            updatedAt: instantOf(stamp),
+          })
           .run();
         const item = `reg_${crypto.randomUUID()}`;
         db.insert(registryItems)
@@ -1515,8 +1527,8 @@ describe("the parting gift summary", () => {
             title: "Copper pan",
             quantityWanted: 3,
             sortOrder: 0,
-            createdAt: stamp,
-            updatedAt: stamp,
+            createdAt: instantOf(stamp),
+            updatedAt: instantOf(stamp),
           })
           .run();
         for (const [index, [status, quantity]] of (
@@ -1535,8 +1547,8 @@ describe("the parting gift summary", () => {
               title: `Gift ${index}`,
               quantityWanted: 9,
               sortOrder: index,
-              createdAt: stamp,
-              updatedAt: stamp,
+              createdAt: instantOf(stamp),
+              updatedAt: instantOf(stamp),
             })
             .run();
           db.insert(registryClaims)
@@ -1547,8 +1559,8 @@ describe("the parting gift summary", () => {
               familyId,
               quantity,
               status,
-              createdAt: stamp,
-              updatedAt: stamp,
+              createdAt: instantOf(stamp),
+              updatedAt: instantOf(stamp),
             })
             .run();
         }
@@ -1571,8 +1583,8 @@ describe("the parting gift summary", () => {
               stripeCheckoutSessionId: `cs_${crypto.randomUUID()}`,
               message: "Enjoy Japan",
               displayName: "The Ashworths",
-              createdAt: at,
-              updatedAt: at,
+              createdAt: instantOf(at),
+              updatedAt: instantOf(at),
             })
             .run();
         gift("succeeded", 12_500, "AUD");
@@ -1637,7 +1649,12 @@ describe("the parting gift summary", () => {
     const db = freshDb();
     const { weddingId, familyId } = await runOn(db, makeWedding({ eventDates: ["2025-05-10"] }));
     db.insert(registrySettings)
-      .values({ weddingId, published: true, createdAt: GIFT_STAMP, updatedAt: GIFT_STAMP })
+      .values({
+        weddingId,
+        published: true,
+        createdAt: instantOf(GIFT_STAMP),
+        updatedAt: instantOf(GIFT_STAMP),
+      })
       .run();
     await runOn(db, addGift(weddingId, familyId, { currency: "aud", amountMinor: 2_000 }));
     await runOn(db, addGift(weddingId, familyId, { currency: "AUD", amountMinor: 3_000 }));
@@ -1657,7 +1674,12 @@ describe("the parting gift summary", () => {
     const giftsOnly = await runOn(db, makeWedding({ eventDates: ["2025-05-10"] }));
     for (const { weddingId } of [claimsOnly, giftsOnly]) {
       db.insert(registrySettings)
-        .values({ weddingId, published: true, createdAt: GIFT_STAMP, updatedAt: GIFT_STAMP })
+        .values({
+          weddingId,
+          published: true,
+          createdAt: instantOf(GIFT_STAMP),
+          updatedAt: instantOf(GIFT_STAMP),
+        })
         .run();
     }
     for (const [index, [status, on]] of (
@@ -1677,8 +1699,8 @@ describe("the parting gift summary", () => {
           title: `Gift ${index}`,
           quantityWanted: 1,
           sortOrder: index,
-          createdAt: at,
-          updatedAt: at,
+          createdAt: instantOf(at),
+          updatedAt: instantOf(at),
         })
         .run();
       db.insert(registryClaims)
@@ -1689,8 +1711,8 @@ describe("the parting gift summary", () => {
           familyId: claimsOnly.familyId,
           quantity: 1,
           status,
-          createdAt: at,
-          updatedAt: at,
+          createdAt: instantOf(at),
+          updatedAt: instantOf(at),
         })
         .run();
     }
@@ -1727,7 +1749,12 @@ describe("the parting gift summary", () => {
         const { weddingId, familyId } = yield* makeWedding({ eventDates: ["2025-05-10"] });
         const stamp = new Date("2025-05-11T00:00:00.000Z");
         db.insert(registrySettings)
-          .values({ weddingId, published: true, createdAt: stamp, updatedAt: stamp })
+          .values({
+            weddingId,
+            published: true,
+            createdAt: instantOf(stamp),
+            updatedAt: instantOf(stamp),
+          })
           .run();
         db.insert(registryContributions)
           .values({
@@ -1741,8 +1768,8 @@ describe("the parting gift summary", () => {
             stripeCheckoutSessionId: `cs_${crypto.randomUUID()}`,
             message: "Enjoy Japan",
             displayName: "The Ashworths",
-            createdAt: stamp,
-            updatedAt: stamp,
+            createdAt: instantOf(stamp),
+            updatedAt: instantOf(stamp),
           })
           .run();
 
@@ -1786,7 +1813,12 @@ describe("the parting gift summary", () => {
         const { weddingId, familyId } = yield* makeWedding({ eventDates: ["2025-05-10"] });
         const stamp = new Date("2025-05-11T00:00:00.000Z");
         db.insert(registrySettings)
-          .values({ weddingId, published: true, createdAt: stamp, updatedAt: stamp })
+          .values({
+            weddingId,
+            published: true,
+            createdAt: instantOf(stamp),
+            updatedAt: instantOf(stamp),
+          })
           .run();
         db.insert(registryContributions)
           .values({
@@ -1798,8 +1830,8 @@ describe("the parting gift summary", () => {
             amountMinor: 5_000,
             currency: "AUD",
             stripeCheckoutSessionId: `cs_${crypto.randomUUID()}`,
-            createdAt: stamp,
-            updatedAt: stamp,
+            createdAt: instantOf(stamp),
+            updatedAt: instantOf(stamp),
           })
           .run();
         db.update(weddings)
@@ -1853,7 +1885,12 @@ describe("the parting gift summary", () => {
             .run();
         }
         db.insert(registrySettings)
-          .values({ weddingId, published: true, createdAt: stamp, updatedAt: stamp })
+          .values({
+            weddingId,
+            published: true,
+            createdAt: instantOf(stamp),
+            updatedAt: instantOf(stamp),
+          })
           .run();
         db.insert(registryContributions)
           .values({
@@ -1865,8 +1902,8 @@ describe("the parting gift summary", () => {
             amountMinor: 5_000,
             currency: "AUD",
             stripeCheckoutSessionId: `cs_${crypto.randomUUID()}`,
-            createdAt: stamp,
-            updatedAt: stamp,
+            createdAt: instantOf(stamp),
+            updatedAt: instantOf(stamp),
           })
           .run();
 
@@ -1892,7 +1929,12 @@ describe("the parting gift summary", () => {
         const { weddingId } = yield* makeWedding({ eventDates: ["2025-04-01"] });
         const stamp = new Date("2025-05-11T00:00:00.000Z");
         db.insert(registrySettings)
-          .values({ weddingId, published: true, createdAt: stamp, updatedAt: stamp })
+          .values({
+            weddingId,
+            published: true,
+            createdAt: instantOf(stamp),
+            updatedAt: instantOf(stamp),
+          })
           .run();
 
         let calls = 0;
@@ -1918,7 +1960,12 @@ describe("the parting gift summary", () => {
         });
         const stamp = new Date("2025-05-11T00:00:00.000Z");
         db.insert(registrySettings)
-          .values({ weddingId, published: true, createdAt: stamp, updatedAt: stamp })
+          .values({
+            weddingId,
+            published: true,
+            createdAt: instantOf(stamp),
+            updatedAt: instantOf(stamp),
+          })
           .run();
         db.insert(registryContributions)
           .values({
@@ -1930,8 +1977,8 @@ describe("the parting gift summary", () => {
             amountMinor: 4_000,
             currency: "AUD",
             stripeCheckoutSessionId: `cs_${crypto.randomUUID()}`,
-            createdAt: stamp,
-            updatedAt: stamp,
+            createdAt: instantOf(stamp),
+            updatedAt: instantOf(stamp),
           })
           .run();
 
@@ -2005,7 +2052,12 @@ describe("the parting gift summary", () => {
         const { weddingId } = yield* makeWedding({ eventDates: ["2025-04-01"] });
         const stamp = new Date("2025-05-11T00:00:00.000Z");
         db.insert(registrySettings)
-          .values({ weddingId, published: true, createdAt: stamp, updatedAt: stamp })
+          .values({
+            weddingId,
+            published: true,
+            createdAt: instantOf(stamp),
+            updatedAt: instantOf(stamp),
+          })
           .run();
 
         yield* retentionService.sweepExpiredGuestData(now);
@@ -2039,7 +2091,12 @@ describe("the parting gift summary", () => {
         const noEvents = makeWeddingWithTimes(db, [], new Date("2023-02-20T00:00:00.000Z"));
         for (const { weddingId, familyId } of [closed, openEnded, undatable, noEvents]) {
           db.insert(registrySettings)
-            .values({ weddingId, published: true, createdAt: stamp, updatedAt: stamp })
+            .values({
+              weddingId,
+              published: true,
+              createdAt: instantOf(stamp),
+              updatedAt: instantOf(stamp),
+            })
             .run();
           db.insert(registryContributions)
             .values({
@@ -2051,8 +2108,8 @@ describe("the parting gift summary", () => {
               amountMinor: 5_000,
               currency: "AUD",
               stripeCheckoutSessionId: `cs_${crypto.randomUUID()}`,
-              createdAt: stamp,
-              updatedAt: stamp,
+              createdAt: instantOf(stamp),
+              updatedAt: instantOf(stamp),
             })
             .run();
         }
@@ -2217,8 +2274,8 @@ describe("the parting gift summary", () => {
         title: "Copper pan",
         quantityWanted: 2,
         sortOrder: 0,
-        createdAt: later,
-        updatedAt: later,
+        createdAt: instantOf(later),
+        updatedAt: instantOf(later),
       })
       .run();
     db.insert(registryClaims)
@@ -2229,8 +2286,8 @@ describe("the parting gift summary", () => {
         familyId,
         quantity: 1,
         status: "reserved",
-        createdAt: later,
-        updatedAt: later,
+        createdAt: instantOf(later),
+        updatedAt: instantOf(later),
       })
       .run();
     const seen: GiftSummaryNotice[] = [];
@@ -2329,7 +2386,7 @@ describe("the parting gift summary", () => {
 describe("each money gift, listed in the kept summary", () => {
   function addGifts(db: TestDb, weddingId: string, familyId: string, n: number, start: Date) {
     const rows = Array.from({ length: n }, (_, i) => {
-      const at = new Date(start.getTime() + i * 60_000);
+      const at = instantOf(new Date(start.getTime() + i * 60_000));
       return {
         id: `rct_${crypto.randomUUID()}`,
         weddingId,
@@ -2356,8 +2413,8 @@ describe("each money gift, listed in the kept summary", () => {
       .values({
         weddingId: wedding.weddingId,
         published: true,
-        createdAt: GIFT_STAMP,
-        updatedAt: GIFT_STAMP,
+        createdAt: instantOf(GIFT_STAMP),
+        updatedAt: instantOf(GIFT_STAMP),
       })
       .run();
     addGifts(db, wedding.weddingId, wedding.familyId, n, GIFT_STAMP);
@@ -2412,8 +2469,8 @@ describe("each money gift, listed in the kept summary", () => {
         title: "Copper pan",
         quantityWanted: 1,
         sortOrder: 0,
-        createdAt: GIFT_STAMP,
-        updatedAt: GIFT_STAMP,
+        createdAt: instantOf(GIFT_STAMP),
+        updatedAt: instantOf(GIFT_STAMP),
       })
       .run();
     db.insert(registryClaims)
@@ -2424,8 +2481,8 @@ describe("each money gift, listed in the kept summary", () => {
         familyId: over.familyId,
         quantity: 1,
         status: "reserved",
-        createdAt: GIFT_STAMP,
-        updatedAt: GIFT_STAMP,
+        createdAt: instantOf(GIFT_STAMP),
+        updatedAt: instantOf(GIFT_STAMP),
       })
       .run();
     const giftless = await runOn(db, makeWedding({ eventDates: ["2025-06-02"] }));
@@ -2509,7 +2566,7 @@ describe("each money gift, listed in the kept summary", () => {
 
   function keep(db: TestDb, weddingId: string, summary: unknown) {
     db.update(registrySettings)
-      .set({ giftSummaryJson: JSON.stringify(summary), giftSummaryAt: GIFT_STAMP })
+      .set({ giftSummaryJson: JSON.stringify(summary), giftSummaryAt: instantOf(GIFT_STAMP) })
       .where(eq(registrySettings.weddingId, weddingId))
       .run();
   }
@@ -2788,8 +2845,8 @@ describe("the gift summary hold-back ceiling", () => {
           .values({
             weddingId: wedding.weddingId,
             published: true,
-            createdAt: GIFT_STAMP,
-            updatedAt: GIFT_STAMP,
+            createdAt: instantOf(GIFT_STAMP),
+            updatedAt: instantOf(GIFT_STAMP),
           })
           .run();
         await runOn(db, addGift(wedding.weddingId, wedding.familyId));

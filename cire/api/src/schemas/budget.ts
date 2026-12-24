@@ -66,11 +66,17 @@ export const UpdateBudgetItemBody = Schema.Struct({
 }).check(noEstimateWithPerHead);
 export type UpdateBudgetItemBody = Schema.Schema.Type<typeof UpdateBudgetItemBody>;
 
-export const ReorderBudgetItemsBody = Schema.Struct({
-  category: CategorySchema,
-  orderedIds: Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(500)),
+const VendorId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64));
+/** The vendor a line is to be with, `null` for nobody, and the one the caller saw it with. */
+export const LinkVendorBody = Schema.Struct({
+  vendorId: Schema.NullOr(VendorId),
+  from: Schema.NullOr(VendorId),
 });
-export type ReorderBudgetItemsBody = Schema.Schema.Type<typeof ReorderBudgetItemsBody>;
+export type LinkVendorBody = Schema.Schema.Type<typeof LinkVendorBody>;
+
+/** A vendor's line: their first with no name, a further one with its own. */
+export const AddVendorLineBody = Schema.Struct({ name: Schema.optional(Name) });
+export type AddVendorLineBody = Schema.Schema.Type<typeof AddVendorLineBody>;
 
 export const CreatePaymentBody = Schema.Struct({
   label: Label,

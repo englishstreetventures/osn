@@ -53,6 +53,11 @@ function hasDietaryData(rsvp: { dietary: string; dietaryPresets: readonly Dietar
   return rsvp.dietary.length > 0 || rsvp.dietaryPresets.length > 0;
 }
 
+type SentReply = BulkRsvpBody["rsvps"][number];
+
+const withoutNeedsOnNo = (rsvp: SentReply): SentReply =>
+  rsvp.status === "declined" ? { ...rsvp, dietary: "", dietaryPresets: [] } : rsvp;
+
 function withOtherForFreeText(rsvp: {
   dietary: string;
   dietaryPresets: readonly DietaryPreset[];
@@ -62,7 +67,7 @@ function withOtherForFreeText(rsvp: {
   return [...rsvp.dietaryPresets, "other"];
 }
 
-type LeftAlone = BulkRsvpBody["rsvps"][number]["unchanged"];
+type LeftAlone = SentReply["unchanged"];
 
 function stillAsShown(shown: LeftAlone, stored: PriorReply | undefined): boolean {
   if (shown === undefined) return true;
@@ -152,22 +157,23 @@ export const createRsvpRoutes = (
 
       return runCire(
         Effect.gen(function* () {
-          const body = yield* Schema.decodeUnknownEffect(BulkRsvpBody)(raw);
+          const decoded = yield* Schema.decodeUnknownEffect(BulkRsvpBody)(raw);
+          const body = { ...decoded, rsvps: decoded.rsvps.map(withoutNeedsOnNo) };
 
           const dbService = yield* DbService;
 
           const matchRead =
             memberGuestId === null || !linkingOn
-              ? Effect.succeed(false)
+              ? Effect.succeed(null)
               : accountLinkService
                   .memberMatch(
                     memberGuestId,
                     parseOrganiserSessionToken(request.headers.get("cookie"), secureCookies),
                     accountLinking?.resolveAccountIdFresh,
                   )
-                  .pipe(Effect.map((m) => m.result === "match"));
+                  .pipe(Effect.map((m) => (m.result === "match" ? m.linkedAccountId : null)));
           const answerRequests = body.answers ?? [];
-          const [[family], familyGuestEvents, submittedViaLink] = yield* Effect.all(
+          const [[family], familyGuestEvents, submittedViaAccountId] = yield* Effect.all(
             [
               dbQuery(() =>
                 dbService
@@ -473,7 +479,7 @@ export const createRsvpRoutes = (
                 : undefined,
               answersConsent: covered ? "stamp" : "keep",
               submittedByGuestId,
-              submittedViaLink,
+              submittedViaAccountId,
               attestedName: plusOneNames.get(rsvp.guestId),
               onFile: partsLeftAlone(
                 rsvp.unchanged,
@@ -495,7 +501,6 @@ export const createRsvpRoutes = (
             metricRsvpBatchSize(body.rsvps.length);
             for (const change of changes) metricRsvpChangeRecorded(change.kind);
             for (const reply of replies) {
-              if (reply.status === "declined") continue;
               const presets = reply.dietaryPresets;
               for (const preset of presets.length > 1 ? new Set(presets) : presets) {
                 metricDietaryPreset(preset);

@@ -1,0 +1,195 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": 3085,
+    "branch": "chore/cire-host-drop-module-title",
+    "base_sha": "806bce0a77c4ac5690e29baa5414dfcfc8977444",
+    "head_sha": "f04e71b95f489daf75bef64eedc1e32d6e9d64da",
+    "generated_at": "2026-12-24T00:14:18.699Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 3069,
+    "type": null,
+    "labels": [
+      "product:cire",
+      "complexity:2"
+    ]
+  },
+  "complexity": {
+    "declared": 2,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-23T13:22:08.524Z",
+    "last_ts": "2026-12-24T00:13:55.572Z",
+    "span_seconds": 39107,
+    "active_seconds": 6794,
+    "compactions": 2
+  },
+  "spend": {
+    "usd_equivalent": 19.8395058,
+    "tokens": {
+      "input": 360,
+      "output": 203724,
+      "thinking": 74666,
+      "cache_write_5m": 393367,
+      "cache_write_1h": 1086790,
+      "cache_read": 37274702
+    },
+    "by_model": {
+      "claude-opus-5-6": {
+        "tokens": {
+          "input": 244,
+          "output": 136740,
+          "thinking": 38980,
+          "cache_write_5m": 0,
+          "cache_write_1h": 1086790,
+          "cache_read": 30284501
+        },
+        "usd_equivalent": 17.4869962,
+        "messages": 126
+      },
+      "claude-sonnet-5-6": {
+        "tokens": {
+          "input": 116,
+          "output": 66984,
+          "thinking": 35686,
+          "cache_write_5m": 393367,
+          "cache_write_1h": 0,
+          "cache_read": 6990201
+        },
+        "usd_equivalent": 2.3525096000000003,
+        "messages": 52
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 244,
+          "output": 136740,
+          "thinking": 38980,
+          "cache_write_5m": 0,
+          "cache_write_1h": 1086790,
+          "cache_read": 30284501
+        },
+        "usd_equivalent": 17.4869962,
+        "messages": 126
+      },
+      "subagent": {
+        "tokens": {
+          "input": 116,
+          "output": 66984,
+          "thinking": 35686,
+          "cache_write_5m": 393367,
+          "cache_write_1h": 0,
+          "cache_read": 6990201
+        },
+        "usd_equivalent": 2.3525096000000003,
+        "messages": 52
+      }
+    },
+    "effort": {
+      "xhigh": 126,
+      "high": 52
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 1,
+      "test": 12,
+      "docs": 4,
+      "config": 1,
+      "source": 5
+    },
+    "loc": {
+      "generated": {
+        "added": 6,
+        "deleted": 0
+      },
+      "test": {
+        "added": 160,
+        "deleted": 24
+      },
+      "docs": {
+        "added": 55,
+        "deleted": 37
+      },
+      "config": {
+        "added": 194,
+        "deleted": 0
+      },
+      "source": {
+        "added": 169,
+        "deleted": 155
+      }
+    },
+    "packages": [
+      "cire/host",
+      "tools/e2e"
+    ],
+    "touches_migration": false,
+    "commits": 7
+  },
+  "interaction": {
+    "user_turns": 4,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": 702634,
+    "sessions_with_observed_edit": 1,
+    "tool_calls": {
+      "Bash": 240,
+      "Read": 16,
+      "Skill": 15,
+      "ListAgents": 2,
+      "Agent": 2,
+      "SubagentHandback": 2,
+      "EnterWorktree": 1,
+      "ToolSearch": 1,
+      "SendMessage": 1,
+      "Write": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 1
+    },
+    "skills": {
+      "new-feat": 1,
+      "write-issue": 1,
+      "design-system": 1,
+      "rate-complexity": 1,
+      "stress-plan": 1,
+      "write-wiki": 1,
+      "write-pr": 1,
+      "review-tests": 2,
+      "review-docs": 2,
+      "review-security": 2,
+      "review-design": 2
+    },
+    "subagents": {
+      "reviewer-light": 2
+    },
+    "requests": {
+      "main": 126,
+      "subagent": 52,
+      "with_tools": 173,
+      "with_one_tool": 89,
+      "context_median": 206841,
+      "context_p90": 344230
+    }
+  },
+  "review": {
+    "reports": 2,
+    "findings": 6,
+    "located": 5,
+    "acted_on": 3,
+    "paired": 5,
+    "acted_on_paired": 3,
+    "control_changed": 0,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}

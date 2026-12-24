@@ -7,6 +7,7 @@ import {
   withDeletionRecord,
 } from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import type { Temporal } from "@shared/temporal";
 import type { TurnstileVerifier } from "@shared/turnstile";
 import { and, eq } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
@@ -21,7 +22,7 @@ import {
   parseOrganiserSessionToken,
   parseSessionToken,
 } from "../lib/cookie";
-import { instrumentDeletionRecords } from "../lib/deletion-records";
+import { afterWrite, instrumentDeletionRecords, runToTheEnd } from "../lib/deletion-records";
 import { getWaitUntil } from "../lib/execution-ctx";
 import {
   metricGuestEmailBlocked,
@@ -114,9 +115,10 @@ export const createClaimRoutes = (
             accountLinkGate(accountLinking, request, null, secureCookies),
           );
           const member = result.member?.guestId ?? null;
-          const session: { token: string; expiresAt: Date } | undefined = yield* sessionService
-            .create(result.familyId, SESSION_TTL_SECONDS, member)
-            .pipe(Effect.catchTag("SessionWriteError", () => Effect.succeed(undefined)));
+          const session: { token: string; expiresAt: Temporal.Instant } | undefined =
+            yield* sessionService
+              .create(result, SESSION_TTL_SECONDS, member)
+              .pipe(Effect.catchTag("SessionWriteError", () => Effect.succeed(undefined)));
           if (session && member !== null) {
             yield* Effect.sync(() => metricHouseholdMemberChosen("auto_single"));
           }
@@ -135,7 +137,7 @@ export const createClaimRoutes = (
               return { error: "Missing or invalid fields" };
             }),
           ),
-          Effect.catchTag("InvalidCredentials", () =>
+          Effect.catchTag(["InvalidCredentials", "SessionInvalid"], () =>
             Effect.sync(() => {
               set.status = 401;
               return { error: "Invalid credentials" };
@@ -641,7 +643,8 @@ export const createClaimMemberRoutes = (
         }
         const memberStepOff = memberStepOffFor(accountLinking, familyId, request);
         const raw: unknown = await request.json().catch(() => null);
-        return runCire(
+        return runToTheEnd(
+          request,
           Effect.gen(function* () {
             const body = yield* Schema.decodeUnknownEffect(GuestEmailRemoveBody)(raw);
             const seat = yield* guestEmailService.resolveSeat({
@@ -664,6 +667,7 @@ export const createClaimMemberRoutes = (
                 ),
               accepted: () => true,
               refused: () => false,
+              later: (work) => Effect.promise(() => afterWrite(request, work)),
             });
             return { email: null };
           }).pipe(

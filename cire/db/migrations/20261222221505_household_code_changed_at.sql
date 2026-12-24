@@ -1,0 +1,1 @@
+ALTER TABLE `families` ADD `code_changed_at` integer;

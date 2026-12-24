@@ -12,7 +12,8 @@ related:
   - "[[toast]]"
   - "[[component-lab]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-12-22
+  - "[[cire-rsvp-questions]]"
+last-reviewed: 2026-12-24
 ---
 
 # Drag and drop — `@shared/sortable`, and the keyboard path it owns
@@ -132,9 +133,8 @@ Every item registers with the `SortableProvider` it sits under, identified by a
 item's group, so N lists on a page are N independent sortables and one
 `DragDropProvider` can wrap them all.
 
-A **list** is deliberately not cross-container: `ChecklistView` and `BudgetView`
-reorder _within_ a bucket or category and POST `{timeframeBucket, orderedIds}` /
-`{category, orderedIds}`. Dragging a task from "3 months out" to "1 month out"
+A **list** is deliberately not cross-container: `ChecklistView` reorders _within_ a
+bucket and sends `{timeframeBucket, orderedIds}`. Dragging a task from "3 months out" to "1 month out"
 would be a re-bucketing — a semantic change — not a re-order. A package test
 pins that an item can never land in a sibling list. Moving an item between
 containers on purpose is the other primitive, below.
@@ -415,14 +415,16 @@ Current adopters, all in `@cire/host`:
 - **Schedule → Edit** (`EventsEditor`) — see `[[cire-guest-event-editor]]` E7.
 - **Gift list** (`RegistryView`) — one flat list of up to 500 rows, via `registry/items/reorder`.
 - **Checklist** (`ChecklistView`) — one list per lead-time bucket, via `tasks/reorder`.
-- **Budget** (`BudgetView`) — one list per category, via `budget/items/reorder`.
 - **Invite FAQ** (`invite/FaqEditor`) — one list of up to 30 questions, via
   `PUT invite/faqs/order`. It saves moves together: a move shows at once, and one
   request with the whole order follows a short pause after the last move, since
   a keyboard walk would otherwise send one write per key press into the invite
   builder's per-IP rate limit. See [[cire-invite-builder]].
+- **Guests → Questions** (`QuestionsView`) — one list per event of the couple's
+  questions, at most six, via `PUT rsvp-questions/order`. Moves made while one
+  is being saved go out together in the next request. See [[cire-rsvp-questions]].
 
-Seating's "Arrange tables" and the last four draw their grip and screen-reader move buttons through
+Seating's "Arrange tables" and the last five draw their grip and screen-reader move buttons through
 `cire/host/src/components/ReorderControls.tsx`; `ReorderControls.browser.test.tsx`
 mounts it in a narrow flex row beside a greedy sibling and measures the 24 px
 floor.

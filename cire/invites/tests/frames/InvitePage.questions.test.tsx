@@ -1,10 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mockViewport } from "../../../ui/tests/test-support/viewport";
 import AtelierInvitePage from "../../src/frames/atelier/InvitePage";
 import ClassicInvitePage from "../../src/frames/classic/InvitePage";
 import GalaInvitePage from "../../src/frames/gala/InvitePage";
-import { mockViewport } from "../test-support/viewport";
 
 vi.mock("@shared/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },

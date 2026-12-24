@@ -1,0 +1,73 @@
+import SkeletonOutline from "@cire/ui/skeleton-outline";
+import { Match, Show, Switch, untrack } from "solid-js";
+
+import type { DashboardRoute } from "../lib/dashboard-route";
+import { joinWait } from "../lib/one-wait";
+import { BESIDE_RAIL, RailSample } from "./ModuleSidebar";
+import { OverviewSample } from "./Overview";
+import { PanelBlocks } from "./PanelLoading";
+import { SHELL_PANEL } from "./shell-layout";
+import WeddingTile, { CreateAffordance } from "./WeddingTile";
+
+const SAMPLE_WEDDING = { displayName: "Amelia & James", slug: "amelia-and-james" } as const;
+
+/**
+ * What the portal shows while it finds out who is signed in and which weddings
+ * they host: the page the address names, drawn hollow in its own layout, so the
+ * real one lands where it stood. It shows no words, only a visually hidden
+ * status for a screen reader, and `late-in` keeps it unseen
+ * for the first moments of a load, so a prompt refresh does not flash it.
+ *
+ * `waited` is how long this load has been going, in milliseconds. The outline
+ * is drawn twice, before the session answers and after, and both count from the
+ * same start, as does the panel that takes its place (`joinWait`).
+ */
+export default function PortalOutline(props: { route: DashboardRoute; waited: number }) {
+  const soFar = joinWait(performance.now() - untrack(() => props.waited));
+  const page = () => {
+    const { view, weddingId, module } = props.route;
+    if (view !== "weddings") return "account";
+    return weddingId === null ? "list" : module;
+  };
+  return (
+    <div class="late-in" style={{ "--waited": `${Math.round(soFar)}ms` }}>
+      <output class="sr-only">Opening your portal</output>
+      <Show when={page()} keyed>
+        {(drawn) => (
+          <SkeletonOutline>
+            <Switch fallback={<ModuleSample module={props.route.module} />}>
+              <Match when={drawn === "account"}>
+                <PanelBlocks />
+              </Match>
+              <Match when={drawn === "list"}>
+                <div class="auto-grid auto-rows-fr [--auto-grid-min:20rem]">
+                  <div class="flex">
+                    <WeddingTile wedding={SAMPLE_WEDDING} onSelect={() => {}} />
+                  </div>
+                  <div class="flex">
+                    <CreateAffordance onClick={() => {}} />
+                  </div>
+                </div>
+              </Match>
+            </Switch>
+          </SkeletonOutline>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+function ModuleSample(props: { module: DashboardRoute["module"] }) {
+  return (
+    <div class="@container/shell">
+      <div class={BESIDE_RAIL}>
+        <RailSample />
+        <div class={SHELL_PANEL}>
+          <Show when={props.module === "overview"} fallback={<PanelBlocks />}>
+            <OverviewSample />
+          </Show>
+        </div>
+      </div>
+    </div>
+  );
+}

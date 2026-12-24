@@ -8,7 +8,7 @@ related:
   - "[[osn-and-musubi]]"
   - "[[monorepo-structure]]"
   - "[[compliance/index]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # OSN Wiki
@@ -95,6 +95,7 @@ Our identity and social app, its consent screen and marketing site.
 - [[social-mobile-ux]] — mobile UX audit + phased responsive-shell plan for `@musubi/social`
 - [[authorize-ui]] — the OIDC consent screen (`/authorize` in `@musubi/social`)
 - [[osn-landing]] — marketing site for Musubi (`@musubi/landing`) — dark/dotted, connections-led
+- [[ai-worker]] — the Musubi AI Worker (`@musubi/ai`): who pays for a model call, holds and charges, the spending limits, what a deletion clears, and how to turn it on
 - [[musubi-identity-migration]] — moving osn-api to `id.musubi.social` and making musubi.social the OSN identity home (blockers, credential bridge, config inventory, cutover order)
 
 ## Pulse
@@ -135,7 +136,8 @@ Weddings: guest site, organiser portal, vendor portal, API.
 - [[cire-plus-ones]] — a guest's plus-one: the organiser's permission, the household's naming, how the change pipeline treats them
 - [[cire-guest-comms]] — every email to a wedding's guests: who is mailed, unsubscribing and confirming, keyed sends and the comms log, the unsubscribe and confirm links, linked Musubi accounts
 - [[cire-rsvp-changes]] — the RSVP change log, the organisers' daily digest email and the "since your last visit" card and badges
-- [[cire-rsvp-questions]] — the couple's own RSVP questions and meal choices: the API contract, one consent tick, who reads an answer, the caterer's files
+- [[cire-rsvp-questions]] — the couple's own RSVP questions and meal choices: the API contract, the portal's page and reply form, one consent tick, who reads an answer, the caterer's files
+- [[cire-agent-tools]] — the organiser portal's three read-only WebMCP tools for an agent in the host's own browser: fields, lifetime, refusals
 - [[cire-rsvp-table]] — the host portal's RSVP page: one event at a time, the event in the address, search and chips, sorting
 - [[cire-vendors]] — vendor directory, CRM, and the email-verification claim
 - [[cire-billing]] — Cire's billing Worker, `billing-api-cire` (`@cire/billing`): the vendor plans, cire-api's and osn-api's bindings, hosts, configuration, launch order, production and the live-mode swap

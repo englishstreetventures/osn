@@ -21,6 +21,7 @@ import type {
 } from "../../src/services/osn-bridge";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, boundParameterCount, jsonBody, recordStatements } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -146,8 +147,8 @@ function seedListings(db: Db) {
         listed: "live",
         leadForwardEmail: null,
         claimedByProfileId: VENDOR,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       },
       {
         id: DV_OTHER,
@@ -165,8 +166,8 @@ function seedListings(db: Db) {
         listed: "live",
         leadForwardEmail: null,
         claimedByProfileId: "usr_other_vendor",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       },
     ])
     .run();
@@ -243,8 +244,8 @@ function seedProvisionedEnquiry(
       notes: null,
       quotedMinor: null,
       sortOrder: 0,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   db.insert(vendorEnquiries)
@@ -258,9 +259,9 @@ function seedProvisionedEnquiry(
       status: "open",
       createdBy: COUPLE,
       quotedMinor: null,
-      lastMessageAt,
-      createdAt: now,
-      updatedAt: now,
+      lastMessageAt: instantOf(lastMessageAt),
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   return { directoryVendorId, weddingId, vendorId, enquiryId };
@@ -796,8 +797,8 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
         listed: "draft",
         leadForwardEmail: null,
         claimedByProfileId: null,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     const { createDirectoryService } = await import("../../src/services/directory");
@@ -836,8 +837,8 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
         notes: null,
         quotedMinor: null,
         sortOrder: 0,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(vendorEnquiries)
@@ -851,9 +852,9 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
         status: "open",
         createdBy: COUPLE,
         quotedMinor: null,
-        lastMessageAt: now,
-        createdAt: now,
-        updatedAt: now,
+        lastMessageAt: instantOf(now),
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
 

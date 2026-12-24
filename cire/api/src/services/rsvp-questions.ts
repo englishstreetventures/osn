@@ -1,5 +1,7 @@
 import {
   events,
+  families,
+  guests,
   rsvpAnswers,
   rsvpHouseholdAnswers,
   rsvpQuestionOptions,
@@ -13,6 +15,7 @@ import {
   MAX_QUESTIONS_PER_EVENT,
 } from "@cire/dietary";
 import { rowsChanged } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import {
   and,
   asc,
@@ -43,6 +46,7 @@ import {
 } from "../db";
 import { metricRsvpQuestionChanged, metricRsvpQuestionRefused } from "../metrics";
 import { takesOptions } from "../schemas/rsvp-questions";
+import { householdAnswerShows, personAnswerShows } from "./rsvp-answers";
 
 /** The event is not one of the wedding's. */
 export class RsvpEventNotFound extends Data.TaggedError("RsvpEventNotFound") {}
@@ -62,9 +66,12 @@ export interface RsvpQuestionOptionDto {
   label: string;
   sortOrder: number;
   retired: boolean;
-  /** Answers that chose it, whatever each guest's reply now says. Any answer
-   *  locks the label. */
-  answerCount: number;
+  /** Whether any stored answer chose it, whatever each guest's reply now says.
+   *  One is enough to lock the label and stop a delete. */
+  chosen: boolean;
+  /** Answers that chose it and that the couple may read. Never the number
+   *  stored: the difference would tell what an answer they may not read says. */
+  shownCount: number;
 }
 
 export interface RsvpQuestionDto {
@@ -81,7 +88,8 @@ export interface RsvpQuestionDto {
   /** Answers stored, whatever each guest's reply now says. Any answer locks
    *  the prompt and stops a delete. */
   answerCount: number;
-  /** Answers that chose an option since retired: the ones to review. */
+  /** Answers that chose an option since retired and that the couple may read:
+   *  the ones to review. */
   retiredSelections: number;
   options: RsvpQuestionOptionDto[];
 }
@@ -94,7 +102,7 @@ interface QuestionRow {
   prompt: string;
   sortOrder: number;
   rev: number;
-  retiredAt: Date | null;
+  retiredAt: Temporal.Instant | null;
 }
 
 interface OptionRow {
@@ -102,13 +110,14 @@ interface OptionRow {
   questionId: string;
   label: string;
   sortOrder: number;
-  retiredAt: Date | null;
+  retiredAt: Temporal.Instant | null;
 }
 
 interface CountRow {
   questionId: string;
   optionId: string | null;
   answers: number;
+  shown: number;
 }
 
 function isSecondLiveMeal(error: unknown): boolean {
@@ -219,6 +228,11 @@ const readOptions = (db: Db, questionWhere: SQL) =>
       asc(rsvpQuestionOptions.id),
     );
 
+const shownOf = (shows: SQL) =>
+  sql<number>`total(${families.kind} = 'guest' AND ${families.deactivatedAt} IS NULL AND ${shows})`
+    .mapWith(Number)
+    .as("shown");
+
 const readCounts = (db: Db, questionWhere: SQL) =>
   unionAll(
     db
@@ -226,9 +240,12 @@ const readCounts = (db: Db, questionWhere: SQL) =>
         questionId: rsvpAnswers.questionId,
         optionId: rsvpAnswers.optionId,
         answers: count().as("answers"),
+        shown: shownOf(personAnswerShows(rsvpAnswers, guests)),
       })
       .from(rsvpQuestions)
       .innerJoin(rsvpAnswers, eq(rsvpAnswers.questionId, rsvpQuestions.id))
+      .innerJoin(guests, eq(guests.id, rsvpAnswers.guestId))
+      .innerJoin(families, eq(families.id, guests.familyId))
       .where(questionWhere)
       .groupBy(rsvpAnswers.questionId, rsvpAnswers.optionId),
     db
@@ -236,9 +253,11 @@ const readCounts = (db: Db, questionWhere: SQL) =>
         questionId: rsvpHouseholdAnswers.questionId,
         optionId: rsvpHouseholdAnswers.optionId,
         answers: count().as("answers"),
+        shown: shownOf(householdAnswerShows(rsvpHouseholdAnswers)),
       })
       .from(rsvpQuestions)
       .innerJoin(rsvpHouseholdAnswers, eq(rsvpHouseholdAnswers.questionId, rsvpQuestions.id))
+      .innerJoin(families, eq(families.id, rsvpHouseholdAnswers.familyId))
       .where(questionWhere)
       .groupBy(rsvpHouseholdAnswers.questionId, rsvpHouseholdAnswers.optionId),
   );
@@ -253,11 +272,11 @@ const questionRead = (db: Db, where: SQL): BatchItem<"sqlite">[] => [
 
 function toDtos([questions, options, counts]: QuestionRead): RsvpQuestionDto[] {
   const ofQuestion = new Map<string, number>();
-  const ofOption = new Map<string, number>();
+  const shownOption = new Map<string, number>();
   for (const row of counts) {
     ofQuestion.set(row.questionId, (ofQuestion.get(row.questionId) ?? 0) + row.answers);
     if (row.optionId !== null) {
-      ofOption.set(row.optionId, (ofOption.get(row.optionId) ?? 0) + row.answers);
+      shownOption.set(row.optionId, (shownOption.get(row.optionId) ?? 0) + row.shown);
     }
   }
   const byQuestion = new Map<string, RsvpQuestionOptionDto[]>();
@@ -268,7 +287,8 @@ function toDtos([questions, options, counts]: QuestionRead): RsvpQuestionDto[] {
       label: row.label,
       sortOrder: row.sortOrder,
       retired: row.retiredAt !== null,
-      answerCount: ofOption.get(row.id) ?? 0,
+      chosen: shownOption.has(row.id),
+      shownCount: shownOption.get(row.id) ?? 0,
     });
     byQuestion.set(row.questionId, list);
   }
@@ -284,7 +304,7 @@ function toDtos([questions, options, counts]: QuestionRead): RsvpQuestionDto[] {
       rev: row.rev,
       retired: row.retiredAt !== null,
       answerCount: ofQuestion.get(row.id) ?? 0,
-      retiredSelections: list.reduce((n, o) => (o.retired ? n + o.answerCount : n), 0),
+      retiredSelections: list.reduce((n, o) => (o.retired ? n + o.shownCount : n), 0),
       options: list,
     };
   });
@@ -321,7 +341,12 @@ const refuse = <E>(
 ): Effect.Effect<never, E> =>
   Effect.sync(() => metricRsvpQuestionRefused(reason)).pipe(Effect.andThen(Effect.fail(error)));
 
-const bumpRev = (db: Db, input: { weddingId: string; questionId: string }, now: Date, guard: SQL) =>
+const bumpRev = (
+  db: Db,
+  input: { weddingId: string; questionId: string },
+  now: Temporal.Instant,
+  guard: SQL,
+) =>
   db
     .update(rsvpQuestions)
     .set({ rev: sql`${rsvpQuestions.rev} + 1`, updatedAt: now })
@@ -375,7 +400,7 @@ export const rsvpQuestionsService = {
       const db = yield* DbService;
       const { weddingId, eventId } = input;
       const id = `rq_${crypto.randomUUID()}`;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const peers = alias(rsvpQuestions, "rq_peers");
       const live = alias(rsvpQuestions, "rq_live");
       const statements: Parameters<typeof commitBatchResults>[1] = [
@@ -491,7 +516,7 @@ export const rsvpQuestionsService = {
           .set({
             prompt: input.prompt,
             rev: sql`${rsvpQuestions.rev} + 1`,
-            updatedAt: new Date(),
+            updatedAt: Temporal.Now.instant(),
           })
           .where(
             and(
@@ -530,7 +555,7 @@ export const rsvpQuestionsService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const { weddingId, questionId, retired } = input;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const live = alias(rsvpQuestions, "rq_live");
       const { results, question } = yield* writeThenRead(db, weddingId, questionId, [
         db
@@ -630,7 +655,7 @@ export const rsvpQuestionsService = {
       const moved = yield* dbQuery(() =>
         db
           .update(rsvpQuestions)
-          .set({ sortOrder: place, updatedAt: new Date() })
+          .set({ sortOrder: place, updatedAt: Temporal.Now.instant() })
           .where(
             and(
               ofEvent(input.weddingId, input.eventId),
@@ -663,7 +688,7 @@ export const rsvpQuestionsService = {
       const db = yield* DbService;
       const { weddingId, questionId } = input;
       const id = `rqo_${crypto.randomUUID()}`;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const peers = alias(rsvpQuestionOptions, "rq_option_peers");
       const { results, question } = yield* writeThenRead(db, weddingId, questionId, [
         db
@@ -735,7 +760,7 @@ export const rsvpQuestionsService = {
         and(ne(label, input.label), unanswered(db, questionId, optionId)),
       );
       const { results, question } = yield* writeThenRead(db, weddingId, questionId, [
-        bumpRev(db, input, new Date(), editable),
+        bumpRev(db, input, Temporal.Now.instant(), editable),
         db
           .update(rsvpQuestionOptions)
           .set({ label: input.label })
@@ -778,7 +803,7 @@ export const rsvpQuestionsService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const { weddingId, questionId, optionId, retired } = input;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const changes = optionOf(db, weddingId, questionId, optionId, ({ retiredAt }) =>
         retired
           ? isNull(retiredAt)
@@ -827,7 +852,7 @@ export const rsvpQuestionsService = {
         unanswered(db, questionId, optionId),
       );
       const { results, question } = yield* writeThenRead(db, weddingId, questionId, [
-        bumpRev(db, input, new Date(), removable),
+        bumpRev(db, input, Temporal.Now.instant(), removable),
         db
           .delete(rsvpQuestionOptions)
           .where(

@@ -8,6 +8,7 @@ import {
 } from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import type { HubNamespace } from "@shared/realtime/server";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -19,6 +20,7 @@ import type { OsnRemovalBridge } from "../../src/services/osn-bridge";
 import { appRequest, beforeStatement, failStatements, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -91,8 +93,8 @@ function holds(db: TestDb, weddingId: string, profile: string) {
       weddingId,
       stripeAccountId: `acct_${weddingId}`,
       stripeConnectedByOsnProfileId: profile,
-      createdAt: NOW,
-      updatedAt: NOW,
+      createdAt: instantOf(NOW),
+      updatedAt: instantOf(NOW),
     })
     .run();
 }
@@ -104,8 +106,8 @@ function signedIn(db: TestDb, profile: string) {
       token: `tok_${profile}`,
       osnProfileId: profile,
       osnSub: "sub",
-      expiresAt: new Date(Date.now() + DAY_MS),
-      createdAt: NOW,
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() + DAY_MS),
+      createdAt: instantOf(NOW),
     })
     .run();
 }
@@ -548,6 +550,7 @@ describe("POST /internal/erase-cire-data — the erasure", () => {
       unsettledWeddings: [],
       cleanUp: "done",
       finished: true,
+      doneAt: expect.any(Number),
     });
 
     const again = await post(h.app, { profileIds: [P] });
@@ -633,6 +636,7 @@ describe("POST /internal/erase-cire-data — the erasure", () => {
       unsettledWeddings: [],
       cleanUp: "unsettled",
       finished: false,
+      doneAt: expect.any(Number),
     });
   });
 

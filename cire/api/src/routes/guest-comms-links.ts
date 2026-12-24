@@ -1,15 +1,19 @@
+import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
 import { LEGAL_ENTITY } from "@shared/legal";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { holdToTheEnd, recordAfterWrite } from "../lib/deletion-records";
 import { type GuestLinkKeys, type GuestLinkTarget, openGuestLink } from "../lib/guest-comms-links";
 import { linkPage, linkPageResponse, tooManyLinksResponse } from "../lib/link-page";
 import { metricGuestCommsLink } from "../metrics";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
 import { runCire } from "../observability";
+import { mailboxKey } from "../services/email-suppression";
 import {
   type ConfirmResult,
   guestCommsService,
@@ -47,12 +51,21 @@ import {
  * write, because one reader wants the emails and the other does not. Over the
  * limit the answer is a page too. Without a key no email carries a link, and
  * the routes answer 503.
+ *
+ * An unsubscribe that changed something, a time moved on aside, is recorded
+ * outside the database once its batch has run (`guest_unsubscribed`: the
+ * wedding, the mailbox's hash and the account, or none), so a restore of the
+ * database cannot bring the address back unseen. One try, after the page
+ * answers where the Worker can wait for it: a record that cannot be written is
+ * logged and counted, and the page says what the batch did.
  */
 export interface GuestCommsLinkRouteOptions {
   /** Both link keys, derived on first use, or `null` when guest links are off. */
   keys: (() => Promise<GuestLinkKeys>) | null;
   /** Per-IP limiter. Generous: a real person clicks once. */
   limiter: RateLimiterBackend;
+  /** Where an unsubscribe is recorded; absent, none is, and the unsubscribe still goes ahead. */
+  deletionRecords?: DeletionRecordStore;
 }
 
 const UNSUBSCRIBE_PATH = "/api/guest-comms/unsubscribe";
@@ -151,11 +164,11 @@ async function targetOf(
   return openGuestLink((await keys())[link], token);
 }
 
-const act = (db: Db, link: Link, target: GuestLinkTarget) =>
+const act = (db: Db, link: Link, target: GuestLinkTarget, at: Temporal.Instant) =>
   runCire(
     (link === "unsubscribe"
-      ? guestCommsService.unsubscribe(target)
-      : guestCommsService.confirm(target)
+      ? guestCommsService.unsubscribe(target, at)
+      : guestCommsService.confirm(target).pipe(Effect.map((result) => ({ result, changed: 0 })))
     ).pipe(
       Effect.provideService(DbService, db),
       Effect.catch(() => Effect.succeed("failed" as const)),
@@ -177,7 +190,7 @@ const answerPage = (
 
 export const createGuestCommsLinkRoutes = (
   db: Db,
-  { keys, limiter }: GuestCommsLinkRouteOptions,
+  { keys, limiter, deletionRecords }: GuestCommsLinkRouteOptions,
 ) => {
   const routes = new Elysia().use(rateLimitMiddleware(limiter, tooManyLinksResponse));
   for (const [path, link] of [
@@ -192,28 +205,46 @@ export const createGuestCommsLinkRoutes = (
         const ofAccount = link === "unsubscribe" && target.osnAccountId !== null;
         return linkPageResponse(ofAccount ? ACCOUNT_ASK : PAGES[link].ask, 200);
       })
-      .post(path, { parse: () => ({}) }, async ({ query }) => {
-        if (!keys) {
-          metricGuestCommsLink(link, "unavailable");
-          return linkPageResponse(PAGES[link].unavailable, 503);
-        }
-        const target = await targetOf(keys, link, typeof query.t === "string" ? query.t : "");
-        if (!target) {
-          metricGuestCommsLink(link, "invalid");
-          await runCire(Effect.logInfo("guest comms link", { link, outcome: "invalid" }));
-          return linkPageResponse(PAGES[link].invalid, 400);
-        }
-        const result = await act(db, link, target);
-        if (result === "failed") {
-          metricGuestCommsLink(link, "failed");
-          await runCire(Effect.logError("guest comms link write failed", { link }));
-          return linkPageResponse(PAGES[link].failed, 500);
-        }
-        const outcome = result === "nothing" ? "nothing" : "done";
-        metricGuestCommsLink(link, outcome);
-        await runCire(Effect.logInfo("guest comms link", { link, outcome }));
-        return linkPageResponse(answerPage(link, target, result), 200);
-      });
+      .post(path, { parse: () => ({}) }, ({ query, request }) =>
+        holdToTheEnd(request, async () => {
+          if (!keys) {
+            metricGuestCommsLink(link, "unavailable");
+            return linkPageResponse(PAGES[link].unavailable, 503);
+          }
+          const target = await targetOf(keys, link, typeof query.t === "string" ? query.t : "");
+          if (!target) {
+            metricGuestCommsLink(link, "invalid");
+            await runCire(Effect.logInfo("guest comms link", { link, outcome: "invalid" }));
+            return linkPageResponse(PAGES[link].invalid, 400);
+          }
+          const at = Temporal.Now.instant();
+          const done = await act(db, link, target, at);
+          if (done === "failed") {
+            metricGuestCommsLink(link, "failed");
+            await runCire(Effect.logError("guest comms link write failed", { link }));
+            return linkPageResponse(PAGES[link].failed, 500);
+          }
+          const { result, changed } = done;
+          if (changed > 0) {
+            await recordAfterWrite(
+              deletionRecords,
+              {
+                v: 1,
+                kind: "guest_unsubscribed",
+                at: at.epochMilliseconds,
+                weddingId: target.weddingId,
+                mailbox: mailboxKey(target.emailHash),
+                osnAccountId: target.osnAccountId,
+              },
+              request,
+            );
+          }
+          const outcome = result === "nothing" ? "nothing" : "done";
+          metricGuestCommsLink(link, outcome);
+          await runCire(Effect.logInfo("guest comms link", { link, outcome }));
+          return linkPageResponse(answerPage(link, target, result), 200);
+        }),
+      );
   }
   return routes;
 };

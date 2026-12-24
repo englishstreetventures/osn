@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { contrastOklch, cssRamp, type Oklch } from "@cire/theme";
+import { contrastOklch, cssRamp, type Oklch, oklchToRgb, rgbToOklch } from "@cire/theme";
 import { checkContractConformance } from "@shared/design-tokens/conformance";
 import { describe, expect, it } from "vitest";
 
@@ -91,6 +91,38 @@ describe.each([
   it("--warn-mark-ink on --warn-mark clears 4.5:1", () => {
     expect(ratio(tokens, "warn-mark-ink", "warn-mark")).toBeGreaterThanOrEqual(4.5);
   });
+});
+
+describe.each([
+  ["dark", DARK],
+  ["light", LIGHT],
+] as const)("%s ramp — gold as a mark", (_name, tokens) => {
+  it.each(["bg", "surface", "surface-raised", "surface-sunk"] as const)(
+    "--gold-mark on --%s clears 3:1",
+    (bg) => {
+      expect(ratio(tokens, "gold-mark", bg)).toBeGreaterThanOrEqual(3);
+    },
+  );
+});
+
+function over(top: Oklch, alpha: number, under: Oklch): Oklch {
+  const [t, u] = [oklchToRgb(top), oklchToRgb(under)];
+  const mix = (a: number, b: number) => a * alpha + b * (1 - alpha);
+  return rgbToOklch({ r: mix(t.r, u.r), g: mix(t.g, u.g), b: mix(t.b, u.b) });
+}
+
+describe.each([
+  ["dark", DARK],
+  ["light", LIGHT],
+] as const)("%s ramp — an open row of a list", (_name, tokens) => {
+  it.each(["text", "text-muted"] as const)(
+    "--%s on --brand-wash over a card clears 4.5:1",
+    (ink) => {
+      const card = over(tokens.get("surface")!, 0.3, tokens.get("bg")!);
+      const wash = tokens.get("brand-wash")!;
+      expect(contrastOklch(tokens.get(ink)!, over(wash, wash.a, card))).toBeGreaterThanOrEqual(4.5);
+    },
+  );
 });
 
 describe("ramp shape", () => {

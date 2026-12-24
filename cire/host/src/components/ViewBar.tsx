@@ -4,7 +4,7 @@ import { type Accessor, createContext, createMemo, onCleanup, Show, useContext }
 /**
  * The module shell's view bar, as a view sees it.
  *
- * A module with sub-tabs draws one compact bar under its title: the sub-tabs,
+ * A module with sub-tabs opens with one compact bar: the sub-tabs,
  * then whatever controls the open view lends it — the RSVP page's event strip
  * and search, the household list's search, the editor's mode switch. The bar
  * sticks under the top bar as the page scrolls, and it is the same bar stuck or
@@ -112,6 +112,23 @@ export function createCompact(minRem: () => number, alone: () => boolean): Compa
   });
   return { compact, known: () => bar.panelWidth() !== null };
 }
+
+const rootRem = (): number =>
+  parseFloat(getComputedStyle(document.documentElement).fontSize) || REM_PX;
+
+/**
+ * Whether the module panel is at least `rem` wide, in the reader's own rem.
+ * False alone, with no shell, and until the panel is measured. It has none of
+ * {@link createCompact}'s slack, so use it where changing layout costs the
+ * reader nothing.
+ */
+export function createAtLeast(rem: number): Accessor<boolean> {
+  const bar = useViewBar();
+  return createMemo(() => (bar?.panelWidth() ?? 0) >= rem * rootRem());
+}
+
+/** Whether a planning page has room for a side column beside its list. */
+export const createPane = (): Accessor<boolean> => createAtLeast(48);
 
 /**
  * Hold the panel open until `ready()` says the view's data is in. A no-op

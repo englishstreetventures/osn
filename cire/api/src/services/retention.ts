@@ -18,6 +18,7 @@ import {
   weddings,
 } from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, asc, count, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Cause, Data, Effect } from "effect";
@@ -315,7 +316,8 @@ export const retentionService = {
    * `RETENTION_AFTER_FINAL_EVENT_MS` before `now` (or, for one the sweep cannot
    * date or with no events, see Selection below), delete the personal data:
    * the wedding's `rsvps` (names + RSVP status + special-category dietary text +
-   * the Art. 9(2)(a) `dietaryConsentAt`/`dietaryConsentVersion` records),
+   * the Art. 9(2)(a) `dietaryConsentAt`/`dietaryConsentVersion` records and
+   * the hosts' `hostAttested*` ones beside them),
    * `guests`, and `families` rows, plus its `imports` bookkeeping rows. The
    * wedding/events shell is intentionally **kept** — it carries no guest PII and
    * deleting it would orphan the published invite + slug.
@@ -623,7 +625,13 @@ export const retentionService = {
               return commitBatchResults(db, [
                 ...stmts,
                 db.delete(imports).where(inArray(imports.weddingId, jsonEachIn(ids))),
-                ...(toStore.size > 0 ? storeGiftSummaries(db, toStore, now) : []),
+                ...(toStore.size > 0
+                  ? storeGiftSummaries(
+                      db,
+                      toStore,
+                      Temporal.Instant.fromEpochMilliseconds(now.getTime()),
+                    )
+                  : []),
               ]);
             },
             catch: (e) => new RetentionWriteError({ op: "sweep", reason: String(e) }),
@@ -1175,7 +1183,7 @@ export function packGiftSummaries(
 function storeGiftSummaries(
   db: Db,
   summaries: ReadonlyMap<string, GiftSummary>,
-  now: Date,
+  now: Temporal.Instant,
 ): BatchItem<"sqlite">[] {
   return packGiftSummaries(summaries).map(({ weddingIds, payload }) =>
     db

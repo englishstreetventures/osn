@@ -1,5 +1,79 @@
 # @tools/lab
 
+## 0.4.44
+
+### Patch Changes
+
+- Updated dependencies [3f0b660]
+  - @cire/ui@0.13.3
+
+## 0.4.43
+
+### Patch Changes
+
+- Updated dependencies [e4114c0]
+  - @cire/ui@0.13.2
+
+## 0.4.42
+
+### Patch Changes
+
+- Updated dependencies [0b26b91]
+  - @cire/ui@0.13.1
+
+## 0.4.41
+
+### Patch Changes
+
+- Updated dependencies [59e9ab9]
+  - @cire/ui@0.13.0
+
+## 0.4.40
+
+### Patch Changes
+
+- ddb81e3: The host and vendor portals' light mode takes a pale, soft gold, champagne, for filled buttons, reply marks and progress bars. Dark mode does not change.
+
+  The token contract gains `--ui-accent-mark`: the accent drawn as an edge or a glyph that says something by itself. It owes 3:1 and falls back to `--ui-accent`. `@shared/ui`'s switch, radio, checkbox and focused field, and `@cire/ui`'s `choice` button and dietary pills, draw with it. The portals map it to a deeper gold, `--gold-mark`, which also draws the open module's icon and bar, chosen cards, today in the date picker and a drop target.
+
+  `cssBlockBody` in `@cire/theme` reads the block a selector names when the selector carries its own brace, so both portals' dark contrast tests measure the dark palette.
+
+- Updated dependencies [ddb81e3]
+  - @shared/design-tokens@0.14.0
+  - @cire/ui@0.12.1
+  - @shared/ui@0.31.4
+  - @osn/auth-ui@7.8.22
+
+## 0.4.39
+
+### Patch Changes
+
+- c2b3ae5: A couple can send a vendor the facts they need with an enquiry: the dates of any of their events, the events' names, the area and a guest number. Nothing is chosen for them, and the composer shows exactly what the vendor will get before Send. The vendor reads it in the inbox row, on the enquiry and in the enquiry email, as it was when it was sent; a detail left out is not mentioned. The portal never adds an event's venue, address or map link, and stops one typed as the area. A send that finds a co-host has already written to that vendor now says so. The enquiry records which wording the couple saw when they chose to send an event's name. Both privacy notices say what an enquiry sends.
+- Updated dependencies [c2b3ae5]
+  - @cire/ui@0.12.0
+
+## 0.4.38
+
+### Patch Changes
+
+- Updated dependencies [60a6e09]
+  - @cire/ui@0.11.8
+
+## 0.4.37
+
+### Patch Changes
+
+- Updated dependencies [d5ea041]
+- Updated dependencies [53e845b]
+- Updated dependencies [9e04756]
+  - @cire/ui@0.11.7
+
+## 0.4.36
+
+### Patch Changes
+
+- @cire/ui@0.11.6
+
 ## 0.4.35
 
 ### Patch Changes

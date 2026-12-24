@@ -13,7 +13,6 @@ import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Disclosure from "@cire/ui/disclosure";
 import { GLASS_FILL } from "@cire/ui/lib/glass";
-import Loading from "@cire/ui/loading";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
@@ -53,6 +52,7 @@ import { haptic } from "../../lib/touch-feedback";
 import { registerUnsavedGuard } from "../../lib/unsaved-guard";
 import { ChevronDown } from "../icons";
 import PaletteField, { resolvedSeeds } from "../PaletteField";
+import PanelLoading from "../PanelLoading";
 import { createCompact, useViewBar, ViewBar } from "../ViewBar";
 import EnvelopePicker from "./EnvelopePicker";
 import FaqEditor from "./FaqEditor";
@@ -181,14 +181,17 @@ export default function InviteBuilder(props: InviteBuilderProps) {
   const [envelopesOffered, setEnvelopesOffered] = createSignal(false);
   const [envelopeEntitled, setEnvelopeEntitled] = createSignal(false);
 
+  const leaveIfExpired = (err: unknown): never => {
+    if (isAuthExpired(err)) redirectToLogin();
+    throw err;
+  };
+
   const [loadFailed, setLoadFailed] = createSignal(false);
   const [data, setData] = createSignal<InviteCustomisation | undefined>(
     async (shown) => {
-      const res = await authFetch(apiUrl(faqsLoaded ? base() : `${base()}?include=faqs`));
-      if (res.status === 401) {
-        redirectToLogin();
-        throw new Error("unauthorised");
-      }
+      const res = await authFetch(apiUrl(faqsLoaded ? base() : `${base()}?include=faqs`)).catch(
+        leaveIfExpired,
+      );
       if (!res.ok) {
         refuseInvite(props.weddingId);
         if (shown) {
@@ -603,11 +606,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(screen ? { crop, screen } : { crop }),
-    });
-    if (res.status === 401) {
-      redirectToLogin();
-      throw new Error("unauthorised");
-    }
+    }).catch(leaveIfExpired);
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       throw new Error(body.error ?? `Save failed (${res.status})`);
@@ -834,7 +833,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
         when={data()}
         fallback={
           <Show when={!loadFailed()}>
-            <Loading label="Loading invite…" />
+            <PanelLoading says="Loading invite…" />
           </Show>
         }
       >

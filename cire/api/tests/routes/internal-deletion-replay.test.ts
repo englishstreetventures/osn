@@ -16,6 +16,7 @@ import {
   SWEEP_STOP_KEY,
 } from "@shared/db-utils/deletion-replay";
 import { createRateLimiter, type RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -27,6 +28,7 @@ import { CIRE_METRICS } from "../../src/metrics";
 import { CIRE_REPLAY_RELEASE_MAX } from "../../src/services/deletion-replay";
 import { failStatements, jsonBody, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -94,8 +96,8 @@ function signedIn(db: TestDb, profile: string) {
       token: `tok_${profile}`,
       osnProfileId: profile,
       osnSub: "sub",
-      expiresAt: new Date(Date.now() + DAY),
-      createdAt: SEEDED,
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() + DAY),
+      createdAt: instantOf(SEEDED),
     })
     .run();
 }
@@ -286,6 +288,9 @@ const bystanderRows = (db: TestDb) =>
     .flat()
     .filter((row) => JSON.stringify(row).includes("bystander"));
 
+const isSession = (row: unknown): boolean =>
+  String((row as { id?: unknown }).id ?? "").startsWith("oss_");
+
 const holdKeys = (db: TestDb) =>
   db
     .select({ weddingId: weddingReplayHolds.weddingId, key: weddingReplayHolds.key })
@@ -305,6 +310,11 @@ const noCounts = {
   wedding_deleted: zero,
   wedding_restored: zero,
   guest_email_removed: zero,
+  guest_unsubscribed: zero,
+  rsvp_digest_stopped: zero,
+  guest_unlinked: zero,
+  household_code_replaced: zero,
+  household_codes_reminted: zero,
 };
 
 const MALFORMED: ReadonlyArray<readonly [string, unknown]> = [
@@ -540,10 +550,10 @@ describe("POST /internal/deletion-records/replay — refusals, in order", () => 
     }
   };
 
-  it("answers 409 window_too_large with the window's size, writing nothing but the holds", async () => {
+  it("answers 409 window_too_large with the window's size, writing nothing but the holds and the sign-out", async () => {
     const h = await setup();
     await overfill(h);
-    const before = { ...everyRow(h.db), wedding_replay_holds: [] };
+    const before = { ...everyRow(h.db), wedding_replay_holds: [], organiser_sessions: [] };
     let answer: Answer | undefined;
     const logs = await captureLogs(async () => {
       answer = await call(h, replayBody());
@@ -666,12 +676,15 @@ describe("POST /internal/deletion-records/replay — answers", () => {
         operatorList: 1,
         holdsList: true,
         sweepsStopped: true,
+        sessionsEnded: 2,
+        householdSessionsEnded: 0,
+        accountEmailsCleared: 0,
       },
     });
     expect(deletedAtOf(h.db, W_LIVE)).not.toBeNull();
     expect(deletedAtOf(h.db, W_SOLE)).not.toBeNull();
     expect(holdKeys(h.db).map((row) => row.weddingId)).toEqual([W_LIVE, W_STOOD]);
-    expect(bystanderRows(h.db)).toEqual(bystander);
+    expect(bystanderRows(h.db)).toEqual(bystander.filter((row) => !isSession(row)));
     const again = await call(h, replayBody());
     expect(again.body).toMatchObject({
       ok: true,
@@ -708,6 +721,9 @@ describe("POST /internal/deletion-records/replay — answers", () => {
         operatorList: null,
         holdsList: null,
         sweepsStopped: false,
+        sessionsEnded: 2,
+        householdSessionsEnded: 0,
+        accountEmailsCleared: 0,
       },
     });
     expect(everyRow(h.db)).toEqual(before);

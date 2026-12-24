@@ -1,5 +1,187 @@
 # @cire/api
 
+## 0.91.2
+
+### Patch Changes
+
+- e5dd910: A cron trigger this version does not know now runs nothing and logs an error, instead of running the daily job. The retired-account hand-back also runs at 04:30 UTC on an hourly trigger, ready for a later release to declare one.
+
+## 0.91.1
+
+### Patch Changes
+
+- 0c47140: The Budget shows what is paid, agreed and estimated against your total, lists the payments due with a Mark paid button, and opens an item's details beside the list where there is room and under its row on a phone. A quote counts as estimated until its vendor is booked or a final price is set. Items keep the order they were added in, and the API's reorder route for them is gone.
+
+## 0.91.0
+
+### Minor Changes
+
+- 3f0b660: A reply of not coming now holds no dietary requirement, whoever records it. The API names what a host's reply would delete and refuses it until the host has confirmed each kind over the reply they were shown, and refuses any reply saved over one that has changed since it was opened. Hosts' forms can read one reply at a time: the event's questions, the answers they may see and the kinds they may not. A migration clears the dietary requirements, and the consent record nothing else stands on, from replies already declined. The guest privacy notice says so, and says that answers behind a maybe show again once the reply is a yes.
+
+  Hosts can write the couple's questions in the portal. Guests → Questions lists what each event asks, and an owner or editor of a Gold wedding adds, rewords, orders, retires and deletes the questions and their choices there. The form that records a reply asks them too: a host enters a guest's meal, answers and dietary requirements under one confirmation that the guest agreed, and is told what a no would delete before it is saved. The RSVPs table leaves out the dietary requirements of a guest who has declined, in its rows and its search.
+
+  The warning on a guest list or schedule change now counts every household answer the change deletes, those left with nobody coming or no consent behind them included. The landing page's demo RSVP wraps its dietary pills on a phone, as the real form does, and `DietaryPresets` takes `wrap` as a yes or no.
+
+  When a host adds dietary requirements, a meal or an answer to a reply that holds the guest's or household's own consent, both records are now kept: theirs stays as they made it, and the host's confirmation is stored beside it with its version, time and OSN profile id. The guest's or household's next tick covers everything and removes the host's. Until then their consent box opens unticked, and the couple sees the reply as entered by a host.
+
+  A host's no, or a plus-one's maybe, is refused when something it would delete arrives while it is being saved, whether or not the save names the reply it was made over. The API sends no dietary requirement for a declined reply, and a daily run clears any still stored. The Questions page says that a choice is taken, and beside a choice it counts only the answers the couple may read.
+
+  The buttons on Guests → Edit, and the count on Guests → Households, keep clear of the page's tabs at every window width.
+
+### Patch Changes
+
+- Updated dependencies [3f0b660]
+  - @cire/db@0.57.3
+  - @cire/dietary@0.3.1
+
+## 0.90.4
+
+### Patch Changes
+
+- a1cdb34: The vendor, enquiry, claim, session, account link and guest email tables hold their times as `Temporal.Instant`, through the `instant` column. A stored time keeps its value, and so do the answers, links and exports made from it.
+
+  - A household's or an organiser's session, and a vendor claim link's preview, count a stored expiry that cannot be read as expired.
+  - These columns take a `Temporal.Instant` or null, and throw for anything else.
+  - A slow hand-off to Zap that fails after its claim ran out leaves the next attempt's claim and chat alone.
+  - An owed vendor email stays owed when the listing gains an address while the daily sweep runs.
+
+- Updated dependencies [a1cdb34]
+  - @cire/db@0.57.2
+
+## 0.90.3
+
+### Patch Changes
+
+- Updated dependencies [96a51d7]
+  - @cire/db@0.57.1
+
+## 0.90.2
+
+### Patch Changes
+
+- Updated dependencies [9081f85]
+  - @shared/observability@0.30.8
+  - @shared/crypto@0.20.6
+  - @shared/email@0.28.1
+  - @shared/realtime@0.3.13
+  - @shared/osn-auth-client@0.10.6
+
+## 0.90.1
+
+### Patch Changes
+
+- 14f7643: Mutation runs and end-to-end runs on a Mac wait for one turn shared by every worktree. A mutation run starts four test runners, three for `@cire/api`, and gives each mutant at least 30 seconds beyond its expected time, so a busy machine does not report mutants as killed by timing them out. A second stop signal within 15 seconds does not cut short the end-to-end suite's shutdown.
+- Updated dependencies [ddb81e3]
+  - @cire/theme@0.3.18
+
+## 0.90.0
+
+### Minor Changes
+
+- cd7c0ab: A budget line can be linked to one of the wedding's vendors. My vendors shows each vendor's lines with the Budget's own quote, actual and payments, and the Budget names each line's vendor. A line can be linked or unlinked from either side, and My vendors or an enquiry can add one. Deleting the vendor leaves the line and its payments.
+
+  Adding a vendor to the budget makes one line however often it is pressed, from an enquiry or from My vendors. A further line needs its own name and starts with no quote. When an unlinked line in the vendor's category is already there, the portal asks whether it is theirs before it makes another.
+
+  When a vendor's quote and their line's differ, both are shown, and the line takes the vendor's only when the couple press the button that says so.
+
+  Marking a vendor as Booked offers the starter checklist's booking tasks that are still open, none of them ticked.
+
+  The owner's budget download has a Vendor column.
+
+### Patch Changes
+
+- Updated dependencies [cd7c0ab]
+  - @cire/db@0.57.0
+
+## 0.89.0
+
+### Minor Changes
+
+- c2b3ae5: A couple can send a vendor the facts they need with an enquiry: the dates of any of their events, the events' names, the area and a guest number. Nothing is chosen for them, and the composer shows exactly what the vendor will get before Send. The vendor reads it in the inbox row, on the enquiry and in the enquiry email, as it was when it was sent; a detail left out is not mentioned. The portal never adds an event's venue, address or map link, and stops one typed as the area. A send that finds a co-host has already written to that vendor now says so. The enquiry records which wording the couple saw when they chose to send an event's name. Both privacy notices say what an enquiry sends.
+
+### Patch Changes
+
+- Updated dependencies [c2b3ae5]
+  - @cire/db@0.56.0
+  - @cire/dietary@0.3.0
+  - @shared/email@0.28.0
+  - @shared/observability@0.30.7
+  - @shared/crypto@0.20.5
+  - @shared/realtime@0.3.12
+  - @shared/osn-auth-client@0.10.5
+
+## 0.88.0
+
+### Minor Changes
+
+- 728fc47: Cire's starter checklist leads with the tasks a late couple may have missed.
+
+  When a wedding is close enough that the usual date of some starter tasks has passed, the dialog lists those tasks first, under "Check these first". None is ticked. One the couple ticks is added with no due date, so it never shows as overdue, and moving the wedding later or earlier never gives it one.
+
+  For API callers: `POST …/tasks/templates/:templateId` takes an optional `undated`, keys to add with no due date, beside `items`. A key in both is added once, with none. A body without it works as before.
+
+## 0.87.6
+
+### Patch Changes
+
+- Updated dependencies [ac4c88f]
+  - @cire/theme@0.3.17
+
+## 0.87.5
+
+### Patch Changes
+
+- 60a6e09: The claim response's RSVP summary declares its dietary presets as the same closed list the RSVP schemas use.
+
+  The three suites that drive the dietary picker share one viewport stub.
+
+  The invite builder's first read and crop save send the organiser to sign in when the session has ended, as its other saves do.
+
+## 0.87.4
+
+### Patch Changes
+
+- 30b61f5: The seating, RSVP, guest question, task, budget and FAQ tables hold their times as `Temporal.Instant`, through the `instant` column. A stored time keeps its value, and so do the answers and exports made from it.
+
+  - A stored time that cannot be read counts as 1970, so one bad row leaves the rest of the budget and task exports whole.
+  - These columns take a `Temporal.Instant` or null, and throw for anything else.
+
+- Updated dependencies [30b61f5]
+  - @cire/db@0.55.3
+
+## 0.87.3
+
+### Patch Changes
+
+- 77595bc: "Email me a daily summary" on the Overview is a switch, not a checkbox: it saves as you press it, and it keeps keyboard focus while it saves. The pages behind the email's stop link say "turn on" and "turn off" to match.
+- 9e04756: Every write of a host's RSVP notice row reads their seat in the same statement and never moves the row's time back, so no row is made for a host whose seat has gone and a replay of a digest stop can trust the time. A reply carries the "signed in" mark only while the member's Musubi link stands as the reply is written.
+- 9e04756: A host's stopped RSVP digest and a guest's unlink of their Musubi account outlive a restore of the database. Each one that changed something writes a record outside it, after the answer where the Worker can wait for it, and the replay after a restore applies it again. A record that cannot be written is logged and the change stands. The replay of an account's erasure, or of its removed guest links, now leaves a row made once that request had finished, a new link, seat or session mark among them. While the restore's stop stands, the daily RSVP digest sends nothing, and the next run covers the days between, up to seven. A person can change their digest switch 10 times a minute.
+- d5ea041: A household code an owner replaced stays replaced after a restore of the database. `families.code_changed_at` holds when a code was last replaced; a new code for one household, and a re-mint, each leave a record outside the database once written, or when the write failed. The replay after a restore gives a household whose restored code is older than its record a new code, shown as not yet sent, and moves the wedding to the re-mint's style. One profile can give households new codes 10 times a minute in each Worker instance. A sign-in, a "sent" mark, an "opened" mark and a new code each take effect only on the code they were made for, and the later of two re-mints decides every household's code and the wedding's style. Copying a household's message in the portal says so when that household has a new code, and shows the new one. Removes the unused script that re-minted legacy codes. The database refuses a code style or a household kind outside the values cire writes.
+- d5ea041: A repeated unsubscribe, unlink, address removal, removal of an account's links, digest stop or new household code leaves one record outside the database for each Worker instance that served it, the newest, and the replay after a restore counts repeats as one read. The Worker carries an address removal, an unsubscribe, an unlink, a digest stop and a new household code through to its record even when the browser hangs up.
+- 53e845b: A guest's unsubscribe that changes something is recorded outside the database, and the deletion replay applies it after a restore. A live replay run ends every organiser and household session and clears every link's account address, and guest emails wait while the restore's stop stands: a send reads it before it starts and again before each later batch. A household session renewed by an account link is minted only while the session it replaces still stands and has not expired.
+- Updated dependencies [d5ea041]
+- Updated dependencies [9e04756]
+- Updated dependencies [53e845b]
+- Updated dependencies [d5ea041]
+  - @cire/db@0.55.2
+  - @shared/db-utils@0.16.3
+  - @shared/crypto@0.20.4
+  - @shared/osn-auth-client@0.10.4
+
+## 0.87.2
+
+### Patch Changes
+
+- aa7498f: The registry, gift, payout, upgrade and unlock code tables hold their times as `Temporal.Instant`, through a new `instant` column type in `@cire/db/instant`. A stored time keeps its value, and so do the answers and exports made from it.
+
+  - A stored time that cannot be read counts as 1970, so one bad row leaves the rest of the gift export whole. So does a Stripe event's time that cannot be read.
+  - An `instant` column takes a `Temporal.Instant` or null, and throws for anything else.
+  - A lost Stripe dispute refunds its gift even when the notice that opened the dispute arrives at the same moment.
+  - Marking a failed contribution as thanked answers 404, as hiding its note does.
+
+- Updated dependencies [aa7498f]
+  - @cire/db@0.55.1
+
 ## 0.87.1
 
 ### Patch Changes

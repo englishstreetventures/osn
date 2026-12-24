@@ -9,6 +9,7 @@ import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { deriveDigestStopKey, signDigestStopToken } from "../../src/lib/digest-stop";
 import { TEST_CF_IP } from "../test-helpers";
+import { captureLogs } from "../test-helpers/capture-logs";
 
 const SECRET = "test-oidc-client-secret";
 const OWNER = "usr_dev_bootstrap_owner";
@@ -37,7 +38,7 @@ function build(options: { secret?: string | null; maxRequests?: number } = {}) {
   }
   const app = createApp(db, {
     allowedOrigins: ["https://cireweddings.test"],
-    digestStopSecret: options.secret === undefined ? SECRET : options.secret,
+    derivedKeySecret: options.secret === undefined ? SECRET : options.secret,
     digestStopLimiter: createRateLimiter({
       maxRequests: options.maxRequests ?? 1_000,
       windowMs: 60_000,
@@ -104,7 +105,9 @@ describe("GET /api/rsvp-digest/stop", () => {
     const { app } = build();
     const res = await call(app, "GET", await tokenFor(OWNER, "another-secret"));
     expect(res.status).toBe(400);
-    expect(await res.text()).toContain("not recognised");
+    const body = await res.text();
+    expect(body).toContain("not recognised");
+    expect(body).toContain('turn off "Email me a daily summary"');
   });
 });
 
@@ -118,7 +121,9 @@ describe("POST /api/rsvp-digest/stop", () => {
       "Content-Type": "application/x-www-form-urlencoded",
     });
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("not get the daily RSVP summary");
+    const body = await res.text();
+    expect(body).toContain("not get the daily RSVP summary");
+    expect(body).toContain('turn on "Email me a daily summary"');
     expect(digestSetting(db, who)?.enabled).toBe(false);
   });
 
@@ -152,7 +157,31 @@ describe("POST /api/rsvp-digest/stop", () => {
     const { db, app } = build({ secret: null });
     const res = await call(app, m, await tokenFor(OWNER));
     expect(res.status).toBe(503);
+    expect(await res.text()).toContain('turn off "Email me a daily summary"');
     expect(digestSetting(db, OWNER)).toBeUndefined();
+  });
+
+  it.each([
+    ["stopped", EDITOR],
+    ["no_seat", VIEWER],
+    ["no_seat", STRANGER],
+  ])("logs %s for %s, and no id", async (outcome, who) => {
+    const { app } = build();
+    const token = await tokenFor(who);
+    const logs = await captureLogs(async () => {
+      await call(app, "POST", token);
+    });
+    expect(logs).toMatch(new RegExp(`rsvp digest stop\\s*\\{"outcome":"${outcome}"\\}`));
+    expect(logs).not.toContain(who);
+  });
+
+  it("stops it whatever body a mail client sends", async () => {
+    const { db, app } = build();
+    const res = await call(app, "POST", await tokenFor(OWNER), {
+      "Content-Type": "application/json",
+    });
+    expect(res.status).toBe(200);
+    expect(digestSetting(db, OWNER)?.enabled).toBe(false);
   });
 
   it("says it did not stop anything when the write fails", async () => {

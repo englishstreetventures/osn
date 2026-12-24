@@ -1,5 +1,7 @@
 import { directoryVendorCategories, directoryVendors, vendorClaims, vendors } from "@cire/db";
+import { epochSecondsToInstant } from "@cire/db/instant";
 import { likeContains } from "@shared/db-utils/search";
+import { Temporal } from "@shared/temporal";
 import { and, asc, count, eq, exists, gte, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Data, Effect } from "effect";
@@ -48,11 +50,13 @@ export interface DirectoryVendorRow {
   listed: string;
 }
 
-/** A live listing as the enquiry composer's read uses it. */
-export interface LiveListingReach {
+/** A listing as the enquiry composer's read uses it, live or not. */
+export interface ListingReach {
   id: string;
   ownerOrgId: string | null;
+  claimedByProfileId: string | null;
   email: string | null;
+  listed: string;
 }
 
 export interface ListingDto {
@@ -146,8 +150,8 @@ interface DvRow {
   priceMaxMinor: number | null;
   listed: string;
   reviewOrgId?: string | null;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: Temporal.Instant;
+  updatedAt: Temporal.Instant;
 }
 
 interface VendorRow {
@@ -163,8 +167,8 @@ interface VendorRow {
   notes: string | null;
   quotedMinor: number | null;
   sortOrder: number;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: Temporal.Instant;
+  updatedAt: Temporal.Instant;
 }
 
 function hashToken(raw: string): Effect.Effect<string> {
@@ -180,7 +184,7 @@ function hashToken(raw: string): Effect.Effect<string> {
 function claimRefusal(
   tokenHash: string,
   orgId: string,
-  now: Date,
+  now: Temporal.Instant,
 ): Effect.Effect<ClaimInvalid | OrgAlreadyHasListing, never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -205,7 +209,7 @@ function claimRefusal(
     const claimable =
       found !== undefined &&
       found.consumedAt === null &&
-      found.expiresAt.getTime() >= now.getTime() &&
+      found.expiresAt.epochMilliseconds >= now.epochMilliseconds &&
       found.listingId !== null &&
       found.listingOwner === null &&
       found.listingReview === null;
@@ -239,8 +243,8 @@ function toDto(row: DvRow, categories: string[]): ListingDto {
     listed: row.listed,
     awaitingConfirmation: row.reviewOrgId != null,
     categories,
-    createdAt: row.createdAt.getTime(),
-    updatedAt: row.updatedAt.getTime(),
+    createdAt: row.createdAt.epochMilliseconds,
+    updatedAt: row.updatedAt.epochMilliseconds,
   };
 }
 
@@ -359,7 +363,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
 
         if (!existing) {
           dvId = `dv_${crypto.randomUUID()}`;
-          const now = new Date();
+          const now = Temporal.Now.instant();
           dvRow = {
             id: dvId,
             ownerOrgId: orgId,
@@ -380,7 +384,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           yield* dbQuery(() => db.insert(directoryVendors).values(dvRow).run());
         } else {
           dvId = (existing as DvRow).id;
-          const now = new Date();
+          const now = Temporal.Now.instant();
           const [updated] = yield* dbQuery(() =>
             db
               .update(directoryVendors)
@@ -428,7 +432,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
         yield* requireVendor(weddingId, vendorId);
 
         const dvId = `dv_${crypto.randomUUID()}`;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         yield* dbQuery(() =>
           db
             .insert(directoryVendors)
@@ -464,7 +468,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
         yield* dbQuery(() =>
           db
             .update(vendors)
-            .set({ directoryVendorId: dvId, updatedAt: new Date() })
+            .set({ directoryVendorId: dvId, updatedAt: Temporal.Now.instant() })
             .where(and(eq(vendors.id, vendorId), eq(vendors.weddingId, weddingId)))
             .run(),
         );
@@ -472,7 +476,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
         const token = generateToken();
         const tokenHash = yield* hashToken(token);
         const claimId = `clm_${crypto.randomUUID()}`;
-        const expiresAt = new Date(Date.now() + CLAIM_TTL_MS);
+        const expiresAt = Temporal.Now.instant().add({ milliseconds: CLAIM_TTL_MS });
 
         yield* dbQuery(() =>
           db
@@ -505,11 +509,11 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
 
         if (!dv || dv.ownerOrgId !== null || dv.reviewOrgId !== null) return null;
 
-        const now = new Date();
+        const now = Temporal.Now.instant();
         const token = generateToken();
         const tokenHash = yield* hashToken(token);
         const claimId = `clm_${crypto.randomUUID()}`;
-        const expiresAt = new Date(Date.now() + CLAIM_TTL_MS);
+        const expiresAt = Temporal.Now.instant().add({ milliseconds: CLAIM_TTL_MS });
 
         yield* dbQuery(() =>
           db
@@ -547,13 +551,14 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           directoryVendorId: string;
           tokenHash: string;
           email: string;
-          createdAt: Date;
-          expiresAt: Date;
-          consumedAt: Date | null;
+          createdAt: Temporal.Instant;
+          expiresAt: Temporal.Instant;
+          consumedAt: Temporal.Instant | null;
         };
 
         if (claimRow.consumedAt !== null) return null;
-        if (claimRow.expiresAt.getTime() < Date.now()) return null;
+        if (claimRow.expiresAt.epochMilliseconds < Temporal.Now.instant().epochMilliseconds)
+          return null;
 
         const [dv] = yield* dbQuery(() =>
           db
@@ -587,8 +592,8 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
         const db = yield* DbService;
         const tokenHash = yield* hashToken(token);
 
-        const now = new Date();
-        const liveUntilAtLeast = new Date(Math.ceil(now.getTime() / 1000) * 1000);
+        const now = Temporal.Now.instant();
+        const liveUntilAtLeast = epochSecondsToInstant(Math.ceil(now.epochMilliseconds / 1000));
 
         const [burned] = yield* dbQuery(() =>
           db
@@ -850,7 +855,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
       }).pipe(Effect.withSpan("cire.directory.getLiveListingById"));
     },
 
-    getLiveListingReach(id: string): Effect.Effect<LiveListingReach | null, never, DbService> {
+    getListingReach(id: string): Effect.Effect<ListingReach | null, never, DbService> {
       return Effect.gen(function* () {
         const db = yield* DbService;
         const [row] = yield* dbQuery(() =>
@@ -858,14 +863,16 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
             .select({
               id: directoryVendors.id,
               ownerOrgId: directoryVendors.ownerOrgId,
+              claimedByProfileId: directoryVendors.claimedByProfileId,
               email: directoryVendors.email,
+              listed: directoryVendors.listed,
             })
             .from(directoryVendors)
-            .where(and(eq(directoryVendors.id, id), eq(directoryVendors.listed, "live")))
+            .where(eq(directoryVendors.id, id))
             .all(),
         );
         return row ?? null;
-      }).pipe(Effect.withSpan("cire.directory.getLiveListingReach"));
+      }).pipe(Effect.withSpan("cire.directory.getListingReach"));
     },
   };
 }

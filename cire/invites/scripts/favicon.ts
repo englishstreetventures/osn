@@ -6,11 +6,11 @@ import { crc32, deflateSync } from "node:zlib";
 import { chromium } from "playwright";
 
 const SIZES = [16, 32, 48] as const;
-const MARK = "@cire/ui/brand/monogram-small.svg";
+const MARK = "@cire/ui/brand/monogram.svg";
 const GROUND = "#0b1a0d";
 const GOLD = "#c8a86b";
 const VIEW = 32;
-const INSET = 1.5;
+const INSET = 1;
 
 const appRoot = resolve(import.meta.dirname, "..");
 const mark = readFileSync(createRequire(import.meta.url).resolve(MARK), "utf8");
@@ -70,7 +70,7 @@ function ico(images: readonly { size: number; png: Buffer }[]): Buffer {
   return Buffer.concat([head, ...images.map(({ png }) => png)]);
 }
 
-for (const site of ["invites", "landing"]) {
+for (const site of ["invites", "landing", "host", "vendor"]) {
   writeFileSync(join(appRoot, "..", site, "public/favicon.svg"), svg);
   process.stdout.write(`wrote cire/${site}/public/favicon.svg\n`);
 }

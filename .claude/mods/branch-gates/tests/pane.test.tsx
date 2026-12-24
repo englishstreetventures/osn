@@ -122,7 +122,11 @@ test("a refresh starts its four git reads together, and reruns the script only o
 
   const measured = commands(fake).filter((command) => command.startsWith("git"));
   expect(measured.filter((command) => !command.startsWith("git config")).toSorted()).toEqual(
-    ["git rev-parse --show-toplevel", ...refresh].toSorted(),
+    [
+      "git rev-parse --path-format=absolute --git-common-dir",
+      "git rev-parse --show-toplevel",
+      ...refresh,
+    ].toSorted(),
   );
   expect(count(fake, /^bash -c/)).toBe(1);
 
@@ -267,6 +271,20 @@ test("the band asks for a missing changeset", async ($, on) => {
   expect((await ui.find({ type: "Text", text: /Changeset/ }))?.text).toBe(
     "Changeset required for this diff, none on the branch: bun run changeset",
   );
+  await ui.unmount();
+});
+
+test("on a phone's width the band is short enough for one line", async ($, on) => {
+  const fake = world(on);
+  await $.session.start(START);
+  await fake.clock.settle();
+
+  const ui = await $.ui.mount({
+    ...BAND,
+    props: { ...BAND.props, bodyColumns: 40 },
+    surface: "terminal",
+  });
+  expect((await ui.find({ type: "Text", text: /Changeset/ }))?.text).toBe("Changeset missing");
   await ui.unmount();
 });
 

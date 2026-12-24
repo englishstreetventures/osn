@@ -10,6 +10,7 @@ import { mintUnlockCode, parseMintArgs, unlockCodeToSql } from "../../scripts/mi
 import { DbService } from "../../src/db";
 import { DDL } from "../../src/db/setup";
 import { unlockCodeService } from "../../src/services/unlock-codes";
+import { instantOf } from "../test-helpers/instant";
 
 const NOW = new Date("2026-10-08T09:30:00.000Z");
 const args = (line: string) => line.split(" ").filter(Boolean);
@@ -125,7 +126,7 @@ describe("unlockCodeToSql", () => {
           weddingId: "wed_a",
           osnProfileId: "usr_owner",
           unlockCode: minted.code.toUpperCase(),
-          now: NOW,
+          now: instantOf(NOW),
         })
         .pipe(Effect.provideService(DbService, db)),
     );

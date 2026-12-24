@@ -30,6 +30,7 @@ import {
 } from "../../src/services/r2-reconcile";
 import { TestDbLayer } from "../db/test-layer";
 import { effWith, recordStatements } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const withDb = effWith(TestDbLayer);
@@ -146,8 +147,8 @@ function seedReferenced(opts: {
           weddingId,
           title: "Copper pan",
           imageKey: opts.registryKey,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
     }

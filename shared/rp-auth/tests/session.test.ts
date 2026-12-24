@@ -152,6 +152,7 @@ describe("signOut", () => {
     expect(stub.calls[0]!.url).toBe(`${API_BASE}/api/auth/signout`);
     expect(stub.calls[0]!.init?.method).toBe("POST");
     expect(stub.calls[0]!.init?.credentials).toBe("include");
+    expect(stub.calls[0]!.init?.keepalive).toBe(true);
   });
 
   it("asks for every device when told to", async () => {

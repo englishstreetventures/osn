@@ -15,6 +15,7 @@ import {
 import { formatDietaryCell, parsePresets } from "@cire/dietary";
 import { isValidGuestEmail, normaliseGuestEmail } from "@cire/guest-email";
 import { jsonEachIn } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import {
   and,
   asc,
@@ -1136,7 +1137,7 @@ export function diffAgainstDb(
         ? [...desiredLinks].flatMap((link) => {
             const [guestId = "", eventId = ""] = link.split("::");
             const familyId = familyOfGuest.get(guestId);
-            return familyId === undefined ? [] : [{ familyId, eventId }];
+            return familyId === undefined ? [] : [{ guestId, familyId, eventId }];
           })
         : null;
       const [rsvpRows, loss, lostAnswers] = yield* Effect.all(
@@ -1293,6 +1294,7 @@ function removedEventsGroup(
   now: Date,
 ): BatchItem<"sqlite">[] {
   const group: BatchItem<"sqlite">[] = [];
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const removed = jsonEachIn(eventIds);
   const removedHere = db
     .select({ id: events.id })
@@ -1314,7 +1316,7 @@ function removedEventsGroup(
               weddingId: tasks.weddingId,
               templateId: sql<string>`${tasks.templateId}`.as("template_id"),
               templateItem: sql<string>`${tasks.templateItem}`.as("template_item"),
-              dismissedAt: bound(now, taskTemplateDismissals.dismissedAt),
+              dismissedAt: bound(at, taskTemplateDismissals.dismissedAt),
             })
             .from(tasks)
             .where(and(doomed, isNotNull(tasks.templateId), isNotNull(tasks.templateItem))),
@@ -1338,7 +1340,7 @@ function removedEventsGroup(
         runTimezone: frozen("z"),
         eventId: null,
         runOffsetMinutes: null,
-        eventRemovedAt: now,
+        eventRemovedAt: at,
       })
       .where(and(eq(tasks.weddingId, weddingId), inArray(tasks.eventId, removed))),
     db.delete(rsvps).where(inArray(rsvps.eventId, removedHere)),
@@ -1591,7 +1593,13 @@ export function applyImport(
     const removals: BatchItem<"sqlite">[] = [];
     if (plan.guestRemoves.length > 0) {
       const guestIds = plan.guestRemoves.map((gr) => gr.id);
-      removals.push(leaveSeatsStatement(db, { weddingId, guestIds }, now));
+      removals.push(
+        leaveSeatsStatement(
+          db,
+          { weddingId, guestIds },
+          Temporal.Instant.fromEpochMilliseconds(now.getTime()),
+        ),
+      );
     }
     const removedFamilies = plan.familyRemoves.map((fr) => fr.id);
     if (removedFamilies.length > 0) {

@@ -68,10 +68,10 @@ const CIRE = {
     "--ui-hairline-strong": "oklch(22.1% 0.053 144 / 0.6)",
     "--ui-ink": "oklch(20% 0.035 143)",
     "--ui-ink-secondary": "oklch(41% 0.03 140)",
-    "--ui-accent": "oklch(64% 0.095 78)",
-    "--ui-accent-ink": "oklch(45% 0.078 72)",
+    "--ui-accent": "oklch(77% 0.066 83)",
+    "--ui-accent-ink": "oklch(45% 0.062 74)",
     "--ui-on-accent": "oklch(16.9% 0.025 142)",
-    "--ui-focus": "oklch(45% 0.078 72)",
+    "--ui-focus": "oklch(45% 0.062 74)",
   },
 } as const satisfies Record<"dark" | "light", JSX.CSSProperties>;
 

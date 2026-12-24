@@ -1,3 +1,5 @@
+import { deriveKey } from "./derive-key";
+
 const DIGEST_STOP_HMAC_INFO = "cire-rsvp-digest-stop-v1";
 
 const TOKEN_VERSION = "v1";
@@ -22,22 +24,11 @@ function b64urlToBytes(raw: string): Uint8Array | null {
 }
 
 /** The MAC key. Derive once per run or per isolate, not per token. */
-export async function deriveDigestStopKey(secret: string): Promise<CryptoKey> {
-  const ikm = await crypto.subtle.importKey("raw", encoder.encode(secret), "HKDF", false, [
-    "deriveKey",
+export function deriveDigestStopKey(secret: string): Promise<CryptoKey> {
+  return deriveKey(secret, DIGEST_STOP_HMAC_INFO, { name: "HMAC", hash: "SHA-256", length: 256 }, [
+    "sign",
+    "verify",
   ]);
-  return crypto.subtle.deriveKey(
-    {
-      name: "HKDF",
-      hash: "SHA-256",
-      salt: new Uint8Array(0),
-      info: encoder.encode(DIGEST_STOP_HMAC_INFO),
-    },
-    ikm,
-    { name: "HMAC", hash: "SHA-256", length: 256 },
-    false,
-    ["sign", "verify"],
-  );
 }
 
 /** Who a stop link speaks for. */

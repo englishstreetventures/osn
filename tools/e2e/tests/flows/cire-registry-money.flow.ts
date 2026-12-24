@@ -1,10 +1,11 @@
 import { performance } from "node:perf_hooks";
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { CIRE_ORGANISER, DB_FILES, ORIGINS } from "../../src/config";
 import { SEEDED_CHAT } from "../../src/zap";
-import { giveToANewFund } from "../support/cire-fund-gift";
+import { enquiryDetailsSteps } from "../support/cire-enquiry-details";
+import { giveToANewFund, shoot } from "../support/cire-fund-gift";
 import {
   handOverSteps,
   holderSeatSteps,
@@ -12,6 +13,7 @@ import {
 } from "../support/cire-payout-account";
 import { vendorAvailabilitySteps } from "../support/cire-vendor-availability";
 import { vendorBillingSteps } from "../support/cire-vendor-billing";
+import { budgetFigures, budgetSide, vendorBudgetSteps } from "../support/cire-vendor-budget";
 import { vendorQuoteSteps } from "../support/cire-vendor-quote";
 import {
   expect,
@@ -741,9 +743,11 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   const planning = await flow.newPage(page.context());
   await budgetSteps(flow, planning);
   await enquirySteps(flow, planning);
+  await vendorBudgetSteps(flow, planning);
   await vendorBillingSteps(flow, planning);
   await vendorAvailabilitySteps(flow, planning);
   await vendorQuoteSteps(flow, planning);
+  await enquiryDetailsSteps(flow, planning);
   await giveToANewFund(flow, planning, browser);
   await replaceAbsentHolderSteps(flow, page.context(), lastStripeCall);
 
@@ -807,15 +811,9 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
 });
 
 const UNDO_WINDOW_MS = 5_000;
-
-async function spentSoFar(page: Page): Promise<string> {
-  const summary = page.getByText("Spent so far", { exact: true }).locator("..");
-  return summary.evaluate((box) =>
-    Array.from(box.children, (part) => (part.textContent ?? "").replace(/\s+/g, " ").trim()).join(
-      " ",
-    ),
-  );
-}
+const DESKTOP = { width: 1280, height: 800 };
+const LAPTOP = { width: 1100, height: 800 };
+const PHONE = { width: 390, height: 844 };
 
 function budgetLines(wedding: string): string {
   const row = queryOne<{ lines: string | null }>(
@@ -827,6 +825,15 @@ function budgetLines(wedding: string): string {
     wedding,
   );
   return row?.lines ?? "";
+}
+
+function budgetNote(wedding: string): string {
+  const row = queryOne<{ notes: string | null }>(
+    DB_FILES.cire,
+    "SELECT notes FROM budget_items WHERE wedding_id = ?",
+    wedding,
+  );
+  return row?.notes ?? "";
 }
 
 function budgetPayments(wedding: string): string {
@@ -842,101 +849,153 @@ function budgetPayments(wedding: string): string {
   return row?.lines ?? "";
 }
 
+const columnAt = (side: Locator): Promise<string> =>
+  side.evaluate((el) => {
+    const boxOf = (name: string) =>
+      el.closest(`.${CSS.escape(`@container/${name}`)}`)!.getBoundingClientRect();
+    const [column, panel, shell] = [el.getBoundingClientRect(), boxOf("panel"), boxOf("shell")];
+    return [
+      panel.width < 56 * 16 ? "narrow panel" : "wide panel",
+      column.left > shell.left + shell.width / 2 ? "past the middle" : "over the middle",
+      column.width > 0 && column.right <= innerWidth ? "inside the window" : "out of the window",
+    ].join(", ");
+  });
+
 async function budgetSteps(flow: Flow, page: Page): Promise<void> {
   const BUDGET_API = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/budget`;
-  const line = page
-    .getByTestId("budget-venue")
-    .getByRole("listitem")
-    .filter({ hasText: "Boathouse hire" });
+  const side = budgetSide(page);
+  const row = page.getByRole("button", { name: "Boathouse hire", exact: true });
+  const line = page.getByTestId("budget-other").getByRole("listitem").filter({ has: row });
 
   await flow.step("open Money Wedding's budget", async () => {
+    await page.setViewportSize(DESKTOP);
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/budget`);
     await expect(page.getByText("No budget items yet", { exact: true })).toBeVisible();
   });
 
-  const added = await flow.step("add a venue line with an estimate", async () => {
-    await page.getByLabel("Category", { exact: true }).selectOption({ label: "Venue" });
-    await page.getByLabel("Item", { exact: true }).fill("Boathouse hire");
-    await page.getByLabel("Estimate (optional)", { exact: true }).fill("1200");
-    const created = page.waitForResponse(
-      (r) => r.request().method() === "POST" && r.url() === `${BUDGET_API}/items`,
-    );
-    await page.getByRole("button", { name: "Add item" }).click();
-    const status = (await created).status();
-    await expect(line).toBeVisible();
-    await expect(page.getByText("Spent so far", { exact: true }).locator("..")).toContainText(
-      "$1,200.00",
-    );
-    return { status, spent: await spentSoFar(page) };
-  });
-  flow.check("cire-api adds the line", 200, added.status);
-  flow.check("an estimate alone counts as spent", "Spent so far $1,200.00", added.spent);
+  const added = await flow.step(
+    "add an item under a service of its own, with an estimate",
+    async () => {
+      await page.getByRole("button", { name: "Add item", exact: true }).click();
+      await side.getByLabel("Service", { exact: true }).selectOption({ label: "Other" });
+      await side.getByLabel("Item", { exact: true }).fill("Boathouse hire");
+      await side.getByLabel("Estimate (optional)", { exact: true }).fill("1200");
+      const created = page.waitForResponse(
+        (r) => r.request().method() === "POST" && r.url() === `${BUDGET_API}/items`,
+      );
+      await side.getByRole("button", { name: "Add to budget" }).click();
+      const status = (await created).status();
+      await expect(line).toBeVisible();
+      await expect(side.getByRole("heading", { name: "Boathouse hire" })).toBeVisible();
+      return { status, figures: await budgetFigures(page) };
+    },
+  );
+  flow.check("cire-api adds the item", 200, added.status);
+  flow.check(
+    "an estimate alone is estimated",
+    "paid $0, agreed $0, estimated $1,200",
+    added.figures,
+  );
 
-  const actual = await flow.step("record what the line cost", async () => {
+  const actual = await flow.step("record the final price", async () => {
     const saved = page.waitForResponse(
       (r) => r.request().method() === "PATCH" && r.url().startsWith(`${BUDGET_API}/items/`),
     );
-    const cell = line.getByLabel("Actual", { exact: true });
-    await cell.fill("1350");
-    await cell.blur();
+    const price = side.getByLabel("Final price", { exact: true });
+    await price.fill("1350");
+    await price.blur();
     const status = (await saved).status();
-    await expect(page.getByText("Spent so far", { exact: true }).locator("..")).toContainText(
-      "$1,350.00",
-    );
-    return { status, spent: await spentSoFar(page) };
+    await expect(line).toContainText("$1,350");
+    return { status, figures: await budgetFigures(page) };
   });
-  flow.check("cire-api saves the actual figure", 200, actual.status);
-  flow.check("the actual figure replaces the estimate", "Spent so far $1,350.00", actual.spent);
+  flow.check("cire-api saves the final price", 200, actual.status);
+  flow.check(
+    "a final price replaces the estimate, and is agreed",
+    "paid $0, agreed $1,350, estimated $0",
+    actual.figures,
+  );
 
-  const capped = await flow.step("set a total the line runs over", async () => {
-    await page.getByRole("button", { name: "Set a budget →" }).click();
-    await page.getByLabel("Total budget (AUD)", { exact: true }).fill("1000");
+  const capped = await flow.step("set a total the item runs over", async () => {
+    const card = page.getByRole("region", { name: "Budget so far" });
+    await card.getByRole("button", { name: "Set a budget" }).click();
+    await card.getByLabel("Total budget (AUD)", { exact: true }).fill("1000");
     const saved = page.waitForResponse(
       (r) => r.request().method() === "PUT" && r.url() === `${BUDGET_API}/total`,
     );
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await card.getByRole("button", { name: "Save", exact: true }).click();
     const status = (await saved).status();
-    await expect(page.getByText("Over budget", { exact: true })).toBeVisible();
-    return { status, spent: await spentSoFar(page) };
+    const over = card.getByRole("paragraph").filter({ hasText: "over your" });
+    await expect(over).toBeVisible();
+    return { status, said: ((await over.textContent()) ?? "").trim() };
   });
   flow.check("cire-api saves the total", 200, capped.status);
-  flow.check(
-    "the summary says spent of the total, and over it",
-    "Spent so far $1,350.00 of $1,000.00 Over budget",
-    capped.spent,
-  );
+  flow.check("the card says how far over the total", "$350 over your $1,000", capped.said);
 
   const paid = await flow.step("schedule a deposit and mark it paid", async () => {
-    await line.getByRole("button", { name: "payments (0)" }).click();
-    await line.getByLabel("Payment label", { exact: true }).fill("Deposit");
-    await line.getByLabel("Amount", { exact: true }).fill("500");
-    await line.getByLabel("Due date", { exact: true }).fill("2026-12-01");
+    await side.getByLabel("Payment", { exact: true }).fill("Deposit");
+    await side.getByLabel("Amount", { exact: true }).fill("500");
+    await side.getByLabel("Due (optional)", { exact: true }).fill("2026-10-15");
     const created = page.waitForResponse(
       (r) => r.request().method() === "POST" && /\/budget\/items\/[^/]+\/payments$/.test(r.url()),
     );
-    await line.getByRole("button", { name: "Add payment" }).click();
+    await side.getByRole("button", { name: "Add payment" }).click();
     const createdStatus = (await created).status();
-    const deposit = line.getByText("Deposit · $500.00", { exact: false });
-    await expect(deposit).toContainText("due 2026-12-01");
-    const ticked = page.waitForResponse(
+    await expect(line).toContainText("$500 due 15 Oct");
+    await side.getByRole("button", { name: "Close" }).click();
+    await expect(side.getByRole("heading", { name: "Payments due" })).toBeVisible();
+    const marked = page.waitForResponse(
       (r) => r.request().method() === "PATCH" && /\/payments\/[^/]+$/.test(r.url()),
     );
-    await line.getByRole("checkbox", { name: "Deposit paid" }).check();
-    const tickedStatus = (await ticked).status();
-    await expect(deposit).toContainText("paid");
-    await expect(line.getByRole("button", { name: "payments (1)" })).toBeVisible();
-    return { createdStatus, tickedStatus };
+    await side.getByRole("button", { name: "Mark paid: Deposit, Boathouse hire" }).click();
+    const markedStatus = (await marked).status();
+    await expect(side.getByText("Everything scheduled is paid.")).toBeVisible();
+    return { createdStatus, markedStatus, figures: await budgetFigures(page) };
   });
   flow.check("cire-api adds the payment", 200, paid.createdStatus);
-  flow.check("cire-api marks it paid", 200, paid.tickedStatus);
+  flow.check("cire-api marks it paid", 200, paid.markedStatus);
   flow.check(
-    "budget_items holds the line with its estimate and actual",
-    "Boathouse hire venue 120000 - 135000",
+    "paying moves money from agreed to paid",
+    "paid $500, agreed $850, estimated $0",
+    paid.figures,
+  );
+
+  const typed = await flow.step("type a note, narrow the window, widen it", async () => {
+    await row.click();
+    await side.getByLabel("Notes", { exact: true }).fill("Keys from the ranger");
+    await shoot(page, "cire-registry-money", "host-budget-wide.png");
+    await page.setViewportSize(LAPTOP);
+    const column = await columnAt(side);
+    await page.setViewportSize(PHONE);
+    const under = line.getByLabel("Notes", { exact: true });
+    await expect(under).toHaveValue("Keys from the ranger");
+    await expect(side).toHaveCount(0);
+    const before = budgetNote(weddingId);
+    await shoot(page, "cire-registry-money", "host-budget-phone.png");
+    await page.setViewportSize(DESKTOP);
+    const beside = side.getByLabel("Notes", { exact: true });
+    await expect(beside).toHaveValue("Keys from the ranger");
+    const saved = page.waitForResponse(
+      (r) => r.request().method() === "PATCH" && r.url().startsWith(`${BUDGET_API}/items/`),
+    );
+    await beside.blur();
+    return { before, column, status: (await saved).status() };
+  });
+  flow.check(
+    "in a small laptop's window the details start past the middle of the page",
+    "narrow panel, past the middle, inside the window",
+    typed.column,
+  );
+  flow.check("resizing alone saves nothing", "", typed.before);
+  flow.check("cire-api saves the note once the field is left", 200, typed.status);
+  flow.check("the note is stored", "Keys from the ranger", budgetNote(weddingId));
+  flow.check(
+    "budget_items holds the item with its estimate and final price",
+    "Boathouse hire other 120000 - 135000",
     budgetLines(weddingId),
   );
   flow.check(
     "payments holds the paid deposit",
-    "Deposit 50000 2026-12-01 paid",
+    "Deposit 50000 2026-10-15 paid",
     budgetPayments(weddingId),
   );
   const total = queryOne<{ total: number | null }>(
@@ -953,8 +1012,8 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
   );
   flow.check("paid on the suite clock", true, onSuiteClock(paidAt?.at));
 
-  const removed = await flow.step("delete the line and let its toast run out", async () => {
-    await line.getByRole("button", { name: "Delete item" }).click();
+  const removed = await flow.step("delete the item and let its toast run out", async () => {
+    await side.getByRole("button", { name: "Delete item" }).click();
     await expect(page.getByText("Deleted “Boathouse hire”")).toBeVisible();
     const during = budgetLines(weddingId);
     const answered = page.waitForResponse(
@@ -967,12 +1026,12 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
     return { during, status };
   });
   flow.check(
-    "toast up: the line is still on cire-api",
-    "Boathouse hire venue 120000 - 135000",
+    "toast up: the item is still on cire-api",
+    "Boathouse hire other 120000 - 135000",
     removed.during,
   );
-  flow.check("toast gone: cire-api deletes the line", 200, removed.status);
-  flow.check("the line has left cire-api", "", budgetLines(weddingId));
+  flow.check("toast gone: cire-api deletes the item", 200, removed.status);
+  flow.check("the item has left cire-api", "", budgetLines(weddingId));
   flow.check("its payment went with it", "", budgetPayments(weddingId));
 }
 
@@ -1085,7 +1144,8 @@ async function enquirySteps(flow: Flow, page: Page): Promise<void> {
     );
     await page.getByRole("button", { name: "Add to budget" }).click();
     const status = (await answered).status();
-    await expect(page.getByText("Added to budget")).toBeVisible();
+    await expect(page.getByText("Added to budget at $4,800.00")).toBeVisible();
+    await expect(page.getByText("In your budget at $4,800.00")).toBeVisible();
     return status;
   });
   flow.check("cire-api adds the quote to the budget", 201, budgeted);
@@ -1095,15 +1155,19 @@ async function enquirySteps(flow: Flow, page: Page): Promise<void> {
     budgetLines(wedding),
   );
 
-  const listedInBudget = await flow.step("the budget lists the quoted line", async () => {
+  const listedInBudget = await flow.step("the budget lists the quoted item", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${wedding}/budget`);
     await expect(
-      page.getByTestId(`budget-${quoted.category}`).getByText(quoted.name, { exact: true }),
+      page
+        .getByTestId(`budget-${quoted.category}`)
+        .getByRole("button", { name: quoted.name, exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("Spent so far", { exact: true }).locator("..")).toContainText(
-      "$4,800.00",
-    );
-    return spentSoFar(page);
+    await expect(page.getByTestId("budget-estimated")).toBeVisible();
+    return budgetFigures(page);
   });
-  flow.check("a quote with no actual counts as spent", "Spent so far $4,800.00", listedInBudget);
+  flow.check(
+    "a quote from a vendor not yet booked is estimated",
+    "paid $0, agreed $0, estimated $4,800",
+    listedInBudget,
+  );
 }

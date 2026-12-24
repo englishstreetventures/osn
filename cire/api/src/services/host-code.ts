@@ -33,7 +33,9 @@ export const hostCodeService = {
    * the single host family + its one synthetic guest, then (re-)links that guest
    * to **every** event in the wedding so the preview always reflects the current
    * event list — including events added by a later spreadsheet import (which
-   * deliberately skips host families).
+   * deliberately skips host families). Two first calls at once end on one
+   * family and one guest: the wedding's unique host family, and a guest id made
+   * from it, decide which insert stands.
    *
    * weddingId is caller-supplied and already membership-checked by
    * `weddingMember()` upstream (any role — previewing is the read experience);
@@ -48,7 +50,7 @@ export const hostCodeService = {
       const db = yield* DbService;
       const now = new Date();
 
-      const write = (op: string, run: () => void) =>
+      const write = <A>(op: string, run: () => A | Promise<A>) =>
         Effect.tryPromise({
           try: () => Promise.resolve(run()),
           catch: (cause) => new HostCodeError({ reason: op, cause }),
@@ -56,37 +58,36 @@ export const hostCodeService = {
           Effect.tapError((err) => Effect.logError("host-code write failed", { op: err.reason })),
         );
 
-      const [existing] = yield* dbQuery(() =>
+      const readHost = dbQuery(() =>
         db
           .select({ id: families.id, publicId: families.publicId })
           .from(families)
           .where(and(eq(families.weddingId, weddingId), eq(families.kind, "host")))
           .all(),
       );
-
-      let familyId: string;
-      let publicId: string;
-      if (existing) {
-        familyId = existing.id;
-        publicId = existing.publicId;
-      } else {
-        familyId = crypto.randomUUID();
-        publicId = mintHostPublicId();
+      let [host] = yield* readHost;
+      if (!host) {
         yield* write("insert family", () =>
           db
             .insert(families)
             .values({
-              id: familyId,
+              id: crypto.randomUUID(),
               weddingId,
-              publicId,
+              publicId: mintHostPublicId(),
               familyName: HOST_FAMILY_NAME,
               kind: "host",
               createdAt: now,
               updatedAt: now,
             })
+            .onConflictDoNothing()
             .run(),
         );
+        [host] = yield* readHost;
       }
+      if (!host) {
+        return yield* Effect.fail(new HostCodeError({ reason: "read host family" }));
+      }
+      const { id: familyId, publicId } = host;
 
       const [hostGuest] = yield* dbQuery(() =>
         db.select({ id: guests.id }).from(guests).where(eq(guests.familyId, familyId)).all(),
@@ -95,7 +96,7 @@ export const hostCodeService = {
       if (hostGuest) {
         hostGuestId = hostGuest.id;
       } else {
-        hostGuestId = crypto.randomUUID();
+        hostGuestId = `${familyId}-host`;
         yield* write("insert guest", () =>
           db
             .insert(guests)
@@ -108,6 +109,7 @@ export const hostCodeService = {
               createdAt: now,
               updatedAt: now,
             })
+            .onConflictDoNothing()
             .run(),
         );
       }

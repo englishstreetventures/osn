@@ -11,6 +11,8 @@ if (!tests) {
 
 export default {
   ...options,
+  concurrency: 3,
+  timeoutMS: 60_000,
   testRunner: "command",
   commandRunner: {
     command: `cd ${pkg} && bun test --preload ./tests/test-helpers/metrics-harness.ts ${tests}`,

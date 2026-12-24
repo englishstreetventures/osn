@@ -8,6 +8,7 @@ import {
 import { jsonEachIn } from "@shared/db-utils";
 import { EmailService, type SendEmailInput } from "@shared/email";
 import type { RsvpDigestChangeKind } from "@shared/email/templates";
+import { Temporal } from "@shared/temporal";
 import { and, eq, getTableColumns, gt, gte, inArray, max, sql, type SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
@@ -19,7 +20,13 @@ import { metricRsvpDigestEmails, type RsvpDigestOutcome } from "../metrics";
 import { decideCapability, type WeddingRole } from "../middleware/wedding-role";
 import { normaliseHostRole } from "./hosts";
 import type { OrganiserEmailAnswer, OsnOrganiserEmailLookup } from "./osn-bridge";
-import { householdChanges, rsvpChangeService, type RsvpChangeError } from "./rsvp-changes";
+import { type PurgeStopOptions, restoreStopState } from "./purge-stop";
+import {
+  householdChanges,
+  laterNoticeTime,
+  rsvpChangeService,
+  type RsvpChangeError,
+} from "./rsvp-changes";
 
 /**
  * Recipients per run. One osn-api lookup call takes 100 ids and one Resend
@@ -47,7 +54,13 @@ interface RsvpDigestOptions {
   /** Base of the portal link — the organiser origin from `WEB_ORIGIN`. */
   organiserOrigin: string;
   lookup: OsnOrganiserEmailLookup;
-  now?: Date;
+  /**
+   * The deletion-record bucket, whose `sweep/stop` holds the whole run while a
+   * restore of the database waits for its replay (`services/purge-stop.ts`),
+   * and whether the tier is deployed, where no bucket bound holds it too.
+   */
+  restoreStop: Pick<PurgeStopOptions, "bucket" | "deployed">;
+  now?: Temporal.Instant;
   maxEmails?: number;
   /**
    * Where each email's one-click stop link points, and the secret its key is
@@ -95,8 +108,7 @@ const read = <A>(run: () => A | Promise<A>) =>
     catch: (e) => new RsvpDigestError({ reason: String(e) }),
   });
 
-const epochMs = (value: Date | number | null): number =>
-  value instanceof Date ? value.getTime() : typeof value === "number" ? value * 1000 : 0;
+const epochMs = (at: Temporal.Instant | null): number => at?.epochMilliseconds ?? 0;
 
 const receivesDigest = (role: WeddingRole) => decideCapability(role, "editor").allowed;
 
@@ -154,7 +166,7 @@ function countGroups(groups: readonly ChangeGroup[]) {
   return { households: households.size, counts };
 }
 
-function buildMarkStatement(db: Db, marks: readonly Mark[], now: Date) {
+function buildMarkStatement(db: Db, marks: readonly Mark[], now: Temporal.Instant) {
   const updatedAt = hostRsvpNotices.updatedAt.mapToDriverValue(now);
   const payload = JSON.stringify(marks.map((m) => [m.weddingId, m.osnProfileId, m.seq]));
   const wedding = sql`json_extract(value, '$[0]')`;
@@ -183,7 +195,7 @@ function buildMarkStatement(db: Db, marks: readonly Mark[], now: Date) {
       target: [hostRsvpNotices.weddingId, hostRsvpNotices.osnProfileId],
       set: {
         digestSeq: sql`max(${hostRsvpNotices.digestSeq}, excluded.digest_seq)`,
-        updatedAt: sql`excluded.updated_at`,
+        updatedAt: laterNoticeTime,
       },
     });
 }
@@ -197,7 +209,7 @@ function buildMarkStatement(db: Db, marks: readonly Mark[], now: Date) {
  * `rsvp_changes_household_created_at_idx` (pinned by a plan test), the
  * household's rows of the window and no organiser's.
  */
-export function buildCandidateQuery(db: Db, since: Date) {
+export function buildCandidateQuery(db: Db, since: Temporal.Instant) {
   return db
     .select({
       weddingId: rsvpChanges.weddingId,
@@ -243,15 +255,31 @@ function sendAll(
 }
 
 export const rsvpDigestService = {
+  /**
+   * The daily run. It sends nothing and moves no marker while the restore's
+   * stop stands or cannot be read (`restoreStop`): until the replay has run, a
+   * restored row can have a digest on that its host turned off. The next run
+   * covers the days between, back to the lookback.
+   */
   sendDailyDigests(
     options: RsvpDigestOptions,
   ): Effect.Effect<RsvpDigestResult, RsvpDigestError, DbService | EmailService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const emailService = yield* EmailService;
-      const now = options.now ?? new Date();
+      const now = options.now ?? Temporal.Now.instant();
+      const stop = yield* restoreStopState({
+        ...options.restoreStop,
+        nowMs: now.epochMilliseconds,
+      });
+      if (stop.stopped) {
+        yield* stop.ageDays === null
+          ? Effect.logError("rsvp digest paused by the restore stop")
+          : Effect.logWarning("rsvp digest paused by the restore stop", { age_days: stop.ageDays });
+        return EMPTY;
+      }
       const maxEmails = options.maxEmails ?? RSVP_DIGEST_MAX_EMAILS_PER_RUN;
-      const lookback = new Date(now.getTime() - RSVP_DIGEST_LOOKBACK_MS);
+      const lookback = now.subtract({ milliseconds: RSVP_DIGEST_LOOKBACK_MS });
 
       const candidates = yield* read(() => buildCandidateQuery(db, lookback).all());
       if (candidates.length === 0) return EMPTY;
@@ -315,7 +343,9 @@ export const rsvpDigestService = {
         const notice = notices.get(noticeKey(person.weddingId, person.osnProfileId));
         if (notice?.digestEnabled === false) continue;
         const cursor = notice?.digestSeq ?? 0;
-        const since = notice ? lookback.getTime() : Math.max(lookback.getTime(), person.seatedAt);
+        const since = notice
+          ? lookback.epochMilliseconds
+          : Math.max(lookback.epochMilliseconds, person.seatedAt);
         const latest = newest.get(person.weddingId);
         if (!latest || cursor >= latest.seq || latest.at < since) continue;
         pending.push({
@@ -433,10 +463,15 @@ export const rsvpDigestService = {
    * Acts only while they hold a seat that receives the digest — the same
    * `editor` capability the run mails — so a link from before a seat was
    * removed leaves no row behind for someone who is no longer a host.
+   * `changed` says whether the digest was on, for the caller to record the stop.
    */
   stop(
     target: DigestStopTarget,
-  ): Effect.Effect<DigestStopOutcome, RsvpDigestError | RsvpChangeError, DbService> {
+  ): Effect.Effect<
+    { readonly outcome: DigestStopOutcome; readonly changed: boolean },
+    RsvpDigestError | RsvpChangeError,
+    DbService
+  > {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const { weddingId, osnProfileId } = target;
@@ -450,9 +485,11 @@ export const rsvpDigestService = {
           .all(),
       );
       const role: WeddingRole | null = row ? normaliseHostRole(row.seatRole) : null;
-      if (role === null || !receivesDigest(role)) return "no_seat";
-      yield* rsvpChangeService.setDigest(weddingId, osnProfileId, false);
-      return "stopped";
+      if (role === null || !receivesDigest(role)) {
+        return { outcome: "no_seat" as const, changed: false };
+      }
+      const { stopped } = yield* rsvpChangeService.setDigest(weddingId, osnProfileId, false);
+      return { outcome: "stopped" as const, changed: stopped };
     }).pipe(Effect.withSpan("cire.rsvp_digest.stop"));
   },
 };

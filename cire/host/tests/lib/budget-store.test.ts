@@ -1,22 +1,27 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   __resetBudgetCache,
   type BudgetItemRow,
   type BudgetSnapshot,
   budgetAccessor,
+  clearVendorLinks,
   ensureBudgetLoaded,
   hasCachedBudget,
+  hideLine,
   invalidateBudget,
   itemSpend,
+  landBudget,
   lineEstimate,
   type PaymentRow,
   peekCachedBudget,
   revalidateBudget,
   setCachedBudget,
+  showLine,
   spentSoFar,
   upcomingPayments,
 } from "../../src/lib/budget-store";
+import { ReadFailed } from "../../src/lib/wedding-read";
 
 const item = (over: Partial<BudgetItemRow>): BudgetItemRow => ({
   id: "bit_1",
@@ -78,6 +83,20 @@ describe("budget-store", () => {
       }),
     );
     expect(spentSoFar("wed_1")).toBe(1250 + 1800);
+  });
+
+  it("spentSoFar counts payments that a line's price does not cover", async () => {
+    await ensureBudgetLoaded("wed_1", async () =>
+      snap({
+        items: [item({ id: "a", actualMinor: 1000 }), item({ id: "b" })],
+        payments: [
+          payment({ id: "p1", budgetItemId: "a", amountMinor: 400, paidAt: 5 }),
+          payment({ id: "p2", budgetItemId: "a", amountMinor: 900 }),
+          payment({ id: "p3", budgetItemId: "b", amountMinor: 70 }),
+        ],
+      }),
+    );
+    expect(spentSoFar("wed_1")).toBe(1300 + 70);
   });
 
   it("upcomingPayments returns only unpaid, earliest due first", async () => {
@@ -255,7 +274,18 @@ describe("budget-store", () => {
     expect(hasCachedBudget("wed_1")).toBe(false);
   });
 
-  it("a generation-stale rejection still propagates but does not blank an entry a newer load owns", async () => {
+  it.each<[string, Error, (pending: Promise<boolean>) => Promise<unknown>]>([
+    [
+      "answers false, since the newer read speaks for the budget",
+      new Error("500"),
+      (pending) => expect(pending).resolves.toBe(false),
+    ],
+    [
+      "is still thrown when it means signing in again",
+      new ReadFailed("/budget", 401),
+      (pending) => expect(pending).rejects.toBeInstanceOf(ReadFailed),
+    ],
+  ])("a read replaced before it fails %s, and blanks nothing", async (_, refusal, answers) => {
     await ensureBudgetLoaded("wed_1", async () => snap({ items: [item({ id: "seed" })] }));
     invalidateBudget("wed_1");
 
@@ -263,7 +293,6 @@ describe("budget-store", () => {
     const gate = new Promise<void>((r) => {
       release = r;
     });
-    const refusal = new Error("403");
     const pending = ensureBudgetLoaded("wed_1", async () => {
       await gate;
       throw refusal;
@@ -272,7 +301,7 @@ describe("budget-store", () => {
     invalidateBudget("wed_1");
     release();
 
-    await expect(pending).rejects.toBe(refusal);
+    await answers(pending);
     expect(budgetAccessor("wed_1")()?.items.map((i) => i.id)).toEqual(["seed"]);
   });
 });
@@ -360,5 +389,87 @@ describe("per-head lines", () => {
     expect(await second).toBe(true);
     expect(calls).toBe(1);
     expect(peekCachedBudget("wed_1")?.items[0]?.headcount?.expected).toBe(7);
+  });
+});
+
+describe("a line being deleted", () => {
+  const paymentOn = (id: string, budgetItemId: string): PaymentRow => ({
+    id,
+    budgetItemId,
+    label: id,
+    amountMinor: 100,
+    dueAt: null,
+    paidAt: null,
+    createdAt: 1,
+  });
+  const both = () =>
+    snap({
+      items: [item({ id: "a", actualMinor: 500 }), item({ id: "b", actualMinor: 70 })],
+      payments: [paymentOn("pa", "a"), paymentOn("pb", "b")],
+    });
+
+  it("is off every total and list with its payments, whichever read lands meanwhile", async () => {
+    setCachedBudget("wed_1", both());
+    hideLine("a");
+    expect(budgetAccessor("wed_1")()?.items.map((i) => i.id)).toEqual(["b"]);
+    expect(budgetAccessor("wed_1")()?.payments.map((p) => p.id)).toEqual(["pb"]);
+    expect(spentSoFar("wed_1")).toBe(100);
+    expect(upcomingPayments("wed_1").map((p) => p.id)).toEqual(["pb"]);
+
+    invalidateBudget("wed_1");
+    await ensureBudgetLoaded("wed_1", async () => both());
+    expect(budgetAccessor("wed_1")()?.items.map((i) => i.id)).toEqual(["b"]);
+  });
+
+  it("comes back as the cache holds it by then", () => {
+    setCachedBudget("wed_1", both());
+    hideLine("a");
+    landBudget("wed_1", (s) => ({
+      ...s,
+      items: s.items.map((line) => (line.id === "a" ? { ...line, quotedMinor: 9 } : line)),
+    }));
+    showLine("a");
+    expect(budgetAccessor("wed_1")()?.items.map((i) => [i.id, i.quotedMinor])).toEqual([
+      ["a", 9],
+      ["b", null],
+    ]);
+  });
+});
+
+describe("landBudget", () => {
+  it("keeps a write's answer when a read sent before it lands after, and reads again", async () => {
+    setCachedBudget("wed_1", snap({ items: [item({ id: "a" })] }));
+    invalidateBudget("wed_1");
+    let landOld!: (s: BudgetSnapshot) => void;
+    const old = ensureBudgetLoaded("wed_1", () => new Promise((resolve) => (landOld = resolve)));
+    let rereads = 0;
+    landBudget(
+      "wed_1",
+      (s) => ({ ...s, items: [...s.items, item({ id: "new" })] }),
+      () => {
+        rereads += 1;
+      },
+    );
+    landOld(snap({ items: [item({ id: "a" })] }));
+    await old;
+    expect(budgetAccessor("wed_1")()?.items.map((i) => i.id)).toEqual(["a", "new"]);
+    expect(rereads).toBe(1);
+  });
+
+  it("asks for no read when none was out", () => {
+    setCachedBudget("wed_1", snap({ items: [] }));
+    const reread = vi.fn();
+    landBudget("wed_1", (s) => s, reread);
+    expect(reread).not.toHaveBeenCalled();
+  });
+});
+
+describe("clearVendorLinks", () => {
+  it("takes the vendor off their own lines and leaves every figure", () => {
+    const mine = item({ id: "a", vendorId: "ven_1", quotedMinor: 5 });
+    const theirs = item({ id: "b", vendorId: "ven_2" });
+    setCachedBudget("wed_1", snap({ items: [mine, theirs] }));
+    clearVendorLinks("wed_1", "ven_1");
+    expect(budgetAccessor("wed_1")()?.items).toEqual([{ ...mine, vendorId: null }, theirs]);
   });
 });

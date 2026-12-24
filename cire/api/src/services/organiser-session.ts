@@ -2,6 +2,7 @@ import { guestAccountLinks, organiserSessions } from "@cire/db";
 import { generateToken, hashToken } from "@shared/crypto/tokens";
 import { rowsChanged } from "@shared/db-utils";
 import type { OsnIdentity } from "@shared/osn-auth-client/oidc-rp";
+import { Temporal } from "@shared/temporal";
 import { and, eq, exists, gt, gte, isNull, lte, ne, not, sql, type SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
@@ -49,15 +50,15 @@ export type OrganiserIdentity = OsnIdentity;
 
 interface CreatedOrganiserSession {
   token: string;
-  expiresAt: Date;
+  expiresAt: Temporal.Instant;
 }
 
 export interface ValidatedOrganiserSession extends OrganiserIdentity {
   /** The row's id, for the profile refresh's write. Never sent to a client. */
   id: string;
   /** When the profile columns were last taken from OSN; null for never. */
-  profileCheckedAt: Date | null;
-  expiresAt: Date;
+  profileCheckedAt: Temporal.Instant | null;
+  expiresAt: Temporal.Instant;
 }
 
 function writeProfile<T>(write: () => T | Promise<T>): Effect.Effect<void> {
@@ -88,7 +89,7 @@ export const organiserSessionService = {
    */
   create(
     identity: OrganiserIdentity,
-    began: Date,
+    began: Temporal.Instant,
     ttlSeconds: number = DEFAULT_TTL_SECONDS,
   ): Effect.Effect<
     CreatedOrganiserSession,
@@ -100,8 +101,8 @@ export const organiserSessionService = {
       const id = `oss_${crypto.randomUUID()}`;
       const token = generateToken();
       const tokenHash = yield* hashToken(token);
-      const now = new Date();
-      const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
+      const now = Temporal.Now.instant();
+      const expiresAt = now.add({ seconds: ttlSeconds });
       const session = db
         .insert(organiserSessions)
         .values({
@@ -184,7 +185,7 @@ export const organiserSessionService = {
       if (!row) {
         return yield* Effect.fail(new OrganiserSessionInvalid({ reason: "missing" }));
       }
-      if (row.expiresAt.getTime() <= Date.now()) {
+      if (row.expiresAt.epochMilliseconds <= Temporal.Now.instant().epochMilliseconds) {
         return yield* Effect.fail(new OrganiserSessionInvalid({ reason: "expired" }));
       }
       return {
@@ -222,12 +223,12 @@ export const organiserSessionService = {
   refreshProfile(
     session: ValidatedOrganiserSession,
     resolveDisplays: OsnProfileDisplayResolver | undefined,
-    now: Date = new Date(),
+    now: Temporal.Instant = Temporal.Now.instant(),
   ): Effect.Effect<ValidatedOrganiserSession, never, DbService> {
     const checked = session.profileCheckedAt;
     if (
       !resolveDisplays ||
-      (checked !== null && now.getTime() - checked.getTime() < PROFILE_FRESH_MS)
+      (checked !== null && now.epochMilliseconds - checked.epochMilliseconds < PROFILE_FRESH_MS)
     ) {
       return Effect.succeed(session);
     }
@@ -331,7 +332,7 @@ export const organiserSessionService = {
   ): Effect.Effect<void, OrganiserSessionWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const mark = revokeMarkId(osnProfileId);
       const holdsId = gt(sql`instr(${organiserSessions.token}, ${requestId})`, 0);
       const marked = (held: SQL) =>
@@ -374,7 +375,7 @@ export const organiserSessionService = {
                 token: `${mark} ${requestId}`,
                 osnProfileId,
                 osnSub: "",
-                expiresAt: new Date(now.getTime() + REVOKE_MARK_SECONDS * 1000),
+                expiresAt: now.add({ seconds: REVOKE_MARK_SECONDS }),
                 createdAt: now,
               })
               .onConflictDoUpdate({
@@ -404,7 +405,7 @@ export const organiserSessionService = {
    * Returns the number of rows deleted.
    */
   sweepExpired(
-    now: Date = new Date(),
+    now: Temporal.Instant = Temporal.Now.instant(),
   ): Effect.Effect<number, OrganiserSessionWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;

@@ -13,6 +13,7 @@ import { FRAMES } from "@cire/invite-frames";
 import type { FrameMeta } from "@cire/invite-frames";
 import { createRateLimiter } from "@shared/rate-limit";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
@@ -2773,7 +2774,7 @@ describe("PUT /invite/frame (organiser)", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         entitlement: "premium_templates",
         source: "comp",
-        grantedAt: new Date(),
+        grantedAt: Temporal.Now.instant(),
         grantedBy: "test-harness",
       })
       .run();
@@ -2817,7 +2818,7 @@ function grantPremiumTemplates(db: ReturnType<typeof buildApp>["db"], weddingId:
       weddingId,
       entitlement: "premium_templates",
       source: "comp",
-      grantedAt: new Date(),
+      grantedAt: Temporal.Now.instant(),
       grantedBy: "test-harness",
     })
     .run();

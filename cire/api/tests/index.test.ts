@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, spyOn, setDefaultTimeout } from "bun:test";
 
 import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } from "@cire/db";
 import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
@@ -15,7 +15,7 @@ import { D1_SESSION_CONSTRAINT } from "../src/db/d1-session";
 import { createD1Db } from "../src/db/index";
 import { DDL } from "../src/db/setup";
 import handler from "../src/index";
-import { DAILY_CRON, HAND_BACK_CRON } from "../src/lib/crons";
+import { DAILY_CRON, HAND_BACK_CRON, HOURLY_CRON } from "../src/lib/crons";
 import { CIRE_METRICS } from "../src/metrics";
 import type { BillingBinding } from "../src/services/billing";
 import * as osnBridge from "../src/services/osn-bridge";
@@ -26,6 +26,7 @@ import { fakeBillingBinding, vendorProAnswer } from "./test-helpers/billing-bind
 import { captureLogs } from "./test-helpers/capture-logs";
 import { ddlStatements } from "./test-helpers/ddl-statements";
 import { fullWeddingKeys, fullWeddingStatements } from "./test-helpers/full-wedding";
+import { instantOf } from "./test-helpers/instant";
 import { counterValue } from "./test-helpers/metrics-harness";
 import { seedOrganiserSession } from "./test-helpers/organiser-session";
 import { KID_SECRET, osnArc as osnArcStandIn } from "./test-helpers/osn-arc";
@@ -37,6 +38,7 @@ let DB_REALTIME: D1Database;
 let savedOsnEnv: string | undefined;
 
 const MF_HOOK_TIMEOUT_MS = 30_000;
+setDefaultTimeout(120_000);
 
 const UNNAMED_TIER = "OSN_ENV is absent or names no tier";
 
@@ -993,6 +995,7 @@ describe("D1 session routing at the entry points", () => {
     onWaitUntil?: () => void,
     cron: string = DAILY_CRON,
     refuse?: RegExp,
+    at = "2026-12-15T04:30:00Z",
   ) => {
     const probe = probeD1(refuse);
     const env = {
@@ -1020,7 +1023,7 @@ describe("D1 session routing at the entry points", () => {
     } as unknown as ExecutionContext;
 
     await handler.scheduled!(
-      { cron, scheduledTime: Date.now(), noRetry: () => {} } as ScheduledController,
+      { cron, scheduledTime: Date.parse(at), noRetry: () => {} } as ScheduledController,
       env,
       cronCtx,
     );
@@ -1067,6 +1070,7 @@ describe("D1 session routing at the entry points", () => {
         "cire.assets.reconcileOrphans",
         "cire.claimReview.sweep",
         "cire.maintenance.purgeDeletedWeddings",
+        "cire.maintenance.sweepDeclinedDietary",
         "cire.maintenance.sweepExpiredVendorClaims",
         "cire.maintenance.sweepStalePreviews",
         "cire.organiserSession.sweepExpired",
@@ -1093,8 +1097,8 @@ describe("D1 session routing at the entry points", () => {
 
   it("gives each scheduled sweep its own session", async () => {
     const { pending, probe } = await runCron();
-    expect(pending).toHaveLength(13);
-    expect(probe.constraints).toEqual(Array.from({ length: 13 }, () => D1_SESSION_CONSTRAINT));
+    expect(pending).toHaveLength(14);
+    expect(probe.constraints).toEqual(Array.from({ length: 14 }, () => D1_SESSION_CONSTRAINT));
     expect(probe.bindingQueries).toEqual([]);
   }, 30_000);
 
@@ -1110,7 +1114,7 @@ describe("D1 session routing at the entry points", () => {
 
     for (const env of [{ STRIPE_SECRET_KEY: "sk_test_cron" }, {}]) {
       const { pending, probe } = await runCron(env);
-      expect(pending).toHaveLength(13);
+      expect(pending).toHaveLength(14);
       expect(reads(probe)).toHaveLength(0);
     }
   }, 60_000);
@@ -1161,23 +1165,50 @@ describe("D1 session routing at the entry points", () => {
     expect(logs).toContain(`scheduled ${count} failed`);
   });
 
-  it("runs the hand-back alone on its own trigger, where Stripe OAuth is set up", async () => {
-    const { pending, probe } = await runCron(
-      {
-        STRIPE_SECRET_KEY: "sk_test_cron",
-        STRIPE_CONNECT_CLIENT_ID: "ca_testcron",
-        CIRE_API_ORIGIN: "https://api.example.test",
-      },
-      undefined,
-      HAND_BACK_CRON,
+  const HAND_BACK_ENV = {
+    STRIPE_SECRET_KEY: "sk_test_cron",
+    STRIPE_CONNECT_CLIENT_ID: "ca_testcron",
+    CIRE_API_ORIGIN: "https://api.example.test",
+  };
+  const readsRetiredAccounts = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
+    probe.sessionQueries.filter((queries) =>
+      queries.some((q) => /from "registry_retired_accounts"/i.test(q)),
     );
-    expect(pending).toHaveLength(1);
-    expect(
-      probe.sessionQueries.filter((queries) =>
-        queries.some((q) => /from "registry_retired_accounts"/i.test(q)),
-      ),
-    ).toHaveLength(1);
-  }, 30_000);
+
+  it.each([HAND_BACK_CRON, HOURLY_CRON])(
+    "runs the hand-back alone at 04:30 on %s, where Stripe OAuth is set up",
+    async (cron) => {
+      const { pending, probe } = await runCron(HAND_BACK_ENV, undefined, cron);
+      expect(pending).toHaveLength(1);
+      expect(readsRetiredAccounts(probe)).toHaveLength(1);
+    },
+    30_000,
+  );
+
+  it.each(["2026-12-15T03:30:00Z", "2026-12-15T05:30:00Z"])(
+    "runs nothing on the hourly trigger at another hour, %s",
+    async (at) => {
+      const { pending, probe } = await runCron(
+        HAND_BACK_ENV,
+        undefined,
+        HOURLY_CRON,
+        undefined,
+        at,
+      );
+      expect(pending).toEqual([]);
+      expect(probe.sessionQueries.flat()).toEqual([]);
+    },
+  );
+
+  it("runs nothing on a trigger this version does not know, and says so at error", async () => {
+    let ran: Awaited<ReturnType<typeof runCron>> | undefined;
+    const logs = await captureLogs(async () => {
+      ran = await runCron(HAND_BACK_ENV, undefined, "15 * * * *");
+    });
+    expect(ran!.probe.sessionQueries.flat()).toEqual([]);
+    expect(logs).toContain("ERROR");
+    expect(logs).toContain("a trigger this version does not know");
+  });
 
   it("starts nothing on the hand-back trigger without Stripe OAuth", async () => {
     const { pending } = await runCron(
@@ -1196,7 +1227,7 @@ describe("D1 session routing at the entry points", () => {
     expect(sweep).toHaveLength(1);
   }, 30_000);
 
-  it("gives the wedding purge a session of its own, and skips it alone while sweep/stop stands or a deployed tier binds no bucket", async () => {
+  it("gives the wedding purge a session of its own, and skips it, but no other sweep, while sweep/stop stands or a deployed tier binds no bucket", async () => {
     const purgeQueries = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
       probe.sessionQueries.filter((queries) => queries.some((q) => /deleted_at" <= \?/.test(q)));
     const { probe, opened } = await runCron();
@@ -1214,7 +1245,7 @@ describe("D1 session routing at the entry points", () => {
     const logs = await captureLogs(async () => {
       stopped = await runCron({ DELETION_RECORDS: bucket });
     });
-    expect(stopped!.pending).toHaveLength(13);
+    expect(stopped!.pending).toHaveLength(14);
     expect(stopped!.opened).not.toContain("cire.maintenance.purgeDeletedWeddings");
     expect(stopped!.opened).toContain("cire.retention.sweepExpiredGuestData");
     expect(purgeQueries(stopped!.probe)).toHaveLength(0);
@@ -1308,7 +1339,7 @@ describe("D1 session routing at the entry points", () => {
         put: () => Promise.resolve(),
       };
       const { pending, probe } = await runCron({ SHEETS: sheets });
-      expect(pending).toHaveLength(13);
+      expect(pending).toHaveLength(14);
       const reconcile = probe.sessionQueries.filter((queries) =>
         queries.some((q) => q.startsWith("WITH listed(r2_key)")),
       );
@@ -1370,8 +1401,8 @@ describe("D1 session routing at the entry points", () => {
     const logs = await captureLogs(async () => {
       off = await runCron({ SHEETS: bucket, ASSETS: bucket, CIRE_R2_RECONCILE_DISABLED: "true" });
     });
-    expect(off?.pending).toHaveLength(11);
-    expect(off?.probe.constraints).toEqual(Array.from({ length: 11 }, () => D1_SESSION_CONSTRAINT));
+    expect(off?.pending).toHaveLength(12);
+    expect(off?.probe.constraints).toEqual(Array.from({ length: 12 }, () => D1_SESSION_CONSTRAINT));
     expect(listed).toBe(0);
     expect(logs).toContain("r2 reconcile disabled by CIRE_R2_RECONCILE_DISABLED");
 
@@ -1380,7 +1411,7 @@ describe("D1 session routing at the entry points", () => {
       ASSETS: bucket,
       CIRE_R2_RECONCILE_DISABLED: "false",
     });
-    expect(on.pending).toHaveLength(13);
+    expect(on.pending).toHaveLength(14);
     expect(listed).toBe(2);
   }, 30_000);
 
@@ -1409,7 +1440,7 @@ describe("D1 session routing at the entry points", () => {
       const { pending } = await runCron({ CIRE_R2_RECONCILE_DISABLED: "true", ...opsMail }, () =>
         events.push("handoff"),
       );
-      expect(pending).toHaveLength(11);
+      expect(pending).toHaveLength(12);
       expect(resend.sent).toEqual([
         expect.objectContaining({
           to: ["ops@example.test"],
@@ -1474,8 +1505,8 @@ describe("D1 session routing at the entry points", () => {
         name: "Gate Florist",
         email: `${id}@vendor.example.test`,
         listed: "live",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .onConflictDoNothing();
     await db
@@ -1486,8 +1517,8 @@ describe("D1 session routing at the entry points", () => {
         reviewProfileId: `usr_${id}_pending`,
         name: "Pending Florist",
         listed: "draft",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .onConflictDoNothing();
     await db
@@ -1498,8 +1529,8 @@ describe("D1 session routing at the entry points", () => {
         directoryVendorId: listingId,
         name: "Gate Florist",
         category: "florist",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .onConflictDoNothing();
     await db
@@ -1512,9 +1543,9 @@ describe("D1 session routing at the entry points", () => {
         pendingBody: "Are you free in March?",
         status: "open",
         createdBy: couple,
-        lastMessageAt: now,
-        createdAt: now,
-        updatedAt: now,
+        lastMessageAt: instantOf(now),
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .onConflictDoNothing();
 
@@ -1637,12 +1668,12 @@ describe("D1 session routing at the entry points", () => {
     const arc = { CIRE_API_ARC_PRIVATE_KEY: jwk, CIRE_API_ARC_KEY_ID: "kid_test" };
 
     const full = await runCron({ ...mail, ...arc });
-    expect(full.pending).toHaveLength(14);
-    expect(full.probe.constraints).toEqual(Array.from({ length: 14 }, () => D1_SESSION_CONSTRAINT));
+    expect(full.pending).toHaveLength(15);
+    expect(full.probe.constraints).toEqual(Array.from({ length: 15 }, () => D1_SESSION_CONSTRAINT));
     expect(full.probe.bindingQueries).toEqual([]);
 
-    expect((await runCron(mail)).pending).toHaveLength(13);
-    expect((await runCron({ ...arc, OSN_API_URL: mail.OSN_API_URL })).pending).toHaveLength(13);
+    expect((await runCron(mail)).pending).toHaveLength(14);
+    expect((await runCron({ ...arc, OSN_API_URL: mail.OSN_API_URL })).pending).toHaveLength(14);
   }, 30_000);
 
   const osnArc = async () => ({
@@ -1710,6 +1741,56 @@ describe("D1 session routing at the entry points", () => {
     expect(sent).toEqual([["owner@example.test"]]);
   }, 30_000);
 
+  it("sends no RSVP digest while sweep/stop stands or a deployed tier binds no bucket, and sends it once the stop is gone", async () => {
+    const id = "wed_cron_digest";
+    const d1 = drizzle(DB);
+    for (const statement of fullWeddingStatements(id, { owner: "usr_cron_digest" })) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await d1.run(statement);
+    }
+    const mailed: unknown[] = [];
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(((
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url === "https://osn.example.test/internal/accounts/emails") {
+        return Promise.resolve(
+          Response.json({
+            emails: [{ profile_id: "usr_cron_digest", email: "digest@example.test" }],
+          }),
+        );
+      }
+      if (url.startsWith("https://api.resend.com/")) {
+        const body = JSON.parse(String(init?.body)) as unknown;
+        for (const email of [body].flat() as { to: unknown }[]) mailed.push(email.to);
+        return Promise.resolve(Response.json({ data: [{ id: "email_test" }] }));
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`));
+    }) as typeof fetch);
+    const mail = { RESEND_API_KEY: "re_test", ...(await osnArc()) };
+    const stopped = memoryDeletionRecordBucket();
+    await stopped.put(SWEEP_STOP_KEY, "restore");
+    try {
+      for (const bucket of [stopped, undefined]) {
+        // oxlint-disable-next-line no-await-in-loop -- one run at a time
+        const logs = await captureLogs(() => runCron({ ...mail, DELETION_RECORDS: bucket }));
+        expect(logs).toContain("rsvp digest paused by the restore stop");
+        expect(mailed).toEqual([]);
+      }
+      await captureLogs(() => runCron(mail));
+      expect(mailed).toEqual([["digest@example.test"]]);
+    } finally {
+      fetchSpy.mockRestore();
+      await DB.batch([
+        DB.prepare("DELETE FROM weddings WHERE id = ?").bind(id),
+        DB.prepare("DELETE FROM platform_sales WHERE id = ?").bind(`sale_${id}`),
+        DB.prepare("DELETE FROM unlock_codes WHERE id = ?").bind(`ulc_${id}`),
+        DB.prepare("DELETE FROM directory_vendors WHERE id = ?").bind(`dv_${id}`),
+      ]);
+    }
+  });
+
   it.each([
     ["osn-api's ARC settings but no Resend key", {}, true],
     ["a Resend key but no osn-api ARC settings", { RESEND_API_KEY: "re_test" }, false],
@@ -1742,7 +1823,7 @@ describe("D1 session routing at the entry points", () => {
           WEB_ORIGIN: "http://localhost:4321",
         });
       });
-      expect(result?.pending).toHaveLength(13);
+      expect(result?.pending).toHaveLength(14);
       expect(logs).toContain("scheduled rsvp digest skipped: WEB_ORIGIN misconfigured");
     },
     30_000,
@@ -1768,8 +1849,8 @@ describe("D1 session routing at the entry points", () => {
           () => sink.log(handedOff),
         );
       });
-      expect(result?.pending).toHaveLength(13);
-      expect(logs.split(handedOff).length - 1).toBe(13);
+      expect(result?.pending).toHaveLength(14);
+      expect(logs.split(handedOff).length - 1).toBe(14);
       expect(logs.indexOf("email disabled: Resend misconfigured")).toBeGreaterThan(
         logs.lastIndexOf(handedOff),
       );

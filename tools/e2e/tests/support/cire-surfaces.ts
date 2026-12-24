@@ -200,6 +200,27 @@ export async function loginSurfaces(flow: Flow, page: Page): Promise<void> {
   await page.emulateMedia({ colorScheme: "light" });
 }
 
+export async function portalFavicons(flow: Flow, page: Page): Promise<void> {
+  for (const [portal, origin] of [
+    ["host", ORIGINS.cireHost],
+    ["vendor", ORIGINS.cireVendor],
+  ] as const) {
+    const served = await flow.step(`surfaces: fetch the ${portal} portal's favicon`, async () => {
+      const html = await (await page.request.get(`${origin}/login`)).text();
+      const link = /<link\b[^>]*\brel="icon"[^>]*>/.exec(html)?.[0] ?? "";
+      const href = /\bhref="([^"]+)"/.exec(link)?.[1];
+      if (!href) return "no icon link";
+      const icon = await page.request.get(new URL(href, origin).href);
+      return `${href} ${icon.status()} ${icon.headers()["content-type"]?.split(";")[0]}`;
+    });
+    flow.check(
+      `${portal} portal: the tab's icon is served as a drawing`,
+      "/favicon.svg 200 image/svg+xml",
+      served,
+    );
+  }
+}
+
 /**
  * The host top bar's first frame and the island's: the boot bar's copy of the
  * marks and the real ones land in the same place, so the swap moves nothing.
@@ -436,7 +457,7 @@ export async function hostSurfaces(flow: Flow, page: Page): Promise<void> {
   await reading(page);
   flow.check(
     "co-hosts: the owner's row keeps its gold rule over the card's hairline",
-    await probed(me, "border-gold/40", "border-top-color"),
+    await probed(me, "border-gold-mark/40", "border-top-color"),
     await computed(me, "border-top-color"),
   );
   flow.check(
@@ -491,44 +512,30 @@ export async function hostSurfaces(flow: Flow, page: Page): Promise<void> {
     shoot(page, "host-getting-started", hostTheme(page, started)),
   );
 
-  const spent = page.getByText("Spent so far", { exact: true });
-  const addItem = page.getByRole("button", { name: "Add item" });
+  const budget = page.getByRole("region", { name: "Budget so far" });
+  const estimated = budget.getByTestId("budget-estimated");
   await flow.step("surfaces: open the fresh wedding's budget", async () => {
     await page.goto(`${FRESH}/budget`);
-    await expect(spent).toBeVisible({ timeout: 60_000 });
-    await expect(addItem).toBeVisible();
+    await expect(estimated).toBeVisible({ timeout: 60_000 });
   });
   await reading(page);
-  const band = cardOf(spent);
-  const bar = addItem.locator("xpath=ancestor::form[1]");
-  const wash = await probed(band, "base:bg-ui-surface/30", "background-color");
   flow.check(
-    "budget: the summary band is the card's wash",
-    wash,
-    await computed(band, "background-color"),
+    "budget: the total's card is the card's wash",
+    await probed(budget, "base:bg-ui-surface/30", "background-color"),
+    await computed(budget, "background-color"),
   );
   flow.check(
-    "budget: the add form is the card's wash",
-    wash,
-    await computed(bar, "background-color"),
+    "budget: the total's card takes the middle padding step",
+    "20px",
+    await computed(budget, "padding-top"),
   );
   flow.check(
-    "budget: both take the small padding step",
-    "16px 16px",
-    `${await computed(band, "padding-top")} ${await computed(bar, "padding-top")}`,
+    "budget: a figure is the body ink",
+    await probed(budget, "base:text-ui-ink", "color"),
+    await computed(estimated, "color"),
   );
-  flow.check(
-    "budget: both lay their contents in a row",
-    "row row",
-    `${await computed(band, "flex-direction")} ${await computed(bar, "flex-direction")}`,
-  );
-  flow.check(
-    "budget: the band's label is the muted ink",
-    await probed(spent, "base:text-ui-ink-secondary", "color"),
-    await computed(spent, "color"),
-  );
-  await flow.step("surfaces: shoot the budget's bars", () =>
-    shoot(page, "host-budget", hostTheme(page, bar)),
+  await flow.step("surfaces: shoot the budget", () =>
+    shoot(page, "host-budget", hostTheme(page, budget)),
   );
 
   const arrange = disclosure(page, "Arrange tables");
@@ -576,7 +583,7 @@ export async function builderSurfaces(
   await settled(other);
   flow.check(
     "builder: the chosen design's card keeps its gold rule",
-    await probed(chosen, "border-gold", "border-top-color"),
+    await probed(chosen, "border-gold-mark", "border-top-color"),
     await computed(chosen, "border-top-color"),
   );
   flow.check(
@@ -609,7 +616,7 @@ export async function builderSurfaces(
   );
   flow.check(
     "builder: the chosen design card wears the chosen ring",
-    await probed(chosen, "ring-2 ring-gold/60", "box-shadow"),
+    await probed(chosen, "ring-2 ring-gold-mark/60", "box-shadow"),
     await computed(chosen, "box-shadow"),
   );
   flow.check(

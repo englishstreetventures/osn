@@ -15,8 +15,9 @@ const UNDO_TOAST_CLASS = "undo-toast";
 
 export interface UndoableDelete {
   /**
-   * The row's name in this helper, unique across lists: `task:<id>`, say. The
-   * row's ✕ carries it as `data-undo-key`, so Undo can hand focus back to it.
+   * The row's name in this helper, unique across lists: `task:<id>`, say. A
+   * control in the row carries it as `data-undo-key`, so Undo can hand focus
+   * back to it: the ✕, or the row's own button where the row opens.
    */
   key: string;
   /** What the toast says while Undo is offered: `Deleted “Book the venue”`. */
@@ -31,12 +32,12 @@ export interface UndoableDelete {
   restored: string;
   /** Take the row off the screen. Runs at once. */
   hide: () => void;
-  /** Put the row back as it was. Runs when Undo is pressed; nothing was sent. */
+  /** Put the row back. Runs when Undo is pressed; no DELETE was sent. */
   restore: () => void;
   /**
-   * Send the delete. Runs once, when the toast has gone without Undo, or as the
-   * page is left with the toast still up — then with `keepalive`, so the
-   * request outlives the page.
+   * Send the delete. Runs once: when the toast has gone without Undo, or with
+   * `keepalive`, so the request outlives the page, as the page is left or a
+   * sign-out begins with the toast still up, or at once while one runs.
    */
   commit: (init: { keepalive: boolean }) => Promise<void> | void;
 }
@@ -49,6 +50,10 @@ interface Pending {
 
 const pending = new Map<string, Pending>();
 
+const sending = new Map<string, Promise<void>>();
+
+let signingOut = false;
+
 const [returning, setReturning] = createSharedSignal<ReadonlySet<string>>(new Set());
 
 /**
@@ -58,6 +63,11 @@ const [returning, setReturning] = createSharedSignal<ReadonlySet<string>>(new Se
  */
 export function isPendingDelete(key: string): boolean {
   return pending.has(key);
+}
+
+/** The row's delete has not been answered: it waits on its toast, or is out. */
+export function isDeleting(key: string): boolean {
+  return pending.has(key) || sending.has(key);
 }
 
 /**
@@ -87,9 +97,15 @@ function take(entry: Pending): boolean {
   return true;
 }
 
+function send(row: UndoableDelete, keepalive: boolean): void {
+  const sent = Promise.resolve(row.commit({ keepalive })).finally(() => {
+    if (sending.get(row.key) === sent) sending.delete(row.key);
+  });
+  sending.set(row.key, sent);
+}
+
 function settle(entry: Pending, keepalive: boolean): void {
-  if (!take(entry)) return;
-  void entry.row.commit({ keepalive });
+  if (take(entry)) send(entry.row, keepalive);
 }
 
 const toastElement = (id: string) =>
@@ -118,10 +134,52 @@ function flush(): void {
   }
 }
 
+async function allAnswered(): Promise<void> {
+  if (sending.size === 0) return;
+  await Promise.allSettled(sending.values());
+  return allAnswered();
+}
+
+/**
+ * See one row's delete through: send it now if it waits on its toast, and wait
+ * until it has been answered. Nothing to do when none is waiting or out.
+ */
+export async function settleDelete(key: string): Promise<void> {
+  const entry = pending.get(key);
+  if (entry) {
+    settle(entry, false);
+    toast.remove(entry.toastId);
+  }
+  await sending.get(key);
+}
+
+/**
+ * Send every delete still waiting on its toast, and wait until each one on its
+ * way has been answered, for `atMostMs` at the longest. A delete sent after the
+ * session has ended is refused, so a sign-out calls this first, and one pressed
+ * from here on goes at once, with no toast to wait for.
+ */
+export async function settlePendingDeletes(atMostMs: number): Promise<void> {
+  signingOut = true;
+  flush();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const longEnough = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, atMostMs);
+  });
+  await Promise.race([allAnswered(), longEnough]);
+  clearTimeout(timer);
+}
+
+/** Test-only. */
+export function __resetUndoDelete(): void {
+  signingOut = false;
+}
+
 /**
  * Delete a row so that it can be taken back.
  *
- * Nothing leaves the server until the toast has gone, so Undo needs no request
+ * Nothing leaves the server until the toast has gone, the page is left or a
+ * sign-out begins ({@link settlePendingDeletes}), so Undo needs no request
  * and puts back the very row that was there — its id, and everything that
  * hangs off it (a task's holders, a line's payments, a gift's claims and
  * picture). A re-created row would have none of them.
@@ -135,6 +193,7 @@ function flush(): void {
 export function deleteWithUndo(row: UndoableDelete, click?: MouseEvent): void {
   row.hide();
   haptic("commit");
+  if (signingOut) return send(row, true);
   const entry: Pending = { row, toastId: "", stop: () => {} };
   entry.toastId = toast.success(row.message, {
     duration: UNDO_MS,

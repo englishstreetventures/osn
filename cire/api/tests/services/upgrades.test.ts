@@ -15,6 +15,7 @@ import {
 } from "../../src/services/upgrades";
 import { boundParameterCount, failLikeD1 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 
 type Db = ReturnType<typeof createDb>;
 
@@ -160,8 +161,8 @@ describe("upgradeConflictReason", () => {
           weddingId: "wed_test",
           entitlement: "crimson",
           createdByOsnProfileId: "usr_owner",
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
     } catch (e) {

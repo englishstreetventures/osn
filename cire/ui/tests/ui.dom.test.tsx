@@ -277,8 +277,8 @@ describe("Button — the variants that carry state or fill", () => {
   it("marks the chosen option whichever ARIA property the group uses", () => {
     const { getByRole } = render(() => <Button variant="choice">Phone</Button>);
     const cls = getByRole("button").className;
-    expect(cls).toContain("aria-pressed:border-ui-accent");
-    expect(cls).toContain("aria-checked:border-ui-accent");
+    expect(cls).toContain("aria-pressed:border-ui-accent-mark");
+    expect(cls).toContain("aria-checked:border-ui-accent-mark");
   });
 
   it("leaves the focus ring to the shared base rather than drawing its own", () => {
@@ -480,10 +480,10 @@ describe("Button — choice, halfway and locked", () => {
   it("answers the pointer only when neither chosen nor locked, at zero specificity", () => {
     const hover = classes("choice").filter((c) => c.includes("hover:"));
     expect(hover).toEqual([
-      `${GATE}border-[color:color-mix(in_oklab,var(--ui-hairline),var(--ui-accent))]`,
+      `${GATE}border-[color:color-mix(in_oklab,var(--ui-hairline),var(--ui-accent-mark,var(--ui-accent)))]`,
       `${GATE}text-[color:color-mix(in_oklab,var(--ui-ink-secondary),var(--ui-accent-ink))]`,
       `${GATE}ring-1`,
-      `${GATE}ring-ui-accent/30`,
+      `${GATE}ring-ui-accent-mark/30`,
     ]);
   });
 });

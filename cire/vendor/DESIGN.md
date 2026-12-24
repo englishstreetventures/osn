@@ -205,7 +205,9 @@ the host portal draws on (host §7).
   again" when the session could not be read: host §7, here in
   `page-frame py-16`), `PersonAvatar` with
   `avatarTriggerClass` (the account trigger, and its placeholder while the
-  menu's code loads), and `MessageThread` (an enquiry's messages and reply box,
+  menu's code loads), `EnquiryDetailsBox` ("From the couple", above an
+  enquiry's messages: what the couple chose to send, host §7, An enquiry
+  thread), and `MessageThread` (an enquiry's messages and reply box,
   host §7, An enquiry thread) and `SegmentedTabs` (the top bar's strip, an
   organisation's three views, and the billing view's currency choice as
   `radio`), and `AvailabilityCalendar` and `AvailabilityMark` (the
@@ -241,7 +243,9 @@ corner. The thread's messages and reply box are `MessageThread`'s, drawn as host
 haptics switch — are `rounded-full`.
 
 **Cards here** take a step of `cardClass` (host §7): an enquiry in the inbox is
-the interactive card at `sm`, and the sign-in card is `@cire/ui`'s
+the interactive card at `sm`, with what the couple chose to send as one run of
+secondary ink at the small step under the wedding's name, parted by middle dots
+and cut after six lines, and the sign-in card is `@cire/ui`'s
 `signInCardClass`, `xl` on the opaque surface with the lit top edge, the same
 as the host portal's. Every label that leads a
 card or a section is `Eyebrow`, and the two `.astro` pages' is `eyebrowClass`.
@@ -258,6 +262,10 @@ dark, in `e2e-artifacts/cire-eyebrows/vendor/`.
 and the sign-in card in Chromium at 390 and 1440px, light and dark, measures
 each box and the quote form's label, and writes each picture to
 `e2e-artifacts/cire-surfaces/vendor/`.
+`tests/components/enquiry-details.browser.test.tsx` draws the inbox row and the
+enquiry with the longest details in Chromium at 320, 390, 768, 1024 and 1280px,
+light and dark, checks nothing runs off either, and writes each picture to
+`e2e-artifacts/cire-enquiry-details/vendor/`.
 
 **The billing view** is one `Card`: the organisation's name as its heading,
 with a `Chip` beside it naming the state, then one sentence of where Vendor Pro

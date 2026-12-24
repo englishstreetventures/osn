@@ -12,6 +12,7 @@ import {
   type EventTime,
   type RunTimeColumns,
 } from "../../src/lib/run-time";
+import { instantOf } from "../test-helpers/instant";
 
 const SYDNEY = "Australia/Sydney";
 const BEFORE_GAP = "2099-10-04T01:30:00+10:00";
@@ -226,7 +227,7 @@ describe("deriveRunTime", () => {
       ...none,
       runAt: "2099-06-20T14:30:00+10:00",
       runTimezone: SYDNEY,
-      eventRemovedAt: new Date(1),
+      eventRemovedAt: instantOf(new Date(1)),
     };
     expect(deriveRunTime(frozen, events)).toEqual({
       runAt: "2099-06-20T14:30:00+10:00",

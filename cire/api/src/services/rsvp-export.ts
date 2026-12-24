@@ -9,6 +9,7 @@ import { sanitiseCsvCell, serialiseCsv } from "../lib/csv";
 import { eventsByStart } from "../lib/event-order";
 import { withPlusOnesAfterInviters } from "./claim";
 import type { ConsentSource } from "./rsvp";
+import { dietaryUnlessDeclined, restsOnWordOf } from "./rsvp-answers";
 import { invitedCountsByEvent } from "./table-export";
 
 export { sanitiseCsvCell };
@@ -65,7 +66,8 @@ interface RsvpExportRow {
    *     since (`recorded_by_osn_profile_id` set on a reply whose dietary
    *     answer is still the guest's or the household's).
    *   - "organiser" — at least one reply was organiser-recorded
-   *     (`consent_source='organiser_attested'`), so the dietary/consent story is
+   *     (`consent_source='organiser_attested'`) or holds a host's attestation
+   *     beside the guest's own record, so the dietary/consent story is
    *     organiser-attested. Surfaced so a re-report distinguishes phone/paper
    *     RSVPs. Outranks the rest.
    *   "" when the guest has no RSVP at all. Which organiser never reaches the
@@ -116,7 +118,7 @@ function mapStatus(status: "attending" | "declined" | "maybe"): EventCell {
 
 /** A guest's response to one event, for the in-dashboard view. `status` is the
  *  raw `rsvps.status` enum (the UI maps it to a label); `dietary` is that
- *  response's dietary note (may be blank). */
+ *  response's dietary note (may be blank, and is on a no). */
 interface RsvpViewGuest {
   guestId: string;
   firstName: string;
@@ -132,12 +134,13 @@ interface RsvpViewGuest {
   /** Provenance of this reply (migration 0037): `guest` (self-submitted),
    *  `organiser_attested` (an organiser recorded a phone/paper RSVP on the
    *  guest's behalf) or `inviter_attested` (the household recorded its
-   *  plus-one's reply). The dashboard badges organiser-entered answers so an
-   *  overwrite of a guest reply is visible. */
+   *  plus-one's reply). `organiser_attested` too once a host has attested any
+   *  of a guest's or household's reply. The dashboard badges organiser-entered
+   *  answers so an overwrite of a guest reply is visible. */
   consentSource: ConsentSource;
   /** Whether an organiser made the row's latest write. On a row whose
    *  `consentSource` is still the guest's or the household's, a host changed
-   *  the status and the dietary answer is theirs. Which organiser stays
+   *  the status and every answer is theirs. Which organiser stays
    *  server-side: the view never returns a profile id. */
   statusRecordedByHost: boolean;
   /** Set when the guest is a plus-one: the guest id of the member who brought
@@ -234,9 +237,8 @@ export const rsvpExportService = {
               eventId: rsvps.eventId,
               guestId: rsvps.guestId,
               status: rsvps.status,
-              dietary: rsvps.dietary,
-              dietaryPresets: rsvps.dietaryPresets,
-              consentSource: rsvps.consentSource,
+              ...dietaryUnlessDeclined,
+              consentSource: restsOnWordOf,
               statusRecordedByHost:
                 sql<number>`${rsvps.recordedByOsnProfileId} IS NOT NULL`.mapWith(Number),
               submittedByGuestId: rsvps.submittedByGuestId,
@@ -455,9 +457,8 @@ export const rsvpExportService = {
               guestId: rsvps.guestId,
               eventId: rsvps.eventId,
               status: rsvps.status,
-              dietary: rsvps.dietary,
-              dietaryPresets: rsvps.dietaryPresets,
-              consentSource: rsvps.consentSource,
+              ...dietaryUnlessDeclined,
+              consentSource: restsOnWordOf,
               statusRecordedByHost:
                 sql<number>`${rsvps.recordedByOsnProfileId} IS NOT NULL`.mapWith(Number),
             })
@@ -549,7 +550,6 @@ export const rsvpExportService = {
           if (!g.invited.has(e.id)) return "";
           const reply = rsvpByGuest.get(g.guestId)?.get(e.id);
           if (!reply) return "";
-          if (reply.status === "declined") return "";
           return formatDietaryCell(parsePresets(reply.dietaryPresets), reply.dietary);
         });
 

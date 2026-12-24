@@ -8,6 +8,7 @@ import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { vendorsService, VendorNotInWedding } from "../../src/services/vendors";
 import { recordStatements } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -170,8 +171,8 @@ describe("vendorsService.create sort order", () => {
         category: "venue",
         status,
         sortOrder,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }
