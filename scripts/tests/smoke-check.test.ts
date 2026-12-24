@@ -286,6 +286,22 @@ describe("judge: the guest site's robots.txt", () => {
   const answer = (body: string, type = "text/plain", status = 200) =>
     judge(file, new Response(body, { status, headers: { "content-type": type } }), body, false);
   const ALLOW = "User-agent: *\nAllow: /\n";
+  const MANAGED = [
+    "# BEGIN Cloudflare Managed content",
+    "",
+    "User-Agent: *",
+    "Content-Signal: search=yes,ai-train=no,use=reference",
+    "Allow: /",
+    "",
+    "User-agent: Amazonbot",
+    "Disallow: /",
+    "",
+    "User-agent: GPTBot",
+    "Disallow: /",
+    "",
+    "# END Cloudflare Managed Content",
+    "",
+  ].join("\n");
 
   test.each([
     ["the committed file", COMMITTED_ROBOTS, "text/plain"],
@@ -301,6 +317,22 @@ describe("judge: the guest site's robots.txt", () => {
     ["an empty Disallow with a comment", "User-agent: *\nDisallow: # none\n", "text/plain"],
     ["a commented-out Disallow", `${ALLOW}# Disallow: /\n`, "text/plain"],
     ["a comment after the agent", "User-agent: * # everyone\nAllow: /\n", "text/plain"],
+    ["a Disallow for another agent", `${ALLOW}User-agent: GPTBot\nDISALLOW: /\n`, "text/plain"],
+    [
+      "Cloudflare's managed block ahead of the committed file",
+      `${MANAGED}${COMMITTED_ROBOTS}`,
+      "text/plain",
+    ],
+    [
+      "a named group after an empty Disallow",
+      "User-agent: *\nDisallow:\nUser-agent: GPTBot\nDisallow: /\n",
+      "text/plain",
+    ],
+    [
+      "a named group ahead of the * group",
+      `User-agent: GPTBot\nDisallow: /\n\n${ALLOW}`,
+      "text/plain",
+    ],
   ])("passes %s", (_, body, type) => {
     expect(answer(body, type)).toEqual({ kind: "pass" });
   });
@@ -321,9 +353,40 @@ describe("judge: the guest site's robots.txt", () => {
     ["a commented-out User-agent", "# User-agent: *\n", "text/plain", 200],
     ["a Disallow of everything", "User-agent: *\nDisallow: /\n", "text/plain", 200],
     ["a Disallow of one path", `${ALLOW}disallow : /privacy # why\r\n`, "text/plain", 200],
+    ["only named agents", "User-agent: GPTBot\nAllow: /\n", "text/plain", 200],
     [
-      "a Disallow for another agent",
-      `${ALLOW}User-agent: GPTBot\nDISALLOW: /\n`,
+      "* sharing a group after a disallowed agent",
+      "User-agent: GPTBot\nUser-agent: *\nDisallow: /\n",
+      "text/plain",
+      200,
+    ],
+    [
+      "* sharing a group before a disallowed agent",
+      "User-agent: *\nUser-agent: GPTBot\nDisallow: /\n",
+      "text/plain",
+      200,
+    ],
+    [
+      "* sharing a group across a blank line, a comment and an unknown field",
+      "User-agent: *\n\n# AI\nContent-Signal: ai-train=no\nUser-agent: GPTBot\nDisallow: /\n",
+      "text/plain",
+      200,
+    ],
+    [
+      "a Disallow after a blank line, a comment and an unknown field",
+      `${ALLOW}\n# more\nSitemap: https://example.test/s.xml\nDisallow: /\n`,
+      "text/plain",
+      200,
+    ],
+    [
+      "a second * group with a Disallow",
+      `${ALLOW}User-agent: GPTBot\nDisallow: /\nUser-agent: *\nDisallow: /privacy\n`,
+      "text/plain",
+      200,
+    ],
+    [
+      "a Disallow in a * group behind the managed block",
+      `${MANAGED}User-agent: *\nDisallow: /\n`,
       "text/plain",
       200,
     ],
@@ -343,7 +406,9 @@ describe("judge: the guest site's robots.txt", () => {
     });
     expect(answer("User-agent: *\nDisallow: /\n")).toEqual({
       kind: "wrong",
-      reason: expect.stringContaining("Disallow: /"),
+      reason: expect.stringContaining(
+        '"User-agent: *" group whose rules hold no Disallow with a value: Disallow: /',
+      ),
     });
   });
 });

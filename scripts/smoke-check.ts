@@ -381,11 +381,25 @@ function isJsonObject(body: string): boolean {
 
 const mediaTypeOf = (contentType: string) => (contentType.split(";")[0] ?? "").trim().toLowerCase();
 
-function robotsLines(body: string): readonly { readonly field: string; readonly value: string }[] {
-  return body.split(/\r\n|\r|\n/).map((line) => {
+function wildcardRules(body: string) {
+  let named = false;
+  let disallow: string | undefined;
+  let readingAgents = false;
+  let wildcard = false;
+  for (const line of body.split(/\r\n|\r|\n/)) {
     const [field = "", ...rest] = (line.split("#")[0] ?? "").split(":");
-    return { field: field.trim().toLowerCase(), value: rest.join(":").trim() };
-  });
+    const key = field.trim().toLowerCase();
+    const value = rest.join(":").trim();
+    if (key === "user-agent") {
+      wildcard = (readingAgents && wildcard) || value === "*";
+      named ||= wildcard;
+      readingAgents = true;
+    } else if (key === "allow" || key === "disallow") {
+      readingAgents = false;
+      if (wildcard && key === "disallow" && value !== "") disallow ??= value;
+    }
+  }
+  return { named, disallow };
 }
 
 interface Jwk {
@@ -534,21 +548,14 @@ export function judge(probe: Probe, response: Response, body: string, access: bo
     }
     case "robots": {
       const type = response.headers.get("content-type") ?? "";
-      const lines = robotsLines(body);
-      const disallow = lines.find(({ field, value }) => field === "disallow" && value !== "");
-      if (
-        status === 200 &&
-        mediaTypeOf(type) === "text/plain" &&
-        lines.some(({ field, value }) => field === "user-agent" && value === "*") &&
-        disallow === undefined
-      ) {
+      const { named, disallow } = wildcardRules(body);
+      if (status === 200 && mediaTypeOf(type) === "text/plain" && named && disallow === undefined) {
         return PASS;
       }
-      const found =
-        disallow === undefined ? oneLine(body) : `Disallow: ${oneLine(disallow.value, 80)}`;
+      const found = disallow === undefined ? oneLine(body) : `Disallow: ${oneLine(disallow, 80)}`;
       return {
         kind: "wrong",
-        reason: `answered ${status} ${oneLine(type, 80) || "with no content type"}, expected 200 text/plain with a "User-agent: *" line and no Disallow with a value${found === "" ? "" : `: ${found}`}`,
+        reason: `answered ${status} ${oneLine(type, 80) || "with no content type"}, expected 200 text/plain with a "User-agent: *" group whose rules hold no Disallow with a value${found === "" ? "" : `: ${found}`}`,
       };
     }
     case "image": {
