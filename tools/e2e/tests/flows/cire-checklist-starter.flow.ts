@@ -559,10 +559,10 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("upgrade: cire-api answers the catalogue", 200, upgrade.status);
   flow.check(
     "upgrade: a Gold wedding is offered Crimson at the step price",
-    "crimson 7000",
+    "crimson 5000",
     upgrade.offers,
   );
-  flow.check("upgrade: the dialog shows 70.00", true, upgrade.priceText.includes("70.00"));
+  flow.check("upgrade: the dialog shows 50.00", true, upgrade.priceText.includes("50.00"));
   flow.check("upgrade: never Crimson's full 149.00", false, upgrade.priceText.includes("149.00"));
   flow.check("upgrade: the dialog offers payment", true, upgrade.payEnabled);
 

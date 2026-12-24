@@ -284,9 +284,9 @@ from a closed stack (0.9s, inside `prefers-reduced-motion: no-preference`).
 ## Pricing
 
 `src/lib/plans.ts` holds the offer, and `Pricing.astro` renders it: Ivory free
-for up to 100 guests, Gold A$79 for 500, Crimson A$149 for 1,000, each paid
-once per wedding; a wedding on Gold moves to Crimson for A$70. Each plan lists
-what it adds ([[cire-entitlements]]); Classic and Gala are free, so no plan
+for up to 100 guests, Gold A$99 for 500, Crimson A$149 for 1,000, each paid
+once per wedding; a wedding on Gold moves to Crimson for A$50. Each plan lists
+what it adds ([[cire-entitlements]]); Classic, Gala and Atelier are free, so no plan
 promises designs. Every plan's call to action is the same "Create your
 invitation": a couple starts on Ivory and upgrades from the dashboard
 ([[cire-upgrades]]). Gold is the raised card, with the gold-filled button. The

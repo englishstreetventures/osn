@@ -19,9 +19,9 @@ describe("the wedding products", () => {
     ).toEqual([
       {
         id: "wedding_gold",
-        lookupKey: "gold_v1",
+        lookupKey: "gold_v2",
         currency: "AUD",
-        amount: 7900,
+        amount: 9900,
         taxBehavior: "inclusive",
       },
       {
@@ -33,9 +33,9 @@ describe("the wedding products", () => {
       },
       {
         id: "wedding_crimson_from_gold",
-        lookupKey: "crimson_from_gold_v1",
+        lookupKey: "crimson_from_gold_v2",
         currency: "AUD",
-        amount: 7000,
+        amount: 5000,
         taxBehavior: "inclusive",
       },
     ]);

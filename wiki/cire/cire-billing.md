@@ -22,7 +22,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[backup-dr]]"
   - "[[subprocessors]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-24
 ---
 
 # Cire's billing Worker
@@ -116,9 +116,9 @@ each in AUD with tax included, by card, with Stripe Tax on under the tax code
 
 | Product | Lookup key | AUD |
 |---|---|---|
-| `wedding_gold` | `gold_v1` | 79.00 |
+| `wedding_gold` | `gold_v2` | 99.00 |
 | `wedding_crimson` | `crimson_v1` | 149.00 |
-| `wedding_crimson_from_gold` | `crimson_from_gold_v1` | 70.00 |
+| `wedding_crimson_from_gold` | `crimson_from_gold_v2` | 50.00 |
 
 `weddingProducts(returnOrigins)` builds them for the origins the Worker reads
 from `BILLING_PURCHASE_RETURN_ORIGINS`. `src/plans.ts` also exports them as

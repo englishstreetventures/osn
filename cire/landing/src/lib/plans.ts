@@ -38,7 +38,7 @@ export const PLANS: readonly Plan[] = [
   {
     id: "gold",
     name: "Gold",
-    price: 79,
+    price: 99,
     guestCap: 500,
     description: "For planning the day around it.",
     inclusions: [
@@ -66,4 +66,4 @@ export const PLANS: readonly Plan[] = [
 ];
 
 /** What a wedding already on Gold pays to move to Crimson, in Australian dollars. */
-export const GOLD_TO_CRIMSON_PRICE = 70;
+export const GOLD_TO_CRIMSON_PRICE = 50;
