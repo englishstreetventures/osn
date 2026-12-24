@@ -40,6 +40,7 @@ vi.mock("../../src/components/WeddingList", () => ({
   default: () => <div data-testid="wedding-list" />,
 }));
 vi.mock("../../src/components/ModuleShell", () => ({
+  warmPanel: () => {},
   default: () => <div data-testid="dashboard" />,
 }));
 

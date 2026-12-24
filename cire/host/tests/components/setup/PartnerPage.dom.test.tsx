@@ -16,6 +16,7 @@ vi.mock("@shared/toast", async () => {
 });
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 vi.mock("../../../src/components/ModuleShell", () => ({
+  warmPanel: () => {},
   default: (props: { weddingId: string }) => (
     <h2 tabindex="-1" data-testid="dashboard">
       {props.weddingId}
