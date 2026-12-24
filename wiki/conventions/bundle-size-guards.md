@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Guards with a threshold
@@ -1582,7 +1582,7 @@ needs code here.
 |---|---|---:|---|
 | cire/invites, basic invite | first load | 150000 B | fails CI |
 | cire/invites, basic invite | first paint | 14000 B | fails CI |
-| cire/invites, premium invite | first load | 285000 B | fails CI |
+| cire/invites, premium invite | first load | 278500 B | fails CI |
 | cire/invites, premium invite | first paint | 15000 B | fails CI |
 | every other page of every app | first load | 150000 B | `::warning::` naming the page and its size |
 
@@ -1592,19 +1592,19 @@ round trip carries about 14 KB, which is why the first screen has to fit in it.
 
 A **premium invite** is one whose wedding has an envelope. Its opening plays the
 3D scene before the page can be used, so the guard adds that chunk though the
-page imports it lazily. Its first-load limit was set about 9.5 KB over the
-measured size, under half of what an animation library adds, and now has about
-12.2 KB of room. It is the row that catches such a library: the basic limit has about 24.9 KB of room. Raise it only
+page imports it lazily. Its first-load limit is the measured size plus about
+7.9 KB. That room is under half of what an animation library adds, and it is the
+row that catches one: the basic limit has about 24.7 KB of room. Raise it only
 for a change to the envelope or the invite that was measured. Its first paint is
 over 14 KB, because the envelope's inline style and script add about 1.1 KB, and
 its row is the measured size rounded up.
 
 | Page | First load | First paint |
 |---|---:|---:|
-| basic invite, classic / gala / atelier | 124118 / 124430 / 125125 B | 13468 / 13601 / 13852 B |
-| premium invite, classic / gala / atelier | 271791 / 272101 / 272821 B | 14544 / 14665 / 14917 B |
+| basic invite, classic / gala / atelier | 124254 / 124594 / 125277 B | 13479 / 13606 / 13860 B |
+| premium invite, classic / gala / atelier | 269576 / 269913 / 270621 B | 14555 / 14667 / 14925 B |
 
-*Measured 2026-12-24 — `bun run --cwd cire/invites build`, then `bun run
+*Measured 2026-12-25 — `bun run --cwd cire/invites build`, then `bun run
 scripts/guard-first-load.ts cire/invites`*
 
 cire/host's `/` is the one page of the other apps over 150 KB, at 358896 bytes.

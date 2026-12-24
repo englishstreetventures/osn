@@ -35,6 +35,7 @@ function breakStyle(win: Window) {
 }
 
 let playing = false;
+let replayWatchdog: number | undefined;
 
 async function play(doc: Document): Promise<void> {
   const win = doc.defaultView;
@@ -133,7 +134,8 @@ function replay(doc: Document): void {
   if (!win || !key || playing || state === "sealed" || state === "ready") return;
   win.scrollTo({ top: 0, left: 0, behavior: "instant" });
   root.setAttribute(ENVELOPE_ATTR, "sealed");
-  win.setTimeout(() => {
+  win.clearTimeout(replayWatchdog);
+  replayWatchdog = win.setTimeout(() => {
     if (root.getAttribute(ENVELOPE_ATTR) !== "sealed") return;
     root.removeAttribute(ENVELOPE_ATTR);
     focusPageStart(doc);

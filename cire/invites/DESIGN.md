@@ -222,7 +222,7 @@ The portals' ladder, value for value, in `global.css`:
 | The closing band settling into or out of its cap, on a live resize across 1536px     | 500ms                                                      | `--ease-out`                                | yes    |
 | The unlock reveal after a claim (`unlock-rise` and `unlock-shimmer` in `src/styles/page.css`, each frame's times in its `src/frames/<id>/page.css`, ordered by `src/components/unlock-reveal.ts`) | classic: rises of 450–500ms and a 1.2s shimmer, a 200ms beat, cards 120ms apart after 150ms; gala: 350–400ms and 1s, a 150ms beat, cards 80ms apart after 100ms; atelier: 400–460ms and 1.1s, a 180ms beat, cards 100ms apart after 120ms | the rises `--ease-out`; the shimmer one CSS `ease-in-out`, cut at its keyframes | yes    |
 | A swipe between the sheet's panels settling (`settleCurve`, `[data-settling]`)       | a critically damped spring with a 0.3s response, started at the finger's speed: a full panel from rest settles in about 0.4s | the spring sampled into a `linear()` at release; a `cubic-bezier()` with the same first slope where the engine has none | yes    |
-| The envelope opening (`@cire/envelope`)                                              | its own timeline: `wiki/cire/cire-envelope.md` §Taps, timeline and breaks | —                    | —      |
+| The envelope floating, and its opening (`@cire/envelope`)                            | its own timeline: `wiki/cire/cire-envelope.md` §Taps, timeline and breaks | —                    | —      |
 
 The hero photo starts at 1% (the owner's choice, 2026-12-24), too faint to see:
 a photo half downloaded, or the thin outline a browser draws round a failed one,
@@ -292,7 +292,11 @@ blocks' rung, and where focus goes when the reserve form closes, are in
   saying a choice is no longer on offer keeps its room, unseen, until the save;
   so do the words of an answer that "Cleared" stands in for.
 - **Nothing that starts by itself moves for more than five seconds** without a
-  way to stop it (WCAG 2.2.2): the scroll cue rests after 4.6s of motion.
+  way to stop it (WCAG 2.2.2): the scroll cue rests after 4.6s of motion. The
+  sealed envelope is the one exception: it floats until the guest taps it, since
+  it is all there is on the screen and the tap is what it asks for. Behind the
+  consent prompt it keeps the rule and rests within 4.5s
+  (`wiki/cire/cire-envelope.md` §Consent first).
 
 ### Known breaches
 
