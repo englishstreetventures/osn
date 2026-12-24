@@ -10,7 +10,7 @@ export const appGroupHeadingId = (key: AppGroup["key"]) => `connected-apps-${key
 
 /**
  * One profile's apps in Settings → Connected apps, under a heading that says
- * whose they are (DESIGN.md §Layout, Connected apps): the profile's name and
+ * whose they are (DESIGN.md §Links, Connected apps): the profile's name and
  * its whole handle, with the outline tag "Main profile" on the main one, or
  * "Another of your profiles" for apps whose profile is not known. `children`
  * is the group's rows, or the placeholder that holds their place, so the two
