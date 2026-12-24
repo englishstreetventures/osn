@@ -256,9 +256,9 @@ describe("the add-host suggestion list", () => {
         const { input } = await renderPanel(ramp, CONNECTIONS);
         await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
         await userEvent.tab();
-        const list = await screen.findByRole("listbox", { name: "Your OSN connections" });
+        const list = await screen.findByRole("listbox", { name: "Your Musubi connections" });
         const panel = list.parentElement!;
-        const label = screen.getByText("From your OSN connections");
+        const label = screen.getByText("From your Musubi connections");
 
         await userEvent.keyboard("{ArrowDown}");
         const [first, second] = screen.getAllByRole("option");
@@ -318,7 +318,7 @@ describe("the add-host suggestion list", () => {
     await renderPanel("dark", CONNECTIONS);
     await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
     await userEvent.tab();
-    await screen.findByRole("listbox", { name: "Your OSN connections" });
+    await screen.findByRole("listbox", { name: "Your Musubi connections" });
     const [first, second] = screen.getAllByRole("option");
     const ringed = () =>
       [first!, second!].map((row) => getComputedStyle(row).outlineStyle !== "none");
@@ -344,7 +344,7 @@ describe("the add-host suggestion list", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("listbox")).toBeNull();
     await userEvent.keyboard("{ArrowDown}");
-    await screen.findByRole("listbox", { name: "Your OSN connections" });
+    await screen.findByRole("listbox", { name: "Your Musubi connections" });
     const [reopened, other] = screen.getAllByRole("option");
     expect([reopened!, other!].map((row) => getComputedStyle(row).outlineStyle !== "none")).toEqual(
       [true, false],
@@ -355,7 +355,7 @@ describe("the add-host suggestion list", () => {
     await renderPanel("dark", CONNECTIONS);
     await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
     await userEvent.tab();
-    await screen.findByRole("listbox", { name: "Your OSN connections" });
+    await screen.findByRole("listbox", { name: "Your Musubi connections" });
     const [first, second] = screen.getAllByRole("option");
     settle();
 
@@ -385,7 +385,7 @@ describe("the add-host suggestion list", () => {
     await renderPanel("light", CONNECTIONS);
     await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
     await userEvent.tab();
-    await screen.findByRole("listbox", { name: "Your OSN connections" });
+    await screen.findByRole("listbox", { name: "Your Musubi connections" });
     const [first, second] = screen.getAllByRole("option");
     await userEvent.hover(first!);
     await userEvent.hover(second!);
@@ -406,7 +406,7 @@ describe("the add-host suggestion list", () => {
     await renderPanel("dark", many);
     await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
     await userEvent.tab();
-    const list = await screen.findByRole("listbox", { name: "Your OSN connections" });
+    const list = await screen.findByRole("listbox", { name: "Your Musubi connections" });
     const rows = screen.getAllByRole("option");
     await userEvent.hover(rows[0]!);
     await userEvent.keyboard("{ArrowDown}");

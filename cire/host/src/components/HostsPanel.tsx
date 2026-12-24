@@ -575,7 +575,7 @@ export default function HostsPanel(props: HostsPanelProps) {
         title="Share this wedding's dashboard"
         description={
           canManage()
-            ? "Invite a partner or planner to help. Pick someone from your OSN connections, or add them by handle — everyone joins as a viewer, and an owner sets what they can do from their row. A wedding can have more than one owner, all equal: any of you can change a role or remove someone."
+            ? "Invite a partner or planner to help. Pick someone from your Musubi connections, or add them by handle — everyone joins as a viewer, and an owner sets what they can do from their row. A wedding can have more than one owner, all equal: any of you can change a role or remove someone."
             : "These people help run this wedding. Adding someone, changing a role or removing a seat is an owner's call."
         }
       />
@@ -696,7 +696,7 @@ export default function HostsPanel(props: HostsPanelProps) {
                       ) : (
                         <span
                           class="text-text-muted text-ui-sm tracking-ui-wide font-ui-mono"
-                          title="OSN profile id"
+                          title="Musubi profile id"
                         >
                           {host.osnProfileId}
                         </span>

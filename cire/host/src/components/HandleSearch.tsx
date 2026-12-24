@@ -41,7 +41,7 @@ interface HandleSearchProps {
 }
 
 /**
- * A field for an OSN handle that searches as it is typed in, and offers the
+ * A field for a Musubi handle that searches as it is typed in, and offers the
  * organiser's own connections before a letter is. Submitting the form it stands
  * in closes the list and drops a search still out. Setting `value` from
  * outside, as a caller does to empty the field once somebody is added, drops
@@ -247,14 +247,14 @@ export default function HandleSearch(props: HandleSearchProps) {
                 onMouseLeave={() => setPointerActive(false)}
               >
                 <Show when={browsingConnections()}>
-                  <p class={menuLabelClass("accent", "eyebrow")}>From your OSN connections</p>
+                  <p class={menuLabelClass("accent", "eyebrow")}>From your Musubi connections</p>
                 </Show>
                 <ul
                   id={listId}
                   // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role -- a `<select>` cannot draw these rows; this is the ARIA listbox pattern
                   role="listbox"
                   aria-label={
-                    browsingConnections() ? "Your OSN connections" : "Matching OSN profiles"
+                    browsingConnections() ? "Your Musubi connections" : "Matching Musubi profiles"
                   }
                   class="max-h-60 overflow-auto"
                 >
