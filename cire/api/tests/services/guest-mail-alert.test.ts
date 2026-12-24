@@ -213,6 +213,18 @@ describe("the operator's alert that guest email is failing", () => {
     expect(days()).toEqual([]);
   });
 
+  it("N9c one not delivered is tried for 3 days and no longer, where nothing counts an email after it", async () => {
+    const db = guestMailDb();
+    await mailOnce(db, quotaSpent, operator(() => Promise.reject(new Error("refused"))).channel);
+    db.delete(guestMailWaiting).run();
+    const refusing = operator(() => Promise.reject(new Error("refused")));
+    await hourlyRun(db, refusing.channel, NOW.add({ hours: 72 }));
+    expect(refusing.got).toHaveLength(1);
+    const { got, channel } = operator();
+    await hourlyRun(db, channel, NOW.add({ hours: 96 }));
+    expect(got).toEqual([]);
+  });
+
   it("N10 goes once from two hourly runs at the same time", async () => {
     const db = guestMailDb();
     await mailOnce(db, quotaSpent, operator(() => Promise.reject(new Error("refused"))).channel);

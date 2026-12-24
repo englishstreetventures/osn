@@ -156,7 +156,8 @@ export const alertGuestMailFailing = (
   }).pipe(Effect.withSpan("cire.guest_mail.alert", { attributes: { reason } }));
 
 /**
- * Send again, once each, the alerts that were not delivered. For the hourly run.
+ * Send again, once each, the alerts that were not delivered and are at most 3 days
+ * old. For the hourly run.
  * A run takes them before it sends, by the time in `sent`, so two at once send
  * each alert once; one a Worker was cut off with is taken again 5 minutes later, so
  * an alert may come twice and is never lost.
@@ -174,7 +175,7 @@ export const retryGuestMailAlerts = (
       db
         .update(ownerNoticeBudget)
         .set({ sent: claim })
-        .where(and(isUndeliveredAlert, gte(ownerNoticeBudget.sent, claim + CLAIM_S)))
+        .where(and(isUndeliveredAlert(now), gte(ownerNoticeBudget.sent, claim + CLAIM_S)))
         .returning({ key: ownerNoticeBudget.key, day: ownerNoticeBudget.day }),
     );
     for (const { key, day } of waiting) {

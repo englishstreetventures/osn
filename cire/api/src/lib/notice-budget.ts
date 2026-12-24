@@ -55,18 +55,20 @@ export const noticeBudgetKey = {
 /** The UTC day `owner_notice_budget` counts `at` in. */
 export const noticeBudgetDay = (at: Temporal.Instant): string => utcDay(at);
 
+const ALERT_LIFE = { hours: 72 };
+
 /**
  * True for an `owner_notice_budget` row that is an operator's alert not delivered
- * yet: `sent` is 0, or below it while a sender has it in hand
- * (`lib/guest-mail-alert.ts`).
+ * yet and at most 3 days old at `now`: `sent` is 0, or below it while a sender has
+ * it in hand (`lib/guest-mail-alert.ts`).
  */
-export const isUndeliveredAlert: SQL = and(
-  gt(ownerNoticeBudget.key, GUEST_MAIL_ALERT_PREFIX),
-  lt(ownerNoticeBudget.key, GUEST_MAIL_ALERT_PREFIX.replace(/:$/, ";")),
-  lte(ownerNoticeBudget.sent, 0),
-)!;
-
-const ALERT_LIFE = { hours: 72 };
+export const isUndeliveredAlert = (now: Temporal.Instant): SQL =>
+  and(
+    gt(ownerNoticeBudget.key, GUEST_MAIL_ALERT_PREFIX),
+    lt(ownerNoticeBudget.key, GUEST_MAIL_ALERT_PREFIX.replace(/:$/, ";")),
+    lte(ownerNoticeBudget.sent, 0),
+    gte(ownerNoticeBudget.day, noticeBudgetDay(now.subtract(ALERT_LIFE))),
+  )!;
 
 /**
  * Delete the counts of days before `now`'s. An operator's alert not delivered yet
@@ -75,17 +77,7 @@ const ALERT_LIFE = { hours: 72 };
 export const dropPastCountsStatement = (db: Db, now: Temporal.Instant): BatchItem<"sqlite"> =>
   db
     .delete(ownerNoticeBudget)
-    .where(
-      and(
-        lt(ownerNoticeBudget.day, noticeBudgetDay(now)),
-        not(
-          and(
-            isUndeliveredAlert,
-            gte(ownerNoticeBudget.day, noticeBudgetDay(now.subtract(ALERT_LIFE))),
-          )!,
-        ),
-      ),
-    );
+    .where(and(lt(ownerNoticeBudget.day, noticeBudgetDay(now)), not(isUndeliveredAlert(now))));
 
 const mailedByHost = (osnProfileId: SQL): SQL =>
   sql`(${ownerNoticeBudget.key} > ${GUEST_MAIL_BY_PREFIX} || ${osnProfileId} || ':' and ${ownerNoticeBudget.key} < ${GUEST_MAIL_BY_PREFIX} || ${osnProfileId} || ';')`;
