@@ -1,5 +1,24 @@
 # @cire/invites
 
+## 0.45.6
+
+### Patch Changes
+
+- a50f0f8: The event sheet's browser tests hold the slide or the released swipe still while
+  the next tap, drag or key press goes in, so each one lands while the panels are
+  moving, however slow the machine. The sheet itself is unchanged.
+- a50f0f8: Add the `unit-hydrate` test project: it renders an island with the server
+  compile, starts it on that HTML with the client compile and Astro's own Solid
+  client, and checks that a returning household's title turns to the welcome in
+  every frame. It runs in the package's `test` script.
+- a50f0f8: Move jsdom from 30.0.1 to 31.0.1. The crop tests in `@cire/invites` now compare
+  the parsed ratio and percentages instead of the engine's spelling of them, so
+  they read the same in jsdom and in Chrome.
+- a50f0f8: The invite header's browser tests wait for two frames at the top of the page
+  after each test. Chromium sends no `scroll` event when a page that emptied
+  returns to the offset it was last drawn at before two frames have passed, so
+  a scroll test could fail the next one. The scroll cue itself is unchanged.
+
 ## 0.45.5
 
 ### Patch Changes
