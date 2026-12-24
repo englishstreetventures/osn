@@ -702,27 +702,28 @@ script at the edge, whatever the guest chose. So the two settings go together:
 
 Steps, close together and just before a release that ships `cire_invites`:
 
-1. Ask for a page as the smoke check does, with automatic setup still on:
+1. Before changing the setting, ask for a page as the smoke check does:
 
    ```bash
    curl -s -A osn-smoke-check https://invite.cireweddings.com/privacy/ | grep -c cloudflareinsights
    ```
 
-   Over 0 shows that the check can see Cloudflare's copy. 0 from an address in the
-   EEA, the UK or Switzerland proves nothing: automatic setup can leave those
-   visitors out. 0 from anywhere else means that automatic setup is already off, or
-   that the check cannot see it: then rely on the browser check below.
+   Over 0 shows that automatic setup is on and that the check can see Cloudflare's
+   copy. 0 from an address in the EEA, the UK or Switzerland proves nothing:
+   automatic setup can leave those visitors out. 0 from anywhere else means that
+   automatic setup is off, or that the check cannot see it: then rely on the browser
+   check below.
 2. Cloudflare dashboard → **Web Analytics** → the `cireweddings.com` site →
    **Manage site**. Choose the option that turns automatic setup off and leaves
    the snippet to us ("Enable with JS Snippet installation"), and save.
-3. Run the command again until it prints 0.
+3. Run the command again. It must print 0 before you go on.
 4. On the same dashboard screen, copy the site token: the `token` value in the
    snippet's `data-cf-beacon`. It is public, so a Variable holds it, not a secret.
 5. GitHub → the repository → **Settings → Secrets and variables → Actions →
    Variables** → a **repository** variable (not an Environment one) named
    `PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN`.
-6. Release, and approve it (§5.5). If the code is already live, no path changes:
-   dispatch the release with `force` and `surfaces: cire_invites`.
+6. Release, and approve it (§5.5). A release that carries only the new Variable
+   changes no path: dispatch it with `force` and `surfaces: cire_invites`.
 
 Then check in a fresh browser profile with no ad blocker, on a real invitation
 opened without `?code=` in its address, with DevTools on the Network tab:
@@ -730,7 +731,7 @@ opened without `?code=` in its address, with DevTools on the Network tab:
 - `static.cloudflareinsights.com/beacon.min.js` loads **once**, and one post goes
   to `cloudflareinsights.com/cdn-cgi/rum`.
 - **Nothing** goes to `/cdn-cgi/rum` on `invite.cireweddings.com` itself. A request
-  there means automatic setup is still on.
+  there means automatic setup is on.
 - Footer → **Privacy choices** → switch **Visit counts** off → **Save choices**.
   Reload, and open `/privacy/`: neither request appears, and DevTools →
   Application → Cookies shows `__Host-cire_visits_off`.
