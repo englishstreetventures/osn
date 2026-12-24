@@ -558,6 +558,7 @@ CREATE TABLE IF NOT EXISTS vendor_enquiries (
   shared_area TEXT,
   shared_guest_count INTEGER CONSTRAINT vendor_enquiries_guest_count_ck CHECK (shared_guest_count IS NULL OR shared_guest_count BETWEEN 1 AND 10000),
   shared_names_consent_version TEXT,
+  unclaimed_emailed_at INTEGER,
   CONSTRAINT vendor_enquiries_routing_ck CHECK (routing in ('thread','email')),
   CONSTRAINT vendor_enquiries_email_due_ck CHECK (email_due_at IS NULL OR routing = 'email'),
   CONSTRAINT vendor_enquiries_email_failed_ck CHECK (email_failed_at IS NULL OR (email_due_at IS NULL AND emailed_at IS NULL))
@@ -2374,6 +2375,18 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
         updatedAt: at,
       },
       {
+        id: "dir_e2e_enq_cakes",
+        ownerOrgId: null,
+        claimedByProfileId: null,
+        name: "Marigold Cakes",
+        description: "Tiered cakes and dessert tables.",
+        email: "marigold@e2e.test",
+        locationText: "Sydney",
+        listed: "live",
+        createdAt: at,
+        updatedAt: at,
+      },
+      {
         id: "dir_e2e_enq_strings",
         ownerOrgId: "org_e2e_harbour_strings",
         claimedByProfileId: "usr_e2e_harbour",
@@ -2389,6 +2402,7 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
   db.insert(schema.directoryVendorCategories)
     .values([
       { directoryVendorId: "dir_e2e_enq_florals", category: "florals" },
+      { directoryVendorId: "dir_e2e_enq_cakes", category: "cake" },
       { directoryVendorId: "dir_e2e_enq_strings", category: "music_entertainment" },
     ])
     .run();
@@ -2545,7 +2559,7 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
     .values({
       id: "dir_e2e_bower_marquees",
       ownerOrgId: "org_dev_bootstrap",
-      claimedByProfileId: DEV_OWNER_PROFILE_ID,
+      claimedByProfileId: "usr_e2e_bower",
       name: "Bower Marquees",
       description: "Clear-roofed marquees for gardens and paddocks.",
       email: "bower@e2e.test",

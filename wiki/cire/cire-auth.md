@@ -16,7 +16,7 @@ related:
   - "[[social-graph]]"
   - "[[account-deletion]]"
   - "[[backup-dr]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # Cire auth model
@@ -29,7 +29,7 @@ Cire runs **three deliberately separate auth principal classes**. Guests are wed
 | Token           | Opaque 256-bit session token                                                         | Opaque 256-bit session token, minted by cire-api after the code exchange                                | Same session token; org membership resolved over ARC (`org:read`) |
 | Storage at rest | SHA-256 hash in cire's `sessions` table                                              | SHA-256 hash in cire's `organiser_sessions` table                                                       | Same                                                              |
 | Transport       | `__Host-cire_session` (`cire_session` on plain HTTP) HttpOnly cookie (30 days)       | `__Host-cire_org_session` (`cire_org_session` on plain HTTP) HttpOnly cookie (7 days) via `@shared/rp-auth` `authFetch` | Same cookie transport                                             |
-| Middleware      | `sessionAuth()` (`cire/api/src/middleware/auth.ts`)                                  | `osnAuth()` + `weddingOwner()` / `weddingEditor()` / `weddingMember()` / `weddingRunSheet()`            | `osnAuth()` + `vendorOrgMember()`                                 |
+| Middleware      | `sessionAuth()` (`cire/api/src/middleware/auth.ts`)                                  | `osnAuth()` + `weddingOwner()` / `weddingEditor()` / `weddingMember()` / `weddingRunSheet()`            | `osnAuth()`, then an org-role check in each handler               |
 | Routes          | `/api/rsvp`, `/api/plus-one/:guestId` ([[cire-plus-ones]]), `GET /api/claim/session` | `/api/organiser/*`                                                                                      | `/api/vendor/*`                                                   |
 
 `osnAuth()` still accepts an `Authorization: Bearer` OSN access token as a second way in, for callers that are not a cire browser — a first-party OSN surface holding a live `aud: "osn-access"` token, and the route tests. No browser uses it any more.
@@ -38,13 +38,13 @@ Cire runs **three deliberately separate auth principal classes**. Guests are wed
 
 Vendors are **OSN account holders who are members of an OSN organisation (`org_*`)**. The vendor's org is the unit of identity in cire's directory — each org owns at most one directory listing (`directory_vendors.owner_org_id` is unique). A vendor with multiple brands uses separate OSN orgs.
 
-`vendorOrgMember()` (`cire/api/src/middleware/vendor-org-member.ts`) gates `/api/vendor/*`. It runs `osnAuth()` (session cookie or access token, sets `c.var.osnProfileId`) and then makes an ARC-gated call to `@osn/api` `GET /organisations/internal/membership?orgId=&profileId=` (**scope `org:read`**) to confirm the caller's OSN profile is an active member of the target org. On success it sets `c.var.vendorOrgId` + `c.var.directoryVendorId`. On ARC failure it fails-soft to **503** (never a bypass). An authenticated-but-non-member caller gets **403**.
+Every `/api/vendor` route but the public claim preview runs `osnAuth()` (session cookie or access token). Each handler that acts for an org then makes an ARC-gated call to `@osn/api` `GET /organisations/internal/membership?orgId=&profileId=` (**scope `org:read`**), which answers the caller's role in the target org: `admin`, `member` or none. Any member reads the listing, its calendar, billing and the enquiries, marks the calendar, and replies and quotes; saving the listing, consuming a claim and the two billing `POST`s need an admin, and answer a member **403** `forbidden`. A caller who is not a member gets **403** `not_org_member`, or **404** on an enquiry. When osn-api cannot answer, the caller counts as no member, so a failed check never lets anyone through.
 
-The `org:read` scope is the ARC bridge that connects cire-api to osn-api's org-membership resolver. cire-api's ARC registration at osn-api must hold `org:read` with every other scope cire-api signs with (the `ARC_*_SCOPE` constants of `cire/api/src/services/osn-bridge.ts`) — see [[production-deploy#6.2 Register cire's ARC public key with osn-api]], where the production operator workflow sets them on production, and the [[arc-tokens]] pattern. While the registration lacks it, `vendorOrgMember()` fails soft to null and org-gated vendor writes return **503** — the organiser CRM and claim-link generation work regardless.
+The `org:read` scope is the ARC bridge that connects cire-api to osn-api's org-membership resolver. cire-api's ARC registration at osn-api must hold `org:read` with every other scope cire-api signs with (the `ARC_*_SCOPE` constants of `cire/api/src/services/osn-bridge.ts`) — see [[production-deploy#6.2 Register cire's ARC public key with osn-api]], where the production operator workflow sets them on production, and the [[arc-tokens]] pattern. While the registration lacks it, no caller can be shown to be a member: the listing, claim, availability and billing routes answer **403** `not_org_member`, an enquiry **404**, and the org list and the enquiry inbox come back empty. The organiser CRM and claim-link generation work regardless.
 
 **The org list is proxied, not read direct.** `GET /api/vendor/orgs` returns the caller's OSN organisations over the same `org:read` ARC bridge (`GET /organisations/internal/profile-orgs?profileId=`, whole summaries — id, handle, name, avatar — not bare ids). Before the OIDC swap the portal called osn-api itself with the user's access token; it now holds a cire session cookie, which osn-api will not accept, so cire-api is the only path. Gated by `osnAuth()` alone and scoped by construction (the resolver keys on the profile id from the verified session), and fail-soft: an ARC hiccup resolves to an empty list, which the portal renders as "no organisations yet".
 
-See [[cire-vendors]] for the full vendor principal model, the four new tables, and the email-verification claim flow.
+See [[cire-vendors]] for the full vendor principal model, its five tables, and the email-verification claim flow.
 
 ## Guest path: claim code → session cookie
 
@@ -311,7 +311,7 @@ The emails are budgeted per UTC day — 30 per wedding and 30 per acting owner, 
 | `POST /api/claim`                                                                                                     | `claimService.lookup`                             | **401** `Invalid credentials`, as a wrong code; no first-open stamp                          |
 | `GET /api/invite/:slug`, its images, event images                                                                     | the slug reads in `invite.ts` / `event-image.ts`  | **404**, as an unknown slug                                                                  |
 | Every registry guest route                                                                                            | `resolveVisibleRegistry`                          | **404** `registry_not_found`                                                                 |
-| Vendor enquiry list, thread, reply, quote; the daily hand-off of buffered enquiries once an operator confirms a claim | the enquiry reads, `claimReviewService.sweep`     | left out / **404**; a buffered enquiry stays buffered and is not sent to Zap until a restore |
+| Vendor enquiry list, thread, reply, quote; the daily hand-off of buffered enquiries                                   | the enquiry reads, `claimReviewService.sweep`     | left out / **404**; a buffered enquiry stays buffered and is not sent to Zap until a restore |
 | RSVP digest, gift-summary mail, change claims                                                                         | their own reads                                   | skipped                                                                                      |
 
 Guests are never told a wedding was deleted. The wedding list returns a deleted wedding only to its **owners**, in a separate `deleted` array with its `restoreUntil`, and never among the weddings that can be opened; every other seat loses it at once. Stripe's deliveries still settle a gift into a deleted wedding by design, so a gift paid during the window is there after a restore; an upgrade paid for a deleted wedding is refunded automatically instead ([[cire-upgrades#Taking money and granting nothing]]). Which routes reach a wedding is enforced by `cire/api/tests/routes/soft-deleted-wedding.test.ts`; the rule for new code is in [[cire-development]].

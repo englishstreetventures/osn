@@ -116,7 +116,7 @@ enrol once on the dev musubi social host and that key does nothing on
 ### What dev does *not* do
 
 - **No mail to anyone but us.** `ZAP_API_URL` is unset on `cire-api-dev`, so the
-  enquiry chat bridge is off and vendor-enquiry delivery fails closed.
+  enquiry chat bridge is off: an enquiry is stored and waits, and no chat opens.
 - **No live feature flags.** `GROWTHBOOK_CLIENT_KEY` unset ⇒ every flag serves
   its coded default with zero network.
 - **No Turnstile verification.** `TURNSTILE_SECRET_KEY` is unset on

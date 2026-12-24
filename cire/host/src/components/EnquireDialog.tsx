@@ -283,6 +283,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
             disabled={!canWrite()}
             value={message()}
             onInput={(e) => setMessage(e.currentTarget.value)}
+            maxlength={8000}
             placeholder="Introduce yourselves and ask your question…"
             rows={5}
           />

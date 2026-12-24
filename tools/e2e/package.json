@@ -25,9 +25,13 @@
     "drizzle-orm": "1.0.0-rc.6"
   },
   "devDependencies": {
+    "@cire/api": "workspace:*",
     "@playwright/test": "1.64.1",
+    "@shared/crypto": "workspace:*",
     "@shared/realtime": "workspace:*",
     "@shared/typescript-config": "workspace:*",
+    "@zap/api": "workspace:*",
+    "@zap/db": "workspace:*",
     "fflate": "0.8.4",
     "typescript": "7.1.0-beta"
   }

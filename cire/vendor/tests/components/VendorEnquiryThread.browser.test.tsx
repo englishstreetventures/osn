@@ -10,13 +10,17 @@ const { MESSAGES } = vi.hoisted(() => {
     MESSAGES: [
       {
         id: "m_2",
-        senderProfileId: "p-vendor",
+        side: "vendor",
+        mine: true,
+        senderName: "Ana",
         body: "It is. I'll send a quote today.",
         createdAt: sent - 10 * 60_000,
       },
       {
         id: "m_1",
-        senderProfileId: "p-couple",
+        side: "couple",
+        mine: false,
+        senderName: null,
         body: "Is the barn free on 14 March?",
         createdAt: sent - 90 * 60_000,
       },
@@ -29,7 +33,7 @@ vi.mock("@shared/rp-auth/solid", () => ({
 }));
 vi.mock("../../src/lib/enquiries-store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/enquiries-store")>()),
-  getEnquiryMessages: async () => MESSAGES,
+  getEnquiryMessages: async () => ({ messages: MESSAGES, ended: false, quotedMinor: null }),
 }));
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic: () => {} }));
 
@@ -64,8 +68,9 @@ describe("a message's info in the vendor's thread, on a 390px phone", () => {
     render(() => (
       <VendorEnquiryThread
         enquiryId="enq_1"
+        routing="thread"
+        emailed={false}
         currency="AUD"
-        ownProfileId="p-vendor"
         onBack={() => {}}
       />
     ));

@@ -20,7 +20,7 @@ import { createDb, seedDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import { MAX_EVENTS } from "../../src/schemas/import";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
-import { appRequest, beforeStatement, setTier } from "../test-helpers";
+import { appRequest, beforeStatement, recordStatements, setTier } from "../test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { instantOf } from "../test-helpers/instant";
@@ -72,6 +72,7 @@ function fakeZap() {
     async provisionC2bChat() {
       return { chatId: `chat_${++chats}` };
     },
+    async addC2bMember() {},
     async sendC2bMessage(_chatId, input) {
       sent.push(input.body);
       return { messageId: `msg_${sent.length}`, createdAt: 1 };
@@ -224,6 +225,7 @@ function setup(options: { subscribed?: boolean; events?: EventSeed[] } = {}) {
       call("POST", `/api/vendor/enquiries/${id}/quote`, VENDOR, {
         amountMinor: 100_00,
         currency: "AUD",
+        seenMinor: null,
       }),
     row: () => db.select().from(vendorEnquiries).get(),
   };
@@ -455,6 +457,17 @@ describe("the vendor sees what was chosen and nothing else", () => {
     ).toEqual({ events: [{ date: "2027-03-06" }, { date: "2027-03-07", name: "Sangeet" }] });
     expect((await s.vendorInbox()).text).not.toContain("Garden Ceremony");
   });
+
+  it.each([true, false])(
+    "reads the wedding's enquiry with this vendor once, details chosen: %s",
+    async (withDetails) => {
+      const s = setup();
+      const statements = recordStatements(s.db);
+      expect((await s.send(withDetails ? { area: "Bowral" } : undefined)).status).toBe(201);
+      const reads = statements.filter(({ sql }) => /^select .* from "vendor_enquiries" /.test(sql));
+      expect(reads).toHaveLength(1);
+    },
+  );
 
   it("mails an unclaimed listing and its forwarding address the same details", async () => {
     const s = setup();

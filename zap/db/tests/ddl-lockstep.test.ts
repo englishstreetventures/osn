@@ -63,6 +63,24 @@ function normaliseDefault(value: string | null): string | null {
 const normaliseExpr = (raw: string): string =>
   raw.replaceAll(/[`"]/g, "").replaceAll(/\s+/g, " ").trim().replace(/;$/, "").toLowerCase();
 
+function checkClauses(tableSql: string): string[] {
+  const out: string[] = [];
+  const start = /(?:CONSTRAINT\s+([`"]?)(\w+)\1\s+)?CHECK\s*\(/gi;
+  for (let match = start.exec(tableSql); match; match = start.exec(tableSql)) {
+    let depth = 1;
+    let end = start.lastIndex;
+    while (end < tableSql.length && depth > 0) {
+      if (tableSql[end] === "(") depth += 1;
+      else if (tableSql[end] === ")") depth -= 1;
+      end += 1;
+    }
+    const expr = tableSql.slice(start.lastIndex, end - 1);
+    out.push(normaliseExpr(`${match[2] ?? ""} check(${expr})`));
+    start.lastIndex = end;
+  }
+  return out;
+}
+
 const sortByJson = <T>(items: T[]): T[] =>
   items.toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 
@@ -183,7 +201,21 @@ describe("Zap DDL lockstep", () => {
     expect(emitted[table]?.foreignKeys).toEqual(migrated[table].foreignKeys);
   });
 
-  it("has no CHECK constraints, triggers or views on either surface", () => {
+  it.each(["messages", "chat_members"])(
+    "%s reads a chat through the one full index led by chat_id",
+    (table) => {
+      const led = migrated[table]!.indexes.filter((i) => i.columns[0] === "chat_id" && !i.where);
+      expect(led).toHaveLength(1);
+      const plan = migratedDb()
+        .query(`EXPLAIN QUERY PLAN SELECT * FROM ${table} WHERE chat_id = ?`)
+        .all("chat_1") as Array<{ detail: string }>;
+      expect(plan.map((step) => step.detail)).toEqual([
+        expect.stringMatching(/^SEARCH .* \(chat_id=\?\)$/),
+      ]);
+    },
+  );
+
+  it("has the same CHECK constraints, triggers and views on both surfaces", () => {
     const nonTableObjects = (db: Database): string[] =>
       (
         db
@@ -197,11 +229,10 @@ describe("Zap DDL lockstep", () => {
     const checks = (db: Database): string[] =>
       (
         db
-          .query("SELECT sql FROM sqlite_master WHERE type='table' AND sql IS NOT NULL")
-          .all() as Array<{ sql: string }>
+          .query("SELECT name, sql FROM sqlite_master WHERE type='table' AND sql IS NOT NULL")
+          .all() as Array<{ name: string; sql: string }>
       )
-        .filter((r) => /\bCHECK\s*\(/i.test(r.sql))
-        .map((r) => normaliseExpr(r.sql))
+        .flatMap((r) => checkClauses(r.sql).map((clause) => `${r.name}: ${clause}`))
         .toSorted();
 
     expect(nonTableObjects(emittedDb())).toEqual(nonTableObjects(migratedDb()));

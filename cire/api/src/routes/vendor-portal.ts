@@ -56,15 +56,26 @@ const availabilityFailed = (set: { status?: number | string }, action: "read" | 
   Effect.logError("vendor availability failed", { action }).pipe(Effect.andThen(internal(set)));
 
 const MAX_AVAILABILITY_BYTES = 16 * 1024;
+const MAX_BODY_BYTES = 64 * 1024;
+
+function tooLarge(set: { status?: number | string }) {
+  set.status = 413;
+  return PAYLOAD_TOO_LARGE;
+}
 
 function unauthorisedSync(set: { status?: number | string }) {
   set.status = 401;
   return { error: "unauthorised" };
 }
 
-function forbiddenNotMember(set: { status?: number | string }) {
+function notMember(set: { status?: number | string }) {
   set.status = 403;
   return { error: "not_org_member" };
+}
+
+function forbidden(set: { status?: number | string }) {
+  set.status = 403;
+  return { error: "forbidden" };
 }
 
 export interface VendorPortalDeps {
@@ -82,10 +93,10 @@ export interface VendorPortalDeps {
  * Vendor-facing portal routes (Vendors Slice 1, platform Phase 2):
  *
  *   GET  /api/vendor/claims/:token              — preview (no auth required)
- *   POST /api/vendor/claims/:token/consume      — consume claim; held for an operator (osnAuth + org member gate)
+ *   POST /api/vendor/claims/:token/consume      — consume claim; held for an operator (osnAuth + org admin gate)
  *   GET  /api/vendor/orgs                       — the caller's OSN orgs (osnAuth)
- *   GET  /api/vendor/orgs/:orgId/listing        — read listing (osnAuth + org member gate)
- *   PUT  /api/vendor/orgs/:orgId/listing        — upsert listing; 409 while a claim is held (osnAuth + org member gate)
+ *   GET  /api/vendor/orgs/:orgId/listing        — read listing, with `canEdit` for an admin (osnAuth + org member gate)
+ *   PUT  /api/vendor/orgs/:orgId/listing        — upsert listing; 409 while a claim is held (osnAuth + org admin gate)
  *   GET  /api/vendor/orgs/:orgId/availability   — the listing's calendar, null with no listing (osnAuth + org member gate)
  *   PATCH /api/vendor/orgs/:orgId/availability  — mark or clear days; any member may (osnAuth + org member gate)
  *
@@ -93,7 +104,13 @@ export interface VendorPortalDeps {
  * not wedding-scoped). The claim preview is deliberately unauthenticated so the
  * vendor claim page can render the listing name before the vendor signs in.
  *
- * The org-member gate for consume and org/* routes is applied inline in each
+ * Someone outside the organisation is answered 403 `not_org_member`, and a
+ * member who is not an admin 403 `forbidden` where an admin is needed: a claim
+ * refused this way leaves its token unspent.
+ * When osn-api cannot be reached or does not answer in time, membership cannot
+ * be read, so the caller is refused 403 `not_org_member` and nothing is written.
+ *
+ * The org gate for consume and org/* routes is applied inline in each
  * handler (rather than as a group middleware plugin) because:
  *  - For /consume: orgId comes from the request body, not a URL param, so it
  *    cannot be derived at group level.
@@ -132,15 +149,17 @@ export function createVendorPortalRoutes(
       async ({ params, request, set, osnProfileId: profileId }) => {
         if (!profileId) return unauthorisedSync(set);
 
-        const raw: unknown = await request.json().catch(() => null);
+        const raw = await readBoundedJson(request, MAX_BODY_BYTES);
+        if (raw === null) return tooLarge(set);
 
         return runCire(
           Effect.gen(function* () {
-            const body = yield* Schema.decodeUnknownEffect(ConsumeClaimBody)(raw);
+            const body = yield* Schema.decodeUnknownEffect(ConsumeClaimBody)(raw.value);
             const { orgId } = body;
 
             const role = yield* Effect.promise(() => orgMembership(orgId, profileId));
-            if (!role) return forbiddenNotMember(set);
+            if (!role) return notMember(set);
+            if (role !== "admin") return forbidden(set);
 
             const listing = yield* directoryService.consumeClaim(params.token, orgId, profileId);
             return { listing };
@@ -164,12 +183,12 @@ export function createVendorPortalRoutes(
       if (!profileId) return unauthorisedSync(set);
 
       const role = await orgMembership(params.orgId, profileId);
-      if (!role) return forbiddenNotMember(set);
+      if (!role) return notMember(set);
 
       return runCire(
         directoryService.getListingByOrg(params.orgId).pipe(
           Effect.provideService(DbService, db),
-          Effect.map((listing) => ({ listing })),
+          Effect.map((listing) => ({ listing, canEdit: role === "admin" })),
           Effect.catchDefect(() => internal(set)),
         ),
       );
@@ -181,13 +200,15 @@ export function createVendorPortalRoutes(
         if (!profileId) return unauthorisedSync(set);
 
         const role = await orgMembership(params.orgId, profileId);
-        if (!role) return forbiddenNotMember(set);
+        if (!role) return notMember(set);
+        if (role !== "admin") return forbidden(set);
 
-        const raw: unknown = await request.json().catch(() => null);
+        const raw = await readBoundedJson(request, MAX_BODY_BYTES);
+        if (raw === null) return tooLarge(set);
 
         return runCire(
           Effect.gen(function* () {
-            const body = yield* Schema.decodeUnknownEffect(UpsertListingBody)(raw);
+            const body = yield* Schema.decodeUnknownEffect(UpsertListingBody)(raw.value);
             const listing = yield* directoryService.upsertListingForOrg(params.orgId, {
               name: body.name,
               description: body.description ?? null,
@@ -215,7 +236,7 @@ export function createVendorPortalRoutes(
       if (!profileId) return unauthorisedSync(set);
 
       const role = await orgMembership(params.orgId, profileId);
-      if (!role) return forbiddenNotMember(set);
+      if (!role) return notMember(set);
 
       return runCire(
         vendorCalendar(params.orgId).pipe(
@@ -232,13 +253,10 @@ export function createVendorPortalRoutes(
         if (!profileId) return unauthorisedSync(set);
 
         const role = await orgMembership(params.orgId, profileId);
-        if (!role) return forbiddenNotMember(set);
+        if (!role) return notMember(set);
 
         const raw = await readBoundedJson(request, MAX_AVAILABILITY_BYTES);
-        if (raw === null) {
-          set.status = 413;
-          return PAYLOAD_TOO_LARGE;
-        }
+        if (raw === null) return tooLarge(set);
 
         return runCire(
           Effect.gen(function* () {

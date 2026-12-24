@@ -9,7 +9,10 @@ import { createEnquiryInbox } from "../../src/lib/enquiry-inbox";
 
 vi.mock("@shared/rp-auth/solid", () => ({
   useAuth: () => ({
-    authFetch: async () => new Response(JSON.stringify({ messages: [] }), { status: 200 }),
+    authFetch: async () =>
+      new Response(JSON.stringify({ messages: [], ended: false, quotedMinor: null }), {
+        status: 200,
+      }),
   }),
 }));
 
@@ -20,9 +23,11 @@ const item = (over: Partial<VendorEnquiryListItem>): VendorEnquiryListItem => ({
   weddingId: "w1",
   directoryVendorId: "dv1",
   vendorId: "v1",
-  zapChatId: null,
   status: "open",
-  createdBy: "p1",
+  canReply: true,
+  willEmail: false,
+  routing: "thread",
+  emailed: false,
   quotedMinor: null,
   currency: "AUD",
   lastMessageAt: Date.now(),
@@ -51,9 +56,10 @@ const thread = (details: VendorEnquiryListItem["details"]) =>
   render(() => (
     <VendorEnquiryThread
       enquiryId="enq_1"
+      routing="thread"
+      emailed={false}
       currency="AUD"
       details={details}
-      ownProfileId="p-vendor"
       onBack={() => {}}
     />
   ));
@@ -77,9 +83,10 @@ it("shows the details to a member who may only read", async () => {
   render(() => (
     <VendorEnquiryThread
       enquiryId="enq_1"
+      routing="thread"
+      emailed={false}
       currency="AUD"
       details={{ area: "Bowral" }}
-      ownProfileId="p-vendor"
       canReply={false}
       onBack={() => {}}
     />
