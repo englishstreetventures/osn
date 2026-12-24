@@ -1500,9 +1500,9 @@ export async function authorizeErrorPageSurfaces(
 }
 
 /**
- * `/authorize`'s consent screen for a first-party client: "Verified by Musubi"
- * a `text-meta` line at 500, and the chosen profile's name at title size and
- * 500.
+ * `/authorize`'s chooser for a first-party client: "Verified by Musubi" a
+ * `text-meta` line at 500, and the name on a profile's row (`profileName`) at
+ * title size and 500.
  */
 export async function authorizeVerifiedSurfaces(
   flow: Flow,
@@ -1522,7 +1522,7 @@ export async function authorizeVerifiedSurfaces(
   );
   const name = page.getByText(profileName, { exact: true });
   flow.check(
-    "authorize: the chosen profile's name is at title size and 500",
+    "authorize: a profile's name is at title size and 500",
     await probedType(name, "text-title font-medium"),
     await type(name),
   );
