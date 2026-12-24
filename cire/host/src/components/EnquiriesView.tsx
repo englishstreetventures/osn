@@ -1,4 +1,3 @@
-import Loading from "@cire/ui/loading";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Notice } from "@shared/ui/ui/notice";
@@ -29,6 +28,7 @@ import { needsSignIn } from "../lib/wedding-read";
 import { isWeddingClosed } from "../lib/wedding-scope";
 import EnquiryInbox from "./EnquiryInbox";
 import EnquiryThread from "./EnquiryThread";
+import PanelLoading from "./PanelLoading";
 
 interface EnquiriesViewProps {
   weddingId: string;
@@ -231,7 +231,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
           <Show
             when={read() !== null}
             fallback={
-              <Show when={readFailed()} fallback={<Loading label="Loading enquiries…" />}>
+              <Show when={readFailed()} fallback={<PanelLoading says="Loading enquiries…" />}>
                 <Notice tone="danger" alert>
                   Couldn't load your enquiries. Refresh to try again.
                 </Notice>

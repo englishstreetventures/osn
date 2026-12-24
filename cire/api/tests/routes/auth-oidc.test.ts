@@ -4,6 +4,7 @@ import { families, guests, organiserSessions } from "@cire/db";
 import { beginLogin } from "@shared/osn-auth-client/oidc-rp";
 import type { OidcConfig } from "@shared/osn-auth-client/oidc-rp";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq, isNotNull } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -971,7 +972,7 @@ describe("GET /api/auth/session", () => {
     const db = freshDb();
     const token = await signIn(db);
     db.update(organiserSessions)
-      .set({ profileCheckedAt: new Date(Date.now() - 6 * 60_000) })
+      .set({ profileCheckedAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 6 * 60_000) })
       .run();
     const app = mkApp(db, {
       oidc: issuer.config(),

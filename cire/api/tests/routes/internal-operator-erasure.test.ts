@@ -8,6 +8,7 @@ import {
 } from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import type { HubNamespace } from "@shared/realtime/server";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -105,8 +106,8 @@ function signedIn(db: TestDb, profile: string) {
       token: `tok_${profile}`,
       osnProfileId: profile,
       osnSub: "sub",
-      expiresAt: new Date(Date.now() + DAY_MS),
-      createdAt: NOW,
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() + DAY_MS),
+      createdAt: instantOf(NOW),
     })
     .run();
 }

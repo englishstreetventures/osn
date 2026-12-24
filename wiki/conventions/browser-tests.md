@@ -120,10 +120,18 @@ browser test proves the outcome. `RsvpPanel.test.tsx` and
 - **`browser-touch`** (`cire/host`) — `include`s only
   `tests/**/*.touch.browser.test.{ts,tsx}`, which `browser` excludes. The same
   plugins, provider and commands, and a browser of its own, so touch emulation
-  never reaches a `browser` page ([[#Media emulation]]). `test:browser` runs
-  both projects, and Stryker's config drops both. Run one touch file with
-  `--project browser-touch`: under `--project browser` Vitest finds no file
-  and exits 1.
+  never reaches a `browser` page ([[#Media emulation]]). Run one touch file
+  with `--project browser-touch`: under `--project browser` Vitest finds no
+  file and exits 1.
+- **`browser-webmcp`** (`cire/host`) — `include`s only
+  `tests/**/*.webmcp.browser.test.{ts,tsx}`, which `browser` excludes. Its
+  Chromium starts with `--enable-features=WebMCP`, which gives the page
+  `document.modelContext` ([[cire-agent-tools]]), so every other test still
+  runs in a browser without it. Run one file with `--project browser-webmcp`.
+
+  `cire/host`'s `test:browser` names each of its browser projects, and
+  `scripts/tests/browser-touch-files.test.ts` fails when it misses one.
+  Stryker's config drops every project whose name starts with `browser`.
 - **`ssr`** (`cire/invites`) — `include`s only `tests/**/*.ssr.test.{ts,tsx}`,
   Node, Solid's server build; see [[cire-development#Tests]]
 
@@ -729,6 +737,8 @@ it: Playwright appends its own suffix to whatever it is given, so the symlink
 fails with `executable doesn't exist at /opt/pw-browsers/chromium/chrome-linux/chrome`
 — a message that reads like a missing browser rather than a wrong path, and has
 twice been taken for the tier being unrunnable here. It is runnable.
+`cire/host`'s `browser-webmcp` project needs a Chromium that has WebMCP, as the
+pinned one does; on a build without it the file stops and names the missing API.
 
 The build number moves. `ls /opt/pw-browsers` and use what is there; do not run
 `playwright install`, which is what the prebuilt browser exists to avoid.
@@ -1149,6 +1159,7 @@ Locally, `bun run test:browser` still runs every package, one after another.
 | `@cire/ui`       | `tests/outline.browser.test.tsx` | `Button variant="outline"` against cire's two ramps, on the page, a card of each fill (`wash`, `well`, `opaque`) and the raised surface: its word clears 4.5:1 at rest and under the pointer; under the pointer its background does not change, and its edge paints the full `--ui-accent`. Verified against the bug: with the old `hover:bg-ui-accent-soft` wash the two no-wash cases fail and four light-ramp word cases fail — 3.90:1 on the page, 3.98 on a wash card, 3.65 on a well card, 4.25 on an opaque card |
 | `@cire/ui`       | `tests/file-input.browser.test.tsx` | `FileInput` in both ramps: the button's computed paint read from `::file-selector-button` differs from the input's (so the reads are the button's); the input 34px tall, the button with 20px sides, a 1px edge, no fill, a pill corner and the input's type size; under the pointer the edge changes and the cursor is a pointer, while a disabled picker keeps its edge, shows `not-allowed` and is at 40%; keyboard focus draws a 2px outline 2px off on the input; the button's word and the file name at 4.5:1 or more on the page and the three card fills, light and dark. Verified against the bug: with `FILE_BUTTON` off the input, 3 fail; with the hover and cursor ungated by `enabled:`, the disabled case fails |
 | `@cire/host`     | `tests/components/LinkPill.browser.test.tsx` | `LinkPill` with the portal's stylesheet: in a 40rem row each pill is 28px tall with a corner of at least 14px, word and mark side by side; in a 12rem row Website and Instagram are 28px circles whose word is hidden and whose names stay whole, "(opens in a new tab)" included, while the unmarked "Link" keeps its word and is named "Link to the shop page for Napkins (opens in a new tab)"; under the pointer its gold word clears 4.5:1 on the page and on a card in both themes. Verified against the bug: with `outline`'s gold wash on hover the two light cases fail, at 3.90:1 on the page and 3.98:1 on a card |
+| `@cire/host`     | `tests/components/OrganiserApp.webmcp.browser.test.tsx`, `OrganiserApp.pending-helper.webmcp.browser.test.tsx` and `OrganiserApp.without-agent-tools.browser.test.tsx` | The portal's agent tools ([[cire-agent-tools]]) in Chrome's own registry, through the real `OrganiserApp`, auth client and refusal watch, with `fetch` answered from fixtures: the three are listed and each result holds the listed fields and no code, email, dietary answer, note or id; the replies tool answers for one event and one reply and refuses an event or a reply it does not know; a 401 and a viewer's 403 come back as values after one request; the tools go on the list, on Security, on another wedding, when the seat narrows to a helper's (a read still out is withheld) and at the click on Sign out while its request is out. Writes `.vitest/webmcp/results.json`. The second file holds the helper's lazy screen loading and checks that the tools are gone and a read still out is withheld before it arrives. The third, in the `browser` project, opens a wedding and signs out in a Chromium with neither entry point, with no error |
 | `@cire/host`     | `tests/styles/scroll-gutter.browser.test.tsx` | The root's scrollbar gutter under `src/styles/global.css` ([[cire-host-portal-layout]] §The root's scrollbar gutter): `<html>` computes `scrollbar-gutter: stable`; every `html` rule with an important `padding-right` sits inside `@supports (scrollbar-gutter: stable)`; and with `innerWidth` stubbed 15px over the root's `clientWidth`, opening a `DropdownMenu` leaves the root's `overflow`, the body's width and an in-flow right-aligned trigger as they were, and opening and closing a `@shared/ui` `Dialog` leaves the body's width and the trigger where they were, while its lock still sets `overflow: hidden` |
 | `@cire/vendor`   | `tests/components/notice-link.browser.test.tsx` | The claim page's link inside its `warn` `Notice`, with the portal's stylesheet: in the readable gold (`proseLinkClass`), its words clear 4.5:1 on the warning's tint in light and dark |
 

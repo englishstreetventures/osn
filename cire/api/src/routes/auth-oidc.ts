@@ -1,6 +1,8 @@
 import { beginLogin, completeLogin, readReturnTo } from "@shared/osn-auth-client/oidc-rp";
 import type { OidcConfig } from "@shared/osn-auth-client/oidc-rp";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { Effect } from "effect";
 import { Elysia } from "elysia";
 
@@ -202,7 +204,7 @@ export const createAuthOidcRoutes = (
         );
       }
 
-      const began = new Date();
+      const began = Temporal.Now.instant();
       const result = await completeLogin(oidc, {
         code: typeof query["code"] === "string" ? query["code"] : null,
         state: typeof query["state"] === "string" ? query["state"] : null,
@@ -280,7 +282,7 @@ export const createAuthOidcRoutes = (
         handle: session.handle,
         displayName: session.displayName,
         avatarUrl: session.avatarUrl,
-        expiresAt: session.expiresAt.toISOString(),
+        expiresAt: epochMillisecondsToIso(session.expiresAt.epochMilliseconds),
       };
     })
     .post("/signout", async ({ request, query, set }) => {

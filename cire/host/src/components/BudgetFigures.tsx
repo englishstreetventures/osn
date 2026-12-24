@@ -9,6 +9,7 @@ import { createSignal, flush, For, Show, untrack } from "solid-js";
 import type { BudgetFigures as Figures } from "../lib/budget-figures";
 import { formatMinor, moneyField, readMoney } from "../lib/money";
 import { createRefusals } from "../lib/refusals";
+import LateIn from "./LateIn";
 
 const PARTS = [
   { key: "paid", label: "Paid", note: "gone from your account", look: "split-paid" },
@@ -159,6 +160,9 @@ export default function BudgetFigures(props: {
           </Show>
         </div>
       </Show>
+      <Show when={props.waiting}>
+        <output class="sr-only">Adding up your budget…</output>
+      </Show>
       <dl
         class="flex flex-wrap justify-between gap-x-3 gap-y-2 @lg/panel:grid @lg/panel:grid-cols-3 @lg/panel:gap-x-6"
         aria-busy={props.waiting ? "true" : undefined}
@@ -175,7 +179,13 @@ export default function BudgetFigures(props: {
               </dt>
               <Show
                 when={!props.waiting}
-                fallback={<Skeleton standsFor="row" class="h-5 w-20 @lg/panel:h-8.5" />}
+                fallback={
+                  <dd>
+                    <LateIn>
+                      <Skeleton standsFor="row" class="h-5 w-20 @lg/panel:h-8.5" />
+                    </LateIn>
+                  </dd>
+                }
               >
                 <dd
                   data-testid={`budget-${part.key}`}

@@ -382,6 +382,33 @@ describe("the wait for the vendors", () => {
     await twoFrames();
     expect(Math.abs(card.getBoundingClientRect().height - waiting)).toBeLessThanOrEqual(2);
   });
+
+  it("is held for 300ms, and said once out of sight", async () => {
+    server.state.items[0] = lineRow({
+      id: "hall",
+      category: "venue",
+      name: "Hall hire",
+      quotedMinor: 480_000,
+      vendorId: "ven_hall",
+    });
+    const release = server.hold("GET /vendors");
+    await show(900);
+    const card = screen.getByRole("region", { name: "Budget so far" });
+    const held = [...card.querySelectorAll<HTMLElement>(".late-in")];
+    expect(held).toHaveLength(3);
+    for (const el of held) {
+      expect(getComputedStyle(el).animationName).toBe("late-in");
+      expect(el.closest('[aria-busy="true"]')).not.toBeNull();
+    }
+    const said = within(card).getByRole("status");
+    expect(said).toHaveTextContent("Adding up your budget…");
+    expect(said.getBoundingClientRect().width).toBeLessThanOrEqual(1);
+    expect(said.closest("[aria-busy]")).toBeNull();
+    release();
+    await screen.findByTestId("budget-paid");
+    expect(card.querySelector(".late-in")).toBeNull();
+    expect(within(card).queryByRole("status")).toBeNull();
+  });
 });
 
 describe("the side column beside a long list", () => {

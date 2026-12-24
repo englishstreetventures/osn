@@ -22,6 +22,7 @@ import {
 } from "@cire/db";
 import { GUEST_RSVP_CONSENT } from "@cire/dietary";
 import type { HubNamespace } from "@shared/realtime/server";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -2978,7 +2979,7 @@ describe("GET /changes/head", () => {
             displayName: "Owner",
             avatarUrl: null,
           },
-          new Date(),
+          Temporal.Now.instant(),
         )
         .pipe(Effect.provideService(DbService, db)),
     );
@@ -4018,7 +4019,7 @@ describe("authn — the organiser session cookie on /changes", () => {
     expect(db.select().from(imports).all()).toHaveLength(1);
 
     db.update(organiserSessions)
-      .set({ expiresAt: new Date(Date.now() - 60_000) })
+      .set({ expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60_000) })
       .where(eq(organiserSessions.osnProfileId, "usr_dev_bootstrap_owner"))
       .run();
 

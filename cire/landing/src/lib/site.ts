@@ -49,10 +49,12 @@ export interface SiteImage {
 export const IMAGES = {
   craft: {
     files: [
-      { width: 800, src: "/images/craft-place-setting-800.webp" },
-      { width: 1600, src: "/images/craft-place-setting-1600.webp" },
+      { width: 480, src: "/images/craft-balloon-release-480.webp" },
+      { width: 720, src: "/images/craft-balloon-release-720.webp" },
+      { width: 760, src: "/images/craft-balloon-release-760.webp" },
+      { width: 854, src: "/images/craft-balloon-release-854.webp" },
     ],
-    alt: "A beautifully laid place setting with a handwritten name card",
+    alt: "A newlywed couple hand in hand beside a pool, releasing white balloons while their guests hold up red ones",
     credit: "Photo: Jonathan Borba / Unsplash",
   },
 } as const satisfies Record<string, SiteImage>;

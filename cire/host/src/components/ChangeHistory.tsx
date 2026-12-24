@@ -11,6 +11,7 @@ import { guestListChanged } from "../lib/guest-list-changed";
 import { invalidateGuests } from "../lib/guests-store";
 import { invalidateHouseholds } from "../lib/households-store";
 import { scheduleChanged } from "../lib/schedule-changed";
+import HollowWait from "./HollowWait";
 
 const ROW_LABEL_CLASS = eyebrowClass();
 
@@ -60,6 +61,24 @@ const KIND_LABEL = {
   import: "Spreadsheet import",
   editor: "In-app edit",
 } satisfies Record<ChangeKind, string>;
+
+const sampleEntry = (id: string, summary: ChangeSummaryCounts): ChangeEntry => ({
+  id,
+  uploadedAt: Date.UTC(2027, 0, 8, 9, 30),
+  format: "csv",
+  status: "applied",
+  kind: "import",
+  appliedAt: null,
+  revertedAt: null,
+  revertable: true,
+  summary,
+});
+
+const SAMPLE_ENTRIES: readonly ChangeEntry[] = [
+  sampleEntry("sample-1", { guestCreates: 48, familyCreates: 20 }),
+  sampleEntry("sample-2", { guestUpdates: 6 }),
+  sampleEntry("sample-3", { eventCreates: 3 }),
+];
 
 const REVERT_CONFIRM = {
   both: "Revert this change? Guests, households and events are restored to exactly the state before it was applied. RSVPs and seating-chart seats discarded by the change are not restored.",
@@ -213,6 +232,53 @@ export default function ChangeHistory(props: { weddingId: string }) {
     }
   }
 
+  const row = (entry: ChangeEntry) => {
+    const reverting = () => revertingId() === entry.id;
+    const agedOut = () => entry.status === "applied" && !entry.revertable;
+    return (
+      <li class="border-border bg-surface/30 flex flex-col gap-2 rounded-sm border p-4 @lg/panel:flex-row @lg/panel:items-center @lg/panel:justify-between">
+        <div class="flex flex-col gap-1">
+          <span class={ROW_LABEL_CLASS}>{KIND_LABEL[entry.kind] ?? "Change"}</span>
+          <span class="font-body text-text text-ui-base">{formatDate(entry.uploadedAt)}</span>
+          <span class="text-text-muted text-ui-sm">{summarise(entry.summary)}</span>
+          <span
+            class={[
+              "font-body text-ui-xs tracking-ui-widest uppercase",
+              {
+                "text-gold-ink": entry.status === "applied",
+                "text-text-muted": entry.status !== "applied",
+              },
+            ]}
+          >
+            {STATUS_LABEL[entry.status]}
+          </span>
+        </div>
+
+        <Show when={entry.status === "applied" && entry.revertable}>
+          <Button
+            variant="outline"
+            type="button"
+            onClick={() => void handleRevert(entry)}
+            disabled={revertingId() !== null}
+            aria-busy={reverting() ? "true" : "false"}
+            class="shrink-0 self-start @lg/panel:self-auto"
+          >
+            {reverting() ? "Reverting…" : "Revert"}
+          </Button>
+        </Show>
+
+        <Show when={agedOut()}>
+          <span
+            class="font-body text-text-muted text-ui-xs shrink-0 self-start italic @lg/panel:max-w-48 @lg/panel:self-auto @lg/panel:text-right"
+            title="Only the ten most recent changes keep a restore point."
+          >
+            Restore point no longer available
+          </span>
+        </Show>
+      </li>
+    );
+  };
+
   return (
     <Disclosure summary="Change history" onToggle={onToggle}>
       <div class="flex flex-col gap-4">
@@ -221,9 +287,11 @@ export default function ChangeHistory(props: { weddingId: string }) {
         </Show>
 
         <Show when={loading() && entries() === null}>
-          <p class="text-text-muted text-ui-sm" aria-busy="true">
-            Loading…
-          </p>
+          <HollowWait says="Loading…">
+            <ul class="flex flex-col gap-3">
+              <For each={SAMPLE_ENTRIES}>{row}</For>
+            </ul>
+          </HollowWait>
         </Show>
 
         <Show when={loaded() && (entries()?.length ?? 0) === 0}>
@@ -232,56 +300,7 @@ export default function ChangeHistory(props: { weddingId: string }) {
 
         <Show when={(entries()?.length ?? 0) > 0}>
           <ul class="flex flex-col gap-3">
-            <For each={entries() ?? []}>
-              {(entry) => {
-                const reverting = () => revertingId() === entry.id;
-                const agedOut = () => entry.status === "applied" && !entry.revertable;
-                return (
-                  <li class="border-border bg-surface/30 flex flex-col gap-2 rounded-sm border p-4 @lg/panel:flex-row @lg/panel:items-center @lg/panel:justify-between">
-                    <div class="flex flex-col gap-1">
-                      <span class={ROW_LABEL_CLASS}>{KIND_LABEL[entry.kind] ?? "Change"}</span>
-                      <span class="font-body text-text text-ui-base">
-                        {formatDate(entry.uploadedAt)}
-                      </span>
-                      <span class="text-text-muted text-ui-sm">{summarise(entry.summary)}</span>
-                      <span
-                        class={[
-                          "font-body text-ui-xs tracking-ui-widest uppercase",
-                          {
-                            "text-gold-ink": entry.status === "applied",
-                            "text-text-muted": entry.status !== "applied",
-                          },
-                        ]}
-                      >
-                        {STATUS_LABEL[entry.status]}
-                      </span>
-                    </div>
-
-                    <Show when={entry.status === "applied" && entry.revertable}>
-                      <Button
-                        variant="outline"
-                        type="button"
-                        onClick={() => void handleRevert(entry)}
-                        disabled={revertingId() !== null}
-                        aria-busy={reverting() ? "true" : "false"}
-                        class="shrink-0 self-start @lg/panel:self-auto"
-                      >
-                        {reverting() ? "Reverting…" : "Revert"}
-                      </Button>
-                    </Show>
-
-                    <Show when={agedOut()}>
-                      <span
-                        class="font-body text-text-muted text-ui-xs shrink-0 self-start italic @lg/panel:max-w-48 @lg/panel:self-auto @lg/panel:text-right"
-                        title="Only the ten most recent changes keep a restore point."
-                      >
-                        Restore point no longer available
-                      </span>
-                    </Show>
-                  </li>
-                );
-              }}
-            </For>
+            <For each={entries() ?? []}>{row}</For>
           </ul>
         </Show>
       </div>

@@ -52,7 +52,7 @@ const row = () => screen.findByRole("button", { name: "Flowers" });
 const openRow = async () => fireEvent.click(await row());
 const linked = () =>
   screen.getByRole("button", { name: "Flowers" }).nextElementSibling?.textContent ?? null;
-const choice = () => screen.findByLabelText<HTMLSelectElement>("Vendor");
+const choice = () => screen.findByRole<HTMLSelectElement>("combobox", { name: "Vendor" });
 const open = async () => {
   await openRow();
   return choice();
@@ -103,7 +103,7 @@ describe("a budget line's vendor", () => {
     await openRow();
     expect(await screen.findByText("Loading your vendors…")).toBeInTheDocument();
     release();
-    expect((await screen.findByLabelText<HTMLSelectElement>("Vendor")).value).toBe("ven_1");
+    expect((await choice()).value).toBe("ven_1");
   });
 
   it("offers no Save when nobody was chosen, so a vendor on their toast keeps the line", async () => {
@@ -170,7 +170,9 @@ describe("a budget line's vendor", () => {
     server.refuse("GET /vendors", 500);
     show();
     await openRow();
-    expect(await screen.findByText("Loading your vendors…")).toHaveAttribute("role", "status");
+    await screen.findByText("Loading your vendors…");
+    const spoken = screen.getAllByRole("status").map((el) => el.textContent);
+    expect(spoken).toContain("Loading your vendors…");
     release();
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load your vendors.");
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();

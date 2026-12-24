@@ -1,5 +1,17 @@
 # @cire/ui
 
+## 0.13.2
+
+### Patch Changes
+
+- e4114c0: The guest and host privacy notices name an AI assistant a host runs in their own browser: the guest notice says a host may use one, and that it can read what that host can see about the guest, any dietary requirements, meal choice, answer or email address on the page they have open included; and the hosts' notice says it can read what the portal shows and be asked for guests, replies and tasks, that the host chooses it, and that what it keeps is between the host and whoever provides it.
+
+## 0.13.1
+
+### Patch Changes
+
+- 0b26b91: Name Cloudflare's bot-check cookie, `cf_clearance`, on the privacy overview and in the hosts', guests' and vendors' notices. The hosts' and vendors' notices say the check runs on their portal too, and that some cookies are there to keep out automated programs.
+
 ## 0.13.0
 
 ### Minor Changes

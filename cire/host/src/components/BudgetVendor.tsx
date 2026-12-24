@@ -1,5 +1,4 @@
 import Button from "@cire/ui/button";
-import Loading from "@cire/ui/loading";
 import { Field } from "@shared/ui/ui/field";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
@@ -9,6 +8,7 @@ import type { BudgetItemRow } from "../lib/budget-store";
 import { createRefusals } from "../lib/refusals";
 import { categoryLabel } from "../lib/service-categories";
 import type { VendorRow } from "../lib/vendors-store";
+import HollowWait from "./HollowWait";
 
 /**
  * Which vendor a budget line is with: a choice of one, and a Save once it is
@@ -61,6 +61,29 @@ export default function BudgetVendor(props: {
     else refusals.say("vendor", refused);
   };
 
+  const vendorField = () => (
+    <Field label="Vendor" class="min-w-0 grow basis-48">
+      {(field) => (
+        <Select
+          {...field}
+          ref={(el) => (select = el)}
+          size="form"
+          class="grid-cols-1"
+          value={chosen()}
+          onChange={(e) => setPicked(e.currentTarget.value)}
+        >
+          <option value="">No vendor</option>
+          <Show when={alike().length > 0}>
+            <optgroup label={categoryLabel(props.item.category)}>{options(alike)}</optgroup>
+          </Show>
+          <Show when={other().length > 0}>
+            <optgroup label="Other categories">{options(other)}</optgroup>
+          </Show>
+        </Select>
+      )}
+    </Field>
+  );
+
   return (
     <form
       onSubmit={submit}
@@ -70,7 +93,15 @@ export default function BudgetVendor(props: {
       <Show
         when={props.vendors?.length}
         fallback={
-          <Switch fallback={<Loading label="Loading your vendors…" />}>
+          <Switch
+            fallback={
+              <div class="w-full">
+                <HollowWait says="Loading your vendors…">
+                  <div class="flex w-full">{vendorField()}</div>
+                </HollowWait>
+              </div>
+            }
+          >
             <Match when={props.vendors !== null}>
               <p class="text-text-muted text-ui-sm">
                 No vendors yet. Add them in Vendors, then say here who this is with.
@@ -85,26 +116,7 @@ export default function BudgetVendor(props: {
         }
       >
         <div class="flex w-full flex-wrap items-end gap-2">
-          <Field label="Vendor" class="min-w-0 grow basis-48">
-            {(field) => (
-              <Select
-                {...field}
-                ref={(el) => (select = el)}
-                size="form"
-                class="grid-cols-1"
-                value={chosen()}
-                onChange={(e) => setPicked(e.currentTarget.value)}
-              >
-                <option value="">No vendor</option>
-                <Show when={alike().length > 0}>
-                  <optgroup label={categoryLabel(props.item.category)}>{options(alike)}</optgroup>
-                </Show>
-                <Show when={other().length > 0}>
-                  <optgroup label="Other categories">{options(other)}</optgroup>
-                </Show>
-              </Select>
-            )}
-          </Field>
+          {vendorField()}
           <Show when={changed()}>
             <div class="flex gap-2">
               <Button

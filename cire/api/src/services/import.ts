@@ -1593,7 +1593,13 @@ export function applyImport(
     const removals: BatchItem<"sqlite">[] = [];
     if (plan.guestRemoves.length > 0) {
       const guestIds = plan.guestRemoves.map((gr) => gr.id);
-      removals.push(leaveSeatsStatement(db, { weddingId, guestIds }, now));
+      removals.push(
+        leaveSeatsStatement(
+          db,
+          { weddingId, guestIds },
+          Temporal.Instant.fromEpochMilliseconds(now.getTime()),
+        ),
+      );
     }
     const removedFamilies = plan.familyRemoves.map((fr) => fr.id);
     if (removedFamilies.length > 0) {
