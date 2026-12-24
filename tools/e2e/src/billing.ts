@@ -12,6 +12,12 @@ interface Subscription {
   readonly status: string;
 }
 
+/** The two addresses cire-api gave a purchase page: after a payment, and after none. */
+export interface CheckoutReturns {
+  readonly successUrl: string;
+  readonly cancelUrl: string;
+}
+
 interface Answer {
   readonly ok: boolean;
   readonly url?: string;
@@ -119,6 +125,16 @@ export async function purchaseEvents(): Promise<readonly PurchaseEvent[]> {
 /** Pays an open purchase page at local Stripe; the Worker has taken the signed event by the time this resolves. */
 export async function payCheckout(sessionId: string): Promise<void> {
   await stripe(`sessions/${encodeURIComponent(sessionId)}/complete`);
+}
+
+/** Where a purchase page at local Stripe sends its buyer, read from the session itself. */
+export async function checkoutReturns(sessionId: string): Promise<CheckoutReturns> {
+  const answer = await fetch(
+    `${ORIGINS.billing}/__local/stripe/sessions/${encodeURIComponent(sessionId)}`,
+    { signal: AbortSignal.timeout(CALL_LIMIT_MS) },
+  );
+  if (!answer.ok) throw new Error(`billing: no session ${sessionId}: ${answer.status}`);
+  return (await answer.json()) as CheckoutReturns;
 }
 
 /** Closes an open page at local Stripe without telling the Worker, so only a read finds it expired. */
