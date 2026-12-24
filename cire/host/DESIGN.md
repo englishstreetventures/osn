@@ -587,9 +587,10 @@ heights, chosen by what the field does (the owner's choice):
   drawer, the run-time popover and the colour picker's hex value. The compact box
   is the guest editor's household name and cells, the
   registry's inline editor, a vendor's and a task's edit form, the
-  budget's price per head, the vendor's budget line and its name, the colour's hex value, a
-  co-host's role and run-sheet scope selects, a vendor's status select and the
-  registry picture's shop link. `@shared/ui`'s `ProfileHandleInput` hands its
+  budget's price per head, the vendor's budget line and its name, the colour's hex
+  value, a co-host's role and run-sheet scope selects, a vendor's status select, a
+  vendor's listing email and the registry picture's shop link. `@shared/ui`'s
+  `ProfileHandleInput` hands its
   `size` to its box, which holds the "@" and the input, so a co-host's handle
   field takes a form field's height, corner, edge and focus ring. The "@" sits
   inside the box, right against the handle, in the placeholder's ink while the
@@ -2811,25 +2812,33 @@ what is due next, and where it goes
 A vendor's row has one `link` button for the directory, in one place between
 Budget and Enquire, and what it says follows the listing:
 
-- **No listing:** "List in directory".
+- **No listing:** "List in directory", with the vendor's name after it for a
+  screen reader ("List in directory: Bower & Bloom").
 - **Listed, and nobody has claimed it:** "Send invite again".
 - **Any other listing:** no button. The row does not say why.
 
 Both open the same panel through `Reveal`, set in by the row form's hairline: the
-address, then the gold button and Cancel beside it, 34px. To list, the address
+address, which is required, then the gold button and Cancel beside it, 34px. To list, the address
 starts from the vendor's own and the button says "List + invite". To send again,
 it starts from the address last used, the button says "Send invite", and a line
 of `text-ui-sm` in `--text-muted` under them says "If you change the address, the
 link sent to the old one stops working."
 
-- **One place for what went wrong.** A `warn` `Notice` above the address, with
-  the form still open and filled: the email did not send, the vendor can't be
-  invited again, or it has had its invites for the day. After a listing whose
-  email did not send, the button turns to "Send invite", so one press tries again.
+- **One place for what went wrong.** An `sm` `Notice` above the address says
+  whatever stopped it, in words, with the form still open and filled. It is
+  `danger`, but for a listing that was made and whose email did not send, which
+  is `warn`. After that one, or for a vendor a co-host has just listed, the
+  button turns to "Send invite", so one press sends the invite alone.
 - **What went right** takes the form's place: one line that names the address,
-  and "Done". A long address breaks anywhere, here and in the notice.
+  and "Done", which takes the focus the form's button held. Focus the organiser
+  has moved elsewhere stays there. A long address breaks anywhere, here and in
+  the notice.
+- **An answer after the panel has closed**, or the view has gone, says what went
+  wrong in a toast that starts with the vendor's name, as the budget panel does.
+  One that went right says nothing.
 - **While a send is out** the button says "Sending…" (or "Listing…") and a second
-  press does nothing, in a panel closed and opened again too.
+  press does nothing, in a panel closed and opened again too, or after leaving My
+  vendors and coming back.
 - **Closing hands the focus back** to the button that opened it, or to the row's
   Edit when that button has gone.
 
