@@ -641,18 +641,18 @@ of its `start_at`, the day the couple typed. An event whose `start_at` does not
 begin with a real date is passed over; the test is `date(day) = day`, since
 SQLite reads `2027-02-30` as 2 March rather than refusing it.
 
-`anchoredDueAt` is the one expression for a due date:
+`anchoredDueAt` is the one expression for the date an anchor gives:
 `date(<anchor>, <offset> || ' days')`. The preview reads the same anchor and
 moves it in JS (`addDays`), and `tests/routes/task-templates.test.ts` holds the
 two equal across a leap day.
 
 | Event | What happens to `due_at` |
 |---|---|
-| Apply | The anchor moved by the item's offset; NULL without an anchor. An item in `undated` gets NULL and `due_source = 'manual'`, so neither a new anchor nor a reopen ever dates it |
-| A settings save that carries `weddingMonth`, or a `weddingDate` alone | `reanchorTemplateDueDates` re-dates every open task with `due_source = 'template'` whose date is not the one its anchor gives, in the same batch as the month's write; one already right is not written, so a save that does not move the anchor writes no task row. A done task keeps its date, a date the couple set is never touched, and a refused save stores no month, so the anchor stays where it was. Clearing the month leaves the first event of any kind as the anchor, and with no event clears these due dates |
+| Apply | The anchor moved by the item's offset, passed or not; NULL without an anchor. An item in `undated` gets NULL and `due_source = 'manual'`, so neither a new anchor nor a reopen ever dates it |
+| A settings save that carries `weddingMonth`, or a `weddingDate` alone | `reanchorTemplateDueDates` re-dates every open task with `due_source = 'template'` whose date is not the one its anchor gives, in the same batch as the month's write; a new date that has already passed is stored as NULL ([[#A new date that has already passed]]). A save that does not move the anchor writes no task row. A done task keeps its date, a date the couple set is never touched, and a refused save stores no month, so the anchor stays where it was. Clearing the month leaves the first event of any kind as the anchor, and with no event clears these due dates |
 | An event is added, changed or removed | The same statement, once, in one group with the last statement that writes `events` in `applyImport` (`cire/api/src/services/import.ts`), so the two commit in one batch and a change too long for one batch cannot store its last event without the new dates. The events editor, the spreadsheet import and a revert all write through it, and nothing else writes an event's day. A change to the guests alone writes no task |
 | The couple sends a `dueAt` | The task's `due_source` becomes `'manual'`, unless the date sent is the one already there. The portal sends a date only when the couple changed it |
-| Reopening (`status: "open"` with no `dueAt`) | A seeded task done before the anchor moved catches up with it |
+| Reopening (`status: "open"` with no `dueAt`) | A seeded task done before the anchor moved catches up with it, by the same rule: NULL where the new date has passed, and the date it had where the anchor has not moved |
 
 Neither Settings nor a schedule change has a tier gate, so both re-date the
 tasks of a wedding below Gold too; they are correct when it comes back to Gold.
@@ -667,6 +667,37 @@ carries a date in another month into `wedding_month`, and
 `GET …/settings` answers `weddingDate` as the month's 1st beside `weddingMonth`,
 and `PUT …/settings` takes a `weddingDate` alone as its month; with both keys,
 `weddingMonth` wins. The portal sends both.
+
+#### A new date that has already passed
+
+A couple who choose a month five months away are not late for what is usually
+done a year before. So the re-date and the reopen share one expression,
+`followingDueAt` in `cire/api/src/services/tasks.ts`:
+
+| The task's stored date | The date its anchor gives | `due_at` becomes |
+|---|---|---|
+| that same date | passed or not | unchanged. Passed, the task is overdue: the couple left it undone |
+| another date, or none | today or later | the anchor's date |
+| another date, or none | before today | NULL |
+
+`due_source` stays `'template'` throughout, so a task left with no date gets one
+when the wedding moves far enough away. The comparison with the stored date
+comes first: without it, any settings save would clear every overdue task. A
+task that was overdue loses its date when the wedding moves and the new date has
+passed as well, since the day it was late for no longer stands. It stays on the
+list, under No date yet ([[#The page]]).
+
+**Today is the day at UTC+14** (`furthestDay`, [[dates-and-times#In Cire's API]]),
+bound from the Worker's clock. The API does not know the couple's zone, and
+their own day is that one or an earlier one, so a date it writes is never
+overdue on their screen as it lands. The other side has a cost: a date that
+falls on the couple's own today can be left empty. The checklist still lists that
+task by its bucket's first day, the same day.
+
+A stored date that the anchor still gives is kept however it came to be there, so
+a task that got a date already passed from the starter keeps it until the anchor
+moves. `cire/api/tests/routes/task-due-dates-past.test.ts` checks these rules
+through the settings, schedule and task routes.
 
 ### In the portal
 
@@ -687,8 +718,8 @@ they tick is sent in `undated`, so it lands with no due date and never shows as
 overdue on the Overview; it stays undated if the wedding moves, further away
 too. The dialog decides which dates have passed, by the viewer's own local day,
 once, when the preview is drawn: the ticks, the groups and the request agree
-even when midnight passes with the dialog open, and the API, whose clock is UTC,
-never judges it. An item the couple removed whose date has passed is in this
+even when midnight passes with the dialog open, and the API's apply never judges
+it. An item the couple removed whose date has passed is in this
 group too, last, with "you removed this earlier" on its row; the removed items
 whose date is ahead start unticked under "You removed these earlier". With no
 date passed there is no such group.
@@ -724,7 +755,10 @@ the task back on the month's 1st.
 Last, it opens the starter for a wedding five months out: the first group holds
 the nine tasks whose date has passed, none ticked; one is added and its `due_at`
 is NULL, What's next on the Overview leaves it out, and it stays undated when
-Settings moves the wedding three months later.
+Settings moves the wedding three months later. Then it adds the whole starter to
+a wedding with no month and no event, chooses a month five months away in
+Settings, and finds no task due before today, those nine with no date, and
+nothing overdue on the Overview.
 
 ## Booking a vendor
 

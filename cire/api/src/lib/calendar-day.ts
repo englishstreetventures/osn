@@ -29,3 +29,11 @@ export function isCalendarDay(text: string): boolean {
 export function utcDay(at: Temporal.Instant): string {
   return at.toZonedDateTimeISO("UTC").toPlainDate().toString();
 }
+
+/**
+ * The day it is at `at` where the day comes first, UTC+14, `YYYY-MM-DD`. No
+ * place is on a later day, so a date on or after it has passed for nobody.
+ */
+export function furthestDay(at: Temporal.Instant): string {
+  return utcDay(at.add({ hours: 14 }));
+}
