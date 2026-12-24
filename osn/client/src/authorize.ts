@@ -12,8 +12,7 @@ import type { PublicProfile } from "./tokens";
  *     browser already holds a session, and whether that account's deletion
  *     is pending.
  *  2. `submitDecision({ requestId, profileId, approved, consentShown })` — the
- *     answer.
- *     Success returns an opaque `redirectTo` to assign verbatim.
+ *     answer. Success returns an opaque `redirectTo` to assign verbatim.
  *  3. `decline(requestId)` — a refusal with no profile and no session, which
  *     the consent screen's Cancel sends from every screen. The same opaque
  *     `redirectTo`, carrying `access_denied`.

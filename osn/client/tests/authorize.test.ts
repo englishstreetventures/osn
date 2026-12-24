@@ -69,7 +69,8 @@ describe("createAuthorizeClient", () => {
 
   describe("getContext", () => {
     it("sends a credentialed GET carrying the request id", async () => {
-      const { calls } = stubFetch(() => jsonResponse(sampleContext));
+      const needs = { mainProfileId: "usr_1", chooseProfile: false, readyProfileIds: ["usr_1"] };
+      const { calls } = stubFetch(() => jsonResponse({ ...sampleContext, ...needs }));
 
       const context = await client.getContext(requestId);
 
@@ -80,6 +81,7 @@ describe("createAuthorizeClient", () => {
       expect(context.scopes).toEqual(["openid", "profile", "email"]);
       expect(context.profiles).toHaveLength(1);
       expect(context.linkedProfileIds).toEqual(["usr_1", "usr_2"]);
+      expect(context).toMatchObject(needs);
     });
 
     it("trims a trailing slash off the issuer URL", async () => {

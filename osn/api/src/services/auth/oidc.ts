@@ -1560,7 +1560,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
       description: "The account is scheduled for deletion",
     });
 
-  const checkConsentNotNeeded = (
+  const loadApprovalWithoutConsent = (
     parked: PendingAuthorizeRequest,
     input: DecisionInput,
   ): Effect.Effect<
@@ -1615,8 +1615,8 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
       }
 
       const consentShown = input.consentShown ?? true;
-      const unshown =
-        input.approved && !consentShown ? yield* checkConsentNotNeeded(parked, input) : null;
+      const approvalWithoutConsent =
+        input.approved && !consentShown ? yield* loadApprovalWithoutConsent(parked, input) : null;
 
       yield* claimRequest(input.requestId);
 
@@ -1624,7 +1624,9 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
         return { redirectTo: refusalRedirect(parked), isNewLink: false, isFirstParty: false };
       }
 
-      const client = unshown ? unshown.client : yield* findClient(parked.clientId);
+      const client = approvalWithoutConsent
+        ? approvalWithoutConsent.client
+        : yield* findClient(parked.clientId);
       if (!client) {
         return yield* Effect.fail(
           new OidcError({ code: "invalid_client", description: "Client is no longer available" }),
@@ -1636,7 +1638,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
       const profile = named;
       if (
         !profile ||
-        unshown?.isListed === false ||
+        approvalWithoutConsent?.isListed === false ||
         profile.accountId !== input.accountId ||
         (isMainProfileOnly(client) && !profile.isDefault)
       ) {
@@ -1645,7 +1647,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
 
       const { isNewLink, code } = yield* Effect.gen(function* () {
         const newLink =
-          unshown === null || client.isFirstParty
+          approvalWithoutConsent === null || client.isFirstParty
             ? yield* enableApp(client, profile.id, parked.scope)
             : false;
         const issued = yield* createAuthorizationCode({
