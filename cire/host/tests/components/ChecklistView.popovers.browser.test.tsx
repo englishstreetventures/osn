@@ -17,38 +17,15 @@ import ChecklistView from "../../src/components/ChecklistView";
 import { __resetEventsCache, type EventRow } from "../../src/lib/events-store";
 import { __resetHostsCache } from "../../src/lib/hosts-store";
 import { __resetSettingsCache } from "../../src/lib/settings-store";
-import {
-  __resetTasksCache,
-  readTaskList,
-  setCachedTasks,
-  type TaskRow,
-} from "../../src/lib/tasks-store";
+import { __resetTasksCache, readTaskList, setCachedTasks } from "../../src/lib/tasks-store";
+import { taskRow } from "../test-support/checklist-server";
 import { timeOpeningMs } from "../test-support/popover-pace";
 
 const SYDNEY = "Australia/Sydney";
 
-const row = (over: Partial<TaskRow> & { id: string; title: string }): TaskRow => ({
-  weddingId: "wed_1",
-  notes: null,
-  timeframeBucket: "12m",
-  dueAt: null,
-  status: "open",
-  sortOrder: 0,
-  createdAt: 1,
-  completedAt: null,
-  assigneeHostIds: [],
-  runAt: null,
-  runTimezone: null,
-  eventId: null,
-  runOffsetMinutes: null,
-  anchored: false,
-  eventRemoved: false,
-  ...over,
-});
-
 const TASKS = [
-  row({ id: "date", title: "Set the date and the guest-count ceiling", sortOrder: 0 }),
-  row({ id: "venue", title: "Book the venue", status: "done", completedAt: 2, sortOrder: 1 }),
+  taskRow({ id: "date", title: "Set the date and the guest-count ceiling", sortOrder: 0 }),
+  taskRow({ id: "venue", title: "Book the venue", status: "done", completedAt: 2, sortOrder: 1 }),
 ];
 
 const EVENTS = [
@@ -84,7 +61,7 @@ function answering() {
     if (url.endsWith("/settings")) return new Response("{}", { status: 500 });
     if (url.endsWith("/tasks") && init?.method === "POST") {
       const { title } = JSON.parse(String(init.body)) as { title: string };
-      return json({ task: row({ id: "added", title, sortOrder: 9 }) });
+      return json({ task: taskRow({ id: "added", title, sortOrder: 9 }) });
     }
     throw new Error(`unexpected ${init?.method ?? "GET"} ${url}`);
   });
@@ -148,7 +125,7 @@ afterEach(async () => {
 
 describe("the time popover opens with nothing in it focused", () => {
   for (const how of ["mouse", "keyboard"] as const) {
-    it(`the time popover, opened by ${how}: the panel holds the focus, headed "Set task time" with no sentence under it`, async () => {
+    it(`opened by ${how}: the panel holds the focus, headed "Set task time" with no sentence under it`, async () => {
       await page.viewport(1280, 800);
       await open(await openedTask(), how);
       const dialog = await timeDialog();

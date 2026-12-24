@@ -11,6 +11,7 @@ import { MembersChangedContext } from "../../src/lib/members-changed";
 import { __resetSettingsCache } from "../../src/lib/settings-store";
 import { TasksChangedContext } from "../../src/lib/tasks-changed";
 import { __resetTasksCache, setCachedTasks, type TaskRow } from "../../src/lib/tasks-store";
+import { taskRow } from "../test-support/checklist-server";
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({
@@ -36,20 +37,7 @@ const deleteTask = async (title: string) => {
   fireEvent.click(screen.getByRole("button", { name: "Delete task" }));
 };
 
-const row = (over: Partial<TaskRow>): TaskRow => ({
-  id: "tsk_1",
-  weddingId: "wed_1",
-  title: "Book venue",
-  notes: null,
-  timeframeBucket: "12m",
-  dueAt: null,
-  status: "open",
-  sortOrder: 0,
-  createdAt: 1,
-  completedAt: null,
-  assigneeHostIds: [],
-  ...over,
-});
+const row = (over: Partial<TaskRow>) => taskRow({ title: "Book venue", ...over });
 
 afterEach(() => {
   resetToasts();

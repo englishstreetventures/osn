@@ -486,14 +486,14 @@ describe("the popover, from the keyboard", () => {
     await page.viewport(390, 1100);
     checklist();
     await screen.findByTestId("tasks-undated");
-    const slot = await openTask("Bring the rings");
+    const button = await openTask("Bring the rings");
     await pointerAway();
-    const look = () => getComputedStyle(slot).borderTopColor;
+    const look = () => getComputedStyle(button).borderTopColor;
     const rest = look();
     const open = paint("var(--gold-mark)");
     expect(open).not.toBe(rest);
 
-    slot.focus();
+    button.focus();
     await userEvent.keyboard("{Enter}");
     await screen.findByRole("dialog", { name: "Set task time" });
     await waitFor(() => expect(look()).toBe(open));

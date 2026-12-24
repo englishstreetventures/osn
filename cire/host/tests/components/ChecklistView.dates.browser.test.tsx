@@ -19,6 +19,7 @@ import {
   taskRow,
   WEDDING,
 } from "../test-support/checklist-server";
+import { expectReadable } from "../test-support/painted";
 import { PanelShell } from "../test-support/panel-shell";
 
 let server: ReturnType<typeof createChecklistServer>;
@@ -234,6 +235,36 @@ describe("a date typed part by part", () => {
     expect(focusedName()).toBe("Due");
   });
 
+  it("stays in the field when Enter's save is refused", async () => {
+    await openCake(WIDE);
+    server.answer((request) =>
+      request.method === "PATCH" ? Response.json({}, { status: 500 }) : undefined,
+    );
+    await toMonth(field("Due"));
+    const stop = watchFocus();
+    await userEvent.keyboard("03{Enter}");
+    expect(await screen.findByText("Couldn't save those changes. Try again.")).toBeTruthy();
+    await twoFrames();
+    expect(stop()).toBe(0);
+    expect(focusedName()).toBe("Due");
+    expect(inList("2098-06")).toEqual(["Order the cake"]);
+  });
+
+  it("adds nothing half typed, and says so", async () => {
+    await show(WIDE);
+    await userEvent.click(screen.getByRole("button", { name: "Add task" }));
+    const form = within(screen.getByRole("form", { name: "Add a task" }));
+    await userEvent.fill(form.getByLabelText("Task"), "Hire the marquee");
+    const due = form.getByLabelText<HTMLInputElement>("Due");
+    await userEvent.fill(due, "2098-06-20");
+    await toMonth(due);
+    await userEvent.keyboard("{Backspace}");
+    expect(due.value).toBe("");
+    await userEvent.click(form.getByRole("button", { name: "Add task" }));
+    expect(await form.findByText("Finish the date, or clear it.")).toBeTruthy();
+    expect(server.writes()).toEqual([]);
+  });
+
   it("sends nothing half typed, says so, and keeps the parts still there", async () => {
     await openCake(WIDE);
     await toMonth(field("Due"));
@@ -327,6 +358,78 @@ describe.each([
   });
 });
 
+describe("a month folded over a task", () => {
+  it("opens over one given a date in it, once another row is opened", async () => {
+    await show(NARROW);
+    await userEvent.click(month("June 2098"));
+    await userEvent.click(row("Order the cake"));
+    await toMonth(field("Due"));
+    await userEvent.keyboard("03");
+    await userEvent.click(field("Task"));
+    await waitFor(() => expect(patches()).toEqual([{ dueAt: "2098-03-20" }]));
+    await userEvent.click(row("Book the band"));
+    expect(month("March 2098").getAttribute("aria-expanded")).toBe("true");
+    expect(inList("2098-03")).toEqual(["Order the cake"]);
+  });
+
+  it("opens over one that Undo brings back, with the focus on its row", async () => {
+    await show(WIDE);
+    await userEvent.click(month("June 2098"));
+    await userEvent.click(row("Order the cake"));
+    await userEvent.click(month("June 2098"));
+    await resize(NARROW);
+    screen.getByRole("button", { name: "Delete task" }).focus();
+    await userEvent.keyboard("{Enter}");
+    const undo = await screen.findByRole("button", { name: "Undo deleting “Order the cake”" });
+    await waitFor(() => expect(document.activeElement).toBe(undo));
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(inList("2098-06")).toEqual(["Order the cake"]));
+    expect(month("June 2098").getAttribute("aria-expanded")).toBe("true");
+    await waitFor(() => expect(document.activeElement).toBe(row("Order the cake")));
+  });
+});
+
+describe("the months in the side column", () => {
+  const side = () => within(screen.getByRole("complementary"));
+
+  it("lead to a month far down the list, and open it there", async () => {
+    server.state.tasks.push(
+      ...Array.from({ length: 30 }, (_, i) =>
+        taskRow({ id: `more_${i}`, title: `Late task ${i}`, dueAt: day(-4 - i) }),
+      ),
+    );
+    await show(WIDE);
+    await page.viewport(WIDE, 600);
+    await twoFrames();
+    expect(month("June 2098").getBoundingClientRect().top).toBeGreaterThan(600);
+    await userEvent.click(side().getByRole("button", { name: /^June 2098/ }));
+    await twoFrames();
+    const at = month("June 2098").getBoundingClientRect();
+    expect(at.top).toBeGreaterThanOrEqual(0);
+    expect(at.bottom).toBeLessThanOrEqual(600);
+    expect(inList("2098-06")).toEqual(["Order the cake"]);
+    expect(document.activeElement).toBe(month("June 2098"));
+  });
+
+  it.each(["light", "dark"])("draw a done, a late and an open task apart, in %s", async (theme) => {
+    document.documentElement.dataset.theme = theme;
+    server.state.tasks = [
+      taskRow({ id: "late", title: "Book the band", dueAt: day(-1) }),
+      taskRow({ id: "open", title: "Order the cake", dueAt: day(0) }),
+      taskRow({ id: "done", title: "First done", dueAt: day(0), status: "done", completedAt: 3 }),
+    ];
+    await show(WIDE);
+    const squares = [
+      ...screen.getByRole("complementary").querySelectorAll("li [aria-hidden=true] > span"),
+    ].map((square) => {
+      const { backgroundColor, borderTopColor } = getComputedStyle(square);
+      return `${backgroundColor} in ${borderTopColor}`;
+    });
+    expect(squares).toHaveLength(3);
+    expect([...new Set(squares)]).toEqual(squares);
+  });
+});
+
 describe("a month closed round the open task", () => {
   it("is open again under the row once the side column goes", async () => {
     await show(WIDE);
@@ -400,6 +503,7 @@ describe("the page, pictured", () => {
     if (state === "with a task open") await userEvent.click(row("Book the band"));
     await waitFor(() => expect(screen.getByRole("radio", { name: /^Sam/ })).toBeTruthy());
     await Promise.all(document.getAnimations().map((a) => a.finished));
+    expectReadable(screen.getByTestId("panel"));
     await page.screenshot({
       path: `../../../../e2e-artifacts/cire-host/checklist/${width}-${theme}-${state.replaceAll(" ", "-")}.png`,
     });

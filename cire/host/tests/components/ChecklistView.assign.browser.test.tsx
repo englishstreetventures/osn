@@ -23,21 +23,10 @@ import {
   setCachedTasks,
   type TaskRow,
 } from "../../src/lib/tasks-store";
+import { taskRow } from "../test-support/checklist-server";
 
-const row = (over: Partial<TaskRow>): TaskRow => ({
-  id: "tsk_1",
-  weddingId: "wed_1",
-  title: "Book venue",
-  notes: null,
-  timeframeBucket: "day_of",
-  dueAt: null,
-  status: "open",
-  sortOrder: 0,
-  createdAt: 1,
-  completedAt: null,
-  assigneeHostIds: [],
-  ...over,
-});
+const row = (over: Partial<TaskRow>) =>
+  taskRow({ title: "Book venue", timeframeBucket: "day_of", ...over });
 
 const photo = (name: string) => `https://photos.example/${name}.png`;
 const seat = (key: string, role: HostSeat["role"], more: Partial<HostSeat> = {}): HostSeat => ({

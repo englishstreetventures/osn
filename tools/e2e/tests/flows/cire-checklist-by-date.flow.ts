@@ -153,11 +153,20 @@ test("cire-checklist-by-date", async ({ page, context, flow }) => {
     await expect(theirs).toHaveAttribute("aria-checked", "true");
     await expect(taskRow(page, SOON.title)).toHaveCount(0);
     const listed = await page.locator("li [data-pick]").allTextContents();
+    const side = (await taskDetails(page).textContent()) ?? "";
+    const months = await taskDetails(page).getByRole("listitem").allTextContents();
     await page.getByRole("radio", { name: "Everyone, 3 to do" }).click();
     await expect(taskRow(page, SOON.title)).toBeVisible();
-    return listed.join("|");
+    const toDo = months.map((month) => Number(/(\d+) to do$/.exec(month)?.[1] ?? 0));
+    return {
+      listed: listed.join("|"),
+      done: side.includes("0 of 1 tasks done"),
+      toDo: toDo.reduce((sum, count) => sum + count, 0),
+    };
   });
-  flow.check("filter: only the co-host's task is listed", LATE.title, filtered);
+  flow.check("filter: only the co-host's task is listed", LATE.title, filtered.listed);
+  flow.check("filter: the side column counts their tasks alone", true, filtered.done);
+  flow.check("filter: its months hold their one task to do", 1, filtered.toDo);
 
   const ticked = await flow.step("tick next week's task with the Space key", async () => {
     const box = page.getByRole("checkbox", { name: SOON.title, exact: true });
@@ -175,6 +184,23 @@ test("cire-checklist-by-date", async ({ page, context, flow }) => {
   flow.check("tick: saved", 200, ticked.status);
   flow.check("tick: the focus stays on its checkbox", SOON.title, ticked.focused);
   flow.check("tick: the tasks row is done", "done", taskInDb(SOON.title)?.status ?? "missing");
+
+  const settled = await flow.step("change the filter and come back", async () => {
+    await page.getByRole("radio", { name: `${COHOST.profileId}, 1 to do` }).click();
+    await page.getByRole("radio", { name: "Everyone, 2 to do" }).click();
+    const done = page.locator('[data-fold="done"]');
+    await expect(done).toBeVisible();
+    return {
+      listed: await taskRow(page, SOON.title).count(),
+      done: (await done.textContent()) ?? "",
+    };
+  });
+  flow.check("filter: a ticked task leaves the group it was ticked in", 0, settled.listed);
+  flow.check(
+    "filter: the ticked task is under Done",
+    true,
+    settled.done.includes(SOON.title) && settled.done.includes("1 done"),
+  );
 
   const moved = await flow.step("give the overdue task a later date", async () => {
     const details = await openTask(page, LATE.title);

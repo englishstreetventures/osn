@@ -26,26 +26,14 @@ import {
   type TaskRow,
 } from "../../src/lib/tasks-store";
 import { __resetWeddingScope } from "../../src/lib/wedding-scope";
+import { taskRow } from "../test-support/checklist-server";
 import { authFetchMock, redirectSpy, resetOrganiserMocks } from "../test-support/mocks";
 
 const noAnimations = document.createElement("style");
 noAnimations.textContent = "* { animation-name: none; }";
 document.head.append(noAnimations);
 
-const row = (over: Partial<TaskRow> = {}): TaskRow => ({
-  id: "a",
-  weddingId: "wed_1",
-  title: "Book venue",
-  notes: null,
-  timeframeBucket: "12m",
-  dueAt: null,
-  status: "open",
-  sortOrder: 0,
-  createdAt: 1,
-  completedAt: null,
-  assigneeHostIds: [],
-  ...over,
-});
+const row = (over: Partial<TaskRow> = {}) => taskRow({ id: "a", title: "Book venue", ...over });
 
 const ANA: HostSeat = {
   hostId: "whost_ana",
@@ -240,7 +228,7 @@ describe("the list by the keys and the caret", () => {
 });
 
 describe("a reader who cannot edit", () => {
-  it("reads the notes, and is offered no editor", async () => {
+  it("reads the notes, and is offered no field", async () => {
     api();
     checklist({ notes: "Ask @[whost_sam]" }, false);
     const li = (await screen.findByText("Sam Lee")).closest("li")!;
@@ -282,7 +270,7 @@ describe("the seats the draft is named from", () => {
   });
 });
 
-describe("a row that changes under an open editor", () => {
+describe("a row that changes under an open field", () => {
   it("keeps the editor and its draft when someone else ticks and renames the task", async () => {
     api();
     checklist({ notes: "Call first" });

@@ -1,4 +1,3 @@
-import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
@@ -24,27 +23,11 @@ import {
   setCachedTasks,
   type TaskRow,
 } from "../../src/lib/tasks-store";
-import { backdrop, over } from "../test-support/painted";
+import { taskRow } from "../test-support/checklist-server";
+import { expectReadable } from "../test-support/painted";
 import { PanelShell } from "../test-support/panel-shell";
 
-const row = (own: Partial<TaskRow> & { id: string; title: string }): TaskRow => ({
-  weddingId: "wed_1",
-  notes: null,
-  timeframeBucket: "day_of",
-  dueAt: null,
-  status: "open",
-  sortOrder: 0,
-  createdAt: 1,
-  completedAt: null,
-  assigneeHostIds: [],
-  runAt: null,
-  runTimezone: null,
-  eventId: null,
-  runOffsetMinutes: null,
-  anchored: false,
-  eventRemoved: false,
-  ...own,
-});
+const row = (over: Partial<TaskRow>) => taskRow({ timeframeBucket: "day_of", ...over });
 
 const seat = (key: string, displayName: string, role: HostSeat["role"]): HostSeat => ({
   hostId: `whost_${key}`,
@@ -185,26 +168,6 @@ function expectListClear(field: HTMLElement, size: { width: number; height: numb
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(size.width);
 }
 
-function expectReadable(root: Element) {
-  for (const el of root.querySelectorAll<HTMLElement>("*")) {
-    const words =
-      el instanceof HTMLTextAreaElement
-        ? el.value
-        : [...el.childNodes]
-            .filter((n) => n.nodeType === Node.TEXT_NODE)
-            .map((n) => n.textContent)
-            .join("")
-            .trim();
-    const box = el.getBoundingClientRect();
-    if (!words || box.width <= 1 || box.height <= 1) continue;
-    const ground = backdrop(el);
-    const ratio = contrastRatio(over(getComputedStyle(el).color, ground), ground)!;
-    expect(ratio, `"${words}" reads at ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(
-      WCAG_TEXT_MIN,
-    );
-  }
-}
-
 const place = (el: Element) => {
   const { left, top, width, height } = el.getBoundingClientRect();
   return [left, top, width, height].map(Math.round);
@@ -255,6 +218,28 @@ describe("the list of people, on the screen", () => {
       await page.screenshot(shot(`long-375x667-${top}`));
     });
   }
+});
+
+describe("a refusal, in the task's details", () => {
+  it.each(THEMES)("reads, whether the people or a save failed, in %s", async (theme) => {
+    const answer = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.endsWith("/hosts") || init?.method === "PATCH"
+        ? json({}, 500)
+        : url.endsWith("/tasks")
+          ? json({ tasks: tasks(), viewerHostId: "whost_ana" })
+          : answer(url, init),
+    );
+    await checklist(SCREENS[1], theme);
+    const field = await openFor(NOTED, 400);
+    await typeAtEnd(field, " Now");
+    await userEvent.click(screen.getByLabelText("Task"));
+    const refusal = await screen.findByText("Couldn't save those changes. Try again.");
+    await still();
+    expect(refusal.checkVisibility()).toBe(true);
+    expectReadable(screen.getByRole("complementary"));
+    await page.screenshot(shot(`refused-${theme}`));
+  });
 });
 
 describe("the notes, by hand", () => {

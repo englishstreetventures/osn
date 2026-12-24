@@ -26,21 +26,9 @@ import { AuthExpiredError } from "@shared/rp-auth";
 import ChecklistView from "../../src/components/ChecklistView";
 import { TasksChangedContext } from "../../src/lib/tasks-changed";
 import { __resetTasksCache, setCachedTasks, type TaskRow } from "../../src/lib/tasks-store";
+import { taskRow } from "../test-support/checklist-server";
 
-const row = (over: Partial<TaskRow>): TaskRow => ({
-  id: "a",
-  weddingId: "wed_1",
-  title: "Book the venue",
-  notes: null,
-  timeframeBucket: "day_of",
-  dueAt: null,
-  status: "open",
-  sortOrder: 0,
-  createdAt: 1,
-  completedAt: null,
-  assigneeHostIds: [],
-  ...over,
-});
+const row = (over: Partial<TaskRow>) => taskRow({ id: "a", timeframeBucket: "day_of", ...over });
 
 const TASKS = [
   row({ id: "a", title: "Book the venue", sortOrder: 0 }),

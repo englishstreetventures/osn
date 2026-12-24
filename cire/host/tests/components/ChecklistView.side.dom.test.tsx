@@ -605,10 +605,19 @@ describe("a task's fields", () => {
     );
   });
 
-  it.each(["0002-08-01", "2200-01-01"])("refuse a year nobody means, %s", async (typed) => {
+  it("refuse a year nobody means", async () => {
     await show();
     tap(row("Order the cake"));
-    type(field("Due"), typed);
+    type(field("Due"), "0002-08-01");
+    leave(field("Due"));
+    expect(screen.getByText("Check the year.")).toBeVisible();
+    expect(server.writes()).toEqual([]);
+  });
+
+  it("refuse a year too far ahead", async () => {
+    await show();
+    tap(row("Order the cake"));
+    type(field("Due"), "2200-01-01");
     leave(field("Due"));
     expect(screen.getByText("Check the year.")).toBeVisible();
     expect(server.writes()).toEqual([]);

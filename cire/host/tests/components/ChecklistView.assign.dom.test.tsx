@@ -35,26 +35,14 @@ import {
   setCachedTasks,
   type TaskRow,
 } from "../../src/lib/tasks-store";
+import { taskRow } from "../test-support/checklist-server";
 import { authFetchMock, redirectSpy, resetOrganiserMocks, toastError } from "../test-support/mocks";
 
 const noAnimations = document.createElement("style");
 noAnimations.textContent = "* { animation-name: none; }";
 document.head.append(noAnimations);
 
-const row = (over: Partial<TaskRow>): TaskRow => ({
-  id: "tsk_1",
-  weddingId: "wed_1",
-  title: "Book venue",
-  notes: null,
-  timeframeBucket: "12m",
-  dueAt: null,
-  status: "open",
-  sortOrder: 0,
-  createdAt: 1,
-  completedAt: null,
-  assigneeHostIds: [],
-  ...over,
-});
+const row = (over: Partial<TaskRow>) => taskRow({ title: "Book venue", ...over });
 
 const SAM: HostSeat = {
   hostId: "whost_sam",
