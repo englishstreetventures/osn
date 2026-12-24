@@ -3,11 +3,14 @@ import type { DbService } from "@osn/db/service";
 import { jsonEachIn } from "@shared/db-utils";
 import { and, asc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
+import { Duration, Effect, Option, Schema } from "effect";
 
+import type { AiAccountBinding, AiExportCursor } from "../worker-app";
 import { appTarget, DELETION_APPS, type DeletionAppsConfig } from "./deletion-apps";
 
 const {
   accounts,
+  aiWallets,
   blocks,
   connections,
   deletionJobs,
@@ -43,6 +46,11 @@ const EXPORT_SECTIONS = [
   "blocks",
   "organisations",
   "organisation_invites",
+  "musubi_ai.funds",
+  "musubi_ai.fund_changes",
+  "musubi_ai.permissions",
+  "musubi_ai.free_use",
+  "musubi_ai.calls",
   "pulse.rsvps",
   "pulse.events_hosted",
   "pulse.close_friends",
@@ -228,6 +236,135 @@ async function* fanOutSection(
   }
 }
 
+/** The Worker's `exportRows`, as the export calls it over the binding. */
+export type AiExportBinding = Pick<AiAccountBinding, "exportRows">;
+
+const AI_PAGE_TIMEOUT_MS = 10_000;
+
+const AI_PAGES_AT_MOST = 20;
+
+const Whole = Schema.Int;
+
+const Text = Schema.String;
+
+const AiPage = Schema.Struct({
+  ok: Schema.Literal(true),
+  funds: Schema.Array(
+    Schema.Struct({
+      kind: Text,
+      group: Schema.NullOr(Text),
+      amount: Whole,
+      startsAt: Schema.NullOr(Whole),
+      endsAt: Schema.NullOr(Whole),
+      createdAt: Whole,
+    }),
+  ),
+  changes: Schema.Array(Schema.Struct({ source: Text, amount: Whole, createdAt: Whole })),
+  permissions: Schema.Array(
+    Schema.Struct({
+      id: Text,
+      product: Text,
+      loan: Schema.Boolean,
+      profile: Schema.NullOr(Text),
+      group: Schema.NullOr(Text),
+      monthlyLimit: Whole,
+      used: Whole,
+      endedAt: Schema.NullOr(Whole),
+    }),
+  ),
+  freeUse: Schema.Array(Schema.Struct({ product: Text, profile: Text, spent: Whole })),
+  calls: Schema.Array(
+    Schema.Union([
+      Schema.Struct({
+        ranBy: Schema.Literal("you"),
+        feature: Text,
+        model: Schema.NullOr(Text),
+        paidBy: Text,
+        group: Schema.NullOr(Text),
+        charged: Schema.NullOr(Whole),
+        inputTokens: Schema.NullOr(Whole),
+        outputTokens: Schema.NullOr(Whole),
+        outcome: Text,
+        at: Whole,
+      }),
+      Schema.Struct({
+        ranBy: Schema.Literals(["someone_else", "no_longer_known"]),
+        paidBy: Text,
+        charged: Whole,
+        day: Whole,
+      }),
+    ]),
+  ),
+  next: Schema.NullOr(Schema.Struct({ at: Whole, row: Whole })),
+});
+
+const AiRefusal = Schema.Struct({ ok: Schema.Literal(false) });
+
+/** What the Worker answers for one page, decoded before any of it is written: a field this names is written, and no other. */
+export type AiExportAnswer = typeof AiPage.Type | typeof AiRefusal.Type;
+
+type AiMissing = "threw" | "timed_out" | "refused" | "answer_outside_contract";
+
+const readAiPage = (
+  call: () => Promise<AiExportAnswer>,
+  timeoutMs: number,
+): Promise<typeof AiPage.Type | AiMissing> =>
+  Effect.runPromise(
+    Effect.tryPromise({ try: call, catch: () => "threw" as const }).pipe(
+      Effect.map((answer) =>
+        Schema.is(AiRefusal)(answer)
+          ? ("refused" as const)
+          : Option.getOrElse(
+              Schema.decodeUnknownOption(AiPage)(answer),
+              () => "answer_outside_contract" as const,
+            ),
+      ),
+      Effect.timeoutOrElse({
+        duration: Duration.millis(timeoutMs),
+        orElse: () => Effect.succeed("timed_out" as const),
+      }),
+      Effect.catch((reason) => Effect.succeed(reason)),
+    ),
+  );
+
+async function* aiLines(
+  db: OsnDb,
+  ai: AiExportBinding,
+  accountId: string,
+  profiles: readonly string[],
+  timeoutMs: number,
+): AsyncGenerator<string> {
+  const missing = (reason: AiMissing | "truncated") => jsonLine({ degraded: "musubi_ai", reason });
+  const held = await db
+    .select({ walletId: aiWallets.walletId })
+    .from(aiWallets)
+    .where(eq(aiWallets.accountId, accountId));
+  const wallet = held[0]?.walletId ?? null;
+  let after: AiExportCursor | null = null;
+  for (let page = 0; page < AI_PAGES_AT_MOST; page += 1) {
+    const input = { wallet, profiles, after };
+    // eslint-disable-next-line no-await-in-loop -- each page starts after the one before it
+    const rows = await readAiPage(() => ai.exportRows(input), timeoutMs);
+    if (typeof rows === "string") {
+      yield missing(rows);
+      return;
+    }
+    const sections = [
+      ["musubi_ai.funds", rows.funds],
+      ["musubi_ai.fund_changes", rows.changes],
+      ["musubi_ai.permissions", rows.permissions],
+      ["musubi_ai.free_use", rows.freeUse],
+      ["musubi_ai.calls", rows.calls],
+    ] as const;
+    for (const [section, records] of sections) {
+      for (const record of records) yield jsonLine({ section, record });
+    }
+    if (rows.next === null) return;
+    after = rows.next;
+  }
+  yield missing("truncated");
+}
+
 /**
  * Async generator of NDJSON lines for the full export bundle. The route wraps
  * this in a {@link ReadableStream} via {@link ndjsonStream}.
@@ -238,8 +375,19 @@ export async function* exportLines(opts: {
   downstreams: ExportDownstream[];
   /** Injected so tests can stub the fan-out without a live downstream. */
   fetchStream: (ds: ExportDownstream, body: unknown) => Promise<Response>;
+  /** The Musubi AI Worker; none where the tier does not run it, and nothing is written of it. */
+  ai?: AiExportBinding | null;
+  /** How long one page of the Worker's may take. */
+  aiTimeoutMs?: number;
 }): AsyncGenerator<string> {
-  const { db, accountId, downstreams, fetchStream } = opts;
+  const {
+    db,
+    accountId,
+    downstreams,
+    fetchStream,
+    ai = null,
+    aiTimeoutMs = AI_PAGE_TIMEOUT_MS,
+  } = opts;
 
   yield jsonLine({ version: 1, sections: [...EXPORT_SECTIONS] });
 
@@ -540,6 +688,8 @@ export async function* exportLines(opts: {
     yield* inviteLines(db, profileIds, "received");
     yield* inviteLines(db, profileIds, "sent");
   }
+
+  if (ai !== null) yield* aiLines(db, ai, accountId, profileIds, aiTimeoutMs);
 
   for (const ds of downstreams) {
     yield* fanOutSection(ds, accountId, profileIds, fetchStream);

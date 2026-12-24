@@ -19,7 +19,12 @@ import {
 import { publicError } from "../lib/public-error";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { metricAccountExportRequested } from "../metrics";
-import { exportDownstreams, exportLines, ndjsonStream } from "../services/account-export";
+import {
+  exportDownstreams,
+  exportLines,
+  ndjsonStream,
+  type AiExportBinding,
+} from "../services/account-export";
 import { createAuthService, type AuthConfig } from "../services/auth";
 import { isAuthError } from "../services/auth/errors";
 import { NO_DELETION_APPS, type DeletionAppsConfig } from "../services/deletion-apps";
@@ -59,6 +64,7 @@ export function createAccountExportRoutes(
   clientIpConfig: Omit<ClientIpOptions, "socketIp"> = {},
   runtime?: AppRuntime,
   deletionApps: DeletionAppsConfig = NO_DELETION_APPS,
+  ai: AiExportBinding | null = null,
 ) {
   const downstreams = exportDownstreams(deletionApps);
   const auth = createAuthService(authConfig);
@@ -186,6 +192,7 @@ export function createAccountExportRoutes(
             db,
             accountId: profile.accountId,
             downstreams,
+            ai,
             fetchStream: (ds, body) =>
               key === null
                 ? Promise.reject(new OutboundKeyNotPublishedError())

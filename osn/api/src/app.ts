@@ -432,6 +432,7 @@ export function createApp(deps: AppDeps) {
         clientIpConfig,
         appRuntime,
         deletionApps,
+        ai,
       ),
     )
     .use(

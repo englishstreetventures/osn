@@ -15,6 +15,7 @@ import { selectEmailLayer } from "./lib/email-layer";
 import { readOsnRateLimitBindings } from "./lib/native-rate-limiters";
 import { publishOutboundKeyInBackground } from "./lib/outbound-arc";
 import { osnLoggerLayer } from "./observability";
+import type { AiExportAnswer } from "./services/account-export";
 import type { OrganisationBillingBinding } from "./services/organisation-billing";
 
 /** What `AiAccount` answers each call osn-api makes, untyped at run time like every RPC answer. */
@@ -28,9 +29,23 @@ export interface AiForgetInput {
   readonly profiles: readonly string[];
 }
 
+/** Where a page of an export ended: what the next page starts after. */
+export interface AiExportCursor {
+  readonly at: number;
+  readonly row: number;
+}
+
+/** One page of what the Worker holds of an account: its wallet's rows, or none for null, and those of 1 to 100 profiles. */
+export interface AiExportInput {
+  readonly wallet: string | null;
+  readonly profiles: readonly string[];
+  readonly after: AiExportCursor | null;
+}
+
 /** The Musubi AI Worker's `AiAccount`, as osn-api calls it over the binding. */
 export interface AiAccountBinding {
   forget(input: AiForgetInput): Promise<AiAccountAnswer>;
+  exportRows(input: AiExportInput): Promise<AiExportAnswer>;
   tidy(): Promise<AiAccountAnswer>;
   health(): Promise<AiAccountAnswer>;
 }
