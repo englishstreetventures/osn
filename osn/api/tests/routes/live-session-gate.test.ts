@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import {
   accounts,
   oauthClients,
-  oauthConsents,
+  profileApps,
   passkeys,
   recoveryCodes,
   securityEvents,
@@ -1434,15 +1434,18 @@ const GATED: readonly GatedCall[] = [
         body: { name: "Gate test", redirect_uris: ["https://app.example.com/cb"] },
       });
       const { client } = (await created.json()) as { client: { clientId: string } };
-      await h.db.insert(oauthConsents).values({
-        id: "ocs_" + "b".repeat(12),
-        accountId: profile.accountId,
-        clientId: client.clientId,
+      await h.db.insert(profileApps).values({
+        id: "pap_" + "b".repeat(12),
         profileId: profile.id,
+        app: client.clientId,
         scope: "openid",
-        grantedAt: toEpochSeconds(now()),
+        enabledAt: toEpochSeconds(now()),
       });
-      return { method: "DELETE", path: `/oidc/connections/${client.clientId}`, ok: 200 };
+      return {
+        method: "DELETE",
+        path: `/oidc/connections/${client.clientId}?profileId=${profile.id}`,
+        ok: 200,
+      };
     },
   },
   {

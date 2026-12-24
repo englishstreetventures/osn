@@ -159,7 +159,8 @@ export type OsnHandleResolution =
 
 /**
  * Resolves an OSN handle (`@alice` / `alice`) to its profile id (`usr_*`).
- * Returns `{ ok: false }` when osn-api reports no such handle; throws on any
+ * Returns `{ ok: false }` when osn-api reports no such handle, or one of a
+ * profile that is not its account's main one, which cannot open Cire; throws on any
  * transport/infra failure so the caller can distinguish "not found" from "osn
  * unavailable". osn-api owns handle normalisation (strips `@`, lowercases) —
  * cire passes the raw handle through.
@@ -175,7 +176,9 @@ export interface LookupTimeoutConfig {
 /**
  * Builds an {@link OsnHandleResolver} backed by a real ARC-authenticated call
  * to `GET /graph/internal/profile-by-handle`, signed with `graph:read`. Each
- * call is aborted, and throws, once `timeoutMs` passes.
+ * call is aborted, and throws, once `timeoutMs` passes. An answer that does not
+ * say whether the profile is the main one is taken for one that is: osn-api may
+ * be older than this Worker for a few minutes of a release.
  */
 export function createArcHandleResolver(
   config: ArcResolverConfig & LookupTimeoutConfig,
@@ -203,10 +206,15 @@ export function createArcHandleResolver(
       throw new Error(`osn-api GET /graph/internal/profile-by-handle returned ${res.status}`);
     }
 
-    const data = (await res.json()) as { profileId?: unknown; handle?: unknown };
+    const data = (await res.json()) as {
+      profileId?: unknown;
+      handle?: unknown;
+      isMain?: unknown;
+    };
     if (typeof data.profileId !== "string" || data.profileId.length === 0) {
       throw new Error("osn-api profile-by-handle response missing profileId");
     }
+    if (data.isMain === false) return { ok: false, reason: "profile_not_found" };
     return {
       ok: true,
       profileId: data.profileId,

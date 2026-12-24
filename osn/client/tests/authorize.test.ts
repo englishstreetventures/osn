@@ -52,7 +52,7 @@ const sampleContext = {
   scopes: ["openid", "profile", "email"],
   signedIn: true,
   profiles: [sampleProfile],
-  linkedProfileId: null,
+  linkedProfileIds: ["usr_1", "usr_2"],
 };
 
 describe("createAuthorizeClient", () => {
@@ -79,7 +79,7 @@ describe("createAuthorizeClient", () => {
       expect(context.client.name).toBe("Cire");
       expect(context.scopes).toEqual(["openid", "profile", "email"]);
       expect(context.profiles).toHaveLength(1);
-      expect(context.linkedProfileId).toBeNull();
+      expect(context.linkedProfileIds).toEqual(["usr_1", "usr_2"]);
     });
 
     it("trims a trailing slash off the issuer URL", async () => {
@@ -136,15 +136,14 @@ describe("createAuthorizeClient", () => {
       expect(err.message).toBe("Request failed: 502");
     });
 
-    it("defaults a missing signedIn to false and profiles to empty", async () => {
-      stubFetch(() =>
-        jsonResponse({ client: sampleContext.client, scopes: ["openid"], linkedProfileId: null }),
-      );
+    it("defaults a missing signedIn to false and both lists of profiles to empty", async () => {
+      stubFetch(() => jsonResponse({ client: sampleContext.client, scopes: ["openid"] }));
 
       const context = await client.getContext(requestId);
 
       expect(context.signedIn).toBe(false);
       expect(context.profiles).toEqual([]);
+      expect(context.linkedProfileIds).toEqual([]);
     });
   });
 

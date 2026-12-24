@@ -421,6 +421,7 @@ export type OidcAuthorizeResult =
   | "interaction"
   | "login_required"
   | "consent_required"
+  | "account_selection_required"
   | "access_denied"
   | "invalid_request"
   | "invalid_client"

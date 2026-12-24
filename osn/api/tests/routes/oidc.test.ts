@@ -11,6 +11,7 @@ import type { CeremonyStore } from "../../src/lib/ceremony-store";
 import { now, toEpochSeconds } from "../../src/lib/clock";
 import { createDurableCeremonyStore } from "../../src/lib/coordination/durable";
 import { createInMemoryCoordination } from "../../src/lib/coordination/memory";
+import * as metrics from "../../src/metrics";
 import { osnLoggerLayer } from "../../src/observability";
 import { createDefaultAuthRateLimiters } from "../../src/routes/auth/limiters";
 import { AUTHORIZE_ERROR_HEADERS, renderAuthorizeErrorPage } from "../../src/routes/auth/oidc";
@@ -55,6 +56,7 @@ interface SeedClient {
   redirectUris: string[];
   clientSecretHash: string | null;
   firstParty: boolean;
+  app: string | null;
 }
 
 function seedClientRow(
@@ -67,13 +69,14 @@ function seedClientRow(
     redirectUris: [REDIRECT_URI],
     clientSecretHash: null,
     firstParty: false,
+    app: null,
     ...overrides,
   };
   sqlite.run(
     `INSERT INTO oauth_clients
        (id, client_id, name, logo_url, redirect_uris, client_secret_hash,
-        sector_identifier, allowed_scopes, is_first_party, created_at, disabled_at)
-     VALUES (?, ?, ?, NULL, ?, ?, ?, 'openid profile email', ?, ?, NULL)`,
+        sector_identifier, allowed_scopes, is_first_party, created_at, disabled_at, app)
+     VALUES (?, ?, ?, NULL, ?, ?, ?, 'openid profile email', ?, ?, NULL, ?)`,
     [
       `oc_${c.clientId}`,
       c.clientId,
@@ -83,6 +86,7 @@ function seedClientRow(
       new URL(c.redirectUris[0]).host,
       c.firstParty ? 1 : 0,
       toEpochSeconds(now()),
+      c.app,
     ],
   );
 }
@@ -122,6 +126,31 @@ async function register(
 
 async function signIn(h: Harness, email: string, handle: string): Promise<string> {
   return (await register(h, email, handle)).cookie;
+}
+
+const onlyProfileId = (h: Harness): string => {
+  const rows = h.sqlite.query<{ id: string }, []>("SELECT id FROM users").all();
+  expect(rows).toHaveLength(1);
+  return rows[0]!.id;
+};
+
+const revokeUrl = (profileId: string): string =>
+  `http://localhost/oidc/connections/cid_rp?profileId=${profileId}`;
+
+function addProfile(h: Harness, id: string): void {
+  h.sqlite.run(
+    `INSERT INTO users (id, account_id, handle, is_default, created_at, updated_at)
+     SELECT ?, account_id, ?, 0, created_at + 60, updated_at FROM users WHERE is_default = 1`,
+    [id, id.slice(4)],
+  );
+}
+
+function turnOn(h: Harness, profileId: string, app: string): void {
+  h.sqlite.run(
+    `INSERT INTO profile_apps (id, profile_id, app, scope, enabled_at)
+     VALUES (?, ?, ?, 'openid profile', 1)`,
+    [`pap_${app}_${profileId}`, profileId, app],
+  );
 }
 
 function ageSessions(h: Harness, seconds: number): void {
@@ -323,6 +352,28 @@ describe("GET /authorize", () => {
     expect(loc.searchParams.get("state")).toBe("st_123");
   });
 
+  it("sends account_selection_required back, and counts it, for prompt=none with no one profile to pick", async () => {
+    const h = setup();
+    h.seedClient({ firstParty: true });
+    const cookie = await signIn(h, "choose@example.com", "choose_user");
+    addProfile(h, "usr_choose_second");
+    const counted = vi.spyOn(metrics, "metricOidcAuthorize");
+
+    const res = await h.app.handle(
+      new Request(authorizeUrl({ ...goodParams, prompt: "none" }), { headers: { cookie } }),
+    );
+
+    expect(res.status).toBe(302);
+    const loc = new URL(res.headers.get("location")!);
+    expect(loc.origin + loc.pathname).toBe(REDIRECT_URI);
+    expect(loc.searchParams.get("error")).toBe("account_selection_required");
+    expect(loc.searchParams.get("state")).toBe("st_123");
+    expect(counted.mock.calls).toEqual([
+      [{ result: "account_selection_required", clientKind: "first_party" }],
+    ]);
+    counted.mockRestore();
+  });
+
   it("honours prompt=select_account even for a first-party client", async () => {
     const h = setup();
     h.seedClient({ firstParty: true });
@@ -375,7 +426,7 @@ describe("GET /authorize", () => {
     );
     expect(new URL(first.headers.get("location")!).searchParams.get("code")).toMatch(/^cod_/);
     expect(
-      h.sqlite.query("SELECT COUNT(*) AS n FROM oauth_consents WHERE client_id = 'cid_rp'").get(),
+      h.sqlite.query("SELECT COUNT(*) AS n FROM profile_apps WHERE app = 'cid_rp'").get(),
     ).toEqual({ n: 1 });
 
     const res = await h.app.handle(
@@ -519,7 +570,7 @@ describe("GET /authorize/context", () => {
       scopes: string[];
       signedIn: boolean;
       profiles: { id: string }[];
-      linkedProfileId: string | null;
+      linkedProfileIds: string[];
     };
     expect(body.client.clientId).toBe("cid_rp");
     expect(body.client.firstParty).toBe(false);
@@ -527,7 +578,7 @@ describe("GET /authorize/context", () => {
     expect(body.scopes).toEqual(["openid", "profile"]);
     expect(body.signedIn).toBe(true);
     expect(body.profiles).toHaveLength(1);
-    expect(body.linkedProfileId).toBeNull();
+    expect(body.linkedProfileIds).toEqual([]);
   });
 
   it("reports signedIn: false without a session cookie", async () => {
@@ -552,7 +603,7 @@ describe("GET /authorize/context", () => {
     cookie: string,
   ): Promise<{
     status: number;
-    body: { signedIn: boolean; profiles: { id: string }[]; linkedProfileId: string | null };
+    body: { signedIn: boolean; profiles: { id: string }[]; linkedProfileIds: string[] };
   }> {
     const res = await h.app.handle(
       new Request(`http://localhost/authorize/context?request=${requestId}`, {
@@ -564,7 +615,7 @@ describe("GET /authorize/context", () => {
       body: (await res.json()) as {
         signedIn: boolean;
         profiles: { id: string }[];
-        linkedProfileId: string | null;
+        linkedProfileIds: string[];
       },
     };
   }
@@ -597,7 +648,7 @@ describe("GET /authorize/context", () => {
     ]);
   });
 
-  it("names the profile a stored consent links, and only for that client", async () => {
+  it("names the profile the app is on for, and only for that client", async () => {
     const h = setup();
     h.seedClient();
     h.seedClient({ clientId: "cid_other", name: "Other Party" });
@@ -621,8 +672,8 @@ describe("GET /authorize/context", () => {
     const linked = await readContext(h, again.requestId, `${sessionCookie}; ${again.binding}`);
     expect(linked.status).toBe(200);
     expect(linked.body.profiles).toHaveLength(1);
-    expect(linked.body.linkedProfileId).toBe(linked.body.profiles[0]!.id);
-    expect(linked.body.linkedProfileId).toBe(first.profileId);
+    expect(linked.body.linkedProfileIds).toEqual([linked.body.profiles[0]!.id]);
+    expect(linked.body.linkedProfileIds).toEqual([first.profileId]);
 
     const other = await startAuthorize(h, sessionCookie, {
       ...goodParams,
@@ -631,8 +682,65 @@ describe("GET /authorize/context", () => {
     const unlinked = await readContext(h, other.requestId, `${sessionCookie}; ${other.binding}`);
     expect(unlinked.status).toBe(200);
     expect(unlinked.body.profiles).toHaveLength(1);
-    expect(unlinked.body.linkedProfileId).toBeNull();
+    expect(unlinked.body.linkedProfileIds).toEqual([]);
   });
+
+  it.each([
+    ["one profile, names that one", ["usr_arrival_second"]],
+    ["two, names both, the main one first", ["main", "usr_arrival_second"]],
+  ] as const)("for a person who signs in on the way with the app on for %s", async (_, on) => {
+    const h = setup();
+    h.seedClient();
+    const { requestId, binding } = await startAuthorize(h, null);
+    const sessionCookie = await signIn(h, "arrival@example.com", "arrival_user");
+    const main = onlyProfileId(h);
+    addProfile(h, "usr_arrival_second");
+    const linked = on.map((id) => (id === "main" ? main : id));
+    for (const id of linked) turnOn(h, id, "cid_rp");
+    addProfile(h, "usr_arrival_third");
+    turnOn(h, "usr_arrival_third", "cid_rp");
+    h.sqlite.run("UPDATE profile_apps SET disabled_at = 2 WHERE profile_id = ?", [
+      "usr_arrival_third",
+    ]);
+
+    const ctx = await readContext(h, requestId, `${sessionCookie}; ${binding}`);
+
+    expect(ctx.body.signedIn).toBe(true);
+    expect(ctx.body.profiles.map((p) => p.id)).toEqual([
+      main,
+      "usr_arrival_second",
+      "usr_arrival_third",
+    ]);
+    expect(ctx.body.linkedProfileIds).toEqual(linked);
+  });
+
+  it.each([
+    ["its app", { app: "cire" }, {}],
+    ["the configured client id", { app: null }, { cireOidcClientId: "cid_rp" }],
+  ] as const)(
+    "lists the main profile alone for cire, known by %s, pending deletion too",
+    async (_, client, override) => {
+      const h = setup(override);
+      h.seedClient({ firstParty: true, ...client });
+      const sessionCookie = await signIn(h, "cirectx@example.com", "cirectx_user");
+      const main = onlyProfileId(h);
+      addProfile(h, "usr_cirectx_second");
+      addProfile(h, "usr_cirectx_third");
+      const { requestId, binding } = await startAuthorize(h, sessionCookie, {
+        ...goodParams,
+        prompt: "select_account",
+      });
+      const cookie = `${sessionCookie}; ${binding}`;
+
+      const live = await readContext(h, requestId, cookie);
+      h.sqlite.run("UPDATE accounts SET deleted_at = 1");
+      const pending = await readContext(h, requestId, cookie);
+
+      expect(live.body.profiles.map((p) => p.id)).toEqual([main]);
+      expect(live.body.linkedProfileIds).toEqual([]);
+      expect(pending.body.profiles.map((p) => p.id)).toEqual([main]);
+    },
+  );
 
   it("reads a revoked session's cookie as signed out", async () => {
     const h = setup();
@@ -669,7 +777,7 @@ describe("GET /authorize/context", () => {
     expect(ctx.status).toBe(200);
     expect(ctx.body.signedIn).toBe(false);
     expect(ctx.body.profiles).toEqual([]);
-    expect(ctx.body.linkedProfileId).toBeNull();
+    expect(ctx.body.linkedProfileIds).toEqual([]);
   });
 
   it("reads a session cookie that names no session as signed out", async () => {
@@ -681,7 +789,7 @@ describe("GET /authorize/context", () => {
     expect(ctx.status).toBe(200);
     expect(ctx.body.signedIn).toBe(false);
     expect(ctx.body.profiles).toEqual([]);
-    expect(ctx.body.linkedProfileId).toBeNull();
+    expect(ctx.body.linkedProfileIds).toEqual([]);
   });
 });
 
@@ -1116,7 +1224,7 @@ describe("POST /authorize/decline", () => {
     const { redirectTo } = (await res.json()) as { redirectTo: string };
     expectRefusalRedirect(redirectTo);
     expect(h.sqlite.query("SELECT 1 FROM oauth_authorization_codes").all()).toEqual([]);
-    expect(h.sqlite.query("SELECT 1 FROM oauth_consents").all()).toEqual([]);
+    expect(h.sqlite.query("SELECT 1 FROM profile_apps").all()).toEqual([]);
   });
 
   it("builds the redirect from the parked request, whatever the body sends", async () => {
@@ -2031,7 +2139,7 @@ describe("connections", () => {
     expect(connections[0].clientName).toBe("Relying Party");
 
     const revokeRes = await h.app.handle(
-      new Request("http://localhost/oidc/connections/cid_rp", {
+      new Request(revokeUrl(onlyProfileId(h)), {
         method: "DELETE",
         headers: authed,
       }),
@@ -2045,12 +2153,76 @@ describe("connections", () => {
     expect(after.connections).toHaveLength(0);
 
     const again = await h.app.handle(
-      new Request("http://localhost/oidc/connections/cid_rp", {
+      new Request(revokeUrl(onlyProfileId(h)), {
         method: "DELETE",
         headers: authed,
       }),
     );
     expect(again.status).toBe(404);
+  });
+
+  it.each([
+    ["no profileId", "http://localhost/oidc/connections/cid_rp"],
+    ["a profileId over 64 characters", revokeUrl(`usr_${"a".repeat(61)}`)],
+  ])("refuses a revoke with %s, and changes nothing", async (_, url) => {
+    const h = setup();
+    h.seedClient();
+    const accessToken = await linkAccount(h, "bare@example.com", "bare_user");
+
+    const res = await h.app.handle(
+      new Request(url, {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${accessToken}` },
+      }),
+    );
+
+    expect(res.status).toBe(422);
+    expect(h.sqlite.query("SELECT disabled_at FROM profile_apps").all()).toEqual([
+      { disabled_at: null },
+    ]);
+    expect(h.sqlite.query("SELECT 1 FROM oauth_authorization_codes").all()).toHaveLength(1);
+  });
+
+  it("answers 404 to a revoke that names another account's profile, and changes nothing", async () => {
+    const h = setup();
+    h.seedClient();
+    await linkAccount(h, "holder@example.com", "holder_user");
+    const holder = onlyProfileId(h);
+    const { accessToken } = await register(h, "nosy@example.com", "nosy_user");
+
+    const res = await h.app.handle(
+      new Request(revokeUrl(holder), {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${accessToken}` },
+      }),
+    );
+
+    expect(res.status).toBe(404);
+    expect(h.sqlite.query("SELECT profile_id, disabled_at FROM profile_apps").all()).toEqual([
+      { profile_id: holder, disabled_at: null },
+    ]);
+  });
+
+  it("revokes for the profile the request names, not the one the caller is signed in as", async () => {
+    const h = setup();
+    h.seedClient();
+    const { accessToken } = await register(h, "names@example.com", "names_user");
+    const main = onlyProfileId(h);
+    addProfile(h, "usr_names_second");
+    turnOn(h, main, "cid_rp");
+    turnOn(h, "usr_names_second", "cid_rp");
+
+    const res = await h.app.handle(
+      new Request(revokeUrl("usr_names_second"), {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${accessToken}` },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(
+      h.sqlite.query("SELECT profile_id FROM profile_apps WHERE disabled_at IS NULL").all(),
+    ).toEqual([{ profile_id: main }]);
   });
 
   it("makes the next silent request fail once revoked", async () => {
@@ -2079,7 +2251,7 @@ describe("connections", () => {
     expect(new URL(before.headers.get("location")!).searchParams.get("code")).toMatch(/^cod_/);
 
     const revoked = await h.app.handle(
-      new Request("http://localhost/oidc/connections/cid_rp", {
+      new Request(revokeUrl(onlyProfileId(h)), {
         method: "DELETE",
         headers: { authorization: `Bearer ${accessToken}` },
       }),
@@ -2115,7 +2287,7 @@ describe("connections", () => {
     const code = new URL(redirectTo).searchParams.get("code")!;
 
     await h.app.handle(
-      new Request("http://localhost/oidc/connections/cid_rp", {
+      new Request(revokeUrl(onlyProfileId(h)), {
         method: "DELETE",
         headers: { authorization: `Bearer ${accessToken}` },
       }),
@@ -2139,7 +2311,7 @@ describe("connections", () => {
     h.seedClient();
     const code = await mintCode(h, "midflight@example.com", "midflight_user");
 
-    h.sqlite.run(`UPDATE oauth_consents SET revoked_at = 1 WHERE client_id = 'cid_rp'`);
+    h.sqlite.run("UPDATE profile_apps SET disabled_at = 1 WHERE app = 'cid_rp'");
 
     const res = await h.app.handle(
       tokenRequest({
@@ -2208,11 +2380,12 @@ describe("auth freshness boundaries", () => {
   });
 });
 
-describe("re-consent (recordConsent conflict path)", () => {
+describe("approving an app that has a record already", () => {
   async function approve(
     h: Harness,
     sessionCookie: string,
     params: Record<string, string>,
+    profileId?: string,
   ): Promise<Response> {
     const { requestId, binding } = await startAuthorize(h, sessionCookie, params);
     const cookie = `${sessionCookie}; ${binding}`;
@@ -2226,12 +2399,34 @@ describe("re-consent (recordConsent conflict path)", () => {
       new Request("http://localhost/authorize/decision", {
         method: "POST",
         headers: { "Content-Type": "application/json", cookie },
-        body: JSON.stringify({ requestId, profileId: profiles[0]!.id, approved: true }),
+        body: JSON.stringify({
+          requestId,
+          profileId: profileId ?? profiles[0]!.id,
+          approved: true,
+        }),
       }),
     );
   }
 
-  it("widens the stored scope to the union on re-consent", async () => {
+  it("counts an approval that turns the app on for a profile, and no repeat of one", async () => {
+    const h = setup();
+    h.seedClient();
+    const { cookie } = await register(h, "tally@example.com", "tally_user");
+    const main = onlyProfileId(h);
+    addProfile(h, "usr_tally_second");
+    const params = { ...goodParams, prompt: "select_account" };
+    const counted = vi.spyOn(metrics, "metricOidcConsentGranted");
+
+    for (const profileId of [main, main, "usr_tally_second"]) {
+      // eslint-disable-next-line no-await-in-loop -- one approval after the other
+      expect((await approve(h, cookie, params, profileId)).status).toBe(200);
+    }
+
+    expect(counted.mock.calls).toEqual([["third_party"], ["third_party"]]);
+    counted.mockRestore();
+  });
+
+  it("widens the stored scope to the union on a second approval", async () => {
     const h = setup();
     h.seedClient();
     const { cookie: sessionCookie, accessToken } = await register(
@@ -2253,7 +2448,7 @@ describe("re-consent (recordConsent conflict path)", () => {
     expect(connections[0]!.scope.split(" ").toSorted()).toEqual(["openid", "profile"]);
   });
 
-  it("re-links after a revoke: consent live again, silent requests succeed", async () => {
+  it("turns the app on again after a revoke, and silent requests succeed", async () => {
     const h = setup();
     h.seedClient();
     const { cookie: sessionCookie, accessToken } = await register(
@@ -2267,7 +2462,7 @@ describe("re-consent (recordConsent conflict path)", () => {
     expect(
       (
         await h.app.handle(
-          new Request("http://localhost/oidc/connections/cid_rp", {
+          new Request(revokeUrl(onlyProfileId(h)), {
             method: "DELETE",
             headers: authed,
           }),
@@ -2293,7 +2488,7 @@ describe("re-consent (recordConsent conflict path)", () => {
     expect(loc.searchParams.get("error")).toBeNull();
   });
 
-  it("re-consent after a revoke grants only what was just approved", async () => {
+  it("an approval after a revoke grants only what was just approved", async () => {
     const h = setup();
     h.seedClient();
     const { cookie: sessionCookie, accessToken } = await register(
@@ -2324,7 +2519,7 @@ describe("re-consent (recordConsent conflict path)", () => {
 
     await approveScope(goodParams);
     await h.app.handle(
-      new Request("http://localhost/oidc/connections/cid_rp", {
+      new Request(revokeUrl(onlyProfileId(h)), {
         method: "DELETE",
         headers: authed,
       }),
@@ -2492,7 +2687,7 @@ describe("GET /authorize for an account whose deletion is pending", () => {
   const tombstoneEveryAccount = (h: Harness) =>
     h.sqlite.run("UPDATE accounts SET deleted_at = ?", [toEpochSeconds(now())]);
 
-  const count = (h: Harness, table: "oauth_consents" | "oauth_authorization_codes") =>
+  const count = (h: Harness, table: "profile_apps" | "oauth_authorization_codes") =>
     (h.sqlite.query(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
 
   const expectParked = (res: Response) => {
@@ -2515,7 +2710,7 @@ describe("GET /authorize for an account whose deletion is pending", () => {
     const res = await h.app.handle(new Request(authorizeUrl(goodParams), { headers: { cookie } }));
 
     expectParked(res);
-    expect(count(h, "oauth_consents")).toBe(0);
+    expect(count(h, "profile_apps")).toBe(0);
     expect(count(h, "oauth_authorization_codes")).toBe(0);
   });
 
@@ -2525,14 +2720,14 @@ describe("GET /authorize for an account whose deletion is pending", () => {
     const cookie = await signIn(h, "pd-consent@example.com", "pd_consent");
     const live = await h.app.handle(new Request(authorizeUrl(goodParams), { headers: { cookie } }));
     expect(new URL(live.headers.get("location")!).searchParams.get("code")).toMatch(/^cod_/);
-    expect(count(h, "oauth_consents")).toBe(1);
+    expect(count(h, "profile_apps")).toBe(1);
     const codesBefore = count(h, "oauth_authorization_codes");
     tombstoneEveryAccount(h);
 
     const res = await h.app.handle(new Request(authorizeUrl(goodParams), { headers: { cookie } }));
 
     expectParked(res);
-    expect(count(h, "oauth_consents")).toBe(1);
+    expect(count(h, "profile_apps")).toBe(1);
     expect(count(h, "oauth_authorization_codes")).toBe(codesBefore);
   });
 
@@ -2552,7 +2747,7 @@ describe("GET /authorize for an account whose deletion is pending", () => {
       "login_required",
     );
     expect(pending.headers.get("set-cookie")).toBeNull();
-    expect(count(h, "oauth_consents")).toBe(0);
+    expect(count(h, "profile_apps")).toBe(0);
     expect(count(h, "oauth_authorization_codes")).toBe(0);
   });
 
@@ -2581,6 +2776,7 @@ describe("GET /authorize for an account whose deletion is pending", () => {
     tombstoneEveryAccount(h);
     const { requestId, binding } = await startAuthorize(h, session);
     const cookie = `${session}; ${binding}`;
+    turnOn(h, onlyProfileId(h), "cid_rp");
     const ctxRes = await h.app.handle(
       new Request(`http://localhost/authorize/context?request=${requestId}`, {
         headers: { cookie },
@@ -2589,14 +2785,17 @@ describe("GET /authorize for an account whose deletion is pending", () => {
     const ctx = (await ctxRes.json()) as {
       pendingDeletion: boolean;
       profiles: { id: string }[];
+      linkedProfileIds: string[];
     };
     expect(ctx.pendingDeletion).toBe(true);
+    expect(ctx.linkedProfileIds).toEqual([]);
+    h.sqlite.run("DELETE FROM profile_apps");
 
     const res = await h.app.handle(approvalRequest(requestId, ctx.profiles[0]!.id, cookie));
 
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toBe("access_denied");
-    expect(count(h, "oauth_consents")).toBe(0);
+    expect(count(h, "profile_apps")).toBe(0);
     expect(count(h, "oauth_authorization_codes")).toBe(0);
     const again = await h.app.handle(
       new Request(`http://localhost/authorize/context?request=${requestId}`, {
@@ -2617,7 +2816,7 @@ describe("GET /authorize for an account whose deletion is pending", () => {
 
     expect(res.status).toBe(200);
     expectRefusalRedirect(((await res.json()) as { redirectTo: string }).redirectTo);
-    expect(count(h, "oauth_consents")).toBe(0);
+    expect(count(h, "profile_apps")).toBe(0);
     expect(count(h, "oauth_authorization_codes")).toBe(0);
   });
 
@@ -2640,7 +2839,7 @@ describe("GET /authorize for an account whose deletion is pending", () => {
 
     expect(res.status).toBe(200);
     expectRefusalRedirect(((await res.json()) as { redirectTo: string }).redirectTo);
-    expect(count(h, "oauth_consents")).toBe(0);
+    expect(count(h, "profile_apps")).toBe(0);
     expect(count(h, "oauth_authorization_codes")).toBe(0);
     const after = await h.app.handle(
       new Request(`http://localhost/authorize/context?request=${requestId}`, {

@@ -15,7 +15,9 @@ vi.mock("../../src/lib/authClients", () => ({
             clientId: "client_1",
             clientName: "Pulse",
             logoUrl: null,
+            profileId: "usr_alice",
             scope: "openid",
+            grantedAt: 1_700_000_000,
             manageDataUrl: null,
           },
         ],
@@ -42,7 +44,7 @@ const CONTROLS: Record<string, { tab: Tab; find: () => Promise<HTMLElement> }> =
   },
   "disconnect an app": {
     tab: "apps",
-    find: () => screen.findByRole("button", { name: "Revoke" }),
+    find: () => screen.findByRole("button", { name: /^Revoke / }),
   },
   "delete your account": {
     tab: "account",
@@ -141,5 +143,17 @@ describe("what the privacy notice and the terms say can be done in Settings", ()
     renderSettings(control.tab);
     const element = await control.find();
     expect(element.hasAttribute("disabled")).toBe(false);
+  });
+});
+
+describe("Settings' Connected apps tab", () => {
+  it("says what Revoke does for the one profile its row is for", async () => {
+    renderSettings("apps");
+    await screen.findByRole("button", { name: "Revoke Pulse" });
+    expect(
+      screen.getByText(
+        "Apps your profiles have signed in to. Revoking removes an app's access to that profile until you next sign in there with it.",
+      ),
+    ).toBeTruthy();
   });
 });

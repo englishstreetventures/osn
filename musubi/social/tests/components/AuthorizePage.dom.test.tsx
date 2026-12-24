@@ -108,7 +108,7 @@ function context(overrides: Record<string, unknown> = {}) {
     signedIn: true,
     pendingDeletion: false,
     profiles: [alice],
-    linkedProfileId: null,
+    linkedProfileIds: [],
     ...overrides,
   };
 }
@@ -481,7 +481,7 @@ describe("<AuthorizePage />", () => {
 
   it("skips the picker and defaults to the profile the app already knows", async () => {
     mocks.getContext.mockResolvedValue(
-      context({ profiles: [alice, bob], linkedProfileId: "usr_2" }),
+      context({ profiles: [alice, bob], linkedProfileIds: ["usr_2"] }),
     );
     mocks.submitDecision.mockResolvedValue({ redirectTo: "https://app.example.com/cb" });
 
@@ -497,11 +497,59 @@ describe("<AuthorizePage />", () => {
     );
   });
 
+  describe("what the app will know, by how many profiles it has already", () => {
+    const text = () => document.querySelector("main")!.textContent;
+    const ONLY_THAT_ONE = "Cire will see the profile you pick, and only that one.";
+    const AS_THE_PICK = "Cire will sign you in as the profile you pick.";
+    const KNOWS_ONE =
+      "Cire already knows one of these profiles. Picking a different one looks like a different person to it.";
+    const KNOWS_MORE =
+      "Cire already knows more than one of these profiles, and may be able to tell they are yours. Picking one it doesn't know adds another.";
+
+    it.each([
+      ["none", [], ONLY_THAT_ONE, null],
+      ["one", ["usr_2"], ONLY_THAT_ONE, KNOWS_ONE],
+      ["two", ["usr_1", "usr_2"], AS_THE_PICK, KNOWS_MORE],
+      ["three", ["usr_1", "usr_2", "usr_3"], AS_THE_PICK, KNOWS_MORE],
+    ])("says it on the picker, with %s", async (_, linkedProfileIds, lead, caption) => {
+      mocks.getContext.mockResolvedValue(
+        context({ profiles: [alice, bob, carol], linkedProfileIds }),
+      );
+      renderPage();
+      if (linkedProfileIds.length === 1) fireEvent.click(await screen.findByText("Change"));
+      await screen.findByRole("heading", { name: "Choose a profile" });
+
+      expect([ONLY_THAT_ONE, AS_THE_PICK].filter((words) => text().includes(words))).toEqual([
+        lead,
+      ]);
+      expect([KNOWS_ONE, KNOWS_MORE].filter((words) => text().includes(words))).toEqual(
+        caption === null ? [] : [caption],
+      );
+      expect(
+        screen.getAllByRole<HTMLInputElement>("radio").filter((radio) => radio.checked),
+      ).toHaveLength(linkedProfileIds.length === 1 ? 1 : 0);
+    });
+
+    it.each([
+      ["none", [], ONLY_THAT_ONE],
+      ["one", ["usr_2"], ONLY_THAT_ONE],
+      ["two", ["usr_1", "usr_2"], AS_THE_PICK],
+    ])("says it on the account screen, with %s", async (_, linkedProfileIds, lead) => {
+      mocks.getContext.mockResolvedValue(context({ profiles: [alice, bob], linkedProfileIds }));
+      renderPage(`?request=${REQUEST_ID}&reason=select_account`);
+      await screen.findByRole("heading", { name: "Signed in as" });
+
+      expect([ONLY_THAT_ONE, AS_THE_PICK].filter((words) => text().includes(words))).toEqual([
+        lead,
+      ]);
+    });
+  });
+
   describe("reason=select_account", () => {
     const SELECT = `?request=${REQUEST_ID}&reason=select_account`;
 
     it("shows the signed-in account even for one profile the app already knows", async () => {
-      mocks.getContext.mockResolvedValue(context({ linkedProfileId: "usr_1" }));
+      mocks.getContext.mockResolvedValue(context({ linkedProfileIds: ["usr_1"] }));
 
       renderPage(SELECT);
 
@@ -515,7 +563,7 @@ describe("<AuthorizePage />", () => {
     it("shows the account to a first-party app too, and Continue leads to consent", async () => {
       mocks.getContext.mockResolvedValue(
         context({
-          linkedProfileId: "usr_1",
+          linkedProfileIds: ["usr_1"],
           client: { clientId: "cli_abc", name: "Cire", logoUrl: null, firstParty: true },
         }),
       );
@@ -540,7 +588,7 @@ describe("<AuthorizePage />", () => {
 
     it("lists every profile and carries the one picked through Continue", async () => {
       mocks.getContext.mockResolvedValue(
-        context({ profiles: [alice, bob], linkedProfileId: "usr_1" }),
+        context({ profiles: [alice, bob], linkedProfileIds: ["usr_1"] }),
       );
       mocks.submitDecision.mockResolvedValue({ redirectTo: "https://app.example.com/cb" });
 
@@ -565,7 +613,7 @@ describe("<AuthorizePage />", () => {
     });
 
     it("signs in as another account and continues as that account", async () => {
-      mocks.getContext.mockResolvedValueOnce(context({ linkedProfileId: "usr_1" }));
+      mocks.getContext.mockResolvedValueOnce(context({ linkedProfileIds: ["usr_1"] }));
       mocks.getContext.mockResolvedValue(context({ profiles: [carol] }));
       mocks.submitDecision.mockResolvedValue({ redirectTo: "https://app.example.com/cb" });
 
@@ -821,7 +869,7 @@ describe("<AuthorizePage />", () => {
   });
 
   describe("an account whose deletion is pending", () => {
-    const pending = () => context({ pendingDeletion: true, linkedProfileId: null });
+    const pending = () => context({ pendingDeletion: true, linkedProfileIds: [] });
 
     it("ends naming the app when the way back finds the request gone", async () => {
       mocks.getContext.mockResolvedValue(pending());

@@ -81,7 +81,7 @@
 | Cire is sent `osnAccountId` with `links` or `linksProfileId` | 400 `invalid_request`, nothing changes | `cire/api/tests/routes/internal-revoke.test.ts` |
 | a new profile, whatever the clocks say | strictly younger than every profile the account holds, and `updated_at` is its `created_at` | `services/profile.test.ts`, `services/profile-create.test.ts`, and on D1 `d1/profile-create.test.ts` |
 | two creates sent together at one below the cap | one profile is made, the other create gets `profile_limit_reached` | `services/profile-create.test.ts`, and on D1 `d1/profile-create.test.ts` |
-| a consent row goes while a sign-in merges into it | it is written again, and the sign-in counts as a new link | `services/auth/oidc-consent.test.ts` |
+| a consent row goes while a sign-in merges into it | it is written again, and the sign-in counts as a new link | `services/auth/oidc-enable-app.test.ts` |
 | a linked profile goes before `/authorize` writes its code | the account's consent is read once more: a code for the profile it names now or, with none, what an app with no consent gets | `services/auth/oidc-linked-profile-gone.test.ts`, and on D1 `d1/authorize-linked-profile-gone.test.ts` |
 | an account-wide revoke older than the delete commits after it | the account's other links still lose their address | `cire/api/tests/services/organiser-session.test.ts` |
 
