@@ -112,7 +112,7 @@ export function ProfileChoice(props: {
             <ProfileRow
               class={clsx(
                 "transition-ui-colors relative",
-                !props.disabled && "hover:bg-muted active:bg-muted",
+                !props.disabled && "hover:bg-muted/50 active:bg-muted/50",
                 profile.id === props.value && "border-foreground",
               )}
               data-profile-choice=""
