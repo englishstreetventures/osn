@@ -22,7 +22,7 @@ import { organiserRsvpService, type RecordedReply } from "../services/organiser-
 
 const manualParse = { parse: () => ({}) };
 
-const ORGANISER_ATTESTATIONS: ReadonlySet<string> = new Set([
+const KNOWN_ATTESTATIONS: ReadonlySet<string> = new Set([
   ORGANISER_DIETARY_ATTESTATION.version,
   ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version,
   ORGANISER_RSVP_ATTESTATION.version,
@@ -178,7 +178,7 @@ const createOrganiserRsvpWriteRoutes = (
                   set.status = 422;
                   return { error: "Dietary requirements need the guest's consent to store" };
                 }
-                if (attests && !ORGANISER_ATTESTATIONS.has(body.dietaryAttestation)) {
+                if (attests && !KNOWN_ATTESTATIONS.has(body.dietaryAttestation)) {
                   set.status = 422;
                   yield* Effect.logWarning("organiser rsvp: dietary attestation version refused");
                   return { error: "dietary_attestation_outdated" };
@@ -222,9 +222,11 @@ const createOrganiserRsvpWriteRoutes = (
  * An editor records a phone/paper RSVP on a guest's behalf, into the SAME
  * `rsvps` table the guest invite writes to (upsert on `(guest_id, event_id)`).
  * The row is stamped `consent_source='organiser_attested'` so it stays
- * distinguishable from a self-submitted answer, except on a status-only save
- * (below). Every save records the caller's OSN profile id as the row's latest
- * writer, and as the attester of any dietary consent it stores.
+ * distinguishable from a self-submitted answer, except where the reply holds
+ * the guest's or household's own consent record: that stays as it is, and the
+ * organiser's attestation is stored beside it in the `host_attested_*` columns.
+ * Every save records the caller's OSN profile id as the row's latest
+ * writer, and as the attester of any consent it stores.
  *
  * Both are gated `weddingEditor()` (owner OR editor; a viewer gets 403
  * `read_only_role`; a guest session has no OSN token → osnAuth 401). A
@@ -248,7 +250,8 @@ const createOrganiserRsvpWriteRoutes = (
  *
  * A PUT that names that `basis` is refused (409 `reply_changed`) when the reply
  * is no longer the one that was read, and one without it VISIBLY OVERWRITES
- * whatever is stored. Either is refused (409 `removal_unconfirmed`, with
+ * whatever is stored, unless what it would delete changes before its write (409
+ * `reply_changed`). Either is refused (409 `removal_unconfirmed`, with
  * `removes`) when it would delete dietary needs or answers it does not name,
  * unless it has the `basis` and lists each kind in `confirmedRemoval`.
  *
@@ -275,9 +278,9 @@ const createOrganiserRsvpWriteRoutes = (
  * name the row carries now (409 `plus_one_changed`).
  *
  * Dietary data attested under a dietary-only copy is refused (422
- * `dietary_attestation_outdated`) while the reply holds answers on a record
- * another kind of writer made, since that copy would replace the only consent
- * the answers have.
+ * `dietary_attestation_outdated`) while the reply holds answers on the record
+ * the guest or their household made for them: the page that sent it is older
+ * than the questions.
  *
  * The wedding's RSVP DEADLINE does not gate either. It closes the GUEST
  * invite (`POST /api/rsvp` → 403 `rsvp_closed`) so late self-service replies

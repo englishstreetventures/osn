@@ -33,15 +33,21 @@ import {
   type AnswerStatements,
   type AnswerWrites,
   answersOnConsent,
+  answersOnFirstRecord,
+  answersOnHostRecord,
   answerStatements,
   DECLINE_STATEMENTS,
   declineStatements,
   decodeGuestAnswers,
   guestAnswersJson,
   heldAnswers,
+  type ConsentSet,
+  consentTime,
+  hostTickSet,
   leavesEvent,
+  NO_HOST_RECORD,
+  restsOnWordOf,
   type SavedReply,
-  storedConsentCovers,
 } from "./rsvp-answers";
 import {
   buildHostStatusStatement,
@@ -50,12 +56,14 @@ import {
   type RsvpChangeInput,
 } from "./rsvp-changes";
 
-/** RSVP consent provenance = who recorded the row AND on whose consent
- *  authority the dietary free-text is held (migration 0037). `guest` — the
+/** RSVP consent provenance = who made the row's first consent record, and with
+ *  no record who wrote the row (migration 0037). `guest` — the
  *  guest self-submitted and gave their own Art. 9(2)(a) consent.
  *  `organiser_attested` — an organiser recorded a phone/paper RSVP and attests
  *  the guest consented. `inviter_attested` — the household recorded the reply
- *  of the plus-one it brought (migration 0066). Defaults to `guest` for the
+ *  of the plus-one it brought (migration 0066). A host's attestation over a
+ *  guest's or household's record is held beside it, in the `host_attested_*`
+ *  columns, and leaves this as it is. Defaults to `guest` for the
  *  invite write path. Read off the column, so the enum has one home. */
 export type ConsentSource = (typeof rsvps.$inferSelect)["consentSource"];
 
@@ -238,15 +246,19 @@ export function dietaryConsentVersionFor(source: ConsentSource, isPlusOne = fals
  * the older dietary-only wording is not current, since it agreed to less than
  * the box now says. A record anyone else made — an organiser's phone reply —
  * never pre-ticks either box: a pre-ticked box is not consent (Art. 4(11)), and
- * the person ticking it did not make that record. The claim payload and the
+ * the person ticking it did not make that record. Nor does their own record
+ * while a host's attestation stands beside it (`hostVersion`), since part of
+ * what the box covers rests on the host's word. The claim payload and the
  * RSVP read-back both answer through this, so the two cannot disagree.
  */
 export function isConsentCurrent(row: {
   version: string | null;
   source: ConsentSource;
+  hostVersion: string | null;
   isPlusOne: boolean;
 }): boolean {
   return (
+    row.hostVersion === null &&
     row.source === (row.isPlusOne ? "inviter_attested" : "guest") &&
     consentCoversAnswers(row.version, row.source, row.isPlusOne)
   );
@@ -284,10 +296,12 @@ export interface RsvpInput {
    * consent record — keep it as stored (the default), or stamp it afresh
    * (`"stamp"`, a box ticked over a reply that brings no new data). A reply
    * holding no answers clears it either way, and a no keeps one only where it
-   * covers the answers held. With `dietaryConsent` for the
+   * covers the answers held. A host's attestation beside the record is kept and
+   * cleared with it. With `dietaryConsent` for the
    * dietary-only copy, such a reply keeps a record its own writer made for the
    * RSVP copy, which covers the dietary needs too, and refuses the tick with
-   * {@link ConsentOutdated} over a record another kind of writer made for it.
+   * {@link ConsentOutdated} over a first record another kind of writer made for
+   * it. An organiser's tick follows {@link hostTickSet}.
    * Decided inside the write, so an answer written by another save since the
    * caller's read still counts.
    */
@@ -337,6 +351,7 @@ function rsvpUpsertRow(input: RsvpInput, now: Temporal.Instant) {
       dietaryConsentVersion !== null && consentSource === "organiser_attested"
         ? recordedByOsnProfileId
         : null,
+    ...NO_HOST_RECORD,
   };
   return {
     values: {
@@ -350,40 +365,67 @@ function rsvpUpsertRow(input: RsvpInput, now: Temporal.Instant) {
   };
 }
 
-function upsertSet(input: RsvpInput, row: ReturnType<typeof rsvpUpsertRow>) {
-  const { set, values } = row;
-  if (input.dietaryConsent && input.consentVersion !== undefined) return set;
+const RECORD_COLUMNS = [
+  "dietaryConsentAt",
+  "dietaryConsentVersion",
+  "dietaryAttestedByOsnProfileId",
+  "hostAttestedAt",
+  "hostAttestedVersion",
+  "hostAttestedByOsnProfileId",
+] as const;
+
+const whileHeld = (stands: SQL, consent: ConsentSet, writer: ConsentSource): ConsentSet => {
+  const kept = { ...consent };
+  for (const column of RECORD_COLUMNS) {
+    kept[column] = sql`CASE WHEN ${stands} THEN ${consent[column]} END`;
+  }
+  kept.consentSource = sql`CASE WHEN ${stands} THEN ${consent.consentSource} ELSE ${writer} END`;
+  return kept;
+};
+
+const AS_STORED: ConsentSet = {
+  consentSource: sql`${rsvps.consentSource}`,
+  dietaryConsentAt: sql`${rsvps.dietaryConsentAt}`,
+  dietaryConsentVersion: sql`${rsvps.dietaryConsentVersion}`,
+  dietaryAttestedByOsnProfileId: sql`${rsvps.dietaryAttestedByOsnProfileId}`,
+  hostAttestedAt: sql`${rsvps.hostAttestedAt}`,
+  hostAttestedVersion: sql`${rsvps.hostAttestedVersion}`,
+  hostAttestedByOsnProfileId: sql`${rsvps.hostAttestedByOsnProfileId}`,
+};
+
+function consentSet(input: RsvpInput, now: Temporal.Instant): Partial<ConsentSet> {
+  const person = input.plusOne ? "plusOne" : "guest";
+  const writer: ConsentSource = input.consentSource ?? "guest";
+  const byHost = writer === "organiser_attested";
+  const version = stampedVersion(input);
+  const at = consentTime(now);
+  const tick = { version, at: now, by: input.recordedByOsnProfileId ?? null };
+  if (input.dietaryConsent && input.consentVersion !== undefined) {
+    return byHost ? hostTickSet(tick) : {};
+  }
   if (input.dietaryConsent) {
-    const covered = answersOnConsent[input.plusOne ? "plusOne" : "guest"];
-    const consentAt = values.dietaryConsentAt;
+    if (byHost) return hostTickSet(tick, person);
+    const covered = answersOnFirstRecord[person];
+    const besides = answersOnHostRecord[person];
     return {
-      ...set,
-      consentSource: sql`CASE WHEN ${covered} AND ${rsvps.consentSource} <> ${set.consentSource} THEN NULL ELSE ${set.consentSource} END`,
-      dietaryConsentAt: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryConsentAt} ELSE ${consentAt === null ? null : rsvps.dietaryConsentAt.mapToDriverValue(consentAt)} END`,
-      dietaryConsentVersion: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryConsentVersion} ELSE ${set.dietaryConsentVersion} END`,
-      dietaryAttestedByOsnProfileId: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryAttestedByOsnProfileId} ELSE ${set.dietaryAttestedByOsnProfileId} END`,
+      consentSource: sql`CASE WHEN ${covered} AND ${rsvps.consentSource} <> ${writer} THEN NULL ELSE ${writer} END`,
+      dietaryConsentAt: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryConsentAt} ELSE ${at} END`,
+      dietaryConsentVersion: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryConsentVersion} ELSE ${version} END`,
+      dietaryAttestedByOsnProfileId: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryAttestedByOsnProfileId} END`,
+      hostAttestedAt: sql`CASE WHEN ${besides} THEN ${rsvps.hostAttestedAt} END`,
+      hostAttestedVersion: sql`CASE WHEN ${besides} THEN ${rsvps.hostAttestedVersion} END`,
+      hostAttestedByOsnProfileId: sql`CASE WHEN ${besides} THEN ${rsvps.hostAttestedByOsnProfileId} END`,
     };
   }
   if (input.answersConsent === "stamp") {
-    const attester = set.consentSource === "organiser_attested" ? set.recordedByOsnProfileId : null;
+    if (byHost) return whileHeld(heldAnswers, hostTickSet(tick), writer);
     return {
-      ...set,
-      dietaryConsentAt: sql`CASE WHEN ${heldAnswers} THEN ${rsvps.dietaryConsentAt.mapToDriverValue(values.createdAt)} END`,
-      dietaryConsentVersion: sql`CASE WHEN ${heldAnswers} THEN ${stampedVersion(input)} END`,
-      dietaryAttestedByOsnProfileId: sql`CASE WHEN ${heldAnswers} THEN ${attester} END`,
+      dietaryConsentAt: sql`CASE WHEN ${heldAnswers} THEN ${at} END`,
+      dietaryConsentVersion: sql`CASE WHEN ${heldAnswers} THEN ${version} END`,
     };
   }
-  const stands =
-    input.status === "declined"
-      ? answersOnConsent[input.plusOne ? "plusOne" : "guest"]
-      : heldAnswers;
-  return {
-    ...set,
-    consentSource: sql`CASE WHEN ${stands} THEN ${rsvps.consentSource} ELSE ${set.consentSource} END`,
-    dietaryConsentAt: sql`CASE WHEN ${stands} THEN ${rsvps.dietaryConsentAt} END`,
-    dietaryConsentVersion: sql`CASE WHEN ${stands} THEN ${rsvps.dietaryConsentVersion} END`,
-    dietaryAttestedByOsnProfileId: sql`CASE WHEN ${stands} THEN ${rsvps.dietaryAttestedByOsnProfileId} END`,
-  };
+  const stands = input.status === "declined" ? answersOnConsent[person] : heldAnswers;
+  return whileHeld(stands, AS_STORED, writer);
 }
 
 function stillOnFile({ guestId, eventId, onFile = {} }: RsvpInput): SQL | undefined {
@@ -413,7 +455,7 @@ function rsvpUpsert(db: Db, input: RsvpInput, now: Temporal.Instant) {
     .values({ ...values, status, dietary })
     .onConflictDoUpdate({
       target: [rsvps.guestId, rsvps.eventId],
-      set: upsertSet(input, row),
+      set: { ...row.set, ...consentSet(input, now) },
     });
 }
 
@@ -432,6 +474,7 @@ export function withoutSubmitter<T extends { submittedBy?: unknown }>(
 type RsvpRow = Omit<RsvpRecord, "dietaryPresets" | "consentCurrent" | "submittedBy"> & {
   dietaryPresets: string;
   dietaryConsentVersion: string | null;
+  hostAttestedVersion: string | null;
   consentSource: ConsentSource;
   plusOneOf: string | null;
   submittedByGuestId: string | null;
@@ -441,6 +484,7 @@ type RsvpRow = Omit<RsvpRecord, "dietaryPresets" | "consentCurrent" | "submitted
 function toRsvpRecord(row: RsvpRow): RsvpRecord {
   const {
     dietaryConsentVersion,
+    hostAttestedVersion,
     consentSource,
     plusOneOf,
     submittedByGuestId,
@@ -457,6 +501,7 @@ function toRsvpRecord(row: RsvpRow): RsvpRecord {
     consentCurrent: isConsentCurrent({
       version: dietaryConsentVersion,
       source: consentSource,
+      hostVersion: hostAttestedVersion,
       isPlusOne: plusOneOf !== null,
     }),
   };
@@ -472,6 +517,7 @@ function buildFamilyRsvpsQuery(db: Db, familyId: string) {
       dietary: rsvps.dietary,
       dietaryPresets: rsvps.dietaryPresets,
       dietaryConsentVersion: rsvps.dietaryConsentVersion,
+      hostAttestedVersion: rsvps.hostAttestedVersion,
       consentSource: rsvps.consentSource,
       plusOneOf: guests.plusOneOfGuestId,
       submittedByGuestId: rsvps.submittedByGuestId,
@@ -504,6 +550,7 @@ function buildFamilyRepliesAndAnswers(db: Db, familyId: string) {
       dietary: tailColumn(rsvps.dietary),
       dietaryPresets: tailColumn(rsvps.dietaryPresets),
       dietaryConsentVersion: tailColumn(rsvps.dietaryConsentVersion),
+      hostAttestedVersion: tailColumn(rsvps.hostAttestedVersion),
       consentSource: tailColumn(rsvps.consentSource),
       plusOneOf: tailColumn(guests.plusOneOfGuestId),
       submittedByGuestId: tailColumn(rsvps.submittedByGuestId),
@@ -522,6 +569,7 @@ function buildFamilyRepliesAndAnswers(db: Db, familyId: string) {
       dietary: noColumn(rsvps.dietary),
       dietaryPresets: noColumn(rsvps.dietaryPresets),
       dietaryConsentVersion: noColumn(rsvps.dietaryConsentVersion),
+      hostAttestedVersion: noColumn(rsvps.hostAttestedVersion),
       consentSource: noColumn(rsvps.consentSource),
       plusOneOf: noColumn(guests.plusOneOfGuestId),
       submittedByGuestId: noColumn(rsvps.submittedByGuestId),
@@ -559,14 +607,14 @@ export const rsvpService = {
    * (that column is then the data's consent basis, given by whoever wrote it);
    * a row holding none is repointed to `organiser_attested`, the writer of
    * what it now holds. `recorded_by_osn_profile_id` always names this organiser;
-   * the attester of a kept consent record stays, and a row holding no record
-   * names none.
+   * the attester of a kept consent record stays, as does a host's attestation
+   * beside it, and a row holding no record names none.
    *
    * A no also takes the guest's answers to the couple's questions there, and,
    * like a plus-one's maybe, the household's once nobody of it may come, in the
-   * same batch ({@link declineStatements}). Its consent record stays only while
-   * it covers an answer still held, the household's on a member's reply
-   * ({@link answersOnConsent}), and goes otherwise.
+   * same batch ({@link declineStatements}). Its consent record, and a host's
+   * beside it, stay only while either covers an answer still held, the
+   * household's on a member's reply ({@link answersOnConsent}), and go otherwise.
    *
    * The same D1 batch writes a `host_status_set` change-log row naming this
    * organiser, after the upsert, so the status and its record commit together
@@ -580,9 +628,8 @@ export const rsvpService = {
    * `answers`, when given, commit in the same batch: their clears before the
    * upsert, their writes after it, each refusing the whole batch with
    * {@link QuestionChanged} when its own checks fail. When they write an
-   * answer, `consentVersion` names the organiser's attestation: the reply keeps
-   * a stored consent record that already covers answers, and otherwise takes
-   * the attestation, made now by this organiser. When they only clear, the
+   * answer, `consentVersion` names the organiser's attestation, made now by this
+   * organiser and stored by {@link hostTickSet}. When they only clear, the
    * reply's consent record goes with the last thing it stood for: on a yes or a
    * maybe it stays while the reply holds dietary data or another answer
    * ({@link heldAnswers}). `attestedName` guards a plus-one's write as
@@ -632,21 +679,10 @@ export const rsvpService = {
               : heldAnswers
           }`;
       const attest = input.answers?.consentVersion ?? null;
-      const covered = storedConsentCovers[person];
       const consentRecord =
         attest === null
-          ? {
-              dietaryConsentAt: sql`CASE WHEN ${stands} THEN ${rsvps.dietaryConsentAt} END`,
-              dietaryConsentVersion: sql`CASE WHEN ${stands} THEN ${rsvps.dietaryConsentVersion} END`,
-              consentSource: sql`CASE WHEN ${stands} THEN ${rsvps.consentSource} ELSE 'organiser_attested' END`,
-              dietaryAttestedByOsnProfileId: sql`CASE WHEN ${stands} THEN ${rsvps.dietaryAttestedByOsnProfileId} END`,
-            }
-          : {
-              dietaryConsentAt: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryConsentAt} ELSE ${rsvps.dietaryConsentAt.mapToDriverValue(now)} END`,
-              dietaryConsentVersion: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryConsentVersion} ELSE ${attest} END`,
-              consentSource: sql`CASE WHEN ${covered} THEN ${rsvps.consentSource} ELSE 'organiser_attested' END`,
-              dietaryAttestedByOsnProfileId: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryAttestedByOsnProfileId} ELSE ${input.recordedByOsnProfileId} END`,
-            };
+          ? whileHeld(stands, AS_STORED, "organiser_attested")
+          : hostTickSet({ version: attest, at: now, by: input.recordedByOsnProfileId });
       const upsert = db
         .insert(rsvps)
         .values({
@@ -684,7 +720,7 @@ export const rsvpService = {
           status: rsvps.status,
           dietary: rsvps.dietary,
           dietaryPresets: rsvps.dietaryPresets,
-          consentSource: rsvps.consentSource,
+          consentSource: restsOnWordOf,
         });
       const record = buildHostStatusStatement(
         db,
@@ -735,9 +771,8 @@ export const rsvpService = {
    * of it may come ({@link declineStatements}), in that batch too.
    *
    * The caller has checked that the guest is in the household and invited to
-   * the event; this does not check again. Returns the consent source the row
-   * holds after the save, which the write decides: a reply that keeps its
-   * record keeps the writer who made it.
+   * the event; this does not check again. Returns on whose word the row's data
+   * rests after the save ({@link restsOnWordOf}), which the write decides.
    */
   recordReply(
     input: RsvpInput,
@@ -750,7 +785,7 @@ export const rsvpService = {
       const { guestId, eventId } = input;
       const familyId = sql`(SELECT ${guests.familyId} FROM ${guests} WHERE ${guests.id} = ${guestId})`;
       const statements = statementsFor(db, answers, now, declineOf(familyId, input));
-      const upsert = rsvpUpsert(db, input, now).returning({ consentSource: rsvps.consentSource });
+      const upsert = rsvpUpsert(db, input, now).returning({ consentSource: restsOnWordOf });
       const guard = refuseIfMoved(db, { guestId, eventId, familyId }, asRead, now);
       const row = yield* commitOrRefuse(() =>
         commitReply<{ consentSource: ConsentSource }>(db, { ...statements, upsert }, guard),

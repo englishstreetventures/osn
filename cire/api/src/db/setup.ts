@@ -213,7 +213,10 @@ CREATE TABLE IF NOT EXISTS rsvps (
   submitted_by_guest_id TEXT REFERENCES guests(id) ON DELETE SET NULL,
   submitted_via_link INTEGER NOT NULL DEFAULT 0,
   recorded_by_osn_profile_id TEXT,
-  dietary_attested_by_osn_profile_id TEXT
+  dietary_attested_by_osn_profile_id TEXT,
+  host_attested_at INTEGER,
+  host_attested_version TEXT,
+  host_attested_by_osn_profile_id TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS rsvps_guest_event_uniq ON rsvps(guest_id, event_id);
 CREATE INDEX IF NOT EXISTS rsvps_event_id_idx ON rsvps(event_id);
@@ -926,7 +929,6 @@ CREATE TABLE IF NOT EXISTS rsvp_household_answers (
   CONSTRAINT rsvp_household_answers_one_value_ck CHECK ((option_id IS NOT NULL) + (text_value IS NOT NULL) + (bool_value IS NOT NULL) = 1)
 );
 CREATE INDEX IF NOT EXISTS rsvp_household_answers_family_event_idx ON rsvp_household_answers(family_id, event_id);
-CREATE INDEX IF NOT EXISTS rsvp_household_answers_event_idx ON rsvp_household_answers(event_id);
 CREATE TABLE IF NOT EXISTS wedding_replay_holds (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
   since INTEGER NOT NULL,

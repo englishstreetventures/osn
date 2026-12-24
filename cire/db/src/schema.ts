@@ -960,6 +960,9 @@ export const rsvps = sqliteTable(
     submittedViaLink: integer("submitted_via_link", { mode: "boolean" }).notNull().default(false),
     recordedByOsnProfileId: text("recorded_by_osn_profile_id"),
     dietaryAttestedByOsnProfileId: text("dietary_attested_by_osn_profile_id"),
+    hostAttestedAt: instant("host_attested_at"),
+    hostAttestedVersion: text("host_attested_version"),
+    hostAttestedByOsnProfileId: text("host_attested_by_osn_profile_id"),
     createdAt: instant("created_at").notNull(),
   },
   (t) => [
@@ -1758,7 +1761,6 @@ export const rsvpHouseholdAnswers = sqliteTable(
       foreignColumns: [rsvpQuestionOptions.questionId, rsvpQuestionOptions.id],
     }),
     index("rsvp_household_answers_family_event_idx").on(t.familyId, t.eventId),
-    index("rsvp_household_answers_event_idx").on(t.eventId),
     check(
       "rsvp_household_answers_answered_by_ck",
       sql`answered_by in ('guest','household','organiser')`,

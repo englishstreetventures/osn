@@ -178,7 +178,8 @@ export function checkAnswer(
 export const aliased = (table: Table, named: Table): SQL =>
   sql`${table} AS ${sql.identifier(getTableName(named))}`;
 
-const onGold = (tier: SQL): SQL => sql`${tierRankSql(tier)} >= ${TIERS.indexOf("gold")}`;
+const onGold = (tier: SQL): SQL =>
+  sql`${tierRankSql(tier)} >= ${sql.raw(String(TIERS.indexOf("gold")))}`;
 
 function goldFor(familyId: string): SQL {
   const family = alias(families, "answer_tier_family");
@@ -310,32 +311,56 @@ const CONSENT_SOURCES: readonly ConsentSource[] = [
   "organiser_attested",
 ];
 
-/**
- * Whether `reply` holds consent that covers answers: the RSVP copy its own
- * writer ticks for the person it is about, a guest or a plus-one. `plusOne` is
- * the answer where the caller knows it, or the SQL that tells. The SQL twin of
- * `consentCoversAnswers`, and the one test every writer and every reader of
- * answers goes through.
- */
-export function consentCovers(
+const literal = (constant: string): SQL => sql.raw(`'${constant}'`);
+
+function versionTicked(source: ConsentSource, plusOne: SQL | boolean): SQL {
+  const [forGuest, forPlusOne] = [false, true].map((about) =>
+    literal(rsvpConsentVersionFor(source, about)),
+  ) as [SQL, SQL];
+  if (typeof plusOne === "boolean") return plusOne ? forPlusOne : forGuest;
+  return rsvpConsentVersionFor(source, false) === rsvpConsentVersionFor(source, true)
+    ? forGuest
+    : sql`CASE WHEN ${plusOne} THEN ${forPlusOne} ELSE ${forGuest} END`;
+}
+
+function firstRecordCovers(
   reply: { consentSource: AnySQLiteColumn; dietaryConsentVersion: AnySQLiteColumn },
   plusOne: SQL | boolean,
 ): SQL {
-  const versionFrom = (source: ConsentSource): SQL | string => {
-    const forGuest = rsvpConsentVersionFor(source, false);
-    const forPlusOne = rsvpConsentVersionFor(source, true);
-    if (typeof plusOne === "boolean") return plusOne ? forPlusOne : forGuest;
-    return forGuest === forPlusOne
-      ? forGuest
-      : sql`CASE WHEN ${plusOne} THEN ${forPlusOne} ELSE ${forGuest} END`;
-  };
   return sql`(${sql.join(
     CONSENT_SOURCES.map(
       (source) =>
-        sql`(${reply.consentSource} = ${source} AND ${reply.dietaryConsentVersion} = ${versionFrom(source)})`,
+        sql`(${reply.consentSource} = ${literal(source)} AND ${reply.dietaryConsentVersion} = ${versionTicked(source, plusOne)})`,
     ),
     sql` OR `,
   )})`;
+}
+
+const hostRecordCovers = (
+  reply: { hostAttestedVersion: AnySQLiteColumn },
+  plusOne: SQL | boolean,
+): SQL =>
+  sql`${reply.hostAttestedVersion} IS NOT NULL AND ${reply.hostAttestedVersion} = ${versionTicked("organiser_attested", plusOne)}`;
+
+/**
+ * Whether `reply` holds consent that covers answers, in either of its two
+ * records: the first, made under the RSVP copy its own writer (`consentSource`)
+ * ticks for the person it is about, a guest or a plus-one, or a host's
+ * attestation beside it, made under the organiser's. `plusOne` is the answer
+ * where the caller knows it, or the SQL that tells. The SQL twin of
+ * `consentCoversAnswers`, and the one test every writer and every reader of
+ * answers goes through. Its constants are written into the statement, not bound:
+ * one read may hold this many times over, and D1 takes at most 100 values.
+ */
+export function consentCovers(
+  reply: {
+    consentSource: AnySQLiteColumn;
+    dietaryConsentVersion: AnySQLiteColumn;
+    hostAttestedVersion: AnySQLiteColumn;
+  },
+  plusOne: SQL | boolean,
+): SQL {
+  return sql`(${firstRecordCovers(reply, plusOne)} OR (${hostRecordCovers(reply, plusOne)}))`;
 }
 
 function memberConsentCovers(familyId: string, eventId: SQL): SQL {
@@ -548,9 +573,10 @@ function ofPlusOne(): SQL {
 }
 
 /**
- * Whether that row holds answers on a record that covers them, for a guest, for
- * a plus-one, or for whichever of the two each row is about. A no keeps its
- * record only while this holds. Rendered once, as {@link heldAnswers} is.
+ * Whether that row holds answers on a record that covers them, either of its
+ * two, for a guest, for a plus-one, or for whichever of the two each row is
+ * about. A no keeps its records only while this holds. Rendered once, as
+ * {@link heldAnswers} is.
  */
 export const answersOnConsent = {
   guest: fixedText(sql`(${consentCovers(rsvps, false)} AND ${holdsAnswers()})`),
@@ -558,27 +584,116 @@ export const answersOnConsent = {
   either: fixedText(sql`(${consentCovers(rsvps, ofPlusOne())} AND ${holdsAnswers()})`),
 } as const;
 
-/** Whether the row holds consent that covers answers, for a guest or for a
- *  plus-one. Rendered once, as {@link heldAnswers} is. */
-export const storedConsentCovers = {
-  guest: fixedText(consentCovers(rsvps, false)),
-  plusOne: fixedText(consentCovers(rsvps, true)),
+/** {@link answersOnConsent}, by the reply's first record alone. */
+export const answersOnFirstRecord = {
+  guest: fixedText(sql`(${firstRecordCovers(rsvps, false)} AND ${holdsAnswers()})`),
+  plusOne: fixedText(sql`(${firstRecordCovers(rsvps, true)} AND ${holdsAnswers()})`),
+} as const;
+
+/** {@link answersOnConsent}, by the host's attestation beside the first record
+ *  alone. */
+export const answersOnHostRecord = {
+  guest: fixedText(sql`(${hostRecordCovers(rsvps, false)} AND ${holdsAnswers()})`),
+  plusOne: fixedText(sql`(${hostRecordCovers(rsvps, true)} AND ${holdsAnswers()})`),
+} as const;
+
+const guestMadeRecord = sql`(${rsvps.dietaryConsentVersion} IS NOT NULL AND ${rsvps.consentSource} <> 'organiser_attested')`;
+
+/** A consent record's time, as the column stores it. */
+export const consentTime = (at: Temporal.Instant) => rsvps.dietaryConsentAt.mapToDriverValue(at);
+
+/** The consent columns of a stored reply, as an upsert sets them. */
+export interface ConsentSet {
+  consentSource: SQL;
+  dietaryConsentAt: SQL;
+  dietaryConsentVersion: SQL;
+  dietaryAttestedByOsnProfileId: SQL;
+  hostAttestedAt: SQL;
+  hostAttestedVersion: SQL;
+  hostAttestedByOsnProfileId: SQL;
+}
+
+/**
+ * The consent columns an organiser's tick leaves on a stored reply, on every
+ * path an organiser records one by. A first record the guest or their household
+ * made stays as it is, and the tick goes beside it, over an earlier host's.
+ * With no first record, or an organiser's, the tick is the first record and
+ * nothing stands beside it.
+ *
+ * `dietaryOnly` names the person when the tick is of a copy that names no
+ * answers: it then takes no record that covers answers from under them. An
+ * organiser's own stays, whichever of the two it is, and a guest's or
+ * household's that covers them refuses the write, by NULL in the NOT NULL
+ * `consent_source` (`isConsentOverwriteRefusal`).
+ */
+export function hostTickSet(
+  tick: { version: string; at: Temporal.Instant; by: string | null },
+  dietaryOnly?: "guest" | "plusOne",
+): ConsentSet {
+  const { version, by } = tick;
+  const at = consentTime(tick.at);
+  const firstCovers = dietaryOnly === undefined ? sql`0` : answersOnFirstRecord[dietaryOnly];
+  const hostCovers = dietaryOnly === undefined ? sql`0` : answersOnHostRecord[dietaryOnly];
+  const first = (column: AnySQLiteColumn, ticked: string | number | null) =>
+    sql`CASE WHEN ${guestMadeRecord} OR ${firstCovers} THEN ${column} ELSE ${ticked} END`;
+  const beside = (column: AnySQLiteColumn, ticked: string | number | null) =>
+    sql`CASE WHEN ${hostCovers} THEN ${column} WHEN ${guestMadeRecord} THEN ${ticked} END`;
+  return {
+    consentSource: sql`CASE WHEN ${guestMadeRecord} AND ${firstCovers} THEN NULL WHEN ${guestMadeRecord} THEN ${rsvps.consentSource} ELSE 'organiser_attested' END`,
+    dietaryConsentAt: first(rsvps.dietaryConsentAt, at),
+    dietaryConsentVersion: first(rsvps.dietaryConsentVersion, version),
+    dietaryAttestedByOsnProfileId: first(rsvps.dietaryAttestedByOsnProfileId, by),
+    hostAttestedAt: beside(rsvps.hostAttestedAt, at),
+    hostAttestedVersion: beside(rsvps.hostAttestedVersion, version),
+    hostAttestedByOsnProfileId: beside(rsvps.hostAttestedByOsnProfileId, by),
+  };
+}
+
+/**
+ * On whose word the joined reply's data rests, as the couple is told it: an
+ * organiser's once a host has attested any of it, the first record or not, and
+ * otherwise the writer the first record names.
+ */
+export const restsOnWordOf =
+  sql<ConsentSource>`CASE WHEN ${rsvps.hostAttestedVersion} IS NULL THEN ${rsvps.consentSource} ELSE 'organiser_attested' END`.as(
+    "rests_on_word_of",
+  );
+
+const unlessDeclined = (column: AnySQLiteColumn): SQL<string> =>
+  sql<string>`CASE WHEN ${rsvps.status} = 'declined' THEN '' ELSE ${column} END`;
+
+/**
+ * The joined reply's dietary needs as the couple's screens get them: blank on a
+ * no, whatever is stored. Decided in SQL, so the Worker never holds a need
+ * nobody will cook for.
+ */
+export const dietaryUnlessDeclined = {
+  dietary: unlessDeclined(rsvps.dietary).as("dietary_unless_declined"),
+  dietaryPresets: unlessDeclined(rsvps.dietaryPresets).as("presets_unless_declined"),
+};
+
+/** A reply with no host's attestation beside its first consent record. */
+export const NO_HOST_RECORD = {
+  hostAttestedAt: null,
+  hostAttestedVersion: null,
+  hostAttestedByOsnProfileId: null,
 } as const;
 
 function replyWriter(): SQL {
   const versions = [false, true].flatMap((plusOne) =>
     CONSENT_SOURCES.map((source) => rsvpConsentVersionFor(source, plusOne)),
   );
-  return sql`CASE WHEN ${inArray(rsvps.dietaryConsentVersion, jsonEachIn([...new Set(versions)]))} THEN CASE WHEN ${rsvps.recordedByOsnProfileId} IS NOT NULL THEN 'organiser_attested' WHEN ${ofPlusOne()} THEN 'inviter_attested' ELSE 'guest' END ELSE ${rsvps.consentSource} END`;
+  return sql`CASE WHEN ${rsvps.hostAttestedVersion} IS NOT NULL OR ${inArray(rsvps.dietaryConsentVersion, jsonEachIn([...new Set(versions)]))} THEN CASE WHEN ${rsvps.recordedByOsnProfileId} IS NOT NULL THEN 'organiser_attested' WHEN ${ofPlusOne()} THEN 'inviter_attested' ELSE 'guest' END ELSE ${rsvps.consentSource} END`;
 }
 
 const WRITER_OF_REPLY: SQL = fixedText(replyWriter());
 
 /**
- * Null the consent record of every reply in `scope` with nothing left under it:
- * no dietary need, and no answer that it covers. A record is proof of what
- * someone agreed to have stored, so it goes with the last thing it stood for; a
- * dietary-only record never stood for an answer. `consent_source`
+ * Null the consent record of every reply in `scope` with nothing left under it,
+ * and with it the host's attestation beside it: no dietary need, and no answer
+ * that either covers. A record is proof of what someone agreed to have stored,
+ * so it goes with the last thing it stood for; a dietary-only record never
+ * stood for an answer. `consent_source`
  * then names who wrote the reply: while a record that covers answers stands, it
  * names whoever made the record, and a later reply by somebody else keeps it.
  * A record of a dietary-only copy keeps the source it has, since those go back
@@ -592,11 +707,12 @@ export function dropSpentConsent(db: Db, scope: SQL | undefined): BatchItem<"sql
       dietaryConsentAt: null,
       dietaryConsentVersion: null,
       dietaryAttestedByOsnProfileId: null,
+      ...NO_HOST_RECORD,
     })
     .where(
       and(
         scope,
-        isNotNull(rsvps.dietaryConsentVersion),
+        or(isNotNull(rsvps.dietaryConsentVersion), isNotNull(rsvps.hostAttestedVersion)),
         eq(rsvps.dietary, ""),
         eq(rsvps.dietaryPresets, ""),
         not(answersOnConsent.either),
@@ -949,25 +1065,35 @@ export function guestQuestionsJson({
   const invite = alias(guestEvents, "asked_invite");
   const member = alias(guests, "asked_member");
   return liveQuestionsJson(
-    weddingId,
     tier,
-    sql`(SELECT ${invite.eventId} FROM ${aliased(guestEvents, invite)} INNER JOIN ${aliased(guests, member)} ON ${member.id} = ${invite.guestId} WHERE ${member.familyId} = ${familyId})`,
+    (question) =>
+      sql`${question.weddingId} = ${weddingId} AND ${question.eventId} IN (SELECT ${invite.eventId} FROM ${aliased(guestEvents, invite)} INNER JOIN ${aliased(guests, member)} ON ${member.id} = ${invite.guestId} WHERE ${member.familyId} = ${familyId})`,
   );
 }
 
-/** The live questions of one event, as {@link guestQuestionsJson} sends them. */
+/** The live questions of one event, as {@link guestQuestionsJson} sends them.
+ *  The `+` keeps the wedding's index out of the plan, so the read starts from
+ *  the event's few questions. */
 export const eventQuestionsJson = ({
   eventId,
   weddingId,
   tier,
 }: Pick<HouseholdRef, "weddingId" | "tier"> & { eventId: SQL }): SQL<string | null> =>
-  liveQuestionsJson(weddingId, tier, sql`(${eventId})`);
+  liveQuestionsJson(
+    tier,
+    (question) => sql`${question.eventId} = ${eventId} AND +${question.weddingId} = ${weddingId}`,
+  );
 
-function liveQuestionsJson(weddingId: SQL, tier: SQL, eventIds: SQL): SQL<string | null> {
-  const question = alias(rsvpQuestions, "asked_question");
+const askedQuestion = alias(rsvpQuestions, "asked_question");
+
+function liveQuestionsJson(
+  tier: SQL,
+  where: (question: typeof askedQuestion) => SQL,
+): SQL<string | null> {
+  const question = askedQuestion;
   const option = alias(rsvpQuestionOptions, "asked_option");
   const options = sql`json((SELECT json_group_array(json_object('id', id, 'label', label)) FROM (SELECT ${option.id} AS id, ${option.label} AS label FROM ${aliased(rsvpQuestionOptions, option)} WHERE ${option.questionId} = ${question.id} AND ${option.retiredAt} IS NULL ORDER BY ${option.sortOrder}, ${option.createdAt}, ${option.id})))`;
-  const rows = sql`SELECT json_object('id', ${question.id}, 'eventId', ${question.eventId}, 'kind', ${question.kind}, 'scope', ${question.scope}, 'prompt', ${question.prompt}, 'rev', ${question.rev}, 'options', ${options}) AS asked FROM ${aliased(rsvpQuestions, question)} WHERE ${question.retiredAt} IS NULL AND ${question.weddingId} = ${weddingId} AND ${question.eventId} IN ${eventIds} ORDER BY ${question.sortOrder}, ${question.createdAt}, ${question.id}`;
+  const rows = sql`SELECT json_object('id', ${question.id}, 'eventId', ${question.eventId}, 'kind', ${question.kind}, 'scope', ${question.scope}, 'prompt', ${question.prompt}, 'rev', ${question.rev}, 'options', ${options}) AS asked FROM ${aliased(rsvpQuestions, question)} WHERE ${question.retiredAt} IS NULL AND ${where(question)} ORDER BY ${question.sortOrder}, ${question.createdAt}, ${question.id}`;
   return sql<
     string | null
   >`CASE WHEN ${onGold(tier)} THEN (SELECT json_group_array(json(asked)) FROM (${rows})) END`;
@@ -1196,16 +1322,29 @@ export function settleUninvited(db: Db, weddingId: string): BatchItem<"sqlite">[
   ];
 }
 
+interface HouseholdHeld {
+  familyId: string;
+  eventId: string;
+  n: number;
+}
+
+interface HouseholdMember {
+  guestId: string;
+  plusOneOf: string | null;
+  status: string | null;
+  consents: number;
+}
+
 /**
  * How many stored answers a change to the guest list or the schedule would
  * delete: the person answers of removed guests, removed (guest, event)
  * invitations and removed events, and the household answers of removed events
  * and of every household {@link settleUninvited} would take them from: one with
  * nobody left who may come, or with no member's consent left behind them. One
- * batch of three reads, only when the change removes one of the three.
+ * batch of two reads, only when the change removes one of the three.
  * `stillInvited` is every invitation as the change leaves it, or `null` for a
- * change that leaves the guest list as it is. It has no bound, so it is matched
- * here and never sent.
+ * change that leaves the guest list as it is, which reads no guest or reply. It
+ * has no bound, so it is matched here and never sent.
  */
 export function answersLoss(
   weddingId: string,
@@ -1226,7 +1365,18 @@ export function answersLoss(
     }
     const db = yield* DbService;
     const pairs = removed.links.map((link) => `${link.guestId}\u001f${link.eventId}`);
-    const [personRows, householdRows, memberRows] = (yield* dbQuery(() =>
+    const held = db
+      .select({
+        familyId: rsvpHouseholdAnswers.familyId,
+        eventId: rsvpHouseholdAnswers.eventId,
+        n: count().as("n"),
+      })
+      .from(rsvpQuestions)
+      .innerJoin(rsvpHouseholdAnswers, eq(rsvpHouseholdAnswers.questionId, rsvpQuestions.id))
+      .where(eq(rsvpQuestions.weddingId, weddingId))
+      .groupBy(rsvpHouseholdAnswers.familyId, rsvpHouseholdAnswers.eventId);
+    const perHousehold = held.as("loss_held");
+    const [personRows, heldRows] = (yield* dbQuery(() =>
       commitBatchResults(db, [
         db
           .select({ n: count() })
@@ -1261,47 +1411,30 @@ export function answersLoss(
               ),
             ),
           ),
-        db
-          .select({
-            familyId: rsvpHouseholdAnswers.familyId,
-            eventId: rsvpHouseholdAnswers.eventId,
-            n: count(),
-          })
-          .from(rsvpQuestions)
-          .innerJoin(rsvpHouseholdAnswers, eq(rsvpHouseholdAnswers.questionId, rsvpQuestions.id))
-          .where(eq(rsvpQuestions.weddingId, weddingId))
-          .groupBy(rsvpHouseholdAnswers.familyId, rsvpHouseholdAnswers.eventId),
-        db
-          .select({
-            guestId: guests.id,
-            familyId: guests.familyId,
-            eventId: rsvpHouseholdAnswers.eventId,
-            plusOneOf: guests.plusOneOfGuestId,
-            status: rsvps.status,
-            consents: sql<number>`coalesce(${consentCovers(rsvps, false)}, 0)`,
-          })
-          .from(rsvpQuestions)
-          .innerJoin(rsvpHouseholdAnswers, eq(rsvpHouseholdAnswers.questionId, rsvpQuestions.id))
-          .innerJoin(guests, eq(guests.familyId, rsvpHouseholdAnswers.familyId))
-          .leftJoin(
-            rsvps,
-            and(eq(rsvps.guestId, guests.id), eq(rsvps.eventId, rsvpHouseholdAnswers.eventId)),
-          )
-          .where(eq(rsvpQuestions.weddingId, weddingId))
-          .groupBy(guests.id, rsvpHouseholdAnswers.eventId),
+        removed.stillInvited === null
+          ? held
+          : db
+              .select({
+                familyId: perHousehold.familyId,
+                eventId: perHousehold.eventId,
+                n: perHousehold.n,
+                guestId: guests.id,
+                plusOneOf: guests.plusOneOfGuestId,
+                status: rsvps.status,
+                consents: sql<number>`coalesce(${consentCovers(rsvps, false)}, 0)`,
+              })
+              .from(perHousehold)
+              .leftJoin(guests, eq(guests.familyId, perHousehold.familyId))
+              .leftJoin(
+                rsvps,
+                and(eq(rsvps.guestId, guests.id), eq(rsvps.eventId, perHousehold.eventId)),
+              ),
       ]),
-    )) as [
-      { n: number }[],
-      { familyId: string; eventId: string; n: number }[],
-      {
-        guestId: string;
-        familyId: string;
-        eventId: string;
-        plusOneOf: string | null;
-        status: string | null;
-        consents: number;
-      }[],
-    ];
+    )) as [{ n: number }[], (HouseholdHeld & Partial<HouseholdMember>)[]];
+    const households = new Map(heldRows.map((r) => [pairKey(r.familyId, r.eventId), r]));
+    const memberRows = heldRows.filter((r): r is HouseholdHeld & HouseholdMember =>
+      Boolean(r.guestId),
+    );
     const removedEvents = new Set(removed.eventIds);
     const removedGuests = new Set(removed.guestIds);
     const replies = new Map(memberRows.map((m) => [pairKey(m.guestId, m.eventId), m]));
@@ -1327,7 +1460,7 @@ export function answersLoss(
       const key = pairKey(familyId, eventId);
       return !coming.has(key) || !consenting.has(key);
     };
-    return householdRows.reduce(
+    return [...households.values()].reduce(
       (lost, row) => (loses(row) ? lost + Number(row.n) : lost),
       Number(personRows[0]?.n ?? 0),
     );

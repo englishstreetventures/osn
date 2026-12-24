@@ -30,6 +30,7 @@ import {
   type AnswerPlan,
   type AnswerRequest,
   aliased,
+  dietaryUnlessDeclined,
   answerContextColumns,
   decodeAnswerContext,
   decodeGuestAnswers,
@@ -40,6 +41,7 @@ import {
   NO_ANSWER_CONTEXT,
   planAnswers,
   recordedAnswersJson,
+  restsOnWordOf,
   type SavedReply,
 } from "./rsvp-answers";
 import { pairKey } from "./rsvp-changes";
@@ -65,12 +67,12 @@ class RemovalUnconfirmed extends Data.TaggedError("RemovalUnconfirmed")<{
   readonly removes: readonly RemovalKind[];
 }> {}
 
-const ORGANISER_ATTESTATIONS: ReadonlySet<string> = new Set([
+const GUEST_ATTESTATIONS: ReadonlySet<string> = new Set([
   ORGANISER_DIETARY_ATTESTATION.version,
   ORGANISER_RSVP_ATTESTATION.version,
 ]);
 
-const ORGANISER_PLUS_ONE_ATTESTATIONS: ReadonlySet<string> = new Set([
+const PLUS_ONE_ATTESTATIONS: ReadonlySet<string> = new Set([
   ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version,
   ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
 ]);
@@ -91,8 +93,9 @@ interface OrganiserRsvpInput {
   dietary: { text: string; presets: readonly DietaryPreset[] } | null;
   /** Whether the organiser attests the guest consented to storing their dietary
    *  requirements. Only meaningful when there IS dietary data — presets or free
-   *  text, both special-category (the route collapses those); stamps the
-   *  Art. 9(2)(a) consent record as organiser-attested. */
+   *  text, both special-category (the route collapses those); stores an
+   *  organiser-attested Art. 9(2)(a) consent record, beside the guest's or
+   *  household's own where the reply holds one. */
   dietaryConsent: boolean;
   /** The version of the attestation wording the portal showed. Checked only
    *  when there is dietary data; the route has already refused any version
@@ -119,6 +122,8 @@ export interface OrganiserRsvpResult {
   status: "attending" | "declined" | "maybe";
   dietary: string;
   dietaryPresets: readonly DietaryPreset[];
+  /** On whose word the reply's data rests: the organiser's once a host has
+   *  attested any of it. */
   consentSource: ConsentSource;
 }
 
@@ -143,7 +148,8 @@ export interface RecordedReply {
   answers: readonly GuestAnswer[];
   /** The kinds of answer held that the couple may not read. */
   hidden: readonly RemovalKind[];
-  /** What saving each status would delete. A yes deletes nothing. */
+  /** What saving each status would delete, by what is stored: a no on file may
+   *  still hold dietary needs `reply` leaves out. A yes deletes nothing. */
   removedBy: { declined: readonly RemovalKind[]; maybe: readonly RemovalKind[] };
   /** Stands for the reply as it was read, for the save to name. */
   basis: string;
@@ -155,7 +161,7 @@ interface ReplyTarget {
   eventId: string;
 }
 
-const ofReply = ({ weddingId, guestId, eventId }: ReplyTarget) => ({
+const ofReply = ({ weddingId, guestId, eventId }: ReplyTarget, leaves: boolean) => ({
   columns: {
     familyId: guests.familyId,
     plusOneOf: guests.plusOneOfGuestId,
@@ -169,7 +175,7 @@ const ofReply = ({ weddingId, guestId, eventId }: ReplyTarget) => ({
       sql<number>`EXISTS (SELECT 1 FROM ${guestEvents} WHERE ${guestEvents.guestId} = ${guestId} AND ${guestEvents.eventId} = ${eventId})`.mapWith(
         Number,
       ),
-    ...replyFactColumns({ guestId, familyId: outerColumn(guests.familyId), eventId }),
+    ...replyFactColumns({ guestId, familyId: outerColumn(guests.familyId), eventId }, leaves),
   },
   where: and(eq(guests.id, guestId), eq(families.weddingId, weddingId), eq(families.kind, "guest")),
 });
@@ -236,16 +242,15 @@ export const organiserRsvpService = {
     const { weddingId, guestId, eventId } = target;
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const { columns, where } = ofReply(target);
+      const { columns, where } = ofReply(target, false);
       const at = { eventId: sql`${eventId}`, tier: outerColumn(weddings.tier) };
       const [stored] = yield* dbQuery(() =>
         db
           .select({
             ...columns,
             status: rsvps.status,
-            dietary: rsvps.dietary,
-            dietaryPresets: rsvps.dietaryPresets,
-            consentSource: rsvps.consentSource,
+            ...dietaryUnlessDeclined,
+            consentSource: restsOnWordOf,
             questions: eventQuestionsJson({ ...at, weddingId: sql`${weddingId}` }).as(
               "reply_questions",
             ),
@@ -315,8 +320,9 @@ export const organiserRsvpService = {
    * kind in `confirmedRemoval`, so what goes is what the organiser was shown. A
    * no stores no dietary need and no answer of the guest's
    * ({@link AnswerInvalid}). Without `basis` any other save is written over
-   * whatever is stored. What the save read of the reply is tested again inside
-   * the write ({@link replyAsRead}).
+   * whatever is stored. What the save read of the reply, and what it would
+   * delete, named or not, is tested again inside the write
+   * ({@link replyAsRead}).
    */
   record(
     input: OrganiserRsvpInput,
@@ -348,7 +354,7 @@ export const organiserRsvpService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
-      const { columns, where } = ofReply(input);
+      const { columns, where } = ofReply(input, status !== "attending");
       const [stored] = yield* dbQuery(() =>
         db
           .select({
@@ -389,14 +395,10 @@ export const organiserRsvpService = {
       const asRead = replyAsRead(facts, saved, input.basis !== undefined);
 
       if (hasDietaryData && status === "declined") return yield* Effect.fail(new AnswerInvalid());
-      if (
-        hasDietaryData &&
-        isPlusOne &&
-        !ORGANISER_PLUS_ONE_ATTESTATIONS.has(input.dietaryAttestation)
-      ) {
+      if (hasDietaryData && isPlusOne && !PLUS_ONE_ATTESTATIONS.has(input.dietaryAttestation)) {
         return yield* Effect.fail(new PlusOneDietaryUnavailable());
       }
-      if (hasDietaryData && !isPlusOne && !ORGANISER_ATTESTATIONS.has(input.dietaryAttestation)) {
+      if (hasDietaryData && !isPlusOne && !GUEST_ATTESTATIONS.has(input.dietaryAttestation)) {
         return yield* Effect.fail(new DietaryAttestationMismatch());
       }
 

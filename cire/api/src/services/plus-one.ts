@@ -19,7 +19,7 @@ import {
 import { isRsvpClosed } from "../lib/rsvp-deadline";
 import { metricPlusOneBlocked, metricPlusOneChanged, metricPlusOnePermissionSet } from "../metrics";
 import type { ConfirmedPlusOne } from "../schemas/plus-one";
-import { settleHousehold } from "./rsvp-answers";
+import { NO_HOST_RECORD, settleHousehold } from "./rsvp-answers";
 import { buildRecordStatement, type PlusOneChangeKind } from "./rsvp-changes";
 import type { CapacityExceeded } from "./tiers";
 import { capForTier, normaliseTier, roomForOneMoreGuest, tierService } from "./tiers";
@@ -351,6 +351,7 @@ function writeName(
         dietaryConsentAt: null,
         dietaryConsentVersion: null,
         dietaryAttestedByOsnProfileId: null,
+        ...NO_HOST_RECORD,
       })
       .where(
         and(

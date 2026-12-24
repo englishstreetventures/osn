@@ -978,6 +978,10 @@ describe("plus-ones in the claim payload and the organiser guest read", () => {
     expect(current(cleo.id, second)).toBe(false);
     expect(current(samId, first)).toBe(true);
     expect(current(samId, second)).toBe(false);
+
+    db.update(rsvps).set({ hostAttestedVersion: ORGANISER_RSVP_ATTESTATION.version }).run();
+    const beside = await run(claimService.lookup("TESTTWO-OAK-BB22"));
+    expect(beside.rsvps.filter((r) => r.consentCurrent)).toEqual([]);
   });
 
   it("carries both fields on every organiser guest row", async () => {

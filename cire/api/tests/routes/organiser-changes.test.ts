@@ -20,7 +20,11 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
-import { GUEST_RSVP_CONSENT } from "@cire/dietary";
+import {
+  GUEST_DIETARY_CONSENT,
+  GUEST_RSVP_CONSENT,
+  ORGANISER_RSVP_ATTESTATION,
+} from "@cire/dietary";
 import type { HubNamespace } from "@shared/realtime/server";
 import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
@@ -47,6 +51,7 @@ import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
 
 let auth: OsnTestAuth;
@@ -2170,7 +2175,9 @@ describe("a change's warnings are read for its preview only", () => {
   const isWarningRead = (sql: string) =>
     sql.includes("char(31)") ||
     /^select .* from "rsvps" where "rsvps"\."guest_id" in/.test(sql) ||
-    /^select .* from "rsvp_questions" inner join "rsvp_household_answers"/.test(sql);
+    /^select .* from (\(select .* from )?"rsvp_questions" inner join "rsvp_household_answers"/.test(
+      sql,
+    );
 
   it("warns of the RSVP, the seat and the answers a removal loses, and reads none of them to apply or revert it", async () => {
     const { app, db } = buildApp();
@@ -2275,17 +2282,17 @@ describe("a change's warnings are read for its preview only", () => {
       "This change clears 1 seat from the seating chart. Reverting it does not bring them back.",
       "This change deletes 3 answers to your RSVP questions. Reverting it does not bring them back.",
     ]);
-    expect(warningReads()).toBe(5);
+    expect(warningReads()).toBe(4);
 
     const applied = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: body.changeId });
     expect(applied.status).toBe(200);
     expect(db.select().from(guests).where(eq(guests.firstName, "Bo")).get()).toBeUndefined();
     expect(db.select().from(rsvpHouseholdAnswers).all()).toEqual([]);
-    expect(warningReads()).toBe(5);
+    expect(warningReads()).toBe(4);
     const reverted = await ownerPost(app, `${CHANGES_BASE}/revert`, { changeId: body.changeId });
     expect(reverted.status).toBe(200);
     expect(db.select().from(guests).where(eq(guests.firstName, "Bo")).get()).toBeTruthy();
-    expect(warningReads()).toBe(5);
+    expect(warningReads()).toBe(4);
     for (const res of [applied, reverted]) {
       const { summary } = (await res.json()) as { summary: Record<string, unknown> };
       expect(summary.guestsRemoved).toBeTypeOf("number");
@@ -2298,7 +2305,19 @@ describe("a change's warnings are read for its preview only", () => {
     });
     const quiet = (await unchanged.json()) as { warnings: string[] };
     expect(quiet.warnings.filter((w) => /RSVP|seating chart/.test(w))).toEqual([]);
-    expect(warningReads()).toBe(5);
+    expect(warningReads()).toBe(4);
+
+    const from = recorded.length;
+    const scheduleOnly = await ownerPost(app, `${CHANGES_BASE}/preview`, {
+      eventsCsv: EVENTS_CSV.split("\n")
+        .filter((line) => !line.includes("Reception"))
+        .join("\n"),
+    });
+    expect(scheduleOnly.status).toBe(200);
+    const heldReads = recorded
+      .slice(from)
+      .filter((r) => r.sql.includes('inner join "rsvp_household_answers"'));
+    expect(heldReads.map((r) => /"guests"|"rsvps"/.test(r.sql))).toEqual([false]);
   });
 
   it("warns of the answers an un-invite, a removed event and a removed guest lose, and deletes those and no others", async () => {
@@ -2484,8 +2503,29 @@ describe("a change's warnings are read for its preview only", () => {
       { bo: consent, cy: null, lost: 1 },
       { bo: consent, cy: { ...consent, status: "maybe" as const }, lost: 0 },
       { bo: {}, cy: { ...consent, status: "attending" as const }, lost: 0 },
+      {
+        bo: consent,
+        cy: {
+          dietaryConsentVersion: GUEST_DIETARY_CONSENT.version,
+          hostAttestedVersion: ORGANISER_RSVP_ATTESTATION.version,
+          status: "attending" as const,
+        },
+        lost: 0,
+      },
+      {
+        bo: consent,
+        cy: { ...consent, status: "declined" as const },
+        plusOne: "maybe" as const,
+        lost: 1,
+      },
+      {
+        bo: consent,
+        cy: { ...consent, status: "declined" as const },
+        plusOne: "attending" as const,
+        lost: 0,
+      },
     ];
-    for (const { bo, cy, lost } of cases) {
+    for (const { bo, cy, plusOne, lost } of cases) {
       const { app, db } = buildApp();
       const preview = async (sheet: string) => {
         const res = await ownerPost(app, `${CHANGES_BASE}/preview`, {
@@ -2533,6 +2573,17 @@ describe("a change's warnings are read for its preview only", () => {
             eventId: reception,
             createdAt: now,
             ...cy,
+          })
+          .run();
+      }
+      if (plusOne !== undefined) {
+        db.insert(rsvps)
+          .values({
+            id: "rsvp_sam",
+            guestId: seedPlusOne(db, guest("Cy").id, { firstName: "Sam" }),
+            eventId: reception,
+            createdAt: now,
+            status: plusOne,
           })
           .run();
       }
@@ -2709,7 +2760,9 @@ describe("a change's warnings are read for its preview only", () => {
       )
       .run();
 
-    expect(await change(household("no"))).toEqual([]);
+    expect(await change(household("no"))).toEqual([
+      "This change deletes 1 answer to your RSVP questions. Reverting it does not bring them back.",
+    ]);
 
     expect(
       db

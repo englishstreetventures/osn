@@ -8778,6 +8778,39 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
     const taken = { guestId: "g_d1_sam", status: "maybe", basis } as const;
     await run(record({ ...taken, confirmedRemoval: removedBy.maybe }));
     expect((await stored()).household).toEqual([]);
+
+    await membersSay("declined", [GUEST_1, GUEST_2]);
+    const unnamed: [Save, () => Promise<unknown>][] = [
+      [
+        { guestId: GUEST_2 },
+        () => db.update(rsvps).set({ dietary: "Halal" }).where(eq(rsvps.guestId, GUEST_2)),
+      ],
+      [
+        { guestId: "g_d1_sam", status: "maybe" },
+        () =>
+          db.insert(rsvpHouseholdAnswers).values({
+            questionId: BUS,
+            familyId: FAMILY_ID,
+            eventId: EVENT_A,
+            boolValue: true,
+            answeredBy: "household",
+            updatedAt: Temporal.Now.instant(),
+          }),
+      ],
+    ];
+    for (const [race, move] of unnamed) {
+      let moved: Awaited<ReturnType<typeof stored>> | undefined;
+      const racing = beforeFirstBatch(async () => {
+        await move();
+        moved = await stored();
+      });
+      const refused = await Effect.runPromise(
+        Effect.flip(record(race)).pipe(Effect.provideService(DbService, racing)),
+      );
+      expect(refused._tag).toBe("ReplyChanged");
+      expect(moved).toBeDefined();
+      expect(await stored()).toEqual(moved!);
+    }
   });
 
   function cutShort(after: number) {
