@@ -160,22 +160,22 @@ export function answerSections(
     const known =
       question !== undefined &&
       (row.optionId === null || question.options.some(({ id }) => id === row.optionId));
-    if (known) rowsOf.set(row.questionId, [...(rowsOf.get(row.questionId) ?? []), row]);
-    else worded = false;
+    if (!known) {
+      worded = false;
+      continue;
+    }
+    const rows = rowsOf.get(row.questionId);
+    if (rows) rows.push(row);
+    else rowsOf.set(row.questionId, [row]);
   }
 
   const { meal } = view;
   const liveMeal = questions.find(({ kind, retired }) => kind === "meal" && !retired);
   const mealRows = meal ? view.answers.filter((row) => row.questionId === meal.questionId) : [];
-  const dishes = (meal?.confirmed ?? []).map(({ optionId, label, count }) => ({
-    ...choice(
-      optionId,
-      label,
-      false,
-      mealRows.filter((row) => row.optionId === optionId && !row.optionRetired),
-    ),
-    count,
-  }));
+  const dishes = (meal?.confirmed ?? []).map(({ optionId, label, count }) => {
+    const chose = mealRows.filter((row) => row.optionId === optionId && !row.optionRetired);
+    return Object.assign(choice(optionId, label, false, chose), { count });
+  });
   const named = dishes.every(({ people, count }) => people.length === count);
 
   const others = questions.filter(({ id }) => id !== meal?.questionId);

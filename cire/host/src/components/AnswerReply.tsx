@@ -67,6 +67,7 @@ export default function AnswerReply(props: AnswerReplyProps) {
   return (
     <div
       ref={(el) => (group = el)}
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a fieldset is named by a legend, and this box shows no name.
       role="group"
       aria-label={`Reply for ${props.name}`}
       tabindex="-1"
