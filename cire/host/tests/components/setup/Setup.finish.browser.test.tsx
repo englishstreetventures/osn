@@ -254,6 +254,24 @@ describe("the last press", () => {
     expect((code.waves[0] as GildedWave).debug.stage!.tilt).toBeLessThan(-0.2);
   });
 
+  it("has the wave drawn once, unseen, before the last button is pressed, and lets it go with setup", async () => {
+    await fromTheList("month", "When is it?");
+    expect(document.querySelector("[data-gilded-fx]")).toBeNull();
+    await undecided();
+    const canvas = await waitFor(
+      () => {
+        const found = document.querySelector<HTMLElement>("[data-gilded-fx]");
+        expect(found).not.toBeNull();
+        return found!;
+      },
+      { timeout: 4_000 },
+    );
+    expect(canvas.style.display).toBe("none");
+    await press("Finish later");
+    await waitFor(() => expect(setup()).toBeNull(), { timeout: 4_000 });
+    expect(document.querySelector("[data-gilded-fx]")).toBeNull();
+  });
+
   it("sends it straight from the button for Enter in a field", async () => {
     openPortal(SIZE, { weddings: [inSetup("size")] });
     const open = await screen.findByRole("button", { name: GO });

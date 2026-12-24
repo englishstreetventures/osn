@@ -416,6 +416,56 @@ describe("a wave from behind its source", () => {
   });
 });
 
+describe("a wave prepared ahead of its press", () => {
+  const seen = () => {
+    const gl = WebGL2RenderingContext.prototype;
+    return {
+      contexts: vi.spyOn(HTMLCanvasElement.prototype, "getContext"),
+      compiled: vi.spyOn(gl, "compileShader"),
+      drawn: vi.spyOn(gl, "drawArrays"),
+    };
+  };
+
+  it("has its overlay made, compiled and drawn once, unseen, and makes nothing more as it runs", async () => {
+    const { contexts, compiled, drawn } = seen();
+    wave.prepare();
+    expect(compiled).toHaveBeenCalled();
+    expect(drawn).toHaveBeenCalled();
+    expect((overlayCanvas() as HTMLCanvasElement).style.display).toBe("none");
+    expect(frame.hidden).toBe(true);
+    expectCleared();
+    wave.prepare();
+    const gl = (overlayCanvas() as HTMLCanvasElement).getContext("webgl2")!;
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    const made = [contexts.mock.calls.length, compiled.mock.calls.length];
+    await holdGilded(0.3);
+    flip(true);
+    await vi.waitFor(() => expect(mask()).toMatch(/^radial-gradient\(/));
+    expect(wave.debug.overlay).toBe(true);
+    expect([contexts.mock.calls.length, compiled.mock.calls.length]).toEqual(made);
+  });
+
+  it("makes nothing where a fade stands in for the wave, or once it is destroyed", async () => {
+    const { contexts } = seen();
+    await emulateMedia({ reducedMotion: "reduce" });
+    wave.prepare();
+    await emulateMedia({ reducedMotion: "no-preference" });
+    Object.defineProperty(document, "startViewTransition", {
+      value: undefined,
+      configurable: true,
+    });
+    try {
+      wave.prepare();
+    } finally {
+      Reflect.deleteProperty(document, "startViewTransition");
+    }
+    wave.destroy();
+    wave.prepare();
+    expect(contexts).not.toHaveBeenCalled();
+    expect(overlayCanvas()).toBeNull();
+  });
+});
+
 describe("GildedWave's onSwap", () => {
   let events: string[];
   let atMutation: string[];
