@@ -1,0 +1,239 @@
+import { resolve } from "node:path";
+
+import type { Page } from "@playwright/test";
+
+import { DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { openTask, taskDetails, taskRow } from "../support/cire-checklist";
+import { expect, queryOne, suiteNow, test, writeRow } from "../support/fixtures";
+import { holdOrganiserSession, writeHost, writeWedding } from "../support/organiser-session";
+
+const DAY_MS = 86_400_000;
+const dayAfter = (day: string, days: number): string =>
+  new Date(Date.parse(day) + days * DAY_MS).toISOString().slice(0, 10);
+const TODAY = new Date(suiteNow()).toISOString().slice(0, 10);
+const MONTHS_AHEAD = 6;
+const WEDDING_MONTH = new Date(
+  Date.UTC(Number(TODAY.slice(0, 4)), Number(TODAY.slice(5, 7)) - 1 + MONTHS_AHEAD),
+)
+  .toISOString()
+  .slice(0, 7);
+
+const WEDDING = {
+  id: "wed_e2e_by_date",
+  slug: "by-date-wedding",
+  name: "By Date Wedding",
+  ownerHostId: "whost_e2e_by_date_owner",
+  month: WEDDING_MONTH,
+} as const;
+const COHOST = { id: "whost_e2e_by_date_ivy", profileId: "usr_e2e_ivy" } as const;
+
+const LATE = {
+  id: "tsk_e2e_by_date_late",
+  title: "Confirm the celebrant",
+  dueAt: dayAfter(TODAY, -1),
+  movedTo: dayAfter(TODAY, 14),
+  holder: COHOST.id,
+};
+const SOON = {
+  id: "tsk_e2e_by_date_soon",
+  title: "Taste the cakes",
+  dueAt: dayAfter(TODAY, 7),
+  holder: WEDDING.ownerHostId,
+};
+const LATER = {
+  id: "tsk_e2e_by_date_later",
+  title: "Order the flowers",
+  dueAt: dayAfter(`${WEDDING_MONTH}-01`, -60),
+  holder: null,
+};
+const ADDED = {
+  title: "Book the band",
+  dueAt: dayAfter(`${WEDDING_MONTH}-01`, -120),
+  band: "6m",
+};
+
+const TASKS_API = `${ORIGINS.cireApi}/api/organiser/weddings/${WEDDING.id}/tasks`;
+
+function writeTasks(): void {
+  const now = Math.floor(suiteNow() / 1000);
+  [LATE, SOON, LATER].forEach((task, sortOrder) => {
+    writeRow(
+      DB_FILES.cire,
+      "INSERT INTO tasks (id, wedding_id, title, timeframe_bucket, due_at, status, sort_order, created_at) VALUES (?, ?, ?, '6m', ?, 'open', ?, ?)",
+      task.id,
+      WEDDING.id,
+      task.title,
+      task.dueAt,
+      sortOrder,
+      now,
+    );
+    if (task.holder === null) return;
+    writeRow(
+      DB_FILES.cire,
+      "INSERT INTO task_assignees (task_id, host_id, wedding_id, assigned_at) VALUES (?, ?, ?, ?)",
+      task.id,
+      task.holder,
+      WEDDING.id,
+      now,
+    );
+  });
+}
+
+const taskInDb = (title: string) =>
+  queryOne<{ status: string; due_at: string | null; timeframe_bucket: string }>(
+    DB_FILES.cire,
+    "SELECT status, due_at, timeframe_bucket FROM tasks WHERE wedding_id = ? AND title = ?",
+    WEDDING.id,
+    title,
+  );
+
+async function titlesIn(page: Page, place: string): Promise<string> {
+  const names = await page.getByTestId(`tasks-${place}`).locator("[data-pick]").allTextContents();
+  return names.join("|");
+}
+
+async function groupsOnPage(page: Page): Promise<string> {
+  const months = await page
+    .locator("[data-fold]")
+    .evaluateAll((folds) => folds.map((fold) => fold.getAttribute("data-fold")));
+  return [
+    `late: ${await titlesIn(page, "late")}`,
+    `soon: ${await titlesIn(page, "soon")}`,
+    `later: ${months.join(" ")}`,
+  ].join(" / ");
+}
+
+const shot = (page: Page, name: string) =>
+  page.screenshot({
+    path: resolve(SCREENSHOT_DIR, "cire-checklist-by-date", name),
+    fullPage: true,
+    animations: "disabled",
+  });
+
+test("cire-checklist-by-date", async ({ page, context, flow }) => {
+  const saveOf = (method: string) =>
+    page.waitForResponse(
+      (r) => r.request().method() === method && r.url().startsWith(TASKS_API) && r.ok(),
+    );
+
+  await flow.step("hold an organiser session and three dated tasks", async () => {
+    await holdOrganiserSession(context, "by-date");
+    writeWedding(WEDDING);
+    writeHost({ ...COHOST, weddingId: WEDDING.id, role: "editor" });
+    writeTasks();
+  });
+
+  await flow.step("open the wedding's checklist", async () => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${ORIGINS.cireHost}/#/w/${WEDDING.id}/checklist`);
+    await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
+    await expect(taskRow(page, LATE.title)).toBeVisible();
+    await expect(page.getByRole("radio", { name: "Everyone, 3 to do" })).toBeVisible();
+  });
+  flow.check(
+    "groups: yesterday's task is overdue, next week's is soon, the rest is in its month",
+    `late: ${LATE.title} / soon: ${SOON.title} / later: ${LATER.dueAt.slice(0, 7)}`,
+    await groupsOnPage(page),
+  );
+  flow.check(
+    "groups: the overdue task says how late it is",
+    true,
+    ((await taskRow(page, LATE.title).textContent()) ?? "").includes("1 day late"),
+  );
+  flow.check(
+    "side column: it counts what is done",
+    true,
+    ((await taskDetails(page).textContent()) ?? "").includes("0 of 3 tasks done"),
+  );
+  await shot(page, "groups-1280.png");
+
+  const filtered = await flow.step("narrow the list to one person's tasks", async () => {
+    const theirs = page.getByRole("radio", { name: `${COHOST.profileId}, 1 to do` });
+    await theirs.click();
+    await expect(theirs).toHaveAttribute("aria-checked", "true");
+    await expect(taskRow(page, SOON.title)).toHaveCount(0);
+    const listed = await page.locator("li [data-pick]").allTextContents();
+    await page.getByRole("radio", { name: "Everyone, 3 to do" }).click();
+    await expect(taskRow(page, SOON.title)).toBeVisible();
+    return listed.join("|");
+  });
+  flow.check("filter: only the co-host's task is listed", LATE.title, filtered);
+
+  const ticked = await flow.step("tick next week's task with the Space key", async () => {
+    const box = page.getByRole("checkbox", { name: SOON.title, exact: true });
+    await box.focus();
+    const saved = saveOf("PATCH");
+    await page.keyboard.press("Space");
+    const status = (await saved).status();
+    await expect(box).toBeChecked();
+    await expect(page.getByRole("radio", { name: "Everyone, 2 to do" })).toBeVisible();
+    const focused = await page.evaluate(
+      () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName,
+    );
+    return { status, focused: focused ?? "nothing" };
+  });
+  flow.check("tick: saved", 200, ticked.status);
+  flow.check("tick: the focus stays on its checkbox", SOON.title, ticked.focused);
+  flow.check("tick: the tasks row is done", "done", taskInDb(SOON.title)?.status ?? "missing");
+
+  const moved = await flow.step("give the overdue task a later date", async () => {
+    const details = await openTask(page, LATE.title);
+    const due = details.getByLabel("Due", { exact: true });
+    await expect(due).toHaveValue(LATE.dueAt);
+    const saved = saveOf("PATCH");
+    await due.fill(LATE.movedTo);
+    const status = (await saved).status();
+    await expect(
+      page.getByTestId("tasks-soon").getByRole("checkbox", { name: LATE.title }),
+    ).toBeVisible();
+    return { status, overdue: await page.getByRole("heading", { name: "Overdue" }).count() };
+  });
+  flow.check("date: saved", 200, moved.status);
+  flow.check("date: nothing is left overdue", 0, moved.overdue);
+  flow.check(
+    "date: the tasks row holds the new day",
+    LATE.movedTo,
+    taskInDb(LATE.title)?.due_at ?? "none",
+  );
+
+  const month = ADDED.dueAt.slice(0, 7);
+  const added = await flow.step("add a task with a date", async () => {
+    await page.getByRole("button", { name: "Add task", exact: true }).first().click();
+    const form = page.getByRole("form", { name: "Add a task" });
+    await form.getByLabel("Task", { exact: true }).fill(ADDED.title);
+    await form.getByLabel("Due", { exact: true }).fill(ADDED.dueAt);
+    const saved = saveOf("POST");
+    await form.getByRole("button", { name: "Add task" }).click();
+    const status = (await saved).status();
+    await expect(form).toHaveCount(0);
+    await expect(taskDetails(page).getByLabel("Due", { exact: true })).toHaveValue(ADDED.dueAt);
+    return {
+      status,
+      unfolded: await page.locator(`[data-fold="${month}"]`).getAttribute("aria-expanded"),
+      listed: await titlesIn(page, month),
+      open: await taskRow(page, ADDED.title)
+        .getByRole("button", { name: ADDED.title, exact: true })
+        .getAttribute("aria-expanded"),
+    };
+  });
+  flow.check("add: saved", 200, added.status);
+  flow.check("add: the month it is due in is open", "true", added.unfolded ?? "missing");
+  flow.check("add: it is listed there", ADDED.title, added.listed);
+  flow.check("add: its details are open", "true", added.open ?? "missing");
+  const row = taskInDb(ADDED.title);
+  flow.check(
+    "add: the tasks row holds its date and the band of that date",
+    `${ADDED.dueAt} ${ADDED.band}`,
+    `${row?.due_at} ${row?.timeframe_bucket}`,
+  );
+  await shot(page, "added-1280.png");
+
+  await flow.step("see the same page on a phone", async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(taskDetails(page)).toHaveCount(0);
+    await expect(taskRow(page, ADDED.title).getByLabel("Due", { exact: true })).toHaveValue(
+      ADDED.dueAt,
+    );
+    await shot(page, "added-390.png");
+  });
+});
