@@ -34,6 +34,8 @@ import { haptic } from "../lib/touch-feedback";
 import ChangeHistory from "./ChangeHistory";
 import {
   type ApplyChangeBody,
+  type ClearedHalves,
+  HouseholdDeletionCheck,
   type LinkedTaskPreview,
   LinkedTasksChoice,
   PlanCounts,
@@ -73,6 +75,7 @@ interface PreviewResponse {
   warnings: string[];
   scope?: ImportKind | "both";
   emailAttestations?: number;
+  clears?: ClearedHalves | null;
 }
 
 interface ApplyResponse {
@@ -155,8 +158,7 @@ function readFile(file: File): Promise<string> {
 /**
  * The spreadsheet half of a module's edit mode: upload ONE sheet — this module's
  * — preview the diff, apply it. The other half of the wedding is left alone
- * because this panel never sends its key at all (an empty string would read as
- * "an empty sheet", i.e. delete everything).
+ * because this panel never sends its key at all.
  *
  * Imports are authorised by the caller's OSN access JWT (attached by authFetch)
  * plus ownership of the wedding named in the path — the organiser picks the
@@ -182,9 +184,12 @@ export default function ImportPanel(props: {
   const [applied, setApplied] = createSignal<ApplyResponse["summary"] | null>(null);
   const [removeLinked, setRemoveLinked] = createSignal(false);
   const [attested, setAttested] = createSignal(false);
+  const [deletionConfirmed, setDeletionConfirmed] = createSignal(false);
   createEffect(preview, () => {
     setAttested(false);
+    setDeletionConfirmed(false);
   });
+  const householdsDeleted = () => preview()?.clears?.households ?? 0;
   const needsAttestation = () => (preview()?.emailAttestations ?? 0) > 0;
 
   async function handlePreview(e: Event) {
@@ -229,6 +234,7 @@ export default function ImportPanel(props: {
 
   function applyBody(p: PreviewResponse): ApplyChangeBody {
     const body: ApplyChangeBody = { changeId: p.changeId };
+    if (p.clears) body.confirmClears = p.clears;
     const linked = p.plan.linkedTasks ?? [];
     if (removeLinked() && linked.length > 0) body.removeLinkedTasks = linked.map((t) => t.id);
     if (needsAttestation() && attested()) {
@@ -427,11 +433,23 @@ export default function ImportPanel(props: {
                 disabled={busy()}
               />
             </Show>
+            <Show when={householdsDeleted() > 0}>
+              <HouseholdDeletionCheck
+                count={householdsDeleted()}
+                checked={deletionConfirmed()}
+                onChange={setDeletionConfirmed}
+                disabled={busy()}
+              />
+            </Show>
             <Button
               variant="primary"
               class="self-start"
               onClick={handleApply}
-              disabled={busy() || (needsAttestation() && !attested())}
+              disabled={
+                busy() ||
+                (needsAttestation() && !attested()) ||
+                (householdsDeleted() > 0 && !deletionConfirmed())
+              }
             >
               {busy() ? "Applying…" : "Apply import"}
             </Button>

@@ -112,6 +112,8 @@ describe("formatImportError — every reason arm resolves", () => {
     ["unterminated quoted cell", /quote/i],
     ["empty events sheet", /empty/i],
     ["empty guests sheet", /empty/i],
+    ["no rows in events sheet", /no rows, only a header.*right file/],
+    ["no rows in guests sheet", /no rows, only a header.*right file/],
     ["Event Name is required", /Event Name/],
     ["Start is required", /Start/],
     ["Timezone is required", /Timezone/],

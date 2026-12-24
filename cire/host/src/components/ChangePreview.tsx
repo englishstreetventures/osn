@@ -53,7 +53,7 @@ export interface ChangeChoice {
  *  `schemas/import.ts`). */
 export interface ApplyChangeBody {
   changeId: string;
-  /** The counts the preview showed, for a save that empties a half. */
+  /** The counts the preview showed, for a change that has some to confirm. */
   confirmClears?: ClearedHalves;
   /** The linked tasks to remove with their events; absent keeps them all. */
   removeLinkedTasks?: string[];
@@ -62,8 +62,10 @@ export interface ApplyChangeBody {
   emailAttestation?: string;
 }
 
-/** How many rows an editor save removes from each list it leaves EMPTY
- *  (`clears` on the `changes/preview` response; 0 for a list it keeps). */
+/** The removals an apply must confirm (`clears` on the `changes/preview`
+ *  response). For an editor save, the rows it removes from each list it leaves
+ *  EMPTY, 0 for a list it keeps. For a spreadsheet, the households it deletes,
+ *  and 0 events. */
 export interface ClearedHalves {
   events: number;
   households: number;
@@ -222,6 +224,36 @@ export function LinkedTasksChoice(props: {
           Left unticked, they stay on the checklist at the time they had, marked "event removed".
           Reverting this change does not link them again or bring back any you remove.
         </p>
+      </div>
+    </Notice>
+  );
+}
+
+/**
+ * The households a spreadsheet deletes, and the tick its import waits for.
+ * Controlled, and never ticked for the organiser.
+ */
+export function HouseholdDeletionCheck(props: {
+  count: number;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+}) {
+  const noun = () => `${props.count} ${props.count === 1 ? "household" : "households"}`;
+  return (
+    <Notice tone="warn">
+      <div class="flex flex-col gap-2">
+        <p>
+          {`This deletes ${noun()}, with ${props.count === 1 ? "its" : "their"} guests, RSVPs and invite codes.`}
+        </p>
+        <Checkbox
+          box="native"
+          size="sm"
+          checked={props.checked}
+          onChange={props.onChange}
+          disabled={props.disabled}
+          label={`Delete ${noun()}`}
+        />
       </div>
     </Notice>
   );

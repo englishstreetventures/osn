@@ -118,6 +118,9 @@ function malformedDetail(body: ImportErrorBody): string {
     case "empty events sheet":
     case "empty guests sheet":
       return "That file is empty. Check you picked the right file — it needs at least the header row.";
+    case "no rows in events sheet":
+    case "no rows in guests sheet":
+      return "That file has no rows, only a header. Check you picked the right file.";
 
     case "Event Name is required":
     case "Start is required":
