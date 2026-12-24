@@ -12,7 +12,7 @@ related:
   - "[[cire-billing]]"
   - "[[cire-auth]]"
   - "[[dsar]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # Backup + Disaster Recovery
@@ -293,7 +293,7 @@ Each step is the owner's on production; an agent runs this on dev only, and only
 
    Without it the route answers 501. A call whose bearer differs answers 401, and 429 past ten such calls a minute from one address; `cire.deletion.replay.bearer_refusals` counts both by `result` (`unauthorised`, `limited`), so a count your own calls do not explain is someone else trying the route while its secret is on.
 6. **Dry run**: dispatch `production-operator.yml`, action `replay-deletions`, `product` `cire`, the two times, `dry_run` true. It holds nothing and writes nothing, and counts what a live run would do and how many weddings it would hold. A dry run judges each record on the rows as they stand, without the earlier records of its own subject applied, so for a wedding or account with several records in the window its counts can differ from the live run's. So can those of an account's removal of its links and an unlink of one of them, which the live run applies one after the other. It cannot see a sign-in made after its call, so an account record it counts unchanged can count applied live, when the live run ends such a sign-in of the account.
-7. **Live run**: the same with `dry_run` false, even when the dry run counted no record: it places the holds and signs everyone out. It refuses (409) unless `sweep/stop` stands. When a person repeats an action while the run goes on and their older record goes, the run may begin once more by itself, as for any window that changed. A window that needs more than 700 records read answers 409 after placing the holds and ending the sessions, and no call replays it: the holds keep every restored wedding they cover, `sweep/stop` stays, so guest emails and the daily RSVP digest stay paused, and the owner decides what to do with the records.
+7. **Live run**: the same with `dry_run` false, even when the dry run counted no record: it places the holds, signs everyone out and empties `guest_mail_waiting`, since an email that waits in the restored rows may have gone since the backup ([[cire-guest-comms#An email that waits]]). It refuses (409) unless `sweep/stop` stands. When a person repeats an action while the run goes on and their older record goes, the run may begin once more by itself, as for any window that changed. A window that needs more than 700 records read answers 409 after placing the holds and ending the sessions, and no call replays it: the holds keep every restored wedding they cover, `sweep/stop` stays, so guest emails, those that wait included, and the daily RSVP digest stay paused, and the owner decides what to do with the records.
 8. **Take the secret off** once the run says done, from both places, then remove the file:
 
    ```bash

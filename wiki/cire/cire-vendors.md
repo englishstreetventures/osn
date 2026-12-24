@@ -148,9 +148,9 @@ While a claim waits, the listing is `draft` with no owner. The claimant's portal
 
 **How the operator learns of it.** The daily cron (04:00 UTC) counts the claims still waiting. When any are, it logs `vendor claims awaiting operator review` with the count (Workers Logs, kept 7 days) and, on a deployed tier whose Worker has both `CIRE_OPS_EMAIL` and `RESEND_API_KEY`, emails that address one reminder (`vendor-claim-review-pending` in `@shared/email`). The email holds the count, the age in days of the oldest claim and the `list` command for the tier; no listing, claimant or contact detail. One email a day at most, so the reminder costs at most 31 sends a month against the Resend free plan's 100 a day and 3,000 a month (resend.com/pricing), which every cire email shares. A per-claim email was rejected: its sends grow with claims, and it would add a mail call to the request path. Each claim also writes a `logWarning` when redeemed. The metric `cire.vendor_claim_review.events` counts claims, hand-offs and reminders (`operator_alerted`, `operator_alert_error`), but cire's metrics export nothing on workerd yet ([[cire-workerd]]).
 
-The same address receives the R2 orphan reconcilers' alerts (`r2-reconcile-alert`): at most three a day, and only while a reconciler is held or stopped or the tier has them disabled ([[backup-dr]]).
+The same address receives the R2 orphan reconcilers' alerts (`r2-reconcile-alert`): at most three a day, and only while a reconciler is held or stopped or the tier has them disabled ([[backup-dr]]). So does the alert that guest email is failing, through Cloudflare and not Resend ([[email#The operator's alert through Cloudflare]]).
 
-`CIRE_OPS_EMAIL` is a secret, not a `[vars]` entry, because the repository is public and the address is a person's. cire-api's production row in `shared/infra/src/secrets/inventory.ts` lists it as optional; the dev row does not list it ([[infrastructure-as-code#Secrets]]). Production secrets stay on the Worker, and no stack uploads one, so set it there ([[production-deploy#5.9 Setting a production secret 🔑]]):
+`CIRE_OPS_EMAIL` is a secret, not a `[vars]` entry, because the repository is public and the address is a person's. cire-api's production row in `shared/infra/src/secrets/inventory.ts` lists it as optional, and so does the dev row ([[infrastructure-as-code#Secrets]]). Production secrets stay on the Worker, and no stack uploads one, so set it there ([[production-deploy#5.9 Setting a production secret 🔑]]):
 
 ```bash
 cd cire/api
@@ -159,7 +159,7 @@ printf '%s' "$ADDRESS" | bunx wrangler secret put CIRE_OPS_EMAIL --env productio
 
 A warm isolate may keep the old value until cire-api deploys again, which a release does only when cire-api's code or declaration changed.
 
-The dev Worker holds no `CIRE_OPS_EMAIL`: the cire stack uploads only the secrets the inventory declares, so dev sends no reminder.
+On dev, set it as a secret of the `dev` GitHub Environment; the cire stack uploads it with the next Deploy run.
 
 Unset, no reminder is sent and the log line is the only signal.
 

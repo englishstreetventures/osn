@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # DSAR Runbook
@@ -231,7 +231,8 @@ owners, each with an `owner` seat. Two consequences:
     account links (by the account or a
     profile), first clearing `submitted_via_link` on the replies their seats
     sent; `registry_stripe_oauth_states`, `realtime_subscribe_budget` and
-    the `actor:`, `asks:` and `asks-by:` rows of `owner_notice_budget`; an enquiry the person opened
+    the `actor:`, `guest-mail:`, `guest-mail-by:` and `guest-mail-saves:` rows of
+    `owner_notice_budget`; an enquiry the person opened
     that never reached a chat, with the event details sent with it and the
     version of the words they saw as they chose to send events' names (one that
     did reach a chat keeps them with the wedding, as it keeps its messages); and every column that names a profile, cleared
@@ -522,11 +523,15 @@ owners, each with an `owner` seat. Two consequences:
   The mailbox's hash also finds its `email_confirmation_asks` row (how often it
   was asked to confirm after an unsubscribe, and when last). The guest's
   `guest_comms_log` rows are found by their `guest_id`: which wedding emails went, were skipped or failed, and when; no
-  address is kept there. How many confirmation emails the mailbox had that day
-  sits in `owner_notice_budget` under a keyed tag of it (`asks-to:`, and
-  `asks-by:` with the host's profile id). Only cire-api's
-  `CIRE_GUEST_LINK_SECRET` can work out which tag is whose, and the rows go
-  with the next confirmation email or owner notice after the day. An
+  address is kept there. A `guest_mail_waiting` row, found the same way, says
+  that the email after their own save has not gone yet; it lasts 72 hours at
+  most. How many guest emails the mailbox had that day sits in
+  `owner_notice_budget` under a keyed tag of it (`guest-mail-to:` and
+  `guest-mail-saves-to:`, and with a host's profile id, a wedding or a
+  household before it `guest-mail-by:`, `guest-mail-wedding-to:` and
+  `guest-saves:`). Only cire-api's `CIRE_GUEST_LINK_SECRET` can work out which
+  tag is whose, and the rows go with the next guest email, save of an address
+  or owner notice after the day. An
   unsubscribe from a guest email to the address deletes it from every guest of the
   wedding who has it and leaves an `unsubscribed` suppression row, which is
   treated as the objection above. Only the confirmation link sent to that

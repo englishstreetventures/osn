@@ -25,7 +25,7 @@ packages:
   - "@shared/email"
   - "@osn/api"
   - "@cire/api"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-24
 ---
 
 # Email Transport
@@ -129,6 +129,8 @@ cire-api sends from the same catalogue:
 | `registry-payout-retired` | `RegistryPayoutRetiredData` — wedding name, who acted, whom the holder asked to connect the next account or whose account was replaced, the reason (`handed_over`, `disconnected`, `replaced`, `holder_absent`), which copy this is (`actor`, `named`, `holder`, `owner`), the link to the registry's Settings tab, which holds Money gifts; no account detail | an owner retiring the wedding's Stripe account, to every owner but one the actor seated in the last day (the replaced holder always) — see [[cire-registry#Retiring an account]] |
 | `registry-payout-holder-erased` | `RegistryPayoutHolderErasedData` — wedding name and the link to the registry's Settings tab, which holds Money gifts; no name and no account detail | an account deletion's erasure taking the seat of the owner who connected a live wedding's Stripe account, to every remaining owner once — see [[account-deletion#What each app does]] |
 | `guest-address-confirmation` | `{ weddingName, unsubscribeUrl, privacyNoticeUrl, hostAdded, confirmUrl }` — the guest frame plus the confirm link; the name is shown only when it is a plain name ([[cire-guest-comms#The wedding's name in the confirmation email]]) | `guestCommsService.send`, in place of the email, to an address that was unsubscribed from the wedding — see [[cire-guest-comms#Confirmation]] |
+| `guest-address-saved` | `{ weddingName, unsubscribeUrl, privacyNoticeUrl, hostAdded, invitationUrl }` — the guest frame plus a link to the wedding's invitation page, or none; the name is shown only when it is a plain name; no guest, household or code | `guestCommsService.send`, after a guest saves an address on their invitation — see [[cire-guest-comms#When a guest saves their own address]] |
+| `guest-mail-failing` | `{ env, reason }` — why Resend refused guest email; no guest and no wedding | cire-api, to the operator address in `CIRE_OPS_EMAIL`, through Cloudflare and not Resend — [[#The operator's alert through Cloudflare]] |
 | `upgrade-refund` | `UpgradeRefundData` — wedding name, the tier, the amount refunded (formatted by cire), cire's contact address, the portal link; no reason and no name | an upgrade payment cire could not grant, refunded, to every owner once after Stripe accepts the refund — see [[cire-upgrades]] |
 | `vendor-claim-review-pending` | `{ pending, oldestWaitingDays, env }` — counts only, no listing or claimant | the daily cron, to the operator address in `CIRE_OPS_EMAIL` — see [[cire-vendors]] |
 | `r2-reconcile-alert` | `R2ReconcileAlertData` — one of `held` (bucket name, both row counts, runs held and left), `released`, `stopped` (bucket name, days stopped) or `disabled`, plus the tier; counts and commands only, no object key or guest data | the daily cron's R2 orphan reconcilers, to the operator address in `CIRE_OPS_EMAIL` — see [[backup-dr]] |
@@ -381,7 +383,34 @@ cire-api reads `RESEND_API_KEY` and `RESEND_API_URL` under the same names and
 rules (`cire/api/src/lib/resend-email.ts`), but fail-soft, as all its email is:
 a refused override leaves no Resend transport and logs `email disabled: Resend
 misconfigured` with the reason, and the Worker keeps serving. Its production
-deploy refuses to run while `RESEND_API_URL` exists as a secret.
+deploy refuses to run while `RESEND_API_URL` exists as a secret. It sends from
+`hello@cireweddings.com`, and on the dev tier from `dev@cireweddings.com`
+(`resendEmailConfig`, by `OSN_ENV`). Dev's cire-api requires the key, the same one
+as dev's osn-api; production's takes it as optional
+([[infrastructure-as-code#Secrets]]).
+
+### The operator's alert through Cloudflare
+
+When Resend refuses guest email, cire-api tells the operator through Cloudflare's
+email service, since every other alert goes through Resend
+([[cire-guest-comms#The operator's alert]]). It uses a `send_email` binding,
+`OPS_EMAIL`, whose one allowed sender is `CIRE_OPS_EMAIL_FROM`:
+`hello@cireweddings.com` on production and `hello@cire.<DEV_DOMAIN>` on dev. Both are
+declared in `cire/infra/src/declaration.ts` (production's again in
+`cire/api/wrangler.toml`). The address it goes to is the `CIRE_OPS_EMAIL` secret,
+optional on both tiers.
+
+A deploy needs none of this set up. Until it is, the log line `guest email is
+failing` is the only signal. To set it up, once in each Cloudflare account:
+
+1. Onboard the sender's domain to Cloudflare Email Sending: `bunx wrangler email
+   sending enable cireweddings.com` (dev: `cire.<DEV_DOMAIN>`). Read the DNS records it
+   adds first, and check that the domain's DMARC and Resend DKIM records still
+   stand after it.
+2. Verify the operator's address as a destination address in that account.
+3. Set `CIRE_OPS_EMAIL`: production with `wrangler secret put`
+   ([[production-deploy#5.9 Setting a production secret 🔑]]), dev as a secret of the
+   `dev` GitHub Environment, which the next Deploy run uploads.
 
 > **Dev and production both send from `musubi.social`, each from its own address.**
 > Production sends `Musubi <hello@musubi.social>`; the dev tier sends

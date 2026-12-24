@@ -12,7 +12,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[cire-plus-ones]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # DPIA — Cire guest data (special-category dietary)
@@ -152,8 +152,7 @@ final sign-off now turns only on the residual retention gaps below.
   replies carry `rsvps.consent_source = 'inviter_attested'`. See §2 for the
   consent basis and [[cire-plus-ones]] for the contract.
 - **Guest email addresses (migration `20261026144244_guest_emails`).** Each guest may have one address,
-  for the wedding's guest email (sending is a later change, so today no mail
-  provider receives one). It makes a guest contactable, so it is a new class
+  for the wedding's guest email, which goes through Resend. It makes a guest contactable, so it is a new class
   of data with its own consent record, kept beside it on the guest row:
   `email_source` says who supplied it — `guest`, given on the invite for the
   seat the household says is answering, under the guest's own tick
@@ -205,14 +204,22 @@ final sign-off now turns only on the residual retention gaps below.
   providers known to treat spellings as one mailbox. Whoever
   gives the address again, it then gets one thing: an email that asks whether
   its reader wants the wedding's emails (at most 3 times, at least 7 days
-  apart, counted by mailbox; a guest who saves the address on the invitation,
-  or links the account it belongs to, starts the 3 again). Only the link in
-  that email lifts the unsubscribe. One mailbox gets at most 5 of these a day
-  from every wedding together, at most 2 of them from one host profile, and
-  one profile's sends ask at most 1,000 mailboxes a day. That email shows the
+  apart, or a day apart when the guest saves the address on the invitation,
+  counted by mailbox; a guest who saves it there, or links the account it
+  belongs to, starts the 3 again). Only the link in that email lifts the
+  unsubscribe. That email shows the
   wedding's name only when it is a plain name, so it carries no link, address
-  or number a host typed. Hosts see that an address was unsubscribed, and no
-  more. A seat linked to a Musubi account is mailed at the account's address
+  or number a host typed. A guest who saves an address on the invitation is
+  emailed at it, usually within minutes: that it is saved, the wedding's name
+  under the same rule, the invitation page and the stop link, and nothing of
+  the guest or their household, since a mistyped address may be a stranger's.
+  An email that cannot go at once waits up to 72 hours under a row that names
+  the guest and holds no address (`guest_mail_waiting`). One mailbox gets at
+  most 5 guest emails a day from every wedding together, at most 3 of them
+  from guests' own saves and at most 2 from one host profile; one profile's
+  sends, and one wedding's guests' saves, mail at most 1,000 a day each. The
+  counts keep a keyed tag of the mailbox, never the address. Hosts see that an
+  address was unsubscribed, and no more. A seat linked to a Musubi account is mailed at the account's address
   instead, only when the guest linked after the link box told them so (the
   link keeps that wording's version), and that address is kept on the link,
   refreshed when a profile that made one of the account's links signs in to
@@ -236,8 +243,8 @@ final sign-off now turns only on the residual retention gaps below.
   An unsubscribe from an email to an address also stops every link that
   keeps it, and the hosts are told nothing of that: the seat reads as linked,
   and gets nothing while the link stands. A log (`guest_comms_log`) records what came of each email per
-  guest, with no address; it goes with the guest data. No guest email is sent
-  until cire-api holds a `RESEND_API_KEY`.
+  guest, with no address; it goes with the guest data. Production sends no
+  guest email until cire-api holds a `RESEND_API_KEY` and the link key.
 - **Records kept outside the database.** So that a restore of the database
   cannot undo a guest's choice, or bring back a code the hosts replaced, cire
   keeps one object in its deletion-record bucket for up to 31 days after each.

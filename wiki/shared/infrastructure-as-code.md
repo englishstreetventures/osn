@@ -16,7 +16,7 @@ related:
   - "[[monorepo-structure]]"
   - "[[database-environments]]"
   - "[[osn-and-musubi]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-24
 ---
 
 # Infrastructure as code (Alchemy)
@@ -101,7 +101,7 @@ Each refusal is a `Data.TaggedError`. Every one names secret names, never values
 | `AdoptedLocationHintError` | `retainedD1Props()`, `retainedBucketProps()` | A location hint is declared on production, where the storage is adopted |
 | `ProductionNotAdoptedError` | `apiWorkerProps()`, `retainedD1Props()`, `retainedBucketProps()` | A production API Worker, database or bucket whose name is not in `PRODUCTION_ADOPTIONS`, checked after every other production rule; each builder takes the list as a second argument, which tests pass. A new production Worker, database or bucket is therefore a change to that list |
 | `ProductionScopeError` | `assertProductionScope()` | A production stack declares a logical id outside its `PRODUCTION_RESOURCE_KINDS` |
-| `MissingSecretsError` | `requireSecrets()` | A required secret is unset, empty or only whitespace (`missing`), any value has leading or trailing whitespace (`malformed`), or a value breaks a rule its tier sets (`breaksRule`): on dev, `STRIPE_SECRET_KEY` and `BILLING_STRIPE_SECRET_KEY` must start `sk_test_` or `rk_test_`, `STRIPE_BILLING_WEBHOOK_SECRET` must start `whsec_`, and `DEV_LOGIN_SECRET`, `CIRE_INTERNAL_REVOKE_SECRET`, `CIRE_OWNER_NOTICE_MARK_SECRET`, `CIRE_GUEST_LINK_SECRET` (when set), `INTERNAL_SERVICE_SECRET` and `OSN_ARC_KID_SECRET` must each be at least 32 characters, and `OSN_ARC_KID_SECRET` different from `INTERNAL_SERVICE_SECRET` on a Worker holding both. Production reads no value, so it sets no rule |
+| `MissingSecretsError` | `requireSecrets()` | A required secret is unset, empty or only whitespace (`missing`), any value has leading or trailing whitespace (`malformed`), or a value breaks a rule its tier sets (`breaksRule`): on dev, `STRIPE_SECRET_KEY` and `BILLING_STRIPE_SECRET_KEY` must start `sk_test_` or `rk_test_`, `STRIPE_BILLING_WEBHOOK_SECRET` must start `whsec_`, and `DEV_LOGIN_SECRET`, `CIRE_INTERNAL_REVOKE_SECRET`, `CIRE_OWNER_NOTICE_MARK_SECRET`, `CIRE_GUEST_LINK_SECRET`, `INTERNAL_SERVICE_SECRET` and `OSN_ARC_KID_SECRET` must each be at least 32 characters, and `OSN_ARC_KID_SECRET` different from `INTERNAL_SERVICE_SECRET` on a Worker holding both. Production reads no value, so it sets no rule |
 | `NoWorkerOnTierError` | `tierSecrets()` | The Worker has no deployed script on that tier |
 | `UnretainedResourceError` | `assertRetained()`, `assertStackRetained()` | A resource a long-lived stage keeps would be deleted on destroy or replacement |
 | `ProductionSeedError` | `retainedD1Props()` | `importFiles` on production, whose data no seed may touch |
@@ -433,7 +433,7 @@ A tier can also set a rule for a value, which `requireSecrets()` checks after th
 | `DEV_LOGIN_SECRET` | at least 32 characters | It alone stands between a public route and the seeded owner's session ([[dev-environment#Passkey-less sign-in on local and dev]]) |
 | `CIRE_INTERNAL_REVOKE_SECRET` | at least 32 characters | It alone stands between a public route and ending any organiser's cire sessions, clearing the address kept on an account's guest links, and deleting the guest links a profile made ([[cire-auth]]) |
 | `CIRE_OWNER_NOTICE_MARK_SECRET` | at least 32 characters | It keys the HMAC that keeps the owners told, in cire's deletion-record bucket, from being read off a mark; a short key could be guessed offline against a mark's digests ([[backup-dr#Deletion records outside the databases]]) |
-| `CIRE_GUEST_LINK_SECRET` | at least 32 characters, when set | It derives the keys that seal guest email's unsubscribe and confirm links, and the one that tags a mailbox in the day's count of confirmation emails; a short one could be guessed offline against any link, which would let anyone forge an unsubscribe or a confirmation ([[cire-guest-comms#Links]]) |
+| `CIRE_GUEST_LINK_SECRET` | at least 32 characters | It derives the keys that seal guest email's unsubscribe and confirm links, and the one that tags a mailbox in the day's counts of guest email; a short one could be guessed offline against any link, which would let anyone forge an unsubscribe or a confirmation ([[cire-guest-comms#Links]]) |
 | `INTERNAL_SERVICE_SECRET` | at least 32 characters | It bears the service-key registration routes. The rule refuses a value too short to be random; it cannot tell a generated value from a chosen one, so generate it (`openssl rand -base64 32`) ([[arc-tokens#Service Registration]]) |
 | `OSN_ARC_KID_SECRET` | at least 32 characters, and different from `INTERNAL_SERVICE_SECRET` on a Worker holding both | A key derived from it MACs every key id osn-api publishes, where anyone can test a guess at it offline, so generate it as the service secret's row says ([[arc-tokens#osn-api as issuer — published outbound keys]]). It goes to cire-api, which must never hold the service secret. Required on osn-api, zap-api and cire-api, so an unset value fails the deploy |
 
