@@ -69,6 +69,18 @@ export function isDirectoryDuplicate(defect: unknown): boolean {
   return text.includes("UNIQUE constraint failed") && text.includes("vendors.directory_vendor_id");
 }
 
+/**
+ * The vendor directory, READ surface, on every plan:
+ *
+ *   GET /directory                                  (weddingMember) — one page of live listings
+ *   GET /directory/:directoryVendorId/availability  (weddingMember) — when the vendor is free
+ *
+ * An owner, an editor or a viewer reads it; a helper does not. The order is auth
+ * (401) → role (403) → `limiter` (429), whose budget is per person and shared with
+ * {@link createVendorDirectoryWriteRoutes}. Each listing says whether it is in
+ * the couple's vendor list (`inWedding`) and whether they have written to it
+ * (`enquired`).
+ */
 export const createVendorDirectoryReadRoutes = (
   db: Db,
   osnAuthOptions: OsnAuthOptions,
@@ -79,7 +91,6 @@ export const createVendorDirectoryReadRoutes = (
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingMember(db))
-        .use(weddingTier(db, "crimson"))
         .use(rateLimitMiddlewareByUser(limiter))
         .get("/directory", async ({ weddingId, query, set }) => {
           if (!weddingId) return internalSync(set);
@@ -119,6 +130,15 @@ export const createVendorDirectoryReadRoutes = (
         }),
     );
 
+/**
+ * The vendor directory, WRITE surface, on Crimson alone:
+ *
+ *   POST /directory/:directoryVendorId/add  (weddingEditor) — add a live listing to the vendor list
+ *
+ * It writes the couple's vendor list, which is part of Crimson: a wedding below
+ * it gets 402 `payment_required`. The order is auth (401) → role (403) → tier
+ * (402) → `limiter` (429), so a 402 spends none of the budget.
+ */
 export const createVendorDirectoryWriteRoutes = (
   db: Db,
   osnAuthOptions: OsnAuthOptions,

@@ -120,12 +120,18 @@ const loadEnquiryInWedding = (
  *    (`POST /directory/:directoryVendorId/reach`), which may ask billing, is
  *    an editor's too, behind a per-user limiter of its own.
  *
- * Every group then requires the wedding to be on Crimson, like the vendor CRM
- * and directory routes beside them: a wedding below it gets 402
- * `payment_required`. The order is auth (401) → role (403) → tier (402) →
- * limiter (429), so a wedding below Crimson never sends a vendor email, opens a
- * chat or spends the limiter's budget. The role gates read the tier in the
- * query they already run, so the tier gate costs none of its own.
+ * Every plan has these routes but one. `POST /enquiries/:id/add-to-budget`
+ * needs Crimson, as the couple's vendor list does, and answers a wedding below
+ * it 402 `payment_required`. It has a group of its own for that gate and spends
+ * the `limiter` of the other writes. The order is auth (401) → role (403) →
+ * tier (402), there alone → limiter (429), so a 402 spends none of the budget.
+ * The role gate reads the tier in the query it already runs, so the tier gate
+ * costs none of its own.
+ *
+ * On every plan a wedding opens at most `ENQUIRIES_PER_DAY` new enquiries in any
+ * 24 hours, and at most one new enquiry to a listing in that time. Past either,
+ * `POST /enquiries` answers as `EnquiryRefused` below, with nothing written or
+ * sent.
  *
  * Every handler that takes an `:id` re-loads the enquiry scoped to the gated
  * `weddingId` and answers 404 on a mismatch (cross-tenant hidden). Service
@@ -163,7 +169,6 @@ export const createOrganiserEnquiriesRoutes = (
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingMember(db))
-        .use(weddingTier(db, "crimson"))
         .use(rateLimitMiddlewareByUser(readLimiter))
         .get("/enquiries", ({ weddingId, query, set }) => {
           if (!weddingId) return internalSync(set);
@@ -199,7 +204,6 @@ export const createOrganiserEnquiriesRoutes = (
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingEditor(db))
-        .use(weddingTier(db, "crimson"))
         .use(rateLimitMiddlewareByUser(reachLimiter))
         .post("/directory/:directoryVendorId/reach", manualParse, ({ weddingId, params, set }) => {
           if (!weddingId) return internalSync(set);
@@ -249,7 +253,6 @@ export const createOrganiserEnquiriesRoutes = (
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingEditor(db))
-        .use(weddingTier(db, "crimson"))
         .use(rateLimitMiddlewareByUser(limiter))
         .post("/enquiries", manualParse, async ({ weddingId, osnProfileId, request, set }) => {
           if (!weddingId || !osnProfileId) return internalSync(set);
@@ -440,7 +443,13 @@ export const createOrganiserEnquiriesRoutes = (
               ),
             );
           },
-        )
+        ),
+    )
+    .group("/weddings/:weddingId", (group) =>
+      group
+        .use(weddingEditor(db))
+        .use(weddingTier(db, "crimson"))
+        .use(rateLimitMiddlewareByUser(limiter))
         .post("/enquiries/:id/add-to-budget", ({ weddingId, params, set }) => {
           if (!weddingId) return internalSync(set);
           return runCire(

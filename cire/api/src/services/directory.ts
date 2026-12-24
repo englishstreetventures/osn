@@ -1,4 +1,10 @@
-import { directoryVendorCategories, directoryVendors, vendorClaims, vendors } from "@cire/db";
+import {
+  directoryVendorCategories,
+  directoryVendors,
+  vendorClaims,
+  vendorEnquiries,
+  vendors,
+} from "@cire/db";
 import { epochSecondsToInstant } from "@cire/db/instant";
 import { likeContains } from "@shared/db-utils/search";
 import { Temporal } from "@shared/temporal";
@@ -179,6 +185,8 @@ export interface BrowseListingDto {
   email: string | null;
   phone: string | null;
   inWedding: boolean;
+  /** Whether the wedding has an enquiry with this listing. One added to the vendor list and never written to has none. */
+  enquired: boolean;
   /** The couple's coming events on days this vendor has marked; none when it has marked none of them. */
   availability: EventAvailabilityDto[];
 }
@@ -859,6 +867,10 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                     sql<number>`EXISTS (SELECT 1 FROM ${vendors} v WHERE v.wedding_id = ${weddingId} AND v.directory_vendor_id = "directory_vendors"."id")`.mapWith(
                       Number,
                     ),
+                  enquired:
+                    sql<number>`EXISTS (SELECT 1 FROM ${vendorEnquiries} e WHERE e.wedding_id = ${weddingId} AND e.directory_vendor_id = "directory_vendors"."id")`.mapWith(
+                      Number,
+                    ),
                 })
                 .from(directoryVendors)
                 .where(whereExpr)
@@ -886,6 +898,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           email: string | null;
           phone: string | null;
           inWedding: number;
+          enquired: number;
         }[];
 
         const ids = pageRows.map((r) => r.id);
@@ -937,6 +950,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           email: r.email,
           phone: r.phone,
           inWedding: Boolean(r.inWedding),
+          enquired: Boolean(r.enquired),
           availability: availabilityById.get(r.id) ?? [],
         }));
 

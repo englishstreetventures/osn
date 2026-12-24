@@ -11,11 +11,12 @@ import { type Db, DbService, dbQuery } from "../db";
  * compares positions in this list, so a tier added between two others is
  * ranked by where it is written.
  *
- * - `ivory` — free: the invite, the guest list, RSVPs and import.
+ * - `ivory` — free: the invite, the guest list, RSVPs, import, the vendor
+ *   directory and enquiries to vendors.
  * - `gold` — adds budget, the checklist, the gift registry and the seating
  *   chart.
- * - `crimson` — adds vendors (the CRM, the directory and enquiries) and every
- *   premium invite template.
+ * - `crimson` — adds the couple's own vendor list, its links to the budget and
+ *   every premium invite template.
  */
 export const TIERS = ["ivory", "gold", "crimson"] as const;
 export type Tier = (typeof TIERS)[number];
