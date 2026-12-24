@@ -3,10 +3,18 @@ import { createHash } from "node:crypto";
 import type { Request, Route } from "@playwright/test";
 
 import { CIRE_HOUSEHOLD, CIRE_RSVP_CLOSED_ISO, DB_FILES, ORIGINS } from "../../src/config";
-import { cireGuestLink } from "../support/cire-guest-link";
-import { expect, onSuiteClock, queryOne, test } from "../support/fixtures";
+import { expect, mailFor, onSuiteClock, queryOne, test } from "../support/fixtures";
 
 const RECEPTION_ID = "9f7a2c14-1b3d-4e5f-8a01-000000000004";
+const EMAIL_COMING = "Saved. You should get an email in the next 10 minutes.";
+const SAVED_SUBJECT = /^Your email is saved for /;
+const CONFIRM_SUBJECT = /^Confirm your email for /;
+
+const linkAfter = (text: string, label: string): string =>
+  text
+    .split("\n")
+    .find((line) => line.startsWith(`${label}: `))
+    ?.slice(label.length + 2) ?? "about:blank";
 
 interface MemberStepBody {
   member?: unknown;
@@ -286,9 +294,26 @@ test("cire-member-step", async ({ page, context, flow }) => {
     const status = (await response).status();
     await expect(emailBox.getByText(CIRE_HOUSEHOLD.email)).toBeVisible();
     await expect(emailBox.getByText("You added this.", { exact: false })).toBeVisible();
+    await expect(emailBox.getByRole("status")).toHaveText(EMAIL_COMING);
     return status;
   });
   flow.check("the address is saved", 200, saved);
+  const [firstMail] = await flow.step("the email the page promised arrives", () =>
+    mailFor(CIRE_HOUSEHOLD.email),
+  );
+  flow.check("it says the address is saved", true, SAVED_SUBJECT.test(firstMail?.subject ?? ""));
+  flow.check(
+    "it links the invitation page",
+    `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_HOUSEHOLD.slug}`,
+    linkAfter(firstMail?.text ?? "", "Open the invitation"),
+  );
+  flow.check(
+    "it holds no invitation code and no guest's name",
+    false,
+    [CIRE_HOUSEHOLD.code, ...CIRE_HOUSEHOLD.members].some((word) =>
+      new RegExp(`\\b${word}\\b`).test(`${firstMail?.subject}\n${firstMail?.text}`),
+    ),
+  );
 
   const stored = queryOne<{
     email: string | null;
@@ -402,9 +427,14 @@ test("cire-member-step", async ({ page, context, flow }) => {
     const status = (await response).status();
     await expect(emailBox.getByText(CIRE_HOUSEHOLD.correctedEmail)).toBeVisible();
     await expect(boxHeading).toBeFocused();
+    await expect(emailBox.getByRole("status")).toHaveText(EMAIL_COMING);
     return status;
   });
   flow.check("the corrected address is saved", 200, corrected);
+  const correctedMail = await flow.step("the corrected address gets its own email at once", () =>
+    mailFor(CIRE_HOUSEHOLD.correctedEmail),
+  );
+  flow.check("one email to the corrected address", 1, correctedMail.length);
   const correctedRow = queryOne<{ email: string | null; source: string | null }>(
     DB_FILES.cire,
     `SELECT g.email, g.email_source AS source
@@ -421,8 +451,7 @@ test("cire-member-step", async ({ page, context, flow }) => {
 
   const removed = await flow.step(`${CIRE_HOUSEHOLD.member} removes the address`, async () => {
     const note = emailBox.getByRole("status");
-    await expect(note).toBeAttached();
-    await expect(note).toBeEmpty();
+    await expect(note).toHaveText(EMAIL_COMING);
     const response = emailCall("DELETE");
     await emailBox.getByRole("button", { name: "Remove email" }).click();
     const status = (await response).status();
@@ -482,7 +511,7 @@ test("cire-member-step", async ({ page, context, flow }) => {
     await emailBox.getByRole("button", { name: "Add email" }).click();
     const status = (await response).status();
     await expect(emailBox.getByText(CIRE_HOUSEHOLD.correctedEmail)).toBeVisible();
-    await expect(emailBox.getByRole("status")).toBeEmpty();
+    await expect(emailBox.getByRole("status")).toHaveText(EMAIL_COMING);
     return status;
   });
   flow.check("the address given back is saved", 200, givenBack);
@@ -492,24 +521,10 @@ test("cire-member-step", async ({ page, context, flow }) => {
     optOutsOf(CIRE_HOUSEHOLD.member)?.n ?? -1,
   );
 
-  const seat = queryOne<{ guestId: string; weddingId: string }>(
-    DB_FILES.cire,
-    `SELECT g.id AS guestId, f.wedding_id AS weddingId
-       FROM guests g JOIN families f ON f.id = g.family_id
-      WHERE f.public_id = ? AND g.first_name = ?`,
-    CIRE_HOUSEHOLD.code,
-    CIRE_HOUSEHOLD.member,
-  );
-  const emailLink = (kind: "unsubscribe" | "confirm", sentAtS: number) =>
-    cireGuestLink(kind, {
-      guestId: seat?.guestId ?? "none",
-      weddingId: seat?.weddingId ?? "none",
-      email: CIRE_HOUSEHOLD.correctedEmail,
-      sentAtS,
-    });
   await flow.step(`${CIRE_HOUSEHOLD.member} follows an email's stop link`, async () => {
     const link = await flow.newPage(context);
-    await link.goto(emailLink("unsubscribe", 0));
+    const mails = await mailFor(CIRE_HOUSEHOLD.correctedEmail);
+    await link.goto(linkAfter(mails.at(-1)?.text ?? "", "Stop emails about this wedding"));
     await expect(
       link.getByRole("heading", { name: "Stop emails about this wedding?" }),
     ).toBeVisible();
@@ -540,7 +555,7 @@ test("cire-member-step", async ({ page, context, flow }) => {
       await emailBox.getByRole("button", { name: "Add email" }).click();
       const status = (await response).status();
       await expect(emailBox.getByRole("status")).toHaveText(
-        "We’ll ask you by email to confirm this address. No other wedding email comes to it until you do.",
+        "We’ll ask you by email to confirm this address, once a day at most. No other wedding email comes to it until you do.",
       );
       await expect(
         emailBox.getByText("It was unsubscribed from these emails", { exact: false }),
@@ -560,7 +575,12 @@ test("cire-member-step", async ({ page, context, flow }) => {
 
   await flow.step("the link in the email that asks confirms the address", async () => {
     const link = await flow.newPage(context);
-    await link.goto(emailLink("confirm", (stillStopped?.at ?? 0) + 1));
+    const mails = await mailFor(CIRE_HOUSEHOLD.correctedEmail, (m) =>
+      CONFIRM_SUBJECT.test(m.subject),
+    );
+    const asked = mails.filter((m) => CONFIRM_SUBJECT.test(m.subject));
+    expect(asked).toHaveLength(1);
+    await link.goto(linkAfter(asked[0]?.text ?? "", "Confirm my email"));
     await expect(link.getByRole("heading", { name: "Confirm your email?" })).toBeVisible();
     await link.getByRole("button", { name: "Confirm my email" }).click();
     await expect(link.getByRole("heading", { name: "Thank you" })).toBeVisible();
@@ -669,6 +689,9 @@ test("cire-member-step", async ({ page, context, flow }) => {
     const status = (await response).status();
     await expect(closedBox.getByText(CIRE_HOUSEHOLD.correctedEmail)).toBeVisible();
     await expect(closedBox.getByRole("button", { name: "Change email" })).toHaveCount(0);
+    await expect(closedBox.getByRole("status")).toHaveText(
+      "Saved. RSVPs have closed, so we can’t take a new email address.",
+    );
     return status;
   });
   flow.check("a closed box takes back the address the seat removed", 200, putBack);

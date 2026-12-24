@@ -1,7 +1,7 @@
 /**
  * A stand-in for the Resend API, so osn-api's and cire-api's real email paths
  * run and the flows can read what they send: osn-api's one-time codes, and
- * cire-api's owner notices.
+ * cire-api's owner notices and emails to guests.
  *
  * Each sends through Resend when `RESEND_API_KEY` and a loopback
  * `RESEND_API_URL` are both set (`osn/api/src/local.ts`,

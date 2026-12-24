@@ -67,12 +67,27 @@ describe("guest privacy notice", () => {
 
   it("says how often an address is asked to confirm, and what starts that again", () => {
     const flat = body.replace(/\s+/g, " ");
-    expect(flat).toMatch(phrase("three times at most, at least a week apart"));
+    expect(flat).toMatch(
+      phrase(
+        "three times at most, at least a week apart, or a day apart when you save the address on your invitation yourself",
+      ),
+    );
     expect(flat).toMatch(
       phrase(
         "That count starts again only when someone saves the address on an invitation, or links the Musubi account it belongs to",
       ),
     );
+  });
+
+  it("says an email follows a saved address, and what is kept of one that waits and of the day's counts", () => {
+    const flat = body.replace(/\s+/g, " ");
+    for (const text of [
+      "When you save an address on your invitation, we usually email it within minutes to say so",
+      "cannot go at once, we keep a note for up to three days so that we can send it later: which guest it is for and when, with no address in it",
+      "we also count those we send it each day, under a fingerprint of it. A day’s counts are deleted when we next count an email on a later day",
+    ]) {
+      expect(flat).toMatch(phrase(text));
+    }
   });
 
   it("says who sees a linked account's address, on what basis it is mailed, and that a stop outlasts the link", () => {

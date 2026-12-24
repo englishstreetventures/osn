@@ -29,7 +29,7 @@ const { level = 2 } = Astro.props
 const Section = level === 2 ? 'h2' : 'h3'
 const Sub = level === 2 ? 'h3' : 'h4'
 
-const updated = '2026-12-23'
+const updated = '2026-12-24'
 
 // The third-party lists are generated from the consent vendor registry, so the
 // notice cannot disagree with what the guest site's consent framework governs:
@@ -252,7 +252,8 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
 
   <Sub>Emails about the wedding</Sub>
   <p>
-    <strong>The first email.</strong> We do not ask you to confirm an address before we send this
+    <strong>The first email.</strong> When you save an address on your invitation, we usually email
+    it within minutes to say so. We do not ask you to confirm an address before we send this
     wedding’s emails to it.
   </p>
   <p>
@@ -271,7 +272,8 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     send there asks you to confirm that you want these emails, and we send no other unless you do.
   </p>
   <p>
-    <strong>We ask three times at most, at least a week apart.</strong> That count starts again only when someone
+    <strong>We ask three times at most, at least a week apart, or a day apart when you save the
+    address on your invitation yourself.</strong> That count starts again only when someone
     saves the address on an invitation, or links the Musubi account it belongs to.
   </p>
   <p>
@@ -488,6 +490,12 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     whether it went — with no address in it. We also keep how often we asked a stopped address to
     confirm, under a fingerprint of it. We delete all of it with the rest of the wedding’s guest
     information.
+  </p>
+  <p>
+    When the email that follows your saving an address cannot go at once, we keep a note for up to
+    three days so that we can send it later: which guest it is for and when, with no address in it.
+    To limit how many emails one address gets, we also count those we send it each day, under a
+    fingerprint of it. A day’s counts are deleted when we next count an email on a later day.
   </p>
   <p>
     When you remove your email address, replace one your hosts added, or use the stop link in an
