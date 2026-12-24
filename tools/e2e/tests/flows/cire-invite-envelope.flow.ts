@@ -86,7 +86,7 @@ const OPENING_SHOTS: readonly {
 ];
 const BACKDROP_WAIT_MS = 1500;
 const OVERLAY_STEP_CAP_MS = 500;
-const OVERLAY_STEP_WAIT_MS = 100;
+const CLOCK_STEP_WAIT_MS = 100;
 const ARMED_STEP_CAP_MS = 2500;
 
 let bundled: string | undefined;
@@ -200,39 +200,44 @@ async function pauseClock(page: Page): Promise<void> {
   ).toBe(paused);
 }
 
-async function stepClockUntilOverlay(page: Page): Promise<void> {
-  const overlay = page.locator(OVERLAY);
-  for (let stepped = 0; ; stepped++) {
-    const attached = await overlay
-      .waitFor({ state: "attached", timeout: OVERLAY_STEP_WAIT_MS })
-      .then(
-        () => true,
-        (error: unknown) => {
-          if (error instanceof playwrightErrors.TimeoutError) return false;
-          throw error;
-        },
-      );
+async function stepClockUntil(
+  page: Page,
+  selector: string,
+  { stepMs, capMs, missed }: { stepMs: number; capMs: number; missed: string },
+): Promise<void> {
+  const wanted = page.locator(selector);
+  for (let stepped = 0; ; stepped += stepMs) {
+    const attached = await wanted.waitFor({ state: "attached", timeout: CLOCK_STEP_WAIT_MS }).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof playwrightErrors.TimeoutError) return false;
+        throw error;
+      },
+    );
     if (attached) return;
-    if (stepped === OVERLAY_STEP_CAP_MS) {
+    if (stepped >= capMs) {
       throw new Error(
-        `the overlay never attached: the paused clock was stepped ${OVERLAY_STEP_CAP_MS} ms, 1 ms at a time, and the hero's ${BACKDROP_WAIT_MS} ms backdrop fallback must not fire first`,
+        `${missed}: the paused clock was stepped ${capMs} ms, ${stepMs} ms at a time`,
       );
     }
-    await page.clock.runFor(1);
+    await finishDrawing(page);
+    await page.clock.runFor(stepMs);
   }
 }
 
-async function stepClockUntilArmed(page: Page): Promise<void> {
-  const armed = page.locator(`${OVERLAY}[data-armed]`);
-  for (let stepped = 0; (await armed.count()) === 0; stepped += FRAME_MS) {
-    if (stepped > ARMED_STEP_CAP_MS) {
-      throw new Error(`the envelope was not armed within ${ARMED_STEP_CAP_MS} ms of page time`);
-    }
-    await finishDrawing(page);
-    await page.clock.runFor(FRAME_MS);
-    await page.waitForTimeout(OVERLAY_STEP_WAIT_MS);
-  }
-}
+const stepClockUntilOverlay = (page: Page) =>
+  stepClockUntil(page, OVERLAY, {
+    stepMs: 1,
+    capMs: OVERLAY_STEP_CAP_MS,
+    missed: `the overlay never attached, and the hero's ${BACKDROP_WAIT_MS} ms backdrop fallback must not fire first`,
+  });
+
+const stepClockUntilArmed = (page: Page) =>
+  stepClockUntil(page, `${OVERLAY}[data-armed]`, {
+    stepMs: FRAME_MS,
+    capMs: ARMED_STEP_CAP_MS,
+    missed: "the envelope was not armed",
+  });
 
 async function alignToFrame(page: Page): Promise<void> {
   const past = await page.evaluate((frame) => performance.now() % frame, FRAME_MS);
@@ -1109,7 +1114,9 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
   );
 
   await flow.step("a hero image that fails to load: the envelope opens without it", async () => {
-    const broken = await newPhonePage(flow, browser);
+    const broken = await newPhonePage(flow, browser, {
+      deviceScaleFactor: PHONE.deviceScaleFactor,
+    });
     await broken.page.route(HERO_IMAGE, (route) =>
       route.fulfill({
         status: 404,
@@ -1155,7 +1162,9 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
   await flow.step(
     "a hero image that never arrives: the envelope stops waiting and opens without it",
     async () => {
-      const waiting = await newPhonePage(flow, browser);
+      const waiting = await newPhonePage(flow, browser, {
+        deviceScaleFactor: PHONE.deviceScaleFactor,
+      });
       const image = await holdRequests(waiting.page, HERO_IMAGE);
       await pauseClock(waiting.page);
       const sceneRequested = waiting.page.waitForRequest(SCENE_MODULE);
