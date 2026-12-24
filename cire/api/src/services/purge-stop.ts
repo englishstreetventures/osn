@@ -59,7 +59,7 @@ export const sweepMayRun = (options: PurgeStopOptions): Effect.Effect<boolean> =
     ),
   );
 
-/** Run `sweep`, the wedding purge, where {@link sweepMayRun} answers so. */
+/** Run `sweep`, the wedding purge, where {@link sweepMayRun} answers true. */
 export const sweepUnlessStopped = <E, R>(
   sweep: Effect.Effect<void, E, R>,
   options: PurgeStopOptions,

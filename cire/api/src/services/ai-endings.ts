@@ -16,6 +16,7 @@ export const ENDINGS_PER_PASS = 200;
  * Passes one run makes at most. A pass is 3 statements and 3 calls to the
  * Worker at most, so a run is 15 and 15, in an invocation where the hand-back
  * may spend 20 of the 50 statements, and that may start 32 Workers with its own.
+ * The daily run also reads the restore's stop before each pass, 5 R2 reads.
  */
 export const ENDING_PASSES = 5;
 
@@ -89,9 +90,10 @@ interface Sent {
 }
 
 /**
- * What one run did: rows it sent, counted again in each pass that sent them,
- * rows the Worker answered `ok: true`, and every row still due when it last
- * looked, those it did not send included.
+ * What the passes of one run did, but for one the database failed: rows sent,
+ * counted again in each pass that sent them, rows the Worker answered
+ * `ok: true`, and every row still due after the last of them, sent or not.
+ * All are 0 when no pass was made, so `waiting: 0` is then no empty queue.
  */
 export interface DrainResult {
   readonly called: number;
@@ -254,7 +256,9 @@ const drainOnce = (
           : []),
       ]),
     );
-    const splitsAnew = refusal !== undefined && rows.length > 1;
+    const splitsAnew = sent.some(
+      ({ rows: half, failure: why }) => why?.outcome === "refused" && half.length > 1,
+    );
     return {
       called: rows.length,
       cleared: cleared.length,
@@ -278,8 +282,8 @@ const drainOnce = (
  * waits for a later one.
  *
  * The run stops when no row is left, and after a pass that cleared none,
- * unless the Worker refused either half and the pass held more than one row:
- * the next pass splits them anew. A Worker that takes no call at all ends it
+ * unless the Worker refused a half of more than one row: the next pass splits
+ * its rows anew. A Worker that takes no call at all ends it
  * after one pass. With no binding it sends nothing and keeps every row. Never
  * fails: a pass that keeps rows logs one error, with a refusal's reason before
  * any other, how many wait in all and no id. A pass the database fails ends
