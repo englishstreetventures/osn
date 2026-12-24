@@ -258,6 +258,8 @@ export const GUEST_MAIL_RESULTS = ["sent", "failed", "unknown", "not_sent", "ski
  * Those rows and the `address_confirmation` ones say what came of each email and
  * not what a host is told: a host-facing answer comes from what the send
  * answered (`GuestCommsAddressOutcome` in `cire/api/src/services/guest-comms.ts`).
+ * The one read a host may be told of is `sendReached` in `guest-comms-plan.ts`,
+ * which says that a host sent to a household and nothing of what came of it.
  */
 export const guestCommsLog = sqliteTable(
   "guest_comms_log",

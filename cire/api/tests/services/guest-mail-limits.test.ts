@@ -50,6 +50,13 @@ const BO = "bo@example.test";
 const refused = new EmailError({ reason: "dispatch_failed", status: 422 });
 const rateLimited = new EmailError({ reason: "rate_limited", status: 429 });
 
+const previewed = async (db: TestDb) => {
+  const { households, ...counts } = await preview(db, fakeKeyedEmail().layer, hostSend(), {
+    now: later(MINUTE),
+  });
+  return { ...counts, households: households.map((h) => [h.state, h.codeReplaced]) };
+};
+
 describe("guest email limits — a host's sends", () => {
   it("L1 one mailbox gets 5 emails a UTC day over every wedding and spelling; the 6th is logged as held and told as sent", async () => {
     const db = guestMailDb();
@@ -302,7 +309,7 @@ describe("guest email limits — a host's sends", () => {
       const strip = ({ outcomes }: Awaited<ReturnType<typeof send>>) =>
         outcomes.map(({ result, reason }) => ({ result, reason }));
       const first = strip(await send(db, layer, hostSend()));
-      const between = await preview(db, layer, hostSend(), { now: later(MINUTE) });
+      const between = await previewed(db);
       const second = strip(await send(db, layer, hostSend(), { now: later(MINUTE) }));
       seen.push({ first, between, second });
     }
@@ -386,8 +393,7 @@ describe("guest email limits — a host's sends", () => {
       return { said, noAddress, spent: spent(db, host) };
     };
     const first = await told(NOW);
-    const { layer } = fakeKeyedEmail();
-    const between = await preview(db, layer, hostSend(), { now: later(MINUTE) });
+    const between = await previewed(db);
     return { first, between, second: await told(later(MINUTE)) };
   }
 

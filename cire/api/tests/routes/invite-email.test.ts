@@ -8,6 +8,7 @@ import {
   guests,
   weddingHosts,
 } from "@cire/db";
+import { createRateLimiter } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
@@ -15,7 +16,6 @@ import { createApp, type AppOptions } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
-import { createRateLimiter } from "../../src/middleware/rate-limit";
 import { hashGuestEmail, mailboxKey } from "../../src/services/email-suppression";
 import { appRequest, recordStatements } from "../test-helpers";
 import { fakeKeyedEmail, unkeyedEmail } from "../test-helpers/fake-keyed-email";

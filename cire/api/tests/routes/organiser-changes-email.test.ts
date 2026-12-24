@@ -1646,9 +1646,9 @@ describe("an address unsubscribed from the wedding", () => {
           try {
             for (const minutes of [0, 1, 11]) {
               setSystemTime(new Date(Date.now() + minutes * 60_000));
-              const { delivery, ...counts } = await previewSaveTheDate(db, familyId);
+              const { delivery, households, ...counts } = await previewSaveTheDate(db, familyId);
               expect(delivery.state).toBe("on");
-              previews.push(counts);
+              previews.push({ ...counts, states: households.map((h) => h.state) });
               sends.push(await sendSaveTheDate(db, familyId));
               setSystemTime();
             }

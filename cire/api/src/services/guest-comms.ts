@@ -56,8 +56,8 @@ import {
   HELD_UNSHOWN,
   type Plan,
   planGuestMail,
-  type PlannedSkipReason,
 } from "./guest-comms-plan";
+import { previewCounts, type PreviewCounts } from "./guest-comms-preview";
 import { maybeGoneStatement, notGoneStatement } from "./guest-mail-waiting";
 import { type PurgeStopOptions, restoreStopState } from "./purge-stop";
 
@@ -75,14 +75,16 @@ interface GuestMailing {
   readonly compose: (seat: {
     readonly guestId: string;
     readonly familyId: string;
+    readonly familyCode: string;
     readonly weddingName: string;
     readonly weddingSlug: string;
   }) => GuestMessage;
 }
 
 /**
- * A host's send or preview: which email, to which households, for which host.
- * `compose` is called once per address mailed, never for a skipped one.
+ * A host's send: which email, to which households, for which host. `compose` is
+ * called once per address mailed, never for a skipped one, and `familyCode` is
+ * the claim code of that seat's household, read with the address.
  */
 export interface HostSend extends GuestMailing {
   /** Family ids, or every household of the wedding. */
@@ -126,6 +128,25 @@ export interface GuestCommsLinks {
   /** The guest privacy notice on the guest site (`<WEB_ORIGIN entry 1>/privacy`). */
   readonly privacyNoticeUrl: string;
 }
+
+/** {@link GuestCommsLinks} from a deployment's settings; `null` where one is missing. */
+export const guestCommsLinksFrom = ({
+  linkKeys,
+  apiOrigin,
+  webOrigin,
+}: {
+  readonly linkKeys: GuestCommsLinks["keys"] | null;
+  readonly apiOrigin: string | undefined;
+  /** The guest site's origin, where the privacy notice is. */
+  readonly webOrigin: string;
+}): GuestCommsLinks | null =>
+  linkKeys === null || !apiOrigin
+    ? null
+    : {
+        apiOrigin: apiOrigin.replace(/\/+$/, ""),
+        keys: linkKeys,
+        privacyNoticeUrl: `${webOrigin.replace(/\/+$/, "")}/privacy`,
+      };
 
 export interface GuestCommsOptions {
   /** `null` when `CIRE_GUEST_LINK_SECRET` or an origin is missing: delivery is off. */
@@ -194,16 +215,9 @@ export interface GuestCommsSendResult {
 /** One email as the log holds it. */
 export type LoggedEmail = Pick<LogRow, "guestId" | "kind" | "result" | "reason" | "via">;
 
-/** What a send would do now, with no write and no email. */
-export interface GuestCommsPreview {
+/** What a host is told of a send before it, with no write and no email. */
+export interface GuestCommsPreview extends PreviewCounts {
   readonly delivery: GuestCommsDelivery;
-  /** Addresses that would get the email. */
-  readonly toSend: number;
-  /** Seats that would not get the email, by why. `unconfirmed`: the address is unsubscribed, until its mailbox confirms. */
-  readonly skipped: Readonly<Record<PlannedSkipReason, number>>;
-  readonly noAddress: number;
-  /** Seats mailed at their linked musubi account's address, whatever would happen but an unsubscribe. */
-  readonly linkedAccount: number;
 }
 
 /** What a POST to an email's unsubscribe link did. `nothing`: the wedding is gone. */
@@ -332,8 +346,18 @@ type Deliverable = Exclude<Plan, Skip> | Quiet;
 const isQuiet = (plan: Skip): plan is Quiet =>
   plan.via && (plan.reason === "suppressed" || plan.reason === "repeat");
 
-const skippedRow = ({ row, reason, via }: Skip, kind: GuestCommsKind, place?: number): LogRow =>
-  logRow({ guestId: row.guestId, kind, result: "skipped", reason, via, place });
+const ofLinkedSeat = ({ row, via }: Plan, kind: GuestCommsKind): boolean =>
+  via || (row.linked === 1 && kind !== "address_saved");
+
+const skippedRow = (plan: Skip, kind: GuestCommsKind, place?: number): LogRow =>
+  logRow({
+    guestId: plan.row.guestId,
+    kind,
+    result: "skipped",
+    reason: plan.reason,
+    via: ofLinkedSeat(plan, kind),
+    place,
+  });
 
 const heldRow = (
   plan: Extract<Plan, { kind: "hold" }>,
@@ -346,8 +370,10 @@ const heldRow = (
     kind,
     result: "skipped",
     reason: plan.shown || plan.via ? "unconfirmed" : HELD_UNSHOWN,
-    via: plan.via,
+    via: plan.shown ? ofLinkedSeat(plan, kind) : plan.via,
   });
+
+const DELIVERY_OFF = "delivery_off";
 
 const unsentRows = (
   plans: readonly Deliverable[],
@@ -355,9 +381,11 @@ const unsentRows = (
   outcome: Outcome,
 ): LogRow[] =>
   plans.flatMap((p) => {
-    if (p.kind === "skip") return [skippedRow(p, kind)];
     const unsent = (guestId: string, of: LogRow["kind"]) =>
       logRow({ guestId, kind: of, ...outcome, via: p.via });
+    if (p.kind === "skip") {
+      return [outcome.reason === DELIVERY_OFF ? unsent(p.row.guestId, kind) : skippedRow(p, kind)];
+    }
     const ask =
       p.kind === "hold" && p.asks !== null ? [unsent(p.asks.guestId, "address_confirmation")] : [];
     return p.kind === "hold" && p.shown
@@ -404,7 +432,7 @@ async function writeMessages(
     plan.kind === "mail" ? [] : [{ row: heldRow(plan, kind, shown ? undefined : place) }];
   const seat = plan.kind === "mail" ? plan.row : plan.asks;
   if (seat === null) return held;
-  const { guestId, familyId, hostAdded, weddingSlug } = seat;
+  const { guestId, familyId, familyCode, hostAdded, weddingSlug } = seat;
   const tag = isSameEmail(request, plan) ? undefined : await mailboxTag(keys.mailbox, to);
   const account = osnAccountId === null ? undefined : { osnAccountId, email: to };
   const link: GuestLinkTarget = { weddingId, guestId, emailHash, osnAccountId, sentAt: now };
@@ -419,10 +447,17 @@ async function writeMessages(
     hostAdded: osnAccountId === null && hostAdded === 1,
   };
   if (plan.kind === "mail") {
-    const composed = request.compose({ guestId, familyId, weddingName, weddingSlug });
+    const composed = request.compose({
+      guestId,
+      familyId,
+      familyCode,
+      weddingName,
+      weddingSlug,
+    });
+    const holds = kind === "invite_live" ? familyCode : undefined;
     return [
       {
-        row: logRow({ ...claim, to: { emailHash, account, tag } }),
+        row: logRow({ ...claim, to: { emailHash, account, tag, familyCode: holds } }),
         input: {
           template: composed.template,
           to,
@@ -600,9 +635,7 @@ const deliver = (
         const row = kept.get(m.row.id);
         if (row?.result === "unknown") going.push(m);
         else if (m.row.to?.asks === undefined) {
-          const stopped = m.row.result === "unknown" && row?.reason === "suppressed";
-          const reason = stopped ? "changed" : (row?.reason ?? "changed");
-          held.push({ ...m.row, result: "skipped", reason });
+          held.push({ ...m.row, result: "skipped", reason: row?.reason ?? "changed" });
         }
       }
       if (going.length === 0) {
@@ -675,42 +708,18 @@ const deliver = (
   });
 
 export const guestCommsService = {
-  /** What {@link guestCommsService.send} would do now. Reads only. */
+  /**
+   * What a host may be told of a send to `request`'s households now
+   * (`services/guest-comms-preview.ts`). Reads only, and no linked account's address.
+   */
   preview(
-    request: HostSend,
-    options: GuestCommsOptions,
+    request: Pick<HostSend, "weddingId" | "kind" | "households">,
+    options: Pick<GuestCommsOptions, "links" | "now">,
   ): Effect.Effect<GuestCommsPreview, never, DbService | EmailService> {
     return Effect.gen(function* () {
-      const email = yield* EmailService;
-      const delivery = guestCommsDelivery(email, options.links);
-      const { plans, noAddress } = yield* planGuestMail(
-        request,
-        options.now ?? Temporal.Now.instant(),
-        delivery.state === "on",
-      );
-      const skipped = {
-        suppressed: 0,
-        host_preview: 0,
-        withdrawn: 0,
-        unconfirmed: 0,
-        same_address: 0,
-        repeat: 0,
-      };
-      let toSend = 0;
-      let linkedAccount = 0;
-      for (const p of plans) {
-        if (p.kind === "hold" && p.shown) skipped.unconfirmed += 1;
-        else if (p.via) linkedAccount += 1;
-        else if (p.kind === "skip") skipped[p.reason] += 1;
-        else toSend += 1;
-      }
-      return {
-        delivery,
-        toSend,
-        skipped,
-        noAddress,
-        linkedAccount,
-      };
+      const delivery = guestCommsDelivery(yield* EmailService, options.links);
+      const counts = yield* previewCounts(request, options.now ?? Temporal.Now.instant());
+      return { delivery, ...counts };
     }).pipe(Effect.withSpan("cire.guest_comms.preview"));
   },
 
@@ -783,7 +792,7 @@ export const guestCommsService = {
       if (links === null || sendKeyedBatch === undefined) {
         const rows = [
           ...skips,
-          ...unsentRows(pending, kind, { result: "not_sent", reason: "delivery_off" }),
+          ...unsentRows(pending, kind, { result: "not_sent", reason: DELIVERY_OFF }),
         ];
         const logged = rows.length > 0 ? [insertLogStatement(db, send, "", rows)] : [];
         yield* write(db, [...renew, ...logged], "log");

@@ -226,6 +226,10 @@ const isConfirmation = (input: SendEmailInput) =>
 const sentTo = (calls: readonly { inputs: readonly SendEmailInput[] }[]) =>
   calls.flatMap((c) => c.inputs.map((i) => i.to));
 
+const codeOf = (db: TestDb, familyId: string): string =>
+  db.select({ code: families.publicId }).from(families).where(eq(families.id, familyId)).get()!
+    .code;
+
 const askRow = async (db: TestDb, email: string) =>
   db
     .select()
@@ -570,7 +574,13 @@ describe("guestCommsService.send — who is mailed", () => {
       }),
     );
     expect(seen).toEqual([
-      { guestId: a, familyId: home, weddingName: "Ama & Jonah", weddingSlug: "ama-jonah" },
+      {
+        guestId: a,
+        familyId: home,
+        familyCode: codeOf(db, home),
+        weddingName: "Ama & Jonah",
+        weddingSlug: "ama-jonah",
+      },
     ]);
   });
 
@@ -1482,7 +1492,7 @@ describe("guestCommsService.send — the same email twice", () => {
     expect(result.outcomes.filter((o) => o.reason === "repeat")).toHaveLength(50);
   });
 
-  it("F27b mails the same kind again only after 10 minutes, another kind at once", async () => {
+  it("F27b mails the same kind again only after 10 minutes, another kind at once, and a preview counts them from the last time a host sent it", async () => {
     const db = freshDb();
     const a = await seat(db, household(db), "ada@example.test");
     const { calls, layer } = fakeKeyedEmail();
@@ -1496,7 +1506,8 @@ describe("guestCommsService.send — the same email twice", () => {
     expect(logFor(db, a).map((r) => r.reason)).toEqual([null, "repeat"]);
     await send(db, layer, request({ kind: "event_update" }), at(10 * MINUTE_MS - 1000));
     expect(calls).toHaveLength(2);
-    expect((await preview(db, layer, request(), at(10 * MINUTE_MS))).toSend).toBe(1);
+    expect((await preview(db, layer, request(), at(10 * MINUTE_MS))).skipped.repeat).toBe(1);
+    expect((await preview(db, layer, request(), at(20 * MINUTE_MS - 1000))).toSend).toBe(1);
     await send(db, layer, request({ hostOsnProfileId: "usr_other" }), at(10 * MINUTE_MS));
     expect(calls).toHaveLength(3);
   });
@@ -2070,7 +2081,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
     ]);
   });
 
-  it("K4d reads the account's address only for a send or preview that can deliver", async () => {
+  it("K4d reads the account's address only for a send that can deliver, and for no preview", async () => {
     const readBy = async (act: (db: TestDb) => Promise<unknown>) => {
       const { db } = await linkedWorld();
       const statements = recordStatements(db);
@@ -2079,7 +2090,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
     };
     const { layer } = fakeKeyedEmail();
     expect(await readBy((db) => send(db, layer))).toBe(1);
-    expect(await readBy((db) => preview(db, layer))).toBe(1);
+    expect(await readBy((db) => preview(db, layer))).toBe(0);
     expect(await readBy((db) => send(db, unkeyedEmail().layer))).toBe(0);
     expect(await readBy((db) => preview(db, unkeyedEmail().layer))).toBe(0);
   });

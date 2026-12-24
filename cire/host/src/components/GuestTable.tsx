@@ -1,3 +1,4 @@
+import { buildInviteMessage } from "@cire/guest-email";
 import Button from "@cire/ui/button";
 import { createSelected } from "@cire/ui/lib/selected";
 import Skeleton from "@cire/ui/skeleton";
@@ -34,6 +35,7 @@ import {
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { copyToClipboard } from "../lib/clipboard";
 import {
   ensureEventsLoaded,
   type EventRow as CachedEventRow,
@@ -50,9 +52,9 @@ import {
   setCachedGuests,
 } from "../lib/guests-store";
 import { invalidateHouseholds } from "../lib/households-store";
-import { buildInviteMessage, copyToClipboard } from "../lib/invite-message";
 import { ensureInviteLoaded, inviteAccessor } from "../lib/invite-store";
 import { CODE_CHANGED_MESSAGE, markHouseholdShared } from "../lib/mark-shared";
+import { CIRE_WEB_URL } from "../lib/osn";
 import {
   type ConfirmedPlusOne,
   householdPermission,
@@ -518,12 +520,13 @@ export default function GuestTable(props: GuestTableProps) {
   }
 
   async function copyMessage(family: FamilyGroup) {
-    const message = buildInviteMessage(
-      props.weddingName,
-      family.publicId,
-      props.weddingSlug,
-      inviteMessage(),
-    );
+    const message = buildInviteMessage({
+      weddingName: props.weddingName,
+      familyCode: family.publicId,
+      weddingSlug: props.weddingSlug,
+      webOrigin: CIRE_WEB_URL,
+      customMessage: inviteMessage(),
+    });
     const ok = await copyToClipboard(message);
     if (ok) {
       toast.success(`Copied ${family.familyName}'s invite message`);

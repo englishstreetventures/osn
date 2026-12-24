@@ -1,4 +1,5 @@
 import { BOOTSTRAP_WEDDING_ID } from "@cire/db";
+import { invitationPageUrl } from "@cire/guest-email";
 import { EmailService, plainName } from "@shared/email";
 import { Temporal } from "@shared/temporal";
 import { Cause, type Duration, Effect, Exit, type Layer, Option } from "effect";
@@ -19,6 +20,7 @@ import {
   type GuestCommsSkipReason,
   type GuestMessage,
   guestCommsDelivery,
+  guestCommsLinksFrom,
   guestCommsService,
 } from "./guest-comms";
 import {
@@ -78,7 +80,7 @@ const invitationUrl = (
     SLUG_SUFFIX.test(weddingSlug) &&
     weddingSlug.replace(SLUG_SUFFIX, "") === slugifyDisplayName(weddingName);
   return ofName && plainName(weddingName) !== null
-    ? `${webOrigin.replace(/\/+$/, "")}/cire/invite?slug=${encodeURIComponent(weddingSlug)}`
+    ? invitationPageUrl(webOrigin.replace(/\/+$/, ""), weddingSlug)
     : null;
 };
 
@@ -276,14 +278,9 @@ export const savedAddressMailFrom = ({
 }: Omit<SavedAddressMailOptions, "links"> & {
   readonly linkKeys: GuestCommsLinks["keys"] | null;
   readonly apiOrigin: string | undefined;
-}): SavedAddressMail => {
-  const links =
-    linkKeys === null || !apiOrigin
-      ? null
-      : {
-          apiOrigin: apiOrigin.replace(/\/+$/, ""),
-          keys: linkKeys,
-          privacyNoticeUrl: `${webOrigin.replace(/\/+$/, "")}/privacy`,
-        };
-  return createSavedAddressMail({ ...rest, webOrigin, links });
-};
+}): SavedAddressMail =>
+  createSavedAddressMail({
+    ...rest,
+    webOrigin,
+    links: guestCommsLinksFrom({ linkKeys, apiOrigin, webOrigin }),
+  });

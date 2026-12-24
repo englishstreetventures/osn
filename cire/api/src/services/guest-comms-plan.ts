@@ -79,22 +79,39 @@ const OUTDATED_HASH_LENGTH = 64;
 
 const askDidNotGo = sql`exists (select 1 from ${guestCommsLog} as ${sql.identifier("ask")} where ${ask.guestId} = ${guestCommsLog.guestId} and ${ask.kind} = 'address_confirmation' and ${ask.createdAt} = ${guestCommsLog.createdAt} and ${ask.result} not in ('sent', 'unknown'))`;
 
+const codeStands = sql`(${guestCommsLog.kind} <> 'invite_live' or ${guestCommsLog.createdAt} > coalesce((select ${families.codeChangedAt} from ${guests} inner join ${families} on ${families.id} = ${guests.familyId} where ${guests.id} = ${guestCommsLog.guestId}), 0))`;
+
 /**
  * True for a `guest_comms_log` row that keeps its guest from the same kind of
  * email: one mailed, one over its mailbox's limit, which the hosts read as
  * mailed, and one {@link HELD_UNSHOWN} unless the request to confirm
- * that went in its stead did not go, as a mail that did not go keeps nobody.
+ * that went in its stead did not go, as a mail that did not go keeps nobody. An
+ * `invite_live` row keeps nobody once the household's code is replaced: the email
+ * held the old one.
  */
 export const mailedRecently = (nowS: number): SQL =>
   and(
+    codeStands,
     sql`(${inArray(guestCommsLog.result, ["unknown", "sent"])} or (${guestCommsLog.result} = 'skipped' and ${guestCommsLog.reason} = ${HELD_UNSHOWN} and not ${askDidNotGo}) or (${guestCommsLog.result} = 'skipped' and ${guestCommsLog.reason} = ${"mailbox_limit" satisfies GuestCommsSkipReason}))`,
     sql`${guestCommsLog.createdAt} > ${nowS - REPEAT_WINDOW_S}`,
   )!;
+
+/**
+ * True for a `guest_comms_log` row that says a host sent to its household while
+ * the guest list showed a seat that could be reached, whatever came of the email.
+ * The one read of the log a host may be told of: it admits every result, every
+ * limit and every reason a host is not told, so it says what the host did and
+ * nothing of what followed. It leaves out what the guest list shows, and a send
+ * made while delivery was off.
+ */
+export const sendReached: SQL = sql`(coalesce(${guestCommsLog.reason}, '') not in ('delivery_off', 'host_preview', 'withdrawn') and (${guestCommsLog.viaAccount} = 1 or coalesce(${guestCommsLog.reason}, '') not in ('suppressed', 'unconfirmed')))`;
 
 /** One seat of the households a send was given, as the plan reads it. */
 export interface SeatRow {
   readonly guestId: string;
   readonly familyId: string;
+  /** Its household's claim code. */
+  readonly familyCode: string;
   readonly weddingName: string;
   readonly weddingSlug: string;
   readonly host: number;
@@ -109,6 +126,12 @@ export interface SeatRow {
   readonly linkedAtS: number | null;
   readonly accountKept: number;
   readonly silentlyStopped: number;
+  /**
+   * Its link stands: made with the notice that the emails go to the account, and
+   * not stopped by that account. A host may be told of this much, and not of
+   * whether cire has the account's address just now.
+   */
+  readonly linked: number;
   readonly accountEmail: string | null;
 }
 
@@ -140,6 +163,7 @@ const seatsQuery = (db: Db, request: PlanRequest, nowS: number, withAccountEmail
     .select({
       guestId: guests.id,
       familyId: guests.familyId,
+      familyCode: families.publicId,
       weddingName: weddings.displayName,
       weddingSlug: weddings.slug,
       host: flag(sql`${families.kind} = 'host'`),
@@ -156,6 +180,9 @@ const seatsQuery = (db: Db, request: PlanRequest, nowS: number, withAccountEmail
       accountKept: flag(sql`${guestAccountLinks.accountEmail} is not null`),
       silentlyStopped: flag(
         sql`${guestAccountLinks.mailStoppedAt} is not null and not ${stoppedByItsAccount}`,
+      ),
+      linked: flag(
+        sql`${guestAccountLinks.emailNoticeVersion} is not null and (${guestAccountLinks.mailStoppedAt} is null or not ${stoppedByItsAccount})`,
       ),
       accountEmail: withAccountEmail ? guestAccountLinks.accountEmail : sql<null>`null`,
     })
@@ -178,8 +205,9 @@ export interface SeatAddress {
 /**
  * What a send does with one seat. `via`: the seat is mailed at its linked
  * account's address, or was until a stop of that address from an email to
- * somebody else stopped its link (`skip`, `suppressed`), and a host is told of
- * it only that.
+ * somebody else stopped its link, or its link stands and neither it nor the
+ * account has an address now (both `skip`, `suppressed`). A host is told of it
+ * only that.
  *
  * `mail`: the email goes to `to`, which is null for an account's address not read.
  *
@@ -201,7 +229,7 @@ export type Plan = { readonly row: SeatRow; readonly via: boolean } & (
     }
 );
 
-/** Every seat's plan, in seat order, and the seats with nowhere to mail. */
+/** Every seat's plan, in seat order, and how many seats have nowhere to mail. */
 export interface Planned {
   readonly plans: readonly Plan[];
   readonly noAddress: number;
@@ -212,7 +240,8 @@ export interface Planned {
 
 type Stop = "none" | "opted_out" | "stopped" | "until_confirmed" | "silent";
 
-interface PlacedSeat {
+/** One seat with the address a send would mail and what stops it. */
+export interface PlacedSeat {
   readonly row: SeatRow;
   readonly via: boolean;
   readonly to: SeatAddress | null;
@@ -244,9 +273,11 @@ async function placeSeat(
   emailHash: string | null,
   unsubscribed: ReadonlyMap<string, readonly Unsubscribed[]>,
 ): Promise<PlacedSeat> {
-  const via = row.accountKept === 1 || row.silentlyStopped === 1;
+  const silent =
+    row.silentlyStopped === 1 || (row.linked === 1 && row.accountKept === 0 && row.email === null);
+  const via = row.accountKept === 1 || silent;
   const placed = (to: SeatAddress | null, stop: Stop) => ({ row, via, to, stop });
-  if (row.silentlyStopped === 1) return placed(null, "silent");
+  if (silent) return placed(null, "silent");
   if (via) {
     if (row.accountEmail === null) return placed(null, "none");
     const hash = await hashGuestEmail(weddingId, row.accountEmail);
@@ -297,7 +328,8 @@ function planSeats(
     else if (shared && household.has(address)) skip("same_address");
     else {
       if (shared) household.add(address);
-      if (row.recent === 1 && (via || !ownSave)) skip("repeat");
+      const shown = !via && stop !== "none" && has(row, ADDRESS_STOP.unsubscribedShown);
+      if (row.recent === 1 && !shown && (via || !ownSave)) skip("repeat");
       else if (to === null || stop === "none") plans.push({ row, via, kind: "mail", to });
       else {
         const ofAddress = shared ? sharing.get(address)! : [seat];
@@ -305,7 +337,6 @@ function planSeats(
         const mailbox = mailboxKey(to.hash);
         const asks = given === undefined || asked.has(mailbox) ? null : given.row;
         if (asks !== null) asked.add(mailbox);
-        const shown = !via && has(row, ADDRESS_STOP.unsubscribedShown);
         plans.push({ row, via, kind: "hold", to, asks, shown });
       }
     }
@@ -313,23 +344,21 @@ function planSeats(
   return { plans, noAddress };
 }
 
+/** What {@link readSeats} reads. */
+export interface SeatsRead extends Pick<Planned, "rehash"> {
+  readonly seats: readonly PlacedSeat[];
+}
+
 /**
- * Read the seats of `request`'s households and the addresses unsubscribed from
- * the wedding, in one D1 call, and decide what a send at `now` does with each
- * seat. Writes nothing. A linked account's address is
- * read only where the send could deliver. An address that is unsubscribed gets
- * one thing, a request to confirm, and only when it was given to the seat, or the
- * account linked, after that: giving it again is what asks for the emails. Whether
- * its mailbox may be asked yet is for the send's own claim to say.
- *
- * For the one seat whose guest has just saved an address, that address is mailed
- * however lately it was: the guest asked for it. A linked account's is not.
+ * Read the seats of `request`'s households, with the stops that hold each, and the
+ * addresses unsubscribed from the wedding, in one D1 call. Writes nothing. A linked
+ * account's address is read only where `withAccountEmail`.
  */
-export function planGuestMail(
+export function readSeats(
   request: PlanRequest,
   now: Temporal.Instant,
   withAccountEmail: boolean,
-): Effect.Effect<Planned, never, DbService> {
+): Effect.Effect<SeatsRead, never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
     const some = "households" in request && request.households !== "all";
@@ -379,10 +408,28 @@ export function planGuestMail(
         ),
       ),
     );
-    return {
-      ...planSeats(placed, "guestId" in request),
-      rehash,
-      weddingName: rows[0]?.weddingName ?? "",
-    };
+    return { seats: placed, rehash };
   });
+}
+
+/**
+ * Decide what a send at `now` does with each seat {@link readSeats} finds, a
+ * linked account's address read only where the send could deliver. An address that is unsubscribed gets
+ * one thing, a request to confirm, and only when it was given to the seat, or the
+ * account linked, after that: giving it again is what asks for the emails. Whether
+ * its mailbox may be asked yet is for the send's own claim to say.
+ *
+ * For the one seat whose guest has just saved an address, that address is mailed
+ * however lately it was: the guest asked for it. A linked account's is not.
+ */
+export function planGuestMail(
+  request: PlanRequest,
+  now: Temporal.Instant,
+  withAccountEmail: boolean,
+): Effect.Effect<Planned, never, DbService> {
+  return Effect.map(readSeats(request, now, withAccountEmail), ({ seats, rehash }) => ({
+    ...planSeats(seats, "guestId" in request),
+    rehash,
+    weddingName: seats[0]?.row.weddingName ?? "",
+  }));
 }

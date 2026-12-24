@@ -1,3 +1,10 @@
+export {
+  buildInviteMessage,
+  invitationPageUrl,
+  type InviteMessage,
+  inviteOpeningLine,
+} from "./invite-message";
+
 /** The longest address stored (RFC 5321's path limit, less the brackets). */
 export const MAX_GUEST_EMAIL_LENGTH = 254;
 

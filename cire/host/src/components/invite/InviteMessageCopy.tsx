@@ -1,3 +1,4 @@
+import { buildInviteMessage } from "@cire/guest-email";
 import Button from "@cire/ui/button";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
@@ -13,14 +14,15 @@ import {
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../../lib/api";
+import { copyToClipboard } from "../../lib/clipboard";
 import {
   ensureHouseholdsLoaded,
   householdsAccessor,
   invalidateHouseholds,
   type OrganiserHouseholdRow,
 } from "../../lib/households-store";
-import { buildInviteMessage, copyToClipboard } from "../../lib/invite-message";
 import { CODE_CHANGED_MESSAGE, markHouseholdShared } from "../../lib/mark-shared";
+import { CIRE_WEB_URL } from "../../lib/osn";
 import { Copy } from "../icons";
 
 const CODE_PLACEHOLDER = "[household code]";
@@ -120,12 +122,13 @@ export default function InviteMessageCopy(props: InviteMessageCopyProps) {
     row.codeSharedAt !== null || sentNow().has(row.publicId);
   const unsaved = () => asSent(props.draftLine) !== asSent(props.savedLine);
   const message = (line: string | null) =>
-    buildInviteMessage(
-      props.weddingName,
-      chosen()?.publicId ?? CODE_PLACEHOLDER,
-      props.weddingSlug,
-      line,
-    );
+    buildInviteMessage({
+      weddingName: props.weddingName,
+      familyCode: chosen()?.publicId ?? CODE_PLACEHOLDER,
+      weddingSlug: props.weddingSlug,
+      webOrigin: CIRE_WEB_URL,
+      customMessage: line,
+    });
 
   async function copy() {
     if (unsaved()) return;

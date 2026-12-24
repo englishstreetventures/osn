@@ -9,6 +9,7 @@ import { Effect, type Layer } from "effect";
 import { DbService } from "../../src/db";
 import type { TestDb } from "../../src/db/setup";
 import { hashGuestEmail, mailboxKey, seatStopKey } from "../../src/services/email-suppression";
+import type { PreviewState } from "../../src/services/guest-comms-preview";
 import { markSharedService } from "../../src/services/mark-shared";
 import { regenerateCodeService } from "../../src/services/regenerate-code";
 import {
@@ -127,7 +128,7 @@ const link = (db: TestDb, guestId: string, over: Partial<{ accountEmail: string 
     ...over,
   });
 
-const one = (familyId: string, state: string, codeReplaced = false) => ({
+const one = (familyId: string, state: PreviewState, codeReplaced = false) => ({
   familyId,
   state,
   codeReplaced,
@@ -466,7 +467,7 @@ describe("guestCommsService.preview — what a host cannot learn from it", () =>
       }
       for (const other of seen.slice(1))
         expect({ what, seen: other }).toEqual({ what, seen: seen[0]! });
-      expect(seen[0]!.at(-1)).toEqual(["reached", true]);
+      expect(seen[0]!.at(-1)).toEqual([what === "unsubscribed" ? "skipped" : "reached", true]);
     }
   });
 

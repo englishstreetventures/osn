@@ -49,6 +49,7 @@ import {
 } from "./guest-address-confirmation";
 import { type GuestAddressSavedData, renderGuestAddressSaved } from "./guest-address-saved";
 import { GUEST_FRAME_FIELDS, type GuestMailFrame } from "./guest-frame";
+import { type GuestInviteData, renderGuestInvite } from "./guest-invite";
 import {
   GUEST_MAIL_TROUBLES,
   type GuestMailFailingData,
@@ -128,6 +129,7 @@ export type EmailTemplate =
   | "enquiry-quote"
   | "guest-address-confirmation"
   | "guest-address-saved"
+  | "guest-invite"
   | "guest-mail-failing"
   | "link-email-change"
   | "link-recovery"
@@ -195,6 +197,7 @@ export interface EmailTemplateDataMap {
   "enquiry-quote": EnquiryQuoteData;
   "guest-address-confirmation": GuestAddressConfirmationData;
   "guest-address-saved": GuestAddressSavedData;
+  "guest-invite": GuestInviteData;
   "guest-mail-failing": GuestMailFailingData;
   "link-email-change": LinkData;
   "link-recovery": RecoveryLinkData;
@@ -239,6 +242,7 @@ export type GuestTemplate = {
 export const GUEST_TEMPLATES = [
   "guest-address-confirmation",
   "guest-address-saved",
+  "guest-invite",
 ] as const satisfies readonly GuestTemplate[];
 
 /** A guest template's data without the frame the pipeline fills. */
@@ -306,6 +310,8 @@ export function renderTemplate<T extends EmailTemplate>(
       );
     case "guest-address-saved":
       return renderGuestAddressSaved(data as EmailTemplateData<"guest-address-saved">);
+    case "guest-invite":
+      return renderGuestInvite(data as EmailTemplateData<"guest-invite">);
     case "guest-mail-failing":
       return renderGuestMailFailing(data as EmailTemplateData<"guest-mail-failing">);
     case "link-recovery":
@@ -379,6 +385,7 @@ export {
   renderEnquiryQuote,
   renderGuestAddressConfirmation,
   renderGuestAddressSaved,
+  renderGuestInvite,
   renderGuestMailFailing,
   renderRecoveryLink,
   renderRegistrationLink,
@@ -423,6 +430,7 @@ export type {
   EnquiryNewThreadData,
   GuestAddressConfirmationData,
   GuestAddressSavedData,
+  GuestInviteData,
   GuestMailFailingData,
   GuestMailFrame,
   GuestMailTrouble,

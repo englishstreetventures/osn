@@ -49,6 +49,7 @@ export const CIRE_METRICS = {
   rsvpDigestEmails: "cire.rsvp_digest.emails",
   guestCommsAddresses: "cire.guest_comms.addresses",
   guestCommsLinks: "cire.guest_comms.links",
+  guestCommsPreviews: "cire.guest_comms.previews",
   guestMailWaiting: "cire.guest_mail.waiting",
   guestMailAlerts: "cire.guest_mail.alerts",
   dietaryPreset: "cire.rsvp.dietary_preset.selected",
@@ -587,6 +588,9 @@ type GuestMailAlertsAttrs = { outcome: GuestMailAlertOutcome };
 /** One follow of a guest email's link, by what came of it. */
 export type GuestCommsLinkOutcome = "done" | "nothing" | "invalid" | "failed" | "unavailable";
 type GuestCommsLinksAttrs = { link: "unsubscribe" | "confirm"; outcome: GuestCommsLinkOutcome };
+/** One host's preview of a guest email: whether delivery was on, or that it broke. */
+export type GuestCommsPreviewOutcome = "on" | "off" | "error";
+type GuestCommsPreviewsAttrs = { outcome: GuestCommsPreviewOutcome };
 type RsvpDigestEmailsAttrs = { outcome: RsvpDigestOutcome };
 /** What happened to a plus-one row. Bounded, one per write path. */
 type PlusOneAction = "added" | "renamed" | "removed";
@@ -1245,6 +1249,12 @@ const guestCommsLinks = createCounter<GuestCommsLinksAttrs>({
   unit: "{request}",
 });
 
+const guestCommsPreviews = createCounter<GuestCommsPreviewsAttrs>({
+  name: CIRE_METRICS.guestCommsPreviews,
+  description: "Previews of a guest email a host asked for, by whether delivery was on",
+  unit: "{request}",
+});
+
 const plusOneChanged = createCounter<PlusOneChangedAttrs>({
   name: CIRE_METRICS.plusOneChanged,
   description: "Plus-one rows named, renamed or removed, by action and actor",
@@ -1771,6 +1781,10 @@ export const metricGuestCommsLink = (
   link: "unsubscribe" | "confirm",
   outcome: GuestCommsLinkOutcome,
 ): void => guestCommsLinks.add(1, { link, outcome });
+
+/** One host's preview of an email to guests. */
+export const metricGuestCommsPreview = (outcome: GuestCommsPreviewOutcome): void =>
+  guestCommsPreviews.add(1, { outcome });
 
 export const metricPlusOneChanged = (action: PlusOneAction, actor: PlusOneActor, count = 1): void =>
   plusOneChanged.add(count, { action, actor });

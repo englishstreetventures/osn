@@ -52,6 +52,7 @@ import {
   createInvitePublicRoutes,
   createInviteResolveRoutes,
 } from "./routes/invite";
+import { createInviteEmailRoutes } from "./routes/invite-email";
 import { createInviteFaqRoutes } from "./routes/invite-faq";
 import { createOnboardingRoutes } from "./routes/onboarding";
 import { createOrganiserAccountRoutes } from "./routes/organiser-account";
@@ -128,6 +129,7 @@ import { createWeddingArchiveRoutes } from "./routes/wedding-archive";
 import { type BillingBinding, createBillingClient } from "./services/billing";
 import { createDirectoryService } from "./services/directory";
 import { createEnquiryService } from "./services/enquiries";
+import { guestCommsLinksFrom } from "./services/guest-comms";
 import type { AssetsBucket } from "./services/invite-assets";
 import type { ImagesBindingLike } from "./services/invite-image-transform";
 import type { LinkPreviewOptions } from "./services/link-preview";
@@ -156,6 +158,7 @@ const defaultClaimLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000
 const defaultClaimSessionLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultAccountLinkLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultInviteLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
+const defaultInviteEmailLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultPreviewLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultWeddingCreateLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultRemintLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
@@ -276,6 +279,8 @@ export interface AppOptions {
   inviteFrames?: readonly FrameMeta[];
   /** Override the host preview-code rate limiter (useful for testing). */
   previewLimiter?: RateLimiterBackend;
+  /** Override the invite-email preview rate limiter (useful for testing). */
+  inviteEmailLimiter?: RateLimiterBackend;
   /** Override the wedding-create rate limiter (useful for testing). */
   weddingCreateLimiter?: RateLimiterBackend;
   /** Override the remint + mark-shared rate limiter (useful for testing). */
@@ -728,6 +733,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     inviteLimiter = defaultInviteLimiter,
     inviteFrames,
     previewLimiter = defaultPreviewLimiter,
+    inviteEmailLimiter = defaultInviteEmailLimiter,
     weddingCreateLimiter = defaultWeddingCreateLimiter,
     remintLimiter = defaultRemintLimiter,
     hostLimiter = defaultHostLimiter,
@@ -898,11 +904,12 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   });
 
   const linkKeys = guestLinkKeysFor(guestLinkSecret);
+  const guestMailLayer = guestEmailLayer ?? vendorEmailLayer;
   const savedAddressMail = savedAddressMailFrom({
     linkKeys,
     apiOrigin,
     webOrigin,
-    emailLayer: guestEmailLayer ?? vendorEmailLayer,
+    emailLayer: guestMailLayer,
     restoreStop: { bucket: deletionRecordBucket ?? undefined, deployed },
     alert: opsAlert,
   });
@@ -1112,6 +1119,13 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     .use(createOrganiserWeddingCreateRoute(db, osnAuthOptions, weddingCreateLimiter))
     .use(createOrganiserPreviewRoutes(db, osnAuthOptions, previewLimiter))
     .use(createOrganiserRemintRoutes(db, osnAuthOptions, remintLimiter, deletionRecords))
+    .use(
+      createInviteEmailRoutes(db, osnAuthOptions, {
+        emailLayer: guestMailLayer,
+        links: guestCommsLinksFrom({ linkKeys, apiOrigin, webOrigin }),
+        limiter: inviteEmailLimiter,
+      }),
+    )
     .use(
       createOrganiserRegenerateCodeRoute(
         db,

@@ -130,6 +130,7 @@ import { hostsService, MAX_HOSTS_PER_WEDDING } from "../../src/services/hosts";
 import { applyImport, diffAgainstDb } from "../../src/services/import";
 import { inviteService, SLOT_COLUMNS } from "../../src/services/invite";
 import { FaqLimitReached, inviteFaqService } from "../../src/services/invite-faq";
+import { inviteMailService } from "../../src/services/invite-mail";
 import { maintenanceSweeps } from "../../src/services/maintenance-sweeps";
 import { markSharedService } from "../../src/services/mark-shared";
 import { organiserRsvpService } from "../../src/services/organiser-rsvp";
@@ -8368,6 +8369,62 @@ describe("guest comms over real D1 (Miniflare)", () => {
     for (const weddingId of weddingIds) {
       await db.delete(weddings).where(eq(weddings.id, weddingId));
     }
+  });
+
+  it("D1 mails a replaced code at once, and previews each household by what it was sent and has now", async () => {
+    const weddingId = "wed_invite_d1";
+    await commsWedding(weddingId, 2, true);
+    const [replaced, kept, empty] = [0, 1, 2].map((n) => `fam_${weddingId}_${n}`);
+    const { calls, layer } = fakeKeyedEmail();
+    const NEXT_MONTH = COMMS_NOW.getTime() + 30 * 86_400_000;
+    const at = (minute: number) => instantOf(new Date(NEXT_MONTH + minute * 60_000));
+    const invite = await run(
+      inviteMailService.request({
+        weddingId,
+        households: "all",
+        hostOsnProfileId: "usr_invite_d1",
+        webOrigin: "https://invite.example.test",
+      }),
+    );
+    const go = (minute: number) =>
+      run(
+        guestCommsService
+          .send(invite, {
+            links: {
+              apiOrigin: "https://api.example.test",
+              keys: guestLinkKeysFor("guest-link-secret-for-d1-tests-0123456789")!,
+              privacyNoticeUrl: "https://invite.example.test/privacy",
+            },
+            now: at(minute),
+            restoreStop: { bucket: undefined, deployed: false },
+          })
+          .pipe(Effect.provide(layer)),
+      );
+    const see = (minute: number) =>
+      run(
+        guestCommsService
+          .preview(
+            { weddingId, kind: "invite_live", households: [replaced!, kept!, empty!] },
+            { links: null, now: at(minute) },
+          )
+          .pipe(Effect.provide(layer)),
+      );
+    await go(0);
+    await db
+      .update(families)
+      .set({ publicId: "NEW-CODE", codeChangedAt: new Date(NEXT_MONTH + 60_000) })
+      .where(eq(families.id, replaced!));
+    expect((await see(2)).households).toEqual([
+      { familyId: replaced!, state: "reached", codeReplaced: true },
+      { familyId: kept!, state: "skipped", codeReplaced: false },
+      { familyId: empty!, state: "no_address", codeReplaced: false },
+    ]);
+    await go(2);
+    const codes = calls.map((c) =>
+      c.inputs.map((i) => (i.data as { familyCode: string }).familyCode),
+    );
+    expect(codes).toEqual([[`${weddingId}-0`, `${weddingId}-1`], ["NEW-CODE"]]);
+    expect((await see(3)).skipped).toMatchObject({ repeat: 2 });
   });
 });
 

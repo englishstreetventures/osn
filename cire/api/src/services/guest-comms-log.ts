@@ -67,6 +67,8 @@ export interface Destination {
   readonly tag?: string;
   /** The address's `mailboxKey`, for an email that asks it to confirm. */
   readonly asks?: string;
+  /** The claim code the email holds, for one that is of no use once it is replaced. */
+  readonly familyCode?: string;
 }
 
 /** How one email ended, as its log row says. */
@@ -123,6 +125,7 @@ const FIELD = {
   tag: sql`json_extract(value, '$[10]')`,
   place: sql`json_extract(value, '$[11]')`,
   rides: sql`json_extract(value, '$[12]')`,
+  familyCode: sql`json_extract(value, '$[13]')`,
 } as const;
 
 const payloadOf = (rows: readonly LogRow[]): string =>
@@ -141,6 +144,7 @@ const payloadOf = (rows: readonly LogRow[]): string =>
       to?.tag ?? null,
       r.place ?? null,
       r.rides ? 1 : 0,
+      to?.familyCode ?? null,
     ]),
   );
 
@@ -152,6 +156,8 @@ const destinationStands = sql`case when ${FIELD.osnAccountId} is null then ${sea
 )} else ${seatStands(
   sql`exists (select 1 from ${guestAccountLinks} where ${guestAccountLinks.guestId} = ${guests.id} and ${guestAccountLinks.osnAccountId} = ${FIELD.osnAccountId} and ${guestAccountLinks.accountEmail} = ${FIELD.accountEmail} and ${guestAccountLinks.mailStoppedAt} is null)`,
 )} end`;
+
+const codeStands = sql`(${FIELD.familyCode} is null or ${seatStands(sql`${families.publicId} = ${FIELD.familyCode}`)})`;
 
 const listed = (weddingId: string, why: SQL): SQL =>
   sql`exists (select 1 from ${emailSuppressions} left join ${guests} on ${guests.id} = ${FIELD.guestId} left join ${guestAccountLinks} on ${guestAccountLinks.guestId} = ${FIELD.guestId} where ${isRowOf(weddingId, FIELD.emailHash)} and ${why})`;
@@ -168,20 +174,19 @@ const mayAsk = (weddingId: string, nowS: number): SQL =>
 
 const DROPPED = {
   changed: "changed",
-  suppressed: "suppressed",
   repeat: "repeat",
   mailbox_limit: "mailbox_limit",
   sender_limit: "sender_limit",
 } as const satisfies Partial<Record<GuestCommsSkipReason, GuestCommsSkipReason>>;
 
 const stoppedAs = (weddingId: string): SQL =>
-  sql`case when ${listed(weddingId, sql`${stops} and ${shownByAddress}`)} then ${DROPPED.suppressed} else ${HELD_UNSHOWN} end`;
+  sql`case when ${listed(weddingId, sql`${stops} and ${shownByAddress}`)} then ${DROPPED.changed} else ${HELD_UNSHOWN} end`;
 
 const mayRepeat = ({ sender }: SendContext): SQL =>
   sender.kind === "own_save" ? sql`${FIELD.osnAccountId} is null` : sql`false`;
 
 const refusal = (send: SendContext, nowS: number): SQL =>
-  sql`case when ${FIELD.result} <> 'unknown' or ${FIELD.mailbox} is not null then null when not ${destinationStands} then ${DROPPED.changed} when ${addressStopped(send.weddingId)} then ${stoppedAs(send.weddingId)} when not ${mayRepeat(send)} and exists (select 1 from ${guestCommsLog} where ${guestCommsLog.guestId} = ${FIELD.guestId} and ${guestCommsLog.kind} = ${FIELD.kind} and ${mailedRecently(nowS)}) then ${DROPPED.repeat} end`;
+  sql`case when ${FIELD.result} <> 'unknown' or ${FIELD.mailbox} is not null then null when not ${destinationStands} or not ${codeStands} then ${DROPPED.changed} when ${addressStopped(send.weddingId)} then ${stoppedAs(send.weddingId)} when not ${mayRepeat(send)} and exists (select 1 from ${guestCommsLog} where ${guestCommsLog.guestId} = ${FIELD.guestId} and ${guestCommsLog.kind} = ${FIELD.kind} and ${mailedRecently(nowS)}) then ${DROPPED.repeat} end`;
 
 const claimedAsk = (send: SendContext, claimId: string): SQL =>
   sql`${emailConfirmationAsks.weddingId} = ${send.weddingId} and ${emailConfirmationAsks.mailboxHash} = ${FIELD.mailbox} and ${emailConfirmationAsks.claimId} = ${claimId}`;
@@ -254,9 +259,9 @@ const askBlocked = ({ sender, now }: SendContext): SQL => {
 /**
  * Write `rows`, and answer each row as it was written. An `unknown` row is the
  * claim on one email, decided and made by this one statement: it stays
- * `unknown` only while its seat is as the send read it, nothing has stopped
- * the address since, and no other send took the same guest and kind
- * ({@link mailedRecently}). Otherwise it is written `skipped`, with why: a stop
+ * `unknown` only while its seat, and the code its email holds, are as the send
+ * read them, nothing has stopped the address since, and no other send took the
+ * same guest and kind ({@link mailedRecently}). Otherwise it is written `skipped`, with why: a stop
  * the hosts are not told of ({@link shownByAddress}) is `account_stopped`. Of the
  * rows left that carry a mailbox's tag, those past what the mailbox, or the sender
  * and the mailbox, have left of the day are written `skipped` too, requests to
