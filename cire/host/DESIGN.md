@@ -620,14 +620,15 @@ heights, chosen by what the field does (the owner's choice):
 - **A filter is 28px** — `FilterSearch` or `FilterSelect`
   (`src/components/FilterField.tsx`), the shared `sm` field, 28px of its own —
   so the 14px corner is half its height and rounds its ends: the guest-list
-  and RSVP search boxes, the RSVP sort select, the vendor directory's
+  and RSVP search boxes, the household search on the "Invite email" card, the
+  RSVP sort select, the vendor directory's
   Category, Keyword and Location, and the seating chart's Event and Plan
   selects (which chart, and which of its plans, to show). At rest a filter
   takes the glass track's look beside it, the hairline on the pill ground, so
   it is not the heaviest thing in its bar; what says "a field" at 3:1 (WCAG 1.4.11) is its glyph in the secondary
   ink — a 14px magnifier leading a search box (Location's too), a select's own
   chevron at its end, and, while a search box (`type="search"`, so the
-  guest-list and RSVP ones, not the directory's) holds text under focus or
+  guest-list, RSVP and household ones, not the directory's) holds text under focus or
   the pointer, the browser's clear "×" at its end, `@shared/ui`'s
   (`controlSearchClearClass`), at the box's type size in the same secondary
   ink, turning to the body ink under the pointer on `--dur-fast` (the owner's

@@ -51,6 +51,7 @@ const FILTERS = [
   { file: "components/DirectoryBrowseView.tsx", marker: "setCategory(" },
   { file: "components/DirectoryBrowseView.tsx", marker: "setQ(" },
   { file: "components/DirectoryBrowseView.tsx", marker: "setLocation(" },
+  { file: "components/invite/InviteEmailReach.tsx", marker: "setQuery(" },
 ];
 
 describe("Input and Select", () => {
