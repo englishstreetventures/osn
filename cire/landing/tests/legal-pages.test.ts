@@ -189,12 +189,24 @@ describe("legal pages", () => {
     }
   });
 
-  it("every privacy page names the cookie Cloudflare sets, in the approved words", () => {
-    for (const page of [privacy, hosts, vendors, guestNotice].map(flat)) {
-      expect(page).toContain(
-        "<p> Cloudflare, which hosts this site, checks that visits come from people and not automated programs. It runs a short script in your browser and keeps the result in a cookie named cf_clearance for up to a year. We do not use it for advertising or to follow you to other sites. </p>",
-      );
-    }
+  it.each([
+    ["the overview", privacy, "this site"],
+    ["the hosts' notice", hosts, "this site and the organiser portal"],
+    ["the vendors' notice", vendors, "this site and the vendor portal"],
+    ["the guests' notice", guestNotice, "this site"],
+  ])("%s names the cookie Cloudflare sets, in the approved words", (_name, page, hosted) => {
+    expect(flat(page)).toContain(
+      `<p> Cloudflare, which hosts ${hosted}, checks that visits come from people and not automated programs. It runs a short script in your browser and keeps the result in a cookie named cf_clearance for up to a year. We do not use it for advertising or to follow you to other sites. </p>`,
+    );
+  });
+
+  it.each([
+    ["hosts'", hosts, "organisers and guests"],
+    ["vendors'", vendors, "organisers, vendors and guests"],
+  ])("the %s notice says what its cookies are for", (_name, page, people) => {
+    expect(section(page, "Cookies")).toContain(
+      `<p> We use only the cookies the service needs to work and to keep out automated programs (such as session cookies for signed-in ${people}). No advertising or cross-site tracking cookies. </p>`,
+    );
   });
 
   it("no page says a separate merchant of record sells the plans", () => {
