@@ -331,6 +331,7 @@ start while another process holds that port.
 | `GET /__local/calls` | The calls the bridge passed on, `{ method, ref, feature }`, the last 10,000 |
 | `GET /__local/events` | Each purchase change the sink delivered, with the answer it got |
 | `POST /__local/scheduled` | Runs the cron once and answers `{ outcome }` |
+| `GET /__local/stripe/sessions/<id>` | Where the session sends its buyer, `{ successUrl, cancelUrl }` |
 | `POST /__local/stripe/sessions/<id>/complete` | The buyer pays: `checkout.session.completed`; for a subscription also `customer.subscription.created`, and `invoice.paid` when it starts without a trial |
 | `POST /__local/stripe/sessions/<id>/expire` | The session runs out: `checkout.session.expired` |
 | `POST /__local/stripe/sessions/<id>/expire-quietly` | The session runs out and its event is lost, so only the cron finds it |
