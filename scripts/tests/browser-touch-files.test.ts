@@ -18,7 +18,7 @@ const emulating = files.filter((path) =>
   readFileSync(join(host, path), "utf8").includes("Emulation.setTouchEmulationEnabled"),
 );
 
-describe("cire/host's touch emulation runs only in the browser-touch project", () => {
+describe("cire/host's browser projects all run, and touch emulation only in browser-touch", () => {
   test("vitest.config.ts gives the touch glob to browser-touch and keeps it out of browser", () => {
     const calls = (config.match(/browserProject\(\s*"[^)]*\)/g) ?? []).map((call) =>
       call
@@ -28,9 +28,18 @@ describe("cire/host's touch emulation runs only in the browser-touch project", (
     );
     expect(TOUCH).toBeDefined();
     expect(calls).toEqual([
-      'browserProject("browser", ["tests/**/*.browser.test.{ts,tsx}"], [TOUCH])',
+      'browserProject("browser", ["tests/**/*.browser.test.{ts,tsx}"], [TOUCH, WEBMCP])',
       'browserProject("browser-touch", [TOUCH])',
+      'browserProject("browser-webmcp", [WEBMCP], [], ["--enable-features=WebMCP"])',
     ]);
+  });
+
+  test("test:browser runs every browser project the config defines", () => {
+    const { scripts } = JSON.parse(readFileSync(join(host, "package.json"), "utf8"));
+    const defined = [...config.matchAll(/browserProject\(\s*"([^"]+)"/g)].map(([, name]) => name);
+    const run = [...scripts["test:browser"].matchAll(/--project (\S+)/g)].map(([, name]) => name);
+    expect(defined.length).toBeGreaterThan(0);
+    expect(run.toSorted()).toEqual(defined.toSorted());
   });
 
   test("some test turns touch emulation on, so browser-touch never runs empty", () => {

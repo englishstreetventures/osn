@@ -308,13 +308,19 @@ cire/invites   worker  238213 15900   # measured shared 238613, atelier 14375, g
 # cire/host is then raised by 673 B for an enquiry or an add to a vendor being deleted (2026-12-24): the wait for
 # that delete, what the composer says and offers after it, and the second reads of the vendor and enquiry lists. It
 # adds no dependency. The threshold is the measured total.
+# cire/host is then raised by 4069 B with the agent tools (englishstreetventures/osn#2209, 2026-12-24): the module that
+# registers three read-only WebMCP tools, picks and narrows their answers and words what they say. It adds no dependency;
+# webmcp-types is types alone. The line before it held 692778 B. Measured with main at 87021d49e, which was not built on
+# its own, so main's own changes since that line are in the 4069 B too. The threshold is the measured total.
 # cire/host is then raised by 20356 B for the couple's Questions page and the form a host records a reply in, with its
 # meal, answers and refusals (englishstreetventures/osn#1404, englishstreetventures/osn#1405, 2026-12-24): the page is a
 # lazy chunk of its own, and the form loads with the portal, since the RSVPs view opens it. It adds no dependency. Its
 # base, main at 3b1a78505, measured 694487 B on this machine. The threshold is the measured total.
 # cire/host is then raised by 2709 B for main's skeletons in every module (englishstreetventures/osn#3123, 2026-12-24)
 # and the hollow question the reply form waits with, measured together on the merge: 717552 B.
-cire/host      static  717552   # measured 717552
+# cire/host is then measured again with main's agent tools (englishstreetventures/osn#2209, 2026-12-24) merged in:
+# 719796 B. The threshold is the measured total.
+cire/host      static  719796   # measured 719796
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

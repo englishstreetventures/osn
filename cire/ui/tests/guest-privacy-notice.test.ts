@@ -305,6 +305,17 @@ describe("guest privacy notice", () => {
     expect(body).toMatch(phrase("may print it or send it to the venue; other guests never do."));
   });
 
+  it("says a host may use an AI assistant, and what about the guest it can read", () => {
+    const start = body.indexOf("<Section>Who can see it</Section>");
+    expect(start).toBeGreaterThan(-1);
+    const first = body.slice(start, body.indexOf("</p>", start));
+    expect(first).toMatch(
+      phrase(
+        "Your hosts choose who that is; we don’t. A host may also use an AI assistant they run in their own browser. It can read what that host can see about you, such as your name, your household, the events you are invited to, your replies, and any dietary requirements, meal choice, answer or email address on the page they have open.",
+      ),
+    );
+  });
+
   it("publishes no notes addressed to the site owner", () => {
     expect(body).not.toContain("Note for the site owner");
     expect(body).not.toContain("owner-note");

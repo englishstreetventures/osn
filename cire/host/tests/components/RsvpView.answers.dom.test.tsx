@@ -25,11 +25,11 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
   markRsvpChangesSeen: async () => {},
 }));
 
-import { mockViewport } from "../../../ui/tests/test-support/viewport";
 import RsvpView from "../../src/components/RsvpView";
 import type { AskedQuestion, HeldAnswer, ReplyRead } from "../../src/lib/record-reply";
 import { deferred } from "../test-support/deferred";
 import { authFetchMock, redirectSpy, resetOrganiserMocks, toastError } from "../test-support/mocks";
+import { mockViewport } from "../test-support/viewport";
 
 const MEAL: AskedQuestion = {
   id: "rqu_meal",
