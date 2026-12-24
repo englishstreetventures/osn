@@ -162,7 +162,7 @@ const RAIL_ROWS = [
   "Checklist",
   "Run sheet",
   "Budget",
-  "Vendors — locked. Included with Crimson.",
+  "Vendors",
   "Guests",
   "Seating",
   "Invite",
@@ -411,7 +411,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const railWidth = async (): Promise<number> => Math.round((await nav.boundingBox())?.width ?? -1);
   const panelHeading = page.getByRole("heading", { level: 2, name: "Checklist", exact: true });
   const panelLeft = async (): Promise<number> => (await panelHeading.boundingBox())?.x ?? -1;
-  const vendors = nav.getByRole("button", { name: RAIL_ROWS[5], exact: true });
 
   const railLabels = page.locator("[data-rail-tip]");
   const railRow = (name: string) =>
@@ -492,49 +491,32 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("rail: still collapsed after a reload, in px", RAIL_COLLAPSED, reloaded.width);
   flow.check("rail: painted collapsed, with no slide on load", 0, reloaded.slides);
 
-  const card = await flow.step(
-    "open and close a locked module's card from the collapsed rail",
-    async () => {
-      const offer = page.getByRole("dialog", { name: "Vendors & directory" });
-      const upgrade = offer.getByRole("button", { name: "Upgrade to Crimson" });
-      await vendors.click();
-      await expect(upgrade).toBeFocused();
-      const eyebrow = (await offer.getByText(/^Included with /).textContent()) ?? "";
-      await vendors.click();
-      await expect(offer).toBeHidden();
-      const closedByClick = !(await offer.isVisible());
-      await vendors.press("Enter");
-      await expect(upgrade).toBeFocused();
-      await page.keyboard.press("Escape");
-      await expect(offer).toBeHidden();
-      await expect(vendors).toBeFocused();
-      return {
-        eyebrow,
-        closedByClick,
-        returned: await vendors.evaluate((row) => row === document.activeElement),
-      };
-    },
-  );
-  flow.check(
-    "rail: a press on a locked icon opens its card",
-    "Included with Crimson",
-    card.eyebrow,
-  );
-  flow.check("rail: a second click on the locked icon closes its card", true, card.closedByClick);
-  flow.check("rail: Escape hands focus back to the locked row", true, card.returned);
+  const expanded = await flow.step("expand the module rail", async () => {
+    await page.getByRole("button", { name: "Expand sidebar" }).click();
+    await expect(page.getByRole("button", { name: "Collapse sidebar" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await expect.poll(railWidth).toBe(RAIL_EXPANDED);
+    await expect(nav.getByText("Run sheet", { exact: true })).toBeVisible();
+    const labels = await labelsOnFocus("Overview");
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.getByRole("main").hover({ position: { x: 8, y: 8 } });
+    await expect(railLabels).toHaveCount(0);
+    return { width: await railWidth(), slides: await railSlides(page), labels };
+  });
+  flow.check("rail: expanded again, in px", RAIL_EXPANDED, expanded.width);
+  flow.check("rail: the press slides it open, the one slide since the reload", 1, expanded.slides);
+  flow.check("rail: expanded again, a focused row shows no label", 0, expanded.labels);
 
   const upgrade = await flow.step(
-    "press Upgrade on a Gold wedding, and see Crimson's step price",
+    "press the rail footer's Upgrade on a Gold wedding, and see Crimson's step price",
     async () => {
       const catalogue = page.waitForResponse(
         (res) =>
           res.url() === `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/upgrade/catalogue`,
       );
-      await vendors.click();
-      await page
-        .getByRole("dialog", { name: "Vendors & directory" })
-        .getByRole("button", { name: "Upgrade to Crimson" })
-        .click();
+      await nav.getByRole("button", { name: "Upgrade to the Crimson plan", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Upgrade: Crimson" });
       const price = dialog.locator("p", { hasText: "one-off" }).first();
       await expect(price).toBeVisible();
@@ -565,24 +547,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("upgrade: the dialog shows 70.00", true, upgrade.priceText.includes("70.00"));
   flow.check("upgrade: never Crimson's full 149.00", false, upgrade.priceText.includes("149.00"));
   flow.check("upgrade: the dialog offers payment", true, upgrade.payEnabled);
-
-  const expanded = await flow.step("expand the module rail", async () => {
-    await page.getByRole("button", { name: "Expand sidebar" }).click();
-    await expect(page.getByRole("button", { name: "Collapse sidebar" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    await expect.poll(railWidth).toBe(RAIL_EXPANDED);
-    await expect(nav.getByText("Run sheet", { exact: true })).toBeVisible();
-    const labels = await labelsOnFocus("Overview");
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.getByRole("main").hover({ position: { x: 8, y: 8 } });
-    await expect(railLabels).toHaveCount(0);
-    return { width: await railWidth(), slides: await railSlides(page), labels };
-  });
-  flow.check("rail: expanded again, in px", RAIL_EXPANDED, expanded.width);
-  flow.check("rail: the press slides it open, the one slide since the reload", 1, expanded.slides);
-  flow.check("rail: expanded again, a focused row shows no label", 0, expanded.labels);
 
   const stuck = await flow.step("scroll the checklist under the top bar", async () => {
     const tall = page.viewportSize() ?? { width: 1280, height: 720 };
@@ -629,9 +593,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
         path: resolve(SCREENSHOT_DIR, "cire-checklist-starter", "phone-menu.png"),
         animations: "disabled",
       });
-      await menu.getByRole("button", { name: /^Vendors — locked/ }).click();
-      const offer = await page.getByText("Included with Crimson").first().isVisible();
-      await page.keyboard.press("Escape");
       await menu.getByRole("button", { name: "Checklist", exact: true }).click();
       await expect(menu).toBeHidden();
       await page.waitForURL(/\/checklist/);
@@ -660,7 +621,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
         atFoot: box !== null && Math.abs(box.y + box.height - 844) <= 1,
         guestsMarked,
         tiles,
-        offer,
         back: await more.isVisible(),
       };
     },
@@ -668,7 +628,6 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("phone: the bar sits at the foot of the screen", true, phone.atFoot);
   flow.check("phone: a tab press opens its module, marked current", "page", phone.guestsMarked);
   flow.check("phone: More lists every module and its close button", 12, phone.tiles);
-  flow.check("phone: a locked tile opens its offer", true, phone.offer);
   flow.check("phone: a tile press returns to the checklist, named on More", true, phone.back);
   flow.check("phone: the menu rises to rest at the screen's foot, in px", 844, phone.sheetFoot);
   flow.check("phone: closed by a drag, the menu gives focus back to More", true, phone.focusBack);
