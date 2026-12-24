@@ -312,7 +312,9 @@ cire/invites   worker  238213 15900   # measured shared 238613, atelier 14375, g
 # meal, answers and refusals (englishstreetventures/osn#1404, englishstreetventures/osn#1405, 2026-12-24): the page is a
 # lazy chunk of its own, and the form loads with the portal, since the RSVPs view opens it. It adds no dependency. Its
 # base, main at 3b1a78505, measured 694487 B on this machine. The threshold is the measured total.
-cire/host      static  714843   # measured 714843
+# cire/host is then raised by 2709 B for main's skeletons in every module (englishstreetventures/osn#3123, 2026-12-24)
+# and the hollow question the reply form waits with, measured together on the merge: 717552 B.
+cire/host      static  717552   # measured 717552
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
