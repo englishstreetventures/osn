@@ -1,5 +1,5 @@
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
-import { createSignal, flush } from "solid-js";
+import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -64,6 +64,23 @@ describe("a thread whose messages are on their way", () => {
     expect(getComputedStyle(el).opacity).toBe("1");
   });
 
+  it("counts the wait already spent when one waiting thread takes another's place", () => {
+    const [id, setId] = createSignal("a");
+    render(() => (
+      <Show when={id()} keyed>
+        {(one) => <MessageThread messages={[]} loading emptyHint={one} />}
+      </Show>
+    ));
+    const first = hold()!;
+    const later = performance.now() + 100;
+    const clock = vi.spyOn(performance, "now").mockReturnValue(later);
+    setId("b");
+    flush();
+    clock.mockRestore();
+    expect(hold()).not.toBe(first);
+    expect(Number.parseFloat(getComputedStyle(hold()!).animationDelay)).toBeLessThan(0.25);
+  });
+
   for (const openedBy of ["me", "them"] as const) {
     it(`draws a bubble on each side, ${openedBy} first, in a message's own box`, () => {
       const land = thread({ openedBy });
@@ -81,7 +98,12 @@ describe("a thread whose messages are on their way", () => {
       const hollow = Object.fromEntries(
         bubbles.map((li, i) => [sides[i], look(li.firstElementChild!)]),
       );
+      const gap = ([above, below]: Element[]) =>
+        below!.getBoundingClientRect().top - above!.getBoundingClientRect().bottom;
+      const apart = gap(bubbles);
+      expect(outline()!.querySelectorAll("[data-skeleton-run]")).toHaveLength(3);
       land({ messages: LANDED });
+      expect(apart).toBeCloseTo(gap([...document.querySelectorAll("[data-message-id]")]), 1);
       for (const from of ["me", "them"] as const) {
         const real = document.querySelector(`[data-mine="${from === "me"}"] [data-message-fill]`)!;
         expect(hollow[from]).toEqual(look(real));

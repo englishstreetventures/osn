@@ -110,6 +110,38 @@ describe("the couple's thread while its messages are read", () => {
     expect(saidNone).toBe(false);
   });
 
+  for (const [name, end, shown] of [
+    ["was read", () => Response.json({ messages: [] }), "No messages yet"],
+    ["failed", () => new Response(null, { status: 500 }), /load|try again/i],
+  ] as const) {
+    it(`draws the next enquiry's skeleton, and nothing of the last one that ${name}`, async () => {
+      await page.viewport(1280, 900);
+      setCachedEnquiries(W, [enquiry, { ...enquiry, id: "enq_2", vendorName: "Old Barn" }]);
+      await open();
+      answer(end());
+      await waitFor(() => expect(document.querySelector(".late-in")).toBeNull());
+      expect(screen.getAllByText(shown).length).toBeGreaterThan(0);
+      const drawn: string[] = [];
+      const nextOpen = () => screen.queryAllByText("Old Barn").length > 1;
+      const next = screen.getByRole("button", { name: /Old Barn/ });
+      const watch = new MutationObserver(() => {
+        if (!nextOpen()) return;
+        if (document.body.textContent?.includes("No messages yet")) drawn.push("none");
+        if (screen.queryByRole("alert")) drawn.push("alert");
+      });
+      watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+      try {
+        next.click();
+        await waitFor(() => expect(nextOpen()).toBe(true));
+        await frame();
+        expect(document.querySelector(".late-in")).not.toBeNull();
+      } finally {
+        watch.disconnect();
+      }
+      expect(drawn).toEqual([]);
+    });
+  }
+
   for (const [size, width, height] of [
     ["desktop", 1280, 900],
     ["phone", 390, 844],

@@ -113,9 +113,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
 
   const messagesError = () => {
     const loaded = messages();
-    return !messagesLoading() && loaded && "error" in loaded && loaded.enquiryId === selectedId()
-      ? loaded.error
-      : undefined;
+    return !messagesLoading() && loaded && "error" in loaded ? loaded.error : undefined;
   };
 
   const handleSend = async (message: string) => {

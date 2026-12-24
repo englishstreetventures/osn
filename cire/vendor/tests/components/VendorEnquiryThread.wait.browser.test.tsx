@@ -87,6 +87,11 @@ describe("the vendor's thread while its messages are read", () => {
           li.getBoundingClientRect(),
         );
         expect(first!.left).toBeLessThan(second!.left);
+        for (const pulse of el.getAnimations({ subtree: true })) {
+          if (pulse === wait) continue;
+          pulse.pause();
+          pulse.currentTime = 0;
+        }
         await document.fonts.ready;
         await page.screenshot({ path: `${SHOTS}/waiting-${size}-${theme}.png` });
       });
