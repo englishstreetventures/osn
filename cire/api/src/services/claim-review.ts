@@ -1,10 +1,12 @@
 import { directoryVendors, vendorEnquiries, weddingHosts, weddings } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, asc, count, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { type Db, DbService, dbQuery, outerColumn } from "../db";
-import { epochSeconds, weddingIsLive } from "../db/live-wedding";
+import { weddingIsLive } from "../db/live-wedding";
 import { metricEnquiryRouting, metricVendorClaimReview } from "../metrics";
 import {
   coupleEmails,
@@ -94,7 +96,7 @@ const liveWedding = and(eq(weddings.id, vendorEnquiries.weddingId), weddingIsLiv
  * recently tried first, on live weddings. Reads `vendor_enquiries_email_due_idx`
  * in order.
  */
-export const owedEmailsQuery = (db: Db, now: Date, limit: number) =>
+export const owedEmailsQuery = (db: Db, now: Temporal.Instant, limit: number) =>
   db
     .select({
       ...dueColumns,
@@ -136,7 +138,7 @@ const sendAsEmail = (
 ): Effect.Effect<number, never, DbService> =>
   Effect.gen(function* () {
     const db = yield* DbService;
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const claimUntil = emailClaimUntil(now);
 
     const unsendable = owed.filter((row) => !row.vendorEmail || row.pendingBody === null);
@@ -179,7 +181,7 @@ const sendAsEmail = (
                 .update(vendorEnquiries)
                 .set({
                   routing: "email",
-                  emailDueAt: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN ${epochSeconds(claimUntil)} END`,
+                  emailDueAt: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN ${toEpochSeconds(claimUntil)} END`,
                   emailCarriesAddress: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN 0 ELSE ${vendorEnquiries.emailCarriesAddress} END`,
                   emailAttempts: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN 1 ELSE ${vendorEnquiries.emailAttempts} END`,
                   emailFailedAt: null,
@@ -279,7 +281,7 @@ const sendAsEmail = (
             .update(vendorEnquiries)
             .set({
               emailDueAt: null,
-              emailedAt: sql`COALESCE(${vendorEnquiries.emailedAt}, ${epochSeconds(now)})`,
+              emailedAt: sql`COALESCE(${vendorEnquiries.emailedAt}, ${toEpochSeconds(now)})`,
               emailCarriesAddress: sql`CASE WHEN ${inArray(vendorEnquiries.id, jsonEachIn(withoutAddress))} THEN 0 ELSE ${vendorEnquiries.emailCarriesAddress} END`,
             })
             .where(
@@ -353,7 +355,7 @@ const sendAsEmail = (
 const claimHandoffs = (ids: readonly string[]): Effect.Effect<Set<string>, never, DbService> =>
   Effect.gen(function* () {
     const db = yield* DbService;
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const claimed = yield* dbQuery(() =>
       db
         .update(vendorEnquiries)
@@ -392,7 +394,7 @@ export const claimReviewService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const [due, [counted], owed] = yield* Effect.all(
         [
           dbQuery(() =>
@@ -441,8 +443,14 @@ export const claimReviewService = {
       if (pending > 0) {
         yield* Effect.logWarning("vendor claims awaiting operator review", { pending });
         if (options.alertOperator) {
-          const oldestMs = counted?.oldest != null ? counted.oldest * 1000 : Date.now();
-          const oldestWaitingDays = Math.max(0, Math.floor((Date.now() - oldestMs) / DAY_MS));
+          const oldestMs =
+            counted?.oldest != null
+              ? counted.oldest * 1000
+              : Temporal.Now.instant().epochMilliseconds;
+          const oldestWaitingDays = Math.max(
+            0,
+            Math.floor((Temporal.Now.instant().epochMilliseconds - oldestMs) / DAY_MS),
+          );
           yield* options
             .alertOperator({ pending, oldestWaitingDays })
             .pipe(Effect.withSpan("cire.claimReview.alertOperator"));

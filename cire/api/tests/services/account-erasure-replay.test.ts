@@ -8,6 +8,7 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -102,8 +103,8 @@ function signedIn(db: TestDb, profile: string): void {
       token: `tok_${profile}`,
       osnProfileId: profile,
       osnSub: "sub",
-      expiresAt: new Date(NOW.getTime() + DAY_MS),
-      createdAt: NOW,
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW.getTime() + DAY_MS),
+      createdAt: instantOf(NOW),
     })
     .run();
 }

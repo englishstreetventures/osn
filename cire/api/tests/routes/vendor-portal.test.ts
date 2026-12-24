@@ -15,6 +15,7 @@ import type {
   OsnProfileOrgsResolver,
 } from "../../src/services/osn-bridge";
 import { appRequest, recordStatements } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -82,8 +83,8 @@ async function seedClaimable(db: ReturnType<typeof createDb>) {
       ownerOrgId: null,
       name: "Claimable",
       listed: "draft",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   const claim = await Effect.runPromise(

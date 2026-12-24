@@ -18,6 +18,7 @@ import { createDb, seedDb } from "../../src/db/setup";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, setTier } from "../test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
+import { instantOf } from "../test-helpers/instant";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 
 const OWNER = "usr_dev_bootstrap_owner";
@@ -67,8 +68,8 @@ function setup(subscribed = true) {
       email: "claimed@vendor.test",
       listed: "live",
       claimedByProfileId: VENDOR,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   const mail = makeLogEmailLive();

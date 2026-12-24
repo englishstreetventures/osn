@@ -24,6 +24,7 @@ import {
   seatingTables,
   weddingHosts,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq, sql as rawSql } from "drizzle-orm";
 import { Deferred, Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -541,7 +542,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
           emailHash: `hash-${weddingId}`,
           guestId,
           reason: "guest_removed",
-          createdAt: now,
+          createdAt: instantOf(now),
         })
         .run();
     const withHousehold = await runOn(db, makeWedding({ eventDates: ["2025-04-01"] }));
@@ -569,7 +570,12 @@ describe("retentionService.sweepExpiredGuestData", () => {
     const ask = (weddingId: string) =>
       db
         .insert(emailConfirmationAsks)
-        .values({ weddingId, mailboxHash: `hash-${weddingId}`, requests: 1, requestedAt: now })
+        .values({
+          weddingId,
+          mailboxHash: `hash-${weddingId}`,
+          requests: 1,
+          requestedAt: instantOf(now),
+        })
         .run();
     const comms = (weddingId: string, guestId: string | null) => {
       ask(weddingId);
@@ -581,7 +587,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
             guestId,
             kind: "save_the_date",
             result: "sent",
-            createdAt: now,
+            createdAt: instantOf(now),
           })
           .run();
       }
@@ -1039,7 +1045,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
             emailHash: `hash-${wedding.weddingId}`,
             guestId: null,
             reason: "guest_removed",
-            createdAt: new Date(),
+            createdAt: Temporal.Now.instant(),
           })
           .run();
       }

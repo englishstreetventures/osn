@@ -781,8 +781,8 @@ describe("claim payload account-link state", () => {
           weddingId: family!.weddingId,
           osnAccountId: "acc_secret",
           osnProfileId: "usr_bo",
-          linkedAt: now,
-          updatedAt: now,
+          linkedAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
       return bo!.id;

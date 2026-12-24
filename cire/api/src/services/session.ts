@@ -1,6 +1,7 @@
 import { families, guests, sessions, weddings } from "@cire/db";
 import { generateToken, hashToken } from "@shared/crypto/tokens";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, eq, exists, gt, isNull, lte, notInArray } from "drizzle-orm";
 import { Effect, Data } from "effect";
 
@@ -21,12 +22,12 @@ const DEFAULT_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 interface CreatedSession {
   token: string;
-  expiresAt: Date;
+  expiresAt: Temporal.Instant;
 }
 
 interface ValidatedSession {
   familyId: string;
-  expiresAt: Date;
+  expiresAt: Temporal.Instant;
   /** The household member this session chose, or null. */
   memberGuestId: string | null;
 }
@@ -49,8 +50,8 @@ export const sessionService = {
       const db = yield* DbService;
       const token = generateToken();
       const tokenHash = yield* hashToken(token);
-      const now = new Date();
-      const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
+      const now = Temporal.Now.instant();
+      const expiresAt = now.add({ seconds: ttlSeconds });
       const minted = yield* Effect.tryPromise({
         try: () =>
           Promise.resolve(
@@ -119,7 +120,7 @@ export const sessionService = {
       if (!row) {
         return yield* Effect.fail(new SessionInvalid({ reason: "missing" }));
       }
-      if (row.expiresAt.getTime() <= Date.now()) {
+      if (row.expiresAt.epochMilliseconds <= Temporal.Now.instant().epochMilliseconds) {
         return yield* Effect.fail(new SessionInvalid({ reason: "expired" }));
       }
       return {
@@ -168,8 +169,8 @@ export const sessionService = {
       const newToken = generateToken();
       const newHash = yield* hashToken(newToken);
       const oldHash = yield* hashToken(oldToken);
-      const now = new Date();
-      const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
+      const now = Temporal.Now.instant();
+      const expiresAt = now.add({ seconds: ttlSeconds });
 
       const results = yield* Effect.tryPromise({
         try: () =>
@@ -328,7 +329,9 @@ export const sessionService = {
    * cron handler. Boundary is inclusive so a row expiring exactly at `now` is
    * swept. Returns the number of rows deleted.
    */
-  sweepExpired(now: Date = new Date()): Effect.Effect<number, SessionWriteError, DbService> {
+  sweepExpired(
+    now: Temporal.Instant = Temporal.Now.instant(),
+  ): Effect.Effect<number, SessionWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const result = yield* Effect.tryPromise({

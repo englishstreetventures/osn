@@ -27,6 +27,7 @@ import {
   REPLAY_MAX_RECORDS,
   SWEEP_STOP_KEY,
 } from "@shared/db-utils/deletion-replay";
+import { Temporal } from "@shared/temporal";
 import { eq, inArray, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Option } from "effect";
 
@@ -131,8 +132,8 @@ function signedIn(db: TestDb, profile: string) {
       token: `tok_${profile}`,
       osnProfileId: profile,
       osnSub: "sub",
-      expiresAt: new Date(NOW_MS + DAY),
-      createdAt: SEEDED,
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW_MS + DAY),
+      createdAt: instantOf(SEEDED),
     })
     .run();
 }
@@ -665,7 +666,7 @@ describe("each kind replays its live call on the rows restored to before it", ()
         emailHash: mailboxKey(await hashGuestEmail(weddingId, address)),
         guestId,
         reason: "unsubscribed",
-        createdAt: new Date(at(0)),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(at(0)),
       })
       .run();
 
@@ -939,8 +940,8 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
         accountEmail,
         emailNoticeVersion: accountEmail === null ? null : "account-email-2026-12-15",
         mailStoppedAt: null,
-        linkedAt: madeAt,
-        updatedAt: madeAt,
+        linkedAt: instantOf(madeAt),
+        updatedAt: instantOf(madeAt),
       })
       .run();
 
@@ -998,9 +999,9 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
           guestId: "gst_a",
           emailHash: await hashIn(W, ADA),
           osnAccountId: null,
-          sentAt: SEEDED,
+          sentAt: instantOf(SEEDED),
         },
-        new Date(at(30)),
+        Temporal.Instant.fromEpochMilliseconds(at(30)),
       ),
     );
 
@@ -1013,7 +1014,7 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
     const ids = { email_suppressions: ["id"] };
     expect(rowsOf(db, ids)).toEqual(rowsOf(live, ids));
     expect(linksOf(db)).toEqual([
-      { id: "gal_gst_c", accountEmail: null, mailStoppedAt: seconds(at(30)) },
+      { id: "gal_gst_c", accountEmail: null, mailStoppedAt: instantOf(seconds(at(30))) },
     ]);
     expect(addressOf(db, "gst_other")).toBe(ADA);
     expect(await operatorEntries(bucket)).toEqual([]);
@@ -1031,7 +1032,7 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
     ]);
 
     expect(tallyAll(await replayAll(db, bucket))).toEqual({ guest_unsubscribed: { applied: 1 } });
-    const t = seconds(at(30));
+    const t = instantOf(seconds(at(30)));
     expect(stops(db, W)).toEqual(
       sorted([
         {
@@ -1081,7 +1082,7 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
         hash: mailboxKey(await hashIn(W, ADA)),
         guestId: null,
         reason: "unsubscribed",
-        at: seconds(at(10)),
+        at: instantOf(seconds(at(10))),
       },
     ]);
     expect(addressOf(db, "gst_b")).toBeNull();
@@ -1090,7 +1091,7 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
         hash: mailboxKey(await hashIn(W2, ADA)),
         guestId: "gst_b",
         reason: "unsubscribed",
-        at: seconds(at(20)),
+        at: instantOf(seconds(at(20))),
       },
     ]);
   });
@@ -1115,7 +1116,7 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
     expect(addressOf(db, "gst_gave_before")).toBeNull();
     expect(addressOf(db, "gst_gave_between")).toBe(ADA);
     expect(linksOf(db).map(({ id, mailStoppedAt }) => ({ id, mailStoppedAt }))).toEqual([
-      { id: "gal_gst_linked_before", mailStoppedAt: seconds(SINCE_MS - 25 * S) },
+      { id: "gal_gst_linked_before", mailStoppedAt: instantOf(seconds(SINCE_MS - 25 * S)) },
       { id: "gal_gst_linked_between", mailStoppedAt: null },
     ]);
     expect(stops(db, W).map((stop) => stop.hash)).toContain(mailboxKey(await hashIn(W, ADA)));
@@ -1133,7 +1134,7 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
       emailHash,
       guestId,
       reason: "account_stopped" as const,
-      createdAt,
+      createdAt: instantOf(createdAt),
     });
     db.insert(emailSuppressions)
       .values([
@@ -1155,13 +1156,13 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
         .all()
         .toSorted((a, b) => a.id.localeCompare(b.id)),
     ).toEqual([
-      { id: "sup_link", at: LATER },
-      { id: "sup_mailbox", at: LATER },
-      { id: "sup_no_seat", at: EARLIER },
-      { id: "sup_seat", at: LATER },
+      { id: "sup_link", at: instantOf(LATER) },
+      { id: "sup_mailbox", at: instantOf(LATER) },
+      { id: "sup_no_seat", at: instantOf(EARLIER) },
+      { id: "sup_seat", at: instantOf(LATER) },
     ]);
     expect(linksOf(db)).toEqual([
-      { id: "gal_gst_a", accountEmail: null, mailStoppedAt: seconds(at(30)) },
+      { id: "gal_gst_a", accountEmail: null, mailStoppedAt: instantOf(seconds(at(30))) },
     ]);
   });
 
@@ -1203,15 +1204,21 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
       guestId,
       emailHash: await hashIn(W, address),
       osnAccountId,
-      sentAt: SEEDED,
+      sentAt: instantOf(SEEDED),
     });
     await run(
       db,
-      guestCommsService.unsubscribe(await target("gst_a", ADA, null), new Date(at(30))),
+      guestCommsService.unsubscribe(
+        await target("gst_a", ADA, null),
+        Temporal.Instant.fromEpochMilliseconds(at(30)),
+      ),
     );
     await run(
       db,
-      guestCommsService.unsubscribe(await target("gst_b", ACCT, "acc_x"), new Date(at(30))),
+      guestCommsService.unsubscribe(
+        await target("gst_b", ACCT, "acc_x"),
+        Temporal.Instant.fromEpochMilliseconds(at(30)),
+      ),
     );
     const held = rowsOf(db);
     const { bucket } = await bucketWith([
@@ -1244,7 +1251,12 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
     expect(tally(result!.counts)).toEqual({ guest_unsubscribed: { applied: 2 } });
     expect(spans.filter((s) => s.name === "cire.deletion_replay.unsubscribe")).toHaveLength(1);
     expect(stops(db, W)).toEqual([
-      { hash: mailboxKey(hash), guestId: "gst_a", reason: "unsubscribed", at: seconds(at(30)) },
+      {
+        hash: mailboxKey(hash),
+        guestId: "gst_a",
+        reason: "unsubscribed",
+        at: instantOf(seconds(at(30))),
+      },
     ]);
     expect(db.select().from(guests).where(eq(guests.id, "gst_a")).get()).toMatchObject({
       email: null,
@@ -1290,8 +1302,8 @@ describe("the sign-out after a restore", () => {
         token: `${MARK} req`,
         osnProfileId: P,
         osnSub: "",
-        expiresAt: new Date(NOW_MS + MIN),
-        createdAt: new Date(UNTIL_MS - MIN),
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW_MS + MIN),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(UNTIL_MS - MIN),
       })
       .run();
     await seedGuest(db, W, "gst_kept", "kept@example.test", "guest");
@@ -1325,8 +1337,8 @@ describe("the sign-out after a restore", () => {
         accountEmail: ADA,
         emailNoticeVersion: "account-email-2026-12-15",
         mailStoppedAt: null,
-        linkedAt: SEEDED,
-        updatedAt: SEEDED,
+        linkedAt: instantOf(SEEDED),
+        updatedAt: instantOf(SEEDED),
       })
       .run();
   };
@@ -1390,8 +1402,8 @@ describe("the sign-out after a restore", () => {
         id: "ses_gap",
         familyId: "fam_gst_kept",
         token: "tok_gap",
-        expiresAt: new Date(NOW_MS + DAY),
-        createdAt: new Date(NOW_MS),
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW_MS + DAY),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(NOW_MS),
       })
       .run();
     const last = await replay(db, bucket, {
@@ -1417,7 +1429,7 @@ describe("the sign-out after a restore", () => {
         .from(guestAccountLinks)
         .where(eq(guestAccountLinks.id, "gal_spelt"))
         .get(),
-    ).toEqual({ at: seconds(at(30)) });
+    ).toEqual({ at: instantOf(seconds(at(30))) });
   });
 
   it("S3 a dry run's first call counts the sessions and addresses and writes nothing", async () => {
@@ -2039,8 +2051,8 @@ describe("the records of one account", () => {
         token: `revoked_${P}`,
         osnProfileId: P,
         osnSub: "",
-        expiresAt: new Date(NOW_MS + DAY),
-        createdAt: new Date(at(20)),
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW_MS + DAY),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(at(20)),
       })
       .run();
     const { bucket } = await bucketWith([
@@ -2962,8 +2974,8 @@ describe("a run", () => {
               token: `osr_${P} req`,
               osnProfileId: P,
               osnSub: "",
-              expiresAt: new Date(NOW_MS + MIN),
-              createdAt: new Date(UNTIL_MS - MIN),
+              expiresAt: Temporal.Instant.fromEpochMilliseconds(NOW_MS + MIN),
+              createdAt: Temporal.Instant.fromEpochMilliseconds(UNTIL_MS - MIN),
             })
             .run();
         },

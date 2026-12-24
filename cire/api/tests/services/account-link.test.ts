@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 
 import { families, guestAccountLinks, guests, organiserSessions, rsvps } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -10,6 +11,7 @@ import { createDb, type TestDb } from "../../src/db/setup";
 import { accountLinkService, conflictReason } from "../../src/services/account-link";
 import { failLikeD1 } from "../test-helpers";
 import { fullWeddingStatements } from "../test-helpers/full-wedding";
+import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -224,8 +226,8 @@ describe("conflictReason", () => {
       weddingId: "wed_a",
       osnAccountId: "acc_1",
       osnProfileId: "usr_1",
-      linkedAt: now,
-      updatedAt: now,
+      linkedAt: instantOf(now),
+      updatedAt: instantOf(now),
     };
     db.insert(guestAccountLinks).values(row).run();
     failLikeD1(db);
@@ -341,7 +343,7 @@ describe("accountLinkService.householdState", () => {
     expect(unknown.signedIn).toBe(false);
 
     db.update(organiserSessions)
-      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .set({ expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 1_000) })
       .run();
     const expired = await run(db, accountLinkService.householdState("fam_a", token));
     expect(expired.signedIn).toBe(false);
@@ -352,7 +354,7 @@ describe("accountLinkService.householdState", () => {
     await linkSeat(db, "fam_a", "gst_a1", "acc_a1");
     const token = await seedOrganiserSession(db, "usr_guest");
     db.update(organiserSessions)
-      .set({ profileCheckedAt: new Date(Date.now() - 6 * 60_000) })
+      .set({ profileCheckedAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 6 * 60_000) })
       .run();
     const never = () => new Promise<never>(() => {});
     await Effect.runPromise(
@@ -379,7 +381,7 @@ describe("accountLinkService.householdState", () => {
     const db = fixture();
     const token = await seedOrganiserSession(db, "usr_guest");
     db.update(organiserSessions)
-      .set({ profileCheckedAt: new Date(Date.now() - 6 * 60_000) })
+      .set({ profileCheckedAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 6 * 60_000) })
       .run();
     const asked: (readonly string[])[] = [];
     const state = await run(

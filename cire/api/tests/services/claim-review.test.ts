@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
 import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } from "@cire/db";
+import { epochSecondsToInstant } from "@cire/db/instant";
 import type { SendEmailInput } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -21,6 +23,7 @@ import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { beforeStatement, recordStatements } from "../test-helpers";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -69,8 +72,8 @@ function listing(db: TestDb, id: string, claimedBy: string | null, reviewOrgId: 
       name: id,
       email: `${id}@vendor.test`,
       listed: claimedBy ? "live" : "draft",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
 }
@@ -90,8 +93,8 @@ function buffer(db: TestDb, dvId: string, n: number) {
         category: "florist",
         status: "researching",
         sortOrder: 0,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     const id = `enq_${wid}`;
@@ -105,9 +108,9 @@ function buffer(db: TestDb, dvId: string, n: number) {
         pendingBody: `body ${dvId} ${i}`,
         status: "open",
         createdBy: COUPLE,
-        lastMessageAt: now,
-        createdAt: now,
-        updatedAt: now,
+        lastMessageAt: instantOf(now),
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     ids.push(id);
@@ -264,11 +267,11 @@ describe("claimReviewService.sweep", () => {
     listing(db, "dv_p2", null, "org_b");
     const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000 - 60_000);
     db.update(directoryVendors)
-      .set({ reviewRequestedAt: threeDaysAgo })
+      .set({ reviewRequestedAt: instantOf(threeDaysAgo) })
       .where(eq(directoryVendors.id, "dv_p1"))
       .run();
     db.update(directoryVendors)
-      .set({ reviewRequestedAt: new Date() })
+      .set({ reviewRequestedAt: Temporal.Now.instant() })
       .where(eq(directoryVendors.id, "dv_p2"))
       .run();
 
@@ -377,8 +380,11 @@ describe("claimReviewService.sweep: the vendor gate", () => {
 
   const age = (db: TestDb, id: string) => {
     const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
-    db.update(vendorEnquiries).set({ updatedAt: hourAgo }).where(eq(vendorEnquiries.id, id)).run();
-    return enquiry(db, id).updatedAt.getTime();
+    db.update(vendorEnquiries)
+      .set({ updatedAt: instantOf(hourAgo) })
+      .where(eq(vendorEnquiries.id, id))
+      .run();
+    return enquiry(db, id).updatedAt.epochMilliseconds;
   };
 
   it("turns a non-subscriber's buffered enquiry into an email without the couple's address, with no Zap call and no lookup", async () => {
@@ -569,7 +575,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(enquiry(db, sendable!).routing).toBe("email");
     expect(mail.sent.map((m) => m.to)).toEqual(["dv_free@vendor.test"]);
     expect(enquiry(db, stuck!)).toMatchObject({ routing: "thread", zapChatId: null });
-    expect(enquiry(db, stuck!).updatedAt.getTime()).toBeGreaterThan(before);
+    expect(enquiry(db, stuck!).updatedAt.epochMilliseconds).toBeGreaterThan(before);
     expect(logs.split("\n").filter((line) => line.includes(CANNOT_EMAIL_LINE))).toHaveLength(1);
   });
 
@@ -604,7 +610,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
         zapChatId: null,
         pendingBody: "body dv_free 0",
       });
-      expect(after.updatedAt.getTime()).toBeGreaterThan(before);
+      expect(after.updatedAt.epochMilliseconds).toBeGreaterThan(before);
       expect(zap.provisions).toEqual([]);
       expect(mail.sent).toEqual([]);
       expect(logs.split("\n").filter((line) => line.includes(CANNOT_EMAIL_LINE))).toHaveLength(1);
@@ -622,7 +628,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       .update(vendorEnquiries)
       .set({
         routing: "email",
-        emailDueAt: dueAt,
+        emailDueAt: instantOf(dueAt),
         emailCarriesAddress: over.carriesAddress ?? true,
         emailAttempts: over.attempts ?? 1,
       })
@@ -633,7 +639,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
   const expire = (db: TestDb, id: string) =>
     db
       .update(vendorEnquiries)
-      .set({ emailDueAt: hourAgo() })
+      .set({ emailDueAt: instantOf(hourAgo()) })
       .where(eq(vendorEnquiries.id, id))
       .run();
 
@@ -708,7 +714,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       zapChatId: null,
       pendingBody: "body dv_free 0",
     });
-    expect(owed.emailDueAt!.getTime()).toBeGreaterThanOrEqual(before + 15 * 60 * 1000);
+    expect(owed.emailDueAt!.epochMilliseconds).toBeGreaterThanOrEqual(before + 15 * 60 * 1000);
     expect(zap.provisions).toEqual([]);
 
     expire(db, id!);
@@ -736,7 +742,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       emailAttempts: 4,
       emailFailedAt: null,
     });
-    expect(enquiry(db, id!).emailDueAt!.getTime()).toBeGreaterThan(Date.now());
+    expect(enquiry(db, id!).emailDueAt!.epochMilliseconds).toBeGreaterThan(Date.now());
     expect(logs).not.toContain(ENDED_LINE);
   });
 
@@ -816,7 +822,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     });
     expect(logs).not.toContain(ENDED_LINE);
     expect(enquiry(db, id!)).toMatchObject({ emailFailedAt: null });
-    expect(enquiry(db, id!).emailDueAt!.getTime()).toBe(
+    expect(enquiry(db, id!).emailDueAt!.epochMilliseconds).toBe(
       Math.floor(claimed.getTime() / 1000) * 1000,
     );
   });
@@ -830,7 +836,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     for (const id of failing) owe(db, id, hourAgo());
     owe(db, waiting!, new Date(Date.now() - 60 * 1000));
     db.update(vendorEnquiries)
-      .set({ updatedAt: new Date(Date.now() - 2 * 60 * 60 * 1000) })
+      .set({ updatedAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 2 * 60 * 60 * 1000) })
       .where(eq(vendorEnquiries.id, waiting!))
       .run();
     const sent: string[] = [];
@@ -844,7 +850,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     };
     for (const id of failing) {
       db.update(vendorEnquiries)
-        .set({ updatedAt: new Date(Date.now() - 30 * 60 * 1000) })
+        .set({ updatedAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 30 * 60 * 1000) })
         .where(eq(vendorEnquiries.id, id))
         .run();
     }
@@ -854,7 +860,11 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(enquiry(db, waiting!).emailDueAt).toBeNull();
     const left = failing.filter((id) => enquiry(db, id).emailAttempts === 1);
     expect(left).toHaveLength(1);
-    const [first] = await owedEmailsQuery(db, new Date(Date.now() + 60 * 60 * 1000), 1).all();
+    const [first] = await owedEmailsQuery(
+      db,
+      Temporal.Instant.fromEpochMilliseconds(Date.now() + 60 * 60 * 1000),
+      1,
+    ).all();
     expect(first?.id).toBe(left[0]);
   });
 
@@ -900,11 +910,11 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       expect(after).toMatchObject({
         routing: "email",
         pendingBody: "body dv_free 0",
-        emailDueAt: was,
         emailAttempts: 1,
         emailFailedAt: null,
       });
-      expect(after.updatedAt.getTime()).toBeGreaterThan(before);
+      expect(after.emailDueAt).toEqual(was);
+      expect(after.updatedAt.epochMilliseconds).toBeGreaterThan(before);
       expect(mail.sent).toEqual([]);
       expect(logs.split("\n").filter((line) => line.includes(CANNOT_EMAIL_LINE))).toHaveLength(1);
     },
@@ -975,7 +985,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
 
   it("reads the owed emails in order from their partial index, with no scan of the table and no sort", () => {
     const db = db0();
-    const { sql: text, params } = owedEmailsQuery(db, new Date(), 50).toSQL();
+    const { sql: text, params } = owedEmailsQuery(db, Temporal.Now.instant(), 50).toSQL();
     const plan = (
       db.$client.query(`EXPLAIN QUERY PLAN ${text}`).all(...(params as never[])) as Array<{
         detail: string;
@@ -1079,7 +1089,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
 
     await sweepWith(db, null, { gate: gated("no").gate, emailOnly: delivery().emailOnly });
     expect(enquiry(db, kept!).emailDueAt).toBeNull();
-    expect(enquiry(db, taken!).emailDueAt!.getTime()).toBe(
+    expect(enquiry(db, taken!).emailDueAt!.epochMilliseconds).toBe(
       Math.floor(later.getTime() / 1000) * 1000,
     );
   });
@@ -1090,7 +1100,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const [id] = buffer(db, "dv_free", 1);
     const sentAt = hourAgo();
     db.update(vendorEnquiries)
-      .set({ emailedAt: sentAt, emailAttempts: 1, emailCarriesAddress: true })
+      .set({ emailedAt: instantOf(sentAt), emailAttempts: 1, emailCarriesAddress: true })
       .where(eq(vendorEnquiries.id, id!))
       .run();
     const mail = delivery();
@@ -1102,10 +1112,12 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(enquiry(db, id!)).toMatchObject({
       routing: "email",
       emailDueAt: null,
-      emailedAt: new Date(Math.floor(sentAt.getTime() / 1000) * 1000),
       emailFailedAt: null,
       emailCarriesAddress: true,
     });
+    expect(enquiry(db, id!).emailedAt).toEqual(
+      epochSecondsToInstant(Math.floor(sentAt.getTime() / 1000)),
+    );
   });
 
   it("keeps the chat an earlier hand-off left when it turns the thread into an email", async () => {
@@ -1146,7 +1158,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(sent).toEqual([withoutAddress("dv_free", 1)]);
     const owed = enquiry(db, dies!);
     expect(owed).toMatchObject({ routing: "email", emailedAt: null, emailFailedAt: null });
-    expect(owed.emailDueAt!.getTime()).toBeGreaterThan(Date.now());
+    expect(owed.emailDueAt!.epochMilliseconds).toBeGreaterThan(Date.now());
     expect(enquiry(db, sends!)).toMatchObject({ routing: "email", emailDueAt: null });
     expect(enquiry(db, sends!).emailedAt).not.toBeNull();
     expect(
@@ -1191,7 +1203,7 @@ describe("claimReviewService.sweep: one hand-off at a time", () => {
     listing(db, "dv_confirmed", VENDOR, null);
     const [id] = buffer(db, "dv_confirmed", 1);
     db.update(vendorEnquiries)
-      .set({ handoffUntil: new Date(Date.now() + 15 * 60 * 1000) })
+      .set({ handoffUntil: Temporal.Instant.fromEpochMilliseconds(Date.now() + 15 * 60 * 1000) })
       .where(eq(vendorEnquiries.id, id!))
       .run();
     const zap = fakeZap();
@@ -1207,7 +1219,7 @@ describe("claimReviewService.sweep: one hand-off at a time", () => {
     listing(db, "dv_confirmed", VENDOR, null);
     const [id] = buffer(db, "dv_confirmed", 1);
     db.update(vendorEnquiries)
-      .set({ handoffUntil: new Date(Date.now() - 60 * 1000) })
+      .set({ handoffUntil: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60 * 1000) })
       .where(eq(vendorEnquiries.id, id!))
       .run();
     const zap = fakeZap();
@@ -1245,7 +1257,7 @@ describe("claimReviewService.sweep: one hand-off at a time", () => {
     const [id] = buffer(db, "dv_confirmed", 1);
     const zap = fakeZap();
     let overlapped = false;
-    let held: Date | null = null;
+    let held: Temporal.Instant | null = null;
     const overlapping: ZapChatClient = {
       ...zap.client,
       async provisionC2bChat(input) {
@@ -1261,7 +1273,7 @@ describe("claimReviewService.sweep: one hand-off at a time", () => {
     const started = Date.now();
     await sweep(db, overlapping);
     expect(overlapped).toBe(true);
-    expect(held!.getTime()).toBeGreaterThanOrEqual(started + 15 * 60 * 1000);
+    expect(held!.epochMilliseconds).toBeGreaterThanOrEqual(started + 15 * 60 * 1000);
     expect(zap.provisions).toHaveLength(1);
     expect(zap.sent).toEqual(["body dv_confirmed 0"]);
     expect(enquiry(db, id!)).toMatchObject({ zapChatId: "chat_1", handoffUntil: null });

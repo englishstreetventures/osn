@@ -13,6 +13,7 @@ import {
 import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
 import { createStaticFlags } from "@shared/feature-flags";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -258,7 +259,7 @@ describe("POST /api/account/link", () => {
     const guestId = guestIdByName(db, "Bo");
     beforeStatement(db, /^insert into "sessions"/, () => {
       db.update(sessions)
-        .set({ expiresAt: new Date(Date.now() - 1000) })
+        .set({ expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 1000) })
         .run();
     });
 
@@ -270,7 +271,7 @@ describe("POST /api/account/link", () => {
         .select()
         .from(sessions)
         .all()
-        .filter((r) => r.expiresAt.getTime() > Date.now()),
+        .filter((r) => r.expiresAt.epochMilliseconds > Date.now()),
     ).toEqual([]);
   });
 
@@ -756,7 +757,7 @@ describe("DELETE /api/account/link/:guestId", () => {
             displayName: null,
             avatarUrl: null,
           },
-          new Date(),
+          Temporal.Now.instant(),
         )
         .pipe(Effect.provideService(DbService, db)),
     );
@@ -841,7 +842,7 @@ describe("DELETE /api/account/link/:guestId", () => {
         const target = { weddingId, guestId, emailHash, osnAccountId: "acc_default" };
         await Effect.runPromise(
           guestCommsService
-            .unsubscribe({ ...target, sentAt: new Date() })
+            .unsubscribe({ ...target, sentAt: Temporal.Now.instant() })
             .pipe(Effect.provideService(DbService, db)),
         );
       }

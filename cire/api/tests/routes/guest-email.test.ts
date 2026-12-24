@@ -19,6 +19,7 @@ import {
 } from "@shared/db-utils/deletion-records";
 import { createStaticFlags } from "@shared/feature-flags";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -41,6 +42,7 @@ import { failStatements, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import { sendSaveTheDate } from "../test-helpers/guest-comms-send";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { suppressionKey } from "../test-helpers/suppression-key";
 
@@ -360,7 +362,7 @@ describe("where a member's wedding emails go", () => {
         emailHash: key(await hashGuestEmail(BOOTSTRAP_WEDDING_ID, address)),
         guestId: by === null ? null : guestId(db, by),
         reason,
-        createdAt,
+        createdAt: instantOf(createdAt),
       })
       .run();
   }
@@ -547,7 +549,7 @@ describe("where a member's wedding emails go", () => {
               guestId: bo,
               emailHash: await hashGuestEmail(BOOTSTRAP_WEDDING_ID, ADDRESS),
               osnAccountId: "acc_bo",
-              sentAt: new Date(0),
+              sentAt: Temporal.Instant.fromEpochMilliseconds(0),
             })
             .pipe(Effect.provideService(DbService, db)),
         );
@@ -591,7 +593,7 @@ describe("a removal whose guest was deleted", () => {
           emailHash,
           guestId: null,
           reason,
-          createdAt: new Date(0),
+          createdAt: Temporal.Instant.fromEpochMilliseconds(0),
         })
         .run();
       const { familyId } = db.select().from(guests).where(eq(guests.id, cleo)).get()!;
@@ -615,7 +617,7 @@ describe("a removal whose guest was deleted", () => {
         emailHash: addressKey(await hashGuestEmail(BOOTSTRAP_WEDDING_ID, ADDRESS)),
         guestId: null,
         reason: "guest_removed_own",
-        createdAt: new Date(0),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(0),
       })
       .run();
     const ada = guestId(db, "Ada");
@@ -654,7 +656,7 @@ describe("a save of an unsubscribed address", () => {
             emailHash: addressKey(await hashGuestEmail(BOOTSTRAP_WEDDING_ID, ADDRESS)),
             guestId: cleo,
             reason: "guest_removed_own",
-            createdAt: new Date(0),
+            createdAt: Temporal.Instant.fromEpochMilliseconds(0),
           })
           .run();
       },
@@ -692,7 +694,7 @@ describe("a save of an unsubscribed address", () => {
           emailHash: key(hash),
           guestId: by,
           reason,
-          createdAt: new Date(0),
+          createdAt: instantOf(new Date(0)),
         })),
       );
       db.insert(emailSuppressions).values(stops).run();
@@ -741,7 +743,7 @@ describe("an address unsubscribed from the wedding", () => {
       guestId: cleo,
       emailHash,
       osnAccountId: null,
-      sentAt: new Date(),
+      sentAt: Temporal.Now.instant(),
     });
     const request = async (go: (cookie: string) => Response | Promise<Response>, as = "Cleo") => {
       tick();
@@ -911,7 +913,7 @@ const accountStopped = (db: TestDb, guest: string, emailHash: string) =>
       emailHash,
       guestId: guest,
       reason: "account_stopped",
-      createdAt: new Date(0),
+      createdAt: Temporal.Instant.fromEpochMilliseconds(0),
     })
     .run();
 
@@ -1448,7 +1450,7 @@ describe("guest email routes — the member step and opt-outs", () => {
           guestId: bo,
           emailHash,
           osnAccountId: null,
-          sentAt: new Date(0),
+          sentAt: Temporal.Instant.fromEpochMilliseconds(0),
         })
         .pipe(Effect.provideService(DbService, db)),
     );
@@ -1478,7 +1480,7 @@ describe("guest email routes — the member step and opt-outs", () => {
           guestId: cleo,
           emailHash: await hashGuestEmail(BOOTSTRAP_WEDDING_ID, ACCOUNT),
           osnAccountId: "acc_cleo",
-          sentAt: new Date(0),
+          sentAt: Temporal.Instant.fromEpochMilliseconds(0),
         })
         .pipe(Effect.provideService(DbService, db)),
     );
