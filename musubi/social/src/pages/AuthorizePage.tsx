@@ -1,7 +1,7 @@
 import { AuthHeader } from "@osn/auth-ui/AuthHeader";
 import { writeStoredWait } from "@osn/auth-ui/pending-recovery";
 import { hasPendingSignUp } from "@osn/auth-ui/pending-sign-up";
-import type { AuthorizeContext, PublicProfile } from "@osn/client";
+import type { AuthorizeContext } from "@osn/client";
 import { AuthorizeError, describeAuthError } from "@osn/client";
 import { clsx } from "@shared/ui/lib/utils";
 import { Button, buttonVariants } from "@shared/ui/ui/button";
@@ -124,8 +124,10 @@ interface Answer {
 
 type Deciding = "allow" | "continue" | "cancel";
 
-const sameProfileSet = (before: ReadonlySet<string>, after: readonly PublicProfile[]) =>
-  after.length === before.size && after.every((p) => before.has(p.id));
+const isSameAccount = (before: AuthorizeContext, after: AuthorizeContext) =>
+  after.profiles.some(({ id }) => before.profiles.some((profile) => profile.id === id));
+
+const CONSENT_READ_MS = 500;
 
 export function AuthorizePage() {
   const [params] = useSearchParams();
@@ -171,42 +173,44 @@ export function AuthorizePage() {
   const [keptHere, setKeptHere] = createSignal(false);
   const [fatal, setFatal] = createSignal<Ending | null>(null);
   const [notice, setNotice] = createSignal<PageNotice | null>(null);
+  const [consentIsNew, setConsentIsNew] = createSignal(false);
+  let consentRead: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(consentRead));
 
   const ctx = (): AuthorizeContext | undefined => (context.error() ? undefined : context());
   const profiles = () => ctx()?.profiles ?? [];
 
   const listed = (id: string | null | undefined) =>
     id && profiles().some((p) => p.id === id) ? id : null;
-  const linkedIds = () => ctx()?.linkedProfileIds ?? [];
-  const onlyLinkedId = () => (linkedIds().length === 1 ? linkedIds()[0] : null);
+  const known = createMemo(() =>
+    profiles().filter((profile) => ctx()?.linkedProfileIds.includes(profile.id)),
+  );
+  const unknown = createMemo(() => profiles().filter((profile) => !known().includes(profile)));
+  const onlyKnownId = () => (known().length === 1 ? known()[0]!.id : null);
   const selectedId = createMemo(
-    () => listed(chosenId()) ?? listed(onlyLinkedId()) ?? profiles()[0]?.id ?? null,
+    () => listed(chosenId()) ?? onlyKnownId() ?? profiles()[0]?.id ?? null,
   );
   const selected = createMemo(() => profiles().find((p) => p.id === selectedId()) ?? null);
 
-  const isOn = (profile: PublicProfile) => linkedIds().includes(profile.id);
   const mustChoose = createMemo(() => {
     if (profiles().length < 2) return false;
     if (changing() || resumed() === "chooser") return true;
     return ctx()?.chooseProfile === true && listed(chosenId()) === null;
   });
   const startsTicked = () => {
-    if (linkedIds().length > 0) return onlyLinkedId();
+    if (known().length > 0) return onlyKnownId();
     return ctx()?.client.firstParty ? ctx()?.mainProfileId : null;
   };
   const chooserId = createMemo(
     () => listed(tickedId()) ?? listed(chosenId()) ?? listed(startsTicked()),
   );
-  const known = createMemo(() => profiles().filter(isOn));
   const heldBack = createMemo(() => {
     if (known().length < 2 || showsAll()) return [];
-    const others = profiles().filter((profile) => !isOn(profile));
-    return others.some((profile) => profile.id === chooserId()) ? [] : others;
+    return unknown().some((profile) => profile.id === chooserId()) ? [] : unknown();
   });
   const offered = createMemo(() => {
     if (known().length < 2) return profiles();
-    if (heldBack().length > 0) return known();
-    return [...known(), ...profiles().filter((profile) => !isOn(profile))];
+    return heldBack().length > 0 ? known() : [...known(), ...unknown()];
   });
 
   const clientName = createMemo<string | null>((last) => ctx()?.client.name ?? last ?? null);
@@ -287,27 +291,47 @@ export function AuthorizePage() {
     setRefusedId(null);
   }
 
-  function fixProfile(profileId: string) {
+  function leadToConsent(profileId: string) {
     setChosenId(profileId);
     setTickedId(null);
     setChanging(false);
     setAccountConfirmed(true);
     setResumed(null);
+    setConsentIsNew(true);
+    clearTimeout(consentRead);
+    consentRead = setTimeout(() => setConsentIsNew(false), CONSENT_READ_MS);
   }
 
-  async function reread() {
-    await context.reread();
-    const profileId = refusedId();
+  function tick(profileId: string) {
+    if (heldBack().length === 0) setShowsAll(true);
+    setTickedId(profileId);
+  }
+
+  function sayDifferentAccount() {
     const now = ctx();
-    if (profileId === null || !now) return;
-    if (now.signedIn && listed(profileId)) {
-      setRefusedId(null);
-      fixProfile(profileId);
-      setNotice(CONSENT_FIRST);
-      return;
+    if (now?.signedIn && !now.pendingDeletion) setNotice(DIFFERENT_ACCOUNT);
+  }
+
+  async function reread(expected = false): Promise<boolean> {
+    const before = context();
+    await context.reread();
+    const now = ctx();
+    if (!now) return false;
+    if (!before || !isSameAccount(before, now)) {
+      startAfresh();
+      if (before?.signedIn && !expected) sayDifferentAccount();
+      return false;
     }
-    startAfresh();
-    if (now.signedIn && !now.pendingDeletion) setNotice(DIFFERENT_ACCOUNT);
+    const profileId = refusedId();
+    if (profileId === null) return true;
+    if (!listed(profileId)) {
+      startAfresh();
+      return true;
+    }
+    setRefusedId(null);
+    leadToConsent(profileId);
+    setNotice(CONSENT_FIRST);
+    return true;
   }
 
   function softFail(message: string) {
@@ -401,19 +425,21 @@ export function AuthorizePage() {
   }
 
   async function afterSignIn() {
+    if (screen() !== "signedOut") {
+      if (!submitting()) await reread();
+      return;
+    }
     setReauth(false);
     setSwitching(false);
     setSignedInHere(true);
     setNotice(null);
-    const before = new Set(profiles().map((p) => p.id));
     const answer = held();
     setHeld(null);
     if (answer?.from === "consent") setChosenId(answer.profileId);
     else if (answer) setResumed(answer.from);
-    await reread();
-    if (!ctx() || !sameProfileSet(before, profiles())) {
+    const isSame = await reread(answer === null);
+    if (!isSame || (answer && !listed(answer.profileId))) {
       startAfresh();
-      if (ctx() && answer) setNotice(DIFFERENT_ACCOUNT);
       return;
     }
     if (answer) await approve(answer);
@@ -437,7 +463,7 @@ export function AuthorizePage() {
   function continueAs(profileId: string | null, from: Exclude<AnswerFrom, "consent">) {
     if (!profileId || submitting()) return;
     if (changing() || !ctx()?.readyProfileIds.includes(profileId)) {
-      fixProfile(profileId);
+      leadToConsent(profileId);
       setNotice(null);
       return;
     }
@@ -445,9 +471,14 @@ export function AuthorizePage() {
     void approve({ profileId, from });
   }
 
-  function useAnotherAccount() {
+  function switchAccount() {
     setNotice(null);
     setSwitching(true);
+  }
+
+  function changeProfile() {
+    setNotice(null);
+    setChanging(true);
   }
 
   return (
@@ -585,7 +616,7 @@ export function AuthorizePage() {
               deciding={deciding()}
               ready={selected() !== null}
               onContinue={() => continueAs(selectedId(), "account")}
-              onAnotherAccount={useAnotherAccount}
+              onAnotherAccount={switchAccount}
               onCancel={() => void cancel()}
             />
           </Actions>
@@ -596,14 +627,14 @@ export function AuthorizePage() {
           <div class="mt-6 flex flex-col gap-2">
             <AuthHeader host="page" title="Choose a profile" />
             <p class="text-muted-foreground text-meta">
-              <AppName name={clientName()} /> <PickSays linked={linkedIds().length} />
+              <AppName name={clientName()} /> <PickSays known={known().length} />
             </p>
           </div>
           <div class="mt-3">
             <ProfileChoice
               profiles={offered()}
               value={chooserId() ?? ""}
-              onChange={(id) => setTickedId(id)}
+              onChange={tick}
               label="Profiles"
               mainId={ctx()?.mainProfileId}
               more={heldBack()}
@@ -611,10 +642,10 @@ export function AuthorizePage() {
               disabled={submitting()}
             />
           </div>
-          <Show when={linkedIds().length > 0}>
+          <Show when={known().length > 0}>
             <p class="text-muted-foreground text-meta mt-3">
               <AppName name={clientName()} />{" "}
-              {linkedIds().length === 1
+              {known().length === 1
                 ? "already knows one of these profiles. Picking a different one looks like a different person to it."
                 : "already knows more than one of these profiles, and may be able to tell they are yours."}
               <Show when={known().length > 1 && offered().length > known().length}>
@@ -628,7 +659,7 @@ export function AuthorizePage() {
               deciding={deciding()}
               ready={chooserId() !== null}
               onContinue={() => continueAs(chooserId(), "chooser")}
-              onAnotherAccount={useAnotherAccount}
+              onAnotherAccount={switchAccount}
               onCancel={() => void cancel()}
             />
           </Actions>
@@ -667,7 +698,7 @@ export function AuthorizePage() {
                     size="sm"
                     class="shrink-0 max-md:h-10"
                     disabled={submitting()}
-                    onClick={() => setChanging(true)}
+                    onClick={changeProfile}
                   >
                     Change
                   </Button>
@@ -676,7 +707,7 @@ export function AuthorizePage() {
             )}
           </Show>
 
-          <Actions notice={notice()}>
+          <Actions notice={notice()} deafToPointer={consentIsNew()}>
             <Button
               size="lg"
               class="w-full max-md:h-11"
@@ -827,11 +858,22 @@ function NoticeSlot(props: { notice: PageNotice | null }) {
   );
 }
 
-function Actions(props: { notice: PageNotice | null; children: JSX.Element }) {
+function Actions(props: {
+  notice: PageNotice | null;
+  deafToPointer?: boolean;
+  children: JSX.Element;
+}) {
   return (
     <div class="mt-6 flex flex-col gap-4">
       <NoticeSlot notice={props.notice} />
-      <div class="flex flex-col gap-2">{props.children}</div>
+      <div
+        class={clsx(
+          "flex flex-col gap-2",
+          props.deafToPointer && "pointer-events-none select-none",
+        )}
+      >
+        {props.children}
+      </div>
     </div>
   );
 }
@@ -844,10 +886,10 @@ function AppName(props: { name: string | null }) {
   );
 }
 
-function PickSays(props: { linked: number }) {
+function PickSays(props: { known: number }) {
   return (
     <>
-      {props.linked > 1
+      {props.known > 1
         ? "will sign you in as the profile you pick."
         : "will see the profile you pick, and only that one."}
     </>
