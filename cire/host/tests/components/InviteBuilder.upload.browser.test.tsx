@@ -20,7 +20,10 @@ vi.mock("../../src/lib/api", async () => {
   };
 });
 vi.mock("@cire/invite-frames", () => ({
-  FRAMES: [{ id: "classic", name: "Classic", tier: "free" }],
+  FRAMES: [
+    { id: "classic", name: "Classic", tier: "free" },
+    { id: "gala", name: "Gala", tier: "free" },
+  ],
   DEFAULT_FRAME_ID: "classic",
 }));
 
@@ -46,6 +49,9 @@ const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
 
 let finishUpload: () => void;
+let reads: number;
+let readHeld: boolean;
+let finishRead: () => void;
 
 const picker = () => document.querySelector<HTMLInputElement>('#invite-hero input[type="file"]')!;
 const photo = () => new File(["x"], "hero.jpg", { type: "image/jpeg" });
@@ -69,11 +75,26 @@ async function mount(width: number) {
 
 beforeEach(async () => {
   await commands.servePhotos();
-  authFetchMock.mockImplementation((_: string, init?: RequestInit) =>
-    init?.method
-      ? new Promise<Response>((resolve) => (finishUpload = () => resolve(json(CUSTOMISATION))))
-      : Promise.resolve(json(CUSTOMISATION)),
-  );
+  reads = 0;
+  readHeld = false;
+  authFetchMock.mockImplementation((url: string, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      return new Promise<Response>((resolve) => {
+        finishUpload = () => resolve(json(CUSTOMISATION));
+      });
+    }
+    if (init?.method) {
+      const titled = url.endsWith("/text") ? JSON.parse(String(init.body)).heroTitle : null;
+      return Promise.resolve(
+        json({ ...CUSTOMISATION, hero: { ...CUSTOMISATION.hero, title: titled } }),
+      );
+    }
+    reads += 1;
+    if (!readHeld) return Promise.resolve(json(CUSTOMISATION));
+    return new Promise<Response>((resolve) => {
+      finishRead = () => resolve(json(CUSTOMISATION));
+    });
+  });
 });
 
 afterEach(async () => {
@@ -102,6 +123,20 @@ describe("InviteBuilder while the hero image uploads, as laid out", () => {
     }
   }
 
+  for (const width of [390, 1280]) {
+    it(`keeps the line's empty region in the page, taking no space, at ${width}px`, async () => {
+      await mount(width);
+      const region = document.querySelector<HTMLElement>('#invite-hero p[role="status"]')!;
+      const field = region.parentElement!;
+      expect(region.textContent).toBe("");
+      expect(getComputedStyle(region).display).not.toBe("none");
+
+      const height = field.getBoundingClientRect().height;
+      region.style.display = "none";
+      expect(field.getBoundingClientRect().height).toBe(height);
+    });
+  }
+
   it("gives focus back to the picker when the upload ends", async () => {
     await mount(1280);
     picker().focus();
@@ -127,5 +162,41 @@ describe("InviteBuilder while the hero image uploads, as laid out", () => {
 
     await waitFor(() => expect(picker().disabled).toBe(false));
     expect(document.activeElement).toBe(title);
+  });
+});
+
+describe("InviteBuilder while the invite is being read again, as laid out", () => {
+  const leaving = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const preview = () => screen.getByRole("figure", { name: "Invite preview" });
+  const save = () => screen.getByRole("button", { name: "Save invite" });
+
+  it("shows, guards, previews and saves what is typed before the read lands", async () => {
+    await mount(1280);
+    await userEvent.upload(picker(), photo());
+    await waitFor(() => expect(picker().disabled).toBe(true));
+    screen.getByRole("radio", { name: /Gala/, hidden: true }).click();
+    readHeld = true;
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(3));
+    finishUpload();
+    await waitFor(() => expect(reads).toBe(2));
+    await waitFor(() => expect(picker().disabled).toBe(false));
+
+    await userEvent.type(screen.getByLabelText("Couple title"), "Zed Title");
+
+    await waitFor(() => expect(screen.queryByText("Unsaved changes")).not.toBeNull());
+    expect(screen.queryByText("All changes saved")).toBeNull();
+    expect(leaving()).toBe(true);
+    expect(preview().textContent).toContain("Zed Title");
+    expect((save() as HTMLButtonElement).disabled).toBe(false);
+    await page.screenshot({ path: `${SHOTS}/typed-during-read-1280.png` });
+
+    await userEvent.click(save());
+    await waitFor(() => expect(screen.queryByText("All changes saved")).not.toBeNull());
+    expect(leaving()).toBe(false);
+    finishRead();
   });
 });

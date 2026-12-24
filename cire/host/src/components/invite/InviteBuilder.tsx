@@ -33,9 +33,7 @@ import {
   createSignal,
   For,
   onCleanup,
-  onFlush,
   onSettled,
-  refresh,
   Show,
   untrack,
   createStore,
@@ -45,7 +43,12 @@ import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../../lib/a
 import { INVITE_VIEWS, type InviteView } from "../../lib/dashboard-route";
 import type { ImageCrop } from "../../lib/image-crop";
 import { faqState, footerState, heroState, storyState } from "../../lib/invite-emptiness";
-import { patchInviteFaqs, refuseInvite, setFreshInvite } from "../../lib/invite-store";
+import {
+  invalidateInvite,
+  patchInviteFaqs,
+  refuseInvite,
+  setFreshInvite,
+} from "../../lib/invite-store";
 import { CIRE_WEB_URL } from "../../lib/osn";
 import { rootFontPx } from "../../lib/root-font";
 import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../../lib/save-bar";
@@ -144,6 +147,8 @@ const WIDE_BUILDER_REM = 56;
 
 const PHONE_REM = 30;
 
+const REREAD_TIMEOUT_MS = 30_000;
+
 const SAME_ROW_REM = 58;
 
 type PreviewLayer = "unknown" | "narrow" | "wide";
@@ -169,7 +174,8 @@ const VIEW_LABEL = {
 export default function InviteBuilder(props: InviteBuilderProps) {
   const { authFetch } = useAuth();
 
-  const base = () => weddingPath(props.weddingId, "/invite");
+  const weddingId = untrack(() => props.weddingId);
+  const base = () => weddingPath(weddingId, "/invite");
 
   const [faqs, setFaqs] = createSignal<FaqEntry[] | undefined>(undefined);
   let faqsLoaded = false;
@@ -185,30 +191,20 @@ export default function InviteBuilder(props: InviteBuilderProps) {
 
   const [loadFailed, setLoadFailed] = createSignal(false);
   const [data, setData] = createSignal<InviteCustomisation | undefined>(
-    async (shown) => {
-      try {
-        const res = await authFetch(apiUrl(faqsLoaded ? base() : `${base()}?include=faqs`));
-        if (!res.ok) {
-          refuseInvite(props.weddingId);
-          if (shown) return keptAfterFailedReload(shown);
-          setLoadFailed(true);
-          return undefined;
-        }
-        setLoadFailed(false);
-        const body = adopt((await res.json()) as InviteCustomisation);
-        keep(body);
-        return body;
-      } catch (err) {
-        if (!shown || isAuthExpired(err)) return leaveIfExpired(err);
-        return keptAfterFailedReload(shown);
+    async () => {
+      const res = await authFetch(apiUrl(`${base()}?include=faqs`)).catch(leaveIfExpired);
+      if (!res.ok) {
+        refuseInvite(weddingId);
+        setLoadFailed(true);
+        return undefined;
       }
+      setLoadFailed(false);
+      const body = adopt((await res.json()) as InviteCustomisation);
+      keep(body);
+      return body;
     },
     { loadingValue: undefined },
   );
-  function keptAfterFailedReload(shown: InviteCustomisation): InviteCustomisation {
-    setError("Could not reload the invite. Try again.");
-    return shown;
-  }
   function adopt(body: InviteCustomisation): InviteCustomisation {
     if (!faqsLoaded) {
       faqsLoaded = true;
@@ -219,20 +215,50 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     return body;
   }
   function keep(body: InviteCustomisation) {
-    setFreshInvite(props.weddingId, structuredClone({ ...body, faqs: untrack(faqs) ?? body.faqs }));
+    setFreshInvite(weddingId, structuredClone({ ...body, faqs: untrack(faqs) ?? body.faqs }));
   }
   function commit(body: InviteCustomisation) {
     setData(body);
     keep(body);
   }
-  const write = createWriteTracker(
-    () => new Promise<void>((done) => onFlush(() => void refresh(data).finally(done))),
-  );
+
+  const [reloadFailed, setReloadFailed] = createSignal(false);
+  const { write, unsettled } = createWriteTracker(async (isCurrent) => {
+    let refused = false;
+    let body: unknown;
+    try {
+      const res = await authFetch(apiUrl(base()), {
+        signal: AbortSignal.timeout(REREAD_TIMEOUT_MS),
+      });
+      refused = !res.ok;
+      if (res.ok) body = await res.json();
+    } catch (err) {
+      if (isAuthExpired(err)) {
+        redirectToLogin();
+        return false;
+      }
+    }
+    if (!isCurrent()) return false;
+    if (isInviteCustomisation(body)) {
+      commit(adopt(body));
+      setReloadFailed(false);
+      return true;
+    }
+    if (refused) refuseInvite(weddingId);
+    else invalidateInvite(weddingId);
+    setReloadFailed(true);
+    return false;
+  });
+  onCleanup(() => {
+    if (unsettled()) invalidateInvite(weddingId);
+  });
 
   const [draft, setDraft] = createStore(emptyDraft());
   const [seeded, setSeeded] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const saveBarError = () =>
+    error() ?? (reloadFailed() ? "Could not reload the invite. Try again." : null);
   const [slotErrors, setSlotErrors] = createStore<Record<ImageSlot, string | null>>({
     hero: null,
     story: null,
@@ -577,7 +603,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
       slots[slot] = true;
     });
     try {
-      await write(async (unanswered) => {
+      await write(async (answerUnusable) => {
         const res = await authFetch(apiUrl(`${base()}/image/${slot}`), {
           method: "POST",
           body: file,
@@ -588,7 +614,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
         }
         const answer: unknown = await res.json().catch(() => null);
         if (isInviteCustomisation(answer)) commit(answer);
-        else unanswered();
+        else answerUnusable();
       });
       toast.success(`${SLOT_LABELS[slot]} image updated`);
     } catch (err) {
@@ -1592,9 +1618,9 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 ref={saveBar}
                 class="border-border bg-bg/90 rounded-b-ui-lg sticky bottom-(--foot-h) z-10 -mx-6 -mb-6 flex flex-col gap-3 border-t px-6 py-4 backdrop-blur @max-[20rem]/frame:static @max-[20rem]/frame:-mx-4 @max-[20rem]/frame:-mb-4 @max-[20rem]/frame:px-4"
               >
-                <Show when={error()}>
+                <Show when={saveBarError()}>
                   <Notice tone="danger" alert>
-                    {error()}
+                    {saveBarError()}
                   </Notice>
                 </Show>
                 <div class="flex flex-wrap items-center gap-4">

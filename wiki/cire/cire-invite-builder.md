@@ -973,9 +973,14 @@ CSV-import `R2Bucket` is text-only and is **not** widened in place). Routes:
     from `weddingEditor()`, which read them with the caller's role.
   - The builder commits an upload's answer, and reloads the invite when the
     answer is not a customisation: the API and the portal deploy in no set
-    order, and the API can be rolled back alone. When two of the builder's
-    writes are out at once, it reads the invite again once, after the last
-    one answers.
+    order, and the API can be rolled back alone. When two writes that answer
+    the whole customisation are out at once (the FAQ writes do not count), it
+    reads the invite again after the last one answers, and shows the row that
+    read brings unless a newer write has started. Until such a read lands,
+    the next write to finish reads again too. The page stays usable while a
+    read is out: it is a plain request, not a refresh of the builder's async
+    signal, because Solid holds every write that renders beside a pending
+    signal.
   - Ownership mismatch returns **403, never 401** (a 401 makes `@osn/client`
     `authFetch` discard a valid session). See `[[cire-auth]]`.
 - **Organiser image read** — `GET /api/organiser/weddings/:weddingId/invite/image/:slot`
@@ -1405,7 +1410,7 @@ endpoints; `@shared/toast` for feedback, `isAuthExpired` / `redirectToLogin` for
 | `invite/EnvelopePicker.tsx` | Envelope radiogroup ("None", then the `@cire/envelope` catalog) under the design cards: the same card layout and roving tabindex, the premium lock, a stored choice shown switched off, and the notes on why guests would not see it |
 | `invite/frame-layout.ts` | Per-pack structural signature the previews render (hero anchoring, copy alignment, code-entry panel, events rule) — drift-guarded against the catalog |
 | `invite/ImageField.tsx` | Upload/crop/remove per slot, inline per-slot errors, the wait while a slot's upload runs (picker, crop and remove disabled, focus returned to the picker), remove confirm lives in the builder |
-| `invite/write-tracker.ts` | Counts the builder's writes in flight and reads the invite again once after any that overlapped |
+| `invite/write-tracker.ts` | Counts the writes in flight that answer the whole customisation (not the FAQ's), and reads the invite again after any that overlapped or whose answer was not a customisation |
 | `invite/FaqEditor.tsx` | The FAQ list: add/edit/delete (each an immediate API call), drag and keyboard reorder through `@shared/sortable`, the coalesced order save, the pending flag for the unsaved guard |
 | `invite/InviteMessageCopy.tsx` | The invite message's copy action, in Codes: its own `GET /households` read, the household picker, the composed-message preview, the copy and the mark-sent |
 | `lib/mark-shared.ts` | `markHouseholdShared` — the mark-sent POST both copy actions share, with the code that was copied, and the patch to the cached guest rows |
