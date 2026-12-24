@@ -22,7 +22,7 @@ vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 import { eyebrowOver } from "../../test-support/eyebrow-over";
 import {
   BOTH_PLANS,
-  type FakeApi,
+  FakeApi,
   held,
   inSetup,
   json,
@@ -562,6 +562,29 @@ describe("on a phone", () => {
     const [budget, currency] = [fields[1]!, fields[2]!].map((one) => one.getBoundingClientRect());
     expect(currency!.top).toBeCloseTo(budget!.top, 0);
     expect(currency!.left).toBeGreaterThan(budget!.right);
+  });
+
+  it("draws a country's row, and a suggested person's, at the same size", async () => {
+    await page.viewport(390, 844);
+    const api = new FakeApi({ weddings: [inSetup("country")] });
+    api.next("GET", /handle-search/, () =>
+      json({ profiles: [{ profileId: "usr_al", handle: "al", displayName: null }] }),
+    );
+    at(wed("country"), api);
+    await focused("Where are you based?");
+    const country = await screen.findByRole("combobox", { name: /^Country/ });
+    expect(country.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    await userEvent.fill(country, "united");
+    const low = (rows: HTMLElement[]) =>
+      rows.map((row) => row.offsetHeight).filter((height) => height < 44);
+    const countries = await screen.findAllByRole("option");
+    expect(countries.length).toBeGreaterThan(1);
+    expect(low(countries)).toEqual([]);
+    await userEvent.keyboard("{Escape}");
+    window.location.hash = wed("partner").slice(1);
+    await focused("Planning together?");
+    await userEvent.click(screen.getByRole("combobox", { name: /Musubi handle/ }));
+    expect(low([await screen.findByRole("option", { name: "@al" })])).toEqual([]);
   });
 });
 

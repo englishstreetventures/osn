@@ -1675,7 +1675,7 @@ describe("HostsPanel", () => {
 
     focusHandle();
     await waitFor(() => expect(screen.getByRole("option")).toBeTruthy());
-    fireEvent.mouseDown(screen.getByRole("option", { name: /@zoe/i }));
+    fireEvent.click(screen.getByRole("option", { name: /@zoe/i }));
     fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
 
@@ -1739,7 +1739,7 @@ describe("HostsPanel", () => {
     typeHandle("al");
     await waitFor(() => expect(screen.getByRole("option")).toBeTruthy());
 
-    fireEvent.mouseDown(screen.getByRole("option", { name: /@alice/i }));
+    fireEvent.click(screen.getByRole("option", { name: /@alice/i }));
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
     expect((handleInput() as HTMLInputElement).value).toBe("alice");
   });
@@ -1793,7 +1793,7 @@ describe("HostsPanel", () => {
 
     focusHandle();
     await waitFor(() => expect(screen.getByRole("option")).toBeTruthy());
-    fireEvent.mouseDown(screen.getByRole("option", { name: /@alice/i }));
+    fireEvent.click(screen.getByRole("option", { name: /@alice/i }));
     await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
     expect(screen.getByText(/No Musubi account found for @al\./)).toBeTruthy();
 
