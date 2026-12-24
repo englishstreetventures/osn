@@ -245,9 +245,9 @@ describe("the keyboard's place while the starter adds", () => {
     );
 
   async function expectFocusHeldBy(element: HTMLElement) {
-    for (let frame = 0; frame < 3; frame++) {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-    }
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve))),
+    );
     expect(document.activeElement).toBe(element);
   }
 
