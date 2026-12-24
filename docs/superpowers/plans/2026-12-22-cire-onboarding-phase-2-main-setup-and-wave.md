@@ -4,7 +4,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-22-cire-wedding-onboarding-design.md`, Part 1 and §Data and API. **Issue:** #1306; its two comments of 2026-12-22 and 2026-12-23 hold the owner's decisions and win over its body. **Branch:** `feat/cire-main-setup`, base `origin/main` 058f8b223.
 
-**Design to build from:** `/Users/ac/.work/osn.git/scratch-cire-setup-prototype/scratch/setup-prototype` (called `PROTO` below). The owner approved how it looks and moves: "love this new version and the additions at each step", "This looks SICK." Copy the look exactly. Its state (`src/store.ts`), its sample API (`src/api.ts`), `src/ProtoBar.tsx`, `src/Dash.tsx`, the `version() === "first"` branches, the second month picker (`MonthMenus.tsx`), `StripeStandIn` and `sound.ts` are props and are not copied.
+**Design to build from:** `scratch/setup-prototype` in the owner's worktree `scratch-cire-setup-prototype` (called `PROTO` below). The owner approved how it looks and moves: "love this new version and the additions at each step", "This looks SICK." Copy the look exactly. Its state (`src/store.ts`), its sample API (`src/api.ts`), `src/ProtoBar.tsx`, `src/Dash.tsx`, the `version() === "first"` branches, the second month picker (`MonthMenus.tsx`), `StripeStandIn` and `sound.ts` are props and are not copied.
 
 ## Global Constraints
 
@@ -33,6 +33,7 @@ By the owner (issue #1306, comments of 2026-12-22 and 2026-12-23):
 - "something like "where are you based?" is what i was thinking of asking and we could explain that we want the reference currency."
 - "currently you can choose a month thats already passed which shouldnt be possible."
 - Seasons from a table of country by month.
+- 2026-12-24: the wave leaves from behind the button, with a pulse round it, as one slow fold and no ring. What is built is in `cire/host/DESIGN.md` §4, Setup's motion, which wins over the wave this plan describes.
 
 By this plan; each can be undone:
 

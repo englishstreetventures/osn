@@ -219,6 +219,7 @@ The host rail pull request (#2968) changes `DESIGN.md`, `Overview.tsx` and `api.
 - The months and the desk take the colours of the season, from a table of country by month. Owner, 2026-12-23: "We could honestly do a quick lookup table of like country by month and designate a season to everything".
 - A month that has passed cannot be chosen. Owner, 2026-12-23: "currently you can choose a month thats already passed which shouldnt be possible."
 - The invitation made on a desk is the look. Owner, 2026-12-23: "love this new version and the additions at each step"; "This looks SICK."
+- The wave leaves from behind the button, with a pulse round it, as one slow fold and no ring. Owner, 2026-12-24. `cire/host/DESIGN.md` §4, Setup's motion, holds it and wins over Part 1.
 
 This spec's calls, approved with it on 2026-12-22:
 
