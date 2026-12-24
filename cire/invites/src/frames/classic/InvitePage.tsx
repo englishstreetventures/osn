@@ -256,7 +256,7 @@ export default function InvitePage(props: InvitePageProps) {
           <section
             ref={eventsSectionRef}
             class={[
-              "border-border border-y px-6 py-16 md:px-8 md:py-20",
+              "border-border border-y px-6 py-16 max-[20rem]:px-4 md:px-8 md:py-20",
               { "opacity-0": !restoredSession() },
             ]}
             style={{
@@ -266,7 +266,7 @@ export default function InvitePage(props: InvitePageProps) {
           >
             <div class="max-w-column-lg md:max-w-column-xl mx-auto text-center">
               <Eyebrow class="mb-3">{detailsEyebrow()}</Eyebrow>
-              <h2 class="font-display text-text leading-ui-none mb-5 text-[calc(clamp(2rem,5vw,3rem)*var(--invite-heading-scale,1))] [font-weight:var(--invite-heading-weight,300)] [font-style:var(--invite-heading-style,normal)]">
+              <h2 class="font-display text-text leading-ui-none mb-5 text-[calc(min(clamp(2rem,5vw,3rem),15vw)*var(--invite-heading-scale,1))] [font-weight:var(--invite-heading-weight,300)] [font-style:var(--invite-heading-style,normal)]">
                 {detailsHeading()}
               </h2>
               <RsvpDeadlineNotice

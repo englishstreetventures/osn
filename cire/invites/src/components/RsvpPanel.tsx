@@ -228,7 +228,7 @@ const LEGEND = "font-display text-text text-ui-md mb-3 font-normal wrap-anywhere
 const QUESTIONS = "border-border/60 mt-5 border-t pt-4";
 const CLEAR_OF_BAR =
   "[&>:not(:last-child)_:is(button,input,a)]:scroll-mb-[calc(var(--sheet-foot,0px)+0.5rem)]";
-const CARD = "border-border m-0 min-w-0 rounded-sm border px-5 pt-0 pb-5";
+const CARD = "border-border m-0 min-w-0 rounded-sm border px-5 pt-0 pb-5 max-[20rem]:px-3";
 
 const NOT_SAVED_ANSWERS = "Your answers couldn't be saved. Please reload the page and try again.";
 const UNPROCESSABLE = new Map([
@@ -938,7 +938,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
 
         <div
           ref={(el) => (bar = el)}
-          class="border-border bg-surface sticky bottom-0 -mx-6 mt-auto flex flex-wrap gap-3 border-t px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-4"
+          class="border-border bg-surface sticky bottom-0 -mx-6 mt-auto flex flex-wrap gap-3 border-t px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] max-[20rem]:static md:pb-4"
         >
           <Show when={error()}>
             <div

@@ -102,7 +102,7 @@ export function PlusOnePrompt(props: PlusOnePromptProps) {
   return (
     <Show when={rows().length > 0 || announcement() !== null}>
       <section
-        class={`border-gold/30 border px-5 py-6 text-left wrap-anywhere ${props.class ?? ""}`}
+        class={`border-gold/30 border px-5 py-6 text-left wrap-anywhere max-[20rem]:px-3 ${props.class ?? ""}`}
         aria-labelledby={headingId}
       >
         <h3

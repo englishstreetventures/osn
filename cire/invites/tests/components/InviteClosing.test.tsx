@@ -354,7 +354,7 @@ describe("InviteClosing", () => {
         <InviteClosing apiUrl={API} imageUrl={IMG} bandCap="column-xl" />
       ));
       const img = (closing(container) as HTMLElement).querySelector("img") as HTMLImageElement;
-      expect(img.getAttribute("sizes")).toBe("(min-width: 1536px) 640px, 100vw");
+      expect(img.getAttribute("sizes")).toBe("(min-width: 96rem) 640px, 100vw");
     });
   });
 

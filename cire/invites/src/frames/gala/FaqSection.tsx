@@ -11,7 +11,7 @@ export function FaqSection(props: {
     <section
       data-invite-faq
       aria-labelledby={FAQ_HEADING_ID}
-      class="border-border border-b px-6 py-16 md:px-10 md:py-20"
+      class="border-border border-b px-6 py-16 max-[20rem]:px-4 md:px-10 md:py-20"
       style={{ ...props.themeVars, "background-color": "var(--invite-section-bg)" }}
     >
       <div class="max-w-column-4xl mx-auto">
@@ -19,7 +19,7 @@ export function FaqSection(props: {
           <Eyebrow class="mb-3">{FAQ_EYEBROW}</Eyebrow>
           <h2
             id={FAQ_HEADING_ID}
-            class="font-display text-text leading-ui-none mb-5 text-[calc(clamp(1.75rem,4vw,2.5rem)*var(--invite-heading-scale,1))] [font-weight:var(--invite-heading-weight,300)] [font-style:var(--invite-heading-style,normal)]"
+            class="font-display text-text leading-ui-none mb-5 text-[calc(min(clamp(1.75rem,4vw,2.5rem),15vw)*var(--invite-heading-scale,1))] [font-weight:var(--invite-heading-weight,300)] [font-style:var(--invite-heading-style,normal)]"
           >
             {FAQ_HEADING}
           </h2>

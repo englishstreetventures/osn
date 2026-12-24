@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cdp, page } from "vitest/browser";
+import { page } from "vitest/browser";
 
 import "../../src/styles/page.css";
 
-const DEFAULT_PX = 16;
+import { setBrowserText } from "../test-support/browser-text";
 
-const setBrowserText = (px: number) =>
-  cdp().send("Page.setFontSizes", { fontSizes: { standard: px } });
+const DEFAULT_PX = 16;
 
 const px = (el: Element) => Number.parseFloat(getComputedStyle(el).fontSize);
 
