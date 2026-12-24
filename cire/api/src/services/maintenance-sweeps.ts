@@ -29,6 +29,7 @@ import {
   metricWeddingPurged,
 } from "../metrics";
 import { INVITE_IMAGE_SLOTS } from "../schemas/invite";
+import { queueGroupEnding } from "./ai-endings";
 import { replayHoldStands } from "./deletion-replay-holds";
 import { SLOT_COLUMNS } from "./invite";
 import type { DeletableBucket } from "./r2-cleanup";
@@ -160,10 +161,17 @@ function purgeOne(
   cutoffS: number,
   reapTo: { sheets?: DeletableBucket; assets?: DeletableBucket },
   stripe: PurgeStripe,
+  { aiExpected }: PurgeOptions,
 ): Effect.Effect<"ok" | "held", MaintenanceSweepError, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
     const weddingId = candidate.id;
+    const weddingGoes = and(
+      eq(weddings.id, weddingId),
+      pastRestoreWindow(cutoffS),
+      not(purgeHeld(weddingId, nowS, nowMs)),
+      not(replayHeld(weddingId)),
+    );
     const results = yield* Effect.tryPromise({
       try: () =>
         commitBatchResults(db, [
@@ -210,22 +218,13 @@ function purgeOne(
               min(registryRetiredAccounts.retiredAt),
               registryRetiredAccounts.stripeAccountId,
             ),
-          db
-            .delete(weddings)
-            .where(
-              and(
-                eq(weddings.id, weddingId),
-                pastRestoreWindow(cutoffS),
-                not(purgeHeld(weddingId, nowS, nowMs)),
-                not(replayHeld(weddingId)),
-              ),
-            )
-            .returning({ id: weddings.id }),
+          ...(aiExpected ? [queueGroupEnding(db, weddingGoes, nowMs)] : []),
+          db.delete(weddings).where(weddingGoes).returning({ id: weddings.id }),
         ]),
       catch: (e) => new MaintenanceSweepError({ op: "purge_deleted_weddings", reason: String(e) }),
     });
 
-    const [deleted] = results[6] as readonly { id: string }[];
+    const [deleted] = results.at(-1) as readonly { id: string }[];
     if (!deleted) return "held" as const;
 
     const sheetKeys = keysOf(results[0] as readonly KeyRow[]);
@@ -256,6 +255,12 @@ function purgeOne(
     });
     return "ok" as const;
   }).pipe(Effect.withSpan("cire.wedding.purge"));
+}
+
+/** What the purge does beyond the wedding's own rows and files. */
+export interface PurgeOptions {
+  /** Whether the Musubi AI Worker is expected here (`aiExpected`), so each wedding that goes is queued for it. */
+  readonly aiExpected: boolean;
 }
 
 /** How the purge hands a Standard account back; absent where OAuth is not configured. */
@@ -321,7 +326,8 @@ export const RETIRED_HAND_BACK_AFTER_S = 120 * 24 * 60 * 60;
  * at most two Stripe calls and six D1 statements (its re-check, the release
  * batch, the read for a late connect and that connect's clear), the run one
  * read more, and a control read and call once a run: 20 queries and 7 calls
- * at the cap, alone on the sweep's own cron trigger.
+ * at the cap. The Musubi AI endings (`services/ai-endings.ts`) share its cron
+ * trigger and add at most 3 queries, 20 calls to the Worker and one R2 read.
  */
 export const HAND_BACKS_PER_RUN = 3;
 
@@ -459,6 +465,7 @@ export const maintenanceSweeps = {
     now: Date = new Date(),
     buckets: { sheets?: DeletableBucket; assets?: DeletableBucket } = {},
     stripe: PurgeStripe = {},
+    options: PurgeOptions,
   ): Effect.Effect<PurgeRunResult, MaintenanceSweepError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
@@ -545,7 +552,15 @@ export const maintenanceSweeps = {
       let purged = 0;
       let errors = 0;
       for (const candidate of candidates) {
-        const outcome = yield* purgeOne(candidate, nowS, nowMs, cutoffS, buckets, stripe).pipe(
+        const outcome = yield* purgeOne(
+          candidate,
+          nowS,
+          nowMs,
+          cutoffS,
+          buckets,
+          stripe,
+          options,
+        ).pipe(
           Effect.catch((err) =>
             Effect.logError("wedding purge failed", {
               weddingId: candidate.id,

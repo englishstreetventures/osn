@@ -4,6 +4,7 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import type { AiConfig } from "../lib/ai-worker";
 import { dispatchNotice } from "../lib/owner-notice-email";
 import type { OwnerChangedInput, OwnerNotices } from "../lib/owner-notice-email";
 import {
@@ -24,6 +25,7 @@ import { weddingSeat } from "../middleware/wedding-seat";
 import { runCire } from "../observability";
 import { AddHostBody, UpdateHostRoleBody, UpdateRunSheetScopeBody } from "../schemas/host";
 import { DELETED_PROFILE } from "../services/account-erasure";
+import { drainAiEndings } from "../services/ai-endings";
 import { hostsService } from "../services/hosts";
 import type {
   HoldsPayoutAccount,
@@ -39,6 +41,7 @@ import type {
   OsnHandleResolver,
   OsnProfileDisplayResolver,
 } from "../services/osn-bridge";
+import { type PurgeStopOptions, restoreStopState } from "../services/purge-stop";
 import { createWeddingSignals, type WeddingSignals } from "../services/realtime";
 
 const PREFIX = "/api/organiser";
@@ -110,6 +113,30 @@ const notifyOwnerChange = (
     ? dispatchNotice(
         request,
         notices.ownerChanged(input).pipe(Effect.provideService(DbService, db)),
+      )
+    : Effect.void;
+
+/** What a seat's removal needs to end what its holder lends the wedding. */
+export interface HostAiOptions extends AiConfig {
+  /** How the restore's stop is read; while it stands, the row waits for the cron. */
+  readonly stop: Omit<PurgeStopOptions, "nowMs">;
+}
+
+const endLoans = (
+  db: Db,
+  request: Request,
+  { binding, expected, stop }: HostAiOptions,
+  seat: { readonly weddingId: string; readonly profileId: string },
+): Effect.Effect<void> =>
+  expected
+    ? dispatchNotice(
+        request,
+        Effect.suspend(() => restoreStopState({ ...stop, nowMs: Date.now() })).pipe(
+          Effect.flatMap(({ stopped }) =>
+            stopped ? Effect.void : Effect.asVoid(drainAiEndings(binding, { only: seat })),
+          ),
+          Effect.provideService(DbService, db),
+        ),
       )
     : Effect.void;
 
@@ -236,6 +263,7 @@ export const createOrganiserHostsWriteRoutes = (
   db: Db,
   osnAuthOptions: OsnAuthOptions,
   limiter: RateLimiterBackend,
+  ai: HostAiOptions,
   resolveOsnProfileByHandle?: OsnHandleResolver,
   osnBlockCheck?: OsnBlockCheck,
   ownerNotices?: OwnerNotices,
@@ -588,7 +616,12 @@ export const createOrganiserHostsWriteRoutes = (
           }
           return runCire(
             hostsService
-              .remove({ weddingId, osnProfileId: params.osnProfileId, withPeopleLimit: true })
+              .remove({
+                weddingId,
+                osnProfileId: params.osnProfileId,
+                withPeopleLimit: true,
+                aiExpected: ai.expected,
+              })
               .pipe(
                 Effect.provideService(DbService, db),
                 Effect.tap(() => Effect.sync(() => metricHostRemoved("ok", "owner"))),
@@ -606,6 +639,11 @@ export const createOrganiserHostsWriteRoutes = (
                         change: "removed",
                         subjectSeat: removed,
                       })
+                    : Effect.void,
+                ),
+                Effect.tap(({ removed }) =>
+                  removed
+                    ? endLoans(db, request, ai, { weddingId, profileId: params.osnProfileId })
                     : Effect.void,
                 ),
                 Effect.map(({ peopleLimit }) => ({
@@ -653,7 +691,7 @@ export const createOrganiserHostsWriteRoutes = (
             return { error: "Internal error" };
           }
           return runCire(
-            hostsService.remove({ weddingId, osnProfileId }).pipe(
+            hostsService.remove({ weddingId, osnProfileId, aiExpected: ai.expected }).pipe(
               Effect.provideService(DbService, db),
               Effect.tap(() => Effect.sync(() => metricHostRemoved("ok", "self"))),
               Effect.tap(({ removed }) =>
@@ -667,6 +705,11 @@ export const createOrganiserHostsWriteRoutes = (
                       subjectOsnProfileId: osnProfileId,
                       change: "removed",
                     })
+                  : Effect.void,
+              ),
+              Effect.tap(({ removed }) =>
+                removed
+                  ? endLoans(db, request, ai, { weddingId, profileId: osnProfileId })
                   : Effect.void,
               ),
               Effect.as({ left: true }),

@@ -53,6 +53,7 @@ import {
   replayRemoveGuestLinksStage,
   replayRemoveSeats,
   replayRemoveSeatsStage,
+  removeSeatsCost,
   type ReplaySeat,
   type ReplayStage,
   revokeMarksBefore,
@@ -262,6 +263,8 @@ export interface CireReplayInput extends ReplayCallInput {
    * to the floor.
    */
   readonly statementBudget?: number;
+  /** Whether the Musubi AI Worker is expected here (`aiExpected`), so each seat taken is queued for it. */
+  readonly aiExpected: boolean;
 }
 
 export interface CireReplayResult {
@@ -373,6 +376,7 @@ interface SubjectStep {
   readonly budgetLeft: number;
   readonly sinceMs: number;
   readonly untilMs: number;
+  readonly aiExpected: boolean;
   readonly record: (evaluated: Evaluated<CireReplayKind>) => void;
   readonly toOperator: (entry: OperatorEntry) => void;
 }
@@ -445,6 +449,7 @@ const writtenBefore = ({ record }: ReadRecord<AccountRecord>, untilMs: number): 
 function planAccount(
   records: ReadonlyArray<ReadRecord<AccountRecord>>,
   untilMs: number,
+  aiExpected: boolean,
 ): AccountPlan {
   const bounded = (entries: ReadonlyArray<ReadRecord<AccountRecord>>): BoundedProfiles => ({
     profileIds: profilesOf(entries),
@@ -517,7 +522,7 @@ function planAccount(
 
   const cost =
     (deletes.length > 0 ? REPLAY_ERASURE_COST.deleteWeddings : 0) +
-    (seats.size > 0 ? REPLAY_ERASURE_COST.removeSeats : 0) +
+    (seats.size > 0 ? removeSeatsCost(aiExpected) : 0) +
     (settledLater.length > 0 ? CIRE_REPLAY_COST.seatsLeft : 0) +
     (deleted.size > 0 ? CIRE_REPLAY_COST.holdDeleted : 0) +
     (cleanUp === null ? 0 : REPLAY_ERASURE_COST.cleanUp[cleanUp.scope]) +
@@ -616,7 +621,11 @@ const dryAccount = (accountId: string, plan: AccountPlan, untilMs: number) =>
   Effect.gen(function* () {
     const dryRun = true;
     let changed = (yield* replayDeleteWeddings({ deletes: plan.deletes, dryRun })).length;
-    const seats = yield* replayRemoveSeats({ seats: plan.seats, dryRun });
+    const seats = yield* replayRemoveSeats({
+      seats: plan.seats,
+      dryRun,
+      queueEndingsAtMs: null,
+    });
     changed += seats.removed;
     const left =
       plan.settledLater.length === 0
@@ -646,7 +655,8 @@ const dryAccount = (accountId: string, plan: AccountPlan, untilMs: number) =>
 const liveAccount = (accountId: string, plan: AccountPlan, step: SubjectStep) =>
   Effect.gen(function* () {
     const db = yield* DbService;
-    const placedAt = new Date(yield* Clock.currentTimeMillis);
+    const nowMs = yield* Clock.currentTimeMillis;
+    const placedAt = new Date(nowMs);
     const statements: Array<BatchItem<"sqlite">> = [];
     const add = <A>(stage: ReplayStage<A>) => {
       const from = statements.length;
@@ -655,7 +665,7 @@ const liveAccount = (accountId: string, plan: AccountPlan, step: SubjectStep) =>
       return (results: ReadonlyArray<unknown>): A => stage.answer(results.slice(from, to));
     };
     const deleted = add(replayDeleteWeddingsStage(db, plan.deletes));
-    const seats = add(replayRemoveSeatsStage(db, plan.seats));
+    const seats = add(replayRemoveSeatsStage(db, plan.seats, step.aiExpected ? nowMs : null));
     const left = add<ReadonlySet<string>>(
       plan.settledLater.length === 0
         ? { statements: [], answer: () => new Set<string>() }
@@ -724,7 +734,7 @@ const liveAccount = (accountId: string, plan: AccountPlan, step: SubjectStep) =>
 const applyAccount = (subject: ReplaySubject<AccountRecord>, step: SubjectStep) =>
   Effect.gen(function* () {
     const accountId = idOf(subject.id);
-    const plan = planAccount(subject.records, step.untilMs);
+    const plan = planAccount(subject.records, step.untilMs, step.aiExpected);
     yield* Effect.annotateCurrentSpan({ cost: plan.cost });
     if (plan.cost > step.budget) {
       const ends = plan.sessions.profileIds.length > 0 && !step.dryRun;
@@ -1417,6 +1427,7 @@ const cireReplay = (
         budgetLeft,
         sinceMs: input.sinceMs,
         untilMs: input.untilMs,
+        aiExpected: input.aiExpected,
         record,
         toOperator,
       };

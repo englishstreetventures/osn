@@ -936,6 +936,13 @@ CREATE TABLE IF NOT EXISTS wedding_replay_holds (
   key TEXT NOT NULL UNIQUE,
   PRIMARY KEY (wedding_id, since)
 );
+CREATE TABLE IF NOT EXISTS ai_endings (
+  wedding_id TEXT NOT NULL,
+  profile_id TEXT NOT NULL,
+  queued_at INTEGER NOT NULL,
+  failed_at INTEGER,
+  PRIMARY KEY (wedding_id, profile_id)
+);
 CREATE TRIGGER IF NOT EXISTS seating_tables_adopt_plan AFTER INSERT ON seating_tables
 WHEN NEW.plan_id IS NULL
 BEGIN

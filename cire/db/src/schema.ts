@@ -1783,3 +1783,23 @@ export const weddingReplayHolds = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.weddingId, t.since] })],
 );
+
+/**
+ * What cire-api still has to tell the Musubi AI Worker about access that has
+ * ended: one person's loans for a wedding, or, where `profile_id` is `''`, the
+ * whole wedding. Written in the batch that deletes the seat or the wedding,
+ * and deleted once the Worker answers `ok: true`. No foreign key: the row
+ * outlives what it names.
+ */
+export const aiEndings = sqliteTable(
+  "ai_endings",
+  {
+    weddingId: text("wedding_id").notNull(),
+    profileId: text("profile_id").notNull(),
+    /** Unix milliseconds: when the deletion queued it. */
+    queuedAt: integer("queued_at").notNull(),
+    /** Unix milliseconds: the last call that did not answer `ok: true`. NULL until one fails. */
+    failedAt: integer("failed_at"),
+  },
+  (t) => [primaryKey({ columns: [t.weddingId, t.profileId] })],
+);

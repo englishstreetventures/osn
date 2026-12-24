@@ -58,6 +58,8 @@ export interface DeletionReplayRouteOptions {
   readonly bucket: DeletionRecordBucket | null;
   /** Per-IP limiter a refused bearer spends (fail-closed on an unresolved IP). */
   readonly limiter: RateLimiterBackend;
+  /** Whether the Musubi AI Worker is expected here (`aiExpected`), so each seat that goes is queued for it. */
+  readonly aiExpected: boolean;
 }
 
 type SetStatus = { status?: number | string; headers: HTTPHeaders };
@@ -110,7 +112,7 @@ const refuse = <A>(set: SetStatus, status: number, body: A): A => {
  */
 export const createInternalDeletionReplayRoutes = (
   db: Db,
-  { secret: runSecret, bucket, limiter }: DeletionReplayRouteOptions,
+  { secret: runSecret, bucket, limiter, aiExpected }: DeletionReplayRouteOptions,
 ) =>
   new Elysia({ prefix: PREFIX }).post(
     "/replay",
@@ -194,6 +196,7 @@ export const createInternalDeletionReplayRoutes = (
           dryRun: body.dryRun,
           cursor,
           nowMs,
+          aiExpected,
         }).pipe(
           Effect.map((answer) => ({
             ok: true as const,

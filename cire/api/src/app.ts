@@ -19,6 +19,7 @@ import type { AnyElysia } from "elysia";
 import type { Db } from "./db";
 import type { EffectD1Db } from "./db/effect-handle";
 import type { AccountLinking } from "./lib/account-linking";
+import { type AiConfig, NO_AI } from "./lib/ai-worker";
 import { deriveDigestStopKey } from "./lib/digest-stop";
 import { guestLinkKeysFor } from "./lib/guest-comms-links";
 import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
@@ -653,6 +654,18 @@ export interface AppOptions {
    * billing unavailable.
    */
   billingBinding?: BillingBinding;
+  /**
+   * The `AI` service binding to the Musubi AI Worker, and whether this tier
+   * runs that Worker (`aiExpected` of `lib/ai-worker.ts`). Absent, as on
+   * production, no seat or wedding that goes is queued for it.
+   */
+  ai?: AiConfig;
+  /**
+   * A deployed tier (`isDeployedTier` of `worker-app.ts`). There a missing
+   * `deletionRecordBucket` reads as a restore's stop that stands, so a removed
+   * host's loans wait for the cron.
+   */
+  deployedTier?: boolean;
   /** `VENDOR_BILLING_CHECKOUT_ENABLED`: mount the vendor billing routes (with a binding). */
   vendorBillingCheckoutEnabled?: boolean;
   /** `VENDOR_BILLING_ENFORCED`: route each enquiry by whether its vendor holds `vendor_pro`. */
@@ -732,6 +745,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     vendorPortalLimiter = defaultVendorPortalLimiter,
     directoryLimiter = defaultDirectoryLimiter,
     billingBinding,
+    ai = NO_AI,
+    deployedTier = false,
     vendorBillingCheckoutEnabled = false,
     vendorBillingEnforced = false,
     vendorBillingInrEnabled = false,
@@ -958,6 +973,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         organiserOrigin,
         deletionRecords,
         signals: weddingSignals,
+        aiExpected: ai.expected,
       }),
     )
     .use(
@@ -965,6 +981,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         secret: deletionReplaySecret,
         bucket: deletionRecordBucket,
         limiter: deletionReplayLimiter,
+        aiExpected: ai.expected,
       }),
     )
     .use(
@@ -974,6 +991,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         ownerNotices,
         deletionRecords,
         ownerNoticeMarkers,
+        aiExpected: ai.expected,
       }),
     )
     .use(
@@ -1096,6 +1114,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         db,
         osnAuthOptions,
         hostLimiter,
+        { ...ai, stop: { bucket: deletionRecordBucket ?? undefined, deployed: deployedTier } },
         resolveOsnProfileByHandle,
         osnBlockCheck,
         ownerNotices,
@@ -1287,6 +1306,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         organiserOrigin,
         secureCookies,
         deletionRecords,
+        aiExpected: ai.expected,
       }),
     )
     .use(createUnlockCodeRoutes(db, osnAuthOptions, unlockCodeLimiter))

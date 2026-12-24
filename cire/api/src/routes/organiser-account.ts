@@ -133,6 +133,8 @@ export interface OrganiserAccountRouteOptions {
   readonly secureCookies: boolean;
   /** Where each removal is recorded before it runs; absent, every removal answers 503. */
   readonly deletionRecords?: DeletionRecordStore;
+  /** Whether the Musubi AI Worker is expected here (`aiExpected`), so each seat that goes is queued for it. */
+  readonly aiExpected: boolean;
 }
 
 export const createOrganiserAccountRoutes = (
@@ -140,7 +142,7 @@ export const createOrganiserAccountRoutes = (
   osnAuthOptions: OsnAuthOptions,
   options: OrganiserAccountRouteOptions,
 ) => {
-  const { bridge, organiserOrigin, secureCookies } = options;
+  const { bridge, organiserOrigin, secureCookies, aiExpected } = options;
   const origin = organiserOrigin.replace(/\/+$/, "");
   const returnTo = `${origin}/#/remove-data`;
   const records = instrumentDeletionRecords(
@@ -355,6 +357,7 @@ export const createOrganiserAccountRoutes = (
                 profileIds,
                 scope: "host",
                 answeredDeletes: answeredDeletes(body.choices, body.deleteEverything),
+                aiExpected,
               },
               progress,
             )

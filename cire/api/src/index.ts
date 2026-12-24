@@ -9,6 +9,7 @@ import { Compiled } from "elysia";
 import "./aot-capture";
 import { createD1Db, DbService } from "./db";
 import { createSessionRoutedClient, runInD1Session } from "./db/d1-session";
+import { aiExpected } from "./lib/ai-worker";
 import { claimReviewAlertTarget, sendClaimReviewAlert } from "./lib/claim-review-email";
 import { HAND_BACK_CRON } from "./lib/crons";
 import { setExecutionCtx } from "./lib/execution-ctx";
@@ -20,6 +21,7 @@ import { resendEmailConfig } from "./lib/resend-email";
 import { setRunSecrets } from "./lib/run-secret";
 import { webOriginProblem } from "./lib/web-origin";
 import { runCire } from "./observability";
+import { drainAiEndings } from "./services/ai-endings";
 import { assetReconcileService } from "./services/asset-reconcile";
 import { createBillingClient, createPurchaseClient, vendorBillingFlags } from "./services/billing";
 import {
@@ -190,6 +192,16 @@ const handler: ExportedHandler<Env> = {
       ctx.waitUntil(runInD1Session(d1, body));
 
     if (event.cron === HAND_BACK_CRON) {
+      if (aiExpected(env)) {
+        runSweep(() =>
+          runCire(
+            purgeUnlessStopped(
+              drainAiEndings(env.AI ?? null).pipe(Effect.asVoid, Effect.provide(dbLayer)),
+              { bucket: env.DELETION_RECORDS, deployed: isDeployedTier(env), nowMs: Date.now() },
+            ),
+          ),
+        );
+      }
       const deauthorize = stripeConnectOAuthFromEnv(env).oauth?.deauthorize;
       const handBackStripe = createStripeClientFromEnv(env);
       if (deauthorize && handBackStripe) {
@@ -346,6 +358,7 @@ const handler: ExportedHandler<Env> = {
               new Date(),
               { sheets: env.SHEETS, assets: env.ASSETS },
               { deauthorize: stripeConnectOAuthFromEnv(env).oauth?.deauthorize },
+              { aiExpected: aiExpected(env) },
             ),
           ).pipe(
             Effect.asVoid,

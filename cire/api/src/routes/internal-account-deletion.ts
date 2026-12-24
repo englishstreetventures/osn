@@ -72,6 +72,8 @@ export interface InternalAccountDeletionOptions {
    * Absent, every mark fails, and each email goes unguarded and logs it.
    */
   readonly ownerNoticeMarkers?: OwnerNoticeMarkerStore;
+  /** Whether the Musubi AI Worker is expected here (`aiExpected`), so each seat that goes is queued for it. */
+  readonly aiExpected: boolean;
 }
 
 const refused = (set: { status?: number | string }) => {
@@ -92,6 +94,7 @@ export const createInternalAccountDeletionRoutes = (
     ownerNotices,
     deletionRecords = missingDeletionRecordStore(),
     ownerNoticeMarkers = missingOwnerNoticeMarkers(),
+    aiExpected,
   }: InternalAccountDeletionOptions,
 ) => {
   const records = instrumentDeletionRecords(deletionRecords);
@@ -175,7 +178,12 @@ export const createInternalAccountDeletionRoutes = (
           const progress = erasureProgress();
           const erased = yield* accountErasureService
             .eraseWithOutcomes(
-              { accountId: body.accountId, profileIds: body.profileIds, onPayoutHolderLeft },
+              {
+                accountId: body.accountId,
+                profileIds: body.profileIds,
+                onPayoutHolderLeft,
+                aiExpected,
+              },
               progress,
             )
             .pipe(

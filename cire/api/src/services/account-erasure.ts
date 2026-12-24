@@ -33,6 +33,7 @@ import { countsOnProfileOf } from "../lib/notice-budget";
 import { metricAccountDeletionWedding } from "../metrics";
 import { archivePageOf, linkOrigin } from "./account-export";
 import { accountLinksWhere } from "./account-link";
+import { queueLoanEndings } from "./ai-endings";
 import { clearViaLinkFor, viaLinkRepliesWhere } from "./linked-account-email";
 import { noOwnerLeft, purgeHeld } from "./maintenance-sweeps";
 import { holdsPayoutAccountSql } from "./payout-holder";
@@ -55,6 +56,23 @@ export const DELETED_PROFILE = "deleted";
  * make on Workers Free; a host's removal, 1 + 3 per wedding + 19.
  */
 export const MAX_OWNED_WEDDINGS_PER_CALL = 3;
+
+/**
+ * {@link MAX_OWNED_WEDDINGS_PER_CALL} where the Musubi AI Worker is expected.
+ * There each wedding's batch, and the clean-up's, sends one statement more to
+ * queue the end of the seats' loans, so a call takes one wedding fewer: at
+ * most 1 + 1 + 4 per wedding + 23, and a host's removal 1 + 4 per wedding + 20.
+ */
+export const MAX_OWNED_WEDDINGS_PER_CALL_WITH_AI = 2;
+
+/**
+ * The account's owner seats a host's removal takes in one call, always whole
+ * weddings and at least one. Each seat that goes sends its own notice to the
+ * wedding's other owners, 3 statements, on top of the erasure's
+ * 1 + 3 per wedding + 19 (4 per wedding and 20 where the Musubi AI Worker is
+ * expected) and the 3 reads before it, so six keep a call at 50 or fewer.
+ */
+export const MAX_OWNER_SEATS_PER_HOST_REMOVAL = 6;
 
 /**
  * Seats below owner the account's clean-up takes in one call, so that every
@@ -434,7 +452,22 @@ interface EraseInput {
   readonly scope?: "account" | "host" | "all_but_payout";
   readonly answeredDeletes?: ReadonlySet<string> | "all";
   readonly onPayoutHolderLeft?: (weddingId: string) => Effect.Effect<void>;
+  readonly aiExpected: boolean;
 }
+
+const ownedWeddingsPerCall = (aiExpected: boolean): number =>
+  aiExpected ? MAX_OWNED_WEDDINGS_PER_CALL_WITH_AI : MAX_OWNED_WEDDINGS_PER_CALL;
+
+const withinOwnerSeats = <W extends { readonly seats: ReadonlyArray<FirstReadSeat> }>(
+  owned: ReadonlyArray<W>,
+): ReadonlyArray<W> => {
+  let ownerSeats = 0;
+  const over = owned.findIndex(({ seats }, i) => {
+    ownerSeats += seats.filter((seat) => seat.role === "owner").length;
+    return i > 0 && ownerSeats > MAX_OWNER_SEATS_PER_HOST_REMOVAL;
+  });
+  return over === -1 ? owned : owned.slice(0, over);
+};
 
 function eraseOwnedWedding(
   weddingId: string,
@@ -443,6 +476,7 @@ function eraseOwnedWedding(
   now: Date,
   keepHeldSeat: boolean,
   mayDelete: boolean,
+  aiExpected: boolean,
 ): Effect.Effect<OwnedOutcome | null, AccountErasureError, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -453,6 +487,13 @@ function eraseOwnedWedding(
     const seatsMayGo = mayDelete
       ? undefined
       : sql`(${otherOwnerOn(weddingId, profileIds)} OR NOT EXISTS (SELECT 1 FROM ${weddings} kept_wedding WHERE kept_wedding.id = ${weddingId} AND kept_wedding.deleted_at IS NULL))`;
+    const seatsGo = and(
+      eq(weddingHosts.weddingId, weddingId),
+      inArray(weddingHosts.id, jsonEachIn(seatIds)),
+      inProfiles(weddingHosts.osnProfileId, profileIds),
+      keepHeldSeat ? sql`NOT ${heldSeatOf(outerColumn(weddingHosts.osnProfileId))}` : undefined,
+      seatsMayGo,
+    );
     const results = yield* Effect.tryPromise({
       try: () =>
         commitBatchResults(db, [
@@ -471,6 +512,7 @@ function eraseOwnedWedding(
               ),
             )
             .returning({ id: weddings.id }),
+          ...(aiExpected ? [queueLoanEndings(db, seatsGo, now.getTime())] : []),
           db
             .delete(hostRsvpNotices)
             .where(
@@ -485,17 +527,7 @@ function eraseOwnedWedding(
             ),
           db
             .delete(weddingHosts)
-            .where(
-              and(
-                eq(weddingHosts.weddingId, weddingId),
-                inArray(weddingHosts.id, jsonEachIn(seatIds)),
-                inProfiles(weddingHosts.osnProfileId, profileIds),
-                keepHeldSeat
-                  ? sql`NOT ${heldSeatOf(outerColumn(weddingHosts.osnProfileId))}`
-                  : undefined,
-                seatsMayGo,
-              ),
-            )
+            .where(seatsGo)
             .returning({
               role: weddingHosts.role,
               osnProfileId: weddingHosts.osnProfileId,
@@ -514,7 +546,7 @@ function eraseOwnedWedding(
       ),
     );
     const deleted = (results[0] as ReadonlyArray<{ id: string }>).length > 0;
-    const taken = results[2] as ReadonlyArray<{
+    const taken = results.at(-1) as ReadonlyArray<{
       role: string;
       osnProfileId: string;
       payoutHolder: number;
@@ -825,30 +857,25 @@ function eraseAccountRows(input: EraseInput, now: Date) {
     const host = input.scope === "host";
     const keepsHeld = input.scope === "all_but_payout";
     const { notices, rest } = cleanUpSteps(db, input, null);
+    const lowerSeatsGo = inArray(
+      weddingHosts.id,
+      db
+        .select({ id: weddingHosts.id })
+        .from(weddingHosts)
+        .where(and(inProfiles(weddingHosts.osnProfileId, p), ne(weddingHosts.role, "owner")))
+        .orderBy(asc(weddingHosts.id))
+        .limit(MAX_LOWER_SEATS_PER_CALL),
+    );
 
     const results = yield* Effect.tryPromise({
       try: () =>
         commitBatchResults(db, [
           notices.write,
-          db
-            .delete(weddingHosts)
-            .where(
-              inArray(
-                weddingHosts.id,
-                db
-                  .select({ id: weddingHosts.id })
-                  .from(weddingHosts)
-                  .where(
-                    and(inProfiles(weddingHosts.osnProfileId, p), ne(weddingHosts.role, "owner")),
-                  )
-                  .orderBy(asc(weddingHosts.id))
-                  .limit(MAX_LOWER_SEATS_PER_CALL),
-              ),
-            )
-            .returning({
-              weddingId: weddingHosts.weddingId,
-              osnProfileId: weddingHosts.osnProfileId,
-            }),
+          ...(input.aiExpected ? [queueLoanEndings(db, lowerSeatsGo, now.getTime())] : []),
+          db.delete(weddingHosts).where(lowerSeatsGo).returning({
+            weddingId: weddingHosts.weddingId,
+            osnProfileId: weddingHosts.osnProfileId,
+          }),
           ...(host
             ? []
             : [
@@ -892,8 +919,9 @@ function eraseAccountRows(input: EraseInput, now: Date) {
         ),
       ),
     );
-    const lower = results[1] as ReadonlyArray<{ weddingId: string; osnProfileId: string }>;
-    const [held] = host ? [] : (results[2] as ReadonlyArray<{ held: number }>);
+    const [taken, second] = results.slice(input.aiExpected ? 2 : 1);
+    const lower = taken as ReadonlyArray<{ weddingId: string; osnProfileId: string }>;
+    const [held] = host ? [] : (second as ReadonlyArray<{ held: number }>);
     const [left] = results[results.length - 1] as ReadonlyArray<{ owned: number; lower: number }>;
     return {
       ownerSeatsLeft: left?.owned ?? 0,
@@ -955,6 +983,7 @@ function eraseWithOutcomes(
     const db = yield* DbService;
     const host = input.scope === "host";
     const keepsHeld = input.scope === "all_but_payout";
+    const ownedPerCall = ownedWeddingsPerCall(input.aiExpected);
     const ownerSeat = alias(weddingHosts, "owner_seat");
     const seatRows = yield* Effect.tryPromise({
       try: () =>
@@ -987,7 +1016,7 @@ function eraseWithOutcomes(
                     )
                     .groupBy(ownerSeat.weddingId)
                     .orderBy(asc(sql`min(${ownerSeat.createdAt})`), asc(ownerSeat.weddingId))
-                    .limit(MAX_OWNED_WEDDINGS_PER_CALL + 1),
+                    .limit(ownedPerCall + 1),
                 ),
               ),
             )
@@ -1011,10 +1040,12 @@ function eraseWithOutcomes(
     }
 
     const now = input.now ?? new Date();
+    const inTurn = owned.slice(0, ownedPerCall);
+    const taking = host ? withinOwnerSeats(inTurn) : inTurn;
     const keepHeldSeat = host || keepsHeld;
     const outcomes = progress.owned;
     const payoutHeld: string[] = [];
-    for (const { weddingId, seats } of owned.slice(0, MAX_OWNED_WEDDINGS_PER_CALL)) {
+    for (const { weddingId, seats } of taking) {
       progress.writing = { weddingId };
       const answered = input.answeredDeletes;
       const outcome = yield* eraseOwnedWedding(
@@ -1024,6 +1055,7 @@ function eraseWithOutcomes(
         now,
         keepHeldSeat,
         answered === undefined || answered === "all" || answered.has(weddingId),
+        input.aiExpected,
       );
       progress.writing = null;
       if (outcome) outcomes.push(outcome);
@@ -1041,7 +1073,7 @@ function eraseWithOutcomes(
       lowerSeatWeddings,
       payoutHeld,
     });
-    if (payoutHeld.length > 0 || owned.length > MAX_OWNED_WEDDINGS_PER_CALL) return notFinished([]);
+    if (payoutHeld.length > 0 || owned.length > taking.length) return notFinished([]);
 
     progress.writing = "clean_up";
     const { ownerSeatsLeft, lowerSeatsLeft, lowerSeats, lowerSeatWeddings, heldWeddings } =
@@ -1091,7 +1123,11 @@ export const accountErasureService = {
  */
 export const REPLAY_ERASURE_COST = {
   deleteWeddings: 1,
-  /** The guarded seat delete, its notice rows, and the read of the seats the guard kept. */
+  /**
+   * The guarded seat delete, its notice rows, and the read of the seats the
+   * guard kept. {@link removeSeatsCost} adds the queue's insert where the
+   * Musubi AI Worker is expected.
+   */
   removeSeats: 3,
   /** The live clean-up's writes, less its seat delete and a host's session delete. */
   cleanUp: { account: 19, all_but_payout: 19, host: 16 },
@@ -1100,6 +1136,10 @@ export const REPLAY_ERASURE_COST = {
   /** The "signed in" mark, then the links. */
   removeGuestLinks: 2,
 } as const;
+
+/** What a replayed seat removal sends: `REPLAY_ERASURE_COST.removeSeats`, and one more where the Musubi AI Worker is expected. */
+export const removeSeatsCost = (aiExpected: boolean): number =>
+  REPLAY_ERASURE_COST.removeSeats + (aiExpected ? 1 : 0);
 
 /** Which replay entry point a failed statement belongs to. */
 export type ReplayErasureStage = keyof typeof REPLAY_ERASURE_COST;
@@ -1291,20 +1331,21 @@ function seatPredicates(seats: ReadonlyArray<ReplaySeat>) {
 /**
  * {@link replayRemoveSeats}'s writes, unsent: the guarded delete, the notice
  * rows of the listed seats now gone, and the read of the listed seats still
- * standing; none for no seats.
+ * standing; none for no seats. A time in `queueEndingsAtMs` queues the end of
+ * the loans of the seats that go, before the delete; null queues nothing.
  */
 export function replayRemoveSeatsStage(
   db: Db,
   seats: ReadonlyArray<ReplaySeat>,
+  queueEndingsAtMs: number | null,
 ): ReplayStage<ReplaySeatAnswer> {
   if (seats.length === 0) return { statements: [], answer: () => seatAnswer(0, []) };
   const { isListed, seatListed, seatMayGo } = seatPredicates(seats);
+  const seatGoes = allOf(seatListed, seatMayGo);
   return {
     statements: [
-      db
-        .delete(weddingHosts)
-        .where(allOf(seatListed, seatMayGo))
-        .returning({ weddingId: weddingHosts.weddingId }),
+      ...(queueEndingsAtMs === null ? [] : [queueLoanEndings(db, seatGoes, queueEndingsAtMs)]),
+      db.delete(weddingHosts).where(seatGoes).returning({ weddingId: weddingHosts.weddingId }),
       db
         .delete(hostRsvpNotices)
         .where(
@@ -1318,11 +1359,13 @@ export function replayRemoveSeatsStage(
         ),
       db.select({ weddingId: weddingHosts.weddingId }).from(weddingHosts).where(seatListed),
     ],
-    answer: ([removed, , kept]) =>
-      seatAnswer(
+    answer: (results) => {
+      const [removed, , kept] = results.slice(-3);
+      return seatAnswer(
         (removed as ReadonlyArray<unknown>).length,
         kept as ReadonlyArray<{ weddingId: string }>,
-      ),
+      );
+    },
   };
 }
 
@@ -1346,11 +1389,17 @@ export function replayRemoveSeatsStage(
 export function replayRemoveSeats(input: {
   readonly seats: ReadonlyArray<ReplaySeat>;
   readonly dryRun: boolean;
+  /** When, in Unix milliseconds, to queue the end of the seats' loans; null where the Musubi AI Worker is not expected. */
+  readonly queueEndingsAtMs: number | null;
 }): Effect.Effect<ReplaySeatAnswer, ReplayErasureError, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
     if (!input.dryRun) {
-      return yield* sendStage("removeSeats", db, replayRemoveSeatsStage(db, input.seats));
+      return yield* sendStage(
+        "removeSeats",
+        db,
+        replayRemoveSeatsStage(db, input.seats, input.queueEndingsAtMs),
+      );
     }
     if (input.seats.length === 0) return seatAnswer(0, []);
     const { seatListed, seatMayGo } = seatPredicates(input.seats);

@@ -17,6 +17,7 @@ import { Data, Effect } from "effect";
 import { commitBatchResults, DbService, dbQuery, driverErrorText, outerColumn } from "../db";
 import type { Db } from "../db";
 import { weddingIsLive } from "../db/live-wedding";
+import { queueLoanEndings } from "./ai-endings";
 import type { InviteImageKeys } from "./invite";
 import { holdsPayoutAccountSql } from "./payout-holder";
 import { EXEMPT_OWNER_SEATS, normaliseTier, peopleLimitOf, peopleLimitSql } from "./tiers";
@@ -875,11 +876,15 @@ export const hostsService = {
    * leaving, whose caller shows no count — the batch reads nothing more and
    * `peopleLimit` is `null`. A removal never adds anyone, so the people limit
    * has nothing to refuse here.
+   *
+   * With `aiExpected`, the batch also queues the end of what the person lends
+   * the wedding (`services/ai-endings.ts`), under the seat's own guards.
    */
   remove(input: {
     weddingId: string;
     osnProfileId: string;
     withPeopleLimit?: boolean;
+    aiExpected: boolean;
   }): Effect.Effect<
     { removed: RemovedSeat | null; peopleLimit: PeopleLimit | null },
     LastOwner | HoldsPayoutAccount | HostWriteError,
@@ -889,6 +894,10 @@ export const hostsService = {
       const db = yield* DbService;
       const holds = holdsPayoutAccount(input.weddingId, input.osnProfileId);
       const ownerSeatMayGo = sql`(${ownerSeatCount(input.weddingId)} > 1 AND NOT ${holds})`;
+      const seatGoes = and(
+        seatOf(input.weddingId, input.osnProfileId),
+        or(ne(weddingHosts.role, "owner"), ownerSeatMayGo),
+      );
       const results = yield* Effect.tryPromise({
         try: () =>
           commitBatchResults(db, [
@@ -910,19 +919,12 @@ export const hostsService = {
                 ),
               ),
             ),
-            db
-              .delete(weddingHosts)
-              .where(
-                and(
-                  seatOf(input.weddingId, input.osnProfileId),
-                  or(ne(weddingHosts.role, "owner"), ownerSeatMayGo),
-                ),
-              )
-              .returning({
-                role: weddingHosts.role,
-                addedByOsnProfileId: weddingHosts.addedByOsnProfileId,
-                createdAt: weddingHosts.createdAt,
-              }),
+            ...(input.aiExpected ? [queueLoanEndings(db, seatGoes, Date.now())] : []),
+            db.delete(weddingHosts).where(seatGoes).returning({
+              role: weddingHosts.role,
+              addedByOsnProfileId: weddingHosts.addedByOsnProfileId,
+              createdAt: weddingHosts.createdAt,
+            }),
             db
               .select({
                 id: weddingHosts.id,
@@ -937,7 +939,8 @@ export const hostsService = {
       }).pipe(
         Effect.tapError((err) => Effect.logError("host delete failed", { reason: err.reason })),
       );
-      const [remaining] = results[2] as readonly { owners: number; holdsPayout: number }[];
+      const [taken, standing, usage] = results.slice(input.aiExpected ? 2 : 1);
+      const [remaining] = standing as readonly { owners: number; holdsPayout: number }[];
       if (remaining) {
         if (remaining.owners > 1 && remaining.holdsPayout === 1) {
           yield* logRefusal(
@@ -950,7 +953,7 @@ export const hostsService = {
         yield* logRefusal("host change refused: last owner", input.weddingId, "last_owner");
         return yield* Effect.fail(new LastOwner({ weddingId: input.weddingId }));
       }
-      const [removed] = results[1] as readonly {
+      const [removed] = taken as readonly {
         role: string;
         addedByOsnProfileId: string;
         createdAt: Date;
@@ -963,7 +966,7 @@ export const hostsService = {
               createdAt: removed.createdAt,
             }
           : null,
-        peopleLimit: input.withPeopleLimit ? readSeatUsage(results[3]).peopleLimit : null,
+        peopleLimit: input.withPeopleLimit ? readSeatUsage(usage).peopleLimit : null,
       };
     }).pipe(Effect.withSpan("cire.host.remove"));
   },
