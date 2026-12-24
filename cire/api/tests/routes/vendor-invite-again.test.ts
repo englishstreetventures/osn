@@ -600,7 +600,9 @@ describe("who may send, and how often", () => {
       expect((await s.invite("ven_a", `${i}@hillside.example`)).status).toBe(200);
     }
 
-    await s.refusesWithoutTrace(() => s.invite("ven_a", SECOND), 429, { error: "invite_limit" });
+    await s.refusesWithoutTrace(() => s.invite("ven_a", "4@hillside.example"), 429, {
+      error: "invite_limit",
+    });
     expect(await s.inviteEmails()).toEqual({
       ven_a: "4@hillside.example",
       ven_b: "band@example.com",
@@ -608,7 +610,9 @@ describe("who may send, and how often", () => {
     expect((await s.invite("ven_b")).status).toBe(200);
 
     setSystemTime(new Date(START.getTime() + DAY_MS - SECOND_MS));
-    await s.refusesWithoutTrace(() => s.invite("ven_a", SECOND), 429, { error: "invite_limit" });
+    await s.refusesWithoutTrace(() => s.invite("ven_a", "4@hillside.example"), 429, {
+      error: "invite_limit",
+    });
     setSystemTime(new Date(START.getTime() + DAY_MS));
     expect((await s.invite("ven_a", SECOND)).status).toBe(200);
   });
