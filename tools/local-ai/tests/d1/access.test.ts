@@ -24,8 +24,8 @@ const ACCOUNT_METHODS = [
   "lend",
   "endPermission",
   "usage",
-  "forgetWallet",
-  "forgetProfile",
+  "exportRows",
+  "forget",
   "tidy",
   "health",
 ];
@@ -291,7 +291,7 @@ test("T10: deleting a profile ends its permissions, removes its free use for goo
     const answerTheCall = s.provider.nextWhenTold(ANSWER);
     const running = s.run({ callId: "call_running", profile: "profile_gone" });
     expect(await s.provider.arrived(2), "a call reached the provider").toBe(true);
-    expect(await s.account.call("forgetProfile", { profile: "profile_gone" })).toEqual(OK);
+    expect(await s.account.call("forget", { wallets: [], profiles: ["profile_gone"] })).toEqual(OK);
     expect(await s.columnsHolding("profile_gone")).toEqual([]);
     expect(
       (await s.rows("permissions"))
@@ -335,7 +335,7 @@ test("T10: deleting a profile ends its permissions, removes its free use for goo
       freeSpent: 3 * COST,
       freeUse: { profile_coowner: COST },
     });
-    expect(await s.account.call("forgetProfile", { profile: "profile_gone" })).toEqual(OK);
+    expect(await s.account.call("forget", { wallets: [], profiles: ["profile_gone"] })).toEqual(OK);
   }));
 
 test("T10: deleting an account removes its wallet, funds and permissions, while its running call settles", () =>
@@ -358,7 +358,7 @@ test("T10: deleting an account removes its wallet, funds and permissions, while 
     const answerTheCall = s.provider.nextWhenTold(ANSWER);
     const running = s.run({ callId: "call_running" });
     expect(await s.provider.arrived(1), "a call reached the provider").toBe(true);
-    expect(await s.account.call("forgetWallet", { wallet: "wallet_gone" })).toEqual(OK);
+    expect(await s.account.call("forget", { wallets: ["wallet_gone"], profiles: [] })).toEqual(OK);
     answerTheCall();
     expect(await running).toMatchObject({ ok: true, paidBy: "own" });
 
@@ -379,5 +379,5 @@ test("T10: deleting an account removes its wallet, funds and permissions, while 
       ok: true,
       paidBy: "own",
     });
-    expect(await s.account.call("forgetWallet", { wallet: "wallet_gone" })).toEqual(OK);
+    expect(await s.account.call("forget", { wallets: ["wallet_gone"], profiles: [] })).toEqual(OK);
   }));

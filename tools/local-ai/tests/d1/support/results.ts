@@ -20,6 +20,7 @@ const TIMES: ReadonlySet<string> = new Set([
   "asOf",
   "as_of",
   "at",
+  "createdAt",
   "created_at",
   "day",
   "endedAt",

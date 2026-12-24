@@ -158,8 +158,8 @@ const MALFORMED: readonly (readonly ["cire" | "account", string, unknown])[] = [
   ),
   ["account", "openWallet", {}],
   ["account", "endPermission", { wallet: "wallet_a" }],
-  ["account", "forgetWallet", {}],
-  ["account", "forgetProfile", {}],
+  ["account", "forget", { wallets: ["wallet_a"] }],
+  ["account", "forget", { profiles: ["profile_held"] }],
   ["cire", "forgetGroup", {}],
   ["cire", "endLoans", {}],
 ];

@@ -34,7 +34,7 @@ test("a plan fund's id does not follow from its purchase: the same notice, after
   scenario("plan funds: an id from nothing", async (s) => {
     await givenOpen(s, "wallet_a");
     const first = await s.given("a plan", s.addFunds(PLAN));
-    expect(await s.account.call("forgetWallet", { wallet: "wallet_a" })).toEqual(OK);
+    expect(await s.account.call("forget", { wallets: ["wallet_a"], profiles: [] })).toEqual(OK);
     expect(await money(s)).toEqual({ funds: [], changes: [] });
     await givenOpen(s, "wallet_a");
     const second = await s.given("the same plan again", s.addFunds(PLAN));
