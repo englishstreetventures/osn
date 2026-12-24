@@ -27,11 +27,8 @@ export interface VendorDto {
 }
 
 /** A vendor as `GET …/vendors` answers it. No write answers `inviteEmail`. */
-export interface ListedVendorDto extends VendorDto {
-  /**
-   * The address the vendor's claim invite last went to, while it can be sent
-   * again; null when it cannot. Never says why.
-   */
+export interface VendorListItemDto extends VendorDto {
+  /** The listing's address, while its claim invite can be sent again; null when it cannot. Never says why. */
   inviteEmail: string | null;
 }
 
@@ -94,7 +91,7 @@ const toDto = (r: VendorRow): VendorDto => ({
 });
 
 export const vendorsService = {
-  list(weddingId: string): Effect.Effect<ListedVendorDto[], never, DbService> {
+  list(weddingId: string): Effect.Effect<VendorListItemDto[], never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const rows = yield* dbQuery(() =>

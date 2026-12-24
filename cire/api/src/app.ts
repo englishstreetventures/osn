@@ -1207,7 +1207,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         directoryService: vendorDirectoryService,
         emailLayer: vendorEmailLayer,
         limiter: vendorWriteLimiter,
-        listingLimiter: vendorListingLimiter,
+        inviteLimiter: vendorListingLimiter,
       }),
     )
     .use(createVendorDirectoryReadRoutes(db, osnAuthOptions, directoryLimiter))

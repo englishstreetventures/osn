@@ -3019,6 +3019,25 @@ describe("cire/api over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
+  const batching = (before: () => Promise<void>): Db =>
+    createD1Db({
+      prepare: (query) => d1.prepare(query),
+      batch: async (statements) => {
+        await before();
+        return d1.batch(statements);
+      },
+    });
+  const twoAtTheBatch = () => {
+    const bothReady = Promise.withResolvers<void>();
+    let atBatch = 0;
+    const raced = batching(async () => {
+      atBatch += 1;
+      if (atBatch === 2) bothReady.resolve();
+      await bothReady.promise;
+    });
+    return { raced, reached: () => atBatch };
+  };
+
   describe("seedFromCrm", () => {
     const listing = {
       name: "Seed Florals",
@@ -3064,17 +3083,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
     it("lets one of two requests at once list the vendor", async () => {
       await addVendor("ven_seed_race");
       const email = "seed-race@example.com";
-      const bothReady = Promise.withResolvers<void>();
-      let atBatch = 0;
-      const raced = createD1Db({
-        prepare: (query) => d1.prepare(query),
-        batch: async (statements) => {
-          atBatch += 1;
-          if (atBatch === 2) bothReady.resolve();
-          await bothReady.promise;
-          return d1.batch(statements);
-        },
-      });
+      const { raced, reached } = twoAtTheBatch();
       const listVendor = () =>
         Effect.runPromiseExit(
           createDirectoryService()
@@ -3084,7 +3093,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
 
       const exits = await Promise.all([listVendor(), listVendor()]);
 
-      expect(atBatch).toBe(2);
+      expect(reached()).toBe(2);
       const won = exits.filter(Exit.isSuccess).map((exit) => exit.value.directoryVendorId);
       const lost = exits
         .filter(Exit.isFailure)
@@ -3175,31 +3184,17 @@ describe("cire/api over real D1 (Miniflare)", () => {
       listings: await db.select().from(directoryVendors),
       claims: await db.select().from(vendorClaims).orderBy(asc(vendorClaims.id)),
     });
-    const batching = (before: () => Promise<void>): Db =>
-      createD1Db({
-        prepare: (query) => d1.prepare(query),
-        batch: async (statements) => {
-          await before();
-          return d1.batch(statements);
-        },
-      });
 
     it("gives two sends to one address at once a working link each", async () => {
       await listed("ven_again_race");
-      const bothReady = Promise.withResolvers<void>();
-      let atBatch = 0;
-      const raced = batching(async () => {
-        atBatch += 1;
-        if (atBatch === 2) bothReady.resolve();
-        await bothReady.promise;
-      });
+      const { raced, reached } = twoAtTheBatch();
 
       const sent = await Promise.all([
         send(raced, "ven_again_race", SECOND),
         send(raced, "ven_again_race", SECOND),
       ]);
 
-      expect(atBatch).toBe(2);
+      expect(reached()).toBe(2);
       const previews = await Promise.all(
         sent.map((exit) => run(directory.getClaimPreview(tokenOf(exit)))),
       );
@@ -3509,24 +3504,14 @@ describe("cire/api over real D1 (Miniflare)", () => {
     };
 
     it("makes one listing of an organisation's two first saves at once", async () => {
-      const bothReady = Promise.withResolvers<void>();
-      let atBatch = 0;
-      const raced = createD1Db({
-        prepare: (query) => d1.prepare(query),
-        batch: async (statements) => {
-          atBatch += 1;
-          if (atBatch === 2) bothReady.resolve();
-          await bothReady.promise;
-          return d1.batch(statements);
-        },
-      });
+      const { raced, reached } = twoAtTheBatch();
 
       const saved = await Promise.all([
         Effect.runPromise(save(raced, "org_two_saves", "First", ["florals"])),
         Effect.runPromise(save(raced, "org_two_saves", "Second", ["florals"])),
       ]);
 
-      expect(atBatch).toBe(2);
+      expect(reached()).toBe(2);
       const { rows, categories } = await storedFor("org_two_saves");
       expect(rows).toHaveLength(1);
       expect(saved.map((listing) => listing.id)).toEqual([rows[0]!.id, rows[0]!.id]);
@@ -3535,12 +3520,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
 
     it("keeps one save's details with that save's categories", async () => {
       await Effect.runPromise(save(db, "org_whole_save", "Start", ["cake"]));
-      const held = createD1Db({
-        prepare: (query) => d1.prepare(query),
-        batch: async (statements) => {
-          await Effect.runPromise(save(db, "org_whole_save", "Florist", ["florals"]));
-          return d1.batch(statements);
-        },
+      const held = batching(async () => {
+        await Effect.runPromise(save(db, "org_whole_save", "Florist", ["florals"]));
       });
 
       await Effect.runPromise(save(held, "org_whole_save", "Venue", ["venue"]));

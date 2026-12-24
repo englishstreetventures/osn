@@ -15,6 +15,7 @@ import { Effect, Layer } from "effect";
 
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
+import { VENDOR_NOTICE_URL } from "../../src/lib/vendor-email";
 import { createDirectoryService } from "../../src/services/directory";
 import type { Tier } from "../../src/services/tiers";
 import type { VendorDto } from "../../src/services/vendors";
@@ -419,7 +420,7 @@ describe("vendor CRM routes", () => {
     const sent = lastEmail.recorded();
     expect(sent).toHaveLength(2);
     for (const { text } of sent) {
-      expect(text).toContain("https://cireweddings.com/privacy/vendors/");
+      expect(text).toContain(VENDOR_NOTICE_URL);
       expect(text).toContain(LEGAL_ENTITY.privacyEmail);
     }
   });

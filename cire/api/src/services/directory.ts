@@ -54,7 +54,7 @@ export class VendorNotListed extends Data.TaggedError("VendorNotListed") {}
  */
 export class VendorNotInvitable extends Data.TaggedError("VendorNotInvitable") {}
 
-/** The listing has had `MAX_INVITES_A_DAY` claim links in the last 24 hours. 429-class. */
+/** The listing holds `MAX_INVITES_A_DAY` claim links made in the last 24 hours. 429-class. */
 export class VendorInviteLimitReached extends Data.TaggedError("VendorInviteLimitReached") {}
 
 /**
@@ -505,7 +505,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
 
         const inWedding = and(eq(vendors.id, vendorId), eq(vendors.weddingId, weddingId));
         const ofListing = eq(vendorClaims.directoryVendorId, directoryVendors.id);
-        const open = and(
+        const takesInvite = and(
           invitable,
           notExists(
             db
@@ -518,8 +518,8 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           .select({ n: count() })
           .from(vendorClaims)
           .where(and(ofListing, gt(vendorClaims.createdAt, ago(DAY_MS))));
-        const sendable = and(inWedding, open, sql`${invitesToday} < ${MAX_INVITES_A_DAY}`);
-        const listing = db
+        const sendable = and(inWedding, takesInvite, sql`${invitesToday} < ${MAX_INVITES_A_DAY}`);
+        const listingId = db
           .select({ id: directoryVendors.id })
           .from(vendors)
           .innerJoin(directoryVendors, linkedListing)
@@ -534,14 +534,14 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                 email,
                 updatedAt: now,
               })
-              .where(inArray(directoryVendors.id, listing))
+              .where(inArray(directoryVendors.id, listingId))
               .returning({ name: directoryVendors.name }),
             db
               .update(vendorClaims)
-              .set({ expiresAt: lapsed })
+              .set({ expiresAt: new Date(0) })
               .where(
                 and(
-                  inArray(vendorClaims.directoryVendorId, listing),
+                  inArray(vendorClaims.directoryVendorId, listingId),
                   isNull(vendorClaims.consumedAt),
                   gt(vendorClaims.expiresAt, lapsed),
                   sql`lower(${vendorClaims.email}) <> lower(${email})`,
@@ -564,7 +564,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
             db
               .select({
                 directoryVendorId: vendors.directoryVendorId,
-                open: sql<number | null>`${open}`,
+                takesInvite: sql<number | null>`${takesInvite}`,
               })
               .from(vendors)
               .leftJoin(directoryVendors, linkedListing)
@@ -574,13 +574,13 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           { name: string }[],
           unknown,
           unknown,
-          { directoryVendorId: string | null; open: number | null }[],
+          { directoryVendorId: string | null; takesInvite: number | null }[],
         ];
         if (!sent) {
           if (!vendor) return yield* Effect.fail(new VendorNotInWedding());
           if (vendor.directoryVendorId === null) return yield* Effect.fail(new VendorNotListed());
           return yield* Effect.fail(
-            vendor.open ? new VendorInviteLimitReached() : new VendorNotInvitable(),
+            vendor.takesInvite ? new VendorInviteLimitReached() : new VendorNotInvitable(),
           );
         }
 

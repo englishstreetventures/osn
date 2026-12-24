@@ -207,7 +207,7 @@ export interface EmailTemplateDataMap {
   "registry-payout-retired": RegistryPayoutRetiredData;
   "rsvp-change-digest": RsvpChangeDigestData;
   "upgrade-refund": UpgradeRefundData;
-  "vendor-claim-invite": { claimUrl: string; vendorName: string };
+  "vendor-claim-invite": VendorClaimInviteData;
   "vendor-claim-review-pending": VendorClaimReviewPendingData;
   "wedding-delete-started": WeddingDeleteStartedData;
   "wedding-owner-change": WeddingOwnerChangeData;

@@ -80,7 +80,7 @@ export interface VendorWriteDeps {
   /** Spent by every write route, per signed-in profile. */
   limiter: RateLimiterBackend;
   /** Spent by the two routes that send email as well as `limiter`, per signed-in profile. */
-  listingLimiter: RateLimiterBackend;
+  inviteLimiter: RateLimiterBackend;
 }
 
 /**
@@ -126,8 +126,8 @@ export const createVendorReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  *
  * Each organiser's requests, past both gates, spend `limiter`.
  * list-in-directory and invite send email, so they share one allowance of
- * `listingLimiter` too. Past either, 429. The two have a group of their own, so
- * `listingLimiter` covers no other route.
+ * `inviteLimiter` too. Past either, 429. The two have a group of their own, so
+ * `inviteLimiter` covers no other route.
  *
  * NOTE `/vendors/reorder` is registered BEFORE `/vendors/:vendorId` so the
  * literal wins over the param.
@@ -139,16 +139,16 @@ export const createVendorReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  * invite sends a new claim link for a listing this wedding's organisers made
  * and nobody has claimed, to the address in the body, which becomes the
  * listing's. Links sent to another address stop working; links to the same
- * address do not. It refuses with nothing written or sent: 409
+ * address keep working. It refuses with nothing written or sent: 409
  * `vendor_not_listed` for a vendor with no listing, 409 `vendor_not_invitable`
- * for any other listing, and 429 `invite_limit` past five links for one listing
- * in 24 hours, the first included. It answers `{ invited }`.
+ * for any other listing, and 429 `invite_limit` when the listing holds five
+ * links made in the last 24 hours, the first included. It answers `{ invited }`.
  *
- * The list-in-directory handler sends the claim link by email only, via
- * `sendClaimInviteEmail` (error channel is `never`), to the address in the
+ * The list-in-directory and invite handlers send the claim link by email only,
+ * via `sendClaimInviteEmail` (error channel is `never`), to the address in the
  * request body. The response never carries the link. Nothing checks that the
  * address belongs to the vendor: a claim proves control of that inbox and no
- * more. The route returns `{ directoryVendorId, invited }`, where `invited`
+ * more. list-in-directory returns `{ directoryVendorId, invited }`, where `invited`
  * says whether the email was handed to the transport.
  */
 export const createVendorWriteRoutes = (
@@ -156,7 +156,7 @@ export const createVendorWriteRoutes = (
   osnAuthOptions: OsnAuthOptions,
   deps: VendorWriteDeps,
 ) => {
-  const { directoryService, emailLayer, limiter, listingLimiter } = deps;
+  const { directoryService, emailLayer, limiter, inviteLimiter } = deps;
 
   return new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
@@ -272,7 +272,7 @@ export const createVendorWriteRoutes = (
         .use(weddingEditor(db))
         .use(weddingTier(db, "crimson"))
         .use(rateLimitMiddlewareByUser(limiter))
-        .use(rateLimitMiddlewareByUser(listingLimiter))
+        .use(rateLimitMiddlewareByUser(inviteLimiter))
         .post(
           "/vendors/:vendorId/list-in-directory",
           manualParse,
