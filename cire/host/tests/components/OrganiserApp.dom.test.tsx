@@ -478,10 +478,11 @@ describe("OrganiserApp Dashboard", () => {
       expect(screen.queryByRole("link", { name: "Download wedding" })).toBeNull();
 
       up = true;
+      const askedBefore = weddingsAsked();
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       expect(await screen.findByRole("link", { name: "Download wedding" })).toBeTruthy();
       expect(screen.queryByText(/^Cire couldn't check which/)).toBeNull();
-      expect(weddingsAsked()).toBe(2);
+      expect(weddingsAsked()).toBe(askedBefore + 1);
       history.replaceState(null, "", "/");
     });
 
