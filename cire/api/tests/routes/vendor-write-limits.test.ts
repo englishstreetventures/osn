@@ -202,7 +202,7 @@ describe("listing a vendor that has a listing", () => {
     expect(stored()).toEqual(before);
   });
 
-  it("refuses when a rival lists the vendor after the read", async () => {
+  it("refuses when a rival lists the vendor just before the write", async () => {
     const { db, seat, addVendor, list, stored, linkOf } = setup();
     const editor = seat();
     addVendor("ven_raced");
@@ -223,7 +223,7 @@ describe("listing a vendor that has a listing", () => {
     expect(before).toMatchObject(rest);
   });
 
-  it("answers 404 when the vendor is deleted after the read", async () => {
+  it("answers 404 when the vendor is deleted just before the write", async () => {
     const { db, seat, addVendor, list, stored } = setup();
     const editor = seat();
     addVendor("ven_gone");
