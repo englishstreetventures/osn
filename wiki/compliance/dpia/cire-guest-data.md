@@ -107,8 +107,14 @@ final sign-off now turns only on the residual retention gaps below.
   and never what one says. The token their save then names is an HMAC under a
   key the server holds, so it gives away nothing of those answers either
   ([[cire-rsvp-questions#The read]]).
-  The Questions page tells the couple that a choice is taken and counts only
-  the answers they may read, so no count gives a hidden answer away.
+  The Questions page prints no hidden answer, but two of its figures still
+  reflect them: the number of answers to a question counts every one held, and
+  a choice is marked as taken when only answers they may not read chose it, with
+  no number beside it. The number of answers to a choice counts only those they
+  may read. So the couple can tell that a hidden answer took a choice and, for
+  a choice question, how many are hidden; where few are, they can work out
+  whose, with the kinds the read of one reply names. The mark is there because
+  the words of a choice somebody chose are locked, and the lock shows as much.
   A dietary-only tick by another kind of writer is refused over it (422), so
   the record always names what its own writer agreed to. **Withdrawing is as
   easy as giving** (Art. 7(3)): the household gets its own answers whatever
@@ -568,7 +574,9 @@ final sign-off now turns only on the residual retention gaps below.
     replies already declined, and each of their consent records with nothing
     left under it, and the daily run does the same for any such reply an older
     Worker writes (`sweepDeclinedDietary`). Until it has, no read of the
-    couple's carries a declined reply's dietary needs.
+    couple's carries a declined reply's dietary needs. The run also clears an
+    organiser's attestation from any reply with no first consent record for it
+    to stand beside.
     The RSVP export leaves the dietary cell blank for any declined reply, so
     the sheet that reaches caterers carries no requirement for someone who is
     not coming (Art. 5(1)(c)).
