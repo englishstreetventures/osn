@@ -189,6 +189,7 @@ function restore(
     bucket?: DeletionRecordBucket | null;
     secret?: string | undefined;
     now?: () => number;
+    aiExpected?: boolean;
   } = {},
 ) {
   const sqlite = Database.deserialize(snapshot.bytes);
@@ -208,6 +209,7 @@ function restore(
       bucket: options.bucket === undefined ? w.bucket : options.bucket,
       authConfig: config,
       cireOrganiserRevoke: CIRE,
+      aiExpected: options.aiExpected ?? true,
     },
     Layer.succeed(Db, { db: held.db }),
     logged,
@@ -586,6 +588,25 @@ describe("a withdrawal", () => {
     expect(r.row("SELECT 1 FROM users WHERE id = ?", second.id)).toBeNull();
     expect((await r.list()).map((e) => e.reason)).toEqual(["raced"]);
   });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    "queues a replayed profile's Musubi AI forget where the Worker is expected: %s",
+    async (aiExpected, rows) => {
+      const w = await world();
+      const second = await w.addProfile("erasertwo");
+      const snap = w.snapshot();
+      await w.deleteProfile(second.id);
+      const r = restore(w, snap, { aiExpected });
+      const { counts: got } = await r.replay(snap.at);
+      expect(got.profile_deleted?.applied).toBe(1);
+      expect(
+        r.rows("SELECT kind, id FROM ai_forgets WHERE kind = 'profile' AND id = ?", second.id),
+      ).toHaveLength(rows);
+    },
+  );
 
   it("recorded after its job's window ended is refused, the job kept", async () => {
     const w = await world();

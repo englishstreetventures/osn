@@ -131,6 +131,12 @@ describe("the Musubi AI Worker on dev", () => {
     }
   });
 
+  test("AI9: osn-api is told to expect the Worker on every stage that binds it", () => {
+    for (const evaluation of [dev, probe]) {
+      expect(resourcesOf(evaluation).OsnApi?.Props.env?.AI_EXPECTED).toBe("true");
+    }
+  });
+
   test.each([
     ["unset", undefined],
     ["empty, as GitHub passes a secret nobody has added", ""],
@@ -171,6 +177,7 @@ describe("Musubi AI on production", () => {
     const resources = resourcesOf(production);
     expect(Object.keys(resources).filter((id) => id.startsWith("MusubiAi"))).toEqual([]);
     expect(resources.OsnApi?.Props.env).not.toHaveProperty("AI");
+    expect(resources.OsnApi?.Props.env).not.toHaveProperty("AI_EXPECTED");
     expect(existsSync(join(production.generatedDir, "migrations", "musubi-ai-db"))).toBe(false);
     expect(production.fetches).toEqual([]);
   });
