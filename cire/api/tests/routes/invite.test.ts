@@ -14,6 +14,7 @@ import type { FrameMeta } from "@cire/invite-frames";
 import { createRateLimiter } from "@shared/rate-limit";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
+import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
@@ -25,7 +26,7 @@ import type {
   ImageTransformHandle,
   OutputFormat,
 } from "../../src/services/invite-image-transform";
-import { appRequest, jsonBody, recordStatements, setTier } from "../test-helpers";
+import { appRequest, beforeStatement, jsonBody, recordStatements, setTier } from "../test-helpers";
 import type { RecordedStatement } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { fullWeddingCode, fullWeddingStatements } from "../test-helpers/full-wedding";
@@ -1484,6 +1485,50 @@ describe("event image upload + serve + remove", () => {
       body: PNG,
     });
     expect(res.status).toBe(403);
+  });
+
+  describe("for an event removed before the write", () => {
+    const removeEventBeforeWrite = (db: ReturnType<typeof buildApp>["db"]) =>
+      beforeStatement(db, /^update "events"/i, () => {
+        db.delete(events).where(eq(events.id, EVENT_ID)).run();
+      });
+
+    it("404s an upload, counts no stored picture and leaves no object", async () => {
+      const { app, db, assets } = buildApp();
+      const stored = await counterValue(CIRE_METRICS.inviteAssetUploaded, { result: "ok" });
+      removeEventBeforeWrite(db);
+
+      const res = await appRequest(app, orgEventImagePath(EVENT_ID), {
+        method: "POST",
+        headers: await authHeaders(BOOTSTRAP_OWNER),
+        body: PNG,
+      });
+
+      expect(res.status).toBe(404);
+      expect(await counterValue(CIRE_METRICS.inviteAssetUploaded, { result: "ok" })).toBe(stored);
+      expect([...assets._store.keys()]).toEqual([]);
+    });
+
+    it("404s a removal", async () => {
+      const { app, db } = buildApp();
+      removeEventBeforeWrite(db);
+      const res = await appRequest(app, orgEventImagePath(EVENT_ID), {
+        method: "DELETE",
+        headers: await authHeaders(BOOTSTRAP_OWNER),
+      });
+      expect(res.status).toBe(404);
+    });
+
+    it("404s a crop", async () => {
+      const { app, db } = buildApp();
+      removeEventBeforeWrite(db);
+      const res = await appRequest(app, `${orgEventImagePath(EVENT_ID)}/crop`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...(await authHeaders(BOOTSTRAP_OWNER)) },
+        body: JSON.stringify({ crop: { x: 0, y: 0, w: 0.5, h: 0.5 } }),
+      });
+      expect(res.status).toBe(404);
+    });
   });
 });
 

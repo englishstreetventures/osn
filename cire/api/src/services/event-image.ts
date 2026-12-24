@@ -89,13 +89,22 @@ export const eventImageService = {
 
       const newKey = yield* storeAsset(weddingId, "event", bytes, contentType);
 
-      yield* dbQuery(() =>
+      const [written] = yield* dbQuery(() =>
         db
           .update(events)
           .set({ eventImageKey: newKey, eventImageCrop: null, updatedAt: Temporal.Now.instant() })
           .where(and(eq(events.id, eventId), eq(events.weddingId, weddingId)))
-          .run(),
+          .returning({ id: events.id })
+          .all(),
       );
+      if (!written) {
+        yield* deleteAsset(newKey).pipe(
+          Effect.catch((e) =>
+            Effect.logWarning("event image cleanup failed", { weddingId, reason: e.reason }),
+          ),
+        );
+        return yield* Effect.fail(new EventNotFound({ eventId }));
+      }
 
       if (existing.key) {
         yield* deleteAsset(existing.key).pipe(
@@ -134,13 +143,15 @@ export const eventImageService = {
       );
       if (!existing) return yield* Effect.fail(new EventNotFound({ eventId }));
 
-      yield* dbQuery(() =>
+      const [written] = yield* dbQuery(() =>
         db
           .update(events)
           .set({ eventImageKey: null, updatedAt: Temporal.Now.instant() })
           .where(and(eq(events.id, eventId), eq(events.weddingId, weddingId)))
-          .run(),
+          .returning({ id: events.id })
+          .all(),
       );
+      if (!written) return yield* Effect.fail(new EventNotFound({ eventId }));
 
       if (existing.key) {
         yield* deleteAsset(existing.key).pipe(
@@ -169,23 +180,16 @@ export const eventImageService = {
   ): Effect.Effect<void, EventNotFound, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const [existing] = yield* dbQuery(() =>
-        db
-          .select({ id: events.id })
-          .from(events)
-          .where(and(eq(events.id, eventId), eq(events.weddingId, weddingId)))
-          .all(),
-      );
-      if (!existing) return yield* Effect.fail(new EventNotFound({ eventId }));
-
       const encoded = crop ? JSON.stringify(crop) : null;
-      yield* dbQuery(() =>
+      const [written] = yield* dbQuery(() =>
         db
           .update(events)
           .set({ eventImageCrop: encoded, updatedAt: Temporal.Now.instant() })
           .where(and(eq(events.id, eventId), eq(events.weddingId, weddingId)))
-          .run(),
+          .returning({ id: events.id })
+          .all(),
       );
+      if (!written) return yield* Effect.fail(new EventNotFound({ eventId }));
       yield* Effect.logInfo("event image crop saved", { weddingId });
     }).pipe(Effect.withSpan("cire.event_image.setCrop"));
   },
