@@ -713,14 +713,14 @@ Steps, close together and just before a release that ships `cire_invites`:
    automatic setup can leave those visitors out. 0 from anywhere else means that
    automatic setup is off, or that the check cannot see it: then rely on the browser
    check below.
-2. Cloudflare dashboard → **Web Analytics** → the `cireweddings.com` site →
+2. Cloudflare dashboard > **Web Analytics** > the `cireweddings.com` site >
    **Manage site**. Choose the option that turns automatic setup off and leaves
    the snippet to us ("Enable with JS Snippet installation"), and save.
 3. Run the command again. It must print 0 before you go on.
 4. On the same dashboard screen, copy the site token: the `token` value in the
    snippet's `data-cf-beacon`. It is public, so a Variable holds it, not a secret.
-5. GitHub → the repository → **Settings → Secrets and variables → Actions →
-   Variables** → a **repository** variable (not an Environment one) named
+5. GitHub > the repository > **Settings > Secrets and variables > Actions >
+   Variables** > a **repository** variable (not an Environment one) named
    `PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN`.
 6. Release, and approve it (§5.5). A release that carries only the new Variable
    changes no path: dispatch it with `force` and `surfaces: cire_invites`.
@@ -732,9 +732,9 @@ opened without `?code=` in its address, with DevTools on the Network tab:
   to `cloudflareinsights.com/cdn-cgi/rum`.
 - **Nothing** goes to `/cdn-cgi/rum` on `invite.cireweddings.com` itself. A request
   there means automatic setup is on.
-- Footer → **Privacy choices** → switch **Visit counts** off → **Save choices**.
-  Reload, and open `/privacy/`: neither request appears, and DevTools →
-  Application → Cookies shows `__Host-cire_visits_off`.
+- Footer > **Privacy choices** > switch **Visit counts** off > **Save choices**.
+  Reload, and open `/privacy/`: neither request appears, and DevTools >
+  Application > Cookies shows `__Host-cire_visits_off`.
 - `cireweddings.com`, `host.` and `vendor.cireweddings.com` load no such script.
 - The visit shows in the Web Analytics dashboard some minutes later.
 

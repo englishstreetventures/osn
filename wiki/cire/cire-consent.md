@@ -407,7 +407,7 @@ injectable module-level `reloadPage` reference so tests can substitute a spy.
 The reload stops the vendor's code; it does not clear storage the vendor has
 already written. Three conditions gate it, all load-bearing:
 
-1. **A stored yes → revoked only.** Not revoked → granted, not a no-op save, not
+1. **A stored yes that is revoked, only.** Not a refusal turned into a yes, not a no-op save, not
    a first-time grant — none of those leave anything to tear down. Not a first
    answer either: only the visit count can have run before it, and
    `stopVisitCount` stops that in place.
@@ -456,9 +456,9 @@ reload takes back what a vendor received or stored. That is the short form;
 
 ### `null` vs "refused everything"
 
-The distinction the design turns on. `null` (no usable record) means **ask** →
+The distinction the design turns on. `null` (no usable record) means **ask**:
 show the prompt; with no trace of an earlier answer, it means never asked. A
-record with every optional grant `false` means **refused** → never re-ask. A
+record with every optional grant `false` means **refused**: never re-ask. A
 prompt that reappeared after a refusal would be nagging the guest towards consent.
 
 ## Hydration rule
