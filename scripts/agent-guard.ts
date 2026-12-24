@@ -1227,11 +1227,39 @@ export function decide(input: HookInput, io: GuardIo, projectDir: string): strin
 
 const fs = () => process.getBuiltinModule("node:fs");
 
-function git(dir: string, args: readonly string[]): string | null {
+function quietGit(dir: string): NodeJS.ProcessEnv {
+  const listed = process
+    .getBuiltinModule("node:child_process")
+    .spawnSync(
+      "git",
+      ["-C", dir, "config", "--null", "--name-only", "--get-regexp", "^filter[.]"],
+      {
+        encoding: "utf8",
+        timeout: 5000,
+      },
+    );
+  const settings = [
+    ["core.fsmonitor", "false"],
+    ["core.hooksPath", "/dev/null"],
+    ...(listed.stdout ?? "")
+      .split("\0")
+      .filter((key) => /[.](?:clean|smudge|process|required)$/.test(key))
+      .map((key) => [key, key.endsWith(".required") ? "false" : ""]),
+  ];
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_CONFIG_COUNT: String(settings.length) };
+  settings.forEach(([key, value], at) => {
+    env[`GIT_CONFIG_KEY_${at}`] = key;
+    env[`GIT_CONFIG_VALUE_${at}`] = value;
+  });
+  return env;
+}
+
+function git(dir: string, args: readonly string[], env = process.env): string | null {
   const result = process
     .getBuiltinModule("node:child_process")
     .spawnSync("git", ["--no-optional-locks", "-C", dir, ...args], {
       encoding: "utf8",
+      env,
       timeout: 5000,
     });
   return result.status === 0 ? result.stdout.trim() : null;
@@ -1248,15 +1276,18 @@ export const realIo: GuardIo = {
   },
   exists: (path) => fs().existsSync(path),
   changes: (dir, untracked) => {
-    const status = git(dir, [
-      "-c",
-      "core.fsmonitor=false",
-      "-c",
-      "core.untrackedCache=false",
-      "status",
-      "--porcelain",
-      untracked ? "--untracked-files=normal" : "--untracked-files=no",
-    ]);
+    const status = git(
+      dir,
+      [
+        "-c",
+        "core.untrackedCache=false",
+        "status",
+        "--porcelain",
+        "--ignore-submodules=all",
+        untracked ? "--untracked-files=normal" : "--untracked-files=no",
+      ],
+      quietGit(dir),
+    );
     return status === null ? null : status !== "";
   },
   commonDir: (dir) => {

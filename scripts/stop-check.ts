@@ -221,18 +221,60 @@ interface Ran {
   readonly out: string;
 }
 
-function run(cwd: string, command: string, args: readonly string[], timeout = 240_000): Ran {
+function quietGit(dir: string): NodeJS.ProcessEnv {
+  const listed = process
+    .getBuiltinModule("node:child_process")
+    .spawnSync(
+      "git",
+      ["-C", dir, "config", "--null", "--name-only", "--get-regexp", "^filter[.]"],
+      {
+        encoding: "utf8",
+        timeout: 5000,
+      },
+    );
+  const settings = [
+    ["core.fsmonitor", "false"],
+    ["core.hooksPath", "/dev/null"],
+    ...(listed.stdout ?? "")
+      .split("\0")
+      .filter((key) => /[.](?:clean|smudge|process|required)$/.test(key))
+      .map((key) => [key, key.endsWith(".required") ? "false" : ""]),
+  ];
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_CONFIG_COUNT: String(settings.length) };
+  settings.forEach(([key, value], at) => {
+    env[`GIT_CONFIG_KEY_${at}`] = key;
+    env[`GIT_CONFIG_VALUE_${at}`] = value;
+  });
+  return env;
+}
+
+function run(
+  cwd: string,
+  command: string,
+  args: readonly string[],
+  timeout = 240_000,
+  env: NodeJS.ProcessEnv = process.env,
+): Ran {
   const result = process.getBuiltinModule("node:child_process").spawnSync(command, [...args], {
     cwd,
     encoding: "utf8",
+    env,
     timeout,
     maxBuffer: 32 * 1024 * 1024,
   });
   return { status: result.status, out: `${result.stdout ?? ""}${result.stderr ?? ""}` };
 }
 
+const DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all"];
+
 function git(dir: string, args: readonly string[]): string | null {
-  const result = run(dir, "git", ["--no-optional-locks", "-C", dir, ...args], 10_000);
+  const result = run(
+    dir,
+    "git",
+    ["--no-optional-locks", "-C", dir, ...args],
+    10_000,
+    quietGit(dir),
+  );
   return result.status === 0 ? result.out.replace(/\n$/, "") : null;
 }
 
@@ -246,7 +288,7 @@ const untrackedFiles = (root: string): string[] | null => {
 };
 
 function changedFiles(root: string, base: string, untracked: readonly string[]): string[] {
-  const tracked = nulList(git(root, ["diff", "--name-only", "-z", "--diff-filter=d", base]) ?? "");
+  const tracked = nulList(git(root, [...DIFF, "--name-only", "-z", "--diff-filter=d", base]) ?? "");
   return [...new Set([...tracked, ...untracked])];
 }
 
@@ -280,7 +322,7 @@ function checkLock(root: string, lock: { sha: string; paths: string[] }): string
     missing.length === 0
       ? []
       : [`locked tests: not in ${lock.sha}, so they lock nothing: ${missing.join(", ")}`];
-  const diff = git(root, ["diff", "--no-ext-diff", "--unified=0", lock.sha, "--", ...lock.paths]);
+  const diff = git(root, [...DIFF, "--unified=0", lock.sha, "--", ...lock.paths]);
   if (diff === null) return [...failures, `locked tests: git diff against ${lock.sha} failed`];
   const removed = removedLines(diff);
   return removed.length === 0
@@ -374,7 +416,7 @@ function contentId(path: string): string {
 
 function fingerprint(root: string): Fingerprint | null {
   const head = git(root, ["rev-parse", "HEAD"]);
-  const status = git(root, ["diff", "--name-status", "--no-renames", "-z", "HEAD"]);
+  const status = git(root, [...DIFF, "--name-status", "--no-renames", "-z", "HEAD"]);
   const untracked = untrackedFiles(root);
   if (head === null || status === null || untracked === null) return null;
   const entries = nulList(status);
