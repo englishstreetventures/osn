@@ -253,6 +253,16 @@ passed, an engagement party included. `weddingCountdown`
 The eyebrow over the block is "Countdown" when a count stands under it, and
 "Wedding month" over the rest.
 
+**In a small panel the briefing is one line.** Under 56rem of panel, and on a
+phone held sideways, a strip takes the briefing card's place, so what is late
+stands on the first screen (§5, The Overview in a small window). It says the
+same facts as sentences: "135 days to Ceremony", "Ceremony is tomorrow",
+"Ceremony is today", "Wedding month: June 2027", "No wedding month yet" with an
+owner's "Set the month" link, or "Couldn't load your wedding month". Its figures
+are the working face at `text-ui-lg`, light, in `--gold-ink`; the words
+`text-ui-sm`, `--text-muted`; "160 of 240 replied" is `text-ui-xs` and opens the
+replies, with the bar beside it.
+
 **An event's name reads from its own side.** A couple writes it, so it takes
 `dir="auto"` wherever the Overview or the rail's card draws it: a name in Arabic
 or Hebrew then loses its end to an ellipsis, not its first words, and keeps its
@@ -617,7 +627,8 @@ heights, chosen by what the field does (the owner's choice):
   borderless button (`link`, `subtle`, `bare`) draws no box and keeps its
   size; so does a button stacked under the fields rather than beside them. The
   Budget's Add item is the same 34px beside its list's heading.
-- **A filter is 28px** — `FilterSearch` or `FilterSelect`
+- **A filter is 28px, and grows with its bar on a wide window** (§5, The bars, a
+  size up on a wide window) — `FilterSearch` or `FilterSelect`
   (`src/components/FilterField.tsx`), the shared `sm` field, 28px of its own —
   so the 14px corner is half its height and rounds its ends: the guest-list
   and RSVP search boxes, the RSVP sort select, the vendor directory's
@@ -712,9 +723,11 @@ drawn from one set of looks, so a bar of strips, filters and actions reads as
 one row:
 
 - **Heights.** 28px for a bar's pills — a strip, a filter, `Button`'s `sm`
-  (`--pill-sm-height`) and an icon button (`icon`); 34px beside a form field
-  (`Button`'s `form`); 36px in the top bar; 38px for a free-standing `md`
-  action. A call site writes no height class on a `Button`.
+  (`--pill-sm-height`) and an icon button (`icon`), up to 40px in the page's own
+  bars on a wide window (§5, The bars, a size up on a wide window); 34px beside a
+  form field (`Button`'s `form`); 36px in the top bar, 40px from 155rem; 38px for
+  a free-standing `md` action. A call site writes no height class on a `Button`,
+  but an icon button in the view bar takes `size-(--strip-h)` to match its strip.
 - **Ground.** Every pill but the filled `primary` sits on the glass track's
   ground, the surface at 30% (`--pill-ground`): `cta`, `outline`, `quiet`,
   `bar`, `quietDanger`, `dashed`, `danger`, `choice`, `glass`, `FileInput`'s
@@ -1542,16 +1555,17 @@ The portal has two jobs to do with width, and they want different tools.
 
 **Container queries** decide _shape_ — rail or sheet, one column or two, agenda
 above the stats or beside them. Named containers: `@container/frame`, `/page`,
-`/shell`, `/panel`, `/builder`, `/card`, `/enquiries`, `/run-sheet`. There are **no viewport
-media queries in the shell**. Each surface measures the box it was actually
-given, so a 600px-wide panel behaves like a phone even on a 2560px monitor.
+`/shell`, `/panel`, `/builder`, `/card`, `/enquiries`, `/run-sheet`. Each surface measures the box it was actually
+given, so a 600px-wide panel behaves like a phone even on a 2560px monitor. The
+shell asks the window one thing, its height, which no container can tell (A phone
+held sideways, below).
 
 **Intrinsic values** decide _scale_, through two utilities:
 
-- `page-frame` — the page's own width. Gutters grow with the frame's inline size;
-  the measure runs to `--page-max` (default 100rem). The top bar and everything
-  under it both wear it, so the bar's hairline reads as a margin line rather than
-  a floating divider.
+- `page-frame` — the window's width inside a gutter of 1.25 to 1.75rem, which
+  grows with the frame's inline size. The top bar and everything under it both
+  wear it, so the logo and the sidebar stand on the window's left edge.
+  `--page-max` narrows it for the sign-in card.
 - `auto-grid` — as many whole columns of at least `--auto-grid-min` as fit, then
   equal shares of the remainder. Two invariants are load-bearing and documented at
   the utility: **no `col-span-*` on a child**, and **the track minimum must stay a
@@ -1572,6 +1586,50 @@ is open stands under its row and what rests stands above the list. Two rules:
 The widths, and how a half-filled form crosses from one place to the other, are
 in [cire-host-portal-layout](../../wiki/cire/cire-host-portal-layout.md) §A list
 with a side column.
+
+**The sidebar stands on the window's edge, and the page in its middle** (the
+owner's choice, englishstreetventures/osn#3125: "the capped content should sit
+mostly in the middle"). The page is at most 116rem wide, which a guest table can
+still be read across in one sweep. On a wider window what is left over falls
+either side of it, never all on one side, and the sidebar never moves off the
+edge. Seating has no cap: a floor plan uses any width. The wedding list, Security
+and the notices above the shell take the same 116rem in the same place.
+
+**The bars, a size up on a wide window** (the owner's choice, same issue: "things
+like nav in terms of glass tracks could definitely scale up a little on bigger
+screens"). Three steps of the frame, for the bars alone:
+
+|                                   | under 90rem | 90rem  | 115rem | 155rem |
+| --------------------------------- | ----------- | ------ | ------ | ------ |
+| A strip, field or button in a bar | 28px        | 32px   | 36px   | 40px   |
+| Its words                         | 0.72rem     | 0.78   | 0.84   | 0.9    |
+| The top bar, hairline included    | 65px        | 65px   | 69px   | 73px   |
+| The open sidebar                  | 224px       | 224px  | 240px  | 256px  |
+| Its rows' words                   | 0.82rem     | 0.82   | 0.88   | 0.94   |
+
+Cards, tables and forms keep one size. They are read up close and hold more as
+the page widens; only the bars stand far from the eye on a wide screen, and a
+28px strip in a 3440px window is a thin line to aim at. A strip inside a view
+keeps 28px, since it stands beside form fields that do not grow.
+
+**The Overview in a small window** (the owner: "the overview shouldn't take the
+entire viewport"). Under 56rem of panel the briefing is a strip at most 80px
+tall, the agenda and the module cards draw closer (14px sides, 10px above and
+below), and three late items show before any scroll on a folded phone. Under
+30rem of panel, "Later" folds to a button, "4 more later", when a more urgent
+group stands above it; pressing it shows the rows and moves focus to the first.
+From 30rem there are two columns. Up to 56rem the gap between them holds the
+middle of the window, so nothing crosses the fold of a phone unfolded like a
+book: the strip and the module cards on the left, what is next on the right. Held
+upright the fold lies across the page, and the strip runs over both columns.
+
+**A phone held sideways** (the owner: "for sideways phone yes allow the layout to
+check screen height"): landscape, under 448px high, 30 to 64rem wide. The sidebar
+is icons beside the page with no toggle, card or plan; there is no bar at the
+foot, which would take 64px of 368; and the top bar is 48px and scrolls away. The
+width bounds matter as much as the height: a page zoomed to 400% is short too,
+and keeps the bar at the foot, and a low window on a desktop keeps its sidebar
+and its stuck bars.
 
 **The page's width does not move.** In a browser that keeps a scrollbar gutter
 (all of the support floor but Safari before 18.2), the root keeps a classic
@@ -1674,7 +1732,9 @@ was weighed against:
   fact, and the one action on it is its own button. The footer holds no
   avatar, name or role: the top bar shows the role and the account menu
   (englishstreetventures/osn#2943).
-- **The rail is never taller than the window, and its footer stays in view.**
+- **The rail is never taller than the window, its footer stays in view, and so
+  does the open row.** A window too low for every row scrolls the list only as
+  far as the open module's row needs to stand clear of the band.
   The rail is as tall as what it holds and sticks under the top bar, up to the
   window less the bar and 1.5rem above and below
   (`max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))]`, on the small
@@ -1771,6 +1831,10 @@ weighed against:
   `rail-card-arrive`. With the reads still out, or nothing to show, the room
   empties and keeps its height. Either way no row moves, open or collapsed: a
   host reaches for a row as the page changes.
+- **Where the rail is icons in a low window, the card gives its room up**:
+  landscape, under 640px high and 64rem wide, an unfolded phone. The room is 8px
+  there and the tile is gone, since it would cost two modules their place on
+  screen for a date the Overview shows.
 - **It scrolls with the rows**, inside the rail's scrolling box and above the
   box the sliding pill is measured in. Fixed above the rows it would take
   three of ten from a 657px window for good; in the box it goes with the first
@@ -1957,9 +2021,13 @@ Each choice, and what it was weighed against:
   it again, so there is no dwell: a click, Enter or Space opens the card, a
   second click on the same row closes it, and Escape closes it and puts focus
   back on the row. No tooltip shows while any card is open.
+- **Under 72rem of shell it starts collapsed** (the owner's choice,
+  englishstreetventures/osn#3125), a window of about 1208px. An open rail there
+  leaves the page too narrow for its second column. The toggle still opens it,
+  and the browser remembers.
 - **Motion.** On a press, the rail's `width` transitions over `--dur-base`
   with `--ease-in-out`, something moving between two places. Only on a press:
-  the expanded width also steps at `@5xl/shell` (a resize, zoom, a scrollbar
+  the width also steps with the window (a resize, zoom, a scrollbar
   arriving in a browser without `scrollbar-gutter`), and that lands at once,
   as everything else in the shell does, so the transition is on the rail only
   while a press's slide runs. The labels, the groups' heads and the plan's
@@ -1977,9 +2045,11 @@ Each choice, and what it was weighed against:
   _Measured 2026-10-28 — `VITE_RAIL_SLIDE_BENCH=1 bunx --bun vitest run --project browser tests/components/ModuleSidebar.collapse.browser.test.tsx -t "frame by frame" --reporter=verbose` in `cire/host`, headless Chromium on a 120Hz Mac, two runs_
 
 - **Remembered per browser.** `localStorage` key `cire.host.rail`, value
-  `collapsed` (`src/lib/rail-preference.ts`); expanding removes the key. It is
-  read as the sidebar is created, so a collapsed page paints collapsed and never
-  slides on load, and every storage failure reads as expanded. Per browser, not
+  `collapsed` or `expanded` (`src/lib/rail-preference.ts`). A press that gives
+  what the window's width gives anyway removes the key, so pressing twice hands
+  the rail back to the width. It is read as the sidebar is created and the width
+  is read before the first paint, so a collapsed page paints collapsed and never
+  slides on load, and every storage failure reads as no choice. Per browser, not
   per wedding: the choice is about the screen.
 - **The phone ignores it.** Below `@2xl/shell` the bottom bar and its menu
   stand in for the rail and show every label; the toggle lives inside the rail,
@@ -2002,7 +2072,8 @@ sticking below the real top bar.
 ### The bar at the foot, on a phone
 
 Below `@2xl/shell` the rail gives way to a bar fixed to the foot of the screen,
-where a thumb rests, and a menu that rises from it. A helper's bar holds the one
+where a thumb rests, and a menu that rises from it. A phone held sideways has the
+icon rail instead. A helper's bar holds the one
 tab a helper may open and no More (§7, The run sheet). Each choice, and what it
 was weighed against:
 
@@ -4052,11 +4123,12 @@ vendor's bar takes the same ground, held by its `TopBar.browser.test.tsx`.
 
 Every offset is a sum of heights the page already knows, never a guess:
 
-- `--chrome-h` — the top bar with its hairline: `calc(3.5rem + 1px)`, and
-  `calc(4rem + 1px)` under `@container frame (min-width: 42rem)`, the bar's own
-  breakpoint. It lives on `.chrome-scope` — a `display: contents` wrapper round
+- `--chrome-h` — how much of the top bar stays stuck, its hairline included:
+  all of it (`--top-bar-h`, 3.5rem and 1px, 4rem and 1px from 42rem of frame, and
+  the steps in §5), or `0px` on a phone held sideways, where the bar scrolls
+  away. It lives on `.chrome-scope` — a `display: contents` wrapper round
   the top bar and `<main>`, and the boot bar — so it follows the frame, not the
-  viewport. The top bar takes its height from it.
+  viewport. The top bar takes its height from `--top-bar-h`.
 - `--bar-h` — measured: `ModuleShell` writes the view bar's height on the shell
   from a `ResizeObserver` and removes it with the bar, so every use carries a
   `0px` fallback and a layer holds at the top bar's foot before the first

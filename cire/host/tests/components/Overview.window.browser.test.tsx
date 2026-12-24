@@ -25,6 +25,7 @@ import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
+import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { renderOrganiserPage } from "../test-support/organiser-page";
 import { resetViewCaches } from "../test-support/view-caches";
 
@@ -73,9 +74,9 @@ const event = (id: string, name: string, days: number) => ({
 });
 
 interface Wedding {
-  tasks?: unknown[];
-  payments?: unknown[];
-  events?: unknown[];
+  tasks?: readonly unknown[];
+  payments?: readonly unknown[];
+  events?: readonly unknown[];
   month?: string | null;
   replies?: boolean;
   settingsFail?: boolean;
@@ -160,6 +161,10 @@ async function open(width: number, height: number, wedding?: Wedding) {
   await page.viewport(width, height);
   route(wedding);
   renderOrganiserPage({ module: "overview", sub: "" });
+  await vi.waitFor(() => {
+    const brief = document.querySelector(".overview-brief");
+    if (!brief || brief.closest("[data-skeleton-outline]")) throw new Error("still the outline");
+  });
   await screen.findByText("What’s next");
   await document.fonts.ready;
 }
@@ -171,6 +176,7 @@ afterEach(() => {
   __resetEventsCache();
   __resetGuestsCache();
   __resetTasksCache();
+  __resetVendorsCache();
   resetViewCaches();
 });
 
@@ -301,4 +307,14 @@ describe("an unfolded phone", () => {
       expect(boxes.some((box) => box.left >= middle)).toBe(true);
     });
   }
+});
+
+it("starts every card of a column on one line on an unfolded phone", async () => {
+  await open(951, 585, LATE.tasks);
+  const left = (words: string) =>
+    within(document.querySelector<HTMLElement>(".overview-body")!)
+      .getByText(words)
+      .getBoundingClientRect().left;
+  expect(left("Attending by event")).toBeCloseTo(left("Checklist"), 1);
+  expect(left("Guests & events")).toBeCloseTo(left("Checklist"), 1);
 });

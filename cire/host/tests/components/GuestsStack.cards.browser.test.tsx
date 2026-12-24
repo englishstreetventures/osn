@@ -300,7 +300,7 @@ describe("the editor's cards draw near the screen", () => {
     expectPass("heads: the first card is no longer drawn", cardFor(0) === undefined);
     const main = document.querySelector<HTMLElement>("main")!;
     await page.viewport(3840, 800);
-    main.style.setProperty("--page-max", "3800px");
+    main.style.setProperty("--shell-measure", "3800px");
     try {
       const fits = () =>
         [...document.querySelectorAll<HTMLElement>("[data-event-head]")].every(
@@ -316,7 +316,7 @@ describe("the editor's cards draw near the screen", () => {
           document.querySelector("[data-head-strip] span[data-event-head]") !== null,
       );
     } finally {
-      main.style.removeProperty("--page-max");
+      main.style.removeProperty("--shell-measure");
     }
   });
 
@@ -387,6 +387,29 @@ describe("the editor's cards draw near the screen", () => {
         `fix ${width}: the field is on screen, clear of its head and the bar`,
         landed(field, bar),
         where(field, bar),
+      );
+    });
+  }
+
+  for (const width of [390, 1280, 1920, 3440]) {
+    it(`at ${width}: the save bar's words and buttons stand in the panel's column`, async () => {
+      await page.viewport(width, 900);
+      render({ module: "guests", sub: "edit" });
+      await loaded("edit");
+      setField(cards()[0]!.querySelector<HTMLInputElement>("input[aria-label='Nickname']")!, "Bee");
+      const bar = await barUp();
+      const panel = rect(document.querySelector('[class*="@container/panel"]')!);
+      const words = rect(within(bar).getByText("You have unsaved changes."));
+      const last = rect(within(bar).getByRole("button", { name: "Save changes" }));
+      expectPass(
+        `save bar ${width}: it starts and ends with the panel`,
+        Math.abs(words.left - panel.left) <= 1 &&
+          (width === 390 ? last.right <= panel.right + 1 : Math.abs(last.right - panel.right) <= 1),
+        `words ${words.left}, last ${last.right}, panel ${panel.left}–${panel.right}`,
+      );
+      expectPass(
+        `save bar ${width}: its ground still runs the window's width`,
+        rect(bar).left === 0 && rect(bar).width === document.documentElement.clientWidth,
       );
     });
   }

@@ -4,6 +4,7 @@ import type { Mock } from "vitest";
 
 import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
 import ModuleShell from "../../src/components/ModuleShell";
+import { PAGE_MAIN } from "../../src/components/shell-layout";
 import TopBar from "../../src/components/TopBar";
 import type { Module } from "../../src/lib/dashboard-route";
 import { isReplyPath, replyReadOf, type RsvpList } from "./reply-read";
@@ -151,7 +152,7 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
           onSignOut={() => {}}
           onOpenPalette={() => {}}
         />
-        <main class="page-frame @container/page flex flex-col gap-8 py-8 @2xl/frame:py-10">
+        <main class={PAGE_MAIN}>
           <ModuleShell
             weddingId="wed_1"
             weddingName="Rosa & Viktor"

@@ -23,6 +23,7 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 vi.mock("../../src/components/GettingStarted", () => ({ default: () => <div /> }));
 
 import ModuleShell from "../../src/components/ModuleShell";
+import { PAGE_MAIN } from "../../src/components/shell-layout";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { defaultSub, type Module } from "../../src/lib/dashboard-route";
 import { __resetEventsCache } from "../../src/lib/events-store";
@@ -142,9 +143,9 @@ function mount(wedding: Wedding = {}) {
     <div class="@container/frame">
       <div class="chrome-scope contents">
         <header class="border-border bg-bg/95 sticky top-0 z-30 border-b">
-          <div class="page-frame h-[calc(var(--chrome-h)-1px)]" />
+          <div class="page-frame h-[calc(var(--top-bar-h)-1px)]" />
         </header>
-        <main class="page-frame @container/page flex flex-col gap-8 py-8 @2xl/frame:py-10">
+        <main class={PAGE_MAIN}>
           <ModuleShell
             weddingId="wed_1"
             weddingName="R & V"
@@ -423,6 +424,7 @@ describe("the rail's wedding card", () => {
     ["the longest month", { days: null, month: "2099-09" }],
   ] as const) {
     it(`cuts nothing but an event's name on the narrow rail, with the largest counts: ${state}`, async () => {
+      localStorage.setItem(RAIL_PREFERENCE_KEY, "expanded");
       await page.viewport(1000, 800);
       mount({ ...wedding, replies: { invited: 5000, responded: 4999 } });
       const el = await drawn();
@@ -800,6 +802,7 @@ describe("the rail's wedding card", () => {
     ] as const) {
       it(`greets the host over the date on the Overview: ${name}, ${theme}`, async () => {
         document.documentElement.dataset.theme = theme;
+        localStorage.setItem(RAIL_PREFERENCE_KEY, "expanded");
         await page.viewport(1000, 800);
         mount({ module: "overview", host });
         const el = await drawn();

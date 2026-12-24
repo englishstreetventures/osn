@@ -199,7 +199,7 @@ describe("a guest invited to no event, among 300 households", () => {
       }
     }
     for (const width of [1024, 900, 672, 390, 375, 360, 320]) {
-      document.querySelector<HTMLElement>("main")!.style.removeProperty("--page-max");
+      document.querySelector<HTMLElement>("main")!.style.removeProperty("--shell-measure");
       await page.viewport(width, 800);
       await whenStill();
       expectClear(`bar, ${what}, window ${width}`);

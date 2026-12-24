@@ -15,6 +15,7 @@ import { vendorAvailabilitySteps } from "../support/cire-vendor-availability";
 import { vendorBillingSteps } from "../support/cire-vendor-billing";
 import { budgetFigures, budgetSide, vendorBudgetSteps } from "../support/cire-vendor-budget";
 import { vendorQuoteSteps } from "../support/cire-vendor-quote";
+import { UNFOLDED } from "../support/cire-window-sizes";
 import {
   expect,
   onSuiteClock,
@@ -964,7 +965,9 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
     await side.getByLabel("Notes", { exact: true }).fill("Keys from the ranger");
     await shoot(page, "cire-registry-money", "host-budget-wide.png");
     await page.setViewportSize(LAPTOP);
-    const column = await columnAt(side);
+    const laptop = await columnAt(side);
+    await page.setViewportSize(UNFOLDED);
+    const unfolded = await columnAt(side);
     await page.setViewportSize(PHONE);
     const under = line.getByLabel("Notes", { exact: true });
     await expect(under).toHaveValue("Keys from the ranger");
@@ -978,12 +981,17 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
       (r) => r.request().method() === "PATCH" && r.url().startsWith(`${BUDGET_API}/items/`),
     );
     await beside.blur();
-    return { before, column, status: (await saved).status() };
+    return { before, laptop, unfolded, status: (await saved).status() };
   });
   flow.check(
-    "in a small laptop's window the details start past the middle of the page",
+    "in a small laptop's window the details stand beside a wide list",
+    "wide panel, past the middle, inside the window",
+    typed.laptop,
+  );
+  flow.check(
+    "on an unfolded phone the details start past its fold",
     "narrow panel, past the middle, inside the window",
-    typed.column,
+    typed.unfolded,
   );
   flow.check("resizing alone saves nothing", "", typed.before);
   flow.check("cire-api saves the note once the field is left", 200, typed.status);

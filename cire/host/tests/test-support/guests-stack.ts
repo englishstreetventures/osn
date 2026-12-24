@@ -350,12 +350,6 @@ export async function accessibilityTree(): Promise<AXNode[]> {
 
 export async function panelTo(target: number) {
   const main = document.querySelector<HTMLElement>("main")!;
-  const panel = () => document.querySelector(".\\@container\\/panel")!;
-  for (let i = 0; i < 4; i += 1) {
-    const now = rect(panel()).width;
-    if (Math.abs(now - target) < 0.25) return;
-    const width = rect(main).width + (target - now);
-    main.style.setProperty("--page-max", `${width}px`);
-    await frames(3);
-  }
+  main.style.setProperty("--shell-measure", `${target}px`);
+  await frames(3);
 }

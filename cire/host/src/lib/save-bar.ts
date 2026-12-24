@@ -17,6 +17,12 @@ export const CLEAR_OF_SAVE_BAR =
  * its line wraps). The offset is measured, never a guess: the bar's content
  * grows. Make it where the bar is made, in the branch that draws it, so the
  * observer and the property end with the bar.
+ *
+ * On the bar it writes how far in from each edge that box stands
+ * (`--save-bar-start`, `--save-bar-end`), so a bar as wide as the window holds
+ * its words and buttons over the rows they save (`save-bar-column` in
+ * `global.css`). The rail is watched too: on some widths collapsing it moves
+ * the page without resizing it.
  */
 export function saveBarHeight(
   target: (bar: HTMLElement) => HTMLElement,
@@ -25,10 +31,18 @@ export function saveBarHeight(
   onCleanup(() => stop?.());
   return (bar) => {
     const box = target(bar);
-    const write = () =>
-      box.style.setProperty("--save-bar-h", `${bar.getBoundingClientRect().height}px`);
+    const write = () => {
+      const at = bar.getBoundingClientRect();
+      const rows = box.getBoundingClientRect();
+      box.style.setProperty("--save-bar-h", `${at.height}px`);
+      bar.style.setProperty("--save-bar-start", `${Math.max(0, rows.left - at.left)}px`);
+      bar.style.setProperty("--save-bar-end", `${Math.max(0, at.right - rows.right)}px`);
+    };
     queueMicrotask(write);
     const observer = new ResizeObserver(write);
+    const rail = document.querySelector("[data-rail]");
+    if (rail) observer.observe(rail);
+    observer.observe(box);
     observer.observe(bar, { box: "border-box" });
     stop = () => {
       observer.disconnect();

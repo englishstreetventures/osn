@@ -290,7 +290,7 @@ function checkLanded(name: string, scope: Element, actions: number) {
 }
 
 interface Hollow {
-  width: 1280 | 1100 | 390;
+  width: 1280 | 900 | 390;
   module: Module;
   sub: string;
   held: Read;
@@ -362,7 +362,7 @@ const HOLLOW: Record<string, Hollow> = {
   },
 };
 HOLLOW["questions, phone"] = { ...HOLLOW.questions!, width: 390 };
-HOLLOW["households, narrow"] = { ...HOLLOW.households!, width: 1100, barCount: false };
+HOLLOW["households, narrow"] = { ...HOLLOW.households!, width: 900, barCount: false };
 HOLLOW["overview, phone"] = { ...HOLLOW.overview!, width: 390 };
 HOLLOW["households, phone"] = {
   ...HOLLOW.households!,

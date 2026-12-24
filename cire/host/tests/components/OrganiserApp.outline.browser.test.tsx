@@ -24,6 +24,8 @@ const OVERVIEW = "#/w/wed_1";
 const SIZES = [
   ["desktop", 1280, 900],
   ["phone", 390, 844],
+  ["unfolded phone", 951, 585],
+  ["phone on its side", 594, 368],
 ] as const;
 
 const json = (body: unknown) =>
@@ -78,7 +80,9 @@ function open(hash: string) {
   frame.className = "@container/frame";
   const boot = document.createElement("header");
   boot.id = "boot-chrome";
-  boot.className = "chrome-scope h-(--chrome-h)";
+  boot.className = "chrome-scope sticky top-0 short:relative";
+  boot.innerHTML = `<div class="h-[calc(var(--top-bar-h)-1px)]"></div>`;
+  boot.style.borderBottom = "1px solid";
   const island = document.createElement("div");
   frame.append(boot, island);
   document.body.append(frame);
@@ -264,11 +268,13 @@ describe("the portal's outline", () => {
         });
         const first = parts();
         const railBox = box(sampleRail());
+        const bootBar = box(document.getElementById("boot-chrome"));
         const rows = [...sampleRail()!.querySelectorAll("svg")].map(box);
 
         answerSession();
         await inDashboard();
         await document.fonts.ready;
+        expect(box(document.querySelector("header"))[3]).toBe(bootBar[3]);
         const second = parts();
         expectSamePlace("panel, session answered", first.panel, second.panel);
         expectSamePlace("agenda, session answered", first.card, second.card);

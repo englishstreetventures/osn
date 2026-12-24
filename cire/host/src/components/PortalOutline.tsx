@@ -37,10 +37,12 @@ export default function PortalOutline(props: { route: DashboardRoute; waited: nu
           <SkeletonOutline>
             <Switch fallback={<ModuleSample module={props.route.module} />}>
               <Match when={drawn === "account"}>
-                <PanelBlocks />
+                <div class="page-measure">
+                  <PanelBlocks />
+                </div>
               </Match>
               <Match when={drawn === "list"}>
-                <div class="auto-grid auto-rows-fr [--auto-grid-min:20rem]">
+                <div class="page-measure auto-grid auto-rows-fr [--auto-grid-min:20rem]">
                   <div class="flex">
                     <WeddingTile wedding={SAMPLE_WEDDING} onSelect={() => {}} />
                   </div>

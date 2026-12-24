@@ -27,7 +27,8 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 }));
 
 import ModuleShell from "../../src/components/ModuleShell";
-import ModuleSidebar from "../../src/components/ModuleSidebar";
+import ModuleSidebar, { BESIDE_RAIL } from "../../src/components/ModuleSidebar";
+import { PAGE_MAIN } from "../../src/components/shell-layout";
 import type { Module } from "../../src/lib/dashboard-route";
 import type { RailCounts } from "../../src/lib/rail-counts";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
@@ -59,11 +60,11 @@ function renderPage(guests = 12, tier: Tier = "gold") {
           data-top-bar
           class="border-border bg-bg/95 sticky top-0 z-30 border-b backdrop-blur-md"
         >
-          <div class="page-frame flex h-[calc(var(--chrome-h)-1px)] items-center gap-2">
+          <div class="page-frame flex h-[calc(var(--top-bar-h)-1px)] items-center gap-2">
             <WordmarkPlaceholder />
           </div>
         </header>
-        <main class="page-frame @container/page flex flex-col gap-8 py-8 @2xl/frame:py-10">
+        <main class={PAGE_MAIN}>
           <ModuleShell
             weddingId="wed_1"
             weddingName="Rosa & Viktor"
@@ -254,15 +255,17 @@ describe("the right of a row: counts and plans", () => {
     const [counts, setCounts] = createSignal<RailCounts>(COUNTS);
     render(() => (
       <div class="@container/shell" style={{ width: "1200px" }}>
-        <ModuleSidebar
-          weddingId="wed_1"
-          weddingSlug="rosa-and-viktor"
-          canManage={false}
-          active="overview"
-          tier={tier}
-          counts={counts()}
-          onSelect={() => {}}
-        />
+        <div class={BESIDE_RAIL}>
+          <ModuleSidebar
+            weddingId="wed_1"
+            weddingSlug="rosa-and-viktor"
+            canManage={false}
+            active="overview"
+            tier={tier}
+            counts={counts()}
+            onSelect={() => {}}
+          />
+        </div>
       </div>
     ));
     return (next: RailCounts) => {
@@ -323,6 +326,7 @@ describe("the right of a row: counts and plans", () => {
   }
 
   it("fits every name beside its plan or its largest count on the narrow rail, on the label's baseline", async () => {
+    localStorage.setItem(RAIL_PREFERENCE_KEY, "expanded");
     await page.viewport(1000, 800);
     const worst = {
       guests: { shown: "4999/5000", spoken: "4999 of 5000 replied" },
@@ -340,15 +344,17 @@ describe("the right of a row: counts and plans", () => {
     for (const tier of ["ivory", "crimson"] as const) {
       const { unmount } = render(() => (
         <div class="@container/shell" style={{ width: "900px" }}>
-          <ModuleSidebar
-            weddingId="wed_1"
-            weddingSlug="rosa-and-viktor"
-            canManage={false}
-            active="overview"
-            tier={tier}
-            counts={worst}
-            onSelect={() => {}}
-          />
+          <div class={BESIDE_RAIL}>
+            <ModuleSidebar
+              weddingId="wed_1"
+              weddingSlug="rosa-and-viktor"
+              canManage={false}
+              active="overview"
+              tier={tier}
+              counts={worst}
+              onSelect={() => {}}
+            />
+          </div>
         </div>
       ));
       await document.fonts.ready;
@@ -714,9 +720,10 @@ describe("the collapsed rail at desktop width", () => {
     document.addEventListener("transitionend", land, true);
     try {
       await page.viewport(1000, 800);
-      await expect.poll(() => width(rail())).toBe(208);
-      await slide(COLLAPSED);
+      await expect.poll(() => width(rail())).toBe(COLLAPSED);
+      expect(slides, "the window collapsed it, so nothing slid").toBe(0);
       await slide(208);
+      await slide(COLLAPSED);
       await expect.poll(() => landed).toBe(2);
       await page.viewport(1280, 800);
       await expect.poll(() => width(rail())).toBe(EXPANDED);
@@ -877,14 +884,16 @@ describe("the pill across the groups", () => {
     const [active, setActive] = createSignal<Module>("overview");
     render(() => (
       <div class="@container/shell" style={{ width: "1200px" }}>
-        <ModuleSidebar
-          weddingId="wed_1"
-          weddingSlug="rosa-and-viktor"
-          canManage={false}
-          active={active()}
-          tier="crimson"
-          onSelect={setActive}
-        />
+        <div class={BESIDE_RAIL}>
+          <ModuleSidebar
+            weddingId="wed_1"
+            weddingSlug="rosa-and-viktor"
+            canManage={false}
+            active={active()}
+            tier="crimson"
+            onSelect={setActive}
+          />
+        </div>
       </div>
     ));
     const pill = () =>

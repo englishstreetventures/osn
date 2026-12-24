@@ -1,3 +1,4 @@
+import { proseLinkClass } from "@cire/ui/button";
 import Card, { CardCtaButton, cardClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
@@ -9,6 +10,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
   Match,
   type ParentProps,
@@ -140,14 +142,14 @@ const SAMPLE_RSVPS: Pick<OverviewData, "rsvps" | "rsvpEvents"> = {
 
 const SAMPLE_COUNTS = { households: 48, events: 3, estimate: 150 } as const;
 
-const cardLinkClass = cardClass({ interactive: true });
+const cardLinkClass = `${cardClass({ interactive: true })} overview-card`;
 
 function HollowCard(props: ParentProps) {
   return (
     <div aria-busy="true">
       <LateIn>
         <SkeletonOutline>
-          <div class="flex flex-col gap-3">{props.children}</div>
+          <div class="snug:gap-1.5 flex flex-col gap-3">{props.children}</div>
         </SkeletonOutline>
       </LateIn>
     </div>
@@ -159,6 +161,8 @@ const cardFailed = (what: string) => (
 );
 
 const BODY = "overview-body";
+
+const SIDE = "overview-side snug:gap-2.5 flex flex-col gap-4";
 
 interface OverviewProps {
   weddingId: string;
@@ -180,83 +184,120 @@ interface OverviewProps {
   ) => void;
 }
 
+const COUNT = "text-gold-ink text-ui-lg font-light tabular-nums";
+
 function overviewParts(props: Pick<OverviewProps, "canManage" | "onNavigate">) {
-  const whatsNext = (items: () => readonly AgendaItem[], now: () => number) => (
-    <Card class="overview-agenda @container/agenda">
-      <Eyebrow>What&rsquo;s next</Eyebrow>
-      <Show
-        when={items().length > 0}
-        fallback={
-          <p class="font-body text-text-muted text-ui-sm leading-ui-normal">
-            Nothing scheduled yet — add events, payment due dates, or task deadlines.
-          </p>
-        }
+  const [laterShown, setLaterShown] = createSignal(false);
+  let laterRows: HTMLUListElement | undefined;
+  const showLater = () => {
+    setLaterShown(true);
+    flush();
+    laterRows?.querySelector("button")?.focus();
+  };
+
+  const whatsNext = (items: () => readonly AgendaItem[], now: () => number) => {
+    const groups = createMemo(() => groupAgenda(items(), now()));
+    return (
+      <Card
+        // oxlint-disable-next-line shadcn/no-restyle -- in a small panel the agenda needs the card's own room for its rows; no `Card` padding step is that small, and the step follows the panel, which a prop cannot
+        class="overview-agenda overview-card @container/agenda"
       >
-        <div class="flex flex-col gap-4">
-          <For each={groupAgenda(items(), now())} keyed={(group) => group.key}>
-            {(group) => (
-              <div
-                class={
-                  group().key === "overdue" ? "bg-error/10 rounded-ui-md -mx-3 px-3 pt-2.5" : ""
-                }
-              >
-                <p
-                  id={`agenda-${group().key}`}
-                  class={`font-body text-ui-sm pb-1.5 font-medium ${
-                    group().key === "overdue" ? "text-error" : "text-text-muted"
-                  }`}
-                >
-                  {group().heading}
-                </p>
-                <ul
-                  aria-labelledby={`agenda-${group().key}`}
-                  class="grid grid-cols-1 gap-x-8 @3xl/agenda:grid-cols-2"
-                >
-                  <For each={group().items}>
-                    {(item) => (
-                      <li
-                        class={`border-t ${item.overdue ? "border-error/20" : "border-border/40"}`}
+        <Eyebrow>What&rsquo;s next</Eyebrow>
+        <Show
+          when={items().length > 0}
+          fallback={
+            <p class="font-body text-text-muted text-ui-sm leading-ui-normal">
+              Nothing scheduled yet — add events, payment due dates, or task deadlines.
+            </p>
+          }
+        >
+          <div class="snug:gap-1 flex flex-col gap-4">
+            <For each={groups()} keyed={(group) => group.key}>
+              {(group) => {
+                const folded = () =>
+                  group().key === "later" && groups().length > 1 && !laterShown();
+                return (
+                  <div
+                    class={
+                      group().key === "overdue"
+                        ? "bg-error/10 rounded-ui-md snug:-mx-2 snug:px-2 snug:pt-1 -mx-3 px-3 pt-2.5"
+                        : ""
+                    }
+                  >
+                    <Show when={folded()}>
+                      <button
+                        type="button"
+                        aria-expanded="false"
+                        onClick={showLater}
+                        class="border-border/40 text-gold-ink font-body text-ui-sm stacked:flex hidden min-h-9 w-full items-center border-t text-left"
                       >
-                        <button
-                          type="button"
-                          data-skeleton="text"
-                          onClick={() => props.onNavigate(AGENDA_MODULE[item.kind])}
-                          class="hover:bg-surface/40 transition-ui-colors flex w-full items-start gap-3 py-2.5 text-left duration-(--dur-fast) ease-(--ease-out)"
-                        >
-                          <ModuleIcon icon={moduleDef(AGENDA_MODULE[item.kind]).icon} />
-                          <span class="flex min-w-0 grow flex-wrap gap-x-3 gap-y-1">
-                            <span class="min-w-32 grow basis-0">
-                              <span
-                                dir="auto"
-                                class="text-text text-ui-base leading-ui-snug line-clamp-2 text-left wrap-anywhere"
+                        {group().items.length} more later
+                      </button>
+                    </Show>
+                    <div class={folded() ? "stacked:hidden" : ""}>
+                      <p
+                        id={`agenda-${group().key}`}
+                        class={`font-body text-ui-sm snug:text-ui-xs snug:pb-0.5 pb-1.5 font-medium ${
+                          group().key === "overdue" ? "text-error" : "text-text-muted"
+                        }`}
+                      >
+                        {group().heading}
+                      </p>
+                      <ul
+                        ref={(el) => {
+                          if (group().key === "later") laterRows = el;
+                        }}
+                        aria-labelledby={`agenda-${group().key}`}
+                        class="grid grid-cols-1 gap-x-8 @3xl/agenda:grid-cols-2"
+                      >
+                        <For each={group().items}>
+                          {(item) => (
+                            <li
+                              class={`border-t ${item.overdue ? "border-error/20" : "border-border/40"}`}
+                            >
+                              <button
+                                type="button"
+                                data-skeleton="text"
+                                onClick={() => props.onNavigate(AGENDA_MODULE[item.kind])}
+                                class="hover:bg-surface/40 transition-ui-colors snug:py-1.5 short:py-1 flex w-full items-start gap-3 py-2.5 text-left duration-(--dur-fast) ease-(--ease-out)"
                               >
-                                {item.label}
-                              </span>
-                              <time
-                                datetime={item.date}
-                                class="text-text-muted text-ui-xs leading-ui-snug block"
-                              >
-                                {fmtAgendaDate(item.date)}
-                              </time>
-                            </span>
-                            <Show when={item.detail}>
-                              <span class="text-text text-ui-sm font-ui-mono max-w-full wrap-anywhere tabular-nums">
-                                {item.detail}
-                              </span>
-                            </Show>
-                          </span>
-                        </button>
-                      </li>
-                    )}
-                  </For>
-                </ul>
-              </div>
-            )}
-          </For>
-        </div>
-      </Show>
-    </Card>
-  );
+                                <ModuleIcon icon={moduleDef(AGENDA_MODULE[item.kind]).icon} />
+                                <span class="flex min-w-0 grow flex-wrap gap-x-3 gap-y-1">
+                                  <span class="min-w-32 grow basis-0">
+                                    <span
+                                      dir="auto"
+                                      class="text-text text-ui-base leading-ui-snug line-clamp-2 text-left wrap-anywhere"
+                                    >
+                                      {item.label}
+                                    </span>
+                                    <time
+                                      datetime={item.date}
+                                      class="text-text-muted text-ui-xs leading-ui-snug block"
+                                    >
+                                      {fmtAgendaDate(item.date)}
+                                    </time>
+                                  </span>
+                                  <Show when={item.detail}>
+                                    <span class="text-text text-ui-sm font-ui-mono max-w-full wrap-anywhere tabular-nums">
+                                      {item.detail}
+                                    </span>
+                                  </Show>
+                                </span>
+                              </button>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                    </div>
+                  </div>
+                );
+              }}
+            </For>
+          </div>
+        </Show>
+      </Card>
+    );
+  };
 
   const countdownBlock = (counted: () => WeddingCountdown | null) => {
     const event = () => {
@@ -368,18 +409,109 @@ function overviewParts(props: Pick<OverviewProps, "canManage" | "onNavigate">) {
     </div>
   );
 
+  const countdownLine = (counted: () => WeddingCountdown | null) => {
+    const event = () => {
+      const now = counted();
+      return now?.kind === "event" ? now : undefined;
+    };
+    const month = () => {
+      const now = counted();
+      return now?.kind === "month" ? now.month : undefined;
+    };
+    return (
+      <Switch fallback={<span class="text-error">Couldn't load your wedding month</span>}>
+        <Match when={event()}>
+          {(next) => (
+            <Show
+              when={next().days > 1}
+              fallback={
+                <>
+                  <bdi>{next().name}</bdi> is{" "}
+                  <span class="text-gold-ink">{next().days === 0 ? "today" : "tomorrow"}</span>
+                </>
+              }
+            >
+              <span class={COUNT}>{next().days}</span> days to <bdi>{next().name}</bdi>
+            </Show>
+          )}
+        </Match>
+        <Match when={month()}>
+          {(chosen) => (
+            <>
+              Wedding month: <span class="text-gold-ink">{formatMonth(chosen())}</span>
+            </>
+          )}
+        </Match>
+        <Match when={counted()?.kind === "none"}>
+          No wedding month yet
+          <Show when={props.canManage}>
+            {" "}
+            <button
+              type="button"
+              onClick={() => props.onNavigate("settings", "wedding")}
+              class={`${proseLinkClass()} ml-2`}
+            >
+              Set the month
+            </button>
+          </Show>
+        </Match>
+      </Switch>
+    );
+  };
+
+  const strip = (
+    counted: () => WeddingCountdown | null,
+    summary: () => Pick<OverviewData, "rsvps" | "rsvpEvents"> | undefined,
+  ) => {
+    const replies = () => {
+      const totals = summary()?.rsvps;
+      return totals && totals.eventCount > 0 ? totals : undefined;
+    };
+    return (
+      <div
+        data-overview-strip=""
+        class="border-border bg-surface/60 rounded-ui-field font-body text-text-muted text-ui-sm leading-ui-tight snug:flex hidden flex-wrap items-center gap-x-4 gap-y-1.5 border px-4 py-2 @md/brief:flex-nowrap @md/brief:py-1.5"
+      >
+        <p class="min-w-0 grow truncate @md/brief:grow-0">{countdownLine(counted)}</p>
+        <Show when={replies()}>
+          {(r) => (
+            <>
+              <p class="border-border shrink-0 @md/brief:border-l @md/brief:pl-4">
+                <span class={COUNT}>{r().attending}</span> attending
+              </p>
+              <div class="border-border flex min-w-0 grow basis-40 items-center gap-3 @md/brief:border-l @md/brief:pl-4">
+                <button
+                  type="button"
+                  aria-label={`${r().responded} of ${r().invited} replied. See replies per event`}
+                  onClick={() => props.onNavigate("guests", "rsvps")}
+                  class="hover:text-text transition-ui-colors text-ui-xs min-h-6 shrink-0 duration-(--dur-fast) ease-(--ease-out)"
+                >
+                  {r().responded} of {r().invited} replied
+                </button>
+                <span class="flex min-w-0 grow">
+                  <Meter value={r().responded} max={r().invited} label="RSVP responses" />
+                </span>
+              </div>
+            </>
+          )}
+        </Show>
+      </div>
+    );
+  };
+
   const briefing = (
     counted: () => WeddingCountdown | null,
     summary: () => Pick<OverviewData, "rsvps" | "rsvpEvents"> | undefined,
   ) => (
-    <Card tone="accent" padding="lg">
-      <div class="grid gap-6 @3xl/panel:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @3xl/panel:gap-0">
-        <div class="@3xl/panel:pr-8">{countdownBlock(counted)}</div>
-        <div class="border-border border-t pt-6 @3xl/panel:border-t-0 @3xl/panel:border-l @3xl/panel:pt-0 @3xl/panel:pl-8">
-          {repliesBlock(summary)}
+    <div class="overview-brief @container/brief">
+      {strip(counted, summary)}
+      <Card tone="accent" padding="lg" class="snug:hidden">
+        <div class="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <div class="pr-8">{countdownBlock(counted)}</div>
+          <div class="border-border border-l pl-8">{repliesBlock(summary)}</div>
         </div>
-      </div>
-    </Card>
+      </Card>
+    </div>
   );
 
   const byEvent = (summary: () => Pick<OverviewData, "rsvps" | "rsvpEvents"> | undefined) => (
@@ -451,24 +583,22 @@ export function OverviewSample() {
     onNavigate: () => {},
   });
   return (
-    <div class="flex flex-col gap-4">
+    <div class={BODY}>
       {briefing(
         () => SAMPLE_COUNTDOWN,
         () => SAMPLE_RSVPS,
       )}
-      <div class={BODY}>
-        {whatsNext(
-          () => SAMPLE_AGENDA,
-          () => SAMPLE_NOW,
+      {whatsNext(
+        () => SAMPLE_AGENDA,
+        () => SAMPLE_NOW,
+      )}
+      <div class={SIDE}>
+        {byEvent(() => SAMPLE_RSVPS)}
+        {guestsCard(
+          () => SAMPLE_COUNTS.households,
+          () => SAMPLE_COUNTS.events,
+          () => SAMPLE_COUNTS.estimate,
         )}
-        <div class="overview-side flex flex-col gap-4">
-          {byEvent(() => SAMPLE_RSVPS)}
-          {guestsCard(
-            () => SAMPLE_COUNTS.households,
-            () => SAMPLE_COUNTS.events,
-            () => SAMPLE_COUNTS.estimate,
-          )}
-        </div>
       </div>
     </div>
   );
@@ -639,184 +769,179 @@ export default function Overview(props: OverviewProps) {
         </Show>
 
         <Show when={!isFresh()}>
-          <div class="flex flex-col gap-4">
+          <div class={BODY}>
             {briefing(countdown, replySummary)}
+            {whatsNext(agenda, nowMs)}
+            <div class={SIDE}>
+              <RsvpChangesCard
+                weddingId={props.weddingId}
+                changes={rsvpChanges}
+                setChanges={setRsvpChanges}
+                onNavigate={props.onNavigate}
+              />
+              {byEvent(replySummary)}
+              {guestsCard(householdCount, eventCount, () => data()?.profile?.guestCountEstimate)}
+            </div>
 
-            <div class={BODY}>
-              {whatsNext(agenda, nowMs)}
-              <div class="overview-side flex flex-col gap-4">
-                <RsvpChangesCard
-                  weddingId={props.weddingId}
-                  changes={rsvpChanges}
-                  setChanges={setRsvpChanges}
-                  onNavigate={props.onNavigate}
-                />
-                {byEvent(replySummary)}
-                {guestsCard(householdCount, eventCount, () => data()?.profile?.guestCountEstimate)}
-              </div>
-
-              <Show when={cardsWaiting()}>
-                <output class="sr-only">Loading the rest of your overview…</output>
-              </Show>
-              <div class="auto-grid overview-modules items-start [--auto-grid-min:15rem] empty:hidden">
-                <Show when={!checklistLocked()}>
-                  <button
-                    type="button"
-                    onClick={() => props.onNavigate("checklist")}
-                    class={cardLinkClass}
-                  >
-                    <Eyebrow>Checklist</Eyebrow>
-                    <Show
-                      when={taskCounts(props.weddingId)}
-                      fallback={
-                        <Show when={reading()} fallback={cardFailed("tasks")}>
-                          <HollowCard>
-                            <p class="text-text text-ui-base">
-                              <span class="text-ui-lg font-semibold">12</span>{" "}
-                              <span>open tasks</span>
-                            </p>
-                            <p class="text-ui-sm">8 of 20 done</p>
-                            <Meter value={0} max={1} label="" />
-                          </HollowCard>
-                        </Show>
-                      }
-                    >
-                      {(tc) => (
-                        <Show
-                          when={tc().open > 0}
-                          fallback={
-                            <p class="text-text-muted text-ui-sm">No tasks yet — add your first.</p>
-                          }
-                        >
+            <Show when={cardsWaiting()}>
+              <output class="sr-only">Loading the rest of your overview…</output>
+            </Show>
+            <div class="auto-grid overview-modules items-start empty:hidden">
+              <Show when={!checklistLocked()}>
+                <button
+                  type="button"
+                  onClick={() => props.onNavigate("checklist")}
+                  class={cardLinkClass}
+                >
+                  <Eyebrow>Checklist</Eyebrow>
+                  <Show
+                    when={taskCounts(props.weddingId)}
+                    fallback={
+                      <Show when={reading()} fallback={cardFailed("tasks")}>
+                        <HollowCard>
                           <p class="text-text text-ui-base">
-                            <span class="text-gold-ink text-ui-lg font-semibold">{tc().open}</span>{" "}
-                            open {tc().open === 1 ? "task" : "tasks"}
+                            <span class="text-ui-lg font-semibold">12</span> <span>open tasks</span>
                           </p>
-                          <p class="text-text-muted text-ui-sm">
-                            {tc().done} of {tc().total} done
-                          </p>
-                          <Meter value={tc().done} max={tc().total} label="Checklist completion" />
-                        </Show>
-                      )}
-                    </Show>
-                  </button>
-                </Show>
-
-                <Show when={!vendorsLocked()}>
-                  <button
-                    type="button"
-                    onClick={() => props.onNavigate("vendors")}
-                    class={cardLinkClass}
+                          <p class="text-ui-sm">8 of 20 done</p>
+                          <Meter value={0} max={1} label="" />
+                        </HollowCard>
+                      </Show>
+                    }
                   >
-                    <Eyebrow>Vendors</Eyebrow>
-                    <Show
-                      when={vendorCountValue() !== null}
-                      fallback={
-                        <Show when={reading()} fallback={cardFailed("vendors")}>
-                          <HollowCard>
-                            <p class="text-text text-ui-base">
-                              <span class="text-ui-lg font-semibold">8</span>{" "}
-                              <span>vendors tracked</span>
-                            </p>
-                          </HollowCard>
-                        </Show>
-                      }
-                    >
+                    {(tc) => (
                       <Show
-                        when={(vendorCountValue() ?? 0) > 0}
+                        when={tc().open > 0}
                         fallback={
-                          <p class="text-text-muted text-ui-sm">No vendors yet — add your first.</p>
+                          <p class="text-text-muted text-ui-sm">No tasks yet — add your first.</p>
                         }
                       >
                         <p class="text-text text-ui-base">
-                          <span class="text-gold-ink text-ui-lg font-semibold">
-                            {vendorCountValue()}
-                          </span>{" "}
-                          {vendorCountValue() === 1 ? "vendor" : "vendors"} tracked
+                          <span class="text-gold-ink text-ui-lg font-semibold">{tc().open}</span>{" "}
+                          open {tc().open === 1 ? "task" : "tasks"}
                         </p>
-                      </Show>
-                    </Show>
-                  </button>
-                </Show>
-
-                <Show when={!budgetLocked()}>
-                  <button
-                    type="button"
-                    onClick={() => props.onNavigate("budget")}
-                    class={cardLinkClass}
-                  >
-                    <Eyebrow>Budget</Eyebrow>
-                    <Show
-                      when={spentSoFarMemo() !== null}
-                      fallback={
-                        <Show when={reading() && !budgetFailed()} fallback={cardFailed("budget")}>
-                          <HollowCard>
-                            <p class="text-text text-ui-base">
-                              <span class="text-ui-lg font-semibold">$12,400</span>{" "}
-                              <span>of $30,000</span>
-                            </p>
-                            <Meter value={0} max={1} label="" />
-                          </HollowCard>
-                        </Show>
-                      }
-                    >
-                      <Show
-                        when={
-                          (budget()?.budgetTotalMinor ?? data()?.profile?.budgetTotalMinor) != null
-                        }
-                        fallback={
-                          <p class="text-text-muted text-ui-sm">
-                            {(spentSoFarMemo() ?? 0) > 0
-                              ? `${formatMinor(spentSoFarMemo()!, budgetCurrency())} tracked — set a total →`
-                              : "No budget yet — add your first item."}
-                          </p>
-                        }
-                      >
-                        <p class="text-text text-ui-base">
-                          <span class="text-gold-ink text-ui-lg font-semibold">
-                            {formatMinor(spentSoFarMemo() ?? 0, budgetCurrency())}
-                          </span>{" "}
-                          <span class="text-text-muted">
-                            of{" "}
-                            {formatMinor(
-                              (budget()?.budgetTotalMinor ?? data()?.profile?.budgetTotalMinor)!,
-                              budgetCurrency(),
-                            )}
-                          </span>
-                        </p>
-                        {(() => {
-                          const cap =
-                            budget()?.budgetTotalMinor ?? data()?.profile?.budgetTotalMinor;
-                          const spent = spentSoFarMemo() ?? 0;
-                          return (
-                            <Show when={cap != null}>
-                              <Meter
-                                value={spent}
-                                max={cap!}
-                                tone={spent > cap! ? "over" : "accent"}
-                                label="Budget spend"
-                              />
-                              <Show when={spent > cap!}>
-                                <p class="text-error text-ui-xs">Over budget</p>
-                              </Show>
-                            </Show>
-                          );
-                        })()}
-                      </Show>
-                      <Show when={upcomingPaymentsMemo().length > 0}>
                         <p class="text-text-muted text-ui-sm">
-                          Next: {upcomingPaymentsMemo()[0]!.label}
-                          <Show when={upcomingPaymentsMemo()[0]!.dueAt}>
-                            {(dueAt) => (
-                              <> · due {fmtAgendaDate(toLocalDateKey(dueAt()) ?? dueAt())}</>
-                            )}
-                          </Show>
+                          {tc().done} of {tc().total} done
                         </p>
+                        <Meter value={tc().done} max={tc().total} label="Checklist completion" />
                       </Show>
+                    )}
+                  </Show>
+                </button>
+              </Show>
+
+              <Show when={!vendorsLocked()}>
+                <button
+                  type="button"
+                  onClick={() => props.onNavigate("vendors")}
+                  class={cardLinkClass}
+                >
+                  <Eyebrow>Vendors</Eyebrow>
+                  <Show
+                    when={vendorCountValue() !== null}
+                    fallback={
+                      <Show when={reading()} fallback={cardFailed("vendors")}>
+                        <HollowCard>
+                          <p class="text-text text-ui-base">
+                            <span class="text-ui-lg font-semibold">8</span>{" "}
+                            <span>vendors tracked</span>
+                          </p>
+                        </HollowCard>
+                      </Show>
+                    }
+                  >
+                    <Show
+                      when={(vendorCountValue() ?? 0) > 0}
+                      fallback={
+                        <p class="text-text-muted text-ui-sm">No vendors yet — add your first.</p>
+                      }
+                    >
+                      <p class="text-text text-ui-base">
+                        <span class="text-gold-ink text-ui-lg font-semibold">
+                          {vendorCountValue()}
+                        </span>{" "}
+                        {vendorCountValue() === 1 ? "vendor" : "vendors"} tracked
+                      </p>
                     </Show>
-                  </button>
-                </Show>
-              </div>
+                  </Show>
+                </button>
+              </Show>
+
+              <Show when={!budgetLocked()}>
+                <button
+                  type="button"
+                  onClick={() => props.onNavigate("budget")}
+                  class={cardLinkClass}
+                >
+                  <Eyebrow>Budget</Eyebrow>
+                  <Show
+                    when={spentSoFarMemo() !== null}
+                    fallback={
+                      <Show when={reading() && !budgetFailed()} fallback={cardFailed("budget")}>
+                        <HollowCard>
+                          <p class="text-text text-ui-base">
+                            <span class="text-ui-lg font-semibold">$12,400</span>{" "}
+                            <span>of $30,000</span>
+                          </p>
+                          <Meter value={0} max={1} label="" />
+                        </HollowCard>
+                      </Show>
+                    }
+                  >
+                    <Show
+                      when={
+                        (budget()?.budgetTotalMinor ?? data()?.profile?.budgetTotalMinor) != null
+                      }
+                      fallback={
+                        <p class="text-text-muted text-ui-sm">
+                          {(spentSoFarMemo() ?? 0) > 0
+                            ? `${formatMinor(spentSoFarMemo()!, budgetCurrency())} tracked — set a total →`
+                            : "No budget yet — add your first item."}
+                        </p>
+                      }
+                    >
+                      <p class="text-text text-ui-base">
+                        <span class="text-gold-ink text-ui-lg font-semibold">
+                          {formatMinor(spentSoFarMemo() ?? 0, budgetCurrency())}
+                        </span>{" "}
+                        <span class="text-text-muted">
+                          of{" "}
+                          {formatMinor(
+                            (budget()?.budgetTotalMinor ?? data()?.profile?.budgetTotalMinor)!,
+                            budgetCurrency(),
+                          )}
+                        </span>
+                      </p>
+                      {(() => {
+                        const cap = budget()?.budgetTotalMinor ?? data()?.profile?.budgetTotalMinor;
+                        const spent = spentSoFarMemo() ?? 0;
+                        return (
+                          <Show when={cap != null}>
+                            <Meter
+                              value={spent}
+                              max={cap!}
+                              tone={spent > cap! ? "over" : "accent"}
+                              label="Budget spend"
+                            />
+                            <Show when={spent > cap!}>
+                              <p class="text-error text-ui-xs">Over budget</p>
+                            </Show>
+                          </Show>
+                        );
+                      })()}
+                    </Show>
+                    <Show when={upcomingPaymentsMemo().length > 0}>
+                      <p class="text-text-muted text-ui-sm">
+                        Next: {upcomingPaymentsMemo()[0]!.label}
+                        <Show when={upcomingPaymentsMemo()[0]!.dueAt}>
+                          {(dueAt) => (
+                            <> · due {fmtAgendaDate(toLocalDateKey(dueAt()) ?? dueAt())}</>
+                          )}
+                        </Show>
+                      </p>
+                    </Show>
+                  </Show>
+                </button>
+              </Show>
             </div>
           </div>
         </Show>

@@ -165,7 +165,7 @@ describe("Overview", () => {
     const count = headline.textContent!.trim();
     expect(count).toBe("30");
     expect(countdown().textContent).toContain("Ceremony");
-    expect(screen.getAllByText(count, { exact: true })).toHaveLength(1);
+    expect(within(countdown()).getAllByText(count, { exact: true })).toHaveLength(1);
     expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
     const guestsCard = screen.getByText("Households").closest("div")!;
     expect(guestsCard.textContent).toContain("2");

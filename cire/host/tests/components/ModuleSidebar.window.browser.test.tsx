@@ -23,6 +23,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 
 import type { Module } from "../../src/lib/dashboard-route";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
+import { EMPTY_CUSTOMISATION } from "../test-support/guests-stack";
 import {
   type OrganiserPage,
   renderOrganiserPage,
@@ -49,7 +50,9 @@ async function open(width: number, height: number, module: Module = "budget") {
   return shown;
 }
 
-beforeEach(() => routeFetch(authFetch, {}));
+beforeEach(() =>
+  routeFetch(authFetch, { customisation: EMPTY_CUSTOMISATION, invite: EMPTY_CUSTOMISATION }),
+);
 
 afterEach(() => {
   cleanup();
@@ -152,7 +155,7 @@ describe("a phone held sideways", () => {
     const before = header.getBoundingClientRect();
     expect(before.top).toBe(0);
     expect(before.height).toBeCloseTo(49, 0);
-    document.querySelector<HTMLElement>("main")!.style.minHeight = "2000px";
+    document.querySelector<HTMLElement>('[class*="@container/panel"]')!.style.minHeight = "2000px";
     window.scrollTo(0, 300);
     await nextFrame();
     expect(header.getBoundingClientRect().bottom).toBeLessThanOrEqual(0);
@@ -189,7 +192,7 @@ describe("windows that are not a phone held sideways", () => {
     expect(document.querySelector<HTMLElement>("[data-rail-plan]")!.offsetHeight).toBeGreaterThan(
       0,
     );
-    document.querySelector<HTMLElement>("main")!.style.minHeight = "2000px";
+    document.querySelector<HTMLElement>('[class*="@container/panel"]')!.style.minHeight = "2000px";
     window.scrollTo(0, 300);
     await nextFrame();
     expect(document.querySelector("header")!.getBoundingClientRect().top).toBe(0);

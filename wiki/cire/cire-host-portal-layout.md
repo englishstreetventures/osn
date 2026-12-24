@@ -25,10 +25,8 @@ Two rules cover almost every case:
 2. **An intrinsic value when it only needs to *scale*** — page gutters, card
    counts, field counts.
 
-Neither is a viewport query. The portal has had container queries in its shell
-since the 2026-07-22 redesign; what this page adds is the second half — the
-intrinsic layer — and the removal of the fixed page cap that made most of the
-wide-layout code unreachable.
+Neither is a viewport query. The one exception is the window's height, which no
+container can tell: a phone held sideways ([[#A phone held sideways]]).
 
 ## The root's scrollbar gutter
 
@@ -45,43 +43,107 @@ The browser tier pins both rules: `cire/host/tests/styles/scroll-gutter.browser.
 
 ## The frame: `page-frame`
 
-`cire/host/src/styles/global.css` defines it. Every top-level surface wears
-it: the masthead, `<main>`, the login card, and the two portalled save bars in
-the guests/events editors (so a `fixed` bar's contents line up with the page
-behind it).
+`cire/host/src/styles/global.css` defines it. The top bar, the boot bar,
+`<main>` and the login card wear it.
 
 ```css
 @utility page-frame {
   width: 100%;
-  max-width: var(--page-max, 100rem);
+  max-width: var(--page-max, none);
   margin-inline: auto;
-  padding-inline: clamp(1.25rem, 3cqi, 3.5rem);
+  padding-inline: clamp(1.25rem, 3cqi, 1.75rem);
 }
 ```
 
-- **`max-width: 100rem`** replaced a hard `max-w-[1100px]`. On a 2560px monitor
-  the old cap threw away more than half the screen *and* — more importantly —
-  kept the panel below every wide-layout threshold the components already
-  declared: the invite builder's `@4xl/builder` side-by-side preview could never
-  fire, because the panel physically could not reach 56rem.
-- **Gutters are `cqi`-based**, so they scale continuously instead of stepping at
-  a breakpoint. They resolve against `@container/frame` on the document wrapper;
-  outside it (the portalled save bars) `cqi` falls back to the viewport, which is
-  the right reference for a viewport-anchored element anyway.
+- **It runs the window's width.** The logo and the sidebar stand on the window's
+  left edge however wide the window is, and what a host reads has a measure of
+  its own, below.
+- **Gutters are `cqi`-based**, so they scale instead of stepping at a
+  breakpoint. They resolve against `@container/frame` on the document wrapper.
 - **`--page-max` is the knob.** The login page sets `[--page-max:30rem]` — a
   sign-in card has one job and shouldn't grow with the screen.
-- **It behaves differently inside a `<Portal>`.** The guests/events editors' save
-  bars are `position: fixed` inside a Portal (they must be, because an ancestor
-  panel declares `container-type`, which would otherwise become their containing
-  block). Appended to `document.body`, they have no query-container ancestor, so
-  `3cqi` falls back to the small-viewport size. That is the right reference for a
-  viewport-anchored bar, but it tracks a different box from the in-page frame —
-  where scrollbars are classic they disagree by the root's scrollbar gutter. Accepted; do not assume
-  `page-frame` is context-free.
 
-100rem is a judgement, not a law: far enough that a widescreen gets the rail, a
-wide panel and the builder's live preview at once; short enough that a guest
-table row is still scannable in one sweep.
+## The page beside the sidebar: `beside-rail`
+
+`beside-rail` lays out the sidebar and the page. `ModuleShell`, a helper's
+`RunSheetSeat` and `PortalOutline` wear it through `BESIDE_RAIL`, inside an
+`@container/shell`, and the panel names the second column (`SHELL_PANEL`).
+
+| Window | Sidebar | Page |
+|---|---|---|
+| Shell under 42rem | none; the bar at the foot | one column |
+| 42rem to 72rem of shell, no choice stored | icons, 2.625rem | the rest |
+| 72rem of shell and up (a window of about 1208px) | open, 14rem | the rest, up to 116rem |
+| Frame of 115rem, 155rem | open, 15rem and 16rem | up to 116rem |
+| A phone held sideways | icons | the rest |
+
+- **The page stops at 116rem and stands in the middle of the window.** The two
+  outer columns take equal shares of what is left over, and the first is never
+  narrower than the sidebar, so a window with nothing left over starts the page
+  right beside it. `--shell-measure` is the knob: `ModuleShell` sets it to
+  `100%` for Seating, whose floor uses any width it is given.
+- **What stands outside the panel takes the same measure.** `page-measure` is
+  116rem in the middle of `<main>`: the wedding list, Security, Remove my data,
+  the sign-in gate's error page, a load error, and the guest-list banner above
+  the shell.
+- **The first column follows the sidebar as it slides**, since it is
+  `max-content`. `--rail-w` is the sidebar's width, and `beside-rail` sets it in
+  every case from attributes on the sidebar: `data-collapsed`, and
+  `data-rail-auto` on the outline's copy.
+- **`--rail-beside` is the sidebar and the gap after it**, `@property`-registered
+  as a length. A layout that has to find the middle of the window adds half of it
+  to half of its own panel, since up to 56rem of panel the page ends where the
+  shell does. It changes only when the sidebar does, so a resize restyles
+  nothing through it. On a collapse the host presses for it changes once the
+  slide is over (`data-sliding`), so a side column does not step while the page
+  beside it is still growing.
+- **An editor's save bar runs the window's width and lines up with the page by
+  measurement.** It is `position: fixed` in a `<Portal>`, outside every
+  container, so no container unit can place its contents. `saveBarHeight`
+  (`src/lib/save-bar.ts`) writes how far in the rows it saves start and end, and
+  `save-bar-column` pads by that.
+
+## The bars, a size up on a wide window
+
+The tab strips, the fields and buttons beside them, the sidebar's rows and the
+top bar grow at 90, 115 and 155rem of `frame`; cards, tables and forms do not.
+`.chrome-scope` carries the steps as custom properties, and `global.css` maps
+them onto the shared components inside `[data-view-bar]` and the top bar alone,
+because `SegmentedTabs` and `Button` belong to `@cire/ui` and the vendor portal
+draws them too. The sizes are in `cire/host/DESIGN.md` §5 The bars, a size up.
+
+| Token | Read by |
+|---|---|
+| `--strip-h`, `--strip-px`, `--strip-text`, `--strip-icon` | the view bar's strips, fields, buttons and skeletons, and the top bar's small pills |
+| `--bar-button` | the top bar's round buttons |
+| `--top-bar-h` | the top bar and the boot bar |
+| `--rail-text`, `--rail-row-py`, `--rail-icon`, `--rail-open` | the sidebar and its outline |
+
+`ViewBar.strip.browser.test.tsx` measures a strip either side of each step, and
+a button outside the bars, which keeps its size.
+
+## A phone held sideways
+
+Five custom variants in `global.css` say how small a window is. A later one wins
+over an earlier one, so a class set may name several.
+
+| Variant | Holds when | Used for |
+|---|---|---|
+| `tight` | `short`, or `frame` under 42rem | the view bar's margins |
+| `snug` | `short`, or `panel` under 56rem | the Overview's strip and close cards |
+| `stacked` | `short`, or `panel` under 30rem | the Overview's folded "Later" list |
+| `low` | landscape, under 640px high, `frame` under 64rem | less air round the sidebar, no room held for its collapsed card |
+| `short` | landscape, under 448px high, `frame` from 30rem to 64rem | a phone held sideways |
+
+Under `short` the sidebar is icons beside the page, with no toggle, card or
+plan, and there is no bar at the foot, which would take a sixth of the screen.
+The top bar is 3rem and scrolls away, so `--chrome-h`, how much of it stays
+stuck, is `0px` there while `--top-bar-h` is its height.
+
+The heights are in px because a rem in a media query is the browser's default
+size, never the page's. The widths are container queries: the lower one keeps a
+page zoomed to 400% on the bar at the foot, and the upper one leaves a low
+window on a desktop alone.
 
 ## Intrinsic card grids: `auto-grid`
 
@@ -129,7 +191,7 @@ That guard is the one CSS-layer risk here that *is* mechanically checkable.
 
 | Surface | `--auto-grid-min` | Why |
 |---|---|---|
-| Overview module cards | 15rem | A number plus a label; small cards read fine. |
+| Overview module cards | 17rem, 9rem under `snug` | A number plus a label; small cards read fine. |
 | Wedding list | 20rem | Slug + display name + CTA line. |
 | Checklist buckets | 22rem | A task row with a checkbox and reorder arrows. |
 | Event cards | 26rem | Header, details grid, palette chips, links. |
@@ -144,12 +206,12 @@ That guard is the one CSS-layer risk here that *is* mechanically checkable.
 | Panel width | Layout |
 |---|---|
 | Under 48rem | One column. What is open stands under its row; what rests stands above the list |
-| 48rem to 56rem | Two. The side column starts just past the middle of the page, so on a phone unfolded like a book the fold falls in the gap |
+| 48rem to 56rem | Two. The side column starts just past the middle of the window, so on a phone unfolded like a book the fold falls in the gap |
 | 56rem and up | The list takes up to 52rem and the column the rest, at least 20rem |
 | 92rem and up | The list splits into two halves inside one box |
 
 - **The script decides, not the stylesheet.** `createPane` in `ViewBar.tsx` reads the panel's width in the reader's own rem and sets `data-pane`; the `bench` utility follows the attribute. A container query beside it would be a second reader of the same line, and the two part company for a reader with larger text.
-- **`--shell-half`** is the middle of the page. `shell-half` sets it on the row that holds the rail and the panel, and `@property` registers it as a length, so it arrives as pixels. `ModuleShell` adds that class only for a module that uses `Bench`: the value changes with every pixel of a resize and is inherited, so it makes the browser restyle everything under it. A page that starts to use `Bench` joins that test.
+- **The middle of the window** is half the panel and half of `--rail-beside` ([[#The page beside the sidebar: `beside-rail`]]). The Overview finds it the same way.
 - **What is open is drawn once, and moves.** Details render through a `Portal` into an element that `Bench` puts under the row or in the column. Unfolding a phone or turning a tablet with a form half filled therefore loses nothing typed, ticked or chosen, and there is no second copy to keep in step. Moving an element blurs the field in hand, so `createPick` holds its `change` back, puts focus and the cursor back after, and sends the `change` when the field is really left.
 - **The column sticks** under the bars and scrolls inside the screen (`bench-pane`). It clips at its edge, so it holds a card (`SidePanel`): a bare control there would lose part of its focus ring. Safari leaves a scroll box with no control in it out of the Tab order, so the column is a tab stop itself while it scrolls and holds none.
 
@@ -157,9 +219,9 @@ That guard is the one CSS-layer risk here that *is* mechanically checkable.
 
 | Container | Declared on | Queried for |
 |---|---|---|
-| `frame` | document wrapper (`index.astro`) | masthead/main vertical rhythm |
+| `frame` | document wrapper (`index.astro`) | the top bar and `<main>`'s padding, the bars' sizes, the width half of `short` and `low` |
 | `page` | `OrganiserApp`'s root | views outside the module shell |
-| `shell` | `ModuleShell`'s root, and a helper's `RunSheetSeat` | rail vs bottom bar, shell gap, rail width, the shell's foot padding |
+| `shell` | `ModuleShell`'s root, and a helper's `RunSheetSeat` | rail vs bottom bar, shell gap, rail width, whether an unset rail is open, the shell's foot padding |
 | `panel` | the module panel | per-module layout switches |
 | `builder` | the invite-builder card | form-only vs form + preview pane |
 | `card` | an event card | the card's own details grid |
@@ -173,27 +235,29 @@ component was previously reading a container it did not live in.
 ## Layout switches worth knowing
 
 - **Module rail** (`ModuleSidebar`) — `@2xl/shell` swaps the phone's bottom bar for
-  the rail, and the rail is `sticky self-start` from the same threshold, at
+  the rail, or under `short` at any width, and the rail is `sticky self-start` from the same threshold, at
   `top-[calc(var(--chrome-h)+var(--rail-air))]`: under the page's sticky top
   bar, whose height is `--chrome-h`, plus 1.5rem of air (`--rail-air`, set on
   the rail).
   A smaller offset slides the rail's top rows under the bar once the page
-  scrolls. Without `self-start` the flex row stretches it to the panel's height
+  scrolls. Without `self-start` the grid stretches it to the panel's height
   and there is nothing left to slide against. It is never taller than the
   window (`max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))]`): on a
-  short window its groups scroll inside it, with no scrollbar, and its footer
-  stays at its foot. Widening to `w-56`
-  at `@5xl/shell`.
+  short window its groups scroll inside it, with no scrollbar, its footer
+  stays at its foot, and the open module's row is scrolled into view. Its width
+  is `--rail-w`.
   A toggle at the rail's top, above Overview and a hairline, collapses it to
   its icons (2.625rem, the row's own padding around the icon, so no icon moves)
   and back. It stays in one place in both states, and it is first in the tab
-  order because it is first on screen. The width is two whole class sets swapped by a ternary, since a
-  collapsed width beside `w-52` would lose to the `@5xl/shell:w-56` variant, and
-  it slides over `--dur-base` on a press only; a step at `@5xl/shell` lands at
-  once. Collapsed, an icon is all a row shows, so it drops its 80% fade and the
+  order because it is first on screen. The width slides over `--dur-base` on a
+  press only; a step a resize brings lands at once. Collapsed, an icon is all a row shows, so it drops its 80% fade and the
   active one turns `gold-ink`, to read at 3:1. The browser keeps the choice in `localStorage`
-  (`cire.host.rail`, `src/lib/rail-preference.ts`), read as the sidebar is
-  created so a collapsed page never slides on load; the phone ignores it.
+  (`cire.host.rail`, `src/lib/rail-preference.ts`), `collapsed` or `expanded`.
+  With none stored the rail is icons while the shell is under 72rem, and a press
+  that gives what the width gives anyway clears the choice. Three hidden probes,
+  one per container or media condition, tell the sidebar where it stands; it
+  reads two of them before the first paint, and the outline before it asks the
+  same questions in CSS, so nothing slides on load. The phone ignores the choice.
   Collapsed, a row keeps its label as its accessible name — in flow at no
   width, because `sr-only` would drop the label's line box and every row below
   would rise — and shows it, with the module's hint, in a UI SDK tooltip on
@@ -940,6 +1004,9 @@ What that leaves testable, and where it lives:
 | Master-detail behaviour: draft-per-enquiry, no cross-thread messages, placeholder, `aria-current` cardinality, post-reply refresh | `EnquiriesView.dom.test.tsx`, `EnquiryInbox.dom.test.tsx` |
 | Which preview layer mounts, and that its crossover matches `@4xl/builder` | `InviteBuilder.dom.test.tsx` — a stub `ResizeObserver` reporting a fixed content-box width; a reasonable cheap choice in the unit tier, since happy-dom runs no layout, not a workaround for a missing harness |
 | The RSVP view's event tabs (in the view bar beside the shell's sub-tabs, ids apart, keys, a strip of twelve), sort heads, the head row stuck under the bar, and the stacked rows on a phone | `RsvpView.events.browser.test.tsx`, real Chromium, with the real `ModuleShell` around it; screenshots in light and dark land in its gitignored `__screenshots__/` |
+| Where the rail opens on its own, the choice across widths and a reload, and a phone held sideways: icons, no bar at the foot, a top bar that scrolls away, the open row in view | `ModuleSidebar.window.browser.test.tsx` |
+| The Overview in a small window: three late rows before any scroll, its strip in every state, the folded "Later" list, and the middle of an unfolded phone left clear | `Overview.window.browser.test.tsx` |
+| The bars' sizes either side of 90, 115 and 155rem | `ViewBar.strip.browser.test.tsx` |
 | The collapsed rail: icons and toggle that do not move, collapsed icons at 3:1 and the tooltip's text at 4.5:1 in both themes, the tooltip's place and stacking, a label closed with a transition running inside it gone in one frame, labels only on the collapsed rail, Chrome's names and descriptions, labels kept off a locked row's card and no dwell, a locked row's label back on Escape and gone once the focus leaves the row, the label fade only after a press, the slide only on a press, reduced motion, and the phone's menu ignoring the choice at 390; the phone's bottom bar absent at 1280 with `--foot-h` at 0px, at 390 a fixed box at `bottom: var(--foot-h)` and a toast region standing on its top, and an open menu closed by widening past the rail breakpoint | `ModuleSidebar.collapse.browser.test.tsx`, real Chromium, real `ModuleShell`; clears `cire.host.rail` before and after each test, since the browser context is shared across files. Its frame-time measurement runs only with `VITE_RAIL_SLIDE_BENCH=1`. The toggle, the stored choice across a reload, a locked card opened and closed from the narrow rail and the rail sticking below the real top bar are in the `cire-checklist-starter` E2E flow |
 | The stuck stack on Guests → Households, Edit and RSVPs at 1280 and 390, under the real `TopBar`: layers meeting to the pixel inside the height limits, the household bar on screen, the household list drawn near the screen (at most 30 of 300 drawn, the last reachable, focus and an open menu's household kept, Tab and Shift+Tab past the drawn edge, a search drawing matches edge to edge, the households drawn meeting edge to edge halfway down, across 47rem and after a print, nothing jumping as the page scrolls up or the panel narrows, every household in print, the hidden range line), the editor's cards drawn near the screen (at most 30 drawn and under 4,000 elements before and after the first key, Tab and Shift+Tab past the drawn edge, Add household and "Fix 1 error" landing focus on screen, an open popover's card kept, a card's sideways scroll kept, the cut-short heads read from a card still drawn, the page still as a card gains and loses a guest, the card at the stack's foot held through Undo, Discard and Reload and keep my edits far above, a deleted card closed over, nothing jumping as the page scrolls up three windows, every card in print, the hidden range line), searches, reply filters, sorts, event and sub-tab changes landing at the stack's foot, a first reply recorded deep under every reply order leaving the page where it was, the panel's hold letting go, `--bar-h` ahead of the bar's slide and gone with the bar, focus kept clear, an invite-message link's view on screen, no sideways scroll on a phone, each view's narrow line, the invite builder's two tiers in the bar (one row at 1280, two at 1024, the phone's pill and menu at 390), one tooltip and no per-household popup | `GuestsStack.browser.test.tsx` and its six `GuestsStack.*.browser.test.tsx` siblings (the household list, the editor's cards and the replies, split so Vitest runs them side by side), 300 households in the real `ModuleShell`; a pass or fail per check in `cire/host/.vitest/guests-stack/results-<part>.json`, one per file |
 | The arriving view's fade in the module panel: the first view not fading, a sub-tab press under the stuck bar, a module change to a view with no `Suspense`, the `Suspense` hand-off, the run sheet's day replacing its own loading row at once, reduced motion, the invite builder not re-faded, and the Guests and Events editors' save bars outside the fade | `ModuleShell.view-arrive.browser.test.tsx`, real Chromium, real `ModuleShell` under the real `TopBar`; a pass or fail per check in `cire/host/.vitest/view-arrive/results.json`, and pictures of a sub-tab press at 390 and 1280 in light and dark in `e2e-artifacts/cire-host/view-arrive/` |

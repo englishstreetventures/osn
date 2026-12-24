@@ -566,7 +566,7 @@ export default function ModuleShell(props: ModuleShellProps) {
         ref={bar}
         aria-label={`${moduleDef(module()).label} controls`}
         data-view-bar
-        class="border-border bg-bg sticky top-(--chrome-h) z-20 mb-6 border-b"
+        class="border-border bg-bg tight:mb-3 sticky top-(--chrome-h) z-20 mb-6 border-b"
       >
         <div ref={size.frame}>
           <div
@@ -576,7 +576,7 @@ export default function ModuleShell(props: ModuleShellProps) {
             }}
             class="flow-root"
           >
-            <div class="flex items-center gap-2 py-2">
+            <div class="tight:pt-0 flex items-center gap-2 py-2">
               <div class={replacements() > 0 ? "hidden" : "contents"}>
                 <SegmentedTabs
                   items={subTabs().map((subTab) => ({
@@ -613,7 +613,10 @@ export default function ModuleShell(props: ModuleShellProps) {
 
   return (
     <div ref={shellEl} class="@container/shell">
-      <div class={[BESIDE_RAIL, { "shell-half": module() === "budget" }]}>
+      <div
+        class={BESIDE_RAIL}
+        style={{ "--shell-measure": module() === "seating" ? "100%" : undefined }}
+      >
         <ModuleSidebar
           active={module()}
           weddingId={props.weddingId}

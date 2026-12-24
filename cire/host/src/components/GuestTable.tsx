@@ -1064,7 +1064,7 @@ export default function GuestTable(props: GuestTableProps) {
                 </SkeletonOutline>
               </div>
             </Show>
-            <Skeleton standsFor="field" class="h-7 w-64 max-w-full min-w-0" />
+            <Skeleton standsFor="field" class="h-(--strip-h) w-64 max-w-full min-w-0" />
           </ViewBar>
           <Show when={listLayout()} keyed>
             {(drawnAs) => <SkeletonOutline>{hollowHouseholds(drawnAs !== "wide")}</SkeletonOutline>}
