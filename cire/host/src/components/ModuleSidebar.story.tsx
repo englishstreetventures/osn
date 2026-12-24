@@ -179,9 +179,9 @@ export const Tiers = {
 /**
  * The wedding card in each of its states, off the Overview. Open Overview on
  * any rail: the same card greets the host over today's date, and no row moves;
- * open another module and the wedding's facts are back. Collapse a rail: the card becomes the day count,
- * or the month over its year, at the same height, so no icon moves, and says
- * the rest in its tooltip.
+ * open another module and the wedding's facts are back. Collapse a rail: the
+ * card becomes the day count, or the month over its year, at the same height,
+ * so no icon moves, and says the rest in its tooltip.
  */
 export const WeddingCard = {
   render: () => {

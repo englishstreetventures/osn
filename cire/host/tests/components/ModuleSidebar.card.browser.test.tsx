@@ -753,6 +753,38 @@ describe("the rail's wedding card", () => {
     expect(el.textContent).toContain("142 days to go");
   });
 
+  it("fades in once: the box as it is first drawn, then only the words", async () => {
+    await page.viewport(1280, 800);
+    const go = mount({ module: "events" });
+    const el = await drawn();
+    const fading = () =>
+      el
+        .getAnimations({ subtree: true })
+        .filter((a): a is CSSAnimation => a instanceof CSSAnimation)
+        .map((a) => a.animationName);
+    const swap = async (module: Module) => {
+      go(module);
+      const names = fading();
+      await still();
+      return names;
+    };
+    expect(await swap("overview")).toEqual(["rail-card-in"]);
+    await collapse();
+    await userEvent.click(toggle());
+    await still();
+    expect(await swap("events")).toEqual(["rail-card-in"]);
+    expect(await swap("overview")).toEqual(["rail-card-in"]);
+    go("events");
+    cleanup();
+    resetViewCaches();
+    mount({ module: "overview" });
+    const names = await vi.waitFor(() => {
+      const first = card()!;
+      return first.getAnimations({ subtree: true }).map((a) => (a as CSSAnimation).animationName);
+    });
+    expect(names).toEqual(["rail-card-in"]);
+  });
+
   it("greets the host before any read lands", async () => {
     await page.viewport(1280, 800);
     mount({ module: "overview", hold: new Promise<void>(() => {}) });
@@ -800,9 +832,10 @@ describe("the rail's wedding card", () => {
         inside(tile);
         expect(words(tile).map((each) => each.textContent)).toEqual([
           todayIn({ day: "numeric" }),
-          todayIn({ month: "short" }),
+          todayIn({ month: "long" }).slice(0, 3),
         ]);
-        await userEvent.hover(within(tile).getByRole("img"));
+        const named = host ? `Welcome back, ${host}. ${TODAY()}` : `Welcome back. ${TODAY()}`;
+        await userEvent.hover(within(tile).getByRole("img", { name: named }));
         await vi.waitFor(() => expect(tip()?.textContent).toContain(TODAY()));
         expect(tip()!.textContent).toBe(`Welcome back${host ?? ""}${TODAY()}`);
         expect(tip()!.scrollWidth).toBeLessThanOrEqual(tip()!.clientWidth);

@@ -902,7 +902,7 @@ describe("ModuleShell", () => {
       expect(setMonth()).toBeNull();
     });
 
-    it("shows on every module but the Overview", async () => {
+    it("counts down on every module but the Overview", async () => {
       const { setModule } = renderShell({ tier: "crimson", module: "events", sub: "list" });
       await waitFor(() => expect(card()).toContain("12 days to go"));
       const without = MODULE_NAV.map(({ id }) => id).filter((id) => {

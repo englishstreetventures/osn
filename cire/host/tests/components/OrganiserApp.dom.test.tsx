@@ -4,7 +4,7 @@ import type { SignalKind } from "@shared/realtime";
 import type { SignalEvent, SubscriptionOptions } from "@shared/realtime/client";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from "vitest";
 
 const authFetchMock = vi.fn();
 const logoutMock = vi.fn().mockResolvedValue(undefined);
@@ -108,6 +108,7 @@ vi.mock("../../src/components/ModuleShell", async () => {
       module: string;
       sub: string;
       tier: string;
+      hostName?: string;
       onModule: (m: string, sub?: string) => void;
       onSub: (s: string) => void;
       rsvpEvent?: string;
@@ -131,6 +132,7 @@ vi.mock("../../src/components/ModuleShell", async () => {
           data-module={props.module}
           data-sub={props.sub}
           data-tier={props.tier}
+          data-host-name={props.hostName ?? ""}
           data-mount={String(mount)}
           data-members-changed={String(membersChanged())}
           data-tasks-changed={String(tasksChanged())}
@@ -443,6 +445,24 @@ describe("OrganiserApp Dashboard", () => {
       expect(banner()).toBeNull();
       expect(redirectSpy).not.toHaveBeenCalled();
     });
+  });
+
+  it.each([
+    ["the display name", { displayName: "Priya Raman", handle: "priya" }, "Priya Raman"],
+    ["the handle, with no display name", { displayName: null, handle: "priya" }, "@priya"],
+    ["nothing, with neither", { displayName: null, handle: null }, ""],
+  ])("greets the host by %s", async (_, names, greeted) => {
+    const signedIn = { osnProfileId: "usr_owner", email: "p@example.test", ...names };
+    sessionOverride = () => signedIn;
+    onTestFinished(() => {
+      sessionOverride = null;
+    });
+    authFetchMock.mockResolvedValue(
+      listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
+    );
+    render(() => <OrganiserApp />);
+    fireEvent.click(await screen.findByText("select-first"));
+    expect(screen.getByTestId("module-shell").getAttribute("data-host-name")).toBe(greeted);
   });
 
   it("opens the dashboard for a selected wedding", async () => {

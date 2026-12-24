@@ -895,12 +895,16 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   await logged("overview, first visit", "guests · rsvp-changes", OVERVIEW, toModule("Overview"));
   flow.check("overview: the rail leaves the countdown out", 0, await weddingCard.count());
   flow.check(
-    "overview: the rail greets the signed-in host over the day",
+    "overview: the rail greets the signed-in host by name over the day",
     true,
-    /^Welcome back,\s*\S.*?(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day,? \d{1,2} [A-Z][a-z]+$/.test(
-      (await nav.getByRole("group", { name: "Welcome" }).textContent()) ?? "",
-    ),
+    new RegExp(
+      `^Welcome back,\\s*${CIRE_ORGANISER.name}\\s*(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day,? \\d{1,2} [A-Z][a-z]+$`,
+    ).test((await nav.getByRole("group", { name: "Welcome" }).textContent()) ?? ""),
   );
+  await nav.screenshot({
+    path: resolve(SCREENSHOT_DIR, "cire-checklist-starter", "rail-welcome.png"),
+    animations: "disabled",
+  });
   flow.check(
     "overview: the changes card counts the household that replied",
     true,

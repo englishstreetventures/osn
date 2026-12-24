@@ -347,10 +347,14 @@ interface RailWelcome {
   now: number;
 }
 
+function createToggled(collapsed: () => boolean) {
+  const first = untrack(collapsed);
+  return createMemo<boolean>((was) => was === true || collapsed() !== first);
+}
+
 function RailWeddingCard(props: {
   card: RailCard;
   collapsed: boolean;
-  fade: boolean;
   tips: boolean;
   setMonthLink?: InAppLink;
   box: () => HTMLElement | undefined;
@@ -376,6 +380,7 @@ function RailWeddingCard(props: {
     [headline(), coming()?.name, coming()?.day, replied()].filter(Boolean).join(". ");
 
   const countId = createUniqueId();
+  const toggled = createToggled(() => props.collapsed);
 
   const Bar = (bar: { label: string }) => (
     <Meter
@@ -433,7 +438,7 @@ function RailWeddingCard(props: {
     <Show
       when={props.collapsed}
       fallback={
-        <div class={`flex h-full flex-col justify-center px-3 ${props.fade ? "rail-label" : ""}`}>
+        <div class={`flex h-full flex-col justify-center px-3 ${toggled() ? "rail-label" : ""}`}>
           <Show when={props.card.countdown !== null}>
             <Show
               when={coming()}
@@ -582,17 +587,17 @@ function RailWeddingCard(props: {
 function RailWelcomeCard(props: {
   welcome: RailWelcome;
   collapsed: boolean;
-  fade: boolean;
   tips: boolean;
   box: () => HTMLElement | undefined;
 }) {
   const today = createMemo(() => todayWords(props.welcome.now));
   const name = () => props.welcome.name;
+  const toggled = createToggled(() => props.collapsed);
   return (
     <Show
       when={props.collapsed}
       fallback={
-        <div class={`flex h-full flex-col justify-center px-3 ${props.fade ? "rail-label" : ""}`}>
+        <div class={`flex h-full flex-col justify-center px-3 ${toggled() ? "rail-label" : ""}`}>
           <p class="font-body text-text-muted text-ui-sm leading-ui-snug">
             {name() ? "Welcome back," : "Welcome back"}
           </p>
@@ -606,9 +611,7 @@ function RailWelcomeCard(props: {
               </p>
             )}
           </Show>
-          <p class="font-body text-text-muted text-ui-xs leading-ui-snug mt-1 tabular-nums">
-            {today().full}
-          </p>
+          <p class="font-body text-text-muted text-ui-xs leading-ui-snug mt-1">{today().full}</p>
         </div>
       }
     >
@@ -654,7 +657,6 @@ function RailCardBox(props: {
   welcome: RailWelcome | undefined;
   card: RailCard | null | undefined;
   collapsed: boolean;
-  fade: boolean;
   tips: boolean;
   setMonthLink?: InAppLink;
 }) {
@@ -664,8 +666,13 @@ function RailCardBox(props: {
     const { card } = props;
     return card && (card.countdown !== null || (!props.collapsed && card.replies)) ? card : null;
   };
+  const words = createMemo<{ kind: "welcome" | "facts" | null; class: string }>((was) => {
+    const kind = props.welcome ? "welcome" : facts() ? "facts" : null;
+    if (was?.kind === kind) return was;
+    return { kind, class: was?.kind ? "rail-card-arrive h-full" : "h-full" };
+  });
   return (
-    <Show when={Boolean(props.welcome || facts())}>
+    <Show when={words().kind !== null}>
       <div
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: the card holds facts and a link, no form controls
         role="group"
@@ -681,11 +688,10 @@ function RailCardBox(props: {
           fallback={
             <Show when={facts()}>
               {(card) => (
-                <div class="rail-card-arrive h-full">
+                <div class={words().class}>
                   <RailWeddingCard
                     card={card()}
                     collapsed={props.collapsed}
-                    fade={props.fade}
                     tips={props.tips}
                     setMonthLink={props.setMonthLink}
                     box={box}
@@ -696,11 +702,10 @@ function RailCardBox(props: {
           }
         >
           {(welcome) => (
-            <div class="rail-card-arrive h-full">
+            <div class={words().class}>
               <RailWelcomeCard
                 welcome={welcome()}
                 collapsed={props.collapsed}
-                fade={props.fade}
                 tips={props.tips}
                 box={box}
               />
@@ -1259,7 +1264,6 @@ export default function ModuleSidebar(props: {
                   welcome={welcome()}
                   card={card()}
                   collapsed={collapsed()}
-                  fade={moved()}
                   tips={!cardOpen()}
                   setMonthLink={props.setMonthLink}
                 />

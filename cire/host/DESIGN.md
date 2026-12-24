@@ -1706,9 +1706,10 @@ opened from the scrolled rail scrolls nothing and lines up with its row.
 
 ### The rail's wedding card
 
-A card stands above the rail's first row. Off the Overview it gives the days to
-the next event and its name, and how many invitations are answered, as a bar and its
-count (englishstreetventures/osn#2939). It counts by the Overview's rule (§3, The
+A card stands above the rail's first row. On the Overview it greets the host;
+on every other module it gives the days to the next event and its name, and how
+many invitations are answered, as a bar and its count
+(englishstreetventures/osn#2939). It counts by the Overview's rule (§3, The
 Overview counts to whatever comes next), so the two always agree; with no event
 ahead it shows the wedding's month and no number. It names no wedding and shows no
 photo: the top bar's switcher already does. Each choice, and what it was
@@ -1721,14 +1722,15 @@ weighed against:
   replies (the owner's choice, englishstreetventures/osn#3129). The name is
   whole, never a first name cut out of it, and ends in an ellipsis where it
   does not fit; it takes `dir="auto"`. A host with no display name is greeted
-  by their handle, "@priya", and one with neither by "Welcome back" alone, with no
-  comma. It waits on no read, so it draws with the rail, and the shell's day
+  by their handle, "@priya", and one with neither by "Welcome back" alone, with
+  no comma. It waits on no read, so it draws with the rail, and the shell's day
   clock turns the date over at midnight. Collapsed, the tile is the day over
   the month, "24" in the mono face over "Dec", with the rest in its tooltip.
 - **Its room is held from the first paint, at one height.** The room is 100px,
   a 92px card and the 8px under it, on every module, whatever the wedding
-  holds, so no row moves when the reads land or the module changes. While they are out
-  the room is blank: no spinner, no outline. The card draws once, when the
+  holds, so no row moves when the reads land or the module changes. Off the
+  Overview, while they are out the room is blank: no spinner, no outline. That
+  card draws once, when the
   settings, the replies and the events have each answered or failed, and fades
   in where it stands (`rail-card-arrive`, `--dur-base`, `--ease-out`); drawn a
   half at a time, the first half would move as the second came. Replies that
@@ -1740,12 +1742,14 @@ weighed against:
   nothing they read: the RSVP table the replies, Settings › Profile the
   settings, and the Events and Guests editors the events. The cache each of
   them fills also keeps whether its last read failed, and the card draws from
-  that. With no countdown and no replies the room
-  stays blank. With nobody invited the bar and its count are left out and the
+  that. Off the Overview, with no countdown and no
+  replies, the room stays blank. With nobody invited the bar and its count are left out and the
   rest sits in the middle of the card.
-- **Between the Overview and the rest the box holds still** and only its words
-  change, the new ones fading in with `rail-card-arrive`. No row moves, open or
-  collapsed: a host reaches for a row as the page changes.
+- **Between the Overview and the rest the box holds still** while the other card
+  has something to show, and only its words change, the new ones fading in with
+  `rail-card-arrive`. With the reads still out, or nothing to show, the room
+  empties and keeps its height. Either way no row moves, open or collapsed: a
+  host reaches for a row as the page changes.
 - **It scrolls with the rows**, inside the rail's scrolling box and above the
   box the sliding pill is measured in. Fixed above the rows it would take
   three of ten from a 657px window for good; in the box it goes with the first
@@ -1883,8 +1887,8 @@ Each choice, and what it was weighed against:
   in both states for the same reason.
 - **The toggle sits at the rail's top** — the owner's choice — above the first
   module and a hairline, in the icons' column and outside the `<nav>`, which
-  holds the modules and, off the Overview, the wedding card above them (§The
-  rail's wedding card). It stays in that one place in both states, so after
+  holds the modules and the wedding card above them (§The rail's
+  wedding card). It stays in that one place in both states, so after
   a click it is still under the pointer and a second click undoes the first.
   It is icon-only in both states (`panel-left-close`, `panel-left-open`), so it
   never reads as one more module. At the top of the page, over a view whose bar
@@ -1898,7 +1902,8 @@ Each choice, and what it was weighed against:
   one Tab stop before Overview on every keyboard pass through the rail; a
   keyboard user who never collapses it pays that stop and nothing more. The
   wedding card adds a second before Overview where it has one: an event's count,
-  an owner's "Set a month" link, or, collapsed, its tile.
+  an owner's "Set a month" link, or, collapsed, its tile, the Overview's date
+  included. The open greeting takes no stop.
 - **Its name changes with the state, and it keeps `aria-expanded`.** "Collapse
   sidebar" and "Expand sidebar" are also the words its tooltip shows, so voice
   control can say what it sees; `aria-expanded` is there because a screen

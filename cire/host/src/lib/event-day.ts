@@ -44,7 +44,7 @@ export function todayWords(nowMs: number): TodayWords {
   return {
     full: words({ weekday: "long", day: "numeric", month: "long" }),
     day: words({ day: "numeric" }),
-    month: words({ month: "short" }),
+    month: words({ month: "long" }).slice(0, 3),
   };
 }
 
