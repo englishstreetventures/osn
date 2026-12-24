@@ -138,7 +138,7 @@ async function run(
     cwd: repo,
     env: {
       PATH: Bun.env.PATH ?? "",
-      HOME: Bun.env.HOME ?? "",
+      HOME: join(base, "no-home"),
       TMPDIR: tmp,
       CLAUDE_PROJECT_DIR: repo,
       ...options.env,
