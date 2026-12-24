@@ -211,7 +211,7 @@ let testEnd = new AbortController();
 async function hear<T>(
   type: "click" | "pointerup",
   send: () => Promise<void>,
-  read: (event: MouseEvent) => T,
+  read: (heardEvent: MouseEvent) => T,
   capture = false,
 ): Promise<T> {
   const heard = new AbortController();
@@ -222,9 +222,9 @@ async function hear<T>(
     fail = reject;
     window.addEventListener(
       type,
-      (event) => {
+      (heardEvent) => {
         try {
-          resolve(read(event));
+          resolve(read(heardEvent));
         } catch (error) {
           reject(error);
         }
@@ -267,7 +267,7 @@ function heldOn(
 }
 
 async function nextClick(send: () => Promise<void>): Promise<MouseEvent> {
-  const click = await hear("click", send, (event) => event, true);
+  const click = await hear("click", send, (heardEvent) => heardEvent, true);
   await new Promise(requestAnimationFrame);
   return click;
 }
