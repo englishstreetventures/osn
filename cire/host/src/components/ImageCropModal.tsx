@@ -348,7 +348,7 @@ export default function ImageCropModal(props: ImageCropModalProps) {
         <Button variant="subtle" type="button" onClick={() => void handleReset()} disabled={busy()}>
           Reset to full image
         </Button>
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-3 max-[20rem]:flex-wrap">
           <Button variant="quiet" onClick={dismiss} disabled={busy()}>
             Cancel
           </Button>

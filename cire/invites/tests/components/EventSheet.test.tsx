@@ -187,7 +187,7 @@ describe("EventSheet", () => {
       const see = badge("See details");
       expect(see.closest("form")).toBeNull();
       expect(see.closest("[data-panel]")).toBeNull();
-      expect(see.parentElement).toBe(getByRole("button", { name: "Close" }).parentElement);
+      expect(getByRole("button", { name: "Close" }).parentElement!.contains(see)).toBe(true);
     });
 
     it.each([

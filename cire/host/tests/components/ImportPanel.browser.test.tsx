@@ -19,6 +19,7 @@ vi.mock("../../src/lib/api", async () => {
 import { DeletionCheck, PlanCounts } from "../../src/components/ChangePreview";
 import ImportPanel from "../../src/components/ImportPanel";
 import { resetImportHelpSeen } from "../../src/lib/import-help";
+import { setBrowserText } from "../test-support/browser-text";
 
 function paintedBackdrop(element: Element): string {
   const layers: string[] = [];
@@ -82,6 +83,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   await commands.emulateMedia({ colorScheme: "no-preference", reducedMotion: "no-preference" });
+  await setBrowserText(16);
 });
 
 describe("ImportPanel — mandatory column chips, as painted", () => {
@@ -218,6 +220,13 @@ describe("the diff counts, as laid out", () => {
       expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
     },
   );
+
+  it("shows them as lines in a 500px box at 24px text, where the table needs 624px", async () => {
+    await setBrowserText(24);
+    const box = shown(500);
+    await expect.poll(() => box.querySelectorAll("li").length).toBe(4);
+    expect(box.querySelector("table")).toBeNull();
+  });
 
   it("changes between the two as the box is resized", async () => {
     const box = shown(900);

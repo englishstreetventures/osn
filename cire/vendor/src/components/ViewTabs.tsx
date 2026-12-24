@@ -34,7 +34,8 @@ export default function ViewTabs(props: {
       onChange={props.onChange}
       label="Views"
       semantics="current"
-      class="shrink-0"
+      scroll
+      class="flex"
     />
   );
 }

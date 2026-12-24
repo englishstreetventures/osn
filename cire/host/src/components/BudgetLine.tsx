@@ -332,7 +332,7 @@ function Payments(props: {
 
   return (
     <section aria-label="Payments" class="flex flex-col gap-2">
-      <div class="flex items-baseline justify-between gap-3">
+      <div class="flex flex-wrap items-baseline justify-between gap-x-3">
         <h4 class="text-text text-ui-md font-medium">Payments</h4>
         <Show when={props.payments.length > 0 && props.undated !== 0}>
           <span class="text-text-muted text-ui-sm text-right">
@@ -350,7 +350,7 @@ function Payments(props: {
           {(payment) => (
             <li
               data-payment
-              class="border-border/60 flex items-center gap-3 border-t py-2 first:border-t-0"
+              class="border-border/60 flex items-center gap-3 border-t py-2 first:border-t-0 max-[20rem]:flex-wrap"
             >
               <Show when={props.canEdit}>
                 <Checkbox
@@ -360,7 +360,7 @@ function Payments(props: {
                   onChange={(paid) => props.onPaid(payment(), paid)}
                 />
               </Show>
-              <span class="min-w-0 flex-1">
+              <span class="min-w-0 flex-1 max-[20rem]:basis-20">
                 <span
                   dir="auto"
                   class="text-text text-ui-base leading-ui-snug block text-left wrap-anywhere"
@@ -376,18 +376,20 @@ function Payments(props: {
                   {stateOf(payment()).text}
                 </span>
               </span>
-              <span class="text-text text-ui-base">{money(payment().amountMinor)}</span>
-              <Show when={props.canEdit}>
-                <Button
-                  variant="bareDanger"
-                  size="icon"
-                  type="button"
-                  aria-label={`Delete payment: ${payment().label}`}
-                  onClick={(e) => void remove(payment(), e.currentTarget)}
-                >
-                  ✕
-                </Button>
-              </Show>
+              <span class="flex max-w-full shrink-0 items-center gap-3 max-[20rem]:ml-auto">
+                <span class="text-text text-ui-base min-w-0">{money(payment().amountMinor)}</span>
+                <Show when={props.canEdit}>
+                  <Button
+                    variant="bareDanger"
+                    size="icon"
+                    type="button"
+                    aria-label={`Delete payment: ${payment().label}`}
+                    onClick={(e) => void remove(payment(), e.currentTarget)}
+                  >
+                    ✕
+                  </Button>
+                </Show>
+              </span>
             </li>
           )}
         </For>
@@ -408,7 +410,7 @@ function Payments(props: {
               />
             )}
           </Field>
-          <Field label="Amount" class="w-28" errors={refusals.at("amount")}>
+          <Field label="Amount" class="w-28 max-w-full" errors={refusals.at("amount")}>
             {(field) => (
               <Input
                 {...field}
@@ -421,7 +423,7 @@ function Payments(props: {
               />
             )}
           </Field>
-          <Field label={optionalLabel("Due")} class="w-36">
+          <Field label={optionalLabel("Due")} class="w-36 max-w-full">
             {(field) => (
               <Input
                 {...field}

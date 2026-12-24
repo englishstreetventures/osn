@@ -1,5 +1,6 @@
 import { weddingHosts, weddings } from "@cire/db";
 import { jsonEachIn } from "@shared/db-utils";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -105,11 +106,17 @@ export const accountExportService = {
             name: row.name,
             profileId: row.profileId,
             role: row.role,
-            seatAddedAt: row.seatAddedAt.toISOString(),
+            seatAddedAt: epochMillisecondsToIso(row.seatAddedAt.epochMilliseconds),
             seatAddedBy: row.seatAddedBy,
             otherOwners: row.otherOwners,
-            deletedAt: told && row.deletedAt ? row.deletedAt.toISOString() : null,
-            restoreUntil: told && row.deletedAt ? restoreUntil(row.deletedAt).toISOString() : null,
+            deletedAt:
+              told && row.deletedAt
+                ? epochMillisecondsToIso(row.deletedAt.epochMilliseconds)
+                : null,
+            restoreUntil:
+              told && row.deletedAt
+                ? epochMillisecondsToIso(restoreUntil(row.deletedAt).epochMilliseconds)
+                : null,
             deletedByYou,
             download:
               row.role === "owner" && row.deletedAt === null && origin

@@ -367,7 +367,7 @@ export default function RegistryImageField(props: {
       <Show when={mode() === "link"}>
         <div class="flex flex-col gap-2">
           <div class="flex flex-wrap items-end gap-2">
-            <Field label="Shop link" class="min-w-60 flex-1">
+            <Field label="Shop link" class="min-w-60 flex-1 max-[20rem]:min-w-[min(100%,15rem)]">
               {(field) => (
                 <Input
                   {...field}

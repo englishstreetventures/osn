@@ -1,3 +1,4 @@
+import type { Temporal } from "@shared/temporal";
 import { Data, Effect, Option, Schema } from "effect";
 
 import { metricR2ObjectsSwept, metricR2ReconcileBatch } from "../metrics";
@@ -43,14 +44,14 @@ const LIST_PAGE_SIZE = 1000;
  * bucket goes straight to {@link reapR2Objects}.
  */
 export interface ReconcilableBucket extends DeletableBucket {
-  head(key: string): Promise<{ key: string; uploaded: Date } | null>;
+  head(key: string): Promise<{ key: string; uploaded: Pick<Date, "getTime"> } | null>;
   list(options?: {
     prefix?: string;
     cursor?: string;
     startAfter?: string;
     limit?: number;
   }): Promise<{
-    objects: ReadonlyArray<{ key: string; uploaded: Date }>;
+    objects: ReadonlyArray<{ key: string; uploaded: Pick<Date, "getTime"> }>;
     truncated: boolean;
     cursor?: string;
   }>;
@@ -267,10 +268,10 @@ export function reconcileDisabled(value: unknown): boolean {
 export function reconcileOrphanObjects<R>(
   bucket: ReconcilableBucket | undefined,
   plan: ReconcilePlan<R>,
-  now: Date,
+  now: Temporal.Instant,
 ): Effect.Effect<number, R2ReconcileError, R> {
   const { label, prefix, budget } = plan;
-  const nowMs = now.getTime();
+  const nowMs = now.epochMilliseconds;
 
   const warnOnFailure = <A, Req>(
     effect: Effect.Effect<A, R2ReconcileError, Req>,

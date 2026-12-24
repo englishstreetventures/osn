@@ -32,7 +32,7 @@ function build(taskCount: number) {
       osnProfileId: "usr_rsc_helper",
       addedByOsnProfileId: "usr_x",
       role: "helper",
-      createdAt: new Date(),
+      createdAt: Temporal.Now.instant(),
     })
     .run();
   if (taskCount > 0) {

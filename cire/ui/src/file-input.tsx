@@ -31,7 +31,7 @@ export const FILE_BUTTON =
   "base:file:duration-(--dur-fast,100ms) base:file:ease-out base:motion-reduce:file:transition-none";
 
 const FILE_INPUT =
-  "base:font-ui-body base:text-ui-sm base:text-ui-ink " +
+  "base:max-w-full base:font-ui-body base:text-ui-sm base:text-ui-ink " +
   "base:focus-visible:outline-2 base:focus-visible:outline-offset-2 base:focus-visible:outline-ui-focus " +
   "base:disabled:opacity-40 base:disabled:cursor-not-allowed";
 

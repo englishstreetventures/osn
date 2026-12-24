@@ -27,7 +27,6 @@ import {
   PaymentNotInItem,
 } from "../../src/services/budget";
 import { recordStatements } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -39,8 +38,8 @@ function db0() {
     id: OTHER,
     slug: "other",
     displayName: "Other",
-    createdAt: new Date(),
-    updatedAt: new Date(),
+    createdAt: Temporal.Now.instant(),
+    updatedAt: Temporal.Now.instant(),
     owners: ["usr_bob"],
   });
   return db;
@@ -81,7 +80,7 @@ describe("budgetService", () => {
     if (!Exit.isSuccess(created)) throw new Error("create failed");
     const id = created.value.id;
 
-    const old = instantOf(new Date(1_000_000));
+    const old = Temporal.Instant.fromEpochMilliseconds(1_000_000);
     db.update(budgetItems).set({ updatedAt: old }).where(eq(budgetItems.id, id)).run();
     const ok = await run(
       db,
@@ -139,11 +138,8 @@ describe("budgetService", () => {
       }),
     );
     if (!Exit.isSuccess(pay)) throw new Error("add payment failed");
-    const FIRST_PAID = new Date(1_000_000);
-    db.update(payments)
-      .set({ paidAt: instantOf(FIRST_PAID) })
-      .where(eq(payments.id, pay.value.id))
-      .run();
+    const FIRST_PAID = Temporal.Instant.fromEpochMilliseconds(1_000_000);
+    db.update(payments).set({ paidAt: FIRST_PAID }).where(eq(payments.id, pay.value.id)).run();
 
     const again = await run(
       db,
@@ -155,7 +151,7 @@ describe("budgetService", () => {
       }),
     );
     if (!Exit.isSuccess(again)) throw new Error("mark paid again failed");
-    expect(again.value.paidAt).toBe(FIRST_PAID.getTime());
+    expect(again.value.paidAt).toBe(FIRST_PAID.epochMilliseconds);
   });
 
   it("adds a payment, marks it paid then unpaid, and blocks a cross-tenant add", async () => {
@@ -188,7 +184,9 @@ describe("budgetService", () => {
     );
     if (!Exit.isSuccess(paid)) throw new Error("mark paid failed");
     expect(typeof paid.value.paidAt).toBe("number");
-    expect(Math.abs(paid.value.paidAt! - Date.now())).toBeLessThan(5_000);
+    expect(Math.abs(paid.value.paidAt! - Temporal.Now.instant().epochMilliseconds)).toBeLessThan(
+      5_000,
+    );
 
     const relabelled = await run(
       db,
@@ -371,7 +369,7 @@ describe("budgetService — per-head lines", () => {
 
   function perHeadDb() {
     const db = db0();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: W,
       slug: "per-head",
@@ -430,7 +428,7 @@ describe("budgetService — per-head lines", () => {
           guestId,
           eventId,
           status,
-          createdAt: instantOf(now),
+          createdAt: now,
         })
         .run();
     guest("a1", "fam_a");

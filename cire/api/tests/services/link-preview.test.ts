@@ -1,5 +1,6 @@
 import { describe, it, expect } from "bun:test";
 
+import { Temporal } from "@shared/temporal";
 import { Cause, Effect, Exit, Option } from "effect";
 
 import { runCire } from "../../src/observability";
@@ -597,9 +598,9 @@ describe("scanHtml", () => {
   it("scans a flood of unterminated tags in linear time", () => {
     const flood = (open: string) => open.repeat(Math.floor(500_000 / open.length));
     for (const open of ["<title", "<meta ", "<img "]) {
-      const started = Date.now();
+      const started = Temporal.Now.instant().epochMilliseconds;
       const scanned = scanHtml(flood(open));
-      expect(Date.now() - started).toBeLessThan(500);
+      expect(Temporal.Now.instant().epochMilliseconds - started).toBeLessThan(500);
       expect(scanned.candidates).toEqual([]);
     }
   });

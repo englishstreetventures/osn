@@ -66,6 +66,7 @@ import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { insertManyViaJsonEach, jsonEachIn } from "@shared/db-utils";
 import { EmailService, type SendEmailInput } from "@shared/email";
 import { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, asc, count, eq, inArray, isNotNull, like, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { Miniflare } from "miniflare";
@@ -211,7 +212,7 @@ import {
   fullWeddingStatements,
   WEDDING_CHILD_TABLES,
 } from "../test-helpers/full-wedding";
-import { instantOf } from "../test-helpers/instant";
+import { r2Uploaded } from "../test-helpers/library-dates";
 import { everyoneHasAProfile } from "../test-helpers/profiles";
 import { ownerSeat } from "../test-helpers/wedding";
 
@@ -292,7 +293,7 @@ const run = <A, E>(eff: Effect.Effect<A, E, DbService>): Promise<A> =>
 const PAYING_SITE = { takesPayments: true } as const;
 
 async function seed(): Promise<void> {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   await db.insert(weddings).values({
     id: BOOTSTRAP_WEDDING_ID,
     slug: "w",
@@ -302,7 +303,13 @@ async function seed(): Promise<void> {
   });
   await db
     .insert(weddingHosts)
-    .values(ownerSeat(BOOTSTRAP_WEDDING_ID, "usr_test", new Date(now.getTime() - 60_000)));
+    .values(
+      ownerSeat(
+        BOOTSTRAP_WEDDING_ID,
+        "usr_test",
+        Temporal.Instant.fromEpochMilliseconds(now.epochMilliseconds - 60_000),
+      ),
+    );
   await db.insert(events).values([
     {
       id: EVENT_A,
@@ -363,7 +370,7 @@ async function seed(): Promise<void> {
 }
 
 async function fillGuests(n: number): Promise<void> {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   await db.insert(families).values({
     id: "fam_fill",
     weddingId: BOOTSTRAP_WEDDING_ID,
@@ -497,7 +504,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "claim.lookup reads the account-link state over D1, every query inside the session",
     async () => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       await db.insert(guestAccountLinks).values({
         id: "gal_d1",
         guestId: GUEST_2,
@@ -505,8 +512,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnAccountId: "acc_d1",
         osnProfileId: "usr_d1",
-        linkedAt: instantOf(now),
-        updatedAt: instantOf(now),
+        linkedAt: now,
+        updatedAt: now,
       });
       const { token } = await run(
         organiserSessionService.create(
@@ -756,7 +763,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
           .from(rsvps)
           .where(eq(rsvps.guestId, GUEST_1));
 
-      const before = Date.now() - 1000;
+      const before = Temporal.Now.instant().epochMilliseconds - 1000;
       expect(await run(rsvpService.recordReply(reply))).toEqual({
         consentSource: "organiser_attested",
       });
@@ -989,7 +996,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it("a guest's link removal clears the signed-in mark and deletes the link together or not at all, on D1", async () => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(guestAccountLinks).values({
       id: "gal_d1_rm",
       guestId: GUEST_1,
@@ -997,8 +1004,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
       weddingId: BOOTSTRAP_WEDDING_ID,
       osnAccountId: "acc_d1_rm",
       osnProfileId: "usr_d1_rm",
-      linkedAt: instantOf(now),
-      updatedAt: instantOf(now),
+      linkedAt: now,
+      updatedAt: now,
     });
     await db.insert(rsvps).values({
       id: "rsvp_d1_rm",
@@ -1007,7 +1014,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       status: "attending",
       submittedByGuestId: GUEST_1,
       submittedViaLink: true,
-      createdAt: instantOf(now),
+      createdAt: now,
     });
     const state = async () => ({
       viaLink: (
@@ -1041,7 +1048,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
   });
 
   it("F39: unlinking a seat clears the signed-in mark and deletes the link together or not at all, on D1", async () => {
-    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const now = Temporal.Instant.fromEpochMilliseconds(
+      Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000,
+    );
     await db.insert(guestAccountLinks).values({
       id: "gal_d1_unlink",
       guestId: GUEST_1,
@@ -1049,8 +1058,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
       weddingId: BOOTSTRAP_WEDDING_ID,
       osnAccountId: "acc_d1_unlink",
       osnProfileId: "usr_d1_unlink",
-      linkedAt: instantOf(now),
-      updatedAt: instantOf(now),
+      linkedAt: now,
+      updatedAt: now,
     });
     await db.insert(rsvps).values({
       id: "rsvp_d1_unlink",
@@ -1059,7 +1068,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       status: "attending",
       submittedByGuestId: GUEST_1,
       submittedViaLink: true,
-      createdAt: instantOf(now),
+      createdAt: now,
     });
     const state = async () => ({
       viaLink: (
@@ -1095,7 +1104,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
   });
 
   it("a sign-in keeps the account's address in the batch that makes its session, and makes it alone when the address cannot be kept, on D1", async () => {
-    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const now = Temporal.Instant.fromEpochMilliseconds(
+      Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000,
+    );
     await db.insert(guestAccountLinks).values({
       id: "gal_d1_sign_in",
       guestId: GUEST_1,
@@ -1104,8 +1115,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
       osnAccountId: "acc_d1_sign_in",
       osnProfileId: "usr_d1_sign_in",
       emailNoticeVersion: "account-email-2026-12-15",
-      linkedAt: instantOf(now),
-      updatedAt: instantOf(now),
+      linkedAt: now,
+      updatedAt: now,
     });
     let calls = 0;
     const counted = createD1Db({
@@ -1185,7 +1196,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
 
   it("a revoke keeps its mark's later time and id, spares a sign-in made since, and does nothing a second time, on D1", async () => {
     const profile = "usr_d1_revoke_order";
-    const start = Date.UTC(2026, 0, 1);
+    const start = Temporal.Instant.from("2026-01-01T00:00:00Z").epochMilliseconds;
     const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
     const address = async () =>
       (
@@ -1221,7 +1232,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         ),
       );
     const revoke = (at: number, requestId: string) => {
-      setSystemTime(new Date(start + at * 1000));
+      setSystemTime(start + at * 1000);
       return run(
         organiserSessionService.revokeAllForProfile(profile, "acc_d1_revoke_order", requestId),
       );
@@ -1240,7 +1251,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
     };
 
     try {
-      setSystemTime(new Date(start + 5_000));
+      setSystemTime(start + 5_000);
       await signIn(5);
       await revoke(10, second);
       expect(await state()).toEqual({
@@ -1249,7 +1260,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         address: null,
       });
 
-      setSystemTime(new Date(start + 11_000));
+      setSystemTime(start + 11_000);
       await signIn(11);
       await revoke(9, first);
       const marks = [[10, `osr_${profile} ${first} ${second}`]];
@@ -1266,7 +1277,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
   });
 
   it("a deleted profile's guest links go, and the marks on its replies, on D1", async () => {
-    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const now = Temporal.Instant.fromEpochMilliseconds(
+      Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000,
+    );
     const seats = [
       { profile: "usr_d1_gone", account: "acc_d1_gone", guestId: GUEST_1 },
       { profile: "usr_d1_stays", account: "acc_d1_stays", guestId: GUEST_2 },
@@ -1282,8 +1295,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         osnProfileId: profile,
         accountEmail: "kept@example.test",
         emailNoticeVersion: "account-email-2026-12-15",
-        linkedAt: instantOf(now),
-        updatedAt: instantOf(now),
+        linkedAt: now,
+        updatedAt: now,
       });
       await db.insert(rsvps).values({
         id: `rsvp_${profile}`,
@@ -1292,7 +1305,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         status: "attending",
         submittedByGuestId: guestId,
         submittedViaLink: true,
-        createdAt: instantOf(now),
+        createdAt: now,
       });
       await run(
         organiserSessionService.create(
@@ -1304,7 +1317,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
             displayName: null,
             avatarUrl: null,
           },
-          instantOf(now),
+          now,
         ),
       );
     }
@@ -1382,7 +1395,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
   });
 
   it("an account's unsubscribe stops its seat's other address there alone, and its guest's removal is a row beside that stop, on D1", async () => {
-    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const now = Temporal.Instant.fromEpochMilliseconds(
+      Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000,
+    );
     const typed = "typed.d1@example.test";
     const typedHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, typed);
     const accountEmail = "account.stop.d1@example.test";
@@ -1408,8 +1423,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
       osnProfileId: "usr_d1_acct",
       accountEmail,
       emailNoticeVersion: "account-email-d1",
-      linkedAt: instantOf(now),
-      updatedAt: instantOf(now),
+      linkedAt: now,
+      updatedAt: now,
     });
     const rows = () =>
       db
@@ -1437,16 +1452,14 @@ describe("cire/api over real D1 (Miniflare)", () => {
       guestId: seats[0],
       emailHash: accountHash,
       osnAccountId: "acc_d1_acct",
-      sentAt: instantOf(now),
+      sentAt: now,
     };
     const stopped = [
       { hash: mailboxKey(accountHash), guestId: null, reason: "account_stopped" as const },
       { hash: seatStopKey(typedHash), guestId: seats[0], reason: "account_stopped" as const },
     ];
     for (let i = 0; i < 2; i += 1) {
-      expect((await run(guestCommsService.unsubscribe(target, instantOf(now)))).result).toBe(
-        "stopped",
-      );
+      expect((await run(guestCommsService.unsubscribe(target, now))).result).toBe("stopped");
       expect(await rows()).toEqual(stopped);
     }
     const left = await db
@@ -1478,7 +1491,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
   });
 
   it("an unsubscribe keeps the hash, takes the address off its seats and stops the links that keep it together or not at all, and a confirmation lifts it, on D1", async () => {
-    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const now = Temporal.Instant.fromEpochMilliseconds(
+      Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000,
+    );
     const email = "stopped.d1@example.test";
     const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, email);
     for (const id of ["gst_d1_stop_a", "gst_d1_stop_b"]) {
@@ -1502,8 +1517,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
       osnProfileId: "usr_d1_stop",
       accountEmail: email,
       emailNoticeVersion: "account-email-d1",
-      linkedAt: instantOf(now),
-      updatedAt: instantOf(now),
+      linkedAt: now,
+      updatedAt: now,
     });
     const state = async () => ({
       address: (await db.select().from(guests).where(eq(guests.id, "gst_d1_stop_a")))[0]?.email,
@@ -1523,9 +1538,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
       guestId: "gst_d1_stop_a",
       emailHash,
       osnAccountId: null,
-      sentAt: instantOf(now),
+      sentAt: now,
     };
-    const unsubscribe = guestCommsService.unsubscribe(target, instantOf(now));
+    const unsubscribe = guestCommsService.unsubscribe(target, now);
     const before = await state();
     expect(before).toEqual({ address: email, link: { email, at: null }, stops: [] });
 
@@ -1545,13 +1560,13 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect((await run(unsubscribe)).result).toBe("stopped");
       expect(await state()).toEqual({
         address: null,
-        link: { email: null, at: instantOf(now) },
+        link: { email: null, at: now },
         stops: [{ guestId: "gst_d1_stop_a", reason: "unsubscribed" }],
       });
     }
     expect(await run(guestCommsService.confirm(target))).toBe("stopped");
     expect((await state()).stops).toHaveLength(1);
-    const asked = { ...target, sentAt: instantOf(now).add({ seconds: 1 }) };
+    const asked = { ...target, sentAt: now.add({ seconds: 1 }) };
     expect(await run(guestCommsService.confirm(asked))).toBe("confirmed");
     expect((await state()).stops).toEqual([]);
     await db.delete(guests).where(inArray(guests.id, ["gst_d1_stop_a", "gst_d1_stop_b"]));
@@ -1649,7 +1664,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "applyImport removes events with their linked tasks in one D1 batch: chosen ones deleted, the rest frozen on their own event's clock",
     async () => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       await db.insert(events).values([
         {
           id: "evt_rm_lunch",
@@ -1681,7 +1696,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         title: id,
         timeframeBucket: "day_of",
-        createdAt: instantOf(now),
+        createdAt: now,
         eventId,
         runOffsetMinutes: -30,
         ...over,
@@ -2060,7 +2075,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it("removing or reverting the first event puts an open starter task back on the month's 1st, over D1", async () => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db
       .update(weddings)
       .set({ weddingMonth: "2027-06" })
@@ -2079,7 +2094,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       dueSource: "template",
       dueOffsetDays: 0,
       dueAt,
-      createdAt: instantOf(now),
+      createdAt: now,
       ...over,
     });
     await db
@@ -2087,7 +2102,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       .values([
         starter("tsk_open", "2027-06-01"),
         starter("tsk_manual", "2026-09-09", { dueSource: "manual" }),
-        starter("tsk_done", "2026-06-20", { status: "done", completedAt: instantOf(now) }),
+        starter("tsk_done", "2026-06-20", { status: "done", completedAt: now }),
       ]);
     const dueDates = async () =>
       Object.fromEntries(
@@ -2136,19 +2151,23 @@ describe("cire/api over real D1 (Miniflare)", () => {
     const runWithR2 = <A, E>(eff: Effect.Effect<A, E, DbService | R2Service>): Promise<A> =>
       run(eff.pipe(Effect.provideService(R2Service, r2)));
     const before = await runWithR2(
-      captureBeforeImage("imp_due_revert", BOOTSTRAP_WEDDING_ID, Date.now()),
+      captureBeforeImage(
+        "imp_due_revert",
+        BOOTSTRAP_WEDDING_ID,
+        Temporal.Now.instant().epochMilliseconds,
+      ),
     );
     await run(applyImport("imp_due_revert", adding("evt_due_2"), BOOTSTRAP_WEDDING_ID));
     await db.insert(imports).values({
       id: "imp_due_revert",
       weddingId: BOOTSTRAP_WEDDING_ID,
-      uploadedAt: now.getTime(),
+      uploadedAt: now.epochMilliseconds,
       format: "csv",
       eventsR2Key: "imports/imp_due_revert/events.csv",
       guestsR2Key: "imports/imp_due_revert/guests.csv",
       summary: JSON.stringify({ scope: "events" }),
       status: "applied",
-      appliedAt: now.getTime(),
+      appliedAt: now.epochMilliseconds,
       beforeEventsR2Key: before.eventsKey,
       beforeGuestsR2Key: before.guestsKey,
     });
@@ -2163,7 +2182,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "a task's holders are seats of its wedding, and go when the seat or the task does, over D1",
     async () => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       await db.insert(weddingHosts).values([
         {
           ...ownerSeat(BOOTSTRAP_WEDDING_ID, "usr_helper", now),
@@ -2236,7 +2255,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
             taskId: task.id,
             hostId: "whost_d1_other",
             weddingId,
-            assignedAt: instantOf(now),
+            assignedAt: now,
           })
           .then(
             () => "written",
@@ -2278,13 +2297,14 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "gift export reads both tables in one union and prints every cell in place",
     async () => {
-      const at = (minutes: number) => new Date(Date.UTC(2026, 7, 20, 10, minutes, 0));
+      const at = (minutes: number) =>
+        Temporal.Instant.from("2026-08-20T10:00:00Z").add({ minutes });
       await db.insert(registryItems).values({
         id: "ritem_d1",
         weddingId: BOOTSTRAP_WEDDING_ID,
         title: "Copper Pan",
-        createdAt: instantOf(at(0)),
-        updatedAt: instantOf(at(0)),
+        createdAt: at(0),
+        updatedAt: at(0),
       });
       await db.insert(registryClaims).values({
         id: "rclaim_d1",
@@ -2295,9 +2315,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
         status: "purchased",
         note: "Bought the pair",
         displayName: "Auntie Ros",
-        thankedAt: instantOf(at(5)),
-        createdAt: instantOf(at(1)),
-        updatedAt: instantOf(at(5)),
+        thankedAt: at(5),
+        createdAt: at(1),
+        updatedAt: at(5),
       });
       await db.insert(registryContributions).values({
         id: "rcon_d1",
@@ -2313,9 +2333,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
         primaryAmountMinor: 20_400,
         primaryCurrency: "AUD",
         fxRate: "0.0102",
-        thankedAt: instantOf(at(6)),
-        createdAt: instantOf(at(2)),
-        updatedAt: instantOf(at(6)),
+        thankedAt: at(6),
+        createdAt: at(2),
+        updatedAt: at(6),
       });
 
       const csv = await runEffect(giftExportService.giftsCsv(BOOTSTRAP_WEDDING_ID));
@@ -2369,7 +2389,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "guest registry gate: one joined read decides the list, and the image, on D1",
     async () => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const visible = (eff: Effect.Effect<string, unknown, DbService>) =>
         Effect.runPromiseExit(eff.pipe(Effect.provideService(DbService, db)));
       await db.update(weddings).set({ tier: "gold" }).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID));
@@ -2379,8 +2399,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         published: true,
         headline: "Gifts",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       });
       expect(await run(registryGuestService.visibleWeddingId("w"))).toBe(BOOTSTRAP_WEDDING_ID);
       const view = await run(
@@ -2394,8 +2414,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         title: "Copper Pan",
         imageKey: `assets/${BOOTSTRAP_WEDDING_ID}/registry-d1`,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       });
       expect(await run(registryGuestService.visibleImageKey("w", "registry-d1", false))).toBe(
         `assets/${BOOTSTRAP_WEDDING_ID}/registry-d1`,
@@ -2412,7 +2432,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "guest registry: a cash fund is offered, given to and never reserved, on D1",
     async () => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const tag = async <A, E extends { _tag: string }>(
         eff: Effect.Effect<A, E, DbService>,
       ): Promise<string> => (await run(Effect.flip(eff)))._tag;
@@ -2425,16 +2445,16 @@ describe("cire/api over real D1 (Miniflare)", () => {
         stripeConnectedByOsnProfileId: "usr_test",
         stripeChargesEnabled: true,
         stripeDefaultCurrency: "AUD",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       });
       await db.insert(registryItems).values([
         {
           id: "ritem_d1_pan",
           weddingId: BOOTSTRAP_WEDDING_ID,
           title: "Copper Pan",
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         },
         {
           id: "ritem_d1_fund",
@@ -2443,8 +2463,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
           title: "Honeymoon",
           imageKey: `assets/${BOOTSTRAP_WEDDING_ID}/registry-d1-fund`,
           targetMinor: 500_000,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         },
       ]);
 
@@ -2551,7 +2571,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "guest registry: the host preview household reads the list, its claims by index, and every write refuses it, on D1",
     async () => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const HOST = "fam_d1_host";
       const failure = async <A, E extends { _tag: string }>(
         eff: Effect.Effect<A, E, DbService>,
@@ -2586,23 +2606,23 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await db.insert(registrySettings).values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         published: true,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       });
       await db.insert(registryItems).values([
         {
           id: "ritem_free",
           weddingId: BOOTSTRAP_WEDDING_ID,
           title: "Pan",
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         },
         {
           id: "ritem_held",
           weddingId: BOOTSTRAP_WEDDING_ID,
           title: "Bowl",
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         },
       ]);
       await db.insert(registryClaims).values({
@@ -2612,8 +2632,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         familyId: HOST,
         quantity: 1,
         status: "reserved",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       });
       const claimAs = (familyId: string, itemId = "ritem_free") =>
         registryService.claim({
@@ -2691,13 +2711,14 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "gift log pages through one union with an offset on D1",
     async () => {
-      const at = (seconds: number) => new Date(Date.UTC(2026, 7, 20, 10, 0, seconds));
+      const at = (seconds: number) =>
+        Temporal.Instant.from("2026-08-20T10:00:00Z").add({ seconds });
       await db.insert(registryItems).values({
         id: "ritem_log",
         weddingId: BOOTSTRAP_WEDDING_ID,
         title: "Copper Pan",
-        createdAt: instantOf(at(0)),
-        updatedAt: instantOf(at(0)),
+        createdAt: at(0),
+        updatedAt: at(0),
       });
       await db.insert(registryClaims).values({
         id: "rclaim_log",
@@ -2706,8 +2727,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         familyId: FAMILY_ID,
         quantity: 1,
         status: "reserved",
-        createdAt: instantOf(at(0)),
-        updatedAt: instantOf(at(0)),
+        createdAt: at(0),
+        updatedAt: at(0),
       });
       for (let start = 1; start <= 51; start += 10) {
         await db.insert(registryContributions).values(
@@ -2719,8 +2740,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
             status: "succeeded" as const,
             amountMinor: 1_000,
             currency: "AUD",
-            createdAt: instantOf(at(start + i)),
-            updatedAt: instantOf(at(start + i)),
+            createdAt: at(start + i),
+            updatedAt: at(start + i),
           })),
         );
       }
@@ -2736,7 +2757,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         ["contribution", "rcon_log_01", null, 1_000],
         ["claim", "rclaim_log", 1, null],
       ]);
-      expect(second.entries[1]!.createdAt).toBe(at(0).getTime());
+      expect(second.entries[1]!.createdAt).toBe(at(0).epochMilliseconds);
     },
     MF_TIMEOUT_MS,
   );
@@ -2744,8 +2765,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "realtime subscribe budget: one admission per unit, none past the ceiling, a fresh count each UTC day",
     async () => {
-      const morning = new Date("2026-10-20T01:00:00Z");
-      const spend = (at: Date) => run(spendRealtimeSubscribe("usr_rt_budget", 2, at));
+      const morning = Temporal.Instant.from("2026-10-20T01:00:00Z");
+      const spend = (at: Temporal.Instant) => run(spendRealtimeSubscribe("usr_rt_budget", 2, at));
       const budgetRows = () =>
         db
           .select()
@@ -2762,7 +2783,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         { osnProfileId: "usr_rt_budget", day: "2026-10-20", subscribes: 2 },
       ]);
 
-      expect(await spend(new Date("2026-10-21T00:00:01Z"))).toBe(true);
+      expect(await spend(Temporal.Instant.from("2026-10-21T00:00:01Z"))).toBe(true);
       expect(await budgetRows()).toEqual([
         { osnProfileId: "usr_rt_budget", day: "2026-10-21", subscribes: 1 },
       ]);
@@ -2841,7 +2862,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "registry Stripe: a retire records the account and clears the row together or not at all, on D1",
     async () => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const connectedAt = Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000);
       await db.insert(registrySettings).values({
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -2851,8 +2872,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         stripeAccountType: "standard",
         stripeConnectedAt: connectedAt,
         stripeChargesEnabled: true,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       });
       const retire = () =>
         registryService.retireStripeAccount(
@@ -2916,8 +2937,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "registry Stripe: a wedding takes the account its owner connected on another, in one statement on D1",
     async () => {
-      const now = new Date();
-      const stamp = new Date(1_700_000_000_000);
+      const now = Temporal.Now.instant();
+      const stamp = Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000);
       await db.insert(weddings).values({
         id: "wed_d1_source",
         slug: "d1-source",
@@ -2935,9 +2956,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
         stripeDefaultCurrency: "AUD",
-        stripeAccountUpdatedAt: instantOf(stamp),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        stripeAccountUpdatedAt: stamp,
+        createdAt: now,
+        updatedAt: now,
       });
       const adopt = () =>
         registryService.adoptStripeAccount(
@@ -2959,7 +2980,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(inserted.stripeConnectedByOsnProfileId).toBe("usr_test");
       expect(inserted.stripeChargesEnabled).toBe(true);
       expect(inserted.moneyGiftsBlockedBy).toBe("cash_gifts_off");
-      expect((await stored())?.stripeAccountUpdatedAt?.epochMilliseconds).toBe(stamp.getTime());
+      expect((await stored())?.stripeAccountUpdatedAt?.epochMilliseconds).toBe(
+        stamp.epochMilliseconds,
+      );
 
       const exit = await Effect.runPromiseExit(adopt().pipe(Effect.provideService(DbService, db)));
       const error = Exit.isFailure(exit)
@@ -2983,7 +3006,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "getLiveListingById maps the listing and its categories from one joined read",
     async () => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const listing = {
         ownerOrgId: null,
         description: null,
@@ -2995,8 +3018,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         priceBand: null,
         priceMinMinor: null,
         priceMaxMinor: null,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       };
       await db.insert(directoryVendors).values([
         { ...listing, id: "dv_two", name: "Two Categories", listed: "live" },
@@ -3014,14 +3037,14 @@ describe("cire/api over real D1 (Miniflare)", () => {
         directoryVendorId: "dv_two",
         name: "Two Categories",
         category: "venue",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       });
       const directory = createDirectoryService();
 
       const two = await run(directory.getLiveListingById("dv_two", BOOTSTRAP_WEDDING_ID));
       expect(two?.name).toBe("Two Categories");
-      expect(two?.createdAt).toBe(Math.floor(now.getTime() / 1000) * 1000);
+      expect(two?.createdAt).toBe(Math.floor(now.epochMilliseconds / 1000) * 1000);
       expect(two?.categories.toSorted()).toEqual(["catering", "venue"]);
       expect(two?.inWedding).toBe(true);
 
@@ -3321,14 +3344,14 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "consumeClaim burns the token and holds the claim, from the write's RETURNING row",
     async () => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       await db.insert(vendors).values({
         id: "ven_claim",
         weddingId: BOOTSTRAP_WEDDING_ID,
         name: "Claim Florals",
         category: "florals",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       });
       const directory = createDirectoryService();
       const { claimToken, directoryVendorId } = await run(
@@ -3407,9 +3430,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "consumeClaim refuses an org that already owns a listing, and the owner index is unique",
     async () => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const directory = createDirectoryService();
-      const base = { listed: "live", createdAt: instantOf(now), updatedAt: instantOf(now) };
+      const base = { listed: "live", createdAt: now, updatedAt: now };
       await db.insert(directoryVendors).values([
         { id: "dv_owned", ownerOrgId: "org_owner", name: "Owned", ...base },
         { id: "dv_open", ownerOrgId: null, name: "Open", ...base },
@@ -3464,17 +3487,17 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it("saveVendorCalendar stores 200 days in one batch, and changes and clears them in the next", async () => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(directoryVendors).values({
       id: "dv_calendar",
       ownerOrgId: "org_calendar",
       name: "Calendar Venue",
       listed: "live",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     });
     const days = Array.from({ length: 200 }, (_, i) =>
-      new Date(now.getTime() + (i + 1) * 86_400_000).toISOString().slice(0, 10),
+      epochMillisecondsToIso(now.epochMilliseconds + (i + 1) * 86_400_000).slice(0, 10),
     );
     const stored = () =>
       db
@@ -3661,12 +3684,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .update(events)
         .set({ startAt: "2025-04-20T10:00:00+11:00", endAt: "" })
         .where(eq(events.id, EVENT_B));
-      const stamp = new Date("2025-04-21T00:00:00.000Z");
+      const stamp = Temporal.Instant.from("2025-04-21T00:00:00.000Z");
       await db.insert(registrySettings).values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         published: true,
-        createdAt: instantOf(stamp),
-        updatedAt: instantOf(stamp),
+        createdAt: stamp,
+        updatedAt: stamp,
       });
       await db.insert(registryContributions).values({
         id: "rct_d1_sweep",
@@ -3677,14 +3700,14 @@ describe("cire/api over real D1 (Miniflare)", () => {
         amountMinor: 5_000,
         currency: "AUD",
         stripeCheckoutSessionId: "cs_d1_sweep",
-        createdAt: instantOf(stamp),
-        updatedAt: instantOf(stamp),
+        createdAt: stamp,
+        updatedAt: stamp,
       });
 
       const seen: GiftSummaryNotice[] = [];
       const deleted = await run(
         retentionService.sweepExpiredGuestData(
-          new Date("2026-06-17T04:00:00.000Z"),
+          Temporal.Instant.from("2026-06-17T04:00:00.000Z"),
           {},
           (notices) =>
             Effect.sync(() => {
@@ -3705,7 +3728,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
     "the retention sweep takes a cohort past D1's 100 bound parameters, weddings and households alike",
     async () => {
       const n = 101;
-      const stamp = new Date("2025-01-01T00:00:00.000Z");
+      const stamp = Temporal.Instant.from("2025-01-01T00:00:00.000Z");
       const ids = Array.from(
         { length: n },
         (_, i) => `wed_d1_cohort_${String(i).padStart(3, "0")}`,
@@ -3750,7 +3773,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
         ),
       );
 
-      await run(retentionService.sweepExpiredGuestData(new Date("2026-06-17T04:00:00.000Z")));
+      await run(
+        retentionService.sweepExpiredGuestData(Temporal.Instant.from("2026-06-17T04:00:00.000Z")),
+      );
 
       const left = await db
         .select({ id: families.id })
@@ -3768,12 +3793,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .update(events)
         .set({ startAt: "2025-06-01T10:00:00+11:00", endAt: "2025-06-01T12:00:00+11:00" })
         .where(eq(events.weddingId, BOOTSTRAP_WEDDING_ID));
-      const stamp = new Date("2025-06-02T00:00:00.000Z");
+      const stamp = Temporal.Instant.from("2025-06-02T00:00:00.000Z");
       await db.insert(registrySettings).values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         published: true,
-        createdAt: instantOf(stamp),
-        updatedAt: instantOf(stamp),
+        createdAt: stamp,
+        updatedAt: stamp,
       });
       await db.insert(registryContributions).values({
         id: "rct_d1_atomic",
@@ -3784,10 +3809,10 @@ describe("cire/api over real D1 (Miniflare)", () => {
         amountMinor: 5_000,
         currency: "AUD",
         stripeCheckoutSessionId: "cs_d1_atomic",
-        createdAt: instantOf(stamp),
-        updatedAt: instantOf(stamp),
+        createdAt: stamp,
+        updatedAt: stamp,
       });
-      const now = new Date("2026-06-17T04:00:00.000Z");
+      const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
       const summary = async () =>
         (
           await db
@@ -3826,7 +3851,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "the currency guards hold inside their own statements on D1",
     async () => {
-      const stamp = new Date("2026-01-01T00:00:00.000Z");
+      const stamp = Temporal.Instant.from("2026-01-01T00:00:00.000Z");
       await db.insert(registrySettings).values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         published: true,
@@ -3835,8 +3860,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         stripeConnectedByOsnProfileId: "usr_test",
         stripeChargesEnabled: true,
         stripeDefaultCurrency: "AUD",
-        createdAt: instantOf(stamp),
-        updatedAt: instantOf(stamp),
+        createdAt: stamp,
+        updatedAt: stamp,
       });
       const currency = async () =>
         (
@@ -3898,7 +3923,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
     "the retention sweep stores a run's summaries across several statements, all with the delete or none",
     async () => {
       const n = MAX_LISTED_GIFTS_PER_SWEEP / GIFT_SUMMARY_MAX_LISTED;
-      const stamp = new Date("2025-06-02T00:00:00.000Z");
+      const stamp = Temporal.Instant.from("2025-06-02T00:00:00.000Z");
       const ids = Array.from({ length: n }, (_, i) => `wed_d1_chunk_${i}`);
       await db.run(
         insertManyViaJsonEach(
@@ -3945,8 +3970,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
           ids.map((id) => ({
             weddingId: id,
             published: true,
-            createdAt: instantOf(stamp),
-            updatedAt: instantOf(stamp),
+            createdAt: stamp,
+            updatedAt: stamp,
           })),
         ),
       );
@@ -3963,13 +3988,15 @@ describe("cire/api over real D1 (Miniflare)", () => {
               amountMinor: 100_000_000 + g,
               currency: "AUD",
               stripeCheckoutSessionId: `cs_${id}_${g}`,
-              createdAt: instantOf(new Date(stamp.getTime() + g * 1_000)),
-              updatedAt: instantOf(stamp),
+              createdAt: Temporal.Instant.fromEpochMilliseconds(
+                stamp.epochMilliseconds + g * 1_000,
+              ),
+              updatedAt: stamp,
             })),
           ),
         ),
       );
-      const now = new Date("2026-06-17T04:00:00.000Z");
+      const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
       const stored = async () =>
         db
           .select({ weddingId: registrySettings.weddingId, json: registrySettings.giftSummaryJson })
@@ -4017,7 +4044,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       .update(events)
       .set({ startAt: "2026-06-01T10:00:00+00:00", endAt: "2026-06-01T11:00:00+00:00" })
       .where(eq(events.weddingId, BOOTSTRAP_WEDDING_ID));
-    const stamp = new Date("2023-01-01T00:00:00.000Z");
+    const stamp = Temporal.Instant.from("2023-01-01T00:00:00.000Z");
     await db.insert(weddings).values({
       id: "wed_d1_plus",
       slug: "slug-wed_d1_plus",
@@ -4061,7 +4088,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
     });
 
     expect(
-      await run(retentionService.sweepExpiredGuestData(new Date("2026-06-17T04:00:00.000Z"))),
+      await run(
+        retentionService.sweepExpiredGuestData(Temporal.Instant.from("2026-06-17T04:00:00.000Z")),
+      ),
     ).toBe(2);
     const left = await db
       .select({ id: guests.id })
@@ -4077,7 +4106,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .update(events)
         .set({ startAt: "2025-05-01T10:00:00+11:00", endAt: "2025-05-01T12:00:00+11:00" })
         .where(eq(events.weddingId, BOOTSTRAP_WEDDING_ID));
-      const stamp = new Date("2025-05-02T00:00:00.000Z");
+      const stamp = Temporal.Instant.from("2025-05-02T00:00:00.000Z");
       const inside = "wed_d1_inside";
       await db.insert(weddings).values({
         id: inside,
@@ -4110,8 +4139,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         await db.insert(registrySettings).values({
           weddingId,
           published: true,
-          createdAt: instantOf(stamp),
-          updatedAt: instantOf(stamp),
+          createdAt: stamp,
+          updatedAt: stamp,
         });
         await db.insert(registryContributions).values({
           id: `rct_d1_ceiling_${n}`,
@@ -4122,8 +4151,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
           amountMinor: 5_000,
           currency: "AUD",
           stripeCheckoutSessionId: `cs_d1_ceiling_${n}`,
-          createdAt: instantOf(stamp),
-          updatedAt: instantOf(stamp),
+          createdAt: stamp,
+          updatedAt: stamp,
         });
       }
       const householdsOf = async (weddingId: string) =>
@@ -4143,7 +4172,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .run();
       try {
         const exit = await run(
-          Effect.exit(retentionService.sweepExpiredGuestData(new Date("2026-06-17T04:00:00.000Z"))),
+          Effect.exit(
+            retentionService.sweepExpiredGuestData(
+              Temporal.Instant.from("2026-06-17T04:00:00.000Z"),
+            ),
+          ),
         );
         expect(Exit.isSuccess(exit)).toBe(true);
         expect(await householdsOf(BOOTSTRAP_WEDDING_ID)).toEqual([]);
@@ -4165,10 +4198,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .set({ startAt: "2026-06-01T10:00:00+00:00", endAt: "2026-06-01T11:00:00+00:00" })
         .where(eq(events.weddingId, BOOTSTRAP_WEDDING_ID));
       const n = MAX_WEDDINGS_PER_SWEEP + 1;
-      const stamp = new Date("2023-01-01T00:00:00.000Z");
+      const stamp = Temporal.Instant.from("2023-01-01T00:00:00.000Z");
       const day = 24 * 60 * 60 * 1000;
       const ids = Array.from({ length: n }, (_, i) => `wed_d1_cap_${String(i).padStart(3, "0")}`);
-      const dateOf = (i: number) => new Date(stamp.getTime() + i * day).toISOString().slice(0, 10);
+      const dateOf = (i: number) =>
+        epochMillisecondsToIso(stamp.epochMilliseconds + i * day).slice(0, 10);
       await db.run(
         insertManyViaJsonEach(
           weddings,
@@ -4208,7 +4242,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
           })),
         ),
       );
-      const now = new Date("2026-06-17T04:00:00.000Z");
+      const now = Temporal.Instant.from("2026-06-17T04:00:00.000Z");
       const householdsLeft = async () =>
         (
           await db
@@ -4233,8 +4267,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .update(events)
         .set({ startAt: "2026-06-01T10:00:00+00:00", endAt: "2026-06-01T11:00:00+00:00" })
         .where(eq(events.weddingId, BOOTSTRAP_WEDDING_ID));
-      const recent = new Date("2024-01-01T00:00:00.000Z");
-      const old = new Date("2023-01-01T00:00:00.000Z");
+      const recent = Temporal.Instant.from("2024-01-01T00:00:00.000Z");
+      const old = Temporal.Instant.from("2023-01-01T00:00:00.000Z");
       const undated = [
         ["wed_d1_tbd", "TBD", "UNDATED01", recent],
         ["wed_d1_nov", "1st Nov 2026", "UNDATED02", recent],
@@ -4283,11 +4317,13 @@ describe("cire/api over real D1 (Miniflare)", () => {
       });
       await db
         .update(weddings)
-        .set({ createdAt: sql`${old.getTime()}` })
+        .set({ createdAt: sql`${old.epochMilliseconds}` })
         .where(eq(weddings.id, "wed_d1_none_ms"));
 
       const logs = await captureLogs(() =>
-        run(retentionService.sweepExpiredGuestData(new Date("2026-06-17T04:00:00.000Z"))),
+        run(
+          retentionService.sweepExpiredGuestData(Temporal.Instant.from("2026-06-17T04:00:00.000Z")),
+        ),
       );
 
       const left = await db
@@ -4413,7 +4449,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "two households naming plus-ones at once over D1 cannot pass the guest cap",
     async () => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       await db.insert(families).values({
         id: "fam_fill",
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -4511,7 +4547,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "an import's batch rolls back over D1 when a guest names another wedding's household",
     async () => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       await db.insert(weddings).values({
         id: "wed_other",
         slug: "other",
@@ -4641,7 +4677,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
             ],
           }),
           purchase: async ({ reference }) => {
-            const now = new Date();
+            const now = Temporal.Now.instant();
             await db.insert(weddingUpgradePurchases).values({
               id: "upg_rival",
               weddingId: BOOTSTRAP_WEDDING_ID,
@@ -4649,15 +4685,15 @@ describe("cire/api over real D1 (Miniflare)", () => {
               fromTier: "ivory",
               checkoutSessionId: "cs_rival",
               createdByOsnProfileId: "usr_test",
-              createdAt: instantOf(now),
-              updatedAt: instantOf(now),
+              createdAt: now,
+              updatedAt: now,
             });
             return {
               ok: true,
               sessionId: `cs_${reference}`,
               url: `https://checkout.stripe.com/c/pay/cs_${reference}`,
               reused: false,
-              expiresAt: now.getTime() + 60_000,
+              expiresAt: now.epochMilliseconds + 60_000,
             };
           },
         });
@@ -4823,7 +4859,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
     it(
       "two weddings racing for a code's last use: one is raised, the other refused",
       async () => {
-        const now = new Date();
+        const now = Temporal.Now.instant();
         await db.insert(weddings).values({
           id: "wed_race",
           slug: "race",
@@ -5079,7 +5115,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await db
         .update(events)
         .set({ startAt: "2025-03-01T10:00:00+11:00", endAt: "2025-03-01T12:00:00+11:00" });
-      const now = new Date();
+      const now = Temporal.Now.instant();
       await db.insert(guests).values({
         id: "g_plus",
         familyId: FAMILY_ID,
@@ -5091,7 +5127,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         updatedAt: now,
       });
       const deleted = await run(
-        retentionService.sweepExpiredGuestData(new Date("2026-06-17T04:00:00.000Z")),
+        retentionService.sweepExpiredGuestData(Temporal.Instant.from("2026-06-17T04:00:00.000Z")),
       );
       expect(deleted).toBe(3);
       expect(await db.select().from(guests)).toEqual([]);
@@ -5104,7 +5140,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
     inviterId: string,
     name: { firstName: string; lastName: string },
   ): Promise<void> {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.update(guests).set({ plusOneAllowed: true }).where(eq(guests.id, inviterId));
     await db.insert(guests).values({
       id,
@@ -5123,7 +5159,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       eventId: EVENT_A,
       status: "attending",
       consentSource: "inviter_attested",
-      createdAt: instantOf(now),
+      createdAt: now,
     });
   }
 
@@ -5319,7 +5355,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(updates).toHaveLength(3);
 
       await db.delete(weddingInviteCustomisations);
-      const stamp = new Date();
+      const stamp = Temporal.Now.instant();
       await db.insert(weddings).values([
         {
           id: "wed_d1_blank",
@@ -5379,7 +5415,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(statements).toHaveLength(1);
 
       await db.delete(weddingInviteCustomisations);
-      const stamp = new Date();
+      const stamp = Temporal.Now.instant();
       await db.insert(weddings).values([
         {
           id: "wed_d1_off",
@@ -5447,7 +5483,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
       const [raw] = await db.all<{ created_at: number }>(
         sql`SELECT created_at FROM wedding_faqs WHERE id = ${a.id}`,
       );
-      expect(Math.abs(raw!.created_at - Date.now() / 1000)).toBeLessThan(60);
+      expect(
+        Math.abs(raw!.created_at - Temporal.Now.instant().epochMilliseconds / 1000),
+      ).toBeLessThan(60);
 
       await run(
         inviteFaqService.update(BOOTSTRAP_WEDDING_ID, b.id, {
@@ -5712,7 +5750,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         });
 
         const chainDb = createD1Db(createSessionRoutedClient(chainD1, "fetch"));
-        const stamp = new Date();
+        const stamp = Temporal.Now.instant();
         await chainDb.insert(weddings).values({
           id: "wed_chain",
           slug: "chain",
@@ -5846,7 +5884,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         }
         const tasksBefore = await chainD1.prepare("SELECT * FROM tasks ORDER BY id").all();
 
-        const before = Math.floor(Date.now() / 1000);
+        const before = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
         const statements = fileStatements(MIGRATION_0091, LONG_LIVED_DIR);
         expect(statements).toHaveLength(6);
         for (const stmt of statements) await chainD1.prepare(stmt).run();
@@ -6062,7 +6100,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "reads the run sheet in one D1 batch: a linked task's derived time, and each event's run of show",
     async () => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       await db.insert(events).values([
         {
           id: "evt_rs_ceremony",
@@ -6106,7 +6144,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         title: "Bring the rings",
         timeframeBucket: "day_of",
-        createdAt: instantOf(now),
+        createdAt: now,
         eventId: "evt_rs_ceremony",
         runOffsetMinutes: -30,
       });
@@ -6143,7 +6181,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         taskId: "tsk_rs_rings",
         hostId: "whost_rs_helper",
         weddingId: BOOTSTRAP_WEDDING_ID,
-        assignedAt: instantOf(now),
+        assignedAt: now,
       });
       const mine = await run(
         runSheetService.read({
@@ -6316,7 +6354,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "reads the card's summary and the table's rows from real changes",
     async () => {
-      const at = new Date("2026-09-20T10:00:00Z");
+      const at = Temporal.Instant.from("2026-09-20T10:00:00Z");
       const change = (
         guestId: string,
         eventId: string | null,
@@ -6327,7 +6365,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         guestId,
         eventId,
         kind,
-        createdAt: instantOf(at),
+        createdAt: at,
       });
       await db
         .insert(rsvpChanges)
@@ -6343,7 +6381,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(feed.truncated).toBe(false);
       expect(feed.items).toHaveLength(1);
       expect(feed.items[0]!.kinds).toEqual(["reply_new", "plus_one_added"]);
-      expect(feed.items[0]!.at).toBe(at.toISOString());
+      expect(feed.items[0]!.at).toBe(epochMillisecondsToIso(at.epochMilliseconds));
 
       const table = await run(rsvpChangeService.unseenRows(BOOTSTRAP_WEDDING_ID, "usr_b"));
       expect(table.rows).toEqual([
@@ -6436,7 +6474,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         await db.run(statement);
       }
       await db.run(
-        sql`UPDATE registry_contributions SET status = 'pending', stripe_checkout_session_id = ${`cs_${id}`}, created_at = ${Math.floor(Date.now() / 1000) - 3600} WHERE wedding_id = ${id}`,
+        sql`UPDATE registry_contributions SET status = 'pending', stripe_checkout_session_id = ${`cs_${id}`}, created_at = ${Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) - 3600} WHERE wedding_id = ${id}`,
       );
       const refused = await Effect.runPromiseExit(
         weddingLifecycleService
@@ -6482,7 +6520,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
       const gone = "wed_d1_gone";
       const live = "wed_d1_live";
       const dayMs = 24 * 60 * 60 * 1000;
-      const eightDaysAgo = new Date(Date.now() - 8 * dayMs);
+      const eightDaysAgo = Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds - 8 * dayMs,
+      );
       for (const statement of [
         ...fullWeddingStatements(gone, { deletedAt: eightDaysAgo }),
         ...fullWeddingStatements(live),
@@ -6500,8 +6540,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
         deletedAt: eightDaysAgo,
       });
       await db.insert(weddingHosts).values(ownerSeat(held, "usr_d1_held", eightDaysAgo));
-      const sinceMs = Date.now() - 6 * dayMs;
-      expect(await run(placeWeddingHolds(sinceMs, Date.now() - 5 * dayMs, false))).toBe(2);
+      const sinceMs = Temporal.Now.instant().epochMilliseconds - 6 * dayMs;
+      expect(
+        await run(
+          placeWeddingHolds(sinceMs, Temporal.Now.instant().epochMilliseconds - 5 * dayMs, false),
+        ),
+      ).toBe(2);
       const holdRow = async (weddingId: string) =>
         (
           await db
@@ -6516,13 +6560,17 @@ describe("cire/api over real D1 (Miniflare)", () => {
       const bystander = await holdRow(held);
       expect(bystander!.key).toMatch(/^[0-9a-f]{32}$/);
 
-      const nineDaysAgo = new Date(Date.now() - 9 * dayMs);
+      const nineDaysAgo = Temporal.Instant.fromEpochMilliseconds(
+        Temporal.Now.instant().epochMilliseconds - 9 * dayMs,
+      );
       await db.update(weddings).set({ deletedAt: nineDaysAgo }).where(eq(weddings.id, gone));
       expect(await run(holdWedding(gone, sinceMs))).toBe(1);
       const moved = await holdRow(gone);
-      expect(moved!.deletedAt.getTime()).toBe(Math.floor(nineDaysAgo.getTime() / 1000) * 1000);
+      expect(moved!.deletedAt.epochMilliseconds).toBe(
+        Math.floor(nineDaysAgo.epochMilliseconds / 1000) * 1000,
+      );
       const subjects = async () =>
-        (await run(readWeddingHolds(Date.now())))
+        (await run(readWeddingHolds(Temporal.Now.instant().epochMilliseconds)))
           .map((entry) => `${entry.subject}:${entry.reason}`)
           .toSorted();
       expect(await subjects()).toEqual([`${gone}:window_passed`, `${held}:window_passed`]);
@@ -6541,7 +6589,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
 
       const result = await run(
         maintenanceSweeps.purgeDeletedWeddings(
-          new Date(),
+          Temporal.Now.instant(),
           { sheets: bucket, assets: bucket },
           {
             deauthorize: (accountId) =>
@@ -6618,7 +6666,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       const updates = fileStatements(MIGRATION_0073).filter((stmt) => stmt.startsWith("UPDATE"));
       expect(updates).toHaveLength(3);
 
-      const stamp = new Date(1_790_000_000_000);
+      const stamp = Temporal.Instant.fromEpochMilliseconds(1_790_000_000_000);
       const lifted = [
         ["wed_d1_vendors", "vendors"],
         ["wed_d1_registry", "registry"],
@@ -6640,7 +6688,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
           weddingId,
           entitlement,
           source: "comp",
-          grantedAt: instantOf(stamp),
+          grantedAt: stamp,
           grantedBy: "usr_test",
         });
       }
@@ -6650,8 +6698,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         entitlement: "vendors",
         status: "pending",
         createdByOsnProfileId: "usr_test",
-        createdAt: instantOf(stamp),
-        updatedAt: instantOf(stamp),
+        createdAt: stamp,
+        updatedAt: stamp,
       });
 
       for (const stmt of updates) await d1.prepare(stmt).run();
@@ -6675,7 +6723,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .from(weddingUpgradePurchases)
         .where(eq(weddingUpgradePurchases.id, "upg_d1_legacy"));
       expect(purchase?.status).toBe("expired");
-      expect(purchase!.updatedAt.epochMilliseconds).toBeGreaterThan(stamp.getTime());
+      expect(purchase!.updatedAt.epochMilliseconds).toBeGreaterThan(stamp.epochMilliseconds);
     },
     MF_TIMEOUT_MS,
   );
@@ -6702,7 +6750,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   ] as const)(
     "settles a payment the billing Worker holds on D1: $ends is one batch, whole or not at all",
     async ({ id, tier, blocked, call, row, after }) => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const weddingId = `wed_${id}`;
       await db.insert(weddings).values({
         id: weddingId,
@@ -6720,8 +6768,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         status: "pending",
         checkoutSessionId: `cs_${id}`,
         createdByOsnProfileId: "usr_test",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
         paymentHolder: "billing_worker",
       });
       const { binding, calls } = fakeBillingBinding({
@@ -6735,7 +6783,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
           amountTotal: 7900,
           amountTax: 718,
           amountRefundedByPerson: 0,
-          expiresAt: now.getTime(),
+          expiresAt: now.epochMilliseconds,
         }),
         completePurchase: async () => ({ ok: true, status: "completed" }),
         refundPurchase: async () => ({ ok: true, status: "refunding" }),
@@ -6796,13 +6844,13 @@ describe("cire/api over real D1 (Miniflare)", () => {
     "the payout account's holder keeps their owner seat and RSVP marker, in the batch on D1",
     async () => {
       await seatSecondOwner();
-      const now = new Date();
+      const now = Temporal.Now.instant();
       await db.insert(registrySettings).values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         stripeAccountId: "acct_d1_holder",
         stripeConnectedByOsnProfileId: "usr_second",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       });
       await run(rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, "usr_second", false));
       const refusal = async (effect: Effect.Effect<unknown, unknown, DbService>) => {
@@ -7046,7 +7094,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .select({ id: weddingHosts.id })
         .from(weddingHosts)
         .where(eq(weddingHosts.osnProfileId, "usr_test"));
-      const now = new Date();
+      const now = Temporal.Now.instant();
       await expect(
         commitBatch(db, [
           db.insert(weddings).values({
@@ -7071,7 +7119,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
     "reconciles cire-sheets on D1: a full page of keys in one bound parameter, exact matches only",
     async () => {
       const ids = Array.from({ length: 333 }, () => crypto.randomUUID());
-      const now = Date.now();
+      const now = Temporal.Now.instant().epochMilliseconds;
       await db.run(
         insertManyViaJsonEach(
           imports,
@@ -7100,24 +7148,32 @@ describe("cire/api over real D1 (Miniflare)", () => {
       const orphans = [`imports/${crypto.randomUUID()}/before/events.csv`];
       expect(live.length + orphans.length).toBe(SHEET_LIST_LIMITS.maxObjects);
 
-      const uploaded = new Date(now - RECONCILE_GRACE_MS - 60_000);
+      const uploaded = Temporal.Instant.fromEpochMilliseconds(now - RECONCILE_GRACE_MS - 60_000);
       const stored = new Set([...live, ...orphans]);
       const bucket: SheetsBucket = {
         list: () =>
           Promise.resolve({
-            objects: [...stored].toSorted().map((key) => ({ key, uploaded })),
+            objects: [...stored].toSorted().map((key) => ({ key, uploaded: r2Uploaded(uploaded) })),
             truncated: false,
           }),
         delete: (keys) => {
           for (const key of [keys].flat()) stored.delete(key);
           return Promise.resolve();
         },
-        head: (key) => Promise.resolve(stored.has(key) ? { key, uploaded } : null),
+        head: (key) =>
+          Promise.resolve(stored.has(key) ? { key, uploaded: r2Uploaded(uploaded) } : null),
         get: () => Promise.resolve(null),
         put: () => Promise.resolve(),
       };
 
-      expect(await run(sheetReconcileService.reconcileOrphans(bucket, new Date(now)))).toBe(1);
+      expect(
+        await run(
+          sheetReconcileService.reconcileOrphans(
+            bucket,
+            Temporal.Instant.fromEpochMilliseconds(now),
+          ),
+        ),
+      ).toBe(1);
       expect([...stored].toSorted()).toEqual(live.toSorted());
     },
     MF_TIMEOUT_MS,
@@ -7127,7 +7183,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
     "reconciles cire-assets on D1: every invite slot's image is kept, an orphan beside them goes",
     async () => {
       const weddingId = `wed_d1_assets_${crypto.randomUUID()}`;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       await db.insert(weddings).values({
         id: weddingId,
         slug: weddingId,
@@ -7141,19 +7197,22 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await db.insert(weddingInviteCustomisations).values(row);
       const orphan = `assets/${weddingId}/orphan`;
 
-      const uploaded = new Date(now.getTime() - RECONCILE_GRACE_MS - 60_000);
+      const uploaded = Temporal.Instant.fromEpochMilliseconds(
+        now.epochMilliseconds - RECONCILE_GRACE_MS - 60_000,
+      );
       const stored = new Set([...live, orphan]);
       const bucket: AssetsBucket = {
         list: () =>
           Promise.resolve({
-            objects: [...stored].toSorted().map((key) => ({ key, uploaded })),
+            objects: [...stored].toSorted().map((key) => ({ key, uploaded: r2Uploaded(uploaded) })),
             truncated: false,
           }),
         delete: (keys) => {
           for (const key of [keys].flat()) stored.delete(key);
           return Promise.resolve();
         },
-        head: (key) => Promise.resolve(stored.has(key) ? { key, uploaded } : null),
+        head: (key) =>
+          Promise.resolve(stored.has(key) ? { key, uploaded: r2Uploaded(uploaded) } : null),
         get: () => Promise.resolve(null),
         put: () => Promise.resolve(),
       };
@@ -7172,7 +7231,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
     });
 
     async function enquiry(id: string, listing: string, weddingId: string, s: number) {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const [known] = await db.select().from(weddings).where(eq(weddings.id, weddingId));
       if (!known) {
         await db.insert(weddings).values({
@@ -7189,8 +7248,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         directoryVendorId: listing,
         name: `CRM ${id}`,
         category: "photography",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       });
       await db.insert(vendorEnquiries).values({
         id,
@@ -7200,8 +7259,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
         status: "open",
         createdBy: "usr_test",
         lastMessageAt: Temporal.Instant.fromEpochMilliseconds(s * 1000),
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       });
     }
 
@@ -7223,13 +7282,13 @@ describe("cire/api over real D1 (Miniflare)", () => {
     }
 
     it("stores a quote only in the currency the wedding still has, in both rows or neither", async () => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       await db.insert(directoryVendors).values({
         id: "dv_quote",
         ownerOrgId: "org_quote",
         name: "Quoting listing",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       });
       await enquiry("enq_quote", "dv_quote", "wed_quote", 700);
       await db.update(weddings).set({ currency: "JPY" }).where(eq(weddings.id, "wed_quote"));
@@ -7309,14 +7368,14 @@ describe("cire/api over real D1 (Miniflare)", () => {
     });
 
     it("hands waiting enquiries to their chats, reusing the one its claim returns and emailing only about the one it says had no email", async () => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       await db.insert(directoryVendors).values({
         id: "dv_waiting",
         ownerOrgId: "org_waiting",
         name: "Waiting listing",
         email: "waiting@vendor.test",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       });
       for (const [id, s] of [
         ["enq_told", 100],
@@ -7399,15 +7458,15 @@ describe("cire/api over real D1 (Miniflare)", () => {
     });
 
     const listed = async (id: string, ownerOrgId: string | null) => {
-      const now = new Date();
+      const now = Temporal.Now.instant();
       await db.insert(directoryVendors).values({
         id,
         ownerOrgId,
         name: `Listing ${id}`,
         email: `${id}@vendor.test`,
         listed: "live",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       });
     };
 
@@ -7579,14 +7638,14 @@ describe("cire/api over real D1 (Miniflare)", () => {
     it(
       "walks six listings' inbox page by page, each enquiry once, across ties in one second",
       async () => {
-        const now = new Date();
+        const now = Temporal.Now.instant();
         for (let n = 0; n < 6; n++) {
           await db.insert(directoryVendors).values({
             id: `dv_inbox_${n}`,
             ownerOrgId: `org_inbox_${n}`,
             name: `Listing ${n}`,
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            createdAt: now,
+            updatedAt: now,
           });
         }
         const expected: Array<[string, string, number]> = [
@@ -7664,19 +7723,19 @@ describe("seating over real D1 (Miniflare)", () => {
   const PLAN_A = "spl_a";
   const PLAN_B = "spl_b";
   const plan = async (id: string, eventId: string, selected: boolean) => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(seatingPlans).values({
       id,
       weddingId: BOOTSTRAP_WEDDING_ID,
       eventId,
       name: id,
       selected,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     });
   };
   const table = async (id: string, eventId: string, capacity: number, planId?: string) => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(seatingTables).values({
       id,
       weddingId: BOOTSTRAP_WEDDING_ID,
@@ -7684,8 +7743,8 @@ describe("seating over real D1 (Miniflare)", () => {
       planId: planId ?? (eventId === EVENT_A ? PLAN_A : PLAN_B),
       name: id,
       capacity,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     });
   };
   beforeEach(async () => {
@@ -7710,13 +7769,13 @@ describe("seating over real D1 (Miniflare)", () => {
       await table("stb_b1", EVENT_B, 8);
       await plan("spl_a_alt", EVENT_A, false);
       await table("stb_alt", EVENT_A, 8, "spl_a_alt");
-      const now = new Date();
+      const now = Temporal.Now.instant();
       await db.insert(seatingAssignments).values({
         tableId: "stb_a1",
         planId: PLAN_A,
         eventId: EVENT_A,
         guestId: GUEST_1,
-        createdAt: instantOf(now),
+        createdAt: now,
       });
       const refusal = async (values: typeof seatingAssignments.$inferInsert) => {
         try {
@@ -7731,7 +7790,7 @@ describe("seating over real D1 (Miniflare)", () => {
         planId,
         eventId,
         guestId,
-        createdAt: instantOf(now),
+        createdAt: now,
       });
       expect(await refusal(seatRow("stb_a2", PLAN_A, EVENT_A, GUEST_1))).toContain(
         "UNIQUE constraint failed: seating_assignments.plan_id, seating_assignments.guest_id",
@@ -7822,7 +7881,7 @@ describe("seating over real D1 (Miniflare)", () => {
     await table("stb_seed", EVENT_A, 3);
     await plan("spl_seed_full", EVENT_A, false);
     await table("stb_seed_full", EVENT_A, 1, "spl_seed_full");
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(seatingAssignments).values([
       {
         tableId: "stb_seed",
@@ -7830,14 +7889,14 @@ describe("seating over real D1 (Miniflare)", () => {
         eventId: EVENT_A,
         guestId: GUEST_1,
         seat: 1,
-        createdAt: instantOf(now),
+        createdAt: now,
       },
       {
         tableId: "stb_seed",
         planId: PLAN_A,
         eventId: EVENT_A,
         guestId: GUEST_2,
-        createdAt: instantOf(now),
+        createdAt: now,
       },
       {
         tableId: "stb_seed_full",
@@ -7845,14 +7904,14 @@ describe("seating over real D1 (Miniflare)", () => {
         eventId: EVENT_A,
         guestId: GUEST_1,
         seat: 0,
-        createdAt: instantOf(now),
+        createdAt: now,
       },
       {
         tableId: "stb_seed_full",
         planId: "spl_seed_full",
         eventId: EVENT_A,
         guestId: GUEST_2,
-        createdAt: instantOf(now),
+        createdAt: now,
       },
     ]);
     await d1.prepare(seedSql.slice(start, end + "seat IS NULL;".length)).run();
@@ -7988,7 +8047,7 @@ describe("seating over real D1 (Miniflare)", () => {
         .update(seatingPlans)
         .set({ roomRatio: "16:9", roomWidthCm: 1600, roomLengthCm: 900 })
         .where(eq(seatingPlans.id, PLAN_A));
-      const now = new Date();
+      const now = Temporal.Now.instant();
       await db.insert(seatingFeatures).values({
         id: "sft_d1",
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -7999,8 +8058,8 @@ describe("seating over real D1 (Miniflare)", () => {
         yCm: 100,
         widthCm: 600,
         lengthCm: 200,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       });
       await run(seat(PLAN_A, GUEST_1, "stb_a1"));
       await run(
@@ -8361,7 +8420,7 @@ describe("seating over real D1 (Miniflare)", () => {
 
   it("charges a layout save to the day's budget once, and a save past it writes and charges nothing", async () => {
     await table("stb_a1", EVENT_A, 8);
-    const day = new Date().toISOString().slice(0, 10);
+    const day = epochMillisecondsToIso(Temporal.Now.instant().epochMilliseconds).slice(0, 10);
     const spent = async () =>
       (
         await db
@@ -8411,7 +8470,7 @@ describe("seating over real D1 (Miniflare)", () => {
 
 describe("the RSVP view and events export over real D1 (Miniflare)", () => {
   const seedPlusOneReply = async () => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(guests).values({
       id: "g_plus",
       familyId: FAMILY_ID,
@@ -8432,7 +8491,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
       submittedByGuestId: GUEST_1,
       submittedViaLink: true,
       recordedByOsnProfileId: "usr_test",
-      createdAt: instantOf(now),
+      createdAt: now,
     });
   };
 
@@ -8494,7 +8553,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           osnProfileId: erased,
           addedByOsnProfileId: other,
           role: "owner",
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         });
       }
       await db
@@ -8509,7 +8568,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
       const actions = await run(
         accountErasureService.deletionPreview({
           profileIds: [erased],
-          deletesAt: Math.floor(Date.now() / 1000),
+          deletesAt: Math.floor(Temporal.Now.instant().epochMilliseconds / 1000),
           organiserOrigin: "https://host.example.test",
         }),
       );
@@ -8560,7 +8619,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         osnProfileId: holder,
         addedByOsnProfileId: other,
         role: "owner",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       });
     }
     await db
@@ -8606,7 +8665,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         osnProfileId: erased,
         addedByOsnProfileId: "usr_d1_owner",
         role: "owner",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       });
       await db.insert(weddingHosts).values({
         id: `whost_${shared}_editor`,
@@ -8614,7 +8673,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         osnProfileId: "usr_d1_editor",
         addedByOsnProfileId: erased,
         role: "editor",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       });
       await db.run(
         sql.raw(
@@ -8625,7 +8684,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
       const actions = await run(
         accountErasureService.preview({
           profileIds: profiles,
-          deletesAt: Math.floor(Date.now() / 1000),
+          deletesAt: Math.floor(Temporal.Now.instant().epochMilliseconds / 1000),
           organiserOrigin: "https://host.example.test",
         }),
       );
@@ -8655,7 +8714,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         .where(eq(rsvpChanges.weddingId, shared));
       expect(change?.actor).toBe("");
 
-      const result = await run(maintenanceSweeps.purgeDeletedWeddings(new Date()));
+      const result = await run(maintenanceSweeps.purgeDeletedWeddings(Temporal.Now.instant()));
       expect(result.purged).toBe(1);
       expect(
         await db.select({ id: weddings.id }).from(weddings).where(eq(weddings.id, sole)),
@@ -8719,7 +8778,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         ["wed_d1_held_others", false, null],
       ]);
 
-      await run(maintenanceSweeps.purgeDeletedWeddings(new Date()));
+      await run(maintenanceSweeps.purgeDeletedWeddings(Temporal.Now.instant()));
       expect(
         await db
           .select({ id: weddings.id })
@@ -8731,15 +8790,15 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
   );
 
   it("D1 refuses an enquiry routing other than thread or email", async () => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(vendors).values({
       id: "ven_routing",
       weddingId: BOOTSTRAP_WEDDING_ID,
       directoryVendorId: "dv_routing",
       name: "Bloom",
       category: "florist",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     });
     const row = {
       weddingId: BOOTSTRAP_WEDDING_ID,
@@ -8748,9 +8807,9 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
       pendingBody: "hello",
       status: "open" as const,
       createdBy: "usr_test",
-      lastMessageAt: instantOf(now),
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      lastMessageAt: now,
+      createdAt: now,
+      updatedAt: now,
     };
     await db.insert(vendorEnquiries).values({ ...row, id: "enq_email", routing: "email" });
     let refusal = "accepted";
@@ -8798,9 +8857,9 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
 });
 
 describe("guest comms over real D1 (Miniflare)", () => {
-  const COMMS_NOW = new Date("2026-12-15T10:00:00Z");
+  const COMMS_NOW = Temporal.Instant.from("2026-12-15T10:00:00Z");
 
-  const STOPPED_AT = new Date("2026-12-14T10:00:00Z");
+  const STOPPED_AT = Temporal.Instant.from("2026-12-14T10:00:00Z");
 
   async function commsWedding(weddingId: string, seats: number, mailed: boolean) {
     const stamps = { createdAt: COMMS_NOW, updatedAt: COMMS_NOW };
@@ -8846,7 +8905,7 @@ describe("guest comms over real D1 (Miniflare)", () => {
             weddingId,
             emailHash: mailboxKey(r.emailHash),
             reason: "unsubscribed" as const,
-            createdAt: instantOf(STOPPED_AT),
+            createdAt: STOPPED_AT,
           })),
         ),
       );
@@ -8878,7 +8937,7 @@ describe("guest comms over real D1 (Miniflare)", () => {
               keys: guestLinkKeysFor("guest-link-secret-for-d1-tests-0123456789")!,
               privacyNoticeUrl: "https://invite.example.test/privacy",
             },
-            now: instantOf(COMMS_NOW),
+            now: COMMS_NOW,
             restoreStop: { bucket: undefined, deployed: false },
           },
         )
@@ -9004,7 +9063,7 @@ describe("guest comms over real D1 (Miniflare)", () => {
           weddingId,
           emailHash: mailboxKey(await hashGuestEmail(weddingId, email)),
           reason: "unsubscribed",
-          createdAt: instantOf(STOPPED_AT),
+          createdAt: STOPPED_AT,
         });
       }
       const senders = weddingIds.map((weddingId) => ({ weddingId, ...fakeKeyedEmail() }));
@@ -9046,7 +9105,7 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
   const BUS = "rq_d1_bus";
 
   async function seedQuestions(): Promise<void> {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.update(weddings).set({ tier: "gold" });
     await db.insert(rsvpQuestions).values([
       {
@@ -9057,8 +9116,8 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
         scope: "person",
         prompt: "Dinner",
         rev: 1,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       },
       {
         id: BUS,
@@ -9068,8 +9127,8 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
         scope: "household",
         prompt: "Bus?",
         rev: 1,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       },
     ]);
     await db.insert(rsvpQuestionOptions).values([
@@ -9078,14 +9137,14 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
         questionId: MEAL,
         label: "Beef",
         sortOrder: 0,
-        createdAt: instantOf(now),
+        createdAt: now,
       },
       {
         id: "rqo_d1_fish",
         questionId: MEAL,
         label: "Fish",
         sortOrder: 1,
-        createdAt: instantOf(now),
+        createdAt: now,
       },
     ]);
   }
@@ -9376,8 +9435,8 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
       familyId: FAMILY_ID,
       firstName: "Sam",
       plusOneOfGuestId: GUEST_1,
-      createdAt: new Date(),
-      updatedAt: new Date(),
+      createdAt: Temporal.Now.instant(),
+      updatedAt: Temporal.Now.instant(),
     });
     await db.insert(guestEvents).values({ guestId: "g_d1_sam", eventId: EVENT_A });
     const key = rsvpBasisKeyFor("oidc-secret")!;
@@ -9532,7 +9591,7 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
 
   it("a save of more noes than one batch holds keeps each event's noes and deletes together, wherever it stops", async () => {
     await db.update(weddings).set({ tier: "gold" });
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const eventIds = Array.from({ length: 30 }, (_, i) => `evt_no_${i}`);
     const eventRow = (i: number) => ({
       id: `evt_no_${i}`,
@@ -9551,8 +9610,8 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
         eventId: `evt_no_${i}`,
         kind: "yes_no",
         prompt: "?",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       }) as const;
     await commitBatch(db, [
       db.insert(events).values(eventRow(0)),
@@ -9570,7 +9629,7 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
         ]),
       ),
     ]);
-    const yes = { boolValue: true, answeredBy: "guest", updatedAt: instantOf(now) } as const;
+    const yes = { boolValue: true, answeredBy: "guest", updatedAt: now } as const;
     const answered = async () => {
       await commitBatch(db, [
         db.delete(rsvps),
@@ -9583,9 +9642,9 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
               guestId,
               eventId,
               status: "attending" as const,
-              dietaryConsentAt: instantOf(now),
+              dietaryConsentAt: now,
               dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
-              createdAt: instantOf(now),
+              createdAt: now,
             })),
           ),
         ),
@@ -9638,7 +9697,7 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
 
   it("one event's noes past a batch keep the household's answers until the last of them lands", async () => {
     await seedQuestions();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const more = Array.from({ length: 57 }, (_, i) => `g_big_${i}`);
     await commitBatch(db, [
       db.insert(guests).values({
@@ -9737,7 +9796,7 @@ describe("the writers of a household's code over real D1 (Miniflare)", () => {
     (await db.select().from(families).where(eq(families.id, id)))[0]!;
 
   it("counts and guards what each one changed", async () => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     for (let i = 0; i < CODES; i += 1) {
       await db.insert(families).values({
         id: `fam_code_${i}`,

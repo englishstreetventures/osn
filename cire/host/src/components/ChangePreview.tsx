@@ -6,6 +6,7 @@ import { Notice } from "@shared/ui/ui/notice";
 import { Table, Td, Th } from "@shared/ui/ui/table";
 import { createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
 
+import { rootFontPx } from "../lib/root-font";
 import EmailAttestationCheck from "./EmailAttestationCheck";
 
 /** The reconcile plan shape returned by `changes/preview` (a structural subset —
@@ -100,7 +101,7 @@ interface ChangePreviewProps {
   confirmLabel?: string;
 }
 
-const COUNTS_TABLE_MIN_PX = 26 * 16;
+const COUNTS_TABLE_MIN_REM = 26;
 
 /**
  * The diff counts. Each record type shows its create / update / delete counts;
@@ -114,7 +115,8 @@ export function PlanCounts(props: { plan: ChangePlan; invitationRemoves?: number
   const [narrow, setNarrow] = createSignal(false);
   onSettled(() => {
     if (!box) return;
-    const measure = (width: number) => setNarrow(width > 0 && width < COUNTS_TABLE_MIN_PX);
+    const measure = (width: number) =>
+      setNarrow(width > 0 && width < COUNTS_TABLE_MIN_REM * rootFontPx());
     measure(box.clientWidth);
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {

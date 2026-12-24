@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, budgetItems, payments, vendors } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Cause, Effect, Exit, Option } from "effect";
 
@@ -13,7 +14,6 @@ import {
 } from "../../src/services/budget";
 import { vendorsService, VendorNotInWedding } from "../../src/services/vendors";
 import { beforeStatement } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -24,7 +24,7 @@ const THEIRS = "ven_theirs";
 let db: ReturnType<typeof createDb>;
 
 const vendor = (id: string, over: Partial<typeof vendors.$inferInsert> = {}) => {
-  const now = new Date(1_700_000_000_000);
+  const now = Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000);
   db.insert(vendors)
     .values({
       id,
@@ -32,8 +32,8 @@ const vendor = (id: string, over: Partial<typeof vendors.$inferInsert> = {}) => 
       name: "Bower & Bloom",
       category: "florals",
       quotedMinor: 480_000,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
       ...over,
     })
     .run();
@@ -46,8 +46,8 @@ beforeEach(() => {
     id: OTHER,
     slug: "other",
     displayName: "Other",
-    createdAt: new Date(),
-    updatedAt: new Date(),
+    createdAt: Temporal.Now.instant(),
+    updatedAt: Temporal.Now.instant(),
     owners: ["usr_bob"],
   });
   vendor(FLORIST);
@@ -129,7 +129,7 @@ describe("budgetService.addVendorLine", () => {
     const first = await run(add());
     await run(add({ name: "Extra garlands" }));
     db.update(budgetItems)
-      .set({ createdAt: instantOf(new Date(1_600_000_000_000)) })
+      .set({ createdAt: Temporal.Instant.fromEpochMilliseconds(1_600_000_000_000) })
       .where(eq(budgetItems.id, first.item.id))
       .run();
     expect((await run(add())).item.id).toBe(first.item.id);

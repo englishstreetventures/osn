@@ -368,7 +368,7 @@ export default function ImportPanel(props: {
             )}
           </Field>
           <Show when={file()}>
-            <span class="flex items-center gap-2">
+            <span class="flex items-center gap-2 max-[20rem]:flex-wrap">
               <span class="text-text-muted text-ui-xs font-ui-mono">{file()?.name}</span>
               <Button variant="subtle" size="sm" type="button" onClick={clearFile}>
                 Remove {copy().fileName}
@@ -546,8 +546,8 @@ function StepBadge(props: { n: number }) {
 
 function MiniMatrix() {
   return (
-    <div class="border-border/70 rounded-hair overflow-hidden border">
-      <table class="text-ui-xs font-ui-mono w-full border-collapse">
+    <div class="border-border/70 rounded-hair overflow-x-auto border">
+      <table class="text-ui-xs font-ui-mono w-full border-collapse max-[20rem]:[&_:is(td,th)]:px-1">
         <thead>
           <tr class="bg-bg/50 text-gold-ink">
             <th class="px-2 py-1 text-left font-normal">Name</th>

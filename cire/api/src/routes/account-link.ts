@@ -2,6 +2,7 @@ import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
 import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
 import type { FeatureFlags } from "@shared/feature-flags";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { Data, Effect, Option, Schema } from "effect";
 import { Elysia } from "elysia";
 
@@ -111,7 +112,7 @@ export const createAccountLinkRoutes = (
                   {
                     v: 1,
                     kind: "guest_unlinked",
-                    at: Date.now(),
+                    at: Temporal.Now.instant().epochMilliseconds,
                     weddingId,
                     guestId,
                     osnAccountId: linkedAccountId,

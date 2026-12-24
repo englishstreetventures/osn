@@ -80,7 +80,7 @@ export default function MonthField(props: MonthFieldProps) {
       }
     >
       <Fieldset legend={props.label}>
-        <div class="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2">
+        <div class="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2 @max-[20rem]/frame:grid-cols-1">
           <Select
             size="form"
             aria-label="Month"

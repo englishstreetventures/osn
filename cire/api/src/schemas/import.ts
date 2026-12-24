@@ -180,11 +180,12 @@ type ParsedGuest = Schema.Schema.Type<typeof ParsedGuest>;
 /**
  * The consent record behind a stored address, as a before-image carries it:
  * who supplied it, when (epoch ms), under which wording, and the attesting
- * organiser, if any.
+ * organiser, if any. A time that is no moment, or is 1970 itself, is refused:
+ * nobody consented then.
  */
 export const EmailRecord = Schema.Struct({
   source: Schema.Literals(["guest", "organiser_attested"]),
-  consentAt: Schema.Number,
+  consentAt: Schema.Number.check(Schema.isBetween({ minimum: 1, maximum: 8.64e15 })),
   version: Schema.String,
   attestedBy: Schema.NullOr(Schema.String),
 });

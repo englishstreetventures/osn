@@ -517,6 +517,9 @@ event and the panel to open on.
   pointer. It is the scrollport's first child and `sticky` at its top, so
   the panel passes beneath it rather than past it. It is no part of either
   panel: a swipe never moves it, and a touch on it starts none.
+  In a window narrower than 20rem, a phone with its text enlarged, the bar and
+  the form's action bar scroll with the panel, and the badge takes a line of
+  its own under the title and the close button.
   - **Its look.** Full-bleed across the sheet and at least 3.75rem tall
     (`min-h-15`, with `py-2` keeping a wrapped title's lines off its edges),
     with the title on the content's 24px edge, the cross 8px in from the
@@ -837,7 +840,7 @@ trip in each pack, ending with focus on Event details).
 - **A stray click after a caught tap** is cancelled by time (300ms) and place, never by `pointerId`: Safari sends `click` as a plain `MouseEvent` with no `pointerId` (`EventSheet.tsx`).
 - **The rail's pointer handlers are bound on the element.** Solid delegates pointer events to `document`, where every pointer move on the page would run its dispatcher.
 - **The badge and rail refs are named functions**, not arrows in JSX. Solid drops a component `ref` written as any other expression, and the mutation run's instrumenter wraps every arrow.
-- **The panel's width cap is in px** (`AnimatedModal`). The invite steps its root font size to 17px at 1024px, so a rem-based `max-w-*` would draw the panel 6.25% wider.
+- **The panel's width cap is in px** (`AnimatedModal`). The invite steps its root font size up by 6.25% at 1024px (17px at a browser's default text size), so a rem-based `max-w-*` would draw the panel 6.25% wider.
 - **`handleSubmit` alone decides whether a save may run** (`RsvpPanel.tsx`). It refuses while a save is in flight and while the saved state holds, because `form.requestSubmit()` or a dispatched `submit` reaches it whatever the button's state, and a second POST would orphan the first `AbortController`.
 - **Save is `Button`'s `cta`**, so it looks and presses as the site's other form saves do. It dims to 40% while a save is in flight and while a member has yet to be chosen. "Saved" is the one locked `cta` at full strength, by a class at the call site (the lint rule against restyling a `Button` is off on that line, with the reason): it is a confirmation to read for its dwell.
 - **On success, `enterSavedState` registers the dwell timer before `onSubmitted` hands rows to the parent**, in the same batch. A parent that unmounts the sheet then cleans the timer up, instead of leaving it to call `onClose` on a disposed sheet.
@@ -1033,9 +1036,10 @@ differs. On the guest site each corner paints:
   worst preset and tone, garden on its ground. A placeholder is the muted ink
   taken 15% toward the scheme's ink, because the well alone takes the muted ink
   under 4.5:1 on garden; `@shared/ui`'s `tests/control.browser.test.tsx`
-  holds it at 4.5:1 on four palettes. A field is 46px with 16px type
-  on a phone, so iOS does not zoom, and 44px from 640px; heights are rem, so on
-  the 17px desk root it is 46.75px, never under the 44px floor. Every control
+  holds it at 4.5:1 on four palettes. At a browser's default text size a field is 46px
+  with 16px type on a phone, so iOS does not zoom, and 44px from 640px; heights
+  are rem, so on the 17px desk root it is 46.75px, never under the 44px floor,
+  and a larger text size makes it taller. Every control
   a guest presses in the RSVP sheet stands at that one height too: the answer
   pair, its Cancel and its Save (`min-h-11`, 2.75rem; the owner's choice).
   Respond stays the event card's one filled gold control;

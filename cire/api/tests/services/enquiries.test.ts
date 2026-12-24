@@ -56,7 +56,6 @@ import { beforeStatement, failStatements, recordStatements } from "../test-helpe
 import { type BillingBindingCall, fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { fakeZapChats } from "../test-helpers/fake-zap";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { everyoneHasAProfile } from "../test-helpers/profiles";
 import { insertWedding } from "../test-helpers/wedding";
@@ -70,7 +69,7 @@ const ORGANISER_PROFILE_ID = "usr_organiser";
 function db0(): TestDb {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(directoryVendors)
     .values({
       id: CLAIMED_VENDOR_ID,
@@ -80,8 +79,8 @@ function db0(): TestDb {
       ownerOrgId: CLAIMED_ORG,
       claimedByProfileId: VENDOR_PROFILE_ID,
       leadForwardEmail: null,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   db.insert(directoryVendors)
@@ -92,8 +91,8 @@ function db0(): TestDb {
       phone: "0400000002",
       claimedByProfileId: null,
       leadForwardEmail: "leads@wildflower.test",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   return db;
@@ -174,13 +173,13 @@ const asBuffered = (db: TestDb, id: string) =>
 
 const FIRST_PAGE: EnquiryPageRequest = { limit: 50, after: null };
 
-const at = (s: number) => new Date(s * 1000);
+const at = (s: number) => Temporal.Instant.fromEpochMilliseconds(s * 1000);
 
 const inboxService = () =>
   createEnquiryService({ zap: null, sendEmail: fakeEmail().sendEmail, ...LINKS });
 
-function seedCoupleEnquiry(db: TestDb, id: string, lastMessageAt: Date): void {
-  const now = new Date();
+function seedCoupleEnquiry(db: TestDb, id: string, lastMessageAt: Temporal.Instant): void {
+  const now = Temporal.Now.instant();
   const vendorId = `ven_${id}`;
   db.insert(vendors)
     .values({
@@ -189,8 +188,8 @@ function seedCoupleEnquiry(db: TestDb, id: string, lastMessageAt: Date): void {
       directoryVendorId: `dv_${id}`,
       name: `Vendor ${id}`,
       category: "florist",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   db.insert(vendorEnquiries)
@@ -201,9 +200,9 @@ function seedCoupleEnquiry(db: TestDb, id: string, lastMessageAt: Date): void {
       vendorId,
       status: "open",
       createdBy: ORGANISER_PROFILE_ID,
-      lastMessageAt: instantOf(lastMessageAt),
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      lastMessageAt: lastMessageAt,
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
 }
@@ -213,14 +212,14 @@ function inboxDb(): TestDb {
 }
 
 function seedListing(db: TestDb, id: string, ownerOrgId: string): void {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(directoryVendors)
     .values({
       id,
       ownerOrgId,
       name: `Listing ${id}`,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
 }
@@ -229,7 +228,7 @@ function seedVendorEnquiry(
   db: TestDb,
   e: { id: string; listing: string; wedding: string; s: number },
 ): void {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   if (!db.select().from(weddings).where(eq(weddings.id, e.wedding)).get()) {
     insertWedding(db, { id: e.wedding, slug: e.wedding, displayName: `Wedding ${e.wedding}` });
   }
@@ -241,8 +240,8 @@ function seedVendorEnquiry(
       directoryVendorId: e.listing,
       name: `CRM ${e.wedding}`,
       category: "photography",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   db.insert(vendorEnquiries)
@@ -253,9 +252,9 @@ function seedVendorEnquiry(
       vendorId,
       status: "open",
       createdBy: ORGANISER_PROFILE_ID,
-      lastMessageAt: instantOf(at(e.s)),
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      lastMessageAt: at(e.s),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
 }
@@ -690,7 +689,7 @@ describe("enquiryService.quote stores nothing it cannot be sure of", () => {
       (db: TestDb) =>
         db
           .update(weddings)
-          .set({ deletedAt: new Date() })
+          .set({ deletedAt: Temporal.Now.instant() })
           .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
           .run(),
     ],
@@ -971,11 +970,11 @@ describe("flushBufferedEnquiry", () => {
           .set({ handoffUntil: until, handoffChatId })
           .where(eq(vendorEnquiries.id, id))
           .run();
-      claimedUntil(instantOf(at(1_000)), null);
+      claimedUntil(at(1_000), null);
       const late: ZapChatClient = {
         ...zap.client,
         sendC2bMessage: async () => {
-          claimedUntil(instantOf(at(2_000)), "chat_second");
+          claimedUntil(at(2_000), "chat_second");
           throw error();
         },
       };
@@ -984,7 +983,7 @@ describe("flushBufferedEnquiry", () => {
       expect(Exit.isSuccess(res) ? res.value : res).toBeNull();
       const after = readEnquiry(db, id);
       expect(after.handoffChatId).toBe("chat_second");
-      expect(after.handoffUntil).toEqual(instantOf(at(2_000)));
+      expect(after.handoffUntil).toEqual(at(2_000));
     },
   );
 
@@ -1267,7 +1266,7 @@ describe("enquiryService.vendorInbox", () => {
       weddingName: "Wedding wed_a",
       vendorName: "CRM wed_a",
       category: "photography",
-      lastMessageAt: at(100).getTime(),
+      lastMessageAt: at(100).epochMilliseconds,
     });
     expect(page.nextCursor).toBeNull();
   });
@@ -1314,7 +1313,7 @@ describe("enquiryService.vendorInbox", () => {
       ["it goes by email", { row: { routing: "email" } }],
       ["it has a chat", { row: { zapChatId: "chat_1", pendingBody: null } }],
       ["it is closed", { row: { status: "closed" } }],
-      ["an email about it has gone", { row: { emailedAt: instantOf(at(50)) } }],
+      ["an email about it has gone", { row: { emailedAt: at(50) } }],
       ["the listing has no address", { listingEmail: null }],
       ["the listing's address is blank", { listingEmail: "" }],
     ];
@@ -1594,9 +1593,9 @@ function ownedListing(
     leadForwardEmail: null,
     listed: "live",
   };
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(directoryVendors)
-    .values({ ...row, createdAt: instantOf(now), updatedAt: instantOf(now) })
+    .values({ ...row, createdAt: now, updatedAt: now })
     .run();
   return row;
 }
@@ -1672,7 +1671,7 @@ describe("enquiryService.open: the vendor gate", () => {
   });
 
   it("emails the whole enquiry to an organisation without vendor_pro, replying to the couple, with no Zap call", async () => {
-    const began = Math.floor(Date.now() / 1000) * 1000;
+    const began = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000;
     const db = db0();
     const listing = ownedListing(db, "dv_owned");
     const { svc, zap, email, lookup } = routedService({ answers: ["no"] });
@@ -1695,7 +1694,9 @@ describe("enquiryService.open: the vendor gate", () => {
       emailFailedAt: null,
     });
     expect(row!.emailedAt!.epochMilliseconds).toBeGreaterThanOrEqual(began);
-    expect(row!.emailedAt!.epochMilliseconds).toBeLessThanOrEqual(Date.now());
+    expect(row!.emailedAt!.epochMilliseconds).toBeLessThanOrEqual(
+      Temporal.Now.instant().epochMilliseconds,
+    );
     expect(email.sent).toEqual([
       {
         template: "enquiry-new",
@@ -1716,7 +1717,7 @@ describe("enquiryService.open: the vendor gate", () => {
     const db = db0();
     const listing = ownedListing(db, "dv_owned");
     const { svc, zap, email } = routedService({ answers: ["no"], emailRefused: true });
-    const before = Date.now();
+    const before = Temporal.Now.instant().epochMilliseconds;
     const exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
     expect(Exit.isSuccess(exit) && exit.value.routing).toBe("email");
     expect(email.refused).toHaveLength(1);
@@ -1974,7 +1975,7 @@ describe("enquiryService.open: two opens of one listing at once", () => {
   const rivalOpens = (db: TestDb, directoryVendorId: string, routing: "email" | "thread") =>
     beforeStatement(db, /^insert into "vendor_enquiries"/, () => {
       const [crm] = crmRows(db, directoryVendorId);
-      const now = new Date();
+      const now = Temporal.Now.instant();
       db.insert(vendorEnquiries)
         .values({
           id: "enq_rival",
@@ -1984,12 +1985,12 @@ describe("enquiryService.open: two opens of one listing at once", () => {
           zapChatId: null,
           pendingBody: "Are you free on our date?",
           routing,
-          emailDueAt: routing === "email" ? instantOf(now).add({ minutes: 15 }) : null,
+          emailDueAt: routing === "email" ? now.add({ minutes: 15 }) : null,
           status: "open",
           createdBy: ORGANISER_PROFILE_ID,
-          lastMessageAt: instantOf(now),
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          lastMessageAt: now,
+          createdAt: now,
+          updatedAt: now,
         })
         .run();
     });
@@ -2257,14 +2258,22 @@ describe("enquiryService.open: an email enquiry opened again", () => {
   it("posts nothing when a sweep claims the owed email while billing is being asked", async () => {
     const { db, listing } = await emailEnquiry(VENDOR_PROFILE_ID, true);
     db.update(vendorEnquiries)
-      .set({ emailDueAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60_000) })
+      .set({
+        emailDueAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 60_000,
+        ),
+      })
       .run();
     const zap = fakeZapChats();
     let claimed: ReturnType<typeof enquiryRows> = [];
     const billing = fakeBillingBinding({
       check: async () => {
         db.update(vendorEnquiries)
-          .set({ emailDueAt: Temporal.Instant.fromEpochMilliseconds(Date.now() + 15 * 60_000) })
+          .set({
+            emailDueAt: Temporal.Instant.fromEpochMilliseconds(
+              Temporal.Now.instant().epochMilliseconds + 15 * 60_000,
+            ),
+          })
           .run();
         claimed = enquiryRows(db);
         return { ok: true, allowed: true, reason: "subscription", status: "active", until: null };
@@ -2287,7 +2296,11 @@ describe("enquiryService.open: an email enquiry opened again", () => {
   it("opens its thread for an email still owed once its due time has passed, posts the message once, and owes nothing", async () => {
     const { db, listing } = await emailEnquiry(VENDOR_PROFILE_ID, true);
     db.update(vendorEnquiries)
-      .set({ emailDueAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60_000) })
+      .set({
+        emailDueAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds - 60_000,
+        ),
+      })
       .run();
     const { svc, zap } = routedService({ answers: ["yes"] });
     await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
@@ -2304,7 +2317,7 @@ describe("enquiryService.open: an email enquiry opened again", () => {
     const { db, listing } = await emailEnquiry(VENDOR_PROFILE_ID, true);
     db.update(vendorEnquiries)
       .set({
-        emailDueAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60_000),
+        emailDueAt: Temporal.Now.instant().subtract({ minutes: 1 }),
         sharedGuestCount: 120,
       })
       .run();
@@ -2347,7 +2360,7 @@ describe("enquiryService.open: an email enquiry opened again", () => {
   ])("stays as it is for a co-host while %s", async (_, senders) => {
     const { db, listing } = await emailEnquiry(VENDOR_PROFILE_ID, true);
     db.update(vendorEnquiries)
-      .set({ emailDueAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60_000) })
+      .set({ emailDueAt: Temporal.Now.instant().subtract({ minutes: 1 }) })
       .run();
     const before = enquiryRows(db);
     const { svc, zap, email } = routedService({ answers: ["yes"], ...(senders && { senders }) });
@@ -2399,7 +2412,7 @@ describe("enquiryService.open: an email enquiry opened again", () => {
     const { db, listing } = await emailEnquiry(VENDOR_PROFILE_ID, true);
     db.update(vendorEnquiries)
       .set({
-        emailDueAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60_000),
+        emailDueAt: Temporal.Now.instant().subtract({ minutes: 1 }),
         pendingBody: "x".repeat(8_001),
       })
       .run();
@@ -2424,7 +2437,7 @@ describe("enquiryService.open: an email enquiry opened again", () => {
   it("writes one error line with the enquiry's id when the mail service refuses the email about its opened chat", async () => {
     const { db, listing } = await emailEnquiry(VENDOR_PROFILE_ID, true);
     db.update(vendorEnquiries)
-      .set({ emailDueAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60_000) })
+      .set({ emailDueAt: Temporal.Now.instant().subtract({ minutes: 1 }) })
       .run();
     const { svc, email } = routedService({ answers: ["yes"], emailRefused: true });
     const input = openInput({ directoryVendorId: listing.id, listing });
@@ -2443,12 +2456,12 @@ describe("enquiryService.open: an email enquiry opened again", () => {
   it("tells the vendor nothing when their email arrived while billing was being asked", async () => {
     const { db, listing } = await emailEnquiry(VENDOR_PROFILE_ID, true);
     db.update(vendorEnquiries)
-      .set({ emailDueAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60_000) })
+      .set({ emailDueAt: Temporal.Now.instant().subtract({ minutes: 1 }) })
       .run();
     const billing = fakeBillingBinding({
       check: async () => {
         db.update(vendorEnquiries)
-          .set({ emailDueAt: null, emailedAt: instantOf(new Date()) })
+          .set({ emailDueAt: null, emailedAt: Temporal.Now.instant() })
           .run();
         return { ok: true, allowed: true, reason: "subscription", status: "active", until: null };
       },
@@ -2469,7 +2482,7 @@ describe("enquiryService.open: an email enquiry opened again", () => {
   it("tells the vendor nothing yet when Zap does not take a re-opened enquiry", async () => {
     const { db, listing } = await emailEnquiry(VENDOR_PROFILE_ID, true);
     db.update(vendorEnquiries)
-      .set({ emailDueAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 60_000) })
+      .set({ emailDueAt: Temporal.Now.instant().subtract({ minutes: 1 }) })
       .run();
     const email = fakeEmail();
     const svc = createEnquiryService({
@@ -2488,7 +2501,9 @@ describe("enquiryService.open: an email enquiry opened again", () => {
   it("returns an owed email enquiry as it is while a send may still be in flight", async () => {
     const { db, listing } = await emailEnquiry(VENDOR_PROFILE_ID, true);
     const before = enquiryRows(db);
-    expect(before[0]!.emailDueAt!.epochMilliseconds).toBeGreaterThan(Date.now());
+    expect(before[0]!.emailDueAt!.epochMilliseconds).toBeGreaterThan(
+      Temporal.Now.instant().epochMilliseconds,
+    );
     const { svc, zap, billing } = routedService({ answers: ["yes"] });
     const exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
     expect(Exit.isSuccess(exit) && exit.value.routing).toBe("email");
@@ -2576,7 +2591,7 @@ describe("enquiryService.open: an email enquiry opened again", () => {
       organiserEmail: fakeLookup().lookup,
     });
 
-    const started = Date.now();
+    const started = Temporal.Now.instant().epochMilliseconds;
     await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
     expect(swept).toBe(true);
     expect(held!.epochMilliseconds).toBeGreaterThanOrEqual(started + 15 * 60 * 1000);
@@ -3612,8 +3627,8 @@ describe("enquiryService.getMessages: sides and names", () => {
   });
 });
 
-const HOLD_BEGINS = Date.parse("2027-03-01T04:00:00Z");
-const atHour = (hours: number) => setSystemTime(new Date(HOLD_BEGINS + hours * 3_600_000));
+const HOLD_BEGINS = Temporal.Instant.from("2027-03-01T04:00:00Z").epochMilliseconds;
+const atHour = (hours: number) => setSystemTime(HOLD_BEGINS + hours * 3_600_000);
 const instantAt = (hours: number) =>
   Temporal.Instant.fromEpochMilliseconds(HOLD_BEGINS + hours * 3_600_000);
 
@@ -3839,22 +3854,29 @@ describe("enquiryService.open: 20 new enquiries in 24 hours, and one to a listin
     );
   });
 
-  it("spends nothing when the enquiry cannot be stored, so that a retry opens it", async () => {
+  it.each([
+    ["the enquiry", "vendor_enquiries"],
+    ["its record", "vendor_enquiry_sends"],
+  ])("changes nothing when %s cannot be stored, so that a retry opens it", async (_, table) => {
     atHour(0);
     const db = db0();
     recordOpenings(db, 19, instantAt(-2));
-    const broken = failStatements(db, (sql) => sql.startsWith('insert into "vendor_enquiries"'));
+    recordSend(db, "dv_old", instantAt(-24));
+    const before = sendRows(db);
+    db.run(
+      `CREATE TRIGGER refused BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+    );
     const mail = mailing(db);
     const exit = await run(db, mail.svc.open(openInput()));
     expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
-    expect(broken.failed()).toBe(1);
-    broken.restore();
     expect(enquiryRows(db)).toEqual([]);
-    expect(sendRows(db)).toHaveLength(19);
+    expect(sendRows(db)).toEqual(before);
     expect(mail.sent).toEqual([]);
 
+    db.run("DROP TRIGGER refused");
     const retried = await run(db, mail.svc.open(openInput()));
     expect(Exit.isSuccess(retried) && retried.value.created).toBe(true);
+    expect(sendRows(db)).toHaveLength(20);
   });
 });
 
@@ -4068,28 +4090,38 @@ describe("enquiryService.open: when its vendor was emailed", () => {
     expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBe(instantAt(0).toString());
   });
 
-  it("is not recorded, and no email goes, when the opened chat cannot be stored; the next run uses that chat and emails once", async () => {
-    atHour(0);
-    const db = db0();
-    const broken = failStatements(db, (sql) =>
-      sql.startsWith('update "vendor_enquiries" set "zap_chat_id"'),
-    );
-    const mail = mailing(db, { subscribed: true });
-    await captureLogs(() => run(db, mail.svc.open(openInput())));
-    expect(broken.failed()).toBe(1);
-    broken.restore();
-    expect(enquiryRows(db)[0]).toMatchObject({ zapChatId: null, handoffChatId: "chat_1" });
-    expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBeNull();
-    expect(mail.sent).toEqual([]);
+  it.each([
+    ["the opened chat", "UPDATE OF zap_chat_id ON vendor_enquiries WHEN NEW.zap_chat_id"],
+    ["the email's record", "INSERT ON vendor_enquiry_sends WHEN NEW.email_at"],
+  ])(
+    "is not recorded, and no email goes, when %s cannot be stored; the next run uses that chat and emails once",
+    async (_, write) => {
+      atHour(0);
+      const db = db0();
+      db.run(
+        `CREATE TRIGGER refused BEFORE ${write} IS NOT NULL BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+      );
+      const mail = mailing(db, { subscribed: true });
+      await captureLogs(() => run(db, mail.svc.open(openInput())));
+      expect(mail.chats.provisions).toHaveLength(1);
+      db.run("DROP TRIGGER refused");
+      expect(enquiryRows(db)[0]).toMatchObject({
+        zapChatId: null,
+        handoffChatId: "chat_1",
+        pendingBody: expect.any(String),
+      });
+      expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBeNull();
+      expect(mail.sent).toEqual([]);
 
-    atHour(2);
-    await mail.daily();
-    await mail.daily();
-    expect(enquiryRows(db)[0]).toMatchObject({ zapChatId: "chat_1", handoffChatId: null });
-    expect(mail.chats.provisions).toHaveLength(1);
-    expect(mail.sent).toEqual(["claimed@vendor.test"]);
-    expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBe(instantAt(2).toString());
-  });
+      atHour(2);
+      await mail.daily();
+      await mail.daily();
+      expect(enquiryRows(db)[0]).toMatchObject({ zapChatId: "chat_1", handoffChatId: null });
+      expect(mail.chats.provisions).toHaveLength(1);
+      expect(mail.sent).toEqual(["claimed@vendor.test"]);
+      expect(emailAtOf(db, CLAIMED_VENDOR_ID)).toBe(instantAt(2).toString());
+    },
+  );
 
   it("is not recorded by a hand-off that found the enquiry already in a chat", async () => {
     atHour(0);

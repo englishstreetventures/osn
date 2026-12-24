@@ -33,6 +33,7 @@ import { Miniflare } from "miniflare";
 import { bound, createD1Db, type Db } from "../../src/db";
 import { createDb, DDL } from "../../src/db/setup";
 import { ddlStatements } from "../test-helpers/ddl-statements";
+import { realDate } from "../test-helpers/library-dates";
 
 const WEDDING = "wed_times";
 const FAMILY = "fam_times";
@@ -271,16 +272,16 @@ describe.skipIf(process.env.CIRE_D1_TIER !== "1")(
 describe("the time columns of the planning tables, in a write", () => {
   it("refuse a Date in the type check, through bound and through values", () => {
     // @ts-expect-error -- a Date for a column that holds an instant
-    const refused = () => bound(new Date(0), tasks.createdAt);
+    const refused = () => bound(realDate(), tasks.createdAt);
     expect(refused).toBeFunction();
     // @ts-expect-error -- a Date for a column that holds an instant
-    const refusedRow: Pick<typeof tasks.$inferInsert, "createdAt"> = { createdAt: new Date(0) };
+    const refusedRow: Pick<typeof tasks.$inferInsert, "createdAt"> = { createdAt: realDate() };
     expect(refusedRow.createdAt).toBeInstanceOf(Date);
     expect(bound(EPOCH, rsvps.dietaryConsentAt).fieldAlias).toBe("dietary_consent_at");
   });
 
   it("throw for a Date handed to their encoder, which takes any type", () => {
-    expect(() => rsvpChanges.createdAt.mapToDriverValue(new Date(0))).toThrow(TypeError);
+    expect(() => rsvpChanges.createdAt.mapToDriverValue(realDate())).toThrow(TypeError);
     expect(rsvpChanges.createdAt.mapToDriverValue(FIRST)).toBe(
       Math.floor(FIRST.epochMilliseconds / 1000),
     );

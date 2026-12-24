@@ -10,6 +10,7 @@ import {
   weddings,
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -18,7 +19,6 @@ import type { TestDb } from "../../src/db/setup";
 import { CHECKLIST_TEMPLATES } from "../../src/lib/checklist-templates";
 import { CIRE_METRICS } from "../../src/metrics";
 import { refusal, appRequest, jsonBody, setTier } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -71,7 +71,7 @@ interface Preview {
 function buildDb(tier: "ivory" | "gold" = "gold"): TestDb {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   for (const [id, profile, role] of [
     ["whost_editor", EDITOR, "editor"],
     ["whost_viewer", VIEWER, "viewer"],
@@ -215,9 +215,7 @@ const seeded = (rows: readonly Task[], key: string): Task => {
 
 const anchored = (key: string, date: string): string => {
   const item = STARTER.find((i) => i.key === key)!;
-  const at = new Date(`${date}T00:00:00Z`);
-  at.setUTCDate(at.getUTCDate() + item.offsetDays!);
-  return at.toISOString().slice(0, 10);
+  return Temporal.PlainDate.from(date).add({ days: item.offsetDays! }).toString();
 };
 
 describe("applying the starter checklist", () => {
@@ -241,7 +239,7 @@ describe("applying the starter checklist", () => {
       weddingId: BOOTSTRAP_WEDDING_ID,
       title: "Agree on an overall budget",
       timeframeBucket: "12m",
-      createdAt: instantOf(new Date()),
+      createdAt: Temporal.Now.instant(),
       templateId: "starter",
       templateItem: "agree-budget",
       dueSource: "template" as const,
@@ -498,7 +496,7 @@ describe("moving the wedding month", () => {
 
   it("leaves the tasks alone when the save that carried the month is refused", async () => {
     const { app, db } = await seededWedding();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registrySettings)
       .values({
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -508,8 +506,8 @@ describe("moving the wedding month", () => {
         stripeConnectedByOsnProfileId: OWNER,
         stripeChargesEnabled: true,
         stripeDefaultCurrency: "AUD",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     const refused = await setWeddingMonth(app, "2027-09", BOOTSTRAP_WEDDING_ID, OWNER, {

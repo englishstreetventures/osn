@@ -1,4 +1,5 @@
 import { events, families, guestEvents, guests } from "@cire/db";
+import type { Temporal } from "@shared/temporal";
 import { and, asc, eq, getTableColumns, isNull, ne } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -20,10 +21,12 @@ import {
 import { MAX_ROWS } from "../schemas/import";
 import type { EmailRecord } from "../schemas/import";
 
+const UNREADABLE_TIME_MS = 0;
+
 function emailRecordCell(row: {
   email: string | null;
   emailSource: "guest" | "organiser_attested" | null;
-  emailConsentAt: Date | null;
+  emailConsentAt: Temporal.Instant | null;
   emailConsentVersion: string | null;
   emailAttestedBy: string | null;
 }): string {
@@ -31,13 +34,14 @@ function emailRecordCell(row: {
     row.email === null ||
     row.emailSource === null ||
     row.emailConsentAt === null ||
+    row.emailConsentAt.epochMilliseconds === UNREADABLE_TIME_MS ||
     row.emailConsentVersion === null
   ) {
     return "";
   }
   const record: EmailRecord = {
     source: row.emailSource,
-    consentAt: row.emailConsentAt.getTime(),
+    consentAt: row.emailConsentAt.epochMilliseconds,
     version: row.emailConsentVersion,
     attestedBy: row.emailAttestedBy,
   };

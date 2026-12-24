@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, families, guests } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -153,7 +154,7 @@ describe("applyImport reuses diffAgainstDb's derivedCap", () => {
   it("keeps enforcing the cap when derivedCap is ABSENT from the plan — never a way to skip the check", async () => {
     const raw = createDb(":memory:");
     seedBootstrapWedding(raw);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const familyId = crypto.randomUUID();
     raw
       .insert(families)

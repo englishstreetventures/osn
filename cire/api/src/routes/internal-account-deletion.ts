@@ -3,6 +3,7 @@ import {
   type DeletionRecordStore,
   missingDeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
+import { Temporal } from "@shared/temporal";
 import { Effect, Option, Schema } from "effect";
 import { Elysia } from "elysia";
 
@@ -165,7 +166,7 @@ export const createInternalAccountDeletionRoutes = (
       const erasure = {
         v: 1,
         kind: "account_erased",
-        at: Date.now(),
+        at: Temporal.Now.instant().epochMilliseconds,
         accountId: body.accountId,
         profileIds: body.profileIds,
       } as const satisfies DeletionRecord;

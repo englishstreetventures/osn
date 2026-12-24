@@ -1,4 +1,5 @@
 import { importKeyFromJwk, signArcToken } from "@shared/crypto/jwk";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 
 const ARC_ISSUER = "cire-api";
 const ARC_AUDIENCE = "zap-api";
@@ -11,7 +12,7 @@ export const MAX_MESSAGE_LENGTH = 8_000;
 
 function toEpochMs(value: unknown): number {
   if (typeof value === "number") return value;
-  const parsed = Date.parse(String(value));
+  const parsed = isoToEpochMilliseconds(String(value));
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 

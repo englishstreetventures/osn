@@ -80,7 +80,9 @@ const mayNotOpenYet = (
       set.status = 409;
       return { error, nextAt: nextAt.toString() };
     }
-    const seconds = Math.ceil((nextAt.epochMilliseconds - Date.now()) / 1000);
+    const seconds = Math.ceil(
+      (nextAt.epochMilliseconds - Temporal.Now.instant().epochMilliseconds) / 1000,
+    );
     set.status = 429;
     set.headers["retry-after"] = String(Math.max(1, seconds));
     return { error, limit: ENQUIRIES_PER_DAY, nextAt: nextAt.toString() };

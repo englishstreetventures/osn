@@ -63,8 +63,8 @@ export default function BudgetDue(props: {
           group().key === "overdue" ? "border-error/20" : "border-border/60",
         ]}
       >
-        <span class="flex min-w-32 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-          <span class="min-w-32 grow basis-0">
+        <span class="flex min-w-32 flex-1 flex-wrap items-center gap-x-3 gap-y-1 max-[20rem]:min-w-[min(100%,8rem)]">
+          <span class="min-w-32 grow basis-0 max-[20rem]:min-w-[min(100%,8rem)]">
             <span
               dir="auto"
               class="text-text text-ui-base leading-ui-snug block text-left wrap-anywhere"

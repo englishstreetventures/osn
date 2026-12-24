@@ -350,7 +350,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
           )}
         </Field>
 
-        <Field label="Keyword" class="min-w-40 flex-1">
+        <Field label="Keyword" class="min-w-40 flex-1 max-[20rem]:min-w-[min(100%,10rem)]">
           {(field) => (
             <FilterSearch
               {...field}
@@ -483,7 +483,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                       <Show
                         when={pickerListingId() === item.id}
                         fallback={
-                          <div class="flex items-center gap-2">
+                          <div class="flex items-center gap-2 max-[20rem]:flex-wrap">
                             <Button
                               variant="primary"
                               size="sm"
@@ -516,7 +516,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                               {(cat) => <RadioGroupItem value={cat} label={categoryLabel(cat)} />}
                             </For>
                           </RadioGroup>
-                          <div class="flex gap-2">
+                          <div class="flex gap-2 max-[20rem]:flex-wrap">
                             <Button
                               variant="primary"
                               size="sm"
@@ -548,7 +548,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
         </ul>
 
         <Show when={listings().length < total()}>
-          <div class="flex justify-center pt-2">
+          <div class="flex justify-center pt-2 max-[20rem]:flex-wrap">
             <Button
               variant="quiet"
               aria-label={`Load more vendors, showing ${listings().length} of ${total()}`}
@@ -572,7 +572,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
         <Show when={shownListing()}>
           {(ml) => (
             <>
-              <div class="flex items-start justify-between gap-4">
+              <div class="flex items-start justify-between gap-4 max-[20rem]:flex-wrap">
                 <h2 class="text-text text-ui-md font-medium">{ml().name}</h2>
                 <Button
                   variant="bare"
@@ -708,7 +708,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                                 {(cat) => <RadioGroupItem value={cat} label={categoryLabel(cat)} />}
                               </For>
                             </RadioGroup>
-                            <div class="flex gap-2">
+                            <div class="flex gap-2 max-[20rem]:flex-wrap">
                               <Button
                                 variant="primary"
                                 size="sm"

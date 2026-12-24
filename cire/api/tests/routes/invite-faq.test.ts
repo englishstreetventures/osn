@@ -11,7 +11,6 @@ import { createDb, seedDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import { FAQ_LIMITS } from "../../src/schemas/invite-faq";
 import { appRequest, jsonBody } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -36,7 +35,7 @@ beforeAll(async () => {
 function buildApp(opts?: { inviteLimiter?: RateLimiterBackend }) {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   for (const [id, osnProfileId, role] of [
     ["whost_faq_editor", EDITOR, "editor"],
     ["whost_faq_viewer", VIEWER, "viewer"],
@@ -365,7 +364,7 @@ describe("invite FAQ routes", () => {
 
     it("404s another wedding's entry through this wedding's path, and leaves it alone", async () => {
       const { app, db } = buildApp();
-      const now = new Date();
+      const now = Temporal.Now.instant();
       db.insert(weddingFaqs)
         .values({
           id: "faq_theirs",
@@ -373,8 +372,8 @@ describe("invite FAQ routes", () => {
           question: "Theirs",
           answer: "Theirs.",
           sortOrder: 5,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         })
         .run();
 

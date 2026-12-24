@@ -200,7 +200,7 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
   return (
     <section
       data-gift-money
-      class="border-border rounded-ui-lg max-w-ui-md mx-auto mb-10 border px-5 py-6 text-center"
+      class="border-border rounded-ui-lg max-w-ui-md mx-auto mb-10 border px-5 py-6 text-center max-[20rem]:px-3"
     >
       <Eyebrow class="mb-2">Give money</Eyebrow>
       <p class="font-body text-text-muted text-ui-base leading-ui-normal mb-5">
@@ -209,12 +209,12 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
 
       <form onSubmit={(event) => void submit(event)}>
         <Show when={funds().length > 0}>
-          <fieldset data-gift-money-funds class="mb-6 border-0 p-0 text-left">
+          <fieldset data-gift-money-funds class="mb-6 min-w-0 border-0 p-0 text-left">
             <legend class="font-body text-text-muted text-ui-sm mb-2">What it’s for</legend>
             <div class="flex flex-col gap-2">
               <label
                 class={[
-                  "font-body rounded-ui-field focus-within:outline-ui-focus transition-ui-colors flex cursor-pointer items-center gap-3 border px-4 py-3 duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2",
+                  "font-body rounded-ui-field focus-within:outline-ui-focus transition-ui-colors flex cursor-pointer items-center gap-3 border px-4 py-3 duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2 max-[20rem]:gap-2 max-[20rem]:px-2",
                   {
                     "border-gold": fundId() === null,
                     "border-border": fundId() !== null,
@@ -229,14 +229,16 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
                   onChange={() => setFundId(null)}
                 />
                 <ChoiceMark chosen={fundId() === null} />
-                <span class="text-text text-ui-base">Wherever they choose</span>
+                <span class="text-text text-ui-base min-w-0 wrap-anywhere">
+                  Wherever they choose
+                </span>
               </label>
               <For each={funds()}>
                 {(fund) => (
                   <label
                     data-gift-money-fund={fund.id}
                     class={[
-                      "font-body rounded-ui-field focus-within:outline-ui-focus transition-ui-colors flex cursor-pointer items-start gap-3 border px-4 py-3 duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2",
+                      "font-body rounded-ui-field focus-within:outline-ui-focus transition-ui-colors flex cursor-pointer items-start gap-3 border px-4 py-3 duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2 max-[20rem]:flex-wrap max-[20rem]:gap-2 max-[20rem]:px-2",
                       {
                         "border-gold": fundId() === fund.id,
                         "border-border": fundId() !== fund.id,
@@ -258,11 +260,11 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
                           alt=""
                           loading="lazy"
                           decoding="async"
-                          class="border-border rounded-ui-field aspect-4/3 w-20 shrink-0 border object-cover"
+                          class="border-border rounded-ui-field aspect-4/3 w-20 shrink-0 border object-cover max-[20rem]:w-full"
                         />
                       )}
                     </Show>
-                    <span class="flex min-w-0 flex-col gap-1">
+                    <span class="flex min-w-0 flex-col gap-1 wrap-anywhere">
                       <Show when={fund.groupGift === true}>
                         <span class="text-text-muted text-ui-xs tracking-ui-widest uppercase">
                           Group gift

@@ -9,6 +9,7 @@ import {
 } from "@cire/db";
 import { makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 
@@ -28,7 +29,6 @@ import {
   setTier,
 } from "../test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
-import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -66,7 +66,7 @@ function buildApp(options: BuildOptions = {}) {
 function buildAppAndDb({ tier = "crimson", extraListings = 0, billing, limit }: BuildOptions = {}) {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(weddingHosts)
     .values({
       id: "whost_editor",
@@ -103,8 +103,8 @@ function buildAppAndDb({ tier = "crimson", extraListings = 0, billing, limit }: 
       description: "Beautiful garden venue",
       locationText: "Sydney, NSW",
       listed: "live",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   db.insert(directoryVendorCategories)
@@ -118,8 +118,8 @@ function buildAppAndDb({ tier = "crimson", extraListings = 0, billing, limit }: 
       description: "Seasonal florals",
       locationText: "Melbourne, VIC",
       listed: "live",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   db.insert(directoryVendorCategories)
@@ -132,8 +132,8 @@ function buildAppAndDb({ tier = "crimson", extraListings = 0, billing, limit }: 
         id: `dv_extra_${i}`,
         name: `Extra Vendor ${String(i).padStart(3, "0")}`,
         listed: "live",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(directoryVendorCategories)
@@ -146,8 +146,8 @@ function buildAppAndDb({ tier = "crimson", extraListings = 0, billing, limit }: 
       id: "dv_draft_1",
       name: "Draft Vendor",
       listed: "draft",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
 
@@ -332,7 +332,7 @@ describe("vendor directory browse route", () => {
 function buildWriteFixture({ tier = "crimson", limit }: { tier?: Tier; limit?: number } = {}) {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(weddingHosts)
     .values({
       id: "whost_editor_w",
@@ -363,8 +363,8 @@ function buildWriteFixture({ tier = "crimson", limit }: { tier?: Tier; limit?: n
       phone: "+61400000001",
       locationText: "Sydney, NSW",
       listed: "live",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
   db.insert(directoryVendorCategories).values({ directoryVendorId: LA, category: "venue" }).run();
@@ -377,8 +377,8 @@ function buildWriteFixture({ tier = "crimson", limit }: { tier?: Tier; limit?: n
       id: LD,
       name: "Draft Hall",
       listed: "draft",
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     })
     .run();
 
@@ -496,7 +496,7 @@ describe("vendor directory write routes (add-from-directory)", () => {
       const { app, db } = buildWriteFixture();
       if (shape === "D1") failLikeD1(db);
       beforeStatement(db, /^insert into "vendors"/, () => {
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(vendors)
           .values({
             id: "ven_rival",
@@ -504,8 +504,8 @@ describe("vendor directory write routes (add-from-directory)", () => {
             directoryVendorId: LA,
             name: "Apricot Hall",
             category: "venue",
-            createdAt: instantOf(now),
-            updatedAt: instantOf(now),
+            createdAt: now,
+            updatedAt: now,
           })
           .run();
       });

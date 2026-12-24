@@ -26,7 +26,6 @@ import type {
 } from "../../src/services/osn-bridge";
 import { appRequest, jsonBody, setTier, TEST_CF_IP, TEST_ORIGIN } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -79,7 +78,9 @@ const throwingDisplayResolver: OsnProfileDisplayResolver = async () => {
 };
 
 function seedWedding(db: Db) {
-  const seated = new Date(Date.now() - 60_000);
+  const seated = Temporal.Instant.fromEpochMilliseconds(
+    Temporal.Now.instant().epochMilliseconds - 60_000,
+  );
   insertWedding(db, {
     id: WEDDING_ID,
     slug: "hosts-wedding",
@@ -94,7 +95,7 @@ function seedHostSeat(
   db: Db,
   osnProfileId: string,
   role: AssignableHostRole,
-  createdAt: Date = new Date(),
+  createdAt: Temporal.Instant = Temporal.Now.instant(),
 ) {
   db.insert(weddingHosts)
     .values({
@@ -603,7 +604,7 @@ describe("POST /hosts — a block between the candidate and the owner adding the
           osnProfileId: COHOST,
           addedByOsnProfileId: OWNER,
           role,
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         })
         .run();
 
@@ -633,7 +634,11 @@ describe("POST /hosts — a block between the candidate and the owner adding the
       },
     });
     whileChecking.run = () =>
-      db.update(weddings).set({ deletedAt: new Date() }).where(eq(weddings.id, WEDDING_ID)).run();
+      db
+        .update(weddings)
+        .set({ deletedAt: Temporal.Now.instant() })
+        .where(eq(weddings.id, WEDDING_ID))
+        .run();
 
     const res = await req(app, "POST", hostsPath, OWNER, { handle: "bob" });
 
@@ -641,7 +646,7 @@ describe("POST /hosts — a block between the candidate and the owner adding the
     expect(await jsonBody(res)).toEqual(NOT_FOUND);
     expect(seatsOf(db, COHOST)).toEqual([]);
     const [wedding] = db.select({ deletedAt: weddings.deletedAt }).from(weddings).all();
-    expect(wedding?.deletedAt).toBeInstanceOf(Date);
+    expect(wedding?.deletedAt).toBeInstanceOf(Temporal.Instant);
   });
 });
 
@@ -653,7 +658,7 @@ describe("GET /api/organiser/weddings/:weddingId/hosts (list)", () => {
         weddingId: WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: OWNER,
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   }
@@ -890,7 +895,9 @@ describe("GET /api/organiser/weddings/:weddingId/hosts (list)", () => {
         weddingId: WEDDING_ID,
         osnProfileId: "usr_ghost",
         addedByOsnProfileId: OWNER,
-        createdAt: new Date(Date.now() + 1000),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(
+          Temporal.Now.instant().epochMilliseconds + 1000,
+        ),
       })
       .run();
     const res = await req(app, "GET", hostsPath, OWNER);
@@ -906,14 +913,14 @@ describe("GET /api/organiser/weddings/:weddingId/hosts (list)", () => {
 
 describe("GET /hosts — the payout account's holder", () => {
   function holderIs(db: Db, holder: string | null) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registrySettings)
       .values({
         weddingId: WEDDING_ID,
         stripeAccountId: "acct_hosts",
         stripeConnectedByOsnProfileId: holder,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }
@@ -965,14 +972,14 @@ describe("the payout account's holder keeps their owner seat while they hold it"
   const holderPath = `${hostsPath}/${HOLDER}`;
 
   function holds(db: Db, holder: string | null) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(registrySettings)
       .values({
         weddingId: WEDDING_ID,
         stripeAccountId: "acct_hosts",
         stripeConnectedByOsnProfileId: holder,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }
@@ -1142,7 +1149,7 @@ describe("the payout account's holder keeps their owner seat while they hold it"
   it("refuses only on the wedding whose account the person holds", async () => {
     const { db, app } = buildApp();
     seedHostSeat(db, HOLDER, "owner");
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: "wed_hosts_party",
       slug: "hosts-party",
@@ -1156,8 +1163,8 @@ describe("the payout account's holder keeps their owner seat while they hold it"
         weddingId: "wed_hosts_party",
         stripeAccountId: "acct_hosts",
         stripeConnectedByOsnProfileId: HOLDER,
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
 
@@ -1177,7 +1184,7 @@ describe("DELETE /api/organiser/weddings/:weddingId/hosts/:osnProfileId (remove)
         weddingId: WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: OWNER,
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   }
@@ -1474,7 +1481,7 @@ describe("PUT /api/organiser/weddings/:weddingId/hosts/:osnProfileId/role", () =
         osnProfileId: COHOST,
         addedByOsnProfileId: OWNER,
         ...(role ? { role } : {}),
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   }
@@ -1764,7 +1771,7 @@ describe("PUT /api/organiser/weddings/:weddingId/hosts/:osnProfileId/run-sheet-s
 
   it("returns 404 for a helper seated on another wedding, and leaves that seat alone", async () => {
     const { db, app } = buildApp();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     insertWedding(db, {
       id: "wed_other",
       slug: "other-wedding",
@@ -1950,7 +1957,7 @@ describe("PUT /api/organiser/weddings/:weddingId/hosts/:osnProfileId/run-sheet-s
 
 describe("co-host dashboard access (weddingMember)", () => {
   function seedCohostAndGuest(db: Db) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(weddingHosts)
       .values({
         id: "whost_bob",
@@ -2038,7 +2045,7 @@ describe("co-host dashboard access (weddingMember)", () => {
         osnProfileId: "usr_list_viewer",
         addedByOsnProfileId: OWNER,
         role: "viewer",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const res = await req(app, "GET", "/api/organiser/weddings", "usr_list_viewer");
@@ -2090,7 +2097,9 @@ describe("owner change notices", () => {
       emailLayer: mail.layer,
       ...overrides,
     });
-    const longAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    const longAgo = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - 2 * 24 * 60 * 60 * 1000,
+    );
     seedHostSeat(built.db, SECOND, "owner", longAgo);
     seedHostSeat(built.db, THIRD, "owner", longAgo);
     seedHostSeat(built.db, COHOST, "editor");

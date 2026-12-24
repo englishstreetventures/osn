@@ -40,7 +40,7 @@ describe("directoryService.seedFromCrm rows", () => {
     const neighbour = { ...vendor, id: "ven_neighbour" };
     db.insert(vendors).values([vendor, neighbour]).run();
 
-    const from = Math.floor(Date.now() / 1000) * 1000;
+    const from = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000;
     const { directoryVendorId } = await Effect.runPromise(
       createDirectoryService()
         .seedFromCrm(BOOTSTRAP_WEDDING_ID, vendor.id, {
@@ -58,7 +58,7 @@ describe("directoryService.seedFromCrm rows", () => {
         })
         .pipe(Effect.provideService(DbService, db)),
     );
-    const until = Date.now();
+    const until = Temporal.Now.instant().epochMilliseconds;
 
     const [listing, ...otherListings] = db.select().from(directoryVendors).all();
     expect(otherListings).toEqual([]);

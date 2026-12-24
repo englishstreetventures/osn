@@ -172,7 +172,7 @@ export function GiftRegistryItemCard(props: GiftRegistryItemCardProps) {
           <img
             src={variantSrc(base(), "card")}
             srcset={buildSrcSet(base(), ["thumb", "card"])}
-            sizes="(min-width: 1024px) 21rem, (min-width: 768px) 45vw, 100vw"
+            sizes="(min-width: 64rem) 21rem, (min-width: 48rem) 45vw, 100vw"
             alt=""
             loading="lazy"
             decoding="async"
@@ -181,7 +181,7 @@ export function GiftRegistryItemCard(props: GiftRegistryItemCardProps) {
         )}
       </Show>
 
-      <div class="flex flex-1 flex-col gap-3 p-5">
+      <div class="flex flex-1 flex-col gap-3 p-5 max-[20rem]:px-3">
         <h3
           ref={title}
           tabindex="-1"
@@ -262,7 +262,9 @@ export function GiftRegistryItemCard(props: GiftRegistryItemCardProps) {
             <form ref={form} class="flex flex-col gap-3 pt-4" onSubmit={submit}>
               <div class="flex flex-col gap-1">
                 <label class="font-body text-text-muted text-ui-xs flex flex-col gap-1">
-                  <span class="tracking-ui-widest uppercase">How many</span>
+                  <span class="tracking-ui-widest uppercase max-[20rem]:tracking-normal">
+                    How many
+                  </span>
                   <Input
                     fill="ink"
                     size="touch"
@@ -285,7 +287,9 @@ export function GiftRegistryItemCard(props: GiftRegistryItemCardProps) {
               </div>
 
               <label class="font-body text-text-muted text-ui-xs flex flex-col gap-1">
-                <span class="tracking-ui-widest uppercase">From (optional)</span>
+                <span class="tracking-ui-widest uppercase max-[20rem]:tracking-normal">
+                  From (optional)
+                </span>
                 <Input
                   fill="ink"
                   size="touch"
@@ -298,7 +302,9 @@ export function GiftRegistryItemCard(props: GiftRegistryItemCardProps) {
               </label>
 
               <label class="font-body text-text-muted text-ui-xs flex flex-col gap-1">
-                <span class="tracking-ui-widest uppercase">Note for the couple (optional)</span>
+                <span class="tracking-ui-widest uppercase max-[20rem]:tracking-normal">
+                  Note for the couple (optional)
+                </span>
                 <Textarea
                   fill="ink"
                   size="touch"

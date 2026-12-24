@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, events, tasks, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { asc, eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -8,7 +9,6 @@ import { createDb, seedBootstrapWedding } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { createR2Stub } from "../../src/services/r2-imports";
 import { appRequest, recordStatements } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -41,7 +41,7 @@ function build() {
     weddingMonth: "2027-06",
     owners: ["usr_bob"],
   });
-  const now = new Date();
+  const now = Temporal.Now.instant();
   const starter = (
     id: string,
     dueAt: string,
@@ -56,14 +56,14 @@ function build() {
     dueSource: "template",
     dueOffsetDays: 0,
     dueAt,
-    createdAt: instantOf(now),
+    createdAt: now,
     ...over,
   });
   db.insert(tasks)
     .values([
       starter("t_open", "2027-06-01"),
       starter("t_manual", STAY_PUT.t_manual, { dueSource: "manual" }),
-      starter("t_done", STAY_PUT.t_done, { status: "done", completedAt: instantOf(now) }),
+      starter("t_done", STAY_PUT.t_done, { status: "done", completedAt: now }),
       starter("t_theirs", STAY_PUT.t_theirs, { weddingId: OTHER }),
     ])
     .run();

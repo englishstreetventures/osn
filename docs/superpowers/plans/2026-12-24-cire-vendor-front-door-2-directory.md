@@ -93,7 +93,7 @@ Statement 3 writes nothing when statement 2 did not, so a failed or refused open
 | a listing nobody owned is claimed three hours after its email | `email_at` recent | the next run leaves the enquiry, its `updated_at` too, and logs nothing; the first run 24 hours after the email opens the chat and sends one email | T2 |
 | the same, and the owner does not subscribe | `email_at` recent | the next run leaves it; the first run 24 hours on sends the whole enquiry by email | T2 |
 | Zap refuses a chat, at the open, a move or a run | | no email, `email_at` as it was; the next run delivers and emails | T2 |
-| the batch that stores a chat throws | | no chat on the row, no `email_at`, no email; the next run reuses the chat and emails once | T2 with its first statement, D1 with its second: bun:sqlite runs a batch one statement at a time |
+| the batch that stores a chat throws | | no chat on the row, no `email_at`, no email; the next run reuses the chat and emails once | T2 with each of its two statements, D1 with its second |
 | a chat opens, listing with no address, or mail not wired | | no email, `email_at` as it was | T2 |
 | the mail service refuses an email | `email_at` is this send's | `email_at` null; the next run tries again; a second send may move the enquiry to a thread, which emails | T2 |
 | the same, and Zap then refuses the move's chat | `email_at` null | the next run delivers and emails | T2 |

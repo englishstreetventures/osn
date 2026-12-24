@@ -458,7 +458,7 @@ describe.each(LOOKS)("a vendor's member, $viewport.name $theme", (look) => {
         </div>
       ));
       const words = await screen.findByText(/^Awaiting confirmation\./, {}, { timeout: 5_000 });
-      const note = words.closest("div.flex")!;
+      const note = words.closest("div")!.parentElement!;
       expect(note.textContent).toContain(LONG);
       expect(note.scrollWidth).toBeLessThanOrEqual(note.clientWidth);
       const root = document.documentElement;

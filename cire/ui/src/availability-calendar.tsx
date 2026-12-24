@@ -93,9 +93,10 @@ const PRESSABLE =
   "not-data-disabled:hover:base:border-ui-accent";
 
 const HEAD =
-  "base:p-0 base:pb-1 base:font-ui-body base:text-ui-xs base:font-normal base:text-ui-ink-secondary";
+  "base:p-0 base:pb-1 base:font-ui-body base:text-ui-xs base:font-normal base:text-ui-ink-secondary " +
+  "base:max-[20rem]:text-[min(var(--text-ui-xs),4.4vw)]";
 
-const HEAD_WORD = "base:tracking-ui-wider base:uppercase";
+const HEAD_WORD = "base:tracking-ui-wider base:uppercase base:max-[20rem]:tracking-normal";
 
 const HEAD_BUTTON =
   "base:flex base:h-8 base:w-full base:cursor-pointer base:touch-manipulation base:items-center base:justify-center " +

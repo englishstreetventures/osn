@@ -925,10 +925,7 @@ cire/dietary/src/index.ts:224:7
    flow alone (`bun run test:e2e -- --grep <flow>`) or that D1-tier file,
    restore the file and check its hash, then name the failing `flow.check` or
    test in the pull request beside the survivor. Do not add a jsdom test for a
-   path the flow already proves. In `@cire/api`, a statement batch is one such
-   path: on bun:sqlite, `commitBatchResults` awaits each item in turn, so a
-   junk entry in the batch passes the fast tier, and only D1's `batch()`
-   refuses it.
+   path the flow already proves.
 5. **`NoCoverage` is worse than a survivor.** No test even ran the line.
    In a vitest package, a run that stops with `No tests were executed` is the
    same verdict for a whole file: Stryker runs only the tests that import the
@@ -1465,8 +1462,8 @@ Code that reads the reason from `String(e)` misses it on every driver, and code 
 
 Two helpers in [cire/api/tests/test-helpers.ts](../../cire/api/tests/test-helpers.ts) let a bun:sqlite test reach those paths without Miniflare:
 
-- `failLikeD1(db)` gives every statement `db` runs from then on D1's one-statement chain when it fails: it puts the database's error inside a `D1_ERROR: <reason>` error, which drizzle then wraps. That covers the statements the bun:sqlite fallback of `commitBatch` runs one at a time too, though a real D1 `batch()` failure is not wrapped.
-- `beforeStatement(db, pattern, write)` runs `write` once, just before `db` prepares the first statement matching `pattern`. That stands in for another request's write landing between this request's read and its own write: the race a unique index exists to settle. The hook is spent before `write` runs, so `write` may insert into the same table. It hands each statement on to the `query` the client had when it went in, so after `failLikeD1` both apply.
+- `failLikeD1(db)` gives every statement `db` runs from then on D1's one-statement chain when it fails: it puts the database's error inside a `D1_ERROR: <reason>` error, which drizzle then wraps. That covers the statements cire's `commitBatch` runs in its bun:sqlite transaction too, though a real D1 `batch()` failure is not wrapped.
+- `beforeStatement(db, pattern, write)` runs `write` once, just before `db` prepares the first statement matching `pattern`. That stands in for another request's write landing between this request's read and its own write: the race a unique index exists to settle. Where the match is in a batch, `write` lands before the whole batch, wherever in it the match is, because the batch prepares every statement before it runs one; no write can land between two statements of a batch on either driver. The hook is spent before `write` runs, so `write` may insert into the same table. It hands each statement on to the `query` the client had when it went in, so after `failLikeD1` both apply.
 
 The route tests for the upgrade checkout and the vendor directory's add use both; the account link's uses `failLikeD1`. The D1 lane still proves the real wording: `tests/db/d1-integration.test.ts` "unique conflicts over D1" drives each conflict on Miniflare.
 

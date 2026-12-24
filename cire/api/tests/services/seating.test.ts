@@ -9,6 +9,7 @@ import {
   seatingPlans,
   seatingTables,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { Effect, Logger, References } from "effect";
 
 import { DbService } from "../../src/db";
@@ -16,7 +17,6 @@ import { createDb, seedBootstrapWedding } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { MAX_CHART_GUESTS, seatingService } from "../../src/services/seating";
 import { recordStatements } from "../test-helpers";
-import { instantOf } from "../test-helpers/instant";
 
 const EVENT = "evt_big";
 const PLAN = "spl_big";
@@ -24,7 +24,7 @@ const PLAN = "spl_big";
 function invitedWedding(count: number): TestDb {
   const db = createDb(":memory:");
   seedBootstrapWedding(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(events)
     .values({
       id: EVENT,
@@ -120,7 +120,7 @@ describe("seatingService.chart — the guest ceiling", () => {
 describe("seatingService.reorderTables", () => {
   it("writes only the tables whose place changed", async () => {
     const db = invitedWedding(0);
-    const longAgo = new Date("2026-01-01T00:00:00Z");
+    const longAgo = Temporal.Instant.from("2026-01-01T00:00:00Z");
     const ids = Array.from({ length: 6 }, (_, i) => `stb_${i}`);
     db.insert(seatingPlans)
       .values({
@@ -129,8 +129,8 @@ describe("seatingService.reorderTables", () => {
         eventId: EVENT,
         name: "Plan 1",
         selected: true,
-        createdAt: instantOf(longAgo),
-        updatedAt: instantOf(longAgo),
+        createdAt: longAgo,
+        updatedAt: longAgo,
       })
       .run();
     db.insert(seatingTables)
@@ -143,8 +143,8 @@ describe("seatingService.reorderTables", () => {
           name: `T${i}`,
           capacity: 8,
           sortOrder: i,
-          createdAt: instantOf(longAgo),
-          updatedAt: instantOf(longAgo),
+          createdAt: longAgo,
+          updatedAt: longAgo,
         })),
       )
       .run();
@@ -166,7 +166,7 @@ describe("seatingService.reorderTables", () => {
     expect(rows.toSorted((a, b) => a.sortOrder - b.sortOrder).map((r) => r.id)).toEqual(swapped);
     expect(
       rows
-        .filter((r) => r.updatedAt.epochMilliseconds !== longAgo.getTime())
+        .filter((r) => r.updatedAt.epochMilliseconds !== longAgo.epochMilliseconds)
         .map((r) => r.id)
         .toSorted(),
     ).toEqual(["stb_2", "stb_3"]);

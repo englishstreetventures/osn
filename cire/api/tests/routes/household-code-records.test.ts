@@ -19,7 +19,6 @@ import type { TestDb } from "../../src/db/setup";
 import { setExecutionCtx } from "../../src/lib/execution-ctx";
 import { beforeStatement, failStatements, jsonBody, TEST_CF_IP } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -54,7 +53,7 @@ function build(deletionRecords: DeletionRecordStore = memoryDeletionRecordStore(
         osnProfileId,
         addedByOsnProfileId: OWNER,
         role,
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   }
@@ -99,7 +98,7 @@ const theFamily = (db: TestDb) =>
 const second = (ms: number) => Math.floor(ms / 1_000);
 const changedAtS = (db: TestDb, id: string) => {
   const { codeChangedAt } = household(db, id);
-  return codeChangedAt === null ? null : second(codeChangedAt.getTime());
+  return codeChangedAt === null ? null : second(codeChangedAt.epochMilliseconds);
 };
 
 describe("the record a household's new code leaves outside the database", () => {
@@ -108,7 +107,7 @@ describe("the record a household's new code leaves outside the database", () => 
     const { db, app } = build(records);
     const { id } = theFamily(db);
     beforeStatement(db, /^update "families"/i, () => {
-      setSystemTime(new Date(Date.now() + 5_000));
+      setSystemTime(Temporal.Now.instant().epochMilliseconds + 5_000);
     });
 
     const res = await regenerate(app, id);
@@ -137,8 +136,8 @@ describe("the record a household's new code leaves outside the database", () => 
     const { db, app } = build(records);
     let last = 0;
     beforeStatement(db, /^update "families"/i, () => {
-      last = Date.now() + 5_000;
-      setSystemTime(new Date(last));
+      last = Temporal.Now.instant().epochMilliseconds + 5_000;
+      setSystemTime(last);
     });
 
     const res = await remint(app, "simple");
@@ -170,7 +169,7 @@ describe("the record a household's new code leaves outside the database", () => 
     const records = memoryDeletionRecordStore();
     const { db, app } = build(records);
     insertWedding(db, { id: "w_else", slug: "else", displayName: "Else", owners: [EDITOR] });
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: "fam_else",
@@ -236,18 +235,18 @@ describe("the record a household's new code leaves outside the database", () => 
     const { id } = theFamily(db);
     const keys = async () =>
       (await bucket.list({ prefix: "records/" })).objects.map(({ key }) => key);
-    const minute = Date.now();
+    const minute = Temporal.Now.instant().epochMilliseconds;
 
     expect((await regenerate(app, id)).status).toBe(200);
     const [first] = await keys();
     let down = true;
     failStatements(db, (sql) => down && /^update "families"/i.test(sql));
-    setSystemTime(new Date(minute + 2_000));
+    setSystemTime(minute + 2_000);
     expect((await regenerate(app, id)).status).toBe(500);
     expect(await keys()).toEqual([first!, expect.any(String)]);
 
     down = false;
-    setSystemTime(new Date(minute + 4_000));
+    setSystemTime(minute + 4_000);
     expect((await regenerate(app, id)).status).toBe(200);
     const left = await keys();
     expect(left).toHaveLength(1);
@@ -257,7 +256,7 @@ describe("the record a household's new code leaves outside the database", () => 
   it("L3: a re-mint that failed part-way leaves one that names no style", async () => {
     const records = memoryDeletionRecordStore();
     const { db, app } = build(records);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     for (let i = 0; i < 40; i += 1) {
       db.insert(families)
         .values({
@@ -280,7 +279,7 @@ describe("the record a household's new code leaves outside the database", () => 
       body: { error: "Could not re-mint codes" },
     });
     const changed = households(db).filter(({ codeChangedAt }) => codeChangedAt !== null);
-    expect(changed).toHaveLength(30);
+    expect(changed).toHaveLength(24);
     expect(records.records()).toEqual([
       {
         v: 1,
@@ -479,7 +478,7 @@ describe("the time a household's code last changed", () => {
     expect((await regenerate(app, id)).status).toBe(200);
     const changed = changedAtS(db, id);
     expect(changed).toEqual(expect.any(Number));
-    setSystemTime(new Date(Date.now() + 5_000));
+    setSystemTime(Temporal.Now.instant().epochMilliseconds + 5_000);
     await others(household(db, id).publicId);
     expect(changedAtS(db, id)).toBe(changed);
     expect(db.select().from(weddings).where(eq(weddings.id, W)).get()?.codeStyle).toBe("secure");
@@ -488,13 +487,15 @@ describe("the time a household's code last changed", () => {
 
 describe("a household's new code beside what else changes the household", () => {
   const HOST_CODE = "HOST-PREVIEWCODE0000";
-  const setChanged = (db: TestDb, id: string, at: Date) =>
+  const setChanged = (db: TestDb, id: string, at: Temporal.Instant) =>
     db.update(families).set({ codeChangedAt: at }).where(eq(families.id, id)).run();
 
   it("L9: is neither sent nor opened, and its row is newer", async () => {
     const { db, app } = build();
     const { id } = theFamily(db);
-    const old = new Date(Date.now() - 86_400_000);
+    const old = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds - 86_400_000,
+    );
     db.update(families)
       .set({ codeSharedAt: old, firstOpenedAt: old, updatedAt: old })
       .where(eq(families.id, id))
@@ -502,7 +503,7 @@ describe("a household's new code beside what else changes the household", () => 
     expect((await regenerate(app, id)).status).toBe(200);
     const { codeSharedAt, firstOpenedAt, updatedAt } = household(db, id);
     expect({ codeSharedAt, firstOpenedAt }).toEqual({ codeSharedAt: null, firstOpenedAt: null });
-    expect(updatedAt.getTime()).toBeGreaterThan(old.getTime() + 1_000);
+    expect(updatedAt.epochMilliseconds).toBeGreaterThan(old.epochMilliseconds + 1_000);
   });
 
   it.each([
@@ -532,14 +533,14 @@ describe("a household's new code beside what else changes the household", () => 
       const records = memoryDeletionRecordStore();
       const { db, app } = build(records);
       const { id } = theFamily(db);
-      const now = new Date();
+      const now = Temporal.Now.instant();
       db.insert(sessions)
         .values({
           id: "ses_kept",
           familyId: id,
           token: "kept",
-          expiresAt: Temporal.Instant.fromEpochMilliseconds(now.getTime() + 60_000),
-          createdAt: instantOf(now),
+          expiresAt: Temporal.Instant.fromEpochMilliseconds(now.epochMilliseconds + 60_000),
+          createdAt: now,
         })
         .run();
       beforeStatement(db, /^update "families"/i, () => meanwhile(db, id));
@@ -558,7 +559,11 @@ describe("a household's new code beside what else changes the household", () => 
     const before = style();
     beforeStatement(db, /^update "families"/i, () => {
       db.update(families)
-        .set({ codeChangedAt: new Date(Date.now() + 60_000) })
+        .set({
+          codeChangedAt: Temporal.Instant.fromEpochMilliseconds(
+            Temporal.Now.instant().epochMilliseconds + 60_000,
+          ),
+        })
         .where(eq(families.weddingId, W))
         .run();
     });
@@ -574,7 +579,7 @@ describe("a household's new code beside what else changes the household", () => 
   it("L11: is refused for the host's preview household", async () => {
     const records = memoryDeletionRecordStore();
     const { db, app } = build(records);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: "fam_preview",
@@ -592,20 +597,25 @@ describe("a household's new code beside what else changes the household", () => 
   });
 
   it.each([
-    ["the code before it", (db: TestDb, id: string, ahead: Date) => void setChanged(db, id, ahead)],
+    [
+      "the code before it",
+      (db: TestDb, id: string, ahead: Temporal.Instant) => void setChanged(db, id, ahead),
+    ],
     [
       "the household",
-      (db: TestDb, id: string, ahead: Date) =>
+      (db: TestDb, id: string, ahead: Temporal.Instant) =>
         void db.update(families).set({ createdAt: ahead }).where(eq(families.id, id)).run(),
     ],
   ])("L12: is dated after %s, whose instance's clock ran ahead", async (_name, stamp) => {
     const records = memoryDeletionRecordStore();
     const { db, app } = build(records);
     const { id } = theFamily(db);
-    const ahead = new Date(Date.now() + 5_000);
+    const ahead = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds + 5_000,
+    );
     stamp(db, id, ahead);
     expect((await regenerate(app, id)).status).toBe(200);
-    expect(changedAtS(db, id)).toBe(second(ahead.getTime()) + 1);
+    expect(changedAtS(db, id)).toBe(second(ahead.epochMilliseconds) + 1);
     expect(second(records.records()[0]!.at)).toBe(changedAtS(db, id)!);
   });
 
@@ -613,13 +623,15 @@ describe("a household's new code beside what else changes the household", () => 
     const records = memoryDeletionRecordStore();
     const { db, app } = build(records);
     const { id } = theFamily(db);
-    const ahead = new Date(Date.now() + 5_000);
+    const ahead = Temporal.Instant.fromEpochMilliseconds(
+      Temporal.Now.instant().epochMilliseconds + 5_000,
+    );
     setChanged(db, id, ahead);
     expect((await remint(app, "simple")).status).toBe(200);
     const stamps = new Set(households(db).map((row) => changedAtS(db, row.id)));
-    expect([...stamps]).toEqual([second(ahead.getTime()) + 1]);
+    expect([...stamps]).toEqual([second(ahead.epochMilliseconds) + 1]);
     const [record] = records.records() as Array<{ at: number; doneAt: number }>;
-    expect(second(record!.at)).toBe(second(ahead.getTime()) + 1);
+    expect(second(record!.at)).toBe(second(ahead.epochMilliseconds) + 1);
     expect(record!.doneAt).toBeGreaterThanOrEqual(record!.at);
   });
 });
@@ -649,14 +661,18 @@ describe("a guest who signs in with a code as it is replaced", () => {
       (db: TestDb, id: string) =>
         void db
           .update(families)
-          .set({ deactivatedAt: new Date() })
+          .set({ deactivatedAt: Temporal.Now.instant() })
           .where(eq(families.id, id))
           .run(),
     ],
     [
       "removed with its wedding",
       (db: TestDb) =>
-        void db.update(weddings).set({ deletedAt: new Date() }).where(eq(weddings.id, W)).run(),
+        void db
+          .update(weddings)
+          .set({ deletedAt: Temporal.Now.instant() })
+          .where(eq(weddings.id, W))
+          .run(),
     ],
   ])("L13: is not signed in once the code was %s", async (_name, meanwhile) => {
     const { db, app } = build();

@@ -96,7 +96,7 @@ const PRESS =
 
 const BASE =
   "base:font-ui-body base:inline-flex base:items-center base:justify-center base:gap-2 " +
-  "base:border base:whitespace-nowrap " +
+  "base:border base:whitespace-nowrap base:max-[20rem]:max-w-full base:max-[20rem]:whitespace-normal " +
   "base:focus-visible:outline-2 base:focus-visible:outline-offset-2 base:focus-visible:outline-ui-focus " +
   "base:disabled:pointer-events-none base:disabled:opacity-40 " +
   "base:aria-disabled:cursor-not-allowed " +
@@ -225,11 +225,18 @@ const ROUND_SIZE = {
   icon: "base:h-8 base:w-8 base:shrink-0 base:p-0 base:text-ui-base base:leading-none",
 } satisfies Readonly<Record<ButtonSize, string>>;
 
+const NARROW_SIZE = {
+  sm: " base:max-[20rem]:h-auto base:max-[20rem]:min-h-[var(--pill-sm-height,auto)]",
+  form: " base:max-[20rem]:h-auto base:max-[20rem]:min-h-8.5 base:max-[20rem]:py-1.5",
+} satisfies Partial<Record<ButtonSize, string>>;
+
 function sizingFor(variant: ButtonVariant, size: ButtonSize): string {
   if (variant === "round") return ROUND_SIZE[size];
-  if (variant === "tile") return TILE_SIZE[size];
-  if (variant === "field") return FIELD_SIZE[size];
-  return BORDERLESS.has(variant) ? BORDERLESS_SIZE[size] : SIZE[size];
+  if (BORDERLESS.has(variant)) return BORDERLESS_SIZE[size];
+  const grow = size === "form" || size === "sm" ? NARROW_SIZE[size] : "";
+  if (variant === "tile") return TILE_SIZE[size] + grow;
+  if (variant === "field") return FIELD_SIZE[size] + grow;
+  return SIZE[size] + grow;
 }
 
 function cornerFor(variant: ButtonVariant, size: ButtonSize): string {

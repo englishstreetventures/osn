@@ -12,8 +12,9 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
+import { Temporal } from "@shared/temporal";
+
 import { checkOrders } from "../../../scripts/check-migration-orders";
-import { migrationFileName } from "../../../scripts/db-generate";
 
 const CIRE_DB = join(import.meta.dir, "..");
 const REPO_ROOT = join(CIRE_DB, "..", "..");
@@ -110,10 +111,10 @@ function addIndexTo(schemaPath: string, table: string, index: string): void {
   writeFileSync(schemaPath, `${schema.slice(0, at)}\n    ${index},${schema.slice(at)}`);
 }
 
-let clock = Date.parse("2099-01-01T00:00:00Z");
+let clock = Temporal.Instant.from("2099-01-01T00:00:00Z");
 const nextSecond = (): string => {
-  clock += 1_000;
-  return new Date(clock).toISOString().replace(".000Z", "Z");
+  clock = clock.add({ seconds: 1 });
+  return clock.toString();
 };
 
 beforeAll(() => {
@@ -339,13 +340,14 @@ describe.skipIf(!FLOW)("db:generate on a package reached through a symlink", () 
           "weddings",
           'flowLinked: text("flow_linked"),',
         );
-        const stampAt = (at: number) => migrationFileName(new Date(at), "flow_linked");
-        const before = stampAt(Date.now());
+        const stampNow = () =>
+          `${Temporal.Now.instant().toString({ smallestUnit: "second" }).replace(/\D/g, "")}_flow_linked.sql`;
+        const before = stampNow();
         const made = cire.generate("flow_linked", [], join(link, "cire", "db"));
         expect(made.exitCode).toBe(0);
         const file = made.output.trim().split("\n").at(-1)!;
         expect(basename(file) >= before).toBe(true);
-        expect(basename(file) <= stampAt(Date.now())).toBe(true);
+        expect(basename(file) <= stampNow()).toBe(true);
         expect(file).toMatch(/^cire\/db\/migrations\/\d{14}_flow_linked\.sql$/);
         expect(readFileSync(join(cire.repo, file), "utf8")).toBe(
           "ALTER TABLE `weddings` ADD `flow_linked` text;",

@@ -1,4 +1,5 @@
 import { events, imports, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, asc, eq, exists, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Cause, Data, Effect, Option, Schema } from "effect";
@@ -381,7 +382,7 @@ export function claimChanges(
     if (rev === null) return yield* Effect.fail(new ChangeConflict({ reason: "moved" }));
     const db = yield* DbService;
     const token = crypto.randomUUID();
-    const now = Date.now();
+    const now = Temporal.Now.instant().epochMilliseconds;
     const taken = yield* dbQuery(() =>
       db
         .update(weddings)

@@ -1,4 +1,5 @@
 import { imports } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { sql, type SQL } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -108,7 +109,7 @@ export const sheetReconcileService = {
    */
   reconcileOrphans(
     bucket: SheetsBucket | undefined,
-    now: Date = new Date(),
+    now: Temporal.Instant = Temporal.Now.instant(),
     options: Pick<ReconcilePlan<DbService>, "alertOperator"> = {},
   ): Effect.Effect<number, R2ReconcileError, DbService> {
     return reconcileOrphanObjects(

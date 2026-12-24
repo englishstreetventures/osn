@@ -44,7 +44,7 @@ export default function ImageField(props: {
 
   return (
     <div class="flex flex-col gap-2">
-      <span class="flex items-center gap-2">
+      <span class="flex items-center gap-2 @max-[20rem]/frame:flex-wrap">
         <span class="font-body text-text-muted text-ui-sm">{props.label}</span>
         <InstantBadge />
       </span>

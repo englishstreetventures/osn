@@ -61,7 +61,7 @@ than the invite's closing image.
 | Cap | at 1536px and above, the pack's events-column token — `classic` `column-xl` (640px), `gala` `column-2xl` (960px) — centred in both, with a `max-width` transition across the boundary |
 | Height | the crop's pixel aspect (**16∶9** fallback), or the source's natural ratio when uncropped; bounded at `85dvh` |
 | Crop | exact region (`cropBackgroundStyle`) |
-| Variants | `card` 800w / `hero` 1600w, `sizes="(min-width: 1536px) <cap>, 100vw"` |
+| Variants | `card` 800w / `hero` 1600w, `sizes="(min-width: 96rem) <cap>, 100vw"` |
 
 **The crop decides the shape, and that is the point.** The band takes the crop's
 own aspect, so a 3∶1 panorama publishes as a 3∶1 panorama and a 4∶3 scene as a
@@ -100,7 +100,7 @@ the guest scrolls in. The property is the same one the band's own box reads as
 its `max-width`, which is what keeps the reserve right on both sides of the
 1536px cap. See [[closing-band-width-bound-over-height-clip]].
 
-The `sizes` attribute writes the cap as `1536px`, not in rem: a media query's `rem` ignores the page's 17px root and counts 16px, so `1536px` matches Tailwind's `2xl` (96rem). A failed image load is handled in `InviteClosing.tsx`, not in `footerState`: the organiser builder mirrors `footerState` for its badge and cannot see a load fail.
+The `sizes` attribute writes the cap in rem, as every `sizes` on the guest site does: a media query's `rem` ignores the page's own root size and counts the browser's text size, so `96rem` always switches where Tailwind's `2xl` does. A failed image load is handled in `InviteClosing.tsx`, not in `footerState`: the organiser builder mirrors `footerState` for its badge and cannot see a load fail.
 
 That contract is only honest if the builder shows it, so `SectionSample` — the
 markup behind BOTH the inline per-section preview and the composed `PreviewPane`
@@ -785,11 +785,10 @@ organiser preview — resolves each key to a fixed CSS value and emits
 `--invite-heading-scale/-weight/-style` + `--invite-body-weight/-style` only
 when set, so nothing new crosses the CSS-injection gate (the payload never
 reaches a style; only the closed map's values do). Consumption: the packs'
-hero-title + section-heading elements carry
-`[font-weight:var(--invite-heading-weight,300)]`
-`[font-style:var(--invite-heading-style,normal)]` and wrap their size clamps in
-`calc(clamp(…)*var(--invite-heading-scale,1))` (fallbacks = the former literals,
-so an unset option renders pixel-identical); the body pair is applied by
+hero-title + section-heading elements take their size, weight and slant from one
+class, `invite-heading-[clamp(…)]` (`global.css`): the clamp, or 15% of the
+screen's width where that is less, times `var(--invite-heading-scale,1)`, with
+the packs' own weight and style as the fallbacks; the body pair is applied by
 `global.css`'s `body` rule and cascades by inheritance, with headings pinning
 their own weight/style so an italic body never drags the headings along. Modal
 titles and event-card names deliberately keep the pack look. The weight
@@ -1684,15 +1683,10 @@ samples use inline style, because they resolve their values from `@cire/theme`
 
 ### The fallbacks are single-sourced too
 
-`typographyVars` has always been the one place a **set** option resolves to a
-value. The **un-set** state — the pack's own base look, written as each `var()`
-fallback — used to be a literal retyped at every call site, ~30 references
-across the two packs, the guest `global.css` and the previews, with nothing
-checking they agreed. A pack changing its base heading weight would have left
-every organiser preview misrepresenting "Default": the bug above, one level
-down.
-
-`@cire/theme` now names them once — `TYPOGRAPHY_FALLBACKS`, with
+`typographyVars` is the one place a **set** option resolves to a value. The
+**un-set** state is the pack's own base look, written as each `var()` fallback,
+and a consumer whose fallback differs shows "Default" wrongly. `@cire/theme`
+names the fallbacks once, as `TYPOGRAPHY_FALLBACKS`, with
 `typographyVar("headingWeight")` → `var(--invite-heading-weight, 300)` and
 `headingSizeCss(base)` → `calc(<base> * var(--invite-heading-scale, 1))`, so a
 pack keeps its own responsive curve and only the multiplier is shared.
@@ -1701,14 +1695,18 @@ pack keeps its own responsive curve and only the multiplier is shared.
 
 **Who can consume them, and who cannot.** The organiser's preview samples build
 their declarations at runtime, so they call the helpers and hold no literal.
-The guest packs CANNOT: their declarations are Tailwind arbitrary-property
-classes, and Tailwind generates CSS by scanning source **text** — an
-interpolated class name produces no rule at all. The same applies to the
-previews' class-based body pair. Those references stay literal by necessity and
-are held to the canonical values by `cire/theme/tests/typography-fallbacks.test.ts`,
-which scans both packages and fails on a fallback that disagrees, a reference
-that omits its fallback (a bare `var()` renders at the CSS initial weight, not
-the pack's 300), or a variable no consumer references any more.
+The guest site CANNOT: Tailwind generates CSS by scanning source **text**, so an
+interpolated name produces no rule at all. Its stylesheet,
+[global.css](../../cire/invites/src/styles/global.css), holds the literals: the
+heading size, weight and slant once each, in the `invite-heading-*` utility, and
+the body pair in the page's own rule. A frame gives a heading its size as
+`invite-heading-[clamp(2rem,5vw,3rem)]`, which also caps it at 15% of the
+screen's width. The organiser's class-based body previews hold their literals in
+the class. `cire/theme/tests/typography-fallbacks.test.ts` holds every literal to
+the canonical value. It fails on a fallback that disagrees, a reference that
+omits its fallback (a bare `var()` renders at the CSS initial weight, not the
+pack's 300), a variable no consumer references, or a frame whose headings do not
+use the utility.
 
 > **Testing note.** Resolving a value through a helper makes Solid treat that
 > style object as computed, and it then applies those declarations via

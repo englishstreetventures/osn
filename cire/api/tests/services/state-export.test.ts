@@ -8,6 +8,7 @@ import {
   guests,
   runOfShowItems,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -134,7 +135,7 @@ describe("stateExportService.guestsCsv", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         db.insert(families)
           .values({
             id: "fam_host",
@@ -168,7 +169,7 @@ describe("stateExportService.guestsCsv", () => {
 describe("stateExportService.guestsCsv — snapshot fidelity", () => {
   const seedGuestless = Effect.gen(function* () {
     const db = yield* DbService;
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: "fam_guestless",
@@ -539,7 +540,7 @@ describe("empty wedding", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         insertWedding(db, {
           id: "wed_empty",
           slug: "empty-wedding",

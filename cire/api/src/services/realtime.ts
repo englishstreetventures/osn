@@ -2,10 +2,12 @@ import { realtimeSubscribeBudget } from "@cire/db";
 import { rowsChanged } from "@shared/db-utils";
 import type { SignalKind } from "@shared/realtime";
 import { publish, type HubNamespace } from "@shared/realtime/server";
+import { Temporal } from "@shared/temporal";
 import { lt, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { commitBatchResults, DbService } from "../db";
+import { utcDay } from "../lib/calendar-day";
 import { getWaitUntil } from "../lib/execution-ctx";
 import { runCire } from "../observability";
 
@@ -69,8 +71,6 @@ export const createWeddingSignals = (hub: HubNamespace | undefined): WeddingSign
  */
 export const REALTIME_SUBSCRIBES_PER_DAY = 300;
 
-const utcDay = (at: Date): string => at.toISOString().slice(0, 10);
-
 /**
  * Spend one of `osnProfileId`'s subscribes for today, in one D1 batch that
  * first deletes earlier days' rows. Answers whether one was left. At the
@@ -80,7 +80,7 @@ const utcDay = (at: Date): string => at.toISOString().slice(0, 10);
 export const spendRealtimeSubscribe = (
   osnProfileId: string,
   perDay: number = REALTIME_SUBSCRIBES_PER_DAY,
-  now: Date = new Date(),
+  now: Temporal.Instant = Temporal.Now.instant(),
 ) =>
   Effect.gen(function* () {
     if (perDay <= 0) return false;
@@ -108,7 +108,7 @@ export const spendRealtimeSubscribe = (
  * subscribe deletes them too, but nothing subscribes while push is off, and
  * the rows name organisers. Answers how many went.
  */
-export const sweepRealtimeSubscribeBudget = (now: Date = new Date()) =>
+export const sweepRealtimeSubscribeBudget = (now: Temporal.Instant = Temporal.Now.instant()) =>
   Effect.gen(function* () {
     const db = yield* DbService;
     const result = yield* Effect.tryPromise(() =>

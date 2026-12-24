@@ -43,7 +43,6 @@ import {
   setTier,
 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -93,7 +92,7 @@ function buildApp(
 ) {
   const db = createDb(":memory:");
   seedDb(db);
-  const now = new Date();
+  const now = Temporal.Now.instant();
   db.insert(weddingHosts)
     .values({
       id: "whost_editor",
@@ -381,7 +380,11 @@ describe("PUT /api/organiser/weddings/:weddingId/guests/:guestId/rsvps/:eventId"
   it("still records an RSVP after the wedding's RSVP deadline has passed", async () => {
     const { db, app } = buildApp();
     db.update(weddings)
-      .set({ rsvpDeadline: "2020-01-01", rsvpDeadlineTimezone: "UTC", updatedAt: new Date() })
+      .set({
+        rsvpDeadline: "2020-01-01",
+        rsvpDeadlineTimezone: "UTC",
+        updatedAt: Temporal.Now.instant(),
+      })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
       .run();
 
@@ -395,7 +398,7 @@ describe("PUT …/rsvps/:eventId — a status-only reply over a guest's own answ
     const { db, app } = buildApp();
     const adaId = guestByName(db, "Ada");
     const hindu = eventBySlug(db, "hindu");
-    const consentAt = new Date("2026-09-20T10:00:00Z");
+    const consentAt = Temporal.Instant.from("2026-09-20T10:00:00Z");
     db.insert(rsvps)
       .values({
         id: crypto.randomUUID(),
@@ -404,10 +407,10 @@ describe("PUT …/rsvps/:eventId — a status-only reply over a guest's own answ
         status: "attending",
         dietary: "Coeliac",
         dietaryPresets: "gluten,other",
-        dietaryConsentAt: instantOf(consentAt),
+        dietaryConsentAt: consentAt,
         dietaryConsentVersion: GUEST_DIETARY_CONSENT.version,
         consentSource: "guest",
-        createdAt: instantOf(consentAt),
+        createdAt: consentAt,
       })
       .run();
 
@@ -429,7 +432,7 @@ describe("PUT …/rsvps/:eventId — a status-only reply over a guest's own answ
       status: "maybe",
       dietary: "Coeliac",
       presets: "gluten,other",
-      at: instantOf(consentAt),
+      at: consentAt,
       version: GUEST_DIETARY_CONSENT.version,
       source: "guest",
     });
@@ -608,7 +611,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
   const setUp = (tier: "ivory" | "gold" = "gold") => {
     const { db, app } = buildApp();
     setTier(db, BOOTSTRAP_WEDDING_ID, tier);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const question = (
       id: string,
       slug: string,
@@ -622,8 +625,8 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
       scope,
       prompt: id,
       rev: 1,
-      createdAt: instantOf(now),
-      updatedAt: instantOf(now),
+      createdAt: now,
+      updatedAt: now,
     });
     db.insert(rsvpQuestions)
       .values([
@@ -639,7 +642,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
         questionId: MEAL,
         label: "Beef",
         sortOrder: 0,
-        createdAt: instantOf(now),
+        createdAt: now,
       })
       .run();
     const stored = () => ({
@@ -913,7 +916,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
   });
 
   const guestAnswered = (db: TestDb, guestId: string, plusOne: boolean) => {
-    const at = new Date("2026-12-01T10:00:00Z");
+    const at = Temporal.Instant.from("2026-12-01T10:00:00Z");
     const eventId = eventBySlug(db, "reception");
     db.insert(rsvps)
       .values({
@@ -922,12 +925,12 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
         eventId,
         status: "attending",
         dietary: "Halal",
-        dietaryConsentAt: instantOf(at),
+        dietaryConsentAt: at,
         dietaryConsentVersion: plusOne
           ? PLUS_ONE_RSVP_ATTESTATION.version
           : GUEST_RSVP_CONSENT.version,
         consentSource: plusOne ? "inviter_attested" : "guest",
-        createdAt: instantOf(at),
+        createdAt: at,
       })
       .run();
     db.insert(rsvpAnswers)
@@ -937,7 +940,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
         guestId,
         optionId: BEEF,
         answeredBy: plusOne ? "household" : "guest",
-        updatedAt: instantOf(at),
+        updatedAt: at,
       })
       .run();
   };
@@ -1055,7 +1058,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
     for (const dietaryEdit of [{}, { dietary: "" }]) {
       for (const dietary of ["", "Halal"]) {
         const { db, app, path, stored } = setUp();
-        const at = new Date("2026-12-01T10:00:00Z");
+        const at = Temporal.Instant.from("2026-12-01T10:00:00Z");
         const eventId = eventBySlug(db, "reception");
         const [bo, cleo] = [guestByName(db, "Bo"), guestByName(db, "Cleo")];
         for (const guestId of [bo, cleo]) {
@@ -1066,9 +1069,9 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
               eventId,
               status: "attending",
               dietary: guestId === cleo ? dietary : "",
-              dietaryConsentAt: instantOf(at),
+              dietaryConsentAt: at,
               dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
-              createdAt: instantOf(at),
+              createdAt: at,
             })
             .run();
         }
@@ -1084,7 +1087,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
             familyId,
             boolValue: true,
             answeredBy: "household",
-            updatedAt: instantOf(at),
+            updatedAt: at,
           })
           .run();
         const res = await put(app, path, EDITOR, {
@@ -1101,7 +1104,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
         }).toEqual(
           dietary === ""
             ? { dietary, version: null, at: null }
-            : { dietary, version: GUEST_RSVP_CONSENT.version, at: instantOf(at) },
+            : { dietary, version: GUEST_RSVP_CONSENT.version, at: at },
         );
       }
     }
@@ -1194,17 +1197,17 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
   });
 
   const heldFor = (db: TestDb, guestId: string, set: Partial<typeof rsvps.$inferInsert> = {}) => {
-    const at = new Date("2026-12-01T10:00:00Z");
+    const at = Temporal.Instant.from("2026-12-01T10:00:00Z");
     db.insert(rsvps)
       .values({
         id: `rsvp_${guestId}`,
         guestId,
         eventId: eventBySlug(db, "reception"),
         status: "attending",
-        dietaryConsentAt: instantOf(at),
+        dietaryConsentAt: at,
         dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
         consentSource: "guest",
-        createdAt: instantOf(at),
+        createdAt: at,
         ...set,
       })
       .run();
@@ -1281,7 +1284,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
   };
   const WRITE_PATHS = [{}, { dietary: "" }];
 
-  const besideAt = instantOf(new Date("2026-12-02T10:00:00Z"));
+  const besideAt = Temporal.Instant.from("2026-12-02T10:00:00Z");
   const beside = (hostAttestedVersion: string, by = OWNER) => ({
     hostAttestedVersion,
     hostAttestedAt: besideAt,
@@ -2407,7 +2410,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
 
   it("refuses the read to anyone who may not record a reply, and for a guest or an event that is not the wedding's to record", async () => {
     const { db, app, path } = setUp();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values([
         {
@@ -2564,7 +2567,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
     db.update(rsvps).set({ dietaryConsentVersion: GUEST_RSVP_CONSENT.version }).run();
     db.update(rsvps).set({ status: "attending" }).where(eq(rsvps.guestId, bo)).run();
     expect((await opened(app, path)).hidden).toEqual([]);
-    db.update(families).set({ deactivatedAt: new Date() }).run();
+    db.update(families).set({ deactivatedAt: Temporal.Now.instant() }).run();
     expect(await opened(app, path)).toMatchObject({
       answers: [],
       hidden: ["meal", "answers", "household_answers"],

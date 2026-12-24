@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, weddingHosts, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -20,7 +21,7 @@ const WID = BOOTSTRAP_WEDDING_ID;
 const OWNER = DEV_OWNER_PROFILE_ID;
 const STRANGER = "usr_stranger";
 const LAST_EDITOR = "usr_last_editor";
-const LONG_AGO = new Date("2026-01-02T03:04:05Z");
+const LONG_AGO = Temporal.Instant.from("2026-01-02T03:04:05Z");
 const METRIC = "cire.onboarding.state_saved";
 const ONBOARDING_WRITE = /^update "weddings" set "onboarding_/;
 
@@ -31,7 +32,7 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-function buildApp(state: { step?: OnboardingStep; completedAt?: Date } = {}) {
+function buildApp(state: { step?: OnboardingStep; completedAt?: Temporal.Instant } = {}) {
   const db = createDb(":memory:");
   seedDb(db);
   for (const role of ["editor", "viewer", "helper"] as const) {
@@ -42,7 +43,7 @@ function buildApp(state: { step?: OnboardingStep; completedAt?: Date } = {}) {
         osnProfileId: `usr_${role}`,
         addedByOsnProfileId: OWNER,
         role,
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   }
@@ -141,7 +142,8 @@ describe("PUT …/onboarding with a step", () => {
         .run();
     });
     await expectSaved(app, { step: "month" }, null);
-    expect(row()).toMatchObject({ onboardingStep: "partner", onboardingCompletedAt: LONG_AGO });
+    expect(row()).toMatchObject({ onboardingStep: "partner" });
+    expect(row()?.onboardingCompletedAt).toEqual(LONG_AGO);
   });
 });
 
@@ -149,13 +151,17 @@ describe("PUT …/onboarding with completed", () => {
   it("ends setup, writing the time alone, and a step sent afterwards does not reopen it", async () => {
     const { app, row } = buildApp({ step: "month" });
     const before = row();
-    const startedS = Math.floor(Date.now() / 1000);
+    const startedS = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
 
     await expectSaved(app, { completed: true }, null);
     const finished = row();
-    expect(finished).toEqual({ ...before, onboardingCompletedAt: expect.any(Date) });
-    expect(finished.onboardingCompletedAt!.getTime() / 1000).toBeGreaterThanOrEqual(startedS);
-    expect(finished.onboardingCompletedAt!.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(finished).toEqual({ ...before, onboardingCompletedAt: expect.any(Temporal.Instant) });
+    expect(finished.onboardingCompletedAt!.epochMilliseconds / 1000).toBeGreaterThanOrEqual(
+      startedS,
+    );
+    expect(finished.onboardingCompletedAt!.epochMilliseconds).toBeLessThanOrEqual(
+      Temporal.Now.instant().epochMilliseconds,
+    );
 
     await expectSaved(app, { step: "plan" }, null);
     expect(row()).toEqual(finished);

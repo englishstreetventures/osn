@@ -264,7 +264,11 @@ const handler: ExportedHandler<Env> = {
     runSweep(() =>
       runCire(
         retentionService
-          .sweepExpiredGuestData(new Date(), { sheets: env.SHEETS }, giftSummaryNotifier)
+          .sweepExpiredGuestData(
+            Temporal.Now.instant(),
+            { sheets: env.SHEETS },
+            giftSummaryNotifier,
+          )
           .pipe(
             Effect.catch((err) =>
               Effect.logError("scheduled guest-data retention sweep failed", {
@@ -355,7 +359,7 @@ const handler: ExportedHandler<Env> = {
 
     runSweep(() =>
       runCire(
-        maintenanceSweeps.sweepStalePreviews(new Date(), { sheets: env.SHEETS }).pipe(
+        maintenanceSweeps.sweepStalePreviews(Temporal.Now.instant(), { sheets: env.SHEETS }).pipe(
           Effect.catch((err) =>
             Effect.logError("scheduled stale-preview sweep failed", { reason: err.reason }),
           ),
@@ -369,7 +373,7 @@ const handler: ExportedHandler<Env> = {
         purgeUnlessStopped(
           Effect.suspend(() =>
             maintenanceSweeps.purgeDeletedWeddings(
-              new Date(),
+              Temporal.Now.instant(),
               { sheets: env.SHEETS, assets: env.ASSETS },
               { deauthorize: stripeConnectOAuthFromEnv(env).oauth?.deauthorize },
             ),
@@ -380,7 +384,11 @@ const handler: ExportedHandler<Env> = {
             ),
             Effect.provide(dbLayer),
           ),
-          { bucket: env.DELETION_RECORDS, deployed: isDeployedTier(env), nowMs: Date.now() },
+          {
+            bucket: env.DELETION_RECORDS,
+            deployed: isDeployedTier(env),
+            nowMs: Temporal.Now.instant().epochMilliseconds,
+          },
         ),
       ),
     );
@@ -430,7 +438,7 @@ const handler: ExportedHandler<Env> = {
     );
     runSweep(() =>
       runCire(
-        sweepRealtimeSubscribeBudget(new Date()).pipe(
+        sweepRealtimeSubscribeBudget(Temporal.Now.instant()).pipe(
           Effect.catch(() => Effect.logError("scheduled realtime budget sweep failed")),
           Effect.provide(dbLayer),
         ),
@@ -485,7 +493,7 @@ const handler: ExportedHandler<Env> = {
       runSweep(() =>
         runCire(
           assetReconcileService
-            .reconcileOrphans(env.ASSETS, new Date(), { alertOperator: alertReconcile })
+            .reconcileOrphans(env.ASSETS, Temporal.Now.instant(), { alertOperator: alertReconcile })
             .pipe(
               Effect.catch((err) =>
                 Effect.logError("scheduled cire-assets reconciliation failed", {
@@ -502,7 +510,7 @@ const handler: ExportedHandler<Env> = {
       runSweep(() =>
         runCire(
           sheetReconcileService
-            .reconcileOrphans(env.SHEETS, new Date(), { alertOperator: alertReconcile })
+            .reconcileOrphans(env.SHEETS, Temporal.Now.instant(), { alertOperator: alertReconcile })
             .pipe(
               Effect.catch((err) =>
                 Effect.logError("scheduled cire-sheets reconciliation failed", {

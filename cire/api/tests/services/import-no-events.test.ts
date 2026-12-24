@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, events, families, guestEvents, guests, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -151,7 +152,7 @@ describe("the preview's line on guests invited to no event", () => {
     const { lines, stored, db } = await wedding(BOTH, [household("Lee", [["Cy", []]])]);
     const cy = guestNamed(db, "Cy");
     seedPlusOne(db, cy.id, { firstName: "Pat" });
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: "fam_host",
@@ -213,7 +214,7 @@ describe("a schedule change", () => {
         ["Ed", []],
       ]),
     ]);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(weddings)
       .values({
         id: "wed_other",

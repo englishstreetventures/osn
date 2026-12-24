@@ -849,11 +849,9 @@ export const rsvpService = {
    * {@link PlusOneChanged}. Only a rename landing between two batches of one
    * save, one of more than 49 statements, can still refuse a later batch after
    * earlier ones committed, leaving the change row unwritten, the ceiling's
-   * trade above. bun:sqlite
-   * runs the statements one at a time with no transaction, so there the
-   * refusal undoes nothing already written. The same holds for a tick refused
-   * with {@link ConsentOutdated} and a reply refused with {@link ReplyChanged},
-   * which the caller checks on its own read first.
+   * trade above. A refused batch leaves nothing of itself written. The same
+   * holds for a tick refused with {@link ConsentOutdated} and a reply refused
+   * with {@link ReplyChanged}, which the caller checks on its own read first.
    *
    * `answers`, when given, also commit in that first batch, as one group: their
    * clears, the attested-name leads, the replies of `answers.pairs` that the

@@ -1,5 +1,11 @@
 # @cire/db
 
+## 0.58.1
+
+### Patch Changes
+
+- 0bb1d1e: Hold every wedding, host, household, guest, event and invite time as an exact moment (`Temporal.Instant`), and move the last `Date` calls in `cire/api` and `cire/db` to Temporal. What a row stores does not change.
+
 ## 0.58.0
 
 ### Minor Changes

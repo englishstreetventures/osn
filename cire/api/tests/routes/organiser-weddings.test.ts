@@ -33,7 +33,6 @@ import type { TestDb } from "../../src/db/setup";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import { appRequest, jsonBody, recordStatements, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { instantOf } from "../test-helpers/instant";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { guestNamed, seedPlusOne } from "../test-helpers/plus-one";
@@ -67,7 +66,7 @@ function buildApp(opts: { withoutEffect?: boolean } = {}) {
 }
 
 function seedOtherWedding(db: TestDb) {
-  const now = new Date();
+  const now = Temporal.Now.instant();
   insertWedding(db, {
     id: OTHER_WEDDING_ID,
     slug: "other-wedding",
@@ -256,7 +255,7 @@ describe("GET /api/organiser/weddings", () => {
         osnProfileId: "usr_cohost_tier",
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "viewer",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const res = await get(app, "/api/organiser/weddings", "usr_cohost_tier");
@@ -268,8 +267,7 @@ describe("GET /api/organiser/weddings", () => {
 });
 
 function pastCreationBound(db: TestDb, opts: { noEvents?: boolean } = {}): string {
-  const fourYearsAgo = new Date();
-  fourYearsAgo.setUTCFullYear(fourYearsAgo.getUTCFullYear() - 4);
+  const fourYearsAgo = Temporal.Now.zonedDateTimeISO("UTC").subtract({ years: 4 }).toInstant();
   db.update(weddings)
     .set({ createdAt: fourYearsAgo })
     .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
@@ -318,7 +316,7 @@ describe("GET /api/organiser/weddings: the guest-data bound", () => {
           osnProfileId: profile,
           addedByOsnProfileId: BOOTSTRAP_OWNER,
           role,
-          createdAt: new Date(),
+          createdAt: Temporal.Now.instant(),
         })
         .run();
     }
@@ -332,8 +330,7 @@ describe("GET /api/organiser/weddings: the guest-data bound", () => {
 
   it("says nothing of a wedding whose events all read, however old", async () => {
     const { db, app } = buildApp();
-    const fourYearsAgo = new Date();
-    fourYearsAgo.setUTCFullYear(fourYearsAgo.getUTCFullYear() - 4);
+    const fourYearsAgo = Temporal.Now.zonedDateTimeISO("UTC").subtract({ years: 4 }).toInstant();
     db.update(weddings)
       .set({ createdAt: fourYearsAgo })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
@@ -592,8 +589,8 @@ describe("GET /api/organiser/weddings/:weddingId/households", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         publicId: "CODEONLY-0001",
         familyName: "Code Only",
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
   }
@@ -615,6 +612,23 @@ describe("GET /api/organiser/weddings/:weddingId/households", () => {
     expect(rows.filter((r) => r.guestCount > 0).length).toBeGreaterThan(0);
   });
 
+  it("gives when a household's code was shared, first opened and switched off", async () => {
+    const { app, db } = buildApp();
+    seedEmptyHousehold(db);
+    const at = {
+      codeSharedAt: Temporal.Instant.from("2026-10-01T08:00:00Z"),
+      firstOpenedAt: Temporal.Instant.from("2026-10-02T08:00:00Z"),
+      deactivatedAt: Temporal.Instant.from("2026-10-03T08:00:00Z"),
+    };
+    db.update(families).set(at).where(eq(families.id, "fam_codeonly")).run();
+    const rows = (await (await get(app, path, BOOTSTRAP_OWNER)).json()) as { familyId: string }[];
+    expect(rows.find((r) => r.familyId === "fam_codeonly")).toMatchObject({
+      codeSharedAt: at.codeSharedAt.epochMilliseconds,
+      firstOpenedAt: at.firstOpenedAt.epochMilliseconds,
+      deactivatedAt: at.deactivatedAt.epochMilliseconds,
+    });
+  });
+
   it("excludes the host-preview family and the other wedding's households", async () => {
     const { app, db } = buildApp();
     db.insert(families)
@@ -624,8 +638,8 @@ describe("GET /api/organiser/weddings/:weddingId/households", () => {
         publicId: "HOST-PREVIEW-1",
         familyName: "Host preview",
         kind: "host",
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Temporal.Now.instant(),
+        updatedAt: Temporal.Now.instant(),
       })
       .run();
     const rows = (await (await get(app, path, BOOTSTRAP_OWNER)).json()) as { familyId: string }[];
@@ -643,16 +657,16 @@ describe("GET /api/organiser/weddings/:weddingId/households", () => {
 
   it("returns households oldest-first with epoch-ms timestamps", async () => {
     const { app, db } = buildApp();
-    const shared = new Date("2026-07-01T10:00:00Z");
-    const cut = new Date("2026-07-02T11:30:00Z");
+    const shared = Temporal.Instant.from("2026-07-01T10:00:00Z");
+    const cut = Temporal.Instant.from("2026-07-02T11:30:00Z");
     db.insert(families)
       .values({
         id: "fam_newer",
         weddingId: BOOTSTRAP_WEDDING_ID,
         publicId: "NEWER-0002",
         familyName: "Newer",
-        createdAt: new Date("2026-07-10T00:00:00Z"),
-        updatedAt: new Date("2026-07-10T00:00:00Z"),
+        createdAt: Temporal.Instant.from("2026-07-10T00:00:00Z"),
+        updatedAt: Temporal.Instant.from("2026-07-10T00:00:00Z"),
       })
       .run();
     db.insert(families)
@@ -663,8 +677,8 @@ describe("GET /api/organiser/weddings/:weddingId/households", () => {
         familyName: "Older",
         codeSharedAt: shared,
         deactivatedAt: cut,
-        createdAt: new Date("2026-01-01T00:00:00Z"),
-        updatedAt: new Date("2026-01-01T00:00:00Z"),
+        createdAt: Temporal.Instant.from("2026-01-01T00:00:00Z"),
+        updatedAt: Temporal.Instant.from("2026-01-01T00:00:00Z"),
       })
       .run();
 
@@ -679,8 +693,8 @@ describe("GET /api/organiser/weddings/:weddingId/households", () => {
     expect(older).toBeLessThan(newer);
 
     const row = rows[older]!;
-    expect(row.codeSharedAt).toBe(shared.getTime());
-    expect(row.deactivatedAt).toBe(cut.getTime());
+    expect(row.codeSharedAt).toBe(shared.epochMilliseconds);
+    expect(row.deactivatedAt).toBe(cut.epochMilliseconds);
   });
 
   it("is marked uncacheable — the payload carries claim codes", async () => {
@@ -822,15 +836,15 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/regenerate-
   it("revokes all of the family's sessions atomically", async () => {
     const { db, app } = buildApp();
     const fam = aBootstrapFamily(db);
-    const now = new Date();
-    const future = new Date(now.getTime() + 60_000);
+    const now = Temporal.Now.instant();
+    const future = Temporal.Instant.fromEpochMilliseconds(now.epochMilliseconds + 60_000);
     db.insert(sessions)
       .values({
         id: "s1",
         familyId: fam.id,
         token: "h1",
-        expiresAt: instantOf(future),
-        createdAt: instantOf(now),
+        expiresAt: future,
+        createdAt: now,
       })
       .run();
     db.insert(sessions)
@@ -838,8 +852,8 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/regenerate-
         id: "s2",
         familyId: fam.id,
         token: "h2",
-        expiresAt: instantOf(future),
-        createdAt: instantOf(now),
+        expiresAt: future,
+        createdAt: now,
       })
       .run();
     expect(db.select().from(sessions).where(eq(sessions.familyId, fam.id)).all()).toHaveLength(2);
@@ -896,7 +910,7 @@ describe("POST /api/organiser/weddings/:weddingId/preview-code", () => {
         osnProfileId: "usr_preview_viewer",
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "viewer",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const res = await post(app, path, "usr_preview_viewer");
@@ -1014,15 +1028,15 @@ describe("POST /api/organiser/weddings/:weddingId/remint (C3)", () => {
   it("clears code_shared_at and revokes sessions on remint", async () => {
     const { db, app } = buildApp();
     const fam = guestFamilyCodes(db, BOOTSTRAP_WEDDING_ID)[0]!;
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.update(families).set({ codeSharedAt: now }).where(eq(families.id, fam.id)).run();
     db.insert(sessions)
       .values({
         id: "s_remint",
         familyId: fam.id,
         token: "h_remint",
-        expiresAt: Temporal.Instant.fromEpochMilliseconds(now.getTime() + 60_000),
-        createdAt: instantOf(now),
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(now.epochMilliseconds + 60_000),
+        createdAt: now,
       })
       .run();
 
@@ -1125,7 +1139,10 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/mark-shared
     const beforeRows = (await before.json()) as { firstOpenedAt: number | null }[];
     expect(beforeRows.every((r) => r.firstOpenedAt === null)).toBe(true);
 
-    db.update(families).set({ firstOpenedAt: new Date() }).where(eq(families.id, fam.id)).run();
+    db.update(families)
+      .set({ firstOpenedAt: Temporal.Now.instant() })
+      .where(eq(families.id, fam.id))
+      .run();
 
     const after = await get(
       app,
@@ -1222,7 +1239,7 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/deactivate 
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "host",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   }
@@ -1344,7 +1361,7 @@ describe("GET /api/organiser/weddings/:weddingId/rsvps.csv", () => {
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "host",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   }
@@ -1440,7 +1457,7 @@ describe("GET /api/organiser/weddings/:weddingId/guests.csv", () => {
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "host",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   }
@@ -1502,7 +1519,7 @@ describe("GET /api/organiser/weddings/:weddingId/events.csv", () => {
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "host",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   }
@@ -1597,13 +1614,13 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "host",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   }
 
   function seedGifts(db: Db) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: "fam_gifts",
@@ -1619,8 +1636,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         id: "ritem_pan",
         weddingId: BOOTSTRAP_WEDDING_ID,
         title: "Copper Pan",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(registryClaims)
@@ -1633,8 +1650,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         status: "purchased",
         note: "Bought the pair",
         displayName: "Auntie Ros",
-        createdAt: instantOf(new Date(now.getTime() - 60_000)),
-        updatedAt: instantOf(now),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(now.epochMilliseconds - 60_000),
+        updatedAt: now,
       })
       .run();
     db.insert(registryContributions)
@@ -1647,8 +1664,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         amountMinor: 12_500,
         currency: "AUD",
         message: "For the honeymoon",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(registryContributions)
@@ -1661,8 +1678,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         amountMinor: 9_900,
         currency: "AUD",
         message: "Card declined here",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(registryItems)
@@ -1670,8 +1687,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         id: "ritem_other",
         weddingId: OTHER_WEDDING_ID,
         title: "Someone Elses Kettle",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(registryClaims)
@@ -1682,8 +1699,8 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         familyId: "fam_other",
         quantity: 1,
         status: "reserved",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
   }
@@ -1816,7 +1833,7 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         osnProfileId: "usr_viewer_giftscsv",
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "viewer",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const res = await get(app, path, "usr_viewer_giftscsv");
@@ -1838,13 +1855,13 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
         osnProfileId,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role,
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   }
 
   function seedPlanning(db: Db) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(budgetItems)
       .values([
         {
@@ -1854,8 +1871,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           name: "Town hall",
           quotedMinor: 450_000,
           sortOrder: 0,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         },
         {
           id: "bit_flowers",
@@ -1865,8 +1882,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           estimateMinor: 80_000,
           notes: "=ask the florist",
           sortOrder: 0,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         },
         {
           id: "bit_other",
@@ -1874,8 +1891,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           category: "venue",
           name: "Someone elses barn",
           sortOrder: 0,
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         },
       ])
       .run();
@@ -1886,7 +1903,7 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
         label: "Deposit",
         amountMinor: 100_000,
         dueAt: "2026-12-01",
-        createdAt: instantOf(now),
+        createdAt: now,
       })
       .run();
     db.insert(tasks)
@@ -1897,7 +1914,7 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           title: "Choose rings",
           timeframeBucket: "6m",
           sortOrder: 0,
-          createdAt: instantOf(now),
+          createdAt: now,
         },
         {
           id: "tsk_venue",
@@ -1906,8 +1923,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           timeframeBucket: "12m",
           status: "done",
           sortOrder: 0,
-          createdAt: instantOf(now),
-          completedAt: instantOf(now),
+          createdAt: now,
+          completedAt: now,
         },
         {
           id: "tsk_other",
@@ -1915,7 +1932,7 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           title: "Someone elses task",
           timeframeBucket: "6m",
           sortOrder: 0,
-          createdAt: instantOf(now),
+          createdAt: now,
         },
       ])
       .run();
@@ -1988,7 +2005,7 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
 
   it("counts the gifts gifts.csv would print, and not a payment that failed", async () => {
     const { db, app } = buildApp();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     db.insert(families)
       .values({
         id: "fam_rows",
@@ -2004,8 +2021,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
         id: "ritem_rows",
         weddingId: BOOTSTRAP_WEDDING_ID,
         title: "Teapot",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     db.insert(registryClaims)
@@ -2016,8 +2033,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
         familyId: "fam_rows",
         quantity: 1,
         status: "purchased",
-        createdAt: instantOf(now),
-        updatedAt: instantOf(now),
+        createdAt: now,
+        updatedAt: now,
       })
       .run();
     for (const [id, status] of [
@@ -2032,8 +2049,8 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
           status,
           amountMinor: 5_000,
           currency: "AUD",
-          createdAt: instantOf(now),
-          updatedAt: instantOf(now),
+          createdAt: now,
+          updatedAt: now,
         })
         .run();
     }
@@ -2176,7 +2193,7 @@ describe("GET /api/organiser/weddings/:weddingId/rsvps (read-only JSON view)", (
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "host",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   }
@@ -2282,7 +2299,7 @@ describe("GET /api/organiser/weddings/:weddingId/export/{events,guests}.csv", ()
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "host",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
   }
@@ -2477,7 +2494,7 @@ describe("the dashboard's RSVP read and its own per-user limit", () => {
         osnProfileId: cohost,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
         role: "host",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const app = createApp(db, {
