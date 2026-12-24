@@ -234,7 +234,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
     return true;
   };
   const patchRow = (taskId: string, patch: Partial<TaskRow>) =>
-    patchTasks((rows) => rows.map((t) => (t.id === taskId ? { ...t, ...patch } : t)));
+    patchTasks((rows) => rows.map((t) => (t.id === taskId ? Object.assign({}, t, patch) : t)));
 
   const holderWrites = createHolderWrites({
     send: async (taskId, hostId, putOn) => {
@@ -743,7 +743,8 @@ export default function ChecklistView(props: ChecklistViewProps) {
                     value={who()}
                     onChange={chooseWho}
                     items={choices().map((choice) => ({
-                      ...choice,
+                      value: choice.value,
+                      label: choice.label,
                       name: `${choice.label}, ${leftFor(choice.value)} to do`,
                       after: () => (
                         <span class="font-ui-mono tabular-nums">{leftFor(choice.value)}</span>

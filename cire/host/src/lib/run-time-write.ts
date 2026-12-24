@@ -100,7 +100,7 @@ export async function saveTaskRunTime(
     if (rows)
       setCachedTasks(
         weddingId,
-        rows.map((t) => (t.id === saved.id ? { ...t, ...timeOf(saved) } : t)),
+        rows.map((t) => (t.id === saved.id ? Object.assign({}, t, timeOf(saved)) : t)),
       );
     return { ok: true, task: saved };
   } catch (err) {
