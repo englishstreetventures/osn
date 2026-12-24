@@ -1,5 +1,13 @@
 # @tools/lab
 
+## 0.4.50
+
+### Patch Changes
+
+- 5735858: `SegmentedTabs` takes `dense`, which narrows each choice so that five icons fit where four did.
+- Updated dependencies [5735858]
+  - @cire/ui@0.14.2
+
 ## 0.4.49
 
 ### Patch Changes

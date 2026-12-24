@@ -1,5 +1,16 @@
 # @cire/host
 
+## 0.93.0
+
+### Minor Changes
+
+- 5735858: Guests gets an Answers page: how many guests chose each dish, who must choose again and who has not chosen, then every other question's answers, one event at a time. An editor opens a waiting guest's reply in place, and an owner downloads the answers, the catering list and the meal totals from one menu.
+
+### Patch Changes
+
+- Updated dependencies [5735858]
+  - @cire/ui@0.14.2
+
 ## 0.92.5
 
 ### Patch Changes

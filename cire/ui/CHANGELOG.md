@@ -1,5 +1,11 @@
 # @cire/ui
 
+## 0.14.2
+
+### Patch Changes
+
+- 5735858: `SegmentedTabs` takes `dense`, which narrows each choice so that five icons fit where four did.
+
 ## 0.14.1
 
 ### Patch Changes
