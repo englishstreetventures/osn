@@ -1656,7 +1656,7 @@ screen, be cut to a letter or two, or lie under something else. The rules:
   row that opens the same palette. The divider goes too, and under 12rem (a
   320px screen at 32px text) the wordmark: the switcher beside it lists "All
   weddings". What they free is the wedding's name, on up to two lines at
-  `text-ui-sm`. **At least eight letters of it show**, on a 390 or 320px screen
+  `text-ui-sm`, and three in a frame under 14rem. **At least eight letters of it show**, on a 390 or 320px screen
   at up to 32px text, and a name as long as "Rosa & Viktor" shows whole.
 - **A tall bar scrolls with the page.** The view bar, a household's bar and the
   invite builder's save bar are `static` here: stuck, they would hold most of the

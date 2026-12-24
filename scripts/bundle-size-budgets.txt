@@ -340,11 +340,11 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # groups, the filter by person, the months ahead and a task's details beside the list, less the buckets, the drag
 # handles, the assign popover and the notes popover. It adds no dependency. Measured against main at 9eba92a49.
 # The threshold is the measured total on main at 3a936ac5d, which takes in 487 B main had gained since the line above.
-# cire/host is then raised by 5020 B for text that follows the browser's own size (2026-12-25): the classes for a window
+# cire/host is then raised by 5021 B for text that follows the browser's own size (2026-12-25): the classes for a window
 # under 20rem across the portal, Search in the phone's More menu, and breakpoints and height guesses measured from the
-# root's size. It adds no dependency. 3654 B is that branch's own: its base, main at 5d624f40c, measured 731872 B on
+# root's size. It adds no dependency. 3655 B is that branch's own: its base, main at 5d624f40c, measured 731872 B on
 # this machine. The threshold is the measured total.
-cire/host      static  735526   # measured 735526
+cire/host      static  735527   # measured 735527
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

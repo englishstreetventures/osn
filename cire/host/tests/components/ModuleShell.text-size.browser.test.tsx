@@ -34,6 +34,7 @@ import {
   renderOrganiserPage,
   routeFetch,
 } from "../test-support/organiser-page";
+import { usePhoneScrollbar } from "../test-support/phone-scrollbar";
 import { lineRow, NO_BUDGET, paymentRow } from "../test-support/vendor-budget-server";
 import { resetViewCaches } from "../test-support/view-caches";
 
@@ -61,6 +62,7 @@ async function openPage(width: number, text: number, routes: PageRoutes, opts: P
   await page.viewport(width, 844);
   await setBrowserText(text);
   useFallbackFonts();
+  usePhoneScrollbar();
   routeFetch(authFetch, routes);
   const view = renderOrganiserPage(opts);
   await document.fonts.ready;

@@ -11,6 +11,7 @@ import TopBar from "../../src/components/TopBar";
 import { setBrowserText } from "../test-support/browser-text";
 import { lettersOf, lettersShown, pastTheScreen } from "../test-support/cut-text";
 import { useFallbackFonts } from "../test-support/fonts";
+import { usePhoneScrollbar } from "../test-support/phone-scrollbar";
 
 const SESSION = {
   osnProfileId: "usr_1",
@@ -47,6 +48,7 @@ async function mount(width: number, text: number, current: WeddingSummary | null
   await page.viewport(width, 800);
   await setBrowserText(text);
   useFallbackFonts();
+  usePhoneScrollbar();
   render(() => (
     <div class="@container/frame">
       <TopBar

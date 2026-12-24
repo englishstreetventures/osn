@@ -534,7 +534,10 @@ the gutter, a window 544px wide leaves a run sheet inset by 32px at 512px on a
 Mac and 497px in CI, so a check at a 512px container breakpoint passes on one
 and fails on the other. Set the width on the element that carries `@container`,
 as `RunSheetView.browser.test.tsx` does, and run a new geometry test once under
-the wrapper below before pushing it.
+the wrapper below before pushing it. A test of a whole page at a phone's width
+sets the root's gutter to `auto` instead, because a phone's scrollbar takes no
+width: `usePhoneScrollbar` in `cire/host`'s
+[phone-scrollbar.ts](../../cire/host/tests/test-support/phone-scrollbar.ts).
 
 *Measured 2026-12-22 — `RunSheetView.browser.test.tsx` with the window sized instead: 15 of 15 cases pass on a Mac's overlay scrollbars, 1 of 15 fails under the wrapper below, with the error CI gave; with the element sized, 15 of 15 pass under both*
 

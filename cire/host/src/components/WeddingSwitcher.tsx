@@ -50,7 +50,7 @@ export default function WeddingSwitcher(props: {
         render={(attrs) => <NameButton {...attrs} />}
         aria-label={`${props.current.displayName}, switch wedding`}
       >
-        <span class="font-display text-text text-ui-md leading-ui-none @max-[20rem]/frame:text-ui-sm @max-[20rem]/frame:leading-ui-tight min-w-0 truncate py-0.5 text-left font-light @max-[20rem]/frame:line-clamp-2 @max-[20rem]/frame:py-0 @max-[20rem]/frame:wrap-anywhere @max-[20rem]/frame:whitespace-normal">
+        <span class="font-display text-text text-ui-md leading-ui-none @max-[20rem]/frame:text-ui-sm @max-[20rem]/frame:leading-ui-tight min-w-0 truncate py-0.5 text-left font-light @max-[20rem]/frame:line-clamp-2 @max-[20rem]/frame:py-0 @max-[20rem]/frame:wrap-anywhere @max-[20rem]/frame:whitespace-normal @max-[14rem]/frame:line-clamp-3">
           {props.current.displayName}
         </span>
         <span
