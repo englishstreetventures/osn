@@ -36,7 +36,7 @@ import { Effect, Data, type Types } from "effect";
 
 import {
   bound,
-  commitGroupedBatches,
+  commitGroupedBatchResults,
   DbService,
   dbQuery,
   driverErrorText,
@@ -1237,8 +1237,8 @@ export function diffAgainstDb(
   }).pipe(Effect.withSpan("cire.import.diff"));
 }
 
-function commitWriteSet(db: Db, groups: BatchItem<"sqlite">[][]): Promise<void> {
-  return commitGroupedBatches(db, groups);
+function commitWriteSet(db: Db, groups: BatchItem<"sqlite">[][]): Promise<unknown[]> {
+  return commitGroupedBatchResults(db, groups);
 }
 
 /** What the apply does with the tasks linked to the events it removes. */
@@ -1702,23 +1702,25 @@ export function applyImport(
       );
     }
 
+    const emailUpdates = new Map<BatchItem<"sqlite">, GuestEmailWrite>();
     for (const w of emailWrites) {
       if (createdIds.has(w.guestId)) continue;
-      statements.push(
-        db
-          .update(guests)
-          .set({ ...emailColumns(w), updatedAt: now })
-          .where(
-            and(
-              eq(guests.id, w.guestId),
-              w.emailWas === null ? isNull(guests.email) : eq(guests.email, w.emailWas),
-              w.emailSourceWas === null
-                ? isNull(guests.emailSource)
-                : eq(guests.emailSource, w.emailSourceWas),
-              guestsHousehold,
-            ),
+      const emailUpdate = db
+        .update(guests)
+        .set({ ...emailColumns(w), updatedAt: now })
+        .where(
+          and(
+            eq(guests.id, w.guestId),
+            w.emailWas === null ? isNull(guests.email) : eq(guests.email, w.emailWas),
+            w.emailSourceWas === null
+              ? isNull(guests.emailSource)
+              : eq(guests.emailSource, w.emailSourceWas),
+            guestsHousehold,
           ),
-      );
+        )
+        .returning({ id: guests.id });
+      emailUpdates.set(emailUpdate, w);
+      statements.push(emailUpdate);
     }
 
     for (const link of plan.eventLinkRemoves) {
@@ -1750,7 +1752,7 @@ export function applyImport(
 
     if (finalize.length > 0) addGroup(finalize);
 
-    yield* Effect.tryPromise({
+    const results = yield* Effect.tryPromise({
       try: () => commitWriteSet(db, groups),
       catch: (cause) => new ImportError({ reason: "apply failed", cause }),
     }).pipe(
@@ -1775,8 +1777,15 @@ export function applyImport(
       `import applied: families=${plan.familyCreates.length} guests=${plan.guestCreates.length} events=${plan.eventCreates.length} linkedTasksKept=${linkedTasks.length - linkedRemoved} linkedTasksRemoved=${linkedRemoved}`,
       { importId },
     );
-    const emailsSet = emailWrites.filter((w) => w.email !== null).length;
-    const emailsCleared = emailWrites.length - emailsSet;
+    const emailsStored = [
+      ...emailOfCreate.values(),
+      ...groups.flat().flatMap((statement, i) => {
+        const w = emailUpdates.get(statement);
+        return w !== undefined && (results[i] as readonly unknown[]).length > 0 ? [w] : [];
+      }),
+    ];
+    const emailsSet = emailsStored.filter((w) => w.email !== null).length;
+    const emailsCleared = emailsStored.length - emailsSet;
     if (emailsSet > 0) metricGuestEmailChanged("organiser", "set", emailsSet);
     if (emailsCleared > 0) metricGuestEmailChanged("organiser", "cleared", emailsCleared);
 

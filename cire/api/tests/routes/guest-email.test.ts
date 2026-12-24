@@ -38,7 +38,7 @@ import {
 import { guestCommsService } from "../../src/services/guest-comms";
 import { guestEmailService, MAX_OPT_OUTS_PER_SEAT } from "../../src/services/guest-email";
 import { hostCodeService } from "../../src/services/host-code";
-import { failStatements, jsonBody } from "../test-helpers";
+import { beforeStatement, failStatements, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import { sendSaveTheDate } from "../test-helpers/guest-comms-send";
@@ -1617,6 +1617,71 @@ describe("guest email metrics", () => {
     expect(await blocked("consent_outdated")).toBe(before.outdated + 1);
     expect(await changed("set")).toBe(before.set + 1);
     expect(await changed("cleared")).toBe(before.cleared + 1);
+  });
+});
+
+describe("guest email writes against a seat that moved after it was read", () => {
+  const changed = (action: "set" | "cleared") =>
+    counterValue(CIRE_METRICS.guestEmailChanged, { by: "guest", action });
+
+  it("answers a save as for a seat it cannot find when the seat is removed first", async () => {
+    const { db, app } = buildApp();
+    const cookie = await answeringAs(app, db, "Cleo");
+    const cleo = guestId(db, "Cleo");
+    const set = await changed("set");
+    beforeStatement(db, /^update "guests"/i, () => {
+      db.delete(guests).where(eq(guests.id, cleo)).run();
+    });
+
+    const res = await save(app, cookie, cleo);
+
+    expect(res.status).toBe(409);
+    expect(await jsonBody(res)).toEqual({ error: "member_required" });
+    expect(await changed("set")).toBe(set);
+  });
+
+  it("answers a removal as for a seat it cannot find when the seat is removed first", async () => {
+    const { db, app } = buildApp();
+    const cookie = await answeringAs(app, db, "Cleo");
+    const cleo = guestId(db, "Cleo");
+    expect((await save(app, cookie, cleo)).status).toBe(200);
+    const cleared = await changed("cleared");
+    beforeStatement(db, /^update "guests"/i, () => {
+      db.delete(guests).where(eq(guests.id, cleo)).run();
+    });
+
+    const res = await remove(app, cookie, cleo);
+
+    expect(res.status).toBe(409);
+    expect(await jsonBody(res)).toEqual({ error: "member_required" });
+    expect(await changed("cleared")).toBe(cleared);
+  });
+
+  it("answers a removal another device made first, and does not count it again", async () => {
+    const { db, app } = buildApp();
+    const cookie = await answeringAs(app, db, "Cleo");
+    const cleo = guestId(db, "Cleo");
+    expect((await save(app, cookie, cleo)).status).toBe(200);
+    const cleared = await changed("cleared");
+    beforeStatement(db, /^update "guests"/i, () => {
+      db.update(guests)
+        .set({
+          email: null,
+          emailHash: null,
+          emailSource: null,
+          emailConsentAt: null,
+          emailConsentVersion: null,
+        })
+        .where(eq(guests.id, cleo))
+        .run();
+    });
+
+    const res = await remove(app, cookie, cleo);
+
+    expect(res.status).toBe(200);
+    expect(await jsonBody(res)).toEqual({ email: null });
+    expect(emailRow(db, cleo)).toEqual(NOTHING_STORED);
+    expect(await changed("cleared")).toBe(cleared);
   });
 });
 

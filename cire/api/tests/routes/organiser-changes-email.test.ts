@@ -398,12 +398,16 @@ describe("what a change leaves alone", () => {
       ),
     );
     guestGave(db, "Ada", "guest.own@example.test");
+    const set = () =>
+      counterValue(CIRE_METRICS.guestEmailChanged, { by: "organiser", action: "set" });
+    const counted = await set();
     await run(
       applyImport("imp_race", plan, BOOTSTRAP_WEDDING_ID, [], {
         emailStamp: { osnProfileId: OWNER, version: ORGANISER_EMAIL_ATTESTATION.version },
       }),
     );
     expect(record(db, "Ada")?.email).toBe("guest.own@example.test");
+    expect(await set()).toBe(counted);
   });
 
   it("refuses a sheet whose Guest Email cell is not an address, without echoing it", async () => {
@@ -831,6 +835,9 @@ describe("more of what a change must not do to an address", () => {
     expect(await cleared()).toBe(before.cleared);
     await change(app, { guestsCsv: guestsCsv("", "") });
     expect(await set()).toBe(before.set + 1);
+    expect(await cleared()).toBe(before.cleared + 1);
+    await change(app, { guestsCsv: guestsCsv("ada@example.test", "") });
+    expect(await set()).toBe(before.set + 2);
     expect(await cleared()).toBe(before.cleared + 1);
   });
 });
