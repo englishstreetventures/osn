@@ -303,6 +303,43 @@ export const PortalPills: Story<ThemeArgs> = {
 };
 
 /**
+ * Every variant locked with `aria-disabled` beside the same one unlocked.
+ * Point at each: only the unlocked one answers.
+ */
+export const Locked: Story<ThemeArgs> = {
+  args: { cireTheme: "both" },
+  controls: themeControl,
+  render: (args) => (
+    <Gallery
+      title="cire/ui Button — locked"
+      intro={
+        <>
+          A locked button keeps its tab stop and swallows the click through{" "}
+          <Mono>aria-disabled</Mono>. Under the pointer it looks as it does at rest, in every
+          variant. Every variant but <Mono>choice</Mono> also fades to 40%.
+        </>
+      }
+    >
+      <Panels theme={args.cireTheme}>
+        {() => (
+          <For each={VARIANTS}>
+            {(variant) => (
+              <div class="flex flex-col gap-1.5">
+                <Mono muted>{variant}</Mono>
+                <div class="flex flex-wrap items-center gap-6">
+                  <Specimen variant={variant} size="md" />
+                  <Specimen variant={variant} size="md" ariaDisabled />
+                </div>
+              </div>
+            )}
+          </For>
+        )}
+      </Panels>
+    </Gallery>
+  ),
+};
+
+/**
  * The states a call site sets rather than the pointer: unavailable two ways,
  * and chosen two ways. Hover and keyboard focus need a pointer and a key, so
  * try them here by hand.

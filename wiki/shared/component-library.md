@@ -2857,7 +2857,7 @@ so it grows with its words. `Card`'s `md`, `lg` and `xl` paddings are 1rem
 there, `FileInput` never runs past its column, and a `SegmentedTabs` choice has
 0.5rem of padding at each side. No phone meets the step at 16px text.
 
-Three more `Button` rules (`cire/ui/src/button.tsx`). `bare` keeps `min-h-6 min-w-6`, the 24px target floor of WCAG 2.2 SC 2.5.8; without it the glyph's box measures 22.3 × 18.8px. The transition names its properties rather than using `transition-colors`, which also fades `outline-color` and would ease the focus ring in over the hover's duration. And `aria-disabled` holds: the browser still fires a click on an `aria-disabled` button, so `Button` swallows it.
+Three more `Button` rules (`cire/ui/src/button.tsx`). `bare` keeps `min-h-6 min-w-6`, the 24px target floor of WCAG 2.2 SC 2.5.8; without it the glyph's box measures 22.3 × 18.8px. The transition names its properties rather than using `transition-colors`, which also fades `outline-color` and would ease the focus ring in over the hover's duration. And `aria-disabled` holds: the browser still fires a click on an `aria-disabled` button, so `Button` swallows it. Nor does a locked button answer the pointer: every variant's hover is gated on `not-aria-disabled`, so under it the button looks as it does at rest (`cire/ui/tests/locked.browser.test.tsx`).
 
 *Unverified — no command or date recorded for the 22.3 × 18.8px glyph box.*
 
@@ -2897,7 +2897,7 @@ because Tailwind applies stacked variants left to right: `base:hover:x` compiles
 `:where(.x):hover`, which keeps the hover's own pseudo-class weight, and a gate
 of three `:not()` before `base:` would outrank a caller's plain `hover:` class.
 Written the other way the whole selector sits in `:where()` and a caller still
-wins (`cire/ui/tests/choice.browser.test.tsx`).
+wins (`cire/ui/tests/choice.browser.test.tsx`). A hover gated on nothing but the lock is written `not-aria-disabled:base:hover:…`, which compiles to `:where(…):hover`, the weight `base:hover:` has.
 
 **The press.** While a pointer or a held Space presses a cire `Button`
 (`:active`), or a held Enter does, it scales to 0.97 on `--dur-fast` and
