@@ -54,7 +54,7 @@ import {
 } from "../../src/services/retention";
 import { weddingsService } from "../../src/services/weddings";
 import { TestDbLayer } from "../db/test-layer";
-import { effWith, failStatements, recordStatements } from "../test-helpers";
+import { beforeStatement, effWith, failStatements, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
@@ -2173,16 +2173,7 @@ describe("the parting gift summary", () => {
     );
 
     expect(statements).toHaveLength(20);
-    const eventReads = statements.filter(
-      (s) => s.sql.startsWith("select") && s.sql.includes('"events"'),
-    );
-    expect(eventReads).toHaveLength(1);
-    const writesNamingEvents = statements.filter(
-      (s) => !s.sql.startsWith("select") && s.sql.includes('"events"'),
-    );
-    expect(writesNamingEvents.map((s) => s.sql.slice(0, 40))).toEqual([
-      'delete from "seating_assignments" where ',
-    ]);
+    expect(statements.filter((s) => s.sql.includes('join "events"'))).toHaveLength(1);
 
     const retainedFrom = new Map(seen.map((n) => [n.weddingId, n.retainedFrom]));
     expect(retainedFrom.get(closedId)).toEqual({ rule: "final-event", on: "2025-05-10" });
@@ -2995,6 +2986,127 @@ describe("the gift summary hold-back ceiling", () => {
     expect(guestCount(db, pastGiftless.guestId)).toBe(0);
     expect(guestCount(db, held.guestId)).toBe(1);
     expect(contributionCount(db, held.weddingId)).toBe(1);
+  });
+});
+
+describe("a wedding that stops being due while the sweep runs", () => {
+  const OLD = Temporal.Instant.from("2023-01-15T00:00:00.000Z");
+  const FIRST_DELETE = /^delete from "email_suppressions"/i;
+  const IMPORT_READ = /^select "wedding_id", "events_r2_key"/i;
+
+  function uploadLands(db: TestDb, weddingId: string): void {
+    db.insert(events)
+      .values({
+        id: `${weddingId}-new`,
+        weddingId,
+        slug: `${weddingId}-new`,
+        name: "Ceremony",
+        startAt: "2027-02-06T10:00:00+11:00",
+        endAt: "",
+        timezone: "Australia/Sydney",
+      })
+      .run();
+    db.insert(families)
+      .values({
+        id: crypto.randomUUID(),
+        weddingId,
+        publicId: `PUB-new-${weddingId}`,
+        familyName: "Jones",
+        createdAt: SWEEP_AT,
+        updatedAt: SWEEP_AT,
+      })
+      .run();
+  }
+
+  const changeStarts = (db: TestDb, weddingId: string): void => {
+    db.update(weddings)
+      .set({ changeClaim: "tok", changeClaimedAt: SWEEP_AT.epochMilliseconds })
+      .where(eq(weddings.id, weddingId))
+      .run();
+  };
+
+  it.each([
+    ["with no events, given one before its import records are read", [], IMPORT_READ],
+    ["with no events, given one before the first delete", [], FIRST_DELETE],
+    [
+      "past its final event, given a later one",
+      [{ startAt: "2025-04-01T10:00:00+11:00", endAt: "" }],
+      FIRST_DELETE,
+    ],
+  ])("keeps the guest data of a wedding %s, and takes the others", async (_what, times, at) => {
+    const db = freshDb();
+    const moved = makeWeddingWithTimes(db, times, OLD);
+    const due = makeWeddingWithTimes(db, [], OLD);
+    const dueByEvent = makeWeddingWithTimes(db, [
+      { startAt: "2025-04-01T10:00:00+11:00", endAt: "" },
+    ]);
+    beforeStatement(db, at, () => uploadLands(db, moved.weddingId));
+
+    let deleted: number | undefined;
+    const logs = await captureLogs(async () => {
+      deleted = await runOn(db, retentionService.sweepExpiredGuestData(SWEEP_AT));
+    });
+
+    expect(guestCount(db, moved.guestId)).toBe(1);
+    expect(familyCount(db, moved.weddingId)).toBe(2);
+    expect(guestCount(db, due.guestId)).toBe(0);
+    expect(guestCount(db, dueByEvent.guestId)).toBe(0);
+    expect(deleted).toBe(2);
+    expect(logs).toMatch(/"weddings":2,"deleted":2,"summaries":0,"heldBack":1/);
+    expect(noEventLines(logs)).toEqual([expect.stringContaining('"weddings":1')]);
+  });
+
+  it("keeps every row and object of a wedding a change is being applied to, until its claim lapses", async () => {
+    const db = freshDb();
+    const sheets = createDeleteStub();
+    const changing = await runOn(db, makeGiftedWedding("2025-06-01", { withImport: true }));
+    const due = await runOn(db, makeGiftedWedding("2025-06-02", { withImport: true }));
+    const stored = await written("ok");
+    beforeStatement(db, FIRST_DELETE, () => changeStarts(db, changing.weddingId));
+    const mailed: string[] = [];
+    const sweep = (at: Temporal.Instant) =>
+      runOn(
+        db,
+        retentionService.sweepExpiredGuestData(at, { sheets }, (notices) =>
+          Effect.sync(() => {
+            mailed.push(...notices.map((n) => n.weddingId));
+          }),
+        ),
+      );
+
+    expect(await sweep(SWEEP_AT)).toBe(1);
+
+    expect(guestCount(db, changing.guestId)).toBe(1);
+    expect(importsLeft(db, changing.weddingId)).toBeGreaterThan(0);
+    expect(contributionCount(db, changing.weddingId)).toBe(1);
+    expect(storedSummary(db, changing.weddingId)).toBeNull();
+    expect(changing.sheetKeys.filter((key) => sheets.deleted.has(key))).toEqual([]);
+    expect(guestCount(db, due.guestId)).toBe(0);
+    expect(storedSummary(db, due.weddingId)).not.toBeNull();
+    expect(due.sheetKeys.every((key) => sheets.deleted.has(key))).toBe(true);
+    expect(mailed).toEqual([due.weddingId]);
+    expect(await written("ok")).toBe(stored + 1);
+
+    expect(await sweep(SWEEP_AT.add({ hours: 24 }))).toBe(1);
+
+    expect(guestCount(db, changing.guestId)).toBe(0);
+    expect(changing.sheetKeys.every((key) => sheets.deleted.has(key))).toBe(true);
+    expect(mailed).toEqual([due.weddingId, changing.weddingId]);
+  });
+
+  it("reports no summary lost for a wedding it kept when the gifts could not be read", async () => {
+    const db = freshDb();
+    const kept = await runOn(db, makeGiftedWedding("2025-05-01"));
+    const taken = await runOn(db, makeGiftedWedding("2025-05-02"));
+    const abandoned = await written("abandoned");
+    failStatements(db, (sql) => sql.includes('from "registry_contributions"'));
+    beforeStatement(db, FIRST_DELETE, () => changeStarts(db, kept.weddingId));
+
+    await captureLogs(() => runOn(db, retentionService.sweepExpiredGuestData(SWEEP_AT)));
+
+    expect(guestCount(db, kept.guestId)).toBe(1);
+    expect(guestCount(db, taken.guestId)).toBe(0);
+    expect(await written("abandoned")).toBe(abandoned + 1);
   });
 });
 

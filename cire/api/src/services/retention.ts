@@ -21,7 +21,7 @@ import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { Temporal } from "@shared/temporal";
 import { epochMillisecondsToIso } from "@shared/temporal/iso";
-import { and, asc, count, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, lt, ne, not, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Cause, Data, Effect } from "effect";
 
@@ -36,6 +36,7 @@ import {
 import type { DeletableBucket } from "./r2-cleanup";
 import { reapR2Objects } from "./r2-cleanup";
 import { decodeGiftSummary } from "./registry";
+import { changeClaimLive } from "./wedding-lifecycle";
 
 /**
  * R2 bindings the retention sweep reaps into. Optional — a deployment missing
@@ -278,6 +279,18 @@ type DueWedding =
       readonly noEvents: boolean;
     };
 
+function stillDue(ids: readonly string[], now: Temporal.Instant) {
+  const ofWedding = sql`${outerColumn(events.weddingId)} = ${outerColumn(weddings.id)}`;
+  const inside = sql`exists (select 1 from ${events} where ${ofWedding} and max(${events.endAt}, ${events.startAt}) >= ${cutoffDateString(now)})`;
+  const hasEvent = sql`exists (select 1 from ${events} where ${ofWedding})`;
+  const hasUndatedEvent = sql`exists (select 1 from ${events} where ${ofWedding} and ${eventUndated})`;
+  return and(
+    inArray(weddings.id, jsonEachIn(ids)),
+    not(changeClaimLive(now.epochMilliseconds)),
+    sql`(case when ${hasUndatedEvent} or not ${hasEvent} then coalesce(${outerColumn(weddings.createdAt)} < ${creationCutoffSeconds(now.epochMilliseconds)}, 0) else not ${inside} end)`,
+  );
+}
+
 export const retentionService = {
   /**
    * The events each of `weddingIds` holds whose date the sweep cannot read
@@ -362,6 +375,12 @@ export const retentionService = {
    * {@link GIFT_SUMMARY_HOLD_BACK_MS} past its retention date is the
    * exception: it is deleted without its summary, and the loss is logged.
    * See {@link countGiftSummaries}.
+   *
+   * Every statement of the delete's batch asks again whether the wedding is
+   * due, and whether a change is being applied to it. One an upload has dated
+   * since the cohort was read, or whose change claim is live, keeps every row
+   * and object, stores no summary, and counts as held back; the next run looks
+   * at it afresh. The batch ends with a read of the weddings it took.
    *
    * R2 reaping: the deleted `imports` rows reference personal-data R2 objects
    * that D1's `ON DELETE cascade` can NEVER reach — the uploaded guest/event
@@ -523,110 +542,54 @@ export const retentionService = {
 
       const purge = (ids: readonly string[], toStore: ReadonlyMap<string, GiftSummary>) =>
         Effect.gen(function* () {
-          const [importRows, familyRows] = yield* Effect.all(
-            [
-              dbQuery(() =>
-                db
-                  .select({
-                    eventsKey: imports.eventsR2Key,
-                    guestsKey: imports.guestsR2Key,
-                    beforeEventsKey: imports.beforeEventsR2Key,
-                    beforeGuestsKey: imports.beforeGuestsR2Key,
-                  })
-                  .from(imports)
-                  .where(inArray(imports.weddingId, jsonEachIn(ids)))
-                  .all(),
-              ),
-              dbQuery(() =>
-                db
-                  .select({ id: families.id })
-                  .from(families)
-                  .where(inArray(families.weddingId, jsonEachIn(ids)))
-                  .all(),
-              ),
-            ],
-            { concurrency: "unbounded" },
+          const importRows = yield* dbQuery(() =>
+            db
+              .select({
+                weddingId: imports.weddingId,
+                eventsKey: imports.eventsR2Key,
+                guestsKey: imports.guestsR2Key,
+                beforeEventsKey: imports.beforeEventsR2Key,
+                beforeGuestsKey: imports.beforeGuestsR2Key,
+              })
+              .from(imports)
+              .where(inArray(imports.weddingId, jsonEachIn(ids)))
+              .all(),
           );
-          const sheetKeys = importRows.flatMap((r) => [
-            r.eventsKey,
-            r.guestsKey,
-            r.beforeEventsKey,
-            r.beforeGuestsKey,
-          ]);
-          const familyIds = familyRows.map((r) => r.id);
 
-          let guestsDeleteAt: number | null = null;
+          const GUESTS_DELETE_AT = 8;
           const result = yield* Effect.tryPromise({
             try: () => {
-              const stmts: BatchItem<"sqlite">[] = [
-                db
-                  .delete(emailSuppressions)
-                  .where(inArray(emailSuppressions.weddingId, jsonEachIn(ids))),
+              const due = db.select({ id: weddings.id }).from(weddings).where(stillDue(ids, now));
+              const households = db
+                .select({ id: families.id })
+                .from(families)
+                .where(inArray(families.weddingId, due));
+              const members = db
+                .select({ id: guests.id })
+                .from(guests)
+                .where(inArray(guests.familyId, households));
+              const itsEvents = db
+                .select({ id: events.id })
+                .from(events)
+                .where(inArray(events.weddingId, due));
+              return commitBatchResults(db, [
+                db.delete(emailSuppressions).where(inArray(emailSuppressions.weddingId, due)),
                 db
                   .delete(emailConfirmationAsks)
-                  .where(inArray(emailConfirmationAsks.weddingId, jsonEachIn(ids))),
-                db.delete(guestCommsLog).where(inArray(guestCommsLog.weddingId, jsonEachIn(ids))),
-              ];
-              if (familyIds.length > 0) {
-                stmts.push(
-                  db.delete(seatingAssignments).where(
-                    inArray(
-                      seatingAssignments.eventId,
-                      db
-                        .select({ id: events.id })
-                        .from(events)
-                        .where(inArray(events.weddingId, jsonEachIn(ids))),
-                    ),
-                  ),
-                );
-                stmts.push(
-                  db.delete(rsvpAnswers).where(
-                    inArray(
-                      rsvpAnswers.guestId,
-                      db
-                        .select({ id: guests.id })
-                        .from(guests)
-                        .where(inArray(guests.familyId, jsonEachIn(familyIds))),
-                    ),
-                  ),
-                );
-                stmts.push(
-                  db
-                    .delete(rsvpHouseholdAnswers)
-                    .where(inArray(rsvpHouseholdAnswers.familyId, jsonEachIn(familyIds))),
-                );
-                stmts.push(
-                  db.delete(rsvps).where(
-                    inArray(
-                      rsvps.guestId,
-                      db
-                        .select({ id: guests.id })
-                        .from(guests)
-                        .where(inArray(guests.familyId, jsonEachIn(familyIds))),
-                    ),
-                  ),
-                );
-                stmts.push(
-                  db.delete(guestEvents).where(
-                    inArray(
-                      guestEvents.guestId,
-                      db
-                        .select({ id: guests.id })
-                        .from(guests)
-                        .where(inArray(guests.familyId, jsonEachIn(familyIds))),
-                    ),
-                  ),
-                );
-                guestsDeleteAt = stmts.length;
-                stmts.push(
-                  db.delete(guests).where(inArray(guests.familyId, jsonEachIn(familyIds))),
-                );
-                stmts.push(db.delete(families).where(inArray(families.id, jsonEachIn(familyIds))));
-              }
-              return commitBatchResults(db, [
-                ...stmts,
-                db.delete(imports).where(inArray(imports.weddingId, jsonEachIn(ids))),
+                  .where(inArray(emailConfirmationAsks.weddingId, due)),
+                db.delete(guestCommsLog).where(inArray(guestCommsLog.weddingId, due)),
+                db.delete(seatingAssignments).where(inArray(seatingAssignments.eventId, itsEvents)),
+                db.delete(rsvpAnswers).where(inArray(rsvpAnswers.guestId, members)),
+                db
+                  .delete(rsvpHouseholdAnswers)
+                  .where(inArray(rsvpHouseholdAnswers.familyId, households)),
+                db.delete(rsvps).where(inArray(rsvps.guestId, members)),
+                db.delete(guestEvents).where(inArray(guestEvents.guestId, members)),
+                db.delete(guests).where(inArray(guests.familyId, households)),
+                db.delete(families).where(inArray(families.weddingId, due)),
+                db.delete(imports).where(inArray(imports.weddingId, due)),
                 ...(toStore.size > 0 ? storeGiftSummaries(db, toStore, now) : []),
+                due,
               ]);
             },
             catch: (e) => new RetentionWriteError({ op: "sweep", reason: String(e) }),
@@ -649,11 +612,18 @@ export const retentionService = {
             ),
           );
 
-          const guestsDeleted =
-            guestsDeleteAt !== null && Array.isArray(result)
-              ? rowsChanged(result[guestsDeleteAt])
-              : 0;
-          return { guestsDeleted, sheetKeys, ids, stored: toStore, lost: 0 };
+          const taken = new Set((result.at(-1) as readonly { id: string }[]).map((r) => r.id));
+          return {
+            guestsDeleted: rowsChanged(result[GUESTS_DELETE_AT]),
+            sheetKeys: importRows.flatMap((r) =>
+              taken.has(r.weddingId)
+                ? [r.eventsKey, r.guestsKey, r.beforeEventsKey, r.beforeGuestsKey]
+                : [],
+            ),
+            ids: ids.filter((id) => taken.has(id)),
+            stored: new Map([...toStore].filter(([id]) => taken.has(id))),
+            lost: 0,
+          };
         });
 
       const none = new Map<string, GiftSummary>();
@@ -665,14 +635,17 @@ export const retentionService = {
           : yield* purge(firstIds, summaries).pipe(
               Effect.map((done) => ({
                 ...done,
-                lost: counted === null ? firstIds.length : 0,
+                lost: counted === null ? done.ids.length : 0,
               })),
               Effect.catch((err) => {
                 const pending = pastCeiling.filter((id) => summaries.has(id));
                 return pending.length === 0
                   ? Effect.fail(err)
                   : purge(pastCeiling, none).pipe(
-                      Effect.map((done) => ({ ...done, lost: pending.length })),
+                      Effect.map((done) => ({
+                        ...done,
+                        lost: done.ids.filter((id) => summaries.has(id)).length,
+                      })),
                     );
               }),
             );
@@ -1188,7 +1161,12 @@ function storeGiftSummaries(
         giftSummaryAt: now,
         updatedAt: now,
       })
-      .where(inArray(registrySettings.weddingId, jsonEachIn(weddingIds))),
+      .where(
+        inArray(
+          registrySettings.weddingId,
+          db.select({ id: weddings.id }).from(weddings).where(stillDue(weddingIds, now)),
+        ),
+      ),
   );
 }
 
