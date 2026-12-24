@@ -402,6 +402,23 @@ describe("sheetReconcileService.reconcileOrphans", () => {
   );
 
   it(
+    "checks the newest row's sheet, so it runs beside a sweep that has reaped the oldest preview's",
+    withDb(
+      Effect.gen(function* () {
+        yield* seedChange({ status: "preview", before: false });
+        const newest = yield* seedChange({ status: "applied", before: false });
+        const orphan = keysFor(crypto.randomUUID());
+        const bucket = createSheetsStub(
+          old(newest.events, newest.guests, orphan.events, orphan.guests),
+        );
+
+        expect(yield* sheetReconcileService.reconcileOrphans(bucket, NOW)).toBe(2);
+        expect(bucket.remaining()).toEqual([newest.events, newest.guests].toSorted());
+      }),
+    ),
+  );
+
+  it(
     "fails and deletes nothing when the database's rows name no object in this bucket",
     withDb(
       Effect.gen(function* () {
@@ -519,7 +536,10 @@ describe("sheetReconcileService.reconcileOrphans", () => {
       Effect.gen(function* () {
         const live = yield* seedChange({ before: false });
         const orphan = keysFor(crypto.randomUUID());
-        const bucket = createSheetsStub(old(live.events, live.guests, orphan.events));
+        const recovered = crypto.randomUUID();
+        const bucket = createSheetsStub(
+          old(live.events, live.guests, orphan.events, keysFor(recovered).events),
+        );
         const alerts: ReconcileAlert[] = [];
         const alertOperator = (alert: ReconcileAlert) => Effect.sync(() => void alerts.push(alert));
         yield* Effect.promise(() =>
@@ -545,7 +565,7 @@ describe("sheetReconcileService.reconcileOrphans", () => {
           },
         ]);
 
-        yield* seedChange({ before: false });
+        insertChange(yield* DbService, seedWedding(yield* DbService), recovered, { before: false });
         expect(yield* sheetReconcileService.reconcileOrphans(bucket, NOW, { alertOperator })).toBe(
           1,
         );

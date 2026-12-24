@@ -10,6 +10,7 @@ import { commitBatchResults, DbService } from "../db";
 import { utcDay } from "../lib/calendar-day";
 import { getWaitUntil } from "../lib/execution-ctx";
 import { runCire } from "../observability";
+import { oneChunk, SWEEP_CHUNKS_PER_RUN, sweepInChunks } from "./chunked-sweep";
 
 const weddingTopic = (weddingId: string): string => `cire:wedding:${weddingId}`;
 
@@ -106,20 +107,25 @@ export const spendRealtimeSubscribe = (
 /**
  * Delete the budget rows of every day before `now`'s, for the daily cron. A
  * subscribe deletes them too, but nothing subscribes while push is off, and
- * the rows name organisers. Answers how many went.
+ * the rows name organisers. Deletes in chunks, at most `maxChunks` a run
+ * ({@link sweepInChunks}). Answers how many went.
  */
-export const sweepRealtimeSubscribeBudget = (now: Temporal.Instant = Temporal.Now.instant()) =>
+export const sweepRealtimeSubscribeBudget = (
+  now: Temporal.Instant = Temporal.Now.instant(),
+  maxChunks: number = SWEEP_CHUNKS_PER_RUN,
+) =>
   Effect.gen(function* () {
     const db = yield* DbService;
-    const result = yield* Effect.tryPromise(() =>
+    const earlier = lt(realtimeSubscribeBudget.day, utcDay(now));
+    const deleteChunk = Effect.tryPromise(() =>
       Promise.resolve(
         db
           .delete(realtimeSubscribeBudget)
-          .where(lt(realtimeSubscribeBudget.day, utcDay(now)))
+          .where(oneChunk(db, realtimeSubscribeBudget, earlier))
           .run(),
       ),
-    );
-    const deleted = rowsChanged(result);
+    ).pipe(Effect.map(rowsChanged));
+    const deleted = yield* sweepInChunks("realtime_subscribe_budget", maxChunks, deleteChunk);
     yield* Effect.logInfo("realtime subscribe budget sweep complete", { deleted });
     return deleted;
   }).pipe(Effect.withSpan("cire.realtime.sweepSubscribeBudget"));

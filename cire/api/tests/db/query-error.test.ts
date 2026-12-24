@@ -9,10 +9,15 @@ import { DrizzleQueryError } from "drizzle-orm/errors";
 import { Cause, Effect, Exit } from "effect";
 import { Miniflare } from "miniflare";
 
-import { withPlainBindErrors } from "../../src/db/bind-errors";
-import { createSessionRoutedClient, runInD1Session } from "../../src/db/d1-session";
+import {
+  createSessionRoutedClient,
+  runInD1Session,
+  withD1Session,
+  type D1QueryClient,
+} from "../../src/db/d1-session";
 import { effectDbFor } from "../../src/db/effect-handle";
 import { commitBatch, createD1Db, dbQuery, driverErrorText, type Db } from "../../src/db/index";
+import { withPlainErrors } from "../../src/db/plain-errors";
 import { runCire } from "../../src/observability";
 import { captureLogs } from "../test-helpers/capture-logs";
 
@@ -78,9 +83,9 @@ describe("driverErrorText", () => {
   });
 });
 
-describe("withPlainBindErrors", () => {
-  const throwing = (error: Error) =>
-    withPlainBindErrors({
+describe("withPlainErrors", () => {
+  const throwing = (error: unknown) =>
+    withPlainErrors({
       bind: () => {
         throw error;
       },
@@ -96,9 +101,11 @@ describe("withPlainBindErrors", () => {
 
   it("lists each value's type in order, with null, bytes and an array apart from an object", () => {
     const statement = throwing(new Error(`D1_TYPE_ERROR: not supported for value '${NAME}'`));
-    const error = thrownBy(() => statement.bind(NAME, null, new Uint8Array(2), [NAME], {}));
+    const error = thrownBy(() =>
+      statement.bind(NAME, null, new Uint8Array(2), new ArrayBuffer(2), [NAME], {}),
+    );
     expect(error.message).toBe(
-      "D1_TYPE_ERROR: a bound value's type is not supported (types bound, in order: string, null, bytes, array, object)",
+      "D1_TYPE_ERROR: a bound value's type is not supported (types bound, in order: string, null, bytes, bytes, array, object)",
     );
     expect(error.cause).toBeUndefined();
   });
@@ -108,6 +115,96 @@ describe("withPlainBindErrors", () => {
     const error = thrownBy(() => statement.bind(NAME));
     expect(error.message).toBe("D1 bind failed: RangeError (types bound, in order: string)");
     expect(error.cause).toBeUndefined();
+  });
+
+  it("names a thrown value that is no error by its type", () => {
+    const statement = throwing(`cannot bind ${NAME}`);
+    const error = thrownBy(() => statement.bind(NAME));
+    expect(error.message).toBe("D1 bind failed: string (types bound, in order: string)");
+  });
+
+  it("runs every method on the statement D1 made, with its arguments", async () => {
+    class PrivateStatement {
+      readonly #name = NAME;
+      first = async (...column: string[]) => [this.#name, ...column];
+      bind() {
+        return this;
+      }
+      async run() {
+        return [this.#name];
+      }
+      async all() {
+        return [this.#name];
+      }
+      async raw(options?: { columnNames: boolean }) {
+        return [this.#name, options];
+      }
+    }
+    const statement = withPlainErrors(new PrivateStatement() as unknown as D1PreparedStatement);
+    for (const reached of [statement, statement.bind()]) {
+      expect<unknown>(await reached.first()).toEqual([NAME]);
+      expect<unknown>(await reached.first("name")).toEqual([NAME, "name"]);
+      expect<unknown>(await reached.run()).toEqual([NAME]);
+      expect<unknown>(await reached.all()).toEqual([NAME]);
+      expect<unknown>(await reached.raw({ columnNames: true })).toEqual([
+        NAME,
+        { columnNames: true },
+      ]);
+    }
+  });
+});
+
+describe("a D1 error past bind", () => {
+  const failingClient = (error: Error) => {
+    const batched: unknown[] = [];
+    const fail = async () => {
+      throw error;
+    };
+    const real = { bind: () => real, first: fail, run: fail, all: fail, raw: fail };
+    const d1 = {
+      prepare: () => real,
+      batch: (statements: unknown[]) => {
+        batched.push(...statements);
+        return fail();
+      },
+    } as unknown as D1QueryClient;
+    return { client: createSessionRoutedClient(d1, "fetch"), session: d1, batched, real };
+  };
+  const calls: [string, (client: D1QueryClient) => Promise<unknown>][] = [
+    ["first", (client) => client.prepare("select").bind().first()],
+    ["run", (client) => client.prepare("select").bind().run()],
+    ["all", (client) => client.prepare("select").bind().all()],
+    ["raw", (client) => client.prepare("select").bind().raw()],
+    ["an unbound all", (client) => client.prepare("select").all()],
+    ["batch", (client) => client.batch([client.prepare("select").bind()])],
+  ];
+
+  it.each(calls)("carries no part of an answer that is not JSON, from %s", async (_, call) => {
+    const text = `Failed to parse body as JSON, got: [{"name":"${NAME}"`;
+    const { client, session } = failingClient(
+      new Error(`D1_ERROR: ${text}`, { cause: new Error(text) }),
+    );
+    const failure = await withD1Session(session, () => call(client)).catch((error) => error);
+    expect((failure as Error).message).toBe("D1_ERROR: Failed to parse body as JSON");
+    for (const rendering of [...renderings(failure), driverErrorText(failure)])
+      expect(rendering).not.toContain(NAME);
+  });
+
+  it.each(calls)("passes a constraint's error on as it came, from %s", async (_, call) => {
+    const refused = new Error("D1_ERROR: UNIQUE constraint failed: people.name", {
+      cause: new Error("UNIQUE constraint failed: people.name"),
+    });
+    const { client, session } = failingClient(refused);
+    expect(await withD1Session(session, () => call(client)).catch((error) => error)).toBe(refused);
+  });
+
+  it("hands batch the statements D1 made, not the ones around them", async () => {
+    const { client, session, batched, real } = failingClient(new Error("stop"));
+    await withD1Session(session, () =>
+      client.batch([client.prepare("select").bind(), client.prepare("select")]),
+    ).catch(() => {});
+    expect(batched).toHaveLength(2);
+    expect(batched.every((statement) => statement === real)).toBe(true);
   });
 });
 
@@ -212,11 +309,14 @@ describe("a real D1 failure", () => {
       ["the Effect handle", (d1) => effectDbFor(d1, "fetch").run(insertRefused)],
     ];
 
-    it.each(routes)("is named by its type alone when %s binds it", async (_, write) => {
+    const failedWrite = async (
+      write: (typeof routes)[number][1],
+      scoped: (d1: D1Database, body: () => Promise<unknown>) => Promise<unknown>,
+    ) => {
       const d1 = await mf.getD1Database("DB");
       let exit: Exit.Exit<unknown, unknown> | undefined;
       const logs = await captureLogs(() =>
-        runInD1Session(d1, () =>
+        scoped(d1, () =>
           runCire(
             write(d1).pipe(
               Effect.tapCause((cause) =>
@@ -243,6 +343,14 @@ describe("a real D1 failure", () => {
         logs,
       ])
         expect(text).not.toContain(NAME);
+    };
+
+    it.each(routes)("is named by its type alone when %s binds it", async (_, write) => {
+      await failedWrite(write, runInD1Session);
+    });
+
+    it("is named by its type alone on a query with no session", async () => {
+      await failedWrite(routes[0]![1], (_, body) => body());
     });
   });
 });

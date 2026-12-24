@@ -1,18 +1,35 @@
 import { describe, expect, it } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, imports, organiserSessions, sessions, vendorClaims } from "@cire/db";
+import {
+  BOOTSTRAP_WEDDING_ID,
+  imports,
+  organiserSessions,
+  realtimeSubscribeBudget,
+  rsvpChanges,
+  sessions,
+  vendorClaims,
+} from "@cire/db";
+import { parseDeploymentEnvironment } from "@shared/observability/config";
 import { Temporal } from "@shared/temporal";
 import { sql } from "drizzle-orm";
-import { Cause, Effect, Exit } from "effect";
+import { Cause, Effect, Exit, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 
 import { DbService } from "../../src/db";
 import { createDb, seedBootstrapWedding, type TestDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import { runCire } from "../../src/observability";
-import { SWEEP_CHUNK_ROWS, SWEEP_CHUNKS_PER_RUN } from "../../src/services/chunked-sweep";
+import {
+  SWEEP_CHUNK_ROWS,
+  SWEEP_CHUNKS_PER_RUN,
+  sweepChunksFor,
+  sweepInChunks,
+} from "../../src/services/chunked-sweep";
 import { maintenanceSweeps, PREVIEW_STALE_AFTER_MS } from "../../src/services/maintenance-sweeps";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import type { DeletableBucket } from "../../src/services/r2-cleanup";
+import { sweepRealtimeSubscribeBudget } from "../../src/services/realtime";
+import { RSVP_CHANGE_RETENTION_MS, rsvpChangeService } from "../../src/services/rsvp-changes";
 import { sessionService } from "../../src/services/session";
 import { failStatements, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
@@ -108,6 +125,24 @@ const CASES: readonly SweepCase[] = [
         .all()
         .map((row) => row.id),
     sweep: (sheets) => maintenanceSweeps.sweepStalePreviews(NOW, { sheets }),
+  },
+  {
+    name: "the rsvp change log",
+    label: "rsvp_changes",
+    metric: CIRE_METRICS.rsvpChangeSwept,
+    seed: (db, from, count, due) => {
+      const cutoff = NOW_S - RSVP_CHANGE_RETENTION_MS / 1000;
+      db.run(
+        sql`${consecutiveNumbersCte(from, count)} INSERT INTO rsvp_changes (wedding_id, family_id, guest_id, kind, created_at) SELECT ${BOOTSTRAP_WEDDING_ID}, 'fam_sweep', 'row_' || i, 'reply_new', ${due ? cutoff - 1 : cutoff} FROM n`,
+      );
+    },
+    ids: (db) =>
+      db
+        .select({ id: rsvpChanges.guestId })
+        .from(rsvpChanges)
+        .all()
+        .map((row) => row.id),
+    sweep: () => rsvpChangeService.sweepExpired(NOW),
   },
 ];
 
@@ -222,5 +257,113 @@ describe.each(CASES)("the nightly sweep of $name", (sweepCase) => {
       expect(sheets.deleted).toHaveLength(2 * SWEEP_CHUNK_ROWS);
       expect(left.flatMap(sheetsOf).filter((key) => sheets.deleted.includes(key))).toEqual([]);
     }
+  });
+
+  it.each([
+    [SWEEP_CHUNK_ROWS, 2, false],
+    [CAP, SWEEP_CHUNKS_PER_RUN, true],
+  ])("clears exactly %i rows in %i statements", async (due, sent, warned) => {
+    const db = makeDb();
+    sweepCase.seed(db, 1, due, true);
+    const statements = recordStatements(db);
+    const logs = await captureLogs(async () => {
+      expect(await runOn(db, sweepCase.sweep())).toBe(due);
+    });
+    expect(statements).toHaveLength(sent);
+    expect(logs.includes(CAP_LINE)).toBe(warned);
+    expect(sweepCase.ids(db)).toEqual([]);
+  });
+});
+
+describe("the nightly sweep of the realtime budget", () => {
+  const seed = (db: TestDb, count: number, day: string) =>
+    db.run(
+      sql`${consecutiveNumbersCte(1, count)} INSERT INTO realtime_subscribe_budget (osn_profile_id, day, subscribes) SELECT 'usr_' || i, ${day}, 1 FROM n`,
+    );
+
+  it("runs one statement on a usual night, and goes on past a full chunk, keeping today's rows", async () => {
+    const db = makeDb();
+    seed(db, 1, "2026-07-30");
+    const statements = recordStatements(db);
+    expect(await runOn(db, sweepRealtimeSubscribeBudget(NOW))).toBe(0);
+    expect(statements).toHaveLength(1);
+
+    seed(db, SWEEP_CHUNK_ROWS + 1, "2026-07-29");
+    statements.length = 0;
+    expect(await runOn(db, sweepRealtimeSubscribeBudget(NOW))).toBe(SWEEP_CHUNK_ROWS + 1);
+    expect(statements).toHaveLength(2);
+    expect(
+      db.select({ day: realtimeSubscribeBudget.day }).from(realtimeSubscribeBudget).all(),
+    ).toEqual([{ day: "2026-07-30" }]);
+  });
+
+  it("stops at its cap and names itself", async () => {
+    const db = makeDb();
+    seed(db, CAP + 1, "2026-07-29");
+    const logs = await captureLogs(async () => {
+      expect(await runOn(db, sweepRealtimeSubscribeBudget(NOW))).toBe(CAP);
+    });
+    expect(logs).toContain(CAP_LINE);
+    expect(logs).toContain("realtime_subscribe_budget");
+  });
+});
+
+describe("sweepInChunks on a held clock", () => {
+  const onTestClock = <A, E>(effect: Effect.Effect<A, E>) =>
+    runCire(effect.pipe(Effect.provide(TestClock.layer())));
+
+  it("deletes 100 full chunks on production, then stops and logs a cap of 50,000 rows", async () => {
+    let chunks = 0;
+    let deleted: number | undefined;
+    const logs = await captureLogs(async () => {
+      deleted = await onTestClock(
+        Effect.gen(function* () {
+          const run = yield* Effect.forkChild(
+            sweepInChunks(
+              "guest_sessions",
+              sweepChunksFor("production"),
+              Effect.sync(() => {
+                chunks += 1;
+                return SWEEP_CHUNK_ROWS;
+              }),
+            ),
+          );
+          yield* TestClock.adjust("10 minutes");
+          return yield* Fiber.join(run);
+        }),
+      );
+    });
+    expect(chunks).toBe(100);
+    expect(deleted).toBe(50_000);
+    expect(logs.split(CAP_LINE)).toHaveLength(2);
+    expect(logs).toMatch(/"cap":\s*50000\b/);
+  });
+
+  it.each(["staging", "dev", undefined, "produktion"])(
+    "allows 3 chunks where OSN_ENV is %p",
+    (tier) => {
+      expect(sweepChunksFor(parseDeploymentEnvironment(tier))).toBe(3);
+    },
+  );
+
+  it("waits 75 ms between two chunks, and not after the last", async () => {
+    const answers = [SWEEP_CHUNK_ROWS, 1];
+    let chunks = 0;
+    await onTestClock(
+      Effect.gen(function* () {
+        const run = yield* Effect.forkChild(
+          sweepInChunks(
+            "guest_sessions",
+            3,
+            Effect.sync(() => answers[chunks++]!),
+          ),
+        );
+        yield* TestClock.adjust("74 millis");
+        expect(chunks).toBe(1);
+        yield* TestClock.adjust("1 millis");
+        expect(chunks).toBe(2);
+        expect(run.pollUnsafe()).toEqual(Exit.succeed(SWEEP_CHUNK_ROWS + 1));
+      }),
+    );
   });
 });

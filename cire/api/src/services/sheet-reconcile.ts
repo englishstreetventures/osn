@@ -1,6 +1,6 @@
 import { imports } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { sql, type SQL } from "drizzle-orm";
+import { desc, sql, type SQL } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService, dbQuery } from "../db";
@@ -38,11 +38,17 @@ export const SHEET_POSITION_KEY = "reconcile/imports-position.json";
 /** The `SHEETS` binding as the reconciler uses it. `R2Bucket` satisfies it. */
 export type SheetsBucket = ReconcilableBucket & PositionBucket;
 
+// WARNING: the stale-preview sweep of the same run deletes the oldest rows, so the sample is the newest one.
 const liveSheetSample: Effect.Effect<string | undefined, never, DbService> = Effect.gen(
   function* () {
     const db = yield* DbService;
     const rows = yield* dbQuery(() =>
-      db.select({ key: imports.eventsR2Key }).from(imports).limit(1).all(),
+      db
+        .select({ key: imports.eventsR2Key })
+        .from(imports)
+        .orderBy(desc(sql`rowid`))
+        .limit(1)
+        .all(),
     );
     return rows[0]?.key;
   },

@@ -18,11 +18,18 @@ import { DDL } from "../src/db/setup";
 import handler from "../src/index";
 import { DAILY_CRON, HAND_BACK_CRON, HOURLY_CRON } from "../src/lib/crons";
 import { CIRE_METRICS } from "../src/metrics";
+import { assetReconcileService } from "../src/services/asset-reconcile";
 import type { BillingBinding } from "../src/services/billing";
+import { claimReviewService } from "../src/services/claim-review";
+import { maintenanceSweeps } from "../src/services/maintenance-sweeps";
+import { organiserSessionService } from "../src/services/organiser-session";
 import * as osnBridge from "../src/services/osn-bridge";
 import { RECONCILE_STOP_KEY } from "../src/services/r2-reconcile";
 import { type GiftSummaryNotice, retentionService } from "../src/services/retention";
+import { rsvpChangeService } from "../src/services/rsvp-changes";
+import { rsvpDigestService } from "../src/services/rsvp-digest";
 import { sessionService } from "../src/services/session";
+import { sheetReconcileService } from "../src/services/sheet-reconcile";
 import { jsonBody } from "./test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "./test-helpers/billing-binding";
 import { captureLogs } from "./test-helpers/capture-logs";
@@ -1176,6 +1183,10 @@ describe("D1 session routing at the entry points", () => {
   });
 
   const failedSweepLines = (logs: string) => logs.match(/ERROR[^\n]*scheduled [^\n]* failed/g);
+  const failedSweeps = (logs: string) =>
+    [...logs.matchAll(/ERROR[^\n]*scheduled ([^\n]*) failed\n([^\n]*)/g)].map(
+      ([, name, fields]) => [name, (JSON.parse(fields!) as { reason: string }).reason],
+    );
 
   it("names a sweep whose read dies in one line at error, fails that sweep's promise, and runs every other sweep", async () => {
     const cohortRead = /^select .* from "weddings" left join "events"/;
@@ -1186,13 +1197,16 @@ describe("D1 session routing at the entry points", () => {
     expect(failedSweepLines(logs)).toEqual([
       expect.stringContaining("scheduled guest-data retention sweep failed"),
     ]);
+    expect(failedSweeps(logs)).toEqual([
+      ["guest-data retention sweep", expect.stringContaining("Failed query: select")],
+    ]);
     const settled = await Promise.allSettled(ran!.pending);
     expect(settled.filter((sweep) => sweep.status === "fulfilled")).toHaveLength(13);
     expect(settled.filter((sweep) => sweep.status === "rejected")).toHaveLength(1);
     expect(logs).toContain("wedding purge sweep complete");
   });
 
-  it("names a sweep that throws before it starts, and runs every sweep after it", async () => {
+  it("names a sweep that throws before it starts, with the reason, fails its promise, and runs every other sweep", async () => {
     const sweep = spyOn(sessionService, "sweepExpired").mockImplementation(() => {
       throw new Error("broken before the first query");
     });
@@ -1201,29 +1215,93 @@ describe("D1 session routing at the entry points", () => {
       const logs = await captureLogs(async () => {
         ran = await runCron();
       });
-      expect(failedSweepLines(logs)).toEqual([
-        expect.stringContaining("scheduled session sweep failed"),
+      expect(failedSweeps(logs)).toEqual([
+        ["session sweep", "Error: broken before the first query"],
       ]);
-      expect(ran!.pending).toHaveLength(14);
-      expect(ran!.opened).toContain("cire.maintenance.purgeDeletedWeddings");
+      const settled = await Promise.allSettled(ran!.pending);
+      expect(settled.filter((job) => job.status === "fulfilled")).toHaveLength(13);
+      expect(settled.filter((job) => job.status === "rejected").map((job) => job.reason)).toEqual([
+        new Error("broken before the first query"),
+      ]);
     } finally {
       sweep.mockRestore();
+    }
+  });
+
+  it("gives each job's failure line that job's name", async () => {
+    const refuse = (name: string) => (): never => {
+      throw new Error(name);
+    };
+    const jobs = [
+      spyOn(sessionService, "sweepExpired").mockImplementation(refuse("session sweep")),
+      spyOn(organiserSessionService, "sweepExpired").mockImplementation(
+        refuse("organiser session sweep"),
+      ),
+      spyOn(retentionService, "sweepExpiredGuestData").mockImplementation(
+        refuse("guest-data retention sweep"),
+      ),
+      spyOn(maintenanceSweeps, "sweepExpiredVendorClaims").mockImplementation(
+        refuse("vendor-claim sweep"),
+      ),
+      spyOn(claimReviewService, "sweep").mockImplementation(refuse("vendor claim review sweep")),
+      spyOn(maintenanceSweeps, "sweepStalePreviews").mockImplementation(
+        refuse("stale-preview sweep"),
+      ),
+      spyOn(maintenanceSweeps, "purgeDeletedWeddings").mockImplementation(refuse("wedding purge")),
+      spyOn(rsvpChangeService, "sweepExpired").mockImplementation(refuse("rsvp change sweep")),
+      spyOn(maintenanceSweeps, "sweepDeclinedDietary").mockImplementation(
+        refuse("declined dietary sweep"),
+      ),
+      spyOn(rsvpDigestService, "sendDailyDigests").mockImplementation(refuse("rsvp digest")),
+      spyOn(assetReconcileService, "reconcileOrphans").mockImplementation(
+        refuse("cire-assets reconciliation"),
+      ),
+      spyOn(sheetReconcileService, "reconcileOrphans").mockImplementation(
+        refuse("cire-sheets reconciliation"),
+      ),
+      spyOn(maintenanceSweeps, "handBackRetiredAccounts").mockImplementation(
+        refuse("retired account hand-back"),
+      ),
+    ];
+    try {
+      const mail = { RESEND_API_KEY: "re_test", ...(await osnArc()) };
+      const logs = await captureLogs(async () => {
+        await runCron(mail);
+        await runCron(HAND_BACK_ENV, undefined, HAND_BACK_CRON);
+      });
+      const named = failedSweeps(logs);
+      expect(named).toHaveLength(jobs.length);
+      expect(named).toEqual(named.map(([name]) => [name, `Error: ${name}`]));
+    } finally {
+      for (const job of jobs) job.mockRestore();
     }
   });
 
   it.each([
     ["production", 0],
     ["dev", 1],
+    ["staging", 1],
+    [undefined, 1],
+    ["produktion", 1],
   ])(
-    "gives each chunked sweep the cap of its tier: 1,501 rows due in each table leave %s with %i",
+    "gives each chunked sweep the cap of its tier: 1,501 rows due in each table leave %p with %i",
     async (tier, left) => {
       const seeds = [
         `INSERT INTO sessions (id, family_id, token, expires_at, created_at) SELECT 'cap_' || i, 'fam_cap', 'cap_' || i, 1, 1 FROM n`,
         `INSERT INTO organiser_sessions (id, token, osn_profile_id, osn_sub, expires_at, created_at) SELECT 'cap_' || i, 'cap_' || i, 'usr_cap', 'sub', 1, 1 FROM n`,
         `INSERT INTO vendor_claims (id, directory_vendor_id, token_hash, email, created_at, expires_at) SELECT 'cap_' || i, 'dv_cap', 'cap_' || i, 'v@example.test', 1, 1 FROM n`,
         `INSERT INTO imports (id, wedding_id, uploaded_at, format, events_r2_key, guests_r2_key, summary, status) SELECT 'cap_' || i, 'wed_cap', 1, 'csv', 'e_' || i, 'g_' || i, '{}', 'preview' FROM n`,
+        `INSERT INTO rsvp_changes (wedding_id, family_id, guest_id, kind, created_at) SELECT 'wed_cap', 'fam_cap', 'cap_' || i, 'reply_new', 1 FROM n`,
+        `INSERT INTO realtime_subscribe_budget (osn_profile_id, day, subscribes) SELECT 'cap_' || i, '2026-01-01', 1 FROM n`,
       ];
-      const tables = ["sessions", "organiser_sessions", "vendor_claims", "imports"];
+      const leftBehind = [
+        "sessions WHERE id LIKE 'cap_%'",
+        "organiser_sessions WHERE id LIKE 'cap_%'",
+        "vendor_claims WHERE id LIKE 'cap_%'",
+        "imports WHERE id LIKE 'cap_%'",
+        "rsvp_changes WHERE guest_id LIKE 'cap_%'",
+        "realtime_subscribe_budget WHERE osn_profile_id LIKE 'cap_%'",
+      ];
       await DB.batch([
         DB.prepare(
           "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_cap', 'cap', 'Cap', unixepoch(), unixepoch())",
@@ -1247,16 +1325,15 @@ describe("D1 session routing at the entry points", () => {
         });
         expect(ran!.probe.bindingQueries).toEqual([]);
         const counts = await DB.batch<{ n: number }>(
-          tables.map((table) =>
-            DB.prepare(`SELECT count(*) AS n FROM ${table} WHERE id LIKE 'cap_%'`),
-          ),
+          leftBehind.map((rows) => DB.prepare(`SELECT count(*) AS n FROM ${rows}`)),
         );
-        expect(counts.map((count) => count.results[0]?.n)).toEqual(tables.map(() => left));
+        expect(counts.map((count) => count.results[0]?.n)).toEqual(leftBehind.map(() => left));
       } finally {
         await DB.batch([
           DB.prepare("DELETE FROM weddings WHERE id = 'wed_cap'"),
           DB.prepare("DELETE FROM directory_vendors WHERE id = 'dv_cap'"),
           DB.prepare("DELETE FROM organiser_sessions WHERE id LIKE 'cap_%'"),
+          DB.prepare("DELETE FROM realtime_subscribe_budget WHERE osn_profile_id LIKE 'cap_%'"),
         ]);
       }
     },
@@ -1451,7 +1528,9 @@ describe("D1 session routing at the entry points", () => {
         (q) => !q.startsWith("bind:") && !q.startsWith("batch:"),
       );
       expect(statements).toHaveLength(2);
-      expect(statements[0]).toMatch(/^select "events_r2_key" from "imports" limit \?$/);
+      expect(statements[0]).toMatch(
+        /^select "events_r2_key" from "imports" order by rowid desc limit \?$/,
+      );
       expect(statements[1]).toStartWith("WITH listed(r2_key)");
     } finally {
       await DB.prepare("DELETE FROM weddings WHERE id = ?").bind("wed_sheets_cron").run();

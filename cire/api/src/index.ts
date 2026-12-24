@@ -432,7 +432,7 @@ const handler: ExportedHandler<Env> = {
 
     runSweep("rsvp change sweep", () =>
       runCire(
-        rsvpChangeService.sweepExpired().pipe(
+        rsvpChangeService.sweepExpired(Temporal.Now.instant(), sweepChunks).pipe(
           Effect.catch((err) =>
             Effect.logError("scheduled rsvp change sweep failed", { reason: err.reason }),
           ),
@@ -452,7 +452,7 @@ const handler: ExportedHandler<Env> = {
     );
     runSweep("realtime budget sweep", () =>
       runCire(
-        sweepRealtimeSubscribeBudget(Temporal.Now.instant()).pipe(
+        sweepRealtimeSubscribeBudget(Temporal.Now.instant(), sweepChunks).pipe(
           Effect.catch(() => Effect.logError("scheduled realtime budget sweep failed")),
           Effect.provide(dbLayer),
         ),

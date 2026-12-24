@@ -48,7 +48,9 @@ export type ChunkedSweep =
   | "guest_sessions"
   | "organiser_sessions"
   | "vendor_claims"
-  | "stale_previews";
+  | "stale_previews"
+  | "rsvp_changes"
+  | "realtime_subscribe_budget";
 
 /**
  * Run `deleteChunk`, which deletes one {@link oneChunk} and answers how many
