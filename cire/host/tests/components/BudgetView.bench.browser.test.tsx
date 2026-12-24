@@ -260,6 +260,12 @@ describe("the page at every width", () => {
     },
   );
 
+  it("keeps the total's card to a third of a small phone's screen", async () => {
+    await show(382);
+    const card = screen.getByRole("region", { name: "Budget so far" });
+    expect(card.getBoundingClientRect().height).toBeLessThanOrEqual(580 / 3);
+  });
+
   it.each([800, 940, 980])(
     "puts the details beside the list or not, never half, at %ipx with larger text",
     async (width) => {

@@ -924,7 +924,7 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
     );
     await side.getByRole("button", { name: "Add payment" }).click();
     const createdStatus = (await created).status();
-    await expect(line).toContainText("$500 due 15 Oct 2026");
+    await expect(line).toContainText("$500 due 15 Oct");
     await side.getByRole("button", { name: "Close" }).click();
     await expect(side.getByRole("heading", { name: "Payments due" })).toBeVisible();
     const marked = page.waitForResponse(

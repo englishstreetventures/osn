@@ -410,9 +410,7 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   inside the centred `Modal`, the RSVP reply editor in its table cell or phone
   row, the colour area in its popover, a step card inside the import guide, a
   `Disclosure` set inside another box (`nested`);
-- a compact row (`px-3 py-2`) of text and glyphs — a budget line (written as
-  `py-1 pr-2 pl-3` with 4px inside each part, because its panels open through
-  `Reveal`; see "A panel that opens inside a row" below), a checklist
+- a compact row (`px-3 py-2`) of text and glyphs — a checklist
   task, a registry item, a seat, a vendor, an FAQ entry — and the run sheet's
   bands and rows, whose coming-up wash is a table highlight;
 - a menu row's or a nav row's highlight — the command palette, every portal
@@ -537,15 +535,14 @@ heights, chosen by what the field does (the owner's choice):
   or `size="form-compact"` (8px sides, the small step) in a narrow cell or an
   inline editor — so the 14px corner leaves a straight side. That is
   every field in a form or a modal, the guest editor's household name and cells,
-  the budget's add form, money cells, payment form and price per head, the
+  the budget's add form, total, amounts, payment form, notes and price per head, the
   registry's add form and inline editor, a vendor's and a task's edit form, a
   co-host's handle, role and run-sheet scope, a vendor's status and listing
   email, a budget line's vendor, a vendor's budget line and its name, the event
   drawer, the run-time popover and the colour picker's hex value. The compact box
   is the guest editor's household name and cells, the
   registry's inline editor, a vendor's and a task's edit form, the
-  budget's payment fields and price per head, a budget line's vendor, the
-  vendor's budget line and its name, the colour's hex value, a
+  budget's price per head, the vendor's budget line and its name, the colour's hex value, a
   co-host's role and run-sheet scope selects, a vendor's status select and the
   registry picture's shop link. `@shared/ui`'s `ProfileHandleInput` hands its
   `size` to its box, which holds the "@" and the input, so a co-host's handle
@@ -1255,11 +1252,10 @@ emulated reduced motion the full height on the first frame.
 the owner's choice (2026-11-10, englishstreetventures/osn#2164). Its height
 grows from nothing as it fades in, on `--dur-base` with `--ease-out`, so the
 rows below move down with it rather than jump; it closes at once, because it
-holds fields. Where the portal draws it: a budget line's "per head" and
-"payments (n)" panels, a message's time on a phone (§7, `MessageThread`),
+holds fields. Where the portal draws it: a budget item's details under its row,
+its price per head, the budget's add form and its later payments, a message's time on a phone (§7, `MessageThread`),
 the name offered for a gift from its link (§7), the form that edits a vendor or
-a task (§7, Changing a row in place), a vendor's budget panel, a budget line's
-vendor, the question an enquiry asks about an older budget line and the tasks a
+a task (§7, Changing a row in place), a vendor's budget panel, the question an enquiry asks about an older budget line and the tasks a
 booking may finish (§7, A vendor's budget), and the form that lists a vendor in
 the directory.
 The owner chose `--dur-base` for the budget panels on 2026-11-11: one rung
@@ -1270,19 +1266,16 @@ none. `Reveal` clips what it holds, inside 4px of room that keeps a focus ring
 at the content's edge whole, and a matching negative margin hands that room
 back to the layout, so a closed panel takes no height
 ([frontend-patterns](../../wiki/shared/frontend-patterns.md) §A reveal needs a
-wrapper that outlives the content it reveals). A budget line has no `gap`,
-because its closed `Reveal`s stay in it and a gap would add to every line:
-each part carries 4px above, below and to its right instead, and the line's
-padding is 4px less, so every gap still measures 8px, the space above an
-opening panel grows with it, and a closed panel adds nothing. The clip would
-also cut text that runs past the edge, so a
-payment's label and an event's name inside a panel wrap anywhere
+wrapper that outlives the content it reveals). At a card's or a page's edge that
+4px runs past it, so a `Reveal` there sits inside the edge's own padding, or in
+an `overflow-x-clip` box: without one the page gains 4px of sideways scroll. The
+clip would also cut text that runs past the edge, so a payment's label and an event's name inside a panel wrap anywhere
 (`wrap-anywhere`): either can be one 80-character word. A control inside the
 panel that closes it — Cancel, Save, "Use a fixed amount" — hands focus back to
 the toggle that opened it, and a payment's ✕ hands it to the next payment's
-box, or to "Payment label" when none follows, so focus never falls to the page.
+box, or to the "Payment" field when none follows, so focus never falls to the page.
 `BudgetView.reveal.browser.test.tsx` samples the opening frame by frame and
-measures the room, the spacing and the wrapping; `BudgetView.dom.test.tsx` holds
+measures the room and the wrapping; `BudgetView.dom.test.tsx` holds
 the focus.
 
 **A toggled box that is not in the top layer fades out in CSS alone.**
@@ -1347,14 +1340,15 @@ the row at once. A drag that catches a settling row picks it up where it is.
 ([drag-and-drop](../../wiki/shared/drag-and-drop.md) §A dropped row settles
 into its slot).
 
-**A one-click delete can be taken back.** A task's, a budget line's, a gift's
-or a vendor's ✕ takes the row off at once, since it holds live controls, and
+**A one-click delete can be taken back.** A task's, a gift's
+or a vendor's ✕, and Delete item in a budget item's details, takes the row off at once, since it holds live controls, and
 raises a `@shared/toast` toast that offers Undo for five seconds (`lib/undo-delete.ts`,
 the owner's choice of a toast over an in-place strip, englishstreetventures/osn#2164).
 The toast's own clock is the window, so it pauses while the pointer or focus
 is on the toast. A ✕ pressed from the keyboard or by a screen reader moves
 focus to its Undo, so the window waits for as long as focus stays there, and
-Undo hands focus back to the restored row's ✕. Each Undo is named after its
+Undo hands focus back to the restored row's ✕, or to the row itself where the
+row opens. Each Undo is named after its
 row for a screen reader ("Undo deleting “Book the venue”"), and is drawn like
 every portal action: its label as written, on a pill (§7 Labels). Nothing is
 sent until the toast has gone (adding a vendor whose line is being deleted to
@@ -1508,6 +1502,22 @@ given, so a 600px-wide panel behaves like a phone even on a 2560px monitor.
   equal shares of the remainder. Two invariants are load-bearing and documented at
   the utility: **no `col-span-*` on a child**, and **the track minimum must stay a
   fixed length**.
+
+**A list with a side column** (`Bench.tsx`, the `bench` utilities). Where the
+panel is 48rem or wider, a planning page puts one column beside its list, for
+what is open and, while nothing is, for what the page rests on. Narrower, what
+is open stands under its row and what rests stands above the list. Two rules:
+
+- **One place at a time.** An item is never open in the list and in the column,
+  and two items are never open at once.
+- **The column holds a card** and is stuck under the bars. Its heading is the
+  open item's name in Cormorant, with Close at its right, and a key press that
+  opens an item takes focus there. A pointer's press leaves focus on the row,
+  which wears the `bg-brand-wash` of a chosen thing.
+
+The widths, and how a half-filled form crosses from one place to the other, are
+in [cire-host-portal-layout](../../wiki/cire/cire-host-portal-layout.md) §A list
+with a side column.
 
 **The page's width does not move.** In a browser that keeps a scrollbar gutter
 (all of the support floor but Safari before 18.2), the root keeps a classic
@@ -2675,6 +2685,43 @@ at 390px, a date half typed, Category in a narrow pane, and a wrapped title's
 focus ring; its pictures go to
 `e2e-artifacts/cire-host/row-editor/`.
 
+### The Budget
+
+The page answers three questions, in the order a couple asks them: what is left,
+what is due next, and where it goes
+([cire-budget](../../wiki/cire/cire-budget.md) §The page).
+
+- **One card says how it stands.** "A$5,959.50 left of your A$60,000", or
+  "A$350 over your A$1,000" in `--error`, then a bar, then Paid, Agreed and
+  Estimated. With no total it says "No total set" and draws no bar. On a phone the three share one row in the middle type step and
+  drop their notes, so the card is no taller than a third of a 580px screen.
+- **The three are told apart by pattern, not colour**: paid is solid, agreed
+  hatched, estimated dotted, all in `--gold-mark` on `--surface-sunk`, with a
+  swatch of each beside its word. In forced colours each keeps its pattern in
+  system colours. The bar is `aria-hidden`: the figures say all it shows. Its
+  parts slide to their share on `--dur-slow` with `--ease-in-out`.
+- **The word under an amount says how firm it is**: "final", "agreed", "quote",
+  "estimate", "payments" or "no price yet". An amount not yet agreed is
+  `--text-muted`; an agreed one is the body ink.
+- **Payments due** is a card of three groups, each under its sum. Overdue sits on
+  a 10% `--error` wash, with its words in `--error`. Only a payment that is due,
+  or has no date, has a Mark paid button; under a list a phone folds the later
+  ones behind "Show 2 more". Marking one raises a toast with Undo, and focus
+  goes to the next button, or to the heading after the last.
+- **A row is a name, one line under it, and an amount.** The line holds the
+  vendor and the next payment: "Bower & Bloom · A$1,000 due 5 Jan 2027". The row
+  is one press, through its name's button. Rows are at least 52px tall.
+- **The services stand beside their items** where a list column is 32rem or
+  wider, and above them where it is not. A service with two items or more
+  carries its sum.
+- **An item's details** run amounts, price per head, vendor, payments, notes,
+  Delete item. An amount or a note saves as its field is left, with no Save. The
+  vendor has a Save and a Cancel, shown only once the choice has changed.
+- **A figure waits rather than being wrong.** Whether a quote is agreed hangs on
+  its vendor, so the three amounts are bars until the vendors are read.
+
+`BudgetView.bench.browser.test.tsx` holds the widths, the move and the bar.
+
 ### A vendor's budget
 
 A budget line and a vendor can be linked from either side
@@ -2684,16 +2731,16 @@ what the other holds, in the same figures:
 - **On the vendor's row**, one line of `text-ui-sm` in `--text-muted` for each
   budget line: "In the budget: Flowers · quote $4,800.00 · $1,000.00 paid of
   $3,000.00". A vendor with none says nothing.
-- **On the budget line**, "With Bower & Bloom" in the same type.
+- **On the budget item**, the vendor's name leads the line under the item's own,
+  and its details hold the choice of vendor. Someone who cannot change it reads
+  "With Bower & Bloom" there.
 - **Two quotes that differ are both said**: "Their quote is $5,000.00. This
   line's is $4,200.00." and a `link` button, "Use $5,000.00". The figure is on
   the button, because the press overwrites the line's own. Several lines are
-  compared by their total, once, with no button: on the Budget, under the first
-  of them. It is a fact and not a fault, so it takes no colour and no `Notice`.
-- **The row's Budget button and the line's "vendor" button** open a panel set in
-  by a hairline (`ROW_FORM_CLASS`), through `Reveal`. The line's four bare
-  buttons, payments, per head, vendor and ✕, are one group, which fits one
-  row at 320px.
+  compared by their total, once, with no button: on the Budget, in the details of
+  the first of them. It is a fact and not a fault, so it takes no colour and no `Notice`.
+- **The row's Budget button** opens a panel set in by a hairline
+  (`ROW_FORM_CLASS`), through `Reveal`.
 - **The panel offers the shortest honest thing.** With no line this vendor could
   have, "Add to budget" is there at once. With an unlinked line in their
   category, a `Select` asks which line is theirs and starts on "Choose…"; "A new
@@ -2709,8 +2756,8 @@ what the other holds, in the same figures:
 - **An add or a link closes the panel** and hands focus to the button that opened
   it; an add also says "Added to budget at $4,800.00" in a toast. On the vendor's
   row, Unlink keeps the panel open, with focus on the "Budget line" select, since
-  linking another is the likely next press. On the budget line, saving
-  "No vendor" closes it as a link does.
+  linking another is the likely next press. On the budget item, a saved choice
+  stays in the field, its Save goes, and focus moves to the field.
 - **In an enquiry**, Add to budget gives way to "In your budget at $4,800.00",
   which takes the focus. When it has to ask about an older line the question
   stands in the button's place, with focus on its select.
