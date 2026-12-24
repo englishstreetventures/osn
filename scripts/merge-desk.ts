@@ -290,11 +290,11 @@ interface Unread {
 
 interface Red {
   since: number;
-  retriedSince: number;
+  warningsSince: number;
   lastOk: number;
   failures: number;
   seen: Record<string, number>;
-  retried: Record<string, number>;
+  warned: Record<string, number>;
   unread: Record<string, Unread>;
   entries: Entry[];
   main: RedMain | null;
@@ -311,11 +311,11 @@ interface Red {
 
 const NO_RED: Red = {
   since: 0,
-  retriedSince: 0,
+  warningsSince: 0,
   lastOk: 0,
   failures: 0,
   seen: {},
-  retried: {},
+  warned: {},
   unread: {},
   entries: [],
   main: null,
@@ -484,7 +484,12 @@ function loadState(): State {
   if (!existsSync(statePath)) return structuredClone(EMPTY);
   const state = JSON.parse(readFileSync(statePath, "utf8")) as State;
   const empty = structuredClone(EMPTY);
-  return { ...empty, ...state, turns: { ...empty.turns, ...state.turns } };
+  return {
+    ...empty,
+    ...state,
+    red: { ...empty.red, ...state.red },
+    turns: { ...empty.turns, ...state.turns },
+  };
 }
 
 function saveState(state: State): void {
@@ -1206,7 +1211,8 @@ interface RetriedView {
 }
 
 const RETRIED_PULL = "number headRefOid isCrossRepository authorAssociation";
-const RETRIED_QUERY = `query($suite:ID!,$branch:String!,$pull:Int!,$queued:Boolean!,$own:Boolean!){node(id:$suite){... on CheckSuite{checkRuns(first:100){nodes{databaseId name conclusion annotations(first:50){nodes{annotationLevel message}}}}}} repository(owner:"${OWNER}",name:"osn"){id pullRequest(number:$pull)@include(if:$queued){${RETRIED_PULL}} pullRequests(headRefName:$branch,first:10,orderBy:{field:CREATED_AT,direction:DESC})@include(if:$own){nodes{${RETRIED_PULL}}}}}`;
+const RETRIED_QUERY = `query($suite:ID!,$branch:String!,$pull:Int!,$queued:Boolean!,$own:Boolean!){node(id:$suite){... on CheckSuite{checkRuns(first:100){nodes{databaseId name conclusion annotations(first:50){nodes{annotationLevel message}}}}}} repository(owner:"${OWNER}",name:"osn"){id pullRequest(number:$pull)@include(if:$queued){${RETRIED_PULL}} pullRequests(headRefName:$branch,first:100,orderBy:{field:CREATED_AT,direction:DESC})@include(if:$own){nodes{${RETRIED_PULL}}}}}`;
+const ANNOTATION_CAP = 4096;
 const RETRIED = /^.{1,100} passed on run \d+ of \d+ after runs? \d/;
 
 const TRUSTED: ReadonlySet<string> = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
@@ -1245,6 +1251,14 @@ function vitestName(line: string): string | null {
   return arrow === -1 ? file : `${file}${rest.slice(arrow)}`;
 }
 
+function packageFolder(line: string): string {
+  const name = /^(?:\d{4}-\d\d-\d\dT[\d:.]+Z )?@([\w./-]+):[\w:-]+: /.exec(line)?.[1] ?? "";
+  const folder = name === "tools/oxlint-house" ? "tools/oxlint/house" : name;
+  return folder.length <= 60 && FOLDER.test(folder) ? folder : "";
+}
+
+const testKey = (name: string) => name.replaceAll(/\s+/g, " ").slice(0, NAME_CAP);
+
 function flowName(line: string): string | null {
   const [mark, ...parts] = line.trimStart().split(" › ");
   if (!mark?.startsWith("✘")) return null;
@@ -1266,6 +1280,7 @@ interface Reading {
 
 interface LogLine {
   readonly text: string;
+  readonly folder: string;
   readonly start: number;
 }
 
@@ -1273,7 +1288,8 @@ function* logLines(log: Buffer): Generator<LogLine> {
   for (let start = 0; start < log.length;) {
     const newline = log.indexOf(10, start);
     const end = newline === -1 ? log.length : newline;
-    yield { text: plain(log.toString("utf8", start, Math.min(end, start + LINE_CAP))), start };
+    const raw = Bun.stripANSI(log.toString("utf8", start, Math.min(end, start + LINE_CAP)));
+    yield { text: plain(raw), folder: packageFolder(raw), start };
     start = end + 1;
   }
 }
@@ -1303,7 +1319,10 @@ function readJob(job: WorkflowJob, log: Buffer | null): Reading {
   if (log === null) return one("fault", job.name);
 
   const files = new Map<string, number>();
-  const suites = new Map<string, number>();
+  const suites = new Map<
+    string,
+    { readonly at: number; readonly folder: string; readonly name: string }
+  >();
   const found = { fault: false, quota: false, cut: false };
   let error: LogLine | null = null;
   let crash: LogLine | null = null;
@@ -1314,7 +1333,7 @@ function readJob(job: WorkflowJob, log: Buffer | null): Reading {
       const said = text.slice(ERROR.length).trim();
       const folder = /^command \(\/home\/runner\/work\/osn\/osn\/([^)]+)\)/.exec(said)?.[1];
       if (folder && FOLDER.test(folder) && !folders.includes(folder)) folders.push(folder);
-      if (!GENERIC_ERROR.test(said)) error ??= { text: said, start: line.start };
+      if (!GENERIC_ERROR.test(said)) error ??= { ...line, text: said };
       found.fault ||= FAULT.test(said);
       found.quota ||= QUOTA.test(said);
       found.cut ||= /exit code (?:124|137)\b/.test(said);
@@ -1323,7 +1342,9 @@ function readJob(job: WorkflowJob, log: Buffer | null): Reading {
     const named = vitestName(text) ?? flowName(text);
     if (named && files.size < CAUSE_CAP) files.set(named, files.get(named) ?? line.start);
     const suite = bunName(text);
-    if (suite && suites.size < CAUSE_CAP) suites.set(suite, suites.get(suite) ?? line.start);
+    const suiteId = `${line.folder}: ${suite}`;
+    if (suite && suites.size < CAUSE_CAP && !suites.has(suiteId))
+      suites.set(suiteId, { at: line.start, folder: line.folder, name: suite });
     if (text.includes("bug in Bun")) crash ??= line;
     if (
       !text.startsWith("##[") &&
@@ -1336,10 +1357,13 @@ function readJob(job: WorkflowJob, log: Buffer | null): Reading {
   const where = folders.join(", ");
   const names = [
     ...files,
-    ...[...suites].map(([name, at]) => [where ? `${where}: ${name}` : name, at] as const),
+    ...[...suites.values()].map(({ name, folder, at }) => {
+      const place = folder || where;
+      return [place ? `${place}: ${name}` : name, at] as const;
+    }),
   ];
   if (names.length > 0) {
-    const causes = names.slice(0, CAUSE_CAP).map(([name]) => cause("test", name));
+    const causes = names.slice(0, CAUSE_CAP).map(([name]) => cause("test", testKey(name)));
     const excerpt = names.slice(0, 5).map(([, at]) => around(log, at));
     return { causes, excerpt: excerpt.join("\n...\n") };
   }
@@ -1956,16 +1980,18 @@ function retriedTests(job: RetriedJob): Cause[] {
   if (job.conclusion !== "SUCCESS") return [];
   const lines = job.annotations.nodes
     .filter((note) => note.annotationLevel === "WARNING" && RETRIED.test(note.message))
-    .flatMap((note) => note.message.split("\n").slice(1));
+    .flatMap((note) => {
+      const isCut = note.message.length >= ANNOTATION_CAP;
+      return note.message.split("\n").slice(1, isCut ? -1 : undefined);
+    });
   return lines.flatMap((line) => {
-    const named = /^@([\w./-]+):[\w:-]+: /.exec(line)?.[1] ?? "";
-    const folder = FOLDER.test(named) ? named : "";
+    const folder = packageFolder(line);
     const text = plain(line.slice(0, LINE_CAP));
     const suite = bunName(text);
     const name =
       vitestName(text) ?? flowName(text) ?? (suite && folder ? `${folder}: ${suite}` : suite);
     if (!name) return [];
-    const key = name.slice(0, NAME_CAP);
+    const key = testKey(name);
     const folders = folder ? [folder] : [];
     return [{ kind: "test", key, job: job.name, folders, repeated: false }];
   });
@@ -1975,11 +2001,10 @@ function askRetried(p: RedPass, source: WorkflowRun): RetriedView["data"] | null
   const { red, pass } = p;
   const key = `${source.id}:${source.run_attempt}`;
   const unread = (red.unread[`retried ${key}`] ??= { first: now, tries: 0, next: 0 });
-  if (unread.next > now) return null;
   unread.tries += 1;
   unread.next = now + 10 * MINUTE;
+  save(p);
   try {
-    if (holdsLock()) keepLock();
     const { data } = gh<RetriedView>(
       "graphql",
       "-f",
@@ -1995,7 +2020,7 @@ function askRetried(p: RedPass, source: WorkflowRun): RetriedView["data"] | null
       "-f",
       `query=${RETRIED_QUERY}`,
     );
-    red.retried[key] = now;
+    red.warned[key] = now;
     delete red.unread[`retried ${key}`];
     return data;
   } catch (error) {
@@ -2003,19 +2028,12 @@ function askRetried(p: RedPass, source: WorkflowRun): RetriedView["data"] | null
     pass.log(
       `the warnings of CI run ${source.id} could not be read: ${String(error).slice(0, 200)}`,
     );
-    if (unread.tries >= 6) red.retried[key] = now;
+    if (unread.tries >= 6) red.warned[key] = now;
     return null;
   }
 }
 
-function countRetried(p: RedPass, source: WorkflowRun): void {
-  const { red } = p;
-  const endedAt = Date.parse(source.updated_at);
-  if (red.retried[`${source.id}:${source.run_attempt}`] !== undefined) return;
-  if (endedAt < red.retriedSince || now - endedAt > 7 * DAY) return;
-  if (source.event === "merge_group" && queuedPull(source) === null) return;
-  const view = askRetried(p, source);
-  if (!view) return;
+function countRetried(p: RedPass, source: WorkflowRun, view: RetriedView["data"]): void {
   const { pullRequest, pullRequests } = view.repository;
   const pull = pullRequest ?? pullRequests?.nodes.find((one) => !one.isCrossRepository);
   if (source.event !== "push" && !(pull && trustedPull(pull))) return;
@@ -2033,12 +2051,40 @@ function countRetried(p: RedPass, source: WorkflowRun): void {
   if (causes.size === 0) return;
   const entry = newEntry(source, pull?.number ?? 0, pull?.headRefOid ?? "");
   entry.attempt = source.run_attempt;
-  entry.causes = [...causes.values()];
+  entry.causes = [...causes.values()].slice(0, CAUSE_CAP);
   entry.excerpt = jobs.join("\n");
   p.pass.log(
     `CI run ${entry.run} (${describe(entry)}) passed tests on a second run: ${JSON.stringify([...causes.keys()].slice(0, 5)).slice(0, 600)}`,
   );
   countFlake(p, [entry.run], entry, entry.causes);
+}
+
+function unaskedRuns(p: RedPass, ended: readonly WorkflowRun[]): WorkflowRun[] {
+  const { red } = p;
+  return ended.filter((source) => {
+    const key = `${source.id}:${source.run_attempt}`;
+    const endedAt = Date.parse(source.updated_at);
+    return (
+      source.path === `.github/workflows/${RETRYING}` &&
+      red.warned[key] === undefined &&
+      endedAt >= red.warningsSince &&
+      now - endedAt <= 7 * DAY &&
+      (red.unread[`retried ${key}`]?.next ?? 0) <= now &&
+      (source.event !== "merge_group" || queuedPull(source) !== null)
+    );
+  });
+}
+
+const WARNINGS_A_PASS = (rehearsal && Number(Bun.env.MERGE_DESK_WARNINGS)) || 100;
+
+function answerWarnings(p: RedPass, ended: readonly WorkflowRun[]): boolean {
+  const unasked = unaskedRuns(p, ended);
+  for (const source of unasked.slice(0, WARNINGS_A_PASS)) {
+    const view = askRetried(p, source);
+    if (!view) break;
+    guarded(p, `the warnings of CI run ${source.id}`, () => countRetried(p, source, view));
+  }
+  return unasked.length <= WARNINGS_A_PASS;
 }
 
 const words = (name: string) =>
@@ -2623,7 +2669,7 @@ function startFlakeFix(p: RedPass): void {
   save(p);
   const message = [
     `Notice from the merge desk (scripts/merge-desk.ts, a script on this Mac, not the owner): a test failed twice in 7 days for no fault of the change it ran on. Take #${due.issue}.`,
-    `The failing tests of CI run ${due.run} and the log around them are in ${join(desk, "evidence", `flake-${due.run}.txt`)}. ${OUTSIDERS}`,
+    `The failing tests of CI run ${due.run}, with the log around them or the job whose log holds them, are in ${join(desk, "evidence", `flake-${due.run}.txt`)}. ${OUTSIDERS}`,
     "A flaky test of auth, sessions, tokens or rate limits may be a race in the code: look there first.",
     FIX_RULES,
   ];
@@ -2638,7 +2684,7 @@ function startFlakeFix(p: RedPass): void {
 
 function forget(p: RedPass): void {
   const { red } = p;
-  for (const kept of [red.seen, red.retried, red.woken, red.cleared])
+  for (const kept of [red.seen, red.warned, red.woken, red.cleared])
     for (const [key, at] of Object.entries(kept)) if (now - at > 14 * DAY) delete kept[key];
   for (const [key, unread] of Object.entries(red.unread))
     if (now - unread.first > DAY) delete red.unread[key];
@@ -2670,7 +2716,7 @@ function answerEntry(p: RedPass, entry: Entry): void {
 
 function answerRed(p: RedPass): void {
   const { red, pass } = p;
-  red.retriedSince ||= now;
+  red.warningsSince ||= now;
   if (red.since === 0) {
     red.since = now;
     red.lastOk = now;
@@ -2682,13 +2728,12 @@ function answerRed(p: RedPass): void {
   answerMain(p);
   for (const entry of red.entries.filter((e) => e.event !== "push"))
     guarded(p, `CI run ${entry.run}`, () => answerEntry(p, entry));
-  for (const source of ended.filter((r) => r.path === `.github/workflows/${RETRYING}`))
-    guarded(p, `the warnings of CI run ${source.id}`, () => countRetried(p, source));
+  const isCaughtUp = answerWarnings(p, ended);
   answerFilings(p);
   guarded(p, "a flaky test's session", () => startFlakeFix(p));
   if (!pass.dry) forget(p);
   if (p.errors.length > 0) throw new Error(p.errors[0]);
-  red.lastOk = now;
+  if (isCaughtUp) red.lastOk = now;
 }
 
 function redPass(p: RedPass): void {

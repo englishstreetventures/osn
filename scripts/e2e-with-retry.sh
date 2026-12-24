@@ -22,11 +22,11 @@
 #
 # A pass after a failed run is a flake, and stays visible: the script prints a
 # ::warning:: naming the failed runs, where their artifacts are and the flows
-# that failed (at most 40, from each run's failed-flows.txt, which
-# tools/e2e/src/reporter.ts writes), and adds the same to
-# $GITHUB_STEP_SUMMARY. scripts/merge-desk.ts reads that warning, "passed on
-# run", "after run" and the lines below it, to count the flake. A step whose runs all failed gets a
-# summary too; retry.sh prints its ::error::.
+# that failed (at most 40 and no more than fit in an annotation, from each
+# run's failed-flows.txt, which tools/e2e/src/reporter.ts writes), and adds the
+# same to $GITHUB_STEP_SUMMARY. scripts/merge-desk.ts reads that warning,
+# "passed on run", "after run" and the lines below it, to count the flake. A
+# step whose runs all failed gets a summary too; retry.sh prints its ::error::.
 #
 # Exit: retry.sh's. 0 when a run passes, otherwise the last run's status (124
 # or 137 when it was cut at the limit); 2 for a usage error, before anything
@@ -37,6 +37,8 @@ set -uo pipefail
 
 ARTIFACTS=e2e-artifacts
 SHOWN=40
+# GitHub cuts an annotation at 4096 characters.
+ROOM=3500
 
 usage() {
   echo "usage: e2e-with-retry.sh <attempts> <seconds> <command> [args...]" >&2
@@ -98,9 +100,10 @@ flows=""
 block=""
 if [ -n "$failing" ]; then
   found=$(printf '%s\n' "$failing" | wc -l | tr -d ' ')
-  lines=$(printf '%s\n' "$failing" | LC_ALL=C awk -v n="$SHOWN" 'NR <= n')
+  lines=$(printf '%s\n' "$failing" | LC_ALL=C awk -v n="$SHOWN" -v room="$ROOM" '(room -= length($0) + 1) < 0 || NR > n { exit } { print }')
+  shown=$(printf '%s' "$lines" | grep -c '')
   flows=" Flows that failed:"
-  [ "$found" -le "$SHOWN" ] || flows=" Flows that failed, the first $SHOWN of $found:"
+  [ "$found" -le "$shown" ] || flows=" Flows that failed, the first $shown of $found:"
   fence='```'
   block=$'\n'"${fence}text"$'\n'"$lines"$'\n'"$fence"
   flows="$flows"$'\n'"$lines"

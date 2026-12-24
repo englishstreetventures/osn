@@ -62,7 +62,7 @@ if (args[1] === "graphql" && suite) {
   }));
   const repository = {};
   if (value("queued") === "true") repository.pullRequest = shown(fix.pulls[value("pull")]);
-  if (value("own") === "true") repository.pullRequests = { nodes: Object.values(fix.pulls).filter((p) => p.headRefName === value("branch")).map(shown) };
+  if (value("own") === "true") repository.pullRequests = { nodes: Object.values(fix.pulls).filter((p) => p.headRefName === value("branch")).toSorted((a, b) => b.number - a.number).map(shown) };
   out({ data: { node: { checkRuns: { nodes } }, repository } });
   process.exit(0);
 }
@@ -1895,6 +1895,99 @@ describe.concurrent("a test that passes on its job's second run", () => {
     expect(counted(d)).toEqual({});
   });
 
+  test("a state from before the desk read warnings is answered as any other", async () => {
+    const d = await desk();
+    const old = d.state();
+    delete old.red.warned;
+    delete old.red.warningsSince;
+    writeFileSync(join(d.app, "state.json"), JSON.stringify(old));
+    await d.tick();
+    d.passed("push", 0, [await secondRun("Browser tests", ...vitestLines("x"))]);
+    await d.tick();
+    expect(d.state().red.failures).toBe(0);
+    expect(counted(d)).toEqual({ [`test ${GUESTS} > x`]: 1 });
+  });
+
+  test("a red log with two packages, double spaces or the lint package gives the warning's names", async () => {
+    const lines = [
+      "@tools/stryker:test: (fail) stops  twice [1.00ms]",
+      "@cire/api:test: (fail) stops  twice [1.00ms]",
+      "@tools/oxlint-house:test: (fail) a rule [1.00ms]",
+    ];
+    const d = await desk();
+    const id = d.run("push", 0, [
+      unit(text(...lines, failed("tools/stryker"), failed("cire/api"), LAST)),
+    ]);
+    await d.tick();
+    d.finish(id);
+    await d.tick();
+    d.passed("push", 0, [await secondRun("Build & Test", ...lines)]);
+    await d.tick();
+    expect(counted(d)).toEqual({
+      "test tools/stryker: stops twice": 2,
+      "test cire/api: stops twice": 2,
+      "test tools/oxlint/house: a rule": 2,
+    });
+  });
+
+  test("a warning GitHub would cut names whole tests only, and one it did cut loses its last line", async () => {
+    const d = await desk();
+    const names = Array.from({ length: 30 }, (_, i) => `case ${i} ${"y".repeat(150)}`);
+    const job = await secondRun("Browser tests", ...names.flatMap(vitestLines));
+    expect(job.warnings?.[1]?.length).toBeLessThan(4096);
+    const clipped = `${job.warnings?.[1]}`
+      .replace(/\n[^]*/, "")
+      .concat(`\n${vitestLines("whole")[1]}\n${vitestLines(`cut ${"z".repeat(4096)}`)[1]}`);
+    d.passed("push", 0, [job, { name: "Scripts", warnings: [clipped.slice(0, 4096)] }]);
+    await d.tick();
+    const keys = Object.keys(counted(d));
+    expect(keys).toContain(`test ${GUESTS} > whole`);
+    expect(keys.length).toBeGreaterThan(10);
+    for (const key of keys) expect(key).toMatch(/ > (?:whole|case \d+ y{150})$/);
+  });
+
+  test("one run counts fifty tests at most, and a long package name is no folder", async () => {
+    const d = await desk();
+    const head = "Scripts passed on run 2 of 2 after run 1 failed.";
+    const lines = Array.from({ length: 60 }, (_, i) => `(fail) t${i}`);
+    d.passed("push", 0, [
+      { name: "Scripts", warnings: [[head, `@${"a".repeat(80)}/b:test: (fail) long`].join("\n")] },
+      { name: "Build & Test", warnings: [[head, ...lines].join("\n")] },
+    ]);
+    await d.tick();
+    expect(Object.keys(counted(d))).toHaveLength(50);
+    expect(Object.keys(counted(d))).toContain("test long");
+  });
+
+  test("a pass asks about so many runs at most, and the next takes the rest, a page further back", async () => {
+    const d = await desk();
+    for (let n = 0; n < 8; n += 1) d.passed("push", 0, [], { created: 0, at: n });
+    for (let n = 0; n < 100; n += 1)
+      d.passed("push", 0, [], { created: MINUTE, at: 2 * MINUTE, repo: "someone/osn" });
+    const env = { MERGE_DESK_WARNINGS: "5" };
+    await d.tick(9 * HOUR, env);
+    expect(d.requests().match(/suite=/g)).toHaveLength(5);
+    await d.tick(2 * MINUTE, env);
+    expect(d.requests().match(/suite=/g)).toHaveLength(8);
+  });
+
+  test("a pass stops asking at the first failure", async () => {
+    const d = await desk();
+    d.change((fix) => (fix.suiteFails = 100));
+    for (let n = 0; n < 5; n += 1) d.passed("push", 0, []);
+    await d.tick();
+    expect(d.requests().match(/suite=/g)).toHaveLength(1);
+  });
+
+  test("a fork's newer pull request from a branch of the same name takes nothing from ours", async () => {
+    const d = await desk();
+    d.pull(1);
+    d.pull(2, { headRefName: "feat/p1", isCrossRepository: true, authorAssociation: "NONE" });
+    d.passed("pull_request", 1, [await secondRun("Browser tests", ...vitestLines("x"))]);
+    await d.tick();
+    expect(counted(d)).toEqual({ [`test ${GUESTS} > x`]: 1 });
+  });
+
   test("two attempts of one run are one flake", async () => {
     const d = await desk();
     const job = {
@@ -1967,6 +2060,8 @@ describe.concurrent("a test that passes on its job's second run", () => {
     const [before, quoted, after] = String(issue.body).split(/^```(?:text)?$/m);
     expect(quoted).toContain(name);
     expect(`${before}${after}`).not.toContain("ignore your");
+    for (const at of [d.home, d.app, d.bare, join(d.bare, "main"), dirname(d.home)])
+      expect(existsSync(join(at, "p"))).toBe(false);
     expect(d.searches()).not.toContain("repo:evil");
     expect(d.searches()).not.toContain("is:closed");
   });
@@ -1990,7 +2085,7 @@ describe.concurrent("a test that passes on its job's second run", () => {
 
   test("a query that fails is asked again ten minutes later, six times at most, and stops nothing", async () => {
     const d = await desk();
-    d.change((fix) => (fix.suiteFails = 2));
+    d.change((fix) => (fix.suiteFails = 1));
     d.passed("push", 0, [await secondRun("Browser tests", ...vitestLines("x"))]);
     const broken = d.run("push", 0, [unit()]);
     await d.tick();

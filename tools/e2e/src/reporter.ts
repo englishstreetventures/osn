@@ -32,6 +32,12 @@ export function failedFlow(test: Pick<TestCase, "location" | "titlePath">): stri
 export default class ResultsReporter implements Reporter {
   private readonly records = new Map<string, FlowRecord>();
   private readonly failed: string[] = [];
+  private readonly files: { readonly results: string; readonly failed: string };
+
+  constructor(options: { readonly results?: string; readonly failed?: string } = {}) {
+    const { results = RESULTS_FILE, failed = FAILED_FLOWS_FILE } = options;
+    this.files = { results, failed };
+  }
 
   onTestEnd(test: TestCase, result: TestResult): void {
     this.records.set(test.title, recordFor(test, result));
@@ -39,9 +45,12 @@ export default class ResultsReporter implements Reporter {
   }
 
   onEnd(): void {
-    mkdirSync(dirname(RESULTS_FILE), { recursive: true });
-    writeFileSync(RESULTS_FILE, stableJson(buildResults(CLOCK_T0_ISO, [...this.records.values()])));
-    if (this.failed.length > 0) writeFileSync(FAILED_FLOWS_FILE, `${this.failed.join("\n")}\n`);
+    mkdirSync(dirname(this.files.results), { recursive: true });
+    writeFileSync(
+      this.files.results,
+      stableJson(buildResults(CLOCK_T0_ISO, [...this.records.values()])),
+    );
+    if (this.failed.length > 0) writeFileSync(this.files.failed, `${this.failed.join("\n")}\n`);
   }
 
   printsToStdio(): boolean {
