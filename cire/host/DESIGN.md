@@ -671,7 +671,9 @@ box's 13px and 2px corner (a radio round), so ticking moves nothing; disabled,
 it fades to 0.4. Only the edge fades, on `--dur-fast`. Why: the browser's white
 unchecked box stood out from every ground, and the browser's blue fill makes a
 ticked one look like a form (the owner's choice). So no checkbox or radio carries
-an `accent-*` class: every ticked box is the browser's blue.
+an `accent-*` class: every ticked box is the browser's blue. The one exception is
+the radio on setup's plan cards, gold for a reason of its own (§7, The plan
+cards).
 
 Every checkbox and radio but the code-style and remint radio cards is
 `@shared/ui`'s `Checkbox` or `RadioGroup` with `box="native"`, which draws this
@@ -786,7 +788,8 @@ one row:
   (14px), a design or an envelope card (16px, both `invite/picker-card.ts`) — is marked as `choice` marks an answer, at
   its own corner: a `--gold-mark` edge and a 2px ring at 60%, no wash; under the
   pointer an unchosen one goes halfway (`src/lib/chosen-block.ts`). A
-  code-style card is a whole `<label>`, so it goes halfway anywhere over it.
+  code-style card is a whole `<label>`, so it goes halfway anywhere over it, and
+  so does a plan card in setup, whose label covers it (§7, The plan cards).
   A design or an envelope card holds its radio beside padding and, on a
   design, a "Preview live" link, none of which chooses: it goes halfway only
   while the pointer is on a radio a press would choose, never on a locked one
@@ -802,7 +805,7 @@ one row:
   and the account circle.
 - **The empty slot** in the wedding list is `dashed` drawn as a tile: the
   14px field corner, in the grid's next cell at a wedding tile's size (every
-  row the tallest tile's height), a plus over "Create a wedding" in the
+  row the tallest tile's height), a plus over "Plan another wedding" in the
   secondary ink, readable gold with the edge under the pointer.
 
 `@cire/ui`'s `tests/portal-pills.browser.test.tsx` measures each with the
@@ -1042,8 +1045,89 @@ The View Transition rules are scoped to `:root.cire-gilded`, which the wave sets
 only while its own transition runs, so the theme cross-fade below never meets
 them.
 
-Every duration but the preview waves' is scaled by `--motion-scale`, so a
-reference behaviour can be slowed to 0.1× and judged frame by frame. Nothing in the app itself writes it.
+**Setup's motion: named exceptions, in setup alone.** Making the invitation is
+played once for each wedding, so setup (§7, Setup) takes its time where the rest
+of the portal does not. Everything here is scoped to `[data-setup]`, lives in
+`src/components/setup/`, and goes on no other screen. A control in setup still
+runs on the ladder: its hovers on `--dur-fast`, the choice of a plan or a month on
+`--dur-base`.
+
+| What moves                                                                                                | Time                                                                                                                                                                                             | Curve                                                                                  |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| The card, the envelope, the seal, the stamp and the desk, from one page's place to the next (`--sc-move`) | 620ms                                                                                                                                                                                            | `--ease-glide`                                                                         |
+| The page's ground, as a month changes its light (`--sc-light`)                                            | 900ms                                                                                                                                                                                            | `--ease-out`                                                                           |
+| The dye on the cloth, one laid over the last                                                              | 760ms                                                                                                                                                                                            | `--ease-out`                                                                           |
+| The shade of the leaves: one tree into another, and the sun's place                                       | 900ms, 1.1s                                                                                                                                                                                      | `cubic-bezier(0.42, 0, 0.58, 1)`, so two pictures always add up to one; `--ease-glide` |
+| What falls on the cloth, 140ms after the choice comes to rest: a petal drifts down, a sprig is laid       | 1.05s each, 55ms apart; 760ms each, 120ms apart                                                                                                                                                  | `cubic-bezier(0.22, 0.8, 0.3, 1)`                                                      |
+| A letter of the names: the ink darkens, and its wet edge dries                                            | 320ms, 760ms                                                                                                                                                                                     | `--ease-out`                                                                           |
+| The month set on the card                                                                                 | 500ms                                                                                                                                                                                            | `--ease-out`                                                                           |
+| The stamp coming down, and the old one leaving                                                            | 460ms, 260ms                                                                                                                                                                                     | `--ease-spring`, `--ease-out`                                                          |
+| An envelope landing on the pile, 9ms after the one before it and 260ms late at most                       | 380ms                                                                                                                                                                                            | `--ease-out`                                                                           |
+| One question giving way to the next                                                                       | a copy of the old one fades off in 170ms; the new one's heading, fields and foot fade in on `--dur-slow` and rise 6px in 1.2 times that, 20ms, 70ms and 120ms late                               | `cubic-bezier(0.42, 0, 0.58, 1)`, `--ease-out`                                         |
+| The dark opening, on the names page of a wedding not made yet and nowhere else                            | 1.5s: the dark lifts in 520ms, the light opens from the card, and the names are inked from 860ms. It waits for the fonts for half a second at most, and any key, press or typing ends it at once | `--ease-out`                                                                           |
+
+**The last press.** The button that finishes setup shuts the envelope while the
+save is out, seals it, and leaves the dashboard by a wave.
+
+1. The card goes in, in 380ms on `--ease-in-out`, and the stamp crosses to the
+   envelope. The flap folds over from 190ms to 530ms, with the seal held above it.
+   The whole takes 540ms.
+2. The seal falls in 105ms and has settled by 300ms; the desk gives under it. A
+   phone's `commit` tick comes at 105ms. There is no sound.
+3. The wave leaves from behind the button. With a quick save that is about 850ms
+   after the press; it waits up to 1.5s for its code and for the Overview to be
+   drawn beneath. The dashboard takes the page over 1.67s later.
+
+A refused save opens the envelope again: the flap is up before the card rises
+(`data-reopened`, 1.2s), and the page says what was wrong. A save with no answer
+after 15s counts as refused. A refusal on the plan page stays until the next
+press, even when the page has changed under it.
+
+From the press until the save is refused or setup has gone, nothing else is
+taken. "Back" and "Finish later" are `aria-disabled` at 40% and keep their focus,
+no field changes by typing, pasting, arrow keys or a list, and the plan page does
+not change; Tab still moves the focus. "Finish later" goes to the dashboard at
+once, with no wave.
+
+**Setup's wave and the preview's.** Both are Gilded, in the same colours, and
+break the same four rules. Setup's leaves from behind its button (`fromBehind`),
+as one slow fold of cloth running out over a bed: the owner's choice, 2026-12-24
+("it should feel like when you dust your blanket … and it ripples across", "the
+one main ripple is enough", "it can be slower as well to emphasise the reveal",
+englishstreetventures/osn#1306). Setup does not ask for Distortion.
+
+|                                  | The invite preview's                                   | Setup's                                                                                                                                                                                                                          |
+| -------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Whole run                        | 2.47s                                                  | 2.92s                                                                                                                                                                                                                            |
+| Before it leaves, 0.42s          | the gold gathers in a circle round the source, over it | the gold gathers round the button's outline, the same all the way round, drawing in from 8.4px, as strong and reaching 30% as far. The button stays whole above it. Near an edge of the window it fades, so that no edge cuts it |
+| The front                        | a bright band with a rim and a hairline                | a soft gradient with no rim and no hairline: lit from the upper left on one flank, shaded on the other, 4.5% of the way to the farthest corner broad as it leaves and 12% later                                                  |
+| Its pace                         | `cubic-bezier(0.22, 1, 0.36, 1)` over 1.9s             | `cubic-bezier(0.12, 0.42, 0.52, 1)` over 2.9s                                                                                                                                                                                    |
+| The page beneath is all in sight | 0.43s after the front leaves                           | 1.25s after the front leaves                                                                                                                                                                                                     |
+| Dust                             | 64 points, 1.9s                                        | 104 points, 2.5s                                                                                                                                                                                                                 |
+| The button                       | under the gold                                         | above it, and gone 0.11s after the front leaves                                                                                                                                                                                  |
+
+_Measured 2026-12-24 — `durationOf` and `handoverAt` in
+`cire/waves/src/gilded/wave.ts`, for a 1280×800, a 1440×900 and a 390×844 frame
+with the source near the foot_
+
+One fold only, with none following it: the light on any place rises and falls
+once. The pace is `CLOTH` in `wave.ts`. Setup makes the wave's canvas and shader
+ready on its last page, while the page is idle; each kind of wave compiles only
+its own. Where the shader fails, the wave runs without gold.
+
+**Less motion in setup.** Under `prefers-reduced-motion: reduce` nothing travels.
+The scene as it was fades off the scene as it is in 240ms, the cloth and the
+leaves cross in 260ms, the dark lifts in 320ms, the envelope is shut with no wait
+for it, and the wave is its own fade on `--dur-slow`. These fades run from script,
+so each asks `matchMedia` itself.
+
+`Setup.scene.browser.test.tsx` and `Setup.finish.browser.test.tsx` hold the order,
+the refusals and the reduced-motion forms; `cire/waves`' `wave.test.ts` and
+`gilded.browser.test.ts` hold the waves.
+
+Every duration is scaled by `--motion-scale`, so a reference behaviour can be
+slowed to 0.1× and judged frame by frame, but for the waves' and the beats of
+setup's scene that are timed to one press, one letter or the opening. Nothing in the app itself writes it.
 
 `prefers-reduced-motion: reduce` is a global kill switch in `@layer base`, not a
 per-component branch. It sets `transition-duration` and `animation-duration` with
@@ -1054,7 +1138,8 @@ own fade, on its usual times, with no rise or sink, the owner's choice on #2804
 (2026-12-15). A view
 transition is the exception: the switch reaches none of its pseudo-elements, so
 the script that starts one checks `matchMedia` itself (the theme cross-fade and
-the seating switch, below, and the Gilded wave above).
+the seating switch, below, and the Gilded wave above). So does a script that
+fades by `Element.animate`, as setup's scene does.
 
 Two hooks carry the design law of §1, both from `@cire/ui` and shared with the
 vendor portal:
@@ -3127,6 +3212,7 @@ wedding's month in Settings › Profile.
   shown. "Not decided" empties the year.
 - **The years** run from this one to ten ahead. A stored year outside them is on
   offer in its place.
+- **A month that has passed is not offered**, unless it is the one saved.
 - **Read-only it is one `readOnly` `Input`**, "June 2027" or "Not decided", with
   no hint.
 - **The hint** is `text-ui-sm`, `--text-muted`, under the pair.
@@ -3135,6 +3221,198 @@ wedding's month in Settings › Profile.
 `MonthField.dom.test.tsx` holds the answers and the names;
 `SettingsPanel.month.browser.test.tsx` the line and the heights at 390px and
 1280px, the keyboard, and the read-only and saving states, with pictures.
+
+### Setup: one question to a page
+
+A new wedding is set up in six pages: the names, the partner, the country, the
+month, the size and budget, and the plan (`src/components/setup/`). Beside the
+question, the invitation is made on a linen desk from the answers. What each page
+saves, its address and how it ends are in
+[cire-organiser](../../wiki/cire/cire-organiser.md); this section is the look.
+Its motion is §4, Setup's motion.
+
+#### The window
+
+- **It covers the whole window**, over the dashboard, as one scroller
+  (`[data-setup]`, z-40), and is drawn into `<body>`: inside the page's own
+  container, some browsers pin a fixed box to that container and not to the
+  window. What it covers is `inert`.
+- **While it shows, `<html>` carries `data-setup-open`.** The page beneath does not
+  scroll, the root gives up its scrollbar gutter (§5) so the picture reaches the
+  window's edge, and the phone's tab bar is hidden. All three come back as it
+  goes.
+- **The ground takes the month's colour.** Once the desk is lit, the page is half
+  `--bg` and half `--air`, a pale tint of the month's cloth, in both themes. The
+  fields have no fill, so they turn with it. The foot, where it is stuck, is
+  painted in it.
+- **The bar** holds the wordmark, "Back", and "Finish later" at its end; on the
+  names page "Not now" stands alone. The wordmark is not a link here. It draws
+  no rule and no fill, for the picture runs under it, on a quiet patch of
+  the ground behind its words. It never leaves the window.
+- **From a 56rem frame up** the picture has the left of the window and the question
+  the right, centred in the height. **Under it** the picture is a band across the
+  top, 30% of the window's height between 8.5rem and 17rem, and it stays there
+  while the page scrolls beneath.
+
+**In a short window the picture gives way first.** `follow-keyboard.ts` watches
+the height in sight, a phone's keyboard taken off:
+
+| In sight                                  | What changes                                                                                        |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| under 500px, in a window under 896px wide | `data-tight`: the picture is a strip behind the bar, 22% of the height between 4.75rem and 7rem     |
+| 320px or less, at any width               | `data-low`: the foot scrolls with the page, for one stuck in sight would leave the question no room |
+
+Both go by the height alone. A picture that changed with the focus would move a
+button from under the press that took the focus.
+
+**The page queries the viewport in four places**, where the rest of the shell
+queries its container (§5): the pointer and the 40rem width for touch sizes
+(below), a hover, less motion, and a height of 43rem or less, where a desk's foot
+sticks. Each asks about the device or the window and not about a box.
+
+#### The step, the question and the foot
+
+- **The step line** stands over the question in the muted ink at `text-ui-sm`, with
+  tabular numerals: "Step 3 of 6". The total waits for the catalogue, since the
+  plan page is there only when plans are for sale; until then it says "Step 3".
+- **The question** is the page's one `<h1>`, in the display face at `text-ui-xl`.
+  It takes the focus as the page is drawn and shows no ring, being nothing to
+  press. Its description is the step line.
+- **A page is 30rem wide**, the plan page 60rem.
+- **The foot** holds the way on, `primary`, and beside it "Skip for now", `subtle`,
+  on the pages that may be skipped. Under them come a line about the payment and
+  what was wrong with the last press. In a narrow window it is stuck to the
+  window's foot and clears a phone's home indicator; on the plan page it draws a
+  hairline there, since the cards run under it. At a desk it stands under the
+  fields, and sticks on the plan page and in a window 43rem tall or less.
+- **What has been answered** is a list named "Your wedding so far": under the
+  picture at a desk, beside the step on a phone. What the picture shows already
+  is there for a screen reader only.
+- **Touch sizes.** In a window 40rem wide or less, or with a coarse pointer, a
+  field is 46px, a button at least 44px, and a field's type 16px, under which iOS
+  zooms the page. These are setup's alone; the portal's other fields keep §4's
+  34px.
+
+#### The scene
+
+The invitation being made (`setup/scene/`). It is a picture: hidden from assistive
+technology, holding nothing that takes focus, and saying nothing that is not
+also in words on the page. Nothing waits for its files; one that does not arrive
+leaves the plain cloth.
+
+- **One drawing at any size.** Every length in it is in `--u`, a hundredth of the
+  card's width.
+- **What is on the desk.** The names are inked on the card as they are typed. The
+  seal is blank until the partner page is behind, and then carries their
+  initials. The country is a stamp. The month is set under the names, with the
+  time to go. Guests are envelopes: one each up to ten, then fewer as the number
+  climbs. The plan is the envelope's paper and its lining.
+- **The month lights it.** Each month has a cloth dyed for its season, a sun, a
+  tree whose shade falls across the desk, and most have something fallen on
+  the cloth. The month pointed at shows before the one chosen. With a
+  country and no month, it is the month it is now; with neither, the cloth is
+  plain linen.
+- **Seasons are the country's own** (`calendar.ts`): one row of twelve letters for
+  each kind of year. A capital is a season somebody has checked the name of,
+  so the page says "Winter in Australia". A small letter only colours the desk,
+  and the page names no season. Checking a country's names means moving it to a
+  row of capitals.
+- **Its own colours.** The paper, the wax, the cloths and the shade are literal
+  colours, as the paper sheet's are (§5): they are things, not parts of the
+  interface. Each has a light and a dark form.
+- **Contrast.** Every word over the picture is held at 4.5:1 in both themes, in the
+  light of every month a test opens. The foil "&" between the names is the one
+  exception, at 3.2 to 3.7 on the card: it is ornament, 3:1 its floor, and the
+  owner kept the gold.
+- **The pictures** are 252 files, 1.5 MB together, fetched as a month needs them and
+  never in the portal's first load. Nobody edits one by hand:
+  [`scripts/setup-scene`](scripts/setup-scene/README.md) draws them.
+
+_Measured 2026-12-24 — `ls` and `stat` over `src/components/setup/scene/pictures`_
+
+#### The month: `LightPicker`
+
+Setup asks for the month with twelve tiles; Settings asks with two lists
+(`MonthField`, above). The two offer the same months.
+
+- **Six tiles across**, 3.25rem tall, 8px apart, at the 14px field corner, each in
+  its month's light where the couple live. Each is a radio in a label, so the
+  arrow keys move through them and the desk follows.
+- **The chosen tile** has a `--gold-ink` edge and a 2px ring of it. In a contrast
+  theme it is a 3px outline in the system's highlight.
+- **Pointing at a tile lights the desk** after 110ms, and leaving the tiles gives
+  the chosen month back after 60ms, for a mouse only.
+- **A month that has passed** keeps its place with a dashed edge and no light, is
+  disabled, and says so in its name and its `title`. The one saved stays open.
+- **"We haven’t decided"** is a wide pill-ground row under them, and is what stands
+  chosen until a month is.
+- **The year** is a list on the legend's own line, from this year to ten ahead. It
+  opens on this year until July and on the next from August.
+- **One line under them** says the season and the time to go, or that the month can
+  wait. It is announced.
+
+#### The country, and the currency: `Combobox`, `CurrencySelect`
+
+`Combobox` (`@cire/ui/combobox`) is one choice from a list that narrows as
+you type: a form field over the portals' menu, the likeliest row first and lit.
+The country is the one field that uses it (`CountryField`), found by its name or
+another name for it, with its currency's code at the row's end for the eye alone.
+
+- **Text that names no country is refused, and stays.** The field turns to its
+  error, "Choose a country from the list.", keeps the text and takes the focus,
+  and nothing is sent. Typing clears the error; leaving the field does not, or
+  the button would move under the press that left it. Text that can mean only
+  one country is taken.
+- **Clearing the text clears the choice.** Escape closes the list and puts the last
+  choice back.
+- **The line under it keeps its height** (`[data-country-line]`), so no choice moves
+  the button: three lines, four in a page under 20rem and two from 32rem. A
+  guess whose currency cannot be shown takes five, or three from 32rem.
+- **A guess says it is one**: "We guessed from your device’s time zone, so change it
+  if it is wrong."
+
+The currency is a plain `Select`, by name, the couple's own first under "Where you
+are based". A name too long for the box ends in an ellipsis, clear of the arrow.
+
+**In Settings › Profile** the two stand beside each other and neither changes the
+other. An owner changes both. Everyone else sees them as `readOnly` `Input`s, and an
+owner sees the same two boxes until the lists arrive, so nothing moves.
+
+#### The plan cards
+
+One card a plan, in the order Ivory, Gold, Crimson. Only plans with a price are
+drawn; those whose prices are being read are drawn hollow (§4).
+
+- **A press anywhere on a card chooses it.** It is a block pressed to choose (§4):
+  a `Card` at the `wash` fill, a `--gold-mark` edge and ring on the chosen one, a halfway
+  edge under the pointer. The name's label covers the card, and the radio lies
+  above it.
+- **The radio is gold.** Its `accent-color` is `--gold-mark`, 4.6:1 or better on its
+  card in light and 6.4:1 in dark, in every month's light. It is the only box in
+  the portal that is not the browser's blue (§4): the card round it is already
+  marked in that gold, and a blue dot inside it would be a second mark.
+- **The ring for the keyboard is the card's**, 4px off, since the card is what a
+  press takes.
+- **On a card**: the name in the display face, the price, "paid once" where there is
+  one, how many guests, and under a hairline what it adds. When the couple expect
+  more guests than it holds, a `warn` line says so.
+- **Three shapes, by the cards' own box** (`setup-plans`): one above another; from
+  28rem still so, with what a plan adds beside its price; and from 38rem three
+  across, sharing their rows, so prices and lists stand level.
+- **No plan is recommended**, by a badge or otherwise. Ivory is chosen at first.
+
+_Measured 2026-12-24 — `Setup.contrast.browser.test.tsx`, the chosen plan's radio
+over the card and the page, for every row of years, month and theme_
+
+#### What holds it
+
+`Setup.browser.test.tsx` holds the layout, the cards and the touch sizes;
+`Setup.pictures.browser.test.tsx` that nothing is cut off, with a picture of every
+page; `Setup.contrast.browser.test.tsx` the words and the radio;
+`Setup.scene.browser.test.tsx` and `Setup.scene-loading.browser.test.tsx` the desk;
+`Setup.finish.browser.test.tsx` the last press; `MonthPage.dom.test.tsx` the months
+offered; `scene/seasons.test.ts` the season table. `@cire/ui`'s
+`combobox.browser.test.tsx` holds the field.
 
 ### An optional field, and an empty list
 
