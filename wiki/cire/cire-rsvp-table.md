@@ -8,7 +8,7 @@ related:
   - "[[cire-plus-ones]]"
   - "[[component-library]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-24
 ---
 # The RSVP table
 
@@ -143,9 +143,9 @@ The panel, top to bottom:
    typed text and all, and shows again on return; a filter that hides its row
    still closes it.
 
-A declined guest's Dietary cell is empty whatever the API returns, and the
-search does not match their dietary needs (`rsvp-filter.ts`): a no recorded
-before a no deleted them may still hold some.
+A declined guest's Dietary cell is empty, and the search does not match their
+dietary needs (`rsvp-filter.ts`). The API sends none for a no, whatever is
+stored ([[cire-rsvp-questions#A no removes the answers]]).
 
 The list is not grouped under status headings: the host sorts it by guest or
 household, a heading per reply would split a household and fight the sort, and

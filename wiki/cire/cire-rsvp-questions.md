@@ -61,7 +61,7 @@ All under `/api/organiser/weddings/:weddingId`. The reads take any co-host with 
 
 | Route | Does |
 |---|---|
-| `GET /rsvp-questions?event=` | The event's questions, retired ones too, with options, answer counts and how many answers chose a retired option |
+| `GET /rsvp-questions?event=` | The event's questions, retired ones too, with options and what the page needs to know of the answers (below) |
 | `POST /rsvp-questions` | Adds a question, with its first options |
 | `PUT /rsvp-questions/order` | Sets the order |
 | `PATCH /rsvp-questions/:questionId` | Changes the prompt |
@@ -75,6 +75,8 @@ All under `/api/organiser/weddings/:weddingId`. The reads take any co-host with 
 **`rev` ties an answer to the wording it was given to.** Every change to a prompt or to the options raises the question's `rev`. The claim sends it, each answer sends it back, and an answer to an older `rev` is refused.
 
 **A save that changes nothing is no edit.** Wording already stored raises no `rev`, counts no change in the metrics and is never refused, so the same save sent twice leaves the guests' pages good. A repeated retire keeps the first retirement date.
+
+**The list never says what a hidden answer chose, only that a choice is taken.** Each question has `answerCount`, every answer stored for it, since any one locks its wording. Each option has `chosen`, whether any stored answer picked it, and `shownCount`, how many of those the couple may read ([[#What the couple reads]]); `retiredSelections` adds up `shownCount` over the retired options. No number of all the answers per option leaves the server: set beside the answers the couple sees, it would say what a hidden one holds.
 
 The list reads an event's questions, options and answer counts in **4** statements, and a question or option write reads the one it changed back in its own batch.
 
@@ -119,7 +121,7 @@ Guests → Questions (`cire/host/src/components/QuestionsView.tsx`), at `#/w/<we
 - **Each question is a row**: its words, its kind, whom it asks, how many have answered, and the choices on offer. Retired ones sit under "No longer asked".
 - **Adding asks for the kind and for who answers first**, since neither can change later. A second meal question cannot be started while one is live.
 - **Wording and one new choice are saved together** with "Save question", one request after another. A refused one stops those after it and leaves what was typed. Everything else is sent as it is pressed: the order, retiring and restoring, and deleting, which can be undone while its toast is up.
-- **What the API would refuse is not offered.** A question someone has answered has no Delete and no field for its words, and a choice someone has chosen the same; the page says to retire it. At a limit, a sentence takes the control's place.
+- **What the API would refuse is not offered.** A question someone has answered has no Delete and no field for its words, and a choice someone has chosen the same; the page says to retire it. Under such a choice stands how many answers the couple may read chose it, or "Someone chose this" when they may read none. At a limit, a sentence takes the control's place.
 - **A refusal that means the page is behind** (a 404 or a 409) reads the list again, so the row shows the answer that arrived.
 - **Writes to one question go one after another**, and a read that a write overtook is made again (`cire/host/src/lib/question-lists.ts`), so the list never falls back to an older state.
 - Below Gold the list is read only. An owner gets the upgrade offer and an editor is told an owner can upgrade.
@@ -135,14 +137,14 @@ One statement, so every part is of one moment. The answer is `no-store`.
 | Field | Holds |
 |---|---|
 | `name`, `plusOne` | The guest's full name as stored now, which a plus-one's save attests |
-| `reply` | `status`, `dietary`, `dietaryPresets` and `consentSource`, or null with no reply |
+| `reply` | `status`, `dietary`, `dietaryPresets` and `consentSource`, or null with no reply. The dietary fields are blank on a no, whatever is stored. `consentSource` is `organiser_attested` once a host has attested any of the reply ([[#Two records on one reply]]) |
 | `canAsk`, `questions` | The event's live questions, in order, as the claim sends them. Below Gold `canAsk` is false and the list is empty |
 | `answers` | The guest's answers and their household's at this event, those the couple may read ([[#What the couple reads]]), in the order of the questions and the shape the claim sends |
 | `hidden` | The kinds held that the couple may not read: `meal`, `answers`, `household_answers`. A kind says that something is kept and never what |
 | `removedBy` | What saving each of `declined` and `maybe` would delete: those kinds and `dietary`. It counts what is held, `hidden` kinds included |
 | `basis` | 64 hexadecimal characters that stand for the reply as it was read |
 
-**`basis` is an HMAC, since it covers answers the couple may not read.** A plain hash would let a host test a guess at one. The text under it is built by the database (`replyFactColumns`): the name, status, dietary text, picks and consent version, then each of the guest's answers by value and, for anyone but a plus-one, the household's. The wedding, guest and event ids go in with it. The key is derived by HKDF from `CIRE_OIDC_CLIENT_SECRET` under an `info` of its own (`cire/api/src/lib/rsvp-basis.ts`). With no secret the read answers 503 `unavailable`; a rotated secret makes every open form's next save a `reply_changed`.
+**`basis` is an HMAC, since it covers answers the couple may not read.** A plain hash would let a host test a guess at one. The text under it is built by the database (`replyFactColumns`): the name, status, dietary text, picks and the versions of both consent records, then each of the guest's answers by value and, for anyone but a plus-one, the household's. The wedding, guest and event ids go in with it. The key is derived by HKDF from `CIRE_OIDC_CLIENT_SECRET` under an `info` of its own (`cire/api/src/lib/rsvp-basis.ts`). With no secret the read answers 503 `unavailable`; a rotated secret makes every open form's next save a `reply_changed`.
 
 ### The save
 
@@ -159,13 +161,13 @@ The body is `status`, the dietary fields with their attestation, and `answers`, 
 | 422 | `plus_one_dietary_unavailable`, `dietary_attestation_mismatch` | Dietary needs under the attestation for the other kind of guest |
 | 402 | `payment_required` | An answer is given below Gold. Clearing one passes |
 | 422, 409 | `answer_invalid`, `question_changed`, `consent_required` | By the household's rules ([[#The guest's answers]]), the tick being the organiser's. So a no takes no value of the guest's own, and a maybe no new one |
-| 422 | `dietary_attestation_outdated` | A dietary-only attestation over an answered reply whose consent the household recorded |
+| 422 | `dietary_attestation_outdated` | A dietary-only attestation over a reply holding answers that the guest's or household's own record covers |
 
 Before any of these, a body that does not decode is 400, one over 256 KB is 413, and dietary needs on a yes or a maybe with no tick, or with a version the API does not know, are 422.
 
 - **A save that deletes something needs two things: the `basis` it was read under, and each kind in `confirmedRemoval`.** So what goes is exactly what the organiser was shown. A kind the same save takes away by `clear` is not asked about. A save that deletes nothing needs neither.
-- **With `basis`, a save over a newer reply is refused**; without it, a yes or a maybe is written over whatever is stored.
-- **The test runs again inside the write.** The batch's first statement adds a row the database must refuse when the text under `basis` has changed since this request read it (`refuseIfMoved` in `cire/api/src/services/reply-basis.ts`), and the whole batch goes with it. A save that could delete the household's answers also tests, with or without `basis`, that the rest of the household still may or may not come. Otherwise a change to another member's reply refuses nothing.
+- **With `basis`, a save over a newer reply is refused**; without it, a yes or a maybe is written over whatever is stored, answers it would delete excepted (next).
+- **The test runs again inside the write.** The batch's first statement adds a row the database must refuse when the text under `basis` has changed since this request read it (`refuseIfMoved` in `cire/api/src/services/reply-basis.ts`), and the whole batch goes with it. With or without `basis`, whatever the save would delete is tested too (`replyAsRead`): a no tests the whole reply, a plus-one's no or maybe tests the household's answers when nobody else may come, and a save that could delete the household's answers tests that the rest of the household still may or may not come. So nothing given while the save is on its way goes unseen. Otherwise a change to another member's reply refuses nothing.
 - **A body naming either dietary field replaces both**, so a form that edits one sends both.
 
 | Request | Statements |
@@ -173,11 +175,12 @@ Before any of these, a body that does not decode is 400, one over 256 KB is 413,
 | `GET` | 2 |
 | `PUT` of a yes or a maybe, status alone | 4 |
 | … with dietary needs | 3 |
-| … of any no | 7 |
+| … of any no, its test inside the write included | 8 |
 | Answers given beside it | 1 more for the guest's own, however many, and 1 for the household's |
-| The test inside the write | 1 more |
+| The test inside the write, on a yes or a maybe with `basis` | 1 more |
+| A plus-one's maybe, when nobody else may come | 4 more, that test included |
 
-*Measured 2026-12-16 — `recordStatements` (`cire/api/tests/test-helpers.ts`) around one request each in `cire/api/tests/routes/organiser-rsvp.test.ts`, the role gate's statement counted and the session's lookup not*
+*Measured 2026-12-24 — `recordStatements` (`cire/api/tests/test-helpers.ts`) around one request each in `cire/api/tests/routes/organiser-rsvp.test.ts`, the role gate's statement counted and the session's lookup not*
 
 ### The form a host records in
 
@@ -203,7 +206,8 @@ It opens under the guest's row in the RSVPs table (`cire/host/src/components/Rec
 | A no | Deleted | Deleted once nobody may come | — |
 | A maybe, which an organiser records (the invite does not offer it) | Kept, like the dietary needs | Kept, unless it is a plus-one's and nobody else may come | The household. The couple sees the household's only while someone attends, and of the rest learns only the kinds ([[#The read]]) |
 
-- **A no keeps its consent record only while that record covers an answer still held**, which can only be the household's, on a member's reply. A record of a dietary-only wording covers none. A record left with nothing under it also goes from any other no of the household there, and from a reply there by a member no longer invited. If such a record named answers, `consent_source` then says who wrote that reply.
+- **A no keeps its consent records only while one of them covers an answer still held**, which can only be the household's, on a member's reply. A record of a dietary-only wording covers none. A record left with nothing under it also goes from any other no of the household there, and from a reply there by a member no longer invited. If such a record named answers, or a host's stood beside it, `consent_source` then says who wrote that reply.
+- **The daily run does the same for every stored no** (`sweepDeclinedDietary` in `cire/api/src/services/maintenance-sweeps.ts`): it empties the dietary needs of any that still holds some and drops each record with nothing left under it. An older Worker, live while a release lands or after a rollback, may still write such a row. Until the run, the couple's reads leave a no's dietary needs out.
 - **The deletes commit with the no.** They are in its D1 batch (`declineStatements`), so a save refused for any reason deletes nothing. In a household's save too long for one batch, all its replies to an event someone stays away from are in one batch with that event's deletes, save the one reply per plus-one that goes first to test their name. An event with more than 47 such replies takes several, and the household's answers go with the last.
 - **A no for a plus-one is checked against the name it was shown under**, since it deletes what they hold ([[cire-plus-ones#The reply]]).
 - The change log counts the no once, as a change of status ([[cire-rsvp-changes]]).
@@ -214,13 +218,33 @@ It opens under the guest's row in the RSVPs table (`cire/host/src/components/Rec
 
 - A guest's save says which wording it showed, in `consentVersion`. Without it the tick stamps the dietary-only version.
 - A household answer needs the tick of a **member's** reply, never only the plus-one's.
-- **One test decides whether a reply's record covers answers**: the version must be the one its own writer (`consent_source`) ticks for that person, a guest or a plus-one. Every writer and every reader asks it (`consentCovers`, the SQL twin of `consentCoversAnswers`).
-- A reply that keeps an answer keeps its consent record, even when a later save ticks nothing. A no is stricter ([[#A no removes the answers]]).
-- **A tick on the wording that names answers stamps the reply it is on**, a member's or a plus-one's, over answers the save does not change. So a household's fresh tick replaces the record an organiser made.
-- **The invite's box opens ticked only on a record of the words it shows**: `consentCurrent`, on each reply of the claim and of a save, is true only for a record made by that box's own writer under the version that names answers (`isConsentCurrent` in `cire/api/src/services/rsvp.ts`).
-- **A dietary-only tick never takes the record from under an answer.** Over a record the same kind of writer made, the save stores the dietary needs and the record stays. Over one another kind of writer made, it is refused with 422, since keeping the record would put one person's tick under another's. A reply with no answer takes the tick as it comes.
-- **The record goes with the last thing it stood for.** Clearing the last answer from a reply with no dietary needs drops the record, and clearing a household answer does so for each of the household's replies to that event, in the save or not (`dropSpentConsent`). An answer the record does not cover does not keep it there.
+- **One test decides whether a reply's records cover answers**: the first record's version must be the one its own writer (`consent_source`) ticks for that person, a guest or a plus-one, or the version of a host's record beside it the one an organiser ticks. Every writer and every reader asks it (`consentCovers`, the SQL twin of `consentCoversAnswers`).
+- A reply that keeps an answer keeps its consent records, even when a later save ticks nothing. A no is stricter ([[#A no removes the answers]]).
+- **A tick on the wording that names answers stamps the reply it is on**, a member's or a plus-one's, over answers the save does not change. So a household's fresh tick replaces a record an organiser made and drops one beside its own. An organiser's tick never replaces the household's ([[#Two records on one reply]]).
+- **The invite's box opens ticked only on a record of the words it shows**: `consentCurrent`, on each reply of the claim and of a save, is true only for a record made by that box's own writer under the version that names answers, with no host's record beside it (`isConsentCurrent` in `cire/api/src/services/rsvp.ts`). A host's record there means that part of what the box covers rests on the host's word.
+- **A dietary-only tick never takes the record from under an answer.** Over a first record the same kind of writer made, the save stores the dietary needs and the record stays. Over one another kind of writer made, it is refused with 422, since keeping the record would put one person's tick under another's. A host's record beside the first stays while it covers an answer. A reply with no answer takes the tick as it comes.
+- **The records go with the last thing they stood for, together.** Clearing the last answer from a reply with no dietary needs drops both, and clearing a household answer does so for each of the household's replies to that event, in the save or not (`dropSpentConsent`). An answer neither covers does not keep them there.
 - A household that renames its plus-one to another name clears that person's answers and dietary needs. The same name sent again clears nothing. The organiser's name correction keeps both. Both writes say what they did, in `dietaryCleared` and `answersCleared`.
+
+### Two records on one reply
+
+A host may add a dietary need or an answer to a reply that holds the guest's or household's own consent. Both records are then kept, so the couple can show what the guest agreed to themselves and what a host said they agreed to (owner decision, 2026-12-24).
+
+| Record | Columns on `rsvps` | Made by |
+|---|---|---|
+| The first | `dietary_consent_at`, `dietary_consent_version`, `consent_source`, `dietary_attested_by_osn_profile_id` | Whoever ticked first |
+| A host's, beside it | `host_attested_at`, `host_attested_version`, `host_attested_by_osn_profile_id` (migration `20261224010629_rsvp_host_attestation`) | The last host to tick over a first record the guest or household made |
+
+| The tick | The first record | The host's beside it |
+|---|---|---|
+| A host's, over a first record the guest or household made | Stays as it is | Is this tick, in place of an earlier host's |
+| A host's, with no first record or one a host made | Is this tick | None |
+| The guest's or household's, on the wording that names answers | Is this tick | Goes |
+
+- **Both ways a host saves follow one rule** (`hostTickSet` in `cire/api/src/services/rsvp-answers.ts`), with dietary needs or without.
+- **A reply's data is covered when either record covers it.** Neither says which value it was ticked for.
+- **They stay or go together**: both while either stands for something the reply still holds, neither once nothing is left.
+- **What the couple is told is one source.** `consentSource`, in the table's view, the read of one reply and the answer to a save, is `organiser_attested` while a host's record stands beside the first (`restsOnWordOf`), so the badge says **Host-entered** and the CSV's **Recorded By** says **Organiser**. The column `consent_source` still names who made the first record.
 
 ## The form on the invite
 
@@ -334,7 +358,7 @@ Nothing is deleted. Guests stop seeing the questions and keep their own answers,
 
 ## Retention and deletion
 
-The answers go with the guest data: the daily sweep deletes both tables before the replies, one year after the wedding's last event ([[retention]]). Deleting a guest, a household, an event or the wedding takes them by cascade. The questions are the couple's own content and stay with the wedding. Every change to an answer counts as `reply_edited` in the RSVP change log, which stores no answer ([[cire-rsvp-changes]]).
+A no takes its answers and dietary needs at once, and the daily run clears any a no still holds ([[#A no removes the answers]]). The rest goes with the guest data: the daily sweep deletes both tables before the replies, one year after the wedding's last event ([[retention]]). Deleting a guest, a household, an event or the wedding takes them by cascade. The questions are the couple's own content and stay with the wedding. Every change to an answer counts as `reply_edited` in the RSVP change log, which stores no answer ([[cire-rsvp-changes]]).
 
 ## Observability
 
@@ -345,7 +369,7 @@ The answers go with the guest data: the daily sweep deletes both tables before t
 | `cire.rsvp_question.refused` | `reason` |
 | `cire.rsvp.blocked` | `reason` holds `answer_invalid`, `question_changed`, `consent_required`, `consent_outdated`, `reply_changed` and `too_many_answers` beside the replies' own |
 
-Spans: `cire.rsvp_question.*` (one per write and the list), `cire.organiser-rsvp.read` and `.record`, `cire.rsvp.answers.validate`, `cire.rsvp.answers.loss`, `cire.rsvp-answers.view`, `cire.rsvp-export.answersCsv`, `cire.catering.csv`, `cire.catering.totalsCsv`. No log line, span or metric carries a prompt, a label, an answer or a name, and the logger redacts `textValue` and `text_value` by key. An organiser's refused save logs a fixed line: `organiser rsvp: the reply changed since it was read` at warning, `organiser rsvp: a removal was not confirmed` at info, being a question and no fault.
+Spans: `cire.rsvp_question.*` (one per write and the list), `cire.maintenance.sweepDeclinedDietary`, `cire.organiser-rsvp.read` and `.record`, `cire.rsvp.answers.validate`, `cire.rsvp.answers.loss`, `cire.rsvp-answers.view`, `cire.rsvp-export.answersCsv`, `cire.catering.csv`, `cire.catering.totalsCsv`. No log line, span or metric carries a prompt, a label, an answer or a name, and the logger redacts `textValue` and `text_value` by key. An organiser's refused save logs a fixed line: `organiser rsvp: the reply changed since it was read` at warning, `organiser rsvp: a removal was not confirmed` at info, being a question and no fault.
 
 ## Where it lives
 
@@ -353,6 +377,7 @@ Spans: `cire.rsvp_question.*` (one per write and the list), `cire.organiser-rsvp
 |---|---|
 | Limits and text rules | `cire/dietary/src/questions.ts` |
 | Consent wordings and versions | `cire/dietary/src/attestation.ts` |
+| What a save leaves in the consent records | `consentSet` in `cire/api/src/services/rsvp.ts`, `hostTickSet` and `dropSpentConsent` in `cire/api/src/services/rsvp-answers.ts` |
 | Question routes and service | `cire/api/src/routes/rsvp-questions.ts`, `cire/api/src/services/rsvp-questions.ts` |
 | Answer checks, writes and the visibility rule | `cire/api/src/services/rsvp-answers.ts` |
 | The answers read and file | `cire/api/src/services/rsvp-answers-view.ts` |
