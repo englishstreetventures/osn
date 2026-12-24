@@ -26,7 +26,7 @@ import {
 import { resetAsksStatement } from "./guest-comms-log";
 import {
   awaitMailStatement,
-  countSaveStatements,
+  countSaveStatement,
   dropOtherAddressStatement,
   dropWaitingStatement,
   keepWaitingStatement,
@@ -292,7 +292,7 @@ export const guestEmailService = {
         tag === undefined
           ? []
           : [
-              ...countSaveStatements(db, { guestId, familyId, tag, now }),
+              countSaveStatement(db, { guestId, familyId, tag, now }),
               awaitMailStatement(
                 db,
                 { guestId, familyId, tag, now },

@@ -1,13 +1,19 @@
 import { ownerNoticeBudget } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
 import { type GuestMailTrouble, renderTemplate } from "@shared/email";
 import type { DeploymentEnvironment } from "@shared/observability/config";
 import type { Temporal } from "@shared/temporal";
-import { and, eq, gt, lt } from "drizzle-orm";
+import { and, eq, gte } from "drizzle-orm";
 import { type Duration, Effect, Option } from "effect";
 
 import { DbService, dbQuery } from "../db";
 import { metricGuestMailAlert } from "../metrics";
-import { GUEST_MAIL_ALERT_PREFIX, noticeBudgetDay, noticeBudgetKey } from "./notice-budget";
+import {
+  GUEST_MAIL_ALERT_PREFIX,
+  isUndeliveredAlert,
+  noticeBudgetDay,
+  noticeBudgetKey,
+} from "./notice-budget";
 
 /** One message, as a Worker's `send_email` binding takes it. */
 export interface OpsMessage {
@@ -60,17 +66,36 @@ const codeOf = (error: unknown): string => {
   return typeof code === "string" && /^[A-Z_]{1,64}$/.test(code) ? code : "unknown";
 };
 
+const CLAIM_S = 5 * 60;
+
 interface Alert {
   readonly reason: GuestMailTrouble;
   readonly day: string;
+  readonly claim: number;
 }
+
+const claimAt = (now: Temporal.Instant): number => -toEpochSeconds(now);
 
 const deliver = (
   channel: OpsAlertChannel,
-  { reason, day }: Alert,
+  { reason, day, claim }: Alert,
   timeout: Duration.Input,
 ): Effect.Effect<void, never, DbService> =>
   Effect.gen(function* () {
+    const db = yield* DbService;
+    const settle = (sent: 0 | 1) =>
+      dbQuery(() =>
+        db
+          .update(ownerNoticeBudget)
+          .set({ sent })
+          .where(
+            and(
+              eq(ownerNoticeBudget.key, noticeBudgetKey.guestMailAlert(reason)),
+              eq(ownerNoticeBudget.day, day),
+              eq(ownerNoticeBudget.sent, claim),
+            ),
+          ),
+      );
     const { subject, text, html } = renderTemplate("guest-mail-failing", {
       env: channel.env,
       reason,
@@ -92,20 +117,10 @@ const deliver = (
         reason,
         code: failure,
       });
+      yield* settle(0);
       return;
     }
-    const db = yield* DbService;
-    yield* dbQuery(() =>
-      db
-        .update(ownerNoticeBudget)
-        .set({ sent: 1 })
-        .where(
-          and(
-            eq(ownerNoticeBudget.key, noticeBudgetKey.guestMailAlert(reason)),
-            eq(ownerNoticeBudget.day, day),
-          ),
-        ),
-    );
+    yield* settle(1);
     yield* Effect.sync(() => metricGuestMailAlert("sent"));
   });
 
@@ -123,10 +138,11 @@ export const alertGuestMailFailing = (
   Effect.gen(function* () {
     const db = yield* DbService;
     const day = noticeBudgetDay(now);
+    const claim = channel === null ? 0 : claimAt(now);
     const claimed = yield* dbQuery(() =>
       db
         .insert(ownerNoticeBudget)
-        .values({ key: noticeBudgetKey.guestMailAlert(reason), day, sent: 0 })
+        .values({ key: noticeBudgetKey.guestMailAlert(reason), day, sent: claim })
         .onConflictDoNothing()
         .returning({ key: ownerNoticeBudget.key }),
     );
@@ -136,31 +152,33 @@ export const alertGuestMailFailing = (
       yield* Effect.sync(() => metricGuestMailAlert("no_channel"));
       return;
     }
-    yield* deliver(channel, { reason, day }, timeout);
+    yield* deliver(channel, { reason, day, claim }, timeout);
   }).pipe(Effect.withSpan("cire.guest_mail.alert", { attributes: { reason } }));
 
-/** Send again, once each, the alerts that were not delivered. For the hourly run. */
+/**
+ * Send again, once each, the alerts that were not delivered. For the hourly run.
+ * A run takes them before it sends, by the time in `sent`, so two at once send
+ * each alert once; one a Worker was cut off with is taken again 5 minutes later, so
+ * an alert may come twice and is never lost.
+ */
 export const retryGuestMailAlerts = (
   channel: OpsAlertChannel | null,
+  now: Temporal.Instant,
   timeout: Duration.Input = DEFAULT_TIMEOUT,
 ): Effect.Effect<void, never, DbService> =>
   Effect.gen(function* () {
     if (channel === null) return;
     const db = yield* DbService;
+    const claim = claimAt(now);
     const waiting = yield* dbQuery(() =>
       db
-        .select({ key: ownerNoticeBudget.key, day: ownerNoticeBudget.day })
-        .from(ownerNoticeBudget)
-        .where(
-          and(
-            gt(ownerNoticeBudget.key, GUEST_MAIL_ALERT_PREFIX),
-            lt(ownerNoticeBudget.key, GUEST_MAIL_ALERT_PREFIX.replace(/:$/, ";")),
-            eq(ownerNoticeBudget.sent, 0),
-          ),
-        ),
+        .update(ownerNoticeBudget)
+        .set({ sent: claim })
+        .where(and(isUndeliveredAlert, gte(ownerNoticeBudget.sent, claim + CLAIM_S)))
+        .returning({ key: ownerNoticeBudget.key, day: ownerNoticeBudget.day }),
     );
     for (const { key, day } of waiting) {
       const reason = key.slice(GUEST_MAIL_ALERT_PREFIX.length) as GuestMailTrouble;
-      yield* deliver(channel, { reason, day }, timeout);
+      yield* deliver(channel, { reason, day, claim }, timeout);
     }
   });

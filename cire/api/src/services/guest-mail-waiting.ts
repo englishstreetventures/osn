@@ -8,7 +8,7 @@ import {
 } from "@cire/db";
 import { toEpochSeconds } from "@cire/db/instant";
 import { Temporal } from "@shared/temporal";
-import { and, asc, eq, inArray, lt, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, lte, or, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
 import type { Db } from "../db";
@@ -75,25 +75,22 @@ export interface CountedSave {
   readonly now: Temporal.Instant;
 }
 
-/** Count `save` for its household's day. A past day's counts go first. */
-export const countSaveStatements = (
+/** Count `save` for its household's day. A past day's counts go with the next email that is counted. */
+export const countSaveStatement = (
   db: Db,
   { familyId, tag, now }: CountedSave,
-): BatchItem<"sqlite">[] => {
+): BatchItem<"sqlite"> => {
   const day = noticeBudgetDay(now);
-  return [
-    db.delete(ownerNoticeBudget).where(lt(ownerNoticeBudget.day, day)),
-    db
-      .insert(ownerNoticeBudget)
-      .values([
-        { key: noticeBudgetKey.guestSaves(familyId), day, sent: 1 },
-        { key: noticeBudgetKey.guestSavesOf(familyId, tag), day, sent: 1 },
-      ])
-      .onConflictDoUpdate({
-        target: [ownerNoticeBudget.key, ownerNoticeBudget.day],
-        set: { sent: sql`${ownerNoticeBudget.sent} + 1` },
-      }),
-  ];
+  return db
+    .insert(ownerNoticeBudget)
+    .values([
+      { key: noticeBudgetKey.guestSaves(familyId), day, sent: 1 },
+      { key: noticeBudgetKey.guestSavesOf(familyId, tag), day, sent: 1 },
+    ])
+    .onConflictDoUpdate({
+      target: [ownerNoticeBudget.key, ownerNoticeBudget.day],
+      set: { sent: sql`${ownerNoticeBudget.sent} + 1` },
+    });
 };
 
 const savesWithin = (key: string, day: string, most: number): SQL =>
@@ -105,7 +102,7 @@ const savesWithin = (key: string, day: string, most: number): SQL =>
  * {@link HOUSEHOLD_SAVES_PER_DAY} addresses that day, and this one at most
  * {@link HOUSEHOLD_SAVES_PER_ADDRESS_PER_DAY} times or `asksToConfirm`, whose
  * email has a spacing of its own. Answers a row where it did. Run it after
- * {@link countSaveStatements}. It is written before anything is sent, so a
+ * {@link countSaveStatement}. It is written before anything is sent, so a
  * Worker cut off then leaves the email to the hourly run.
  */
 export const awaitMailStatement = (
@@ -261,6 +258,6 @@ export const waitForNextDayStatement = (
     .where(waitingAs(email));
 };
 
-/** Drop every email that waits, for the replay after a database restore: one sent since the backup would go again. */
+/** Drop every email that waits. For the sign-out of the live replay after a database restore: one sent since the backup would go again. */
 export const dropAllWaitingStatement = (db: Db): BatchItem<"sqlite"> =>
-  db.delete(guestMailWaiting).where(inArray(guestMailWaiting.kind, [KIND]));
+  db.delete(guestMailWaiting).where(eq(guestMailWaiting.kind, KIND));

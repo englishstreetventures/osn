@@ -1,14 +1,16 @@
 import { describe, expect, it } from "bun:test";
 
-import { guestMailWaiting } from "@cire/db";
+import { guestMailWaiting, ownerNoticeBudget } from "@cire/db";
 import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import { EmailError } from "@shared/email";
 import { Temporal } from "@shared/temporal";
+import { like } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
 import type { TestDb } from "../../src/db/setup";
 import {
+  alertGuestMailFailing,
   type OpsAlertChannel,
   opsAlertChannel,
   type OpsMessage,
@@ -29,6 +31,7 @@ import {
   NOW,
   seat,
   spend,
+  TODAY,
   WEDDING,
 } from "../test-helpers/guest-mail";
 import { counterValue } from "../test-helpers/metrics-harness";
@@ -46,6 +49,7 @@ const refusedAs = (status: number, providerError: string) =>
   });
 const quotaSpent = refusedAs(429, "daily_quota_exceeded");
 const keyRevoked = refusedAs(401, "invalid_api_key");
+const went: KeyedAnswer = { accepted: 1, refused: 0, refusedIndexes: [] };
 
 function operator(
   answer: () => Promise<{ messageId: string }> = () => Promise.resolve({ messageId: "sent" }),
@@ -170,6 +174,76 @@ describe("the operator's alert that guest email is failing", () => {
     expect(count(logs, LINE)).toBe(1);
     expect(logs).toContain("E_SENDER_NOT_VERIFIED");
     expect(logs).not.toContain(OPERATOR);
+  });
+
+  it("N9 one not delivered outlasts the day's counts, and goes with the next hourly run", async () => {
+    const db = guestMailDb();
+    let refuse = true;
+    const { got, channel } = operator(() =>
+      refuse ? Promise.reject(new Error("refused")) : Promise.resolve({ messageId: "sent" }),
+    );
+    await mailOnce(db, quotaSpent, channel);
+    db.delete(guestMailWaiting).run();
+    refuse = false;
+    const nextDay = Temporal.Instant.from("2026-12-16T00:05:00Z");
+    await mailOnce(db, went, channel, nextDay);
+    expect(got).toHaveLength(1);
+    await hourlyRun(db, channel, nextDay.add({ minutes: 25 }));
+    await hourlyRun(db, channel, nextDay.add({ minutes: 85 }));
+    expect(got).toHaveLength(2);
+    expect(got[1]!.text).toBe(got[0]!.text);
+  });
+
+  it("N9b one not delivered in 3 days goes with the counts of its day, and a delivered one on the next", async () => {
+    const db = guestMailDb();
+    const refusing = operator(() => Promise.reject(new Error("refused")));
+    const days = () =>
+      db
+        .select({ day: ownerNoticeBudget.day, sent: ownerNoticeBudget.sent })
+        .from(ownerNoticeBudget)
+        .where(like(ownerNoticeBudget.key, "guest-mail-alert:%"))
+        .all();
+    await mailOnce(db, quotaSpent, refusing.channel);
+    await mailOnce(db, keyRevoked, operator().channel);
+    expect(days()).toHaveLength(2);
+    await mailOnce(db, went, null, NOW.add({ hours: 72 }));
+    expect(days()).toEqual([{ day: TODAY, sent: 0 }]);
+    await mailOnce(db, went, null, NOW.add({ hours: 96 }));
+    expect(days()).toEqual([]);
+  });
+
+  it("N10 goes once from two hourly runs at the same time", async () => {
+    const db = guestMailDb();
+    await mailOnce(db, quotaSpent, operator(() => Promise.reject(new Error("refused"))).channel);
+    const { got, channel } = operator(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return { messageId: "sent" };
+    });
+    await Promise.all([
+      hourlyRun(db, channel, later(HOUR / 2)),
+      hourlyRun(db, channel, later(HOUR / 2 + 1000)),
+    ]);
+    expect(got).toHaveLength(1);
+  });
+
+  it("N10b goes again 5 minutes after a Worker was cut off while it sent it, and no sooner", async () => {
+    const db = guestMailDb();
+    const cut = operator(() => new Promise(() => {}));
+    const control = new AbortController();
+    const running = Effect.runPromiseExit(
+      alertGuestMailFailing(cut.channel, "daily_quota", NOW, "1 hour").pipe(
+        Effect.provideService(DbService, db),
+      ),
+      { signal: control.signal },
+    );
+    while (cut.got.length === 0) await new Promise((resolve) => setImmediate(resolve));
+    control.abort();
+    await running;
+    const { got, channel } = operator();
+    await hourlyRun(db, channel, NOW.add({ seconds: 299 }));
+    expect(got).toEqual([]);
+    await hourlyRun(db, channel, NOW.add({ seconds: 300 }));
+    expect(got).toHaveLength(1);
   });
 
   it("N3 with nowhere to send it, is one error line and nothing else", async () => {

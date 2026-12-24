@@ -14,11 +14,11 @@ import {
 import { toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn } from "@shared/db-utils";
 import type { Temporal } from "@shared/temporal";
-import { and, eq, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, gte, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
 import type { Db } from "../db";
-import { noticeBudgetDay, noticeBudgetKey } from "../lib/notice-budget";
+import { dropPastCountsStatement, noticeBudgetDay, noticeBudgetKey } from "../lib/notice-budget";
 import {
   bindsAccount,
   bindsSeat,
@@ -322,7 +322,7 @@ export function claimAsksStatements(
  * go, for the day: each against the sender, the sender and the mailbox, and the
  * mailbox. A guest's own save counts on the wedding's creator and on the mailbox's
  * own-save emails too, and its ask on no sender and mailbox. A past day's counts
- * go first. None where no row carries a mailbox's tag.
+ * go first ({@link dropPastCountsStatement}). None where no row carries a mailbox's tag.
  */
 export function countStatements(
   db: Db,
@@ -338,7 +338,7 @@ export function countStatements(
     ? sql``
     : sql`select creator.key, ${day}, (select count(*) from going) from ${creatorKeys(send)} creator where exists (select 1 from going) union all select ${noticeBudgetKey.guestMailSavesTo("")} || tag, ${day}, count(*) from going group by tag union all `;
   return [
-    db.delete(ownerNoticeBudget).where(lt(ownerNoticeBudget.day, day)),
+    dropPastCountsStatement(db, send.now),
     // WARNING: `cross join` keeps SQLite from reading the whole log for each of these.
     db
       .insert(ownerNoticeBudget)

@@ -1086,15 +1086,19 @@ export const hostRsvpNotices = sqliteTable(
  * id>`, the profile that sends, on `guest-mail-to:<tag>`, the mailbox, for every
  * wedding together, and on `guest-mail-by:<osn profile id>:<tag>`, that profile's
  * emails to that mailbox. Those a guest's own save sends count on the wedding
- * instead: `guest-mail-wedding:<id>` and `guest-mail-wedding-to:<id>:<tag>`. A
+ * instead, on `guest-mail-wedding:<id>` and `guest-mail-wedding-to:<id>:<tag>`,
+ * on `guest-mail-saves:<osn profile id>`, the wedding's creator, and on
+ * `guest-mail-saves-to:<tag>`, the mailbox, for every wedding together. A
  * household's own saves count on `guest-saves:<family id>` and
  * `guest-saves:<family id>:<tag>`. `guest-mail-alert:<reason>` is the operator's
- * one alert of the day for that reason: 0 until it is delivered. The tag is
+ * one alert of the day for that reason: 1 once it is delivered, 0 until then, and
+ * minus the epoch second a sender took it at while that sender has it. The tag is
  * an HMAC of the mailbox under a key from `CIRE_GUEST_LINK_SECRET` (`mailboxTag`
  * in `cire/api/src/lib/guest-comms-links.ts`), so without that secret no guessed
  * address can be tested against it. Rows older than the current day are deleted
- * by the next notice or the next send to guests, through the index on `day`, so
- * that delete reads only the rows it removes.
+ * by the next owner notice or the next guest email that is counted, a guest's own
+ * save's included, through the index on `day`; an alert not delivered stays 3
+ * days more.
  */
 export const ownerNoticeBudget = sqliteTable(
   "owner_notice_budget",

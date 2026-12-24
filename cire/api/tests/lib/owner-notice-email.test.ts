@@ -708,6 +708,30 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     ).toEqual([["wedding:wed_one", "2026-07-30"]]);
   });
 
+  it("deletes a past day's counts, and keeps an operator's alert not delivered yet", async () => {
+    setSystemTime(new Date("2026-07-30T23:59:00.000Z"));
+    const { notices, run, db } = setup({}, ["usr_a", "usr_b"]);
+    const day = "2026-07-29";
+    db.insert(ownerNoticeBudget)
+      .values([
+        { key: "wedding:wed_one", day, sent: 3 },
+        { key: "guest-mail-alert:refused", day, sent: 1 },
+        { key: "guest-mail-alert:daily_quota", day, sent: 0 },
+      ])
+      .run();
+    await run(holderErased(notices, "wed_one", ["usr_a"]));
+    expect(
+      db
+        .select()
+        .from(ownerNoticeBudget)
+        .all()
+        .map((row) => [row.key, row.day]),
+    ).toEqual([
+      ["guest-mail-alert:daily_quota", day],
+      ["wedding:wed_one", "2026-07-30"],
+    ]);
+  });
+
   it("marks each owner told by a keyed digest, and tells no marked owner again", async () => {
     const { notices, run, transport } = setup({}, ["usr_a", "usr_b"]);
     const markers = memoryOwnerNoticeMarkers();

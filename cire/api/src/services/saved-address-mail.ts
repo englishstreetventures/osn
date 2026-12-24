@@ -228,7 +228,7 @@ export function createSavedAddressMail(options: SavedAddressMailOptions) {
             yield* Effect.logWarning("waiting guest emails paused by the restore stop");
             return;
           }
-          yield* retryGuestMailAlerts(alert, alertTimeout);
+          yield* retryGuestMailAlerts(alert, now, alertTimeout);
           const db = yield* DbService;
           const [expired, due] = yield* Effect.promise(() =>
             commitBatchResults(db, [dropExpiredStatement(db, now), dueQuery(db, now)]),

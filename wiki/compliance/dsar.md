@@ -533,8 +533,8 @@ owners, each with an `owner` seat. Two consequences:
   `guest-mail-saves-to:`, and with a host's profile id, a wedding or a
   household before it `guest-mail-by:`, `guest-mail-wedding-to:` and
   `guest-saves:`). Only cire-api's `CIRE_GUEST_LINK_SECRET` can work out which
-  tag is whose, and the rows go with the next guest email, save of an address
-  or owner notice after the day. An
+  tag is whose, and the rows go with the next guest email or owner notice
+  after the day. An
   unsubscribe from a guest email to the address deletes it from every guest of the
   wedding who has it and leaves an `unsubscribed` suppression row, which is
   treated as the objection above. Only the confirmation link sent to that
