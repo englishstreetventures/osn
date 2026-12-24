@@ -77,6 +77,24 @@ describe("boxWithinBounds", () => {
     expect(boxWithinBounds({ ...inside, w: bounds.w }, bounds, EPS)).toBe(false);
     expect(boxWithinBounds({ ...inside, h: bounds.h }, bounds, EPS)).toBe(false);
   });
+
+  it("lets a box already past an edge move back or stay, and go no further out", () => {
+    const right = bounds.x + bounds.w;
+    const bottom = bounds.y + bounds.h;
+    const size = { w: 100, h: 80 };
+    const past = [
+      { from: { x: bounds.x - 50, y: 100, ...size }, out: { x: -1, y: 0 } },
+      { from: { x: 200, y: bounds.y - 50, ...size }, out: { x: 0, y: -1 } },
+      { from: { x: right - 50, y: 100, ...size }, out: { x: 1, y: 0 } },
+      { from: { x: 200, y: bottom - 30, ...size }, out: { x: 0, y: 1 } },
+    ];
+    for (const { from, out } of past) {
+      const moved = (by: number) => ({ ...from, x: from.x + by * out.x, y: from.y + by * out.y });
+      expect(boxWithinBounds(moved(-10), bounds, EPS, from)).toBe(true);
+      expect(boxWithinBounds(moved(0), bounds, EPS, from)).toBe(true);
+      expect(boxWithinBounds(moved(1), bounds, EPS, from)).toBe(false);
+    }
+  });
 });
 
 describe("organiser image-crop (mirror of cire/invites)", () => {
@@ -91,6 +109,16 @@ describe("organiser image-crop (mirror of cire/invites)", () => {
     expect(style!["background-size"]).toBe("200.0000%");
     expect(style!["background-size"].trim().split(/\s+/)).toHaveLength(1);
     expect(style!["background-position"]).toBe("50.0000% 50.0000%");
+  });
+
+  it("escapes quotes and backslashes and drops control characters inside url()", () => {
+    const style = cropBackgroundStyle('a"b\\c\nd\re\u0000f\u001fg h', {
+      x: 0,
+      y: 0,
+      w: 0.5,
+      h: 0.5,
+    });
+    expect(style!["background-image"]).toBe('url("a\\"b\\\\cdefg h")');
   });
 
   it("returns null for an out-of-range rectangle (caller keeps object-cover)", () => {

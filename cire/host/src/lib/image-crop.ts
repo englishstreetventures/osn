@@ -157,17 +157,19 @@ export function fitAspectBox(bounds: Box, ratio: number, cx?: number, cy?: numbe
 }
 
 /**
- * Whether `box` lies fully inside `bounds`, allowing `eps` px of slack per
- * edge. The crop editor's containment predicate: selection geometry rounds to
- * whole px (Cropper's non-`precise` mode), so an image-hugging box can land a
- * hair outside the measured bounds without actually escaping the image.
+ * Whether `box` may stand where it is asked to: inside `bounds`, allowing `eps`
+ * px of slack per edge, or at least no further past any edge than `from`, the
+ * box as it stands. The crop editor's containment check. The slack is there
+ * because a box fitted to the image's own edge can land a fraction of a pixel
+ * outside the worked-out bounds; `from` lets a box that a zoom left off the image
+ * be dragged back over many small moves.
  */
-export function boxWithinBounds(box: Box, bounds: Box, eps: number): boolean {
+export function boxWithinBounds(box: Box, bounds: Box, eps: number, from: Box = bounds): boolean {
   return (
-    box.x >= bounds.x - eps &&
-    box.y >= bounds.y - eps &&
-    box.x + box.w <= bounds.x + bounds.w + eps &&
-    box.y + box.h <= bounds.y + bounds.h + eps
+    box.x >= Math.min(bounds.x - eps, from.x) &&
+    box.y >= Math.min(bounds.y - eps, from.y) &&
+    box.x + box.w <= Math.max(bounds.x + bounds.w + eps, from.x + from.w) &&
+    box.y + box.h <= Math.max(bounds.y + bounds.h + eps, from.y + from.h)
   );
 }
 
