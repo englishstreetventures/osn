@@ -81,13 +81,13 @@ describe("directoryService.seedFromCrm rows", () => {
       reviewOrgId: null,
       reviewProfileId: null,
       reviewRequestedAt: null,
-      createdAt: expect.any(Date),
-      updatedAt: expect.any(Date),
+      createdAt: expect.any(Temporal.Instant),
+      updatedAt: expect.any(Temporal.Instant),
     });
     const at = listing!.createdAt.epochMilliseconds;
     expect(at).toBeGreaterThanOrEqual(from);
     expect(at).toBeLessThanOrEqual(until);
-    expect(listing!.updatedAt.getTime()).toBe(at);
+    expect(listing!.updatedAt.epochMilliseconds).toBe(at);
 
     expect(
       db
@@ -105,8 +105,8 @@ describe("directoryService.seedFromCrm rows", () => {
         directoryVendorId,
         tokenHash: expect.stringMatching(/^[0-9a-f]{64}$/),
         email: "listing@example.com",
-        createdAt: new Date(at),
-        expiresAt: new Date(at + 7 * DAY_MS),
+        createdAt: Temporal.Instant.fromEpochMilliseconds(at),
+        expiresAt: Temporal.Instant.fromEpochMilliseconds(at + 7 * DAY_MS),
         consumedAt: null,
       },
     ]);
@@ -116,6 +116,9 @@ describe("directoryService.seedFromCrm rows", () => {
         .from(vendors)
         .all()
         .toSorted((a, b) => b.id.localeCompare(a.id)),
-    ).toEqual([{ ...vendor, directoryVendorId, updatedAt: new Date(at) }, neighbour]);
+    ).toEqual([
+      { ...vendor, directoryVendorId, updatedAt: Temporal.Instant.fromEpochMilliseconds(at) },
+      neighbour,
+    ]);
   });
 });
