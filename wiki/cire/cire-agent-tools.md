@@ -53,7 +53,7 @@ status only from its fixed list; anything else is `null`, never a guess.
 portal's wedding list at the moment the tool answers. A rename while the wedding
 is open leaves the tools registered and lets a running call finish. That call
 answers with the new name, and so does each later one. An answer is withheld as
-`wedding_closed` when the list no longer says that wedding is open.
+`wedding_closed` unless the list still says that wedding is open.
 
 **`invitationOff`** is `true` for a household whose invitation the hosts turned
 off (`deactivatedAt` is a time), `false` for one they did not (it is `null`), and
