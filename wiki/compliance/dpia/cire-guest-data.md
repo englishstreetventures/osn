@@ -313,8 +313,11 @@ final sign-off now turns only on the residual retention gaps below.
   **desktop-only and opt-in only** — Pinterest's `pinit_main.js` embed (touch
   devices get a plain link-out to Pinterest with no embed and no tracker).
   Cloudflare also counts visits there (Web Analytics) until a guest switches it
-  off: page addresses, timings, browser and country, and no guest data
-  ([[cire-consent#The visit count]]). See [[subprocessors]]. The organisers' RSVP change notices add none: the change
+  off. It is sent page addresses, timings, the elements they are about, the
+  browser and system versions and the country, and nothing a guest types; as
+  script in the page it could read more ([[cire-consent#The visit count]], and the
+  risk table below). See [[subprocessors]]. The organisers' RSVP change notices
+  add none: the change
   log (`rsvp_changes`) holds ids and a kind (and, on an organiser's
   status-save row, that organiser's profile id), never the dietary content, and the
   daily digest email through Resend carries counts only — no household or guest
@@ -759,7 +762,8 @@ final sign-off now turns only on the residual retention gaps below.
 | Guest names and replies read by an AI agent a host runs in their own browser, and kept or passed on by whoever provides it | Medium | Low–Medium | The host picks the agent; cire has no contract with its provider and cannot see what it keeps. The portal's agent tools ([[cire-agent-tools]]) hand over the wedding's name, guests' names, households, whether an invitation is turned off, events, replies and tasks, never a household code, an email address, a dietary answer or a task's notes, say in each description that names pass to the agent and whoever runs it, and stop when the wedding closes or the host signs out. Both privacy notices name the assistant. Residual: the tools do not limit an agent. One that reads the page the host has open sees what the host sees there, dietary answers included, with or without them. An editor's or a viewer's agent can read these lists too, though only an owner can download the guest list or the replies ([organiser-weddings.ts](../../../cire/api/src/routes/organiser-weddings.ts)). Accepted: that person can already read and copy every one of these rows on screen, and only an owner gives out seats or changes a role |
 | Guest data in operator logs | Low | Medium | `@cire/api` has no redacted logger yet; deny-list is the interim guard for cross-service logs only. |
 | Third-party (Pinterest) exposure of guest IP/UA/behaviour | Low | Low–Medium | Consent-gated under its own `pinterest` switch (off until allowed, persisted), on every device; an outbound link replaces the board whenever it is not showing — refused, blocked or timed out; DPA/transfer basis TODO ([[subprocessors]]). |
-| Visits counted by Cloudflare Web Analytics, or a claim code reaching it in an address | Low | Medium | No cookie or identifier; a switch in the first prompt, the footer and the notice; a refusal kept for up to 400 days. The script is not added unless the page's address, the address it was opened at and its referrer are all known to hold nothing private ([[cire-consent#What the script can and cannot see]]). Residual: it runs before the guest answers ([[eprivacy#Counting visits without asking first]]). |
+| Visits counted by Cloudflare Web Analytics, or a claim code reaching it in an address | Low | Medium | No cookie or identifier; a switch in the first prompt, the footer and the notice; a refusal kept for up to 400 days. The script is not added unless the page found its wedding, and its address, the address it was opened at, its referrer and the tab's history are all known to hold nothing private ([[cire-consent#What the script can and cannot see]]). Residual: it runs before the guest answers ([[eprivacy#Counting visits without asking first]]). |
+| Cloudflare's visit-count script changed or taken over, reading what a guest enters | Low | High | It shares the page with the claim code as it is typed, the RSVP form with its dietary answers, and the household's signed-in API answers, one of which holds the claim code. A guest who switches counting off never loads it. Nothing technical limits it for the rest: it has no integrity hash, because Cloudflare changes the file in place, and the content policy only reports ([[cire-consent#What the script can and cannot see]]). Accepted because it trusts no new company: Cloudflare already serves the site and holds its database. |
 
 ## 4. Mitigations
 

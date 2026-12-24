@@ -48,8 +48,8 @@ chose otherwise on 2026-12-24: "on by default, can be opted out".** How it works
 and what it sends: [[cire-consent#The visit count]].
 
 **The risk accepted.** The tool sets no cookie and writes no storage, but its
-script runs in the browser and reads timings, addresses and the browser version
-from it, and Art. 5(3) covers reading from a device as well as writing to it. It
+script runs in the browser and reads timings, addresses and the browser and
+system versions from it, and Art. 5(3) covers reading from a device as well as writing to it. It
 is not strictly necessary, because it serves us and not the guest's request. Some
 EU regulators dispute running any analytics without consent, and the exemption
 others give for audience measurement has conditions nobody has checked this
@@ -58,14 +58,15 @@ has reviewed it.
 
 **What lowers the risk.** One switch, named in the first prompt and in the
 notice, and "Reject all" turns it off. A refusal lasts up to 400 days. A stored
-choice that refused, or that cannot be read, is never counted. The script never
-runs where an address could hold a claim code. It is used for no advertising and
-follows nobody to other sites.
+choice that refused, or that cannot be read, is never counted. The script is
+not added where an address could hold a claim code. It is used for no advertising
+and follows nobody to other sites.
 
 **To go back to asking first,** set `defaultGranted: false` on `visits`
 (`cire/ui/src/consent-categories.ts`), and change the notice, the prompt and the
-switch's summary with it. To stop altogether, unset the token
-([[production-deploy#3.3b Cloudflare Web Analytics on the guest site]]).
+switch's summary with it. To stop altogether, delete the token and take the
+`visits` category, the prompt's sentence and the notices' words out in the same
+release ([[production-deploy#3.3b Cloudflare Web Analytics on the guest site]]).
 
 The other analytics in the list above still need a consent banner before deploy.
 

@@ -695,21 +695,33 @@ it ([[cire-consent#The visit count]]). Cloudflare's automatic setup adds the sam
 script at the edge, whatever the guest chose. So the two settings go together:
 
 - **Automatic setup on:** the edge adds its own copy, and the guest's switch does
-  nothing to it. With the token set as well, a visit may be counted twice.
+  nothing to it. With the token set as well, a visit may be counted twice, and the
+  release's smoke check fails (§7).
 - **Automatic setup off and no token:** nothing is counted, while the notice says
   visits are.
 
 Steps, close together and just before a release that ships `cire_invites`:
 
-1. Cloudflare dashboard → **Web Analytics** → the `cireweddings.com` site →
+1. Ask for a page as the smoke check does, with automatic setup still on:
+
+   ```bash
+   curl -s -A osn-smoke-check https://invite.cireweddings.com/privacy/ | grep -c cloudflareinsights
+   ```
+
+   Over 0 shows that the check can see Cloudflare's copy. 0 from an address in the
+   EEA, the UK or Switzerland proves nothing: automatic setup can leave those
+   visitors out. 0 from anywhere else means that automatic setup is already off, or
+   that the check cannot see it: then rely on the browser check below.
+2. Cloudflare dashboard → **Web Analytics** → the `cireweddings.com` site →
    **Manage site**. Choose the option that turns automatic setup off and leaves
    the snippet to us ("Enable with JS Snippet installation"), and save.
-2. On the same screen, copy the site token: the `token` value in the snippet's
-   `data-cf-beacon`. It is public, so a Variable holds it, not a secret.
-3. GitHub → the repository → **Settings → Secrets and variables → Actions →
+3. Run the command again until it prints 0.
+4. On the same dashboard screen, copy the site token: the `token` value in the
+   snippet's `data-cf-beacon`. It is public, so a Variable holds it, not a secret.
+5. GitHub → the repository → **Settings → Secrets and variables → Actions →
    Variables** → a **repository** variable (not an Environment one) named
    `PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN`.
-4. Release, and approve it (§5.5). If the code is already live, no path changes:
+6. Release, and approve it (§5.5). If the code is already live, no path changes:
    dispatch the release with `force` and `surfaces: cire_invites`.
 
 Then check in a fresh browser profile with no ad blocker, on a real invitation
@@ -725,7 +737,10 @@ opened without `?code=` in its address, with DevTools on the Network tab:
 - `cireweddings.com`, `host.` and `vendor.cireweddings.com` load no such script.
 - The visit shows in the Web Analytics dashboard some minutes later.
 
-To stop counting, delete the variable and release with `force`.
+To stop counting, delete the variable, and in the same release take out what says
+visits are counted: the `visits` category and its vendor (`@cire/ui`), the prompt's
+sentence, and the words in the guest, host and overview notices. Deleting the
+variable alone stops the script and leaves all of them untrue.
 
 ### 3.4 Create the Cloudflare Turnstile widget (one-time, gates Turnstile on) 🔑
 
@@ -2510,7 +2525,7 @@ which writes every API Worker's origin and every non-off site's
 |---|---|---|---|
 | osn-api | `https://id.musubi.social/health`, `/.well-known/jwks.json` and `/health/coordination` | the same paths | 200 `{"status":"ok"}`; 200 with an ES256 key on P-256; 200 `{"ok":true}`, a write, read and remove through the coordination store ([[coordination-store#The health probe]]). The last answers only the `INTERNAL_SERVICE_SECRET` bearer, which the check sends to no other osn-api path here, from the job's Environment |
 | cire-api | `https://api.cireweddings.com/api/auth/session` | the same path | 200 `{"signedIn":false}`. cire-api has no health route — its root and `/health` answer 404 |
-| cire-invites | `https://invite.cireweddings.com/` and `/smoke-check-no-such-wedding` | the same paths, the redirect judged against `SMOKE_MARKETING_ORIGIN` | a redirect to the marketing site; a rendered page, 404 or 200 — so a broken design import fails it, and cire-api being down does not. The guest site has no health route: a page named `health` would shadow a wedding of that slug |
+| cire-invites | `https://invite.cireweddings.com/` and `/smoke-check-no-such-wedding` | the same paths, the redirect judged against `SMOKE_MARKETING_ORIGIN` | a redirect to the marketing site; a rendered page, 404 or 200 — so a broken design import fails it, and cire-api being down does not. The guest site has no health route: a page named `health` would shadow a wedding of that slug. On production, with `PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN` set, it also asks for `/privacy/`, and neither page's HTML may name `cloudflareinsights`: a copy there comes from Cloudflare's automatic setup, which no guest can switch off (§3.3b). That fails the check and rolls nothing back, because the setting is not in the Worker |
 | cire billing | `POST https://billing.cireweddings.com/webhook` with the body `{}` and no signature | the same | 400 `{"outcome":"invalid_signature"}`: the Worker holds its secrets and database. It reads no D1 row and calls no Stripe API, so it passes on a test-mode key as on a live one; 503 means a secret, the database or the return origins are missing ([[billing-worker#The public route]]) |
 | zap-api | `https://zap.cireweddings.com/health` | the same path | 200 `{"status":"ok"}` |
 | cire host | `https://host.cireweddings.com/` and `/vendors/enquiries/smoke-check` | the same paths | 200 HTML for both: the second is the path cire-api's enquiry emails link, which the single-page fallback serves. |
@@ -2578,6 +2593,10 @@ How it decides:
   cannot fix a secret. Set the Environment's value to the Worker's (`gh secret set
   INTERNAL_SERVICE_SECRET --env <tier>`) and run the check again. The check refuses
   to start at all, before any request, when the job has no value for it.
+- **The guest site's HTML names `cloudflareinsights`** while the release has the
+  Web Analytics token: Cloudflare's automatic setup adds a script no guest can
+  switch off. No rollback, since the setting is in the dashboard and not in the
+  Worker. Turn it off (§3.3b), then run the check again.
 - **On dev, Access did not guard a browser host**: its `/`, asked with no service
   token, got anything but Access's sign-in redirect. The annotation is titled
   `Cloudflare Access`, and nothing is rolled back: the host may be open to anyone,
