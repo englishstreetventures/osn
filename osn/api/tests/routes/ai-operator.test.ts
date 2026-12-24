@@ -182,6 +182,21 @@ describe("POST /internal/ai/wallet", () => {
     },
   );
 
+  it("takes a secret of 32 characters and a profile id of 64", async () => {
+    const secret = SECRET.slice(0, 32);
+    const profileId = `usr_${"a".repeat(60)}`;
+    const on = operator({ secret });
+    on.sqlite.run(
+      "INSERT INTO users (id, account_id, handle, is_default, created_at, updated_at) VALUES (?, 'acc_alice', 'alice_long', 0, 0, 0)",
+      [profileId],
+    );
+    const res = await on.app.handle(
+      request({ authorization: `Bearer ${secret}`, body: { ...BODY, profileId } }),
+    );
+    expect(res.status).toBe(200);
+    expect(on.ai.approve).toHaveBeenCalledWith(expect.objectContaining({ profile: profileId }));
+  });
+
   it.each([null, "", SECRET.slice(0, 31)])(
     "answers 501 while the secret is %j, to a caller who presents it too",
     async (secret) => {
@@ -227,7 +242,7 @@ describe("POST /internal/ai/wallet", () => {
     ["names no profile", '{"monthlyLimit":1}'],
     ["names no limit", '{"profileId":"usr_alice"}'],
     ["names an account", '{"profileId":"acc_alice","monthlyLimit":1}'],
-    ["names too long a profile", `{"profileId":"usr_${"a".repeat(65)}","monthlyLimit":1}`],
+    ["names too long a profile", `{"profileId":"usr_${"a".repeat(61)}","monthlyLimit":1}`],
     ["has a limit below zero", '{"profileId":"usr_alice","monthlyLimit":-1}'],
     ["has a limit that is not whole", '{"profileId":"usr_alice","monthlyLimit":0.5}'],
     ["has a limit past what a number holds", '{"profileId":"usr_alice","monthlyLimit":1e16}'],

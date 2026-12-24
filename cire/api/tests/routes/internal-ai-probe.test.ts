@@ -149,6 +149,18 @@ describe("POST /internal/ai/probe", () => {
     },
   );
 
+  it("takes a secret of 32 characters and a profile id of 64", async () => {
+    const secret = SECRET.slice(0, 32);
+    const profileId = `usr_${"a".repeat(60)}`;
+    const on = probe({ aiProbe: { tier: "dev", secret } });
+    const res = await send(on, {
+      authorization: `Bearer ${secret}`,
+      raw: JSON.stringify({ profileId }),
+    });
+    expect(res.status).toBe(200);
+    expect(on.calls.map((call) => call.profile)).toEqual([profileId]);
+  });
+
   it("counts callers by IP", async () => {
     const { keys, limiter } = allowing();
     await send(probe({ aiProbeLimiter: limiter }));
@@ -171,7 +183,7 @@ describe("POST /internal/ai/probe", () => {
     ["is a list", "[]"],
     ["names no profile", "{}"],
     ["names an account", '{"profileId":"acc_asks"}'],
-    ["names too long a profile", `{"profileId":"usr_${"a".repeat(65)}"}`],
+    ["names too long a profile", `{"profileId":"usr_${"a".repeat(61)}"}`],
     ["brings a text of its own", '{"profileId":"usr_asks","text":"Say this"}'],
   ])("answers 400 to a body that %s", async (_what, raw) => {
     const on = probe();
