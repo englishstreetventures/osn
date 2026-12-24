@@ -16,13 +16,14 @@
 // heading immediately. The LIST cannot: it is gated on `cire_session`, a cookie
 // host-scoped to the API origin, which the browser therefore never sends to this
 // Worker. There is no household for the server to be, so the list is the
-// island's to fetch — see `GiftRegistryPage`.
+// browser's to fetch: the head sends that read and the island takes its answer —
+// see `giftListHeadScript` and `GiftRegistryPage`.
 import { eyebrowClass } from '@cire/ui/eyebrow'
 
 import { resolveFrameId } from '../../frames/resolve'
 import { frameSheets } from '../../frames/sheets'
 import { apiPreconnectHref } from '../../lib/api-origin'
-import { giftPageTitle } from '../../lib/gift-registry'
+import { giftListHeadScript, giftPageTitle } from '../../lib/gift-registry'
 import { giftRegistryEyebrow, giftRegistryHeading, giftRegistryPath } from '../../lib/gift-registry-display'
 import { invitePath } from '../../lib/invite'
 import { linkPreviewTags } from '../../lib/link-preview'
@@ -102,11 +103,14 @@ const apiPreconnect = apiPreconnectHref(apiUrl)
     <title>{pageTitle}</title>
     {previewTags.map((tag) => (tag.attr === 'property' ? <meta property={tag.key} content={tag.content} /> : <meta name={tag.key} content={tag.content} />))}
     {/* Credentialed pool only (no `crossorigin`): the gift pictures and the
-        two reads the island makes on mount all go to this origin with
+        page's two reads all go to this origin with
         credentials, and so share the one connection. Every API call here
         passes `credentials: "include"` (`lib/gift-registry.ts`), so nothing on
         this page would use an anonymous one. */}
     {apiPreconnect && <link rel="preconnect" href={apiPreconnect} />}
+    {/* The list read, sent now rather than once the island has downloaded. It
+        stays above the stylesheet: an inline script below one waits for it. */}
+    <script is:inline set:html={giftListHeadScript(apiUrl, slug)}></script>
     {/* No `preload` for the masthead, unlike the invite's own hero. The <img>
         is already in this document's HTML, so a preload buys almost nothing on
         discovery — while on a cold direct landing (this page is a link a couple
@@ -182,9 +186,9 @@ const apiPreconnect = apiPreconnectHref(apiUrl)
     </header>
 
     {/* `client:load`, not `client:visible`: this island IS the page, and its
-        first job is a credentialed read that only it can make. Waiting for the
-        viewport would mean waiting to find out whether the guest is even
-        allowed in. */}
+        first job is to say what the head's credentialed read answered. Waiting
+        for the viewport would mean waiting to find out whether the guest is
+        even allowed in. */}
     <GiftRegistryPage
       client:load
       apiUrl={apiUrl}

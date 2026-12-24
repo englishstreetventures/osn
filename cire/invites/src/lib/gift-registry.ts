@@ -120,11 +120,38 @@ async function writeFailure(res: Response): Promise<GiftRegistryWrite> {
   return { kind: "error" };
 }
 
-/** This wedding's gift list, for the gift page. */
+declare global {
+  interface Window {
+    /** The list read {@link giftListHeadScript} sent, until {@link fetchGiftRegistry} takes it. */
+    cireGiftList?: Promise<Response>;
+  }
+}
+
+/**
+ * The gift page's inline head script: it sends the list read as the document
+ * starts to parse, so the round trip runs beside the island's download, and
+ * leaves the promise on `window` for {@link fetchGiftRegistry}. It sends that
+ * read for every visitor, as the page always asks: the answer decides what the
+ * page says.
+ *
+ * The slug can come straight from the address. `giftRegistryBase` percent-encodes
+ * it, so it holds no quote, angle bracket or line break to leave the string with.
+ */
+export function giftListHeadScript(apiUrl: string, slug: string): string {
+  const url = JSON.stringify(giftRegistryBase(apiUrl, slug));
+  return `(window.cireGiftList=fetch(${url},${JSON.stringify(GIFT_READ)})).catch(function(){})`;
+}
+
+/**
+ * This wedding's gift list, for the gift page. The first call takes the read
+ * the document head sent, if there is one, and sends its own only when that one
+ * never arrived; every later call goes to the network.
+ */
 export async function fetchGiftRegistry(apiUrl: string, slug: string): Promise<GiftRegistryFetch> {
-  const answer = await readGiftAnswer<GiftRegistry>(
-    fetch(giftRegistryBase(apiUrl, slug), GIFT_READ),
-  );
+  const send = () => fetch(giftRegistryBase(apiUrl, slug), GIFT_READ);
+  const fromHead = window.cireGiftList;
+  window.cireGiftList = undefined;
+  const answer = await readGiftAnswer<GiftRegistry>(fromHead ? fromHead.catch(send) : send());
   return answer.kind === "ok" ? { kind: "ok", registry: answer.body } : answer;
 }
 
