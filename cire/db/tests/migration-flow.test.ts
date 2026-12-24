@@ -266,15 +266,15 @@ describe.skipIf(!FLOW)("db:generate on cire, parallel branches and the merge-que
     () => {
       cire.git("checkout", "-q", "-b", "flow_two_steps", "main");
       addToTable(schema(), "weddings", 'flowStepOne: text("flow_step_one"),');
-      const at = nextSecond();
-      expect(generate("flow_step_one", [], at).exitCode).toBe(0);
+      const stepOneNow = nextSecond();
+      expect(generate("flow_step_one", [], stepOneNow).exitCode).toBe(0);
       const [first] = cire.commit("step one");
       const path = join(migrations(), first!);
       const committed = readFileSync(path, "utf8");
       addToTable(schema(), "weddings", 'flowStepTwo: text("flow_step_two"),');
-      const again = generate("flow_step_one", [], at);
+      const again = generate("flow_step_one", [], stepOneNow);
       expect(again.exitCode).toBe(1);
-      expect(again.output).toContain(`${first} already exists`);
+      expect(again.output).toContain(`${first} already exists; run again with a later --now`);
       expect(readFileSync(path, "utf8")).toBe(committed);
       const two = generate("flow_step_two");
       expect(two.exitCode).toBe(0);

@@ -73,19 +73,19 @@ describe("contrastRatio", () => {
 });
 
 describe("colour round-trip", () => {
-  it("hex → oklch → rgb returns the original hex", () => {
+  it("a hex colour keeps its contrast and lightness through formatOklch and back", () => {
     for (const hex of ["#d4af37", "#ffffff", "#000000", "#1b172a", "#c9a961"]) {
       const oklch = parseColor(hex);
       expect(oklch).not.toBeNull();
       const back = parseColor(formatOklch(oklch!));
       expect(back).not.toBeNull();
-      const a = contrastRatio(hex, formatOklch(oklch!));
-      expect(a).toBeCloseTo(1, 2);
+      const againstSource = contrastRatio(hex, formatOklch(oklch!));
+      expect(againstSource).toBeCloseTo(1, 2);
       expect(back?.l).toBeCloseTo(oklch!.l, 2);
     }
   });
 
-  it("an oklch input is read directly, not round-tripped through sRGB", () => {
+  it("an oklch input parses to the lightness, chroma and hue it states", () => {
     const parsed = parseColor("oklch(74.99% 0.0854 82.08)");
     expect(parsed?.l).toBeCloseTo(0.7499, 4);
     expect(parsed?.c).toBeCloseTo(0.0854, 4);

@@ -113,6 +113,7 @@ test("parseArgs refuses a --now that is not a whole, real UTC second", () => {
     "2099-13-01T00:00:05Z",
     "2099-02-30T00:00:05Z",
     "2099-01-01T24:00:00Z",
+    "+010000-01-01T00:00:00Z",
   ]) {
     expect(parseArgs(["cire/db", "--name", "x", "--now", bad]), bad).toHaveProperty("error");
   }

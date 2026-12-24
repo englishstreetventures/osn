@@ -219,8 +219,13 @@ async function main(args: Args): Promise<void> {
       fail(`refusing this migration: ${refused}. Write it by hand with --custom instead.`);
 
     const file = join(migrationsDir, migrationFileName(args.now ?? new Date(), args.name));
-    if (existsSync(file)) fail(`${basename(file)} already exists; wait a second and run again`);
-    writeFileSync(file, sql, { flag: "wx" });
+    try {
+      writeFileSync(file, sql, { flag: "wx" });
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+      const retry = args.now ? "with a later --now" : "for a later second";
+      fail(`${basename(file)} already exists; run again ${retry}`);
+    }
     process.stdout.write(`${relative(root, file)}\n`);
   } finally {
     rmSync(work, { recursive: true, force: true });
