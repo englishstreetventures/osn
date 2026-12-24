@@ -171,6 +171,12 @@ async function hostsAdded(
     .run();
 }
 
+function expectStoppedSince(db: TestDb, began: number) {
+  const [stop] = db.select({ at: emailSuppressions.createdAt }).from(emailSuppressions).all();
+  expect(stop!.at.epochMilliseconds).toBeGreaterThanOrEqual(began);
+  expect(stop!.at.epochMilliseconds).toBeLessThanOrEqual(Date.now());
+}
+
 function optOuts(db: TestDb) {
   return db
     .select({
@@ -694,7 +700,7 @@ describe("a save of an unsubscribed address", () => {
           emailHash: key(hash),
           guestId: by,
           reason,
-          createdAt: instantOf(new Date(0)),
+          createdAt: Temporal.Instant.fromEpochMilliseconds(0),
         })),
       );
       db.insert(emailSuppressions).values(stops).run();
@@ -1138,6 +1144,7 @@ describe("guest email routes — the stored record", () => {
     await hostsAdded(db, cleo, ADDRESS);
     const cookie = await answeringAs(app, db, "Cleo");
 
+    const began = Math.floor(Date.now() / 1000) * 1000;
     const res = await remove(app, cookie, cleo);
     expect(res.status).toBe(200);
     expect(await jsonBody(res)).toEqual({ email: null });
@@ -1154,6 +1161,8 @@ describe("guest email routes — the stored record", () => {
         .from(emailSuppressions)
         .all(),
     ).toEqual([{ weddingId: BOOTSTRAP_WEDDING_ID, hash, guestId: cleo, reason: "guest_removed" }]);
+
+    expectStoppedSince(db, began);
 
     const again = await remove(app, cookie, cleo);
     expect(again.status).toBe(200);
@@ -1517,6 +1526,7 @@ describe("guest email routes — a guest's correction of a hosts' address", () =
     await hostsAdded(db, cleo, "typo@example.test");
     const cookie = await answeringAs(app, db, "Cleo");
 
+    const began = Math.floor(Date.now() / 1000) * 1000;
     expect((await save(app, cookie, cleo)).status).toBe(200);
     expect(emailRow(db, cleo)?.email).toBe(ADDRESS);
     expect(optOuts(db)).toEqual([
@@ -1526,6 +1536,7 @@ describe("guest email routes — a guest's correction of a hosts' address", () =
         reason: "guest_corrected",
       },
     ]);
+    expectStoppedSince(db, began);
   });
 
   it("records nothing when the guest replaces an address they gave themselves", async () => {

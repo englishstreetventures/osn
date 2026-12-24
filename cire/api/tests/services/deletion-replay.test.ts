@@ -707,6 +707,13 @@ describe("each kind replays its live call on the rows restored to before it", ()
       { guestId: "gst_ada", reason: "guest_removed_own" },
       { guestId: null, reason: "unsubscribed" },
     ]);
+    expect(
+      db
+        .select({ at: emailSuppressions.createdAt })
+        .from(emailSuppressions)
+        .where(eq(emailSuppressions.reason, "guest_removed_own"))
+        .all(),
+    ).toEqual([{ at: instantOf(seconds(at(30))) }]);
     expect(bystanderRows(db)).toEqual(signedOut(bystander));
 
     const other = makeDb();
@@ -1103,6 +1110,10 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
     weddingOf(db, W);
     await addSeat(db, W, "gst_gave_before", ADA, { source: "guest", consentAt: before });
     await addSeat(db, W, "gst_gave_between", ADA, { source: "guest", consentAt: between });
+    await addSeat(db, W, "gst_gave_next_second", ADA, {
+      source: "guest",
+      consentAt: new Date(seconds(SINCE_MS - 30 * S).getTime() + S),
+    });
     await addSeat(db, W, "gst_linked_before", null);
     await addSeat(db, W, "gst_linked_between", null);
     link(db, W, "gst_linked_before", "acc_x", ACCT, before);
@@ -1115,6 +1126,7 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
     expect(tallyAll(await replayAll(db, bucket))).toEqual({ guest_unsubscribed: { applied: 2 } });
     expect(addressOf(db, "gst_gave_before")).toBeNull();
     expect(addressOf(db, "gst_gave_between")).toBe(ADA);
+    expect(addressOf(db, "gst_gave_next_second")).toBe(ADA);
     expect(linksOf(db).map(({ id, mailStoppedAt }) => ({ id, mailStoppedAt }))).toEqual([
       { id: "gal_gst_linked_before", mailStoppedAt: instantOf(seconds(SINCE_MS - 25 * S)) },
       { id: "gal_gst_linked_between", mailStoppedAt: null },

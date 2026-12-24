@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, spyOn, setDefaultTimeout } from "bun:test";
 
 import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } from "@cire/db";
 import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
@@ -38,6 +38,7 @@ let DB_REALTIME: D1Database;
 let savedOsnEnv: string | undefined;
 
 const MF_HOOK_TIMEOUT_MS = 30_000;
+setDefaultTimeout(120_000);
 
 const UNNAMED_TIER = "OSN_ENV is absent or names no tier";
 

@@ -388,6 +388,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
   };
 
   it("turns a non-subscriber's buffered enquiry into an email without the couple's address, with no Zap call and no lookup", async () => {
+    const began = Math.floor(Date.now() / 1000) * 1000;
     const db = db0();
     listing(db, "dv_free", VENDOR, null);
     const [id] = buffer(db, "dv_free", 1);
@@ -421,7 +422,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       emailAttempts: 1,
       emailFailedAt: null,
     });
-    expect(enquiry(db, id!).emailedAt).not.toBeNull();
+    const { emailedAt } = enquiry(db, id!);
+    expect(emailedAt!.epochMilliseconds).toBeGreaterThanOrEqual(began);
+    expect(emailedAt!.epochMilliseconds).toBeLessThanOrEqual(Date.now());
     expect(mail.asked).toEqual([]);
     expect(mail.sent).toEqual([withoutAddress("dv_free")]);
 

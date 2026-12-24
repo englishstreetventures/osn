@@ -1415,6 +1415,7 @@ describe("enquiryService.open: the vendor gate", () => {
   });
 
   it("emails the whole enquiry to an organisation without vendor_pro, replying to the couple, with no Zap call", async () => {
+    const began = Math.floor(Date.now() / 1000) * 1000;
     const db = db0();
     const listing = ownedListing(db, "dv_owned");
     const { svc, zap, email, lookup } = routedService({ answers: ["no"] });
@@ -1436,7 +1437,8 @@ describe("enquiryService.open: the vendor gate", () => {
       emailAttempts: 1,
       emailFailedAt: null,
     });
-    expect(row!.emailedAt).not.toBeNull();
+    expect(row!.emailedAt!.epochMilliseconds).toBeGreaterThanOrEqual(began);
+    expect(row!.emailedAt!.epochMilliseconds).toBeLessThanOrEqual(Date.now());
     expect(email.sent).toEqual([
       {
         template: "enquiry-new",

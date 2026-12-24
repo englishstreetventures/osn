@@ -805,6 +805,7 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/messages (reply)
 
 describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => {
   it("returns the buffered pending message for an unprovisioned enquiry", async () => {
+    const began = Math.floor(Date.now() / 1000) * 1000;
     const { app } = buildApp();
     const opened = await req(app, enquiriesPath, {
       method: "POST",
@@ -818,9 +819,11 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
     const id = ((await opened.json()) as { enquiry: { id: string } }).enquiry.id;
     const res = await req(app, `${enquiriesPath}/${id}/messages`, { profileId: BOOTSTRAP_OWNER });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { messages: { body: string }[] };
+    const body = (await res.json()) as { messages: { body: string; createdAt: number }[] };
     expect(body.messages).toHaveLength(1);
     expect(body.messages[0]!.body).toBe("the buffered body");
+    expect(body.messages[0]!.createdAt).toBeGreaterThanOrEqual(began);
+    expect(body.messages[0]!.createdAt).toBeLessThanOrEqual(Date.now());
   });
 
   it("answers 503 vendor_chat_unavailable for a thread with a chat while no vendor chat is wired", async () => {

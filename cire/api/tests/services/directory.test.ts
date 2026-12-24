@@ -422,6 +422,8 @@ describe("directoryService.seedFromCrm", () => {
     expect(claimRow).toBeTruthy();
     expect(claimRow!.tokenHash).not.toBe(claimToken);
     expect(claimRow!.tokenHash).toMatch(/^[0-9a-f]{64}$/);
+    const sevenDays = Date.now() + 7 * 24 * 60 * 60 * 1000;
+    expect(Math.abs(claimRow!.expiresAt.epochMilliseconds - sevenDays)).toBeLessThan(60_000);
   });
 
   it("fails VendorNotInWedding when vendor belongs to a different wedding", async () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
 
 import {
   directoryVendors,
@@ -82,6 +82,10 @@ function seedImport(
 }
 
 describe("maintenanceSweeps.sweepExpiredVendorClaims", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
   it("deletes expired claims (consumed or not) and keeps live ones", async () => {
     const { db, layer } = makeDb();
     seedListing(db, "dv_1");
@@ -90,8 +94,9 @@ describe("maintenanceSweeps.sweepExpiredVendorClaims", () => {
     seedClaim(db, "vc_live", new Date(NOW.getTime() + 1000));
     seedClaim(db, "vc_live_consumed", new Date(NOW.getTime() + 1000), NOW);
 
+    setSystemTime(NOW);
     const deleted = await Effect.runPromise(
-      maintenanceSweeps.sweepExpiredVendorClaims(instantOf(NOW)).pipe(Effect.provide(layer)),
+      maintenanceSweeps.sweepExpiredVendorClaims().pipe(Effect.provide(layer)),
     );
     expect(deleted).toBe(2);
     const left = db

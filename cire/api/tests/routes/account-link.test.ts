@@ -196,6 +196,10 @@ describe("POST /api/account/link", () => {
     expect(newToken).not.toBeNull();
     expect(newToken).not.toBe(oldToken);
 
+    const [rotated] = db.select().from(sessions).all();
+    const thirtyDays = Date.now() + 30 * 24 * 60 * 60 * 1000;
+    expect(Math.abs(rotated!.expiresAt.epochMilliseconds - thirtyDays)).toBeLessThan(60_000);
+
     const restore = (householdCookie: string) =>
       app.fetch(
         new Request("http://localhost/api/claim/session?slug=cire-wedding", {
@@ -352,6 +356,24 @@ describe("POST /api/account/link", () => {
       const res = await postLink(app, {
         cookie: `${guestCookie}; cire_org_session=not-a-live-session-token`,
         bearer: await auth.sign("usr_alice"),
+        guestId: guestIdByName(db, "Bo"),
+        body: noticed,
+      });
+      expect(res.status).toBe(201);
+      expect(linkRow(db)[0]?.accountEmail).toBeNull();
+    });
+
+    it("takes no address when the organiser's session expires before the link is written", async () => {
+      const { db, app } = buildApp();
+      const guestCookie = await claimCookie(app, SAMPLETON);
+      const org = await seedOrganiserSession(db, "usr_alice");
+      beforeStatement(db, /^insert into "guest_account_links"/i, () => {
+        db.update(organiserSessions)
+          .set({ expiresAt: Temporal.Instant.fromEpochMilliseconds(Date.now() - 1000) })
+          .run();
+      });
+      const res = await postLink(app, {
+        cookie: `${guestCookie}; cire_org_session=${org}`,
         guestId: guestIdByName(db, "Bo"),
         body: noticed,
       });
