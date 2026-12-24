@@ -240,8 +240,8 @@ async function tabsLostToFocus(page: Page): Promise<string[]> {
       document.getElementById(`js-${step}`)!.focus();
     }, id);
     await atRest(page);
-    const seen = await page.locator(`#journey [for="js-${id}"]`).evaluate((label) => {
-      const tab = label.getBoundingClientRect();
+    const seen = await page.locator(`#journey [for="js-${id}"]`).evaluate((el) => {
+      const tab = el.getBoundingClientRect();
       return tab.top >= 0 && tab.bottom <= innerHeight;
     });
     if (!seen) lost.push(label);
