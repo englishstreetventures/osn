@@ -8,9 +8,7 @@ import "../../src/styles/global.css";
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 
-import ChecklistView from "../../src/components/ChecklistView";
 import VendorsView from "../../src/components/VendorsView";
-import { __resetTasksCache, setCachedTasks, type TaskRow } from "../../src/lib/tasks-store";
 import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
 
 const SHOTS = "../../../../e2e-artifacts/cire-host/row-editor";
@@ -32,34 +30,10 @@ const VENDOR: VendorRow = {
   createdAt: 1,
   updatedAt: 1,
 };
-const TASK: TaskRow = {
-  id: "tsk_1",
-  weddingId: "wed_1",
-  title: "Book the venue",
-  notes: null,
-  timeframeBucket: "12m",
-  dueAt: "2098-06-20",
-  status: "open",
-  sortOrder: 0,
-  createdAt: 1,
-  completedAt: null,
-  assigneeHostIds: [],
-};
-
-const patches = () =>
-  authFetch.mock.calls
-    .filter(([, init]) => init?.method === "PATCH")
-    .map(([, init]) => JSON.parse(init.body));
-
 beforeEach(() => {
-  __resetTasksCache();
   __resetVendorsCache();
   authFetch.mockReset();
-  authFetch.mockImplementation(async (_url: string, init?: RequestInit) =>
-    init?.method === "PATCH"
-      ? Response.json({ task: { ...TASK, ...JSON.parse(String(init.body)) } })
-      : new Promise<Response>(() => {}),
-  );
+  authFetch.mockImplementation(() => new Promise<Response>(() => {}));
 });
 
 afterEach(() => {
@@ -68,14 +42,6 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
-const mountTasks = (tasks: TaskRow[]) => {
-  setCachedTasks("wed_1", tasks);
-  render(() => (
-    <div style={{ padding: "16px" }}>
-      <ChecklistView weddingId="wed_1" canEdit={true} />
-    </div>
-  ));
-};
 const mountVendors = (vendors: VendorRow[], width?: string) => {
   setCachedVendors("wed_1", vendors);
   render(() => (
@@ -92,20 +58,6 @@ const openForm = async () => {
   const form = await screen.findByRole("form", { name: /^Edit / });
   await Promise.all(document.getAnimations().map((a) => a.finished));
   return form;
-};
-const toMonth = async (due: HTMLInputElement) => {
-  const probe = Object.assign(document.createElement("input"), {
-    type: "date",
-    value: "2098-06-20",
-  });
-  document.body.append(probe);
-  probe.focus();
-  await userEvent.keyboard("{ArrowUp}");
-  const monthFirst = probe.value === "2098-07-20";
-  probe.remove();
-  due.blur();
-  due.focus();
-  if (!monthFirst) await userEvent.keyboard("{ArrowRight}");
 };
 const rootGutter = () => {
   const root = document.documentElement;
@@ -129,30 +81,6 @@ const pastTheRow = (form: HTMLElement) => {
     .map((el) => el.outerHTML.slice(0, 80));
 };
 
-describe("a task's due date, half typed", () => {
-  it("is not sent as a cleared date, and keeps the parts still there", async () => {
-    await page.viewport(1280, 800);
-    mountTasks([TASK]);
-    const form = await openForm();
-    const due = within(form).getByLabelText<HTMLInputElement>(/^due/i);
-
-    await toMonth(due);
-    await userEvent.keyboard("{Backspace}");
-    expect(due.value).toBe("");
-    const refused = new Promise((done) => due.addEventListener("invalid", done, { once: true }));
-    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
-    await refused;
-    expect(patches()).toEqual([]);
-    expect(form.isConnected).toBe(true);
-
-    await toMonth(due);
-    await userEvent.keyboard("03");
-    expect(due.value).toBe("2098-03-20");
-    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(patches()).toEqual([{ dueAt: "2098-03-20" }]));
-  });
-});
-
 describe("a row being edited", () => {
   for (const width of [320, 390, 768, 1024, 1280]) {
     for (const theme of ["light", "dark"] as const) {
@@ -169,41 +97,8 @@ describe("a row being edited", () => {
         expect(pastTheRow(form)).toEqual([]);
         await page.screenshot({ path: `${SHOTS}/vendor-${width}-${theme}.png` });
       });
-
-      it(`keeps a task's form inside its row at ${width}px, ${theme}`, async () => {
-        await layOutAt(width, 1500);
-        document.documentElement.dataset.theme = theme;
-        mountTasks([
-          TASK,
-          { ...TASK, id: "tsk_2", title: LONG, sortOrder: 1 },
-          { ...TASK, id: "tsk_3", title: "Order the cake", dueAt: null, sortOrder: 2 },
-          {
-            ...TASK,
-            id: "tsk_4",
-            title: "Send the invitations",
-            notes: "Ask Mum for the last three addresses.",
-            sortOrder: 3,
-          },
-        ]);
-        const form = await openForm();
-        await document.fonts.ready;
-        expect(sideways()).toBeLessThanOrEqual(0);
-        expect(pastTheRow(form)).toEqual([]);
-        await page.screenshot({ path: `${SHOTS}/task-${width}-${theme}.png` });
-      });
     }
   }
-
-  it("keeps a task with nothing filled in on one line at 390px", async () => {
-    await layOutAt(390, 844);
-    mountTasks([{ ...TASK, title: "Order the cake", dueAt: null }]);
-    await document.fonts.ready;
-    const title = screen.getByRole("button", { name: "Edit Order the cake" });
-    const remove = screen.getByRole("button", { name: "Delete Order the cake" });
-    expect(remove.getBoundingClientRect().top).toBeLessThan(title.getBoundingClientRect().bottom);
-    expect(title.getBoundingClientRect().height).toBeLessThan(30);
-    expect(title.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
-  });
 });
 
 describe("a vendor's form in a narrow pane of a wide window", () => {
@@ -214,21 +109,6 @@ describe("a vendor's form in a narrow pane of a wide window", () => {
     const box = (label: string) => within(form).getByLabelText(label).getBoundingClientRect();
     expect(box("Category").top).toBeGreaterThan(box("Vendor name").top);
     expect(box("Category").width).toBeCloseTo(box("Vendor name").width, 0);
-  });
-});
-
-describe("a task title that wraps", () => {
-  it("keeps its words inside the corners of its focus ring", async () => {
-    await layOutAt(390, 844);
-    mountTasks([{ ...TASK, title: "Book the venue and the marquee for the garden" }]);
-    await document.fonts.ready;
-    const title = screen.getByRole("button", { name: /^Edit / });
-    title.focus();
-    await userEvent.keyboard("{Shift}");
-    const line = parseFloat(getComputedStyle(title).lineHeight);
-    expect(title.getBoundingClientRect().height).toBeGreaterThan(line * 2);
-    expect(parseFloat(getComputedStyle(title).borderTopLeftRadius)).toBeLessThan(line);
-    await page.screenshot({ path: `${SHOTS}/task-title-focus-390.png` });
   });
 });
 

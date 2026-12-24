@@ -1300,12 +1300,11 @@
   }
 }
 
-/* ── A row's popover: a droplet ─────────────────────────────────────────────
- * The popovers on a checklist row — the one that puts people on a task and
- * the one that sets its time on the day — grow out of the control that opened
- * them: from 40% of their size, their corners round, they grow to the panel
- * while the corners square to 10px, all on one ease-out curve over the slow
- * rung, so the growth and the squaring are one movement, with no overshoot.
+/* ── A task's time popover: a droplet ───────────────────────────────────────
+ * The popover that sets a task's time on the day grows out of the control
+ * that opened it: from 40% of its size, its corners round, it grows to the
+ * panel while the corners square to 10px, all on one ease-out curve over the
+ * slow rung, so the growth and the squaring are one movement, with no overshoot.
  * The panel is opaque by 30% of the run, and what is inside fades in from 20%,
  * while the panel is still growing. `transform-origin` is the panel's corner
  * at the trigger, from the `data-side` and `data-align` UI SDK sets as it
@@ -1421,22 +1420,6 @@
   }
 }
 
-/* The tick landing in a person's circle as they go on a task. */
-@keyframes tick-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.4);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@utility tick-pop {
-  animation: tick-pop var(--dur-base) var(--ease-spring);
-}
-
 /* ── A menu or picker opening: menu-pop ─────────────────────────────────────
  * The plain popovers — the date and colour pickers, the rail's locked-module
  * card and the RSVP key, `@shared/ui`'s `Popover` with `motion="menu-pop"` —
@@ -1445,7 +1428,7 @@
  * (`@shared/ui` `menu-classes.ts`, on this file's `--dur-fast` and
  * `--ease-out`). Short and with no overshoot: a menu is
  * reached for many times a session, and the droplet's longer growth is kept
- * for the checklist row it belongs to.
+ * for a task's time.
  *
  * Entry only: a menu closes at once. UI SDK keeps a closing panel mounted
  * while any animation runs on it, so the keyframes sit on `[data-open]`,

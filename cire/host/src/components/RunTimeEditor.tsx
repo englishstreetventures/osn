@@ -1,6 +1,7 @@
 import Button from "@cire/ui/button";
 import { eyebrowClass } from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
+import { CONTROL_HEIGHT, controlClass } from "@shared/ui/ui/control";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
@@ -20,7 +21,6 @@ import { redirectToLogin } from "../lib/api";
 import { createDroplet } from "../lib/droplet";
 import { splitIso } from "../lib/event-datetime";
 import type { EventRow } from "../lib/events-store";
-import { ROW_SLOT } from "../lib/row-slot";
 import { type ZonedTime, zonedTime } from "../lib/run-sheet-display";
 import { type RunTimePatch, type RunTimeRefusal, saveTaskRunTime } from "../lib/run-time-write";
 import type { TaskRow } from "../lib/tasks-store";
@@ -29,10 +29,8 @@ import { haptic } from "../lib/touch-feedback";
 import HollowWait from "./HollowWait";
 import { ClockGlyph, UnlinkGlyph } from "./RunGlyphs";
 
-/**
- * The run-time editor's props, final: `ChecklistView` mounts it on each row for
- * an owner or editor, and the component tests render it with them.
- */
+/** The run-time editor's props: a task's details mount it for an owner or
+ *  editor. */
 export interface RunTimeEditorProps {
   /** The wedding, fixed for the editor's life. */
   weddingId: string;
@@ -86,12 +84,7 @@ function shownTime(task: TaskRow): ZonedTime | null {
   return task.runAt ? zonedTime(task.runAt, task.runTimezone ?? null) : null;
 }
 
-const PILL =
-  "font-body text-ui-xs inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 font-medium whitespace-nowrap tabular-nums";
-const PILL_INK = "border-border-strong text-text";
-const PILL_INK_REMOVED = "border-warn/60 text-warn";
-const PILL_CONTROL =
-  "hover:border-gold-mark data-[open]:border-gold-mark transition-ui-colors duration-(--dur-fast) ease-(--ease-out) disabled:opacity-40";
+const TRIGGER = `${CONTROL_HEIGHT.form} ${controlClass("form", "flex items-center gap-2 text-left tabular-nums data-[open]:border-gold-mark forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-offset-2 forced-colors:focus-visible:outline-solid")}`;
 
 function TimeHeading(props: SafeProps<"h2">) {
   return (
@@ -101,30 +94,29 @@ function TimeHeading(props: SafeProps<"h2">) {
   );
 }
 
-function TimeTrigger(props: SafeProps<"button"> & { pill: boolean; removed: boolean }) {
+function TimeTrigger(props: SafeProps<"button"> & { removed: boolean }) {
   return (
     <button
       type="button"
-      {...omit(props, "pill", "removed")}
-      class={
-        props.pill
-          ? `${PILL} ${PILL_CONTROL} ${props.removed ? PILL_INK_REMOVED : PILL_INK}`
-          : ROW_SLOT
-      }
+      {...omit(props, "removed")}
+      class={props.removed ? `${TRIGGER} border-warn text-warn` : TRIGGER}
     />
   );
 }
 
+function awayZone(task: TaskRow, time: ZonedTime): string | null {
+  const here = task.runAt ? zonedTime(task.runAt, browserTimeZone()) : null;
+  return here !== null && here.zone !== time.zone ? time.zone : null;
+}
+
 function TimeFace(props: { task: TaskRow; time: ZonedTime }) {
-  const away = () => {
-    const here = props.task.runAt ? zonedTime(props.task.runAt, browserTimeZone()) : null;
-    return here !== null && here.zone !== props.time.zone ? props.time.zone : null;
-  };
   return (
     <>
       {props.task.eventRemoved ? <UnlinkGlyph class="size-3.5" /> : <ClockGlyph class="size-3.5" />}
       <span>{props.time.time}</span>
-      <Show when={away()}>{(zone) => <span class="text-text-muted">{zone()}</span>}</Show>
+      <Show when={awayZone(props.task, props.time)}>
+        {(zone) => <span class="text-text-muted">{zone()}</span>}
+      </Show>
       <span class="sr-only">
         {`, time for ${props.task.title}${props.task.eventRemoved ? ", its event removed" : ""}`}
       </span>
@@ -132,26 +124,20 @@ function TimeFace(props: { task: TaskRow; time: ZonedTime }) {
   );
 }
 
-/**
- * A task's time on its checklist row, for someone who cannot change it: the
- * same pill as an editor's trigger, as text. Nothing when it has no time.
- */
-export function RunTimeChip(props: { task: TaskRow }) {
-  return (
-    <Show when={shownTime(props.task)}>
-      {(time) => (
-        <span class={`${PILL} ${props.task.eventRemoved ? PILL_INK_REMOVED : PILL_INK}`}>
-          <TimeFace task={props.task} time={time()} />
-        </span>
-      )}
-    </Show>
-  );
+/** A task's time on the day in words, for its row and for a reader who cannot
+ *  change it: "runs at 2:30 pm", with the zone when it is not the reader's.
+ *  `null` when it has none. */
+export function runTimeWords(task: TaskRow): string | null {
+  const time = shownTime(task);
+  if (!time) return null;
+  const zone = awayZone(task, time);
+  return `runs at ${time.time}${zone ? ` ${zone}` : ""}${task.eventRemoved ? ", its event removed" : ""}`;
 }
 
 /**
- * A task's time on the day, set from its checklist row. The trigger shows the
- * time, or an empty dotted slot with a clock; it opens a popover that links
- * the task to an event — some minutes before or after its start, or at a clock
+ * A task's time on the day, set from its details. The trigger shows the time,
+ * or says there is none to set; it opens a popover that links the task to an
+ * event — some minutes before or after its start, or at a clock
  * time on the event's own clock, which the API turns into minutes — or gives
  * it a fixed time in a zone, or clears it.
  *
@@ -163,8 +149,7 @@ export function RunTimeChip(props: { task: TaskRow }) {
  * takes a key the organiser did not aim at it; Tab moves to the Event field.
  * It traps the focus while open — it is a form, and Tab moves between its
  * fields — and hands it back to the trigger when it closes, a save included.
- * The trigger is one node whatever it shows, and the row keeps it across a
- * save.
+ * The trigger is one node whatever it shows, across a save too.
  */
 export default function RunTimeEditor(props: RunTimeEditorProps) {
   const { authFetch } = useAuth();
@@ -349,11 +334,7 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
         ref={trigger}
         disabled={props.disabled}
         render={(attrs) => (
-          <TimeTrigger
-            {...attrs}
-            pill={Boolean(shown())}
-            removed={Boolean(props.task.eventRemoved)}
-          />
+          <TimeTrigger {...attrs} removed={Boolean(props.task.eventRemoved && shown())} />
         )}
       >
         <Show
@@ -361,7 +342,9 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
           fallback={
             <>
               <ClockGlyph class="size-3.5" />
-              <span class="sr-only">{`Set a time for ${props.task.title}`}</span>
+              <span>
+                Set a time<span class="sr-only">{` for ${props.task.title}`}</span>
+              </span>
             </>
           }
         >

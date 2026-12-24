@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Component Library (Zaidan)
@@ -295,7 +295,7 @@ passed through `render` (`cire/host`'s `KeyButton`, `TimeTrigger`, `LockTitle`).
   (`menu-classes.ts`): the same raised panel on the app's own `--elev-2`
   shadow, else the contract's `--ui-elev-2`, with no text size or wrapping of
   its own, so it keeps the text of where it is written (`cire/host`'s pickers,
-  module card, reply key, checklist popovers, the guest editor's cut-short event
+  module card, reply key, a task's time and `@` list, the guest editor's cut-short event
   name and an RSVP's dietary picker, the last two setting `text-ui-sm
   wrap-break-word` themselves). The default look sets the small text step,
   wrapping and `shadow-md`.

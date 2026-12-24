@@ -5,8 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetStarterPreview } from "../../src/lib/starter-store";
 
 vi.mock("@shared/rp-auth/solid", async () => {
-  const { rpAuthSolidMock } = await import("../test-support/mocks");
-  return rpAuthSolidMock();
+  const { authFetchMock: starterFetch } = await import("../test-support/mocks");
+  return {
+    useAuth: () => ({
+      authFetch: async (url: string, init?: RequestInit) =>
+        /\/(settings|events|hosts)$/.test(url)
+          ? new Response("{}", { status: 500 })
+          : starterFetch(url, init),
+    }),
+  };
 });
 vi.mock("@shared/toast", async () => {
   const { toastMock } = await import("../test-support/mocks");
@@ -131,14 +138,14 @@ describe("where the starter checklist is offered", () => {
   it("is not offered to a viewer", async () => {
     setCachedTasks("wed_1", []);
     renderChecklist({ canEdit: false, canManage: false });
-    await screen.findByRole("heading", { name: "12+ months out" });
+    await screen.findByText("No tasks yet");
     expect(screen.queryByRole("button", { name: /starter checklist/i })).not.toBeInTheDocument();
   });
 
   it("is not offered before the checklist has loaded", async () => {
     authFetchMock.mockReturnValueOnce(new Promise(() => {}));
     renderChecklist();
-    await screen.findByRole("heading", { name: "12+ months out" });
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("button", { name: /starter checklist/i })).not.toBeInTheDocument();
   });
 
@@ -537,8 +544,9 @@ describe("the starter with a day to count from", () => {
         ],
       }),
     );
-    const three = await screen.findByTestId("tasks-3m");
-    expect(within(three).getByText("Send your invitations")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /^March/, hidden: true }));
+    const march = screen.getByTestId("tasks-2027-03");
+    expect(within(march).getByText("Send your invitations")).toBeInTheDocument();
     await waitFor(() => expect(dialogNamed()).toBeNull());
     expect(toastSuccess).toHaveBeenCalledWith("Added 1 task to your checklist.");
     expect(authFetchMock).toHaveBeenCalledTimes(2);
@@ -563,13 +571,10 @@ describe("the starter with a day to count from", () => {
     const dialog = await openPreview();
     fireEvent.click(await dialog.findByRole("button", { name: "Add 2 tasks" }));
 
-    const three = await screen.findByTestId("tasks-3m");
-    expect(within(three).getByText("Send your invitations")).toBeInTheDocument();
-    expect(
-      screen
-        .getByRole("button", { name: "Assign people to Send your invitations" })
-        .querySelectorAll("[data-holder]"),
-    ).toHaveLength(0);
+    fireEvent.click(await screen.findByRole("button", { name: /^March/, hidden: true }));
+    const march = screen.getByTestId("tasks-2027-03");
+    expect(within(march).getByText("Send your invitations")).toBeInTheDocument();
+    expect(march.querySelectorAll("[data-holder]")).toHaveLength(0);
     await waitFor(() => expect(dialogNamed()).toBeNull());
   });
 

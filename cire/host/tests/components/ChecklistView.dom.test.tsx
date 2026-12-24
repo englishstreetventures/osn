@@ -5,28 +5,39 @@ import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ChecklistView from "../../src/components/ChecklistView";
+import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetHostsCache } from "../../src/lib/hosts-store";
 import { MembersChangedContext } from "../../src/lib/members-changed";
+import { __resetSettingsCache } from "../../src/lib/settings-store";
 import { TasksChangedContext } from "../../src/lib/tasks-changed";
 import { __resetTasksCache, setCachedTasks, type TaskRow } from "../../src/lib/tasks-store";
+import { taskRow } from "../test-support/checklist-server";
 
 const authFetch = vi.fn();
-vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
+vi.mock("@shared/rp-auth/solid", () => ({
+  useAuth: () => ({
+    authFetch: (url: string, init?: RequestInit) =>
+      /\/(settings|events)$/.test(url) && !eventsAnswer
+        ? Promise.resolve(new Response("{}", { status: 500 }))
+        : authFetch(url, init),
+  }),
+}));
+let eventsAnswer = false;
 
-const row = (over: Partial<TaskRow>): TaskRow => ({
-  id: "tsk_1",
-  weddingId: "wed_1",
-  title: "Book venue",
-  notes: null,
-  timeframeBucket: "12m",
-  dueAt: null,
-  status: "open",
-  sortOrder: 0,
-  createdAt: 1,
-  completedAt: null,
-  assigneeHostIds: [],
-  ...over,
-});
+const addTask = (title: string) => {
+  fireEvent.click(screen.getByRole("button", { name: "Add task", expanded: false }));
+  const form = screen.getByRole("form", { name: "Add a task" });
+  fireEvent.input(within(form).getByLabelText("Task"), { target: { value: title } });
+  fireEvent.submit(form);
+};
+const openTask = async (title: string) =>
+  fireEvent.click(await screen.findByRole("button", { name: title }));
+const deleteTask = async (title: string) => {
+  await openTask(title);
+  fireEvent.click(screen.getByRole("button", { name: "Delete task" }));
+};
+
+const row = (over: Partial<TaskRow>) => taskRow({ title: "Book venue", ...over });
 
 afterEach(() => {
   resetToasts();
@@ -35,17 +46,13 @@ afterEach(() => {
 
 beforeEach(() => {
   __resetTasksCache();
+  __resetEventsCache();
+  __resetSettingsCache();
+  eventsAnswer = false;
   authFetch.mockReset();
 });
 
 describe("ChecklistView", () => {
-  it("groups tasks under their bucket headings", async () => {
-    setCachedTasks("wed_1", [row({ id: "a", title: "Book venue", timeframeBucket: "12m" })]);
-    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    expect(await screen.findByText("Book venue")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "12+ months out" })).toBeInTheDocument();
-  });
-
   it("hides all write controls for a viewer (read-only)", async () => {
     setCachedTasks("wed_1", [row({ id: "a" })]);
     render(() => <ChecklistView weddingId="wed_1" canEdit={false} />);
@@ -53,13 +60,12 @@ describe("ChecklistView", () => {
     expect(screen.queryByRole("button", { name: /add task/i })).not.toBeInTheDocument();
   });
 
-  it("says once that there are no tasks, and hides the empty buckets", async () => {
+  it("says once that there are no tasks, and heads no group", async () => {
     setCachedTasks("wed_1", []);
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
     expect(await screen.findByText("No tasks yet")).toBeInTheDocument();
-    expect(screen.getByText(/^Add one above/)).toBeInTheDocument();
-    const bucket = screen.getByRole("heading", { name: "12+ months out", hidden: true });
-    expect(bucket.closest(".auto-grid")!.classList.contains("hidden")).toBe(true);
+    expect(screen.getByText(/^Add one with the date/)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Next 30 days" })).toBeNull();
   });
 
   it("tells a viewer of an empty checklist who adds tasks", async () => {
@@ -67,60 +73,7 @@ describe("ChecklistView", () => {
     render(() => <ChecklistView weddingId="wed_1" canEdit={false} />);
     expect(await screen.findByText("No tasks yet")).toBeInTheDocument();
     expect(screen.getByText(/owners and editors add its planning tasks/)).toBeInTheDocument();
-    expect(screen.queryByText(/^Add one above/)).toBeNull();
-  });
-
-  it("marks an empty bucket beside a full one, with no empty state", async () => {
-    setCachedTasks("wed_1", [row({ id: "a", timeframeBucket: "12m" })]);
-    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    await screen.findByText("Book venue");
-    expect(screen.queryByText("No tasks yet")).toBeNull();
-    expect(screen.getAllByText("Nothing due in this window.").length).toBeGreaterThan(0);
-  });
-
-  it("keeps each bucket's rows and reorder controls inside their own section", async () => {
-    setCachedTasks("wed_1", [
-      row({ id: "a", title: "Book venue", timeframeBucket: "12m", sortOrder: 0 }),
-      row({ id: "b", title: "Draft guest list", timeframeBucket: "12m", sortOrder: 1 }),
-      row({ id: "c", title: "Send save-the-dates", timeframeBucket: "6m", sortOrder: 0 }),
-      row({ id: "d", title: "Book the band", timeframeBucket: "6m", sortOrder: 1 }),
-    ]);
-    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    await screen.findByText("Book venue");
-
-    const sectionFor = (heading: string) =>
-      screen.getByRole("heading", { name: heading }).closest("section")!;
-    const twelve = within(sectionFor("12+ months out"));
-    const six = within(sectionFor("6 months out"));
-
-    expect(twelve.getByText("Book venue")).toBeInTheDocument();
-    expect(twelve.queryByText("Send save-the-dates")).not.toBeInTheDocument();
-    expect(six.getByText("Send save-the-dates")).toBeInTheDocument();
-    expect(six.queryByText("Book venue")).not.toBeInTheDocument();
-
-    expect(twelve.getByRole("button", { name: "Move Book venue up" })).toBeDisabled();
-    expect(twelve.getByRole("button", { name: "Move Draft guest list down" })).toBeDisabled();
-    expect(six.getByRole("button", { name: "Move Send save-the-dates up" })).toBeDisabled();
-    expect(six.getByRole("button", { name: "Move Book the band down" })).toBeDisabled();
-  });
-
-  it("reorders within the clicked bucket only", async () => {
-    setCachedTasks("wed_1", [
-      row({ id: "a", title: "Book venue", timeframeBucket: "12m", sortOrder: 0 }),
-      row({ id: "b", title: "Draft guest list", timeframeBucket: "12m", sortOrder: 1 }),
-      row({ id: "c", title: "Send save-the-dates", timeframeBucket: "6m", sortOrder: 0 }),
-      row({ id: "d", title: "Book the band", timeframeBucket: "6m", sortOrder: 1 }),
-    ]);
-    authFetch.mockResolvedValueOnce(new Response("{}", { status: 200 }));
-    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    await screen.findByText("Send save-the-dates");
-
-    const six = within(screen.getByRole("heading", { name: "6 months out" }).closest("section")!);
-    fireEvent.click(six.getByRole("button", { name: "Move Book the band up" }));
-
-    await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
-    const [, init] = authFetch.mock.calls[0]!;
-    expect(JSON.parse(init.body)).toEqual({ timeframeBucket: "6m", orderedIds: ["d", "c"] });
+    expect(screen.queryByText(/^Add one with the date/)).toBeNull();
   });
 
   it("checks a task off (PATCH status done) and updates the row", async () => {
@@ -139,37 +92,11 @@ describe("ChecklistView", () => {
     expect(JSON.parse(init.body)).toEqual({ status: "done" });
   });
 
-  it("loads the list for a task added before the list arrived, instead of passing it off as the list", async () => {
-    let reads = 0;
-    authFetch.mockImplementation(async (_url: string, init?: RequestInit) => {
-      if (init?.method === "POST") {
-        return new Response(JSON.stringify({ task: row({ id: "new", title: "Send invites" }) }), {
-          status: 201,
-        });
-      }
-      reads += 1;
-      if (reads === 1) return new Response(null, { status: 500 });
-      return new Response(
-        JSON.stringify({
-          tasks: [
-            row({ id: "old", title: "Book venue" }),
-            row({ id: "new", title: "Send invites", sortOrder: 1 }),
-          ],
-        }),
-        { status: 200 },
-      );
-    });
+  it("offers no way to add while the list cannot be read", async () => {
+    authFetch.mockResolvedValue(new Response(null, { status: 500 }));
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
     await screen.findByText(/couldn't load your checklist/i);
-
-    fireEvent.input(screen.getByPlaceholderText("Book the venue"), {
-      target: { value: "Send invites" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /add task/i }));
-
-    expect(await screen.findByText("Book venue")).toBeInTheDocument();
-    expect(screen.getByText("Send invites")).toBeInTheDocument();
-    expect(reads).toBe(2);
+    expect(screen.queryByRole("button", { name: "Add task" })).toBeNull();
   });
 
   it("adds a task to a loaded list without reading the list again", async () => {
@@ -182,10 +109,7 @@ describe("ChecklistView", () => {
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
     await screen.findByText("Book venue");
 
-    fireEvent.input(screen.getByPlaceholderText("Book the venue"), {
-      target: { value: "Send invites" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /add task/i }));
+    addTask("Send invites");
 
     expect(await screen.findByText("Send invites")).toBeInTheDocument();
     expect(screen.getByText("Book venue")).toBeInTheDocument();
@@ -202,9 +126,11 @@ describe("ChecklistView", () => {
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
     await screen.findByText("Book venue");
 
-    fireEvent.click(screen.getAllByRole("button", { name: /delete/i })[0]!);
+    await deleteTask("Book venue");
 
-    await waitFor(() => expect(screen.queryByText("Book venue")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Book venue" })).not.toBeInTheDocument(),
+    );
     expect(screen.getByText("Send invites")).toBeInTheDocument();
   });
 });
@@ -333,28 +259,25 @@ describe("ChecklistView — the open wedding's signals", () => {
     expect(await screen.findByText("Couldn't refresh your checklist.")).toBeInTheDocument();
   });
 
-  const writes: [string, () => void][] = [
+  const writes: [string, () => unknown][] = [
     ["a tick", () => fireEvent.click(screen.getByRole("checkbox", { name: /book venue/i }))],
     [
       "a delete",
-      () => {
-        fireEvent.click(screen.getAllByRole("button", { name: /^Delete / })[0]!);
+      async () => {
+        await deleteTask("Book venue");
         toast.dismiss();
       },
     ],
     [
-      "a move",
-      () => fireEvent.click(screen.getByRole("button", { name: "Move Draft guest list up" })),
-    ],
-    [
-      "an add",
-      () => {
-        fireEvent.input(screen.getByRole("textbox", { name: /^Task/ }), {
-          target: { value: "Send invites" },
-        });
-        fireEvent.click(screen.getByRole("button", { name: /add task/i }));
+      "a new title",
+      async () => {
+        await openTask("Book venue");
+        const title = screen.getByLabelText("Task");
+        fireEvent.input(title, { target: { value: "Book the hall" } });
+        fireEvent.change(title);
       },
     ],
+    ["an add", () => addTask("Send invites")],
   ];
   const twoTasks = () => [
     row({ id: "a", title: "Book venue", sortOrder: 0 }),
@@ -365,14 +288,13 @@ describe("ChecklistView — the open wedding's signals", () => {
   it.each(writes)("takes the next re-read once %s has answered", async (_label, write) => {
     setCachedTasks("wed_1", twoTasks());
     authFetch.mockImplementation(async (_url: string, init?: RequestInit) => {
-      if (init?.method === "PATCH" && String(_url).endsWith("/reorder")) return json({ ok: true });
       if (init?.method) return json({ task: row({ id: "c", title: "Send invites" }), ok: true });
       return json({ tasks: [row({ id: "z", title: "From the server" })] });
     });
     const signals = renderWithSignals();
     await screen.findByText("Book venue");
 
-    write();
+    await write();
     await waitFor(() => expect(writeCalls()).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 10));
     signals.tasksChanged();
@@ -390,18 +312,18 @@ describe("ChecklistView — the open wedding's signals", () => {
     renderWithSignals();
     await screen.findByText("Book venue");
 
-    write();
+    await write();
 
     expect(await screen.findByText("From the server")).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(calls("/tasks")).toHaveLength(1);
   });
 
-  it("reads the seats again on members-changed once a popover asked for them", async () => {
+  it("reads the seats again on members-changed once a task's details asked for them", async () => {
     setCachedTasks("wed_1", [row({ id: "a" })]);
     authFetch.mockImplementation(async () => json({ hosts: [] }));
     const signals = renderWithSignals();
-    fireEvent.click(await screen.findByRole("button", { name: "Assign people to Book venue" }));
+    await openTask("Book venue");
     await waitFor(() => expect(calls("/hosts")).toHaveLength(1));
 
     signals.membersChanged();
@@ -429,23 +351,27 @@ describe("ChecklistView — the open wedding's signals", () => {
   });
 });
 
-describe("ChecklistView — a task's time on its row", () => {
+describe("ChecklistView — a task's time on the run sheet", () => {
   const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
-  it("reads the events when a time is first opened, and says so when they cannot be read", async () => {
-    setCachedTasks("wed_1", [row({ id: "a", timeframeBucket: "day_of" })]);
+  it("asks for the events again when a time is opened, and says so when they cannot be read", async () => {
+    setCachedTasks("wed_1", [row({ id: "a", dueAt: "2098-06-20" })]);
+    eventsAnswer = true;
     authFetch.mockResolvedValue(new Response("{}", { status: 500 }));
+    const reads = () =>
+      authFetch.mock.calls.filter(([url]) => String(url).endsWith("/events")).length;
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    await screen.findByText("Book venue");
-    expect(authFetch.mock.calls.some(([url]) => String(url).endsWith("/events"))).toBe(false);
+    fireEvent.click(await screen.findByRole("button", { name: /^June 2098/ }));
+    await openTask("Book venue");
+    await waitFor(() => expect(reads()).toBe(1));
     fireEvent.click(screen.getByRole("button", { name: /Set a time for Book venue/ }));
     expect(
       await screen.findByText("Couldn't load the events: set a fixed time."),
     ).toBeInTheDocument();
-    expect(authFetch.mock.calls.filter(([url]) => String(url).endsWith("/events"))).toHaveLength(1);
+    expect(reads()).toBe(2);
   });
 
-  it("shows the time it saved on the row, the row and its trigger kept", async () => {
+  it("shows the time it saved in the details and on the row, the button kept", async () => {
     const untimed = {
       runAt: null,
       runTimezone: null,
@@ -473,7 +399,7 @@ describe("ChecklistView — a task's time on its row", () => {
       throw new Error(`unexpected ${url}`);
     });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    await screen.findByText("Book venue");
+    await openTask("Book venue");
     const trigger = screen.getByRole("button", { name: /Set a time for Book venue/ });
     fireEvent.click(trigger);
     fireEvent.input(await screen.findByLabelText("Date"), { target: { value: "2099-06-20" } });
@@ -484,5 +410,8 @@ describe("ChecklistView — a task's time on its row", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(trigger.textContent).toMatch(/12:00\s?pm/));
     expect(trigger.isConnected).toBe(true);
+    expect(screen.getByRole("button", { name: "Book venue" }).closest("li")).toHaveTextContent(
+      /No date · runs at 12:00\s?pm/,
+    );
   });
 });
