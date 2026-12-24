@@ -82,6 +82,7 @@ import PanelLoading from "./PanelLoading";
 import RemintPanel from "./RemintPanel";
 import RsvpView from "./RsvpView";
 import SettingsPanel from "./SettingsPanel";
+import { SHELL_PANEL } from "./shell-layout";
 import { ViewBarContext, type ViewBarContextValue, type ViewBarSlot } from "./ViewBar";
 import WeddingExport from "./WeddingExport";
 
@@ -136,7 +137,8 @@ const PANEL_LOADERS: PanelLoaders = {
 /** The map's keys, for the drift guard in `ModuleShell.dom.test.tsx`. */
 export const PANEL_LOADER_KEYS = Object.keys(PANEL_LOADERS);
 
-function warmPanel(module: Module, sub: string): void {
+/** Fetch a panel's chunk before it is asked for. */
+export function warmPanel(module: Module, sub: string): void {
   void PANEL_LOADERS[`${module}:${sub}`]?.().catch(() => {});
 }
 
@@ -617,7 +619,7 @@ export default function ModuleShell(props: ModuleShellProps) {
 
         <div
           ref={panelEl}
-          class="has-[>h2:focus-visible]:outline-focus @container/panel relative min-w-0 flex-1 has-[>h2:focus-visible]:outline-2 has-[>h2:focus-visible]:outline-offset-2"
+          class={`${SHELL_PANEL} has-[>h2:focus-visible]:outline-focus has-[>h2:focus-visible]:outline-2 has-[>h2:focus-visible]:outline-offset-2`}
         >
           <h2 ref={heading} tabindex="-1" class="sr-only">
             {moduleDef(module()).label}
