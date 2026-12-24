@@ -224,11 +224,15 @@ The portals' ladder, value for value, in `global.css`:
 | A swipe between the sheet's panels settling (`settleCurve`, `[data-settling]`)       | a critically damped spring with a 0.3s response, started at the finger's speed: a full panel from rest settles in about 0.4s | the spring sampled into a `linear()` at release; a `cubic-bezier()` with the same first slope where the engine has none | yes    |
 | The envelope opening (`@cire/envelope`)                                              | its own timeline: `wiki/cire/cire-envelope.md` §Taps, timeline and breaks | —                    | —      |
 
-The hero photo starts at opacity 0 (the owner's choice, 2026-12-24), so nothing
-of it shows before it has loaded. Its `alt` is empty, so a failed photo has no
-words, and the island takes it out. Chromium leaves a picture that fills the
-window, as the hero photo does, out of Largest Contentful Paint, so the title is
-the element it counts.
+The invitation's hero photo starts at opacity 0 (the owner's choice,
+2026-12-24), so nothing of it shows before it has loaded. Its `alt` is empty,
+so a failed photo has no words, and the island takes it out. Chromium leaves a
+picture that fills the window, as the hero photo does, out of Largest
+Contentful Paint, so the title is the element it counts.
+
+*Measured 2026-12-24 — `wrangler dev -c dist/server/wrangler.json --local` on an
+`astro build`, all three designs at 390x844 and 1280x800; method in
+`wiki/cire/cire-invite-designs.md` §First paint*
 
 The swipe's settle is the one easing written at run time: its curve starts at
 the finger's speed, which differs with every release, so the sheet samples the

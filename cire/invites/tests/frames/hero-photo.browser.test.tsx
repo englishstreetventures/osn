@@ -92,6 +92,11 @@ function fadesAsTheyStart(hero: HTMLElement): Promise<CSSTransition[]> {
       if (hero.dataset.heroBackdrop !== "loaded") return;
       observer.disconnect();
       clearTimeout(limit);
+      const photo = layersOf(hero).photo as HTMLImageElement;
+      if (!photo.complete || photo.naturalWidth === 0) {
+        reject(new Error("the hero was marked loaded before its photo had arrived"));
+        return;
+      }
       const fades = fadesOf(hero);
       for (const fade of fades) fade.pause();
       resolve(fades);

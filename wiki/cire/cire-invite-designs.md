@@ -153,13 +153,16 @@ and the not-found page and the legal pages link `styles/page.css` there.
   unseen until it has loaded, then fades in, so no guest sees it half drawn. A
   script in the head starts that fade (`HERO_PHOTO_BOOT_SCRIPT` in
   `components/hero-boot.ts`), whether or not the header island is running yet
-  ([[cire-invite-builder#Guest rendering (SSR)]]). Chromium counts the photo as
-  the page's largest paint when the fade ends: for a photo that loaded at
-  526ms, 1248ms.
+  ([[cire-invite-builder#Guest rendering (SSR)]]). Chromium leaves a picture that
+  fills the window, as the hero photo does, out of Largest Contentful Paint, so
+  in all three designs the title is the element it counts.
 
-  *Measured 2026-12-24 — one `largest-contentful-paint` entry at 390x844 in
-  Playwright's Chromium 1248, on a page of the hero's shape served by a local
-  server that takes about 0.5s over the photo*
+  *Measured 2026-12-24 — every `largest-contentful-paint` entry until 3s after
+  the photo loaded, in Playwright's Chromium at 390x844 and 1280x800, on
+  `/cire/invite?slug=…&frame=…` from `bunx --bun astro build` served by
+  `wrangler dev -c dist/server/wrangler.json --local`, with a stub API that
+  held a 1600x1200 JPEG for 1.5s. All six pages gave one entry, the title's
+  `<span>`*
 - **A letter outside latin** in the couple's names paints in the fallback until
   `page.css` brings the latin-ext faces, and the title may rewrap once as they
   load.
