@@ -23,14 +23,19 @@ interface GiftRegistryTeaserIslandProps {
 export function GiftRegistryTeaserIsland(props: GiftRegistryTeaserIslandProps) {
   const [summary, setSummary] = createSignal<GiftRegistrySummary | null>(null);
 
+  let newest = 0;
+
   async function load(): Promise<void> {
+    const ask = ++newest;
     if (!hasClaimedHint()) {
       setSummary(null);
       return;
     }
     const result = await fetchGiftRegistrySummary(props.apiUrl, props.slug);
-    if (result.kind === "ok") setSummary(result.body);
-    else if (result.kind === "signed-out" || result.kind === "hidden") setSummary(null);
+    if (ask !== newest) return;
+    if (!hasClaimedHint() || result.kind === "signed-out" || result.kind === "hidden") {
+      setSummary(null);
+    } else if (result.kind === "ok") setSummary(result.summary);
   }
 
   onSettled(() => {

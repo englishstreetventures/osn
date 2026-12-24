@@ -1,3 +1,5 @@
+import { setImmediate as nextEventLoopTurn } from "node:timers/promises";
+
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -109,6 +111,56 @@ describe("what renders at all", () => {
     void signOut(API);
 
     await waitFor(() => expect(container.querySelector("[data-gift-teaser]")).toBeNull());
+  });
+
+  function heldFetch() {
+    const held: ((answer: Response) => void)[] = [];
+    globalThis.fetch = vi.fn((input: RequestInfo | URL) =>
+      String(input).endsWith("/signout")
+        ? Promise.resolve(new Response(null, { status: 204 }))
+        : new Promise<Response>((resolve) => held.push(resolve)),
+    );
+    return held;
+  }
+
+  it("stays away when the summary arrives after the guest has signed out", async () => {
+    const held = heldFetch();
+    const { container } = renderTeaser();
+    await waitFor(() => expect(held).toHaveLength(1));
+
+    await signOut(API);
+    held[0]!(json(summary({ intro: "We are saving for Kyoto." })));
+    await nextEventLoopTurn();
+
+    expect(container.querySelector("[data-gift-teaser]")).toBeNull();
+    expect(container.textContent).not.toContain("Kyoto");
+  });
+
+  it("stays away when the claim ended in another tab while the summary was out", async () => {
+    const held = heldFetch();
+    const { container } = renderTeaser();
+    await waitFor(() => expect(held).toHaveLength(1));
+
+    document.cookie = "cire_claimed=; Path=/; Max-Age=0";
+    held[0]!(json(summary()));
+    await nextEventLoopTurn();
+
+    expect(container.querySelector("[data-gift-teaser]")).toBeNull();
+  });
+
+  it("keeps the newer read's words when the older read lands last", async () => {
+    const held = heldFetch();
+    renderTeaser();
+    await waitFor(() => expect(held).toHaveLength(1));
+    noteClaimed();
+    await waitFor(() => expect(held).toHaveLength(2));
+
+    held[1]!(json(summary({ intro: "The newer words." })));
+    await screen.findByText("The newer words.");
+    held[0]!(json(summary({ intro: "The older words." })));
+    await nextEventLoopTurn();
+
+    expect(screen.getByText("The newer words.")).toBeTruthy();
   });
 
   it("renders nothing for a wedding whose list is unpublished, unentitled or absent", async () => {

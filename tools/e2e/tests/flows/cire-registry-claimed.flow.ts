@@ -120,8 +120,10 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
     const list = responseTo(page, "GET", LIST_URL);
     const mine = responseTo(page, "GET", MINE_URL);
     let listReads = 0;
+    let householdReads = 0;
     page.on("request", (request) => {
-      if (new URL(request.url()).pathname === new URL(LIST_URL).pathname) listReads += 1;
+      if (request.url() === LIST_URL) listReads += 1;
+      if (request.url() === MINE_URL) householdReads += 1;
     });
     await band.getByRole("link", { name: "See the gift list" }).click();
     const [listResponse, mineResponse] = await Promise.all([list, mine]);
@@ -139,6 +141,11 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
       list: listResponse.status(),
       mine: mineResponse.status(),
       listReads,
+      householdReads,
+      reserveControls: await page.getByRole("button", { name: "Reserve", exact: true }).count(),
+      sessionNotices: await page
+        .locator("[data-gift-signed-out], [data-gift-household-failed]")
+        .count(),
       message: body.message ?? "absent",
       messageShown: await page.getByText(CIRE_GIFT_LIST.message).count(),
       moneyOffered: body.cashGiftsEnabled ?? true,
@@ -153,6 +160,9 @@ test("cire-registry-claimed", async ({ page, context, flow }) => {
   flow.check("list read after the claim", 200, after.list);
   flow.check("list reads the gift page sent", 1, after.listReads);
   flow.check("household read after the claim", 200, after.mine);
+  flow.check("household reads the gift page sent", 1, after.householdReads);
+  flow.check("gifts the household may reserve", CIRE_GIFT_LIST.gifts.length, after.reserveControls);
+  flow.check("notes that the household is not signed in", 0, after.sessionNotices);
   flow.check("the couple's message in the list answer", CIRE_GIFT_LIST.message, after.message);
   flow.check("the message beside the section's intro on the page", 0, after.messageShown);
 

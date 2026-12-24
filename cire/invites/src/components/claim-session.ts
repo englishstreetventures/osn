@@ -4,7 +4,8 @@ import { isPlusOne } from "./plus-one";
 import type { ClaimResult, EventSummary, FamilyMember, RsvpSummary, StoredReplies } from "./types";
 import { isValidClaimResponse } from "./utils";
 
-const CLAIMED_HINT = "cire_claimed";
+/** The cookie that marks a browser that has claimed. A hint, never a credential. */
+export const CLAIMED_HINT = "cire_claimed";
 const CLAIMED_HINT_MAX_AGE = 30 * 24 * 60 * 60;
 const REREAD_LIMIT_MS = 8_000;
 

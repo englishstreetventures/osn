@@ -91,8 +91,10 @@ export interface GiftRegistrySummary {
  */
 export type GiftRefusal = { kind: "signed-out" } | { kind: "hidden" } | { kind: "error" };
 
-/** A signed-in gift read: its body, or why there is none. */
-export type GiftRead<Body> = { kind: "ok"; body: Body } | GiftRefusal;
+/** A signed-in gift read: its body, under the name the caller gave it, or why there is none. */
+export type GiftRead<Name extends string, Body> =
+  | ({ kind: "ok" } & Record<Name, Body>)
+  | GiftRefusal;
 
 /**
  * How every signed-in gift read is sent. Credentialed: the session cookie lives
@@ -108,13 +110,16 @@ export function giftRegistryBase(apiUrl: string, slug: string): string {
 }
 
 /** Reads the answer to a request already sent as {@link GIFT_READ} says. */
-export async function readGiftAnswer<Body>(sent: Promise<Response>): Promise<GiftRead<Body>> {
+export async function readGiftAnswer<Name extends string, Body>(
+  name: Name,
+  sent: Promise<Response>,
+): Promise<GiftRead<Name, Body>> {
   try {
     const res = await sent;
     if (res.status === 401) return { kind: "signed-out" };
     if (res.status === 404) return { kind: "hidden" };
     if (!res.ok) return { kind: "error" };
-    return { kind: "ok", body: (await res.json()) as Body };
+    return { kind: "ok", [name]: await res.json() } as { kind: "ok" } & Record<Name, Body>;
   } catch {
     return { kind: "error" };
   }
@@ -124,6 +129,9 @@ export async function readGiftAnswer<Body>(sent: Promise<Response>): Promise<Gif
 export function fetchGiftRegistrySummary(
   apiUrl: string,
   slug: string,
-): Promise<GiftRead<GiftRegistrySummary>> {
-  return readGiftAnswer(fetch(`${giftRegistryBase(apiUrl, slug)}/summary`, GIFT_READ));
+): Promise<GiftRead<"summary", GiftRegistrySummary>> {
+  return readGiftAnswer<"summary", GiftRegistrySummary>(
+    "summary",
+    fetch(`${giftRegistryBase(apiUrl, slug)}/summary`, GIFT_READ),
+  );
 }

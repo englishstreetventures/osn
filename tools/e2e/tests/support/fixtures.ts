@@ -836,8 +836,8 @@ export function onSuiteClock(unixSeconds: number | undefined): boolean {
 /**
  * Which of the gift list's private strings (`CIRE_GIFT_LIST`: every gift title,
  * the couple's headline, their message, the gift section's intro, and the cash
- * fund's name and words) `text` holds, comma-joined, or `"none"`. Read off a page's HTML or an API
- * body: what a visitor without a claim must never receive.
+ * fund's name and words) `text` holds, comma-joined, or `"none"`. Read off a
+ * page's HTML or an API body: what a visitor without a claim must never receive.
  */
 export function giftListTextIn(text: string): string {
   const secret = [

@@ -41,8 +41,9 @@ export const CIRE_RSVP_CLOSED_ISO = "2099-01-02T00:00:00.000Z";
  * checks that each of them reaches the household, so a value that drifts from
  * the seed fails that flow. `intro` is the gift section's own text in the
  * invite's copy, which a guest reads in place of `message`: the claimed flow
- * finds `message` in the signed-in answers and `intro` on the page. `previewCode` is the host household's code, which "Preview
- * invite" opens the invitation with.
+ * finds `message` in the signed-in answers and `intro` on the page.
+ * `previewCode` is the host household's code, which "Preview invite" opens the
+ * invitation with.
  *
  * `fund` is a cash fund on the same list, and the couple's settings take
  * money. The locked flow checks the fund absent without a claim. The claimed

@@ -1,6 +1,7 @@
+import { CLAIMED_HINT } from "../components/claim-session";
 import {
   GIFT_READ,
-  type GiftRefusal,
+  type GiftRead,
   type GiftRegistry,
   giftRegistryBase,
   type GiftRegistryItem,
@@ -39,12 +40,10 @@ export interface GiftRegistryHousehold {
 const PREVIEW_READ_ONLY = "preview_read_only";
 
 /** The household read. `signed-out` is the 401 that a guest with no claim gets. */
-export type GiftRegistryHouseholdFetch =
-  | { kind: "ok"; household: GiftRegistryHousehold }
-  | GiftRefusal;
+export type GiftRegistryHouseholdFetch = GiftRead<"household", GiftRegistryHousehold>;
 
 /** The list read. */
-export type GiftRegistryFetch = { kind: "ok"; registry: GiftRegistry } | GiftRefusal;
+export type GiftRegistryFetch = GiftRead<"registry", GiftRegistry>;
 
 /**
  * A claim or a release. Every branch the guest UI has to say something different
@@ -124,22 +123,43 @@ declare global {
   interface Window {
     /** The list read {@link giftListHeadScript} sent, until {@link fetchGiftRegistry} takes it. */
     cireGiftList?: Promise<Response>;
+    /**
+     * The household read {@link giftListHeadScript} sent, until
+     * {@link fetchGiftRegistryHousehold} takes it.
+     */
+    cireGiftHousehold?: Promise<Response>;
   }
 }
 
+const householdUrl = (apiUrl: string, slug: string) => `${giftRegistryBase(apiUrl, slug)}/mine`;
+
 /**
- * The gift page's inline head script: it sends the list read as the document
- * starts to parse, so the round trip runs beside the island's download, and
- * leaves the promise on `window` for {@link fetchGiftRegistry}. It sends that
- * read for every visitor, as the page always asks: the answer decides what the
- * page says.
+ * The gift page's inline head script: it sends the page's reads as the document
+ * starts to parse, so their round trips run beside the island's download, and
+ * leaves the promises on `window` for {@link fetchGiftRegistry} and
+ * {@link fetchGiftRegistryHousehold}. It sends the list read for every visitor,
+ * as the page always asks: the answer decides what the page says. It sends the
+ * household read only where the `cire_claimed` hint is set, the gate the page
+ * itself keeps (`hasClaimedHint`).
  *
  * The slug can come straight from the address. `giftRegistryBase` percent-encodes
  * it, so it holds no quote, angle bracket or line break to leave the string with.
  */
 export function giftListHeadScript(apiUrl: string, slug: string): string {
-  const url = JSON.stringify(giftRegistryBase(apiUrl, slug));
-  return `(window.cireGiftList=fetch(${url},${JSON.stringify(GIFT_READ)})).catch(function(){})`;
+  const send = (parked: keyof Window, url: string) =>
+    `(window.${parked}=fetch(${JSON.stringify(url)},${JSON.stringify(GIFT_READ)})).catch(function(){});`;
+  return (
+    send("cireGiftList", giftRegistryBase(apiUrl, slug)) +
+    `if(/(^|; )${CLAIMED_HINT}=/.test(document.cookie))` +
+    send("cireGiftHousehold", householdUrl(apiUrl, slug))
+  );
+}
+
+function takeFromHead(parked: "cireGiftList" | "cireGiftHousehold", url: string) {
+  const send = () => fetch(url, GIFT_READ);
+  const fromHead = window[parked];
+  window[parked] = undefined;
+  return fromHead ? fromHead.catch(send) : send();
 }
 
 /**
@@ -147,26 +167,26 @@ export function giftListHeadScript(apiUrl: string, slug: string): string {
  * the document head sent, if there is one, and sends its own only when that one
  * never arrived; every later call goes to the network.
  */
-export async function fetchGiftRegistry(apiUrl: string, slug: string): Promise<GiftRegistryFetch> {
-  const send = () => fetch(giftRegistryBase(apiUrl, slug), GIFT_READ);
-  const fromHead = window.cireGiftList;
-  window.cireGiftList = undefined;
-  const answer = await readGiftAnswer<GiftRegistry>(fromHead ? fromHead.catch(send) : send());
-  return answer.kind === "ok" ? { kind: "ok", registry: answer.body } : answer;
+export function fetchGiftRegistry(apiUrl: string, slug: string): Promise<GiftRegistryFetch> {
+  return readGiftAnswer<"registry", GiftRegistry>(
+    "registry",
+    takeFromHead("cireGiftList", giftRegistryBase(apiUrl, slug)),
+  );
 }
 
 /**
  * This household's own claims (and the shipping address, when the couple has
- * released it).
+ * released it). The first call takes the read the document head sent, as
+ * {@link fetchGiftRegistry} does.
  */
-export async function fetchGiftRegistryHousehold(
+export function fetchGiftRegistryHousehold(
   apiUrl: string,
   slug: string,
 ): Promise<GiftRegistryHouseholdFetch> {
-  const answer = await readGiftAnswer<GiftRegistryHousehold>(
-    fetch(`${giftRegistryBase(apiUrl, slug)}/mine`, GIFT_READ),
+  return readGiftAnswer<"household", GiftRegistryHousehold>(
+    "household",
+    takeFromHead("cireGiftHousehold", householdUrl(apiUrl, slug)),
   );
-  return answer.kind === "ok" ? { kind: "ok", household: answer.body } : answer;
 }
 
 /**

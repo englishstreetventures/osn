@@ -43,7 +43,7 @@ describe("fetchGiftRegistrySummary", () => {
     };
     fetchMock.mockResolvedValueOnce(json(summary));
 
-    expect(await fetchGiftRegistrySummary(API, "a b/c")).toEqual({ kind: "ok", body: summary });
+    expect(await fetchGiftRegistrySummary(API, "a b/c")).toEqual({ kind: "ok", summary });
     expect(lastUrl()).toBe(`${API}/api/invite/a%20b%2Fc/registry/summary`);
     expect(lastInit()).toEqual({ credentials: "include", cache: "no-store" });
   });

@@ -1,3 +1,5 @@
+import { setImmediate as nextEventLoopTurn } from "node:timers/promises";
+
 import { resetToasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -165,13 +167,174 @@ describe("the gate", () => {
   });
 });
 
+function heldFetch() {
+  const held: { list: ((answer: Response) => void)[]; mine: ((answer: Response) => void)[] } = {
+    list: [],
+    mine: [],
+  };
+  globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/signout")) return Promise.resolve(new Response(null, { status: 204 }));
+    return new Promise<Response>((resolve) => {
+      (url.endsWith("/mine") ? held.mine : held.list).push(resolve);
+    });
+  });
+  return held;
+}
+
+const RESERVED = {
+  claims: [{ itemId: "gi-1", quantity: 1, status: "reserved", note: null, displayName: null }],
+};
+
+describe("the list and the household's reservations, painted together", () => {
+  it("holds the list while the household read is out, and calls no session ended", async () => {
+    const held = heldFetch();
+    const { container } = renderPage();
+    held.list[0]!(json(registry()));
+    await nextEventLoopTurn();
+    expect(container.querySelector("[data-gift-waiting]")).toBeTruthy();
+    expect(container.querySelector("[data-gift-item]")).toBeNull();
+    expect(container.querySelector("[data-gift-signed-out]")).toBeNull();
+
+    held.mine[0]!(json({ claims: [] }));
+    await screen.findByRole("button", { name: "Reserve" });
+    expect(container.querySelector("[data-gift-signed-out]")).toBeNull();
+    expect(container.querySelector("[data-gift-household-failed]")).toBeNull();
+  });
+
+  it("paints the list without the household read once that has kept it waiting too long", async () => {
+    vi.useFakeTimers();
+    try {
+      const held = heldFetch();
+      const { container } = renderPage();
+      held.list[0]!(json(registry()));
+      await vi.advanceTimersByTimeAsync(2_900);
+      expect(container.querySelector("[data-gift-item]")).toBeNull();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(container.querySelector("[data-gift-item]")).toBeTruthy();
+      expect(container.querySelector("[data-gift-signed-out]")).toBeNull();
+      expect(container.querySelector("[data-gift-household-failed]")).toBeNull();
+
+      held.mine[0]!(json({ claims: [] }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(screen.getByRole("button", { name: "Reserve" })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["answers an error", () => Promise.resolve(json({}, 500))],
+    ["never arrives", () => Promise.reject(new TypeError("offline"))],
+  ])("paints the list, and says what could not be checked, when it %s", async (_how, mine) => {
+    globalThis.fetch = vi.fn((input: RequestInfo | URL) =>
+      String(input).endsWith("/mine") ? mine() : Promise.resolve(json(registry())),
+    );
+    const { container } = renderPage();
+    await whenListed();
+    expect(container.querySelector("[data-gift-household-failed]")?.textContent).toBe(
+      "Error: Could not check your reservations. Refresh the page to reserve a gift.",
+    );
+    expect(container.querySelector("[data-gift-signed-out]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reserve" })).toBeNull();
+  });
+
+  it.each([
+    ["locked", 401, "[data-gift-locked]"],
+    ["closed", 404, "[data-gift-closed]"],
+    ["failed", 500, "[data-gift-unreachable]"],
+  ])("says a %s list at once, whatever the household read does", async (_what, status, shown) => {
+    const held = heldFetch();
+    const { container } = renderPage();
+    held.list[0]!(json({}, status));
+    await waitFor(() => expect(container.querySelector(shown)).toBeTruthy());
+  });
+});
+
+describe("an answer that is no longer wanted", () => {
+  it("drops both reads that were out when the guest signed out", async () => {
+    const held = heldFetch();
+    const { container } = renderPage();
+    await waitFor(() => expect(held.mine).toHaveLength(1));
+
+    await signOut(API);
+    await waitFor(() => expect(container.querySelector("[data-gift-locked]")).toBeTruthy());
+    held.mine[0]!(json(RESERVED));
+    for (const answer of held.list) answer(json(registry()));
+    await nextEventLoopTurn();
+
+    expect(container.querySelector("[data-gift-locked]")).toBeTruthy();
+    expect(container.textContent).not.toContain("Copper pan");
+  });
+
+  it("keeps the newer read's list and reservations when the older ones land last", async () => {
+    const held = heldFetch();
+    const { container } = renderPage();
+    await waitFor(() => expect(held.mine).toHaveLength(1));
+    noteClaimed();
+    await waitFor(() => expect(held.mine).toHaveLength(2));
+
+    held.list[1]!(json(registry({ message: "The newer list." })));
+    held.mine[1]!(json(RESERVED));
+    await screen.findByText("The newer list.");
+    held.list[0]!(json(registry({ message: "The older list." })));
+    held.mine[0]!(json({ claims: [] }));
+    await nextEventLoopTurn();
+
+    expect(screen.getByText("The newer list.")).toBeTruthy();
+    expect(container.querySelector("[data-gift-claimed-count]")?.textContent).toBe(
+      "You reserved 1 gift",
+    );
+  });
+
+  it("calls no session ended while a claim in this tab is being checked", async () => {
+    document.cookie = "cire_claimed=; Path=/; Max-Age=0";
+    const held = heldFetch();
+    const { container } = renderPage();
+    held.list[0]!(json({ error: "Unauthorized" }, 401));
+    await waitFor(() => expect(container.querySelector("[data-gift-locked]")).toBeTruthy());
+
+    noteClaimed();
+    await waitFor(() => expect(held.mine).toHaveLength(1));
+    held.list[1]!(json(registry()));
+    await nextEventLoopTurn();
+    expect(container.querySelector("[data-gift-signed-out]")).toBeNull();
+
+    held.mine[0]!(json({ claims: [] }));
+    await screen.findByRole("button", { name: "Reserve" });
+  });
+});
+
 describe("what the page paints", () => {
   it("names the wait rather than showing an empty frame", () => {
     routedFetch({});
     const { container } = renderPage();
-    const waiting = container.querySelector("[data-gift-waiting]");
-    expect(waiting).toBeTruthy();
-    expect(waiting?.getAttribute("aria-live")).toBe("polite");
+    expect(container.querySelector("[data-gift-waiting]")?.textContent).toBe(
+      "Opening the couple’s list…",
+    );
+  });
+
+  it.each([
+    ["locked", 401, "This gift list is for the couple’s guests."],
+    ["closed", 404, "The couple have closed their gift list."],
+    ["failed", 500, "Could not reach the gift list."],
+  ])("announces a %s list in the live region that named the wait", async (_what, status, words) => {
+    routedFetch({ list: [json({}, status)] });
+    const { container } = renderPage();
+    const region = container.querySelector("[data-gift-waiting]")?.closest("[aria-live='polite']");
+    expect(region).toBeTruthy();
+
+    await waitFor(() => expect(region?.textContent).toContain(words));
+    expect(container.contains(region!)).toBe(true);
+    expect(region?.querySelector("a, button, [role='alert']")).toBeNull();
+  });
+
+  it("says nothing in that region once the list is on screen", async () => {
+    routedFetch({});
+    const { container } = renderPage();
+    const region = container.querySelector("[data-gift-waiting]")?.closest("[aria-live='polite']");
+    await whenListed();
+    expect(region?.textContent).toBe("");
   });
 
   it("keeps the list on screen when a later read fails outright", async () => {
