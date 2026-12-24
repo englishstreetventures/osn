@@ -198,14 +198,14 @@ test("every statement finds its rows by an index, and none reads a whole table",
     await made(exportRows(db, { ...exported, after: null }));
     await made(exportRows(db, { ...exported, after: { at: 1, row: 1 } }));
     await made(accounts.tidy(db));
-    await made(accounts.endLoans(db, "cire", { group: "group_b" }));
-    await made(accounts.forgetGroup(db, "cire", { group: "group_a" }));
+    const loans = [{ group: "group_b", profile: "profile_a" }];
+    await made(accounts.endAccess(db, "cire", { loans, groups: ["group_a"] }));
     await made(accounts.forget(db, { wallets: [wallet], profiles: ["profile_a"] }));
 
     const plans: Record<string, readonly string[]> = {};
     for (const sql of statements) plans[sql.replaceAll(/\s+/g, " ")] = await planOf(s, sql);
     s.note("the plan of each statement", plans);
-    const whole = new RegExp(`^SCAN ${TABLE}\\b`);
+    const whole = new RegExp(`^(?:SCAN ${TABLE}\\b|SEARCH ${TABLE} .*\\(product=\\?\\)$)`);
     expect(
       Object.entries(plans).filter(([, plan]) => plan.some((step) => whole.test(step))),
     ).toEqual([]);

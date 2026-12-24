@@ -133,8 +133,7 @@ describe("the bridge", () => {
     "run",
     "whoPays",
     "setIncluded",
-    "endLoans",
-    "forgetGroup",
+    "endAccess",
   ] as const satisfies readonly (keyof CireAiCalls)[];
 
   test("answers 404 to a method of the other class, and to a name that is none", async () => {
@@ -285,7 +284,7 @@ test("the Worker's own port, which the bridge does not guard, answers neither cl
   const refusals = await Promise.all([
     call("ACCOUNT", "openWallet", open),
     call("ACCOUNT", "openWallet", open, "0".repeat(64)),
-    call("CIRE", "endLoans", [{ group: GROUP }]),
+    call("CIRE", "endAccess", [{ loans: [], groups: [GROUP] }]),
   ]);
   expect(refusals.map(({ status }) => status)).toEqual([403, 403, 403]);
   expect(

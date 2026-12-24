@@ -26,6 +26,7 @@ import {
 import {
   type AiEndingBinding,
   drainAiEndings,
+  ENDING_PASSES,
   ENDINGS_PER_PASS,
   queueGroupEnding,
   queueLoanEndings,
@@ -50,9 +51,7 @@ const P2 = "usr_leaving_second";
 const O = "usr_staying";
 
 type Role = "owner" | "editor" | "viewer" | "helper";
-type Asked =
-  | { readonly method: "endLoans"; readonly group: string; readonly profile?: string }
-  | { readonly method: "forgetGroup"; readonly group: string };
+type Asked = Parameters<AiEndingBinding["endAccess"]>[0];
 interface Row {
   readonly weddingId: string;
   readonly profileId: string;
@@ -130,16 +129,32 @@ const seated = (db: TestDb) =>
 
 function worker(answer: (asked: Asked, call: number) => unknown = () => ({ ok: true })) {
   const calls: Asked[] = [];
-  const ask = async (asked: Asked) => {
-    calls.push(asked);
-    return answer(asked, calls.length);
-  };
   const binding = {
-    endLoans: (input: { group: string; profile?: string }) => ask({ method: "endLoans", ...input }),
-    forgetGroup: (input: { group: string }) => ask({ method: "forgetGroup", ...input }),
+    endAccess: async (asked: Asked) => {
+      calls.push(asked);
+      return answer(asked, calls.length);
+    },
   } as AiEndingBinding;
   return { binding, calls };
 }
+
+const oneLoan = (group: string, profile = P): Asked => ({
+  loans: [{ group, profile }],
+  groups: [],
+});
+
+const sizeOf = ({ loans, groups }: Asked) => loans.length + groups.length;
+
+const queueMany = (db: TestDb, name: string, count: number, queuedAt?: number) => {
+  for (let i = 0; i < count; i += 1) queue(db, `${name}${i}`, P, queuedAt);
+};
+
+const refusing =
+  (...bad: readonly string[]) =>
+  ({ loans }: Asked) =>
+    loans.some(({ group }) => bad.includes(group))
+      ? { ok: false, error: "bad_request" }
+      : { ok: true };
 
 const drain = (
   db: TestDb,
@@ -494,18 +509,15 @@ const twoRows = () => {
   return db;
 };
 
-const BOTH: readonly Asked[] = [
-  { method: "forgetGroup", group: "w_purged" },
-  { method: "endLoans", group: "w_left", profile: P },
-];
+const BOTH: Asked = { loans: [{ group: "w_left", profile: P }], groups: ["w_purged"] };
 
 describe("drainAiEndings", () => {
-  it("forgets a whole wedding, ends one person's loans, and deletes both rows on ok", async () => {
+  it("forgets a whole wedding and ends one person's loans in one call, and deletes both rows on ok", async () => {
     const db = twoRows();
     const ai = worker();
     const before = [await endings("group", "ended"), await endings("loans", "ended")];
     expect(await drain(db, ai.binding)).toEqual({ called: 2, cleared: 2, kept: 0 });
-    expect(ai.calls).toEqual([...BOTH]);
+    expect(ai.calls).toEqual([BOTH]);
     expect(rowsOf(db)).toEqual([]);
     expect([await endings("group", "ended"), await endings("loans", "ended")]).toEqual(
       before.map((n) => n + 1),
@@ -562,7 +574,7 @@ describe("drainAiEndings", () => {
 
       const up = worker();
       await drain(db, up.binding, { nowMs: NOW_MS + DAY_MS });
-      expect(up.calls).toEqual([...BOTH]);
+      expect(up.calls).toEqual([BOTH]);
       expect(rowsOf(db)).toEqual([]);
     },
   );
@@ -570,7 +582,7 @@ describe("drainAiEndings", () => {
   it("keeps a row whose call does not answer in time", async () => {
     const db = createDb(":memory:");
     queue(db, "w_left", P);
-    const silent = { endLoans: () => new Promise(() => {}) } as unknown as AiEndingBinding;
+    const silent = { endAccess: () => new Promise(() => {}) } as unknown as AiEndingBinding;
     const logs = await captureLogs(async () => {
       expect(await drain(db, silent, { timeoutMs: 20 })).toEqual({
         called: 1,
@@ -591,7 +603,7 @@ describe("drainAiEndings", () => {
         Effect.gen(function* () {
           const asked = yield* Deferred.make<void>();
           const silent = {
-            endLoans: () => {
+            endAccess: () => {
               Deferred.doneUnsafe(asked, Effect.void);
               return new Promise(() => {});
             },
@@ -613,21 +625,16 @@ describe("drainAiEndings", () => {
     expect(rowsOf(db)).toEqual([{ weddingId: "w_left", profileId: P, failedAt: NOW_MS }]);
   });
 
-  it("logs one line a pass: the oldest row's reason and age, and how many wait, those it did not read included", async () => {
+  it("logs one line: the reason, the oldest row's age, and how many wait, those it did not read included", async () => {
     const db = twoRows();
-    for (let i = 0; i < ENDINGS_PER_PASS; i += 1) queue(db, `w${i}`, P, NOW_MS - HOUR_MS);
-    const logs = await captureLogs(() =>
-      drain(
-        db,
-        worker((asked) => ({
-          ok: false,
-          error: asked.method === "forgetGroup" ? "unavailable" : "bad_request",
-        })).binding,
-      ),
-    );
+    queueMany(db, "w", ENDINGS_PER_PASS + 3);
+    const ai = worker(() => ({ ok: false, error: "unavailable" }));
+    const logs = await captureLogs(async () => {
+      expect(await drain(db, ai.binding)).toMatchObject({ cleared: 0, kept: 205 });
+    });
     expect(logs.match(/Musubi AI ending failed/g)).toHaveLength(1);
     expect(logs).toContain(
-      `{"outcome":"unavailable","reason":"unavailable","waiting":${ENDINGS_PER_PASS + 2},"age_hours":3}`,
+      '{"outcome":"unavailable","reason":"unavailable","waiting":205,"age_hours":3}',
     );
   });
 
@@ -645,14 +652,101 @@ describe("drainAiEndings", () => {
     expect(await endings("loans", "unavailable")).toBe(before + 1);
   });
 
-  it("one bad id among many holds back only its own row", async () => {
+  it("one run ends all of two people's removals of their Cire data, 206 rows each, in 3 calls", async () => {
     const db = createDb(":memory:");
-    for (let i = 0; i < 6; i += 1) queue(db, `w${i}`, P);
-    const ai = worker(({ group }) =>
-      group === "w3" ? { ok: false, error: "bad_request" } : { ok: true },
+    queueMany(db, "w_first", 206);
+    queueMany(db, "w_second", 206);
+    const ai = worker();
+    const statements = recordStatements(db);
+    expect(await drain(db, ai.binding)).toEqual({ called: 412, cleared: 412, kept: 0 });
+    expect(ai.calls.map(sizeOf)).toEqual([200, 200, 12]);
+    expect(new Set(ai.calls.flatMap(({ loans }) => loans.map(({ group }) => group))).size).toBe(
+      412,
     );
-    expect(await drain(db, ai.binding)).toEqual({ called: 6, cleared: 5, kept: 1 });
-    expect(rowsOf(db)).toEqual([{ weddingId: "w3", profileId: P, failedAt: NOW_MS }]);
+    expect(statements).toHaveLength(6);
+    expect(rowsOf(db)).toEqual([]);
+  });
+
+  it("a run stops at 5 passes: at most 15 calls and 15 statements, beside the hand-back's 20 of the 50", async () => {
+    const db = createDb(":memory:");
+    queueMany(db, "w", 1_010);
+    const ai = worker((_asked, call) =>
+      call % 3 === 2 ? { ok: true } : { ok: false, error: "unavailable" },
+    );
+    const statements = recordStatements(db);
+    await captureLogs(async () => {
+      expect(await drain(db, ai.binding)).toEqual({ called: 1_000, cleared: 500, kept: 510 });
+    });
+    expect({ passes: ENDING_PASSES, rows: ENDINGS_PER_PASS }).toEqual({ passes: 5, rows: 200 });
+    expect(ai.calls).toHaveLength(15);
+    expect(statements).toHaveLength(15);
+    expect(20 + statements.length).toBeLessThanOrEqual(50);
+  });
+
+  it("one bad id among two people's rows holds back 14 of 412 in one run, and itself alone after the next", async () => {
+    const db = createDb(":memory:");
+    queue(db, "w_bad", P, 1);
+    queueMany(db, "w", 411);
+    const ai = worker(refusing("w_bad"));
+    await captureLogs(async () => {
+      expect(await drain(db, ai.binding)).toMatchObject({ cleared: 398, kept: 14 });
+      expect(await drain(db, ai.binding, { nowMs: NOW_MS + DAY_MS })).toMatchObject({
+        cleared: 13,
+        kept: 1,
+      });
+    });
+    expect(rowsOf(db)).toEqual([{ weddingId: "w_bad", profileId: P, failedAt: NOW_MS + DAY_MS }]);
+  });
+
+  it("two bad ids do not hold the rest for ever", async () => {
+    const db = createDb(":memory:");
+    const bad = ["w0", "w199"];
+    queueMany(db, "w", 200);
+    const ai = worker(refusing(...bad));
+    await captureLogs(async () => {
+      for (let day = 0; day < 200 && queued(db).length > bad.length; day += 1) {
+        await drain(db, ai.binding, { nowMs: NOW_MS + day * DAY_MS });
+      }
+    });
+    expect(queued(db).map(([id]) => id)).toEqual(bad);
+  });
+
+  it.each([
+    [
+      "goes on to the rows it has not sent when the Worker refuses a whole pass",
+      "bad_request",
+      6,
+      0,
+    ],
+    ["stops after a pass the Worker could not take at all", "unavailable", 3, 412],
+  ] as const)("%s", async (_what, error, calls, kept) => {
+    const db = createDb(":memory:");
+    queueMany(db, "w", 412);
+    const ai = worker((_asked, call) => (call <= 3 ? { ok: false, error } : { ok: true }));
+    await captureLogs(async () => {
+      expect(await drain(db, ai.binding)).toMatchObject({ cleared: 412 - kept, kept });
+    });
+    expect(ai.calls).toHaveLength(calls);
+    expect(rowsOf(db)).toHaveLength(kept);
+  });
+
+  it("sends the two halves of a pass that failed at the same time, each row in one of them", async () => {
+    const db = createDb(":memory:");
+    queueMany(db, "w", 5);
+    let release = () => {};
+    const both = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const ai = worker(async (_asked, call) => {
+      if (call === 1) return { ok: false, error: "unavailable" };
+      if (call === 3) release();
+      await both;
+      return { ok: true };
+    });
+    expect(await drain(db, ai.binding)).toEqual({ called: 5, cleared: 5, kept: 0 });
+    expect(ai.calls.map(sizeOf)).toEqual([5, 3, 2]);
+    const halves = ai.calls.slice(1).flatMap(({ loans }) => loans.map(({ group }) => group));
+    expect(halves.toSorted()).toEqual(["w0", "w1", "w2", "w3", "w4"]);
   });
 
   it.each([
@@ -675,25 +769,10 @@ describe("drainAiEndings", () => {
 
       const next = worker();
       await drain(db, next.binding);
-      expect(next.calls).toEqual([{ method: "endLoans", group: "w1", profile: P }]);
+      expect(next.calls).toEqual([oneLoan("w1")]);
       expect(rowsOf(db)).toEqual([]);
     },
   );
-
-  it("more bad rows than a pass sends do not hold the good ones for ever", async () => {
-    const db = createDb(":memory:");
-    for (let i = 0; i < ENDINGS_PER_PASS + 5; i += 1) queue(db, `w_bad${i}`, P, 1);
-    for (let i = 0; i < 5; i += 1) queue(db, `w_good${i}`, P, 1);
-    const ai = worker(({ group }) =>
-      group.startsWith("w_bad") ? { ok: false, error: "bad_request" } : { ok: true },
-    );
-    await captureLogs(async () => {
-      await drain(db, ai.binding);
-      await drain(db, ai.binding, { nowMs: NOW_MS + DAY_MS });
-    });
-    expect(queued(db).filter(([id]) => id!.startsWith("w_good"))).toEqual([]);
-    expect(queued(db)).toHaveLength(ENDINGS_PER_PASS + 5);
-  });
 
   it("leaves out a whole-wedding row whose wedding exists, gives its place to others, and sends a loan row though the person sits there again", async () => {
     const db = createDb(":memory:");
@@ -705,31 +784,18 @@ describe("drainAiEndings", () => {
     queue(db, "w_gone", "");
     const ai = worker();
     expect(await drain(db, ai.binding)).toEqual({ called: 2, cleared: 2, kept: 0 });
-    expect(ai.calls).toEqual([
-      { method: "endLoans", group: "w_back0", profile: P },
-      { method: "forgetGroup", group: "w_gone" },
-    ]);
+    expect(ai.calls).toEqual([{ loans: [{ group: "w_back0", profile: P }], groups: ["w_gone"] }]);
     expect(rowsOf(db)).toHaveLength(ENDINGS_PER_PASS);
   });
 
-  it("sends at most 20 rows a pass, 4 at once, those that failed last behind the rest", async () => {
+  it("sends the rows that failed last behind the rest", async () => {
     const db = createDb(":memory:");
     queue(db, "w_failed", P, 1, NOW_MS - 1);
-    for (let i = 0; i < 20; i += 1) queue(db, `w${i}`, P, NOW_MS - 1_000 + i);
-    let out = 0;
-    let most = 0;
-    const ai = worker(async () => {
-      out += 1;
-      most = Math.max(most, out);
-      await Bun.sleep(1);
-      out -= 1;
-      return { ok: true };
-    });
-    const statements = recordStatements(db);
-    expect(await drain(db, ai.binding)).toEqual({ called: 20, cleared: 20, kept: 0 });
-    expect(most).toBe(4);
-    expect(statements).toHaveLength(2);
-    expect(queued(db)).toEqual([["w_failed", P]]);
+    for (let i = 0; i < ENDINGS_PER_PASS; i += 1) queue(db, `w${i}`, P, NOW_MS - 1_000 + i);
+    const ai = worker();
+    await drain(db, ai.binding);
+    expect(ai.calls.map(sizeOf)).toEqual([ENDINGS_PER_PASS, 1]);
+    expect(ai.calls[1]).toEqual(oneLoan("w_failed"));
   });
 
   it("asked for one row, sends that row alone", async () => {
@@ -738,12 +804,22 @@ describe("drainAiEndings", () => {
     queue(db, "w_other", P);
     const ai = worker();
     await drain(db, ai.binding, { only: { weddingId: "w_left", profileId: P } });
-    expect(ai.calls).toEqual([{ method: "endLoans", group: "w_left", profile: P }]);
+    expect(ai.calls).toEqual([oneLoan("w_left")]);
     expect(queued(db)).toEqual([
       ["w_left", P2],
       ["w_other", P],
       ["w_purged", ""],
     ]);
+  });
+
+  it("asked for one row the Worker refuses, sends it once", async () => {
+    const db = twoRows();
+    const ai = worker(() => ({ ok: false, error: "bad_request" }));
+    await captureLogs(async () => {
+      const only = { weddingId: "w_left", profileId: P };
+      expect(await drain(db, ai.binding, { only })).toEqual({ called: 1, cleared: 0, kept: 1 });
+    });
+    expect(ai.calls).toHaveLength(1);
   });
 
   it("a database that fails is logged, with no statement text, and fails nothing", async () => {
@@ -756,12 +832,12 @@ describe("drainAiEndings", () => {
     expect(logs).not.toContain("wedding_id");
   });
 
-  it("opens a span a pass and a span a call, and puts no id on either", async () => {
+  it("opens a span a run and a span a call, and puts no id on either", async () => {
     const db = twoRows();
     const spans = await captureSpans(() => drain(db, worker().binding));
     const names = spans.map((span) => span.name);
-    expect(names).toContain("cire.ai.endings.drain");
-    expect(names.filter((name) => name === "cire.ai.ending")).toHaveLength(2);
+    expect(names.filter((name) => name === "cire.ai.endings.drain")).toHaveLength(1);
+    expect(names.filter((name) => name === "cire.ai.ending")).toHaveLength(1);
     const text = JSON.stringify(spans);
     for (const id of [P, "w_left", "w_purged"]) expect(text).not.toContain(id);
   });
@@ -819,7 +895,7 @@ describe("the two routes that take one seat", () => {
         deployedTier: true,
       });
       expect(status).toBe(200);
-      expect(ai.calls).toEqual([{ method: "endLoans", group: "w1", profile: P }]);
+      expect(ai.calls).toEqual([oneLoan("w1")]);
       expect(queued(db)).toEqual([["w_other", P2]]);
     },
   );

@@ -1199,10 +1199,9 @@ describe("D1 session routing at the entry points", () => {
     function aiWorker() {
       const groups: string[] = [];
       const binding = {
-        endLoans: async () => ({ ok: false, error: "bad_request" }),
-        forgetGroup: async ({ group }: { group: string }) => {
-          groups.push(group);
-          return { ok: true };
+        endAccess: async (asked: { loans: readonly unknown[]; groups: readonly string[] }) => {
+          groups.push(...asked.groups);
+          return asked.loans.length > 0 ? { ok: false, error: "bad_request" } : { ok: true };
         },
       };
       return { binding, groups };
@@ -2844,11 +2843,10 @@ describe("co-host removal at the Worker entry", () => {
         WEB_ORIGIN: PORTAL,
         AI_EXPECTED: "true",
         AI: {
-          endLoans: async (seat: { profile: string }) => {
-            ended.push(seat.profile);
+          endAccess: async ({ loans }: { loans: readonly { profile: string }[] }) => {
+            ended.push(...loans.map(({ profile: lender }) => lender));
             return { ok: true };
           },
-          forgetGroup: async () => ({ ok: true }),
         },
         ...records,
       } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1];

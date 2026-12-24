@@ -92,7 +92,7 @@ import { PLUS_ONE_NAME_MAX, PLUS_ONE_REMOVALS_MAX } from "../../src/schemas/plus
 import { MAX_LAYOUT_ROWS_PER_DAY, MAX_PLANS_PER_EVENT } from "../../src/schemas/seating";
 import { accountErasureService, replayRemoveSeats } from "../../src/services/account-erasure";
 import { AccountLinkConflict, accountLinkService } from "../../src/services/account-link";
-import { drainAiEndings } from "../../src/services/ai-endings";
+import { type AiEndingBinding, drainAiEndings } from "../../src/services/ai-endings";
 import { type AssetsBucket, assetReconcileService } from "../../src/services/asset-reconcile";
 import { createPurchaseClient } from "../../src/services/billing";
 import { budgetService } from "../../src/services/budget";
@@ -7988,27 +7988,35 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
     ];
     expect(await queued()).toEqual(rows);
 
-    const calls: unknown[][] = [];
-    const answer = (ok: boolean) => ({
-      endLoans: async ({ group, profile }: { group: string; profile?: string }) => {
-        calls.push([group, profile ?? ""]);
-        return ok ? { ok: true as const } : { ok: false as const, error: "unavailable" as const };
-      },
-      forgetGroup: async ({ group }: { group: string }) => {
-        calls.push([group, ""]);
-        return { ok: true as const };
+    const calls: string[][] = [];
+    const worker = (answers: (call: number) => boolean): AiEndingBinding => ({
+      endAccess: async ({ loans, groups }) => {
+        calls.push([
+          ...loans.map(({ group, profile }) => `${group} ${profile}`),
+          ...groups.map((group) => `${group} `),
+        ]);
+        return answers(calls.length) ? { ok: true } : { ok: false, error: "unavailable" };
       },
     });
     const failedAtMs = Date.now() + 1_000;
-    expect(await run(drainAiEndings(answer(false), { nowMs: failedAtMs }))).toEqual({
-      called: 4,
-      cleared: 1,
-      kept: 3,
+    const firstHalvesAlone = worker((call) => call % 3 === 2);
+    expect(await run(drainAiEndings(firstHalvesAlone, { nowMs: failedAtMs }))).toEqual({
+      called: 7,
+      cleared: 3,
+      kept: 1,
     });
-    expect(await queued()).toEqual(rows.slice(0, 3).map(([w, p]) => [w, p, failedAtMs]));
+    expect(calls.map((asked) => asked.length)).toEqual([4, 2, 2, 2, 1, 1, 1]);
+    expect(calls[0]?.toSorted()).toEqual(rows.map(([w, p]) => `${w} ${p}`));
+    const [left, ...more] = await queued();
+    expect(more).toEqual([]);
+    expect(left?.[2]).toBe(failedAtMs);
     calls.length = 0;
-    expect(await run(drainAiEndings(answer(true)))).toEqual({ called: 3, cleared: 3, kept: 0 });
-    expect(calls.toSorted()).toEqual(rows.slice(0, 3).map(([w, p]) => [w, p]));
+    expect(await run(drainAiEndings(worker(() => true)))).toEqual({
+      called: 1,
+      cleared: 1,
+      kept: 0,
+    });
+    expect(calls).toEqual([[`${left?.[0]} ${left?.[1]}`]]);
     expect(await queued()).toEqual([]);
   });
 

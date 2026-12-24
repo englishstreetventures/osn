@@ -1,7 +1,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 
-import { endLoans } from "@musubi/ai/accounts";
-import type { AddFundsInput, EndLoansInput } from "@musubi/ai/contract";
+import { endAccess } from "@musubi/ai/accounts";
+import type { AddFundsInput, EndAccessInput } from "@musubi/ai/contract";
 import { createD1Db } from "@shared/db-utils";
 import { Effect } from "effect";
 
@@ -32,8 +32,10 @@ const whoPays = (s: Scenario, asked: boolean, profile = "profile_a", group = "gr
 test("ending loans for an undefined profile is refused and ends none", () =>
   scenario("refusal: an undefined profile", async (s) => {
     await givenTwoLoans(s);
-    const input: EndLoansInput = { group: "group_a", profile: undefined };
-    const answer = await Effect.runPromise(endLoans(createD1Db(s.ai.db), "cire", input));
+    const input = { loans: [{ group: "group_a", profile: undefined }], groups: [] };
+    const answer = await Effect.runPromise(
+      endAccess(createD1Db(s.ai.db), "cire", input as unknown as EndAccessInput),
+    );
     s.note("ending loans for an undefined profile", answer);
     expect(answer).toEqual(BAD_REQUEST);
     expect(await live(s)).toBe(2);
@@ -42,14 +44,15 @@ test("ending loans for an undefined profile is refused and ends none", () =>
 test("ending loans with a misspelt key is refused and ends none", () =>
   scenario("refusal: a misspelt key", async (s) => {
     await givenTwoLoans(s);
-    const outcome = await s.ai.cire.attempt("endLoans", {
-      group: "group_a",
-      profileId: "profile_one",
+    const outcome = await s.ai.cire.attempt("endAccess", {
+      loans: [{ group: "group_a", profileId: "profile_one" }],
+      groups: [],
     });
     s.note("ending loans with a misspelt key", outcome);
     expect(outcome).toEqual({ answer: BAD_REQUEST });
     expect(await live(s)).toBe(2);
-    expect(await s.cire.call("endLoans", { group: "group_a", profile: "profile_one" })).toEqual(OK);
+    const loans = [{ group: "group_a", profile: "profile_one" }];
+    expect(await s.cire.call("endAccess", { loans, groups: [] })).toEqual(OK);
     expect(await live(s)).toBe(1);
   }));
 
@@ -139,6 +142,7 @@ const APPROVAL = {
   monthlyLimit: 5_000,
 } as const;
 const INCLUDED = { group: "group_a", amount: 5_000, owner: "profile_a", free: false } as const;
+const LENT = { group: "group_a", profile: "profile_b" } as const;
 
 const MALFORMED: readonly (readonly ["cire" | "account", string, unknown])[] = [
   ...[
@@ -160,8 +164,17 @@ const MALFORMED: readonly (readonly ["cire" | "account", string, unknown])[] = [
   ["account", "endPermission", { wallet: "wallet_a" }],
   ["account", "forget", { wallets: ["wallet_a"] }],
   ["account", "forget", { profiles: ["profile_held"] }],
-  ["cire", "forgetGroup", {}],
-  ["cire", "endLoans", {}],
+  ...[
+    {},
+    { loans: [], groups: [] },
+    { loans: [LENT] },
+    { groups: ["group_a"] },
+    { loans: LENT, groups: "group_a" },
+    { loans: [{ group: "group_a" }], groups: [] },
+    { loans: [LENT, { ...LENT, profile: "" }], groups: [] },
+    { loans: [LENT], groups: ["group_a", ""] },
+    { loans: [LENT], groups: [null] },
+  ].map((input) => ["cire", "endAccess", input] as const),
 ];
 
 test("each method refuses malformed input and changes nothing", () =>

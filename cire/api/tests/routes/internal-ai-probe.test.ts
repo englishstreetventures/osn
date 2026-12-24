@@ -164,7 +164,7 @@ describe("POST /internal/ai/probe", () => {
   it("counts callers by IP", async () => {
     const { keys, limiter } = allowing();
     await send(probe({ aiProbeLimiter: limiter }));
-    expect(keys).toEqual([IP]);
+    expect(keys).toEqual([`ai-probe:${IP}`]);
   });
 
   it.each<[string, RateLimiterBackend["check"], string | null]>([

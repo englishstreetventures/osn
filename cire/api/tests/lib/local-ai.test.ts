@@ -66,27 +66,25 @@ describe("localAiBinding", () => {
     const binding = localAiBinding({ AI_HTTP_URL: local.origin })!;
     const who = { profile: "usr_a", group: "wed_a", feature: "probe", asked: true };
     const run = { ...who, callId: "call_a", input: { text: "Hello" } };
-    const loan = { group: "wed_a", profile: "usr_a" };
+    const ended = { loans: [{ group: "wed_a", profile: "usr_a" }], groups: ["wed_b"] };
     const answers = [
       await binding.run(run),
       await binding.whoPays(who),
-      await binding.endLoans(loan),
-      await binding.forgetGroup({ group: "wed_a" }),
+      await binding.endAccess(ended),
     ];
     expect(answers).toEqual(answers.map(() => ({ ok: false, error: "ai_off" })));
     expect(local.got).toEqual([
       { method: "POST", path: "/cire/run", body: [run] },
       { method: "POST", path: "/cire/whoPays", body: [who] },
-      { method: "POST", path: "/cire/endLoans", body: [loan] },
-      { method: "POST", path: "/cire/forgetGroup", body: [{ group: "wed_a" }] },
+      { method: "POST", path: "/cire/endAccess", body: [ended] },
     ]);
   });
 
   it("rejects an answer that is not 2xx", async () => {
     const local = serve(() => Response.json({ ok: true }, { status: 500 }));
     const binding = localAiBinding({ AI_HTTP_URL: local.origin })!;
-    await expect(binding.forgetGroup({ group: "wed_a" })).rejects.toThrow(
-      "local Musubi AI Worker: forgetGroup answered 500",
+    await expect(binding.endAccess({ loans: [], groups: ["wed_a"] })).rejects.toThrow(
+      "local Musubi AI Worker: endAccess answered 500",
     );
   });
 });
