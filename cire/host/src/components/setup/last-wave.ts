@@ -17,7 +17,8 @@ export interface LastWave {
    *  after a failure it tries again. */
   load: () => Promise<void>;
   /** The button it leaves from, and where along the window it was pressed, for the
-   *  wave to lean to that side: null for a key press. */
+   *  wave to lean to that side: null for a key press. The button may change its
+   *  width after that, as its label does. */
   aim: (button: Element, pressedX: number | null) => void;
   /** Runs it, or the fade that stands in for it. False where its code is not there
    *  or it throws: nothing of it is left then, and what `events` do is still to do. */
@@ -30,12 +31,17 @@ export interface LastWave {
 export function createLastWave(frame: () => HTMLElement): LastWave {
   let wave: GildedWave | null = null;
   let source: Element | null = null;
-  let pressedX: number | null = null;
+  let pressedAt: number | null = null;
   let gone = false;
   const drop = () => {
     const was = wave;
     wave = null;
     was?.destroy();
+  };
+  const pressedX = () => {
+    if (pressedAt === null || !source) return null;
+    const { left, width } = source.getBoundingClientRect();
+    return left + pressedAt * width;
   };
   const place = () => wave?.update({ revealed: true, source });
   return {
@@ -50,13 +56,14 @@ export function createLastWave(frame: () => HTMLElement): LastWave {
       }
     },
     aim: (button, x) => {
+      const { left, width } = button.getBoundingClientRect();
       source = button;
-      pressedX = x;
+      pressedAt = x === null ? null : (x - left) / width;
     },
     run: (events) => {
       if (!wave) return false;
       try {
-        wave.update({ revealed: false, source, pressedX, ...events });
+        wave.update({ revealed: false, source, pressedX: pressedX(), fromBehind: true, ...events });
         return true;
       } catch {
         drop();

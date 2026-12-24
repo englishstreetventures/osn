@@ -1,4 +1,4 @@
-import { dustAt, WAVE, type Stage, type WaveFrame } from "./wave";
+import { dustAt, dustCount, WAVE, type Stage, type WaveFrame } from "./wave";
 
 /** The overlay's colours: five for the band (OKLab), and the dust's two (sRGB). */
 export interface Colours {
@@ -25,7 +25,7 @@ in vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`;
 
 const MAIN = `#version 300 es
 precision highp float; out vec4 o;
-uniform vec2 res, src; uniform float dpr, vTop, tilt, radius, swell, time, clearR, hairR, rimOn, band, reach, barLum, lumA, lumB;
+uniform vec2 res, src; uniform vec4 room; uniform float halfLen, tight, hem, dpr, vTop, tilt, radius, swell, time, clearR, hairR, rimOn, band, reach, barLum, lumA, lumB;
 uniform vec3 pal[5]; uniform vec3 deep, shine;
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 w = f * f * (3. - 2. * f);
@@ -43,12 +43,15 @@ float bandProfile(float d, float lead, float tail){
 void main(){
   vec2 P = vec2(gl_FragCoord.x, res.y - gl_FragCoord.y);
   float R = reach;
-  vec2 raw = P - src; float r = max(length(raw), 1.); vec2 n = raw / r;
+  vec2 raw = P - src;
+  // from the nearest point of the front's middle line; the front is a circle where that is a point
+  vec2 off = raw - vec2(clamp(raw.x, -halfLen, halfLen), 0.);
+  float r = max(length(off), 1.); vec2 n = off / r;
   float cs = cos(tilt), sn = sin(tilt); vec2 q = vec2(cs * raw.x + sn * raw.y, -sn * raw.x + cs * raw.y);
   float ang = atan(q.y, q.x);
   float bend = .62 * sin(2. * ang + time * 1.1) + .38 * sin(3. * ang - time * 1.5 + 1.7);
-  // a circle, the shape the transition's mask follows
-  float l = length(raw);
+  // the shape the transition's mask follows
+  float l = length(off);
   float d = (l - radius) + swell * bend;
   vec3 C = vec3(0.); float Al = 0.;
   bool onPage = P.y >= vTop;
@@ -56,7 +59,7 @@ void main(){
   float m = smoothstep(.05 * R, -.035 * R, d + (fbm(P / (.1 * R) + vec2(time * .25, 0.)) - .5) * .06 * R);
 
   // the gold band rides the front, lit as metal from its own slope
-  float lead = .14 * R, tail = .28 * R;
+  float lead = .14 * R * tight, tail = .28 * R * tight;
   float bandA = min(bandProfile(d, lead, tail) * band * 1.05, .96);
   float slope = (bandProfile(d + dpr, lead, tail) - bandProfile(d - dpr, lead, tail)) / (2. * dpr) * band;
   vec3 L = normalize(vec3(-.45, -.65, .62));
@@ -87,7 +90,8 @@ void main(){
   vec3 hc = mix(mix(rc, vec3(1.), .55), deep, onLight * .8);
   C = hc * hair + C * (1. - hair); Al = hair + Al * (1. - hair);
   C += (hash(gl_FragCoord.xy) - .5) / 255. * Al;
-  o = vec4(C, Al);
+  vec4 edge = smoothstep(vec4(0.), room, vec4(P, res - P));
+  o = vec4(C, Al) * mix(1., edge.x * edge.y * edge.z * edge.w, hem);
 }`;
 
 const DOT_VERT = `#version 300 es
@@ -101,6 +105,15 @@ void main(){ vec2 c = gl_PointCoord * 2. - 1.; float m = smoothstep(1., .2, dot(
 
 const DEEP = [0.5, 0.36, 0.15] as const;
 const SHINE = [1, 0.96, 0.84] as const;
+
+const MOST_DUST = Math.max(WAVE.dust, WAVE.pillDust);
+
+function roomRound({ pill, W, H }: Stage): [number, number, number, number] {
+  if (!pill) return [1, 1, 1, 1];
+  const { x, y, half, round } = pill;
+  const gaps = [x - half - round, y - round, W - x - half - round, H - y - round];
+  return gaps.map((gap) => Math.max(gap * 0.7, 1)) as [number, number, number, number];
+}
 
 interface Program {
   readonly p: WebGLProgram;
@@ -169,11 +182,11 @@ export function createOverlay(canvas: HTMLCanvasElement): Overlay | null {
   gl.bindVertexArray(dust);
   const dustBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, dustBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, WAVE.dust * 16, gl.DYNAMIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, MOST_DUST * 16, gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
   gl.bindVertexArray(null);
-  const dustData = new Float32Array(WAVE.dust * 4);
+  const dustData = new Float32Array(MOST_DUST * 4);
 
   const clear = () => {
     gl.clearColor(0, 0, 0, 0);
@@ -196,7 +209,11 @@ export function createOverlay(canvas: HTMLCanvasElement): Overlay | null {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(main.p);
       gl.uniform2f(main.u("res"), stage.W, stage.H);
-      gl.uniform2f(main.u("src"), stage.src[0], stage.src[1]);
+      gl.uniform2f(main.u("src"), w.x, w.y);
+      gl.uniform1f(main.u("halfLen"), w.half);
+      gl.uniform1f(main.u("tight"), w.tight);
+      gl.uniform1f(main.u("hem"), w.hem);
+      gl.uniform4fv(main.u("room"), roomRound(stage));
       gl.uniform1f(main.u("dpr"), stage.dpr);
       gl.uniform1f(main.u("vTop"), stage.vTop);
       gl.uniform1f(main.u("tilt"), stage.tilt);
@@ -225,7 +242,7 @@ export function createOverlay(canvas: HTMLCanvasElement): Overlay | null {
       gl.bindVertexArray(dust);
       gl.bindBuffer(gl.ARRAY_BUFFER, dustBuf);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, dustAt(stage, w, dustData));
-      gl.drawArrays(gl.POINTS, 0, WAVE.dust);
+      gl.drawArrays(gl.POINTS, 0, dustCount(stage));
       gl.bindVertexArray(null);
       gl.disable(gl.BLEND);
     },

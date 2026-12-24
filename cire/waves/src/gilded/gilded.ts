@@ -17,6 +17,10 @@ export interface GildedOptions {
    *  wave that may start long after it. Left out, the wave leans to a press it saw
    *  itself within the two seconds before. */
   pressedX?: number | null;
+  /** The wave leaves from behind its source, which must be a pill inside the frame:
+   *  the gold gathers all the way round the source's outline, with the source whole
+   *  above it, and the front grows from that outline. Only as the frame leaves. */
+  fromBehind?: boolean;
   /** "system" (default) follows the reader's reduced-motion setting and fades instead. */
   reducedMotion?: "system" | "always" | "never";
   /** Called in the turn the frame shows or hides, by wave or by fade, and never
@@ -45,7 +49,9 @@ export interface GildedDebug {
 const ROOT_CLASS = "cire-gilded";
 const FRAME_NAME = "cire-gilded-frame";
 const FX_NAME = "cire-gilded-fx";
+const SOURCE_NAME = "cire-gilded-source";
 const MASK = "--cire-gilded-mask";
+const FACE = "--cire-gilded-face";
 const DUR = "--cire-gilded-dur";
 const CLEAR = "linear-gradient(transparent, transparent)";
 const WHOLE = "linear-gradient(#000, #000)";
@@ -61,6 +67,8 @@ interface Run {
   readonly colours: Colours;
   readonly overlay: Overlay | null;
   readonly offset: { readonly x: number; readonly y: number };
+  readonly width: number;
+  readonly above: HTMLElement | null;
   vt: ViewTransition | null;
   ready: Promise<boolean>;
   p: number;
@@ -96,6 +104,26 @@ export function releaseGilded(): void {
 }
 
 exposeHooks({ holdGilded, releaseGilded });
+
+const ROUND = "radial-gradient(circle at";
+
+function holeMask(
+  cut: { x: number; y: number; half: number; a: number; b: number },
+  width: number,
+) {
+  const { x, y, half, a, b } = cut;
+  const ends = `transparent ${a.toFixed(1)}px, #000 ${b.toFixed(1)}px`;
+  if (half < 0.5) return `${ROUND} ${x.toFixed(1)}px ${y.toFixed(1)}px, ${ends})`;
+  const snap = (v: number) => Math.round(v * devicePixelRatio) / devicePixelRatio;
+  const [from, to] = [snap(x - half), snap(x + half)];
+  const at = (v: number) => `${(y + v).toFixed(1)}px`;
+  const strip = `#000 ${at(-b)}, transparent ${at(-a)}, transparent ${at(a)}, #000 ${at(b)}`;
+  return [
+    `${ROUND} ${from}px ${at(0)}, ${ends}) 0 0 / ${from}px 100% no-repeat`,
+    `linear-gradient(${strip}) ${from}px 0 / ${to - from}px 100% no-repeat`,
+    `${ROUND} 0px ${at(0)}, ${ends}) ${to}px 0 / ${width - to}px 100% no-repeat`,
+  ].join(", ");
+}
 
 interface FadeTiming {
   readonly ms: number;
@@ -253,7 +281,7 @@ export class GildedWave {
     this.opts.onFinish?.(fade.to);
   }
 
-  private measure() {
+  private measure(to: boolean) {
     const frame = this.frame;
     const hidden = frame.hidden;
     if (hidden) {
@@ -294,7 +322,22 @@ export class GildedWave {
       ],
       tilt: lean * 0.91 * 0.45,
     };
-    return { area, stage, offset: { x: area.left - box.left, y: area.top - box.top } };
+    const above =
+      this.opts.fromBehind && !to && from && source instanceof HTMLElement && frame.contains(source)
+        ? source
+        : null;
+    const pill = above && {
+      x: (at.left + at.width / 2 - area.left) * dpr,
+      y: (at.top + at.height / 2 - top) * dpr,
+      half: (Math.max(at.width - at.height, 0) / 2) * dpr,
+      round: (Math.min(at.width, at.height) / 2) * dpr,
+    };
+    return {
+      area,
+      above,
+      stage: pill ? { ...stage, pill } : stage,
+      offset: { x: area.left - box.left, y: area.top - box.top },
+    };
   }
 
   private ensureOverlay(): Overlay | null {
@@ -327,7 +370,7 @@ export class GildedWave {
   }
 
   private wave(to: boolean) {
-    const { area, stage, offset } = this.measure();
+    const { area, above, stage, offset } = this.measure(to);
     const overlay = this.ensureOverlay();
     const canvas = this.canvas;
     if (overlay && canvas) {
@@ -355,6 +398,10 @@ export class GildedWave {
     );
     root.style.setProperty(MASK, to ? CLEAR : WHOLE);
     this.frame.style.viewTransitionName = FRAME_NAME;
+    if (above) {
+      above.style.viewTransitionName = SOURCE_NAME;
+      root.style.setProperty(FACE, "1");
+    }
     if (overlay && canvas) canvas.style.viewTransitionName = FX_NAME;
 
     const run: Run = {
@@ -363,6 +410,8 @@ export class GildedWave {
       colours: readColours(this.frame, to),
       overlay,
       offset,
+      width: area.width,
+      above,
       vt: null,
       ready: Promise.resolve(false),
       p: 0,
@@ -415,23 +464,23 @@ export class GildedWave {
   private frameAt(run: Run, p: number) {
     if (run.ended) return;
     run.p = p;
+    const now = waveAt(run.stage, p);
     if (!run.handed) {
       const m = maskAt(run.stage, p);
       const k = 1 / run.stage.dpr;
-      const x = (m.x * k + run.offset.x).toFixed(1);
-      const y = (m.y * k + run.offset.y).toFixed(1);
+      const x = m.x * k + run.offset.x;
+      const y = m.y * k + run.offset.y;
       const a = Math.max(0, (m.r - m.inner) * k);
       const b = Math.max(a + 1, (m.r + m.outer) * k);
-      const stops = run.to
-        ? `#000 ${a.toFixed(1)}px, transparent ${b.toFixed(1)}px`
-        : `transparent ${a.toFixed(1)}px, #000 ${b.toFixed(1)}px`;
-      // WARNING: set this on <html> only: view-transition pseudo-elements inherit from the document element alone, so a value anywhere else never reaches them.
-      document.documentElement.style.setProperty(
-        MASK,
-        `radial-gradient(circle at ${x}px ${y}px, ${stops})`,
-      );
+      const mask = run.to
+        ? `${ROUND} ${x.toFixed(1)}px ${y.toFixed(1)}px, #000 ${a.toFixed(1)}px, transparent ${b.toFixed(1)}px)`
+        : holeMask({ x, y, half: m.half * k, a, b }, run.width);
+      // WARNING: set these on <html> only: view-transition pseudo-elements inherit from the document element alone, so a value anywhere else never reaches them.
+      const { style } = document.documentElement;
+      style.setProperty(MASK, mask);
+      if (run.above) style.setProperty(FACE, now.face.toFixed(3));
     }
-    run.overlay?.draw(run.stage, waveAt(run.stage, p), run.colours);
+    run.overlay?.draw(run.stage, now, run.colours);
   }
 
   private handOver(run: Run, notify = true) {
@@ -442,6 +491,8 @@ export class GildedWave {
       root.classList.remove(ROOT_CLASS);
       root.style.removeProperty(MASK);
       root.style.removeProperty(DUR);
+      root.style.removeProperty(FACE);
+      if (run.above) run.above.style.viewTransitionName = "";
       this.frame.style.viewTransitionName = "";
       if (this.canvas) this.canvas.style.viewTransitionName = "";
     }
