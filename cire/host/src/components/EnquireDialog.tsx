@@ -349,6 +349,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         <Button
           variant="primary"
           size="sm"
+          class="scroll-mb-6"
           ref={(el: HTMLButtonElement) => {
             sendButton = el;
           }}
