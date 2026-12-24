@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { createUniqueId } from "solid-js";
+import { createUniqueId, Show } from "solid-js";
 
 import { clockTime } from "./lib/message-time";
 import Reveal from "./reveal";
@@ -9,6 +9,14 @@ export interface MessageThreadItem {
   id: string;
   /** Whose side of the thread it sits on. */
   from: "me" | "them";
+  /** The name of the person who wrote it, drawn over their run and read out with each message. Left out for the reader's own, and where no name is known. */
+  sender?: string | undefined;
+  /**
+   * Given on every message someone else on the reader's own side wrote, and on
+   * no other: the words that stand for that person where no name is known,
+   * such as "A colleague". They are drawn and read out as a name is.
+   */
+  byAnother?: string | undefined;
   body: string;
   /** When it was sent, in epoch milliseconds. */
   sentAt: number;
@@ -53,8 +61,7 @@ const ROW = `base:flex base:max-w-3/4 base:flex-col base:rounded-ui-lg ${MESSAGE
 /** What a screen reader hears before the words: who, when, and whether it has gone. */
 export function spokenPrefix(message: MessageThreadItem): string {
   const time = clockTime(message.sentAt);
-  const who = message.from === "me" ? "You wrote" : "They wrote";
-  return `${who}${time ? ` at ${time}` : ""}${message.undelivered ? ", not delivered yet" : ""}: `;
+  return `${writerOf(message)} wrote${time ? ` at ${time}` : ""}${message.undelivered ? ", not delivered yet" : ""}: `;
 }
 
 /** The line a tap shows under the message. Empty when there is nothing to say. */
@@ -64,9 +71,41 @@ export function revealedLine(message: MessageThreadItem): string {
   return time ? `Sent ${time}` : "";
 }
 
+/** Who wrote a message, as a sentence opens: the person's name, or the words that stand for them. */
+export function writerOf(message: MessageThreadItem): string {
+  if (message.sender) return message.sender;
+  return message.from === "them" ? "They" : (message.byAnother ?? "You");
+}
+
+/**
+ * Whether two messages stand in one run. The reader's own never joins anyone
+ * else's, whatever that person is called, and a named person's never joins an
+ * unnamed one's. Two people on one side with the same name, or two with none,
+ * read as one person: the thread is told nothing more about who they are.
+ */
+export function sameWriter(a: MessageThreadItem, b: MessageThreadItem): boolean {
+  return a.from === b.from && a.sender === b.sender && a.byAnother === b.byAnother;
+}
+
+/**
+ * The name drawn over a message that opens a run: the person's, the words that
+ * stand for someone unnamed on the reader's side, or "You" where the reader's
+ * own words come straight after someone else's on their side.
+ */
+export function drawnName(
+  message: MessageThreadItem,
+  above: MessageThreadItem | undefined,
+): string | undefined {
+  if (above && sameWriter(above, message)) return undefined;
+  const named = message.sender ?? message.byAnother;
+  return named ?? (message.from === "me" && above?.from === "me" ? "You" : undefined);
+}
+
 interface MessageBubbleProps {
   message: MessageThreadItem;
   spacing: MessageSpacing;
+  /** The name to draw over it ({@link drawnName}). */
+  name: string | undefined;
   /** Whether the tapped time line shows. */
   revealed: boolean;
   /** Whether this row is the thread's one tab stop. */
@@ -75,9 +114,9 @@ interface MessageBubbleProps {
 
 /**
  * One message: a row on its side of the column, holding the words and, when
- * tapped, the time it was sent. The thread owns every handler; the row carries
- * `data-message-id` for it to find, and `data-mine`, which both portals' tests
- * read from the words up.
+ * tapped, the time it was sent, under the name the thread gives it. The thread
+ * owns every handler; the row carries `data-message-id` for it to find, and
+ * `data-mine`, which both portals' tests read from the words up.
  */
 export default function MessageBubble(props: MessageBubbleProps): JSX.Element {
   const line = () => revealedLine(props.message);
@@ -92,6 +131,18 @@ export default function MessageBubble(props: MessageBubbleProps): JSX.Element {
       tabindex={props.current ? 0 : -1}
       class={`${ROW} ${SIDE[props.message.from]} ${SPACING[props.spacing]}`}
     >
+      <Show when={props.name}>
+        {(name) => (
+          <p
+            data-sender
+            aria-hidden="true"
+            dir="auto"
+            class="base:max-w-full base:truncate base:px-1 base:pb-1 base:text-ui-xs base:leading-4 base:text-ui-ink-secondary"
+          >
+            {name()}
+          </p>
+        )}
+      </Show>
       <span id={who} class="base:sr-only">
         {spokenPrefix(props.message)}
       </span>

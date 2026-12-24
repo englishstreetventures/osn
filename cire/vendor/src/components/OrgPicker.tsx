@@ -78,8 +78,10 @@ export default function OrgPicker(props: OrgPickerProps) {
                     onClick={() => props.onPick(org)}
                     class={`${cardClass({ interactive: true })} gap-1`}
                   >
-                    <span class="font-body text-text font-medium">{org.name}</span>
-                    <span class="font-body text-text-muted text-ui-sm">@{org.handle}</span>
+                    <span class="font-body text-text font-medium wrap-anywhere">{org.name}</span>
+                    <span class="font-body text-text-muted text-ui-sm wrap-anywhere">
+                      @{org.handle}
+                    </span>
                   </button>
                 </li>
               )}

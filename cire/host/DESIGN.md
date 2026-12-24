@@ -2212,24 +2212,43 @@ choice):
   are counted on the calendar, so a day the clocks change on is still one day.
 - **Runs.** One sender's messages in a row sit 4px apart; a change of sender
   adds 12px; the first message sits 8px under its time line; segments are 20px
-  apart.
+  apart. Two people on one side are two senders. A run by a named person opens
+  with the name at the `xs` step in the secondary ink, 4px over the bubble and
+  in line with the "Sent" line's words, cut with an ellipsis at the 3/4 width.
+  The couple's thread names each person who wrote for the vendor; the vendor's
+  names the reader's colleagues, on the reader's own side. Someone on the
+  reader's side whose name isn't known is "Your co-host" here and "A colleague"
+  in the vendor portal, drawn as a name is. The reader's own run opens with
+  "You", drawn the same way, when it comes straight after someone else's on
+  their side under the same time line, and is unmarked everywhere else.
+- **Who can be told apart.** A run belongs to whoever wrote it, never to the
+  words of a name: the reader is told from everyone else, even from a colleague
+  whose name is "You", a named person from one with no name, and two names from
+  each other. The API sends no id for a writer, so two people on one side who
+  share a name, or who both have none, read as one run.
 - **The bubble.** Your own words on a 20% gold wash with a transparent edge,
   theirs on the surface at 50% inside a hairline, so each reads on the bare page
   and inside a card; both at the 16px corner, `px-4 py-2.5`, the base step in
   full ink, no wider than 3/4 of the column, line breaks kept and a long link
-  broken anywhere. A screen reader hears "You wrote at 10:12 am:" or "They wrote
-  at …:" before the words; a message still waiting for the vendor's account
-  adds "not delivered yet".
+  broken anywhere. A screen reader hears "You wrote at 10:12 am:", "They wrote
+  at …:" or, for a named person, "Priya Raman wrote at …:" before the words of
+  each message, and "Your co-host wrote at …:" or "A colleague wrote at …:"
+  where that stands for a name; the drawn line, "You" too, is hidden from it. A
+  message still waiting for the vendor's account adds "not delivered yet",
+  unless it went to the vendor by email.
 - **A tap on a phone** shows "Sent 10:12 am" under the message through
   `Reveal` (`--dur-base`); a second tap, or a tap on another, hides it. A mouse
   click shows nothing.
 - **A right-click** opens the message's info in the shared menu's `accent`
-  look: "You sent" or "They sent" over the whole date and time, a rule, "Copy
-  text", led by the copy glyph (`@shared/ui`'s `CopyGlyph`, 14px, 8px before
-  its words in one `span`, in the row's ink). When the clipboard refuses, the words are selected instead. Words that
-  were already selected keep the browser's own menu, and a finger never opens
-  it, so a long press keeps the phone's text callout. It opens at the pressed
-  point, and its code ships with the thread's, so the first right-click opens
+  look: "You sent", "They sent" or "Priya Raman sent" over the whole date and
+  time, a rule, "Copy text", led by the copy glyph (`@shared/ui`'s `CopyGlyph`,
+  14px, 8px before its words in one `span`, in the row's ink). It is as wide as
+  its words up to 20rem, and always 8px inside each side of the screen; a
+  longer name wraps, anywhere if it must. When the clipboard refuses, the words
+  are selected instead. Words that were already selected keep the browser's own
+  menu, and a finger never opens it, so a long press keeps the phone's text
+  callout. It opens at the pressed point, or slides along to stay on the
+  screen, and its code ships with the thread's, so the first right-click opens
   it. It shows the message as it reads now and closes when the message is
   deleted. Focus goes back to the message, or, once that has gone, to the
   thread's newest message, else the reply box, else the line standing in for
@@ -2256,7 +2275,14 @@ choice):
   on `--dur-slow` and `--ease-spring`, opacity on `--dur-base`, never the focus
   ring. The button is clipped only while hidden; shown, its clip sits 4px
   outside it, so the focus ring shows whole. A failed send keeps the words; a
-  caller's error shows under the box.
+  caller's error shows under the box. It takes 8,000 characters, as the API
+  does.
+- **One message, one key.** The box makes a key for its draft
+  (`@cire/ui/lib/draft-key`) and sends the same words again after a failure
+  under the same key, so a message the API already took is not posted twice.
+  Changed words, or a send that worked, start a new key. The key lives as long
+  as the box, as the words do, and is stored nowhere. The message the API
+  answers with joins the thread; one the thread already holds is replaced.
 - **An email enquiry has no reply box.** The vendor answers by email, so
   `EnquiryThread` leaves out `MessageThread`'s `reply` and sets a `Notice` at
   `sm` in its place, under the messages: `info` while the email is sending or
@@ -2265,6 +2291,21 @@ choice):
   [cire-vendor-billing](../../wiki/cire/cire-vendor-billing.md) §What the
   couple sees; they hold the vendor's name, so they wrap anywhere, as the
   thread header's name does.
+- **A first message still waiting for its vendor** has an `info` `Notice` at
+  `sm` in place of the reply box, never `alert`: "Your message hasn't reached
+  Rosewood Barn yet. You can write again once it has." Where the message went
+  by email to a listing nobody has claimed (`emailedUnclaimed`), it reads
+  "We've emailed your message to Rosewood Barn. You can write again here once
+  they join Cire." instead, and the message is not called undelivered. A
+  co-host who can only look sees the first sentence alone. The box is back once
+  the conversation opens. When a send finds out that the vendor is still to get the first
+  message, the same notice is an `alert` under the box, with no toast, and the
+  box keeps the words.
+- **A conversation that has ended** has no messages, no reply box and no "No
+  messages yet". An `info` `Notice` at `sm` stands in their place and says why;
+  the couple's adds that the vendor's contact details are still on the listing.
+  When a send finds out that it has ended, that notice is an `alert` with no
+  toast beside it, and it takes the focus the box held.
 - **The composer says how a vendor replies before the couple sends.**
   `EnquireDialog` draws at most one `Notice` at `sm`, `info`, directly above
   Send and Cancel: the read that decides it answers after the dialog opens, and

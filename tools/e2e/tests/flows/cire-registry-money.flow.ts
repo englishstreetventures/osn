@@ -12,9 +12,10 @@ import {
   replaceAbsentHolderSteps,
 } from "../support/cire-payout-account";
 import { vendorAvailabilitySteps } from "../support/cire-vendor-availability";
-import { vendorBillingSteps } from "../support/cire-vendor-billing";
+import { chats, vendorBillingSteps } from "../support/cire-vendor-billing";
 import { budgetFigures, budgetSide, vendorBudgetSteps } from "../support/cire-vendor-budget";
 import { vendorQuoteSteps } from "../support/cire-vendor-quote";
+import { vendorListingSteps, waitingEnquirySteps } from "../support/cire-vendor-replies";
 import {
   expect,
   onSuiteClock,
@@ -743,11 +744,13 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   const planning = await flow.newPage(page.context());
   await budgetSteps(flow, planning);
   await enquirySteps(flow, planning);
+  await waitingEnquirySteps(flow, planning);
   await vendorBudgetSteps(flow, planning);
   await vendorBillingSteps(flow, planning);
   await vendorAvailabilitySteps(flow, planning);
   await vendorQuoteSteps(flow, planning);
   await enquiryDetailsSteps(flow, planning);
+  await vendorListingSteps(flow, planning);
   await giveToANewFund(flow, planning, browser);
   await replaceAbsentHolderSteps(flow, page.context(), lastStripeCall);
 
@@ -1067,7 +1070,7 @@ async function enquirySteps(flow: Flow, page: Page): Promise<void> {
     return status;
   });
   flow.check("cire-api opens the enquiry", 201, sent);
-  const waiting = queryOne<{
+  const opened = queryOne<{
     status: string;
     chat: string | null;
     body: string | null;
@@ -1083,15 +1086,21 @@ async function enquirySteps(flow: Flow, page: Page): Promise<void> {
     open.listingId,
   );
   flow.check(
-    "the enquiry waits on the listing, from the dev profile",
-    `open none ${CIRE_ORGANISER.profileId}`,
-    `${waiting?.status} ${waiting?.chat ?? "none"} ${waiting?.by}`,
+    "the enquiry is open, from the dev profile",
+    `open ${CIRE_ORGANISER.profileId}`,
+    `${opened?.status} ${opened?.by}`,
   );
-  flow.check("its first message is held for the vendor", message, waiting?.body ?? "none");
+  const chat = (await chats()).find(({ id }) => id === opened?.chat);
+  flow.check(
+    "its chat holds the couple's sender alone, and their message",
+    `${CIRE_ORGANISER.profileId}: ${message}`,
+    `${chat?.memberProfileIds.join(" ")}: ${chat?.messages.map(({ body }) => body).join(" | ")}`,
+  );
+  flow.check("nothing is held back from the vendor", "none", opened?.body ?? "none");
   flow.check(
     "the vendor joins the wedding's own list",
     `${open.name} ${open.category}`,
-    waiting?.vendor ?? "none",
+    opened?.vendor ?? "none",
   );
   const claims = queryOne<{ n: number }>(
     DB_FILES.cire,
@@ -1112,11 +1121,11 @@ async function enquirySteps(flow: Flow, page: Page): Promise<void> {
       await inboxRow(open.name).click();
       const status = (await read).status();
       await expect(page.getByText(message).first()).toBeVisible();
-      await expect(page.getByText(/not delivered yet/i).first()).toBeVisible();
-      return status;
+      return { status, undelivered: await page.getByText(/not delivered yet/i).count() };
     },
   );
-  flow.check("the thread reads its held message", 200, thread);
+  flow.check("the thread reads its message", 200, thread.status);
+  flow.check("and says it has reached the vendor", 0, thread.undelivered);
 
   const quote = await flow.step(`open ${quoted.name}'s quoted enquiry`, async () => {
     await page.getByRole("button", { name: "Back", exact: true }).click();

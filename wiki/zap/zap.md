@@ -11,7 +11,8 @@ related:
   - "[[arc-tokens]]"
   - "[[monorepo-structure]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-14
+  - "[[cire-vendors]]"
+last-reviewed: 2026-12-25
 ---
 
 # Zap
@@ -71,7 +72,9 @@ Every chat row carries a `class` column with two values:
 
 The c2b PR added the `class` column to `@zap/db`. It defaults to `'c2c'` for all existing chats, which preserves the E2E invariant for all consumer messaging.
 
-Each message fills one path by its chat's class: `ciphertext` with `nonce`, or `body`. All three columns are nullable in the schema; only the service layer holds the rule. `messages_chat_created_idx` on `(chat_id, created_at, id)` serves the list order with no sort. `class` has no index, since the planner gains nothing from one; add a partial `WHERE class = 'c2b'` index if a query ever scans chats by class alone.
+Each message fills one path by its chat's class: `ciphertext` with `nonce`, or `body`. All three columns are nullable in the schema; only the service layer holds the rule. A c2b message also holds `sender_side`, the side it was written from: `consumer` or `business`. The service that sends it says which, since one person can write from both sides of a chat; without one, the chat's creator is `consumer` and anyone else `business`. It is null on a c2c message and on a c2b row stored without one, which is read by that same rule. A CHECK on the column, `messages_sender_side_ck`, refuses any other value.
+
+`messages_chat_created_idx` on `(chat_id, created_at, id)` serves the list order with no sort, and the other reads of a chat's messages, except the lookup of a key, which the partial unique `messages_client_key_idx` serves; the unique `(chat_id, profile_id)` serves every read of its members, so neither table has an index on `chat_id` alone. `class` has no index, since the planner gains nothing from one; add a partial `WHERE class = 'c2b'` index if a query ever scans chats by class alone.
 
 ### Internal API surface
 
@@ -79,11 +82,14 @@ Only **ARC-gated internal routes** expose c2b chat provisioning and messaging �
 
 | Route | Method | Purpose |
 |---|---|---|
-| `/internal/chats` | `POST` | Provision a new c2b chat (sets `class = 'c2b'`). Caller must hold the `chat:c2b` scope. |
-| `/internal/chats/:chatId/messages` | `POST` | Send a message into a c2b chat (writes plaintext `body`). |
-| `/internal/chats/:chatId/messages` | `GET` | List messages in a c2b chat with cursor-based pagination. |
+| `/internal/chats` | `POST` | Provision a new c2b chat (sets `class = 'c2b'`) with 1 to 500 members, a repeated id counted once. A chat of one is a consumer waiting for the business: its people join as they write. |
+| `/internal/chats/:chatId/members` | `POST` | Add one member, `{ profileId }`. 200 `{ member: true }` for a new member and for one already in, even when the chat is full. 404 `Chat not found`, 409 `Not a c2b chat`, 422 `Chat is full` at 500 members. |
+| `/internal/chats/:chatId/messages` | `POST` | Send a message into a c2b chat: `{ senderProfileId, body, side?, key? }`, with `side` `consumer` or `business` and a body of 1 to 8,000 characters, stored as plain text. 403 `Sender is not a chat member` for anyone not in the chat. `key` is 1 to 64 characters from `[A-Za-z0-9_-]`, stored in `messages.client_key`. A second send by the same person in the same chat under one key writes nothing and answers the message the first one stored, its body included, also when the two arrive at once: a partial unique index on chat, sender and key holds it. |
+| `/internal/chats/:chatId/messages` | `GET` | List messages in a c2b chat with cursor-based pagination, each with its `side`. The chat and its latest page are read in one statement; a page after a cursor takes a second one, to find the cursor. |
 
-All three routes are protected by ARC token verification (audience `zap-api`, scope `chat:c2b`). A caller without the scope receives `403 Forbidden`. Consumer chat routes (`/chats*`) enforce OSN user-token auth (ES256, audience `osn-access`) and refuse a c2b chat on every verb, reads included, with 409 `Not a c2c chat`, decided after the membership check so a caller with no standing gets the 404 a missing chat gets; `GET /chats` lists c2c chats only and refuses a c2b chat as its cursor.
+A profile id in these bodies is 1 to 50 characters.
+
+All four routes are protected by ARC token verification (audience `zap-api`, scope `chat:c2b`). A missing or invalid token, or one without the scope, gets 401 `Unauthorized`. Too many calls with an unknown key id get 429. Zap does not decide who may join a c2b chat: the calling service has. What cire does with these routes is in [[cire-vendors#Enquiry conversations]]. Consumer chat routes (`/chats*`) enforce OSN user-token auth (ES256, audience `osn-access`) and refuse a c2b chat on every verb, reads included, with 409 `Not a c2c chat`, decided after the membership check so a caller with no standing gets the 404 a missing chat gets; `GET /chats` lists c2c chats only and refuses a c2b chat as its cursor.
 
 #### `chat:c2b` scope
 
@@ -93,7 +99,7 @@ The `chat:c2b` scope is the ARC permission gate for all c2b operations. It is gr
 
 The DSAR account-export (`GET /account/export`) includes c2b message bodies:
 
-- **c2b chats**: `messages.body` (plaintext) is included in the export under the user's own messages.
+- **c2b chats**: `messages.body` (plaintext) is included, as the section `zap.c2b_messages` (`chatId`, `body`, `createdAt`), at most the latest 5,000. A person exports every message they wrote, and every message of a chat they were in when it opened. Someone added later, as a colleague who answers for a business is, exports only what they wrote themselves. The test is `chat_members.joined_at` against the chat's `created_at`: a member added through `/internal/chats/:chatId/members` is stamped at least one second after the chat opened.
 - **c2c chats**: ciphertext is still **excluded** — the server never holds the plaintext and cannot export it. The export includes c2c chat metadata (chat id, member list, timestamps) but not the encrypted payload.
 
 This split is by design: c2b body content is server-visible, user-attributed data that users have a right to receive under GDPR/DSAR; c2c ciphertext is opaque to the server and cannot be exported.
@@ -107,9 +113,9 @@ osn-api reaches Zap for every account deleted, verified against its published ke
 | Route | Scope | What it does |
 |---|---|---|
 | `POST /internal/account-deletion-preview` | `account:deletion-preview` | `{ profileIds, deletesAt }`: answers no actions, as Zap holds nothing that needs the person's answer. |
-| `POST /internal/account-deleted` | `account:erase` | Once the account's 7-day window has passed ([`services/accountErasure.ts`](../../zap/api/src/services/accountErasure.ts)): deletes each chat the person's profiles leave with no one, with its messages; removes their other memberships; replaces their sender id with `deleted` on what stays, and wipes the body of a plain-text message they wrote, while an end-to-end message keeps its ciphertext; replaces them as creator of every chat that stays. One read (the ledger row and the profiles' chats), then one batch whose statements each check membership as they run, so a member who joins in between keeps the chat. The batch writes the `zap_account_purges` row after the deletes and before the senders are replaced, counting the end-to-end messages that stayed, so the count agrees with what the batch kept. Answers what Zap kept, from the count that row's insert returns: one item when end-to-end messages stay in chats with other members. The call whose batch wrote the row is the one that erased the account; a repeat, or a second call that overlaps the first, writes nothing more and answers `alreadyProcessed: true` with what the first kept, read from the row. The body carries no email address. |
+| `POST /internal/account-deleted` | `account:erase` | Once the account's 7-day window has passed ([`services/accountErasure.ts`](../../zap/api/src/services/accountErasure.ts)): deletes each chat the person's profiles leave with no one, with its messages; removes their other memberships; replaces their sender id with `deleted` on what stays, and wipes the body and the key of a plain-text message they wrote, while an end-to-end message keeps its ciphertext; replaces them as creator of every chat that stays. One read (the ledger row and the profiles' chats), then one batch whose statements each check membership as they run, so a member who joins in between keeps the chat. The batch writes the `zap_account_purges` row after the deletes and before the senders are replaced, counting the end-to-end messages that stayed, so the count agrees with what the batch kept. Answers what Zap kept, from the count that row's insert returns: one item when end-to-end messages stay in chats with other members. The call whose batch wrote the row is the one that erased the account; a repeat, or a second call that overlaps the first, writes nothing more and answers `alreadyProcessed: true` with what the first kept, read from the row. The body carries no email address. |
 
-The list route answers `""` for a body the erasure wiped, and an export leaves wiped messages out, so the other member of a consumer-to-business chat reads the erased person's message as empty and unnamed (`zap/api/tests/routes/internal.test.ts`).
+The list route answers `""` for a body the erasure wiped, and an export leaves wiped messages out, so the other members of a consumer-to-business chat read the erased person's message as empty and unnamed (`zap/api/tests/routes/internal.test.ts`). A c2b chat whose only member is erased goes whole, with its messages, and every route then answers 404 `Chat not found` for it; cire shows that conversation as ended.
 
 Counted as `zap.account.erased`: `ok` for the call that wrote the ledger row, `repeat` for every other call, `error` for a failed batch. The contract all apps implement is in [[account-deletion#The app contract]].
 
@@ -247,6 +253,8 @@ production.
 
 ## Observability
 
+The span `zap.chats.add_c2b_member` covers adding a member to a c2b chat, and `zap.chats.members.added` counts each member it adds; a call for someone already in the chat counts nothing.
+
 WebSocket per-message spans are out of scope for the initial observability rollout — they land alongside M1.
 
 ## Related
@@ -254,3 +262,4 @@ WebSocket per-message spans are out of scope for the initial observability rollo
 - [[social-graph]] — user relationships drive messaging visibility
 - [[arc-tokens]] — S2S auth for Zap API → OSN API calls
 - [[monorepo-structure]] — workspace layout and the `@zap/*` prefix
+- [[cire-vendors]] — the enquiry conversations cire holds in c2b chats

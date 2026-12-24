@@ -2387,9 +2387,9 @@ does not flood the API that serves sign-ins.
 
 After a release that changes the `ARC_*_SCOPE` constants has deployed osn-api and
 cire-api, dispatch the workflow from `main` and approve its run of the `production`
-Environment. Until it runs, a feature that needs a new scope answers 503: a host's
-removal of their Cire data for `step-up:verify`, the vendor portal's writes for
-`org:read`.
+Environment. Until it runs, a feature that needs a new scope is refused: a host's
+removal of their Cire data answers 503 without `step-up:verify`, and the vendor
+portal answers every caller as a non-member without `org:read` (§8.3).
 
 ```bash
 gh workflow run production-operator.yml --repo englishstreetventures/osn --ref main -f action=register-cire-arc
@@ -2495,7 +2495,7 @@ which writes every API Worker's origin and every non-off site's
 | cire-invites | `https://invite.cireweddings.com/`, `/smoke-check-no-such-wedding`, `/robots.txt` and `/favicon.ico` | the same paths, the redirect judged against `SMOKE_MARKETING_ORIGIN` | a redirect to the marketing site; a rendered page, 404 or 200 — so a broken design import fails it, and cire-api being down does not; 200 `text/plain` holding our file's opening line and a `User-agent: *` group whose rules have no `Disallow:` with a value; 200 with an `image/*` type. The guest site has no health route: a page named `health` would shadow a wedding of that slug |
 | cire billing | `POST https://billing.cireweddings.com/webhook` with the body `{}` and no signature | the same | 400 `{"outcome":"invalid_signature"}`: the Worker holds its secrets and database. It reads no D1 row and calls no Stripe API, so it passes on a test-mode key as on a live one; 503 means a secret, the database or the return origins are missing ([[billing-worker#The public route]]) |
 | zap-api | `https://zap.cireweddings.com/health` | the same path | 200 `{"status":"ok"}` |
-| cire host | `https://host.cireweddings.com/` and `/vendors/enquiries/smoke-check` | the same paths | 200 HTML for both: the second is the path cire-api's enquiry emails link, which the single-page fallback serves. |
+| cire host | `https://host.cireweddings.com/` and `/vendors/enquiries/smoke-check` | the same paths | 200 HTML for both: the second is a path with no file, which the single-page fallback serves. |
 | cire vendor | `https://vendor.cireweddings.com/` | `/` | 200 HTML. |
 | cire landing | `https://cireweddings.com/` | `/` | 200 HTML. |
 | musubi landing | `https://www.musubi.social/` | `/` | 200 HTML |
@@ -2734,7 +2734,7 @@ Quick smoke check:
 
 ```bash
 # CORS preflight to cire-api
-curl -si -X OPTIONS https://api.cireweddings.com/api/vendor/listing \
+curl -si -X OPTIONS https://api.cireweddings.com/api/vendor/orgs \
   -H "Origin: https://vendor.cireweddings.com" \
   -H "Access-Control-Request-Method: GET" \
   | grep -i "access-control"
@@ -2751,7 +2751,7 @@ No new secret is required for the vendor portal itself:
 
 ### 8.3 ARC re-registration (org:read scope)
 
-The vendor portal uses `vendorOrgMember()` middleware, which needs the `org:read` scope on cire-api's ARC key registration. ⚠️ Until this step runs, `/api/vendor/*` writes return 503. The organiser CRM and claim-link generation keep working. After deploying, renew cire-api's scopes as §6.2 says, which registers every scope cire-api signs with; a list naming only some of them withdraws the rest.
+cire-api asks osn-api for a vendor's role in their organisation on every request, which needs the `org:read` scope on cire-api's ARC key registration. ⚠️ Until this step runs, every vendor is answered as a non-member: the listing, claim, availability and billing routes answer 403 `not_org_member`, an enquiry 404, and the organisation list and the enquiry inbox come back empty. The organiser CRM and claim-link generation keep working. After deploying, renew cire-api's scopes as §6.2 says, which registers every scope cire-api signs with; a list naming only some of them withdraws the rest.
 
 ### 8.4 Rollback
 
@@ -2822,39 +2822,24 @@ bunx wrangler secret put OSN_ARC_KID_SECRET --env production
 
 ### 9.3 Register cire-api's ARC public key with zap-api
 
-This mirrors the cire↔osn `org:read` registration in §6.2. cire-api needs the `chat:c2b` scope on zap-api to provision and message c2b chats.
+cire-api signs its calls to zap-api with the key it signs its osn-api calls with: `CIRE_API_ARC_PRIVATE_KEY` and `CIRE_API_ARC_KEY_ID` (`createZapChatClientFromEnv` in [`zap-bridge.ts`](../../cire/api/src/services/zap-bridge.ts)). So this step makes no key and sets no secret. It registers the public half of the §6.2 key with zap-api, under the same `kid` and with the `chat:c2b` scope, which cire-api needs to open vendor chats and to read and write in them.
 
-> ⚠️ **Requires explicit authorization; prod writes.** A human runs this step at deploy time — not CI, and not this PR. Run it once per environment (dev / staging / prod), after zap-api is deployed and `INTERNAL_SERVICE_SECRET` is set.
+> ⚠️ **Requires explicit authorization; prod writes.** A human runs this step, not CI, once zap-api is deployed and `INTERNAL_SERVICE_SECRET` is set on it. Run it again whenever cire-api's key changes: zap-api refuses a `kid` it does not hold. Dev needs no registration, since its cire-api has no `ZAP_API_URL` and never calls zap-api.
 >
 > **Trigger condition:** if `POST https://zap.cireweddings.com/internal/register-service` returns 501, `INTERNAL_SERVICE_SECRET` is not yet set on zap-api. Finish §9.2 first, then try again.
 
-Generate a stable ES256 key pair for cire-api's zap bridge (same command as §1.2 — or reuse an existing key pair if cire already has one for its osn-api bridge):
+`ZAP_API_URL` is a plain var, not a secret: `https://zap.cireweddings.com`, from `cireProductionApis()` in `cire/infra/src/declaration.ts` and its mirror in `cire/api/wrangler.toml` `[env.production.vars]`.
+
+`publicKeyJwk` is the public JWK's JSON as one string, its quotes escaped, and not the base64 that §1.2's command prints. `$INTERNAL_SERVICE_SECRET` is zap-api's value. Use the public JWK kept when the §6.2 key was made. If nobody kept it, make a new key (§6.2, A new key), store its private half and `kid`, and register its public half with osn-api and then here:
 
 ```bash
-node -e "const {subtle}=globalThis.crypto; subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']).then(async k=>{const {exportJWK}=await import('jose');console.log('private:',btoa(JSON.stringify(await exportJWK(k.privateKey))));console.log('public:',btoa(JSON.stringify(await exportJWK(k.publicKey))))})"
-```
-
-Store the private key as a cire-api Worker secret and record the public key + kid:
-
-```bash
-# From cire/api/
-bunx wrangler secret put CIRE_ZAP_ARC_PRIVATE_KEY --env production
-bunx wrangler secret put CIRE_ZAP_ARC_KEY_ID      --env production   # the "kid" value
-# NOTE: ZAP_API_URL is NOT a secret — it is set as a plaintext var in
-# cire/api/wrangler.toml [env.production.vars] = "https://zap.cireweddings.com".
-# No `wrangler secret put ZAP_API_URL` needed.
-```
-
-Then register the public half with zap-api (mirrors §6.2 for osn-api):
-
-```bash
-curl -X POST "$ZAP_API_URL/internal/register-service" \
+curl -X POST "https://zap.cireweddings.com/internal/register-service" \
   -H "Authorization: Bearer $INTERNAL_SERVICE_SECRET" \
   -H "Content-Type: application/json" \
-  -d '{"serviceId":"cire-api","keyId":"<CIRE_ZAP_ARC_KEY_ID>","publicKeyJwk":"<public JWK string>","allowedScopes":"chat:c2b"}'
+  -d '{"serviceId":"cire-api","keyId":"<CIRE_API_ARC_KEY_ID>","publicKeyJwk":"<public JWK string>","allowedScopes":"chat:c2b"}'
 ```
 
-(`POST /internal/register-service` returns 501 if `INTERNAL_SERVICE_SECRET` is unset on zap-api, 401 on a bad bearer. The registration is an upsert — safe to re-run.) Until this step runs per environment, cire-api's `/api/organiser/weddings/:id/enquiries` and vendor-enquiry flows return 503, because the zap-api bridge fails soft when the ARC key is absent.
+(`POST /internal/register-service` returns 501 if `INTERNAL_SERVICE_SECRET` is unset on zap-api, 401 on a bad bearer. The registration is an upsert — safe to re-run.) Until this step runs, no enquiry opens a chat: a couple's new enquiry still answers 201 and is kept for the daily hand-off ([[cire-vendors#How a chat opens]]), and reading a thread that has a chat, or replying or quoting in it, answers 503 `vendor_chat_unavailable`.
 
 ### 9.4 Apply zap-db-prod migrations
 

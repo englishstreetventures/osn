@@ -150,7 +150,7 @@ export const purgeAccount = (
             .returning({ keptMessages: zapAccountPurges.keptMessages }),
           db
             .update(messages)
-            .set({ senderProfileId: DELETED_SENDER, body: null })
+            .set({ senderProfileId: DELETED_SENDER, body: null, clientKey: null })
             .where(inArray(messages.senderProfileId, profiles)),
           db
             .update(chats)

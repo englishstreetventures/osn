@@ -444,7 +444,7 @@ type SessionSweptAttrs = { result: "ok" | "error" };
 
 type VendorClaimsSweptAttrs = { result: "ok" | "error" };
 
-/** What happened to a vendor claim held for operator review. */
+/** What happened to a vendor claim held for operator review, or to an enquiry the daily run delivers. */
 type VendorClaimReviewEvent =
   | "requested"
   | "handed_off"
@@ -1016,7 +1016,7 @@ const vendorClaimsSwept = createCounter<VendorClaimsSweptAttrs>({
 const vendorClaimReview = createCounter<VendorClaimReviewAttrs>({
   name: CIRE_METRICS.vendorClaimReview,
   description:
-    "Vendor claims held for operator review — redeemed (requested), confirmed and handed to the vendor (handed_off), a hand-off that failed, or the daily operator reminder sent (operator_alerted) or failed",
+    "Vendor claims held for operator review: redeemed (requested), the daily operator reminder sent (operator_alerted) or failed. And waiting enquiries: delivered to the vendor by the daily run (handed_off), or not (handoff_error)",
   unit: "{claim}",
 });
 

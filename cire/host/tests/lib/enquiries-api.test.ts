@@ -25,6 +25,7 @@ describe("fetchEnquiries", () => {
         emailCarriesAddress: false,
         emailed: false,
         emailFailed: false,
+        emailedUnclaimed: false,
         status: "open" as const,
         createdBy: "p_1",
         quotedMinor: null,
@@ -57,13 +58,33 @@ describe("fetchEnquiries", () => {
 });
 
 describe("fetchMessages", () => {
-  it("GETs the correct URL and returns body.messages", async () => {
-    const messages = [{ id: "msg_1", senderProfileId: "p_1", body: "hi", createdAt: 1 }];
-    const authFetch = vi.fn().mockResolvedValue(jsonRes({ messages }));
+  it("GETs the correct URL and returns the thread", async () => {
+    const thread = {
+      messages: [
+        {
+          id: "msg_1",
+          side: "vendor",
+          mine: false,
+          senderName: "Priya Raman",
+          body: "hi",
+          createdAt: 1,
+        },
+      ],
+      ended: false,
+    };
+    const authFetch = vi.fn().mockResolvedValue(jsonRes(thread));
     const result = await fetchMessages(authFetch, "wed_1", "enq_1");
-    expect(result).toEqual(messages);
+    expect(result).toEqual(thread);
     const [url] = authFetch.mock.calls[0]!;
     expect(String(url)).toMatch(/\/weddings\/wed_1\/enquiries\/enq_1\/messages$/);
+  });
+
+  it("says when the conversation has ended", async () => {
+    const authFetch = vi.fn().mockResolvedValue(jsonRes({ messages: [], ended: true }));
+    expect(await fetchMessages(authFetch, "wed_1", "enq_1")).toEqual({
+      messages: [],
+      ended: true,
+    });
   });
 
   it("throws EnquiryApiError with code vendor_chat_unavailable on 503", async () => {
@@ -90,6 +111,7 @@ describe("openEnquiry", () => {
             emailCarriesAddress: false,
             emailed: false,
             emailFailed: false,
+            emailedUnclaimed: false,
             status: "open",
             createdBy: "p",
             quotedMinor: null,
@@ -137,27 +159,34 @@ describe("openEnquiry", () => {
 });
 
 describe("replyEnquiry", () => {
-  it("POSTs message and returns body.message", async () => {
-    const message = { id: "msg_2", senderProfileId: "p_1", body: "hello", createdAt: 2 };
+  it("POSTs the message under its key and returns body.message", async () => {
+    const message = {
+      id: "msg_2",
+      side: "couple",
+      mine: true,
+      senderName: null,
+      body: "hello",
+      createdAt: 2,
+    };
     const authFetch = vi.fn().mockResolvedValue(jsonRes({ message }, 201));
-    const result = await replyEnquiry(authFetch, "wed_1", "enq_1", "hello");
+    const result = await replyEnquiry(authFetch, "wed_1", "enq_1", "hello", "key_1");
     expect(result).toEqual(message);
     const [url, init] = authFetch.mock.calls[0]!;
     expect(String(url)).toMatch(/\/weddings\/wed_1\/enquiries\/enq_1\/messages$/);
     expect(init!.method).toBe("POST");
-    expect(JSON.parse(init!.body as string)).toEqual({ message: "hello" });
+    expect(JSON.parse(init!.body as string)).toEqual({ message: "hello", key: "key_1" });
   });
 
-  it("maps 409 awaiting_vendor to a typed error + friendly copy", async () => {
+  it("maps 409 awaiting_vendor to a typed error", async () => {
     const authFetch = vi.fn().mockResolvedValue(jsonRes({ error: "awaiting_vendor" }, 409));
-    await expect(replyEnquiry(authFetch, "wed_1", "enq_9", "hi")).rejects.toMatchObject({
+    await expect(replyEnquiry(authFetch, "wed_1", "enq_9", "hi", "key_1")).rejects.toMatchObject({
       code: "awaiting_vendor",
     });
   });
 
   it("maps 503 vendor_chat_unavailable to a typed error", async () => {
     const authFetch = vi.fn().mockResolvedValue(jsonRes({ error: "vendor_chat_unavailable" }, 503));
-    await expect(replyEnquiry(authFetch, "wed_1", "enq_9", "hi")).rejects.toMatchObject({
+    await expect(replyEnquiry(authFetch, "wed_1", "enq_9", "hi", "key_1")).rejects.toMatchObject({
       code: "vendor_chat_unavailable",
     });
   });
@@ -175,13 +204,6 @@ describe("postEnquiryToBudget", () => {
 });
 
 describe("enquiryErrorMessage", () => {
-  it("returns awaiting_vendor copy for that code", () => {
-    const err = new EnquiryApiError("awaiting_vendor", 409);
-    expect(enquiryErrorMessage(err)).toBe(
-      "This vendor hasn't joined yet — they'll get your first message when they claim their listing.",
-    );
-  });
-
   it("returns vendor_chat_unavailable copy for that code", () => {
     const err = new EnquiryApiError("vendor_chat_unavailable", 503);
     expect(enquiryErrorMessage(err)).toBe(

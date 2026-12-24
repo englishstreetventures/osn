@@ -27,7 +27,8 @@ change under `src/` redeploys all four cire frontends.
 `createAutoSize` (a box animated between two content heights),
 `createPreferences` and `themeBootScript` (the theme and haptics switch, and
 the inline script that sets the theme before first paint, under each portal's
-own storage keys), and `createHaptics` (touch feedback by event name). The
+own storage keys), `createHaptics` (touch feedback by event name) and
+`createDraftKey` (the key a message is sent under, kept while its words are). The
 guest and marketing sites import none of them. `setThemePreference(next,
 { fade: true })` cross-fades the page through a view transition, which each
 portal's stylesheet times (`cire/host/DESIGN.md` §4); without `fade` the theme

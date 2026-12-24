@@ -87,17 +87,21 @@ const draft = draftPending()
       your wedding&rsquo;s emails.</li>
     <li><strong>Vendor enquiries</strong> — the enquiry threads between a couple and the
       vendors they contact. An enquiry sends the couple&rsquo;s wedding name and message to
-      the vendor they chose. You can also choose to send the dates of your events, the names of
+      the vendor they chose. Everyone in the Musubi organisation that owns the vendor&rsquo;s
+      listing can read it and the replies in its thread, and can answer it under their own name.
+      You can also choose to send the dates of your events, the names of
       those events, the area and about how many guests you expect. We send none of these unless
       you choose it, we show you what the vendor will get before you send, and an event&rsquo;s name
       can say something about your faith or culture. We keep a copy of what you sent with the
       enquiry, so it does not change if you change the event later. If you send an event&rsquo;s
       name, we also keep which wording you saw beside that choice. In our vendor portal, the vendor also sees the currency set for the
-      wedding, and quotes in it. An enquiry to a vendor who has not claimed their listing waits for
-      them to claim it. If a vendor who has claimed their listing has no Cire Vendor Pro
-      subscription when you send the enquiry, we email it to them instead, with the email address
-      on your account, and their reply goes to that address. If they claim it without a
-      subscription, an enquiry that waited for them is emailed without your address.</li>
+      wedding, and quotes in it. An enquiry to a listing that no Musubi
+      organisation owns waits in Cire until a claim to the listing is confirmed, and when the
+      listing has an email address we also email the enquiry there. If the organisation that owns
+      the listing has no Cire Vendor Pro subscription when you send the enquiry, we email it to
+      them instead, with the email address on your account, and their reply goes to that address.
+      If an organisation claims the listing without a subscription, an enquiry that waited for it
+      is emailed without your address.</li>
     <li><strong>Purchases</strong> — when you buy a plan, Stripe takes the payment for us. We
       record what was bought, for which wedding, by which organiser, the amount and Stripe&rsquo;s
       reference for the payment, but never see your card details.</li>
@@ -146,6 +150,7 @@ const draft = draftPending()
     <li><strong>The vendor you enquire with</strong> — an enquiry is sent to that supplier,
       in some cases by email with the email address on your account (see Vendor enquiries above),
       with any event dates, event names, area and guest number you chose to send.
+      Everyone in its organisation can read the enquiry and answer it.
       They then hold it under their own responsibility.</li>
     <li><strong>Grafana Cloud</strong> — service telemetry (metrics and traces; pseudonymised
       identifiers only, never guest content).</li>

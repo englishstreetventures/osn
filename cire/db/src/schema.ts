@@ -624,6 +624,8 @@ export const vendorEnquiries = sqliteTable(
     emailAttempts: integer("email_attempts").notNull().default(0),
     emailFailedAt: instant("email_failed_at"),
     handoffUntil: instant("handoff_until"),
+    /** When the mail service first took the email about it to a listing nobody owns. NULL when it took none. */
+    unclaimedEmailedAt: instant("unclaimed_emailed_at"),
     /**
      * What the couple chose to send with the enquiry, as it was when they sent
      * it. A JSON list of `{ date, name? }`: no event id, so nothing here

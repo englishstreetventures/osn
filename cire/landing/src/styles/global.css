@@ -32,6 +32,13 @@
    `SessionOutage` needs these two lines gone. */
 @source not "../../../ui/src/require-auth.tsx";
 @source not "../../../ui/src/session-outage.tsx";
+/* Nor the portals' message thread. A page that draws `MessageThread`,
+   `MessageBubble`, `MessageComposer` or `MessageInfoMenu` needs these four
+   lines gone. */
+@source not "../../../ui/src/message-thread.tsx";
+@source not "../../../ui/src/message-bubble.tsx";
+@source not "../../../ui/src/message-composer.tsx";
+@source not "../../../ui/src/message-info-menu.tsx";
 /* Nor a person's avatar or its account trigger. A page that draws
    `PersonAvatar` or `avatarTriggerClass` needs the matching line gone. */
 @source not "../../../ui/src/person-avatar.tsx";

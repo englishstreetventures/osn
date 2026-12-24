@@ -27,3 +27,27 @@ describe("the shared UI files the stylesheet leaves out of its scan", () => {
     expect(importers).toEqual([]);
   });
 });
+
+const CIRE_EXCLUDED = [
+  ...CSS.matchAll(/^@source not "\.\.\/\.\.\/\.\.\/ui\/src\/([\w/-]+)\.\w+";$/gm),
+].map((match) => match[1]!);
+
+describe("the cire/ui files the stylesheet leaves out of its scan", () => {
+  it("holds the portals' message thread", () => {
+    expect(CIRE_EXCLUDED).toEqual(
+      expect.arrayContaining([
+        "message-bubble",
+        "message-composer",
+        "message-info-menu",
+        "message-thread",
+      ]),
+    );
+  });
+
+  it.each(CIRE_EXCLUDED)("are not imported: %s", (name) => {
+    const importers = SOURCES.filter(({ text }) =>
+      new RegExp(`["']@cire/ui/${name}["']`).test(text),
+    ).map(({ path }) => path);
+    expect(importers).toEqual([]);
+  });
+});

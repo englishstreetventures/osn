@@ -1563,6 +1563,17 @@ describe("D1 session routing at the entry points", () => {
           Response.json({ emails: [{ profile_id: couple, email: `${id}@couple.example.test` }] }),
         );
       }
+      if (url === "https://osn.example.test/graph/internal/profile-displays") {
+        return Promise.resolve(Response.json({ profiles: [{ id: couple, handle: "couple" }] }));
+      }
+      if (url === "https://zap.example.test/internal/chats") {
+        return Promise.resolve(Response.json({ chatId: `chat_${id}` }, { status: 201 }));
+      }
+      if (url === `https://zap.example.test/internal/chats/chat_${id}/messages`) {
+        return Promise.resolve(
+          Response.json({ messageId: `msg_${id}`, createdAt: now.toISOString() }, { status: 201 }),
+        );
+      }
       if (url.startsWith("https://api.resend.com/")) {
         const body = JSON.parse(String(init?.body)) as unknown;
         for (const one of Array.isArray(body) ? body : [body]) {
@@ -1649,6 +1660,24 @@ describe("D1 session routing at the entry points", () => {
     expect(swept.checks).toEqual([]);
     expect(swept.toVendor).toEqual([]);
     expect(swept.row).toMatchObject({ routing: "thread", email_due_at: null });
+  });
+
+  it("delivers a waiting enquiry in the daily run and emails its vendor, once osn-api says its sender has a profile", async () => {
+    const swept = await sweepGatedEnquiryThroughCron("cron_thread", {
+      ZAP_API_URL: "https://zap.example.test",
+      WEB_ORIGIN: "https://app.example.com,https://host.example.com,https://vendor.example.com",
+      ...(await osnArc()),
+    });
+    expect(swept.row).toMatchObject({
+      routing: "thread",
+      zap_chat_id: "chat_cron_thread",
+      pending_body: null,
+    });
+    expect(swept.toVendor).toHaveLength(1);
+    expect(swept.toVendor[0]?.text?.split("\n")).toContain(
+      "https://vendor.example.com/#/enquiries",
+    );
+    expect(swept.coupleLookedUp).toBe(false);
   });
 
   it("leaves a free vendor's enquiry buffered without Resend, and still asks billing", async () => {

@@ -28,6 +28,7 @@
     "./guest-privacy-notice.astro": "./src/guest-privacy-notice.astro",
     "./legal-layout.astro": "./src/legal-layout.astro",
     "./lib/auto-size": "./src/lib/auto-size.ts",
+    "./lib/draft-key": "./src/lib/draft-key.ts",
     "./lib/glass": "./src/lib/glass.ts",
     "./lib/haptics": "./src/lib/haptics.ts",
     "./lib/selected": "./src/lib/selected.ts",

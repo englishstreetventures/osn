@@ -11,14 +11,21 @@
  * the signature. It answers:
  *
  *  - `POST /internal/chats` — a new chat, `chat_e2e_<n>` in the order made,
- *    with the members and title cire-api asked for;
+ *    with the title and the one or more members cire-api asked for;
+ *  - `POST /internal/chats/:id/members` — one more member; someone already in
+ *    the chat is left as they are;
  *  - `POST /internal/chats/:id/messages` — a message, `msg_e2e_<n>`, at the
- *    suite clock's time;
- *  - `GET /internal/chats/:id/messages` — the chat's messages, oldest first.
+ *    suite clock's time, on the side cire-api names. With no side named, the
+ *    chat's creator writes for the consumer and anyone else for the business.
+ *    A sender who is not a member is a 403, and a body past zap-api's limit a
+ *    400. A `key` the sender has used in the chat answers the message stored
+ *    under it, and stores nothing;
+ *  - `GET /internal/chats/:id/messages` — the chat's messages, newest first.
  *
- * A chat it does not hold is a 404, as zap-api answers one. It starts holding
- * two chats: {@link SEEDED_CHAT}, the thread of the enquiry cire-api seeds
- * with a quote (`CIRE_ORGANISER.enquiries.quoted`), with the vendor's one
+ * A chat it does not hold is a 404, as zap-api answers one, and
+ * `tests/zap-contract.test.ts` holds the two to the same answers. It starts
+ * holding two chats: {@link SEEDED_CHAT}, the thread of the enquiry cire-api
+ * seeds with a quote (`CIRE_ORGANISER.enquiries.quoted`), with the vendor's one
  * message in it, and {@link YEN_CHAT}, the open one's of the wedding in yen.
  *
  * `GET /__e2e/zap/chats` answers every chat it holds, with its members and
@@ -29,8 +36,12 @@ export interface StandInMessage {
   readonly id: string;
   readonly senderProfileId: string;
   readonly body: string;
+  readonly side: StandInSide;
   readonly createdAt: string;
 }
+
+/** The side of a chat a message was written from, as zap-api names them. */
+export type StandInSide = "consumer" | "business";
 
 export interface StandInChat {
   readonly id: string;
@@ -39,6 +50,9 @@ export interface StandInChat {
   readonly title: string | null;
   readonly messages: StandInMessage[];
 }
+
+const MAX_BODY_LENGTH = 8_000;
+const MESSAGE_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 
 /**
  * The chat behind the seeded quoted enquiry (`zap_chat_id` on
@@ -55,11 +69,13 @@ export const SEEDED_CHAT = {
 /**
  * The chat behind the seeded open enquiry of the wedding that keeps its money
  * in yen (`zap_chat_id` on `enq_e2e_bower` in `cire/api/src/db/setup.ts`): the
- * couple's first message.
+ * couple's first message. The vendor in it is the listing's claimant, whose
+ * organisation the dev profile is in too, so the dev profile joins the chat
+ * with the first message it sends for the vendor.
  */
 export const YEN_CHAT = {
   id: "chat_e2e_bower",
-  vendorProfileId: "usr_dev_bootstrap_owner",
+  vendorProfileId: "usr_e2e_bower",
   coupleProfileId: "usr_e2e_yuki",
   message: "Could you put a clear roof over sixty guests?",
 } as const;
@@ -70,11 +86,17 @@ export interface ZapServer {
   stop(): Promise<void>;
 }
 
-const notFound = () => Response.json({ error: "chat_not_found" }, { status: 404 });
+const refused = (status: number, error: string) => Response.json({ error }, { status });
+
+const isId = (value: unknown): value is string => typeof value === "string" && value !== "";
+
+const isSide = (value: unknown): value is StandInSide =>
+  value === "consumer" || value === "business";
 
 /** `now` is the suite clock in epoch ms; `seededAt` is when the seeded chats' messages were sent. */
 export function startZapServer(port: number, now: () => number, seededAt: number): ZapServer {
   const chats = new Map<string, StandInChat>();
+  const byKey = new Map<string, StandInMessage>();
   let chatSeq = 0;
   let messageSeq = 0;
   chats.set(SEEDED_CHAT.id, {
@@ -87,6 +109,7 @@ export function startZapServer(port: number, now: () => number, seededAt: number
         id: "msg_e2e_seeded",
         senderProfileId: SEEDED_CHAT.vendorProfileId,
         body: SEEDED_CHAT.message,
+        side: "business",
         createdAt: new Date(seededAt).toISOString(),
       },
     ],
@@ -101,6 +124,7 @@ export function startZapServer(port: number, now: () => number, seededAt: number
         id: "msg_e2e_seeded_yen",
         senderProfileId: YEN_CHAT.coupleProfileId,
         body: YEN_CHAT.message,
+        side: "consumer",
         createdAt: new Date(seededAt).toISOString(),
       },
     ],
@@ -116,51 +140,93 @@ export function startZapServer(port: number, now: () => number, seededAt: number
       }
       if (!url.pathname.startsWith("/internal/")) return new Response("not found", { status: 404 });
       if (!request.headers.get("authorization")?.startsWith("ARC ")) {
-        return Response.json({ error: "unauthorized" }, { status: 401 });
+        return refused(401, "Unauthorized");
       }
       if (request.method === "POST" && url.pathname === "/internal/chats") {
         const body = (await request.json()) as {
-          memberProfileIds?: string[];
-          createdByProfileId?: string;
+          memberProfileIds?: unknown;
+          createdByProfileId?: unknown;
           title?: string;
         };
-        if (!Array.isArray(body.memberProfileIds) || typeof body.createdByProfileId !== "string") {
-          return Response.json({ error: "invalid_body" }, { status: 400 });
+        const members: unknown = body.memberProfileIds;
+        if (
+          !Array.isArray(members) ||
+          members.length === 0 ||
+          !members.every(isId) ||
+          !isId(body.createdByProfileId)
+        ) {
+          return refused(422, "invalid_body");
         }
         const id = `chat_e2e_${++chatSeq}`;
         chats.set(id, {
           id,
-          memberProfileIds: body.memberProfileIds,
+          memberProfileIds: [...new Set(members)],
           createdByProfileId: body.createdByProfileId,
           title: body.title ?? null,
           messages: [],
         });
         return Response.json({ chatId: id }, { status: 201 });
       }
-      const match = /^\/internal\/chats\/([^/]+)\/messages$/.exec(url.pathname);
+      const match = /^\/internal\/chats\/([^/]+)\/(members|messages)$/.exec(url.pathname);
       if (!match) return new Response("not found", { status: 404 });
       const chat = chats.get(decodeURIComponent(match[1]!));
-      if (!chat) return notFound();
-      if (request.method === "GET") {
-        const limit = Number(url.searchParams.get("limit") ?? "50");
-        return Response.json({ messages: chat.messages.slice(-Math.max(1, limit)) });
+      if (request.method === "GET" && match[2] === "messages") {
+        if (!chat) return refused(404, "Chat not found");
+        const limit = Math.max(1, Number(url.searchParams.get("limit") ?? "50"));
+        return Response.json({ messages: chat.messages.toReversed().slice(0, limit) });
+      }
+      if (request.method === "POST" && match[2] === "members") {
+        const body = (await request.json()) as { profileId?: unknown };
+        if (!isId(body.profileId)) return refused(422, "invalid_body");
+        if (!chat) return refused(404, "Chat not found");
+        if (!chat.memberProfileIds.includes(body.profileId)) {
+          chats.set(chat.id, {
+            ...chat,
+            memberProfileIds: [...chat.memberProfileIds, body.profileId],
+          });
+        }
+        return Response.json({ member: true });
       }
       if (request.method === "POST") {
-        const body = (await request.json()) as { senderProfileId?: string; body?: string };
-        if (typeof body.senderProfileId !== "string" || typeof body.body !== "string") {
-          return Response.json({ error: "invalid_body" }, { status: 400 });
+        const body = (await request.json()) as {
+          senderProfileId?: unknown;
+          body?: unknown;
+          side?: unknown;
+          key?: unknown;
+        };
+        if (
+          !isId(body.senderProfileId) ||
+          !isId(body.body) ||
+          (body.side !== undefined && !isSide(body.side)) ||
+          (body.key !== undefined && !(isId(body.key) && MESSAGE_KEY.test(body.key)))
+        ) {
+          return refused(422, "invalid_body");
         }
+        if (!chat) return refused(404, "Chat not found");
+        if (!chat.memberProfileIds.includes(body.senderProfileId)) {
+          return refused(403, "Sender is not a chat member");
+        }
+        if (body.body.length > MAX_BODY_LENGTH) return refused(400, "Invalid request");
+        const answer = (message: StandInMessage) =>
+          Response.json(
+            { messageId: message.id, createdAt: message.createdAt, body: message.body },
+            { status: 201 },
+          );
+        const named = body.key && JSON.stringify([chat.id, body.senderProfileId, body.key]);
+        const stored = named ? byKey.get(named) : undefined;
+        if (stored) return answer(stored);
         const message: StandInMessage = {
           id: `msg_e2e_${++messageSeq}`,
           senderProfileId: body.senderProfileId,
           body: body.body,
+          side:
+            body.side ??
+            (body.senderProfileId === chat.createdByProfileId ? "consumer" : "business"),
           createdAt: new Date(now()).toISOString(),
         };
         chat.messages.push(message);
-        return Response.json(
-          { messageId: message.id, createdAt: message.createdAt },
-          { status: 201 },
-        );
+        if (named) byKey.set(named, message);
+        return answer(message);
       }
       return new Response("not found", { status: 404 });
     },

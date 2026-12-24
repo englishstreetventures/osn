@@ -144,6 +144,7 @@ export default function OrgView(props: {
           <ListingEditor
             orgId={props.org.id}
             orgName={props.org.name}
+            orgHandle={props.org.handle}
             onSaved={() => {
               if (props.availability.read()?.listed !== "live") props.availability.refresh();
             }}

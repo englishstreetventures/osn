@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { billingCalls, endSubscription, subscribe, type BillingCall } from "../../src/billing";
 import { billingRef, CIRE_ORGANISER, DB_FILES, ORIGINS } from "../../src/config";
 import type { CapturedMail } from "../../src/mail";
+import type { StandInChat } from "../../src/zap";
 import { shoot } from "./cire-fund-gift";
 import { expect, mailFor, queryOne, type Flow } from "./fixtures";
 
@@ -17,16 +18,12 @@ const LINE = "This vendor replies by email and will receive your email address."
 const SEND_AGAIN = "Send again to go ahead.";
 const OWNER_ADDRESS = CIRE_ORGANISER.email;
 
-interface StandInChat {
-  readonly memberProfileIds: readonly string[];
-  readonly messages: ReadonlyArray<{ readonly senderProfileId: string; readonly body: string }>;
-}
-
 async function lumenChecks(): Promise<BillingCall[]> {
   return (await billingCalls()).filter((call) => call.method === "check" && call.ref === REF);
 }
 
-async function chats(): Promise<StandInChat[]> {
+/** Every chat the Zap stand-in holds, its seeded ones first. */
+export async function chats(): Promise<StandInChat[]> {
   return (await (await fetch(`${ORIGINS.zap}/__e2e/zap/chats`)).json()) as StandInChat[];
 }
 
@@ -285,8 +282,8 @@ export async function vendorBillingSteps(flow: Flow, page: Page): Promise<void> 
   );
   flow.check("the Zap stand-in opened one more chat", chatsAtStart + 1, (await chats()).length);
   flow.check(
-    "between the owner and the vendor's claimant",
-    `${CIRE_ORGANISER.profileId} ${listing.claimantProfileId}`,
+    "with the couple's sender alone in it",
+    CIRE_ORGANISER.profileId,
     opener?.memberProfileIds.join(" ") ?? "none",
   );
   flow.check(

@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { describe, it, expect } from "vitest";
 
 import * as schema from "../src/schema";
+import { applySchema } from "../src/testing";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DRIZZLE_DIR = join(__dirname, "../drizzle");
@@ -159,5 +160,58 @@ describe("chat_members schema", () => {
     ]);
     const rows = await db.select().from(schema.chatMembers);
     expect(rows).toHaveLength(2);
+  });
+});
+
+describe("messages schema", () => {
+  function seededDb(): Database {
+    const sqlite = new Database(":memory:");
+    applySchema(sqlite);
+    for (const id of ["chat_a", "chat_b"]) {
+      sqlite.run(
+        `INSERT INTO chats (id, type, class, created_by_profile_id, created_at, updated_at)
+         VALUES (?, 'group', 'c2b', 'usr_a', 1, 1)`,
+        [id],
+      );
+    }
+    return sqlite;
+  }
+
+  let seq = 0;
+  const insert = (
+    sqlite: Database,
+    row: { chat?: string; sender?: string; side?: string | null; key?: string | null } = {},
+  ) =>
+    sqlite.run(
+      `INSERT INTO messages (id, chat_id, sender_profile_id, body, sender_side, client_key, created_at)
+       VALUES (?, ?, ?, 'Hello', ?, ?, 1)`,
+      [
+        `msg_${++seq}`,
+        row.chat ?? "chat_a",
+        row.sender ?? "usr_a",
+        row.side ?? null,
+        row.key ?? null,
+      ],
+    );
+
+  it("holds a side of consumer, business or none, and no other", () => {
+    const sqlite = seededDb();
+    for (const side of ["consumer", "business", null]) insert(sqlite, { side });
+    for (const side of ["vendor", "", "Consumer"]) {
+      expect(() => insert(sqlite, { side })).toThrow(
+        /CHECK constraint failed: messages_sender_side_ck/,
+      );
+    }
+  });
+
+  it("holds one message for each key of a sender in a chat, and any number with no key", () => {
+    const sqlite = seededDb();
+    insert(sqlite, { key: "k" });
+    insert(sqlite, { key: "k", chat: "chat_b" });
+    insert(sqlite, { key: "k", sender: "usr_b" });
+    insert(sqlite, { key: "K" });
+    insert(sqlite);
+    insert(sqlite);
+    expect(() => insert(sqlite, { key: "k" })).toThrow(/UNIQUE constraint failed/);
   });
 });

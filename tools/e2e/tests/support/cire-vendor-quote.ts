@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { CIRE_ORGANISER, DB_FILES, ORIGINS } from "../../src/config";
 import { YEN_CHAT } from "../../src/zap";
 import { shoot } from "./cire-fund-gift";
+import { colleagueReplySteps, coupleReadsColleagueSteps, keyOf } from "./cire-vendor-replies";
 import { expect, mailFor, queryOne, type Flow } from "./fixtures";
 
 const { undated: yen, listing } = CIRE_ORGANISER.availability;
@@ -218,14 +219,17 @@ async function vendorEditSteps(flow: Flow, page: Page): Promise<void> {
 }
 
 /**
- * A vendor quotes a wedding that keeps its money in yen, which has no smaller
- * unit, and the couple read the same figure; then they add a vendor of their
- * own with a quote, on a page that never opened the Budget, change that
- * vendor's details, list it in the directory, send its invite again to another
- * address, and delete the one who quoted. Signed in already, as the
+ * Someone at a vendor who is not in the chat replies to a wedding that keeps
+ * its money in yen, which has no smaller unit, then quotes it, and the couple
+ * read both under that person's name and the same figure. Then the couple add
+ * a vendor of their own with a quote, on a page that never opened the Budget,
+ * change that vendor's details, list it in the directory, send its invite again
+ * to another address, and delete the one who quoted. Signed in already, as the
  * vendor portal takes the host portal's session.
  */
 export async function vendorQuoteSteps(flow: Flow, page: Page): Promise<void> {
+  await colleagueReplySteps(flow, page);
+
   const vendor = await flow.newPage(page.context());
   const sent = await flow.step("vendor portal: quote a wedding in yen", async () => {
     await vendor.goto(`${ORIGINS.cireVendor}/#/enquiries`);
@@ -241,13 +245,15 @@ export async function vendorQuoteSteps(flow: Flow, page: Page): Promise<void> {
       (r) => r.request().method() === "POST" && r.url() === QUOTE_URL,
     );
     await vendor.getByRole("button", { name: "Send quote", exact: true }).click();
-    const status = (await answered).status();
+    const response = await answered;
     await expect(vendor.getByText("Quote: ¥50,000")).toBeVisible();
-    return status;
+    return `${response.status()} ${keyOf(response.request().postDataJSON())}`;
   });
-  flow.check("cire-api stores the quote", 201, sent);
+  flow.check("cire-api stores the quote", "201 under a key", sent);
   flow.check("the enquiry and the couple's vendor hold yen", "quoted 50000 50000", storedQuotes());
   await vendor.close();
+
+  await coupleReadsColleagueSteps(flow, page, "Quote: ¥50,000");
 
   const added = await flow.step("My vendors: the quote, and one added by hand", async () => {
     const couple = await flow.newPage(page.context());
