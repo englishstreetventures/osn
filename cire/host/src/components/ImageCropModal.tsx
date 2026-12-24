@@ -14,8 +14,12 @@ import {
   type CropSlot,
   fitAspectBox,
   type ImageCrop,
+  moveBox,
   presetAspectRatio,
   presetForCrop,
+  resizeBox,
+  shiftIntoView,
+  zoomImage,
 } from "../lib/image-crop";
 import { haptic } from "../lib/touch-feedback";
 /**
@@ -66,6 +70,13 @@ import { haptic } from "../lib/touch-feedback";
  * Save and that refit read one rectangle, the box as 0..1 fractions of the image
  * (`boxOnImage`), which holds at any size: the selection is `precise`, since a
  * box rounded to whole pixels would drift on a small stage.
+ * The box takes the focus and answers the keyboard itself: arrows move it, Shift
+ * with an arrow resizes it, plus and minus zoom the image under it. cropperjs's
+ * `keyboard` mode stays off: it listens on the whole document, wherever the focus
+ * is, and Delete clears the box. Key moves stop on the image's edges, and over a
+ * zoomed image they pan it so the box stays on the stage. A status line says where
+ * the box stands once the keys come up. The stage keeps its own colours in a
+ * contrast theme, which would paint the shade solid over the picture.
  * `naturalWidth/Height` give `natW`/`natH`. Reset
  * clears back to the full-frame default (`crop: null`). Both delegate the network
  * call to the parent. On cleanup we remove every listener we added and
@@ -97,6 +108,29 @@ const SLOT_WORDS = {
   footer: "The invite shows this frame, never stretched.",
 } as const satisfies Readonly<Record<CropSlot, string>>;
 
+const KEY_STEP = 5;
+const SAY_AFTER_MS = 400;
+
+const ARROWS = new Map([
+  ["ArrowLeft", { x: -KEY_STEP, y: 0 }],
+  ["ArrowRight", { x: KEY_STEP, y: 0 }],
+  ["ArrowUp", { x: 0, y: -KEY_STEP }],
+  ["ArrowDown", { x: 0, y: KEY_STEP }],
+]);
+const ZOOMS_IN = new Map([
+  ["+", true],
+  ["=", true],
+  ["-", false],
+  ["_", false],
+]);
+
+const BOX_FOCUS =
+  "focus-visible:outline-none focus-visible:after:pointer-events-none focus-visible:after:absolute focus-visible:after:inset-0 " +
+  "focus-visible:after:outline-2 focus-visible:after:-outline-offset-3 focus-visible:after:outline-focus focus-visible:after:shadow-[inset_0_0_0_4px_var(--bg)] " +
+  "forced-colors:focus-visible:after:outline-[CanvasText] forced-colors:focus-visible:after:shadow-[inset_0_0_0_4px_Canvas]";
+
+const percent = (part: number) => `${Math.round(part * 100)}%`;
+
 function clamp01(n: number): number {
   if (!Number.isFinite(n)) return 0;
   return Math.min(1, Math.max(0, n));
@@ -113,6 +147,9 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     setOpen(false);
   };
   const titleId = createUniqueId();
+  const keysId = createUniqueId();
+  const [usesKeys, setUsesKeys] = createSignal(false);
+  const [spoken, setSpoken] = createSignal("");
   const [error, setError] = createSignal<string | null>(null);
   const [preset, setPreset] = createSignal<AspectPresetId>(
     presetForCrop(props.initialCrop, props.slot),
@@ -140,6 +177,7 @@ export default function ImageCropModal(props: ImageCropModalProps) {
   }
 
   let imageBounds: Box | undefined;
+  let placedByKeys = false;
 
   const EDGE_EPS = 1;
 
@@ -171,7 +209,7 @@ export default function ImageCropModal(props: ImageCropModalProps) {
       .detail;
     const sel = selection();
     const bounds = imageBounds;
-    if (!detail || !sel || !bounds) return;
+    if (placedByKeys || !detail || !sel || !bounds) return;
     const box: Box = { x: detail.x, y: detail.y, w: detail.width, h: detail.height };
     const from: Box = { x: sel.x, y: sel.y, w: sel.width, h: sel.height };
     if (!boxWithinBounds(box, bounds, EDGE_EPS, from)) {
@@ -202,15 +240,90 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     sel.$render();
   }
 
+  function placeImage(img: CropperImage, bounds: Box) {
+    const { naturalWidth, naturalHeight } = img.$image;
+    const scale = bounds.w / naturalWidth;
+    const x = bounds.x + (bounds.w - naturalWidth) / 2;
+    const y = bounds.y + (bounds.h - naturalHeight) / 2;
+    img.$setTransform(scale, 0, 0, scale, x, y);
+  }
+
+  function whereBoxIs(): string {
+    const part = boxOnImage();
+    if (!part) return "";
+    if (isEmpty(part)) return "Off the image.";
+    return `${percent(part.x)} from the left, ${percent(part.y)} from the top, ${percent(part.w)} wide, ${percent(part.h)} tall.`;
+  }
+
+  function answerKeys(sel: CropperSelection, img: CropperImage, stage: HTMLElement): () => void {
+    let saying: ReturnType<typeof setTimeout> | undefined;
+
+    const hush = () => {
+      clearTimeout(saying);
+      setSpoken("");
+    };
+    const sayWhere = () => {
+      hush();
+      saying = setTimeout(() => setSpoken(whereBoxIs()), SAY_AFTER_MS);
+    };
+
+    const box = (): Box => ({ x: sel.x, y: sel.y, w: sel.width, h: sel.height });
+    const stageSize = () => ({ w: stage.clientWidth, h: stage.clientHeight });
+
+    const showBox = (to: Box, bounds: Box) => {
+      const by = shiftIntoView(to, stageSize());
+      if (by.x !== 0 || by.y !== 0) {
+        placeImage(img, { ...bounds, x: bounds.x + by.x, y: bounds.y + by.y });
+      }
+      placedByKeys = true;
+      sel.$change(to.x + by.x, to.y + by.y, to.w, to.h, Number.NaN, true);
+      placedByKeys = false;
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const bounds = imageBounds;
+      const by = ARROWS.get(e.key);
+      const into = ZOOMS_IN.get(e.key);
+      if (!bounds || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (!by && into === undefined) return;
+      e.preventDefault();
+      hush();
+      if (into !== undefined) placeImage(img, zoomImage(bounds, into, box(), stageSize()));
+      else if (!e.shiftKey) showBox(moveBox(box(), by!, bounds), bounds);
+      else showBox(resizeBox(box(), by!, sel.aspectRatio, bounds, stageSize()), bounds);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (ARROWS.has(e.key) || ZOOMS_IN.has(e.key)) sayWhere();
+    };
+    const onFocus = () => {
+      sayWhere();
+      if (!sel.matches(":focus-visible")) return;
+      setUsesKeys(true);
+      if (imageBounds) showBox(box(), imageBounds);
+    };
+
+    sel.addEventListener("keydown", onKeyDown);
+    sel.addEventListener("keyup", onKeyUp);
+    sel.addEventListener("focus", onFocus);
+    sel.addEventListener("blur", hush);
+    return () => {
+      clearTimeout(saying);
+      sel.removeEventListener("keydown", onKeyDown);
+      sel.removeEventListener("keyup", onKeyUp);
+      sel.removeEventListener("focus", onFocus);
+      sel.removeEventListener("blur", hush);
+    };
+  }
+
   onSettled(() => {
     const el = imgEl;
     if (!el) return;
     cropper = new Cropper(el, {
-      template: `<cropper-canvas background style="width:100%;height:100%">
+      template: `<cropper-canvas background style="width:100%;height:100%;overflow:clip;forced-color-adjust:none">
         <cropper-image scalable translatable></cropper-image>
         <cropper-shade hidden aria-hidden="true"></cropper-shade>
         <cropper-handle action="select" plain></cropper-handle>
-        <cropper-selection movable resizable outlined precise>
+        <cropper-selection movable resizable outlined precise tabindex="0" role="application" aria-label="Crop box" aria-describedby="${keysId}" class="${BOX_FOCUS}">
           <cropper-grid covered aria-hidden="true"></cropper-grid>
           <cropper-crosshair centered aria-hidden="true"></cropper-crosshair>
           <cropper-handle action="move" theme-color="rgba(255,255,255,0.35)"></cropper-handle>
@@ -234,7 +347,8 @@ export default function ImageCropModal(props: ImageCropModalProps) {
       sel.addEventListener("change", onSelectionChange);
     }
     const unlistenSelection = () => sel?.removeEventListener("change", onSelectionChange);
-    if (!img || !stage) return unlistenSelection;
+    if (!sel || !img || !stage) return unlistenSelection;
+    const unlistenKeys = answerKeys(sel, img, stage);
 
     const onImageTransform = (e: Event) => {
       const { matrix } = (e as CustomEvent<{ matrix: number[] }>).detail;
@@ -247,11 +361,11 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     const fitImage = () => {
       const { clientWidth: width, clientHeight: height } = stage;
       const { naturalWidth, naturalHeight } = img.$image;
-      const scale = Math.min(width / naturalWidth, height / naturalHeight);
-      const x = (width - naturalWidth) / 2;
-      const y = (height - naturalHeight) / 2;
       fitted = { width, height };
-      img.$setTransform(scale, 0, 0, scale, x, y);
+      placeImage(
+        img,
+        fitAspectBox({ x: 0, y: 0, w: width, h: height }, naturalWidth / naturalHeight),
+      );
     };
 
     const openFresh = () => {
@@ -298,6 +412,7 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     stage.addEventListener("actionend", onActionEnd);
     return () => {
       unlistenSelection();
+      unlistenKeys();
       resized.disconnect();
       stage.removeEventListener("actionstart", onActionStart);
       stage.removeEventListener("actionend", onActionEnd);
@@ -409,6 +524,16 @@ export default function ImageCropModal(props: ImageCropModalProps) {
         </div>
       </div>
 
+      <p
+        id={keysId}
+        class={[
+          "font-body text-text-muted text-ui-sm -mb-2.5 any-pointer-fine:block",
+          { hidden: !usesKeys() },
+        ]}
+      >
+        On the box, arrow keys move, Shift with an arrow resizes, and plus and minus zoom.
+      </p>
+      <output class="sr-only">{spoken()}</output>
       <div class="bg-surface rounded-ui-field h-[55vh] min-h-25 overflow-hidden">
         <img
           ref={imgEl}
