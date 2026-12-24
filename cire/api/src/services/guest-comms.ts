@@ -192,7 +192,7 @@ export interface GuestCommsSendResult {
 }
 
 /** One email as the log holds it. */
-export type LoggedEmail = Pick<LogRow, "guestId" | "kind" | "result" | "reason">;
+export type LoggedEmail = Pick<LogRow, "guestId" | "kind" | "result" | "reason" | "via">;
 
 /** What a send would do now, with no write and no email. */
 export interface GuestCommsPreview {
@@ -810,11 +810,12 @@ export const guestCommsService = {
             Effect.annotateLogs({ ...counts, missing: delivery.missing }),
           )
         : Effect.logInfo("guest comms send complete").pipe(Effect.annotateLogs(counts));
-      const logged = rows.map(({ guestId, kind: of, result, reason }) => ({
+      const logged = rows.map(({ guestId, kind: of, result, reason, via }) => ({
         guestId,
         kind: of,
         result,
         reason,
+        via,
       }));
       return {
         delivery,

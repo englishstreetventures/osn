@@ -83,10 +83,16 @@ const invitationUrl = (
 };
 
 const SENDER_LIMIT = "sender_limit" satisfies GuestCommsSkipReason;
+const MAILBOX_LIMIT = "mailbox_limit" satisfies GuestCommsSkipReason;
 
 type End = "settled" | "kept" | "next_day" | "unsure";
 
-const endOf = ({ logged, trouble }: GuestCommsSendResult): End => {
+const heldForToday = (logged: GuestCommsSendResult["logged"], firstTry: boolean): boolean =>
+  logged.some(
+    ({ reason, via }) => reason === SENDER_LIMIT || (!firstTry && via && reason === MAILBOX_LIMIT),
+  );
+
+const endOf = ({ logged, trouble }: GuestCommsSendResult, firstTry: boolean): End => {
   if (logged.some((r) => r.result === "unknown" && r.kind !== "address_confirmation")) {
     return "unsure";
   }
@@ -94,7 +100,7 @@ const endOf = ({ logged, trouble }: GuestCommsSendResult): End => {
     (r) => r.result === "not_sent" || (r.result === "failed" && r.reason === "dispatch_failed"),
   );
   if (mayGo) return trouble === "daily_quota" ? "next_day" : "kept";
-  return logged.some((r) => r.reason === SENDER_LIMIT) ? "next_day" : "settled";
+  return heldForToday(logged, firstTry) ? "next_day" : "settled";
 };
 
 /**
@@ -134,7 +140,12 @@ export function createSavedAddressMail(options: SavedAddressMailOptions) {
 
   const attempt = (
     mail: PromisedMail,
-    { again, attempts, now }: { again: boolean; attempts: number; now: Temporal.Instant },
+    {
+      firstTry,
+      again,
+      attempts,
+      now,
+    }: { firstTry: boolean; again: boolean; attempts: number; now: Temporal.Instant },
   ): Effect.Effect<boolean, never, DbService> =>
     Effect.gen(function* () {
       const { guestId, weddingId, savedAt, sendId } = mail;
@@ -156,7 +167,7 @@ export function createSavedAddressMail(options: SavedAddressMailOptions) {
       }
       const db = yield* DbService;
       const { logged, trouble } = exit.value;
-      const end = endOf(exit.value);
+      const end = endOf(exit.value, firstTry);
       if (end === "settled") {
         const unseen = logged.length === 0;
         yield* dbQuery(() => settleWaitingStatement(db, mail, unseen ? savedAt : undefined));
@@ -174,7 +185,7 @@ export function createSavedAddressMail(options: SavedAddressMailOptions) {
       if (trouble !== null) {
         yield* alertGuestMailFailing(alert, trouble, now, alertTimeout);
       }
-      return end === "settled" || logged.some((r) => r.reason === SENDER_LIMIT);
+      return end === "settled" || heldForToday(logged, firstTry);
     });
 
   const contained = (what: string, work: Effect.Effect<void, never, DbService>) =>
@@ -189,7 +200,7 @@ export function createSavedAddressMail(options: SavedAddressMailOptions) {
       const { savedAt, sendId, unsureSince } = taken;
       return yield* attempt(
         { guestId, weddingId, savedAt, sendId },
-        { again: unsureSince !== null, attempts, now },
+        { firstTry: false, again: unsureSince !== null, attempts, now },
       );
     });
 
@@ -214,7 +225,7 @@ export function createSavedAddressMail(options: SavedAddressMailOptions) {
     ): Effect.Effect<void, never, DbService> {
       return contained(
         "a saved address's email broke",
-        attempt(mail, { again: false, attempts: 0, now }).pipe(Effect.asVoid),
+        attempt(mail, { firstTry: true, again: false, attempts: 0, now }).pipe(Effect.asVoid),
       ).pipe(Effect.withSpan("cire.guest_email.mail"));
     },
 

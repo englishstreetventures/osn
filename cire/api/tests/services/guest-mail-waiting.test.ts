@@ -439,7 +439,7 @@ describe("an own-save email that did not go", () => {
       expect(to).toEqual([...goes]);
       expect(keys).not.toContain(first.calls[0]!.idempotencyKey);
       expect(spent(db, mailbox)).toBe(before + goes.length);
-      expect(waiting(db)).toEqual([]);
+      expect(waiting(db)).toHaveLength(1 - goes.length);
     }
   });
 
@@ -943,6 +943,33 @@ describe("an own-save email that did not go", () => {
       "2026-12-18T03:30:00Z",
     ]);
     expect(calls[5]![1]).toBe(calls[4]![1]);
+    expect(waiting(db)).toEqual([]);
+  });
+
+  it("Q8g a later try to a linked account that its mailbox's limit holds waits for the next UTC day, costs no try, and holds up no other", async () => {
+    const db = guestMailDb();
+    const ada = emptySeat(db);
+    linked(db, ada, later(-HOUR));
+    await save(db, fakeKeyedEmail(() => "hang").layer, ada, ADA);
+    await drained(db, later(HOUR), "hang");
+    await save(db, fakeKeyedEmail(() => tooFast).layer, emptySeat(db), BO, later(2 * HOUR));
+    const counted = await countedAs();
+    expect((await drained(db, later(3 * HOUR))).to).toEqual([BO]);
+    expect(await counted()).toEqual({ kept: 1, sent: 1 });
+    expect(logOf(db, ada)).toContain("address_saved skipped/mailbox_limit");
+    const midnight = Temporal.Instant.from("2026-12-16T00:00:00Z");
+    expect(waiting(db)).toMatchObject([{ guestId: ada, attempts: 1, unsureSince: null }]);
+    expect(waiting(db)[0]?.nextAt).toEqual(midnight);
+    expect((await drained(db, midnight.add({ minutes: 30 }))).to).toEqual([EVE]);
+    expect(waiting(db)).toEqual([]);
+  });
+
+  it("Q8h a first try to a linked account that its mailbox's limit holds does not wait", async () => {
+    const db = guestMailDb();
+    const ada = emptySeat(db);
+    linked(db, ada, later(-HOUR));
+    spend(db, (await counterKeys(EVE)).mailbox, 5);
+    await save(db, fakeKeyedEmail().layer, ada, ADA);
     expect(waiting(db)).toEqual([]);
   });
 

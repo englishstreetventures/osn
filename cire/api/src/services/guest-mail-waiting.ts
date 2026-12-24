@@ -323,8 +323,8 @@ export const waitsQuery = (db: Db, email: WaitingEmail) =>
   db.select({ guestId: guestMailWaiting.guestId }).from(guestMailWaiting).where(waitingAs(email));
 
 /**
- * Leave `email` until midnight UTC, the provider's quota or the sender's limit
- * for the day being spent. The try that found it so is not among the `attempts`
+ * Leave `email` until midnight UTC, the provider's quota, the sender's limit or
+ * a linked account's mailbox's limit for the day being spent. The try that found it so is not among the `attempts`
  * made.
  */
 export const waitForNextDayStatement = (
