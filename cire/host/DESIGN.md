@@ -1531,8 +1531,11 @@ which the owner kept (2026-12-15, englishstreetventures/osn#2803). A
 photo and fill its stage, which clips, so its ring is drawn inside the box
 between two 1px bands of `--bg`: whatever the photo, the ring reads against its
 own bands, 8.48:1 in the dark theme and 5.61:1 in the light. In a contrast theme
-the ring is `CanvasText` and the bands `Canvas`. A colour hover on anything that
-takes focus takes `transition-ui-colors`, which names `color`,
+the ring is `CanvasText` and the bands `Canvas`, and the crop stage keeps its
+own colours (`forced-color-adjust: none`), because the theme would paint the
+shade round the box solid over the photo. A press on the box gives it the focus
+without the ring, which comes with the first key. A colour hover on anything
+that takes focus takes `transition-ui-colors`, which names `color`,
 `background-color`, `border-color` and `text-decoration-color` and is defined in
 each cire app's stylesheet, never `transition-colors`: that one also fades
 `outline-color`, so the ring would arrive over the hover's duration.

@@ -694,6 +694,15 @@ describe("ImageCropModal in Chromium", () => {
     expect(drift(await savedCrop(onSave), part)).toBeLessThanOrEqual(DRIFT);
   });
 
+  it("says a box wholly off the image is off it when the box takes the focus", async () => {
+    await page.viewport(1280, 900);
+    const { dialog } = await openWithBoxOffImage();
+    const heard = spokenBy(dialog);
+    await tabToBox();
+    await pause(SPOKEN_MS);
+    expect(heard).toEqual(["Off the image."]);
+  });
+
   it("gives a box wholly off the image a fresh start in the chosen shape when the phone turns", async () => {
     await page.viewport(390, 844);
     const { onSave } = await openWithBoxOffImage();
@@ -866,7 +875,178 @@ function spokenBy(dialog: HTMLDialogElement) {
   return heard;
 }
 
+const ringed = () => getComputedStyle(selection(), "::after").outlineStyle === "solid";
+
+const edge = () => {
+  const { outlineStyle, outlineWidth, outlineColor, outlineOffset } = getComputedStyle(selection());
+  return { outlineStyle, outlineWidth, outlineColor, outlineOffset };
+};
+
+const spokenNow = (dialog: HTMLDialogElement) => dialog.querySelector("output")!.textContent;
+
+describe("the crop box after a mouse press", () => {
+  async function openByMouse(first: "as it opened" | "after a press on a shape") {
+    await page.viewport(1280, 300);
+    const opened = open(await fixtureUrl(1600, 900), middle);
+    settle(opened.dialog);
+    await boxOpened();
+    if (first !== "as it opened") {
+      await userEvent.click(screen.getByRole("button", { name: "1:1" }));
+    }
+    opened.dialog.scrollTop += boxRect().top + 18 - opened.dialog.getBoundingClientRect().bottom;
+    await twoFrames();
+    expect(boxRect().bottom).toBeGreaterThan(opened.dialog.getBoundingClientRect().bottom + 5);
+    return opened;
+  }
+
+  it.each(["as it opened", "after a press on a shape"] as const)(
+    "answers the arrows after a click, with the ring only once a key is pressed: %s",
+    async (first) => {
+      const { dialog } = await openByMouse(first);
+      const heard = spokenBy(dialog);
+      const [from, top] = [boxNow(), dialog.scrollTop];
+      const at = { x: centre(boxRect()).x, y: Math.round(boxRect().top + 12) };
+      const atRest = edge();
+      await mouse("mousePressed", at);
+      await mouse("mouseReleased", at);
+      await twoFrames();
+      expect(document.activeElement).toBe(selection());
+      expect(ringed()).toBe(false);
+      expect(edge()).toEqual(atRest);
+      expect(boxNow()).toEqual(from);
+      expect(dialog.scrollTop).toBe(top);
+      expect(document.scrollingElement!.scrollTop).toBe(0);
+      await pause(SPOKEN_MS);
+      expect(heard).toEqual([]);
+
+      await press("{ArrowRight}");
+      expect(boxNow().x).toBeCloseTo(from.x + 5, 3);
+      expect(ringed()).toBe(true);
+      await waitFor(() => expect(heard).toHaveLength(1));
+    },
+  );
+
+  it("drags the box as far as the mouse goes, and the next arrow moves it on", async () => {
+    await page.viewport(1280, 900);
+    const { dialog } = open(await fixtureUrl(1600, 900), middle);
+    settle(dialog);
+    await boxOpened();
+    const from = boxNow();
+    await drag(centre(boxRect()), 60, 40);
+    expect(boxNow().x).toBeCloseTo(from.x + 60, 3);
+    expect(boxNow().y).toBeCloseTo(from.y + 40, 3);
+    expect(document.activeElement).toBe(selection());
+    expect(ringed()).toBe(false);
+    await press("{ArrowDown}");
+    expect(boxNow().y).toBeCloseTo(from.y + 45, 3);
+    await page.screenshot({ path: `${ARTIFACTS}/clicked-then-arrow.png` });
+  });
+
+  it("moves by both when an arrow is pressed during a drag, and still stops at the edge", async () => {
+    await openAtBox(middle);
+    const from = boxNow();
+    const at = centre(boxRect());
+    await mouse("mouseMoved", at);
+    await mouse("mousePressed", at);
+    await mouse("mouseMoved", { x: at.x + 20, y: at.y });
+    await press("{ArrowRight}");
+    await mouse("mouseMoved", { x: at.x + 40, y: at.y });
+    await mouse("mouseReleased", { x: at.x + 40, y: at.y });
+    expect(boxNow().x).toBeCloseTo(from.x + 45, 3);
+    await dragRight(centre(boxRect()), 400);
+    expectStoppedAtRightEdge(boxRect(), imageRect());
+  });
+});
+
 describe("the crop box from the keyboard", () => {
+  it("says where the box is when it takes the focus", async () => {
+    await page.viewport(1280, 900);
+    const { dialog } = open(await fixtureUrl(1600, 900), middle);
+    settle(dialog);
+    await boxOpened();
+    const heard = spokenBy(dialog);
+    await tabToBox();
+    await pause(SPOKEN_MS);
+    expect(heard).toEqual(["30% from the left, 30% from the top, 30% wide, 30% tall."]);
+  });
+
+  it("speaks once for a run of presses", async () => {
+    const { dialog } = await openAtBox(middle);
+    await pause(SPOKEN_MS);
+    const heard = spokenBy(dialog);
+    for (let i = 0; i < 5; i++) {
+      await press("{ArrowRight}");
+      await pause(150);
+    }
+    await pause(2 * SPOKEN_MS);
+    expect(heard).toHaveLength(1);
+  });
+
+  it("says nothing once the focus has left the box, and leaves no old place behind", async () => {
+    const { dialog } = await openAtBox(middle);
+    await pause(SPOKEN_MS);
+    expect(spokenNow(dialog)).not.toBe("");
+    await userEvent.tab();
+    await twoFrames();
+    expect(spokenNow(dialog)).toBe("");
+
+    await userEvent.tab({ shift: true });
+    const heard = spokenBy(dialog);
+    await press("{ArrowRight}");
+    await userEvent.tab();
+    await pause(SPOKEN_MS);
+    expect(heard).toEqual([]);
+  });
+
+  it.each(["a drag", "a handle", "the wheel", "a new stage size"] as const)(
+    "empties the status when %s changes the crop",
+    async (by) => {
+      const { dialog } = await openAtBox(middle);
+      await pause(SPOKEN_MS);
+      const heard = spokenBy(dialog);
+      expect(spokenNow(dialog)).toMatch(/^30% from the left/);
+      const box = boxRect();
+      const change = {
+        "a drag": () => dragRight(centre(box), 40),
+        "a handle": () => dragRight({ x: Math.round(box.right), y: centre(box).y + 20 }, 40),
+        "the wheel": () => zoom(-100, 0),
+        "a new stage size": () => page.viewport(1280, 600),
+      };
+      await change[by]();
+      await waitFor(() => expect(spokenNow(dialog)).toBe(""));
+      expect(document.activeElement).toBe(selection());
+      await pause(SPOKEN_MS);
+      expect(heard).toEqual([]);
+    },
+  );
+
+  it("goes on from the same part of the image when the stage changes size between two presses", async () => {
+    const { onSave } = await openAtBox(middle);
+    await press("{ArrowRight}");
+    const first = partUnderBox();
+    const { width } = imageRect();
+    await page.viewport(1280, 600);
+    await waitFor(() => expect(imageRect().width).toBeLessThan(width - 50));
+    expect(drift(partUnderBox(), first)).toBeLessThanOrEqual(DRIFT);
+    await press("{ArrowRight}");
+    const chosen = { ...first, x: first.x + 5 / imageRect().width };
+    expect(drift(await savedCrop(onSave), chosen)).toBeLessThanOrEqual(DRIFT);
+  });
+
+  it("pans a zoomed image to keep the side it resizes on the stage", async () => {
+    await openAtBox(middle);
+    await press("+", 8);
+    await hold("ArrowRight", 60);
+    const before = partUnderBox();
+    const wide = boxNow().width;
+    await press("{Shift>}{ArrowRight}{/Shift}", 8);
+    const stage = document.querySelector("cropper-canvas")!.getBoundingClientRect();
+    expect(boxNow().width).toBeCloseTo(wide + 40, 3);
+    expect(boxRect().right).toBeLessThanOrEqual(stage.right + 0.1);
+    expect(partUnderBox().x).toBeCloseTo(before.x, 3);
+    expect(partUnderBox().y).toBeCloseTo(before.y, 3);
+  });
+
   it("takes the focus between the shapes and Reset, and gives it up on Tab", async () => {
     await openAtBox(middle);
     await userEvent.tab();
@@ -937,7 +1117,8 @@ describe("the crop box from the keyboard", () => {
     expect(near.w).toBeCloseTo(0.3 / 1.1 ** 4, 2);
 
     await press("-", 1);
-    expect(imageRect().width / whole.width).toBeCloseTo(1.1 ** 3, 2);
+    await press("_", 1);
+    expect(imageRect().width / whole.width).toBeCloseTo(1.1 ** 2, 2);
     const chosen = partUnderBox();
     expect(drift(await savedCrop(onSave), chosen)).toBeLessThanOrEqual(DRIFT);
   });

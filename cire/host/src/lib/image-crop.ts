@@ -174,9 +174,15 @@ export function boxWithinBounds(box: Box, bounds: Box, eps: number, from: Box = 
 }
 
 /** A distance in px along each axis, right and down. */
-export interface Shift {
+export interface Offset {
   x: number;
   y: number;
+}
+
+/** A width and a height in px. */
+export interface Size {
+  w: number;
+  h: number;
 }
 
 /** The shortest side, in px, a key shrinks a crop box to: still seen, still grabbed. */
@@ -197,7 +203,7 @@ const clamp = (n: number, least: number, most: number) => Math.max(least, Math.m
  * `box` moved `by` px, stopping on the edges of `image`. A box already past an
  * edge may come back, and goes no further out.
  */
-export function moveBox(box: Box, by: Readonly<Shift>, image: Box): Box {
+export function moveBox(box: Box, by: Readonly<Offset>, image: Box): Box {
   return {
     ...box,
     x: step(box.x, by.x, image.x, image.x + image.w - box.w),
@@ -213,10 +219,10 @@ export function moveBox(box: Box, by: Readonly<Shift>, image: Box): Box {
  */
 export function resizeBox(
   box: Box,
-  by: Readonly<Shift>,
+  by: Readonly<Offset>,
   ratio: number,
   image: Box,
-  stage: Readonly<{ w: number; h: number }>,
+  stage: Readonly<Size>,
 ): Box {
   const mostW = Math.min(image.x + image.w - box.x, stage.w);
   const mostH = Math.min(image.y + image.h - box.y, stage.h);
@@ -248,12 +254,7 @@ function placeUnder(at: number, size: number, start: number, length: number, sta
  * on the stage, to five times that, never leaves the box off the image, and leaves
  * no gap beside an image larger than the stage.
  */
-export function zoomImage(
-  image: Box,
-  into: boolean,
-  box: Box,
-  stage: Readonly<{ w: number; h: number }>,
-): Box {
+export function zoomImage(image: Box, into: boolean, box: Box, stage: Readonly<Size>): Box {
   const ratio = image.w / image.h;
   const whole = fitAspectBox({ x: 0, y: 0, ...stage }, ratio);
   const next = into ? image.w * ZOOM_STEP : image.w / ZOOM_STEP;
@@ -270,7 +271,7 @@ export function zoomImage(
 }
 
 /** How far to move the picture so that `box` stands on the stage, or as much of it as fits. */
-export function shiftIntoView(box: Box, stage: Readonly<{ w: number; h: number }>): Shift {
+export function shiftIntoView(box: Box, stage: Readonly<Size>): Offset {
   return {
     x: Math.max(0 - box.x, Math.min(0, stage.w - box.x - box.w)),
     y: Math.max(0 - box.y, Math.min(0, stage.h - box.y - box.h)),
