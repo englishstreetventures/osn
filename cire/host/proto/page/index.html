@@ -44,7 +44,7 @@ p{margin:0;color:var(--soft);max-width:62ch}
     <button data-v="today">Today</button><button data-v="next">New</button>
   </div>
   <div class="set" id="size" role="group" aria-label="Screen">
-    <button data-v="desktop">Desktop</button><button data-v="phone">Phone</button>
+    <button data-v="desktop">Desktop</button><button data-v="wide">Ultrawide</button><button data-v="phone">Phone</button>
   </div>
   <div class="set" id="theme" role="group" aria-label="Colours">
     <button data-v="light">Light</button><button data-v="dark">Dark</button>
@@ -60,15 +60,15 @@ p{margin:0;color:var(--soft);max-width:62ch}
 </main>
 <script>
 const NOTES={
-budget:{changed:["“Spent so far” counted estimates as spent: A$66,432. It is now Paid A$12,270, Agreed A$35,112 and Estimated A$19,050.","Payments due sit in one list across every item, late ones first, each with Mark paid.","Each item shows one figure and says whether it is an estimate, a quote or final. Open it for the rest.","One Add item button replaces the form that was always open."],
+budget:{changed:["“Spent so far” counted estimates as spent: A$66,432. It is now Paid A$12,270, Agreed A$35,112 and Estimated A$19,050.","Payments due sit in one list across every item, late ones first, each with Mark paid.","Each item shows one figure and says whether it is an estimate, a quote or final. Open it for the rest.","One Add item button replaces the form that was always open.","On a wide screen the services sit in two columns, so each amount stays near its name."],
 decide:["Does a quote count as Agreed, as here, or only once the vendor is booked?","Items follow the service order, so the drag handles are gone. Does anyone use them?"]},
-checklist:{changed:["It opens on Overdue and the next 30 days. Later months and done tasks are folded, with their tasks named on the fold.","Late tasks say how late they are.","Real months replace “6 months out”.","Filter by person, with a count for each.","The side panel shows how much falls in each month up to the wedding."],
+checklist:{changed:["It opens on Overdue and the next 30 days. Later months and done tasks are folded, with their tasks named on the fold.","Late tasks say how late they are.","Real months replace “6 months out”.","Filter by person, with a count for each.","The side panel shows how much falls in each month up to the wedding.","On a wide screen, what is due sits beside what comes later."],
 decide:["A ticked task stays in place, struck through, until you come back to the page. Or should it move to Done at once?","Tasks with no date whose usual time has passed get their own group. Is “No date yet” the right name?"]},
-vendors:{changed:["Grouped by service, so the page answers “do we have a florist yet?”","Quotes for one service sit side by side, each set against your estimate.","Services in your budget with no vendor are listed as still to book.","Booking a vendor offers to put the quote in the budget and tick the task.","The menu count is now services to book, not vendors on the list."],
+vendors:{changed:["Grouped by service, so the page answers “do we have a florist yet?”","Quotes for one service sit side by side, each set against your estimate.","Services in your budget with no vendor are listed as still to book.","Booking a vendor offers to put the quote in the budget and tick the task.","The menu count is now services to book, not vendors on the list.","On a wide screen, still to book and booked sit side by side."],
 decide:["Should booking update the budget and the task by itself, or ask, as here?","Status is now a field inside the vendor, not a control on every row. Is that one press too far?"]},
-events:{changed:["List and Edit are one page. Press an event to edit it beside the list.","Each event shows its replies, and links to its replies, run sheet and seating.","Missing details are listed, and each one opens the right field.","Events are grouped by day."],
+events:{changed:["List and Edit are one page. Press an event to edit it beside the list.","Each event shows its replies, and links to its replies, run sheet and seating.","Missing details are listed, and each one opens the right field.","Events run in date order, grouped by day. On a wide screen they sit two across with the photo on top."],
 decide:["Today event edits wait for a reviewed save. Here Save applies at once. Which changes should still be reviewed first?","Events sort by time, so they can't be reordered by hand."]}};
-const WIDE="All four use the wide two-pane layout from the earlier prototype, which you have not approved yet.";
+const WIDE="All four sit on the wide layout from the ultrawide prototype. That layout would go in first, as its own pull request, with these pages after it. Is that order right?";
 const $=(s)=>document.getElementById(s);
 const small=matchMedia("(max-width:40rem)");
 const dark=()=>(document.documentElement.dataset.theme||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light"))==="dark";
@@ -86,7 +86,7 @@ function frame(which){
 function send(which){frames[which].contentWindow.postMessage({go:s.page,theme:s.theme},"*")}
 function fit(){
   const room=$("stage").clientWidth,phone=small.matches||s.size==="phone";
-  const w=phone?Math.min(390,room):Math.max(1440,room),k=phone?1:Math.min(1,room/w);
+  const w=phone?Math.min(390,room):s.size==="wide"?3440:Math.max(1440,room),k=phone?1:Math.min(1,room/w);
   const h=phone?Math.min(844,Math.max(560,innerHeight-90)):Math.max(520,innerHeight-90);
   $("box").style.cssText=`width:${w*k}px;height:${h}px`;
   for(const f of Object.values(frames))f.style.cssText=`width:${w}px;height:${h/k}px;transform:scale(${k})`;

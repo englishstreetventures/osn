@@ -12,7 +12,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { TIMEFRAME_BUCKETS } from "../../src/lib/checklist-buckets";
 import { seats, task as newTask, type Task, TODAY, WEDDING_DAY } from "../data";
-import { Bench, createPick, Fold, Head, LATE_LIST, LIST, Panel, Row, TopRow } from "./kit";
+import { Bench, createPick, Fold, Head, LATE_LIST, LIST, Panel, Row, Split, TopRow } from "./kit";
 import {
   daysTo,
   events,
@@ -292,76 +292,82 @@ export default function Checklist() {
         <div class={cardClass({ padding: "md" })}>{addForm()}</div>
       </Show>
 
-      <Show when={groups().late.length > 0}>
-        <section id="m-late">
-          <Head late end={`${groups().late.filter(isOpen).length}`}>
-            Overdue
-          </Head>
-          <ul class={LATE_LIST}>
-            <For each={groups().late}>{row}</For>
-          </ul>
-        </section>
-      </Show>
-      <section id="m-soon">
-        <Head end={`${groups().soon.filter(isOpen).length}`}>Next 30 days</Head>
-        <Show
-          when={groups().soon.length > 0}
-          fallback={
-            <p class="text-text-muted text-ui-base px-1">Nothing due in the next 30 days.</p>
-          }
-        >
-          <ul class={LIST}>
-            <For each={groups().soon}>{row}</For>
-          </ul>
+      <Split
+        class="@min-[80rem]/panel:grid-cols-2"
+        second={
+          <section>
+            <Head>Later</Head>
+            <div class={LIST}>
+              <For each={groups().months} keyed={([key]) => key}>
+                {(m) => (
+                  <Fold
+                    id={`m-${m()[0]}`}
+                    name={monthName(`${m()[0]}-01`)}
+                    preview={m()[1]
+                      .map((t) => t.title)
+                      .join(", ")}
+                    count={m()[1].filter(isOpen).length}
+                    open={opened().has(m()[0])}
+                    onToggle={() => fold(m()[0])}
+                  >
+                    <ul>
+                      <For each={m()[1]}>{row}</For>
+                    </ul>
+                  </Fold>
+                )}
+              </For>
+              <Show when={groups().done.length > 0}>
+                <Fold
+                  id="m-done"
+                  name="Done"
+                  preview={groups()
+                    .done.map((t) => t.title)
+                    .join(", ")}
+                  count={groups().done.length}
+                  open={opened().has("done")}
+                  onToggle={() => fold("done")}
+                >
+                  <ul>
+                    <For each={groups().done}>{row}</For>
+                  </ul>
+                </Fold>
+              </Show>
+            </div>
+          </section>
+        }
+      >
+        <Show when={groups().late.length > 0}>
+          <section id="m-late">
+            <Head late end={`${groups().late.filter(isOpen).length}`}>
+              Overdue
+            </Head>
+            <ul class={LATE_LIST}>
+              <For each={groups().late}>{row}</For>
+            </ul>
+          </section>
         </Show>
-      </section>
-      <Show when={groups().undated.length > 0}>
-        <section>
-          <Head end="usually done by now">No date yet</Head>
-          <ul class={LIST}>
-            <For each={groups().undated}>{row}</For>
-          </ul>
-        </section>
-      </Show>
-      <section>
-        <Head>Later</Head>
-        <div class={LIST}>
-          <For each={groups().months} keyed={([key]) => key}>
-            {(m) => (
-              <Fold
-                id={`m-${m()[0]}`}
-                name={monthName(`${m()[0]}-01`)}
-                preview={m()[1]
-                  .map((t) => t.title)
-                  .join(", ")}
-                count={m()[1].filter(isOpen).length}
-                open={opened().has(m()[0])}
-                onToggle={() => fold(m()[0])}
-              >
-                <ul>
-                  <For each={m()[1]}>{row}</For>
-                </ul>
-              </Fold>
-            )}
-          </For>
-          <Show when={groups().done.length > 0}>
-            <Fold
-              id="m-done"
-              name="Done"
-              preview={groups()
-                .done.map((t) => t.title)
-                .join(", ")}
-              count={groups().done.length}
-              open={opened().has("done")}
-              onToggle={() => fold("done")}
-            >
-              <ul>
-                <For each={groups().done}>{row}</For>
-              </ul>
-            </Fold>
+        <section id="m-soon">
+          <Head end={`${groups().soon.filter(isOpen).length}`}>Next 30 days</Head>
+          <Show
+            when={groups().soon.length > 0}
+            fallback={
+              <p class="text-text-muted text-ui-base px-1">Nothing due in the next 30 days.</p>
+            }
+          >
+            <ul class={LIST}>
+              <For each={groups().soon}>{row}</For>
+            </ul>
           </Show>
-        </div>
-      </section>
+        </section>
+        <Show when={groups().undated.length > 0}>
+          <section>
+            <Head end="usually done by now">No date yet</Head>
+            <ul class={LIST}>
+              <For each={groups().undated}>{row}</For>
+            </ul>
+          </section>
+        </Show>
+      </Split>
     </Bench>
   );
 }
@@ -372,7 +378,7 @@ function Faces(props: { ids: string[] }) {
       when={props.ids.length > 0}
       fallback={<span class="text-text-muted text-ui-sm shrink-0">Nobody yet</span>}
     >
-      <span class="flex shrink-0 -space-x-1.5">
+      <span class="flex shrink-0 gap-1">
         <For each={props.ids}>
           {(id) => (
             <span title={seatOf(id)?.displayName}>

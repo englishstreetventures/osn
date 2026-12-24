@@ -354,6 +354,55 @@
   }
 }
 
+@container frame (min-width: 90rem) {
+  .chrome-scope {
+    --track-h: 2rem;
+    --track-item-h: 1.625rem;
+    --track-px: 0.875rem;
+    --track-text: 0.78rem;
+    --pill-sm-height: 2rem;
+    --pill-sm-text: 0.78rem;
+  }
+}
+
+@container frame (min-width: 115rem) {
+  .chrome-scope {
+    --chrome-h: calc(4.25rem + 1px);
+    --track-h: 2.25rem;
+    --track-item-h: 1.875rem;
+    --track-px: 1rem;
+    --track-icon: 0.9375rem;
+    --track-text: 0.84rem;
+    --pill-sm-height: 2.25rem;
+    --pill-sm-text: 0.82rem;
+    --rail-open: 15rem;
+    --rail-text: 0.88rem;
+    --rail-row-py: 0.5625rem;
+    --rail-icon: 1.1875rem;
+  }
+}
+
+@container frame (min-width: 155rem) {
+  .chrome-scope {
+    --chrome-h: calc(4.5rem + 1px);
+    --track-h: 2.5rem;
+    --track-item-h: 2.125rem;
+    --track-px: 1.125rem;
+    --track-icon: 1rem;
+    --track-text: 0.9rem;
+    --pill-sm-height: 2.375rem;
+    --pill-sm-text: 0.86rem;
+    --rail-open: 16rem;
+    --rail-text: 0.94rem;
+    --rail-row-py: 0.625rem;
+    --rail-icon: 1.25rem;
+  }
+}
+
+[data-view-bar] :is(input, select) { height: var(--track-h, 1.75rem); font-size: var(--track-text, var(--ui-text-xs)); }
+.chrome-scope [data-rail] .size-icon { width: var(--rail-icon, 1.125rem); height: var(--rail-icon, 1.125rem); }
+.chrome-scope > header .size-9, .chrome-scope > header .h-9 { height: max(2.25rem, var(--pill-sm-height)); }
+
 /* ── Toast ──────────────────────────────────────────────────────────────────
  * `@shared/toast` styles itself from these names, so the toast is the portal's
  * own surface rather than a foreign white pill. Aliases onto the ramp like
@@ -870,6 +919,20 @@
   }
 }
 
+@utility bench-even {
+  @container panel (min-width: 92rem) {
+    column-gap: 3rem;
+    grid-template-columns: minmax(0, 1fr) 46%;
+  }
+}
+
+@utility fold-pair {
+  @container panel (min-width: 48rem) and (max-width: 56rem) {
+    column-gap: 2rem;
+    grid-template-columns: minmax(0, 1fr) calc(var(--shell-half) - 1rem);
+  }
+}
+
 @media (horizontal-viewport-segments: 2) {
   .beside-rail {
     --crease: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
@@ -890,6 +953,8 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
+    margin: -0.25rem;
+    padding: 0.25rem;
   }
 }
 
@@ -960,6 +1025,12 @@
     grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 26rem;
     grid-template-rows: auto 1fr;
     grid-template-areas: "brief brief side" "agenda modules side";
+  }
+  @media (orientation: landscape) and (height < 28rem) {
+    gap: 0.625rem;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas: "brief brief" "agenda modules" "agenda side";
   }
 }
 

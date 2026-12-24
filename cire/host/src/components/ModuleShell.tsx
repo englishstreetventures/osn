@@ -256,14 +256,7 @@ const INVITE_MESSAGE_ROUTES = {
 const tabId = (module: Module, sub: string) => `subtab-${module}-${sub}`;
 const panelId = (module: Module) => `subpanel-${module}`;
 
-const MEASURE = new Map<Module, string>([
-  ["settings", "60rem"],
-  ["checklist", "100rem"],
-  ["run-sheet", "76rem"],
-  ["events", "100rem"],
-  ["seating", "none"],
-  ["invite", "124rem"],
-]);
+const MEASURE = "116rem";
 
 /**
  * The per-wedding module shell — the IA replacement for the flat DashboardTabs.
@@ -615,7 +608,7 @@ export default function ModuleShell(props: ModuleShellProps) {
 
   return (
     <div ref={shellEl} class="@container/shell">
-      <div class="beside-rail" style={{ "--measure": MEASURE.get(module()) ?? "108rem" }}>
+      <div class="beside-rail" style={{ "--measure": module() === "seating" ? "100%" : MEASURE }}>
         <ModuleSidebar
           active={module()}
           weddingId={props.weddingId}

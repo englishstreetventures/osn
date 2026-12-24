@@ -10,7 +10,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { parseMinor } from "../../src/lib/money";
 import { categoryLabel, SERVICE_CATEGORIES } from "../../src/lib/service-categories";
 import { type Vendor, vendor as newVendor, type VendorStatus } from "../data";
-import { Bench, createPick, Fold, Head, Ledger, LIST, Panel, Row, TopRow } from "./kit";
+import { Bench, createPick, Fold, Head, Ledger, LIST, Panel, Row, Split, TopRow } from "./kit";
 import {
   agreed,
   daysTo,
@@ -226,167 +226,176 @@ export default function Vendors(props: { onBrowse: () => void }) {
         <div class={cardClass({ padding: "md" })}>{addForm()}</div>
       </Show>
 
-      <Show when={open().length > 0}>
-        <section>
-          <Head>Still to book</Head>
-          <div class={LIST}>
-            <For each={open()} keyed={(s) => s.key}>
-              {(s) => (
-                <Ledger name={s().label} note={summary(s())}>
-                  <Show
-                    when={s().choosing.length > 0}
-                    fallback={
-                      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-                        <p class="text-text-muted text-ui-base min-w-40 flex-1">
-                          <Show when={s().line}>
-                            {(l) => <>{money(priceOf(l()))} set aside in your budget</>}
-                          </Show>
-                        </p>
-                        <span class="flex gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            type="button"
-                            onClick={() => props.onBrowse()}
-                          >
-                            Find one
-                          </Button>
-                          <Button
-                            variant="quiet"
-                            size="sm"
-                            type="button"
-                            onClick={() => add(s().key)}
-                          >
-                            Add your own
-                          </Button>
-                        </span>
-                      </div>
-                    }
-                  >
-                    <ul class="auto-grid gap-0! overflow-clip [--auto-grid-gap:0px] [--auto-grid-min:12rem]">
-                      <For
-                        each={s().choosing.toSorted(
-                          (a, b) => (a.quotedMinor ?? 9e15) - (b.quotedMinor ?? 9e15),
-                        )}
-                        keyed={(v) => v.id}
-                      >
-                        {(v) => (
-                          <Candidate
-                            vendor={v()}
-                            against={s().line?.estimateMinor ?? null}
-                            on={pick.id() === v().id}
-                            onOpen={() => pick.open(v().id)}
-                            onBook={() => book(v())}
-                            onQuote={() => pick.open(v().id, "quote")}
-                          />
-                        )}
-                      </For>
-                    </ul>
-                    <Show when={!pick.pane() && s().choosing.find((v) => v.id === pick.id())}>
-                      {(v) => (
-                        <div class="border-border/60 border-t px-4 py-4">
-                          <VendorDetail vendor={v()} onDelete={() => drop(v())} />
+      <Split
+        class="@min-[92rem]/panel:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"
+        second={
+          <Show when={booked().length > 0}>
+            <section>
+              <Head>Booked</Head>
+              <div class={LIST}>
+                <For each={booked()} keyed={(s) => s.key}>
+                  {(s) => (
+                    <Ledger name={s().label}>
+                      <ul>
+                        <For each={s().booked}>
+                          {(v) => {
+                            const line = () => lines().find((l) => l.vendorId === v.id);
+                            const next = () => (line() ? nextPayment(line()!.id) : undefined);
+                            return (
+                              <Row
+                                id={v.id}
+                                pick={pick}
+                                title={v.name}
+                                meta={
+                                  line()
+                                    ? `${money(paidOn(line()!.id))} of ${money(priceOf(line()!))} paid`
+                                    : "Not in your budget yet"
+                                }
+                                end={
+                                  <Show when={next()}>
+                                    {(p) => (
+                                      <span class="shrink-0 text-right">
+                                        <span class="text-text text-ui-base block">
+                                          {money(p().amountMinor)}
+                                        </span>
+                                        <span
+                                          class={[
+                                            "text-ui-sm block",
+                                            daysTo(p().dueAt!) < 0
+                                              ? "text-error"
+                                              : "text-text-muted",
+                                          ]}
+                                        >
+                                          {daysTo(p().dueAt!) < 0
+                                            ? lateBy(p().dueAt!)
+                                            : `due ${when(p().dueAt!)}`}
+                                        </span>
+                                      </span>
+                                    )}
+                                  </Show>
+                                }
+                                detail={() => <VendorDetail vendor={v} onDelete={() => drop(v)} />}
+                              />
+                            );
+                          }}
+                        </For>
+                      </ul>
+                      <Show when={s().choosing.length > 0}>
+                        <Fold
+                          name="Others"
+                          preview={s()
+                            .choosing.map((v) => v.name)
+                            .join(", ")}
+                          count={s().choosing.length}
+                          open={shown().has(s().key)}
+                          onToggle={() =>
+                            setShown((now) => {
+                              const next = new Set(now);
+                              if (!next.delete(s().key)) next.add(s().key);
+                              return next;
+                            })
+                          }
+                        >
+                          <ul>
+                            <For each={s().choosing}>
+                              {(v) => (
+                                <Row
+                                  id={v.id}
+                                  pick={pick}
+                                  title={v.name}
+                                  meta={
+                                    v.quotedMinor === null
+                                      ? statusWord(v.status)
+                                      : `Quoted ${money(v.quotedMinor)}`
+                                  }
+                                  detail={() => (
+                                    <VendorDetail vendor={v} onDelete={() => drop(v)} />
+                                  )}
+                                />
+                              )}
+                            </For>
+                          </ul>
+                        </Fold>
+                      </Show>
+                    </Ledger>
+                  )}
+                </For>
+              </div>
+            </section>
+          </Show>
+        }
+      >
+        <Show when={open().length > 0}>
+          <section>
+            <Head>Still to book</Head>
+            <div class={LIST}>
+              <For each={open()} keyed={(s) => s.key}>
+                {(s) => (
+                  <Ledger name={s().label} note={summary(s())}>
+                    <Show
+                      when={s().choosing.length > 0}
+                      fallback={
+                        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+                          <p class="text-text-muted text-ui-base min-w-40 flex-1">
+                            <Show when={s().line}>
+                              {(l) => <>{money(priceOf(l()))} set aside in your budget</>}
+                            </Show>
+                          </p>
+                          <span class="flex gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              type="button"
+                              onClick={() => props.onBrowse()}
+                            >
+                              Find one
+                            </Button>
+                            <Button
+                              variant="quiet"
+                              size="sm"
+                              type="button"
+                              onClick={() => add(s().key)}
+                            >
+                              Add your own
+                            </Button>
+                          </span>
                         </div>
-                      )}
-                    </Show>
-                  </Show>
-                </Ledger>
-              )}
-            </For>
-          </div>
-        </section>
-      </Show>
-
-      <Show when={booked().length > 0}>
-        <section>
-          <Head>Booked</Head>
-          <div class={LIST}>
-            <For each={booked()} keyed={(s) => s.key}>
-              {(s) => (
-                <Ledger name={s().label}>
-                  <ul>
-                    <For each={s().booked}>
-                      {(v) => {
-                        const line = () => lines().find((l) => l.vendorId === v.id);
-                        const next = () => (line() ? nextPayment(line()!.id) : undefined);
-                        return (
-                          <Row
-                            id={v.id}
-                            pick={pick}
-                            title={v.name}
-                            meta={
-                              line()
-                                ? `${money(paidOn(line()!.id))} of ${money(priceOf(line()!))} paid`
-                                : "Not in your budget yet"
-                            }
-                            end={
-                              <Show when={next()}>
-                                {(p) => (
-                                  <span class="shrink-0 text-right">
-                                    <span class="text-text text-ui-base block">
-                                      {money(p().amountMinor)}
-                                    </span>
-                                    <span
-                                      class={[
-                                        "text-ui-sm block",
-                                        daysTo(p().dueAt!) < 0 ? "text-error" : "text-text-muted",
-                                      ]}
-                                    >
-                                      {daysTo(p().dueAt!) < 0
-                                        ? lateBy(p().dueAt!)
-                                        : `due ${when(p().dueAt!)}`}
-                                    </span>
-                                  </span>
-                                )}
-                              </Show>
-                            }
-                            detail={() => <VendorDetail vendor={v} onDelete={() => drop(v)} />}
-                          />
-                        );
-                      }}
-                    </For>
-                  </ul>
-                  <Show when={s().choosing.length > 0}>
-                    <Fold
-                      name="Others"
-                      preview={s()
-                        .choosing.map((v) => v.name)
-                        .join(", ")}
-                      count={s().choosing.length}
-                      open={shown().has(s().key)}
-                      onToggle={() =>
-                        setShown((now) => {
-                          const next = new Set(now);
-                          if (!next.delete(s().key)) next.add(s().key);
-                          return next;
-                        })
                       }
                     >
-                      <ul>
-                        <For each={s().choosing}>
+                      <ul class="flex flex-wrap overflow-clip">
+                        <For
+                          each={s().choosing.toSorted(
+                            (a, b) => (a.quotedMinor ?? 9e15) - (b.quotedMinor ?? 9e15),
+                          )}
+                          keyed={(v) => v.id}
+                        >
                           {(v) => (
-                            <Row
-                              id={v.id}
-                              pick={pick}
-                              title={v.name}
-                              meta={
-                                v.quotedMinor === null
-                                  ? statusWord(v.status)
-                                  : `Quoted ${money(v.quotedMinor)}`
-                              }
-                              detail={() => <VendorDetail vendor={v} onDelete={() => drop(v)} />}
+                            <Candidate
+                              vendor={v()}
+                              against={s().line?.estimateMinor ?? null}
+                              on={pick.id() === v().id}
+                              onOpen={() => pick.open(v().id)}
+                              onBook={() => book(v())}
+                              onQuote={() => pick.open(v().id, "quote")}
                             />
                           )}
                         </For>
                       </ul>
-                    </Fold>
-                  </Show>
-                </Ledger>
-              )}
-            </For>
-          </div>
-        </section>
-      </Show>
+                      <Show when={!pick.pane() && s().choosing.find((v) => v.id === pick.id())}>
+                        {(v) => (
+                          <div class="border-border/60 border-t px-4 py-4">
+                            <VendorDetail vendor={v()} onDelete={() => drop(v())} />
+                          </div>
+                        )}
+                      </Show>
+                    </Show>
+                  </Ledger>
+                )}
+              </For>
+            </div>
+          </section>
+        </Show>
+      </Split>
     </Bench>
   );
 }
@@ -406,7 +415,7 @@ function Candidate(props: {
   return (
     <li
       class={[
-        "border-border/60 transition-ui-colors relative -mt-px -ml-px flex flex-col gap-1 border-t border-l px-4 py-3 duration-(--dur-fast)",
+        "border-border/60 transition-ui-colors relative -mt-px -ml-px flex grow basis-44 flex-col gap-1 border-t border-l px-4 py-3 duration-(--dur-fast)",
         props.on ? "bg-brand-wash" : "hover:bg-surface/60",
       ]}
     >

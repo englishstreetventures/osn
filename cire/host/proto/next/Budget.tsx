@@ -65,6 +65,13 @@ export default function Budget() {
       lines: lines().filter((l) => l.category === c.key),
     })).filter((g) => g.lines.length > 0),
   );
+  const halves = createMemo(() => {
+    const all = groups();
+    const rows = all.reduce((n, g) => n + g.lines.length, 0);
+    let seen = 0;
+    const cut = all.findIndex((g) => (seen += g.lines.length) >= rows / 2) + 1;
+    return [all.slice(0, cut), all.slice(cut)].filter((half) => half.length > 0);
+  });
   const markPaid = (p: Payment) => {
     patchPayment(p.id, { paidAt: Date.now() });
     toast.success(`${money(p.amountMinor)} marked paid`, {
@@ -159,7 +166,7 @@ export default function Budget() {
   );
 
   return (
-    <div class="flex flex-col gap-8">
+    <div class="short:gap-4 flex flex-col gap-8">
       <section aria-label="Budget so far" class={`${cardClass({ padding: "md" })} gap-4`}>
         <div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
           <p class="text-text text-ui-md">
@@ -224,10 +231,10 @@ export default function Budget() {
             )}
           </For>
         </div>
-        <dl class="grid grid-cols-1 gap-x-6 gap-y-3 @lg/panel:grid-cols-3">
+        <dl class="grid grid-cols-1 gap-x-6 gap-y-3 @md/panel:grid-cols-3">
           <For each={FIGURES}>
             {(f) => (
-              <div class="flex items-baseline justify-between gap-3 @lg/panel:block">
+              <div class="flex items-baseline justify-between gap-3 @md/panel:block">
                 <dt class="text-text text-ui-sm flex items-center gap-2">
                   <span
                     aria-hidden="true"
@@ -237,10 +244,12 @@ export default function Budget() {
                   {f.label}
                 </dt>
                 <dd>
-                  <span class="text-text text-ui-lg @lg/panel:text-ui-xl leading-ui-tight font-light">
+                  <span class="text-text text-ui-lg @md/panel:text-ui-xl leading-ui-tight font-light">
                     {money(f.value())}
                   </span>
-                  <span class="text-text-muted text-ui-sm hidden @lg/panel:block">{f.note}</span>
+                  <span class="text-text-muted text-ui-sm short:hidden hidden @md/panel:block">
+                    {f.note}
+                  </span>
                 </dd>
               </div>
             )}
@@ -330,66 +339,73 @@ export default function Budget() {
           <Show when={!pick.pane() && pick.id() === "new"}>
             <div class={`${cardClass({ padding: "md" })} mt-3`}>{addForm()}</div>
           </Show>
-          <div class={`${LIST} mt-3`}>
-            <For each={groups()}>
-              {(g) => (
-                <Ledger
-                  name={g.label}
-                  note={
-                    g.lines.length > 1
-                      ? money(g.lines.reduce((s, l) => s + priceOf(l), 0))
-                      : undefined
-                  }
-                >
-                  <ul>
-                    <For each={g.lines}>
-                      {(l) => {
-                        const next = () => nextPayment(l.id);
-                        const vendor = () => vendors().find((v) => v.id === l.vendorId);
-                        const settled = () => agreed(l) !== null && paidOn(l.id) >= priceOf(l);
-                        const meta = () =>
-                          [
-                            vendor()?.name,
-                            settled()
-                              ? "Paid in full"
-                              : next()
-                                ? `${money(next()!.amountMinor)} ${next()!.dueAt && daysTo(next()!.dueAt!) < 0 ? lateBy(next()!.dueAt!) : `due ${when(next()!.dueAt!)}`}`
-                                : null,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ");
-                        return (
-                          <Row
-                            id={l.id}
-                            pick={pick}
-                            title={l.name}
-                            meta={meta() || undefined}
-                            end={
-                              <span class="shrink-0 text-right">
-                                <span
-                                  class={[
-                                    "text-ui-base block",
-                                    agreed(l) === null ? "text-text-muted" : "text-text",
-                                  ]}
-                                >
-                                  {money(priceOf(l))}
-                                </span>
-                                <span class="text-text-muted text-ui-sm block">
-                                  {l.actualMinor !== null
-                                    ? "final"
-                                    : l.quotedMinor !== null
-                                      ? "quote"
-                                      : "estimate"}
-                                </span>
-                              </span>
-                            }
-                            detail={() => detail(() => l)}
-                          />
-                        );
-                      }}
-                    </For>
-                  </ul>
-                </Ledger>
+          <div class={`${LIST} mt-3 grid @min-[92rem]/panel:grid-cols-2`}>
+            <For each={halves()}>
+              {(half) => (
+                <div class="border-border/60 @container/list min-w-0 not-first:border-t @min-[92rem]/panel:not-first:border-t-0 @min-[92rem]/panel:not-first:border-l">
+                  <For each={half}>
+                    {(g) => (
+                      <Ledger
+                        name={g.label}
+                        note={
+                          g.lines.length > 1
+                            ? money(g.lines.reduce((s, l) => s + priceOf(l), 0))
+                            : undefined
+                        }
+                      >
+                        <ul>
+                          <For each={g.lines}>
+                            {(l) => {
+                              const next = () => nextPayment(l.id);
+                              const vendor = () => vendors().find((v) => v.id === l.vendorId);
+                              const settled = () =>
+                                agreed(l) !== null && paidOn(l.id) >= priceOf(l);
+                              const meta = () =>
+                                [
+                                  vendor()?.name,
+                                  settled()
+                                    ? "Paid in full"
+                                    : next()
+                                      ? `${money(next()!.amountMinor)} ${next()!.dueAt && daysTo(next()!.dueAt!) < 0 ? lateBy(next()!.dueAt!) : `due ${when(next()!.dueAt!)}`}`
+                                      : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ");
+                              return (
+                                <Row
+                                  id={l.id}
+                                  pick={pick}
+                                  title={l.name}
+                                  meta={meta() || undefined}
+                                  end={
+                                    <span class="shrink-0 text-right">
+                                      <span
+                                        class={[
+                                          "text-ui-base block",
+                                          agreed(l) === null ? "text-text-muted" : "text-text",
+                                        ]}
+                                      >
+                                        {money(priceOf(l))}
+                                      </span>
+                                      <span class="text-text-muted text-ui-sm block">
+                                        {l.actualMinor !== null
+                                          ? "final"
+                                          : l.quotedMinor !== null
+                                            ? "quote"
+                                            : "estimate"}
+                                      </span>
+                                    </span>
+                                  }
+                                  detail={() => detail(() => l)}
+                                />
+                              );
+                            }}
+                          </For>
+                        </ul>
+                      </Ledger>
+                    )}
+                  </For>
+                </div>
               )}
             </For>
           </div>

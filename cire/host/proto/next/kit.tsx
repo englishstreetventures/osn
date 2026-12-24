@@ -47,18 +47,34 @@ export function Bench(props: {
   children: JSX.Element;
   side: JSX.Element;
   label: string;
+  late?: boolean;
   lead?: boolean;
 }) {
   return (
     <div class="bench">
-      <div class="@container/list flex min-w-0 flex-col gap-8">{props.children}</div>
+      <div class="short:gap-4 @container/list flex min-w-0 flex-col gap-8">{props.children}</div>
       <aside
         data-companion
         aria-label={props.label}
-        class={["bench-pane min-w-0", { "order-first @3xl/panel:order-none": props.lead === true }]}
+        class={[
+          "bench-pane min-w-0",
+          {
+            "order-first @3xl/panel:order-none": props.lead === true,
+            "short:order-none": props.late === true,
+          },
+        ]}
       >
-        <div class="flex flex-col gap-4 @3xl/panel:p-1">{props.side}</div>
+        <div class="flex flex-col gap-4">{props.side}</div>
       </aside>
+    </div>
+  );
+}
+
+export function Split(props: { children: JSX.Element; second: JSX.Element; class?: string }) {
+  return (
+    <div class={`grid items-start gap-8 ${props.class ?? "@min-[92rem]/panel:grid-cols-2"}`}>
+      <div class="@container/list flex min-w-0 flex-col gap-8">{props.children}</div>
+      <div class="@container/list flex min-w-0 flex-col gap-8">{props.second}</div>
     </div>
   );
 }
@@ -141,8 +157,8 @@ export function Row(props: {
 
 export function Ledger(props: { name: JSX.Element; note?: JSX.Element; children: JSX.Element }) {
   return (
-    <section class="border-border/60 grid border-t first:border-t-0 @2xl/list:grid-cols-[10rem_minmax(0,1fr)]">
-      <div class="px-4 pt-3 pb-1 @2xl/list:py-3">
+    <section class="border-border/60 grid border-t first:border-t-0 @lg/list:grid-cols-[10rem_minmax(0,1fr)]">
+      <div class="px-4 pt-3 pb-1 @lg/list:py-3">
         <h4 class="text-text text-ui-sm leading-ui-snug font-medium">{props.name}</h4>
         <Show when={props.note}>
           <p class="text-text-muted text-ui-sm leading-ui-snug">{props.note}</p>

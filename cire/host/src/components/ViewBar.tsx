@@ -126,10 +126,12 @@ export function createCompact(
   return { compact, known: () => (own ? own() : bar.panelWidth()) !== null };
 }
 
-export function createPane(): Accessor<boolean> {
+export function createAtLeast(rem: number): Accessor<boolean> {
   const bar = useViewBar();
-  return createMemo(() => (bar?.panelWidth() ?? 0) >= 48 * REM_PX);
+  return createMemo(() => (bar?.panelWidth() ?? 0) >= rem * REM_PX);
 }
+
+export const createPane = (): Accessor<boolean> => createAtLeast(48);
 
 export function createWidth(): [Accessor<number | null>, (el: HTMLElement) => void] {
   const [width, setWidth] = createSignal<number | null>(null);

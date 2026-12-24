@@ -181,7 +181,7 @@ const VARIANT = {
 const BORDERLESS = new Set<ButtonVariant>(["link", "subtle", "touchLink", "bare", "bareDanger"]);
 
 const SIZE = {
-  sm: "base:h-[var(--pill-sm-height,auto)] base:px-4 base:py-1.5 base:text-ui-xs base:font-medium base:tracking-ui-normal",
+  sm: "base:h-[var(--pill-sm-height,auto)] base:px-4 base:py-1.5 base:text-[length:var(--pill-sm-text,var(--ui-text-xs,0.7rem))] base:font-medium base:tracking-ui-normal",
   md: "base:px-5 base:py-2 base:text-ui-sm base:font-medium base:tracking-ui-normal",
   lg: "base:px-7 base:py-3.5 base:text-ui-base base:font-medium base:tracking-ui-normal",
   form: "base:h-8.5 base:px-5 base:text-ui-sm base:font-medium base:tracking-ui-normal",

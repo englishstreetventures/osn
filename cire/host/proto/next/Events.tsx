@@ -7,6 +7,7 @@ import { Input } from "@shared/ui/ui/input";
 import { Textarea } from "@shared/ui/ui/textarea";
 import { createMemo, createSignal, For, Show } from "solid-js";
 
+import { createAtLeast } from "../../src/components/ViewBar";
 import type { Module } from "../../src/lib/dashboard-route";
 import { splitIso } from "../../src/lib/event-datetime";
 import { rsvps, WEDDING_DAY } from "../data";
@@ -34,6 +35,7 @@ const REPLIES = [
 
 export default function Events(props: { onModule: (m: Module, sub?: string) => void }) {
   const pick = createPick();
+  const wide = createAtLeast(92);
   const days = createMemo(() => {
     const by = new Map<string, Ev[]>();
     for (const e of events().toSorted((a, b) => a.startAt.localeCompare(b.startAt))) {
@@ -85,6 +87,7 @@ export default function Events(props: { onModule: (m: Module, sub?: string) => v
   return (
     <Bench
       lead
+      late
       label="Details to finish and event details"
       side={
         <Show
@@ -176,39 +179,59 @@ export default function Events(props: { onModule: (m: Module, sub?: string) => v
         <div class={cardClass({ padding: "md" })}>{form(blank())}</div>
       </Show>
 
-      <ol class="flex flex-col gap-8">
-        <For each={days()} keyed={(d) => d.key}>
-          {(d) => (
-            <li class="grid gap-3 @3xl/list:grid-cols-[7rem_minmax(0,1fr)] @3xl/list:gap-6">
-              <h3 class="flex items-baseline gap-2 @3xl/list:block @3xl/list:pt-4">
-                <span class="text-text text-ui-md leading-ui-tight block font-medium">
-                  {dayLong(d().key)}
-                </span>
-                <span class="text-text-muted text-ui-sm block">{weekday(d().key)}</span>
-              </h3>
-              <ul class="flex min-w-0 flex-col gap-3">
-                <For each={d().list}>
-                  {(e) => (
-                    <EventCard
-                      event={e}
-                      on={pick.id() === e.id}
-                      onOpen={(field) => pick.open(e.id, field)}
-                      onModule={props.onModule}
-                      inline={!pick.pane() && pick.id() === e.id ? () => form(e) : undefined}
-                    />
-                  )}
-                </For>
-              </ul>
-            </li>
-          )}
-        </For>
-      </ol>
+      <Show
+        when={wide()}
+        fallback={
+          <ol class="flex flex-col gap-8">
+            <For each={days()} keyed={(d) => d.key}>
+              {(d) => (
+                <li class="grid gap-3 @3xl/list:grid-cols-[7rem_minmax(0,1fr)] @3xl/list:gap-6">
+                  <h3 class="flex items-baseline gap-2 @3xl/list:block @3xl/list:pt-4">
+                    <span class="text-text text-ui-md leading-ui-tight block font-medium">
+                      {dayLong(d().key)}
+                    </span>
+                    <span class="text-text-muted text-ui-sm block">{weekday(d().key)}</span>
+                  </h3>
+                  <ul class="flex min-w-0 flex-col gap-3">
+                    <For each={d().list}>
+                      {(e) => (
+                        <EventCard
+                          event={e}
+                          on={pick.id() === e.id}
+                          onOpen={(field) => pick.open(e.id, field)}
+                          onModule={props.onModule}
+                          inline={!pick.pane() && pick.id() === e.id ? () => form(e) : undefined}
+                        />
+                      )}
+                    </For>
+                  </ul>
+                </li>
+              )}
+            </For>
+          </ol>
+        }
+      >
+        <ul class="grid grid-cols-2 gap-6">
+          <For each={days().flatMap((d) => d.list)}>
+            {(e) => (
+              <EventCard
+                event={e}
+                tall
+                on={pick.id() === e.id}
+                onOpen={(field) => pick.open(e.id, field)}
+                onModule={props.onModule}
+              />
+            )}
+          </For>
+        </ul>
+      </Show>
     </Bench>
   );
 }
 
 function EventCard(props: {
   event: Ev;
+  tall?: boolean;
   on: boolean;
   onOpen: (field?: string) => void;
   onModule: (m: Module, sub?: string) => void;
@@ -225,11 +248,16 @@ function EventCard(props: {
           : "border-border bg-surface/30 hover:bg-surface/60",
       ]}
     >
-      <div class="relative flex flex-col @xl/list:flex-row">
+      <div class={["relative flex flex-col", { "@xl/list:flex-row": !props.tall }]}>
         <Show
           when={e().imageUrl}
           fallback={
-            <div class="border-border relative z-1 flex shrink-0 items-center justify-center border-b px-4 py-3 @xl/list:w-44 @xl/list:border-r @xl/list:border-b-0">
+            <div
+              class={[
+                "border-border relative z-1 flex shrink-0 items-center justify-center border-b px-4",
+                props.tall ? "h-40" : "py-3 @xl/list:w-44 @xl/list:border-r @xl/list:border-b-0",
+              ]}
+            >
               <Button
                 variant="dashed"
                 size="sm"
@@ -246,7 +274,10 @@ function EventCard(props: {
             <img
               src={src()}
               alt=""
-              class="h-32 w-full shrink-0 object-cover @xl/list:h-auto @xl/list:w-44"
+              class={[
+                "w-full shrink-0 object-cover",
+                props.tall ? "h-40" : "h-32 @xl/list:h-auto @xl/list:w-44",
+              ]}
             />
           )}
         </Show>
@@ -262,6 +293,9 @@ function EventCard(props: {
               {e().name}
             </button>
             <p class="text-text text-ui-base leading-ui-snug">
+              <Show when={props.tall}>
+                {weekday(e().startAt)} {dayLong(e().startAt)},{" "}
+              </Show>
               {clock(e().startAt)}
               {e().endAt ? ` to ${clock(e().endAt)}` : ""}
               <Show when={e().venueName}> · {e().venueName}</Show>

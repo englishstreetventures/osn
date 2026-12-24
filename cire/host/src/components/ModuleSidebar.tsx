@@ -919,7 +919,8 @@ export default function ModuleSidebar(props: {
         </Show>
       </>
     );
-    const rowClass = () => `${rowBase} ${collapsed() ? "" : "gap-3"} relative px-3 py-2 text-ui-sm`;
+    const rowClass = () =>
+      `${rowBase} ${collapsed() ? "" : "gap-3"} relative px-3 py-[var(--rail-row-py,0.5rem)] text-[length:var(--rail-text,var(--ui-text-sm))]`;
     return (
       <Show
         when={locked()}
@@ -1035,7 +1036,10 @@ export default function ModuleSidebar(props: {
 
   let railEl: HTMLElement | undefined;
   createEffect(collapsed, (is) => {
-    railEl?.parentElement?.style.setProperty("--rail-w", is ? "2.625rem" : "14rem");
+    railEl?.parentElement?.style.setProperty(
+      "--rail-w",
+      is ? "2.625rem" : "var(--rail-open, 14rem)",
+    );
   });
   let narrowProbe: HTMLElement | undefined;
   onSettled(() => {
@@ -1060,7 +1064,7 @@ export default function ModuleSidebar(props: {
         onTransitionEnd={slideEnded}
         class={`short:sticky short:top-2 short:flex short:max-h-[calc(100svh-1rem)] short:self-start hidden shrink-0 flex-col [--rail-air:1.5rem] @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start ${
           sliding() ? "transition-[width] duration-(--dur-base) ease-(--ease-in-out)" : ""
-        } ${collapsed() ? "w-10.5" : "w-52 @5xl/shell:w-56"}`}
+        } ${collapsed() ? "w-10.5" : "w-[var(--rail-open,13rem)] @5xl/shell:w-[var(--rail-open,14rem)]"}`}
         ref={(el) => (railEl = el)}
       >
         <div class="border-border mb-2 shrink-0 border-b pb-2.5">
@@ -1129,7 +1133,7 @@ export default function ModuleSidebar(props: {
                 <RailTip enabled={railTips()} label={planName()}>
                   <TooltipTrigger
                     data-rail-plan=""
-                    class={`${rowLayout} ${collapsed() ? "" : "gap-3"} text-text-muted text-ui-sm cursor-default px-3 py-2`}
+                    class={`${rowLayout} ${collapsed() ? "" : "gap-3"} text-text-muted cursor-default px-3 py-[var(--rail-row-py,0.5rem)] text-[length:var(--rail-text,var(--ui-text-sm))]`}
                     render={(attrs) => <div {...unreferenced(attrs)} />}
                   >
                     <ModuleIcon icon={Gem} class={collapsed() ? "" : "opacity-80"} />

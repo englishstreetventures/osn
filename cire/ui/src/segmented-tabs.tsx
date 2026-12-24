@@ -100,7 +100,7 @@ export interface SegmentedTabsProps<V extends string> {
 }
 
 const TRACK =
-  "base:relative base:inline-flex base:h-7 base:w-max base:shrink-0 base:items-center base:gap-0.5 base:rounded-ui-pill base:border base:border-ui-hairline base:bg-ui-surface/30 base:p-0.5";
+  "base:relative base:inline-flex base:h-[var(--track-h,1.75rem)] base:w-max base:shrink-0 base:items-center base:gap-0.5 base:rounded-ui-pill base:border base:border-ui-hairline base:bg-ui-surface/30 base:p-0.5";
 
 const CLIP =
   "base:pointer-events-none base:absolute base:inset-0 base:overflow-clip base:rounded-ui-pill";
@@ -108,8 +108,8 @@ const CLIP =
 const GLASS = `base:absolute base:top-0 base:left-0 base:rounded-ui-pill ${GLASS_FILL}`;
 
 const ITEM =
-  "base:relative base:inline-flex base:h-5.5 base:shrink-0 base:cursor-pointer base:items-center base:gap-1.5 base:rounded-ui-pill base:px-3 " +
-  "base:font-ui-body base:text-ui-xs base:font-normal base:tracking-ui-normal base:leading-none base:whitespace-nowrap base:text-ui-ink-secondary base:outline-none " +
+  "base:relative base:inline-flex base:h-[var(--track-item-h,1.375rem)] base:shrink-0 base:cursor-pointer base:items-center base:gap-1.5 base:rounded-ui-pill base:px-[var(--track-px,0.75rem)] " +
+  "base:font-ui-body base:text-[length:var(--track-text,var(--ui-text-xs,0.7rem))] base:font-normal base:tracking-ui-normal base:leading-none base:whitespace-nowrap base:text-ui-ink-secondary base:outline-none " +
   "base:transition-[color,background-color] base:duration-[var(--dur-fast,var(--ui-dur-fast))] base:ease-[var(--ease-out,var(--ui-ease-out))] base:motion-reduce:transition-none " +
   "base:data-[chosen]:duration-[var(--dur-base,var(--ui-dur-base))] base:data-[chosen]:ease-[var(--ease-in-out,var(--ui-ease-in-out))] " +
   "base:data-[chosen]:text-ui-accent-ink base:data-[chosen]:font-medium " +
@@ -118,7 +118,7 @@ const ITEM =
   "base:focus-visible:outline-2 base:focus-visible:outline-offset-2 base:focus-visible:outline-solid base:focus-visible:outline-ui-focus " +
   "base:forced-colors:data-[chosen]:outline-1 base:forced-colors:data-[chosen]:outline-solid base:forced-colors:data-[chosen]:outline-offset-0";
 
-const ICON = "base:size-3.5 base:shrink-0";
+const ICON = "base:size-[var(--track-icon,0.875rem)] base:shrink-0";
 
 const WORD = GLASS_WORD;
 

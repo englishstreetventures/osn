@@ -1,6 +1,7 @@
 set -e
 root=$(git rev-parse --show-toplevel)
-git -C "$root" diff HEAD -- cire/host/src > proto/next.patch
+git -C "$root" diff "$(git merge-base HEAD origin/main)" -- cire/host/src cire/ui/src > proto/next.patch
+[ -s proto/next.patch ]
 bash proto/build.sh next | tail -1
 git -C "$root" apply -R "$PWD/proto/next.patch"
 trap 'git -C "$root" apply "$PWD/proto/next.patch"' EXIT
