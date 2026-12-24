@@ -42,6 +42,7 @@ import { createCspReportRoutes } from "./routes/csp-report";
 import { createGuestCommsLinkRoutes } from "./routes/guest-comms-links";
 import { createInternalAccountDeletionRoutes } from "./routes/internal-account-deletion";
 import { createInternalAccountExportRoutes } from "./routes/internal-account-export";
+import { type AiProbeConfig, createInternalAiProbeRoutes } from "./routes/internal-ai-probe";
 import { createInternalDeletionReplayRoutes } from "./routes/internal-deletion-replay";
 import { createInternalOperatorErasureRoutes } from "./routes/internal-operator-erasure";
 import { createInternalRevokeRoutes } from "./routes/internal-revoke";
@@ -198,6 +199,7 @@ const defaultOidcSessionLimiter = createRateLimiter({ maxRequests: 60, windowMs:
 const defaultInternalRevokeLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultOperatorErasureLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultDeletionReplayLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
+const defaultAiProbeLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultDigestStopLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultGuestCommsLinkLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 
@@ -335,6 +337,14 @@ export interface AppOptions {
   deletionReplaySecret?: RunSecret;
   /** Override the deletion replay's rate limiter (useful for testing). */
   deletionReplayLimiter?: RateLimiterBackend;
+  /**
+   * Where `POST /internal/ai/probe` is served, and the bearer it takes: built
+   * from `OSN_ENV` and `CIRE_AI_PROBE_SECRET`, which an operator puts on dev
+   * for one run and deletes after. Absent, the route answers 404.
+   */
+  aiProbe?: AiProbeConfig;
+  /** Override the Musubi AI probe's rate limiter (useful for testing). */
+  aiProbeLimiter?: RateLimiterBackend;
   /**
    * Where the email to a wedding's remaining owners, when an account erasure
    * takes their payout account's holder, is marked with each owner told, so a
@@ -756,6 +766,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     deletionRecordBucket = null,
     deletionReplaySecret = null,
     deletionReplayLimiter = defaultDeletionReplayLimiter,
+    aiProbe = { tier: undefined, secret: null },
+    aiProbeLimiter = defaultAiProbeLimiter,
     ownerNoticeMarkers,
     assets,
     images,
@@ -982,6 +994,13 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         bucket: deletionRecordBucket,
         limiter: deletionReplayLimiter,
         aiExpected: ai.expected,
+      }),
+    )
+    .use(
+      createInternalAiProbeRoutes({
+        ...aiProbe,
+        binding: ai.binding,
+        limiter: aiProbeLimiter,
       }),
     )
     .use(

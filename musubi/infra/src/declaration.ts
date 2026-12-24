@@ -517,7 +517,7 @@ export function musubiDeclaration(input: {
       previewUrls: false,
       vars: {
         OSN_ENV: "dev",
-        AI_ENABLED: "false",
+        AI_ENABLED: stage === "dev" ? "true" : "false",
         AI_DAILY_CAP: "5000000",
         AI_FREE_DAILY_CAP: "1000000",
         AI_FREE_OWNER_CAP: "200000",

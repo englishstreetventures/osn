@@ -128,6 +128,10 @@ const appOptions: Parameters<typeof createApp>[1] = {
   internalRevokeSecret: process.env.CIRE_INTERNAL_REVOKE_SECRET ?? null,
   operatorErasureSecret: process.env.CIRE_OPERATOR_ERASURE_SECRET ?? null,
   deletionReplaySecret: process.env.CIRE_DELETION_REPLAY_SECRET,
+  aiProbe: {
+    tier: process.env.OSN_ENV ?? "local",
+    secret: process.env.CIRE_AI_PROBE_SECRET ?? null,
+  },
   osnArcKidSecret: process.env.OSN_ARC_KID_SECRET,
   stripe,
   stripeConnectOAuth: stripeOAuth.oauth,

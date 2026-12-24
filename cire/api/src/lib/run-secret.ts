@@ -2,6 +2,7 @@
 export interface RunSecrets {
   readonly CIRE_OPERATOR_ERASURE_SECRET?: string;
   readonly CIRE_DELETION_REPLAY_SECRET?: string;
+  readonly CIRE_AI_PROBE_SECRET?: string;
 }
 
 /** A run's bearer: one value, or what the Worker holds as a request arrives. */

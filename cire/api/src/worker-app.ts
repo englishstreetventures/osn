@@ -65,6 +65,7 @@ export interface Env {
   CIRE_INTERNAL_REVOKE_SECRET?: string;
   CIRE_OPERATOR_ERASURE_SECRET?: string;
   CIRE_DELETION_REPLAY_SECRET?: string;
+  CIRE_AI_PROBE_SECRET?: string;
   OSN_ARC_KID_SECRET?: string;
   ZAP_API_URL?: string;
   BILLING?: BillingBinding;
@@ -267,6 +268,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     internalRevokeSecret: env.CIRE_INTERNAL_REVOKE_SECRET ?? null,
     operatorErasureSecret: runSecretOf("CIRE_OPERATOR_ERASURE_SECRET"),
     deletionReplaySecret: runSecretOf("CIRE_DELETION_REPLAY_SECRET"),
+    aiProbe: { tier: env.OSN_ENV, secret: runSecretOf("CIRE_AI_PROBE_SECRET") },
     osnArcKidSecret: env.OSN_ARC_KID_SECRET,
     digestStopSecret: env.CIRE_OIDC_CLIENT_SECRET ?? null,
     guestLinkSecret: env.CIRE_GUEST_LINK_SECRET ?? null,

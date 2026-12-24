@@ -9,8 +9,37 @@ export interface AiEndLoansInput {
 /** What `CireAi` answers each call that has nothing to report, untyped at run time like every RPC answer. */
 export type AiAnswer = { readonly ok: true } | { readonly ok: false; readonly error: string };
 
+/** Whose AI a call spends: the wedding's own, the person's, or a loan to the wedding. */
+export type AiPaidBy = "included" | "own" | "shared";
+
+/** Whether a feature may run, and for whom. `asked` is false for a suggestion nobody requested. */
+export interface AiWhoPaysInput {
+  readonly profile: string;
+  readonly group: string;
+  readonly feature: string;
+  readonly asked: boolean;
+}
+
+/** One call of a feature, under an id that makes a second send a duplicate. */
+export interface AiRunInput extends AiWhoPaysInput {
+  readonly callId: string;
+  readonly input: unknown;
+}
+
+type AiRefusal = { readonly ok: false; readonly error: string };
+
+/** What `run` answers, untyped at run time like every RPC answer. */
+export type AiRunAnswer =
+  | { readonly ok: true; readonly output: unknown; readonly paidBy: string }
+  | AiRefusal;
+
+/** What `whoPays` answers, untyped at run time too. */
+export type AiWhoPaysAnswer = { readonly ok: true; readonly paidBy: string } | AiRefusal;
+
 /** The Musubi AI Worker's `CireAi`, as cire-api calls it over the binding. */
 export interface AiBinding {
+  run(input: AiRunInput): Promise<AiRunAnswer>;
+  whoPays(input: AiWhoPaysInput): Promise<AiWhoPaysAnswer>;
   endLoans(input: AiEndLoansInput): Promise<AiAnswer>;
   forgetGroup(input: { readonly group: string }): Promise<AiAnswer>;
 }
