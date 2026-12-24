@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, fontProviders } from "astro/config";
 
 import lazySheets from "./src/lib/lazy-sheets";
+import { portalChunks } from "./src/lib/portal-chunk";
 import tierHeaders from "./src/lib/tier-headers";
 
 export default defineConfig({
@@ -40,5 +41,12 @@ export default defineConfig({
   vite: {
     plugins: [tailwindcss()],
     optimizeDeps: { exclude: ["@ui-sdk/core"] },
+    environments: {
+      client: {
+        build: {
+          rolldownOptions: { output: { codeSplitting: { groups: portalChunks } } },
+        },
+      },
+    },
   },
 });
