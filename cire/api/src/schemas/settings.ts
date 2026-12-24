@@ -2,7 +2,7 @@ import { Schema, SchemaTransformation } from "effect";
 
 import { isCalendarDay } from "../lib/calendar-day";
 import { canonicalTimeZone } from "../lib/rsvp-deadline";
-import { WeddingName } from "./wedding-name";
+import { WeddingNameInSettings } from "./wedding-name";
 
 /** A real calendar day, `YYYY-MM-DD`. */
 export const CalendarDate = Schema.String.check(
@@ -59,7 +59,7 @@ const BudgetTotalMinor = Schema.Number.check(
  * clearing the date clears the zone — so a zone can never outlive its date.
  */
 export const UpdateSettingsBody = Schema.Struct({
-  displayName: Schema.optional(WeddingName),
+  displayName: Schema.optional(WeddingNameInSettings),
   weddingMonth: Schema.optional(Schema.NullOr(CalendarMonth)),
   // DEFER: weddingDate is accepted beside weddingMonth until englishstreetventures/osn#2979 lands.
   weddingDate: Schema.optional(Schema.NullOr(CalendarDate)),

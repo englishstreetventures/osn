@@ -18,6 +18,17 @@ const subjects: [string, (name: string) => RenderedEmail, string][] = [
     "New enquiry from Ama Bcc: x@example.test",
   ],
   [
+    "a new enquiry with no thread",
+    (weddingName) =>
+      renderTemplate("enquiry-new", {
+        emailOnly: true,
+        vendorName: "Bloom & Co",
+        weddingName,
+        message: "Hi",
+      }),
+    "New enquiry from Ama Bcc: x@example.test",
+  ],
+  [
     "a reply",
     (senderName) =>
       renderTemplate("enquiry-reply", {
@@ -92,6 +103,21 @@ describe.each(subjects)("the subject of %s", (_, render, subject) => {
     ["the paragraph separator", char(0x2029)],
   ])("is one line, with a space for %s", (_name, gap) => {
     expect(render(`Ama${gap}Bcc: x@example.test`).subject).toBe(subject);
+  });
+
+  it.each([
+    ["a soft hyphen", 0x00ad],
+    ["the Arabic letter mark", 0x061c],
+    ["a zero-width space", 0x200b],
+    ["a right-to-left mark", 0x200f],
+    ["an override", 0x202e],
+    ["a word joiner", 0x2060],
+    ["an isolate", 0x2066],
+    ["the end of an isolate", 0x2069],
+    ["a zero-width no-break space", 0xfeff],
+  ])("leaves out %s", (_name, code) => {
+    const hidden = char(code);
+    expect(render(`Ama${hidden}\r\nBcc: ${hidden}x@example.test`).subject).toBe(subject);
   });
 
   it("holds no gap at either end", () => {

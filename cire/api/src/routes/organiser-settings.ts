@@ -114,6 +114,11 @@ export const createOrganiserSettingsRoutes = (
                       set.status = 404;
                       return { error: "wedding_not_found" };
                     }),
+                  WeddingNameShowsNothing: () =>
+                    Effect.sync(() => {
+                      set.status = 400;
+                      return { error: "Missing or invalid fields" };
+                    }),
                   RsvpDeadlineInPast: () =>
                     Effect.sync(() => {
                       set.status = 400;

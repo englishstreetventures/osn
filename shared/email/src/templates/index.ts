@@ -94,6 +94,7 @@ import {
   renderTotpDisabled,
   renderTotpEnrolled,
 } from "./security";
+import { singleLine } from "./single-line";
 import { renderUpgradeRefund, type UpgradeRefundData } from "./upgrade-refund";
 import { renderVendorClaimInvite, type VendorClaimInviteData } from "./vendor-claim";
 import {
@@ -248,19 +249,17 @@ export interface RenderedEmail {
   readonly headers?: Readonly<Record<string, string>>;
 }
 
-const BREAKS_AND_CONTROLS = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
-
 /**
- * Renders a template. Its subject is one line whatever the data holds: a run of
- * line breaks and control characters becomes one space, and the ends are
- * trimmed. Every transport takes its subject from here.
+ * Renders a template. Its subject goes through {@link singleLine}, whatever the
+ * data holds, so a renderer cleans no subject of its own. Every transport takes
+ * its subject from here.
  */
 export function renderTemplate<T extends EmailTemplate>(
   template: T,
   data: EmailTemplateData<T>,
 ): RenderedEmail {
   const rendered = dispatch(template, data);
-  return { ...rendered, subject: rendered.subject.replace(BREAKS_AND_CONTROLS, " ").trim() };
+  return { ...rendered, subject: singleLine(rendered.subject) };
 }
 
 function dispatch<T extends EmailTemplate>(template: T, data: EmailTemplateData<T>): RenderedEmail {

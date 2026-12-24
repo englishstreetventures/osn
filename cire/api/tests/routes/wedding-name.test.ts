@@ -82,6 +82,30 @@ describe.each(doors)("a wedding's name, through %s", (_, write) => {
     expect(name).toBe("Ama Bcc: x@example.test");
   });
 
+  it.each([
+    ["a soft hyphen", 0x00ad],
+    ["the Arabic letter mark", 0x061c],
+    ["a zero-width space", 0x200b],
+    ["a right-to-left mark", 0x200f],
+    ["an override", 0x202e],
+    ["a word joiner", 0x2060],
+    ["an isolate", 0x2066],
+    ["the end of an isolate", 0x2069],
+    ["a zero-width no-break space", 0xfeff],
+  ])("is stored without %s", async (_name, code) => {
+    const { status, name } = await write(`${char(code)}Ama${char(code)} & Jonah${char(code)}`);
+    expect(status).toBeLessThan(300);
+    expect(name).toBe("Ama & Jonah");
+  });
+
+  it.each([
+    ["a zero-width space", 0x200b],
+    ["a joiner", 0x200d],
+    ["a blank letter", 0x3164],
+  ])("is refused when it is only %s", async (_name, code) => {
+    expect((await write(char(code))).status).toBe(400);
+  });
+
   it("keeps the characters that join letters and emoji", async () => {
     const family = ["👩", "👩", "👧"].join(char(0x200d));
     expect((await write(` Ama & Zoë ${family}\n`)).name).toBe(`Ama & Zoë ${family}`);
@@ -116,5 +140,44 @@ describe("a stored name that holds a line break", () => {
       displayName: "Ama & Jonah",
       guestCountEstimate: 90,
     });
+  });
+});
+
+describe("a stored name that shows nothing", () => {
+  const withName = (stored: string) => {
+    const built = build();
+    built.db
+      .update(weddings)
+      .set({ displayName: stored })
+      .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+      .run();
+    return built;
+  };
+
+  it.each([
+    ["NUL", 0],
+    ["a zero-width space", 0x200b],
+  ])("stays as it is, and lets another setting save, when it is %s", async (_, code) => {
+    const { send, nameOf } = withName(char(code));
+    const res = await send("PUT", SETTINGS, { displayName: char(code), guestCountEstimate: 90 });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { wedding: object }).wedding).toMatchObject({
+      displayName: char(code),
+      guestCountEstimate: 90,
+    });
+    expect(nameOf(BOOTSTRAP_WEDDING_ID)).toBe(char(code));
+  });
+
+  it("gives way to a real name, and to no other that shows nothing", async () => {
+    const { db, send, nameOf } = withName(char(0));
+    const refused = await send("PUT", SETTINGS, {
+      displayName: char(0x200b),
+      guestCountEstimate: 90,
+    });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({ error: "Missing or invalid fields" });
+    expect(db.select().from(weddings).get()!.guestCountEstimate).toBeNull();
+    expect((await send("PUT", SETTINGS, { displayName: "Ama & Jonah" })).status).toBe(200);
+    expect(nameOf(BOOTSTRAP_WEDDING_ID)).toBe("Ama & Jonah");
   });
 });
