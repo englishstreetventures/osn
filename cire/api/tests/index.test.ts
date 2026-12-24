@@ -15,7 +15,7 @@ import { D1_SESSION_CONSTRAINT } from "../src/db/d1-session";
 import { createD1Db } from "../src/db/index";
 import { DDL } from "../src/db/setup";
 import handler from "../src/index";
-import { DAILY_CRON, HAND_BACK_CRON } from "../src/lib/crons";
+import { DAILY_CRON, HAND_BACK_CRON, HOURLY_CRON } from "../src/lib/crons";
 import { CIRE_METRICS } from "../src/metrics";
 import type { BillingBinding } from "../src/services/billing";
 import * as osnBridge from "../src/services/osn-bridge";
@@ -995,6 +995,7 @@ describe("D1 session routing at the entry points", () => {
     onWaitUntil?: () => void,
     cron: string = DAILY_CRON,
     refuse?: RegExp,
+    at = "2026-12-15T04:30:00Z",
   ) => {
     const probe = probeD1(refuse);
     const env = {
@@ -1022,7 +1023,7 @@ describe("D1 session routing at the entry points", () => {
     } as unknown as ExecutionContext;
 
     await handler.scheduled!(
-      { cron, scheduledTime: Date.now(), noRetry: () => {} } as ScheduledController,
+      { cron, scheduledTime: Date.parse(at), noRetry: () => {} } as ScheduledController,
       env,
       cronCtx,
     );
@@ -1164,23 +1165,42 @@ describe("D1 session routing at the entry points", () => {
     expect(logs).toContain(`scheduled ${count} failed`);
   });
 
-  it("runs the hand-back alone on its own trigger, where Stripe OAuth is set up", async () => {
-    const { pending, probe } = await runCron(
-      {
-        STRIPE_SECRET_KEY: "sk_test_cron",
-        STRIPE_CONNECT_CLIENT_ID: "ca_testcron",
-        CIRE_API_ORIGIN: "https://api.example.test",
-      },
-      undefined,
-      HAND_BACK_CRON,
+  const HAND_BACK_ENV = {
+    STRIPE_SECRET_KEY: "sk_test_cron",
+    STRIPE_CONNECT_CLIENT_ID: "ca_testcron",
+    CIRE_API_ORIGIN: "https://api.example.test",
+  };
+  const readsRetiredAccounts = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
+    probe.sessionQueries.filter((queries) =>
+      queries.some((q) => /from "registry_retired_accounts"/i.test(q)),
     );
-    expect(pending).toHaveLength(1);
-    expect(
-      probe.sessionQueries.filter((queries) =>
-        queries.some((q) => /from "registry_retired_accounts"/i.test(q)),
-      ),
-    ).toHaveLength(1);
-  }, 30_000);
+
+  it.each([HAND_BACK_CRON, HOURLY_CRON])(
+    "runs the hand-back alone at 04:30 on %s, where Stripe OAuth is set up",
+    async (cron) => {
+      const { pending, probe } = await runCron(HAND_BACK_ENV, undefined, cron);
+      expect(pending).toHaveLength(1);
+      expect(readsRetiredAccounts(probe)).toHaveLength(1);
+    },
+    30_000,
+  );
+
+  it("runs no hand-back and no daily job at any other hour of the hourly trigger", async () => {
+    const at = "2026-12-15T05:30:00Z";
+    const { probe, opened } = await runCron(HAND_BACK_ENV, undefined, HOURLY_CRON, undefined, at);
+    expect(readsRetiredAccounts(probe)).toEqual([]);
+    expect(opened).not.toContain("cire.maintenance.purgeDeletedWeddings");
+  });
+
+  it("runs nothing on a trigger this version does not know, and says so at error", async () => {
+    let ran: Awaited<ReturnType<typeof runCron>> | undefined;
+    const logs = await captureLogs(async () => {
+      ran = await runCron(HAND_BACK_ENV, undefined, "15 * * * *");
+    });
+    expect(ran!.probe.sessionQueries.flat()).toEqual([]);
+    expect(logs).toContain("ERROR");
+    expect(logs).toContain("a trigger this version does not know");
+  });
 
   it("starts nothing on the hand-back trigger without Stripe OAuth", async () => {
     const { pending } = await runCron(
