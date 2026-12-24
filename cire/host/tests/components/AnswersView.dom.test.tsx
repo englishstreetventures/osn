@@ -398,6 +398,62 @@ describe("the Answers page", () => {
     await waitFor(() => expect(redirectSpy).toHaveBeenCalled());
   });
 
+  it("sends a session refused by the events to sign in", async () => {
+    authFetchMock.mockImplementation(async (url: string) =>
+      new URL(url).pathname.endsWith("/events") ? json({}, 401) : new Promise<Response>(() => {}),
+    );
+    show();
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalled());
+  });
+
+  it("says nothing of an older read that fails after a newer one landed", async () => {
+    const older = deferred<Response>();
+    serve({
+      view: (_event, nth) => {
+        if (nth === 1) return viewOf(NOBODY);
+        return nth === 2 ? older.promise : viewOf(WITH_ADA);
+      },
+    });
+    show();
+    await noChoice();
+    comeBack();
+    await waitFor(() => expect(count("/rsvp-answers")).toBe(2));
+    comeBack();
+    await waitFor(() => expect(edit("Ada Hale")).toBeNull());
+    older.resolve(json({}, 500));
+    await tick();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("reads an event once while it is fresh, and nothing for a hidden tab", async () => {
+    serve({ view: () => viewOf(NOBODY) });
+    show();
+    await noChoice();
+    fireEvent.click(screen.getByRole("tab", { name: "Ceremony" }));
+    await waitFor(() => expect(count("/rsvp-answers?evt_1")).toBe(1));
+    fireEvent.click(screen.getByRole("tab", { name: "Reception" }));
+    await tick();
+    expect(count("/rsvp-answers?evt_2")).toBe(1);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    comeBack();
+    await tick();
+    expect(count("/rsvp-answers?evt_2")).toBe(1);
+  });
+
+  it("follows the address to another event", async () => {
+    serve({ view: () => viewOf(NOBODY) });
+    const [event, setEvent] = createSignal("evt_2");
+    show({
+      get event() {
+        return event();
+      },
+    });
+    await noChoice();
+    setEvent("evt_1");
+    flush();
+    expect(screen.getByRole("tab", { name: "Ceremony" })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("takes a wedding that is gone for lost access, on the page and in the shared replies", async () => {
     await holdReplies();
     serve({ view: (_event, nth) => (nth === 1 ? viewOf(WITH_ADA) : json({}, 404)) });
@@ -619,6 +675,41 @@ describe("the Answers page", () => {
       flush();
       fireEvent.change(only, { target: { value: "" } });
       expect(await dietary()).toHaveValue("No eggs");
+    });
+
+    it("keeps a guest in their place while their form is open", async () => {
+      serve({ view: () => viewOf(NOBODY) });
+      show();
+      await openOn("Bo Hale");
+      const names = [...(await noChoice()).children].map((line) =>
+        line.textContent?.match(/Ada|Bo|Cy/)?.at(0),
+      );
+      expect(names).toEqual(["Ada", "Bo", "Cy"]);
+    });
+
+    it("takes no focus from the host when a reply's read lands late", async () => {
+      const slow = deferred<Response>();
+      serve({ view: () => viewOf(NOBODY), reply: () => slow.promise });
+      show();
+      await openOn("Bo Hale");
+      const search = screen.getByRole("searchbox");
+      search.focus();
+      slow.resolve(json(readOf(BO)));
+      await dietary();
+      await tick();
+      expect(search).toHaveFocus();
+    });
+
+    it("drops the shared replies when reading them again is refused", async () => {
+      await holdReplies();
+      serve({ view: () => viewOf(NOBODY), put: () => json({}) });
+      const routed = authFetchMock.getMockImplementation()!;
+      authFetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+        url.endsWith("/rsvps") ? json({ error: "forbidden" }, 403) : routed(url, init),
+      );
+      show();
+      await saveMeal(await openOn("Bo Hale"));
+      await waitFor(() => expect(peekCachedRsvps("wed_a")).toBeNull());
     });
 
     it("keeps a draft while another event is on screen", async () => {
