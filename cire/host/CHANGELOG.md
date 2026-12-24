@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.87.3
+
+### Patch Changes
+
+- @shared/realtime@0.3.13
+
 ## 0.87.2
 
 ### Patch Changes
