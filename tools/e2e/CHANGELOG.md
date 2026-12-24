@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.51
+
+### Patch Changes
+
+- 3a936ac: The seating flow imports a guest sheet without a household and ticks the box that lets it be deleted.
+
 ## 0.3.50
 
 ### Patch Changes
