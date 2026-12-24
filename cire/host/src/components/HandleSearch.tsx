@@ -5,18 +5,10 @@ import { menuLabelClass, menuPanelClass } from "@shared/ui/ui/menu-classes";
 import { ProfileHandleInput } from "@shared/ui/ui/profile-handle-input";
 import type { JSX } from "@solidjs/web";
 import {
-  Autocomplete,
-  AutocompleteContent,
-  AutocompleteInput,
-  AutocompleteItem,
-  AutocompleteList,
-} from "@ui-sdk/solid/autocomplete";
-import {
   createEffect,
   createSignal,
-  flush,
+  createUniqueId,
   For,
-  omit,
   onCleanup,
   onSettled,
   Show,
@@ -35,12 +27,10 @@ interface HandleSuggestion {
 const SEARCH_DEBOUNCE_MS = 280;
 
 const ROW =
-  "flex cursor-pointer flex-col justify-center gap-0.5 rounded-sm px-3 py-2 text-left outline-none " +
-  "data-highlighted:bg-gold/10 [@media(max-width:40rem),(pointer:coarse)]:min-h-11 " +
-  "forced-colors:data-highlighted:outline-2 forced-colors:data-highlighted:-outline-offset-2 forced-colors:data-highlighted:outline-solid";
-const UNDER_POINTER = "transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
-const UNDER_KEYS =
-  "data-highlighted:outline-ui-focus data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-solid";
+  "flex cursor-pointer flex-col justify-center gap-0.5 rounded-sm px-3 py-2 text-left " +
+  "[@media(max-width:40rem),(pointer:coarse)]:min-h-11";
+const LIT =
+  "bg-gold/10 forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-solid";
 
 const foundWords = (count: number, browsing: boolean) => {
   if (browsing) return count === 0 ? "" : `${count} of your Musubi connections`;
@@ -72,13 +62,15 @@ interface HandleSearchProps {
  */
 export default function HandleSearch(props: HandleSearchProps) {
   const { authFetch } = useAuth();
+  const listId = createUniqueId();
+  const optionId = (i: number) => `${listId}-${i}`;
   let input!: HTMLInputElement;
-  let place!: HTMLDivElement;
   let sent = untrack(() => props.value);
   const [suggestions, setSuggestions] = createSignal<HandleSuggestion[]>([]);
   const [open, setOpen] = createSignal(false);
   const listShown = () => open() && suggestions().length > 0;
   const [pointerActive, setPointerActive] = createSignal(false);
+  const [activeIdx, setActiveIdx] = createSignal(-1);
   const [said, setSaid] = createSignal("");
   const [browsingConnections, setBrowsingConnections] = createSignal(false);
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -117,14 +109,20 @@ export default function HandleSearch(props: HandleSearchProps) {
     const onSubmit = () => {
       if (!props.value.trim()) return;
       dropSearch();
-      setOpen(false);
+      closeSuggestions();
     };
     form?.addEventListener("submit", onSubmit);
     return () => form?.removeEventListener("submit", onSubmit);
   });
 
+  function closeSuggestions() {
+    setOpen(false);
+    setActiveIdx(-1);
+  }
+
   function show(list: HandleSuggestion[], browsing: boolean) {
     setSuggestions(list);
+    setActiveIdx(-1);
     setBrowsingConnections(browsing);
     if (hasLeft) return;
     setOpen(list.length > 0);
@@ -133,7 +131,7 @@ export default function HandleSearch(props: HandleSearchProps) {
 
   function showNothing() {
     setSuggestions([]);
-    setOpen(false);
+    closeSuggestions();
   }
 
   async function runSearch(raw: string) {
@@ -191,88 +189,137 @@ export default function HandleSearch(props: HandleSearchProps) {
     showNothing();
   }
 
-  const turnTo = (pointer: boolean) => {
-    if (pointer === pointerActive()) return;
-    setPointerActive(pointer);
-    flush();
-  };
+  function moveTo(i: number) {
+    setActiveIdx(i);
+    document.getElementById(optionId(i))?.scrollIntoView({ block: "nearest" });
+  }
+
+  function onHandleKeyDown(e: KeyboardEvent) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") setPointerActive(false);
+    if (!listShown()) {
+      if (e.key === "ArrowDown" && suggestions().length > 0) {
+        e.preventDefault();
+        setOpen(true);
+        setActiveIdx(0);
+      }
+      return;
+    }
+    const last = suggestions().length - 1;
+    switch (e.key) {
+      case "ArrowDown":
+        e.preventDefault();
+        moveTo(activeIdx() >= last ? 0 : activeIdx() + 1);
+        break;
+      case "ArrowUp":
+        e.preventDefault();
+        moveTo(activeIdx() <= 0 ? last : activeIdx() - 1);
+        break;
+      case "Enter": {
+        const i = activeIdx();
+        if (i >= 0 && i <= last) {
+          e.preventDefault();
+          pick(suggestions()[i]!.handle);
+        }
+        break;
+      }
+      case "Escape":
+        e.preventDefault();
+        closeSuggestions();
+        break;
+    }
+  }
 
   return (
     <Field label={props.label} errors={props.errors}>
       {(field) => (
         <div class="flex flex-wrap items-center gap-3">
-          <div ref={place} class="relative min-w-48 flex-1">
-            <Autocomplete
+          <div class="relative min-w-48 flex-1">
+            <ProfileHandleInput
+              {...field}
+              ref={input}
+              size="form"
+              name="osnHandle"
               value={props.value}
-              onValueChange={(value, { reason }) =>
-                reason === "item-press" ? pick(value) : onHandleInput(value)
+              maxlength={64}
+              placeholder="alice"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the input is the combobox: ARIA 1.2 puts the role on it
+              role="combobox"
+              aria-expanded={listShown() ? "true" : "false"}
+              aria-controls={listId}
+              aria-autocomplete="list"
+              aria-activedescendant={
+                listShown() && activeIdx() >= 0 ? optionId(activeIdx()) : undefined
               }
-              open={listShown()}
-              onOpenChange={(wanted) => setOpen(wanted)}
-              items={suggestions().map(({ handle }) => ({ value: handle, label: handle }))}
-              filter={false}
-              announcement={() => null}
+              onInput={(e) => onHandleInput(e.currentTarget.value)}
+              onKeyDown={onHandleKeyDown}
+              onBlur={() => {
+                hasLeft = true;
+                closeSuggestions();
+              }}
+              onFocus={() => void onHandleFocus()}
               disabled={props.disabled}
-            >
-              <AutocompleteInput
-                {...field}
-                ref={input}
-                name="osnHandle"
-                maxlength={64}
-                placeholder="alice"
-                onKeyDown={(event) => {
-                  if (event.key.startsWith("Arrow")) turnTo(false);
-                }}
-                onFocus={() => void onHandleFocus()}
-                onBlur={() => {
-                  hasLeft = true;
-                }}
-                render={(attrs) => <ProfileHandleInput {...attrs} size="form" />}
-              />
-              <AutocompleteContent
-                anchor={place}
-                sideOffset={4}
-                collisionPadding={8}
-                class={`${menuPanelClass("accent")} w-(--anchor-width) animate-none!`}
-                onMouseLeave={() => turnTo(false)}
+            />
+            <Show when={listShown()}>
+              <div
+                class={`${menuPanelClass("accent")} absolute top-full right-0 left-0 z-10 mt-1`}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseLeave={() => setPointerActive(false)}
               >
                 <Show when={browsingConnections()}>
                   <p class={menuLabelClass("accent", "eyebrow")}>From your Musubi connections</p>
                 </Show>
-                <AutocompleteList
+                <ul
+                  id={listId}
+                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role -- a `<select>` cannot draw these rows; this is the ARIA listbox pattern
+                  role="listbox"
                   aria-label={
                     browsingConnections() ? "Your Musubi connections" : "Matching Musubi profiles"
                   }
                   class="max-h-60 overflow-auto"
-                  render={(attrs) => <div {...omit(attrs, "aria-labelledby")} />}
                 >
                   <For each={suggestions()}>
-                    {(person) => (
-                      <AutocompleteItem
-                        value={person.handle}
-                        label={person.handle}
-                        class={`${ROW} ${pointerActive() ? UNDER_POINTER : UNDER_KEYS}`}
-                        onPointerMove={() => turnTo(true)}
+                    {(s, i) => (
+                      <li
+                        id={optionId(i())}
+                        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role -- a `<select>` cannot draw these rows; this is the ARIA listbox pattern
+                        role="option"
+                        aria-selected={activeIdx() === i() ? "true" : "false"}
+                        onClick={() => pick(s.handle)}
+                        onPointerMove={() => {
+                          setPointerActive(true);
+                          setActiveIdx(i());
+                        }}
+                        class={[
+                          ROW,
+                          {
+                            "transition-ui-colors duration-(--dur-fast) ease-(--ease-out)":
+                              pointerActive(),
+                            [LIT]: activeIdx() === i(),
+                            "outline-ui-focus outline-2 -outline-offset-2 outline-solid":
+                              activeIdx() === i() && !pointerActive(),
+                          },
+                        ]}
                       >
                         <span class="flex flex-wrap items-center gap-2">
-                          <span class="font-body text-gold-ink text-ui-base">@{person.handle}</span>
-                          <Show when={person.connected && !browsingConnections()}>
+                          <span class="font-body text-gold-ink text-ui-base">@{s.handle}</span>
+                          <Show when={s.connected && !browsingConnections()}>
                             <Chip variant="outline" tone="accent">
                               Connected
                             </Chip>
                           </Show>
                         </span>
-                        <Show when={person.displayName}>
-                          <span class="font-body text-text-muted text-ui-sm">
-                            {person.displayName}
-                          </span>
+                        <Show when={s.displayName}>
+                          <span class="font-body text-text-muted text-ui-sm">{s.displayName}</span>
                         </Show>
-                      </AutocompleteItem>
+                      </li>
                     )}
                   </For>
-                </AutocompleteList>
-              </AutocompleteContent>
-            </Autocomplete>
+                </ul>
+              </div>
+            </Show>
             <span aria-live="polite" class="sr-only">
               {said()}
             </span>
