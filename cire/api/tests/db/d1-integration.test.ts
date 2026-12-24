@@ -12,6 +12,7 @@ import {
   guestAccountLinks,
   guestCommsLog,
   guestEvents,
+  guestMailWaiting,
   guests,
   hostRsvpNotices,
   imports,
@@ -63,7 +64,7 @@ import {
 } from "@cire/dietary";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { insertManyViaJsonEach, jsonEachIn } from "@shared/db-utils";
-import { EmailService, type SendEmailInput } from "@shared/email";
+import { EmailError, EmailService, type SendEmailInput } from "@shared/email";
 import { Temporal } from "@shared/temporal";
 import { and, asc, count, eq, inArray, isNotNull, like, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
@@ -160,6 +161,7 @@ import { rsvpDigestService } from "../../src/services/rsvp-digest";
 import { rsvpExportService } from "../../src/services/rsvp-export";
 import { runSheetService } from "../../src/services/run-sheet";
 import { runSheetExportService } from "../../src/services/run-sheet-export";
+import { createSavedAddressMail } from "../../src/services/saved-address-mail";
 import {
   SeatingPlanLimit,
   SeatingPlanNotFound,
@@ -8239,20 +8241,20 @@ describe("guest comms over real D1 (Miniflare)", () => {
       await db
         .select({ sent: ownerNoticeBudget.sent })
         .from(ownerNoticeBudget)
-        .where(eq(ownerNoticeBudget.key, "asks:usr_comms_1000")),
+        .where(eq(ownerNoticeBudget.key, "guest-mail:usr_comms_1000")),
     ).toEqual([{ sent: 1000 }]);
     expect(
       await db
         .select({ sent: ownerNoticeBudget.sent, mailboxes: count() })
         .from(ownerNoticeBudget)
-        .where(like(ownerNoticeBudget.key, "asks-to:%"))
+        .where(like(ownerNoticeBudget.key, "guest-mail-to:%"))
         .groupBy(ownerNoticeBudget.sent),
     ).toEqual([{ sent: 1, mailboxes: 1000 }]);
     expect(
       await db
         .select({ sent: ownerNoticeBudget.sent, mailboxes: count() })
         .from(ownerNoticeBudget)
-        .where(like(ownerNoticeBudget.key, "asks-by:usr_comms_1000:%"))
+        .where(like(ownerNoticeBudget.key, "guest-mail-by:usr_comms_1000:%"))
         .groupBy(ownerNoticeBudget.sent),
     ).toEqual([{ sent: 1, mailboxes: 1000 }]);
     await db.delete(weddings).where(eq(weddings.id, weddingId));
@@ -8336,7 +8338,7 @@ describe("guest comms over real D1 (Miniflare)", () => {
     for (const weddingId of weddingIds) await commsWedding(weddingId, 120, false);
     await db
       .insert(ownerNoticeBudget)
-      .values({ key: "asks:usr_cap", day: "2026-12-15", sent: 850 });
+      .values({ key: "guest-mail:usr_cap", day: "2026-12-15", sent: 850 });
     const senders = weddingIds.map((weddingId) => ({ weddingId, ...fakeKeyedEmail() }));
     await Promise.all(
       senders.map(({ weddingId, layer }) => sendComms(db, weddingId, "usr_cap", layer)),
@@ -8346,11 +8348,89 @@ describe("guest comms over real D1 (Miniflare)", () => {
       await db
         .select({ sent: ownerNoticeBudget.sent })
         .from(ownerNoticeBudget)
-        .where(eq(ownerNoticeBudget.key, "asks:usr_cap")),
+        .where(eq(ownerNoticeBudget.key, "guest-mail:usr_cap")),
     ).toEqual([{ sent: 1000 }]);
     for (const weddingId of weddingIds) {
       await db.delete(weddings).where(eq(weddings.id, weddingId));
     }
+  });
+});
+
+describe("a guest's own save over real D1 (Miniflare)", () => {
+  it("keeps the email a rate limit held, sends it an hour later under a count of one, and stops at the household's third", async () => {
+    const weddingId = "wed_own_save";
+    const stamps = { createdAt: new Date(), updatedAt: new Date() };
+    await db
+      .insert(weddings)
+      .values({ id: weddingId, slug: weddingId, displayName: "Ama & Jonah", ...stamps });
+    await db
+      .insert(families)
+      .values({ id: "fam_own", weddingId, publicId: "OWN", familyName: "Own", ...stamps });
+    await db
+      .insert(guests)
+      .values({ id: "gst_own", familyId: "fam_own", firstName: "Ada", ...stamps });
+    const mailer = (layer: ReturnType<typeof fakeKeyedEmail>["layer"]) =>
+      createSavedAddressMail({
+        emailLayer: layer,
+        links: {
+          apiOrigin: "https://api.example.test",
+          keys: guestLinkKeysFor("guest-link-secret-for-d1-tests-0123456789")!,
+          privacyNoticeUrl: "https://invite.example.test/privacy",
+        },
+        webOrigin: "https://invite.example.test",
+        restoreStop: { bucket: undefined, deployed: false },
+        alert: null,
+      });
+    const run = <A, E>(effect: Effect.Effect<A, E, DbService>) =>
+      Effect.runPromise(effect.pipe(Effect.provideService(DbService, db)));
+    const at = new Date("2026-12-15T10:00:00Z");
+    const limited = mailer(
+      fakeKeyedEmail(
+        () =>
+          new EmailError({
+            reason: "rate_limited",
+            status: 429,
+            providerError: "rate_limit_exceeded",
+          }),
+      ).layer,
+    );
+    const save = async () => {
+      const counting = await run(limited.counting(weddingId));
+      const { promised } = await run(
+        guestEmailService.setOwn(
+          {
+            guestId: "gst_own",
+            weddingId,
+            familyId: "fam_own",
+            email: null,
+            rsvpClosed: false,
+            optOuts: 0,
+          },
+          "own@example.test",
+          { counting: counting!, now: at },
+        ),
+      );
+      return promised;
+    };
+    const first = await save();
+    await run(limited.send(first!, at));
+    expect(await db.select().from(guestMailWaiting)).toMatchObject([
+      { guestId: "gst_own", unsureSince: null },
+    ]);
+    const { calls, layer } = fakeKeyedEmail();
+    await run(mailer(layer).drain(new Date(at.getTime() + 3_600_000)));
+    expect(calls.map((c) => c.inputs.map((input) => input.to))).toEqual([["own@example.test"]]);
+    expect(await db.select().from(guestMailWaiting)).toEqual([]);
+    expect(
+      await db
+        .select({ sent: ownerNoticeBudget.sent })
+        .from(ownerNoticeBudget)
+        .where(eq(ownerNoticeBudget.key, `guest-mail-wedding:${weddingId}`)),
+    ).toEqual([{ sent: 1 }]);
+    expect(await save()).toBeDefined();
+    expect(await save()).toBeUndefined();
+    await db.delete(weddings).where(eq(weddings.id, weddingId));
+    expect(await db.select().from(guestMailWaiting)).toEqual([]);
   });
 });
 

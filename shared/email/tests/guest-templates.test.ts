@@ -20,6 +20,10 @@ const fixtures = {
     ...frame,
     confirmUrl: "https://api.example.test/api/guest-comms/confirm?t=def",
   },
+  "guest-address-saved": {
+    ...frame,
+    invitationUrl: "https://invite.example.test/cire/invite?slug=ama-jonah",
+  },
 } satisfies { [K in GuestTemplate]: EmailTemplateData<K> };
 
 describe("guest emails", () => {

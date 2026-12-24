@@ -56,6 +56,7 @@ export const WEDDING_CHILD_TABLES = [
   "email_confirmations",
   "email_confirmation_asks",
   "guest_comms_log",
+  "guest_mail_waiting",
 ] as const;
 
 /** The household's claim code {@link fullWeddingStatements} writes. Upper
@@ -146,6 +147,7 @@ export function fullWeddingStatements(
     sql`INSERT INTO email_confirmations (wedding_id, email_hash, confirmed_at) VALUES (${id}, ${`hash_${id}`}, ${s})`,
     sql`INSERT INTO email_confirmation_asks (wedding_id, mailbox_hash, claim_id, requested_at, requests) VALUES (${id}, ${`hash_${id}`}, 'claim', ${s}, 1)`,
     sql`INSERT INTO guest_comms_log (id, wedding_id, guest_id, kind, result, reason, via_account, created_at) VALUES (${`gcl_${id}`}, ${id}, ${guest}, 'save_the_date', 'sent', NULL, 0, ${s})`,
+    sql`INSERT INTO guest_mail_waiting (guest_id, kind, saved_at, send_id, attempts, next_at, created_at, unsure_since) VALUES (${guest}, 'address_saved', ${s}, ${`send_${id}`}, 0, ${s + 3600}, ${s}, ${s})`,
     sql`INSERT INTO events (id, wedding_id, slug, name, start_at, end_at, timezone, event_image_key) VALUES (${event}, ${id}, 'ceremony', 'Ceremony', '2027-01-01T10:00', '2027-01-01T11:00', 'UTC', ${assets.event})`,
     sql`INSERT INTO guest_events (guest_id, event_id) VALUES (${guest}, ${event})`,
     sql`INSERT INTO run_of_show_items (event_id, wedding_id, sort_order, time, label) VALUES (${event}, ${id}, 0, '16:00', 'Ceremony')`,

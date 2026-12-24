@@ -1063,8 +1063,8 @@ describe("a stop on a restored guest link", () => {
     const db = makeDb();
     const keys = (profile: string) => [
       `actor:${profile}`,
-      `asks:${profile}`,
-      `asks-by:${profile}:tag`,
+      `guest-mail:${profile}`,
+      `guest-mail-by:${profile}:tag`,
     ];
     for (const key of [...keys(P), ...keys(B)]) {
       for (const day of [DAY_BEFORE_RESTORE, RESTORE_DAY]) {

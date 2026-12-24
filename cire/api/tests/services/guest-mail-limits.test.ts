@@ -1,0 +1,388 @@
+import { describe, expect, it } from "bun:test";
+
+import { guests } from "@cire/db";
+import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
+import { EmailError } from "@shared/email";
+import { eq } from "drizzle-orm";
+
+import { GuestCommsPaused } from "../../src/services/guest-comms";
+import { beforeStatement } from "../test-helpers";
+import { fakeKeyedEmail, type KeyedAnswer, unkeyedEmail } from "../test-helpers/fake-keyed-email";
+import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
+import {
+  askedAt,
+  askOf,
+  counterKeys,
+  guestMailDb,
+  HOST,
+  hostSend,
+  household,
+  later,
+  logOf,
+  NOW,
+  preview,
+  seat,
+  seatSend,
+  send,
+  sentTo,
+  spend,
+  spent,
+  TODAY,
+  unsubscribed,
+  WEDDING,
+} from "../test-helpers/guest-mail";
+import { insertWedding } from "../test-helpers/wedding";
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const MINUTE = 60_000;
+const ADA = "ada@example.test";
+const BO = "bo@example.test";
+const refused = new EmailError({ reason: "dispatch_failed", status: 422 });
+const rateLimited = new EmailError({ reason: "rate_limited", status: 429 });
+
+describe("guest email limits — a host's sends", () => {
+  it("L1 one mailbox gets 5 emails a UTC day over every wedding and spelling; the 6th is logged as held and told as sent", async () => {
+    const db = guestMailDb();
+    const spellings = ["v.ic@gmail.com", "vic+2@googlemail.com", "vic@gmail.com"];
+    const went: number[] = [];
+    let last = "";
+    let told: unknown;
+    for (let n = 0; n < 6; n += 1) {
+      const weddingId = `wed_${n}`;
+      insertWedding(db, { id: weddingId, slug: `w-${n}`, displayName: `Wedding ${n}` });
+      last = await seat(db, household(db, weddingId), spellings[n % 3]!, { weddingId });
+      const { calls, layer } = fakeKeyedEmail();
+      const answer = await send(db, layer, hostSend({ weddingId, hostOsnProfileId: `usr_${n}` }));
+      told = answer.outcomes;
+      went.push(sentTo(calls).length);
+    }
+    expect(went).toEqual([1, 1, 1, 1, 1, 0]);
+    expect(logOf(db, last)).toEqual(["save_the_date skipped/mailbox_limit"]);
+    expect(told).toEqual([{ guestId: last, kind: "save_the_date", result: "sent", reason: null }]);
+  });
+
+  it("L2 one host mails one mailbox twice a UTC day; another host still may", async () => {
+    const db = guestMailDb();
+    await seat(db, household(db), ADA);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer, hostSend());
+    await send(db, layer, hostSend({ kind: "invite_live" }));
+    await send(db, layer, hostSend({ kind: "event_update" }));
+    expect(calls).toHaveLength(2);
+    await send(db, layer, hostSend({ kind: "event_update", hostOsnProfileId: "usr_other" }));
+    expect(calls).toHaveLength(3);
+  });
+
+  it("L3 one host sends 1,000 a UTC day, over two batches of one send, and the rest are told the limit", async () => {
+    const db = guestMailDb();
+    const home = household(db);
+    for (let i = 0; i < 130; i += 1)
+      await seat(db, home, `g${String(i).padStart(3, "0")}@example.test`);
+    const { host } = await counterKeys(ADA);
+    spend(db, host, 880);
+    const { calls, layer } = fakeKeyedEmail();
+    const { outcomes } = await send(db, layer, hostSend());
+    expect(calls.map((call) => call.inputs.length)).toEqual([100, 20]);
+    expect(spent(db, host)).toBe(1000);
+    expect(outcomes.filter((o) => o.reason === "sender_limit")).toHaveLength(10);
+    expect(outcomes.filter((o) => o.result === "sent")).toHaveLength(120);
+  });
+
+  it("L4 a request to confirm and an email count together: two requests leave the host no email for that mailbox", async () => {
+    const db = guestMailDb();
+    const { pair, mailbox, host } = await counterKeys(ADA);
+    const asked = await seat(db, household(db), ADA);
+    await unsubscribed(db, ADA);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer, hostSend());
+    expect(sentTo(calls)).toEqual([ADA]);
+    expect(logOf(db, asked)).toEqual([
+      "address_confirmation sent/",
+      "save_the_date skipped/unconfirmed",
+    ]);
+    expect([spent(db, pair), spent(db, mailbox), spent(db, host)]).toEqual([1, 1, 1]);
+
+    spend(db, pair, 2);
+    insertWedding(db, { id: "wed_b", slug: "b", displayName: "B" });
+    const other = await seat(db, household(db, "wed_b"), ADA, { weddingId: "wed_b" });
+    await send(db, layer, hostSend({ weddingId: "wed_b" }));
+    expect(calls).toHaveLength(1);
+    expect(logOf(db, other)).toEqual(["save_the_date skipped/mailbox_limit"]);
+  });
+
+  it("L5 two seats with one mailbox in one batch, one email left: exactly one goes", async () => {
+    const db = guestMailDb();
+    await seat(db, household(db), ADA);
+    await seat(db, household(db), ADA);
+    const { mailbox } = await counterKeys(ADA);
+    spend(db, mailbox, 4);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer, hostSend());
+    expect(sentTo(calls)).toEqual([ADA]);
+    expect(spent(db, mailbox)).toBe(5);
+  });
+
+  it.each<[string, KeyedAnswer, number]>([
+    ["refused", refused, 0],
+    ["rate limited", rateLimited, 0],
+    ["refused address by address", { accepted: 0, refused: 2, refusedIndexes: [0, 1] }, 0],
+    ["not answered", "hang", 2],
+  ])(
+    "L6 a batch %s gives back what did not go, two emails to one mailbox as two",
+    async (_, answer, kept) => {
+      const db = guestMailDb();
+      await seat(db, household(db), ADA);
+      await seat(db, household(db), ADA);
+      const { host, pair, mailbox } = await counterKeys(ADA);
+      spend(db, host, 7);
+      const { layer } = fakeKeyedEmail(() => answer);
+      await send(db, layer, hostSend());
+      expect([spent(db, host), spent(db, pair), spent(db, mailbox)]).toEqual([
+        7 + kept,
+        kept,
+        kept,
+      ]);
+    },
+  );
+
+  it("L7 an email held for another reason counts nothing and takes nobody's place", async () => {
+    const db = guestMailDb();
+    const gone = await seat(db, household(db), ADA);
+    await seat(db, household(db), ADA);
+    const { host, mailbox } = await counterKeys(ADA);
+    spend(db, mailbox, 4);
+    spend(db, host, 999);
+    beforeStatement(db, /^insert into "guest_comms_log"/i, () => {
+      db.delete(guests).where(eq(guests.id, gone)).run();
+    });
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer, hostSend());
+    expect(sentTo(calls)).toEqual([ADA]);
+    expect([spent(db, mailbox), spent(db, host)]).toEqual([5, 1000]);
+  });
+
+  it("L7b an email over its mailbox's limit takes no place in the host's 1,000", async () => {
+    const db = guestMailDb();
+    await seat(db, household(db), ADA);
+    await seat(db, household(db), BO);
+    spend(db, (await counterKeys(ADA)).mailbox, 5);
+    spend(db, (await counterKeys(ADA)).host, 999);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer, hostSend());
+    expect(sentTo(calls)).toEqual([BO]);
+  });
+
+  it("L8 a send that cannot deliver counts nothing", async () => {
+    const db = guestMailDb();
+    await seat(db, household(db), ADA);
+    await send(db, unkeyedEmail().layer, hostSend());
+    await send(db, fakeKeyedEmail().layer, hostSend(), { links: null });
+    const { host, pair, mailbox } = await counterKeys(ADA);
+    expect([spent(db, host), spent(db, pair), spent(db, mailbox)]).toEqual([0, 0, 0]);
+  });
+
+  it("L9 a new UTC day starts at nothing and clears the days before it", async () => {
+    const db = guestMailDb();
+    await seat(db, household(db), ADA);
+    const { host, pair, mailbox } = await counterKeys(ADA);
+    spend(db, host, 1000);
+    spend(db, pair, 2);
+    spend(db, mailbox, 5);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer, hostSend(), { now: new Date("2026-12-16T00:00:00Z") });
+    expect(calls).toHaveLength(1);
+    for (const key of [host, pair, mailbox]) {
+      expect([spent(db, key), spent(db, key, "2026-12-16")]).toEqual([0, 1]);
+    }
+  });
+
+  it("L11 a host cannot tell an address at its limit from any other: the same answers, and the same preview between them", async () => {
+    const seen = [];
+    for (const before of [0, 5]) {
+      const db = guestMailDb();
+      await seat(db, household(db), ADA);
+      spend(db, (await counterKeys(ADA)).mailbox, before);
+      const { layer } = fakeKeyedEmail();
+      const strip = ({ outcomes }: Awaited<ReturnType<typeof send>>) =>
+        outcomes.map(({ result, reason }) => ({ result, reason }));
+      const first = strip(await send(db, layer, hostSend()));
+      const between = await preview(db, layer, hostSend(), { now: later(MINUTE) });
+      const second = strip(await send(db, layer, hostSend(), { now: later(MINUTE) }));
+      seen.push({ first, between, second });
+    }
+    expect(seen[1]).toEqual(seen[0]!);
+    expect(seen[0]!.first).toEqual([{ result: "sent", reason: null }]);
+    expect(seen[0]!.second).toEqual([{ result: "skipped", reason: "repeat" }]);
+  });
+});
+
+describe("guest email limits — a guest's own save", () => {
+  it("L10 counts on the wedding and the mailbox, never on a host, and the wedding's 1,001st is held", async () => {
+    const db = guestMailDb();
+    const ada = await seat(db, household(db), ADA);
+    const bo = await seat(db, household(db), BO);
+    const keys = await counterKeys(ADA);
+    spend(db, keys.wedding, 999);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer, seatSend(ada));
+    await send(db, layer, seatSend(bo));
+    expect(sentTo(calls)).toEqual([ADA]);
+    expect(logOf(db, bo)).toEqual(["address_saved skipped/sender_limit"]);
+    expect([
+      spent(db, keys.wedding),
+      spent(db, keys.weddingPair),
+      spent(db, keys.mailbox),
+      spent(db, keys.host),
+      spent(db, keys.pair),
+    ]).toEqual([1000, 1, 1, 0, 0]);
+  });
+
+  it("S1 mails that seat alone, housemates and same-address seats elsewhere left out", async () => {
+    const db = guestMailDb();
+    const home = household(db);
+    const ada = await seat(db, home, ADA);
+    await seat(db, home, BO);
+    await seat(db, household(db), ADA);
+    const { calls, layer } = fakeKeyedEmail();
+    const { outcomes } = await send(db, layer, seatSend(ada));
+    expect(sentTo(calls)).toEqual([ADA]);
+    expect(outcomes.map((o) => o.guestId)).toEqual([ada]);
+  });
+
+  it("S1b mails nothing once the seat's address is no longer the one that save gave", async () => {
+    const db = guestMailDb();
+    const ada = await seat(db, household(db), ADA);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer, seatSend(ada, { savedAt: later(-1000) }));
+    expect(calls).toEqual([]);
+    expect(logOf(db, ada)).toEqual([]);
+  });
+
+  it("S2 mails the seat's own address again at once, twice a day in all, and leaves 3 of the mailbox's 5 to hosts", async () => {
+    const db = guestMailDb();
+    const ada = await seat(db, household(db), ADA);
+    const { calls, layer } = fakeKeyedEmail();
+    for (const minutes of [0, 1, 2]) {
+      await send(db, layer, seatSend(ada), { now: later(minutes * MINUTE) });
+    }
+    expect(calls).toHaveLength(2);
+    for (const n of [1, 2, 3, 4]) {
+      await send(db, layer, hostSend({ hostOsnProfileId: `usr_${n}`, kind: "save_the_date" }), {
+        now: later(n * 11 * MINUTE),
+      });
+    }
+    expect(calls).toHaveLength(5);
+  });
+
+  const linkedSeat = async (db: ReturnType<typeof guestMailDb>) => {
+    const ada = await seat(db, household(db), ADA);
+    insertGuestAccountLink(db, {
+      guestId: ada,
+      osnAccountId: "acc_ada",
+      osnProfileId: "usr_ada",
+      accountEmail: "account@example.test",
+      linkedAt: NOW,
+    });
+    return ada;
+  };
+
+  it("S2b S3 mails a linked seat at its account's address, and there once in 10 minutes", async () => {
+    const db = guestMailDb();
+    const ada = await linkedSeat(db);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer, seatSend(ada));
+    await send(db, layer, seatSend(ada), { now: later(9 * MINUTE) });
+    expect(sentTo(calls)).toEqual(["account@example.test"]);
+    await send(db, layer, seatSend(ada), { now: later(10 * MINUTE) });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("S4 asks an unsubscribed address to confirm, once in 24 hours, and sends it nothing else", async () => {
+    const db = guestMailDb();
+    const ada = await seat(db, household(db), ADA);
+    await unsubscribed(db, ADA);
+    const { calls, layer } = fakeKeyedEmail();
+    for (const at of [0, 23 * HOUR, DAY]) {
+      await send(db, layer, seatSend(ada), { now: later(at) });
+    }
+    expect(calls.map((call) => call.inputs.map((i) => i.template))).toEqual([
+      ["guest-address-confirmation"],
+      ["guest-address-confirmation"],
+    ]);
+  });
+
+  it("S4b still asks after two emails to that mailbox the same day", async () => {
+    const db = guestMailDb();
+    const ada = await seat(db, household(db), ADA);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer, seatSend(ada));
+    await send(db, layer, seatSend(ada), { now: later(MINUTE) });
+    await unsubscribed(db, ADA);
+    await send(db, layer, seatSend(ada), { now: later(2 * MINUTE) });
+    expect(calls.map((call) => call.inputs[0]!.template)).toEqual([
+      "guest-address-saved",
+      "guest-address-saved",
+      "guest-address-confirmation",
+    ]);
+  });
+
+  it("S4c a host's send still waits 7 days after a request, and so does a save by a seat linked to an unsubscribed account address", async () => {
+    const db = guestMailDb();
+    await seat(db, household(db), ADA);
+    await unsubscribed(db, ADA);
+    await askedAt(db, ADA, later(-3 * DAY));
+    const linked = await linkedSeat(db);
+    await unsubscribed(db, "account@example.test");
+    await askedAt(db, "account@example.test", later(-3 * DAY));
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer, hostSend());
+    await send(db, layer, seatSend(linked));
+    expect(calls).toEqual([]);
+  });
+
+  it("S5 a request that did not go leaves the earlier one's time, so a host still waits its 7 days", async () => {
+    const db = guestMailDb();
+    const ada = await seat(db, household(db), ADA);
+    await unsubscribed(db, ADA);
+    await askedAt(db, ADA, later(-3 * DAY));
+    await send(db, fakeKeyedEmail(() => rateLimited).layer, seatSend(ada));
+    expect(await askOf(db, ADA)).toMatchObject({ requestedAt: later(-3 * DAY), requests: 1 });
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer, hostSend());
+    expect(calls).toEqual([]);
+    await send(db, layer, seatSend(ada));
+    expect(calls).toHaveLength(1);
+  });
+
+  it("S6 the restore stop holds it before it reads or writes anything", async () => {
+    const db = guestMailDb();
+    const ada = await seat(db, household(db), ADA);
+    const bucket = memoryDeletionRecordBucket();
+    await bucket.put(SWEEP_STOP_KEY, "restore");
+    const { calls, layer } = fakeKeyedEmail();
+    const failure = await send(db, layer, seatSend(ada), {
+      restoreStop: { bucket, deployed: true },
+    }).catch((error: unknown) => error);
+    expect(String(failure)).toContain(new GuestCommsPaused()._tag);
+    expect(calls).toEqual([]);
+    expect(logOf(db, ada)).toEqual([]);
+    expect(spent(db, (await counterKeys(ADA)).wedding, TODAY)).toBe(0);
+  });
+
+  it("keeps no address, mailbox hash or seat in the day's counts", async () => {
+    const db = guestMailDb();
+    const ada = await seat(db, household(db), ADA);
+    await send(db, fakeKeyedEmail().layer, seatSend(ada));
+    const { wedding, weddingPair, mailbox } = await counterKeys(ADA);
+    const keys = (
+      db.$client.query("select key from owner_notice_budget").all() as { key: string }[]
+    )
+      .map((row) => row.key)
+      .toSorted();
+    expect(keys).toEqual([wedding, weddingPair, mailbox].toSorted());
+    expect(keys.join(" ")).not.toContain(ada);
+    expect(keys.join(" ")).not.toContain(HOST);
+    expect(wedding).toContain(WEDDING);
+  });
+});
