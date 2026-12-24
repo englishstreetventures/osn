@@ -961,7 +961,7 @@ describe("guest comms links", () => {
       [ADDRESS, true],
       [ADDRESS, false],
     ]);
-    expect(inputsOf(await sendOnce(db, later(25)))).toEqual([[ADDRESS, false]]);
+    expect(inputsOf(await sendOnce(db, later(27)))).toEqual([[ADDRESS, false]]);
   });
 
   it.each([
