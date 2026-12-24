@@ -14,7 +14,9 @@ import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
 import { createMemo, createUniqueId, flush, For, onSettled, Show } from "solid-js";
 
+import { optionalLabel } from "../lib/optional-label";
 import { CIRE_MARKETING_URL } from "../lib/osn";
+import { HINT, TEXT_BUTTON, WORDS } from "../lib/question-look";
 import {
   type AnswerRow,
   answerRows,
@@ -39,7 +41,6 @@ import {
 } from "../lib/record-reply";
 import { CONSENT_BOX, type ReplyEditor } from "../lib/reply-editor";
 import type { RsvpStatus } from "../lib/rsvp-filter";
-import { TOUCH_TARGET } from "../lib/touch-target";
 
 interface RecordReplyFormProps {
   editor: ReplyEditor;
@@ -51,10 +52,6 @@ interface RecordReplyFormProps {
   onSave: (confirmed?: readonly RemovalKind[]) => void;
   onCancel: () => void;
 }
-
-const WORDS = "font-body text-text text-ui-base leading-ui-snug wrap-anywhere";
-const HINT = "font-body text-text-muted text-ui-sm leading-ui-normal";
-const TEXT_BUTTON = `min-h-6 shrink-0 ${TOUCH_TARGET}`;
 
 const YES_NO = [
   { id: "yes", label: "Yes" },
@@ -159,7 +156,7 @@ export default function RecordReplyForm(props: RecordReplyFormProps) {
             });
             return (
               <div class="flex flex-col gap-4">
-                <p class="font-display text-text text-ui-md font-light wrap-anywhere">
+                <p class="font-display text-text text-ui-md leading-ui-tight font-light wrap-anywhere">
                   {confirmTitle()}
                 </p>
                 <p class="font-body text-text-muted text-ui-sm leading-ui-normal wrap-anywhere">
@@ -212,7 +209,7 @@ export default function RecordReplyForm(props: RecordReplyFormProps) {
         </Field>
 
         <Show when={status() !== "declined"}>
-          <Fieldset legend="Dietary requirements (optional)" class="min-w-0">
+          <Fieldset legend={optionalLabel("Dietary requirements")} class="min-w-0">
             <div class="flex flex-col gap-3">
               <div>
                 <Show when={props.compact} fallback={<DietaryPresets {...picker} />}>
@@ -331,7 +328,7 @@ export default function RecordReplyForm(props: RecordReplyFormProps) {
     const note = () => hiddenNote(form(), scope);
     return (
       <Show when={rows().length > 0}>
-        <div class="flex flex-col gap-5 pt-2">
+        <div class="flex flex-col gap-5 pt-2 max-md:gap-8 max-md:pb-3">
           <Show when={scope === "household"}>
             <Eyebrow as="h3" tone="muted">
               For the household
@@ -429,49 +426,51 @@ function Question(props: AnswerProps & { question: AskedQuestion; errorId: strin
           </Notice>
         )}
       </Show>
-      <Show
-        when={isText()}
-        fallback={
-          <RadioGroup
-            box="native"
-            size="sm"
-            touch
-            orientation={props.question.kind === "yes_no" ? "horizontal" : "vertical"}
+      <div class={isText() ? "max-md:pt-0.5" : "max-md:pt-3.5"}>
+        <Show
+          when={isText()}
+          fallback={
+            <RadioGroup
+              box="native"
+              size="sm"
+              touch
+              orientation={props.question.kind === "yes_no" ? "horizontal" : "vertical"}
+              value={props.row.value}
+              onChange={(value) => props.onAnswer(props.row.questionId, value)}
+              disabled={props.locked}
+              aria-labelledby={promptId}
+              aria-describedby={describedBy()}
+            >
+              <For each={choices()} keyed={(choice) => choice.id}>
+                {(choice) => (
+                  <RadioGroupItem
+                    value={choice().id}
+                    label={
+                      <span dir="auto" class="wrap-anywhere">
+                        {choice().label}
+                      </span>
+                    }
+                  />
+                )}
+              </For>
+            </RadioGroup>
+          }
+        >
+          <Input
+            size="form"
+            id={fieldId}
+            type="text"
+            dir="auto"
             value={props.row.value}
-            onChange={(value) => props.onAnswer(props.row.questionId, value)}
+            onInput={(e) => props.onAnswer(props.row.questionId, e.currentTarget.value)}
+            maxlength={MAX_TEXT_ANSWER_CHARS}
+            autocomplete="off"
             disabled={props.locked}
-            aria-labelledby={promptId}
             aria-describedby={describedBy()}
-          >
-            <For each={choices()} keyed={(choice) => choice.id}>
-              {(choice) => (
-                <RadioGroupItem
-                  value={choice().id}
-                  label={
-                    <span dir="auto" class="wrap-anywhere">
-                      {choice().label}
-                    </span>
-                  }
-                />
-              )}
-            </For>
-          </RadioGroup>
-        }
-      >
-        <Input
-          size="form"
-          id={fieldId}
-          type="text"
-          dir="auto"
-          value={props.row.value}
-          onInput={(e) => props.onAnswer(props.row.questionId, e.currentTarget.value)}
-          maxlength={MAX_TEXT_ANSWER_CHARS}
-          autocomplete="off"
-          disabled={props.locked}
-          aria-describedby={describedBy()}
-          aria-invalid={props.errorId === undefined ? undefined : "true"}
-        />
-      </Show>
+            aria-invalid={props.errorId === undefined ? undefined : "true"}
+          />
+        </Show>
+      </div>
     </div>
   );
 }
@@ -531,6 +530,7 @@ function TextButton(props: {
   return (
     <Button
       variant="subtle"
+      size="sm"
       type="button"
       class={TEXT_BUTTON}
       aria-label={props.name}

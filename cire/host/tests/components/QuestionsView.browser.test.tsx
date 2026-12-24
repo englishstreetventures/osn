@@ -135,6 +135,32 @@ describe("the Questions page, laid out", () => {
     expect(short()).toEqual([]);
   });
 
+  it("keeps a field's own button beside it when the field has an error", async () => {
+    await page.viewport(1280, 800);
+    const two = [option("Beef"), option("Fish")];
+    open([question("Q0", { options: two })]);
+    const apart = (field: Element, action: Element) => {
+      const [a, b] = [field, action].map((el) => el.getBoundingClientRect());
+      return Math.abs(a!.top + a!.height / 2 - (b!.top + b!.height / 2));
+    };
+    (await editButton()).click();
+    const added = await screen.findByRole("textbox", { name: "New choice" });
+    await userEvent.fill(added, "\u200b");
+    const add = screen.getByRole("button", { name: "Add choice" });
+    await userEvent.click(add);
+    expect(added).toBeInvalid();
+    expect(apart(added, add)).toBeLessThanOrEqual(0.5);
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add a question" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add another choice" }));
+    const third = screen.getByRole("textbox", { name: "Choice 3" });
+    const remove = screen.getByRole("button", { name: "Remove choice 3" });
+    await userEvent.fill(third, "\u200b");
+    await userEvent.click(screen.getByRole("button", { name: "Add question" }));
+    expect(third).toBeInvalid();
+    expect(apart(third, remove)).toBeLessThanOrEqual(0.5);
+  });
+
   it("keeps the keyboard where the host left it", async () => {
     await page.viewport(1280, 800);
     open([SONG, BUS], (url) => {

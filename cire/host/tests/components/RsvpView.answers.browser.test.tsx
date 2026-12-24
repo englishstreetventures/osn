@@ -178,6 +178,56 @@ describe("the record-a-reply form, laid out", () => {
     expect(short.map((el) => el.textContent)).toEqual([]);
   });
 
+  it("keeps every target clear of the next on a phone, though Clear wraps under its prompt", async () => {
+    const DINNER = { ...MEAL, prompt: "What would you like to have for dinner?" };
+    const BUS: AskedQuestion = { ...SONG, id: "bus", kind: "yes_no", prompt: "A seat on the bus?" };
+    const TUNE = { ...SONG, prompt: "Which song will get you up and dancing?" };
+    const form = await open(
+      390,
+      844,
+      read(
+        [DINNER, BUS, TUNE, { ...MEAL, id: "late", prompt: "Supper?" }],
+        [held("meal", { optionId: "lamb" }), held("song", { textValue: "Waterloo" })],
+      ),
+    );
+    (await screen.findByRole("radio", { name: "Yes" })).click();
+    const box = await screen.findByRole("checkbox", { name: /^I confirm the guest/ });
+    const clears = screen.getAllByRole("button", { name: /^Clear/ });
+    const prompt = screen.getByText(DINNER.prompt).getBoundingClientRect();
+    expect(clears[0]!.getBoundingClientRect().top).toBeGreaterThanOrEqual(prompt.bottom);
+    const targets = [
+      ...clears.map((el) => {
+        const { left, right, top, height } = el.getBoundingClientRect();
+        const reach = Number.parseFloat(getComputedStyle(el, "::after").height) / 2;
+        const middle = top + height / 2;
+        return { name: el.ariaLabel, left, right, top: middle - reach, bottom: middle + reach };
+      }),
+      ...[...within(form).getAllByRole("radio"), box].map((el) => {
+        const { left, right, top, bottom } = el.closest("label")!.getBoundingClientRect();
+        return { name: el.closest("label")!.textContent, left, right, top, bottom };
+      }),
+      ...within(form)
+        .getAllByRole("textbox")
+        .map((el) => {
+          const { left, right, top, bottom } = el.getBoundingClientRect();
+          return { name: el.id, left, right, top, bottom };
+        }),
+    ];
+    const met = targets.flatMap((a, i) =>
+      targets
+        .slice(i + 1)
+        .filter(
+          (b) =>
+            a.left < b.right - 0.5 &&
+            b.left < a.right - 0.5 &&
+            a.top < b.bottom - 0.5 &&
+            b.top < a.bottom - 0.5,
+        )
+        .map((b) => `${a.name} ${a.top}–${a.bottom} meets ${b.name} ${b.top}–${b.bottom}`),
+    );
+    expect(met).toEqual([]);
+  });
+
   it("keeps the keyboard in the form after Clear, and after the confirmation", async () => {
     await open(1280, 800, read([MEAL], [held("meal", { optionId: "lamb" })]));
     (await screen.findByRole("button", { name: /^Clear/ })).focus();

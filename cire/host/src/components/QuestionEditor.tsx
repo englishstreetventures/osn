@@ -10,6 +10,7 @@ import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { createSignal, flush, For, Show } from "solid-js";
 
+import { HINT, TEXT_BUTTON, WORDS } from "../lib/question-look";
 import {
   LIMITS,
   QUESTION_ANSWERED,
@@ -17,7 +18,6 @@ import {
   type RsvpQuestion,
   wordingFault,
 } from "../lib/rsvp-questions-api";
-import { TOUCH_TARGET } from "../lib/touch-target";
 import { isReturning, returned } from "../lib/undo-delete";
 
 /** Whether a kind of question offers choices of its own to keep. */
@@ -47,10 +47,6 @@ interface QuestionEditorProps {
   onDeleteChoice: (option: QuestionOption, click: MouseEvent) => void;
   onClose: () => void;
 }
-
-const WORDS = "font-body text-text text-ui-base leading-ui-snug wrap-anywhere";
-const HINT = "font-body text-text-muted text-ui-sm leading-ui-normal";
-const ACTION = `min-h-6 shrink-0 ${TOUCH_TARGET}`;
 
 const choseWords = (count: number) => {
   if (count === 0) return "Someone chose this";
@@ -190,13 +186,13 @@ export default function QuestionEditor(props: QuestionEditorProps) {
         <Fieldset legend="Choices" class="min-w-0">
           <div class="flex flex-col gap-4">
             <div class="flex flex-col gap-3">
-              <ul class="flex flex-col gap-3" aria-label="Choices">
+              <ul class="flex flex-col gap-3">
                 <For each={options()} keyed={({ id }) => id}>
                   {(option) => (
                     <li
                       data-choice={option().id}
                       class={[
-                        "flex flex-wrap items-center gap-x-3 gap-y-1",
+                        "flex flex-wrap items-center gap-x-3 gap-y-2.5",
                         { "row-return": isReturning(choiceKey(option().id)) },
                       ]}
                       onAnimationEnd={(e) => {
@@ -255,7 +251,7 @@ export default function QuestionEditor(props: QuestionEditorProps) {
                             variant="subtle"
                             size="sm"
                             type="button"
-                            class={ACTION}
+                            class={TEXT_BUTTON}
                             aria-label={`${option().retired ? "Restore" : "Retire"} choice “${option().label}”`}
                             onClick={() => props.onRetireChoice(option(), !option().retired)}
                           >
@@ -267,7 +263,7 @@ export default function QuestionEditor(props: QuestionEditorProps) {
                             variant="bareDanger"
                             size="sm"
                             type="button"
-                            class={ACTION}
+                            class={TEXT_BUTTON}
                             data-undo-key={choiceKey(option().id)}
                             aria-label={`Delete choice “${option().label}”`}
                             onClick={(e) => props.onDeleteChoice(option(), e)}
@@ -291,36 +287,40 @@ export default function QuestionEditor(props: QuestionEditorProps) {
               </Show>
             </div>
             <Show when={limit() === null} fallback={<p class={HINT}>{limit()}</p>}>
-              <div data-new-choice class="flex items-end gap-2">
-                <Field label="New choice" errors={faults(addedFault())} class="min-w-0 flex-1">
+              <div data-new-choice>
+                <Field label="New choice" errors={faults(addedFault())} class="min-w-0">
                   {(field) => (
-                    <Input
-                      size="form"
-                      {...field}
-                      type="text"
-                      dir="auto"
-                      autocomplete="off"
-                      value={added()}
-                      maxlength={MAX_OPTION_LABEL_CHARS}
-                      onInput={(e) => setAdded(e.currentTarget.value)}
-                      onKeyDown={(e) => {
-                        if (e.key !== "Enter" || e.isComposing) return;
-                        e.preventDefault();
-                        void addChoice();
-                      }}
-                      disabled={saving()}
-                    />
+                    <div class="flex items-center gap-2">
+                      <div class="min-w-0 flex-1">
+                        <Input
+                          size="form"
+                          {...field}
+                          type="text"
+                          dir="auto"
+                          autocomplete="off"
+                          value={added()}
+                          maxlength={MAX_OPTION_LABEL_CHARS}
+                          onInput={(e) => setAdded(e.currentTarget.value)}
+                          onKeyDown={(e) => {
+                            if (e.key !== "Enter" || e.isComposing) return;
+                            e.preventDefault();
+                            void addChoice();
+                          }}
+                          disabled={saving()}
+                        />
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="form"
+                        type="button"
+                        class="shrink-0"
+                        onClick={() => void addChoice()}
+                      >
+                        Add choice
+                      </Button>
+                    </div>
                   )}
                 </Field>
-                <Button
-                  variant="outline"
-                  size="form"
-                  type="button"
-                  class="shrink-0"
-                  onClick={() => void addChoice()}
-                >
-                  Add choice
-                </Button>
               </div>
             </Show>
           </div>

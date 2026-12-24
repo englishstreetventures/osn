@@ -21,7 +21,7 @@ import QuestionsView from "../../src/components/QuestionsView";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import type { QuestionOption, RsvpQuestion } from "../../src/lib/rsvp-questions-api";
 import { deferred } from "../test-support/deferred";
-import { authFetchMock, redirectSpy, resetOrganiserMocks } from "../test-support/mocks";
+import { authFetchMock, redirectSpy, resetOrganiserMocks, toastError } from "../test-support/mocks";
 
 const option = (id: string, over: Partial<QuestionOption> = {}): QuestionOption => ({
   id,
@@ -75,7 +75,7 @@ let writes: Write[] = [];
 
 function serve(
   lists: () => Record<string, readonly RsvpQuestion[]>,
-  answer: (write: Write) => Response = () => json({ error: "unexpected" }, 500),
+  answer: (write: Write) => Response | Promise<Response> = () => json({ error: "unexpected" }, 500),
 ) {
   authFetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url.endsWith("/events")) {
@@ -261,18 +261,37 @@ describe("the Questions page", () => {
   });
 
   it.each([
-    ["evt_2", "evt_2", "Ceremony", "evt_1"],
-    ["evt_gone", "evt_1", "Reception", "evt_2"],
-    [undefined, "evt_1", "Reception", "evt_2"],
-  ])("opens on the event the address names: %s reads %s", async (event, shown, tab, other) => {
+    ["evt_2", ["evt_2"], "Ceremony", "evt_1"],
+    ["evt_gone", ["evt_gone", "evt_1"], "Reception", "evt_2"],
+    [undefined, ["evt_1"], "Reception", "evt_2"],
+  ])("opens on the event the address names: %s reads %o", async (event, first, tab, other) => {
     const onEvent = vi.fn();
     serve(() => ({ evt_1: [SONG], evt_2: [SONG] }));
     show({ event, onEvent });
     await screen.findByText("Song?");
-    expect(reads).toEqual([shown]);
+    expect(reads).toEqual(first);
     fireEvent.click(screen.getByRole("tab", { name: tab }));
     expect(onEvent).toHaveBeenCalledWith(other);
-    await waitFor(() => expect(reads).toEqual([shown, other]));
+    await waitFor(() => expect(reads).toEqual([...first, other]));
+  });
+
+  it("reads the questions the address names while the events are still out", async () => {
+    const events = deferred<void>();
+    serve(() => ({ evt_1: [BUS], evt_2: [SONG] }));
+    const served = authFetchMock.getMockImplementation()!;
+    authFetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/events")) await events.promise;
+      return served(url, init);
+    });
+    show();
+    await waitFor(() => expect(reads).toEqual(["evt_2"]));
+    events.resolve();
+    expect(await live()).toHaveTextContent("Song?");
+    expect(reads).toEqual(["evt_2"]);
+    fireEvent.click(screen.getByRole("tab", { name: "Ceremony" }));
+    expect(await screen.findByText("Bus?")).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Reception" }));
+    await waitFor(() => expect(reads).toEqual(["evt_2", "evt_1", "evt_2"]));
   });
 
   describe("changing what is asked", () => {
@@ -405,7 +424,7 @@ describe("the Questions page", () => {
       expect(writes[0]).toEqual({
         method: "PUT",
         path: "/order",
-        body: { eventId: "evt_2", orderedIds: ["Bus", "Song", "Hotel"] },
+        body: { eventId: "evt_2", orderedIds: ["Bus", "Hotel", "Song"] },
       });
       expect(prompts(await live())).toEqual(["Bus?", "Song?"]);
       expect(reads).toHaveLength(1);
@@ -414,6 +433,84 @@ describe("the Questions page", () => {
       await waitFor(() => expect(reads).toHaveLength(2));
       expect(await screen.findByRole("alert")).toBeVisible();
       expect(writes).toHaveLength(2);
+    });
+
+    it("puts a choice back when its delete is refused, and says why", async () => {
+      serve(
+        () => ({ evt_2: [PLATES] }),
+        () => json({ error: "option_answered" }, 409),
+      );
+      show();
+      await press("Edit “Plates?”");
+      await press("Delete choice “Fish”");
+      expect(await screen.findByRole("alert")).toHaveTextContent(/Someone has chosen this/);
+      expect(screen.getByRole("textbox", { name: "Words of “Fish”" })).toBeVisible();
+    });
+
+    it("sends one more order for the moves made while the last was out", async () => {
+      const slow = deferred<Response>();
+      serve(
+        () => ({ evt_2: [SONG, question("Dress"), BUS] }),
+        () => (writes.length === 1 ? slow.promise : json({ ok: true })),
+      );
+      show();
+      await live();
+      const down = (name: RegExp) =>
+        fireEvent.keyDown(screen.getByRole("button", { name }), { key: "ArrowDown" });
+      down(/^Reorder Song/);
+      await waitFor(() => expect(writes).toHaveLength(1));
+      down(/^Reorder Song/);
+      down(/^Reorder Dress/);
+      expect(prompts(await live())).toEqual(["Bus?", "Dress?", "Song?"]);
+      slow.resolve(json({ ok: true }));
+      await waitFor(() => expect(writes).toHaveLength(2));
+      await press("Retire “Bus?”");
+      await waitFor(() => expect(writes.at(-1)?.body).toEqual({ retired: true }));
+      expect(writes.map(({ body }) => body.orderedIds)).toEqual([
+        ["Dress", "Song", "Bus"],
+        ["Bus", "Dress", "Song"],
+        undefined,
+      ]);
+    });
+
+    describe("a draft carried to another event", () => {
+      const draft = async (kind: string, prompt: string) => {
+        await press("Add a question");
+        fireEvent.click(screen.getByRole("radio", { name: kind }));
+        type("Question", prompt);
+      };
+      const reception = async () => {
+        fireEvent.click(screen.getByRole("tab", { name: "Reception" }));
+        await live();
+      };
+
+      it("is asked at the event now shown", async () => {
+        serve(
+          () => ({ evt_1: [], evt_2: [SONG] }),
+          () => json({ question: question("Hymn") }),
+        );
+        show({ event: "evt_1" });
+        await draft("A short answer", "Hymn?");
+        await reception();
+        await press("Add question");
+        await waitFor(() => expect(writes).toHaveLength(1));
+        expect(writes[0]?.body).toMatchObject({ eventId: "evt_2", prompt: "Hymn?" });
+      });
+
+      it("is not sent where a meal is asked for already", async () => {
+        serve(() => ({ evt_1: [], evt_2: [DINNER] }));
+        show({ event: "evt_1" });
+        await draft("A meal choice", "Lunch?");
+        type("Choice 1", "Pie");
+        type("Choice 2", "Soup");
+        await reception();
+        await press("Add question");
+        expect(await screen.findByRole("alert")).toHaveTextContent(
+          /already asks for a meal choice/,
+        );
+        expect(screen.getByRole("textbox", { name: "Question" })).toHaveValue("Lunch?");
+        expect(writes).toEqual([]);
+      });
     });
 
     it("closes an edit of a question that has gone", async () => {
@@ -521,6 +618,114 @@ describe("the Questions page", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent(/at most 6/);
       expect(screen.getByRole("textbox", { name: "Question" })).toHaveValue("Song?");
     });
+  });
+
+  describe("an answer that lands late", () => {
+    const MUSIC = question("Music");
+    const tab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
+    const saveSong = async () => {
+      await press("Edit “Song?”");
+      type("Question", "Which song?");
+      await press("Save question");
+      await waitFor(() => expect(writes).toHaveLength(1));
+    };
+
+    it.each([
+      ["saved", { question: { ...SONG, prompt: "Which song?" } }, 200, /^Which song\?$/],
+      ["gone", { error: "question_not_found" }, 404, /has been deleted/],
+    ])("leaves another question's edit as it was: %s", async (_how, body, status, words) => {
+      const slow = deferred<Response>();
+      serve(
+        () => ({ evt_2: [SONG, MUSIC] }),
+        () => slow.promise,
+      );
+      show();
+      await saveSong();
+      await press("Edit “Music?”");
+      type("Question", "Which music?");
+      const field = screen.getByRole("textbox", { name: "Question" });
+      field.focus();
+      slow.resolve(json(body, status));
+      expect(await screen.findByText(words)).toBeVisible();
+      await new Promise(requestAnimationFrame);
+      expect(screen.getByRole("form", { name: "Edit “Music?”" })).toBeVisible();
+      expect(screen.getByRole("textbox", { name: "Question" })).toHaveValue("Which music?");
+      expect(screen.getByRole("textbox", { name: "Question" })).toHaveFocus();
+    });
+
+    it("leaves an edit opened while a new question was being added", async () => {
+      const slow = deferred<Response>();
+      serve(
+        () => ({ evt_2: [SONG] }),
+        () => slow.promise,
+      );
+      show();
+      await press("Add a question");
+      fireEvent.click(screen.getByRole("radio", { name: "A short answer" }));
+      type("Question", "Music?");
+      await press("Add question");
+      await press("Edit “Song?”");
+      const editor = () => within(screen.getByRole("form", { name: "Edit “Song?”" }));
+      editor().getByRole("textbox", { name: "Question" }).focus();
+      slow.resolve(json({ question: MUSIC }));
+      expect(await screen.findByRole("button", { name: "Edit “Music?”" })).toBeVisible();
+      expect(editor().getByRole("textbox", { name: "Question" })).toHaveFocus();
+    });
+
+    it("says a refusal in a toast once its event is no longer shown", async () => {
+      const slow = deferred<Response>();
+      serve(
+        () => ({ evt_1: [], evt_2: [SONG] }),
+        () => slow.promise,
+      );
+      show();
+      await saveSong();
+      tab("Ceremony");
+      slow.resolve(json({ error: "question_not_found" }, 404));
+      await waitFor(() =>
+        expect(toastError).toHaveBeenCalledWith("Reception: That question has been deleted."),
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it.each([
+      [
+        "fails",
+        async () => json({ error: "Internal error" }, 500),
+        async () => {
+          await press("Try again");
+          expect(await screen.findByText("Music?")).toBeVisible();
+        },
+      ],
+      [
+        "finds no session",
+        async () => {
+          throw new Error("AuthExpiredError");
+        },
+        () => waitFor(() => expect(redirectSpy).toHaveBeenCalled()),
+      ],
+    ])(
+      "never waits for good on a read that a write held up and that %s",
+      async (_how, again, answered) => {
+        const slow = deferred<Response>();
+        serve(
+          () => ({ evt_1: [MUSIC], evt_2: [SONG] }),
+          () => slow.promise,
+        );
+        const served = authFetchMock.getMockImplementation()!;
+        let ceremonyReads = 0;
+        authFetchMock.mockImplementation((url: string, init?: RequestInit) => {
+          if (url.endsWith("event=evt_1")) ceremonyReads += 1;
+          return url.endsWith("event=evt_1") && ceremonyReads === 2 ? again() : served(url, init);
+        });
+        show();
+        await saveSong();
+        tab("Ceremony");
+        await waitFor(() => expect(reads).toEqual(["evt_2", "evt_1"]));
+        slow.resolve(json({ question: SONG }));
+        await answered();
+      },
+    );
   });
 
   it.each([

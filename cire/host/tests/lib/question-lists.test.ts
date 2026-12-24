@@ -70,25 +70,19 @@ describe("the lists behind the Questions page", () => {
     expect(words()).toEqual(["after", "r"]);
   });
 
-  it("owes a read that comes back during a write, and makes it once the writes are done", async () => {
+  it("owes a read that comes back during a write, once, when the writes are done", async () => {
     const { lists, reads, words } = held();
     const slow = deferred<void>();
     const write = lists.write("q", () => slow.promise);
     const read = lists.read("e");
     reads[0]!.resolve([question("stale")]);
     await read;
-    await lists.settle();
+    expect(lists.takeOwed()).toEqual([]);
     expect(words()).toBeUndefined();
-    expect(reads).toHaveLength(1);
     slow.resolve();
     await write;
-    const settled = lists.settle();
-    expect(reads).toHaveLength(2);
-    reads[1]!.resolve([question("fresh")]);
-    await settled;
-    expect(words()).toEqual(["fresh"]);
-    await lists.settle();
-    expect(reads).toHaveLength(2);
+    expect(lists.takeOwed()).toEqual(["e"]);
+    expect(lists.takeOwed()).toEqual([]);
   });
 
   it("sends writes to one question in turn, past one that was refused", async () => {

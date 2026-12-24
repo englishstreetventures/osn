@@ -9,9 +9,10 @@ type Lists = ReadonlyMap<string, readonly RsvpQuestion[]>;
  * A write's answer goes into its own place in the list, and writes to one
  * question go out one after another, so an older answer never lands on a newer
  * one. A read whose answer was worked out before a write landed is thrown away
- * and made again, so a list never goes back to what it was before the write;
- * `settle` makes the reads that writes held up. `read` rejects only where the
- * newest read of an event fails.
+ * and made again, so a list never goes back to what it was before the write.
+ * One that comes back while a write is still out waits for it: `takeOwed` names
+ * the events to read again once every write has landed. `read` rejects only
+ * where the newest read of an event fails.
  */
 export function createQuestionLists(api: QuestionsApi) {
   const [lists, setLists] = createSharedSignal<Lists>(new Map());
@@ -29,6 +30,7 @@ export function createQuestionLists(api: QuestionsApi) {
   async function read(eventId: string): Promise<void> {
     const turn = (lastRead.get(eventId) ?? 0) + 1;
     lastRead.set(eventId, turn);
+    owed.delete(eventId);
     const before = written;
     const overtaken = () => lastRead.get(eventId) !== turn;
     try {
@@ -60,11 +62,11 @@ export function createQuestionLists(api: QuestionsApi) {
     }
   }
 
-  async function settle(): Promise<void> {
-    if (writing > 0) return;
+  function takeOwed(): readonly string[] {
+    if (writing > 0) return [];
     const events = [...owed];
     owed.clear();
-    await Promise.all(events.map((eventId) => read(eventId)));
+    return events;
   }
 
   const put = (question: RsvpQuestion) => {
@@ -82,7 +84,7 @@ export function createQuestionLists(api: QuestionsApi) {
       (of(question.eventId) ?? []).filter(({ id }) => id !== question.id),
     );
 
-  return { of, set, read, write, settle, put, drop };
+  return { of, set, read, write, takeOwed, put, drop };
 }
 
 export type QuestionLists = ReturnType<typeof createQuestionLists>;

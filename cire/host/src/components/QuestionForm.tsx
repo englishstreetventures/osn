@@ -10,6 +10,7 @@ import { Notice } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { createSignal, createUniqueId, flush, For, Show } from "solid-js";
 
+import { HINT } from "../lib/question-look";
 import type { QuestionKind, QuestionScope } from "../lib/record-reply";
 import { LIMITS, type NewQuestion, wordingFault } from "../lib/rsvp-questions-api";
 import { TOUCH_TARGET } from "../lib/touch-target";
@@ -21,7 +22,7 @@ const KINDS = [
   { kind: "text", label: "A short answer", example: "Which song gets you dancing?" },
 ] as const;
 
-const HINT = "font-body text-text-muted text-ui-sm leading-ui-normal";
+const GROUP_LABEL = "font-body text-text-muted text-ui-xs tracking-ui-wider uppercase";
 
 const isKind = (value: string): value is QuestionKind => KINDS.some(({ kind }) => kind === value);
 
@@ -66,6 +67,8 @@ interface QuestionFormProps {
 export default function QuestionForm(props: QuestionFormProps) {
   const [tried, setTried] = createSignal(false);
   const fixedId = createUniqueId();
+  const kindId = createUniqueId();
+  const scopeId = createUniqueId();
   const choicesId = createUniqueId();
   let root: HTMLFormElement | undefined;
 
@@ -128,7 +131,10 @@ export default function QuestionForm(props: QuestionFormProps) {
         How guests answer and who answers can&apos;t be changed once the question is added.
       </p>
 
-      <Fieldset legend="Answer" class="min-w-0">
+      <div class="flex min-w-0 flex-col gap-1.5">
+        <p id={kindId} class={GROUP_LABEL}>
+          Answer
+        </p>
         <RadioGroup
           box="native"
           size="sm"
@@ -137,7 +143,7 @@ export default function QuestionForm(props: QuestionFormProps) {
           value={props.draft.kind}
           onChange={(value) => isKind(value) && patch({ kind: value })}
           disabled={props.saving}
-          aria-label="Answer"
+          aria-labelledby={kindId}
           aria-describedby={fixedId}
         >
           <For each={KINDS}>
@@ -151,13 +157,16 @@ export default function QuestionForm(props: QuestionFormProps) {
             )}
           </For>
         </RadioGroup>
-      </Fieldset>
+      </div>
 
       <Show
         when={props.draft.kind !== "meal"}
         fallback={<p class={HINT}>A meal is asked of each guest who is coming.</p>}
       >
-        <Fieldset legend="Who answers" class="min-w-0">
+        <div class="flex min-w-0 flex-col gap-1.5">
+          <p id={scopeId} class={GROUP_LABEL}>
+            Who answers
+          </p>
           <RadioGroup
             box="native"
             size="sm"
@@ -166,13 +175,13 @@ export default function QuestionForm(props: QuestionFormProps) {
             value={props.draft.scope}
             onChange={(value) => patch({ scope: value === "household" ? "household" : "person" })}
             disabled={props.saving}
-            aria-label="Who answers"
+            aria-labelledby={scopeId}
             aria-describedby={fixedId}
           >
             <RadioGroupItem value="person" label="Each guest who is coming" />
             <RadioGroupItem value="household" label="The household, once" />
           </RadioGroup>
-        </Fieldset>
+        </div>
       </Show>
 
       <Field label="Question" errors={faults(promptFault())} class="min-w-0">
@@ -197,53 +206,58 @@ export default function QuestionForm(props: QuestionFormProps) {
           <div class="flex flex-col gap-2">
             <For each={choices()} keyed={false}>
               {(label, i) => (
-                <div data-choice class="flex items-start gap-2">
+                <div data-choice>
                   <Field
                     label={`Choice ${i + 1}`}
                     labelHidden
                     errors={faults(choiceFault(label()))}
-                    class="min-w-0 flex-1"
+                    class="min-w-0"
                   >
                     {(field) => (
-                      <Input
-                        size="form"
-                        {...field}
-                        type="text"
-                        dir="auto"
-                        autocomplete="off"
-                        value={label()}
-                        maxlength={MAX_OPTION_LABEL_CHARS}
-                        aria-describedby={
-                          [field["aria-describedby"], tried() && tooFew() && choicesId]
-                            .filter(Boolean)
-                            .join(" ") || undefined
-                        }
-                        aria-invalid={
-                          tried() &&
-                          (choiceFault(label()) !== null || (tooFew() && !label().trim()))
-                            ? "true"
-                            : undefined
-                        }
-                        onInput={(e) => {
-                          const typed = e.currentTarget.value;
-                          patch({ choices: choices().map((was, at) => (at === i ? typed : was)) });
-                        }}
-                        disabled={props.saving}
-                      />
+                      <div class="flex items-center gap-2">
+                        <div class="min-w-0 flex-1">
+                          <Input
+                            size="form"
+                            {...field}
+                            type="text"
+                            dir="auto"
+                            autocomplete="off"
+                            value={label()}
+                            maxlength={MAX_OPTION_LABEL_CHARS}
+                            aria-describedby={
+                              [field["aria-describedby"], tried() && tooFew() && choicesId]
+                                .filter(Boolean)
+                                .join(" ") || undefined
+                            }
+                            aria-invalid={
+                              tried() &&
+                              (choiceFault(label()) !== null || (tooFew() && !label().trim()))
+                                ? "true"
+                                : undefined
+                            }
+                            onInput={(e) => {
+                              const typed = e.currentTarget.value;
+                              patch({
+                                choices: choices().map((was, at) => (at === i ? typed : was)),
+                              });
+                            }}
+                            disabled={props.saving}
+                          />
+                        </div>
+                        <Show when={choices().length > 2}>
+                          <Button
+                            variant="bareDanger"
+                            size="icon"
+                            type="button"
+                            aria-label={`Remove choice ${i + 1}`}
+                            onClick={() => removeChoice(i)}
+                          >
+                            ✕
+                          </Button>
+                        </Show>
+                      </div>
                     )}
                   </Field>
-                  <Show when={choices().length > 2}>
-                    <Button
-                      variant="bareDanger"
-                      size="icon"
-                      type="button"
-                      class="mt-1"
-                      aria-label={`Remove choice ${i + 1}`}
-                      onClick={() => removeChoice(i)}
-                    >
-                      ✕
-                    </Button>
-                  </Show>
                 </div>
               )}
             </For>

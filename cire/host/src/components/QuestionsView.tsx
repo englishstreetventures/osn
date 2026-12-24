@@ -16,6 +16,7 @@ import {
 import { toast } from "@shared/toast";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
+import type { JSX } from "@solidjs/web";
 import {
   type Accessor,
   createEffect,
@@ -24,6 +25,7 @@ import {
   createUniqueId,
   flush,
   For,
+  onCleanup,
   onSettled,
   Show,
   untrack,
@@ -32,6 +34,7 @@ import {
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { ensureEventsLoaded, type EventRow, eventsAccessor } from "../lib/events-store";
 import { createQuestionLists } from "../lib/question-lists";
+import { HINT, TEXT_BUTTON, WORDS } from "../lib/question-look";
 import { quoted } from "../lib/record-reply";
 import {
   isOutOfDate,
@@ -51,7 +54,7 @@ import { deleteWithUndo, isReturning, returned } from "../lib/undo-delete";
 import EventStrip from "./EventStrip";
 import QuestionEditor, { choiceKey, offersChoices, type Rewording } from "./QuestionEditor";
 import QuestionForm, { emptyDraft, type QuestionDraft } from "./QuestionForm";
-import ReorderControls from "./ReorderControls";
+import ReorderControls, { StillGrip } from "./ReorderControls";
 import SectionIntro from "./SectionIntro";
 import UpgradeDialog from "./UpgradeDialog";
 import { holdUntilReady, ViewBar } from "./ViewBar";
@@ -81,12 +84,9 @@ const IN_FORM = "form";
 const INTRO =
   "Guests see these under their reply once they say yes. Each one is optional, and guests agree before anything they answer is stored.";
 
-const WORDS = "font-body text-text text-ui-base leading-ui-snug wrap-anywhere";
-const HINT = "font-body text-text-muted text-ui-sm leading-ui-normal";
-const ACTION = `min-h-6 shrink-0 ${TOUCH_TARGET}`;
-const ROW = "relative rounded-sm border px-3 py-3";
-const ROW_AT_REST = "border-border bg-surface/10";
-const ROW_OPEN = "border-gold/30 bg-surface/60";
+const ROW = "relative rounded-sm border";
+const ROW_AT_REST = "border-border bg-surface/10 p-3";
+const ROW_OPEN = "border-gold/30 bg-surface/60 p-4";
 
 const KIND_WORDS = {
   meal: "Meal choice",
@@ -212,11 +212,18 @@ export default function QuestionsView(props: QuestionsViewProps) {
         ),
       );
     } finally {
-      ready();
+      if (events() !== null || eventsFailed()) ready();
     }
   }
 
+  let left = false;
+  onCleanup(() => {
+    left = true;
+  });
+
+  let early = untrack(() => (events() === null ? props.event : undefined));
   onSettled(() => {
+    if (early !== undefined) void read(early);
     void (async () => {
       try {
         await ensureEventsLoaded(weddingId, async () => {
@@ -229,7 +236,7 @@ export default function QuestionsView(props: QuestionsViewProps) {
           return (await res.json()) as EventRow[];
         });
         flush();
-        if (!eventId()) ready();
+        if (!eventId() || rows() || failure()) ready();
       } catch (err) {
         ready();
         if (isAuthExpired(err)) return redirectToLogin();
@@ -239,7 +246,10 @@ export default function QuestionsView(props: QuestionsViewProps) {
   });
 
   createEffect(eventId, (id) => {
-    if (id !== undefined) void read(id);
+    if (id === undefined) return;
+    const underWay = early;
+    early = undefined;
+    if (id !== underWay) void read(id);
   });
 
   const selectEvent = (id: string) => {
@@ -259,7 +269,17 @@ export default function QuestionsView(props: QuestionsViewProps) {
   };
   const rowOf = (id: string) => `[data-question="${CSS.escape(id)}"]`;
 
-  async function attempt(id: string, at: string, task: () => Promise<void>): Promise<boolean> {
+  function report(forEvent: string, at: string, words: string) {
+    if (!left && eventId() === forEvent) return setProblem({ at, words });
+    const name = events()?.find(({ id }) => id === forEvent)?.name;
+    toast.error(name === undefined ? words : `${name}: ${words}`);
+  }
+
+  async function attempt(
+    forEvent: string,
+    at: string,
+    task: () => Promise<void>,
+  ): Promise<boolean> {
     setProblem(null);
     let done = false;
     try {
@@ -273,11 +293,11 @@ export default function QuestionsView(props: QuestionsViewProps) {
       haptic("reject");
       const error = err instanceof Error ? err : new Error("refused");
       const gone = error instanceof QuestionRefused && error.code === "question_not_found";
-      if (gone) setEditing(null);
-      setProblem({ at: gone ? IN_LIST : at, words: refusalWords(error) });
-      if (isOutOfDate(error) || at === IN_LIST) void read(id);
+      if (gone && editing() === at) setEditing(null);
+      report(forEvent, gone ? IN_LIST : at, refusalWords(error));
+      if (isOutOfDate(error) || at === IN_LIST) void read(forEvent);
     }
-    void lists.settle().catch(() => {});
+    for (const owed of lists.takeOwed()) void read(owed);
     return done;
   }
 
@@ -297,6 +317,7 @@ export default function QuestionsView(props: QuestionsViewProps) {
     haptic("commit");
     toast.success("Question added");
     setDraft(null);
+    if (editing() !== null) return;
     focusOn("[data-add-question]", `${rowOf(asked().at(-1)?.id ?? "")} button`);
   }
 
@@ -321,6 +342,7 @@ export default function QuestionsView(props: QuestionsViewProps) {
   }
 
   const closeEditor = (id: string) => {
+    if (editing() !== id) return;
     setEditing(null);
     focusOn(`${rowOf(id)} [data-edit]`, `${rowOf(id)} button`, "[data-add-question]");
   };
@@ -386,8 +408,14 @@ export default function QuestionsView(props: QuestionsViewProps) {
     const next = [...list];
     const [moved] = next.splice(from, 1);
     next.splice(to, 0, moved!);
+    const inOrder = next.values();
     const placed = new Set(next.map((question) => question.id));
-    lists.set(id, [...next, ...(rows() ?? []).filter((question) => !placed.has(question.id))]);
+    lists.set(
+      id,
+      (rows() ?? []).map((question) =>
+        placed.has(question.id) ? inOrder.next().value! : question,
+      ),
+    );
     if (orderWaits.has(id)) return;
     orderWaits.add(id);
     void attempt(id, IN_LIST, async () => {
@@ -482,7 +510,7 @@ export default function QuestionsView(props: QuestionsViewProps) {
         variant="bareDanger"
         size="sm"
         type="button"
-        class={ACTION}
+        class={TEXT_BUTTON}
         data-undo-key={questionKey(question().id)}
         aria-label={`Delete “${question().prompt}”`}
         onClick={(e) => deleteQuestion(question(), e)}
@@ -497,7 +525,7 @@ export default function QuestionsView(props: QuestionsViewProps) {
       variant="subtle"
       size="sm"
       type="button"
-      class={ACTION}
+      class={TEXT_BUTTON}
       data-retire
       aria-label={`${question().retired ? "Restore" : "Retire"} “${question().prompt}”`}
       onClick={() => void setRetired(question(), !question().retired)}
@@ -512,6 +540,44 @@ export default function QuestionsView(props: QuestionsViewProps) {
   const returning = (id: string) => ({ "row-return": isReturning(questionKey(id)) });
   const settleReturn = (id: string) => (e: AnimationEvent) => {
     if (e.target === e.currentTarget) returned(questionKey(id));
+  };
+
+  const closedRow = (question: Accessor<RsvpQuestion>, grip: () => JSX.Element) => {
+    const id = untrack(() => question().id);
+    return (
+      <div class="flex items-start gap-3">
+        <Show when={writable()}>{grip()}</Show>
+        <div class="flex min-w-0 flex-1 flex-col gap-2">
+          <div class={body}>
+            {details(question)}
+            <Show when={writable()}>
+              <div class={actions}>
+                <Show when={question().answerCount === 0 || offersChoices(question())}>
+                  <Button
+                    variant="subtle"
+                    size="sm"
+                    type="button"
+                    class={TEXT_BUTTON}
+                    data-edit
+                    aria-label={`Edit “${question().prompt}”`}
+                    onClick={() => {
+                      setProblem(null);
+                      setEditing(id);
+                      focusOn(`${rowOf(id)} input`, `${rowOf(id)} [data-editor-close]`);
+                    }}
+                  >
+                    Edit
+                  </Button>
+                </Show>
+                {retireButton(question)}
+                {deleteButton(question)}
+              </div>
+            </Show>
+          </div>
+          {errorLine(id)}
+        </div>
+      </div>
+    );
   };
 
   const askedRow = (question: Accessor<RsvpQuestion>, i: Accessor<number>) => {
@@ -529,7 +595,7 @@ export default function QuestionsView(props: QuestionsViewProps) {
         onAnimationEnd={settleReturn(id)}
         class={[
           ROW,
-          open() ? `${ROW_OPEN} px-4 py-4` : ROW_AT_REST,
+          open() ? ROW_OPEN : ROW_AT_REST,
           returning(id),
           {
             "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)": sortable.isActiveDraggable(),
@@ -540,42 +606,9 @@ export default function QuestionsView(props: QuestionsViewProps) {
       >
         <Show
           when={open()}
-          fallback={
-            <div class="flex items-start gap-3">
-              <Show when={writable()}>
-                <ReorderControls sortable={sortable} item={item} />
-              </Show>
-              <div class="flex min-w-0 flex-1 flex-col gap-2">
-                <div class={body}>
-                  {details(question)}
-                  <Show when={writable()}>
-                    <div class={actions}>
-                      <Show when={question().answerCount === 0 || offersChoices(question())}>
-                        <Button
-                          variant="subtle"
-                          size="sm"
-                          type="button"
-                          class={ACTION}
-                          data-edit
-                          aria-label={`Edit “${question().prompt}”`}
-                          onClick={() => {
-                            setProblem(null);
-                            setEditing(id);
-                            focusOn(`${rowOf(id)} input`, `${rowOf(id)} [data-editor-close]`);
-                          }}
-                        >
-                          Edit
-                        </Button>
-                      </Show>
-                      {retireButton(question)}
-                      {deleteButton(question)}
-                    </div>
-                  </Show>
-                </div>
-                {errorLine(id)}
-              </div>
-            </div>
-          }
+          fallback={closedRow(question, () => (
+            <ReorderControls sortable={sortable} item={item} />
+          ))}
         >
           <QuestionEditor
             question={question()}
@@ -639,10 +672,11 @@ export default function QuestionsView(props: QuestionsViewProps) {
   const retiredList = () => (
     <section class="flex flex-col gap-3">
       <div class="flex flex-col gap-1">
-        <h3 class="font-display text-text text-ui-md font-light">No longer asked</h3>
+        <h3 class="font-display text-text text-ui-md leading-ui-tight font-light">
+          No longer asked
+        </h3>
         <p class={[HINT, "max-w-prose"]}>
-          Guests are no longer asked {retired().length === 1 ? "this" : "these"}. Anyone who
-          answered still sees their answer, and can clear it while RSVPs are open.
+          Anyone who answered still sees their answer, and can clear it while RSVPs are open.
         </p>
         <Show
           when={
@@ -667,25 +701,25 @@ export default function QuestionsView(props: QuestionsViewProps) {
   );
 
   const planOffer = () => (
-    <Notice tone="info">
-      <div class="flex flex-col items-start gap-3">
-        <p>
-          Asking guests questions comes with {TIER_LABEL.gold}.
-          {(rows() ?? []).length > 0 ? " Guests aren't asked these until then." : ""}
-          {props.canManage ? "" : " An owner can upgrade this wedding."}
-        </p>
-        <Show when={props.canManage}>
+    <Notice
+      tone="info"
+      action={
+        props.canManage ? (
           <Button variant="primary" size="sm" type="button" onClick={() => setUpgrading(true)}>
             Upgrade to {TIER_LABEL.gold}
           </Button>
-        </Show>
-      </div>
+        ) : undefined
+      }
+    >
+      Asking guests questions comes with {TIER_LABEL.gold}.
+      {(rows() ?? []).length > 0 ? " Guests aren't asked these until then." : ""}
+      {props.canManage ? "" : " An owner can upgrade this wedding."}
     </Notice>
   );
 
-  const addButton = () => (
+  const addButton = (variant: "dashed" | "outline") => (
     <Button
-      variant="dashed"
+      variant={variant}
       size="sm"
       type="button"
       class={`self-start ${TOUCH_TARGET}`}
@@ -701,7 +735,7 @@ export default function QuestionsView(props: QuestionsViewProps) {
       when={draft()}
       fallback={
         <Show when={full() === null} fallback={<p class={HINT}>{full()}</p>}>
-          {addButton()}
+          {addButton("dashed")}
         </Show>
       }
     >
@@ -765,7 +799,16 @@ export default function QuestionsView(props: QuestionsViewProps) {
           <SkeletonOutline>
             <ul class="flex flex-col gap-2">
               <For each={SAMPLE}>
-                {(question) => <li class={[ROW, ROW_AT_REST]}>{details(() => question)}</li>}
+                {(question) => (
+                  <li class={[ROW, ROW_AT_REST]}>
+                    {closedRow(
+                      () => question,
+                      () => (
+                        <StillGrip />
+                      ),
+                    )}
+                  </li>
+                )}
               </For>
             </ul>
           </SkeletonOutline>
@@ -800,9 +843,13 @@ export default function QuestionsView(props: QuestionsViewProps) {
                 <Show when={asked().length > 0}>{askedList()}</Show>
                 <Show when={asked().length === 0 && draft() === null}>
                   <EmptyState
-                    title={`Nothing asked for ${eventName()}`}
-                    description="Ask what each guest would like to eat, who needs the bus, or for a song."
-                    action={writable() && full() === null ? addButton() : undefined}
+                    title="No questions yet"
+                    description={
+                      writable()
+                        ? "Ask what each guest would like to eat, who needs the bus, or for a song."
+                        : "The wedding's owners and editors add questions here."
+                    }
+                    action={writable() && full() === null ? addButton("outline") : undefined}
                   />
                 </Show>
                 <Show when={writable() && asked().some(({ answerCount }) => answerCount > 0)}>
