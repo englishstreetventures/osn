@@ -222,7 +222,10 @@ const mailedOf = (rows: readonly LogRow[]): LogRow[] => rows.filter((r) => r.to?
 const placedOf = (rows: readonly LogRow[]): LogRow[] =>
   rows.filter((r) => r.place !== undefined && !r.rides);
 
-const HIDDEN_REASONS: readonly LogRow["reason"][] = [DROPPED.mailbox_limit, HELD_UNSHOWN];
+const HIDDEN_REASONS: ReadonlySet<LogRow["reason"]> = new Set([
+  DROPPED.mailbox_limit,
+  HELD_UNSHOWN,
+]);
 const literal = (reason: string): SQL => sql.raw(`'${reason}'`);
 
 const takesPlace = (row: { place: SQL; rides: SQL; via: SQL; result: SQL; reason: SQL }): SQL =>
@@ -235,7 +238,7 @@ const takesPlace = (row: { place: SQL; rides: SQL; via: SQL; result: SQL; reason
 export const heldInPlace = ({ place, result, reason, via }: Omit<LogRow, "id">): boolean =>
   place !== undefined &&
   result === "skipped" &&
-  (HIDDEN_REASONS.includes(reason) || (via && reason !== DROPPED.sender_limit));
+  (HIDDEN_REASONS.has(reason) || (via && reason !== DROPPED.sender_limit));
 
 const askBlocked = ({ sender, now }: SendContext): SQL => {
   const spacing =
